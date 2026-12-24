@@ -13,6 +13,9 @@ const overVariable = '--status-over'
 /** How tall the open box may grow before it would cover the thread's header: an approval card on the composer pushes it up. */
 const roomVariable = '--status-room'
 
+/** How tall the open box is, on the buttons of the composer's edge (`thread-edge.ts`): they stand on a phone's sheet. */
+const sheetVariable = '--status-sheet'
+
 /** The gap between the box and the line under it, and under the header. */
 const gap = 4
 
@@ -57,6 +60,9 @@ export const FollowLine = Mount.makeStream('FollowLine', { args: {} }, (status: 
             status.style.setProperty(roomVariable, `${String(statusRoom({ over, ...edges }))}px`)
             if (over === null) status.style.removeProperty(overVariable)
             else status.style.setProperty(overVariable, `${String(over)}px`)
+            column
+              .querySelector<HTMLElement>('[data-part="thread-edge"]')
+              ?.style.setProperty(sheetVariable, `${String(Math.ceil(status.getBoundingClientRect().height))}px`)
           }
           let frame = 0
           const later = () => {
@@ -80,6 +86,7 @@ export const FollowLine = Mount.makeStream('FollowLine', { args: {} }, (status: 
             stop()
             if (!status.hasAttribute('data-open')) return
             resized.observe(column)
+            resized.observe(status)
             resized.observe(conversation)
             changed.observe(conversation, { childList: true, subtree: true })
             // A scroll does not bubble: it is heard on its way down to the messages.

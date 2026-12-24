@@ -14,10 +14,10 @@ import { iconMasks } from '@notrecode/web-plugin/icons'
 import { copyText } from '@notrecode/web-plugin/clipboard'
 import { toasts } from '@notrecode/web-plugin/toast'
 import { providerIcon } from '@notrecode/web-plugin/provider-icon'
-import { stackIcons } from '@notrecode/web-plugin/stack-card'
+import { stackBanner, stackCard, stackIcons, stackRow } from '@notrecode/web-plugin/stack-card'
 import { StripFold, type StripPlace } from '@notrecode/web-plugin/strip-fold'
 import { Clock, Effect, Layer, Option, Schema, Stream } from 'effect'
-import { delegationPageTurnChildren, TurnChild } from '../contracts.ts'
+import { delegationPageTurnChildren, delegationRunning, TurnChild } from '../contracts.ts'
 import { SubagentLabels } from './subagent-labels.ts'
 import { threadChanges } from './thread-changes.ts'
 import { ThreadSubagentsSource } from './thread-subagents-source.ts'
@@ -36,24 +36,24 @@ import { ThreadSubagentsSource } from './thread-subagents-source.ts'
  * A Claude Code subagent has no thread: its opened row lists its own steps (what it wrote, each tool it called), as
  * Claude Code folds a subagent's transcript under its `Agent` call, followed live with the rest of the list.
  *
- * Also under a running turn's Working line (`timeline.turn.live`), where a Claude Code turn waits on its `Agent` calls,
- * from the turn's first subagent until the turn ends, so a woken one never brings the list back. It starts folded and
- * only a press on its header opens or folds it: the thread keeps that over new turns and a reload (`StripFold`).
- * Every value is `delegation.turnChildren` for the slot's thread and run, read with the rest of its page through
- * `delegation.pageTurnChildren` (with the running ones of the page's one subagents source on the banner,
- * `thread-subagents-source.ts`), read at mount, on each new message of the thread, when that source says a subagent's
- * state changed, and every 30 s while one runs; a list mounted again draws what it drew last until its read answers.
+ * Also the thread's one row of subagents above the composer (`thread.composer.dock`, folded into the thread's line with
+ * the other bands): the running turn's own, settled ones too until it ends, and whoever an earlier turn started that still
+ * works. It starts folded and only a press on its fold opens or folds it: the thread keeps that over new turns and a
+ * reload (`StripFold`).
+ * A footer reads `delegation.turnChildren` for its turn, with the rest of its page through `delegation.pageTurnChildren`;
+ * the row reads `delegation.running` and the page's one subagents source (`thread-subagents-source.ts`). Both read at
+ * mount, on each new message of the thread and every 30 s while one runs, the row also when that source says a subagent's
+ * state changed; a list mounted again draws what it drew last until its read answers.
  */
 
 export const TurnSubagentsMessage = UiSchema.TaggedEnum({
-  /** `ended`: the turn that started them is over (its footer), so a child still running outlived it. `banner`: the thread's one list above the composer. `panel`: the tab that draws it. */
+  /** `docked`: the thread's one row above the composer, else a finished turn's footer. `panel`: the tab that draws it. */
   Loaded: {
     threadId: Schema.String,
     runId: Schema.String,
     rows: Schema.Array(TurnChild),
     now: Schema.Number,
-    ended: Schema.Boolean,
-    banner: Schema.Boolean,
+    docked: Schema.Boolean,
     panel: Schema.String,
   },
   /** What this turn's list or the thread's subagents source last drew, at mount: drawn until the read answers. */
@@ -62,8 +62,7 @@ export const TurnSubagentsMessage = UiSchema.TaggedEnum({
     runId: Schema.String,
     rows: Schema.Array(TurnChild),
     now: Schema.Number,
-    ended: Schema.Boolean,
-    banner: Schema.Boolean,
+    docked: Schema.Boolean,
     panel: Schema.String,
   },
   /** Nothing kept for it yet. */
@@ -118,6 +117,9 @@ const turnRowsOf = perConnection((client: KernelClient['Service']) =>
   }),
 )
 
+/** The dock's items are told their thread alone, a footer its turn. */
+const isDocked = (params: Readonly<Record<string, string | undefined>>) => params['runId'] === undefined
+
 export class LoadTurnSubagents extends Command.Service<LoadTurnSubagents>()('turn-subagents/Load', {
   args: {},
   success: TurnSubagentsMessage,
@@ -130,17 +132,15 @@ export class LoadTurnSubagents extends Command.Service<LoadTurnSubagents>()('tur
 
       const threadId = params.threadId ?? ''
       const runId = params['runId'] ?? ''
-      // The running turn's line (`timeline.turn.live`) says `turn: running`; its footer says nothing, the turn is over.
-      const ended = params['turn'] !== 'running'
-      // The one subagents banner above the composer (owner 2026-12-17): the running turn's line, else the thread's last
-      // footer, also lists the thread's subagents still running from an earlier turn or from outside one.
-      const banner = !ended || params['latest'] === 'true'
+      const docked = isDocked(params)
       const panel = params['panel'] ?? ''
       const readTurn = turnRowsOf(client)
-      const turnRows = runId === '' ? Effect.succeed([]) : readTurn({ group: threadId, id: runId }).pipe(Effect.map(rows => rows ?? []))
-      const key = keyOf({ threadId, runId, banner })
+      const turnRows = docked
+        ? client.invoke(delegationRunning, { threads: [threadId] }).pipe(Effect.map(threads => threads.flatMap(thread => thread.children)))
+        : readTurn({ group: threadId, id: runId }).pipe(Effect.map(rows => rows ?? []))
+      const key = keyOf({ threadId, runId })
       // A thread read that fails leaves the list what it drew last, never fewer subagents.
-      const threadRows: Effect.Effect<ReadonlyArray<TurnChild>> = banner
+      const threadRows: Effect.Effect<ReadonlyArray<TurnChild>> = docked
         ? ThreadSubagentsSource.read(threadId).pipe(
             Effect.provideService(KernelClient, client),
             Effect.map(answer => answer.rows),
@@ -148,27 +148,26 @@ export class LoadTurnSubagents extends Command.Service<LoadTurnSubagents>()('tur
           )
         : Effect.succeed([])
       return () =>
-        threadId === '' || (runId === '' && !banner)
-          ? Effect.succeed(TurnSubagentsMessage.Loaded({ threadId, runId, rows: [], now: 0, ended, banner, panel }))
+        threadId === '' || (runId === '' && !docked)
+          ? Effect.succeed(TurnSubagentsMessage.Loaded({ threadId, runId, rows: [], now: 0, docked, panel }))
           : Effect.all([turnRows, threadRows, Clock.currentTimeMillis], { concurrency: 'unbounded' }).pipe(
               Effect.match({
                 onSuccess: ([turn, thread, now]) => {
-                  const rows = TurnSubagentRows.withRunning({ turn, thread, listed: ended ? [] : (keptRows.get(key) ?? []) })
+                  const rows = TurnSubagentRows.withRunning({ turn, thread })
                   keep(key, rows)
-                  return TurnSubagentsMessage.Loaded({ threadId, runId, rows, now, ended, banner, panel })
+                  return TurnSubagentsMessage.Loaded({ threadId, runId, rows, now, docked, panel })
                 },
-                onFailure: error => TurnSubagentsMessage.Failed({ message: `This turn's subagents could not be read: ${describeError(error)}` }),
+                onFailure: error => TurnSubagentsMessage.Failed({ message: `The subagents could not be read: ${describeError(error)}` }),
               }),
             )
     }),
   )
 }
 
-/** The lists this page drew, by thread, turn and whether they are the banner: a list mounted again draws its last rows at once. */
+/** The lists this page drew, by thread and turn (none for the row above the composer): one mounted again draws its last rows at once. */
 const keptLists = 64
 const keptRows = new Map<string, ReadonlyArray<TurnChild>>()
-const keyOf = (input: { readonly threadId: string; readonly runId: string; readonly banner: boolean }) =>
-  `${input.threadId}\u0000${input.runId}\u0000${String(input.banner)}`
+const keyOf = (input: { readonly threadId: string; readonly runId: string }) => `${input.threadId}\u0000${input.runId}`
 const keep = (key: string, rows: ReadonlyArray<TurnChild>) => {
   keptRows.delete(key)
   keptRows.set(key, rows)
@@ -177,17 +176,15 @@ const keep = (key: string, rows: ReadonlyArray<TurnChild>) => {
 }
 
 /**
- * What the list drew before it mounted again (owner 2026-12-20: the folded banner blinked out at each turn's end, as the
- * running turn's line gave way to its footer): its own last rows, else, for the banner, the thread's running subagents
- * the page's one source already holds (`thread-subagents-source.ts`, the rows the Subagents card draws).
+ * What the list drew before it mounted again: its own last rows, else, for the row above the composer, the thread's
+ * running subagents the page's one source already holds (`thread-subagents-source.ts`, the rows the Subagents card draws).
  */
 export class RecallTurnSubagents extends Command.Service<RecallTurnSubagents>()('turn-subagents/Recall', { args: {}, success: TurnSubagentsMessage }) {
   /** What a list mounted with these params draws first. */
   static readonly recall = (input: {
     readonly threadId: string
     readonly runId: string
-    readonly ended: boolean
-    readonly banner: boolean
+    readonly docked: boolean
     readonly panel: string
     readonly now: number
   }): typeof TurnSubagentsMessage.Type => {
@@ -196,24 +193,20 @@ export class RecallTurnSubagents extends Command.Service<RecallTurnSubagents>()(
     const rows =
       own !== undefined
         ? Option.some(own)
-        : input.banner
+        : input.docked
           ? Option.map(ThreadSubagentsSource.kept(input.threadId), answer => TurnSubagentRows.withRunning({ turn: [], thread: answer.rows }))
           : Option.none()
     return Option.match(rows, {
       onNone: () => TurnSubagentsMessage.Missed(),
-      onSome: recalled => {
-        // Drawn now, so the first read of a running turn's list keeps them too.
-        if (!input.ended) keep(keyOf(input), recalled)
-        return TurnSubagentsMessage.Recalled({
+      onSome: recalled =>
+        TurnSubagentsMessage.Recalled({
           threadId: input.threadId,
           runId: input.runId,
           rows: recalled,
           now: input.now,
-          ended: input.ended,
-          banner: input.banner,
+          docked: input.docked,
           panel: input.panel,
-        })
-      },
+        }),
     })
   }
 
@@ -222,11 +215,10 @@ export class RecallTurnSubagents extends Command.Service<RecallTurnSubagents>()(
       const params = yield* IslandParams
       const threadId = params.threadId ?? ''
       const runId = params['runId'] ?? ''
-      const ended = params['turn'] !== 'running'
-      const banner = !ended || params['latest'] === 'true'
+      const docked = isDocked(params)
       const panel = params['panel'] ?? ''
 
-      return () => Effect.map(Clock.currentTimeMillis, now => RecallTurnSubagents.recall({ threadId, runId, ended, banner, panel, now }))
+      return () => Effect.map(Clock.currentTimeMillis, now => RecallTurnSubagents.recall({ threadId, runId, docked, panel, now }))
     }),
   )
 }
@@ -396,28 +388,18 @@ const countsOf = (rows: ReadonlyArray<TurnChild>): ReadonlyArray<{ readonly stat
 /** What the list reads from its rows: the summary and each row's duration. */
 export class TurnSubagentRows {
   /**
-   * The turn's own rows, then the thread's other subagents still running: one banner names every one at work. The two are
-   * read apart, so a child woken in between is in both: its later run is listed, once, and of one run the thread's,
-   * which is followed live and says it works again while the turn's still says it ended. `listed`: what a
-   * running turn's list drew before, whose rows stay once settled, so the list never empties before the turn ends.
+   * The turn's own rows, then the thread's other subagents still running: the thread's row names every one at work. The
+   * two are read apart, so a child woken in between is in both: its later run is listed, once, and of one run the
+   * thread's, which is followed live and says it works again while the turn's still says it ended.
    */
-  static readonly withRunning = (input: {
-    readonly turn: ReadonlyArray<TurnChild>
-    readonly thread: ReadonlyArray<TurnChild>
-    readonly listed?: ReadonlyArray<TurnChild>
-  }): ReadonlyArray<TurnChild> => {
+  static readonly withRunning = (input: { readonly turn: ReadonlyArray<TurnChild>; readonly thread: ReadonlyArray<TurnChild> }): ReadonlyArray<TurnChild> => {
     const running = new Map(input.thread.filter(row => row.state === 'running').map(row => [childKey(row), row] as const))
     const turn = input.turn.map(row => {
       const now = running.get(childKey(row))
       return now !== undefined && now.startedAt >= row.startedAt ? now : row
     })
     const own = new Set(turn.map(childKey))
-    const before = new Set((input.listed ?? []).map(childKey))
-    const others = new Map([
-      ...input.thread.filter(row => row.state !== 'running' && before.has(childKey(row))).map(row => [childKey(row), row] as const),
-      ...running,
-    ])
-    return [...turn, ...[...others].filter(([key]) => !own.has(key)).map(([, row]) => row)]
+    return [...turn, ...[...running].filter(([key]) => !own.has(key)).map(([, row]) => row)]
   }
 
   /** DSH's run-fold summary: the turn's own total with its noun, then the failed, the running and the succeeded counts. */
@@ -496,6 +478,7 @@ const styles = {
     '& > [data-state="failed"]': { color: 'danger-ink' },
     '& > *::before': { content: '"·"', marginRight: 1, color: 'fg-subtle' },
   }),
+  dockedCounts: css.class({ minWidth: 0, color: 'fg-muted', fontVariantNumeric: 'tabular-nums' }),
   // The list's whole time on the header's right edge, on the rows' duration column.
   // A phone has no room beside the counts, and a status word is never cut for it: each row keeps its own time there.
   elapsed: css.class({
@@ -793,12 +776,10 @@ const Model = Schema.Struct({
   threadId: Schema.String,
   /** The turn that started them: its card names it, so the composer's link can tell when the list is in view. */
   runId: Schema.String,
-  /** The turn that started them is over. */
-  ended: Schema.Boolean,
   /** The tab that draws the list: two tabs on one thread fold apart. */
   panel: Schema.String,
-  /** The thread's one banner above the composer: its fold is the thread's, any other list's is its turn's. */
-  banner: Schema.Boolean,
+  /** The thread's one row above the composer: its fold is the thread's, a footer's is its turn's. */
+  docked: Schema.Boolean,
   /** The list folded to its header, as `StripFold` remembers it: only a press on the header changes it. */
   folded: Schema.Boolean,
   /** The rows opened in place, by `childKey`, as `StripFold` keeps them for the list's next mount. */
@@ -815,18 +796,13 @@ type Model = typeof Model.Type
 
 const Def = Html.component({ name: 'TurnSubagents', model: Model, message: TurnSubagentsMessage, events: IslandEvents })
 
-/**
- * The names the list's fold is kept under. Each turn mounts its own list, live and then as its footer, so the banner goes
- * by its thread first; it is kept under its turn too, for the day a newer turn takes the banner over.
- */
-const placesOf = ({ panel, threadId: thread, runId: turn, banner }: Model): ReadonlyArray<StripPlace> => [
-  ...(banner ? [{ panel, thread }] : []),
-  ...(turn === '' ? [] : [{ panel, thread, turn }]),
-]
+/** The name the list's fold is kept under: the thread's row by its thread, a footer by its turn. */
+const placesOf = ({ panel, threadId: thread, runId: turn, docked }: Model): ReadonlyArray<StripPlace> =>
+  docked ? [{ panel, thread }] : [{ panel, thread, turn }]
 
 /**
- * A mounted list takes the state the person left it in, its header's and its rows', once it knows its thread: each turn
- * mounts its own list, live and then as its footer. What its subagents do never opens or folds it.
+ * A mounted list takes the state the person left it in, its header's and its rows', once it knows its thread. What its
+ * subagents do never opens or folds it.
  */
 const placed = (before: Model, model: Model): Model =>
   before.threadId === '' && model.threadId !== ''
@@ -1134,6 +1110,31 @@ const rowView = Def.fragment((h, model: Model, row: TurnChild): RowItem => {
   )
 })
 
+/** The thread's row above the composer: the fold, the word and the parts every row of the stack draws, on one line. */
+const dockedHead = Def.fragment((h, model: Model, listId: string) =>
+  h.div.class(stackRow.line).children(
+    h.button
+      .attr('type', 'button')
+      .class(stackRow.toggle)
+      .attr('data-part', 'summary')
+      .attr('aria-expanded', model.folded ? 'false' : 'true')
+      .attr('aria-controls', listId)
+      .attr('aria-label', TurnSubagentRows.summary(model.rows))
+      .on('click', TurnSubagentsMessage.Toggled())
+      .children(h.span.class(stackIcons.chevron).attr('data-part', 'chevron').attr('aria-hidden', 'true')),
+    h.span.class(stackRow.word).attr('data-banner-title', '').children('Subagents'),
+    h.span
+      .class(classes(styles.dockedCounts, truncate))
+      .attr('data-part', 'count')
+      .children(
+        countsOf(model.rows)
+          .map(count => count.text)
+          .join(' · '),
+      ),
+    model.folded && runningPreview(h, model),
+  ),
+)
+
 /** One state is already named by the header's counts: the rows alone. Several: a heading over each group. */
 const listView = Def.fragment((h, model: Model, listId: string) => {
   const groups = groupsOf(model.rows)
@@ -1178,12 +1179,11 @@ export const TurnSubagentsNoDeps = Def.make({
     $.set({
       rows: [],
       now: 0,
-      ended: false,
       error: '',
       threadId: '',
       runId: '',
       panel: '',
-      banner: false,
+      docked: false,
       folded: true,
       open: [],
       stopping: [],
@@ -1192,11 +1192,11 @@ export const TurnSubagentsNoDeps = Def.make({
       stale: false,
     }).run(RecallTurnSubagents.make(), LoadTurnSubagents.make()),
   update: {
-    Loaded: ($, { threadId, runId, rows, now, ended, banner, panel }) =>
-      settled($, placed($.model, { ...$.model, threadId, runId, rows, ended, banner, panel, now: Math.max($.model.now, now), error: '' })),
+    Loaded: ($, { threadId, runId, rows, now, docked, panel }) =>
+      settled($, placed($.model, { ...$.model, threadId, runId, rows, docked, panel, now: Math.max($.model.now, now), error: '' })),
     // A read that answered first is newer than anything recalled.
-    Recalled: ($, { threadId, runId, rows, now, ended, banner, panel }) =>
-      $.model.threadId === '' ? $.set(placed($.model, { ...$.model, threadId, runId, rows, now, ended, banner, panel })) : $,
+    Recalled: ($, { threadId, runId, rows, now, docked, panel }) =>
+      $.model.threadId === '' ? $.set(placed($.model, { ...$.model, threadId, runId, rows, now, docked, panel })) : $,
     Missed: $ => $,
     Failed: ($, { message }) => settled($, { ...$.model, error: message }),
     Refresh: $ => read($, $.model),
@@ -1259,10 +1259,10 @@ export const TurnSubagentsNoDeps = Def.make({
   subscriptions: ({ model }) => {
     const running = model.rows.some(row => row.state === 'running')
     return [
-      // An ended turn with nothing running gets no new subagents from the thread's messages: only its own buttons read.
-      model.threadId === '' || (model.ended && !running) ? false : Subscription.make('thread', model.threadId, watchThread),
-      // The one list above the composer names whoever works, so it also hears of a subagent woken after all had ended.
-      model.threadId !== '' && model.banner ? Subscription.make('subagents', model.threadId, followThread) : false,
+      // A finished turn with nothing running gets no new subagents from the thread's messages: only its own buttons read.
+      model.threadId === '' || (!model.docked && !running) ? false : Subscription.make('thread', model.threadId, watchThread),
+      // The row above the composer names whoever works, so it also hears of a subagent woken after all had ended.
+      model.threadId !== '' && model.docked ? Subscription.make('subagents', model.threadId, followThread) : false,
       running ? Subscription.make('tick', ticks) : false,
       running ? Subscription.make('poll', polls) : false,
     ]
@@ -1272,11 +1272,13 @@ export const TurnSubagentsNoDeps = Def.make({
     const folded = model.folded
     const listId = `turn-subagents-${model.rows[0]?.id ?? 'none'}`
     return h.div
-      .class(styles.card)
+      .class(model.docked ? classes(stackCard, stackBanner.card) : styles.card)
       .attr('data-turn-subagents', String(model.rows.length))
       .attr('data-turn-subagents-run', model.runId === '' ? undefined : model.runId)
       .children(
+        model.rows.length !== 0 && model.docked && dockedHead(h, model, listId),
         model.rows.length !== 0 &&
+          !model.docked &&
           h.button
             .attr('type', 'button')
             .class(styles.head)

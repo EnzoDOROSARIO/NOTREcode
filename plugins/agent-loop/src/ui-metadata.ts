@@ -256,7 +256,7 @@ export const toolTimingMeta = {
 /**
  * DSH's Working row, the top of the stack above the composer: what the running turn does now, its time and its steps.
  * First on the Working line (`thread.composer.working`), which the thread panel draws only while a turn works, with
- * that turn as `runId`; what else the turn keeps at work (the delegation plugin's subagents, rank 100) follows it.
+ * that turn as `runId`. The subagents have a row of their own under it (`delegation.subagents`, in the dock).
  */
 export const liveWorkItem = {
   _tag: 'SlotItem',

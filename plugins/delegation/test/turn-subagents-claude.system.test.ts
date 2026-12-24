@@ -1,15 +1,15 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema } from 'effect'
-import { openSession, platform, type Viewport } from '@notrecode/web-plugin/testing'
+import { closeStatus, openSession, openStatus, platform, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * A recorded Claude Code turn whose subagent starts its own subagent, in the real app at 1280 and 390 px
  * (plans/work/subagents-all-runtimes.md S6): the `claude-code` runtime spawns `fake-claude.mjs` replaying
  * `real-nested-agent.ndjson` (claude 2.1.314, haiku, recorded 2026-12-12), held while the inner subagent's `Bash` call
- * runs. The turn's subagent list shows the outer row with its live step; opened from the keyboard, the inner row one level
- * in; once released, the turn answers `inner`, both rows read finished and the list stays open until a press folds it, also
- * after a reload.
+ * runs. The thread's row of subagents, in Status, shows the outer one with its live step; opened from the keyboard, the inner
+ * row one level in; once released, the turn answers `inner` and its own list under the text starts folded, both rows read
+ * finished, and only a press opens or folds it, also after a reload.
  *
  * `NOTRECODE_SCREENSHOTS=1` writes `plugins/delegation/artifacts/turn-subagents/claude-nested-{desktop,phone}-{running,folded,finished}.png`.
  */
@@ -57,8 +57,8 @@ const Detail = Schema.fromJsonString(Schema.Struct({ state: Schema.String }))
 const row = (id: string) => `[data-turn-subagent="${id}"]`
 
 /**
- * The first match drawn: under a running turn the list is in its Working line, after it in the turn's footer, and for a
- * moment in both.
+ * The first match drawn: while the turn runs the list is the thread's row in Status, after it the turn's footer, and for
+ * a moment both.
  */
 const see = (page: Page, selector: string, hasText?: string | RegExp) =>
   Effect.promise(() =>
@@ -132,8 +132,8 @@ describe('web: a recorded Claude Code turn draws its nested subagents', () => {
             if (page === undefined) continue
             yield* Effect.promise(() => page.goto(`${page.url().split('?')[0] ?? ''}?thread=${encodeURIComponent(thread)}`))
             // A list nobody pressed shows its header alone.
-            const untouched = '[data-turn-subagents-run] [data-part="summary"][aria-expanded="false"]'
-            yield* see(page, untouched)
+            const untouched = '[data-ui-item="delegation.subagents"] [data-part="summary"][aria-expanded="false"]'
+            yield* openStatus(page, '', untouched)
             yield* pressEnter(page, untouched)
             // Held on the inner subagent's Bash call: the outer row runs, with the live step of the subagent under it.
             yield* see(page, `${row(outer)}[data-state="running"]`)
@@ -149,10 +149,12 @@ describe('web: a recorded Claude Code turn draws its nested subagents', () => {
           for (const [index, viewport] of viewports.entries()) {
             const page = pages[index]
             if (page === undefined) continue
-            // The person opened the list while the turn ran, so its end leaves it open: only a press folds it.
+            // The turn's own list starts folded, whatever the person did to the thread's row: only a press opens it.
             const summary = (open: boolean) => `[data-turn-subagents-run] [data-part="summary"][aria-label="1 subagent · 1 succeeded"][aria-expanded="${open}"]`
-            yield* see(page, summary(true))
-            yield* see(page, `${row(outer)}[data-state="finished"]`)
+            yield* see(page, summary(false))
+            if (viewport.touch === true) yield* closeStatus(page)
+            yield* pressEnter(page, summary(false))
+            yield* see(page, `[data-turn-subagents-run] ${row(outer)}[data-state="finished"]`)
             yield* pressEnter(page, summary(true))
             yield* see(page, summary(false))
             yield* paths.shoot(page, `turn-subagents/claude-nested-${viewport.name}-folded.png`)

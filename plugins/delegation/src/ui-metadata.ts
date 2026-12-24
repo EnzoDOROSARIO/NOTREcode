@@ -13,11 +13,37 @@ export const turnSubagentsItem = {
   source: { _tag: 'Island', module: '@notrecode/delegation/ui/turn-subagents' },
 } satisfies UiContribution
 
-/** The same list under a running turn's Working line: a Claude Code turn waits on its `Agent` calls while they run. */
-export const turnSubagentsLiveItem = {
+/**
+ * The thread's subagents as one row above the composer, folded into the thread's one line with the other bands (owner,
+ * 2026-12-24): the running turn's own and whoever an earlier turn started that still works, from the first one until they
+ * settled and the turn ended. In `thread.composer.dock` under the processes (110) and above the goal (200).
+ */
+export const threadSubagentsItem = {
   ...turnSubagentsItem,
-  slot: 'timeline.turn.live',
-  id: 'delegation.turn.live',
+  slot: 'thread.composer.dock',
+  id: 'delegation.subagents',
+  rank: 120,
+  folds: true,
+  title: 'Subagents',
+} satisfies UiContribution
+
+/** What the row says while it is folded into the thread's one line: how many work and, apart, how many only wait. */
+export const subagentsBand = {
+  _tag: 'ThreadBand',
+  plugin: 'delegation',
+  id: 'subagents',
+  title: 'Subagents',
+  rank: 40,
+  query: {
+    operation: 'delegation.threadSubagents',
+    // The read takes the one thread, the watch a list of them.
+    input: { threadId: '{threadId}', threads: ['{threadId}'] },
+    watch: 'delegation.subagentsWatch',
+  },
+  live: [
+    { when: { field: 'running' }, text: ['{running|plural:subagent|subagents} running'] },
+    { when: { field: 'waiting' }, text: ['{waiting|plural:subagent|subagents} waiting'] },
+  ],
 } satisfies UiContribution
 
 /**

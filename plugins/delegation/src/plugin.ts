@@ -75,11 +75,12 @@ import {
   callSubagentItems,
   resultsNoticeItem,
   rowSubagentsItem,
+  subagentsBand,
   subagentsCard,
   subagentsCardBody,
   backgroundJobsCard,
   turnSubagentsItem,
-  turnSubagentsLiveItem,
+  threadSubagentsItem,
 } from './ui-metadata.ts'
 import { type RunDetail, RunStates } from '@notrecode/runs/contracts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
@@ -345,8 +346,8 @@ const describeFailure = (what: string, error: { readonly _tag: string; readonly 
  * subagent list, the notices of its reports in the timeline).
  */
 const slotEntries = (input: { readonly entries: ReadonlyArray<unknown>; readonly slot: string | undefined }): ReadonlyArray<unknown> => {
-  const items = [resultsNoticeItem, turnSubagentsItem, turnSubagentsLiveItem, rowSubagentsItem, subagentsCardBody, ...callSubagentItems]
-  if (input.slot === undefined) return [...input.entries, subagentsCard, backgroundJobsCard, ...items]
+  const items = [resultsNoticeItem, turnSubagentsItem, threadSubagentsItem, rowSubagentsItem, subagentsCardBody, ...callSubagentItems]
+  if (input.slot === undefined) return [...input.entries, subagentsCard, subagentsBand, backgroundJobsCard, ...items]
   return [...input.entries, ...items.filter(item => item.slot === input.slot)]
 }
 

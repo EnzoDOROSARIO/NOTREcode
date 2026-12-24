@@ -467,20 +467,6 @@ const guideBand = {
   phone: { width: '44px' },
 } as const
 
-/**
- * A row stuck to the scroller's bottom edge, right above the composer: opaque so the rows scrolled under it never show
- * through, and capped so a long subagent list scrolls inside it instead of covering the conversation.
- */
-const pinnedAboveComposer = {
-  position: 'sticky',
-  bottom: 0,
-  zIndex: 1,
-  maxHeight: '40vh',
-  overflowY: 'auto',
-  paddingBlock: 0.5,
-  backgroundColor: 'bg',
-} as const
-
 const styles = {
   // `web.fontSize`, set on the thread panel: prose and code follow it, the meta lines keep their own fixed sizes. A phone
   // reads it at 15 px or more, DSH's phone prose step (dshfiles `--dshx-density-text-prose`).
@@ -695,13 +681,7 @@ const styles = {
     fontSize: 'xs',
     fontVariantNumeric: 'tabular-nums',
   }),
-  turnFooter: css.class({
-    color: 'fg-subtle',
-    fontSize: 'xs',
-    // The last turn's subagents while one still runs: pinned above the composer like the Working line, since that
-    // turn is over and its children are what the thread waits on now.
-    '&[data-latest]:has([data-slot-item="delegation.turn"] [data-state="running"])': { ...pinnedAboveComposer },
-  }),
+  turnFooter: css.class({ color: 'fg-subtle', fontSize: 'xs' }),
   toolHead: css.class({
     display: 'flex',
     // The trigger is the row's target, not its label's width: a short call still opens from anywhere the row has room,
@@ -1124,8 +1104,7 @@ const styles = {
   // DSH's working line: its word sweeps while the turn runs (a static tint under reduced motion). The turn live view's
   // items flow on the same line when they fit (a thread's running processes, subagents, test runs), and a plugin's card
   // list takes a line of its own under it.
-  // Pinned to the bottom of the scroller while the turn works (owner 2026-12-17): what the thread waits on stays in
-  // sight above the composer however far the reader scrolled up, and sits in its own place once they reach the end.
+  // The row scrolls away with the text (owner 2026-12-22, RM-2): nothing in the messages is pinned over the composer.
   working: css.class({
     display: 'flex',
     flexWrap: 'wrap',
@@ -1135,8 +1114,6 @@ const styles = {
     margin: 0,
     color: 'fg-muted',
     fontSize: 'xs',
-    // The row scrolls away with the text (owner 2026-12-22, RM-2). Only the running subagents' list holds it in view.
-    '&:has([data-slot-item="delegation.turn.live"])': { ...pinnedAboveComposer },
   }),
   /** The thread's one line, last in the Working row: right above the composer, under what the turn's live view lists. */
   workingLine: css.class({ flex: '1 1 100%', order: 1, minWidth: 0 }),
@@ -1146,7 +1123,6 @@ const styles = {
   turnLive: css.class({
     display: 'contents',
     '& > [data-slot-item="agent-loop.turn-work"]': { display: 'contents' },
-    '& > [data-slot-item="delegation.turn.live"]': { flexBasis: '100%', minWidth: 0 },
   }),
   workingLabel: css.class({ flex: 'none', color: 'fg' }),
   workingClock: css.class({ flex: 'none', color: 'fg-subtle', fontVariantNumeric: 'tabular-nums' }),
@@ -1381,7 +1357,7 @@ const TimelineModel = Schema.Struct({
   threadStates: Schema.Record(Schema.String, Schema.String),
   /** Each anchored answer's files at its revision, by message id (`vcs.paths`). */
   anchors: Schema.Record(Schema.String, AnchorRead),
-  since: SinceRead,
+  sinceFacts: SinceRead,
 })
 
 /** The posted answers stamped with a revision whose files nobody has read yet, each with its whole text. */
@@ -1639,7 +1615,7 @@ export const Timeline = TimelineDef.make({
       mentionLabels: {},
       threadStates: {},
       anchors: {},
-      since: sinceFactsChannels.of($.props.panel).current(),
+      sinceFacts: sinceFactsChannels.of($.props.panel).current(),
     }),
   subscriptions: $ => {
     const unread = unlabelled($.model)
@@ -1696,7 +1672,7 @@ export const Timeline = TimelineDef.make({
             anchors: {},
           }),
     Ticked: ($, { now }) => $.evolve({ now }),
-    SinceRead: ($, { since }) => $.evolve({ since }),
+    SinceRead: ($, { since }) => $.evolve({ sinceFacts: since }),
     RegistryChanged: ($, { version }) => $.evolve({ registry: version }),
     Copied: ($, { key, text, image, message }) => $.run(CopyMessage.make({ key, text, image, message })),
     CopyAnswered: ($, { key, copied }) => $.evolve({ copied: copied ? key : '' }),
@@ -2892,7 +2868,9 @@ export const Timeline = TimelineDef.make({
             .attr('data-part', 'since')
             .attr('data-seq', String(item.seq))
             .attr('role', 'separator')
-            .children(model.since.threadId === facts.threadId && model.since.text !== '' ? `Since you left · ${model.since.text}` : 'Since you left'),
+            .children(
+              model.sinceFacts.threadId === facts.threadId && model.sinceFacts.text !== '' ? `Since you left · ${model.sinceFacts.text}` : 'Since you left',
+            ),
         ],
         Working: item => {
           const liveKey = `live:${item.runId === '' ? `since:${String(item.since)}` : item.runId}`

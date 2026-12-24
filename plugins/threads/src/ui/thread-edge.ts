@@ -67,8 +67,12 @@ const styles = {
     fontSize: 'xs',
     paneNarrow: { insetInlineEnd: '16px', maxWidth: 'calc(100% - 32px)' },
     phoneLayout: { height: '32px', fontSize: 'sm' },
-    // The open Status is a sheet over the message box on a phone: its top edge would cut the button in half.
-    '[data-phone] [data-part="thread-status"][data-open]:not(:has([data-dock-approval])) ~ * &': { display: 'none' },
+    // The open Status is a sheet over the message box on a phone: the buttons stand whole on its top edge (`FollowLine`).
+    '[data-phone] [data-part="thread-status"][data-open]:not(:has([data-dock-approval])) ~ * &': {
+      top: 'auto',
+      bottom: 'calc(var(--status-sheet, 70dvh) + 4px)',
+      zIndex: 39,
+    },
     '&:not(:has(button))': { display: 'none' },
     // At the newest message the thread's line says it already, except in zen mode, which has no line.
     '&:not([data-away]):not([data-wb-zen] *)': { display: 'none' },

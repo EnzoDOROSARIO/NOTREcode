@@ -122,6 +122,19 @@ describe('ui.threadBands', () => {
 })
 
 describe('ThreadBands.changes', () => {
+  it.effect('opens a watch that takes a list of threads with the thread in it', () =>
+    Effect.gen(function* () {
+      const inputs: Array<unknown> = []
+      const watched = { ...goal, query: { operation: 'demo.goal', input: { threads: ['{threadId}'], limit: 1 }, watch: 'demo.watch' } }
+      const open = (_: string, input: unknown) => {
+        inputs.push(input)
+        return Stream.make('now')
+      }
+      yield* Stream.runDrain(ThreadBands.changes(open, [watched], 't9'))
+      assert.deepStrictEqual(inputs, [{ threads: ['t9'], limit: 1 }])
+    }),
+  )
+
   it.effect('names the band at each change, not at the state its watch opens with', () =>
     Effect.gen(function* () {
       const watched = { ...goal, query: { ...goal.query, watch: 'demo.watch' } }

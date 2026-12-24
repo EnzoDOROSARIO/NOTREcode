@@ -292,13 +292,20 @@ const filled = (templates: ReadonlyArray<string> | undefined, values: Schema.Jso
 
 const whole = /^\{([A-Za-z0-9_][A-Za-z0-9_.]*)\}$/u
 
+/** One value of a command input, filled: `{field}` is that field, a list and an object are filled inside. */
+const filledValue = (value: Schema.Json, values: Schema.Json): Schema.Json | undefined => {
+  if (Array.isArray(value)) return value.map(item => filledValue(item, values)).filter(item => item !== undefined && item !== null)
+  if (isJsonObject(value)) return inputOf(value, values)
+  const path = typeof value === 'string' ? whole.exec(value)?.[1] : undefined
+  return path === undefined ? value : at(values, path)
+}
+
 /** A command input whose string values `{field}`, at any depth, are fields of `values` (left out when missing), the rest kept. */
 const inputOf = (template: Schema.Json, values: Schema.Json): JsonObject => {
   const filledInput: { [key: string]: Schema.Json } = {}
   if (!isJsonObject(template)) return filledInput
   for (const [key, value] of Object.entries(template)) {
-    const path = typeof value === 'string' ? whole.exec(value)?.[1] : undefined
-    const given = isJsonObject(value) ? inputOf(value, values) : path === undefined ? value : at(values, path)
+    const given = filledValue(value, values)
     if (given !== undefined && given !== null) filledInput[key] = given
   }
   return filledInput

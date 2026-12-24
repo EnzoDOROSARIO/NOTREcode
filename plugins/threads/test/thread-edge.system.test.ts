@@ -72,7 +72,8 @@ describe("web: the composer's edge", () => {
           yield* paths.shoot(page, `thread-edge/${viewport.name}-01-new-and-needs.png`)
 
           yield* Effect.promise(() => back.click())
-          yield* seeGone(page, `${edge} button:visible`)
+          // The edge itself: it holds two buttons until it goes, and a step waits on one element.
+          yield* seeGone(page, `${edge}[data-away]`)
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
       // Justified: one dev process and Chromium, and three scripted turns.

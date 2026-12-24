@@ -1,13 +1,14 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schedule, Schema } from 'effect'
-import { fill, liveTimeout, openLiveSession, platform, press, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
+import { closeStatus, fill, liveTimeout, openLiveSession, openStatus, platform, press, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
- * The subagent list under a running turn, in the real app at 1280 and 390 px (owner 2026-12-24: "it should just be closed
- * if i closed it and opened if i opened it"): three subagents work, all succeed, one is woken and succeeds again while the
- * turn goes on, then the turn ends and the page reloads. Only a press opens or folds the list, and its header appears once
- * and leaves once, with the turn.
+ * The thread's row of subagents above the composer, in the real app at 1280 and 390 px (owner 2026-12-24: one line instead
+ * of a stack, and "it should just be closed if i closed it and opened if i opened it"): the thread's line counts three at
+ * work, their row is in the list it opens; all succeed, one is woken and succeeds again while the turn goes on, then the
+ * turn ends and the page reloads. Only a press opens or folds the row; its header appears once and leaves once, with the
+ * turn, whose own list under its text then keeps a fold of its own.
  *
  * Screenshots under `plugins/delegation/artifacts/turn-subagents/` with `NOTRECODE_SCREENSHOTS=1`.
  */
@@ -19,11 +20,11 @@ const viewports: ReadonlyArray<Viewport> = [
 const names = ['Count apples', 'Count pears', 'Count plums']
 const Card = Schema.Struct({ rows: Schema.Array(Schema.Struct({ name: Schema.String, openThreadId: Schema.String })) })
 
-const list = '[data-slot-item="delegation.turn.live"] [data-turn-subagents-run]'
+const list = '[data-ui-item="delegation.subagents"] [data-turn-subagents]'
 const header = (label: string, open: boolean) => `${list} [data-part="summary"][aria-label="${label}"][aria-expanded="${String(open)}"]`
 
 /**
- * Writes each time the header of the running turn's list appears or leaves, from now on, on the page's root element. Each
+ * Writes each time the header of the thread's row appears or leaves, from now on, on the page's root element. Each
  * screen size has its own log: without a browser both draw in one document, where the first one's recorder still listens.
  */
 const recordHeader = (page: Page, log: string) =>
@@ -46,7 +47,7 @@ const recordHeader = (page: Page, log: string) =>
 
 const footer = (open: boolean) => `[data-slot-item="delegation.turn"] [data-part="summary"][aria-expanded="${String(open)}"]`
 
-describe("web: a running turn's subagent list", () => {
+describe("web: a thread's row of subagents", () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
       'only a press opens or folds it, over three subagents that succeed, one woken again, the end of the turn and a reload',
@@ -106,7 +107,8 @@ describe("web: a running turn's subagent list", () => {
             yield* press(page, '#message-draft', 'Enter')
             const running = '3 subagents · 3 running'
             const done = '3 subagents · 3 succeeded'
-            yield* seeVisible(page, header(running, false), 30_000)
+            yield* seeText(page, '[data-part="thread-line"] [data-band="delegation.subagents"]', '3 subagents running')
+            yield* openStatus(page, '', header(running, false))
             yield* press(page, header(running, false), 'Enter')
             yield* seeVisible(page, header(running, true))
             yield* paths.shoot(page, `turn-subagents/line-${viewport.name}-01-running.png`)
@@ -135,7 +137,11 @@ describe("web: a running turn's subagent list", () => {
               Effect.timeout('40 seconds'),
             )
             assert.strictEqual(log, 'appears leaves')
-            yield* seeVisible(page, footer(true), 30_000)
+            if (viewport.touch === true) yield* closeStatus(page)
+            // The turn's own list starts folded: what the person did to the thread's row stays there.
+            yield* seeVisible(page, footer(false), 30_000)
+            yield* press(page, footer(false), 'Enter')
+            yield* seeVisible(page, footer(true))
             for (const open of [true, false]) {
               yield* Effect.promise(() => page.reload())
               yield* seeVisible(page, footer(open), 30_000)
