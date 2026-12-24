@@ -16,6 +16,7 @@ describe('the agent-runtimes entry', () => {
       {
         auth: 'oidc',
         mcpGateway: true,
+        mcpGatewayTransport: 'http',
         shellHook: true,
         codexHookTrust: 'allHomes',
         globalInstructions: true,
@@ -35,6 +36,7 @@ describe('the agent-runtimes entry', () => {
       {
         auth: 'cli',
         mcpGateway: true,
+        mcpGatewayTransport: 'http',
         shellHook: true,
         codexHookTrust: 'allHomes',
         globalInstructions: true,
@@ -54,6 +56,7 @@ describe('the agent-runtimes entry', () => {
       {
         auth: 'oidc',
         mcpGateway: false,
+        mcpGatewayTransport: 'http',
         shellHook: true,
         codexHookTrust: 'allHomes',
         globalInstructions: true,
@@ -73,6 +76,7 @@ describe('the agent-runtimes entry', () => {
       {
         auth: 'oidc',
         mcpGateway: true,
+        mcpGatewayTransport: 'http',
         shellHook: true,
         codexHookTrust: 'allHomes',
         globalInstructions: false,
@@ -92,6 +96,7 @@ describe('the agent-runtimes entry', () => {
       {
         auth: 'oidc',
         mcpGateway: true,
+        mcpGatewayTransport: 'http',
         shellHook: true,
         codexHookTrust: 'allHomes',
         globalInstructions: true,
@@ -120,6 +125,12 @@ describe('the agent-runtimes entry', () => {
     assert.deepStrictEqual(decode({ claudeCompactWindowTrial: trial }).claudeCompactWindowTrial, { ...trial, windows: [200_000, 233_000] })
     assert.throws(() => decode({ claudeCompactWindowTrial: { ...trial, windows: [200_000, 50_000] } }), undefined, undefined, 'ignored under 100k')
     assert.throws(() => decode({ claudeCompactWindowTrial: { ...trial, windows: [] } }), undefined, undefined, 'nothing to give')
+  })
+
+  it('reaches the running server over http by default, and stdio turns that off', () => {
+    const decode = Schema.decodeUnknownSync(AgentRuntimesConfig)
+    assert.strictEqual(decode({}).mcpGatewayTransport, 'http')
+    assert.strictEqual(decode({ mcpGatewayTransport: 'stdio' }).mcpGatewayTransport, 'stdio')
   })
 
   /** A turn a restart cut off stays failed for a person's Retry unless the installation opts into one automatic resume. */

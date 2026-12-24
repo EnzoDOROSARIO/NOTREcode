@@ -874,7 +874,7 @@ describe('the MCP gateway a CLI turn is handed', () => {
     const served = '{"schema":1,"pid":7,"url":"http://0.0.0.0:7340","safe":false}'
     const reached = McpGatewayServers.reach(overHttp, { served, project: '/repo', threadId: 't1' })
 
-    it('is chosen at setup and kept off by default', () => {
+    it('is chosen at setup', () => {
       assert.strictEqual(overHttp.overHttp, true)
       assert.notProperty(gateway, 'overHttp')
     })

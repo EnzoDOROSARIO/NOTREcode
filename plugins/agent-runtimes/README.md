@@ -551,9 +551,10 @@ answers, is stopped, or hits `remoteTurnTimeoutMs`.
     `notre accounts guard-hook trust <account>` or Shell guard in the account's Settings, which call this plugin's
     `agent.codex.guardHook` seam; revoke removes only notrecode's own entries. Limits: a background Bash call frees its slot when it starts, slots are shared only while `notre serve`
     runs, and Codex runs a command when the hook process itself dies.
-12. **A Claude Code session can reach the gateway without a process of its own** (`mcpGatewayTransport: http`, off
-    by default). Each session otherwise keeps a `notre mcp serve` forwarder alive (about 60 MB; 40 sessions held 2.4 GB
-    on 2026-12-20). With `http`, `--mcp-config` names the serve's `/mcp` from `servers/served.json`, and a `/bin/sh`
+12. **A Claude Code session reaches the gateway without a process of its own** (`mcpGatewayTransport: http`, the
+    default since 2026-12-24; `stdio` turns it off). With `stdio` each session keeps a `notre mcp serve` forwarder alive:
+    seven warm sessions then take about 1,180 MB in all against about 810 MB, 53 MB more each (three runs per mode,
+    [the trial](../../research/blind-council-harness-2026-12-24.md#1-tools-through-the-running-server)). With `http`, `--mcp-config` names the serve's `/mcp` from `servers/served.json`, and a `/bin/sh`
     `headersHelper` sends the owner token and the forwarder's claim (scope, include, exclude, core) when Claude Code
     connects. A session kept its tools across a full serve stop and start (throwaway home, 2026-12-20). With no serve
     record the turn stays on stdio. Codex and OpenCode stay on stdio.
@@ -564,7 +565,8 @@ answers, is stopped, or hits `remoteTurnTimeoutMs`.
     ([forward-http.ts](../mcp/src/forward-http.ts)). While no server answers, a call waits up to 45 s for the next one
     and then says that it was never sent; a session that starts then gets the last server's tool list. A call whose
     server died while it ran is sent again only when its tool is marked read-only: any other answers that its result is
-    lost and that the agent should check first. A keeper that cannot listen leaves the server's own address in place.
+    lost and that the agent should check first. A waiting call its client cancelled, or whose client went away, is dropped
+    and never reaches the next server. A keeper that cannot listen leaves the server's own address in place.
     Sessions started by an older build keep the server's address until they end.
 
 ## Tests
