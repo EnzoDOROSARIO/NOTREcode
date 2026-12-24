@@ -92,6 +92,7 @@ const notComponents = new Map<string, string>(
     '@notrecode/web-plugin/settings-origin': 'a URL parameter',
     '@notrecode/web-plugin/settings-sections-part': "the seam the config plugin's Settings list is held through; the page draws it",
     '@notrecode/web-plugin/turn-list': 'the turns of a thread, as data',
+    '@notrecode/web-plugin/thread-guesses': 'what a press changes on a thread before the server answers, as data',
     '@notrecode/web-plugin/asked-operations': 'operations an island may ask for',
     '@notrecode/web-plugin/transient': 'a Schema annotation',
     '@notrecode/web-plugin/device-store': 'a value in localStorage',
