@@ -109,8 +109,27 @@ beforeAll(
 )
 
 /**
+ * The first server a worker starts loads every plugin: on a busy fleet host the first three tests took 9 to 10 s each and
+ * the first two ran out of their limit, against 0.3 s for the two after them (2026-12-24). It is paid here once, with the
+ * first page and the first WebSocket, under a limit of its own.
+ */
+beforeAll(
+  () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* dirs.writeJson(dirs.installationFile, aliceConfig)
+      yield* Effect.gen(function* () {
+        const running = Option.getOrThrow((yield* Runtime).server)
+        yield* get(`${running.url}/`)
+        yield* Effect.scoped(connect(running.wsUrl, { token }))
+      }).pipe(Effect.provide(serverLayer(dirs.home)))
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeSocket.layerWebSocketConstructor, FetchHttpClient.layer, platform)), Effect.runPromise),
+  60_000,
+)
+
+/**
  * Each test boots a real loopback server in a fresh home and drives it over HTTP and WebSocket: 0.2–0.9 s measured once
- * the shared boot is warm (server.system.test.ts pays that once), 1.2–2.5 s under load. 10 s is that budget with room.
+ * the first boot is paid, 1.2–2.5 s under load. 10 s is that budget with room.
  */
 const timeout = 10_000
 
