@@ -9,6 +9,12 @@ import { SessionInstructions } from './contributed-instructions.ts'
 
 const Page = 500
 const FirstNewestPage = 25
+/**
+ * How far back a marker is looked for before the whole thread is. A page that finds fewer markers than it asked for reads
+ * every message it may, and SQLite holds the whole server meanwhile (2026-12-24, a thread of 71,695 messages with 6
+ * session markers, the newest 1,141 back: 7.6 s for the page of 25, 0.05 s for 500 messages, 0.44 s for 4,000).
+ */
+const MarkerReaches = [500, 4_000]
 const participantIdOf = (agent: string) => `agent:${agent}`
 
 /**
@@ -254,7 +260,8 @@ export class ExternalThreadHistory {
 
   /**
    * The first thing `pick` finds in the thread's messages carrying an extension of `kind`, read newest first through that
-   * kind alone: the messages between are never loaded.
+   * kind alone: the messages between are never loaded. Looks among the newest messages first (`MarkerReaches`), then in
+   * the whole thread one marker at a time, so a rare marker does not make the page read on to the thread's start.
    */
   static readonly newestMarked = <A>(input: {
     readonly threadId: string
@@ -264,21 +271,27 @@ export class ExternalThreadHistory {
     Effect.gen(function* () {
       const kernel = yield* Kernel
       let cursor: number | undefined
-      // The newest marker usually answers: a small first page, growing, reads few on a thread that marks every turn.
-      let limit = FirstNewestPage
-      while (true) {
-        const page = yield* kernel.invoke(messagesList, {
-          thread: input.threadId,
-          order: 'desc',
-          limit,
-          extension: input.kind,
-          ...(cursor === undefined ? {} : { cursor }),
-        })
-        const found = input.pick(page.messages.toReversed())
-        if (found !== null || page.next === null) return found
-        cursor = page.next
-        limit = Math.min(Page, limit * 4)
+      for (const within of [...MarkerReaches, undefined]) {
+        let limit = within === undefined ? 1 : FirstNewestPage
+        while (true) {
+          const page = yield* kernel.invoke(messagesList, {
+            thread: input.threadId,
+            order: 'desc',
+            limit,
+            extension: input.kind,
+            ...(within === undefined ? {} : { within }),
+            ...(cursor === undefined ? {} : { cursor }),
+          })
+          const found = input.pick(page.messages.toReversed())
+          if (found !== null) return found
+          // The next reach starts below what this one read.
+          cursor = page.messages.at(-1)?.seq ?? cursor
+          if (page.next === null) break
+          limit = Math.min(Page, limit * 4)
+        }
       }
+
+      return null
     })
 
   /** The agent's latest stored session (`session`): from `read`, the thread's newest messages, else by its marker alone. */
