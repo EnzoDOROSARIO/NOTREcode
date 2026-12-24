@@ -1349,6 +1349,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
          * The workstream's ask rows in the Questions list (`plugins/agent-loop/README.md`):
          * its own ledger and stages, appended to `questions.board` instead of a second ask projection. With this
          * plugin off the list is the questions alone; a ledger this read cannot answer leaves those rows untouched.
+         * It asks for the asks and no changelog: that part is most of the board's answer and the list draws none of it.
          */
         whenLoaded(
           contribute(questionsBoard).finalize({
@@ -1358,7 +1359,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
                 if (input.direction === 'asked-me') return output
                 const kernel = yield* Kernel
                 const read = yield* kernel
-                  .invoke(workstreamBoard, input.threadId === undefined ? {} : { threadId: input.threadId })
+                  .invoke(workstreamBoard, { kind: 'ask', changelog: false, ...(input.threadId === undefined ? {} : { threadId: input.threadId }) })
                   .pipe(Effect.orElseSucceed(() => ({ rows: [], changelog: [], projects: [], counts: WorkstreamBoard.counts([]), since: 0 })))
                 const status = input.status ?? 'all'
                 const asks = askRowsOf(read.rows).filter(row => status === 'all' || row.status === status)

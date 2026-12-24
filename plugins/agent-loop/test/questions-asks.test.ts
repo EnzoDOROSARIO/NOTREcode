@@ -1,6 +1,7 @@
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { contribute } from '@notrecode/kernel/contribution'
 import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
@@ -9,6 +10,7 @@ import { temporaryDatabase } from '@notrecode/kernel-test/database'
 import { threadsPlugin } from '@notrecode/threads'
 import { threadsCreate } from '@notrecode/threads/contracts'
 import { workstreamPlugin } from '@notrecode/workstream'
+import { workstreamBoard } from '@notrecode/workstream/contracts'
 import { Effect, Fiber, FileSystem, Path, type Scope } from 'effect'
 import { questionOperations, questionsAsk, questionsAnswer, questionsBoard, questionsList, type QuestionsOptions } from '../src/question-contracts.ts'
 import { questionContributions } from '../src/questions.ts'
@@ -125,6 +127,33 @@ describe('questions.board: the asks the workstream contributes', () => {
         )
       }),
     ),
+  )
+
+  it.live('asks the board for the asks only: no items, and not the landed changelog that is most of its answer', () =>
+    Effect.gen(function* () {
+      const asked: Array<typeof workstreamBoard.input.Type> = []
+      const recorder = definePlugin({
+        id: 'board-recorder',
+        version: '0.0.0',
+        setup: Effect.succeed([
+          contribute(workstreamBoard).around({
+            name: 'record',
+            wrap: next => input =>
+              Effect.suspend(() => {
+                asked.push(input)
+                return next(input)
+              }),
+          }),
+        ]),
+      })
+      const kernel = yield* makeKernelWithBus([threadsPlugin, questionsUnderTest({}), workstreamPlugin({ roots: ['plans'] }), recorder])
+      yield* kernel.invoke(questionsBoard, {}).pipe(withInvocation(alice))
+      yield* kernel.invoke(questionsBoard, { threadId: 'thread-1' }).pipe(withInvocation(alice))
+      assert.deepStrictEqual(asked, [
+        { kind: 'ask', changelog: false },
+        { kind: 'ask', changelog: false, threadId: 'thread-1' },
+      ])
+    }).pipe(Effect.provide(database), Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
   it.live('without the workstream the list is the questions alone, with no id collision', () =>
