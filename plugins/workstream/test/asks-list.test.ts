@@ -1,10 +1,13 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { contribute } from '@notrecode/kernel/contribution'
 import { withInvocation, type Invocation } from '@notrecode/kernel/invocation'
 import { makeKernel } from '@notrecode/kernel/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
-import { Effect, Exit, FileSystem, Path } from 'effect'
-import { workstreamAsksDecide, workstreamAsksList } from '../src/contracts.ts'
+import { Effect, Exit, FileSystem, Path, Schema } from 'effect'
+import { workstreamAsksDecide, workstreamAsksList, workstreamLink } from '../src/contracts.ts'
 import { workstreamPlugin } from '../src/plugin.ts'
 
 /**
@@ -74,6 +77,92 @@ describe('workstream.asks.list', () => {
         const capped = yield* kernel.invoke(workstreamAsksList, { root: scratch.root, limit: 1 })
         assert.deepStrictEqual(ids(capped.rows), ['aaaa0001'])
       }).pipe(Effect.provide(SqlitePlatform.node({ filename: scratch.database })))
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+})
+
+const inThread = Schema.Struct({ thread: Schema.String })
+const branchOnly = Schema.Struct({ branch: Schema.NullOr(Schema.String) })
+const landingQueue = defineOperation({
+  id: 'landing.queue',
+  kind: 'query',
+  description: 'The fleet queue with one line.',
+  input: Schema.Struct({}),
+  output: Schema.Array(Schema.Struct({ bookmark: Schema.String, position: Schema.Int, status: Schema.String })),
+})
+const branchRead = defineOperation({
+  id: 'workspaces.forgeInspection',
+  kind: 'query',
+  description: 'The bookmark of a workspace.',
+  input: inThread,
+  output: branchOnly,
+})
+const changesRead = defineOperation({
+  id: 'workspaces.changes',
+  kind: 'query',
+  description: 'The bookmark of a workspace, with its diff.',
+  input: inThread,
+  output: branchOnly,
+})
+
+describe('the cost of a built ask in the landing queue', () => {
+  it.effect('gives the ask its place without diffing its workspace or reading a work file twice', () =>
+    Effect.gen(function* () {
+      const scratch = yield* scratchRepository
+      const fs = yield* FileSystem.FileSystem
+      yield* fs.writeFileString(
+        scratch.file,
+        ['---', 'work: workstream', 'id: ws102030', '---', '# Asks', '', '- [ ] Fold the diff ^aaaa0001 state:built seen:#1 owner:agent', ''].join('\n'),
+      )
+      const read: Array<string> = []
+      const diffed: Array<string> = []
+      const counting = FileSystem.FileSystem.of({
+        ...fs,
+        readFileString: (file, encoding) =>
+          Effect.suspend(() => {
+            read.push(file)
+            return fs.readFileString(file, encoding)
+          }),
+      })
+      const fleet = definePlugin({
+        id: 'fleet-stand-in',
+        version: '1.0.0',
+        operations: [landingQueue, branchRead, changesRead],
+        setup: Effect.succeed([
+          contribute(landingQueue).impl({
+            name: 'base',
+            strength: 'default',
+            run: () => Effect.succeed([{ bookmark: 'l-fold', position: 3, status: 'waiting' }]),
+          }),
+          contribute(branchRead).impl({ name: 'base', strength: 'default', run: () => Effect.succeed({ branch: 'l-fold' }) }),
+          contribute(changesRead).impl({
+            name: 'base',
+            strength: 'default',
+            run: input =>
+              Effect.sync(() => {
+                diffed.push(input.thread)
+                return { branch: 'l-fold' }
+              }),
+          }),
+        ]),
+      })
+      yield* Effect.gen(function* () {
+        const kernel = yield* makeKernel([fleet, workstreamPlugin()])
+        yield* kernel.invoke(workstreamLink, { threadId: 't1', root: scratch.root, nodes: ['aaaa0001'] })
+        read.length = 0
+        const listed = yield* kernel.invoke(workstreamAsksList, { root: scratch.root })
+
+        assert.deepStrictEqual(
+          listed.rows.map(row => row.queue),
+          [{ position: 3, status: 'waiting' }],
+        )
+        assert.deepStrictEqual(diffed, [], 'the branch is read without the diff')
+        assert.deepStrictEqual(
+          read.filter(file => file.endsWith('asks.md')),
+          [scratch.file],
+          'the work file is read once',
+        )
+      }).pipe(Effect.provide(SqlitePlatform.node({ filename: scratch.database })), Effect.provideService(FileSystem.FileSystem, counting))
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 })

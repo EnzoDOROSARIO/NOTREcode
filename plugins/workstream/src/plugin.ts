@@ -385,7 +385,7 @@ const ProjectList = Schema.Struct({ projects: Schema.Array(Schema.Struct({ path:
 const QueueList = Schema.Array(Schema.Struct({ thread: Schema.String, target: Schema.String, status: Schema.String }))
 /** One line of the fleet's `land-queue.txt` with its place: what `landing.queue` answers when the fleet view is set. */
 const FleetQueue = Schema.Array(Schema.Struct({ bookmark: Schema.String, position: Schema.Int, status: Schema.String }))
-/** A thread workspace's current bookmark, from `workspaces.changes`: how a fleet queue line finds its board row. */
+/** A thread workspace's current bookmark, from `workspaces.forgeInspection` (`workspaces.changes` also diffs it): how a fleet queue line finds its board row. */
 const WorkspaceBranch = Schema.Struct({ branch: Schema.NullOr(Schema.String) })
 
 const decodeThreadPage = Schema.decodeUnknownOption(ThreadPage)
@@ -1080,16 +1080,8 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
           }
         })
 
-      /** One project's rows: its working copy's work files and one `jj log`; a failure names the project instead of failing the board. */
-      const boardOf = (input: {
-        readonly root: string
-        readonly jj: boolean
-        readonly threads: ReadonlyMap<string, ReadonlyArray<{ readonly id: string; readonly title: string; readonly at?: number }>>
-        readonly queue: ReadonlyMap<string, { readonly position: number; readonly status: string }>
-        readonly now: number
-        readonly since: number
-        readonly changelog: boolean
-      }) =>
+      /** What one project's rows are made of: its working copy's work files and its revisions; a failure names the project instead of failing the board. */
+      const boardSourceOf = (input: { readonly root: string; readonly jj: boolean; readonly since: number; readonly changelog: boolean }) =>
         Effect.gen(function* () {
           const sources = yield* askSources(input.root)
           const files = workFiles(sources)
@@ -1105,22 +1097,18 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
           const written = input.jj ? yield* writtenTimes({ root: input.root, sources, files, captured: { path: captured, at: capturedAt } }) : undefined
 
           return {
+            root: input.root,
             // The plans' rows stand when the captured asks cannot be read; the error says which line hides them.
             error: sources.filter(source => source.path === captured).map(source => WorkstreamMarkdown.unreadable(source))[0] ?? null,
-            ...WorkstreamBoard.compute({
-              project: input.root,
-              files,
-              revisions,
-              threads: input.threads,
-              queue: input.queue,
-              now: input.now,
-              since: input.since,
-              written,
-            }),
+            files,
+            revisions,
+            written,
           }
         }).pipe(
           Effect.provideContext(services),
-          Effect.catchTag('WorkstreamFailure', failure => Effect.succeed({ error: failure.message, rows: [], changelog: [] })),
+          Effect.catchTag('WorkstreamFailure', failure =>
+            Effect.succeed({ root: input.root, error: failure.message, files: [], revisions: [], written: undefined }),
+          ),
         )
 
       /** The board's one read: every project's rows, narrowed by the input's filters, plus the groups and counts a channel prints. */
@@ -1181,13 +1169,23 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
             if (!queue.has(entry.thread)) queue.set(entry.thread, { position, status: entry.status })
           }
           const path = yield* Path.Path
-          let boards = yield* Effect.forEach(
-            unique,
-            each => boardOf({ root: each.root, jj: each.jj, threads: threadsIn(each.root), queue, now, since, changelog }),
-            {
-              concurrency: 4,
-            },
-          )
+          const sources = yield* Effect.forEach(unique, each => boardSourceOf({ root: each.root, jj: each.jj, since, changelog }), { concurrency: 4 })
+          /** Every project's rows from what was read once, with the queue places known so far. */
+          const projected = () =>
+            sources.map(source => ({
+              error: source.error,
+              ...WorkstreamBoard.compute({
+                project: source.root,
+                files: source.files,
+                revisions: source.revisions,
+                threads: threadsIn(source.root),
+                queue,
+                now,
+                since,
+                written: source.written,
+              }),
+            }))
+          let boards = projected()
           // The fleet's landing queue fills the same field when it is visible: a built row whose thread workspace carries
           // the queued bookmark gets that line's place. It reads only the rows already built, so a project with none
           // costs one encode and no jj call; `integrations.list` wins when both name a thread, since that queue lands it.
@@ -1199,7 +1197,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
             const branches = yield* Effect.forEach(
               threads,
               thread =>
-                Effect.map(readOptional('workspaces.changes', { thread }), found =>
+                Effect.map(readOptional('workspaces.forgeInspection', { thread }), found =>
                   Option.match(Option.flatMap(found, decodeWorkspaceBranch), {
                     onNone: () => ({ thread, branch: null }),
                     onSome: read => ({ thread, branch: read.branch }),
@@ -1215,14 +1213,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
               added = true
             }
             // Rewritten only when a row gained a place: the projection is pure, so this is the same board plus the queue.
-            if (added)
-              boards = yield* Effect.forEach(
-                unique,
-                each => boardOf({ root: each.root, jj: each.jj, threads: threadsIn(each.root), queue, now, since, changelog }),
-                {
-                  concurrency: 4,
-                },
-              )
+            if (added) boards = projected()
           }
           const rows = boards
             .flatMap(board => board.rows)
@@ -1351,7 +1342,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
           strength: 'default',
           run: input => {
             const roots = input.root === undefined ? undefined : [input.root]
-            return Effect.map(readBoard({ ...input, roots, kind: 'ask' }), board => ({ ...board, changelog: [] }))
+            return Effect.map(readBoard({ ...input, roots, kind: 'ask', changelog: false }), board => ({ ...board, changelog: [] }))
           },
         }),
         /**
