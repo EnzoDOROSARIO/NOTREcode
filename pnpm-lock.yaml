@@ -1322,9 +1322,9 @@ importers:
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../packages/runtime-contracts
-      '@notrecode/storage-sqlite':
+      '@notrecode/storage':
         specifier: workspace:*
-        version: link:../plugins/storage-sqlite
+        version: link:../packages/storage
       '@notrecode/threads':
         specifier: workspace:*
         version: link:../plugins/threads
@@ -1346,7 +1346,7 @@ importers:
     devDependencies:
       '@notrecode/events-bus':
         specifier: workspace:*
-        version: link:../plugins/events-bus
+        version: link:../packages/events-bus
       '@notrecode/prompt-stash':
         specifier: workspace:*
         version: link:../plugins/prompt-stash
@@ -1505,7 +1505,7 @@ importers:
         version: link:../../plugins/artifacts
       '@notrecode/events-bus':
         specifier: workspace:*
-        version: link:../../plugins/events-bus
+        version: link:../events-bus
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../kernel
@@ -1546,9 +1546,6 @@ importers:
       '@notrecode/storage':
         specifier: workspace:*
         version: link:../../storage
-      '@notrecode/storage-sqlite':
-        specifier: workspace:*
-        version: link:../../../plugins/storage-sqlite
 
   packages/design:
     dependencies:
@@ -1565,6 +1562,22 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.2.1
+
+  packages/events-bus:
+    dependencies:
+      '@notrecode/kernel':
+        specifier: workspace:*
+        version: link:../kernel
+      '@notrecode/storage':
+        specifier: workspace:*
+        version: link:../storage
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.1
+    devDependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)(redis@6.3.1(@opentelemetry/api@1.9.1))
 
   packages/fanout:
     dependencies:
@@ -1617,13 +1630,13 @@ importers:
         version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
       '@notrecode/events-bus':
         specifier: workspace:*
-        version: link:../../../plugins/events-bus
+        version: link:../../events-bus
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:..
-      '@notrecode/storage-sqlite':
+      '@notrecode/storage':
         specifier: workspace:*
-        version: link:../../../plugins/storage-sqlite
+        version: link:../../storage
       effect:
         specifier: 'catalog:'
         version: 4.2.1
@@ -1772,7 +1785,7 @@ importers:
         version: link:../../plugins/docklayout
       '@notrecode/events-bus':
         specifier: workspace:*
-        version: link:../../plugins/events-bus
+        version: link:../events-bus
       '@notrecode/federation':
         specifier: workspace:*
         version: link:../../plugins/federation
@@ -1812,9 +1825,6 @@ importers:
       '@notrecode/storage':
         specifier: workspace:*
         version: link:../storage
-      '@notrecode/storage-sqlite':
-        specifier: workspace:*
-        version: link:../../plugins/storage-sqlite
       '@notrecode/tools-core':
         specifier: workspace:*
         version: link:../../plugins/tools-core
@@ -1953,7 +1963,13 @@ importers:
 
   packages/storage:
     dependencies:
+      '@cloudflare/workers-types':
+        specifier: 'catalog:'
+        version: 5.20261217.1
       '@effect/sql-sqlite-bun':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)
+      '@effect/sql-sqlite-do':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)
       '@effect/sql-sqlite-node':
@@ -1974,12 +1990,12 @@ importers:
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@notrecode/kernel':
+        specifier: workspace:*
+        version: link:../../kernel
       '@notrecode/storage':
         specifier: workspace:*
         version: link:..
-      '@notrecode/storage-sqlite':
-        specifier: workspace:*
-        version: link:../../../plugins/storage-sqlite
       effect:
         specifier: 'catalog:'
         version: 4.2.1
@@ -2182,10 +2198,10 @@ importers:
         version: link:../../packages/cli-testing
       '@notrecode/events-bus':
         specifier: workspace:*
-        version: link:../events-bus
-      '@notrecode/storage-sqlite':
+        version: link:../../packages/events-bus
+      '@notrecode/storage':
         specifier: workspace:*
-        version: link:../storage-sqlite
+        version: link:../../packages/storage
 
   plugins/activity:
     dependencies:
@@ -2266,7 +2282,7 @@ importers:
         version: link:../../budgets
       '@notrecode/events-bus':
         specifier: workspace:*
-        version: link:../../events-bus
+        version: link:../../../packages/events-bus
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../../packages/kernel
@@ -2282,9 +2298,9 @@ importers:
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../../packages/runtime-contracts
-      '@notrecode/storage-sqlite':
+      '@notrecode/storage':
         specifier: workspace:*
-        version: link:../../storage-sqlite
+        version: link:../../../packages/storage
       effect:
         specifier: 'catalog:'
         version: 4.2.1
@@ -2366,7 +2382,7 @@ importers:
         version: link:../drafts
       '@notrecode/events-bus':
         specifier: workspace:*
-        version: link:../events-bus
+        version: link:../../packages/events-bus
       '@notrecode/host':
         specifier: workspace:*
         version: link:../../packages/host
@@ -2436,7 +2452,7 @@ importers:
         version: link:../../config
       '@notrecode/events-bus':
         specifier: workspace:*
-        version: link:../../events-bus
+        version: link:../../../packages/events-bus
       '@notrecode/goals':
         specifier: workspace:*
         version: link:../../goals
@@ -2461,9 +2477,9 @@ importers:
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../../packages/runtime-contracts
-      '@notrecode/storage-sqlite':
+      '@notrecode/storage':
         specifier: workspace:*
-        version: link:../../storage-sqlite
+        version: link:../../../packages/storage
       '@notrecode/threads':
         specifier: workspace:*
         version: link:../../threads
@@ -2615,9 +2631,6 @@ importers:
       '@notrecode/storage':
         specifier: workspace:*
         version: link:../../packages/storage
-      '@notrecode/storage-sqlite':
-        specifier: workspace:*
-        version: link:../storage-sqlite
       '@notrecode/web-plugin':
         specifier: workspace:*
         version: link:../../packages/web-plugin
@@ -2736,7 +2749,7 @@ importers:
         version: link:../../packages/cli-plugin
       '@notrecode/events-bus':
         specifier: workspace:*
-        version: link:../events-bus
+        version: link:../../packages/events-bus
       '@notrecode/health':
         specifier: workspace:*
         version: link:../health
@@ -2784,7 +2797,7 @@ importers:
         version: link:..
       '@notrecode/events-bus':
         specifier: workspace:*
-        version: link:../../events-bus
+        version: link:../../../packages/events-bus
       '@notrecode/fleet':
         specifier: workspace:*
         version: link:../../fleet
@@ -2815,9 +2828,9 @@ importers:
       '@notrecode/skills':
         specifier: workspace:*
         version: link:../../skills
-      '@notrecode/storage-sqlite':
+      '@notrecode/storage':
         specifier: workspace:*
-        version: link:../../storage-sqlite
+        version: link:../../../packages/storage
       '@notrecode/threads':
         specifier: workspace:*
         version: link:../../threads
@@ -2990,9 +3003,6 @@ importers:
       '@notrecode/storage':
         specifier: workspace:*
         version: link:../../packages/storage
-      '@notrecode/storage-sqlite':
-        specifier: workspace:*
-        version: link:../storage-sqlite
       '@notrecode/threads':
         specifier: workspace:*
         version: link:../threads
@@ -3059,7 +3069,7 @@ importers:
         version: link:../../drop
       '@notrecode/events-bus':
         specifier: workspace:*
-        version: link:../../events-bus
+        version: link:../../../packages/events-bus
       '@notrecode/inbox':
         specifier: workspace:*
         version: link:../../inbox
@@ -3087,9 +3097,6 @@ importers:
       '@notrecode/storage':
         specifier: workspace:*
         version: link:../../../packages/storage
-      '@notrecode/storage-sqlite':
-        specifier: workspace:*
-        version: link:../../storage-sqlite
       '@notrecode/threads':
         specifier: workspace:*
         version: link:../../threads
@@ -3116,7 +3123,7 @@ importers:
         version: link:../../packages/design
       '@notrecode/events-bus':
         specifier: workspace:*
-        version: link:../events-bus
+        version: link:../../packages/events-bus
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
@@ -3261,16 +3268,16 @@ importers:
         version: link:../../../packages/conformance
       '@notrecode/events-bus':
         specifier: workspace:*
-        version: link:../../events-bus
+        version: link:../../../packages/events-bus
       '@notrecode/kernel-test':
         specifier: workspace:*
         version: link:../../../packages/kernel/test
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../../packages/runtime-contracts
-      '@notrecode/storage-sqlite':
+      '@notrecode/storage':
         specifier: workspace:*
-        version: link:../../storage-sqlite
+        version: link:../../../packages/storage
       '@notrecode/ui-scenes':
         specifier: workspace:*
         version: link:../../../packages/ui-scenes
@@ -3326,9 +3333,6 @@ importers:
       '@notrecode/storage':
         specifier: workspace:*
         version: link:../../packages/storage
-      '@notrecode/storage-sqlite':
-        specifier: workspace:*
-        version: link:../storage-sqlite
       '@notrecode/tools-core':
         specifier: workspace:*
         version: link:../tools-core
@@ -3435,9 +3439,9 @@ importers:
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../../packages/runtime-contracts
-      '@notrecode/storage-sqlite':
+      '@notrecode/storage':
         specifier: workspace:*
-        version: link:../../storage-sqlite
+        version: link:../../../packages/storage
       '@notrecode/tools-core':
         specifier: workspace:*
         version: link:../../tools-core
@@ -3474,9 +3478,9 @@ importers:
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
-      '@notrecode/storage-sqlite':
+      '@notrecode/storage':
         specifier: workspace:*
-        version: link:../storage-sqlite
+        version: link:../../packages/storage
       '@notrecode/transport':
         specifier: workspace:*
         version: link:../../packages/transport
@@ -3510,9 +3514,9 @@ importers:
       '@notrecode/runtime':
         specifier: workspace:*
         version: link:../../../packages/runtime
-      '@notrecode/storage-sqlite':
+      '@notrecode/storage':
         specifier: workspace:*
-        version: link:../../storage-sqlite
+        version: link:../../../packages/storage
       '@notrecode/threads':
         specifier: workspace:*
         version: link:../../threads
@@ -3775,9 +3779,6 @@ importers:
       '@notrecode/storage':
         specifier: workspace:*
         version: link:../../packages/storage
-      '@notrecode/storage-sqlite':
-        specifier: workspace:*
-        version: link:../storage-sqlite
       '@notrecode/threads':
         specifier: workspace:*
         version: link:../threads
@@ -3830,9 +3831,9 @@ importers:
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../../packages/runtime-contracts
-      '@notrecode/storage-sqlite':
+      '@notrecode/storage':
         specifier: workspace:*
-        version: link:../../storage-sqlite
+        version: link:../../../packages/storage
       '@notrecode/triggers':
         specifier: workspace:*
         version: link:../../triggers
@@ -3918,9 +3919,9 @@ importers:
       '@notrecode/pairing':
         specifier: workspace:*
         version: link:../pairing
-      '@notrecode/storage-sqlite':
+      '@notrecode/storage':
         specifier: workspace:*
-        version: link:../storage-sqlite
+        version: link:../../packages/storage
     optionalDependencies:
       '@number0/iroh-darwin-arm64':
         specifier: 1.2.0
@@ -3973,7 +3974,7 @@ importers:
         version: link:../../packages/cli-testing
       '@notrecode/events-bus':
         specifier: workspace:*
-        version: link:../events-bus
+        version: link:../../packages/events-bus
       '@notrecode/members':
         specifier: workspace:*
         version: link:../members
@@ -3983,9 +3984,9 @@ importers:
       '@notrecode/portals':
         specifier: workspace:*
         version: link:../portals
-      '@notrecode/storage-sqlite':
+      '@notrecode/storage':
         specifier: workspace:*
-        version: link:../storage-sqlite
+        version: link:../../packages/storage
       '@notrecode/threads':
         specifier: workspace:*
         version: link:../threads
@@ -4036,7 +4037,7 @@ importers:
         version: link:../../../packages/cli-testing
       '@notrecode/events-bus':
         specifier: workspace:*
-        version: link:../../events-bus
+        version: link:../../../packages/events-bus
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../../packages/kernel
@@ -4286,7 +4287,7 @@ importers:
         version: link:../../packages/cli-testing
       '@notrecode/events-bus':
         specifier: workspace:*
-        version: link:../events-bus
+        version: link:../../packages/events-bus
       '@notrecode/kernel-test':
         specifier: workspace:*
         version: link:../../packages/kernel/test
@@ -4626,9 +4627,9 @@ importers:
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../../packages/runtime-contracts
-      '@notrecode/storage-sqlite':
+      '@notrecode/storage':
         specifier: workspace:*
-        version: link:../../storage-sqlite
+        version: link:../../../packages/storage
       '@notrecode/threads':
         specifier: workspace:*
         version: link:../../threads
@@ -4763,9 +4764,6 @@ importers:
       '@notrecode/kernel-test':
         specifier: workspace:*
         version: link:../../packages/kernel/test
-      '@notrecode/storage-sqlite':
-        specifier: workspace:*
-        version: link:../storage-sqlite
       '@notrecode/ui-scenes':
         specifier: workspace:*
         version: link:../../packages/ui-scenes
@@ -4827,9 +4825,9 @@ importers:
       '@notrecode/runs':
         specifier: workspace:*
         version: link:../runs
-      '@notrecode/storage-sqlite':
+      '@notrecode/storage':
         specifier: workspace:*
-        version: link:../storage-sqlite
+        version: link:../../packages/storage
       '@notrecode/tools-core':
         specifier: workspace:*
         version: link:../tools-core
@@ -4867,9 +4865,9 @@ importers:
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
-      '@notrecode/storage-sqlite':
+      '@notrecode/storage':
         specifier: workspace:*
-        version: link:../storage-sqlite
+        version: link:../../packages/storage
 
   plugins/compute-microvm:
     dependencies:
@@ -4901,9 +4899,9 @@ importers:
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
-      '@notrecode/storage-sqlite':
+      '@notrecode/storage':
         specifier: workspace:*
-        version: link:../storage-sqlite
+        version: link:../../packages/storage
 
   plugins/compute-ssh:
     dependencies:
@@ -4950,9 +4948,9 @@ importers:
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../../packages/runtime-contracts
-      '@notrecode/storage-sqlite':
+      '@notrecode/storage':
         specifier: workspace:*
-        version: link:../../storage-sqlite
+        version: link:../../../packages/storage
       '@notrecode/tools-core':
         specifier: workspace:*
         version: link:../../tools-core
@@ -5206,7 +5204,7 @@ importers:
         version: link:..
       '@notrecode/events-bus':
         specifier: workspace:*
-        version: link:../../events-bus
+        version: link:../../../packages/events-bus
       '@notrecode/instructions':
         specifier: workspace:*
         version: link:../../instructions
@@ -5228,9 +5226,9 @@ importers:
       '@notrecode/runtime':
         specifier: workspace:*
         version: link:../../../packages/runtime
-      '@notrecode/storage-sqlite':
+      '@notrecode/storage':
         specifier: workspace:*
-        version: link:../../storage-sqlite
+        version: link:../../../packages/storage
       '@notrecode/threads':
         specifier: workspace:*
         version: link:../../threads
@@ -5338,9 +5336,6 @@ importers:
       '@notrecode/kernel-test':
         specifier: workspace:*
         version: link:../../packages/kernel/test
-      '@notrecode/storage-sqlite':
-        specifier: workspace:*
-        version: link:../storage-sqlite
       '@notrecode/ui-scenes':
         specifier: workspace:*
         version: link:../../packages/ui-scenes
@@ -5447,7 +5442,7 @@ importers:
         version: link:../../packages/design
       '@notrecode/events-bus':
         specifier: workspace:*
-        version: link:../events-bus
+        version: link:../../packages/events-bus
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
@@ -5457,9 +5452,6 @@ importers:
       '@notrecode/storage':
         specifier: workspace:*
         version: link:../../packages/storage
-      '@notrecode/storage-sqlite':
-        specifier: workspace:*
-        version: link:../storage-sqlite
       '@notrecode/transport':
         specifier: workspace:*
         version: link:../../packages/transport
@@ -5508,7 +5500,7 @@ importers:
         version: link:../../packages/design
       '@notrecode/events-bus':
         specifier: workspace:*
-        version: link:../events-bus
+        version: link:../../packages/events-bus
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
@@ -5542,7 +5534,7 @@ importers:
         version: link:..
       '@notrecode/events-bus':
         specifier: workspace:*
-        version: link:../../events-bus
+        version: link:../../../packages/events-bus
       '@notrecode/inbox':
         specifier: workspace:*
         version: link:../../inbox
@@ -5561,9 +5553,9 @@ importers:
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../../packages/runtime-contracts
-      '@notrecode/storage-sqlite':
+      '@notrecode/storage':
         specifier: workspace:*
-        version: link:../../storage-sqlite
+        version: link:../../../packages/storage
       '@notrecode/threads':
         specifier: workspace:*
         version: link:../../threads
@@ -5639,9 +5631,9 @@ importers:
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../../packages/runtime-contracts
-      '@notrecode/storage-sqlite':
+      '@notrecode/storage':
         specifier: workspace:*
-        version: link:../../storage-sqlite
+        version: link:../../../packages/storage
       effect:
         specifier: 'catalog:'
         version: 4.2.1
@@ -5725,25 +5717,6 @@ importers:
         specifier: 'catalog:'
         version: 21.0.4
 
-  plugins/events-bus:
-    dependencies:
-      '@notrecode/kernel':
-        specifier: workspace:*
-        version: link:../../packages/kernel
-      '@notrecode/storage':
-        specifier: workspace:*
-        version: link:../../packages/storage
-      '@notrecode/storage-sqlite':
-        specifier: workspace:*
-        version: link:../storage-sqlite
-      effect:
-        specifier: 'catalog:'
-        version: 4.2.1
-    devDependencies:
-      '@effect/platform-node':
-        specifier: 'catalog:'
-        version: 4.2.1(effect@4.2.1)(redis@6.3.1(@opentelemetry/api@1.9.1))
-
   plugins/external-hooks:
     dependencies:
       '@notrecode/agent-loop':
@@ -5761,9 +5734,6 @@ importers:
       '@notrecode/storage':
         specifier: workspace:*
         version: link:../../packages/storage
-      '@notrecode/storage-sqlite':
-        specifier: workspace:*
-        version: link:../storage-sqlite
       effect:
         specifier: 'catalog:'
         version: 4.2.1
@@ -5788,7 +5758,7 @@ importers:
         version: link:../../packages/cli-plugin
       '@notrecode/events-bus':
         specifier: workspace:*
-        version: link:../events-bus
+        version: link:../../packages/events-bus
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
@@ -5801,9 +5771,6 @@ importers:
       '@notrecode/storage':
         specifier: workspace:*
         version: link:../../packages/storage
-      '@notrecode/storage-sqlite':
-        specifier: workspace:*
-        version: link:../storage-sqlite
       '@notrecode/threads':
         specifier: workspace:*
         version: link:../threads
@@ -5846,9 +5813,9 @@ importers:
       '@notrecode/federation-discovery':
         specifier: workspace:*
         version: link:..
-      '@notrecode/storage-sqlite':
+      '@notrecode/storage':
         specifier: workspace:*
-        version: link:../../storage-sqlite
+        version: link:../../../packages/storage
       effect:
         specifier: 'catalog:'
         version: 4.2.1
@@ -5885,9 +5852,9 @@ importers:
       '@notrecode/runtime':
         specifier: workspace:*
         version: link:../../../packages/runtime
-      '@notrecode/storage-sqlite':
+      '@notrecode/storage':
         specifier: workspace:*
-        version: link:../../storage-sqlite
+        version: link:../../../packages/storage
       '@notrecode/tools-core':
         specifier: workspace:*
         version: link:../../tools-core
@@ -5991,9 +5958,9 @@ importers:
       '@notrecode/secret-sharing':
         specifier: workspace:*
         version: link:../../secret-sharing
-      '@notrecode/storage-sqlite':
+      '@notrecode/storage':
         specifier: workspace:*
-        version: link:../../storage-sqlite
+        version: link:../../../packages/storage
       '@notrecode/triggers':
         specifier: workspace:*
         version: link:../../triggers
@@ -6335,9 +6302,9 @@ importers:
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../../packages/runtime-contracts
-      '@notrecode/storage-sqlite':
+      '@notrecode/storage':
         specifier: workspace:*
-        version: link:../../storage-sqlite
+        version: link:../../../packages/storage
       '@notrecode/tracing':
         specifier: workspace:*
         version: link:../../tracing
@@ -6513,7 +6480,7 @@ importers:
         version: link:../../packages/design
       '@notrecode/events-bus':
         specifier: workspace:*
-        version: link:../events-bus
+        version: link:../../packages/events-bus
       '@notrecode/health':
         specifier: workspace:*
         version: link:../health
@@ -6655,7 +6622,7 @@ importers:
         version: link:../../packages/design
       '@notrecode/events-bus':
         specifier: workspace:*
-        version: link:../events-bus
+        version: link:../../packages/events-bus
       '@notrecode/host':
         specifier: workspace:*
         version: link:../../packages/host
@@ -6697,7 +6664,7 @@ importers:
         version: 4.2.1(effect@4.2.1)(redis@6.3.1(@opentelemetry/api@1.9.1))
       '@notrecode/events-bus':
         specifier: workspace:*
-        version: link:../../events-bus
+        version: link:../../../packages/events-bus
       '@notrecode/inbox':
         specifier: workspace:*
         version: link:../../inbox
@@ -6728,9 +6695,9 @@ importers:
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../../packages/runtime-contracts
-      '@notrecode/storage-sqlite':
+      '@notrecode/storage':
         specifier: workspace:*
-        version: link:../../storage-sqlite
+        version: link:../../../packages/storage
       '@notrecode/threads':
         specifier: workspace:*
         version: link:../../threads
@@ -6803,7 +6770,7 @@ importers:
         version: link:../../packages/cli-testing
       '@notrecode/events-bus':
         specifier: workspace:*
-        version: link:../events-bus
+        version: link:../../packages/events-bus
       '@notrecode/kernel-test':
         specifier: workspace:*
         version: link:../../packages/kernel/test
@@ -6876,9 +6843,9 @@ importers:
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../../packages/runtime-contracts
-      '@notrecode/storage-sqlite':
+      '@notrecode/storage':
         specifier: workspace:*
-        version: link:../../storage-sqlite
+        version: link:../../../packages/storage
       effect:
         specifier: 'catalog:'
         version: 4.2.1
@@ -7031,9 +6998,9 @@ importers:
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../../packages/runtime-contracts
-      '@notrecode/storage-sqlite':
+      '@notrecode/storage':
         specifier: workspace:*
-        version: link:../../storage-sqlite
+        version: link:../../../packages/storage
       '@notrecode/tools-core':
         specifier: workspace:*
         version: link:../../tools-core
@@ -7066,7 +7033,7 @@ importers:
         version: link:../../packages/design
       '@notrecode/events-bus':
         specifier: workspace:*
-        version: link:../events-bus
+        version: link:../../packages/events-bus
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
@@ -7111,7 +7078,7 @@ importers:
         version: link:../../comments
       '@notrecode/events-bus':
         specifier: workspace:*
-        version: link:../../events-bus
+        version: link:../../../packages/events-bus
       '@notrecode/federation':
         specifier: workspace:*
         version: link:../../federation
@@ -7321,7 +7288,7 @@ importers:
         version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
       '@notrecode/events-bus':
         specifier: workspace:*
-        version: link:../../events-bus
+        version: link:../../../packages/events-bus
       '@notrecode/host':
         specifier: workspace:*
         version: link:../../../packages/host
@@ -7343,9 +7310,9 @@ importers:
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../../packages/runtime-contracts
-      '@notrecode/storage-sqlite':
+      '@notrecode/storage':
         specifier: workspace:*
-        version: link:../../storage-sqlite
+        version: link:../../../packages/storage
       '@notrecode/threads':
         specifier: workspace:*
         version: link:../../threads
@@ -7479,7 +7446,7 @@ importers:
         version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
       '@notrecode/events-bus':
         specifier: workspace:*
-        version: link:../../events-bus
+        version: link:../../../packages/events-bus
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../../packages/kernel
@@ -7587,7 +7554,7 @@ importers:
         version: link:../../agent-loop
       '@notrecode/events-bus':
         specifier: workspace:*
-        version: link:../../events-bus
+        version: link:../../../packages/events-bus
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../../packages/kernel
@@ -7606,9 +7573,9 @@ importers:
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../../packages/runtime-contracts
-      '@notrecode/storage-sqlite':
+      '@notrecode/storage':
         specifier: workspace:*
-        version: link:../../storage-sqlite
+        version: link:../../../packages/storage
       '@notrecode/threads':
         specifier: workspace:*
         version: link:../../threads
@@ -7647,7 +7614,7 @@ importers:
         version: link:../../../packages/cli-plugin
       '@notrecode/events-bus':
         specifier: workspace:*
-        version: link:../../events-bus
+        version: link:../../../packages/events-bus
       '@notrecode/federation':
         specifier: workspace:*
         version: link:../../federation
@@ -7657,9 +7624,9 @@ importers:
       '@notrecode/relay':
         specifier: workspace:*
         version: link:../../relay
-      '@notrecode/storage-sqlite':
+      '@notrecode/storage':
         specifier: workspace:*
-        version: link:../../storage-sqlite
+        version: link:../../../packages/storage
       '@notrecode/threads':
         specifier: workspace:*
         version: link:../../threads
@@ -7724,9 +7691,9 @@ importers:
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../../packages/runtime-contracts
-      '@notrecode/storage-sqlite':
+      '@notrecode/storage':
         specifier: workspace:*
-        version: link:../../storage-sqlite
+        version: link:../../../packages/storage
       '@notrecode/threads':
         specifier: workspace:*
         version: link:../../threads
@@ -7954,9 +7921,6 @@ importers:
       '@notrecode/storage':
         specifier: workspace:*
         version: link:../../packages/storage
-      '@notrecode/storage-sqlite':
-        specifier: workspace:*
-        version: link:../storage-sqlite
       '@notrecode/web-plugin':
         specifier: workspace:*
         version: link:../../packages/web-plugin
@@ -8014,7 +7978,7 @@ importers:
         version: 4.2.1(effect@4.2.1)(redis@6.3.1(@opentelemetry/api@1.9.1))
       '@notrecode/events-bus':
         specifier: workspace:*
-        version: link:../../events-bus
+        version: link:../../../packages/events-bus
       '@notrecode/fleet':
         specifier: workspace:*
         version: link:../../fleet
@@ -8024,9 +7988,9 @@ importers:
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../../packages/runtime-contracts
-      '@notrecode/storage-sqlite':
+      '@notrecode/storage':
         specifier: workspace:*
-        version: link:../../storage-sqlite
+        version: link:../../../packages/storage
       '@notrecode/tools-core':
         specifier: workspace:*
         version: link:../../tools-core
@@ -8090,13 +8054,10 @@ importers:
         version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
       '@notrecode/events-bus':
         specifier: workspace:*
-        version: link:../events-bus
+        version: link:../../packages/events-bus
       '@notrecode/kernel-test':
         specifier: workspace:*
         version: link:../../packages/kernel/test
-      '@notrecode/storage-sqlite':
-        specifier: workspace:*
-        version: link:../storage-sqlite
       '@notrecode/threads':
         specifier: workspace:*
         version: link:../threads
@@ -8165,7 +8126,7 @@ importers:
         version: link:../../packages/design
       '@notrecode/events-bus':
         specifier: workspace:*
-        version: link:../events-bus
+        version: link:../../packages/events-bus
       '@notrecode/host':
         specifier: workspace:*
         version: link:../../packages/host
@@ -8208,7 +8169,7 @@ importers:
         version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
       '@notrecode/events-bus':
         specifier: workspace:*
-        version: link:../../events-bus
+        version: link:../../../packages/events-bus
       '@notrecode/host':
         specifier: workspace:*
         version: link:../../../packages/host
@@ -8230,9 +8191,9 @@ importers:
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../../packages/runtime-contracts
-      '@notrecode/storage-sqlite':
+      '@notrecode/storage':
         specifier: workspace:*
-        version: link:../../storage-sqlite
+        version: link:../../../packages/storage
       '@notrecode/threads':
         specifier: workspace:*
         version: link:../../threads
@@ -8293,9 +8254,6 @@ importers:
       '@notrecode/storage':
         specifier: workspace:*
         version: link:../../packages/storage
-      '@notrecode/storage-sqlite':
-        specifier: workspace:*
-        version: link:../storage-sqlite
       '@notrecode/threads':
         specifier: workspace:*
         version: link:../threads
@@ -8317,7 +8275,7 @@ importers:
         version: link:../../packages/cli-testing
       '@notrecode/events-bus':
         specifier: workspace:*
-        version: link:../events-bus
+        version: link:../../packages/events-bus
       '@notrecode/kernel-test':
         specifier: workspace:*
         version: link:../../packages/kernel/test
@@ -8360,9 +8318,6 @@ importers:
       '@notrecode/storage':
         specifier: workspace:*
         version: link:../../packages/storage
-      '@notrecode/storage-sqlite':
-        specifier: workspace:*
-        version: link:../storage-sqlite
       '@notrecode/threads':
         specifier: workspace:*
         version: link:../threads
@@ -8387,7 +8342,7 @@ importers:
         version: link:../../packages/cli-testing
       '@notrecode/events-bus':
         specifier: workspace:*
-        version: link:../events-bus
+        version: link:../../packages/events-bus
       '@notrecode/tools-core':
         specifier: workspace:*
         version: link:../tools-core
@@ -8491,9 +8446,6 @@ importers:
       '@notrecode/storage':
         specifier: workspace:*
         version: link:../../packages/storage
-      '@notrecode/storage-sqlite':
-        specifier: workspace:*
-        version: link:../storage-sqlite
       '@notrecode/web-plugin':
         specifier: workspace:*
         version: link:../../packages/web-plugin
@@ -8522,9 +8474,6 @@ importers:
       '@notrecode/storage':
         specifier: workspace:*
         version: link:../../packages/storage
-      '@notrecode/storage-sqlite':
-        specifier: workspace:*
-        version: link:../storage-sqlite
       effect:
         specifier: 'catalog:'
         version: 4.2.1
@@ -8571,9 +8520,6 @@ importers:
       '@notrecode/storage':
         specifier: workspace:*
         version: link:../../packages/storage
-      '@notrecode/storage-sqlite':
-        specifier: workspace:*
-        version: link:../storage-sqlite
       '@notrecode/transport':
         specifier: workspace:*
         version: link:../../packages/transport
@@ -8598,7 +8544,7 @@ importers:
         version: link:../../packages/cli-testing
       '@notrecode/events-bus':
         specifier: workspace:*
-        version: link:../events-bus
+        version: link:../../packages/events-bus
       '@notrecode/inbox':
         specifier: workspace:*
         version: link:../inbox
@@ -8897,9 +8843,6 @@ importers:
       '@notrecode/storage':
         specifier: workspace:*
         version: link:../../packages/storage
-      '@notrecode/storage-sqlite':
-        specifier: workspace:*
-        version: link:../storage-sqlite
       '@notrecode/web-plugin':
         specifier: workspace:*
         version: link:../../packages/web-plugin
@@ -8933,7 +8876,7 @@ importers:
         version: link:../../../packages/design
       '@notrecode/events-bus':
         specifier: workspace:*
-        version: link:../../events-bus
+        version: link:../../../packages/events-bus
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../../packages/kernel
@@ -8952,9 +8895,6 @@ importers:
       '@notrecode/storage':
         specifier: workspace:*
         version: link:../../../packages/storage
-      '@notrecode/storage-sqlite':
-        specifier: workspace:*
-        version: link:../../storage-sqlite
       '@notrecode/threads':
         specifier: workspace:*
         version: link:../../threads
@@ -9016,9 +8956,6 @@ importers:
       '@notrecode/secret-stores':
         specifier: workspace:*
         version: link:../secret-stores
-      '@notrecode/storage-sqlite':
-        specifier: workspace:*
-        version: link:../storage-sqlite
       '@notrecode/ui-scenes':
         specifier: workspace:*
         version: link:../../packages/ui-scenes
@@ -9140,9 +9077,6 @@ importers:
       '@notrecode/storage':
         specifier: workspace:*
         version: link:../../packages/storage
-      '@notrecode/storage-sqlite':
-        specifier: workspace:*
-        version: link:../storage-sqlite
       '@notrecode/threads':
         specifier: workspace:*
         version: link:../threads
@@ -9173,7 +9107,7 @@ importers:
         version: link:../../packages/cli-testing
       '@notrecode/events-bus':
         specifier: workspace:*
-        version: link:../events-bus
+        version: link:../../packages/events-bus
       '@notrecode/kernel-test':
         specifier: workspace:*
         version: link:../../packages/kernel/test
@@ -9240,7 +9174,7 @@ importers:
         version: link:../../activity
       '@notrecode/events-bus':
         specifier: workspace:*
-        version: link:../../events-bus
+        version: link:../../../packages/events-bus
       '@notrecode/inbox':
         specifier: workspace:*
         version: link:../../inbox
@@ -9259,9 +9193,9 @@ importers:
       '@notrecode/server-clients':
         specifier: workspace:*
         version: link:..
-      '@notrecode/storage-sqlite':
+      '@notrecode/storage':
         specifier: workspace:*
-        version: link:../../storage-sqlite
+        version: link:../../../packages/storage
       '@notrecode/threads':
         specifier: workspace:*
         version: link:../../threads
@@ -9304,9 +9238,6 @@ importers:
       '@notrecode/storage':
         specifier: workspace:*
         version: link:../../packages/storage
-      '@notrecode/storage-sqlite':
-        specifier: workspace:*
-        version: link:../storage-sqlite
       '@notrecode/threads':
         specifier: workspace:*
         version: link:../threads
@@ -9346,7 +9277,7 @@ importers:
         version: link:../../config
       '@notrecode/events-bus':
         specifier: workspace:*
-        version: link:../../events-bus
+        version: link:../../../packages/events-bus
       '@notrecode/host':
         specifier: workspace:*
         version: link:../../../packages/host
@@ -9368,9 +9299,9 @@ importers:
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../../packages/runtime-contracts
-      '@notrecode/storage-sqlite':
+      '@notrecode/storage':
         specifier: workspace:*
-        version: link:../../storage-sqlite
+        version: link:../../../packages/storage
       '@notrecode/threads':
         specifier: workspace:*
         version: link:../../threads
@@ -9398,9 +9329,6 @@ importers:
       '@notrecode/storage':
         specifier: workspace:*
         version: link:../../packages/storage
-      '@notrecode/storage-sqlite':
-        specifier: workspace:*
-        version: link:../storage-sqlite
       '@notrecode/threads':
         specifier: workspace:*
         version: link:../threads
@@ -9416,7 +9344,7 @@ importers:
         version: 4.2.1(effect@4.2.1)(redis@6.3.1(@opentelemetry/api@1.9.1))
       '@notrecode/events-bus':
         specifier: workspace:*
-        version: link:../events-bus
+        version: link:../../packages/events-bus
       '@notrecode/kernel-test':
         specifier: workspace:*
         version: link:../../packages/kernel/test
@@ -9556,7 +9484,7 @@ importers:
         version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
       '@notrecode/events-bus':
         specifier: workspace:*
-        version: link:../../events-bus
+        version: link:../../../packages/events-bus
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../../packages/kernel
@@ -9622,7 +9550,7 @@ importers:
         version: link:../drafts
       '@notrecode/events-bus':
         specifier: workspace:*
-        version: link:../events-bus
+        version: link:../../packages/events-bus
       '@notrecode/instructions':
         specifier: workspace:*
         version: link:../instructions
@@ -9667,7 +9595,7 @@ importers:
         version: link:../../drafts
       '@notrecode/events-bus':
         specifier: workspace:*
-        version: link:../../events-bus
+        version: link:../../../packages/events-bus
       '@notrecode/instructions':
         specifier: workspace:*
         version: link:../../instructions
@@ -9796,9 +9724,6 @@ importers:
       '@notrecode/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
-      '@notrecode/storage-sqlite':
-        specifier: workspace:*
-        version: link:../storage-sqlite
 
   plugins/storage-libsql/test:
     devDependencies:
@@ -9823,9 +9748,6 @@ importers:
       '@notrecode/storage-libsql':
         specifier: workspace:*
         version: link:..
-      '@notrecode/storage-sqlite':
-        specifier: workspace:*
-        version: link:../../storage-sqlite
       effect:
         specifier: 'catalog:'
         version: 4.2.1
@@ -9922,7 +9844,7 @@ importers:
         version: link:../../../packages/cli-testing
       '@notrecode/events-bus':
         specifier: workspace:*
-        version: link:../../events-bus
+        version: link:../../../packages/events-bus
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../../packages/kernel
@@ -9998,9 +9920,9 @@ importers:
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../../packages/runtime-contracts
-      '@notrecode/storage-sqlite':
+      '@notrecode/storage':
         specifier: workspace:*
-        version: link:../../storage-sqlite
+        version: link:../../../packages/storage
       '@notrecode/tailscale':
         specifier: workspace:*
         version: link:..
@@ -10152,7 +10074,7 @@ importers:
         version: link:../../config
       '@notrecode/events-bus':
         specifier: workspace:*
-        version: link:../../events-bus
+        version: link:../../../packages/events-bus
       '@notrecode/federation':
         specifier: workspace:*
         version: link:../../federation
@@ -10174,9 +10096,9 @@ importers:
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../../packages/runtime-contracts
-      '@notrecode/storage-sqlite':
+      '@notrecode/storage':
         specifier: workspace:*
-        version: link:../../storage-sqlite
+        version: link:../../../packages/storage
       '@notrecode/team':
         specifier: workspace:*
         version: link:..
@@ -10394,7 +10316,7 @@ importers:
         version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
       '@notrecode/events-bus':
         specifier: workspace:*
-        version: link:../../events-bus
+        version: link:../../../packages/events-bus
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../../packages/kernel
@@ -10436,7 +10358,7 @@ importers:
         version: link:../drafts
       '@notrecode/events-bus':
         specifier: workspace:*
-        version: link:../events-bus
+        version: link:../../packages/events-bus
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
@@ -10452,9 +10374,6 @@ importers:
       '@notrecode/storage':
         specifier: workspace:*
         version: link:../../packages/storage
-      '@notrecode/storage-sqlite':
-        specifier: workspace:*
-        version: link:../storage-sqlite
       '@notrecode/ui-control':
         specifier: workspace:*
         version: link:../../packages/ui-control
@@ -10609,7 +10528,7 @@ importers:
         version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
       '@notrecode/events-bus':
         specifier: workspace:*
-        version: link:../../events-bus
+        version: link:../../../packages/events-bus
       '@notrecode/inbox':
         specifier: workspace:*
         version: link:../../inbox
@@ -10628,9 +10547,9 @@ importers:
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../../packages/runtime-contracts
-      '@notrecode/storage-sqlite':
+      '@notrecode/storage':
         specifier: workspace:*
-        version: link:../../storage-sqlite
+        version: link:../../../packages/storage
       '@notrecode/threads':
         specifier: workspace:*
         version: link:../../threads
@@ -10811,7 +10730,7 @@ importers:
         version: link:../../config
       '@notrecode/events-bus':
         specifier: workspace:*
-        version: link:../../events-bus
+        version: link:../../../packages/events-bus
       '@notrecode/guards':
         specifier: workspace:*
         version: link:../../guards
@@ -10830,9 +10749,9 @@ importers:
       '@notrecode/runtime':
         specifier: workspace:*
         version: link:../../../packages/runtime
-      '@notrecode/storage-sqlite':
+      '@notrecode/storage':
         specifier: workspace:*
-        version: link:../../storage-sqlite
+        version: link:../../../packages/storage
       '@notrecode/transport':
         specifier: workspace:*
         version: link:../../../packages/transport
@@ -10942,9 +10861,9 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../../packages/kernel
-      '@notrecode/storage-sqlite':
+      '@notrecode/storage':
         specifier: workspace:*
-        version: link:../../storage-sqlite
+        version: link:../../../packages/storage
       '@notrecode/tools-core':
         specifier: workspace:*
         version: link:../../tools-core
@@ -11060,9 +10979,9 @@ importers:
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../../packages/runtime-contracts
-      '@notrecode/storage-sqlite':
+      '@notrecode/storage':
         specifier: workspace:*
-        version: link:../../storage-sqlite
+        version: link:../../../packages/storage
       '@notrecode/ui-scenes':
         specifier: workspace:*
         version: link:../../../packages/ui-scenes
@@ -11113,7 +11032,7 @@ importers:
         version: link:../../artifacts
       '@notrecode/events-bus':
         specifier: workspace:*
-        version: link:../../events-bus
+        version: link:../../../packages/events-bus
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../../packages/kernel
@@ -11126,9 +11045,9 @@ importers:
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../../packages/runtime-contracts
-      '@notrecode/storage-sqlite':
+      '@notrecode/storage':
         specifier: workspace:*
-        version: link:../../storage-sqlite
+        version: link:../../../packages/storage
       '@notrecode/threads':
         specifier: workspace:*
         version: link:../../threads
@@ -11174,9 +11093,6 @@ importers:
       '@notrecode/storage':
         specifier: workspace:*
         version: link:../../packages/storage
-      '@notrecode/storage-sqlite':
-        specifier: workspace:*
-        version: link:../storage-sqlite
       '@notrecode/web-plugin':
         specifier: workspace:*
         version: link:../../packages/web-plugin
@@ -11300,7 +11216,7 @@ importers:
         version: link:../../../packages/cli-testing
       '@notrecode/events-bus':
         specifier: workspace:*
-        version: link:../../events-bus
+        version: link:../../../packages/events-bus
       '@notrecode/host':
         specifier: workspace:*
         version: link:../../../packages/host
@@ -11319,9 +11235,9 @@ importers:
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../../packages/runtime-contracts
-      '@notrecode/storage-sqlite':
+      '@notrecode/storage':
         specifier: workspace:*
-        version: link:../../storage-sqlite
+        version: link:../../../packages/storage
       '@notrecode/threads':
         specifier: workspace:*
         version: link:../../threads
@@ -11495,9 +11411,6 @@ importers:
       '@notrecode/kernel-test':
         specifier: workspace:*
         version: link:../../packages/kernel/test
-      '@notrecode/storage-sqlite':
-        specifier: workspace:*
-        version: link:../storage-sqlite
       '@types/react':
         specifier: 18.3.31
         version: 18.3.31
@@ -11645,7 +11558,7 @@ importers:
         version: link:../agent-runtimes
       '@notrecode/events-bus':
         specifier: workspace:*
-        version: link:../events-bus
+        version: link:../../packages/events-bus
       '@notrecode/kernel-test':
         specifier: workspace:*
         version: link:../../packages/kernel/test
@@ -11734,9 +11647,9 @@ importers:
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
-      '@notrecode/storage-sqlite':
+      '@notrecode/storage':
         specifier: workspace:*
-        version: link:../storage-sqlite
+        version: link:../../packages/storage
       '@notrecode/workspace':
         specifier: workspace:*
         version: link:../workspace
@@ -11779,7 +11692,7 @@ importers:
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../../packages/runtime-contracts
-      '@notrecode/storage-sqlite':
+      '@notrecode/storage':
         specifier: workspace:*
         version: link:../../storage-sqlite
       '@notrecode/threads':
@@ -11936,9 +11849,9 @@ importers:
       '@notrecode/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
-      '@notrecode/storage-sqlite':
+      '@notrecode/storage':
         specifier: workspace:*
-        version: link:../../plugins/storage-sqlite
+        version: link:../../packages/storage
       '@notrecode/threads':
         specifier: workspace:*
         version: link:../../plugins/threads

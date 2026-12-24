@@ -91,7 +91,7 @@ export const sqliteTransport = Effect.fn('sqlite transport')(function* (options:
       Effect.mapError(failure('reading the head')),
     ),
     // One statement for all of them, so one commit: SQLite writes whole pages, and a commit per streamed chunk wrote
-    // about 17 kB for 100 bytes of text (plugins/events-bus/README.md#design).
+    // about 17 kB for 100 bytes of text (packages/events-bus/README.md#design).
     append: records =>
       Array.isReadonlyArrayNonEmpty(records)
         ? Clock.currentTimeMillis.pipe(
