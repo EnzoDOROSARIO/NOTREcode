@@ -40,7 +40,7 @@ cat >"$S/bin/ssh" <<'EOF'
 while [ $# -gt 0 ]; do case $1 in -n) shift ;; -o | -p) shift 2 ;; *) break ;; esac; done
 target=$1; shift; home=$FAKE_ROOT/hosts/$target
 [ -f "$home/load" ] || exit 255
-case "$*" in *loadavg*) echo "$(cat "$home/load") 8000 0 0 lacks=$(cat "$home/no-command" 2>/dev/null)"; exit 0 ;; esac
+case "$*" in *loadavg*) echo "$(cat "$home/load") 8000 0 0 lacks=$(cat "$home/no-command" 2>/dev/null) disk=$(cat "$home/disk" 2>/dev/null)"; exit 0 ;; esac
 lacks=""; [ -f "$home/lacks" ] && lacks="command() { [ \"\$2\" = $(cat "$home/lacks") ] && return 1; builtin command \"\$@\"; };"
 cmd=$lacks$(printf '%s' "$*" | sed -E 's/(^|[; ])timeout [0-9]+ /\1/g')
 cd "$home" && FAKE_HOST=$(cat "$home/name" 2>/dev/null || basename "$home") PATH=$FAKE_ROOT/bin:$PATH bash -c "pnpm() { \"\$FAKE_ROOT/bin/pnpm\" \"\$@\"; }; $cmd"
@@ -206,6 +206,15 @@ check "every host dropped: the rest is retried, exit 0, the note says so" '[ "$(
 for h in local emi cachyos; do touch "$S/dies-$h"; done; out=$S/run3c; run "$out"; rm -f "$S"/dies-*
 check "no host ever completes: rc 75, never green" '[ "$(cat "$out.rc")" = 75 ] && [ "$(cat "$out/rc")" = 75 ]'
 
+fi
+
+if part disk; then
+# 3h. A host under 10 GB free gets nothing, also when no other host is left; at 10 GB it helps.
+echo 9 >"$S/hosts/emi@emi/disk"; echo 10 >"$S/hosts/me@cachyos/disk"; : >"$S/ships"; out=$S/run3h; run "$out"
+check "a full helper: exit 0, every file ran once, none there, and nothing was sent there" '[ "$(cat "$out.rc")" = 0 ] && [ "$(runs | sort | uniq -c | awk "\$1 == 1" | wc -l)" -eq 7 ] && ! grep -q "^emi " "$S/calls" && ! grep -q "^emi@emi" "$S/ships"'
+check "the note names it with what is free, and the host at the limit helped" 'grep -q "emi skipped (disk-9G)" "$out/shards.note" && grep -q "^cachyos " "$S/calls"'
+echo 3 >"$S/hosts/me@cachyos/disk"; out=$S/run3i; run "$out"; rm -f "$S"/hosts/*/disk
+check "every helper full: this host runs it all" '[ "$(cat "$out.rc")" = 0 ] && [ "$(runs | sort -u | wc -l)" -eq 7 ] && ! grep -qv "^local " "$S/calls"'
 fi
 
 printf 'a.test.ts\nc.test.ts\n' >"$S/selected.files"; : >"$S/empty.files"

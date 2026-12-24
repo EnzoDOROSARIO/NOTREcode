@@ -14,6 +14,18 @@ const memory =
   `$(if [ -r /proc/meminfo ]; then awk '/MemAvailable/{print int($2/1048576)}' /proc/meminfo; else ` +
   `vm_stat | awk '/page size of/{size=$8} /^Pages (free|inactive|speculative)/{pages+=$NF} END{print int(pages*size/1073741824)}'; fi)`
 
+const diskMark = 'disk='
+
+/** Prints one word, `disk=` and the free space of the home folder's disk in GiB: the shard folders are under it. */
+const disk = `${diskMark}$(df -Pk "$HOME" | awk 'NR==2{print int($4/1048576)}')`
+
+/** The free GiB in a probe's output, or `undefined` when it holds no number: unknown, not full. */
+const readDisk = (output: string): number | undefined => {
+  const free = /(?:^|\s)disk=(\d+)(?:\s|$)/u.exec(output)?.[1]
+
+  return free === undefined ? undefined : Number(free)
+}
+
 /** Prints one word, `lacks=` and each missing command followed by a comma. `path` goes before the shell's own PATH. */
 const probe = (path = '') =>
   `${path === '' ? '' : `export PATH="${path}":$PATH; `}printf ${mark}; for c in ${names.join(' ')}; do command -v $c >/dev/null 2>&1 || printf %s, $c; done`
@@ -38,4 +50,4 @@ const note = (input: { readonly missing: Readonly<Record<string, ReadonlyArray<s
   return named.length === 0 ? '' : `; missing commands: ${named.join(', ')}`
 }
 
-export const HostCommands = { load, memory, names, note, probe, read }
+export const HostCommands = { disk, load, memory, names, note, probe, read, readDisk }

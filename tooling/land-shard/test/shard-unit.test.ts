@@ -202,6 +202,7 @@ const stubCases = [
   ['the queue host waits for the floor while the others start', queueStub, 'floor'],
   ['the last host runs everything left in one run: alone from the start, and after the other one dropped out halfway', queueStub, 'alone'],
   ['a prepared tree is not sent again, unless it or the host changed', queueStub, 'prepared'],
+  ['a host with a nearly full disk gets no share and no files', queueStub, 'disk'],
   ['a reserve host joins only when the capacity others offer is under the minimum', reserveStub, 'capacity'],
   ['a record run takes a landing host at once, at two workers', reserveStub, 'record'],
   ['an old record: a landing host at its most, giving way to its gates', reserveStub, 'record-old'],

@@ -93,7 +93,11 @@ const probeCommand = (remotePath: string) =>
   '$(ps -eLo cls=,stat= 2>/dev/null | awk "\\$1 == \\"IDL\\" && \\$2 ~ /^R/ {n++} END {print n+0}") ' +
   // 1 while the host runs its own landing gate (land-git.sh holds /tmp/land-git.lock with a live pid).
   '$(kill -0 $(cat /tmp/land-git.lock/pid 2>/dev/null) 2>/dev/null && echo 1 || echo 0) ' +
-  `$(${HostCommands.probe(remotePath)})`
+  `$(${HostCommands.probe(remotePath)}) ` +
+  `${HostCommands.disk}`
+
+/** A helper installs and writes its results: cachyos ran full during gate 3283 (2026-12-24) and gave no result. */
+const minDiskGiB = 10
 
 const readsDirectory = 'node_modules/.vitest/reads'
 const coverageDirectory = 'node_modules/.vitest/coverage'
@@ -417,6 +421,8 @@ const program = Effect.gen(function* () {
       const idleRaw = fields[2] ?? '0'
       // 2026-12-22: m1's shards on cachyos while cachyos gated its own batch put its floor at 218 s and timed it out.
       if (fields[3] === '1') return { workers: 0, why: 'landing' }
+      const free = HostCommands.readDisk(result.stdout)
+      if (free !== undefined && free < minDiskGiB) return { workers: 0, why: `disk-${String(free)}G` }
       let loadText = loadRaw
       let loadNumber = Number(loadRaw)
       if (promote) {
@@ -628,7 +634,7 @@ const program = Effect.gen(function* () {
   }
   if (capacity < minCapacity) {
     for (const entry of skipped) {
-      if (entry.why.includes('unreachable') || entry.why === 'landing') continue
+      if (entry.why.includes('unreachable') || entry.why === 'landing' || entry.why.startsWith('disk-')) continue
       workers[entry.name] = Math.min(2, entry.maxWorkers || 2)
       active.push(entry.name)
       capacity += workers[entry.name] ?? 0
