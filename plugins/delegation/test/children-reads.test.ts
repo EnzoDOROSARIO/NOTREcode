@@ -53,7 +53,7 @@ const sequence = (seed: number) => {
 
 const stoppers = [undefined, undefined, { id: 'someone', as: 'person' }, { id: 'agent', as: 'agent', thread: parent }] as const
 
-/** Children with up to 70 runs each: turns and background work, every end state, equal update times, creation out of order. */
+/** Children with up to 70 runs each: turns and background work, every end state, equal update times, neighbours created out of order. */
 const seed = (input: { readonly children: number; readonly states: readonly [string, ...ReadonlyArray<string>]; readonly runs: number }) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient
@@ -80,8 +80,8 @@ const seed = (input: { readonly children: number; readonly states: readonly [str
           state: value,
           pin_identity: 'pin',
           pin_plugins: '[]',
-          created_at: random.next(5_000),
-          updated_at: random.next(300),
+          created_at: index * 10 + random.next(30),
+          updated_at: (index + random.next(3)) * 10,
           last_activity_at: 0,
         }
       }),
@@ -130,7 +130,7 @@ describe("reading a coordinator's children in batches", () => {
       Effect.gen(function* () {
         const threads = yield* seed({ children: 60, states: anyEnd, runs: 70 })
         const latest = yield* Effect.forEach(threads, thread =>
-          Effect.map(kernel.invoke(runsList, { threadId: thread, limit: 50 }), runs => ({ thread, turn: TurnRuns.latest(runs, turnKinds) })),
+          Effect.map(kernel.invoke(runsList, { threadId: thread, limit: 1000 }), runs => ({ thread, turn: TurnRuns.latest(runs, turnKinds) })),
         )
         const expected = latest.flatMap(({ thread, turn }) =>
           turn !== undefined && (turn.state === 'failed' || turn.state === 'cancelled') && turn.stoppedBy?.thread !== parent ? [`${thread} ${turn.runId}`] : [],
@@ -139,6 +139,42 @@ describe("reading a coordinator's children in batches", () => {
         assert.deepStrictEqual(open.map(child => `${child.threadId} ${child.runId}`).toSorted(), expected.toSorted())
         assert.isAbove(expected.length, 5, 'the case holds open failures')
         assert.isBelow(expected.length, threads.length, 'and children without one')
+      }),
+    ),
+  )
+
+  it.live('finds a failed turn behind the background runs that followed it, in one read for a hundred such children', () =>
+    withKernel((kernel, calls) =>
+      Effect.gen(function* () {
+        const threads = yield* seed({ children: 100, states: ['completed'], runs: 0 })
+        const sql = yield* SqlClient.SqlClient
+        const runs = threads.flatMap(thread =>
+          Array.from({ length: 61 }, (_, index) => {
+            const run_id = `${thread}-run-${index}`
+            const state = index === 0 ? 'failed' : 'completed'
+            return {
+              run_id,
+              kind: index === 0 ? 'fixture.turn' : 'fixture.background',
+              thread_id: thread,
+              input: '{}',
+              snapshot: JSON.stringify({ value: state, context: { runId: run_id, pendingApproval: null, approvalRequests: 0, reason: null } }),
+              state,
+              pin_identity: 'pin',
+              pin_plugins: '[]',
+              created_at: index,
+              updated_at: index,
+              last_activity_at: 0,
+            }
+          }),
+        )
+        yield* sql.withTransaction(Effect.forEach(runs, run => sql`INSERT INTO runs ${sql.insert(run)}`))
+        calls.length = 0
+        const open = yield* kernel.invoke(delegationUnresolved, { threadId: parent })
+        assert.sameMembers(
+          open.map(child => child.runId),
+          threads.map(thread => `${thread}-run-0`),
+        )
+        assert.strictEqual(calls.length, 2, 'one read for who failed, one for their newest turns')
       }),
     ),
   )

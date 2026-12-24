@@ -18,8 +18,8 @@ const listedInReport = 20
 /** The most runs, and threads, one `runs.list` takes. */
 const listedRuns = 1000
 
-/** How many of a thread's newest runs are searched for its latest turn. */
-const turnWindow = 50
+/** How many of a thread's most recently updated turns are searched for the one created last: they differ only when an old turn is written again. */
+const turnWindow = 10
 
 const Row = Schema.Struct({ child_thread: Schema.String, title: Schema.String })
 const decodeRows = Schema.decodeUnknownEffect(Schema.Array(Row))
@@ -41,14 +41,25 @@ export class TurnRuns {
    * thread made every report and every sweep cost a read for each child its coordinator ever had (922,000 calls in one day,
    * 2026-12-23). A thread none of whose runs match has no entry.
    */
-  static recentOf(input: { readonly threads: ReadonlyArray<string>; readonly perThread: number; readonly states?: ReadonlyArray<'failed' | 'cancelled'> }) {
+  static recentOf(input: {
+    readonly threads: ReadonlyArray<string>
+    readonly perThread: number
+    readonly states?: ReadonlyArray<'failed' | 'cancelled'>
+    readonly kinds?: ReadonlySet<string>
+  }) {
     const threads = [...new Set(input.threads)]
     const size = Math.floor(listedRuns / input.perThread)
     const batches = Array.from({ length: Math.ceil(threads.length / size) }, (_, index) => threads.slice(index * size, (index + 1) * size))
     return Effect.gen(function* () {
       const kernel = yield* Kernel
       const found = yield* Effect.forEach(batches, threadIds =>
-        kernel.invoke(runsList, { threadIds, perThread: input.perThread, limit: listedRuns, ...(input.states === undefined ? {} : { states: input.states }) }),
+        kernel.invoke(runsList, {
+          threadIds,
+          perThread: input.perThread,
+          limit: listedRuns,
+          ...(input.states === undefined ? {} : { states: input.states }),
+          ...(input.kinds === undefined ? {} : { kinds: [...input.kinds] }),
+        }),
       )
 
       return Map.groupBy(found.flat(), run => run.threadId ?? '')
@@ -56,14 +67,19 @@ export class TurnRuns {
   }
 
   /**
-   * The newest turn of each thread that ever had a failed or cancelled run, by thread. A thread left out has no such run, so
-   * its newest turn is neither: most children only ever completed, and asking for the few that did not is one read.
+   * The newest turn of each thread that ever had a failed or cancelled turn, by thread. A thread left out has no such turn,
+   * so its newest one is neither: most children only ever completed, and asking for the few that did not is one read. Only
+   * turns are asked for: a thread's background runs would hide its turn behind them.
    * `always` names threads to answer about whatever their runs say.
    */
   static latestOfFailed(input: { readonly threads: ReadonlyArray<string>; readonly turnKinds: ReadonlySet<string>; readonly always?: ReadonlyArray<string> }) {
     return Effect.gen(function* () {
-      const suspects = yield* TurnRuns.recentOf({ threads: input.threads, perThread: 1, states: ['failed', 'cancelled'] })
-      const recent = yield* TurnRuns.recentOf({ threads: [...suspects.keys(), ...(input.always ?? [])], perThread: turnWindow })
+      const suspects = yield* TurnRuns.recentOf({ threads: input.threads, perThread: 1, states: ['failed', 'cancelled'], kinds: input.turnKinds })
+      const recent = yield* TurnRuns.recentOf({
+        threads: [...suspects.keys(), ...(input.always ?? [])],
+        perThread: turnWindow,
+        kinds: input.turnKinds,
+      })
 
       return new Map([...recent].map(([thread, runs]) => [thread, TurnRuns.latest(runs, input.turnKinds)]))
     })
