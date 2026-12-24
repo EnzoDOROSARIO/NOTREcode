@@ -269,13 +269,8 @@ describe('web: requesting access from the sign-in page', () => {
             yield* Effect.promise(() => page.close())
           }
 
-          // A signed-out page asks once per load whether its cookie still names a session; the browser logs that answer.
-          const signedOut = (name: string) => `${name}: Failed to load resource: the server responded with a status of 401 (Unauthorized) at /web/resume`
-          assert.deepStrictEqual(
-            pageErrors,
-            viewports.flatMap(({ name }) => [signedOut(name), signedOut(name)]),
-            'no other page error: no CSP refusal, no unhandled throw',
-          )
+          // A signed-out page asks once per load whether its cookie still names a session; "none" is no error.
+          assert.deepStrictEqual(pageErrors, [], 'no page error: no CSP refusal, no failed request, no unhandled throw')
         }).pipe(Effect.scoped),
       // Builds or waits for the run's shared bundle (the web build plus the CLI bundle, which the separate 180 s build
       // step this file had covered), boots a real `notre serve`, and drives two browsers through two requests each.

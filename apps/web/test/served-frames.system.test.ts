@@ -172,7 +172,10 @@ describe('web: plugin frames on the served UI', () => {
             const page = yield* open(browser, viewport)
             page.on('pageerror', error => consoleErrors.push(error.message))
             page.on('console', message => {
-              if (message.type() === 'error') consoleErrors.push(message.text())
+              if (message.type() !== 'error') return
+              const { url } = message.location()
+              // The path names the request that failed; the query stays out, it can carry a sign-in code.
+              consoleErrors.push(URL.canParse(url) ? `${message.text()} at ${new URL(url).pathname}` : message.text())
             })
             // At this machine the bare address opens straight in; the desktop page signs in from a link all the same.
             const address = viewport.touch ? serve.url : yield* mintLink({ url: serve.url, token: ownerToken })

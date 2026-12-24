@@ -214,13 +214,17 @@ const pollAccess = Effect.fn('access poll')(function* (options: { readonly kerne
   )
 })
 
-/** `POST /web/resume`: the session this page's cookie names, or a cleared cookie and the sign-in screen. */
+/**
+ * `POST /web/resume`: the session this page's cookie names. The cookie is HttpOnly, so every page without a stored
+ * session has to ask; no cookie is an ordinary answer (204), not a refusal the browser logs as an error. A cookie the
+ * server no longer accepts is refused (401) and cleared.
+ */
 const resume = Effect.fn('web resume route')(function* (options: { readonly kernel: KernelShape }) {
   const request = yield* HttpServerRequest.HttpServerRequest
   if (!sameOrigin(request)) return crossOriginRefusal()
   const token = request.cookies[sessionCookie]
-  const signedOut = json(401, { error: 'this browser holds no session', hint: 'Sign in with a link from `notre web login`.' })
-  if (token === undefined || token === '' || token.length > 100) return signedOut
+  if (token === undefined || token === '') return HttpServerResponse.empty({ status: 204, headers: noStore })
+  if (token.length > 100) return forgetSession(json(401, { error: 'this browser holds no session', hint: 'Sign in with a link from `notre web login`.' }))
   const host = request.headers['host']
   return yield* options.kernel.invoke(webResume, host === undefined ? { token } : { token, host }).pipe(
     Effect.provideService(CurrentInvocation, serviceInvocation),

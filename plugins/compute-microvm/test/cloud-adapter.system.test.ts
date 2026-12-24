@@ -215,15 +215,15 @@ describe('compute-microvm managed backend (microvm-cloud)', () => {
         const dir = yield* scratch
         const fixture = yield* msbFixture(dir)
         const cases: ReadonlyArray<{ readonly cloud: () => MicrovmCloudPluginOptions; readonly names: string }> = [
-          { cloud: () => settings(fixture, { msb: 'msb' }), names: 'microvmCloud.msb' },
-          { cloud: () => settings(fixture, { image: 'ghcr.io/notrecode/worker:latest' }), names: 'microvmCloud.image' },
+          { cloud: () => settings(fixture, { msb: 'msb' }), names: 'compute-microvm.cloud.msb' },
+          { cloud: () => settings(fixture, { image: 'ghcr.io/notrecode/worker:latest' }), names: 'compute-microvm.cloud.image' },
           // The setting is required: an installation that omits it has no URL the guest could dial.
           {
             cloud: () => {
               const { coordinatorUrl: _omitted, ...rest } = settings(fixture)
               return rest
             },
-            names: 'microvmCloud.coordinatorUrl',
+            names: 'compute-microvm.cloud.coordinatorUrl',
           },
         ]
         for (const refusedCase of cases) {

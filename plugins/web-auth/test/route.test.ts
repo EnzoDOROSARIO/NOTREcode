@@ -250,7 +250,7 @@ describe('web sign-in route', () => {
       const foreign = yield* answer(client, resumeRequest(url, { origin: 'https://evil.example', cookie }))
       assert.strictEqual(foreign.status, 403, 'a cross-site page cannot read the session back')
       const bare = yield* answer(client, resumeRequest(url, { origin: url }))
-      assert.strictEqual(bare.status, 401, 'no cookie, nothing to resume')
+      assert.strictEqual(bare.status, 204, 'no cookie: nothing to resume, and no error for the browser to log')
 
       yield* kernel.invoke(webRevoke, { id: signedIn.sessionId, confirm: true }).pipe(withInvocation(alice))
       const revoked = yield* answer(client, resumeRequest(url, { origin: url, cookie }))

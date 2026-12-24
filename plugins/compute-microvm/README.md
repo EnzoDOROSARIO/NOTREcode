@@ -65,27 +65,29 @@ isolation and whether it can fork.
 
 ## Configuration
 
-`fleet.compute.microvm` (schema `src/options.ts`):
+`plugins.builtin.compute-microvm.config` (schema `src/options.ts`), read while `compute` is on:
 
 ```json
 {
-  "fleet": {
-    "compute": {
-      "enabled": true,
-      "microvm": {
+  "plugins": {
+    "builtin": {
+      "compute": { "enabled": true },
+      "compute-microvm": {
         "enabled": true,
-        "sshPath": "/usr/bin/ssh",
-        "hosts": [
-          {
-            "name": "pi",
-            "target": "pi@worker-c.example",
-            "kernelImage": "/var/lib/notrecode/vmlinux",
-            "rootfsImage": "/var/lib/notrecode/rootfs.ext4",
-            "image": "ghcr.io/me/notre-worker:1",
-            "costMicrosPerHour": 2000
-          },
-          { "name": "mac", "transport": "local", "binaries": { "smolvm": "/opt/smolvm/smolvm" }, "image": "ghcr.io/me/notre-worker:1" }
-        ]
+        "config": {
+          "sshPath": "/usr/bin/ssh",
+          "hosts": [
+            {
+              "name": "pi",
+              "target": "pi@worker-c.example",
+              "kernelImage": "/var/lib/notrecode/vmlinux",
+              "rootfsImage": "/var/lib/notrecode/rootfs.ext4",
+              "image": "ghcr.io/me/notre-worker:1",
+              "costMicrosPerHour": 2000
+            },
+            { "name": "mac", "transport": "local", "binaries": { "smolvm": "/opt/smolvm/smolvm" }, "image": "ghcr.io/me/notre-worker:1" }
+          ]
+        }
       }
     }
   }
@@ -116,19 +118,23 @@ The same microVM class on someone else's hardware: one libkrun microVM on
 (`src/cloud.ts`). [Boat's machines](https://docs.boat.dev/machines) are a full VM, not this class, reached with
 `compute-ssh`; the managed backend here is the documented remote CLI, not a vendored client.
 
-`fleet.compute.microvmCloud` (schema `src/options.ts`), off by default:
+`cloud` in the same `plugins.builtin.compute-microvm.config` (schema `src/options.ts`), off until it is set:
 
 ```json
 {
-  "fleet": {
-    "compute": {
-      "enabled": true,
-      "microvmCloud": {
+  "plugins": {
+    "builtin": {
+      "compute": { "enabled": true },
+      "compute-microvm": {
         "enabled": true,
-        "msb": "/usr/local/bin/msb",
-        "image": "ghcr.io/me/notre-worker@sha256:<64 hex>",
-        "apiKey": "secret:MSB_API_KEY",
-        "coordinatorUrl": "wss://notre.example.com/fleet"
+        "config": {
+          "cloud": {
+            "msb": "/usr/local/bin/msb",
+            "image": "ghcr.io/me/notre-worker@sha256:<64 hex>",
+            "apiKey": "secret:MSB_API_KEY",
+            "coordinatorUrl": "wss://notre.example.com/fleet"
+          }
+        }
       }
     }
   }
