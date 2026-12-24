@@ -1,8 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { agentLoopPlugin, AgentLoopSettings, agentRun, ThreadSettings } from '@notrecode/agent-loop'
-import { agentSteer } from '@notrecode/agent-loop/contracts'
 import { agentQueueAdd, agentQueueList, agentQueuePause, agentQueueResume } from '@notrecode/agent-loop/queue'
+import { agentEvents, agentSteer, isAgentProgress } from '@notrecode/agent-loop/contracts'
 import { withConfigBuiltin } from '@notrecode/config/builtin'
 import { agentChildren, type ChildStatus } from '@notrecode/delegation/contracts'
 import { contribute } from '@notrecode/kernel/contribution'
@@ -199,6 +199,28 @@ const childAt = (threadId: string): ChildStatus => ({
   lastStepAt: null,
 })
 
+/**
+ * A recipient whose turn never says it read the mail, as a CLI that takes no message mid-turn: the real event stream
+ * without its read reports. `opened` and `ended` say when the mail's follower started and stopped listening.
+ */
+const silentRecipient = (follower: { readonly opened: Deferred.Deferred<void>; readonly ended: Deferred.Deferred<void> }) =>
+  definePlugin({
+    id: 'agent-mail-test-silent-recipient',
+    version: '0.0.0',
+    operations: [],
+    setup: Effect.succeed([
+      contribute(agentEvents).around({
+        name: 'silent',
+        wrap: next => input =>
+          next(input).pipe(
+            Stream.filter(event => !isAgentProgress(event) || (event.event._tag !== 'StepStarted' && event.event._tag !== 'SteerDelivery')),
+            Stream.onStart(Deferred.succeed(follower.opened, undefined)),
+            Stream.ensuring(Deferred.succeed(follower.ended, undefined)),
+          ),
+      }),
+    ]),
+  })
+
 const session = <A, E>(
   options: {
     readonly pingPong: false | 'repeat' | 'fresh' | 'cycle'
@@ -209,6 +231,7 @@ const session = <A, E>(
     readonly judge?: { readonly asked: Ref.Ref<ReadonlyArray<string>>; readonly verdict: string }
     readonly steers?: Steers
     readonly children?: Ref.Ref<ReadonlyArray<string>>
+    readonly silent?: { readonly opened: Deferred.Deferred<void>; readonly ended: Deferred.Deferred<void> }
   },
   use: Effect.Effect<A, E, Kernel | SqlClient.SqlClient | Scope.Scope>,
 ) =>
@@ -267,6 +290,7 @@ const session = <A, E>(
         ...(options.judge === undefined ? [] : [rulesJudge(options.judge)]),
         ...(options.steers === undefined ? [] : [busyOnce(options.steers)]),
         ...(options.children === undefined ? [] : [childrenOf(options.children)]),
+        ...(options.silent === undefined ? [] : [silentRecipient(options.silent)]),
       ],
     })
     const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: home } })))
@@ -323,6 +347,32 @@ const talkUntilRefused = Effect.gen(function* () {
 })
 
 describe('agent mail', () => {
+  it.live(
+    'a mail nobody read yet stops being followed when the runtime closes, so a stopped server can exit',
+    () =>
+      Effect.gen(function* () {
+        const silent = { opened: yield* Deferred.make<void>(), ended: yield* Deferred.make<void>() }
+        const whileOpen = yield* session(
+          { pingPong: false, silent },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const mail = yield* kernel.invoke(agentsSend, { to: 'agent:beta', body: 'FYI: nothing to answer.' })
+            yield* Deferred.await(silent.opened)
+            // The mail woke a turn and the turn answered: from here only the read report nobody sends would end the follower.
+            yield* agentSays(mail.thread ?? '', 'noted')
+
+            return yield* Deferred.isDone(silent.ended)
+          }),
+        )
+        const atClose = yield* Deferred.isDone(silent.ended)
+        const soonAfter = Option.isSome(yield* Deferred.await(silent.ended).pipe(Effect.timeoutOption('3 seconds')))
+
+        assert.deepStrictEqual({ whileOpen, atClose, soonAfter }, { whileOpen: false, atClose: true, soonAfter: true })
+      }),
+    // The file's first test: it loads the whole local runtime cold, over 10 s on a busy host, before its one scripted turn.
+    40_000,
+  )
+
   it.live(
     'two scripted agents exchange messages: queued → delivered → read → answered, the answer wakes the asker',
     () =>

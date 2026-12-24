@@ -149,6 +149,9 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
     operations,
     setup: Effect.gen(function* () {
       const store: Store = yield* makeStore
+      // What follows a mail outlives the call that sent it, never this plugin: a detached follower ran on after the runtime
+      // closed, with a timer of up to `followMillis` that keeps a stopped process open while one mail stays unread.
+      const pluginScope = yield* Effect.scope
       const maxDepth = options.maxDepth ?? 6
       const maxPairDepth = Math.max(options.maxPairDepth ?? 24, maxDepth)
       const maxAnswers = options.maxAnswers ?? 3
@@ -463,7 +466,8 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
           const agent = input.agent ?? Option.getOrUndefined(Option.flatMap(previous, turn => Option.fromUndefinedOr(turn.agent)))
           const signal = yield* Deferred.make<Option.Option<Wake>>()
           // Subscribed before anything is posted, so the event naming the mail cannot be missed.
-          if (input.wake) yield* Effect.forkDetach(follow({ mailId: input.mail.id, threadId: input.threadId, wake: signal }), { startImmediately: true })
+          if (input.wake)
+            yield* Effect.forkIn(follow({ mailId: input.mail.id, threadId: input.threadId, wake: signal }), pluginScope, { startImmediately: true })
           const outcome = yield* Effect.gen(function* () {
             if (input.wake && Option.isSome(previous) && (input.agent === undefined || input.agent === previous.value.agent)) {
               const steered = yield* kernel
@@ -575,7 +579,7 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
             .pipe(Effect.mapError(failure('federation.installation.info', 'Enable federation (`notre plugins enable federation`) to message a peer’s agent.')))
           const thread = ResourceIds.of({ owner: self.did, thread: threadId })
           // The remote loop answers in the mailbox thread; its reply is forwarded to the sender as an answer.
-          yield* Effect.forkDetach(
+          yield* Effect.forkIn(
             Effect.gen(function* () {
               const run = yield* kernel.invoke(agentsRemoteRun, { agent: input.mail.to, thread, wait: true })
               const at = yield* Clock.currentTimeMillis
@@ -595,6 +599,7 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
               Effect.ignore({ log: 'Warn', message: `agent mail could not record the remote run for ${input.mail.id}; its state stays posted` }),
               Effect.withSpan('agent mail remote run', { attributes: { mail: input.mail.id } }),
             ),
+            pluginScope,
           )
 
           return delivered
