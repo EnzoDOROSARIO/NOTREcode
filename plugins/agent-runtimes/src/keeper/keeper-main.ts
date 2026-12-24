@@ -697,6 +697,7 @@ const program = Effect.gen(function* () {
                         answering,
                         toolGroups: tools.groups(),
                         ...(spec.session.threadId === undefined ? {} : { threadId: spec.session.threadId }),
+                        ...(spec.session.onlyReads === true ? { onlyReads: true } : {}),
                       }),
                 }),
                 { mode: 0o600 },

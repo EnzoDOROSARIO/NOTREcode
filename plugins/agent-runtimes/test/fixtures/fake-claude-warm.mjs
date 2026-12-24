@@ -153,7 +153,7 @@ const next = async () => {
   const text = line.message.content.find(block => block.type === 'text')?.text ?? ''
   write({ type: 'system', subtype: 'init', session_id: session, model: 'claude-opus-5-5' })
   const refused = text.includes('REFUSED') && (process.env.CLAUDE_CONFIG_DIR ?? '').endsWith('/spent')
-  if (!refused) write({ type: 'assistant', session_id: session, message: { content: [{ type: 'text', text: `echo: ${text}` }] } })
+  if (!refused) write({ type: 'assistant', uuid: `reply-${line.uuid}`, session_id: session, message: { content: [{ type: 'text', text: `echo: ${text}` }] } })
   const subagent = text.includes('SUBAGENT')
   if (subagent) {
     const input = { description: 'helper', prompt: 'look around', run_in_background: true }

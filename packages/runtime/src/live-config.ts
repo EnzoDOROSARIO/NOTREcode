@@ -4,7 +4,8 @@ import { isBuiltinEnabled } from './builtin-enabled.ts'
 import type { BuiltinPlugin } from './builtins.ts'
 import type { NotrecodeConfig } from './config.ts'
 import { ConfigResolveFailed, type ResolvedSetting, type ResolvedSource } from './config-resolve.ts'
-import { runtimeSettingOf, runtimeSettings, type SettingApply } from './settings.ts'
+import type { SettingApply } from '@notrecode/runtime-contracts/config-resolve'
+import { runtimeSettingOf, runtimeSettings } from './settings.ts'
 
 /** The configuration the running generation was built from, and the raw documents it came from. */
 export interface LiveState {
@@ -115,6 +116,19 @@ const makeResolver =
       return result(info.effective(state.config), liveSource({ info, effective: info.effective(state.config), state }))
     })
 
+/** Writes `approvals.onlyReads` into a thread's own document, keeping everything else it says. */
+const holdReads = (options: { readonly store: ConfigStoreShape; readonly threadId: string }) => {
+  const target = { scope: 'thread' as const, thread: options.threadId }
+
+  return options.store.exclusive(
+    Effect.gen(function* () {
+      const document = Option.getOrElse(yield* options.store.read(target), (): JsonObject => ({}))
+      const approvals = document['approvals']
+      yield* options.store.write(target, { ...document, approvals: { ...(isRecord(approvals) ? approvals : {}), onlyReads: true } })
+    }),
+  )
+}
+
 /** The runtime keys whose effective value differs between two configurations, by the table in `settings.ts`. */
 const changedRuntimeKeys = (before: NotrecodeConfig, after: NotrecodeConfig) =>
   Object.keys(runtimeSettings).filter(key => !sameJson(getAt(before, key.split('.')), getAt(after, key.split('.'))))
@@ -184,6 +198,7 @@ const holdRestartKeys = (options: {
 /** How the runtime turns documents into a live configuration: key lookup, diffs, and the restart-only hold. */
 export class LiveConfigRules {
   static readonly resolver = makeResolver
+  static readonly holdReads = holdReads
   static readonly changedRuntimeKeys = changedRuntimeKeys
   static readonly changedBuiltins = changedBuiltins
   static readonly onlyLiveSettingsDiffer = onlyLiveSettingsDiffer

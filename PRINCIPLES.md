@@ -122,6 +122,7 @@ first label ships; `tooling/tree-rules/test/tree-rules.test.ts` fails on any wor
 | A capability package installed into the harness         | plugin        | extension (of the harness), `add-on`, `addon` |
 | A browser signed in until revoked or long unused        | paired device | `trusted device`, `remembered device`         |
 | The phone corner button's bound shortcuts               | quick actions | `fast actions`, `speed dial`                  |
+| A thread that cannot change anything (a setting)        | only reads    | a mode; read-only (that is an operation)      |
 
 ## Decision test
 

@@ -2,6 +2,7 @@ import type { McpGatewayServer } from '@notrecode/agent-runtime-contracts/protoc
 import { Host, type HostShape } from '@notrecode/host'
 import { Context, Effect, type FileSystem, Option, Schema } from 'effect'
 import { denyOutput, disableHint } from './shell-hook-deny.ts'
+import { shellQuote } from './shell-quote.ts'
 
 /**
  * The MCP server each local CLI turn is handed (t3code's MCP gateway): absent by default, so a runtime nobody configured
@@ -80,7 +81,6 @@ export const mcpPassVariable = 'NOTRECODE_MCP_PASS'
 const decodeServed = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Struct({ url: Schema.String })))
 
 /** One word for `sh`: bare when it is plainly safe, single-quoted otherwise. */
-const shellQuote = (word: string) => (/^[A-Za-z0-9_@%+=:,./-]+$/u.test(word) ? word : `'${word.replaceAll("'", `'\\''`)}'`)
 
 /**
  * Reads into `u` and `t` the address and the password of the serve that home `$h` records, `t` empty when there is none.

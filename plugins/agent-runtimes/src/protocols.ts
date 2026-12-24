@@ -16,6 +16,7 @@ import { antigravityProtocol } from './protocol-antigravity.ts'
 import { codexAppServerProtocol } from './protocol-codex-app-server.ts'
 import { codexConfigArgs } from './codex-config.ts'
 import { ensureCodexHookTrust } from './codex-hook-trust.ts'
+import { claudeReadingSettings } from './only-reads-hooks.ts'
 import { copilotProtocol } from './protocol-copilot.ts'
 import { opencodeProtocol } from './protocol-opencode.ts'
 import { piProtocol } from './protocol-pi.ts'
@@ -667,7 +668,6 @@ const claudeGatewayArgs = (gateway: McpGatewayServer | null | undefined) =>
         }),
         '--allowedTools',
         `mcp__${gateway.name}`,
-        ...(gateway.shellHook === undefined ? [] : ['--settings', JSON.stringify(claudeShellHookSettings(gateway.shellHook, gateway.shellHookScript))]),
       ]
 
 /**
@@ -682,6 +682,25 @@ const claudeShellHookSettings = (line: string, script: string | undefined) => {
   return {
     hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ ...hook, onFailure: 'block' }] }], PostToolUse: release, PostToolUseFailure: release },
   }
+}
+
+/** The one `--settings` a turn passes (the CLI reads the last only): the shell guard's hooks, and what holds a thread to reading. */
+const claudeSettingsArgs = (input: ExternalProtocolArgs) => {
+  const gateway = input.mcpGateway
+  const guard = gateway?.shellHook === undefined ? undefined : claudeShellHookSettings(gateway.shellHook, gateway.shellHookScript)
+  const hold = input.onlyReads == null ? undefined : claudeReadingSettings(input.onlyReads, gateway?.name)
+  if (hold === undefined) return guard === undefined ? [] : ['--settings', JSON.stringify(guard)]
+  const hooks =
+    guard === undefined
+      ? hold.hooks
+      : {
+          ...hold.hooks,
+          PreToolUse: [...hold.hooks.PreToolUse, ...guard.hooks.PreToolUse],
+          PostToolUse: guard.hooks.PostToolUse,
+          PostToolUseFailure: [...hold.hooks.PostToolUseFailure, ...guard.hooks.PostToolUseFailure],
+        }
+
+  return ['--settings', JSON.stringify({ ...hold, hooks })]
 }
 
 /**
@@ -739,6 +758,7 @@ const claudeArgsOf = (input: ExternalProtocolArgs) => [
   ...(input.asks != null || input.readInput === true ? ['--permission-prompt-tool', 'stdio'] : []),
   ...claudeDirectories(input),
   ...claudeGatewayArgs(input.mcpGateway),
+  ...claudeSettingsArgs(input),
   ...(input.effort == null ? [] : ['--effort', input.effort]),
   // The brief of the role the turn carries and the documents plugins contribute, after Claude Code's own system prompt.
   ...(input.instructions == null || input.instructions === '' ? [] : ['--append-system-prompt', input.instructions]),
@@ -914,6 +934,7 @@ export const claudeCodeProtocol: ExternalProtocol = {
   efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
   args: claudeArgs,
   forksSession: true,
+  holdsToReading: 'shell-program',
   appendsInstructions: true,
   stdin: claudeStdin,
   images: true,
@@ -1052,6 +1073,8 @@ export class ClaudeCliPolicy {
  * `read-only` stays every mode that would ask: this CLI cannot park a guarded write for a person.
  */
 const codexSandboxArgs = (input: ExternalProtocolArgs): ReadonlyArray<string> => {
+  // `exec` asks nobody, but a config of the person's may name a policy that escalates a refused write.
+  if (input.onlyReads != null) return ['--sandbox', 'read-only', '-c', 'approval_policy="never"']
   if (input.fullAccess) return ['--dangerously-bypass-approvals-and-sandbox']
   if (input.editsAllowed === true) return ['--sandbox', 'workspace-write', ...(input.writableDirs ?? []).flatMap(dir => ['--add-dir', dir])]
   return ['--sandbox', 'read-only']
@@ -1085,7 +1108,13 @@ const codexArgsOf = (input: ExternalProtocolArgs) => [
   '--skip-git-repo-check',
   ...codexSandboxArgs(input),
   ...codexIsolatedArgs(input.isolation),
-  ...codexConfigArgs({ gateway: input.mcpGateway, effort: input.effort, instructions: input.instructions }),
+  ...codexConfigArgs({
+    gateway: input.mcpGateway,
+    effort: input.effort,
+    instructions: input.instructions,
+    onlyReads: input.onlyReads != null,
+    fullAccess: input.fullAccess,
+  }),
   // `codex exec` takes its model before the `resume` subcommand and the prompt, which are the turn's positionals.
   ...(input.model == null ? [] : ['--model', input.model]),
   ...(input.sessionId === null ? [] : ['resume', input.sessionId]),
@@ -1102,6 +1131,7 @@ export const codexProtocol: ExternalProtocol = {
   id: codexProtocolId,
   // `codex exec` copies whole sessions only: the turn that opens the copy runs on the app-server (`runsOnAppServer`).
   forksSession: true,
+  holdsToReading: 'own-sandbox',
   binary: 'codex',
   defaultModel: 'codex',
   args: codexArgs,

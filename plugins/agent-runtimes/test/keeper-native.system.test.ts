@@ -51,7 +51,7 @@ const reportsInto = (reports: Array<HealthReportInput>) =>
   })
 
 /** Starts a keeper with `script` as the native one (null: a path where nothing is), and reads the answer of a small CLI under it. */
-const turnUnder = (script: ((paths: { readonly started: string }) => string) | null, needs: Partial<Pick<KeeperSpec, 'leftover'>> = {}) =>
+const turnUnder = (script: ((paths: { readonly started: string }) => string) | null, needs: Partial<Pick<KeeperSpec, 'leftover' | 'session'>> = {}) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
@@ -134,6 +134,20 @@ describe('a native keeper', () => {
         assert.deepStrictEqual(turn.lines, [turn.pictures])
         assert.deepStrictEqual(turn.warnings, [])
         assert.deepStrictEqual(turn.reports, [], 'not a failure, so nobody is told')
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // The built-in keeper starts as a node process from source: seconds on a loaded machine.
+    40_000,
+  )
+
+  it.live(
+    'is not asked to hold the session of a thread that only reads: its record could not say so',
+    () =>
+      Effect.gen(function* () {
+        const session = { idleMs: 60_000, backgroundPinMs: 60_000, unansweredMs: 60_000, onlyReads: true }
+        const turn = yield* turnUnder(() => 'exit 64', { session })
+        assert.strictEqual(turn.native.args, '', 'the native one never started')
+        assert.strictEqual(turn.record.onlyReads, true)
+        assert.deepStrictEqual(turn.warnings, [])
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // The built-in keeper starts as a node process from source: seconds on a loaded machine.
     40_000,

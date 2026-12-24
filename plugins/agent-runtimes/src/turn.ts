@@ -9,6 +9,7 @@ import { accountsSignedInEvent } from '@notrecode/runtime-contracts/accounts-sig
 import { QuotaWait } from '@notrecode/runtime-contracts/quota-wait'
 import { usageRecord } from '@notrecode/runtime-contracts/usage'
 import { ApprovalModes } from '@notrecode/runtime-contracts/approvals'
+import { OnlyReads } from '@notrecode/runtime-contracts/only-reads'
 import { reportHealth } from '@notrecode/health/contracts'
 import { activity, approvalDigest, type ApprovalGrantsShape, awaitApproval, RunScope, runsRecord } from '@notrecode/runs'
 import {
@@ -74,6 +75,7 @@ import { liveGoalRounds } from '@notrecode/agent-loop/contracts'
 import { SubagentLaunches, SubagentThreads } from './subagent-threads.ts'
 import { gatewayCalls } from './gateway-calls.ts'
 import { McpGatewayServers } from './mcp-gateway.ts'
+import { cannotHold } from './reading-hold.ts'
 import { publishAgentOsc } from './notification.ts'
 import { KeeperClient, type Spooled } from './keeper/client.ts'
 import { type CliCacheWarmer, pingSpend } from './cli-cache-warm.ts'
@@ -665,6 +667,8 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           return ApprovalModes.stricter(installed.mode, set.mode)
         })
       : 'restricted'
+    /** The thread only reads, whatever its mode says; an isolated turn without tools has nothing to write with. */
+    const held = isolation !== 'no-tools' && (yield* OnlyReads.stateOf(input.threadId)) !== 'free'
     // An isolated turn takes no mode from its thread or the installation: it edits its own directory, or nothing, and asks nobody.
     const isolatedMode = isolation === 'workspace' ? 'auto-edit' : 'restricted'
     const mode = isolation === undefined ? threadMode : isolatedMode
@@ -2559,6 +2563,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               askQuestion,
               editsAllowed: mode === 'auto-edit',
               isolation: isolation ?? null,
+              onlyReads: held ? { threadId: input.threadId } : undefined,
               freshTurnHint: ExternalReceipt.freshTurnHint({ threadId: input.threadId, agent: input.agent }),
               exportDir,
               // A worker's snapshot has none of the projects this machine's person added.
@@ -2579,6 +2584,8 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
                 again: failed.length > 0,
               }),
             }
+            const unheld = held ? cannotHold({ threadId: input.threadId, protocol: request.protocol, local, isolated: isolation !== undefined }) : undefined
+            if (unheld !== undefined) return yield* unheld
             if (!local && deps.protocol.promptOnSession === true)
               return yield* new ExternalAgentFailure({
                 message: `${deps.protocol.id} keeps a server per thread, which a worker cannot run for this turn (account ${leased.account ?? 'none'} lives on ${host})`,

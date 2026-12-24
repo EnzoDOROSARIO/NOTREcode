@@ -1,12 +1,19 @@
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { Effect, Option, Schema } from 'effect'
-import { SettingApply } from './settings.ts'
 
 /**
  * `config.resolve`: the one path a consumer reads a setting through, with the thread layer when it names a thread.
  * Light on purpose (kernel + effect only), so a plugin can import it without the runtime's composition root.
  */
+
+/**
+ * How a running runtime takes a changed setting. `live`: the next generation (or the next call) uses it, nothing drops.
+ * `reconnect`: applied live, but clients or workers attached to the old address reconnect (the server rebinds, the
+ * fleet coordinator moves). `restart`: kept until the process restarts; `runtime.info.pendingRestart` names it.
+ */
+export const SettingApply = Schema.Literals(['live', 'reconnect', 'restart'])
+export type SettingApply = typeof SettingApply.Type
 
 export const ResolvedSource = Schema.Literals(['default', 'installation', 'profile', 'project', 'thread'])
 export type ResolvedSource = typeof ResolvedSource.Type

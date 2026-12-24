@@ -1,9 +1,10 @@
 import { Host, type HostShape } from '@notrecode/host'
 import { contribute } from '@notrecode/kernel/contribution'
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
-import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
-import { Context, Effect, Option, Schema } from 'effect'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { Context, Effect, Option } from 'effect'
 import { shellRun, workspaceRoot } from './contracts.ts'
+import { installationHome } from './installation-home.ts'
 
 /** The variables a turn's shell commands see, so a nested `notre` call targets the same thread, run and project by default. */
 export const contextVariables = ['NOTRE_THREAD_ID', 'NOTRE_AGENT_ID', 'NOTRE_RUN_ID', 'NOTRE_PROJECT', 'NOTRE_WORKSPACE', 'NOTRE_HOME', 'NOTRE_CLI'] as const
@@ -17,28 +18,12 @@ const cliCommand = (host: HostShape): string => {
   return `${host.execPath} ${entry}`
 }
 
-/** `runtime.info`'s home, as far as this module asks: which installation a nested `notre` call belongs to. */
-const RuntimeHome = Schema.Struct({ home: Schema.String })
-
 /**
  * The scope `runs.drive` publishes around the body it drives. Its key is the runs plugin's: this plugin reads the run id
  * out of it by key, like an operation id, so a kernel that drives no run simply has none — a one-shot command, the dev
  * app and this plugin's own tests never import `@notrecode/runs`.
  */
 const RunScope = Context.Service<{ readonly runId: string }>('notrecode/runs/RunScope')
-
-/** This installation's home, from `runtime.info`: read once per generation, and absent in a kernel without the runtime. */
-const installationHome: Effect.Effect<Option.Option<string>> = Effect.flatMap(KernelHandle, handle =>
-  handle.current.pipe(
-    Effect.flatMap(kernel =>
-      kernel.invokeEncoded('runtime.info', {}).pipe(
-        Effect.flatMap(output => Schema.decodeUnknownEffect(RuntimeHome)(output)),
-        Effect.map(found => found.home),
-      ),
-    ),
-    Effect.option,
-  ),
-)
 
 /**
  * Exports the turn's context into every `shell.run` (BB's `BB_THREAD_ID` pattern, plan 13 §4.13). It wraps the call

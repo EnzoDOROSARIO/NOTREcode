@@ -106,6 +106,12 @@ program.pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, Wo
    `processes.start/stop/restart`) run unasked only in `full-access`. The installation sets it with
    `notre config set approvals.mode full-access`; the MCP plugin's caller-writes guard and code mode's inner calls follow
    the same mode.
+   A thread can also be set to **only read**, beside its mode: `notre config set approvals.onlyReads true --thread <id>`.
+   Every change is then refused before it runs, in every mode and despite remembered approvals, and nobody is asked;
+   queries run. `shell.run` runs in the sandbox of item 7 even with `mode: off`, with no network and no writes but to the
+   thread's temporary folder, whatever the sandbox setting grants; without a sandbox on this machine it is refused.
+   Only a person changes the setting. If the setting cannot be read, changes are refused.
+   `shell.readingProgram` gives an external CLI the same shell.
 7. **The OS sandbox is a contribution, not a fork of the spawn.** `sandboxContributions` rewrites `shell.run`'s input in
    the `prepare` phase (`band: 'policy'`) into that platform's mechanism, so `shell.ts` is untouched and a third-party
    sandbox replaces it with its own contribution. Nothing is built while `mode` is `off`; a missing mechanism refuses
@@ -216,6 +222,8 @@ history, links that outlive a restart or another browser.
   for macOS, a missing `allowWrite` path, and `mode: off` unsandboxed. The cases need a Mac and skip elsewhere, like the
   Linux ones without `bwrap`; the temporary trees live in `TMPDIR` on purpose, so the profile has to name the resolved
   path (`/var` → `/private/var`) to pass.
+- `test/only-reads.test.ts`, `test/reading-shell.system.test.ts`: a thread that only reads: every guarded change denied in
+  full access without asking, a refusal where there is no sandbox, then real commands that try to write, and ones that read.
 - `test/sandbox-cgroup.system.test.ts`: the cgroup memory cap on real `systemd-run` and real bubblewrap: a 256 MB
   allocation inside a 64 MB scope is killed and reads `killed: memory cap 64 MB` with the setting that raises it, the
   same allocation under 512 MB finishes with systemd's own output silenced, and a child environment with no

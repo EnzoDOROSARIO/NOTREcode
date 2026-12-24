@@ -1,4 +1,5 @@
 import { Schema } from 'effect'
+import type { SettingApply } from './config-resolve.ts'
 
 export { settingKindKey, settingSourceKey } from './setting-keys.ts'
 
@@ -7,14 +8,6 @@ export { settingKindKey, settingSourceKey } from './setting-keys.ts'
  * a model"): the installation migration and a pack install give it this one, and a pack diff reads a missing model as it.
  */
 export const modellessAgentModel = 'opencode-go/deepseek-v4.1-flash'
-
-/**
- * How a running runtime takes a changed setting. `live`: the next generation (or the next call) uses it, nothing drops.
- * `reconnect`: applied live, but clients or workers attached to the old address reconnect (the server rebinds, the
- * fleet coordinator moves). `restart`: kept until the process restarts; `runtime.info.pendingRestart` names it.
- */
-export const SettingApply = Schema.Literals(['live', 'reconnect', 'restart'])
-export type SettingApply = typeof SettingApply.Type
 
 export interface RuntimeSetting {
   readonly apply: SettingApply
@@ -67,6 +60,7 @@ export const runtimeSettings: RuntimeSettingTable = {
     },
   },
   'approvals.mode': { apply: 'live', thread: true, person: true },
+  'approvals.onlyReads': { apply: 'live', thread: true, person: true },
   // Read by bare `notre` each time it starts.
   'cli.defaultInterface': live,
   // Read before any `notre` parses its words, so the next command line uses it.

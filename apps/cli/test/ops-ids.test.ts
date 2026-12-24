@@ -474,6 +474,7 @@ shell.environment
 shell.guard
 shell.kill
 shell.output
+shell.readingProgram
 shell.run
 skills.add
 skills.diff

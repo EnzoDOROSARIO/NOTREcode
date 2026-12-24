@@ -113,4 +113,9 @@ export const entries: ReadonlyArray<Exposure> = [
     reason:
       "hook seam: a launched Claude Code or Codex session's shell hook (`notre agent-runtimes shell-hook`) checks each command against shell.run's guards",
   },
+  {
+    _tag: 'Internal',
+    operation: 'shell.readingProgram',
+    reason: 'launch seam: the agent-runtimes plugin asks for the sandboxed shell a launched CLI gets while its thread only reads',
+  },
 ]

@@ -1,6 +1,9 @@
 /* oxlint-disable antislop/no-export-bag -- this module is the one macOS sandbox seam: `sandbox.ts` builds the profile, the command and the real paths from it, and its test checks the same three, so folding them into a class would only put a level between the mechanism and its proof. */
 import { denyNetworkProfile } from '@notrecode/host'
 import { Effect, type FileSystem } from 'effect'
+import { programWords } from './reading-program.ts'
+import { seatbeltBasePolicy } from './seatbelt-base-policy.ts'
+import { quoteShell } from './shell-words.ts'
 
 /**
  * Absolute paths only, like the plugin host's network wrapper: a PATH lookup could pick a look-alike. macOS ships this
@@ -22,9 +25,6 @@ const deviceWrites = ['/dev/null', '/dev/stdout', '/dev/stderr', '/dev/tty', '/d
  * read as another rule.
  */
 const sbplLiteral = (text: string) => `"${text.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`
-
-/** One shell word: bare when it cannot be misread, single-quoted otherwise, the same rule `sandbox-settings.ts` uses. */
-const quoteShell = (word: string) => (/^[\w@%+=:,./-]+$/u.test(word) ? word : `'${word.replaceAll("'", "'\\''")}'`)
 
 export interface SeatbeltInvocation {
   /** The workspace root, writable at its own path. A real path: Seatbelt matches the path the kernel resolved. */
@@ -52,11 +52,32 @@ export const seatbeltProfile = (invocation: SeatbeltInvocation) =>
   ].join('')
 
 /**
+ * The profile of a thread that only reads: closed by default, every file readable, and only `temporary` (a real path)
+ * writable. macOS's `/bin/sh` keeps a heredoc in a file of its own under the system's temporary folders, and first tests
+ * that it may write there; those names are the one other exception. `also` names a parameter (`-D`) that holds one more
+ * file the command may write.
+ */
+export const readingProfile = (temporary: string, also?: string) =>
+  [
+    seatbeltBasePolicy,
+    '(allow file-read*)',
+    `(allow file-write* (subpath ${sbplLiteral(temporary)}) (regex #"^/private/(var/)?tmp/sh-thd[-.0-9]+$"))`,
+    '(allow file-write-data (literal "/private/var/tmp") (literal "/private/tmp") (literal "/dev/stdout") (literal "/dev/stderr") (literal "/dev/tty"))',
+    ...(also === undefined ? [] : [`(allow file-write* (literal (param ${sbplLiteral(also)})))`]),
+  ].join('\n')
+
+/**
  * The command string `shell.run` receives: the profile travels inline (`-p`), which leaves no file to clean up, then
  * `/bin/sh -c` runs the command exactly as it would unsandboxed. The spawn's own `cwd` is already the resolved one.
  */
 export const sandboxExecCommand = (invocation: { readonly sandboxExec: string; readonly profile: string; readonly command: string }) =>
   [invocation.sandboxExec, '-p', invocation.profile, '/bin/sh', '-c', invocation.command].map(quoteShell).join(' ')
+
+/** The same around a program's own words, for `readingProgram`: its variables name the arguments and the one more file. */
+export const readingProgramCommand = (invocation: { readonly sandboxExec: string; readonly temporary: string; readonly shell: string }) =>
+  [invocation.sandboxExec, '-D', programWords.parameter, '-p', readingProfile(invocation.temporary, 'ALSO'), invocation.shell, programWords.arguments]
+    .map(quoteShell)
+    .join(' ')
 
 /**
  * The real path of each path the profile names, in order: a granted `/tmp/x` is really `/private/tmp/x`, and a rule

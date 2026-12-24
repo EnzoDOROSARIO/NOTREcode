@@ -53,6 +53,7 @@ export {
   type ProfilePart,
   ProfileSelectedBy,
   ProjectConfigFile,
+  ThreadConfigFile,
   UserProfileFile,
   runtimePaths,
   ServerToken,
@@ -76,7 +77,8 @@ export { ConfigStores, type FileConfigStoreOptions } from './config-store.ts'
 export { sqliteConfigStore } from './config-store-sqlite.ts'
 export { ConfigResolveFailed, configResolve, ResolvedSetting, ResolvedSource, resolveSetting } from './config-resolve.ts'
 export { LiveConfigRules } from './live-config.ts'
-export { type RuntimeSetting, runtimeSettings, SettingApply } from './settings.ts'
+export { SettingApply } from '@notrecode/runtime-contracts/config-resolve'
+export { type RuntimeSetting, runtimeSettings } from './settings.ts'
 export type { ServerControl, ServerHandoff, ServerSocket } from './server.ts'
 export { httpStreamsRoute } from './http-streams-mount.ts'
 export { localInvocation, withLocalParticipant, type LocalParticipantOptions } from './participant.ts'

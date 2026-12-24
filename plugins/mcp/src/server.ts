@@ -1,8 +1,9 @@
 import { type ApprovalIssuerShape, withApproval } from '@notrecode/kernel/approval'
 import { OperationDenied, WireError } from '@notrecode/kernel/errors'
 import { CallerGrant, CallerOwner, type Invocation, type Participant, type ScopeChain, withInvocation } from '@notrecode/kernel/invocation'
-import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { Authenticate, type Authenticated } from '@notrecode/transport'
+import { OnlyReads } from '@notrecode/runtime-contracts/only-reads'
 import { errorHint } from '@notrecode/runtime-contracts/error-hints'
 import { Cause, Context, Effect, Layer, Match, Option, Predicate, Result, Schedule, Schema, Scope, Semaphore, Sink, Stream } from 'effect'
 import { McpProtocol, McpSchema, McpServer } from 'effect/ai'
@@ -248,6 +249,23 @@ const callTool = (options: McpServeOptions, tool: ToolDescriptor, payload: Schem
     // The tool is required in the effective grant before anything runs: `tools.call` reaches this with its own target,
     // so both paths are refused here rather than by the operation the caller may not start.
     if (caller.granted !== undefined && !caller.granted.has(tool.operation)) return notGranted(tool.operation)
+    // Before the call and before any question: neither a standing approval nor the client's user lets such a thread write.
+    const onlyReads = yield* OnlyReads.refusal({
+      threadId: invocation.scope.thread,
+      operationId: tool.operation,
+      input: payload,
+      apart: { sandboxed: 'shell.run', forwards: toolsCall.id },
+    }).pipe(Effect.provideService(Kernel, options.kernel))
+    if (onlyReads !== undefined)
+      return errorResult(
+        new OperationDenied({
+          operationId: tool.operation,
+          reason: onlyReads,
+          by: 'only-reads',
+          hint: 'Go on with what you can read; the user decides whether this thread may write.',
+        }),
+        deferred,
+      )
     const call = granted(caller, ownerEffect(caller, options.kernel.invokeEncoded(tool.operation, payload ?? {}))).pipe(withInvocation(invocation))
     const first = yield* Effect.result(call)
     if (first._tag === 'Success') return toolResult(Option.getOrElse(jsonOf(first.success), () => null))

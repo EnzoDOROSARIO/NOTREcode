@@ -45,6 +45,7 @@ import { type SessionLine, SessionLines } from './session-lines.ts'
 import { type SessionReading, SessionReadings } from './session-reading.ts'
 import { ClaudeSessions, type CommandMovement, type StartLock, unknownRequest } from './claude-session.ts'
 import { KeeperTurns } from './keeper/turns.ts'
+import { readingHold } from './reading-hold.ts'
 import type { KeeperRecord } from './keeper/wire.ts'
 import type { OpenAsk } from './keeper/open-asks.ts'
 import { terminalEvents } from './protocol-commandcode.ts'
@@ -555,6 +556,8 @@ export const makeTracker = Effect.fn('claude session tracker')(function* (uuids:
   readonly editsAllowed?: boolean
   /** What the turn is kept away from (`ExternalProtocolArgs.isolation`); nothing when null or absent. */
   readonly isolation?: ExternalProtocolArgs['isolation']
+  /** The thread only reads: the CLI starts held to it (`readingHold`), or not at all. */
+  readonly onlyReads?: { readonly threadId: string } | undefined
   /** The way out a turn names when its CLI died while it waited on an answer: the fresh turn on this thread and agent. */
   readonly freshTurnHint?: string | undefined
   /** The reasoning effort the turn asks for (`ExternalProtocolArgs.effort`); the CLI's own default when null or absent. */
@@ -704,24 +707,6 @@ export const runExternalProcess = <E>(
       // A sandboxed CLI writes only inside its working directory: the store a workspace keeps beside it (a jj secondary
       // workspace, a git worktree) needs `--add-dir`, or the turn cannot take the lock that commits it (owner r119).
       const writableDirs = request.editsAllowed === true && !fullAccess && request.isolation == null ? yield* vcsStoreDirs(request.cwd) : []
-      const args = request.protocol.args({
-        prompt: request.prompt,
-        sessionId: request.sessionId,
-        forkAt: request.forkAt,
-        fullAccess,
-        model: request.model,
-        exportDir: request.exportDir,
-        mcpGateway: request.mcpGateway ?? null,
-        images,
-        directories: request.directories,
-        effort: request.effort ?? null,
-        instructions: request.instructions ?? null,
-        asks: ask === undefined ? null : request.editsAllowed === true ? 'commands' : 'all',
-        editsAllowed: request.editsAllowed === true,
-        readInput: prompt !== undefined,
-        writableDirs,
-        isolation: request.isolation ?? null,
-      })
       // The account's profile variables select its CLI session; the base is the calling thread's terminal environment, so
       // a shared server runs this CLI with the terminal that started the turn, not with its own allowlist alone. The lease
       // is applied last, so a credential in that terminal (or in this process's own environment) can never outrank the one
@@ -745,6 +730,27 @@ export const runExternalProcess = <E>(
         profile,
         terminal: base,
         gateway: { ...request.turnEnvironment, ...gateway },
+      })
+      const hold =
+        request.onlyReads === undefined ? null : yield* readingHold({ threadId: request.onlyReads.threadId, protocol: request.protocol, environment })
+      const args = request.protocol.args({
+        prompt: request.prompt,
+        sessionId: request.sessionId,
+        forkAt: request.forkAt,
+        fullAccess,
+        model: request.model,
+        exportDir: request.exportDir,
+        mcpGateway: request.mcpGateway ?? null,
+        images,
+        directories: request.directories,
+        effort: request.effort ?? null,
+        instructions: request.instructions ?? null,
+        asks: ask === undefined ? null : request.editsAllowed === true ? 'commands' : 'all',
+        editsAllowed: request.editsAllowed === true,
+        readInput: prompt !== undefined,
+        writableDirs,
+        isolation: request.isolation ?? null,
+        onlyReads: hold,
       })
       const encoder = new TextEncoder()
       const answers = yield* Queue.unbounded<string, Cause.Done>()
@@ -1080,15 +1086,24 @@ export const runExternalProcess = <E>(
           const resumesCut = session?.cut !== undefined && !Option.exists(running, each => each.token !== session.cut?.token)
           if (resumesCut) yield* KeeperClient.finish({ home: keeper.home, runId: keeperId })
           const found = resumesCut ? Option.none<KeeperRecord>() : running
+          // A CLI started before the thread was held can still write. A turn already in it ends there; no other joins it.
+          const writes = hold !== null && session?.resume === undefined && Option.exists(found, each => each.onlyReads !== true)
+          const working = Option.exists(found, each => each.answering === true || (each.background?.tasks ?? 0) > 0)
+          if (writes && wake === undefined && working)
+            return yield* new ExternalAgentFailure({
+              message: 'this thread only reads from now on, but a command started before that still runs and can write, so this turn was not started',
+              hint: 'Send the message again once the command has ended.',
+            })
           // The live session runs on another account than this turn leased: it takes the turn while that account still
           // may; a refused, spent or disabled one is stopped, so the fresh session on the leased account is the only one.
-          const replaced =
+          const otherAccount =
             Option.isSome(found) &&
             wake === undefined &&
             session?.resume === undefined &&
             session?.adopt !== undefined &&
             found.value.account !== keeper.account &&
             !(yield* session.adopt(found.value.account))
+          const replaced = writes || otherAccount
           // A turn that joins a running CLI says how far the wakes read once it is connected; any other takes over at once.
           if (
             session !== undefined &&
@@ -1096,7 +1111,7 @@ export const runExternalProcess = <E>(
             (replaced || session.resume !== undefined || !Option.exists(found, each => each.childPid !== null))
           )
             ClaudeSessions.foldWakes(keeperId, 0)
-          if (replaced) {
+          if (replaced && Option.isSome(found)) {
             yield* KeeperClient.stop(found.value).pipe(Effect.timeout('15 seconds'), Effect.ignore)
             yield* session?.storeLeft?.({ keeperId }) ?? Effect.void
             yield* KeeperClient.finish({ home: keeper.home, runId: keeperId })
@@ -1107,6 +1122,11 @@ export const runExternalProcess = <E>(
           let cli = Option.getOrUndefined(warm)?.pid
           if (session !== undefined) askSession = Option.getOrUndefined(warm)?.token
           // A wake turn reads a session that still runs: one that ended took its late output with it (S11 keeps it).
+          if (wake !== undefined && writes)
+            return {
+              exitCode: null,
+              signal: 'this thread only reads from now on, so the session its background command reported to was stopped: send a message to go on',
+            }
           if (wake !== undefined && Option.isNone(warm))
             return { exitCode: null, signal: `${deliveryUncertain}: the warm session ended before its background work reported` }
           /** The keeper line this turn read last: where a background task's late output starts. */
@@ -1245,6 +1265,7 @@ export const runExternalProcess = <E>(
                       backgroundPinMs: session.backgroundPinMs,
                       unansweredMs: session.unansweredMs,
                       threadId: session.threadId,
+                      ...(hold === null ? {} : { onlyReads: true }),
                     },
               binary: request.binary,
               args: [...request.extraArgs, ...args],
@@ -1551,6 +1572,7 @@ export const runExternalProcess = <E>(
           binary: request.binary,
           extraArgs: request.extraArgs,
           gateway: request.mcpGateway,
+          onlyReads: hold !== null,
           cwd: request.cwd,
           environment,
           extendEnv: false,

@@ -406,6 +406,7 @@ export const codexAppServerProtocol: ExternalProtocol = {
   images: true,
   promptOnSession: true,
   forksSession: true,
+  holdsToReading: 'own-sandbox',
   parseLine: line =>
     Option.flatMap(jsonOf(line), json => Option.flatMap(decodeServerMessage(json), message => Option.fromNullishOr(notificationEvents(message)))),
 }
@@ -769,6 +770,8 @@ export const runCodexAppServerTurn = Effect.fn('codex app server turn run')(func
     rows.set(callId, made)
     return made
   }
+  const held = request.onlyReads !== undefined
+  const fullAccess = ApprovalModes.allowsUnasked(request.approvalMode)
   const ask = request.askPermission
   const askAfterRow =
     ask === undefined
@@ -784,6 +787,7 @@ export const runCodexAppServerTurn = Effect.fn('codex app server turn run')(func
         binary: request.binary,
         extraArgs: request.extraArgs,
         gateway: request.mcpGateway,
+        onlyReads: held,
         cwd: request.cwd,
         environment: Record.map(request.environment, value => value ?? undefined),
         extendEnv: true,
@@ -792,15 +796,19 @@ export const runCodexAppServerTurn = Effect.fn('codex app server turn run')(func
       const server = yield* codexAppServerThread({
         spawner,
         binary: request.binary,
-        extraArgs: [...request.extraArgs, ...codexConfigArgs({ gateway: request.mcpGateway, effort: request.effort, instructions: request.instructions })],
+        extraArgs: [
+          ...request.extraArgs,
+          ...codexConfigArgs({ gateway: request.mcpGateway, effort: request.effort, instructions: request.instructions, onlyReads: held, fullAccess }),
+        ],
         launchPriority: request.launchPriority,
         cwd: request.cwd,
         environment: { ...request.environment, ...request.turnEnvironment },
         model: request.model,
         threadId: request.sessionId,
         forkAt: request.forkAt,
-        fullAccess: ApprovalModes.allowsUnasked(request.approvalMode),
-        permissions: askAfterRow === undefined ? undefined : { ask: askAfterRow, edits: request.editsAllowed === true },
+        // Held, it runs in the sandbox that writes nothing and asks nobody to leave it, whatever the thread's mode.
+        fullAccess: fullAccess && !held,
+        permissions: held || askAfterRow === undefined ? undefined : { ask: askAfterRow, edits: request.editsAllowed === true },
         question: request.askQuestion,
         register: started => request.register({ kill: Effect.andThen(Ref.set(killed, true), started.kill), pid: started.pid }),
         unregister: request.unregister,

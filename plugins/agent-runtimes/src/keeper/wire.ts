@@ -15,7 +15,7 @@ const Owner = Schema.Struct({ home: Schema.String, pid: Schema.Int })
  * The version of everything in this file. The native keeper is built apart from the server, so it refuses a spec of a
  * version it does not know, and the turn runs under the built-in one. Raise it with `PROTOCOL` in `native/helper.blood`
  * whenever a frame, the spec, the record or the spool changes (`test/keeper-wire.test.ts` notices). It is never sent a
- * spec with `steerServer` or `leftover`, which it does not know: those turns run under the built-in one.
+ * spec with `steerServer`, `leftover` or `session.onlyReads`, which it does not know: those run under the built-in one.
  */
 export const keeperProtocol = 3
 
@@ -75,7 +75,13 @@ export const KeeperSpec = Schema.Struct({
    * attached for `unansweredMs`.
    */
   session: Schema.NullOr(
-    Schema.Struct({ idleMs: Schema.Int, backgroundPinMs: Schema.Int, unansweredMs: Schema.Int, threadId: Schema.optionalKey(Schema.String) }),
+    Schema.Struct({
+      idleMs: Schema.Int,
+      backgroundPinMs: Schema.Int,
+      unansweredMs: Schema.Int,
+      threadId: Schema.optionalKey(Schema.String),
+      onlyReads: Schema.optionalKey(Schema.Boolean),
+    }),
   ),
 })
 export type KeeperSpec = typeof KeeperSpec.Type
@@ -98,6 +104,8 @@ export const KeeperRecord = Schema.Struct({
   background: Schema.optionalKey(Schema.Struct({ tasks: Schema.Int, polls: Schema.Int })),
   /** A warm session's thread, whatever id its launch hashed into: a server whose launch differs still finds it. */
   threadId: Schema.optionalKey(Schema.String),
+  /** A warm session's CLI was started so that it can only read (`ReadingHold`): a thread that only reads joins no other. */
+  onlyReads: Schema.optionalKey(Schema.Boolean),
   /** A warm session's CLI took a user line it has not answered yet. */
   answering: Schema.optionalKey(Schema.Boolean),
   /** The process groups of the tools a warm session's CLI runs now, as last seen (`ToolGroups`). */

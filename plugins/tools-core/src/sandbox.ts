@@ -1,10 +1,13 @@
 import { Host } from '@notrecode/host'
 import { contribute } from '@notrecode/kernel/contribution'
-import { Effect, FileSystem, Option } from 'effect'
-import { ShellFailure, type ShellRunResult, shellRun } from './contracts.ts'
-import { resolvedPaths, sandboxExecCandidates, sandboxExecCommand, seatbeltProfile } from './sandbox-darwin.ts'
-import { type ResolvedSandbox, sandboxCommand } from './sandbox-settings.ts'
+import { Effect, FileSystem, Option, Path, type Types } from 'effect'
+import { ShellFailure, type ShellRunResult, shellReadingProgram, shellRun } from './contracts.ts'
+import { programWords, readingProgram } from './reading-program.ts'
+import { ReadingShell } from './reading-shell.ts'
+import { readingProfile, readingProgramCommand, resolvedPaths, sandboxExecCandidates, sandboxExecCommand, seatbeltProfile } from './sandbox-darwin.ts'
+import { type ResolvedSandbox, resolveSandbox, sandboxCommand } from './sandbox-settings.ts'
 import { socketFilter } from './sandbox-socket-filter.ts'
+import type { ShellText } from './shell-words.ts'
 import type { Resolved, Resolver } from './workspace.ts'
 
 /** Absolute paths only, like the plugin host's network wrapper: a PATH lookup could pick a look-alike. */
@@ -162,6 +165,10 @@ const findBinary = Effect.fn('binary find')(function* (options: {
 interface SandboxMechanism {
   readonly refuse: (command: string) => Option.Option<ShellFailure>
   readonly command: (input: { readonly command: string; readonly resolved: Resolved }) => Effect.Effect<string, ShellFailure>
+  /** The command of a thread that only reads: nothing on the disk is writable but `temporary`, a real path. */
+  readonly reading: (input: { readonly command: string; readonly resolved: Resolved; readonly temporary: string }) => Effect.Effect<string, ShellFailure>
+  /** The same sandbox around a program's own words: the command line `readingProgram` ends in, which starts `shell`. */
+  readonly program: (input: { readonly shell: string; readonly temporary: string }) => Effect.Effect<string, ShellFailure>
   readonly report: (output: ShellRunResult, command: string) => Effect.Effect<ShellRunResult, ShellFailure>
 }
 
@@ -188,6 +195,36 @@ const linuxMechanism = Effect.fn('linux mechanism')(function* (options: {
       ? 'no bubblewrap binary was found (`/usr/bin/bwrap`, `/bin/bwrap` or a Nix profile)'
       : `the bubblewrap binary ${sandbox.bwrap} does not exist`
   const noFilter = `its filter for local sockets has not been tested on Linux ${options.arch}`
+  const wrapped = Effect.fnUntraced(function* (call: {
+    /** What a refusal names. */
+    readonly command: string
+    /** The words to run instead of `command` as one line for `/bin/sh`. */
+    readonly words?: ReadonlyArray<string | ShellText>
+    /** Absent: nothing on the disk is writable but `allowWrite`. */
+    readonly root?: string
+    readonly cwd: string | ShellText
+    readonly binds?: ShellText
+    readonly network: boolean
+    readonly allowWrite: ReadonlyArray<string>
+  }) {
+    if (bwrap === undefined) return yield* noSandbox(call.command, noBwrap)
+    if (filter === undefined) return yield* noSocketFilter(call.command, noFilter)
+
+    return sandboxCommand({
+      bwrap,
+      root: call.root,
+      cwd: call.cwd,
+      command: call.words ?? call.command,
+      binds: call.binds,
+      filter,
+      network: call.network,
+      allowWrite: call.allowWrite,
+      caps: sandbox.caps,
+      prlimit,
+      systemdRun,
+      memoryCgroupMb,
+    })
+  })
   return {
     refuse: (command: string) => {
       if (bwrap === undefined) return Option.some(noSandbox(command, noBwrap))
@@ -199,23 +236,16 @@ const linuxMechanism = Effect.fn('linux mechanism')(function* (options: {
       return Option.none<ShellFailure>()
     },
     command: ({ command, resolved }) =>
-      Effect.gen(function* () {
-        if (bwrap === undefined) return yield* Effect.fail(noSandbox(command, noBwrap))
-        if (filter === undefined) return yield* Effect.fail(noSocketFilter(command, noFilter))
-
-        return sandboxCommand({
-          bwrap,
-          root: resolved.root,
-          cwd: resolved.absolute,
-          command,
-          filter,
-          network: sandbox.network,
-          allowWrite: sandbox.allowWrite,
-          caps: sandbox.caps,
-          prlimit,
-          systemdRun,
-          memoryCgroupMb,
-        })
+      wrapped({ command, root: resolved.root, cwd: resolved.absolute, network: sandbox.network, allowWrite: sandbox.allowWrite }),
+    reading: ({ command, resolved, temporary }) => wrapped({ command, cwd: resolved.absolute, network: false, allowWrite: [temporary] }),
+    program: ({ shell, temporary }) =>
+      wrapped({
+        command: shell,
+        words: [shell, programWords.arguments],
+        cwd: programWords.cwd,
+        binds: programWords.binds,
+        network: false,
+        allowWrite: [temporary],
       }),
     /**
      * A `systemd-run` that could not reach the user manager becomes the refusal that names the `memoryMb` fallback (the
@@ -264,6 +294,12 @@ const darwinMechanism = Effect.fn('darwin mechanism')(function* (options: { read
 
         return sandboxExecCommand({ sandboxExec, profile: seatbeltProfile({ root, allowWrite, network: sandbox.network }), command })
       }),
+    reading: ({ command, temporary }) =>
+      sandboxExec === undefined
+        ? Effect.fail(noSandboxExec(command))
+        : Effect.succeed(sandboxExecCommand({ sandboxExec, profile: readingProfile(temporary), command })),
+    program: ({ shell, temporary }) =>
+      sandboxExec === undefined ? Effect.fail(noSandboxExec(shell)) : Effect.succeed(readingProgramCommand({ sandboxExec, temporary, shell })),
     report: (output: ShellRunResult) => Effect.succeed(withHint(output, seatbeltRefusal, seatbeltHint)),
   } satisfies SandboxMechanism
 })
@@ -275,6 +311,8 @@ const darwinMechanism = Effect.fn('darwin mechanism')(function* (options: { read
 const unsupportedMechanism = (platform: string): SandboxMechanism => ({
   refuse: (command: string) => Option.some(noMechanism(command, platform)),
   command: ({ command }) => Effect.fail(noMechanism(command, platform)),
+  reading: ({ command }) => Effect.fail(noMechanism(command, platform)),
+  program: ({ shell }) => Effect.fail(noMechanism(shell, platform)),
   report: (output: ShellRunResult) => Effect.succeed(output),
 })
 
@@ -291,52 +329,147 @@ const sandboxMechanism = (options: {
       ? darwinMechanism(options)
       : Effect.succeed(unsupportedMechanism(options.platform))
 
-/** What `shell.run` compares against: the same input fields, with `command` rewritten into the sandboxed one. */
-interface SandboxedShellRun {
-  command: string
-  cwd?: string
-  timeoutMs?: number
-  background?: boolean
+type ShellRunInput = typeof shellRun.input.Type
+
+/** The same call with its command wrapped, field by field: the wrapped command is the only one this changes. */
+const withCommand = (input: ShellRunInput, command: string): ShellRunInput => {
+  const wrapped: Types.Mutable<ShellRunInput> = { command }
+  if (input.cwd !== undefined) wrapped.cwd = input.cwd
+  if (input.timeoutMs !== undefined) wrapped.timeoutMs = input.timeoutMs
+  if (input.background !== undefined) wrapped.background = input.background
+  if (input.onTimeout !== undefined) wrapped.onTimeout = input.onTimeout
+
+  return wrapped
 }
 
 /**
- * The sandbox as two contributions on `shell.run`, or nothing at all when `mode` is `off`: an unsandboxed call then costs
- * exactly what it did before. The mechanism is discovered once, here — bubblewrap on Linux, `sandbox-exec` on macOS —
- * and a missing one refuses each call instead of failing the plugin's setup, which would take the file and shell tools
- * down with it.
+ * What a thread that only reads runs its commands in, for `shell.run` and for the shell of an external CLI. With
+ * `mode: off` it still needs the binary a person named, but none of the caps they turned off.
  */
-export const sandboxContributions = Effect.fn('sandbox contributions')(function* (options: { readonly resolve: Resolver; readonly sandbox: ResolvedSandbox }) {
-  const sandbox = options.sandbox
-  if (sandbox.mode === 'off') return []
+export const readingSandbox = Effect.fn('reading sandbox')(function* (options: { readonly sandbox: ResolvedSandbox }) {
+  const { sandbox } = options
   const fs = yield* FileSystem.FileSystem
   const { platform, arch } = yield* Host
-  const mechanism = yield* sandboxMechanism({ fs, sandbox, platform, arch })
+  const mechanism = yield* Effect.cached(
+    sandboxMechanism({
+      fs,
+      sandbox: sandbox.mode === 'off' ? resolveSandbox(sandbox.bwrap === undefined ? {} : { bwrap: sandbox.bwrap }) : sandbox,
+      platform,
+      arch,
+    }),
+  )
+  const foldersOf = yield* ReadingShell.folders()
+  /** The mechanism and the folders of one thread, or why its commands cannot run. */
+  const open = (call: { readonly command: string; readonly threadId: string }) =>
+    Effect.gen(function* () {
+      const found = yield* mechanism
+      const refused = found.refuse(call.command)
+      if (Option.isSome(refused)) return yield* ReadingShell.unavailable(call.command, refused.value.message)
+      const folders = yield* foldersOf(call.threadId).pipe(
+        Effect.mapError(error => ReadingShell.unavailable(call.command, `its folder could not be made: ${error.message}`)),
+      )
+
+      return { folders, found }
+    })
+
+  return { mechanism, open }
+})
+type ReadingSandbox = Effect.Success<ReturnType<typeof readingSandbox>>
+
+/** The shells `readingProgram` is written for: its lines at the start of a command are in the words of both. */
+const programShells = new Set(['bash', 'zsh'])
+
+/** `shell.readingProgram`: the program is written whole and moved into place, because a running session may be reading it. */
+export const readingProgramContribution = Effect.fn('reading program contribution')(function* (reading: ReadingSandbox) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+
+  return contribute(shellReadingProgram).impl({
+    name: 'reading-program',
+    strength: 'default',
+    run: ({ shell, threadId }) =>
+      Effect.gen(function* () {
+        const name = path.basename(shell)
+        if (!path.isAbsolute(shell) || !programShells.has(name))
+          return yield* ReadingShell.unavailable(shell, `${shell} is neither zsh nor bash, the shells it is written for`)
+        const { folders, found } = yield* reading.open({ command: shell, threadId })
+        const program = path.join(folders.thread, name)
+        const text = readingProgram({
+          prelude: ReadingShell.prelude(folders.temporary),
+          cliFolder: folders.cli,
+          sandboxed: yield* found.program({ shell, temporary: folders.temporary }),
+        })
+        const current = yield* fs.readFileString(program).pipe(Effect.orElseSucceed(() => ''))
+        if (current !== text)
+          yield* Effect.scoped(
+            Effect.gen(function* () {
+              const next = path.join(yield* fs.makeTempDirectoryScoped({ directory: folders.thread, prefix: 'next-' }), name)
+              yield* fs.writeFileString(next, text)
+              yield* fs.chmod(next, 0o700)
+              yield* fs.rename(next, program)
+            }),
+          ).pipe(Effect.mapError(error => ReadingShell.unavailable(shell, `its program could not be written: ${error.message}`)))
+
+        return { program, cliFolder: folders.cli }
+      }),
+  })
+})
+
+/**
+ * The sandbox as two contributions on `shell.run`. A thread that only reads always runs its commands in the reading
+ * sandbox, whatever `mode` says; every other call is wrapped only when `mode` is `enforce`. The mechanism is discovered
+ * once, on the first call that needs it — bubblewrap on Linux, `sandbox-exec` on macOS — and a missing one refuses each
+ * call instead of failing the plugin's setup, which would take the file and shell tools down with it.
+ */
+export const sandboxContributions = Effect.fn('sandbox contributions')(function* (options: {
+  readonly resolve: Resolver
+  readonly sandbox: ResolvedSandbox
+  readonly reading: ReadingSandbox
+}) {
+  const sandbox = options.sandbox
+  const enforced = sandbox.mode !== 'off'
+  const fs = yield* FileSystem.FileSystem
+  const { mechanism } = options.reading
+
+  const reading = (call: { readonly command: string; readonly cwd?: string | undefined; readonly threadId: string }) =>
+    Effect.gen(function* () {
+      const { folders, found } = yield* options.reading.open(call)
+      const resolved = yield* options.resolve(call.cwd ?? '.')
+      const { temporary } = folders
+
+      return yield* found.reading({ command: `${ReadingShell.prelude(temporary)}${call.command}`, resolved, temporary })
+    })
 
   const prepare = contribute(shellRun).prepare({
     name: 'sandbox',
     band: 'policy',
     map: input =>
       Effect.gen(function* () {
-        const refused = mechanism.refuse(input.command)
+        const threadId = yield* ReadingShell.heldThread
+        if (threadId !== undefined) return withCommand(input, yield* reading({ command: input.command, cwd: input.cwd, threadId }))
+        if (!enforced) return input
+        const found = yield* mechanism
+        const refused = found.refuse(input.command)
         if (Option.isSome(refused)) return yield* Effect.fail(refused.value)
         const resolved = yield* options.resolve(input.cwd ?? '.')
         for (const granted of sandbox.allowWrite) {
           const exists = yield* fs.exists(granted).pipe(Effect.orElseSucceed(() => false))
           if (!exists) return yield* Effect.fail(missingPath(input.command, granted))
         }
-        // A named contract instead of a spread: the wrapped command is the only field this changes.
-        const sandboxed: SandboxedShellRun = { command: yield* mechanism.command({ command: input.command, resolved }) }
 
-        if (input.cwd !== undefined) sandboxed.cwd = input.cwd
-        if (input.timeoutMs !== undefined) sandboxed.timeoutMs = input.timeoutMs
-        if (input.background !== undefined) sandboxed.background = input.background
-        return sandboxed
+        return withCommand(input, yield* found.command({ command: input.command, resolved }))
       }),
   })
   /** What the call reports: the mechanism's reading of a stopped command, with its own next step. */
   const hint = contribute(shellRun).finalize({
     name: 'sandbox-hint',
-    map: (output: ShellRunResult, input) => mechanism.report(output, input.command),
+    map: (output: ShellRunResult, input) =>
+      Effect.gen(function* () {
+        if (output._tag !== 'Completed' || output.exitCode === 0) return output
+        if ((yield* ReadingShell.heldThread) !== undefined) return ReadingShell.report(output)
+
+        return enforced ? yield* (yield* mechanism).report(output, input.command) : output
+      }),
   })
   return [prepare, hint]
 })

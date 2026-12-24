@@ -4,11 +4,14 @@ import { ExternalAgentFailure } from '@notrecode/agent-runtime-contracts/turn'
 import { type Cause, Duration, Effect, Option, Queue, Record, Schema, Semaphore, Stream } from 'effect'
 import { ChildProcess } from 'effect/process'
 import { processState } from '@notrecode/kernel/process-state'
-import { codexShellHookArgs } from './codex-config.ts'
+import { codexHookArgs } from './codex-config.ts'
+import { codexReadingHook } from './only-reads-hooks.ts'
 
 const HookEntry = Schema.Struct({
   key: Schema.String,
   source: Schema.String,
+  command: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  enabled: Schema.optionalKey(Schema.Boolean),
   currentHash: Schema.String,
   trustStatus: Schema.String,
 })
@@ -65,7 +68,7 @@ const withHookSession = <A>(
     Effect.gen(function* () {
       const handle = yield* launch.spawner
         .spawn(
-          ChildProcess.make(launch.binary, [...launch.extraArgs, ...codexShellHookArgs(launch.gateway), 'app-server'], {
+          ChildProcess.make(launch.binary, [...launch.extraArgs, ...codexHookArgs(launch.gateway, launch.onlyReads === true), 'app-server'], {
             cwd: launch.cwd,
             env: Record.map(launch.environment, value => value ?? undefined),
             extendEnv: launch.extendEnv,
@@ -122,6 +125,21 @@ const withHookSession = <A>(
 
 const isTrusted = (hook: typeof HookEntry.Type) => hook.trustStatus === 'trusted' || hook.trustStatus === 'managed'
 
+/** The hook that refuses writes is listed after the guard's: Codex runs it only when it is on and trusted. */
+const holds = (launch: CodexLaunch, hooks: ReadonlyArray<typeof HookEntry.Type>) => {
+  const command = codexReadingHook(launch.gateway?.name).command
+
+  return hooks.some(hook => hook.command === command && hook.enabled !== false && isTrusted(hook))
+}
+
+const unheld = (adopted: boolean) =>
+  new ExternalAgentFailure({
+    message: 'this thread only reads, and Codex would skip the hook that refuses writes, so the turn was not started',
+    hint: adopted
+      ? 'This Codex home is your own, and notrecode may not record its trust there: `notre config set agent-runtimes.codexHookTrust allHomes` lets it. Or use an account notrecode signed in.'
+      : 'Its configuration switches session hooks off (`features.hooks`, or a managed policy). Pick another account or model for this thread.',
+  })
+
 const trustIn = (launch: CodexLaunch) =>
   withHookSession(launch, session => {
     const untrusted = session.hooks.filter(hook => !isTrusted(hook))
@@ -146,8 +164,16 @@ const statusOf = (hooks: ReadonlyArray<typeof HookEntry.Type>): CodexGuardHookSt
  * the hook (`codexGuardHook`). A trusted hook costs one listing (about 0.1 s); nothing else in the config changes.
  */
 export const ensureCodexHookTrust = Effect.fn('codex hook trust')(function* (launch: CodexLaunch) {
-  if (codexShellHookArgs(launch.gateway).length === 0) return { trusted: 0 }
-  if (launch.gateway?.shellHookTrust === 'notrecodeHomes' && !launch.ownsHome) return { trusted: 0 }
+  if (codexHookArgs(launch.gateway, launch.onlyReads === true).length === 0) return { trusted: 0 }
+  const adopted = launch.gateway?.shellHookTrust === 'notrecodeHomes' && !launch.ownsHome
+  if (launch.onlyReads === true) {
+    const written = adopted ? { trusted: 0 } : yield* trustIn(launch)
+    // Read again after the write: a managed Codex can switch session hooks off, and it runs a tool whose hook it skipped.
+    if (yield* withHookSession(launch, session => Effect.succeed(holds(launch, session.hooks)))) return written
+
+    return yield* unheld(adopted)
+  }
+  if (adopted) return { trusted: 0 }
   return yield* trustIn(launch)
 })
 

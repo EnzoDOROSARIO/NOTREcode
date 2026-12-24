@@ -17,6 +17,7 @@ import { delegationChain } from '@notrecode/kernel/delegation'
 import { InvalidInput, type InvokeError } from '@notrecode/kernel/errors'
 import { callerIsPerson, CurrentInvocation, localParticipant, type Participant, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
+import { onlyReadsFork } from './only-reads-fork.ts'
 import { replayApprovals } from './replay-approvals.ts'
 import { type ThreadChange, ThreadChanges } from './thread-changes.ts'
 import { definePlugin } from '@notrecode/kernel/plugin'
@@ -601,6 +602,7 @@ export const makePortableThreadsPlugin = (
 
       return [
         ...projectContributions(projects),
+        ...(yield* onlyReadsFork),
         // The thread list and its phone landing, `@t:` mentions and DSH's `/archive` in the composer's menus.
         contributeUi({
           plugin: 'threads',

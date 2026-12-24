@@ -10,6 +10,7 @@ import { invoke } from '@notrecode/kernel/kernel-service'
 import type { ApprovalGrantsShape } from '@notrecode/runs'
 import type { WaitReason } from '@notrecode/runs/contracts'
 import { activity, awaitApproval, awaitEvent, RunScope, StepRecords } from '@notrecode/runs/authoring'
+import { OnlyReads } from '@notrecode/runtime-contracts/only-reads'
 import type { AccountChoice } from '@notrecode/runtime-contracts/account-choice'
 import { type Finish, type ModelMessage, ModelError, type ModelRequest, routeAttemptSink } from '@notrecode/models/contracts'
 import { MessageWaiting } from '@notrecode/runtime-contracts/message-waiting'
@@ -19,7 +20,7 @@ import { type MessagePart, type ModelChange, modelChangePartKind, messagesList }
 import { Deferred, Duration, Effect, Exit, Random, Ref, Schema } from 'effect'
 import { type Exposure, toolsExposed } from '@notrecode/runtime-contracts/exposure'
 import { toolsSearch } from '@notrecode/mcp/contracts/search'
-import { workspaceRoot } from '@notrecode/tools-core/contracts'
+import { shellRun, workspaceRoot } from '@notrecode/tools-core/contracts'
 import { assemblePrompt, threadMessages } from './context.ts'
 import { liveGoalRounds } from './goal-rounds.ts'
 import type { ContextInjection } from './context-injection-contracts.ts'
@@ -276,6 +277,9 @@ const withFeedback = (outcome: ToolOutcome, notes: ReadonlyArray<ToolFeedbackNot
         },
       }
 
+/** What a thread that only reads may still call (`OnlyReads.refusal`). */
+const apart = { sandboxed: shellRun.id, forwards: 'tools.call' }
+
 const runTool = Effect.fn('tool run')(function* (call: ToolCallRecord, as: Invocation, agent: ResolvedAgent, mode: AgentMode) {
   const kernel = yield* Kernel
   if (call.operationId === null)
@@ -284,6 +288,9 @@ const runTool = Effect.fn('tool run')(function* (call: ToolCallRecord, as: Invoc
       output: { error: `unknown tool: ${unknownToolName(call.toolName)}; call one of the offered tools, or find it with tools_search when offered` },
       isError: true,
     } satisfies ToolOutcome
+  // Here and not only at the approval guard: most operations have no guard, and an approval or an envelope runs through here too.
+  const onlyReads = yield* OnlyReads.refusal({ threadId: as.scope.thread, operationId: call.operationId, input: call.input, apart })
+  if (onlyReads !== undefined) return { _tag: 'Done', output: { error: onlyReads }, isError: true } satisfies ToolOutcome
   if (mode === 'plan') {
     const operation = yield* Effect.option(kernel.operation(call.operationId))
     if (operation._tag === 'None' || operation.value.kind !== 'query') return planRefusal(call.operationId)
@@ -805,10 +812,13 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
           ({ cutOff }) =>
             Effect.gen(function* () {
               yield* slot.started
+              // The call itself answers with the refusal, so a person is not asked about a change that cannot run.
+              const asks =
+                asksFirst && (yield* OnlyReads.refusal({ threadId: as.scope.thread, operationId: operation.id, input: call.input, apart })) === undefined
               // An envelope runs the call here too, so a cut-off attempt may have happened even when the agent asks first.
               const tried = yield* unlessCutOff(
                 cutOff,
-                asksFirst
+                asks
                   ? Effect.succeed<ToolOutcome>({ _tag: 'NeedsApproval', reason: `agent ${agent.id} asks before every change` })
                   : steerableTool(call, operation, { step, through }),
               )

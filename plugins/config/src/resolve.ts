@@ -1,4 +1,4 @@
-import { InstallationConfigFile, ProfileConfig, ProjectConfigFile } from '@notrecode/runtime'
+import { InstallationConfigFile, ProfileConfig, ProjectConfigFile, ThreadConfigFile } from '@notrecode/runtime'
 import { Effect, Schema } from 'effect'
 import { type ConfigScope, ConfigValueInvalid, type EffectiveSetting, type LayerValue, type ValueSource } from './contracts.ts'
 import type { SettingDefinition, SettingsRegistry } from './registry.ts'
@@ -190,6 +190,13 @@ export const resolveSetting = (definition: SettingDefinition, layers: Layers): E
 
 const decodeOptions = { onExcessProperty: 'error', errors: 'all' } as const
 
+const decodeFile = {
+  installation: Schema.decodeUnknownEffect(InstallationConfigFile),
+  profile: Schema.decodeUnknownEffect(ProfileConfig),
+  project: Schema.decodeUnknownEffect(ProjectConfigFile),
+  thread: Schema.decodeUnknownEffect(ThreadConfigFile),
+}
+
 /** Keys only the installation owner may set (`mergeConfig` rule 5). */
 const installationOnlyKeys = ['participant', 'dataDir', 'sqlite', 'planCacheCapacity', 'server', 'secrets', 'trust']
 
@@ -232,13 +239,7 @@ export const validateDocument = Effect.fn('config validate')(function* (options:
         hint: `Thread scope takes ${threadKeys.map(definition => definition.info.key).join(', ')}; set the others at the project or installation scope.`,
       })
   }
-  const decodeFile =
-    options.scope === 'installation'
-      ? Schema.decodeUnknownEffect(InstallationConfigFile)
-      : options.scope === 'profile'
-        ? Schema.decodeUnknownEffect(ProfileConfig)
-        : Schema.decodeUnknownEffect(ProjectConfigFile)
-  yield* decodeFile(document, decodeOptions).pipe(
+  yield* decodeFile[options.scope](document, decodeOptions).pipe(
     Effect.mapError(error =>
       invalid({ key: null, message: error.message, hint: 'Fix the reported keys; `notre config schema` lists every setting and its type.' }),
     ),

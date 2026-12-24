@@ -135,6 +135,8 @@ export interface LiveConfigShape {
   readonly apply: (options?: { readonly force?: boolean }) => Effect.Effect<ConfigApplied, PluginApplyFailed>
   /** `config.resolve`: one setting for a thread (thread layer first), else as the current generation applies it. */
   readonly resolve: (input: { readonly key: string; readonly threadId?: string | undefined }) => Effect.Effect<ResolvedSetting, ConfigResolveFailed>
+  /** Sets a thread to only read, for its fork: turning it on is safe for anyone, only a person turns it off (`config.set`). */
+  readonly holdReads: (threadId: string) => Effect.Effect<void, ConfigStoreFailure>
   /** Every apply that changed something, as it lands. */
   readonly applied: Stream.Stream<ConfigApplied>
 }

@@ -574,6 +574,7 @@ export const builtinContributors: Contributors = {
   "shell.environment": ["workspace"],
   "shell.guard": ["mcp","self-improve","workspace"],
   "shell.kill": ["mcp","members","self-improve"],
+  "shell.readingProgram": ["mcp","self-improve"],
   "shell.run": ["mcp","members","self-improve","threads","workspace"],
   "skills.add": ["mcp","self-improve"],
   "skills.import": ["mcp","self-improve"],

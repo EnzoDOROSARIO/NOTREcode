@@ -42,7 +42,7 @@ import { makeReadLedger } from './read-ledger.ts'
 import { makeReadReceiptStore } from './read-receipts-store.ts'
 import { revealFile } from './reveal-file.ts'
 import { type ResolvedSandbox, resolveSandbox, type SandboxOptions } from './sandbox-settings.ts'
-import { sandboxContributions } from './sandbox.ts'
+import { readingProgramContribution, readingSandbox, sandboxContributions } from './sandbox.ts'
 import { contextEnv } from './context-env.ts'
 import { sharedServerEnvironment } from './shared-server-environment.ts'
 import { type ShellOptions, shellContributions } from './shell.ts'
@@ -174,7 +174,9 @@ export const toolsCorePlugin = (options: ToolsCoreOptions = {}) =>
       const shell = yield* shellContributions({ resolve, limits, shell: options.shell })
       const guard = yield* shellGuardContribution({ leaseMs: options.shellGuardLeaseMs })
       const sandbox: ResolvedSandbox = resolveSandbox(options.sandbox)
-      const sandboxed = yield* sandboxContributions({ resolve, sandbox })
+      const reading = yield* readingSandbox({ sandbox })
+      const sandboxed = yield* sandboxContributions({ resolve, sandbox, reading })
+      const readingProgram = yield* readingProgramContribution(reading)
       // This process's environment is the fallback: a shared server replaces it per thread with the attached terminal's.
       const environment = processEnvironment()
       // A kernel the shared server booted reads its sessions: the terminal a thread is bound to answers instead of this
@@ -192,6 +194,7 @@ export const toolsCorePlugin = (options: ToolsCoreOptions = {}) =>
         ...shell,
         guard,
         ...sandboxed,
+        readingProgram,
         environment,
         ...(Option.isSome(sessions) ? [sharedServerEnvironment(sessions.value)] : []),
         ...(changed?.contributions ?? []),

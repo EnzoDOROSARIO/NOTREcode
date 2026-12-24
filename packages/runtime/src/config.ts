@@ -128,6 +128,13 @@ export const ProjectConfigFile = Schema.Struct({
 })
 export type ProjectConfigFile = typeof ProjectConfigFile.Type
 
+/** One thread's settings: what a project file may set, plus what only a thread can be. */
+export const ThreadConfigFile = Schema.Struct({
+  ...ProjectConfigFile.fields,
+  approvals: Schema.optionalKey(Schema.Struct({ mode: Schema.optionalKey(ApprovalMode), onlyReads: Schema.optionalKey(Schema.Boolean) })),
+})
+export type ThreadConfigFile = typeof ThreadConfigFile.Type
+
 /**
  * An account a profile expects, by reference only: the provider's official CLI profile or a `secret:ALIAS`, never a
  * credential. `@notrecode/ai-accounts` reconciles the active profile's declarations into the account store on first use.

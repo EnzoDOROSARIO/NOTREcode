@@ -1,0 +1,68 @@
+import { assert, describe, it } from '@effect/vitest'
+import { agent as agentCaller } from '@notrecode/kernel-test/invocation'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { OnlyReads } from '@notrecode/runtime-contracts/only-reads'
+import { ConfigStore } from '@notrecode/runtime-contracts/services'
+import { threadsCreate, threadsFork, threadsList } from '@notrecode/threads/contracts'
+import { Effect, FileSystem, Layer } from 'effect'
+import { local, type ProfileOptions } from '../src/index.ts'
+import { onlyBuiltins } from '../src/testing.ts'
+import { environment, platform, scratch } from './harness.ts'
+
+/** Threads alone: neither the config nor the tools plugin is on, and the rule still holds. */
+const builtins: NonNullable<ProfileOptions['builtins']> = onlyBuiltins(['threads']).entries
+
+const booted = (dirs: { readonly home: string; readonly project: string }) =>
+  local({ project: dirs.project, builtins, pluginLoad: 'off' }).pipe(Layer.provide(environment({ NOTRECODE_HOME: dirs.home })))
+
+describe('a fork of a thread that only reads', () => {
+  it.live('only reads too, so does its own fork, and both still do after a restart', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const made = yield* Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const store = yield* ConfigStore
+        const held = yield* kernel.invoke(threadsCreate, { title: 'side' })
+        const free = yield* kernel.invoke(threadsCreate, { title: 'main' })
+        yield* store.write({ scope: 'thread', thread: held.id }, { approvals: { mode: 'full-access', onlyReads: true } })
+        const child = yield* kernel.invoke(threadsFork, { threadId: held.id })
+        const grandchild = yield* kernel.invoke(threadsFork, { threadId: child.id })
+        const other = yield* kernel.invoke(threadsFork, { threadId: free.id })
+        assert.strictEqual(yield* OnlyReads.stateOf(child.id), 'held')
+        assert.strictEqual(yield* OnlyReads.stateOf(grandchild.id), 'held')
+        assert.strictEqual(yield* OnlyReads.stateOf(other.id), 'free')
+        // Only a person writes the setting, and a fork an agent makes of its own thread is held all the same.
+        const asAgent = withInvocation({ ...agentCaller('agent:default', { correlationId: 'c' }), scope: { thread: held.id } })
+        const byAgent = yield* kernel.invoke(threadsFork, { threadId: held.id }).pipe(asAgent)
+        assert.strictEqual(yield* OnlyReads.stateOf(byAgent.id), 'held')
+        yield* Effect.flip(store.write({ scope: 'thread', thread: byAgent.id }, {}).pipe(asAgent))
+        assert.strictEqual(yield* OnlyReads.stateOf(byAgent.id), 'held')
+
+        return { child: child.id, grandchild: grandchild.id }
+      }).pipe(Effect.provide(booted(dirs)))
+      yield* Effect.gen(function* () {
+        assert.strictEqual(yield* OnlyReads.stateOf(made.child), 'held')
+        assert.strictEqual(yield* OnlyReads.stateOf(made.grandchild), 'held')
+      }).pipe(Effect.provide(booted(dirs)))
+    }).pipe(Effect.provide(platform)),
+  )
+
+  it.live('is refused while the settings of the thread cannot be read: nobody can say whether it only reads', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const fs = yield* FileSystem.FileSystem
+      yield* Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const store = yield* ConfigStore
+        const thread = yield* kernel.invoke(threadsCreate, { title: 'side' })
+        yield* store.write({ scope: 'thread', thread: thread.id }, { approvals: { onlyReads: true } })
+        yield* fs.writeFileString(store.location({ scope: 'thread', thread: thread.id }), '{ damaged')
+        assert.strictEqual(yield* OnlyReads.stateOf(thread.id), 'unknown')
+        const refused = yield* Effect.flip(kernel.invoke(threadsFork, { threadId: thread.id }))
+        assert.strictEqual(refused._tag, 'OperationDenied')
+        assert.lengthOf((yield* kernel.invoke(threadsList, {})).threads, 1, 'no copy was made')
+      }).pipe(Effect.provide(booted(dirs)))
+    }).pipe(Effect.provide(platform)),
+  )
+})

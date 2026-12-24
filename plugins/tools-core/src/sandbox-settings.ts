@@ -1,4 +1,5 @@
 import { Schema } from 'effect'
+import { quoteShell, type ShellText } from './shell-words.ts'
 
 /**
  * `off` runs a command exactly as it always has; `enforce` runs it inside an OS sandbox and refuses when no sandbox is
@@ -94,9 +95,6 @@ export const resolveSandbox = (options: SandboxOptions | undefined): ResolvedSan
   return memoryCgroupMb === undefined ? resolved : { ...resolved, memoryCgroupMb }
 }
 
-/** One shell word: bare when it cannot be misread, single-quoted otherwise. */
-const quoteShell = (word: string) => (/^[\w@%+=:,./-]+$/u.test(word) ? word : `'${word.replaceAll("'", "'\\''")}'`)
-
 /** The `prlimit` flags for the caps a call set. */
 const capArguments = (caps: SandboxCaps): ReadonlyArray<string> => [
   ...(caps.memoryBytes === undefined ? [] : [`--as=${caps.memoryBytes}`]),
@@ -106,11 +104,17 @@ const capArguments = (caps: SandboxCaps): ReadonlyArray<string> => [
 ]
 
 export interface SandboxInvocation {
-  /** The workspace root, bound read-write at its own path. */
-  readonly root: string
+  /**
+   * The workspace root, bound read-write at its own path, beside a private `/tmp`. Absent for a thread that only reads: it
+   * sees the machine's own `/tmp`, read-only like the rest of the disk.
+   */
+  readonly root: string | undefined
   /** Absolute `cwd` of the command: already inside `root`. */
-  readonly cwd: string
-  readonly command: string
+  readonly cwd: string | ShellText
+  /** What runs in it: one command line for `/bin/sh`, or a program's own words. */
+  readonly command: string | ReadonlyArray<string | ShellText>
+  /** More `--bind` words, read where the command line runs. */
+  readonly binds?: ShellText | undefined
   /** `socketFilter` of this machine. */
   readonly filter: string
   readonly network: boolean
@@ -153,12 +157,9 @@ export const sandboxCommand = (options: SandboxInvocation & { readonly bwrap: st
     '/dev',
     '--proc',
     '/proc',
-    '--tmpfs',
-    '/tmp',
-    '--bind',
-    options.root,
-    options.root,
+    ...(options.root === undefined ? [] : ['--tmpfs', '/tmp', '--bind', options.root, options.root]),
     ...options.allowWrite.flatMap(granted => ['--bind', granted, granted]),
+    ...(options.binds === undefined ? [] : [options.binds]),
     '--chdir',
     options.cwd,
     '--unshare-pid',
@@ -171,9 +172,7 @@ export const sandboxCommand = (options: SandboxInvocation & { readonly bwrap: st
     '9',
     '--',
     ...(options.prlimit === undefined ? [] : [options.prlimit, ...capArguments(options.caps), '--']),
-    '/bin/sh',
-    '-c',
-    options.command,
+    ...(typeof options.command === 'string' ? ['/bin/sh', '-c', options.command] : options.command),
   ]
     .map(quoteShell)
     .join(' ')

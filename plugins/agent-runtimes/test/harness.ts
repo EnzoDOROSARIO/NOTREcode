@@ -12,6 +12,7 @@ import { HostLifetime } from '@notrecode/runtime-contracts/services'
 import { withoutToolingBuiltins } from '@notrecode/runtime/testing'
 import type { ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-effort'
 import { messagesList, messagesSend, threadsCreate, type Message, type MessagePart } from '@notrecode/threads/contracts'
+import { approvalsPlugin, ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { ConfigProvider, Effect, FileSystem, Layer, Option, Path, Schedule, Schema, type Scope } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
@@ -205,6 +206,8 @@ export interface SessionOptions {
   readonly config?: boolean
   /** Extra plugins next to the runtimes (an account router, …). */
   readonly plugins?: ReadonlyArray<Plugin<RuntimeServices>>
+  /** The real file and shell tools on the workspace, in full access, and the settings of a thread: what holds a CLI to reading. */
+  readonly tools?: boolean
   /** The root of the plain chats' own directories, as the built-in registry sets it from the home; unset by default. */
   readonly plainChatRoot?: string
   /**
@@ -334,9 +337,18 @@ export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, 
         ...withoutToolingBuiltins(distribution).map(entry => (entry.id === 'runs' && runs !== undefined ? runsWith(runs) : entry)),
         agentLoop(options.agentLoop ?? {}),
       ]
-      return options.config === true ? withConfigBuiltin(base) : base
+      return options.config === true || options.tools === true ? withConfigBuiltin(base) : base
     },
-    plugins: [fixtureWorkspace({ root: options.workspace, withoutThread: options.home }), ...runtimes.map(chatting), ...(options.plugins ?? [])],
+    plugins: [
+      ...(options.tools === true
+        ? [
+            withSpawner(toolsCorePlugin(), Layer.mergeAll(NodeServices.layer, Workspace.layer(options.workspace), ShellJobs.layer)),
+            approvalsPlugin({ defaultMode: 'full-access' }),
+          ]
+        : [fixtureWorkspace({ root: options.workspace, withoutThread: options.home })]),
+      ...runtimes.map(chatting),
+      ...(options.plugins ?? []),
+    ],
   })
   const environment = Layer.mergeAll(
     nodeServices,

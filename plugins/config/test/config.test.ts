@@ -223,6 +223,24 @@ describe('provenance', () => {
       assert.include(agent.hint, 'Only a person')
     }),
   )
+
+  live('only reads is set per thread, by a person only: an agent can neither set it nor take it off', () =>
+    Effect.gen(function* () {
+      const { service } = yield* setup()
+      const key = 'approvals.onlyReads'
+      const asAgent = withInvocation(agentCaller('agent:default', { correlationId: 'c' }))
+      for (const scope of ['installation', 'project'] as const)
+        assert.strictEqual((yield* Effect.flip(service.set({ key, value: true, scope })))._tag, 'ConfigScopeRefused')
+
+      yield* service.set({ key, value: true, scope: 'thread', thread: 't1' })
+      assert.deepInclude(one((yield* service.get({ key, thread: 't1' })).settings), { value: true, source: 'thread' })
+      const loosened = yield* Effect.flip(service.set({ key, value: false, scope: 'thread', thread: 't1' }).pipe(asAgent))
+      assert.strictEqual(loosened._tag, 'ConfigScopeRefused')
+      const removed = yield* Effect.flip(service.unset({ key, scope: 'thread', thread: 't1' }).pipe(asAgent))
+      assert.strictEqual(removed._tag, 'ConfigScopeRefused')
+      assert.deepInclude(one((yield* service.get({ key, thread: 't1' })).settings), { value: true, source: 'thread' })
+    }),
+  )
 })
 
 describe('set and unset', () => {

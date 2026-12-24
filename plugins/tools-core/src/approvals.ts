@@ -4,6 +4,7 @@ import { invoke, Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { ApprovalModes } from '@notrecode/runtime-contracts/approvals'
 import { DecisionAdvice, DecisionCallers } from '@notrecode/runtime-contracts/decision-advice'
+import { OnlyReads } from '@notrecode/runtime-contracts/only-reads'
 import { threadsAncestry } from '@notrecode/threads/ancestry'
 import { threadsGet } from '@notrecode/threads/contracts'
 import { Effect, Option, Schema } from 'effect'
@@ -14,6 +15,7 @@ import {
   approvalsGetMode,
   approvalsSetMode,
   fileMutations,
+  shellRun,
   isFullAccess,
   processCommandIds,
   shellMutations,
@@ -258,6 +260,13 @@ export const approvalsPlugin = (options: ApprovalsOptions = {}) =>
       const verdictFor = (operationId: string, call: CallDescription, invocation: Invocation) =>
         Effect.gen(function* () {
           if (exempt.has(invocation.participant.kind)) return Verdict.allow
+          const onlyReads = yield* OnlyReads.refusal({
+            threadId: invocation.scope.thread,
+            operationId,
+            input: call,
+            apart: { sandboxed: shellRun.id, forwards: 'tools.call' },
+          })
+          if (onlyReads !== undefined) return Verdict.deny(onlyReads)
           const mode = (yield* modeOf(invocation.scope)).mode
           const allowed = isFullAccess(mode) || (mode === 'auto-edit' && edits.has(operationId) && !editsSettings(call))
           const described = describeCall(operationId, call)

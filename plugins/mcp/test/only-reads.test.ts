@@ -1,0 +1,115 @@
+import { assert, describe, it } from '@effect/vitest'
+import { contribute } from '@notrecode/kernel/contribution'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { ConfigResolveFailed, configResolve } from '@notrecode/runtime-contracts/config-resolve'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
+import { Effect, Schema } from 'effect'
+import { McpProtocol, type McpSchema, McpTest } from 'effect/ai'
+import { mcpPlugin, mcpRegistrations } from '../src/index.ts'
+import { services } from './harness.ts'
+
+const release = defineOperation({
+  id: 'deploy.release',
+  kind: 'mutation',
+  description: 'Deploys a release. Runs only when the user asked.',
+  input: Schema.Struct({}),
+  output: Schema.Struct({ ok: Schema.Boolean }),
+})
+const status = defineOperation({
+  id: 'deploy.status',
+  kind: 'query',
+  description: 'What is deployed.',
+  input: Schema.Struct({}),
+  output: Schema.Struct({ ok: Schema.Boolean }),
+})
+
+const deploys = (ran: Array<string>) =>
+  definePlugin({
+    id: 'deploys',
+    version: '1.0.0',
+    operations: [release, status],
+    setup: Effect.succeed([
+      ...[release, status].map(operation =>
+        contribute(operation).impl({
+          name: 'ok',
+          run: () =>
+            Effect.sync(() => {
+              ran.push(operation.id)
+              return { ok: true }
+            }),
+        }),
+      ),
+      exposeTools({ name: 'deploys', entries: [release, status].map(operation => ({ _tag: 'Tool' as const, operation: operation.id })) }),
+    ]),
+  })
+
+/** Answers `config.resolve` as the runtime does: `held` only reads, `broken` has settings nobody can read. */
+const settings = definePlugin({
+  id: 'fixture-settings',
+  version: '1.0.0',
+  operations: [configResolve],
+  setup: Effect.succeed([
+    contribute(configResolve).impl({
+      name: 'threads',
+      run: input =>
+        input.threadId === 'broken'
+          ? Effect.fail(new ConfigResolveFailed({ key: input.key, message: 'the document is damaged', hint: 'restore it' }))
+          : Effect.succeed({
+              key: input.key,
+              value: input.key === 'approvals.onlyReads' ? input.threadId === 'held' : null,
+              source: 'thread' as const,
+              apply: 'live' as const,
+              threadScoped: true,
+            }),
+    }),
+  ]),
+})
+
+const textOf = (result: McpSchema.CallToolResult) => result.content.flatMap(block => (block.type === 'text' ? [block.text] : [])).join('')
+
+const setup = (thread: string) =>
+  Effect.gen(function* () {
+    const ran: Array<string> = []
+    // Writes are left to the other guards, as in a thread with full access: only the thread's own rule can refuse.
+    const kernel = yield* makeKernel([
+      mcpPlugin({ callerWrites: 'guards', surfaces: { mcp: { mode: 'progressive', core: [release.id, status.id] } } }),
+      deploys(ran),
+      settings,
+    ])
+    const client = yield* McpTest.makeClient(mcpRegistrations({ kernel, onBehalfOf: { id: 'alice', kind: 'human' }, scope: { thread } }), {
+      protocols: [McpProtocol.v2025_11_25],
+    })
+
+    return { client, ran }
+  })
+
+describe('MCP calls from a thread that only reads', () => {
+  it.live('refuses a change before it runs, called directly or through tools.call, and answers a read', () =>
+    Effect.gen(function* () {
+      const { client, ran } = yield* setup('held')
+      const direct = yield* client.callTool({ name: release.id, arguments: {} })
+      assert.isTrue(direct.isError)
+      assert.include(textOf(direct), 'this thread only reads')
+      const meta = yield* client.callTool({ name: 'tools.call', arguments: { operation: release.id, input: {} } })
+      assert.isTrue(meta.isError)
+      assert.include(textOf(meta), 'this thread only reads')
+      assert.isNotTrue((yield* client.callTool({ name: status.id, arguments: {} })).isError)
+      assert.deepStrictEqual(ran, [status.id])
+    }).pipe(Effect.scoped, Effect.provide(services())),
+  )
+
+  it.live('refuses when the thread\u2019s settings cannot be read, and leaves other threads alone', () =>
+    Effect.gen(function* () {
+      const broken = yield* setup('broken')
+      const refused = yield* broken.client.callTool({ name: release.id, arguments: {} })
+      assert.isTrue(refused.isError)
+      assert.include(textOf(refused), 'could not be read')
+      assert.lengthOf(broken.ran, 0)
+      const free = yield* setup('free')
+      assert.isNotTrue((yield* free.client.callTool({ name: release.id, arguments: {} })).isError)
+      assert.deepStrictEqual(free.ran, [release.id])
+    }).pipe(Effect.scoped, Effect.provide(services())),
+  )
+})

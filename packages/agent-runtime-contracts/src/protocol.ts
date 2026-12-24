@@ -49,6 +49,15 @@ export interface ExternalImage {
   readonly base64: string
 }
 
+/** How a turn's CLI is kept from writing (`ExternalProtocol.holdsToReading`). */
+export interface ReadingHold {
+  /**
+   * The program the CLI starts as its shell, which runs each command in the sandbox of `shell.run`, and the folder for
+   * the CLI's own temporary files. Null when the CLI's own sandbox holds its commands.
+   */
+  readonly shell: { readonly program: string; readonly cliFolder: string } | null
+}
+
 /** What one turn tells a protocol when it builds the CLI's arguments. */
 export interface ExternalProtocolArgs {
   readonly prompt: string
@@ -116,6 +125,8 @@ export interface ExternalProtocolArgs {
   readonly writableDirs?: ReadonlyArray<string>
   /** The turn is isolated: the CLI starts with the switches that keep its profile's skills, plugins and instructions out. */
   readonly isolation?: TurnIsolation | null
+  /** The thread only reads: the CLI starts so that nothing it runs can write, whatever its mode. Absent or null holds nothing. */
+  readonly onlyReads?: ReadingHold | null
 }
 
 /** One call a CLI asks permission for on its own stdin protocol: the request to answer, and the row's call. */
@@ -266,6 +277,11 @@ export interface ExternalProtocol {
   readonly appendsInstructions?: true
   /** The CLI can continue in a copy of a session, cut after a message it named (`Reached`): `args` passes `forkAt`. */
   readonly forksSession?: true
+  /**
+   * How `args` keeps this CLI from writing in a thread that only reads: its commands start in NOTREcode's own shell
+   * program, or in the CLI's sandbox. Absent: it cannot be held, and a turn of such a thread is refused.
+   */
+  readonly holdsToReading?: 'shell-program' | 'own-sandbox'
   /** A model label for usage when the CLI reports none. */
   readonly defaultModel: string
   /**
@@ -350,6 +366,8 @@ export interface ExternalLaunch {
   readonly binary: string
   readonly extraArgs: ReadonlyArray<string>
   readonly gateway: McpGatewayServer | null | undefined
+  /** The thread only reads: a launch whose CLI would skip the hooks that hold it fails here. */
+  readonly onlyReads?: boolean
   readonly cwd: string
   readonly environment: Readonly<Record<string, string | undefined>>
   /** Whether `environment` is laid over the server's own environment or is the whole of it. */

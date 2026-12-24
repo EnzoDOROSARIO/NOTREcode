@@ -9,7 +9,6 @@ import { Schema } from 'effect'
 export const PluginPlacement = Schema.Literals(['local', 'worker', 'remote'])
 export type PluginPlacement = typeof PluginPlacement.Type
 
-export { SettingApply } from './settings.ts'
 export { settingFallbackKey, settingKindKey, settingRequiresKey, settingSourceKey, settingUnitKey } from './settings.ts'
 
 /** A screenshot file inside the plugin's package: a relative path to a PNG, WebP or JPEG, never `..` or absolute. */

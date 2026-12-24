@@ -64,4 +64,37 @@ describe('codex guard hook', () => {
       }),
     timeout,
   )
+
+  live(
+    'a thread that only reads starts only where Codex runs the hook that refuses writes',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+        const launch = (codexHome: string, options: { readonly ownsHome: boolean; readonly extraArgs?: ReadonlyArray<string> }) =>
+          ensureCodexHookTrust({
+            spawner,
+            binary: 'codex',
+            extraArgs: options.extraArgs ?? [],
+            gateway: { ...gateway, shellHookTrust: 'notrecodeHomes' },
+            cwd: codexHome,
+            environment: { CODEX_HOME: codexHome },
+            extendEnv: true,
+            ownsHome: options.ownsHome,
+            onlyReads: true,
+          })
+        const own = yield* fs.makeTempDirectoryScoped({ prefix: 'codex-scratch-' })
+        assert.deepStrictEqual(yield* launch(own, { ownsHome: true }), { trusted: 3 }, 'the guard before and after a command, and the hold')
+        assert.deepStrictEqual(yield* launch(own, { ownsHome: true }), { trusted: 0 }, 'trusted once')
+
+        const adopted = yield* fs.makeTempDirectoryScoped({ prefix: 'codex-scratch-' })
+        const refused = yield* Effect.flip(launch(adopted, { ownsHome: false }))
+        assert.include(refused.message, 'only reads')
+        assert.include(refused.hint, 'agent-runtimes.codexHookTrust')
+
+        const off = yield* Effect.flip(launch(own, { ownsHome: true, extraArgs: ['-c', 'features.hooks=false'] }))
+        assert.include(off.hint, 'features.hooks')
+      }),
+    timeout,
+  )
 })

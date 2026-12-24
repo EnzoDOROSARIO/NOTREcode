@@ -509,6 +509,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
             Option.match(bound, { onNone: () => Effect.fail(notBooted), onSome: run => run(applyOptions?.force ?? false) }),
           ),
         resolve: LiveConfigRules.resolver({ catalog, state: Ref.get(live), store }),
+        holdReads: threadId => LiveConfigRules.holdReads({ store, threadId }),
         applied: Stream.fromPubSub(appliedHub),
       }
 

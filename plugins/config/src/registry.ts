@@ -144,6 +144,15 @@ const coreSettings: ReadonlyArray<CoreSetting> = [
     merge: 'stricter',
   },
   {
+    path: ['approvals', 'onlyReads'],
+    description:
+      'The thread only reads: its agent answers from what it can read, and every change it tries is refused, whatever the approval mode. A fork of the thread only reads too. Only a person changes it.',
+    default: false,
+    jsonSchema: { type: 'boolean' },
+    // A thread's own: an installation or a project where nothing can write is what `approvals.mode ask` is for.
+    scopes: [],
+  },
+  {
     path: ['profile', 'default'],
     description:
       'The user profile laid over the installation (`notre profiles list`): minimal, full, team or a named one. `--profile` and NOTRECODE_PROFILE win for one invocation; a repository may only suggest one.',

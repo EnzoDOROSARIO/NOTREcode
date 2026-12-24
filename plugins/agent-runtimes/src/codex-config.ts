@@ -1,4 +1,5 @@
 import type { McpGatewayServer } from '@notrecode/agent-runtime-contracts/protocol'
+import { codexReadingHook } from './only-reads-hooks.ts'
 import { Efforts, type ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-effort'
 
 /** A TOML key or a TOML basic string: a JSON string literal is both, quoting only what needs it. */
@@ -19,14 +20,20 @@ const codexGatewayArgs = (gateway: McpGatewayServer | null | undefined) => {
 }
 
 /**
- * Codex's hooks around its shell tool, as `-c hooks.*` session flags (never written to a config.toml): the claim before
+ * Codex's hooks: around its shell tool, and in a thread that only reads the one that refuses what can write, as `-c hooks.*` session flags (never written to a config.toml): the claim before
  * a command and the release after it. Codex runs a session-flag hook only once its hash is trusted in `$CODEX_HOME`
  * (`ensureCodexHookTrust`), and lets a command run when the hook itself fails, so the hook denies on its own errors.
  */
-export const codexShellHookArgs = (gateway: McpGatewayServer | null | undefined) => {
-  if (gateway?.shellHook === undefined) return []
-  const handler = `[{ matcher = "Bash", hooks = [{ type = "command", command = ${JSON.stringify(gateway.shellHook)} }] }]`
-  return ['-c', `hooks.PreToolUse=${handler}`, '-c', `hooks.PostToolUse=${handler}`]
+export const codexHookArgs = (gateway: McpGatewayServer | null | undefined, onlyReads: boolean) => {
+  const handler = (hook: { readonly matcher: string; readonly command: string }) =>
+    `{ matcher = ${JSON.stringify(hook.matcher)}, hooks = [{ type = "command", command = ${JSON.stringify(hook.command)} }] }`
+  const guard = gateway?.shellHook === undefined ? [] : [handler({ matcher: 'Bash', command: gateway.shellHook })]
+  // The guard keeps its place whether the thread is held or not: Codex keys its trust by the place of a hook.
+  const before = onlyReads ? [...guard, handler(codexReadingHook(gateway?.name))] : guard
+  return [
+    ...(before.length === 0 ? [] : ['-c', `hooks.PreToolUse=[${before.join(', ')}]`]),
+    ...(guard.length === 0 ? [] : ['-c', `hooks.PostToolUse=[${guard.join(', ')}]`]),
+  ]
 }
 
 /**
@@ -38,9 +45,16 @@ export const codexConfigArgs = (input: {
   readonly effort: ReasoningEffort | null | undefined
   /** The brief of the turn's agent profile: Codex's `developer_instructions`, a TOML string (JSON's quoting is valid TOML). */
   readonly instructions?: string | null | undefined
+  /** The thread only reads (`ReadingHold`). */
+  readonly onlyReads?: boolean
+  /** The thread's own mode, which a hold leaves as it is. */
+  readonly fullAccess?: boolean
 }) => [
   ...codexGatewayArgs(input.gateway),
-  ...codexShellHookArgs(input.gateway),
+  ...codexHookArgs(input.gateway, input.onlyReads === true),
+  // Codex searches the live web only without a sandbox: its tool would read otherwise than the parent's, and the fork would
+  // lose the parent's cached context.
+  ...(input.onlyReads === true && input.fullAccess === true ? ['-c', 'web_search="live"'] : []),
   ...(input.effort == null ? [] : ['-c', `model_reasoning_effort=${JSON.stringify(Efforts.providerName(input.effort))}`]),
   ...(input.instructions == null || input.instructions === '' ? [] : ['-c', `developer_instructions=${JSON.stringify(input.instructions)}`]),
 ]

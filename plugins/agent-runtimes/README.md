@@ -847,10 +847,15 @@ turn that had opened a new session would have posted a second marker with anothe
    <store>` under `auto-edit` (the store a jj secondary workspace or a git worktree keeps outside the checkout, so the
    turn can take the lock that commits it), or `--dangerously-bypass-approvals-and-sandbox` on a full-access thread,
    resuming with `exec resume`; a different sandbox/trust profile is passed through `args`. Project trust is whatever
-   `codex` has on this machine.
+   `codex` has on this machine. A thread that only reads runs in Codex's read-only sandbox with approvals off, and NOTREcode's
+   hook refuses MCP tools that write; while Codex does not trust that hook the turn is refused. A held full-access thread
+   searches the web live, whatever the person's own `web_search` says.
 10. **Claude permissions.** A full-access thread runs `bypassPermissions`; any other thread runs the mode that asks
     (`default`, or `acceptEdits` under `auto-edit`) and answers each ask on the run's approval card. Without the approvals
     plugin nothing can answer, so the turn runs `dontAsk` and a call that would prompt is refused.
+    A thread that only reads (`approvals.onlyReads`) keeps these modes, so its cached context stays valid, and is held by
+    hooks that refuse every tool not known to read and by a sandboxed shell. A `claude` started before the switch is
+    replaced on the next turn; while a command it started still runs, the turn is refused and says so.
 11. **One CLI process per turn.** No streaming input for follow-ups inside a running turn, no parallel external turns on
     the same thread, and the per-thread lock is process-local.
 12. **Cost precision.** Claude's cost is the conversation total the CLI reports (not just this turn) and Codex's is 0;

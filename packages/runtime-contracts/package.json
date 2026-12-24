@@ -91,6 +91,7 @@
     "./route-pick": "./src/route-pick.ts",
     "./recent-backup": "./src/recent-backup.ts",
     "./wall-clock": "./src/wall-clock.ts",
+    "./only-reads": "./src/only-reads.ts",
     "./layout": "./src/layout/index.ts",
     "./layout-operations": "./src/layout-operations.ts",
     "./slot-order": "./src/slot-order.ts"
