@@ -11,15 +11,17 @@ import { buildWeb, platform, runNotre, startOwnedServe } from '@notrecode/web-te
  * one reload in the bar; the reload lands on the new build with the draft back in the composer.
  *
  * The newer build is a real `vite build` of this tree, served from source with `NOTRECODE_WEB_DIST`. The older page is that
- * build with the `threads.watch` input's field description edited (a contract change, so a different fingerprint) and its
- * manifest saying another shell, which is what the build before an upgrade looks like to the server after it.
+ * build with a field of the `threads.watch` input renamed (a server would drop the old name without a word, so the client
+ * refuses the call; a change it can prove safe, such as another description, goes through) and its manifest saying another
+ * shell, which is what the build before an upgrade looks like to the server after it.
  *
  * The home turns `web.reloadOnUpdate` off: on, its default, the page reloads by itself once it has been quiet long enough,
  * so a slow takeover would reload it before the person could (`served-view-swap.system.test.ts` proves that default).
  */
 
 const cliEntry = `${import.meta.dirname}/../../cli/src/main.ts`
-const watchedField = "Only this installation's own threads"
+/** The `localOnly` field where a contract declares it: the key, then its schema, then the start of its description. */
+const watchedField = /\blocalOnly(?=:[^{}]{0,200}\{\s*description:\s*["'`]Only this installation\\?'s own threads)/gu
 
 const Manifest = Schema.fromJsonString(
   Schema.Struct({ build: Schema.String, shell: Schema.String, stylesheet: Schema.NullOr(Schema.String), views: Schema.Record(Schema.String, Schema.String) }),
@@ -50,11 +52,12 @@ const olderBuild = (options: { readonly from: string; readonly to: string }) =>
     let edited = 0
     for (const chunk of chunks) {
       const code = yield* fs.readFileString(chunk)
-      if (!code.includes(watchedField)) continue
-      yield* fs.writeFileString(chunk, code.replaceAll(watchedField, "Only this computer's own threads"))
+      const renamed = code.replace(watchedField, 'ownOnly')
+      if (renamed === code) continue
+      yield* fs.writeFileString(chunk, renamed)
       edited += 1
     }
-    assert.isAbove(edited, 0, `no chunk holds the threads.watch field "${watchedField}"`)
+    assert.isAbove(edited, 0, 'no chunk declares the threads.watch field `localOnly`')
     const manifest = Schema.decodeUnknownSync(Manifest)(yield* fs.readFileString(path.join(options.to, ViewManifests.path)))
     yield* fs.writeFileString(path.join(options.to, ViewManifests.path), JSON.stringify({ ...manifest, build: 'olderpg', shell: `${manifest.shell}-older` }))
     const index = path.join(options.to, 'index.html')
