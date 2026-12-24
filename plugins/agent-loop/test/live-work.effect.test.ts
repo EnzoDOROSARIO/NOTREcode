@@ -11,10 +11,10 @@ import { pageRegistry } from '@notrecode/web-plugin/page-registry'
 import { stackBanner } from '@notrecode/web-plugin/stack-card'
 import { StripFold } from '@notrecode/web-plugin/strip-fold'
 import { mountIsland, SceneKernel } from '@notrecode/web-testing/scene'
-import { Effect, type Schema, Stream } from 'effect'
+import { Effect, Fiber, type Schema, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
 import { compactToolView, liveWorkItem, turnWorkItem } from '../src/ui-metadata.ts'
-import liveWorkIsland, { LiveWork, LiveWorkMessage, LiveWorkNoDeps, ReadPlace, StopTurn, workWatch } from '../src/ui/live-work.ts'
+import liveWorkIsland, { LiveWork, LiveWorkMessage, LiveWorkNoDeps, readNamed, ReadPlace, StopTurn, workWatch } from '../src/ui/live-work.ts'
 
 /** Resolves once `element` holds a node matching `selector` showing `text`: the island's reads answer on their own fiber. */
 const appeared = (element: Element, selector: string, text: string) =>
@@ -31,6 +31,19 @@ const appeared = (element: Element, selector: string, text: string) =>
     observer.observe(element, { subtree: true, childList: true, attributes: true, characterData: true })
     return Effect.sync(() => observer.disconnect())
   })
+
+/** One message of a turn as its thread stores it. */
+const storedMessage = (seq: number, runId: string, parts: ReadonlyArray<Schema.Json>) => ({
+  id: `m${seq}`,
+  thread: 't1',
+  seq,
+  parts: [{ _tag: 'Extension', kind: 'agent.step', data: { runId, step: seq, promptThrough: 0 } }, ...parts],
+  author: { id: 'agent:default', kind: 'agent', installation: null },
+  onBehalfOf: null,
+  correlationId: `c${seq}`,
+  at: seq * 1_000,
+})
+const storedCall = (callId: string, input: Schema.Json) => ({ _tag: 'ToolCall', callId, tool: 'shell.run', input })
 
 const placed = (runId: string, panel = 'p1') =>
   Effect.gen(function* () {
@@ -405,18 +418,6 @@ describe('the Working row', () => {
       const element = document.createElement('div')
       document.body.append(element)
       yield* Effect.addFinalizer(() => Effect.sync(() => element.remove()))
-      const author = { id: 'agent:default', kind: 'agent', installation: null }
-      const message = (seq: number, runId: string, parts: ReadonlyArray<Schema.Json>) => ({
-        id: `m${seq}`,
-        thread: 't1',
-        seq,
-        parts: [{ _tag: 'Extension', kind: 'agent.step', data: { runId, step: seq, promptThrough: 0 } }, ...parts],
-        author,
-        onBehalfOf: null,
-        correlationId: `c${seq}`,
-        at: seq * 1_000,
-      })
-      const call = (callId: string, command: string) => ({ _tag: 'ToolCall', callId, tool: 'shell.run', input: { command } })
       const kernel = yield* SceneKernel.make({
         scene: 'live-work-stored-call',
         fixtures: [
@@ -426,10 +427,10 @@ describe('the Working row', () => {
               ok: true,
               output: {
                 messages: [
-                  message(4, 'run-1', [call('running', 'pnpm install')]),
-                  message(3, 'run-1', [{ _tag: 'ToolResult', callId: 'over', output: 'ok', isError: false }]),
-                  message(2, 'run-1', [call('over', 'git status')]),
-                  message(1, 'run-0', [call('before', 'sleep 900')]),
+                  storedMessage(4, 'run-1', [storedCall('running', { command: 'pnpm install' })]),
+                  storedMessage(3, 'run-1', [{ _tag: 'ToolResult', callId: 'over', output: 'ok', isError: false }]),
+                  storedMessage(2, 'run-1', [storedCall('over', { command: 'git status' })]),
+                  storedMessage(1, 'run-0', [storedCall('before', { command: 'sleep 900' })]),
                 ],
                 next: null,
               },
@@ -445,11 +446,128 @@ describe('the Working row', () => {
     }).pipe(Effect.scoped),
   )
 
+  /** 2026-12-24: a phone that opened a long turn showed "Run" and "the model" in turn for 3.5 s, one per call the turn had made. */
+  it.effect('a page that opens on a long turn names the call that runs, and never one that ended before', () =>
+    Effect.gen(function* () {
+      const element = document.createElement('div')
+      document.body.append(element)
+      yield* Effect.addFinalizer(() => Effect.sync(() => element.remove()))
+      const seen: Array<string> = []
+      const observer = new MutationObserver(() => {
+        const text = element.querySelector('[data-part="working-detail"]')?.textContent
+        if (text !== undefined && text !== null && seen.at(-1) !== text) seen.push(text)
+      })
+      observer.observe(element, { subtree: true, childList: true, characterData: true })
+      yield* Effect.addFinalizer(() => Effect.sync(() => observer.disconnect()))
+      const stored = {
+        operation: 'messages.list',
+        reply: {
+          ok: true as const,
+          output: {
+            messages: [
+              storedMessage(4, 'run-1', [storedCall('running', { command: 'pnpm install' })]),
+              storedMessage(3, 'run-1', [{ _tag: 'ToolResult', callId: 'over', output: 'ok', isError: false }]),
+              storedMessage(2, 'run-1', [storedCall('over', { command: 'git status' })]),
+            ],
+            next: null,
+          },
+        },
+      }
+      const journal = yield* Effect.forEach(
+        [
+          { at: 1_000, key: 'long-gone', label: 'Bash', phase: 'started' },
+          { at: 1_100, key: 'long-gone', label: null, phase: 'succeeded' },
+          { at: 2_000, key: 'over', label: 'Bash', phase: 'started' },
+          { at: 3_000, key: 'over', label: null, phase: 'succeeded' },
+          { at: 4_000, key: 'running', label: 'Bash', phase: 'started' },
+          { at: 5_000, key: 'running', label: null, phase: 'succeeded' },
+        ],
+        ({ at, ...progress }, index) =>
+          SceneKernel.make({
+            scene: `live-work-journal-${index}`,
+            fixtures: [
+              {
+                operation: 'runs.watch',
+                reply: { ok: true, output: { cursor: index + 1, runId: 'run-1', at, event: { _tag: 'Progress', ...progress } } },
+              },
+            ],
+          }),
+      )
+      const kernel = yield* SceneKernel.make({ scene: 'live-work-long-turn', fixtures: [stored] })
+      // One journal entry a frame, as a busy server sends them: each one the page draws can be seen.
+      const frame = Effect.callback<void>(resume => {
+        const asked = requestAnimationFrame(() => resume(Effect.void))
+        return Effect.sync(() => cancelAnimationFrame(asked))
+      })
+      const client: typeof kernel.client = {
+        ...kernel.client,
+        stream: (operation, input, options) =>
+          operation.id === 'runs.watch'
+            ? Stream.fromIterable(journal).pipe(
+                Stream.flatMap(entry =>
+                  entry.client.stream(operation, input, options).pipe(
+                    Stream.take(1),
+                    Stream.tap(() => frame),
+                  ),
+                ),
+              )
+            : kernel.client.stream(operation, input, options),
+      }
+      const island = mountIsland({
+        component: LiveWork,
+        layers: [],
+        kernel: { client, refusals: kernel.refusals, refusedCalls: () => kernel.refusedCalls() },
+        params: { threadId: 't1', runId: 'run-1' },
+      })
+      yield* BrowserHost.mountEffect(island, {}, element, { head: false })
+      yield* appeared(element, '[data-part="working-detail"]', 'waiting for the model')
+      // Both observers hear one change, each in its own time.
+      yield* frame
+      assert.deepStrictEqual(seen, ['pnpm install', 'waiting for the model'])
+    }).pipe(Effect.scoped),
+  )
+
+  /** `agent.events` tells the calls of turns the page's own server drives: another server's stayed "Run" for as long as they ran. */
+  it.effect('a call the journal names by its tool only gets its description from the thread', () =>
+    Effect.gen(function* () {
+      const s = yield* placed('r1')
+      s.subscription(Subscription.keyOf('turn', ['r1']), LiveWorkMessage.TurnStarted({ runId: 'r1', startedAt: 1_000 }))
+      s.subscription(
+        Subscription.keyOf('history', ['t1', 'r1']),
+        LiveWorkMessage.Called({ runId: 'r1', callId: 'c0', tool: 'Bash', detail: 'Bash', at: 2_000 }),
+      )
+      s.expect(Locator.attr('data-part', 'working-detail')).toHaveText('Bash')
+      let reads = 0
+      const command = { command: 'pnpm exec vitest run', description: 'Run the queue tests' }
+      const page = (messages: ReadonlyArray<Schema.Json>) =>
+        SceneKernel.make({
+          scene: 'live-work-named',
+          fixtures: [{ operation: 'messages.list', reply: { ok: true, output: { messages, next: null } } }],
+        })
+      const before = yield* page([])
+      const after = yield* page([storedMessage(2, 'r1', [storedCall('c0', command)])])
+      const client: typeof before.client = {
+        ...before.client,
+        // Not stored yet at the first look.
+        invoke: (operation, input, options) => ((reads += 1) === 1 ? before : after).client.invoke(operation, input, options),
+      }
+      const looking = yield* Stream.runCollect(readNamed(['t1', 'r1', 'c0'])).pipe(
+        Effect.provideService(KernelClient, KernelClient.of(client)),
+        Effect.forkScoped,
+      )
+      yield* TestClock.adjust('1 minute')
+      const found = yield* Fiber.join(looking)
+      assert.strictEqual(reads, 2, 'it stops once the call is found')
+      for (const message of found) s.subscription(Subscription.keyOf('named', ['t1', 'r1', 'c0']), message)
+      s.expect(Locator.attr('data-part', 'working-detail')).toHaveText('Run the queue tests')
+    }).pipe(Effect.scoped),
+  )
+
   it.effect('a call whose end arrived before the call itself is over, not waited for', () =>
     Effect.gen(function* () {
       const s = yield* placed('r1')
       const calls = Subscription.keyOf('calls', ['t1'])
-      const stored = Subscription.keyOf('stored', ['t1', 'r1'])
+      const stored = Subscription.keyOf('history', ['t1', 'r1'])
       s.subscription(Subscription.keyOf('turn', ['r1']), LiveWorkMessage.TurnStarted({ runId: 'r1', startedAt: 1_000 }))
       s.subscription(calls, LiveWorkMessage.Finished({ runId: 'r1', callId: 'c0', failed: false, at: 3_000 }))
       s.subscription(stored, LiveWorkMessage.Called({ runId: 'r1', callId: 'c0', tool: 'shell.run', detail: 'Shell run', input: { command: 'ls' }, at: 2_000 }))

@@ -239,23 +239,17 @@ const watchCalls = ([threadId]: readonly [string]) =>
     Stream.catch(() => Stream.empty),
   )
 
-/**
- * The calls the running turn made before this card was there to hear them, from its run journal (`runs.watch`, oldest
- * first, then live): a page opened, reloaded or reconnected mid-call showed "Thinking" for as long as that call ran
- * (owner 2026-12-11: minutes of a long shell command). A call already seen live changes nothing (`Called` keeps the
- * first), so the live events still bring each call's detail.
- */
-const readJournal = ([runId]: readonly [string]) =>
-  Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(runsWatch, { runId })))).pipe(
+/** The run's journal (`runs.watch`, oldest first, then live), from the calls that started at `since` or later. */
+const journalFrom = (client: KernelClient['Service'], runId: string, since: number) =>
+  client.stream(runsWatch, { runId }).pipe(
     Stream.map(entry => {
       const event = entry.event
-      if (event._tag !== 'Progress') return null
+      if (event._tag !== 'Progress' || entry.at < since) return null
       if (event.phase === 'started')
         return LiveWorkMessage.Called({ runId, callId: event.key, tool: event.label ?? '', detail: toolLabel(event.label ?? ''), at: entry.at })
       return LiveWorkMessage.Finished({ runId, callId: event.key, failed: event.phase === 'failed', at: entry.at })
     }),
     Stream.filter(message => message !== null),
-    Stream.catch(() => Stream.empty),
   )
 
 /** The part that stamps every message of a turn with its run (`partKinds.step`, whose module the page does not load). */
@@ -266,42 +260,79 @@ const ofRun = Schema.decodeUnknownOption(Schema.Struct({ runId: Schema.String })
 const storedPage = 40
 
 /**
- * The calls the turn has stored in its thread, read once: a page opened, reloaded or reconnected mid-call reads the whole
- * call there, its command included. The run journal knows a CLI's calls by the tool's name only ("Bash"), and none of the
- * calls of NOTREcode's own agent loop.
+ * The calls the turn has stored in its thread, each whole, its command included, and the time of the newest message read.
+ * The ends come first, so a call that is over is never drawn as running.
  */
-const readStored = ([threadId, runId]: readonly [string, string]) =>
-  Stream.unwrap(
-    KernelClient.use(client => client.invoke(messagesList, { thread: threadId, order: 'desc', limit: storedPage, view: 'page' })).pipe(
-      Effect.map(({ messages }) => {
-        const ofTurn = messages.toReversed()
-        const calls = ofTurn
-          .filter(({ parts }) =>
-            parts.some(part => part._tag === 'Extension' && part.kind === stepKind && Option.getOrUndefined(ofRun(part.data))?.runId === runId),
-          )
-          .flatMap(({ at, parts }) => parts.flatMap(part => (part._tag === 'ToolCall' ? [{ at, part }] : [])))
-        const known = new Set(calls.map(({ part }) => part.callId))
-        const called = calls.map(({ at, part }) => {
-          const command = commandOf(part.input)
-          return LiveWorkMessage.Called({
-            runId,
-            callId: part.callId,
-            tool: part.tool,
-            detail: toolLabel(part.tool),
-            input: part.input,
-            ...(command === undefined ? {} : { command }),
-            at,
-          })
-        })
-        const finished = ofTurn.flatMap(({ at, parts }) =>
-          parts.flatMap(part =>
-            part._tag === 'ToolResult' && known.has(part.callId) ? [LiveWorkMessage.Finished({ runId, callId: part.callId, failed: part.isError, at })] : [],
-          ),
+const storedCalls = (client: KernelClient['Service'], threadId: string, runId: string) =>
+  client.invoke(messagesList, { thread: threadId, order: 'desc', limit: storedPage, view: 'page' }).pipe(
+    Effect.map(({ messages }) => {
+      const ofTurn = messages.toReversed()
+      const calls = ofTurn
+        .filter(({ parts }) =>
+          parts.some(part => part._tag === 'Extension' && part.kind === stepKind && Option.getOrUndefined(ofRun(part.data))?.runId === runId),
         )
-        return Stream.fromIterable([...called, ...finished])
-      }),
+        .flatMap(({ at, parts }) => parts.flatMap(part => (part._tag === 'ToolCall' ? [{ at, part }] : [])))
+      const known = new Set(calls.map(({ part }) => part.callId))
+      const called = calls.map(({ at, part }) => {
+        const command = commandOf(part.input)
+        return LiveWorkMessage.Called({
+          runId,
+          callId: part.callId,
+          tool: part.tool,
+          detail: toolLabel(part.tool),
+          input: part.input,
+          ...(command === undefined ? {} : { command }),
+          at,
+        })
+      })
+      const finished = ofTurn.flatMap(({ at, parts }) =>
+        parts.flatMap(part =>
+          part._tag === 'ToolResult' && known.has(part.callId) ? [LiveWorkMessage.Finished({ runId, callId: part.callId, failed: part.isError, at })] : [],
+        ),
+      )
+      return { known, found: [...finished, ...called], newest: called.length === 0 ? 0 : (messages[0]?.at ?? 0) }
+    }),
+  )
+
+/** A call is journaled and stored one after the other: the journal is read from this much before the newest stored message. */
+const journalOverlap = 1_000
+
+/**
+ * The calls the running turn made before this card was there to hear them: a page opened, reloaded or reconnected
+ * mid-call showed "Thinking" for as long as that call ran (owner 2026-12-11: minutes of a long shell command). The
+ * thread's stored messages say them all at once; the run journal then adds only what came later, since its replay from
+ * the start drew every earlier call as the one waited for (2026-12-24: "Run" and "the model" in turn for 3.5 s). With no
+ * stored call to go by, the whole journal is read.
+ */
+const readHistory = ([threadId, runId]: readonly [string, string]) =>
+  Stream.unwrap(
+    KernelClient.use(client =>
+      storedCalls(client, threadId, runId).pipe(
+        Effect.catch(() => Effect.succeed({ found: [], newest: 0 })),
+        Effect.map(({ found, newest }) => Stream.concat(Stream.fromIterable(found), journalFrom(client, runId, newest - journalOverlap))),
+      ),
     ),
   ).pipe(Stream.catch(() => Stream.empty))
+
+/** When a call the journal named is looked for in the thread: once its live event had time to come, then while it is not stored. */
+const nameTries = [Duration.millis(200), Duration.seconds(1), Duration.seconds(3), Duration.seconds(10)]
+
+/**
+ * The whole call behind one the journal named by its tool only ("Bash", drawn as "Run"): `agent.events` tells the calls
+ * of turns this server drives, so the command of a turn another server drives is read from the thread.
+ */
+export const readNamed = ([threadId, runId, callId]: readonly [string, string, string]) =>
+  Stream.fromIterable(nameTries).pipe(
+    Stream.mapEffect(wait =>
+      Effect.sleep(wait).pipe(
+        Effect.andThen(KernelClient.use(client => storedCalls(client, threadId, runId))),
+        Effect.catch(() => Effect.succeed({ known: new Set<string>(), found: [] })),
+      ),
+    ),
+    Stream.takeUntil(({ known }) => known.has(callId)),
+    Stream.filter(({ known }) => known.has(callId)),
+    Stream.flatMap(({ found }) => Stream.fromIterable(found)),
+  )
 
 const ticks = wallSeconds.pipe(Stream.map(now => LiveWorkMessage.Ticked({ now })))
 
@@ -502,11 +533,14 @@ export const LiveWorkNoDeps = LiveWorkDef.make({
   subscriptions: $ => {
     const composer = $.model.mode === 'composer'
     const running = $.model.runId !== ''
+    const unnamed = $.model.turn.runId === $.model.runId ? $.model.turn.steps.find(step => isOpen(step) && step.input === undefined) : undefined
     return [
       $.model.threadId === '' || !composer ? false : Subscription.make('calls', [$.model.threadId] as const, watchCalls),
       running && composer ? Subscription.make('turn', [$.model.runId] as const, readTurn) : false,
-      running && composer ? Subscription.make('journal', [$.model.runId] as const, readJournal) : false,
-      running && composer && $.model.threadId !== '' ? Subscription.make('stored', [$.model.threadId, $.model.runId] as const, readStored) : false,
+      running && composer && $.model.threadId !== '' ? Subscription.make('history', [$.model.threadId, $.model.runId] as const, readHistory) : false,
+      unnamed === undefined || !running || !composer || $.model.threadId === ''
+        ? false
+        : Subscription.make('named', [$.model.threadId, $.model.runId, unnamed.callId] as const, readNamed),
       running || !composer ? Subscription.make('tick', ticks) : false,
       $.model.threadId === '' || composer
         ? false
@@ -555,8 +589,8 @@ export const LiveWorkNoDeps = LiveWorkDef.make({
       return $.evolve({ turn: { ...turn, steps: [...turn.steps, next].slice(-200) }, now: Math.max($.model.now, step.at) })
     },
     Finished: ($, { runId, callId, failed, interrupted, at }) => {
-      const turn = $.model.turn
-      if (runId !== turn.runId) return $
+      if (runId !== $.model.turn.runId && runId !== $.model.runId) return $
+      const turn = runId === $.model.turn.runId ? $.model.turn : { runId, startedAt: at, steps: [], ended: [] }
       const status: Step['status'] = interrupted === true ? 'interrupted' : failed ? 'failed' : 'done'
       if (!turn.steps.some(step => step.callId === callId))
         return $.evolve({ turn: { ...turn, ended: [...turn.ended.filter(each => each.callId !== callId), { callId, at, status }].slice(-200) } })
