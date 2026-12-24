@@ -1,5 +1,5 @@
 import type { MessagePart, Thread, ThreadSearchHit } from './contracts.ts'
-import { Array as Arr, Effect } from 'effect'
+import { Array, Effect } from 'effect'
 import type { SqlClient } from 'effect/sql'
 
 /** A thread and one searchable entry (its title or the text of one of its messages). */
@@ -75,7 +75,7 @@ export class ThreadSearchIndex {
         row = last.rowid
         yield* Effect.yieldNow
       }
-      const missing: Array<string> = []
+      const missing: globalThis.Array<string> = []
       let entry = 0
       while (true) {
         const rows = yield* sql<{ rowid: number; id: string }>`SELECT rowid, id FROM thread_search_entries
@@ -87,7 +87,7 @@ export class ThreadSearchIndex {
         yield* Effect.yieldNow
       }
       yield* Effect.forEach(
-        Arr.chunksOf(missing, repairChunkRows),
+        Array.chunksOf(missing, repairChunkRows),
         // The index is asked again inside the transaction: an entry written over a purged one during the walk has its row.
         ids => sql`INSERT INTO threads_search_fts (entry_id, thread_id, kind, text)
           SELECT id, thread_id, kind, text FROM thread_search_entries
