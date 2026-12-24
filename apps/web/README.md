@@ -152,7 +152,7 @@ There is no client database and no second cache in a view: the store is the tran
 
 To see what a page holds: the Sync inspector panel (dev builds) or `notre sync status`, one row per live key. To see what
 it costs: [verification/bench/web-traffic](../../verification/bench/web-traffic/README.md), whose budgets a CI test
-judges. `analytics.operations` names who made each operation's calls, from which work. Why this and
+judges. `analytics.operations` splits each operation's calls by channel and names who made them, from which work. Why this and
 not an engine, a leader tab or a prefetch: [plans/09](../../plans/09-decisions.md), "Web page sync".
 
 ## Design
