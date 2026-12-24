@@ -222,7 +222,7 @@ const facts = (text: string): TimelineFacts => ({
   opened: 1,
   late: null,
   above: 0,
-  drawn: 1,
+  below: 0,
   expanded: [],
   thumbs: {},
   unreadable: {},
@@ -382,7 +382,7 @@ const mails = (texts: ReadonlyArray<string>): TimelineFacts => ({
     quotes: [],
     at: index,
   })),
-  drawn: texts.length,
+  below: 0,
 })
 
 describe("another agent's mail reads as a mail card (owner plan item 35)", () => {

@@ -5118,6 +5118,7 @@ const timelineFactsOf = (model: ThreadViewModel): TimelineFacts => {
     items: visible.items,
     earlier: hidden > 0 || model.earlier !== null,
     later: model.later,
+    below: model.later === null ? 0 : Math.max(1, model.latest - model.later),
     landing: model.landing,
     opened: model.opened,
     late:
@@ -5126,7 +5127,6 @@ const timelineFactsOf = (model: ThreadViewModel): TimelineFacts => {
         : null,
     newestAsked: model.later !== null && model.asking.later?.ask === 'newest',
     above: (model.earlier === null ? 0 : model.earlier - 1) + hidden,
-    drawn: Math.max(1, model.messages.length - hidden),
     expanded: model.expanded,
     thumbs: model.thumbs,
     unreadable: model.unreadable,

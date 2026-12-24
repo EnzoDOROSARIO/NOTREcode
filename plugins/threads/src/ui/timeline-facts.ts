@@ -20,17 +20,17 @@ export const TimelineFacts = Schema.Struct({
   earlier: Schema.Boolean,
   /**
    * Messages above the drawn window: not loaded yet (`earlier` is the oldest loaded seq, and a thread's seqs are
-   * contiguous) plus the loaded ones the window still hides. The timeline reserves their estimated height above the
-   * rows, so the scroll range hardly moves as pages land (`timeline-component.ts` `HistoryReserve`).
+   * contiguous) plus the loaded ones the window still hides. The timeline draws grey rows for them, half a pane at most
+   * (`timeline-component.ts` `HistoryReserve`).
    */
   above: Schema.Number,
-  /** Messages the drawn rows stand for: the per-message height the reservation is estimated from. */
-  drawn: Schema.Number,
   /**
-   * The seq the rows stop at while newer messages are not loaded; null when they reach the newest one. Those the reader
-   * scrolled away from keep their height below the rows (`timeline-component.ts` `LaterReserve`).
+   * The seq the rows stop at while newer messages are not loaded; null when they reach the newest one. Grey rows
+   * stand for them, half a pane at most once the scroll rests (`timeline-component.ts` `LaterReserve`).
    */
   later: Schema.NullOr(Schema.Number),
+  /** How many messages come after `later`, as far as this page knows: at least one while `later` is set, 0 when it is null. */
+  below: Schema.Number,
   /** A jump is still on its way to its row: the end of the rows is not watched until it is there. */
   landing: Schema.Boolean,
   /** Which open of the thread this is: a page asked for by the one before is asked for again. */
@@ -60,8 +60,8 @@ const emptyFacts: TimelineFacts = {
   items: [],
   earlier: false,
   above: 0,
-  drawn: 0,
   later: null,
+  below: 0,
   landing: false,
   opened: 0,
   late: null,
@@ -77,7 +77,7 @@ const sameFacts = (left: TimelineFacts, right: TimelineFacts): boolean =>
   left.items === right.items &&
   left.earlier === right.earlier &&
   left.above === right.above &&
-  left.drawn === right.drawn &&
+  left.below === right.below &&
   left.later === right.later &&
   left.opened === right.opened &&
   left.late?.edge === right.late?.edge &&

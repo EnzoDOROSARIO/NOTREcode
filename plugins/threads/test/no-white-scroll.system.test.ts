@@ -4,12 +4,12 @@ import { notreCli, openSession, platform, seeVisible, type Viewport } from '@not
 
 /**
  * A fast scroll never leaves the visible area empty (owner, 2026-12-22: "on somewhat busy machines (like now) scrolling
- * too fast still gives me a white screen"). The timeline draws the newest page of messages and reserves the estimated
- * height of the pages above it, so the scroll range is the thread's own from the first paint; a reader who outruns the
- * read-ahead is inside that reservation, where nothing is drawn yet.
+ * too fast still gives me a white screen"). The timeline draws the newest page of messages and, above it, half a screen of
+ * grey rows at most for the pages not read yet; a reader who outruns the read-ahead meets those.
  *
  * The test flings the scroll both ways with the CPU slowed six times, as a busy machine's frames are, and counts the
- * frames where the visible area holds no row and no placeholder: the reader must never see one.
+ * frames where the visible area holds no row and no placeholder, and those where it holds no row: the reader must never see
+ * either.
  */
 
 const viewport: Viewport = { name: 'desktop', width: 1280, height: 800 }
@@ -69,8 +69,10 @@ interface FlingReport {
   readonly holes: number
   /** The frames that held nothing, with the boxes around them: what to read the cause from. */
   readonly hits: ReadonlyArray<string>
-  /** The frames the pane was held by the placeholder alone, the rows above the loaded page not read yet. */
+  /** The frames that showed the placeholder, the rows above the loaded page not read yet. */
   readonly reserved: number
+  /** The frames that showed no row. */
+  readonly bare: number
 }
 
 const fling = (page: import('@playwright/test').Page) =>
@@ -88,6 +90,7 @@ const fling = (page: import('@playwright/test').Page) =>
         let counted = 0
         let holes = 0
         let reserved = 0
+        let bare = 0
         /**
          * How much of the pane holds something: nine points down its centre line, each inside a row or inside the
          * placeholder that stands for the rows not read yet. Counted over boxes, not one hit-tested pixel (the
@@ -106,12 +109,12 @@ const fling = (page: import('@playwright/test').Page) =>
               ? undefined
               : new DOMRect(firstBar.x, firstBar.y, firstBar.width, Math.min(lastBar.bottom, space.bottom) - firstBar.top)
           const covers = (at: number) => (rect: DOMRect) => rect.height > 0 && rect.top <= at && rect.bottom >= at
-          const middle = pane.top + pane.height / 2
-          const unread = placeholder !== undefined && covers(middle)(placeholder) && !rows.some(covers(middle))
+          const within = (rect: DOMRect) => rect.height > 0 && rect.bottom > pane.top + 1 && rect.top < pane.bottom - 1
+          const unread = placeholder !== undefined && within(placeholder)
           const drawn = [...rows, ...(placeholder === undefined ? [] : [placeholder])].filter(rect => rect.height > 0)
           const lines = Array.from({ length: 9 }, (_, index) => pane.top + ((index + 0.5) / 9) * pane.height)
           const cover = lines.filter(at => drawn.some(covers(at))).length / lines.length
-          return { cover, unread, drawn: drawnRows() }
+          return { cover, unread, bare: !rows.some(within), drawn: drawnRows() }
         }
 
         // A throw towards the thread's first message: each frame steps further than the last, as momentum does, until the
@@ -123,6 +126,7 @@ const fling = (page: import('@playwright/test').Page) =>
             const seen = probe()
             counted += 1
             if (seen.unread) reserved += 1
+            if (seen.bare) bare += 1
             if (seen.cover < 0.5) {
               holes += 1
               hits.push(`${String(direction)} ${String(index)} drawn=${String(seen.drawn)} cover=${seen.cover.toFixed(2)}`)
@@ -131,7 +135,7 @@ const fling = (page: import('@playwright/test').Page) =>
             if (direction === 1 && scroller.scrollTop >= 0) break
           }
         }
-        return { frames: counted, holes, hits, reserved }
+        return { frames: counted, holes, hits, reserved, bare }
       },
       { step, frames },
     ),
@@ -157,8 +161,9 @@ describe('web: a fast scroll never leaves the visible area empty', () => {
           const report = yield* fling(page)
           // The numbers, for the change's description: what the throw saw on this host and browser.
           yield* Console.log(`fling: ${JSON.stringify(report)}`)
-          // The reasoning the number supports: how much of the throw was inside the reserved height at all.
+          // The reasoning the number supports: how much of the throw met the pages not read yet at all.
           assert.isAbove(report.reserved, 0, 'the throw reached the pages that have not landed, where the white screen is')
+          assert.strictEqual(report.bare, 0, 'words stay in view on every frame')
           assert.strictEqual(
             report.holes,
             0,

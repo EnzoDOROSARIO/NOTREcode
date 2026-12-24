@@ -1657,25 +1657,26 @@ describe('timeline rows while a step streams', () => {
   })
 })
 
-describe('timeline scroll range', () => {
-  it('counts the messages above the drawn window, and reserves nothing for a thread that fits its first page', () => {
+describe('messages around the drawn window', () => {
+  it('counts those above it, and none for a thread that fits its first page', () => {
     const short = { ...threadViewInitial('t1', 'Short'), messages: [message(1), message(2)], shown: timelinePage, earlier: null }
-    const opened = Recording.timeline(short)
-    assert.strictEqual(opened.above, 0, 'nothing sits above a thread its first page holds')
-    assert.strictEqual(opened.drawn, 2)
+    assert.strictEqual(Recording.timeline(short).above, 0, 'nothing sits above a thread its first page holds')
 
     // A thread opened on its last page: 400 messages of which the newest 80 are loaded and drawn, so 320 wait above.
     const drawn = Array.from({ length: timelinePage }, (_, index) => message(321 + index))
     const long = { ...short, messages: drawn, earlier: 321 }
-    const reserved = Recording.timeline(long)
-    assert.strictEqual(reserved.drawn, timelinePage, 'the drawn rows stand for the loaded page')
-    assert.strictEqual(reserved.above, 320, 'the older 320 messages are reserved above the rows')
+    assert.strictEqual(Recording.timeline(long).above, 320)
 
-    // A page that landed but is not drawn yet counts as above, so its landing leaves the estimate where it was: the
-    // rows take the reservation's place, and the range does not move. One more page loaded, the same one page drawn.
+    // A page that landed but is not drawn yet counts as above.
     const loading = { ...long, messages: [...Array.from({ length: timelinePage }, (_, index) => message(241 + index)), ...drawn], earlier: 241 }
-    const landing = Recording.timeline(loading)
-    assert.deepStrictEqual({ above: landing.above, drawn: landing.drawn }, { above: 320, drawn: timelinePage })
+    assert.strictEqual(Recording.timeline(loading).above, 320)
+  })
+
+  it('counts those below it, and none at the newest message', () => {
+    const window = { ...threadViewInitial('t1', 'Long'), messages: [message(1), message(2)], shown: timelinePage, earlier: null }
+    assert.strictEqual(Recording.timeline({ ...window, later: null, latest: 2 }).below, 0, 'the window ends at the newest message')
+    assert.strictEqual(Recording.timeline({ ...window, later: 2, latest: 7 }).below, 5)
+    assert.strictEqual(Recording.timeline({ ...window, later: 2, latest: 0 }).below, 1, 'at least one while the newest is not known')
   })
 })
 

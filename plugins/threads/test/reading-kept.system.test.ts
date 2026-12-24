@@ -218,8 +218,18 @@ const looked = (page: Page) => Effect.promise(() => page.evaluate('globalThis.re
 /** Scrolls further up than the newest page (80 messages), where a reader has something to lose, and says what they read. */
 const readingFarUp = (page: Page) =>
   Effect.gen(function* () {
-    yield* scrollTo(page, -45_000)
-    // The pages up to there are read one after the other: the reader is among messages once no grey is left in the pane.
+    // The grey rows end half a screen above the last message read, so a reader scrolls on as each page arrives.
+    yield* Effect.promise(() =>
+      page.waitForFunction(highest => {
+        const scroller = document.querySelector<HTMLElement>('[id^="thread-scroll"]')
+        const first = document.querySelector('#messages [data-message-id]')
+        if (scroller === null || first === null) return false
+        if (Number(/Row (\d+)/u.exec(first.textContent ?? '')?.[1]) < highest) return true
+        scroller.scrollTop -= 1500
+        return false
+      }, messages - 160),
+    )
+    // The reader is among messages once no grey is left in the pane.
     yield* Effect.promise(() =>
       page.waitForFunction(() => {
         const pane = document.querySelector('[id^="thread-scroll"]')?.getBoundingClientRect()
@@ -261,7 +271,7 @@ const greyGone = (page: Page) =>
     ),
   )
 
-/** Scrolls into the space of the newer messages not loaded, short of its end: the end asks for the newest message instead. */
+/** Scrolls into the space of the newer messages not loaded, short of its end. */
 const intoGreyBelow = (page: Page) =>
   Effect.promise(() =>
     page.evaluate(() => {
@@ -306,6 +316,30 @@ const pressedNewest = (page: Page, there: 'at the end' | 'at the last message he
       }
       return null
     }, there),
+  )
+
+/** Throws the scroll as far as it goes, up or down, and counts the frames that showed no message at all. */
+const thrown = (page: Page, direction: 'up' | 'down') =>
+  Effect.promise(() =>
+    page.evaluate(
+      async sign => {
+        const scroller = document.querySelector<HTMLElement>('[id^="thread-scroll"]')
+        if (scroller === null) throw new Error('the timeline drew no scroll box')
+        let bare = 0
+        for (let frame = 0; frame < 60; frame += 1) {
+          scroller.scrollTop += sign * 1500
+          await new Promise(resolve => requestAnimationFrame(resolve))
+          const pane = scroller.getBoundingClientRect()
+          const drawn = [...document.querySelectorAll('#messages [data-message-id]')].some(row => {
+            const box = row.getBoundingClientRect()
+            return box.height > 0 && box.top < pane.bottom - 1 && box.bottom > pane.top + 1
+          })
+          if (!drawn) bare += 1
+        }
+        return bare
+      },
+      direction === 'up' ? -1 : 1,
+    ),
   )
 
 /** How far below the pane's top a message starts, in px; null while it is not drawn. */
@@ -567,6 +601,32 @@ describe('web: reading older messages', () => {
           assert.isAtMost(count ?? Number.POSITIVE_INFINITY, 10, 'the press moved the reader, whatever arrives meanwhile')
           yield* Fiber.join(sending)
           yield* seeVisible(page, '#messages :text("Live 60.")', 20_000)
+          assert.deepStrictEqual(pageErrors, [], 'no page errors')
+        }).pipe(Effect.scoped),
+      240_000,
+    )
+
+    it.effect(
+      'never shows a screen of only grey rows, however far the reader throws the scroll while the server gives no answer',
+      () =>
+        Effect.gen(function* () {
+          const { page, link, pageErrors } = yield* opened
+          link.pages = 'hold'
+          const up = yield* thrown(page, 'up')
+          link.pages = 'pass'
+          yield* greyGone(page)
+
+          // The first turn's page is far from the newest one: every message below it is still to be read.
+          yield* Effect.promise(() => page.locator('[data-turn-mark]').first().dispatchEvent('click'))
+          yield* Effect.promise(() => page.locator('#messages [data-message-id]').filter({ hasText: 'Row 1.' }).waitFor({ state: 'visible', timeout: 20_000 }))
+          yield* frames(page, 60)
+          link.pages = 'hold'
+          link.tail = true
+          const down = yield* thrown(page, 'down')
+          link.pages = 'pass'
+          yield* greyGoneBelow(page)
+          yield* Console.log(`frames with no message: ${JSON.stringify({ up, down })}`)
+          assert.deepStrictEqual({ up, down }, { up: 0, down: 0 }, 'a message stays in view on every frame')
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }).pipe(Effect.scoped),
       240_000,

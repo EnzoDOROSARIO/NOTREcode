@@ -28,8 +28,15 @@ const called = (index: number) => [
   { _tag: 'ToolResult', callId: `call-${index}`, output: 'export const value = 1', isError: false },
 ]
 
+/** A tall code block in some answers, and in others a picture whose size nobody knows before its bytes arrive. */
+const extra = (index: number, origin: string) => {
+  if (index % 40 === 11) return `\n\n\`\`\`ts\n${Array.from({ length: 80 }, (_, line) => `const line${line} = ${index}`).join('\n')}\n\`\`\``
+  if (index % 40 === 21) return `\n\n![late](${origin}/late-picture-${index}.png)`
+  return ''
+}
+
 /** A `threads.export` document whose rows have many different heights, so an estimated height would show as a jump. */
-const exported = (now: number) => ({
+const exported = (now: number, origin: string) => ({
   format: 'notrecode.threads.export',
   version: 1,
   exportedAt: now,
@@ -48,7 +55,10 @@ const exported = (now: number) => ({
     id: `w${index + 1}`,
     thread: 'window',
     seq: index + 1,
-    parts: [{ _tag: 'Text', text: `Row ${index + 1}.${'\n\nmore'.repeat((index * 7) % 11)}` }, ...(index % 6 === 1 ? called(index) : [])],
+    parts: [
+      { _tag: 'Text', text: `Row ${index + 1}.${'\n\nmore'.repeat((index * 7) % 11)}${extra(index, origin)}` },
+      ...(index % 6 === 1 ? called(index) : []),
+    ],
     author: index % 2 === 0 ? human : agent,
     onBehalfOf: null,
     correlationId: `w${index + 1}`,
@@ -116,6 +126,23 @@ const walk = (page: import('@playwright/test').Page, direction: -1 | 1) =>
     }, direction),
   )
 
+/** Serves the pictures some frames after the page asked for them, as a slow server does. Answers how many it served. */
+const latePictures = (page: import('@playwright/test').Page) =>
+  Effect.promise(async () => {
+    const served = { count: 0 }
+    await page.route('**/late-picture-*.png', async route => {
+      await page.evaluate(async () => {
+        for (let index = 0; index < 6; index += 1) await new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
+      })
+      served.count += 1
+      await route.fulfill({
+        contentType: 'image/svg+xml',
+        body: '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600"><rect width="800" height="600" fill="gray"/></svg>',
+      })
+    })
+    return served
+  })
+
 const drawn = (page: import('@playwright/test').Page) =>
   Effect.promise(() =>
     page.evaluate(() => {
@@ -139,10 +166,16 @@ describe('web: a long thread scrolled through and back', () => {
       'keeps the reader’s row still while far pages are let go and read again, on a desktop and a phone',
       () =>
         Effect.gen(function* () {
-          const { openAt, pageErrors, invoke } = yield* openSession('[]')
-          const imported = Schema.decodeUnknownSync(Imported)(yield* invoke('threads.import', { document: exported(Date.UTC(2026, 11, 23, 9)), asNew: true }))
+          const { open, openAt, pageErrors, invoke } = yield* openSession('[]')
+          // The pictures come from the page's own origin, which the server only has once it runs.
+          const first = yield* open({ name: 'desktop', width: 1280, height: 800 })
+          const { origin } = new URL(first.url())
+          yield* Effect.promise(() => first.close())
+          const week = exported(Date.UTC(2026, 11, 23, 9), origin)
+          const imported = Schema.decodeUnknownSync(Imported)(yield* invoke('threads.import', { document: week, asNew: true }))
           const walked = Effect.fnUntraced(function* (viewport: Viewport) {
-            const page = yield* openAt(viewport, `/?panel=p1&view=thread&thread=${encodeURIComponent(imported.id)}`)
+            const page = yield* openAt(viewport, `/?panel=p1&view=thread&thread=${encodeURIComponent(imported.id)}`, { serviceWorkers: 'block' })
+            const pictures = yield* latePictures(page)
             const newest = `#messages [data-message-id]:has-text("Row ${messages}.")`
             yield* seeVisible(page, newest, 20_000)
 
@@ -158,12 +191,13 @@ describe('web: a long thread scrolled through and back', () => {
             const up = yield* walk(page, -1)
             yield* Console.log(`${viewport.name} up: ${JSON.stringify({ ...up, jumps: up.jumps.slice(0, 5) })}`)
             assert.deepStrictEqual(up.jumps, [], `${viewport.name}: scrolling up`)
+            assert.isAbove(pictures.count, 0, 'pictures arrived late on the way')
             assert.isAbove(up.changes, 0, 'pages below the reader were let go')
             assert.isAtMost(up.mostDrawn, windowLimit + 80)
             const oldest = yield* drawn(page)
             assert.strictEqual(oldest.first, 1, 'the first message is reached')
-            // More than 100 messages are let go by now: the scroll bar still counts them.
-            assert.isAbove(oldest.below, 4 * viewport.height, 'the space of the messages let go is kept')
+            // More than 100 messages are let go by now: once the scroll rests, less than a screen of grey stands for them.
+            assert.isBelow(oldest.below, viewport.height, 'the space of the messages let go is cut')
 
             // A selection holds what it spans: Copy takes the same text after a read as before it.
             const selected = yield* Effect.promise(() =>

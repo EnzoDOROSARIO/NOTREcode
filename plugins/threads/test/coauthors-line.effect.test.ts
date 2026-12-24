@@ -40,7 +40,7 @@ const facts = (items: ReadonlyArray<Item>): TimelineFacts => ({
   opened: 1,
   late: null,
   above: 0,
-  drawn: items.length,
+  below: 0,
   expanded: [],
   thumbs: {},
   unreadable: {},

@@ -797,9 +797,9 @@ code's first answer (`runTui`'s `onLive`) instead of polling for a frame, which 
 
 ## RED4 — The scroll thumb of a long thread
 
-| ID   | Claim                                                                         | Where                                                | Why unproven                                                                                                                                                                                       |
-| ---- | ----------------------------------------------------------------------------- | ---------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| RED4 | The thumb stays where a drag put it while earlier pages of a long thread land | `apps/web/test/timeline-scroll-range.system.test.ts` | OPEN 2026-12-23: red in each of 3 runs: the thumb is pushed back 82.5 px where the test allows 8. The same with the seed sent to the running server instead of a CLI start. Cause not looked into. |
+| ID   | Claim                                                                                           | Where                                                | Why unproven                                                                                                                                                                                        |
+| ---- | ----------------------------------------------------------------------------------------------- | ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| RED4 | A thumb held at the top of a long thread reads page after page, with words beside the grey rows | `apps/web/test/timeline-scroll-range.system.test.ts` | CLOSED 2026-12-24: the old claim (the thumb stays put while pages land) was given up on purpose, see plans/09, "Grey rows never fill the screen of a long thread". The file tests what replaced it. |
 
 ## OD — Orphaned web dev servers on the m1 lander (2026-12-11)
 
