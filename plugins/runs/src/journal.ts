@@ -6,6 +6,7 @@ import { ApprovalRemember } from './approval.ts'
 import { JournalError, RunEventBody, StaleEpoch, RunStates } from './contracts.ts'
 import { StoredView } from './run-machine.ts'
 import { CompensationState, RunState, StoppedBy } from './run-schemas.ts'
+import { listsStoredOnce, sharedPin, sharedValueMigrations, splitRecord, wholeRecord } from './shared-values.ts'
 
 const statements = (...texts: ReadonlyArray<string>): Migration['run'] =>
   Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => Effect.forEach(texts, text => sql.unsafe(text), { discard: true }))
@@ -309,6 +310,7 @@ export const migrations: ReadonlyArray<Migration> = [
     id: '030-run-passes-gone',
     run: statements('DROP TABLE run_passes'),
   },
+  ...sharedValueMigrations,
 ]
 
 const RunRow = Schema.Struct({
@@ -455,7 +457,12 @@ export type SignalRow = typeof SignalRow.Type
 const EventRow = Schema.Struct({ seq: Schema.Number, run_id: Schema.String, at: Schema.Number, body: Schema.fromJsonString(RunEventBody) })
 export type EventRow = typeof EventRow.Type
 
-const decodeRuns = Schema.decodeUnknownEffect(Schema.Array(RunRow))
+const decodeStoredRuns = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ ...RunRow.fields, shared_pin: Schema.NullOr(RunRow.fields.pin_plugins) })))
+/** The rows of a `runColumns` read. A row holds its own plugin list only when an earlier build wrote it. */
+const decodeRuns = (rows: unknown) =>
+  Effect.map(decodeStoredRuns(rows), stored =>
+    stored.map(({ shared_pin, ...row }): RunRow => (row.pin_plugins.length > 0 || shared_pin === null ? row : { ...row, pin_plugins: shared_pin })),
+  )
 const decodeKindCounts = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ kind: Schema.String, runs: Schema.Int })))
 const decodeRunSummaries = Schema.decodeUnknownEffect(Schema.Array(RunSummaryRow))
 const decodeActivities = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ name: Schema.String, result: Schema.String, committed_at: Schema.Number })))
@@ -632,6 +639,12 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
   const summaryColumns = sql.literal(
     [...Object.keys(summaryFields), ...Object.entries(inputFacts).map(([column, expression]) => `${expression} AS ${column}`)].join(', '),
   )
+  /** A whole run row, for `decodeRuns`; the statement names the table `runs`. */
+  const runColumns = sql.literal(`*, ${sharedPin} AS shared_pin`)
+  /** Before the row that names it: a run's plugin list is written once per plugin set, never deleted. */
+  const keepPin = (pin: PinRef) => sql`INSERT OR IGNORE INTO run_pins (identity, plugins) VALUES (${pin.identity}, ${JSON.stringify(pin.plugins)})`
+  /** What the row itself keeps of it: nothing, or all of it while lists are stored per run. */
+  const pinToStore = (pin: PinRef) => sql`CASE WHEN ${sql.literal(listsStoredOnce)} THEN '[]' ELSE ${JSON.stringify(pin.plugins)} END`
   /** Narrows a timer's query on `runs r` to those runs. */
   const amongRuns = (among: Among) => (among === undefined ? sql`1 = 1` : sql`r.run_id IN (SELECT value FROM json_each(${JSON.stringify(among)}))`)
   /**
@@ -1026,9 +1039,10 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
           const timeoutMillis = run.timeoutMillis ?? null
           const deadlineAt = run.timeoutMillis === undefined ? null : at + run.timeoutMillis
           const dependsOn = run.dependsOn === undefined || run.dependsOn === null ? null : JSON.stringify(run.dependsOn)
+          yield* keepPin(run.pin)
           const rows =
             yield* sql`INSERT OR IGNORE INTO runs (run_id, kind, thread_id, input, snapshot, state, pin_identity, pin_plugins, created_at, updated_at, last_activity_at, parent_run_id, timeout_millis, deadline_at, project, exclusive_key, depends_on, handed_over)
-              VALUES (${run.runId}, ${run.kind}, ${run.threadId}, ${input}, ${run.snapshot}, 'queued', ${run.pin.identity}, ${JSON.stringify(run.pin.plugins)}, ${at}, ${at}, ${at}, ${run.parentRunId ?? null}, ${timeoutMillis}, ${deadlineAt}, ${run.project ?? null}, ${run.exclusiveKey ?? null}, ${dependsOn}, ${run.handedOver === true ? 1 : 0})
+              VALUES (${run.runId}, ${run.kind}, ${run.threadId}, ${input}, ${run.snapshot}, 'queued', ${run.pin.identity}, ${pinToStore(run.pin)}, ${at}, ${at}, ${at}, ${run.parentRunId ?? null}, ${timeoutMillis}, ${deadlineAt}, ${run.project ?? null}, ${run.exclusiveKey ?? null}, ${dependsOn}, ${run.handedOver === true ? 1 : 0})
               RETURNING run_id`
 
           return rows.length > 0
@@ -1058,7 +1072,9 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
       ),
 
     loadRun: (runId: string) =>
-      query('loadRun')(Effect.map(Effect.flatMap(sql`SELECT * FROM runs WHERE run_id = ${runId}`, decodeRuns), rows => Option.fromUndefinedOr(rows[0]))),
+      query('loadRun')(
+        Effect.map(Effect.flatMap(sql`SELECT ${runColumns} FROM runs WHERE run_id = ${runId}`, decodeRuns), rows => Option.fromUndefinedOr(rows[0])),
+      ),
 
     /** The run ids starting with `prefix`, for resolving the short id a list prints (`resolveIdPrefix`). */
     matchingRunIds: (prefix: string) =>
@@ -1077,7 +1093,7 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
         ),
       ),
 
-    listRuns: (filter: RunFilter) => query('listRuns')(Effect.flatMap(selectRuns(sql.literal('*'), filter), decodeRuns)),
+    listRuns: (filter: RunFilter) => query('listRuns')(Effect.flatMap(selectRuns(runColumns, filter), decodeRuns)),
 
     /** `listRuns` for a list's summaries: only the columns a summary reads (`RunSummaryRow`). */
     listRunSummaries: (filter: RunFilter) => query('listRunSummaries')(asksNewest(filter) ? newestOf(filter) : summariesOf(filter)),
@@ -1128,7 +1144,7 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
                 held_again_at = ${options.now} + MIN(${heldAgainMillis.most}, ${heldAgainMillis.first} * (2 << MIN(held_tries, 16)))
               WHERE run_id IN (SELECT r.run_id FROM runs r WHERE r.held_again_at <= ${options.now} AND r.state IN ${sql.in(unsettledStates)}
                 AND ${amongRuns(options.only)} AND (r.lease_until IS NULL OR r.lease_until <= ${options.now}) ORDER BY r.held_again_at LIMIT ${options.limit})
-              RETURNING *`,
+              RETURNING ${runColumns}`,
           decodeRuns,
         ),
       ),
@@ -1375,7 +1391,7 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
     lapsedRuns: (options: { readonly since: number; readonly at: number; readonly graceMillis: number; readonly limit: number }) =>
       query('lapsedRuns')(
         Effect.flatMap(
-          sql`SELECT * FROM runs WHERE state IN ('queued', 'running') AND held_back IS NULL
+          sql`SELECT ${runColumns} FROM runs WHERE state IN ('queued', 'running') AND held_back IS NULL
               AND (((owner IS NULL OR lease_until IS NULL) AND (state = 'running' OR handed_over = 1 OR updated_at <= ${options.at - options.graceMillis}))
                 OR (lease_until > ${options.since} AND lease_until <= ${options.at}))
               ORDER BY run_id LIMIT ${options.limit}`,
@@ -1425,8 +1441,8 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
     repin: (options: { readonly runId: string; readonly epoch: number; readonly pin: PinRef }) =>
       query('repin')(
         Effect.flatMap(
-          now,
-          at => sql`UPDATE runs SET pin_identity = ${options.pin.identity}, pin_plugins = ${JSON.stringify(options.pin.plugins)}, updated_at = ${at}
+          Effect.andThen(keepPin(options.pin), now),
+          at => sql`UPDATE runs SET pin_identity = ${options.pin.identity}, pin_plugins = ${pinToStore(options.pin)}, updated_at = ${at}
               WHERE run_id = ${options.runId} AND epoch = ${options.epoch} RETURNING run_id`,
         ),
       ).pipe(Effect.flatMap(fenced(options.runId, options.epoch))),
@@ -1715,7 +1731,9 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
     ),
 
     children: (parentRunId: string) =>
-      query('children')(Effect.flatMap(sql`SELECT * FROM runs WHERE parent_run_id = ${parentRunId} ORDER BY created_at, rowid LIMIT 1000`, decodeRuns)),
+      query('children')(
+        Effect.flatMap(sql`SELECT ${runColumns} FROM runs WHERE parent_run_id = ${parentRunId} ORDER BY created_at, rowid LIMIT 1000`, decodeRuns),
+      ),
 
     /**
      * Settled runs whose saga was never decided: `failed` or `cancelled`, no compensation state, but a committed
@@ -1727,7 +1745,7 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
     undecidedSagas: (scope?: ProjectScope) =>
       query('undecidedSagas')(
         Effect.flatMap(
-          sql`SELECT runs.* FROM (${declaredUndo}) CROSS JOIN runs ON run_id = declared
+          sql`SELECT ${runColumns} FROM (${declaredUndo}) CROSS JOIN runs ON run_id = declared
               WHERE state IN ('failed', 'cancelled') AND compensation IS NULL AND ${inScope(scope)} LIMIT 1000`,
           decodeRuns,
         ),
@@ -1776,7 +1794,7 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
     parkedWithSignals: (scope?: ProjectScope) =>
       query('parkedWithSignals')(
         Effect.flatMap(
-          sql`SELECT * FROM runs WHERE state IN ('waiting', 'waitingApproval', 'paused') AND ${inScope(scope)}
+          sql`SELECT ${runColumns} FROM runs WHERE state IN ('waiting', 'waitingApproval', 'paused') AND ${inScope(scope)}
               AND EXISTS (SELECT 1 FROM run_signals s WHERE s.run_id = runs.run_id AND s.consumed_at IS NULL AND s.kind != 'skip')
               LIMIT 1000`,
           decodeRuns,
@@ -1788,8 +1806,18 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
       query('putRecord')(
         Effect.gen(function* () {
           const at = yield* now
-          const data = yield* encodeJson(options.data)
-          yield* sql`INSERT OR REPLACE INTO run_records (run_id, name, at, data) VALUES (${options.runId}, ${options.name}, ${at}, ${data})`
+          const { data, shared } = splitRecord(options.data)
+          if (shared !== null) {
+            const text = yield* encodeJson(data)
+            // A shared value is never deleted, so the record written after it always finds it.
+            yield* sql`INSERT OR IGNORE INTO run_shared_values (value) VALUES (${shared.value})`
+            const stored = yield* sql`INSERT OR REPLACE INTO run_records (run_id, name, at, data, shared_field, shared_id)
+              SELECT ${options.runId}, ${options.name}, ${at}, ${text}, ${shared.field}, id FROM run_shared_values
+              WHERE value = ${shared.value} AND ${sql.literal(listsStoredOnce)} RETURNING run_id`
+            if (stored.length > 0) return
+          }
+          const whole = yield* encodeJson(options.data)
+          yield* sql`INSERT OR REPLACE INTO run_records (run_id, name, at, data) VALUES (${options.runId}, ${options.name}, ${at}, ${whole})`
         }),
       ),
 
@@ -1805,8 +1833,8 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
           for (const name of options.names) {
             yield* sql`INSERT INTO run_activities (run_id, name, result, epoch, committed_at, compensable)
                 SELECT ${options.to}, name, result, 0, ${at}, compensable FROM run_activities WHERE run_id = ${options.from} AND name = ${name}`
-            yield* sql`INSERT OR REPLACE INTO run_records (run_id, name, at, data)
-                SELECT ${options.to}, name, at, data FROM run_records WHERE run_id = ${options.from} AND name = ${name}`
+            yield* sql`INSERT OR REPLACE INTO run_records (run_id, name, at, data, shared_field, shared_id)
+                SELECT ${options.to}, name, at, data, shared_field, shared_id FROM run_records WHERE run_id = ${options.from} AND name = ${name}`
             yield* insertEvent(options.to, at, { _tag: 'Activity', name, idempotencyKey: `${options.from}/${name}`, status: 'committed', error: null })
           }
         }),
@@ -1819,7 +1847,7 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
     prunable: (options: { readonly before: number; readonly keepLatest: number; readonly limit: number }) =>
       query('prunable')(
         Effect.flatMap(
-          sql`SELECT * FROM runs WHERE parent_run_id IS NULL AND state IN ${sql.in(RunStates.terminal)}
+          sql`SELECT ${runColumns} FROM runs WHERE parent_run_id IS NULL AND state IN ${sql.in(RunStates.terminal)}
               AND (compensation IS NULL OR compensation IN ('done', 'failed')) AND updated_at < ${options.before}
               AND run_id NOT IN (SELECT run_id FROM runs WHERE parent_run_id IS NULL AND state IN ${sql.in(RunStates.terminal)}
                 ORDER BY updated_at DESC, run_id DESC LIMIT ${options.keepLatest})
@@ -1866,7 +1894,12 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
       ),
 
     records: (runId: string) =>
-      query('records')(Effect.flatMap(sql`SELECT name, at, data FROM run_records WHERE run_id = ${runId} ORDER BY rowid LIMIT 10000`, decodeRecords)),
+      query('records')(
+        Effect.flatMap(
+          sql`SELECT name, at, ${sql.literal(wholeRecord)} AS data FROM run_records WHERE run_id = ${runId} ORDER BY rowid LIMIT 10000`,
+          decodeRecords,
+        ),
+      ),
 
     runEvents: (runId: string) =>
       query('runEvents')(Effect.flatMap(sql`SELECT seq, run_id, at, body FROM run_events WHERE run_id = ${runId} ORDER BY seq LIMIT 10000`, decodeEvents)),

@@ -551,6 +551,7 @@ export const builtinContributors: Contributors = {
   "runs.start": ["checkpoints","inbox","mcp","members","self-improve"],
   "runs.statusLines": ["agent-loop"],
   "runs.storage": ["artifacts"],
+  "runs.storeLists": ["mcp","self-improve"],
   "runs.timeline": ["members"],
   "runs.watch": ["members"],
   "secrets.backend.get": null,

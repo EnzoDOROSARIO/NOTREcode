@@ -50,7 +50,7 @@ export { runsHandover } from './handover.ts'
 export { runsRested } from './rested.ts'
 export * from './authoring.ts'
 export { runsPlugin, type RunsOptions } from './runs-plugin.ts'
-export { runsArchiveSteps, runsCompactDatabase, runsReclaimSpace } from './storage-contracts.ts'
+export { runsArchiveSteps, runsCompactDatabase, runsReclaimSpace, runsStoreLists } from './storage-contracts.ts'
 
 /** Call once at boot, forked: resumes every run a crash or restart left queued or running, and reports drifted ones. */
 export const recoverRuns = (options: { readonly concurrency?: number } = {}) => invoke(runsRecover, options)

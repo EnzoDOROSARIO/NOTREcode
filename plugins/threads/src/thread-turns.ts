@@ -1,4 +1,5 @@
 import type { Migration } from '@notrecode/storage'
+import { calmPause } from '@notrecode/storage/calm-pause'
 import { Clock, Duration, Effect, Latch, Schema, Struct } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { type TurnState, type TurnSummary, TurnWork } from './contracts.ts'
@@ -100,10 +101,6 @@ const foldedByRead = 256
 const firstFill = 8
 const largestFill = 256
 const fillMillis = 20
-/** A pause that ends this much late found the server busy: the filling waits again, longer each time, a few times at most. */
-const busyMillis = 20
-const longestWait = 2000
-const busyWaits = 5
 
 /** When the turns of long threads are worked out, beside the reads. */
 export interface TurnFillOptions {
@@ -445,16 +442,9 @@ export const makeThreadTurns = (
   const fillTurns = Effect.fnUntraced(function* (fill: TurnFillOptions) {
     const pause = Duration.toMillis(fill.pause ?? Duration.millis(100))
     const calmUntil = (yield* Clock.currentTimeMillis) + Duration.toMillis(fill.calm ?? Duration.minutes(2))
-    /** The pause, and again while it ends late: other work held the server meanwhile, and goes first. */
     const wait = Effect.fnUntraced(function* (took: number) {
-      const started = yield* Clock.currentTimeMillis
-      let millis = Math.max(pause, took * 5) * (pause > 0 && started < calmUntil ? 3 : 1)
-      for (let waits = 0; waits < busyWaits; waits += 1) {
-        const from = yield* Clock.currentTimeMillis
-        yield* pause === 0 ? Effect.yieldNow : Effect.sleep(millis)
-        if ((yield* Clock.currentTimeMillis) - from - millis <= busyMillis || pause === 0) return
-        millis = Math.min(millis * 2, longestWait)
-      }
+      if (pause === 0) return yield* Effect.yieldNow
+      yield* calmPause(Math.max(pause, took * 5) * ((yield* Clock.currentTimeMillis) < calmUntil ? 3 : 1))
     })
     const resume = Effect.sleep(fill.resumeAfter ?? Duration.minutes(1)).pipe(
       Effect.andThen(

@@ -156,7 +156,11 @@ export const unread: ReadonlyArray<Unread> = [
     file: 'plugins/runs/src/run-archive.ts',
     begins: 'SELECT * FROM ? WHERE run_id = ?',
     why: 'One statement per table of a run.',
-    sent: ['runs', 'run_activities', 'run_signals', 'run_waits', 'run_records'].map(table => `SELECT * FROM ${table} WHERE run_id = ?`),
+    sent: [
+      'SELECT *, (SELECT plugins FROM run_pins WHERE identity = runs.pin_identity) AS shared_pin FROM runs WHERE run_id = ?',
+      'SELECT run_id, name, at, (SELECT value FROM run_shared_values WHERE id = shared_id) AS shared FROM run_records WHERE run_id = ?',
+      ...['run_activities', 'run_signals', 'run_waits'].map(table => `SELECT * FROM ${table} WHERE run_id = ?`),
+    ],
   },
   {
     file: 'plugins/spaces/src/store.ts',

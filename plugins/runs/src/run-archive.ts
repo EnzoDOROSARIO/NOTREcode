@@ -4,9 +4,20 @@ import { Clock, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { JournalError, RunStates } from './contracts.ts'
 import type { Journal } from './journal.ts'
+import { sharedPin, wholeRecord } from './shared-values.ts'
 
 /** Every table that holds a run's journal, each keyed by `run_id`: what a prune deletes, so what it archives first. */
 const journalTables = ['runs', 'run_activities', 'run_signals', 'run_latched_events', 'run_events', 'run_waits', 'run_records', 'run_cold_steps'] as const
+
+/**
+ * What an archived row reads as, whole: a segment outlives this database's tables of shared values, so it names none of
+ * them. The other tables are archived as stored.
+ */
+const columnsOf = (table: (typeof journalTables)[number]): string => {
+  if (table === 'runs') return `*, CASE WHEN pin_plugins = '[]' THEN COALESCE(${sharedPin}, pin_plugins) ELSE pin_plugins END AS pin_plugins`
+  if (table === 'run_records') return `run_id, name, at, ${wholeRecord} AS data`
+  return '*'
+}
 
 const Cell = Schema.NullOr(Schema.Union([Schema.String, Schema.Number]))
 
@@ -119,7 +130,7 @@ export const makeRunArchive = Effect.fn('run archive make')(function* () {
       for (const runId of runIds)
         for (const table of journalTables) {
           if (table !== 'run_events') {
-            yield* keep(table, yield* decodeRows(yield* sql`SELECT * FROM ${sql.literal(table)} WHERE run_id = ${runId}`))
+            yield* keep(table, yield* decodeRows(yield* sql`SELECT ${sql.literal(columnsOf(table))} FROM ${sql.literal(table)} WHERE run_id = ${runId}`))
             continue
           }
           let after = 0

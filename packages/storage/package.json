@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./calm-pause": "./src/calm-pause.ts",
     "./cold-segments": "./src/cold-segments.ts",
     "./drop-full-text": "./src/drop-full-text.ts",
     "./durable-object": "./src/durable-object.ts",

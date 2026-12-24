@@ -716,6 +716,7 @@
     "releases.verify",
     "runs.compactDatabase",
     "runs.reclaimSpace",
+    "runs.storeLists",
     "secrets.audit",
     "secrets.backends",
     "secrets.grants.approve",

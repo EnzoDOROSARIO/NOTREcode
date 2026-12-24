@@ -62,3 +62,20 @@ export const repeatPass = Effect.fnUntraced(function* <A, E, R>(options: Repeate
     ),
   )
 })
+
+const decodeApplied = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ applied_at: Schema.Number })))
+
+/** A server an update replaced answers from the same database for up to 15 minutes. */
+const earlierServerGone = Duration.toMillis('16 minutes')
+
+/**
+ * How long a server waits after its start before it rewrites rows into a form that came with `migration`: a minute, or
+ * until no server from before that migration, which cannot read the new form, can still answer.
+ */
+export const earlierServersGoneIn = Effect.fnUntraced(function* (migration: { readonly plugin: string; readonly id: string }) {
+  const sql = yield* SqlClient.SqlClient
+  const [applied] = yield* decodeApplied(yield* sql`SELECT applied_at FROM _migrations WHERE plugin = ${migration.plugin} AND id = ${migration.id}`)
+  const left = applied === undefined ? earlierServerGone : applied.applied_at + earlierServerGone - (yield* Clock.currentTimeMillis)
+
+  return Duration.millis(Math.max(60_000, Math.min(earlierServerGone, left)))
+})

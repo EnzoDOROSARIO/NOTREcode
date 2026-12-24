@@ -88,3 +88,37 @@ export const runsReclaimSpace = defineOperation({
   output: ReclaimedSpace,
   error: JournalError,
 })
+
+/** Where a run's long plugin and tool lists are kept: once per distinct list, or whole in the rows of every run. */
+export const ListForm = Schema.Literals(['once', 'perRun'])
+export type ListForm = typeof ListForm.Type
+
+const ListStorage = Schema.Struct({
+  /** The form new runs are written in now. */
+  form: ListForm,
+  /** Every run is in the form `runs.shareLists` asks for. */
+  finished: Schema.Boolean,
+  /** Rows this call rewrote. */
+  rewritten: Schema.Int,
+  /** Rows not looked at yet; most may need nothing. */
+  recordsLeft: Schema.Int,
+  runsLeft: Schema.Int,
+})
+
+export const runsStoreLists = defineOperation({
+  id: 'runs.storeLists',
+  kind: 'mutation',
+  exposure: ['admin'],
+  description:
+    "Reports how the plugin and tool lists of runs are kept, and how many rows are left to convert: `once` keeps each distinct list a single time (`runs.shareLists` on), `perRun` keeps it whole in every run (off, the default). With `apply: true` it brings the runs to the form that setting asks for now, in short steps for up to `budgetMillis` (default 30 000), instead of leaving it to the server's daily pass; call it again until `finished` is true. Runs answer the same in both forms and in between; nothing is deleted. Before going back to a version of NOTREcode from before the setting, turn it off and run this until it is finished. Runs only when the user asked.",
+  input: Schema.Struct({
+    apply: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Bring the runs to the form `runs.shareLists` asks for; without it, only report.' })),
+    budgetMillis: Schema.optionalKey(
+      Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 600_000 })).annotate({
+        description: 'How long this call may convert before it answers, in milliseconds; default 30 000.',
+      }),
+    ),
+  }),
+  output: ListStorage,
+  error: JournalError,
+})

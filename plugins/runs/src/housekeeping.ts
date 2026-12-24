@@ -1,8 +1,11 @@
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel, type KernelHandleShape } from '@notrecode/kernel/kernel-service'
+import { repeatWhileCurrent } from '@notrecode/kernel/repeat-while-current'
 import { repeatPass } from '@notrecode/storage/repeated-pass'
 import { Cause, Duration, Effect, Option } from 'effect'
 import { type RunStorage, runsPrune, runsStorage } from './contracts.ts'
+import { conversionAllowedIn, keepLists } from './shared-values.ts'
+import type { ListForm } from './storage-contracts.ts'
 import { runsArchiveSteps, runsReclaimSpace } from './storage-contracts.ts'
 
 /** `runs.retention`: settled runs older than `olderThanDays` (default 30) are pruned daily, except the `keepLatest` newest. */
@@ -172,9 +175,28 @@ const storageCheckLoop = ({
     check(options),
   ).pipe(withInvocation({ participant: housekeeper, scope: {}, correlationId: 'runs:storage' }))
 
+/**
+ * Keeps the lists runs repeat as `runs.shareLists` says, once no earlier server is left. Every start and settings change
+ * looks: a walk that was cut, or a setting turned round before it ended, must not wait for a day, and with nothing left
+ * to do a look reads one row. A replaced setup stops between two steps; the next one goes on.
+ */
+const listsLoop = Effect.fnUntraced(function* ({ form, handle }: { readonly form: ListForm; readonly handle: Handle }) {
+  let wait = yield* conversionAllowedIn
+  yield* Effect.raceFirst(keepLists(form, { pause: '100 millis' }), handle.retired).pipe(
+    Effect.catchCause(cause => Effect.logWarning('runs: converting stored plugin and tool lists stopped; it goes on from there later', cause)),
+    Effect.tap(() => Effect.sync(() => (wait = Duration.days(1)))),
+    repeatWhileCurrent(
+      handle,
+      Effect.suspend(() => Effect.sleep(wait)),
+      { waitFirst: true },
+    ),
+  )
+})
+
 /** The runs plugin's background upkeep: retention, the storage warning, and health reports. */
 export class Housekeeping {
   static readonly retentionLoop = retentionLoop
   static readonly storageCheckLoop = storageCheckLoop
+  static readonly listsLoop = listsLoop
   static readonly reportHealth = reportHealth
 }

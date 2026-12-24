@@ -310,6 +310,18 @@ export const entries: ReadonlyArray<Exposure> = [
 
   {
     _tag: 'Tool',
+    operation: 'runs.storeLists',
+    cli: { capabilities: [] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        '{form} · {finished|yes:finished}{finished|no:not finished, run it again} · {rewritten} rewritten · {recordsLeft} records and {runsLeft} runs left',
+      ],
+    },
+  },
+
+  {
+    _tag: 'Tool',
     operation: 'runs.decideMany',
     render: {
       _tag: 'Text',

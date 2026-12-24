@@ -98,7 +98,8 @@ import { parkedStates } from './run-schemas.ts'
 import { type ChildStatus, CurrentRunScope, type RunScopeShape } from './run-scope.ts'
 import { runsSimulate, simulateRuns } from './simulate.ts'
 import { statusLines } from './status-lines.ts'
-import { runsArchiveSteps, runsCompactDatabase, runsReclaimSpace } from './storage-contracts.ts'
+import { keepLists, listStorage } from './shared-values.ts'
+import { type ListForm, runsArchiveSteps, runsCompactDatabase, runsReclaimSpace, runsStoreLists } from './storage-contracts.ts'
 import { elsewherePanel, elsewhereStatusItem, runChip, runRowKind, runsPanel, runsStatusItem } from './ui-metadata.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { DrivingSettings, HostLifetime } from '@notrecode/runtime-contracts/services'
@@ -3378,6 +3379,11 @@ export interface RunsOptions {
    */
   readonly storageWarning?: RunsStorageWarning | false
   /**
+   * Store each distinct plugin and tool list once instead of in every run. Default false: a build from before migration
+   * `031-run-shared-values` cannot read a run whose list was moved.
+   */
+  readonly shareLists?: boolean
+  /**
    * The jobs a composition supplies beside this plugin's own (`runs.elsewhere` with `probe`): the runtime builds one per
    * paired server and enrolled machine, deferred and carrying their private host group. Absent, a check covers only the
    * threads this installation holds, and never spends a stored bearer.
@@ -3387,6 +3393,26 @@ export interface RunsOptions {
   readonly elsewhereProbe?: ElsewhereProbeBudgets
   readonly version?: string
 }
+
+/** `runs.storeLists`: a short pause, because someone waits for the answer. */
+const storeLists = (options: { readonly sql: SqlClient.SqlClient; readonly form: ListForm; readonly input: typeof runsStoreLists.input.Type }) =>
+  Effect.gen(function* () {
+    const budget = Duration.millis(options.input.budgetMillis ?? 30_000)
+    const rewritten = options.input.apply === true ? yield* keepLists(options.form, { pause: '10 millis', budget }) : 0
+    const { form, recordsLeft, runsLeft } = yield* listStorage
+
+    return { form, finished: form === options.form && recordsLeft === 0 && runsLeft === 0, rewritten, recordsLeft, runsLeft }
+  }).pipe(
+    Effect.provideService(SqlClient.SqlClient, options.sql),
+    Effect.mapError(
+      cause =>
+        new JournalError({
+          operation: 'storeLists',
+          message: cause.message,
+          hint: 'Run it again: it goes on from the last step, and runs read the same meanwhile.',
+        }),
+    ),
+  )
 
 /** The durable runs engine. Its setup needs a `SqlClient` (see `@notrecode/storage`) and migrates its own tables. */
 export const runsPlugin = (options: RunsOptions = {}) => {
@@ -3429,6 +3455,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
       runsArchiveSteps,
       runsCompactDatabase,
       runsReclaimSpace,
+      runsStoreLists,
       runsStorage,
       runsSimulate,
       runsElsewhere,
@@ -3453,7 +3480,8 @@ export const runsPlugin = (options: RunsOptions = {}) => {
       // Every reader goes through this: a fork, replay or inspect of a run whose step results moved restores them first.
       const journal = Option.match(archive, { onNone: () => stored, onSome: cold => cold.thawing(stored) })
       const timers = yield* PubSub.sliding<void>(1)
-      const drivers = driversOf(yield* SqlClient.SqlClient)
+      const database = yield* SqlClient.SqlClient
+      const drivers = driversOf(database)
       drivers.bootedAt ??= yield* Clock.currentTimeMillis
       yield* RunSlots.setLimit({ line: drivers.slots, limit: options.maxRunningTurns })
       const lifetime = yield* HostLifetime
@@ -3653,6 +3681,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
         archive,
         requireBackup: options.requireBackup ?? false,
       })
+      const listForm = options.shareLists === true ? 'once' : 'perRun'
       const vacuum = yield* makeDatabaseVacuum()
       const vacuumOperations = yield* makeVacuumOperations({ vacuum, requireBackup: options.requireBackup ?? false })
       // The timer fiber lives as long as this generation; it reaches the kernel once it is live.
@@ -3700,6 +3729,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
           ? []
           : [Housekeeping.storageCheckLoop({ warning: options.storageWarning ?? {}, retention: options.retention, handle })]),
       ]
+      yield* Effect.forkScoped(Effect.andThen(handle.ready, Housekeeping.listsLoop({ form: listForm, handle })))
       for (const loop of housekeeping) yield* Effect.forkScoped(Effect.flatMap(handle.ready, kernel => Effect.provideService(loop, Kernel, kernel)))
 
       const kindGranted = (input: typeof runsStart.input.Type) =>
@@ -3886,6 +3916,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
         contribute(runsArchiveSteps).impl({ name: 'journal', run: engine.archiveSteps }),
         contribute(runsCompactDatabase).impl({ name: 'database', run: vacuumOperations.compact }),
         contribute(runsReclaimSpace).impl({ name: 'database', run: vacuumOperations.reclaimSpace }),
+        contribute(runsStoreLists).impl({ name: 'database', run: input => storeLists({ sql: database, form: listForm, input }) }),
         contribute(runsStorage).impl({
           name: 'journal',
           run: () => Effect.map(journal.size, size => ({ runs: size.runs, settled: size.settled, heldArtifacts: 0, heldBytes: 0 })),

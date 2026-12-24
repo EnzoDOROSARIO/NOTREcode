@@ -53,6 +53,11 @@ export const RunsConfig = Schema.Struct({
     description:
       'Daily `runs.prune` of settled runs older than `olderThanDays` (default 30), keeping the `keepLatest` newest (default 100). First, the step results of settled `agent.turn` runs older than `archiveStepsAfterDays` (default 7) move to verified zstd segments under `<data>/archive/steps`, restored when a fork, replay or inspect reads them. Each pruned run is first written to a verified zstd segment under `<data>/archive/runs` and counted in `runs_daily`, and a prune deletes only behind a verified backup younger than a day, taking one when none is. On by default; `enabled: false` turns it off.',
   }),
+  shareLists: Schema.optionalKey(Schema.Boolean).annotate({
+    description:
+      'Store each distinct plugin and tool list of runs once instead of in every run, which on a busy installation saves several hundred megabytes. On: new runs use it and the server converts the existing ones in short steps, from a minute after it starts, or 16 minutes after the update that brought this setting. Off: it writes every list back the same way. Runs answer the same throughout. A version of NOTREcode from before this setting cannot read a converted run, so turn it off and wait until `notre runs store-lists` answers `finished: true` before going back to one. Default false.',
+    default: false,
+  }),
   storageWarning: Schema.optionalKey(
     Schema.Struct({
       enabled: Schema.optionalKey(Schema.Boolean),
@@ -99,6 +104,7 @@ export const runsOptionsOf = (config: RunsConfig) => ({
   ...retentionOf(config.retention ?? {}),
   requireBackup: true,
   ...(config.storageWarning === undefined ? {} : { storageWarning: storageWarningOf(config.storageWarning) }),
+  ...(config.shareLists === undefined ? {} : { shareLists: config.shareLists }),
   ...(config.maxRedrives === undefined ? {} : { maxRedrives: config.maxRedrives }),
   ...(config.maxRunningTurns == null ? {} : { maxRunningTurns: config.maxRunningTurns }),
   ...(config.stallWatchdog === undefined ? {} : { stallAfterMillis: (config.stallWatchdog.afterMinutes ?? 30) * 60_000 }),
