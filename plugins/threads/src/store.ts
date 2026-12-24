@@ -461,7 +461,7 @@ const decodeCursor = (raw: string): ThreadCursor | undefined => {
 /** SQL for the threads plugin. Errors are the contract's: storage and row-shape failures become `ThreadsStorageFailure`. */
 export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly fullTextSearch: boolean }) => {
   const sql = options.sql
-  const turnsOf = makeThreadTurns(sql)
+  const turns = makeThreadTurns(sql)
   const threadFields = sql.literal(threadColumns)
   const joinedThreadFields = sql.literal(qualifiedThreadColumns)
   const messageFields = sql.literal(messageColumns)
@@ -510,6 +510,27 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
       Effect.flatMap(decodeMessages),
       Effect.mapError(storageFailure),
       Effect.map(rows => rows.map(toMessage)),
+    )
+  /**
+   * A page of what people wrote in a thread. Each such message opens a turn, so the kept turns name them all and only the
+   * page's own messages are read; the author test alone read a thread to its start when a person wrote only its first
+   * message (2026-12-25, live: 6.1 s for 25,211 messages, the server held).
+   */
+  const writtenByPeople = (input: {
+    readonly thread: string
+    readonly cursor: number | undefined
+    readonly order: 'asc' | 'desc'
+    readonly limit: number
+    readonly fields: typeof messageFields
+  }) =>
+    Effect.mapError(turns.catchUp(input.thread), storageFailure).pipe(
+      Effect.andThen(
+        // `CROSS JOIN` keeps the turns outside: they come in order, so the read ends with the page.
+        messages(sql`SELECT ${input.fields} FROM (SELECT seq AS asked FROM thread_turns WHERE thread_id = ${input.thread})
+          CROSS JOIN messages ON thread_id = ${input.thread} AND seq = asked
+          WHERE asked ${input.order === 'asc' ? sql`> ${input.cursor ?? 0}` : sql`< ${input.cursor ?? Number.MAX_SAFE_INTEGER}`}
+          ORDER BY asked ${sql.literal(input.order === 'asc' ? 'ASC' : 'DESC')} LIMIT ${input.limit}`),
+      ),
     )
   const updateThread = (thread: string, query: Effect.Effect<ReadonlyArray<unknown>, SqlError>) => Effect.flatMap(threads(query), oneThread(thread))
 
@@ -1208,6 +1229,9 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
     }) => {
       if (input.limit < 1) return Effect.die(new Error(`a page of messages takes a limit of 1 or more, not ${input.limit}`))
       const fields = input.brief === true ? briefFields : messageFields
+      const others = [input.correlationId, input.extension, input.comment, input.notBy, input.within]
+      if (input.author === 'human' && others.every(filter => filter === undefined)) return writtenByPeople({ ...input, fields })
+
       return messages(
         input.order === 'asc'
           ? sql`SELECT ${fields} FROM messages WHERE thread_id = ${input.thread} AND ${seqKey(input)} > ${input.cursor ?? 0} ${correlationKey(input.correlationId)} ${extensionKey(input.extension, input.thread)} ${commentKey(input.comment, input.thread)} ${authorKey(input.author)} ${notByKey(input.notBy)} ${withinKey(input)} ORDER BY ${seqKey(input)} ASC LIMIT ${input.limit}`
@@ -1217,7 +1241,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
 
     /** One row per turn of a thread, oldest first, without a message body (`thread-turns.ts`). */
     listTurns: (input: { readonly thread: string; readonly from?: number | undefined; readonly last?: number | undefined }) =>
-      Effect.mapError(turnsOf(input), storageFailure),
+      Effect.mapError(turns.listTurns(input), storageFailure),
   }
 }
 

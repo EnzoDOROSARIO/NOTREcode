@@ -206,9 +206,11 @@ export const makeThreadTurns = (sql: SqlClient.SqlClient) => {
     }
   })
 
-  return (input: { readonly thread: string; readonly from?: number | undefined; readonly last?: number | undefined }) =>
+  const listTurns = (input: { readonly thread: string; readonly from?: number | undefined; readonly last?: number | undefined }) =>
     catchUp(input.thread).pipe(
       Effect.andThen(rowsOf(input.thread, input.from ?? 0, input.last ?? -1)),
       Effect.map((rows): ReadonlyArray<TurnSummary> => rows.map(toTurn).reverse()),
     )
+
+  return { listTurns, catchUp }
 }

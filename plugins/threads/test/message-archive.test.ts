@@ -77,7 +77,7 @@ describe('threads.archiveMessages', () => {
       const { kernel, thread } = yield* archivedMonthAgo
       yield* kernel.invoke(threadsArchiveMessages, { apply: true })
       // A read that began before the move: past the restore, it finds only the newest message left.
-      const underWay = yield* makeThreadTurns(yield* SqlClient.SqlClient)({ thread })
+      const underWay = yield* makeThreadTurns(yield* SqlClient.SqlClient).listTurns({ thread })
       assert.deepStrictEqual(
         underWay.map(turn => turn.label),
         ['gamma newest'],
