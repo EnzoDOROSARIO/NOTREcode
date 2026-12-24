@@ -8,7 +8,7 @@ import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { processesPlugin } from '@notrecode/processes'
 import { processesList } from '@notrecode/processes/contracts'
-import { Effect, Exit, FileSystem, Path, Ref, Schema, Stream } from 'effect'
+import { Effect, Exit, FileSystem, Option, Path, Ref, Schema, Stream } from 'effect'
 import { ChildProcess } from 'effect/process'
 import { HostMonitorFailure, KillRefused, SurplusRefused } from '../src/contracts.ts'
 import { hostEndSurplus, hostKill, hostLimits, hostMetrics, hostProcesses, hostStatus, hostTargets, makeHostMonitorPlugin } from '../src/index.ts'
@@ -146,11 +146,17 @@ const fleetReader = (asks: Ref.Ref<ReadonlyArray<string>>) =>
             const ask = yield* Schema.decodeUnknownEffect(
               Schema.Union([
                 Schema.TaggedStruct('Metrics', {}),
+                Schema.TaggedStruct('Status', {}),
                 Schema.TaggedStruct('Processes', {
                   input: Schema.Struct({ scope: Schema.Literals(['notrecode', 'all']), limit: Schema.optionalKey(Schema.Number) }),
                 }),
               ]),
             )(input.ask).pipe(Effect.orDie)
+
+            if (ask._tag === 'Status') {
+              const { host, cpuPercent, load, memory, disk } = yield* kernel.invoke(hostMetrics, {}).pipe(Effect.orDie)
+              return { _tag: 'Status', status: { host: { ...host, name: 'build-box' }, cpuPercent, load, memory, disk } }
+            }
 
             return ask._tag === 'Metrics'
               ? { _tag: 'Metrics', metrics: yield* kernel.invokeEncoded('host.metrics', {}).pipe(Effect.orDie) }
@@ -305,6 +311,19 @@ describe('host-monitor', () => {
       const gone = yield* kernel.invoke(hostMetrics, { worker: 'wsl-box' }).pipe(Effect.flip)
       assert.strictEqual(gone.message, 'wsl-box did not answer: not connected')
       assert.include(gone instanceof HostMonitorFailure ? gone.hint : '', 'notre fleet workers')
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('host.status follows a fleet worker by its light reading, and says why a worker that is gone cannot be read', () =>
+    Effect.gen(function* () {
+      const asks = yield* Ref.make<ReadonlyArray<string>>([])
+      const kernel = yield* makeKernel([makeHostMonitorPlugin({ intervalMs: 0, historySize: 5 }), fleetReader(asks)], {})
+      const first = yield* kernel.stream(hostStatus, { worker: 'build-box' }).pipe(Stream.runHead)
+      assert.strictEqual(Option.getOrUndefined(first)?.host.name, 'build-box')
+      assert.strictEqual((yield* Ref.get(asks))[0], 'build-box {"_tag":"Status"}')
+
+      const gone = yield* kernel.stream(hostStatus, { worker: 'wsl-box' }).pipe(Stream.runHead, Effect.flip)
+      assert.strictEqual(gone.message, 'wsl-box did not answer: not connected')
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 

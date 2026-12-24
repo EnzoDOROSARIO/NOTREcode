@@ -11,6 +11,7 @@
     "./exposures": "./src/exposures.ts",
     "./process-list": "./src/process-list.ts",
     "./sampler": "./src/sampler.ts",
+    "./status-sampler": "./src/status-sampler.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
     "./ui/host": "./src/ui/host.ts",
     "./ui/status-cpu": "./src/ui/status-cpu.ts",
@@ -36,7 +37,8 @@
     "id": "host-monitor",
     "extends": [
       "./process-list",
-      "./sampler"
+      "./sampler",
+      "./status-sampler"
     ]
   }
 }

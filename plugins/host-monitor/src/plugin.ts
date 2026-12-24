@@ -12,6 +12,7 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Config, Duration, Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import {
   HostMetrics,
+  HostStatusReading,
   HostMonitorFailure,
   type HostProcess,
   HostProcesses,
@@ -87,11 +88,14 @@ const Roster = Schema.Struct({
   ),
 })
 const decodeRoster = Schema.decodeUnknownOption(Roster)
-/** `fleet.readHost`'s two answers, read by shape so this plugin never imports the fleet. */
+/** `fleet.readHost`'s answers, read by shape so this plugin never imports the fleet. */
 const WorkerMetrics = Schema.TaggedStruct('Metrics', { metrics: HostMetrics })
+const WorkerStatus = Schema.TaggedStruct('Status', { status: HostStatusReading })
 const WorkerProcesses = Schema.TaggedStruct('Processes', { processes: HostProcesses })
 /** What `fleet.readHost` asks a worker for, written out here for the same reason. */
-type WorkerAsk = { readonly _tag: 'Metrics' } | { readonly _tag: 'Processes'; readonly input: Pick<HostProcessesInput, 'scope' | 'sort' | 'query' | 'limit'> }
+type WorkerAsk =
+  | { readonly _tag: 'Metrics' | 'Status' }
+  | { readonly _tag: 'Processes'; readonly input: Pick<HostProcessesInput, 'scope' | 'sort' | 'query' | 'limit'> }
 /** What the fleet says when it cannot read a worker: its FleetFailure, as `invokeEncoded` hands it back inside OperationFailed. */
 const decodeFleetRefusal = Schema.decodeUnknownOption(Schema.Struct({ message: Schema.String }))
 const shortName = (hostname: string) => hostname.split('.')[0] ?? hostname
@@ -325,9 +329,11 @@ export const makeHostMonitorPlugin = (options: HostMonitorOptions = {}) =>
         }),
         contribute(hostStatus).impl({
           name: 'sample',
-          run: () =>
+          run: input =>
             Stream.tick(Duration.millis(statusIntervalMs)).pipe(
-              Stream.mapEffect(() => statusReading),
+              Stream.mapEffect(() =>
+                input.worker === undefined ? statusReading : Effect.map(fromWorker(input.worker, { _tag: 'Status' }, WorkerStatus), answer => answer.status),
+              ),
               Stream.changesWith(HostStatusFeed.sameShown),
             ),
         }),

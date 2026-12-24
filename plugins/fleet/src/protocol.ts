@@ -42,6 +42,11 @@ export const WorkerCapabilities = Schema.Struct({
    */
   readsHost: Schema.optionalKey(Schema.Boolean),
   /**
+   * This worker also answers `ReadHost` with the light reading (`Status`), which lists no process. A worker without it is
+   * asked for the full reading instead: it could not decode the ask and would close its session.
+   */
+  readsStatus: Schema.optionalKey(Schema.Boolean),
+  /**
    * This worker runs long-lived processes under its own supervisor (`ProcessCall`), so `processes.start { placement }`
    * may pick it. Absent on a worker from before remote processes, which is never sent the frame.
    */

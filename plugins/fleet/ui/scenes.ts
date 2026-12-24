@@ -133,24 +133,16 @@ const machineOf = (machine: Reading) => ({
   disk: { path: '/home', totalBytes: machine.totalDisk * gib, availableBytes: machine.freeDisk * gib },
 })
 
-// This machine answers the status bar's light reading.
-const hereReading = (machine: Reading) => ({ operation: 'host.status', reply: { ok: true as const, output: machineOf(machine) } })
+// Every machine answers the status bar's light reading; no input is this one.
+const hereReading = (machine: Reading) => ({ operation: 'host.status', input: {}, reply: { ok: true as const, output: machineOf(machine) } })
 
-// One `host.metrics` answer per worker: the input picks it, so every row shows its own reading.
+// One answer per worker: the input picks it, so every row shows its own reading.
 const reading = (input: { readonly worker: string }, machine: Reading) => ({
-  operation: 'host.metrics',
+  operation: 'host.status',
   input,
   reply: {
     ok: true as const,
-    output: {
-      ...machineOf(machine),
-      at,
-      network: { receivedPerSecond: 0, sentPerSecond: 0 },
-      history: [],
-      notrecode: [],
-      threads: [],
-      unavailable: [],
-    },
+    output: machineOf(machine),
   },
 })
 

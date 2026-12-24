@@ -176,7 +176,7 @@ export const hostMetrics = defineOperation({
   error: HostMonitorFailure,
 })
 
-/** What the status bar items draw: the host and its CPU, load, memory and disk, without the dashboard's lists. */
+/** What the status bar items and a Fleet panel row draw: the host and its CPU, load, memory and disk, without the dashboard's lists. */
 export const HostStatusReading = HostMetrics.mapFields(fields => ({
   host: fields.host,
   cpuPercent: fields.cpuPercent,
@@ -190,8 +190,8 @@ export const hostStatus = defineOperation({
   id: 'host.status',
   kind: 'stream',
   description:
-    'This machine’s CPU, load, memory and disk for a status bar: one reading at once, then one each time a value it shows reads differently (35% to 36%, 21 GB to 22 GB), sampled every few seconds while somebody follows it. host.metrics is the full reading. Read-only.',
-  input: Schema.Struct({}),
+    'This machine’s CPU, load, memory and disk for a status bar: one reading at once, then one each time a value it shows reads differently (35% to 36%, 21 GB to 22 GB), sampled every few seconds while somebody follows it. `worker` follows a fleet worker instead. host.metrics is the full reading. Read-only.',
+  input: Schema.Struct({ worker: Schema.optionalKey(WorkerField) }),
   output: HostStatusReading,
   error: HostMonitorFailure,
 })

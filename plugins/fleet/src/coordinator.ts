@@ -4,7 +4,7 @@ import { Digest, SecureRandom } from 'effect/crypto'
 import { HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { Socket, SocketServer } from 'effect/socket'
 import type { SealedEnvelope } from '@notrecode/drop/contracts'
-import { type HostAsk, WorkerNotBound } from './contracts.ts'
+import { type HostAnswer, type HostAsk, WorkerNotBound } from './contracts.ts'
 import {
   type CachedRun,
   CoordinatorMessage,
@@ -1427,7 +1427,8 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
 
   /**
    * Reads a worker's machine for the Host panel: what its own host monitor samples, answered over its session. Takes no
-   * slot, so a busy worker still answers. A worker from before host readings is refused before anything is sent.
+   * slot, so a busy worker still answers. A worker from before host readings is refused before anything is sent; one from
+   * before the light reading is asked for the full one, cut to the same fields.
    */
   const readHost = Effect.fn('worker read-host')(function* (input: { readonly workerId: string; readonly ask: HostAsk }) {
     yield* Effect.annotateCurrentSpan({ workerId: input.workerId, ask: input.ask._tag })
@@ -1438,8 +1439,13 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
         message: `worker ${input.workerId} runs a notrecode without host readings`,
         hint: 'Upgrade NOTREcode on that machine (notre upgrade), then rejoin it with notre worker join.',
       })
-    const reply = yield* request(session, requestId => ({ _tag: 'ReadHost', requestId, ask: input.ask }))
+    const ask: HostAsk = input.ask._tag === 'Status' && session.capabilities.readsStatus !== true ? { _tag: 'Metrics' } : input.ask
+    const reply = yield* request(session, requestId => ({ _tag: 'ReadHost', requestId, ask }))
     if (reply._tag === 'HostRead' && reply.answer._tag === input.ask._tag) return reply.answer
+    if (reply._tag === 'HostRead' && reply.answer._tag === 'Metrics' && input.ask._tag === 'Status') {
+      const { host, cpuPercent, load, memory, disk } = reply.answer.metrics
+      return { _tag: 'Status', status: { host, cpuPercent, load, memory, disk } } satisfies HostAnswer
+    }
     if (reply._tag === 'Failed') return yield* new WorkerUnavailable({ workerId: input.workerId, message: reply.message })
     return yield* unexpectedReply(session, reply)
   })

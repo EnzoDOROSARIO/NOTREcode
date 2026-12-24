@@ -2,6 +2,7 @@ import { DropCryptoLayer, openEnvelope } from '@notrecode/drop/seal'
 import { Host } from '@notrecode/host'
 import { listProcesses } from '@notrecode/host-monitor/process-list'
 import { makeSampler } from '@notrecode/host-monitor/sampler'
+import { makeStatusSampler } from '@notrecode/host-monitor/status-sampler'
 import type { SleepInhibitorShape } from '@notrecode/keep-awake'
 import { WorkerHold } from '@notrecode/keep-awake/worker-hold'
 import { makeMasker } from '@notrecode/secret-sharing/mask'
@@ -28,7 +29,7 @@ import { Digest, KeyAgreement, SecureRandom } from 'effect/crypto'
 import { Base64Url } from 'effect/encoding'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Socket } from 'effect/socket'
-import type { CollectedFile, CommandResult } from './contracts.ts'
+import type { CollectedFile, CommandResult, HostAnswer, HostAsk } from './contracts.ts'
 import {
   type ChangedFile,
   CoordinatorMessage,
@@ -222,8 +223,9 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
    * This machine as the Host panel reads it, sampled only when the coordinator asks (`ReadHost`). A worker boots no
    * kernel, so nothing here is attributed to a supervised process or an agent CLI; the worker's own runs still are.
    */
+  const hostSpawner = yield* ChildProcessSpawner.ChildProcessSpawner
   const hostSampler = yield* makeSampler({
-    spawner: yield* ChildProcessSpawner.ChildProcessSpawner,
+    spawner: hostSpawner,
     fs,
     platform: host.platform,
     selfPid: host.pid,
@@ -233,6 +235,15 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
     supervised: Effect.succeed([]),
     harnesses: Effect.succeed([]),
   })
+  /** The light reading an open Fleet panel asks for every few seconds: it lists no process. */
+  const hostStatusReading = yield* makeStatusSampler({ host, spawner: hostSpawner, fs, diskPath: options.homeDirectory, intervalMs: 1000 })
+  const answerHost = (ask: HostAsk): Effect.Effect<HostAnswer> => {
+    if (ask._tag === 'Status') return Effect.map(hostStatusReading, status => ({ _tag: 'Status', status }))
+
+    return Effect.map(hostSampler.current, reading =>
+      ask._tag === 'Metrics' ? { _tag: 'Metrics', metrics: reading.metrics } : { _tag: 'Processes', processes: listProcesses(reading, ask.input, 'notrecode') },
+    )
+  }
   const cacheLimits = {
     maxBytes: options.cache?.maxBytes ?? defaultWorkerCacheLimits.maxBytes,
     maxRuns: options.cache?.maxRuns ?? defaultWorkerCacheLimits.maxRuns,
@@ -329,6 +340,7 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
       arch: host.arch,
       streams: true,
       readsHost: true,
+      readsStatus: true,
       processes: true,
       tunnels: true,
       sealKey: sealing.publicKey,
@@ -1010,17 +1022,7 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
                 : send({ _tag: 'WorkspaceFailed', requestId: message.requestId, error: result.error }),
             ),
           ),
-      ReadHost: message =>
-        Effect.flatMap(hostSampler.current, reading =>
-          send({
-            _tag: 'HostRead',
-            requestId: message.requestId,
-            answer:
-              message.ask._tag === 'Metrics'
-                ? { _tag: 'Metrics', metrics: reading.metrics }
-                : { _tag: 'Processes', processes: listProcesses(reading, message.ask.input, 'notrecode') },
-          }),
-        ),
+      ReadHost: message => Effect.flatMap(answerHost(message.ask), answer => send({ _tag: 'HostRead', requestId: message.requestId, answer })),
       ProcessCall: message =>
         Effect.flatMap(processes.call({ op: message.op, input: message.input }), result =>
           result._tag === 'Output'

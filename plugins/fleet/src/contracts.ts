@@ -1,5 +1,5 @@
 import { defineOperation } from '@notrecode/kernel/operation'
-import { HostMetrics, HostProcesses, HostProcessesInput } from '@notrecode/host-monitor/contracts'
+import { HostMetrics, HostProcesses, HostProcessesInput, HostStatusReading } from '@notrecode/host-monitor/contracts'
 import { Schema, Struct } from 'effect'
 import { AllowedHours } from './allowed-hours.ts'
 import { HostAbsence } from './host-absence.ts'
@@ -297,15 +297,17 @@ export const fleetWatch = defineOperation({
   output: Schema.Struct({ hosts: Schema.Array(WatchedHost) }),
 })
 
-/** What a `ReadHost` asks a worker for: the machine's readings, or its processes cut the way `host.processes` cuts them. */
+/** What a `ReadHost` asks a worker for: the machine's readings, the light one that lists no process, or its processes cut the way `host.processes` cuts them. */
 export const HostAsk = Schema.Union([
   Schema.TaggedStruct('Metrics', {}),
+  Schema.TaggedStruct('Status', {}),
   Schema.TaggedStruct('Processes', { input: Schema.Struct(Struct.pick(HostProcessesInput.fields, ['scope', 'sort', 'query', 'limit'])) }),
 ])
 export type HostAsk = typeof HostAsk.Type
 
 export const HostAnswer = Schema.Union([
   Schema.TaggedStruct('Metrics', { metrics: HostMetrics }),
+  Schema.TaggedStruct('Status', { status: HostStatusReading }),
   Schema.TaggedStruct('Processes', { processes: HostProcesses }),
 ])
 export type HostAnswer = typeof HostAnswer.Type
@@ -314,7 +316,7 @@ export const fleetReadHost = defineOperation({
   id: 'fleet.readHost',
   kind: 'query',
   description:
-    'Internal seam: one connected worker read for the Host panel, as its own host monitor samples it (the machine, or its processes cut like host.processes). Takes no slot. Read-only.',
+    'Internal seam: one connected worker read for the Host and Fleet panels, as its own host monitor samples it (the machine, its light status reading, or its processes cut like host.processes). Takes no slot. Read-only.',
   input: Schema.Struct({ worker: Schema.String, ask: HostAsk }),
   output: HostAnswer,
   error: FleetFailure,

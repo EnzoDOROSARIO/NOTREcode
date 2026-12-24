@@ -41,10 +41,10 @@ const toggle = (id: string) => inHost(id, Locator.attr('aria-expanded'))
 const join = 'notre worker join ws://100.64.0.7:7341 --token 0f1e2d'
 const untitled = HostsMessage.Titled({ titles: { 't-1': '' } })
 const unread = HostsMessage.Read({ readings: {}, missed: [], at, local: null })
-// The populated scene's own readings, keyed by the worker each one answers for (none: this machine, by `host.status`).
+// The populated scene's own readings, keyed by the worker each one answers for (none: this machine).
 const sceneReadings =
   populated?.fixtures.flatMap(fixture => {
-    if ((fixture.operation !== 'host.metrics' && fixture.operation !== 'host.status') || fixture.reply.ok !== true) return []
+    if (fixture.operation !== 'host.status' || fixture.reply.ok !== true) return []
     const worker = Schema.decodeUnknownOption(Schema.Struct({ worker: Schema.String }))(fixture.input)
     return [{ worker: worker._tag === 'Some' ? worker.value.worker : null, output: fixture.reply.output }]
   }) ?? []

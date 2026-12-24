@@ -5,8 +5,8 @@ import { Effect, Schema, Stream } from 'effect'
 import { LoadReadings } from '../src/ui/hosts-panel.ts'
 
 /**
- * What an open Fleet panel asks for every five seconds. This machine's meters come from the status bar's light reading:
- * `host.metrics` lists every process of this machine, seconds of waiting on a busy one, and the panel draws none of them.
+ * What an open Fleet panel asks for every five seconds. Every machine's meters come from the status bar's light reading:
+ * `host.metrics` lists every process of the machine, seconds of waiting on a busy one, and the panel draws none of them.
  */
 
 const reading = (name: string) => ({
@@ -27,13 +27,14 @@ const readWith = (options: { readonly status: boolean }) =>
     const client = KernelClient.of({
       participant: { id: 'local', kind: 'human' },
       invoke: () => Effect.die('unused'),
-      invokeById: (operation, input) => Effect.sync(() => (calls.push({ operation, input }), reading('worker'))),
+      invokeById: () => Effect.die('unused'),
       stream: (operation, input) =>
         Stream.suspend(() => {
           calls.push({ operation: operation.id, input })
-          if (!options.status) return Stream.fail(missing(operation.id))
+          const { worker } = Schema.decodeUnknownSync(Schema.Struct({ worker: Schema.optionalKey(Schema.String) }))(input)
+          if (!options.status && worker === undefined) return Stream.fail(missing(operation.id))
           // Stays open after its first reading, as the live feed does: the read must not wait for its end.
-          return Stream.concat(Stream.fromEffect(Effect.orDie(Schema.decodeUnknownEffect(operation.output)(reading('here')))), Stream.never)
+          return Stream.concat(Stream.fromEffect(Effect.orDie(Schema.decodeUnknownEffect(operation.output)(reading(worker ?? 'here')))), Stream.never)
         }),
       generations: Stream.empty,
       status: Stream.empty,
@@ -48,12 +49,12 @@ const readWith = (options: { readonly status: boolean }) =>
   })
 
 describe('fleet: what the open Fleet panel reads', () => {
-  it.effect('this machine by its light reading, a worker by its full one', () =>
+  it.effect('every machine by its light reading, none by the one that lists its processes', () =>
     Effect.gen(function* () {
       const { message, calls } = yield* readWith({ status: true })
       assert.sameDeepMembers(calls, [
         { operation: 'host.status', input: {} },
-        { operation: 'host.metrics', input: { worker: 'linux-tower' } },
+        { operation: 'host.status', input: { worker: 'linux-tower' } },
       ])
       if (message._tag !== 'Read') return assert.fail(`the panel got ${message._tag}`)
       assert.strictEqual(message.local?.host.name, 'here')

@@ -50,7 +50,7 @@ const Join = Schema.Struct({
 })
 type Join = typeof Join.Type
 
-/** What a machine's reading holds that a row draws: `host.metrics` of a worker, `host.status` of this machine. */
+/** What a machine's reading holds that a row draws, from `host.status`. */
 const HostReading = Schema.Struct({
   host: Schema.Struct({ name: Schema.String, cores: Schema.Number }),
   cpuPercent: Schema.NullOr(Schema.Number),
@@ -59,7 +59,6 @@ const HostReading = Schema.Struct({
   disk: Schema.NullOr(Schema.Struct({ totalBytes: Schema.Number, availableBytes: Schema.Number })),
 })
 type HostReading = typeof HostReading.Type
-const decodeReading = Schema.decodeUnknownOption(HostReading)
 /** A host's last reading and when it was taken: kept when a read fails, so a slow host dims instead of losing its meters. */
 const KeptReading = Schema.Struct({ reading: HostReading, at: Schema.Number, missed: Schema.Boolean })
 type KeptReading = typeof KeptReading.Type
@@ -265,9 +264,9 @@ export class LoadTitles extends Command.Service<LoadTitles>()('fleet-hosts/Title
 }
 
 /**
- * Every connected host's machine (`host.metrics`, through the coordinator) and this one: asked only while a Fleet panel is
- * open, so an idle fleet samples nothing for it. This machine is read as the status bar reads it (`host.status`): the full
- * reading lists every process, seconds of waiting on a busy machine, and a row draws none of them.
+ * Every connected host's machine (through the coordinator) and this one: asked only while a Fleet panel is open, so an idle
+ * fleet samples nothing for it. Each is read as the status bar reads its machine (`host.status`): the full reading
+ * (`host.metrics`) lists every process, seconds of waiting on a busy machine, and a row draws none of them.
  */
 export class LoadReadings extends Command.Service<LoadReadings>()('fleet-hosts/Readings', {
   args: { workers: Schema.Array(Schema.String) },
@@ -275,19 +274,18 @@ export class LoadReadings extends Command.Service<LoadReadings>()('fleet-hosts/R
   mode: 'switch',
 }) {
   static readonly read = Effect.fn('fleet hosts readings')(function* (client: KernelClient['Service'], workers: ReadonlyArray<string>) {
-    const read = (worker: string) =>
-      client.invokeById('host.metrics', { worker }, { readOnly: true }).pipe(
-        Effect.map(decodeReading),
+    const read = (input: typeof hostStatus.input.Type) =>
+      client.stream(hostStatus, input).pipe(
+        Stream.runHead,
         Effect.orElseSucceed(() => Option.none<HostReading>()),
       )
-    const here = client.stream(hostStatus, {}).pipe(
-      Stream.runHead,
-      Effect.orElseSucceed(() => Option.none<HostReading>()),
-    )
 
-    return yield* Effect.all([Effect.forEach(workers, worker => Effect.map(read(worker), reading => [worker, reading] as const), { concurrency: 4 }), here], {
-      concurrency: 2,
-    }).pipe(
+    return yield* Effect.all(
+      [Effect.forEach(workers, worker => Effect.map(read({ worker }), reading => [worker, reading] as const), { concurrency: 4 }), read({})],
+      {
+        concurrency: 2,
+      },
+    ).pipe(
       Effect.flatMap(([pairs, local]) =>
         Effect.map(Clock.currentTimeMillis, at =>
           HostsMessage.Read({
