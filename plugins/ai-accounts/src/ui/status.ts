@@ -419,7 +419,8 @@ export const FitChips = Mount.makeStream('FitAccountChips', { args: {} }, (eleme
           if (row === null) return
           const room = element.getBoundingClientRect().width
           if (room <= 0) return
-          const gap = Number.parseFloat(getComputedStyle(row).columnGap) || 0
+          const layout = getComputedStyle(row)
+          const gap = Number.parseFloat(layout.columnGap) || 0
           const chips: Array<{ width: number }> = []
           let overflow = 0
           for (const child of row.children) {
@@ -431,8 +432,10 @@ export const FitChips = Mount.makeStream('FitAccountChips', { args: {} }, (eleme
             }
             if (child.getAttribute('data-part') === 'account-overflow') overflow = child.getBoundingClientRect().width
           }
-          const shown = QuotaSummary.chipsThatFit({ chips, room, gap, overflow: overflow > 0 ? overflow : overflowReserve })
-          Queue.offerUnsafe(queue, { shown, of: Number(row.getAttribute('data-chips') ?? chips.length) })
+          const of = Number(row.getAttribute('data-chips') ?? chips.length)
+          // A row the stylesheet lets wrap (a phone's) has room for every chip.
+          const shown = layout.flexWrap === 'wrap' ? of : QuotaSummary.chipsThatFit({ chips, room, gap, overflow: overflow > 0 ? overflow : overflowReserve })
+          Queue.offerUnsafe(queue, { shown, of })
         }
         // A chip that loads, or redraws as other words ("88%" to "9%"), changes the row's boxes.
         const changed = new MutationObserver(() => measure())
@@ -652,8 +655,9 @@ const floating = css.class({ margin: 0, padding: 0, border: 0, backgroundColor: 
 
 const styles = {
   wrap: css.class({ position: 'relative', display: 'inline-flex', minWidth: 0, maxWidth: '100%' }),
-  // One line, never a second: the chips the bar has no room for fold into its "+N" chip (`FitChips`).
-  row: css.class({ display: 'inline-flex', flexWrap: 'nowrap', minWidth: 0, alignItems: 'center', gap: 0.25, outline: 'none' }),
+  // One line, never a second: the chips the bar has no room for fold into its "+N" chip (`FitChips`). A phone draws the
+  // bar on its More sheet, which scrolls: every chip shows there, on as many lines as they need.
+  row: css.class({ display: 'inline-flex', flexWrap: 'nowrap', minWidth: 0, alignItems: 'center', gap: 0.25, outline: 'none', phone: { flexWrap: 'wrap' } }),
   // One chip and its hover card: a flex box, so the chip's line box adds nothing to the bar's 20 px.
   slot: css.class({ display: 'inline-flex' }),
   floating,

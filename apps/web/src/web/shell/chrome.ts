@@ -365,7 +365,8 @@ export const shellStyles = {
       borderTopWidth: '1px',
       '& :is(button, a, [role="button"])': { minWidth: '44px', minHeight: '44px' },
       '& > [data-ui-region]': { display: 'flex', flexWrap: 'wrap', flex: '1 1 100%', minWidth: 0 },
-      '& > [data-ui-region] > [data-ui-item]': { flexShrink: 0, minHeight: '44px' },
+      // An item wider than the sheet wraps its own content instead of being cut at the edge (the AI accounts' chips).
+      '& > [data-ui-region] > [data-ui-item]': { flexShrink: 0, maxWidth: '100%', minHeight: '44px' },
     },
   }),
   // The status bar's items menu (VS Code's status bar menu): a quiet 20 px icon at the bar's end.
