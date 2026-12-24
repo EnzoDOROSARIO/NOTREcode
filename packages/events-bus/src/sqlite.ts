@@ -134,8 +134,10 @@ export const sqliteTransport = Effect.fn('sqlite transport')(function* (options:
       // nothing, and node:sqlite waits on a busy database synchronously, so an idle prune stalled the whole process.
       const pastRows = yield* sql`SELECT 1 FROM bus_events WHERE offset <= ${keepAfter} LIMIT 1`
       const byRows = pastRows.length === 0 ? [] : yield* sql`DELETE FROM bus_events WHERE offset <= ${keepAfter} RETURNING offset`
-      const pastAge = yield* sql`SELECT 1 FROM bus_events WHERE at < ${now - maxAgeMs} LIMIT 1`
-      const byAge = pastAge.length === 0 ? [] : yield* sql`DELETE FROM bus_events WHERE at < ${now - maxAgeMs} RETURNING offset`
+      // The oldest row is the one with the lowest offset. Asking for any row past the age read the whole table, payloads
+      // included, whenever there was none: up to 2.5 s from a cold disk, every minute (2026-12-24).
+      const oldest = yield* sql<{ readonly at: number }>`SELECT at FROM bus_events ORDER BY offset LIMIT 1`
+      const byAge = (oldest[0]?.at ?? now) >= now - maxAgeMs ? [] : yield* sql`DELETE FROM bus_events WHERE at < ${now - maxAgeMs} RETURNING offset`
 
       return byRows.length + byAge.length
     }).pipe(Effect.mapError(failure('pruning')), Effect.withSpan('events-bus prune', { attributes: { transport: 'sqlite' } })),

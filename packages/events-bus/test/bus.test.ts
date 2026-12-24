@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
-import { Context, Deferred, Effect, Fiber, FileSystem, Layer, Option, Path, Schema, Stream } from 'effect'
+import { Context, Deferred, Effect, Fiber, FileSystem, Layer, Option, Path, Schema, Stream, Tracer } from 'effect'
 import { TestClock } from 'effect/testing'
 import { SqlClient } from 'effect/sql'
 import {
@@ -279,6 +279,32 @@ describe('events-bus', () => {
       yield* transport.append([{ topic: 'test.ticks', payload: JSON.stringify({ n: 21 }) }])
       assert.strictEqual(yield* transport.prune, 5)
       assert.deepStrictEqual(yield* transport.readAfter(0, 100), [{ offset: 21, topic: 'test.ticks', payload: '{"n":21}' }])
+    }).pipe(Effect.provide(Layer.unwrap(Effect.map(temporaryFile, filename => SqlitePlatform.node({ filename }))))),
+  )
+
+  // 2026-12-24: with nothing past the age, the search for such a row read every row: 12 s in 33 minutes on a busy server.
+  it.effect('sqlite: a prune with nothing old looks at the oldest row only', () =>
+    Effect.gen(function* () {
+      const transport = yield* sqliteTransport({ retention: { maxAgeMs: 1_000 } })
+      yield* transport.append([{ topic: 'test.ticks', payload: '{"n":1}' }])
+      const statements: Array<string> = []
+      const recording = Tracer.make({
+        span: span => {
+          const native = new Tracer.NativeSpan(span)
+          const attribute = native.attribute.bind(native)
+          native.attribute = (key, value) => {
+            if (key === 'db.query.text' && typeof value === 'string') statements.push(value)
+            attribute(key, value)
+          }
+          return native
+        },
+      })
+      assert.strictEqual(yield* transport.prune.pipe(Effect.provideService(Tracer.Tracer, recording)), 0)
+      assert.isNotEmpty(statements)
+      assert.deepStrictEqual(
+        statements.filter(statement => /WHERE at </u.test(statement)),
+        [],
+      )
     }).pipe(Effect.provide(Layer.unwrap(Effect.map(temporaryFile, filename => SqlitePlatform.node({ filename }))))),
   )
 
