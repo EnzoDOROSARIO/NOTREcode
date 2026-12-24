@@ -13,14 +13,14 @@ Owner's ask em3p4h8g. Counts are one hour of the live server's own totals; times
 - [x] Ask lookups that arrive together share their reads of the work files (WH39) ^r3ask5hr
 - [x] A counter anyone can read (`analytics.repeats`): the same operation, input and caller with the same answer within 1, 10 and 60 s, with the time and bytes it cost; off by default (ask em3p4h8g) ^r3pct7wn
 - [ ] The counter sees operation calls only: the same git or jj command, file read, test file or typecheck done twice on two machines is not counted yet (ask em3p4h8g) ^r3cmd5sx
-- [ ] `processes.watch` reads the whole process table every 2 s to see whether it changed: about 1,700 of 2,800 `processes.list` calls an hour, which is what one watcher makes (1,800), so sharing the read between watchers saves nothing. The supervisor writes that table and could say when it changes (ask em3p4h8g) ^r3prw2dk
+- [x] `processes.watch` read the whole process table every 2 s to see whether it changed: 1,217 of 2,013 `processes.list` calls and 2,852 s of waiting in an hour. The supervisor now marks each write and the watcher reads the table only then, or after 30 s. Scratch home, 30 quiet seconds: 15 → 1 reads, CPU 135 → 30 ms; an exit is still heard within 2 s. Needs a restarted supervisor (ask em3p4h8g) ^r3prw2dk
 - [ ] An `^id` of a plan item in a message is looked up as an ask and refused: 487 of 504 lookups in an hour failed; that these were plan items is likely, not checked. Answer the item instead (ask em3p4h8g) ^r3tem9qa
 - [ ] A CLI start asks the disk the same thing again: 2,640 of 3,850 file calls in `doctor --json`, 718 of 1,703 in `threads list --json`; the time it costs is not measured (ask em3p4h8g) ^r3cfs6vb
-- [x] The questions list read the whole `workstream.board` to draw its asks (all callers together: 856 board calls, 562 s an hour; the share of this one was not counted): it now asks for the asks and no changelog. On this repository, median of 4: 877 → 574 ms, CPU 159 → 98 ms, 1.27 → 0.28 MB (ask em3p4h8g) ^r3brd4xz
+- [x] The questions list read the whole `workstream.board` to draw its asks (162 of 355 board calls and 82 of 638 s in an hour): it now asks for the asks and no changelog. On this repository, median of 4: 877 → 574 ms, CPU 159 → 98 ms, 1.27 → 0.28 MB (ask em3p4h8g) ^r3brd4xz
 - [x] `fleet.hosts` reads the whole landing queue on each call, 1,657 calls and 748 s an hour, and 99.9 % of its time was that read: `fleet.watch` now carries the hosts, so the status bar draws them and asks nothing (ask em3p4h8g) ^r3fht8mc
 - [ ] `config.resolve` (3,470 calls, 764 s) and `instructions.resolve` (323 calls, 787 s, 56 KB each) an hour: find how many give the answer they gave before (ask em3p4h8g) ^r3cnf5gy
 
 Rules: prefer removing the caller over adding a cache; a cache needs its invalidation tested; a reused test pass needs
 identical inputs. Other threads own git and jj polling, the page's network, database statements and test selection.
 
-Resume here: `processes.watch` (^r3prw2dk) next. Also turn `tracing.repeats` on for an hour on the live server (the orchestrator's call), then the rows by cost, each with its own before and after.
+Resume here: `config.resolve` and `instructions.resolve` (^r3cnf5gy) next. Also turn `tracing.repeats` on for an hour on the live server (the orchestrator's call), then the rows by cost, each with its own before and after.

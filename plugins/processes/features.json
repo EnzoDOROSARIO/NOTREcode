@@ -154,6 +154,11 @@
           "kind": "system",
           "file": "plugins/processes/test/processes-watch.system.test.ts",
           "test": "the Processes badge reads its count again when a process starts and when it exits on its own, with no poll"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/processes/test/table-mark.test.ts",
+          "test": "reads it once while the supervisor changes nothing, and again as soon as it did"
         }
       ]
     },

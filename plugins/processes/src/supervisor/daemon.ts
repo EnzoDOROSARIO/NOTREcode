@@ -700,7 +700,18 @@ const program = Effect.gen(function* () {
   if (ownership === 'busy') return
   yield* Effect.addFinalizer(() => releaseLock(fs, paths, control))
   const sqlite = yield* Layer.build(SqlitePlatform.open({ filename: paths.database }))
-  const registry = makeRegistry(Context.get(sqlite, SqlClient.SqlClient))
+  const host = yield* Host
+  const marks = yield* Ref.make(0)
+  const changed = Effect.gen(function* () {
+    const count = yield* Ref.updateAndGet(marks, made => made + 1)
+    const at = yield* Clock.currentTimeMillis
+    yield* fs
+      .writeFileString(paths.mark, `${host.pid}-${at}-${count}`)
+      .pipe(Effect.catch(error => appendLine(fs, paths.daemonLog, `warning: could not mark the table as changed: ${error.message}`)))
+  })
+  // A mark an earlier supervisor left says nothing about what this one finds.
+  yield* changed
+  const registry = makeRegistry(Context.get(sqlite, SqlClient.SqlClient), changed)
   const supervising = supervisorProgram(paths, registry, control, idleExitFlag(argv), priorityFlag(argv)).pipe(Effect.provide(base), Effect.provide(sqlite))
   // A supervisor a test run started goes with that run, even one killed before its finalizers ran (`testOwnerLoss`).
   return yield* Option.match(yield* testOwnerLoss, { onNone: () => supervising, onSome: loss => Effect.raceFirst(supervising, loss) })

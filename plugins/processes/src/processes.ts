@@ -34,7 +34,9 @@ import type { GuardAcquireResult } from './limits.ts'
 import { readLogFrom, readLogTail } from './log.ts'
 import { threadFactsContribution } from './thread-facts.ts'
 import { movableScratchContributions } from './movable-scratch.ts'
+import { processPaths } from './protocol.ts'
 import { portEnvironment, type SupervisorClient } from './supervisor/client.ts'
+import { tableReads } from './table-mark.ts'
 
 type ProcessStatus = (typeof processStatuses)[number]
 
@@ -68,7 +70,7 @@ export interface ProcessDependencies {
   readonly guard: SpawnGuard
 }
 
-/** How often `processes.watch` reads the supervisor's table for a change no call in this kernel made. */
+/** How often `processes.watch` looks whether the supervisor changed its table without a call from this kernel. */
 const watchEvery = Duration.seconds(2)
 
 const byteLength = (text: string) => new TextEncoder().encode(text).length
@@ -94,8 +96,10 @@ export const processContributions = Effect.fn('process contributions')(function*
   const get = (name: string) => client.call({ op: 'get', input: { name }, output: Process })
 
   // The supervisor is another process: its own exits and restarts reach this kernel only through its table. Its database
-  // file is no signal (FSEvents drops later WAL writes), so the kernel reads the table and a client hears only a change.
-  const recorded = Stream.tick(watchEvery).pipe(
+  // file is no signal (FSEvents drops later WAL writes), so the kernel looks at the mark the supervisor leaves, reads the
+  // table when that moved, and a client hears only a change.
+  const mark = fs.readFileString(processPaths(path, home).mark).pipe(Effect.orElseSucceed((): string | undefined => undefined))
+  const recorded = tableReads({ mark, every: watchEvery }).pipe(
     Stream.mapEffect(() => invoke(processesList, {})),
     Stream.map(all => all.map(each => `${each.name} ${each.status} ${each.pid} ${each.restarts}`).join('\n')),
     Stream.changes,

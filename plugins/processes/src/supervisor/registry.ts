@@ -124,12 +124,17 @@ export interface StoredSpec {
   readonly terminal: boolean
 }
 
-/** The supervisor's process table. Only the supervisor writes it, so a record and its live session never disagree. */
-export const makeRegistry = (sql: SqlClient.SqlClient) => {
+/**
+ * The supervisor's process table. Only the supervisor writes it, so a record and its live session never disagree.
+ * `changed` runs after each write, once the row is there (`table-mark.ts`).
+ */
+export const makeRegistry = (sql: SqlClient.SqlClient, changed: Effect.Effect<void>) => {
   const all = (query: Effect.Effect<ReadonlyArray<unknown>, { readonly message: string }>) =>
     Effect.flatMap(decodeRows(query), rows => Effect.forEach(rows, toProcess, { concurrency: 'unbounded' }))
 
   const one = (query: Effect.Effect<ReadonlyArray<unknown>, { readonly message: string }>) => Effect.flatMap(all(query), rows => Effect.succeed(rows[0]))
+
+  const written = (query: Effect.Effect<ReadonlyArray<unknown>, { readonly message: string }>) => Effect.tap(one(query), () => changed)
 
   const count = (query: Effect.Effect<ReadonlyArray<unknown>, { readonly message: string }>) =>
     Effect.map(
@@ -144,7 +149,7 @@ export const makeRegistry = (sql: SqlClient.SqlClient) => {
 
   /** Inserts a first record for `name`; `undefined` when another one already holds the name. */
   const insert = (id: string, spec: StoredSpec, log: string, at: number) =>
-    one(sql`INSERT INTO processes (id, name, command, cwd, env, ports, restart_policy, max_restarts, status, pid, exit_code, restarts, started_at, updated_at, log_path, note, thread, terminal)
+    written(sql`INSERT INTO processes (id, name, command, cwd, env, ports, restart_policy, max_restarts, status, pid, exit_code, restarts, started_at, updated_at, log_path, note, thread, terminal)
       VALUES (${id}, ${spec.name}, ${spec.command}, ${spec.cwd}, ${JSON.stringify(spec.env)}, ${JSON.stringify(spec.ports)},
         ${spec.restart.policy}, ${spec.restart.maxRestarts}, 'running', NULL, NULL, 0, ${at}, ${at}, ${log}, NULL, ${spec.thread}, ${spec.terminal ? 1 : 0})
       ON CONFLICT (name) DO NOTHING
@@ -152,7 +157,7 @@ export const makeRegistry = (sql: SqlClient.SqlClient) => {
 
   /** Reuses a dead record for a new run with the spec the caller just gave. */
   const reuse = (spec: StoredSpec, log: string, at: number) =>
-    one(sql`UPDATE processes
+    written(sql`UPDATE processes
       SET command = ${spec.command}, cwd = ${spec.cwd}, thread = ${spec.thread}, env = ${JSON.stringify(spec.env)}, ports = ${JSON.stringify(spec.ports)},
         restart_policy = ${spec.restart.policy}, max_restarts = ${spec.restart.maxRestarts}, terminal = ${spec.terminal ? 1 : 0},
         status = 'running', pid = NULL, exit_code = NULL, restarts = 0, started_at = ${at}, updated_at = ${at}, log_path = ${log}, note = NULL
@@ -160,19 +165,19 @@ export const makeRegistry = (sql: SqlClient.SqlClient) => {
       RETURNING ${literal(sql)}`)
 
   const markRunning = (name: string, pid: number, at: number) =>
-    one(sql`UPDATE processes SET status = 'running', pid = ${pid}, exit_code = NULL, note = NULL, started_at = ${at}, updated_at = ${at}
+    written(sql`UPDATE processes SET status = 'running', pid = ${pid}, exit_code = NULL, note = NULL, started_at = ${at}, updated_at = ${at}
       WHERE name = ${name} RETURNING ${literal(sql)}`)
 
   const markRestarting = (name: string, restarts: number, at: number) =>
-    one(sql`UPDATE processes SET restarts = ${restarts}, status = 'running', pid = NULL, exit_code = NULL, updated_at = ${at}, note = NULL
+    written(sql`UPDATE processes SET restarts = ${restarts}, status = 'running', pid = NULL, exit_code = NULL, updated_at = ${at}, note = NULL
       WHERE name = ${name} RETURNING ${literal(sql)}`)
 
   const markFinished = (name: string, status: ProcessStatus, exitCode: number | null, note: string, at: number) =>
-    one(sql`UPDATE processes SET status = ${status}, exit_code = ${exitCode}, note = ${note}, updated_at = ${at}
+    written(sql`UPDATE processes SET status = ${status}, exit_code = ${exitCode}, note = ${note}, updated_at = ${at}
       WHERE name = ${name} RETURNING ${literal(sql)}`)
 
   const markStopped = (name: string, note: string, at: number) =>
-    one(sql`UPDATE processes SET status = 'stopped', note = ${note}, updated_at = ${at} WHERE name = ${name} RETURNING ${literal(sql)}`)
+    written(sql`UPDATE processes SET status = 'stopped', note = ${note}, updated_at = ${at} WHERE name = ${name} RETURNING ${literal(sql)}`)
 
   return {
     list: () =>

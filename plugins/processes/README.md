@@ -202,17 +202,20 @@ why they ended, with Restart and Logs and no Stop. CPU and memory graphs belong 
    out of scope.
 6. **No PTY.** Output is combined stdout/stderr bytes; a program that behaves differently without a TTY (colors,
    spinners) sees no TTY. Interactive input is not supported.
-7. **Windows is untested.** Process groups, `/bin/sh` and detached spawns are POSIX behavior; the code compiles
+7. **A killed supervisor is noticed within 30 s, not at once.** `processes.watch` reads the table when the supervisor's
+   mark (`processes.mark`, rewritten after each write) moved, and every 30 s in any case; a supervisor that was killed
+   moves nothing. Starts, stops, exits and restarts are seen at the next look, within 2 s.
+8. **Windows is untested.** Process groups, `/bin/sh` and detached spawns are POSIX behavior; the code compiles
    everywhere but only macOS/Linux are exercised.
-8. **A placed process carries less than a local one.** `processes.start { placement }` runs it under the worker's
+9. **A placed process carries less than a local one.** `processes.start { placement }` runs it under the worker's
    own supervisor (`plugins/fleet/src/remote-processes.ts`), but `processes.input`/`resize` do not reach it, the spawn
    limits are not applied to it, `processes.follow` polls the worker every 250 ms and does not strip escapes, and which
    worker runs a name is remembered per generation only: a restarted host asks every connected worker for it.
-9. **Any caller may stop any process.** Operations are not scoped per thread or participant: an agent in one workspace
-   can stop another workspace's server. `processes.start` names are installation-wide, which is what makes restart
-   recovery and idempotency simple, and the approval plugin can be pointed at these operation ids if a stricter policy
-   is needed (`approvalsPlugin({ commands: ['processes.start', 'processes.stop'] })`).
-10. **A pid can be reused between a record and its stop.** `processes.stop` signals the pid the record holds; if that
+10. **Any caller may stop any process.** Operations are not scoped per thread or participant: an agent in one workspace
+    can stop another workspace's server. `processes.start` names are installation-wide, which is what makes restart
+    recovery and idempotency simple, and the approval plugin can be pointed at these operation ids if a stricter policy
+    is needed (`approvalsPlugin({ commands: ['processes.start', 'processes.stop'] })`).
+11. **A pid can be reused between a record and its stop.** `processes.stop` signals the pid the record holds; if that
     process died and the OS handed its pid to an unrelated one, the signal reaches the unrelated one. The window is the
     orphaned record's lifetime, and the process group makes it narrower (the group leader must be reused too). No guard
     is implemented: a pid-reuse check would need a start-time comparison against the record, which the schema does not

@@ -81,6 +81,8 @@ export const processPaths = (path: Path.Path, home: string) => {
     control,
     logs: path.join(root, 'logs'),
     database: path.join(root, 'processes.db'),
+    /** Rewritten after each write to the table, so a watcher knows when to read it (`table-mark.ts`). */
+    mark: path.join(root, 'processes.mark'),
     registration: path.join(root, 'supervisor.json'),
     lock: path.join(root, 'supervisor.lock'),
     daemonLog: path.join(root, 'supervisor.log'),
