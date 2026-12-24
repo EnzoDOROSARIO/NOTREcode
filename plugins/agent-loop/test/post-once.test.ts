@@ -1,7 +1,9 @@
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
+import { contribute } from '@notrecode/kernel/contribution'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { temporaryDatabase } from '@notrecode/kernel-test/database'
 import { agent, human } from '@notrecode/kernel-test/invocation'
 import { threadsPlugin } from '@notrecode/threads'
@@ -51,6 +53,36 @@ describe('postOnce', () => {
       yield* post('run-2:8.0/1', 'session-a:8.0/parts')
       const page = yield* kernel.invoke(messagesList, { thread: thread.id })
       assert.deepStrictEqual(bodies(page.messages), ['session-a:7.0/parts', 'session-a:8.0/parts'])
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('a line of a CLI session posted again after a crash is stored once, with no look-up before the write', () =>
+    Effect.gen(function* () {
+      const looked: Array<string | undefined> = []
+      const lists = definePlugin({
+        id: 'fixture-message-lists',
+        version: '1.0.0',
+        setup: Effect.succeed([
+          contribute(messagesList).around({
+            name: 'lists',
+            wrap: next => input =>
+              Effect.andThen(
+                Effect.sync(() => looked.push(input.correlationId)),
+                next(input),
+              ),
+          }),
+        ]),
+      })
+      const kernel = yield* makeKernelWithBus([threadsPlugin, lists])
+      const thread = yield* kernel.invoke(threadsCreate, { title: 'Crashed turn' }).pipe(withInvocation(alice))
+      const line = postOnce({ threadId: thread.id, parts: [text('line')], key: 'run-1:7.0/1', once: 'session-a:7.0/parts', as: claude }).pipe(
+        Effect.provideService(Kernel, kernel),
+      )
+      const first = yield* line
+      const again = yield* line
+      assert.deepStrictEqual([again.id, again.correlationId], [first.id, 'run-1:7.0/1'])
+      assert.deepStrictEqual(looked, [])
+      assert.deepStrictEqual(bodies((yield* kernel.invoke(messagesList, { thread: thread.id })).messages), ['line'])
     }).pipe(Effect.provide(database)),
   )
 })
