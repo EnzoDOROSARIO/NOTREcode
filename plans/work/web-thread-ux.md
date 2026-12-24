@@ -614,3 +614,6 @@ Set aside so they cannot hold the line up (orchestrator, 2026-12-24):
 - [ ] **NOT STARTED** The queue's row names the shortcut that sends every queued message at once (ask nsxx2t81), next to a visible "Send all" button for a phone. thread:bc896ec6-83f6-4559-8e3d-06e76b2b5929 builds it on top of the line. ^qs3nda77
 - [ ] **NOT STARTED** The subagents list's state titles show their count and stay in view while the list scrolls: written on the bookmark `keep/subagents-sticky-titles`, to be put on top of the line and checked. ^st7ck5bb
 - [ ] **NOT STARTED** The Subagents card in the context column keeps the count it was opened with ("3 running" after they ended) until something else reads it again: it declares no `watch`, and the band on the thread's line already uses `delegation.subagentsWatch`. ^1c1y8n1g
+- [ ] **NOT STARTED** The person can Quiet a band on the thread's line; a new failure or need breaks through once per incident (the open part of RM-8). ^qb8nd3rm
+- [ ] **NOT STARTED** Status opened in the first half second of a deep link closes again, when the stored layout replaces the first one. ^st0c1swp
+- [ ] **NOT STARTED** Check whether the line can starve its own read: a changed version restarts it (`thread-line.ts`), so very fast changes with a slow read could keep cancelling it. Read in the code, not seen happening. ^rd5trstv
