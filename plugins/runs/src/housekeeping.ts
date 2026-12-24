@@ -1,9 +1,8 @@
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel, type KernelHandleShape } from '@notrecode/kernel/kernel-service'
-import { repeatWhileCurrent } from '@notrecode/kernel/repeat-while-current'
-import { Cause, Clock, Duration, Effect, Option } from 'effect'
+import { repeatPass } from '@notrecode/storage/repeated-pass'
+import { Cause, Duration, Effect, Option } from 'effect'
 import { type RunStorage, runsPrune, runsStorage } from './contracts.ts'
-import type { Journal } from './journal.ts'
 import { runsArchiveSteps, runsReclaimSpace } from './storage-contracts.ts'
 
 /** `runs.retention`: settled runs older than `olderThanDays` (default 30) are pruned daily, except the `keepLatest` newest. */
@@ -83,7 +82,7 @@ const reclaim = Effect.gen(function* () {
 }).pipe(Effect.catchCause(cause => Effect.logWarning('runs: reclaiming free space failed; the next sweep retries', cause)))
 
 /** One `runs.prune` with the configured retention, through the kernel so the artifacts plugin releases what the runs held. */
-const sweep = (retention: RunsRetention, ended: Effect.Effect<void>) =>
+const sweep = (retention: RunsRetention) =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
     const prune = effective(retention)
@@ -93,9 +92,8 @@ const sweep = (retention: RunsRetention, ended: Effect.Effect<void>) =>
     yield* Effect.annotateCurrentSpan({ pruned: pruned.pruned.length })
     yield* reclaim
     yield* reportHealth({ source: healthSource.retention, problem: 'the daily run prune failed', hint: pruneHint(retention), status: 'recovered' })
-    yield* ended
   }).pipe(
-    Effect.catchCause(cause =>
+    Effect.tapCause(cause =>
       reportHealth({
         source: healthSource.retention,
         problem: 'the daily run prune failed',
@@ -107,55 +105,16 @@ const sweep = (retention: RunsRetention, ended: Effect.Effect<void>) =>
     Effect.withSpan('runs retention sweep'),
   )
 
-type Handle = Pick<KernelHandleShape, 'retired'>
-
-/** Where a daily pass is written down once it ended well. */
-type Passes = Pick<Journal, 'passEndedAt' | 'passEnded'>
-
-/**
- * Runs `pass` a minute after boot, then every `every`. A pass that ended with the same options less than `every` ago is
- * not made again: the first wait is the rest of that time. Every restart and every settings change made both passes
- * again, and they held the server while finding nothing. A failed pass is not written down, so the next start retries it.
- */
-const daily = Effect.fnUntraced(function* <E, R>(input: {
-  readonly name: string
-  readonly options: object
-  readonly every: Duration.Input
-  readonly passes: Passes
-  readonly handle: Handle
-  readonly pass: (ended: Effect.Effect<void>) => Effect.Effect<void, E, R>
-}) {
-  const options = JSON.stringify(input.options)
-  const every = Duration.toMillis(input.every)
-  const unwritten = (cause: Cause.Cause<unknown>) => Effect.logWarning(`runs: when ${input.name} last ran is not known; it runs again after a restart`, cause)
-  const ended = Effect.flatMap(Clock.currentTimeMillis, now => input.passes.passEnded(input.name, options, now)).pipe(Effect.catchCause(unwritten))
-  yield* Effect.sleep(startAfter)
-  const last = yield* input.passes.passEndedAt(input.name, options).pipe(Effect.catchCause(cause => Effect.as(unwritten(cause), null)))
-  const now = yield* Clock.currentTimeMillis
-  // A clock set back must not put the next pass further away than one interval.
-  let wait = last === null ? 0 : Math.min(every, Math.max(0, last + every - now))
-  const next = Effect.andThen(
-    Effect.suspend(() => Effect.sleep(wait)),
-    Effect.sync(() => {
-      wait = every
-    }),
-  )
-  yield* input.pass(ended).pipe(repeatWhileCurrent(input.handle, next, { waitFirst: true }))
-})
-
 const pruneHint = (retention: RunsRetention) =>
   `Run \`${pruneCommand(retention)}\` to see the refusal; a run still live or with a saga pending is never pruned. The next sweep runs in a day.`
 
-/** Applies `runs.retention` once a day. Exists only when retention is configured. */
-const retentionLoop = (options: { readonly retention: RunsRetention; readonly passes: Passes; readonly handle: Handle }) =>
-  daily({
-    name: healthSource.retention,
-    options: options.retention,
-    every: retentionEvery,
-    passes: options.passes,
-    handle: options.handle,
-    pass: ended => sweep(options.retention, ended),
-  }).pipe(withInvocation({ participant: housekeeper, scope: {}, correlationId: 'runs:retention' }))
+type Handle = Pick<KernelHandleShape, 'retired'>
+
+/** Applies `runs.retention` once a day, a minute after boot at the earliest. Exists only when retention is configured. */
+const retentionLoop = (retention: RunsRetention, handle: Handle) =>
+  repeatPass({ name: 'runs:retention', handle, every: retentionEvery, startAfter, settings: JSON.stringify(retention) }, sweep(retention)).pipe(
+    withInvocation({ participant: housekeeper, scope: {}, correlationId: 'runs:retention' }),
+  )
 
 const thresholds = (warning: RunsStorageWarning) => ({
   maxRuns: warning.maxRuns ?? 10_000,
@@ -177,7 +136,7 @@ const storageHint = (retention: RunsRetention | undefined) =>
     ? `Run \`${pruneCommand(retention)}\` to delete settled runs, or prune daily with \`notre config set runs.retention '{"olderThanDays":30,"keepLatest":100}'\`. Raise runs.storageWarning to silence this.`
     : `Run \`${pruneCommand(retention)}\` now, or lower runs.retention (it prunes daily). Raise runs.storageWarning to silence this.`
 
-const check = (options: { readonly warning: RunsStorageWarning; readonly retention: RunsRetention | undefined }, ended: Effect.Effect<void>) =>
+const check = (options: { readonly warning: RunsStorageWarning; readonly retention: RunsRetention | undefined }) =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
     const storage = yield* kernel.invoke(runsStorage, {})
@@ -194,27 +153,24 @@ const check = (options: { readonly warning: RunsStorageWarning; readonly retenti
           error: finding,
           notifyEveryMillis: Duration.toMillis(options.warning.warnEvery ?? '7 days'),
         })
-    yield* ended
   }).pipe(
-    Effect.catchCause(cause => Effect.logWarning('runs: measuring run storage failed; the next check retries', cause)),
+    Effect.tapCause(cause => Effect.logWarning('runs: measuring run storage failed; the next check retries', cause)),
     Effect.withSpan('runs storage check'),
   )
 
-/** Measures the run journal every `checkEvery`; reports to health, which notifies once per `warnEvery`. */
-const storageCheckLoop = (options: {
+/** Measures the run journal every `checkEvery`, a minute after boot at the earliest; reports to health, which notifies once per `warnEvery`. */
+const storageCheckLoop = ({
+  handle,
+  ...options
+}: {
   readonly warning: RunsStorageWarning
   readonly retention: RunsRetention | undefined
-  readonly passes: Passes
   readonly handle: Handle
 }) =>
-  daily({
-    name: healthSource.storage,
-    options: { warning: options.warning, retention: options.retention },
-    every: options.warning.checkEvery ?? '1 day',
-    passes: options.passes,
-    handle: options.handle,
-    pass: ended => check(options, ended),
-  }).pipe(withInvocation({ participant: housekeeper, scope: {}, correlationId: 'runs:storage' }))
+  repeatPass(
+    { name: 'runs:storage', handle, every: options.warning.checkEvery ?? '1 day', startAfter, settings: JSON.stringify(options) },
+    check(options),
+  ).pipe(withInvocation({ participant: housekeeper, scope: {}, correlationId: 'runs:storage' }))
 
 /** The runs plugin's background upkeep: retention, the storage warning, and health reports. */
 export class Housekeeping {

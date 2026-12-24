@@ -303,9 +303,13 @@ export const migrations: ReadonlyArray<Migration> = [
     id: '029-run-passes',
     run: statements('CREATE TABLE run_passes (pass TEXT PRIMARY KEY, options TEXT NOT NULL, ended_at INTEGER NOT NULL) WITHOUT ROWID'),
   },
+  {
+    // Every plugin's repeated pass keeps its time in one table now (`repeatPass`), and this one held only the runs' own.
+    // migration-guard-allow: it holds one row per pass, two at most
+    id: '030-run-passes-gone',
+    run: statements('DROP TABLE run_passes'),
+  },
 ]
-
-const decodePassRows = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ ended_at: Schema.Number })))
 
 const RunRow = Schema.Struct({
   run_id: Schema.String,
@@ -1262,19 +1266,6 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
       ),
     stopTaking: (taker: string) => query('stopTaking')(Effect.asVoid(sql`DELETE FROM run_takers WHERE taker = ${taker}`)),
     forgetTakers: (before: number) => query('forgetTakers')(Effect.asVoid(sql`DELETE FROM run_takers WHERE seen_at < ${before}`)),
-    /** When the daily pass last ended with these options; `null` when it never did, or did with others. */
-    passEndedAt: (pass: string, options: string) =>
-      query('passEndedAt')(
-        Effect.map(
-          Effect.flatMap(sql`SELECT ended_at FROM run_passes WHERE pass = ${pass} AND options = ${options}`, decodePassRows),
-          rows => rows[0]?.ended_at ?? null,
-        ),
-      ),
-    passEnded: (pass: string, options: string, at: number) =>
-      query('passEnded')(
-        Effect.asVoid(sql`INSERT INTO run_passes (pass, options, ended_at) VALUES (${pass}, ${options}, ${at})
-          ON CONFLICT (pass) DO UPDATE SET options = excluded.options, ended_at = excluded.ended_at`),
-      ),
     /** The processes that said since `after` that they take left runs; one that was killed is still listed. */
     takers: (after: number) => query('takers')(Effect.flatMap(sql`SELECT DISTINCT pid, settings, pin FROM run_takers WHERE seen_at >= ${after}`, decodeTakers)),
     /**
