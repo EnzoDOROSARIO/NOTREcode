@@ -1,6 +1,6 @@
 import type { Locator, Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { attachedWithin, seeAttached, waitStep } from './see.ts'
+import { attachedWithin, seeAttached, visibleWithin, waitStep } from './see.ts'
 import { isPhone, type Viewport } from './viewports.ts'
 
 /**
@@ -41,6 +41,9 @@ export const foldContextColumn = Effect.fn('page context column fold')(function*
   yield* seeAttached(page, '[data-wb-root][data-wb-saved="true"]')
 })
 
+/** Quarter seconds `openStatus` gives the open bands: 30 s. */
+const openStatusTries = 120
+
 /**
  * Shows the bands folded into the thread's one line (goal, automations, queue…) with the composer's Status button, the
  * way a person does; a panel that shows them already is left alone. `within` names the panel when the page has several.
@@ -63,21 +66,20 @@ export const openStatus = Effect.fn('page thread status open')(function* (page: 
     if (await entry.isVisible()) return entry.click()
     await page.keyboard.press('Escape')
   })
-  yield* Effect.promise(() =>
-    page.waitForFunction(
-      ({ press, wanted }) => {
-        if (document.querySelector(wanted)?.checkVisibility() === true) return true
-        const button = document.querySelector<HTMLButtonElement>(press)
-        if (button?.getAttribute('aria-expanded') === 'false') button.click()
-        return false
-      },
-      {
-        press: `${within} [data-ui-item="core:status"] button`.trim(),
-        wanted: `${within} ${shows === '' ? '[data-part="thread-status"][data-open]' : shows}`.trim(),
-      },
-      { polling: 250, timeout: 30_000 },
-    ),
-  )
+  const press = `${within} [data-ui-item="core:status"] button`.trim()
+  const wanted = `${within} ${shows === '' ? '[data-part="thread-status"][data-open]' : shows}`.trim()
+  // The page answers what is drawn, so a page without layout can answer it too; a panel swapped in meanwhile is pressed.
+  const drawn = page.locator(wanted).first()
+  for (let left = openStatusTries; left > 1; left--) {
+    if (yield* visibleWithin(drawn, 250)) return
+    yield* Effect.promise(() =>
+      page.evaluate(selector => {
+        const status = document.querySelector<HTMLButtonElement>(selector)
+        if (status?.getAttribute('aria-expanded') === 'false') status.click()
+      }, press),
+    )
+  }
+  yield* waitStep({ page, step: `Status shows ${wanted}`, locator: drawn, timeout: 250 })
 })
 
 /** Opens Status and, in it, the queue's row, which stands folded to its first message until a person opens it. */

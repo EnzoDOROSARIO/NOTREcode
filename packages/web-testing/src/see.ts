@@ -82,6 +82,15 @@ export const attachedWithin = (locator: Locator, timeout: number) =>
     ),
   )
 
+/** True once `locator` is drawn within `timeout`; a late one answers false instead of failing. */
+export const visibleWithin = (locator: Locator, timeout: number) =>
+  Effect.promise(() =>
+    locator.waitFor({ state: 'visible', timeout }).then(
+      () => true,
+      () => false,
+    ),
+  )
+
 /** How many elements `selector` matches that hold `text`. */
 export const count = (page: Page, selector: string, text: string) => Effect.promise(() => page.locator(selector, { hasText: text }).count())
 

@@ -31,7 +31,7 @@ const ThreadEdgeProps = Schema.Struct({
   controls: Schema.String,
 })
 
-export const ThreadEdgeMessage = UiSchema.TaggedEnum({
+const ThreadEdgeMessage = UiSchema.TaggedEnum({
   Said: { views: Schema.Array(ThreadBandView) },
   PressedBottom: {},
   PressedUrgent: {},

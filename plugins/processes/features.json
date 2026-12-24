@@ -110,15 +110,15 @@
     },
     {
       "id": "stack-rows",
-      "title": "See a thread's running processes above the composer",
-      "summary": "Each process a thread started that still runs is a row in the stack above the composer: Working, its command line and how long it has run, with Open in Processes; unfolded, the last lines of its output as it writes them, Started by this thread, and Stop. Open in Processes opens the panel on that process's output.",
+      "title": "See a thread's running processes in Status",
+      "summary": "Each process a thread started that still runs is a row in the thread's Status list: Process, its command line and how long it has run, with Open in Processes; unfolded, the last lines of its output as it writes them, Started by this thread, and Stop. Open in Processes opens the panel on that process's output.",
       "surfaces": ["web"],
       "operations": ["processes.list", "processes.follow", "processes.stop"],
       "proof": [
         {
           "kind": "unit",
           "file": "plugins/processes/test/process-rows.effect.test.ts",
-          "test": "folded: Working, the command line and a duration that grows each tick"
+          "test": "folded: its title, the command line and a duration that grows each tick"
         },
         {
           "kind": "unit",
