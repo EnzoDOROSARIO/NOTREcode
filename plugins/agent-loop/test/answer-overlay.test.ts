@@ -9,6 +9,8 @@ import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { agent, human } from '@notrecode/kernel-test/invocation'
 import { temporaryDatabase } from '@notrecode/kernel-test/database'
+import { uiThreadBands } from '@notrecode/runtime-contracts/thread-bands'
+import { uiHostPlugin } from '@notrecode/runtime-contracts/ui-host'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { threadsPlugin } from '@notrecode/threads'
 import { connect, type TransportClient } from '@notrecode/transport/client'
@@ -24,6 +26,7 @@ import {
   questionsPending,
 } from '../src/question-contracts.ts'
 import { questionContributions } from '../src/questions.ts'
+import { AnswerOverlay } from '../src/ui/answer-overlay.ts'
 import { answerRow, QuestionsMessage } from '../src/ui/questions.ts'
 
 /**
@@ -65,11 +68,12 @@ const withPage = <A, E>(
   Effect.gen(function* () {
     const release = yield* Deferred.make<void>()
     const kernel = yield* makeKernelWithBus([
+      uiHostPlugin(),
       threadsPlugin,
       definePlugin({ id: 'agent-loop', version: '0.0.0', operations: questionOperations, setup: questionContributions({}) }),
       holding(release),
     ])
-    const server = yield* serve({ expose: [questionsAnswer.id, questionsBoard.id, questionsBatch.id, questionsPending.id], port: 0 }).pipe(
+    const server = yield* serve({ expose: [questionsAnswer.id, questionsBoard.id, questionsBatch.id, questionsPending.id, uiThreadBands.id], port: 0 }).pipe(
       Effect.provideService(Kernel, kernel),
       Effect.provide(layerStaticTokens(new Map([['alice-token', token]]))),
     )
@@ -189,6 +193,50 @@ describe('a pressed answer, through the transport overlay', () => {
         const refused = yield* Fiber.join(answering)
         assert.strictEqual(refused._tag, 'AnswerFailed')
         assert.deepStrictEqual(yield* drawn(seen), ['open', 'open', 'waiting'], 'the refusal takes the guess back in every view')
+      }),
+    ),
+  )
+
+  it.live('lowers the count in the thread’s line for every answer sent together, and a refused one alone comes back', () =>
+    withPage(page =>
+      Effect.gen(function* () {
+        const thread = yield* page.kernel.invoke(threadsCreate, { title: 'Ship it' }).pipe(withInvocation(alice))
+        const threadId = thread.id
+        // Three asks made separately, none of them waited on: what the line counts.
+        yield* Effect.forEach(['Ship on Friday?', 'Tell the team?', 'Write the notes?'], question =>
+          page.kernel
+            .invoke(questionsAsk, { questions: [{ question, options: [{ label: 'yes' }, { label: 'no' }] }], wait: false })
+            .pipe(withInvocation(agentIn(threadId, 'run-ship'))),
+        )
+        const waiting = yield* page.client.invoke(questionsPending, { threadId })
+        yield* page.client.invoke(uiThreadBands, { threadId })
+        const line = yield* view(
+          page.client,
+          uiThreadBands,
+          { threadId },
+          bands => bands.find(band => band.id === 'agent-loop.questions')?.text ?? 'nothing to answer',
+        )
+        const next = Queue.take(line).pipe(Effect.timeout('5 seconds'))
+        assert.strictEqual(yield* next, '3 questions to answer')
+
+        const answering = yield* AnswerOverlay.answerEach({
+          client: page.client,
+          entries: waiting.map((question, index) => {
+            // `maybe` is no option of the second question: the server refuses that answer.
+            const selected = [index === 1 ? 'maybe' : 'yes']
+            return {
+              answer: { id: question.id, threadId, callId: null, selected, custom: '' },
+              write: page.client.invoke(questionsAnswer, { id: question.id, selected }),
+            }
+          }),
+        }).pipe(Effect.forkScoped)
+        while ((yield* next) !== 'nothing to answer') yield* Effect.void
+        assert.isUndefined(answering.pollUnsafe(), 'the line counts none while the server still holds the first answer')
+
+        yield* Deferred.succeed(page.release, undefined)
+        const outcomes = yield* Fiber.join(answering)
+        assert.deepStrictEqual(outcomes.map(Result.isSuccess), [true, false, true])
+        assert.strictEqual(yield* next, '1 question to answer', 'only the refused one is counted again')
       }),
     ),
   )

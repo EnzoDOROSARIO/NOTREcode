@@ -308,6 +308,28 @@ describe('the client merges identical calls in flight', () => {
       }),
     )
 
+    it.effect('an answer to a read sent before the write settled keeps the guess; the next read asks the server again', () =>
+      Effect.gen(function* () {
+        const t = yield* start
+        const watch = t.client.watch
+        const optimistic = t.client.optimistic
+        assert.isDefined(watch)
+        assert.isDefined(optimistic)
+        const early = yield* Effect.forkScoped(t.client.invoke(read, { key: 'a' }))
+        yield* Queue.take(t.readStarted)
+        yield* optimistic({ patches: [{ operation: 'coalesce.read', input: { key: 'a' }, update: () => 'answered' }], write: Effect.void })
+        const late = yield* Effect.forkScoped(t.client.invoke(read, { key: 'a' }))
+        yield* Queue.take(t.readStarted)
+        const seen = yield* Queue.unbounded<Schema.Json | undefined>()
+        yield* Effect.forkScoped(Stream.runForEach(watch('coalesce.read', { key: 'a' }), value => Queue.offer(seen, value)))
+        assert.strictEqual(yield* Queue.take(seen), 'answered')
+        yield* Deferred.succeed(t.release, undefined)
+        yield* Fiber.join(early)
+        yield* Fiber.join(late)
+        assert.deepStrictEqual([yield* Queue.take(seen), yield* Queue.take(seen)], ['answered', 'value of a'], 'the early answer may not hold the write')
+      }),
+    )
+
     it.effect('twenty identical calls by id that the caller marks read-only make one server call; unmarked ones are not merged', () =>
       Effect.gen(function* () {
         const t = yield* start

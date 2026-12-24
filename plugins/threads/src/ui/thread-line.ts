@@ -1,5 +1,7 @@
 import { Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
+import { Codecs } from '@notrecode/kernel/codecs'
+import { settled } from '@notrecode/runtime-contracts/settled'
 import { ThreadBands, ThreadBandView, uiThreadBands, uiThreadBandsChanges } from '@notrecode/runtime-contracts/thread-bands'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { composerAnswers } from '@notrecode/web-plugin/composer-answers'
@@ -7,7 +9,7 @@ import { classes, truncate } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { textShimmer } from '@notrecode/web-plugin/text-shimmer'
-import { Effect, Schema, Stream } from 'effect'
+import { Effect, Option, Schema, Stream } from 'effect'
 import { lineViews } from './line-views.ts'
 
 /**
@@ -35,8 +37,14 @@ const ThreadLineProps = Schema.Struct({
   working: Schema.optionalKey(Schema.Struct({ clock: Schema.String, tool: Schema.String, thought: Schema.String })),
 })
 
+/** One read of the bands: the thread, and what asked for it (the props' version, the watch's and the clock's round). */
+const Asked = Schema.Tuple([Schema.String, Schema.String, Schema.Number])
+type Asked = typeof Asked.Type
+
 const ThreadLineModel = Schema.Struct({
   views: Schema.Array(ThreadBandView),
+  /** The read in flight. It runs to its end whatever changes meanwhile; then one more reads those changes. */
+  reading: Schema.NullOr(Asked),
   /** Reads asked by a watch or by the clock, beside the version's own. */
   round: Schema.Number,
   /** A question is docked on this tab's message box. */
@@ -44,7 +52,12 @@ const ThreadLineModel = Schema.Struct({
 })
 
 export const ThreadLineMessage = UiSchema.TaggedEnum({
+  Began: { asked: Asked },
   Read: { threadId: Schema.String, views: Schema.Array(ThreadBandView) },
+  /** The read in flight ended; an answer the page keeps is drawn by `Drawn`. */
+  Ended: { threadId: Schema.String },
+  /** The page's last answer changed, or an answer just pressed is drawn over it. */
+  Drawn: { threadId: Schema.String, views: Schema.Array(ThreadBandView) },
   Refresh: {},
   Docked: { docked: Schema.Boolean },
   Pressed: {},
@@ -151,20 +164,44 @@ const styles = {
 }
 
 /** One read of the bands. A read that fails, or a server without it, changes nothing: the line is never an error. */
-const read = ([threadId, version, round]: readonly [string, string, number]) =>
-  Stream.fromEffect(
-    // Several things move at once when a turn ends (the run, the queue, the last tool): one read answers them all.
-    Effect.sleep(lineViews.read(threadId) || version !== '' || round > 0 ? '250 millis' : 0).pipe(
-      Effect.andThen(KernelClient.use(client => client.invoke(uiThreadBands, { threadId }))),
-      Effect.timeout('15 seconds'),
-      Effect.map(views => ThreadLineMessage.Read({ threadId, views })),
+const read = (asked: Asked) => {
+  const [threadId, version, round] = asked
+  return Stream.concat(
+    Stream.make(ThreadLineMessage.Began({ asked })),
+    Stream.fromEffect(
+      // Several things move at once when a turn ends (the run, the queue, the last tool): one read answers them all.
+      Effect.sleep(lineViews.read(threadId) || version !== '' || round > 0 ? '250 millis' : 0).pipe(
+        Effect.andThen(
+          KernelClient.use(client =>
+            Effect.map(client.invoke(uiThreadBands, { threadId }), views =>
+              client.watch === undefined ? ThreadLineMessage.Read({ threadId, views }) : ThreadLineMessage.Ended({ threadId }),
+            ),
+          ),
+        ),
+        Effect.timeout('15 seconds'),
+        Effect.orElseSucceed(() => ThreadLineMessage.Ended({ threadId })),
+      ),
     ),
-  ).pipe(Stream.catch(() => Stream.empty))
+  )
+}
 
-/** A change a band watches, at most every half second. */
+const bandsJson = Codecs.json(uiThreadBands.output)
+
+/** The bands as every view of the page draws them: the last answer with each answer just pressed on top. */
+const drawn = (threadId: string) =>
+  Stream.unwrap(
+    KernelClient.use(client =>
+      Effect.succeed(client.watch?.(uiThreadBands.id, Schema.encodeSync(Codecs.json(uiThreadBands.input))({ threadId })) ?? Stream.empty),
+    ),
+  ).pipe(
+    Stream.flatMap(answer => (answer === undefined ? Stream.empty : Stream.fromIterable(Option.toArray(Schema.decodeUnknownOption(bandsJson)(answer))))),
+    Stream.map(views => ThreadLineMessage.Drawn({ threadId, views })),
+  )
+
+/** The changes the bands watch, once they pause for half a second, and at least every two while they keep coming. */
 const watched = (threadId: string) =>
   Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(uiThreadBandsChanges, { threadId })))).pipe(
-    Stream.debounce('500 millis'),
+    settled({ quiet: '500 millis', atMost: '2 seconds' }),
     Stream.map(() => ThreadLineMessage.Refresh()),
     Stream.catch(() => Stream.empty),
   )
@@ -190,17 +227,32 @@ export const ThreadLine = Html.component({
   message: ThreadLineMessage,
   events: ThreadLineEvents,
 }).make({
-  init: $ => $.set({ views: lineViews.of($.props.threadId).current(), round: 0, docked: composerAnswers.of($.props.panel ?? '').current().asked !== null }),
+  init: $ =>
+    $.set({
+      views: lineViews.of($.props.threadId).current(),
+      reading: null,
+      round: 0,
+      docked: composerAnswers.of($.props.panel ?? '').current().asked !== null,
+    }),
   subscriptions: $ => [
-    Subscription.make('read', [$.props.threadId, $.props.version, $.model.round] as const, read),
+    // A newer change never cuts a read short: on a busy server each change came before the last read's answer, and the
+    // line went on saying what was true minutes ago.
+    Subscription.make('read', $.model.reading?.[0] === $.props.threadId ? $.model.reading : [$.props.threadId, $.props.version, $.model.round], read),
+    Subscription.make('drawn', $.props.threadId, drawn),
     Subscription.make('watched', $.props.threadId, watched),
     Subscription.make('every', every30s),
     Subscription.make('docked', $.props.panel ?? '', dockedIn),
   ],
   update: {
+    Began: ($, { asked }) => $.evolve({ reading: asked }),
     Read: ($, { threadId, views }) => {
       lineViews.of(threadId).publish(views)
-      return threadId === $.props.threadId ? $.evolve({ views }) : $.evolve({})
+      return threadId === $.props.threadId ? $.evolve({ views, reading: null }) : $
+    },
+    Ended: ($, { threadId }) => (threadId === $.props.threadId ? $.evolve({ reading: null }) : $),
+    Drawn: ($, { threadId, views }) => {
+      lineViews.of(threadId).publish(views)
+      return threadId === $.props.threadId ? $.evolve({ views }) : $
     },
     Docked: ($, { docked }) => $.evolve({ docked }),
     Refresh: $ => $.evolve({ round: $.model.round + 1 }),

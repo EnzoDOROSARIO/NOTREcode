@@ -210,14 +210,12 @@ export class AnswerQuestions extends Command.Service<AnswerQuestions>()('questio
       return input =>
         Effect.gen(function* () {
           const skipping = (entry: (typeof input.entries)[number]) => entry.skip || !QuestionAnswer.ready(entry.draft)
-          const outcomes = yield* AnswerOverlay.answerOptimistically({
+          const outcomes = yield* AnswerOverlay.answerEach({
             client,
-            answers: input.entries.map(entry => pressedOf({ params, id: entry.id, draft: skipping(entry) ? EMPTY_DRAFT : entry.draft })),
-            write: Effect.forEach(input.entries, entry =>
-              client
-                .invoke(questionsAnswer, skipping(entry) ? { id: entry.id } : QuestionAnswer.inputOf({ id: entry.id, draft: entry.draft }))
-                .pipe(Effect.result),
-            ),
+            entries: input.entries.map(entry => ({
+              answer: pressedOf({ params, id: entry.id, draft: skipping(entry) ? EMPTY_DRAFT : entry.draft }),
+              write: client.invoke(questionsAnswer, skipping(entry) ? { id: entry.id } : QuestionAnswer.inputOf({ id: entry.id, draft: entry.draft })),
+            })),
           })
           const answered = outcomes.flatMap(outcome => (Result.isSuccess(outcome) ? [outcome.success] : []))
           const failure = outcomes.find(outcome => Result.isFailure(outcome))

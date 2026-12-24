@@ -130,6 +130,28 @@ describe("the thread's one line", () => {
     }),
   )
 
+  // The owner's nine answers of 2026-12-24: the server said "none left" each time, and the next change cancelled that read.
+  it.effect('a change while the bands are read lets that read answer, then reads once more', () =>
+    Effect.gen(function* () {
+      const asked = band('agent-loop.questions', 'needs', '9 questions to answer')
+      const s = yield* answered('t-busy', [asked])
+      const first = ['t-busy', '1', 0] as const
+      s.props(current => ({ ...current, version: '1' }))
+      s.subscription(Subscription.keyOf('read', first), ThreadLineMessage.Began({ asked: first }))
+
+      // The queue moved, then a band's watch reported a change.
+      s.props(current => ({ ...current, version: '2' }))
+      s.subscription(Subscription.keyOf('watched', 't-busy'), ThreadLineMessage.Refresh())
+      s.expect(wide).toHaveText('9 questions to answer')
+      s.subscription(Subscription.keyOf('read', first), ThreadLineMessage.Read({ threadId: 't-busy', views: [] }))
+      s.expect(line).toBeAbsent()
+
+      const second = ['t-busy', '2', 1] as const
+      s.subscription(Subscription.keyOf('read', second), ThreadLineMessage.Began({ asked: second }))
+      s.subscription(Subscription.keyOf('read', second), ThreadLineMessage.Ended({ threadId: 't-busy' }))
+    }),
+  )
+
   it.effect('draws what it last said at once when its thread is opened again', () =>
     Effect.gen(function* () {
       yield* answered('t-again', views)

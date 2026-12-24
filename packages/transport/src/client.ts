@@ -139,7 +139,8 @@ export interface StreamOptions extends RequestOptions {
 /** A guess at what one read answers once a write succeeds: `update` maps its last answer to the expected one. */
 interface Overlay {
   readonly update: OptimisticPatch['update']
-  settled: boolean
+  /** Which settled write it was, counted per client; absent while the write runs. */
+  settledAt: number | undefined
 }
 
 interface OptimisticPatch {
@@ -195,8 +196,8 @@ export interface TransportClient {
   readonly watch?: (operation: string, input: Schema.Json) => Stream.Stream<Schema.Json | undefined>
   /**
    * Shows `patches` at once in every `watch` of their reads while `write` runs. A failure takes them back; a success
-   * keeps each until its read answers again, so the view never flashes the value from before the write. An answer that
-   * arrives meanwhile is drawn under the patches, never over them.
+   * keeps each until a read sent after it answers, so the view never flashes the value from before the write. An answer
+   * that arrives meanwhile is drawn under the patches, never over them.
    */
   readonly optimistic?: <A, E, R>(options: {
     readonly patches: ReadonlyArray<OptimisticPatch>
@@ -987,7 +988,8 @@ export const connect = Effect.fn('client connect')(function* (
   let writes = 0
   let namingWrites = 0
   // A write's guesses per read, oldest first, drawn over that read's last answer until the write fails or, once it
-  // succeeded (`settled`), until the read answers again.
+  // succeeded (`settledAt`), until a read sent after that answers.
+  let settlements = 0
   const overlays = new Map<string, Array<Overlay>>()
   const changed = yield* PubSub.unbounded<string>()
   const shown = (key: string) => (overlays.get(key) ?? []).reduce<Schema.Json | undefined>((answer, patch) => patch.update(answer), answers.get(key)?.value)
@@ -1003,12 +1005,15 @@ export const connect = Effect.fn('client connect')(function* (
     readonly value: Schema.Json
     readonly at: number
     readonly generation: GenerationInfo | undefined
+    /** `settlements` when the read was sent. */
+    readonly sent: number
   }) => {
     answers.delete(options.key)
     answers.set(options.key, { input: options.input, value: options.value, at: options.at, generation: options.generation })
     // The least recently answered goes first: past the cap, the oldest is the first key (never undefined, the map is full).
     if (answers.size > rememberedAnswers) answers.delete(answers.keys().next().value ?? '')
-    keepOverlays(options.key, patch => !patch.settled)
+    // A read sent before the write settled may not hold what it wrote: the guess waits for one sent after it.
+    keepOverlays(options.key, patch => patch.settledAt === undefined || patch.settledAt > options.sent)
   }
 
   const catalogs = options.catalogs ?? []
@@ -1053,6 +1058,8 @@ export const connect = Effect.fn('client connect')(function* (
       // oxlint-disable-next-line antislop/no-passthrough-variable -- a snapshot: a write during the read bumps `writes`.
       const written = () => (catalogIn === undefined ? writes : namingWrites)
       const writesBefore = written()
+      // oxlint-disable-next-line antislop/no-passthrough-variable -- a snapshot: a write settling during the read bumps it.
+      const sent = settlements
       const received = Option.getOrNull(
         yield* Stream.runHead(
           join({
@@ -1073,7 +1080,7 @@ export const connect = Effect.fn('client connect')(function* (
       // The newest answer of this read stays in memory (a later `keep` draws it at once, `remembered` reads it); only a read
       // that asked to keep is reused without asking the server again. A read that lost a write cannot come back fresh.
       if (options.asked?.keep) keptFresh.add(key)
-      remember({ key, input: options.input, value, at: answeredAt, generation: catalogIn })
+      remember({ key, input: options.input, value, at: answeredAt, generation: catalogIn, sent })
 
       return value
     })
@@ -1236,7 +1243,7 @@ export const connect = Effect.fn('client connect')(function* (
     Effect.suspend(() => {
       const placed = options.patches.map(patch => {
         const key = sharingKey(patch.operation, patch.input)
-        const pending = { update: patch.update, settled: false }
+        const pending: Overlay = { update: patch.update, settledAt: undefined }
         overlays.set(key, [...(overlays.get(key) ?? []), pending])
         PubSub.publishUnsafe(changed, key)
         return { key, pending }
@@ -1244,9 +1251,14 @@ export const connect = Effect.fn('client connect')(function* (
       return options.write.pipe(
         Effect.onExit(exit =>
           Effect.sync(() => {
+            if (exit._tag === 'Success') {
+              settlements += 1
+              // The next read of each is its own and asks the server: one in flight was sent before the write settled.
+              invalidate(options.patches.map(patch => patch.operation))
+            }
             for (const { key, pending } of placed) {
               if (exit._tag === 'Success') {
-                pending.settled = true
+                pending.settledAt = settlements
                 continue
               }
               keepOverlays(key, patch => patch !== pending)

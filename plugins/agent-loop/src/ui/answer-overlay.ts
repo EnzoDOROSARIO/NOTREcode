@@ -1,18 +1,21 @@
 import { Codecs } from '@notrecode/kernel/codecs'
 import type { OperationDef, UnaryKind } from '@notrecode/kernel/operation'
+import { AnswerData } from '@notrecode/runtime-contracts/context-cards'
+import { ThreadBands, uiThreadBands } from '@notrecode/runtime-contracts/thread-bands'
 import type { KernelClient } from '@notrecode/web-plugin/client'
-import { Clock, Effect, Option, Result, Schema, Stream } from 'effect'
+import { Clock, Effect, Option, Result, Schema, Semaphore, Stream } from 'effect'
 import type { Question, QuestionBoard, QuestionRow } from '../question-contracts.ts'
 import { questionsBatch, questionsBoard, questionsPending } from '../question-contracts.ts'
+import { questionBand } from '../ui-metadata.ts'
 
 type TransportClient = KernelClient['Service']
 type OptimisticPatch = Parameters<NonNullable<TransportClient['optimistic']>>[0]['patches'][number]
 
 /**
  * A pressed answer shown at once in every view that reads the question (the Questions panel, the thread's question card
- * and its dock) through the transport's `optimistic` overlay: one guess per read the answer settles, drawn over that
+ * and its dock, the count in the thread's one line) through the transport's `optimistic` overlay: one guess per read the answer settles, drawn over that
  * read's last answer until `questions.answer` fails (every view shows the question waiting again) or, once it succeeded,
- * until the read answers again. The server stays authoritative: a guess never outlives the next read.
+ * until the read is sent and answered again. The server stays authoritative: a guess never outlives the next read.
  */
 
 /** What a person pressed on one question: the choices and typed words (none of either skips), and where it was asked. */
@@ -139,10 +142,29 @@ const threadPatches = (options: { readonly answers: ReadonlyArray<PressedAnswer>
     ]
   })
 
+// Every answer this page pressed and no refusal took back, keyed by the connection's `optimistic`, which each view's
+// client passes on unchanged: answers pressed one after another count together.
+const pressedOn = new WeakMap<NonNullable<TransportClient['optimistic']>, Set<string>>()
+
+/** What the thread's one line says of its questions, without the pressed ones (`questionBand`): the count falls at the press. */
+const bandPatches = (options: { readonly client: TransportClient; readonly answers: ReadonlyArray<PressedAnswer>; readonly pressed: ReadonlySet<string> }) =>
+  [...new Set(options.answers.flatMap(answer => (answer.threadId === null ? [] : [answer.threadId])))].map(threadId =>
+    patchOf(uiThreadBands, { threadId }, views => {
+      const waiting = options.client.remembered?.(questionsPending.id, encodedInput(questionsPending, { threadId }))
+      if (!Array.isArray(waiting)) return views
+      const isPressed = (question: Schema.Json) => options.pressed.has(String(AnswerData.at(question, 'id')))
+      const own = ThreadBands.view(
+        questionBand,
+        waiting.filter(question => !isPressed(question)),
+      )
+      return views.flatMap(view => (view.id !== `${questionBand.plugin}.${questionBand.id}` ? [view] : own === null ? [] : [own]))
+    }),
+  )
+
 /**
  * Runs `write` (the `questions.answer` calls for `answers`) with each answer shown settled at once in the board, the
- * thread's waiting form and the asking call's card; a failure takes every guess back. A client without overlays just
- * writes.
+ * thread's waiting form, the asking call's card and the thread's line; a failure takes every guess back. A client
+ * without overlays just writes.
  */
 const answerOptimistically = <A, E, R>(options: {
   readonly client: TransportClient
@@ -151,16 +173,47 @@ const answerOptimistically = <A, E, R>(options: {
 }): Effect.Effect<A, E, R> => {
   const optimistic = options.client.optimistic
   if (optimistic === undefined) return options.write
-  return Effect.flatMap(Clock.currentTimeMillis, now =>
-    optimistic({
-      patches: [...boardPatches({ answers: options.answers, now }), ...threadPatches({ answers: options.answers, by: options.client.participant.id, now })],
-      write: options.write,
-    }),
-  )
+  return Effect.flatMap(Clock.currentTimeMillis, now => {
+    const pressed = pressedOn.get(optimistic) ?? new Set<string>()
+    pressedOn.set(optimistic, pressed)
+    for (const answer of options.answers) pressed.add(answer.id)
+    return optimistic({
+      patches: [
+        ...boardPatches({ answers: options.answers, now }),
+        ...threadPatches({ answers: options.answers, by: options.client.participant.id, now }),
+        ...bandPatches({ client: options.client, answers: options.answers, pressed }),
+      ],
+      // Before the overlay redraws without this guess.
+      write: options.write.pipe(
+        Effect.onError(() =>
+          Effect.sync(() => {
+            for (const answer of options.answers) pressed.delete(answer.id)
+          }),
+        ),
+      ),
+    })
+  })
 }
+
+/**
+ * Several answers of one form: all of them show at once, then each is written after the one before it. A refused one
+ * comes back in every view by itself; the others stay answered.
+ */
+const answerEach = <A, E, R>(options: {
+  readonly client: TransportClient
+  readonly entries: ReadonlyArray<{ readonly answer: PressedAnswer; readonly write: Effect.Effect<A, E, R> }>
+}): Effect.Effect<ReadonlyArray<Result.Result<A, E>>, never, R> =>
+  Effect.flatMap(Semaphore.make(1), turn =>
+    Effect.forEach(
+      options.entries,
+      entry => answerOptimistically({ client: options.client, answers: [entry.answer], write: turn.withPermits(1)(entry.write) }).pipe(Effect.result),
+      { concurrency: 'unbounded' },
+    ),
+  )
 
 export class AnswerOverlay {
   static readonly watched = watched
   static readonly drawnRead = drawnRead
   static readonly answerOptimistically = answerOptimistically
+  static readonly answerEach = answerEach
 }
