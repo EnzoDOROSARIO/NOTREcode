@@ -132,6 +132,9 @@ describe('ThreadBands.changes', () => {
       }
       yield* Stream.runDrain(ThreadBands.changes(open, [watched], 't9'))
       assert.deepStrictEqual(inputs, [{ threads: ['t9'], limit: 1 }])
+      const own = { ...watched, query: { ...watched.query, watchInput: { thread: '{threadId}' } } }
+      yield* Stream.runDrain(ThreadBands.changes(open, [own], 't9'))
+      assert.deepStrictEqual(inputs.slice(1), [{ thread: 't9' }], 'a watch with its own input')
     }),
   )
 

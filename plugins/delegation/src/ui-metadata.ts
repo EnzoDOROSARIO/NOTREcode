@@ -106,7 +106,13 @@ export const subagentsCard = {
   rank: 250,
   // The thread's line and its Subagents row say it above the composer already.
   strip: false,
-  query: { operation: 'delegation.threadSubagents', input: { threadId: '{threadId}' } },
+  // A subagent works on its own thread: nothing on this one says that it ended, and the count stood wrong for up to 30 s.
+  query: {
+    operation: 'delegation.threadSubagents',
+    input: { threadId: '{threadId}' },
+    watch: 'delegation.subagentsWatch',
+    watchInput: { threads: ['{threadId}'] },
+  },
   has: { field: 'rows' },
   summary: ['{runningText} · {finishedText}', '{runningText}', '{finishedText}', '{count|plural:subagent|subagents}'],
   rows: {

@@ -140,7 +140,7 @@ const changes = <E>(
       band.query.watch === undefined
         ? []
         : [
-            stream(band.query.watch, input(band, threadId)).pipe(
+            stream(band.query.watch, AnswerData.watchInput(band.query, { threadId })).pipe(
               Stream.drop(AnswerData.opening(band.query)),
               Stream.map(() => ({ band: `${band.plugin}.${band.id}` })),
               Stream.catchCause(() => Stream.empty),
