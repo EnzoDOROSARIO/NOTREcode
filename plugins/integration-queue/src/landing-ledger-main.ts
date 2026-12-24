@@ -156,6 +156,7 @@ const selfUpdateOf = Effect.fnUntraced(function* (config: QueueConfig) {
   return Option.some({
     every: config.limits.selfUpdateEvery,
     limit: config.limits.selfUpdateLimit,
+    gates: config.limits.selfUpdateGates,
     behind: provide(checkout.behind),
     moveTo: (move: CheckoutMove) => provide(checkout.moveTo(move)),
   })

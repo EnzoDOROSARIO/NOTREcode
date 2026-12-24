@@ -18,6 +18,7 @@ const run = <A, E>(effect: Effect.Effect<A, E, FileSystem.FileSystem | Path.Path
   effect.pipe(Effect.scoped, Effect.provide(NodeServices.layer))
 
 const leaseMillis = 60_000
+type SelfUpdate = Option.Option.Value<Parameters<typeof makeLandingConsumer>[0]['selfUpdate']>
 // Two live consumers share one store folder: they wait for its lock instead of giving up on it.
 
 const fixture = Effect.gen(function* () {
@@ -324,6 +325,8 @@ describe('the consumer on a shared queue', () => {
     readonly lander: string
     readonly gate: (branches: string) => Effect.Effect<void>
     readonly ports?: Partial<ConsumerPorts>
+    /** A second lane on this lander, and the consumer's own update. */
+    readonly second?: { readonly lander: string; readonly selfUpdate: SelfUpdate }
   }) {
     const { directory, ledger, lander } = input
     const fs = yield* FileSystem.FileSystem
@@ -341,7 +344,7 @@ describe('the consumer on a shared queue', () => {
         }).pipe(Effect.orDie),
       queued,
       chooseFirst: () => Effect.succeed(Option.some({ lander, driftOk: true })),
-      chooseSecond: () => Effect.succeed(Option.none()),
+      chooseSecond: () => Effect.succeed(Option.fromNullishOr(input.second?.lander)),
       stackable: () => Effect.succeed(false),
       lane: (_lane, _lander, _mode, lines) =>
         Effect.gen(function* () {
@@ -368,8 +371,8 @@ describe('the consumer on a shared queue', () => {
       ledger,
       leases: Option.some(ledger.leases),
       ports,
-      landers: [lander],
-      lanes: 1,
+      landers: [lander, ...(input.second === undefined ? [] : [input.second.lander])],
+      lanes: input.second === undefined ? 1 : 2,
       laneMinPending: 1,
       laneTrySeconds: 0,
       pollMillis: 5,
@@ -377,7 +380,7 @@ describe('the consumer on a shared queue', () => {
       stopWhenEmpty: true,
       pid: '777',
       hostname: lander,
-      selfUpdate: Option.none(),
+      selfUpdate: Option.fromNullishOr(input.second?.selfUpdate),
     })
 
     return { consumer, logs }
@@ -454,6 +457,69 @@ describe('the consumer on a shared queue', () => {
         yield* consumer.run()
         assert.strictEqual(yield* t.text('m1'), before)
         assert.isTrue((yield* Ref.get(logs)).some(text => text.includes('1 a: no lander can land it')))
+      }),
+    ),
+  )
+
+  // Planted fault: hand lane 2's gate over here too, and its lease ends while it still gates: `moved with b running`.
+  it.live('a host that updates its own code hands no gate over: the update waits for both lanes', () =>
+    run(
+      Effect.gen(function* () {
+        const t = yield* fixture
+        const m1 = yield* t.host('m1')
+        yield* m1.enqueue('a', 'me')
+        const second = yield* Deferred.make<void>()
+        const finish = yield* Deferred.make<void>()
+        const ticks = yield* Ref.make(Option.none<number>())
+        const moved = yield* Ref.make<ReadonlyArray<string>>([])
+        const stateOfB = Effect.map(m1.latest, rows => rows.find(row => row.branch === 'b')?.state ?? 'none').pipe(Effect.orDie)
+        const said = yield* Ref.make<ReadonlyArray<string>>([])
+        const { consumer } = yield* consumerOn({
+          directory: `${t.root}/m1`,
+          ledger: m1,
+          lander: 'm1',
+          gate: branches =>
+            branches === 'a'
+              ? Effect.andThen(Effect.orDie(m1.enqueue('b', 'me')), Deferred.await(second))
+              : Effect.andThen(Deferred.succeed(second, undefined), Deferred.await(finish)),
+          ports: {
+            log: text =>
+              Effect.andThen(
+                Ref.update(said, all => [...all, text]),
+                text.includes('no new batch until') ? Ref.set(ticks, Option.some(0)) : Effect.void,
+              ),
+            // Lane 2 ends three rounds after the update was announced, so a hand-over would have come first.
+            tick: Effect.gen(function* () {
+              const seen = yield* Ref.updateAndGet(
+                ticks,
+                Option.map(count => count + 1),
+              )
+              if (Option.isSome(seen) && seen.value >= 3) yield* Deferred.succeed(finish, undefined)
+            }),
+          },
+          second: {
+            lander: 'm1b',
+            selfUpdate: {
+              every: 0,
+              limit: 7200,
+              gates: 1,
+              behind: Effect.map(Deferred.isDone(second), started =>
+                started ? Option.some({ from: 'a'.repeat(40), to: 'b'.repeat(40), drain: true, changed: 'tooling/land-queue/land-git.sh' }) : Option.none(),
+              ),
+              moveTo: () =>
+                Effect.gen(function* () {
+                  const state = yield* stateOfB
+                  yield* Ref.update(moved, all => [...all, `moved with b ${state}`])
+
+                  return Option.none()
+                }),
+            },
+          },
+        })
+        yield* consumer.run()
+        assert.deepStrictEqual(yield* Ref.get(moved), ['moved with b pushed'])
+        assert.isTrue((yield* Ref.get(said)).some(text => text.includes('until both lanes are idle')))
+        assert.strictEqual((yield* t.store.snapshot).leases.length, 0)
       }),
     ),
   )

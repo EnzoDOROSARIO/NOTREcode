@@ -308,6 +308,68 @@ describe('a lane on top of the other lane', () => {
     ),
   )
 
+  it.live('a handover while one lane has the next push: both are still pushed, each gated once', () =>
+    live(
+      Effect.gen(function* () {
+        const t = yield* fixture
+        const ran = yield* lanes(t, { under: green(t, 400), top: green(t, 60) })
+        // Lane 2 is green and waits for lane 1's push.
+        yield* after(200)
+        const { next, lockOne, lockTwo } = yield* restart(ran, t)
+        yield* Effect.all([next.one.land('selected', under, lockOne), next.two.land('selected', top, lockTwo)], { concurrency: 'unbounded' })
+        assert.deepStrictEqual(yield* ran.log, ['l-top', 'l-under', 'base'])
+        assert.deepStrictEqual(ran.gates, ['l-under on main', 'l-top on l-under'])
+      }),
+    ),
+  )
+
+  it.live('a handover asked for while a gate is being launched waits until that gate can be followed', () =>
+    live(
+      Effect.gen(function* () {
+        const t = yield* fixture
+        yield* t.repositories
+        const launched = yield* Deferred.make<void>()
+        let gates = 0
+        yield* t.gate(gate =>
+          Effect.gen(function* () {
+            gates += 1
+            yield* Deferred.succeed(launched, undefined)
+
+            return yield* green(t, 200)(gate)
+          }),
+        )
+        yield* t.ledger.append(1, 'l-under', 'running', row)
+        const old = yield* Effect.forkScoped((yield* t.lane()).land('selected', under))
+        yield* Deferred.await(launched)
+        yield* Fiber.interrupt(old)
+        const lock = yield* t.lockOf(1)
+        assert.isTrue(Option.isSome(lock))
+        yield* (yield* t.lane()).land('selected', under, lock)
+        assert.strictEqual(gates, 1)
+        assert.strictEqual(yield* t.git(t.origin, ['log', '-1', '--format=%s', 'main']), 'l-under')
+      }),
+    ),
+  )
+
+  it.live('a handover asked for right after a push waits until the row says pushed', () =>
+    live(
+      Effect.gen(function* () {
+        const t = yield* fixture
+        yield* t.repositories
+        const pushed = yield* Deferred.make<void>()
+        yield* t.gate(green(t, 60))
+        yield* t.ledger.append(1, 'l-under', 'running', row)
+        const lane = yield* t.lane({ records: Deferred.succeed(pushed, undefined).pipe(Effect.andThen(after(30))) })
+        const old = yield* Effect.forkScoped(lane.land('selected', under))
+        // The row is written beside the records: the handover comes before anything else is read, while both are under way.
+        yield* Deferred.await(pushed)
+        yield* Fiber.interrupt(old)
+        assert.strictEqual(yield* t.git(t.origin, ['log', '-1', '--format=%s', 'main']), 'l-under')
+        assert.match((yield* t.events(1)).at(-1) ?? '', /^pushed /u)
+      }),
+    ),
+  )
+
   it.live('a restarted consumer never pushes a line that was refused before it started, though the green commit contains it', () =>
     live(
       Effect.gen(function* () {

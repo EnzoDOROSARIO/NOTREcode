@@ -1,5 +1,5 @@
 import { ParsedCommand } from '@notrecode/host'
-import { Array, Clock, Duration, Effect, FileSystem, Option, Path, Ref, Stream } from 'effect'
+import { Array, Cause, Clock, Duration, Effect, FileSystem, Option, Path, Ref, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { makeBaseHold, makeBaseStatusStore } from './base-status.ts'
 import { FleetVersionRules } from './fleet-versions.ts'
@@ -869,7 +869,13 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
           yield* fs.remove(trailer.value, { force: true }).pipe(Effect.ignore)
         }
         yield* refreshNotes(lines)
-      }).pipe(Effect.catchCause(cause => log(`WARNING landq: lane ${String(number)} on ${lander} stopped: ${String(cause)}`))),
+      }).pipe(
+        // An interrupt parks the lane (`makeLandingLane`): it ends at a point where its gate can be followed again.
+        Effect.uninterruptible,
+        Effect.catchCause(cause =>
+          Cause.hasInterruptsOnly(cause) ? Effect.void : log(`WARNING landq: lane ${String(number)} on ${lander} stopped: ${String(cause)}`),
+        ),
+      ),
     )
 
   const lane: ConsumerPorts['lane'] = (number, lander, mode, lines) => landOn(number, lander, mode, lines, Option.none())

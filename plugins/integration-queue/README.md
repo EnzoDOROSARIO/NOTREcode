@@ -375,12 +375,13 @@ The consumer keeps itself on main the way the auto-deploy keeps the landers (`sr
 `LANDQ_SELF_UPDATE_EVERY` seconds (60) it compares main@origin with the commit its checkout had when it started, also
 while nothing waits (a line that arrives then finds the move done), so a checkout moved by hand still leads to a fresh
 consumer. When main changed the queue's own code (`plugins/integration-queue`, `tooling/land-queue`, `tooling/land-line`)
-or a package it runs with, it starts no new batch, and the waiting lines say `the queue updates itself: waits for lane 2`
-(on a shared queue only this host's log says it). When main changed only a file the queue imports from another package, the lanes go on, and it updates when both happen to
-be idle, or holds new batches back after `LANDQ_SELF_UPDATE_LIMIT` seconds (7200). A new `pnpm-lock.yaml` counts only when
+or a package it runs with, it starts no new batch, and the waiting lines say `the queue updates itself: …` with what it
+still waits for (on a shared queue only this host's log says it). When main changed only a file the queue imports from
+another package, the lanes go on, and it updates when both happen to be idle, or holds new batches back after
+`LANDQ_SELF_UPDATE_LIMIT` seconds (7200). A new `pnpm-lock.yaml` counts only when
 it gives the queue's imports, or anything they depend on, another version or content
-(`tooling/land-queue/consumer-packages.ts` compares both lockfiles); one that cannot be compared counts. Once both lanes
-are idle it fast-forwards the checkout (a jj workspace keeps its working-copy
+(`tooling/land-queue/consumer-packages.ts` compares both lockfiles); one that cannot be compared counts. Once lane 1
+is idle (lane 2: see the handover below) it fast-forwards the checkout (a jj workspace keeps its working-copy
 change), reinstalls when `pnpm-lock.yaml` changed, and ends. It records `consumer re-exec: …` on the next queued line,
 and a fresh consumer on the new code takes the lease. The old consumer then watches for `LANDQ_HANDOVER_WATCH` seconds
 (60) and records on that line and in `land-queue.log` which pid took the lease and whether it still runs at the end,
@@ -389,6 +390,18 @@ landing, so a failed launch never leaves the queue without a consumer. Both reco
 skips them, so the line keeps its state and a refusal still counts once. A dirty checkout, a commit that is not on main, or a failed
 install leaves the checkout as it was, with a `WARNING self-update … skipped` line in `land-queue.log`. It only moves
 the checkout landq.conf names, and only when that is the code running. `LANDQ_SELF_UPDATE=0` turns it off.
+
+A gate that still runs in lane 2 is handed over instead of waited for (`limits.selfUpdateGates`, `LANDQ_SELF_UPDATE_GATES`:
+the most gates that may still run, 2 by default; 0 waits until both lanes are idle).
+
+- The lane stops at one of its waits, never between a launch and its lock or between a green verdict and its row. A lane
+  that pushes finishes first. The gate runs on, on its lander.
+- `consumer.lock/owner` is the only right to push. The old consumer writes `handed:<pid> …` there, which names no process:
+  from then on nobody may push, until the fresh consumer takes the lease as it does after a crash and follows the gate.
+- The gate ends by the rules it started with. The ledger names both versions: `started by <old>, followed by <new>`.
+- The checkout cannot move: the old consumer follows its gate again at once. The new code does not start: the old one takes
+  the lease back after the watch, follows the gate and says so.
+- On a shared queue nothing is handed over: a lease ends with the lane that holds it, so the update waits for both lanes.
 
 ```text
 enqueue <branch>... [--by <who>]   `QUEUED <seq> <branch>`, or `QUEUED <seq> <branch> (already <state>)`; then starts

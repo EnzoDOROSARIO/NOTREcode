@@ -736,7 +736,8 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
   /**
    * The gate: its exit and the budget kill (`OVER`). It runs detached on the lander and is followed from here, so a
    * consumer that restarts re-attaches to it (`attachedAt`: the gate's start, nothing launched) instead of gating again,
-   * and an ssh drop while the lander still runs the gate follows it again instead of failing the host.
+   * and an ssh drop while the lander still runs the gate follows it again instead of failing the host. Its wait between
+   * two looks is where a handover parks the lane: the launch before it and the push after it always run to their end.
    */
   const gate = Effect.fnUntraced(function* (
     token: string,
@@ -811,7 +812,7 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
         let told = ''
         // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- a poll: each tick reads the gate's state after the previous one
         while (true) {
-          yield* Effect.sleep(Duration.millis(limits.tickMillis ?? 1000))
+          yield* Effect.interruptible(Effect.sleep(Duration.millis(limits.tickMillis ?? 1000)))
           const ended = yield* Ref.get(done)
           if (Option.isSome(ended)) {
             // The follow may have missed the last lines: the lander's copy is the output, when it still answers.
@@ -954,7 +955,7 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
           Option.map(attached, gate => gate.startedAt),
           behind,
           on,
-        )
+        ).pipe(Effect.onInterrupt(() => remove(out)))
         const told = yield* fs.readFileString(out).pipe(Effect.orElseSucceed(() => ''))
         const landed = LandedOutput.shas(told)
         const base = StackText.base(told)
@@ -964,7 +965,7 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
           (stack !== undefined &&
             Option.isSome(base) &&
             !Array.isReadonlyArrayEmpty(landed) &&
-            (yield* settled(stack.candidates, yield* Ref.get(on), base.value)) === 'gone')
+            (yield* Effect.interruptible(settled(stack.candidates, yield* Ref.get(on), base.value))) === 'gone')
         if (!gone && !Array.isReadonlyArrayEmpty(landed) && (yield* behind)) {
           yield* ledger
             .note({
@@ -973,7 +974,7 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
               detail: `push held: the other lane lost its push before and goes first (lane ${String(input.lane)})`,
             })
             .pipe(Effect.ignore)
-          const waited = yield* input.nextPush.wait(input.lane)
+          const waited = yield* Effect.interruptible(input.nextPush.wait(input.lane))
           if (Option.isSome(waited)) {
             const { lane, seconds: held, over } = waited.value
             const end = over ? `lane ${String(lane)} did not push in time` : `lane ${String(lane)} is done`
@@ -1117,6 +1118,8 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
     Effect.ensuring(input.nextPush.free(input.lane)),
     // Not on an interrupt: a consumer that stops leaves its gates running, and the next one follows them.
     Effect.onExit(exit => (Exit.hasInterrupts(exit) ? Effect.void : closeCandidate([]))),
+    // Only its waits can be interrupted, so a lane never stops between a green verdict and the row that records it.
+    Effect.uninterruptible,
   )
 
   /** A take-over: the gates the old owner `pid` left on this lander, stopped through their pid files. */

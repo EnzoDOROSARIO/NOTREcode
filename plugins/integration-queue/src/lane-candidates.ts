@@ -69,8 +69,8 @@ export const candidateOutcome = (candidate: LaneCandidate) => Effect.flatMap(Def
  * gate of each pair: whoever pushes second finds that main moved and gates again (2026-12-24: 110 minutes in nine hours).
  * On top of the other batch, main is exactly what the later lane gated on once that batch is pushed.
  *
- * Held in memory, as the next push is: both lanes are fibers of one consumer. A consumer that restarts finds what a gate
- * stands on in the gate's own output, and `landing-push.ts` compares that with main before every push.
+ * Held in memory, as the next push is: both lanes are fibers of one consumer. A consumer that restarts, or takes a
+ * gate over, finds what it stands on in the gate's own output, and `landing-push.ts` compares that with main before every push.
  */
 export const makeLaneCandidates = Effect.fnUntraced(function* () {
   const live = yield* Ref.make<ReadonlyArray<LaneCandidate>>([])

@@ -70,6 +70,7 @@ const fixture = Effect.gen(function* () {
     readonly behind: Effect.Effect<Option.Option<CheckoutMove>>
     readonly moveTo: (move: CheckoutMove) => Effect.Effect<Option.Option<string>>
     readonly limit?: number
+    readonly gates?: number
   }
   const consumer = (
     overrides: Partial<ConsumerPorts>,
@@ -94,7 +95,7 @@ const fixture = Effect.gen(function* () {
       stopWhenEmpty,
       pid,
       hostname: 'here',
-      selfUpdate: Option.map(selfUpdate, self => ({ every: 0, limit: 7200, ...self })),
+      selfUpdate: Option.map(selfUpdate, self => ({ every: 0, limit: 7200, gates: 2, ...self })),
       drain,
     })
   const details = (branch: string) => Effect.map(ledger.rows, rows => Array.filter(rows, row => row.branch === branch).map(row => `${row.state} ${row.detail}`))
@@ -758,7 +759,7 @@ describe('the landing consumer', () => {
     }).pipe(Effect.scoped, Effect.provide(platform)),
   )
 
-  it.live('moves its checkout once both lanes are idle, starting no batch meanwhile, and hands over', () =>
+  it.live('with the setting at 0 moves its checkout once both lanes are idle, starting no batch meanwhile, and hands over', () =>
     Effect.gen(function* () {
       const t = yield* fixture
       yield* t.ledger.enqueue('a', 'me')
@@ -795,6 +796,7 @@ describe('the landing consumer', () => {
         2,
         true,
         Option.some({
+          gates: 0,
           // main moves while `b` gates in lane 2: `c` waits for it, then the checkout moves.
           behind: Effect.gen(function* () {
             if ((yield* latest('c')) !== 'queued') return Option.none()
@@ -869,6 +871,189 @@ describe('the landing consumer', () => {
     }).pipe(Effect.scoped, Effect.provide(platform)),
   )
 
+  describe('while a gate still runs in lane 2', () => {
+    const token = '1797887482-777-2-2'
+    /** `a` lands in lane 1 while `b` gates in lane 2 (`gate`); then `c` waits and the checkout is behind main. */
+    const updating = (options: {
+      readonly gate?: Effect.Effect<void>
+      /** The lane is in its push, which it always ends. */
+      readonly pushing?: boolean
+      readonly moveTo?: (move: CheckoutMove) => Effect.Effect<Option.Option<string>>
+      readonly onBehind?: Effect.Effect<unknown>
+      readonly ports?: Partial<ConsumerPorts>
+    }) =>
+      Effect.gen(function* () {
+        const t = yield* fixture
+        const started = yield* Deferred.make<void>()
+        yield* t.ledger.enqueue('a', 'me')
+        const push = (lines: Parameters<ConsumerPorts['lane']>[3]) =>
+          Effect.forEach(lines, line => t.ledger.append(line.seq, line.branch, 'pushed', 'abc'), { discard: true })
+        const overrides: Partial<ConsumerPorts> = {
+          next: (_lander, exclude) =>
+            Effect.gen(function* () {
+              const rows = Array.filter(yield* t.ledger.latest, row => row.state === 'queued')
+              const left = Option.isNone(exclude) ? rows.slice(0, 1) : Array.filter(rows, row => row.branch === 'b')
+
+              return Array.isReadonlyArrayEmpty(left) ? '' : `selected\n${left.map(row => `${String(row.seq)}:${row.branch}`).join('\n')}\n`
+            }).pipe(Effect.orDie),
+          chooseFirst: () => Effect.succeed(Option.some({ lander: 'cachy', driftOk: true })),
+          chooseSecond: () => Effect.succeed(Option.some('m1')),
+          probeGate: () => Effect.succeed('running'),
+          lane: (lane, lander, _mode, lines) =>
+            Effect.gen(function* () {
+              yield* t.note(`lane ${String(lane)} ${lander} ${lines.map(line => line.branch).join(',')}`)
+              if (lines[0]?.branch === 'a') {
+                yield* t.ledger.enqueue('b', 'me')
+                yield* Deferred.await(started)
+                yield* t.ledger.enqueue('c', 'me')
+              }
+              if (lines[0]?.branch === 'b') {
+                yield* t.fs.writeFileString(t.path.join(t.directory, 'push.lane2.lock'), `${token}\tm1\tb \t1797887482\t1797889000\n`)
+                yield* Deferred.succeed(started, undefined)
+                yield* options.gate ?? Effect.never
+              }
+              yield* push(lines)
+              yield* t.fs.remove(t.path.join(t.directory, `push.lane${String(lane)}.lock`), { force: true })
+            }).pipe(Effect.orDie, lane => (options.pushing === true && lines[0]?.branch === 'b' ? Effect.uninterruptible(lane) : lane)),
+          ...options.ports,
+        }
+        const old = yield* t.consumer(
+          overrides,
+          2,
+          true,
+          Option.some({
+            behind: Effect.gen(function* () {
+              if (!(yield* t.ledger.latest).some(row => row.branch === 'c' && row.state === 'queued')) return Option.none()
+              yield* options.onBehind ?? Effect.void
+
+              return Option.some(behindMain)
+            }).pipe(Effect.orDie),
+            moveTo: options.moveTo ?? (() => Effect.succeed(Option.none())),
+          }),
+        )
+        const owner = t.fs.readFileString(t.path.join(t.directory, 'consumer.lock', 'owner')).pipe(
+          Effect.map(text => text.trim()),
+          Effect.orElseSucceed(() => 'free'),
+        )
+        const again = (pid: string, more: Partial<ConsumerPorts> = {}) =>
+          t.consumer({ ...overrides, ...more }, 2, true, Option.none(), ['m1', 'cachy'], undefined, pid)
+        const calls = (start: string) => Effect.map(Ref.get(t.calls), list => Array.filter(list, call => call.startsWith(start)))
+        const ends = Effect.map(t.details('b'), rows => Array.filter(rows, row => /^(?:pushed|refused|queued requeued)/u.test(row)))
+
+        return { t, old, owner, again, calls, ends }
+      })
+
+    it.live('hands the gate over: nobody holds the lease in between, the new consumer follows it and pushes once', () =>
+      Effect.gen(function* () {
+        const u = yield* updating({})
+        yield* u.old.run()
+        assert.deepStrictEqual(yield* u.old.handover, Option.some(behindMain))
+        assert.match(yield* u.owner, /^handed:777 here \d+ landq run a{12}\.\.b{12}$/u)
+        assert.deepStrictEqual(yield* u.ends, [])
+        yield* (yield* u.again('778')).run()
+        assert.deepStrictEqual((yield* u.t.details('b')).slice(1), [
+          'running batch of 1 on m1 (lane 2) mode=selected',
+          'running re-attached to its gate on m1 (lane 2): started by aaaaaaaaaaaa, followed by bbbbbbbbbbbb, the gate still running',
+          'pushed abc',
+        ])
+        assert.deepStrictEqual(yield* u.calls('attach '), [`attach 2 m1 b ${token} 1797887482`])
+        assert.deepStrictEqual(yield* u.calls('lane '), ['lane 1 cachy a', 'lane 2 m1 b', 'lane 1 cachy c'])
+        assert.strictEqual(yield* u.owner, 'free')
+      }).pipe(Effect.scoped, Effect.provide(platform)),
+    )
+
+    it.live('the old process keeps the gate and says so when the new code does not start', () =>
+      Effect.gen(function* () {
+        const u = yield* updating({})
+        yield* u.old.run()
+        assert.deepStrictEqual(yield* u.old.watchSuccessor(1), { successor: Option.none(), alive: false })
+        yield* (yield* u.again('777')).run()
+        assert.include(
+          yield* u.t.details('b'),
+          'running re-attached to its gate on m1 (lane 2): the new code bbbbbbbbbbbb did not start, aaaaaaaaaaaa keeps it, the gate still running',
+        )
+        assert.deepStrictEqual(yield* u.ends, ['pushed abc'])
+        assert.strictEqual(yield* u.owner, 'free')
+      }).pipe(Effect.scoped, Effect.provide(platform)),
+    )
+
+    it.live('the old process dies halfway: the next consumer follows the gate, and the old one never touches the new lease', () =>
+      Effect.gen(function* () {
+        const moving = yield* Deferred.make<void>()
+        const u = yield* updating({ moveTo: () => Effect.andThen(Deferred.succeed(moving, undefined), Effect.never) })
+        const old = yield* Effect.forkChild(u.old.run())
+        yield* Deferred.await(moving)
+        yield* (yield* u.again('778')).run()
+        assert.deepStrictEqual(yield* u.ends, ['pushed abc'])
+        assert.lengthOf(yield* u.calls('attach '), 1)
+        const lock = u.t.path.join(u.t.directory, 'consumer.lock')
+        yield* u.t.fs.makeDirectory(lock)
+        yield* u.t.fs.writeFileString(u.t.path.join(lock, 'owner'), '999 other 0 landq run\n')
+        yield* Fiber.interrupt(old)
+        assert.strictEqual(yield* u.owner, '999 other 0 landq run')
+      }).pipe(Effect.scoped, Effect.provide(platform)),
+    )
+
+    it.live('a gate that turns red during the handover is refused once', () =>
+      Effect.gen(function* () {
+        const u = yield* updating({})
+        yield* u.old.run()
+        const refuse: ConsumerPorts['attach'] = (_lane, _lander, lines) =>
+          Effect.orDie(Effect.forEach(lines, line => u.t.ledger.append(line.seq, line.branch, 'refused', 'red'), { discard: true }))
+        yield* (yield* u.again('778', { probeGate: () => Effect.succeed('ended'), attach: refuse })).run()
+        assert.deepStrictEqual(yield* u.ends, ['refused red'])
+      }).pipe(Effect.scoped, Effect.provide(platform)),
+    )
+
+    it.live('follows the gate itself again when its checkout cannot move', () =>
+      Effect.gen(function* () {
+        const u = yield* updating({ moveTo: () => Effect.succeed(Option.some('its working copy has changes: left as it is')) })
+        yield* u.old.run()
+        assert.deepStrictEqual(yield* u.old.handover, Option.none())
+        assert.deepStrictEqual(yield* u.ends, ['pushed abc'])
+        assert.lengthOf(yield* u.calls('attach '), 1)
+        assert.match((yield* u.t.details('c')).at(-1) ?? '', /^pushed /u)
+        assert.strictEqual(yield* u.owner, 'free')
+      }).pipe(Effect.scoped, Effect.provide(platform)),
+    )
+
+    it.live('lets a lane that is pushing finish, and hands over nothing', () =>
+      Effect.gen(function* () {
+        const pushing = yield* Deferred.make<void>()
+        const u = yield* updating({ pushing: true, gate: Deferred.await(pushing), onBehind: Deferred.succeed(pushing, undefined) })
+        yield* u.old.run()
+        assert.deepStrictEqual(yield* u.ends, ['pushed abc'])
+        assert.isTrue(Option.isSome(yield* u.old.handover))
+        assert.strictEqual(yield* u.owner, 'free')
+        yield* (yield* u.again('778')).run()
+        assert.deepStrictEqual(yield* u.ends, ['pushed abc'])
+      }).pipe(Effect.scoped, Effect.provide(platform)),
+    )
+
+    it.live('puts the line back when its gate is gone from the lander', () =>
+      Effect.gen(function* () {
+        const u = yield* updating({ ports: { probeGate: () => Effect.succeed('gone') } })
+        yield* u.old.run()
+        assert.deepStrictEqual(yield* u.ends, ['queued requeued: its gate on m1 was gone when the queue updated itself'])
+        assert.strictEqual(yield* u.owner, 'free')
+      }).pipe(Effect.scoped, Effect.provide(platform)),
+    )
+
+    it.live('leaves its gate to the next consumer when it is stopped, instead of a free lease nobody looks behind', () =>
+      Effect.gen(function* () {
+        const moving = yield* Deferred.make<void>()
+        const u = yield* updating({ moveTo: () => Effect.andThen(Deferred.succeed(moving, undefined), Effect.never) })
+        const old = yield* Effect.forkChild(u.old.run())
+        yield* Deferred.await(moving)
+        yield* Fiber.interrupt(old)
+        assert.match(yield* u.owner, /^handed:777 here \d+ landq run$/u)
+        yield* (yield* u.again('778')).run()
+        assert.include(yield* u.t.details('b'), 'running re-attached to its gate on m1 (lane 2): consumer 777 here stopped, the gate still running')
+        assert.deepStrictEqual(yield* u.ends, ['pushed abc'])
+      }).pipe(Effect.scoped, Effect.provide(platform)),
+    )
+  })
+
   describe('while main changed only files the queue imports from other packages', () => {
     /** `a` in lane 1 and `b` in lane 2, whose gate ends once `c` and `d` landed, or at the drain; the checkout is behind from `c` on. */
     const lanesGoOn = (limit: number) =>
@@ -911,6 +1096,7 @@ describe('the landing consumer', () => {
           true,
           Option.some({
             limit,
+            gates: 0,
             behind: Effect.gen(function* () {
               return (yield* state('c')) === 'none' ? Option.none() : Option.some({ ...behindMain, drain: false, changed: 'packages/kernel/src/hints.ts' })
             }).pipe(Effect.orDie),

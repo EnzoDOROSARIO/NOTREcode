@@ -15,7 +15,8 @@ interface Waited {
  * and gates its line again claims the next one; the other lane keeps gating and holds its own push until that line was
  * pushed or refused, for `limitSeconds` at most, so a gate that hangs never stops the other lane.
  *
- * Held in memory: both lanes are fibers of one consumer, which hands over to a fresh one only while no lane gates.
+ * Held in memory: both lanes are fibers of one consumer. A consumer that hands over while a lane gates drops the claim, as
+ * a crash does: both lanes can push, and the line that waited longest may gate once more.
  */
 export const makeNextPush = Effect.fnUntraced(function* (input: { readonly limitSeconds?: number } = {}) {
   const claim = yield* Ref.make(Option.none<{ readonly lane: number; readonly done: Deferred.Deferred<void> }>())

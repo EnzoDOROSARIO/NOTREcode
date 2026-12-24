@@ -1,4 +1,4 @@
-import { Array, Clock, Duration, Effect, FileSystem, Option, Path, Ref } from 'effect'
+import { Array, Clock, Duration, Effect, Fiber, FileSystem, Option, Path, Ref } from 'effect'
 import type { CheckoutMove } from './landing-checkout.ts'
 import { LedgerFormat, LedgerWait, type HostLedger } from './landing-ledger.ts'
 import type { SharedLeases } from './landing-ledger-shared.ts'
@@ -11,7 +11,8 @@ import { LaneBoard, type Lanes, makeFileQueueState } from './landing-queue-state
  * lander the choice picks (the refusing lander first for a batch of one), and admits a second lane only beside a first
  * lane on main's land-git.sh, on another idle lander, for a batch whose files miss the running batch's. It ends when no
  * lane runs and nothing is queued, when no lander could take the first lane's batch, or when its own checkout moved to
- * main@origin between batches (`handover`: the CLI starts a fresh consumer on the new code).
+ * main@origin (`handover`: the CLI starts a fresh consumer on the new code). A gate that still runs then is handed over
+ * the way a crash leaves one, except that the lease says who left it: the fresh consumer takes it over and follows it.
  *
  * Everything host-facing is a port, so the loop itself is the scheduling and nothing else: the CLI binds each port to
  * the module that implements it (`landing-host-steps.ts`), and no shell function stands behind them.
@@ -126,12 +127,14 @@ interface ConsumerSettings {
   /**
    * The consumer's own checkout, read every `every` seconds, also while nothing waits: read only while a line waited, that
    * line paid for all of it (21 of its 29 s on 2026-12-23). Behind main@origin it moves when both lanes are idle, and the
-   * run ends. A move that drains lets no new batch start until then; any other does so only once it waited `limit`
-   * seconds. None in tests and when turned off.
+   * run ends. A move that drains lets no new batch start until then, and waits for the first lane only while at most
+   * `gates` others still run: their gates are handed over, except on a shared queue. Any other move drains once it waited
+   * `limit` seconds. None in tests and when turned off.
    */
   readonly selfUpdate: Option.Option<{
     readonly every: number
     readonly limit: number
+    readonly gates: number
     readonly behind: Effect.Effect<Option.Option<CheckoutMove>>
     /** Why the checkout stayed where it was; none once it moved. */
     readonly moveTo: (move: CheckoutMove) => Effect.Effect<Option.Option<string>>
@@ -156,6 +159,7 @@ interface RunningLane {
   readonly lines: ReadonlyArray<BatchLine>
   readonly driftOk: boolean
   readonly done: Ref.Ref<boolean>
+  readonly fiber: Fiber.Fiber<void>
 }
 
 /** The consumer's text rules. */
@@ -165,6 +169,30 @@ class ConsumerRules {
   /** The waiting note while no new batch starts: the lanes whose gates the update waits for. */
   static updateNote(lanes: ReadonlyArray<number>) {
     return `${ConsumerRules.updating}waits for ${lanes.length === 1 ? 'lane' : 'lanes'} ${lanes.join(', ')}`
+  }
+
+  /**
+   * The lease of a consumer that ended while a gate runs: no process is called that, so it reads as a dead owner and no
+   * one holds the right to push until a consumer takes it over.
+   */
+  static handed(input: { readonly owner: string; readonly move: Option.Option<CheckoutMove> }) {
+    const versions = Option.match(input.move, { onNone: () => '', onSome: move => ` ${move.from.slice(0, 12)}..${move.to.slice(0, 12)}` })
+
+    return `handed:${input.owner}${versions}`
+  }
+
+  static isHanded(owner: string) {
+    return owner.startsWith('handed:')
+  }
+
+  /** Who left a re-attached gate, and which version of the queue follows it from here. */
+  static leftBy(owner: string, pid: string) {
+    const handed = /^handed:(?<by>\S+) (?<host>\S+) .*?(?: (?<from>[0-9a-f]{12})\.\.(?<to>[0-9a-f]{12}))?$/u.exec(owner)?.groups
+    if (handed === undefined) return `consumer ${owner.split(' ').slice(0, 2).join(' ')} gone`
+    const { by = '', host = '', from, to } = handed
+    if (from === undefined || to === undefined) return `consumer ${by} ${host} stopped`
+
+    return by === pid ? `the new code ${to} did not start, ${from} keeps it` : `started by ${from}, followed by ${to}`
   }
 
   /** A batch text: its mode, the heavy reason the shell appends to the running event, and its lines. */
@@ -235,6 +263,8 @@ export const makeLandingConsumer = Effect.fnUntraced(function* (input: ConsumerS
   // A held line (main red on what it touches) is still pending: the consumer stays up to wake it when main recovers.
   const pending = Effect.map(ledger.latest, rows => Array.filter(rows, row => row.state === 'queued' || row.state === 'held').length)
 
+  const laneNumbers = Array.range(1, Math.max(input.lanes, 1))
+
   /** The shared queue's leases (S5); undefined while this queue is one host's own. */
   const leases = Option.getOrUndefined(input.leases ?? Option.none())
   /** The seqs of the leases a former consumer of this host left; none when the store does not answer: they end by themselves. */
@@ -285,8 +315,12 @@ export const makeLandingConsumer = Effect.fnUntraced(function* (input: ConsumerS
     // The owner is dead and its lock still keeps every other consumer out, so no one else writes a lane until this taker
     // re-makes the lock: the lanes it last wrote are reconciled before its orphans are read from them.
     yield* board.reconcile
-    const gone = owner.split(' ').slice(0, 2).join(' ')
-    const running = Array.getSomes(yield* Effect.forEach(Array.range(1, Math.max(input.lanes, 1)), orphanOf))
+    const gone = owner
+      .replace(/^handed:/u, '')
+      .split(' ')
+      .slice(0, 2)
+      .join(' ')
+    const running = Array.getSomes(yield* Effect.forEach(laneNumbers, orphanOf))
     // A gate whose lease ended meanwhile may not push, and its lines may gate on another host already: it is stopped.
     const leased = leases === undefined ? undefined : new Set(yield* recovered(leases))
     const found = leased === undefined ? running : running.filter(orphan => orphan.lines.every(line => leased.has(line.seq)))
@@ -306,7 +340,7 @@ export const makeLandingConsumer = Effect.fnUntraced(function* (input: ConsumerS
     // (2026-12-21: 2889 sat at the queue front while a new batch took the four lines behind it).
     const adopted = new Set(found.map(orphan => orphan.lane))
     yield* Effect.forEach(
-      Array.filter(Array.range(1, Math.max(input.lanes, 1)), n => !adopted.has(n)),
+      Array.filter(laneNumbers, n => !adopted.has(n)),
       n => board.write(n, 'idle\n'),
       { discard: true },
     )
@@ -324,7 +358,7 @@ export const makeLandingConsumer = Effect.fnUntraced(function* (input: ConsumerS
         events(
           orphan.lines,
           'running',
-          `re-attached to its gate on ${orphan.lander} (lane ${String(orphan.lane)}): consumer ${gone} gone, the gate still ${orphan.state}`,
+          `re-attached to its gate on ${orphan.lander} (lane ${String(orphan.lane)}): ${ConsumerRules.leftBy(owner, input.pid)}, the gate still ${orphan.state}`,
         ),
       { discard: true },
     )
@@ -394,9 +428,16 @@ export const makeLandingConsumer = Effect.fnUntraced(function* (input: ConsumerS
     return 'own' as const
   })
 
-  /** The lease ends with the run, but only this consumer's own lock is removed: a newer owner keeps its lease. */
+  /**
+   * The lease ends with the run, but only this consumer's own lock is removed: a newer owner keeps its lease. While a lane
+   * still names a batch the lock stays, handed over: without it the next consumer would find a free queue and never look
+   * for the gate.
+   */
   const release = Effect.gen(function* () {
-    if ((yield* read('consumer.lock/owner')).trim().split(' ')[0] !== input.pid) return
+    const owner = (yield* read('consumer.lock/owner')).trim()
+    if (owner.split(' ')[0] !== input.pid) return
+    const left = yield* Effect.forEach(laneNumbers, n => Effect.map(board.read(n), text => !['', 'idle'].includes(text.trim())))
+    if (left.includes(true)) return yield* write('consumer.lock/owner', `${ConsumerRules.handed({ owner, move: yield* Ref.get(handover) })}\n`)
     yield* fs.remove(lock, { recursive: true }).pipe(Effect.ignore)
   })
 
@@ -518,22 +559,48 @@ export const makeLandingConsumer = Effect.fnUntraced(function* (input: ConsumerS
   const start = Effect.fnUntraced(function* (lane: number, lander: string, mode: GateMode, lines: ReadonlyArray<BatchLine>, driftOk: boolean) {
     const done = yield* Ref.make(false)
     yield* ports.syncTo(lander)
-    yield* Effect.forkDetach(leasing(lane, lines, ports.lane(lane, lander, mode, lines)).pipe(Effect.ensuring(Ref.set(done, true))))
+    const fiber = yield* Effect.forkDetach(leasing(lane, lines, ports.lane(lane, lander, mode, lines)).pipe(Effect.ensuring(Ref.set(done, true))))
     yield* board.write(lane, `${lander}\t${String(yield* seconds)}\t${ConsumerRules.items(lines).join(' ')}\n`)
 
-    return { lander, lines, driftOk, done } satisfies RunningLane
+    return { lander, lines, driftOk, done, fiber } satisfies RunningLane
   })
 
   /** A re-attached gate on its lane: no sync, no launch; its lane file stays as the dead owner wrote it. */
   const resume = Effect.fnUntraced(function* (orphan: Orphan) {
     const done = yield* Ref.make(false)
     const gate = ports.attach(orphan.lane, orphan.lander, orphan.lines, orphan.gate)
-    yield* Effect.forkDetach(leasing(orphan.lane, orphan.lines, gate).pipe(Effect.ensuring(Ref.set(done, true))))
+    const fiber = yield* Effect.forkDetach(leasing(orphan.lane, orphan.lines, gate).pipe(Effect.ensuring(Ref.set(done, true))))
     yield* ports.log(
       `=== ${LedgerFormat.time(yield* Clock.currentTimeMillis)} take-over: re-attached lane ${String(orphan.lane)} to gate ${orphan.gate.token} on ${orphan.lander}`,
     )
 
-    return { lander: orphan.lander, lines: orphan.lines, driftOk: false, done } satisfies RunningLane
+    return { lander: orphan.lander, lines: orphan.lines, driftOk: false, done, fiber } satisfies RunningLane
+  })
+
+  /**
+   * Stops following a lane's gate and answers what is left to follow; none when the lane ended by itself meanwhile. A lane
+   * that is launching or pushing finishes that first, so its commit is pushed by this consumer or by the next one, never
+   * by both. A line whose gate is gone goes back to the queue.
+   */
+  const park = Effect.fnUntraced(function* (n: number, lane: RunningLane) {
+    yield* Fiber.interrupt(lane.fiber)
+    const orphan = yield* orphanOf(n)
+    if (Option.isSome(orphan)) {
+      yield* ports.log(
+        `=== ${LedgerFormat.time(yield* Clock.currentTimeMillis)} self-update: lane ${String(n)} parked, its gate ${orphan.value.gate.token} runs on at ${lane.lander}`,
+      )
+
+      return Option.some<Orphan>(orphan.value)
+    }
+    yield* board.write(n, 'idle\n')
+    const latest = yield* ledger.latest.pipe(Effect.orElseSucceed(() => []))
+    yield* events(
+      Array.filter(lane.lines, line => latest.some(row => row.seq === line.seq && row.state === 'running')),
+      'queued',
+      `requeued: its gate on ${lane.lander} was gone when the queue updated itself`,
+    )
+
+    return Option.none<Orphan>()
   })
 
   const loop = Effect.gen(function* () {
@@ -579,6 +646,8 @@ export const makeLandingConsumer = Effect.fnUntraced(function* (input: ConsumerS
       }
       if (Option.isSome(input.selfUpdate) && lanes[1] === undefined && !stopping) {
         const self = input.selfUpdate.value
+        // A lease of the shared queue ends with the lane that holds it: parked, its lines could gate on another host too.
+        const handing = leases === undefined ? self.gates : 0
         if (Option.isNone(draining) && (yield* seconds) - lastSelfRead >= self.every) {
           lastSelfRead = yield* seconds
           const read = Option.filter(yield* self.behind, move => move.to !== skipped)
@@ -589,10 +658,19 @@ export const makeLandingConsumer = Effect.fnUntraced(function* (input: ConsumerS
             draining = Option.some(offered.value.move)
             const { from, to, changed } = offered.value.move
             yield* ports.log(
-              `=== ${LedgerFormat.time(yield* Clock.currentTimeMillis)} self-update: the consumer's checkout ${from.slice(0, 12)} is behind main@origin ${to.slice(0, 12)} (${changed}); no new batch until both lanes are idle`,
+              `=== ${LedgerFormat.time(yield* Clock.currentTimeMillis)} self-update: the consumer's checkout ${from.slice(0, 12)} is behind main@origin ${to.slice(0, 12)} (${changed}); no new batch until ${handing > 0 ? 'lane 1 is idle, a gate that still runs is handed over' : 'both lanes are idle'}`,
             )
           }
         }
+        const gating = Array.filter(extraLanes, n => lanes[n] !== undefined)
+        const parked = Array.getSomes(
+          yield* Effect.forEach(Option.isSome(draining) && gating.length <= handing ? gating : [], n => {
+            const lane = lanes[n]
+            lanes[n] = undefined
+
+            return lane === undefined ? Effect.succeedNone : park(n, lane)
+          }),
+        )
         const busy = Array.filter(extraLanes, n => lanes[n] !== undefined)
         if (Option.isSome(draining) && busy.length > 0) yield* noteUpdate(Option.some(ConsumerRules.updateNote(busy)))
         const open = Option.orElse(draining, () => Option.map(offered, found => found.move))
@@ -611,6 +689,7 @@ export const makeLandingConsumer = Effect.fnUntraced(function* (input: ConsumerS
             return
           }
           skipped = move.to
+          for (const orphan of parked) lanes[orphan.lane] = yield* resume(orphan)
           yield* noteUpdate(Option.none())
           yield* ports.log(`WARNING self-update to ${move.to.slice(0, 12)} skipped: ${failed.value}`)
         }
@@ -740,7 +819,8 @@ export const makeLandingConsumer = Effect.fnUntraced(function* (input: ConsumerS
    */
   const watchSuccessor = Effect.fn('landing consumer watch successor')(function* (watchSeconds: number) {
     const start = yield* seconds
-    const ownerNow = Effect.map(read('consumer.lock/owner'), text => text.trim())
+    // A lease this consumer handed over is still nobody's.
+    const ownerNow = Effect.map(read('consumer.lock/owner'), text => (ConsumerRules.isHanded(text) ? '' : text.trim()))
     let owner = yield* ownerNow
     while ((owner === '' || owner.split(' ')[0] === input.pid) && (yield* seconds) - start < watchSeconds) {
       yield* Effect.sleep(Duration.millis(Math.min(input.pollMillis, 1000)))

@@ -258,6 +258,7 @@ flags, or from an explicit variable. A missing file or key is an error that name
 | `LANDQ_LANDER`                 | one fixed lander (overrides the list; tests use a fake)                                        |
 | `LANDQ_NO_START`               | `1`: `enqueue` does not start a consumer (tests)                                               |
 | `LANDQ_STACK_LINES`            | most lines of the other lane's batch a lane may gate on top of (2); `0` gates on main always   |
+| `LANDQ_SELF_UPDATE_GATES`      | most gates that may still run when the queue updates itself (2); `0` waits for idle lanes      |
 | `LANDQ_STATE`                  | overrides `state`, default `$LANDQ_DIR/state`                                                  |
 | `LANDQ_REPO`                   | overrides `repo`, the bare repo the consumer fetches and pushes from                           |
 | `LANDQ_ORIGIN_URL`             | overrides `origin`, used once to create that repo                                              |

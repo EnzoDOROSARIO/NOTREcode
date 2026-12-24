@@ -82,6 +82,8 @@ export const fixture = Effect.gen(function* () {
         readonly localNames: string
       }
       readonly spareFailed?: (why: string) => Effect.Effect<void>
+      /** Runs where the lane copies its gate's records to the fleet: after its push, before the row that records it. */
+      readonly records?: Effect.Effect<void>
       /** Its number and what it shares with the other lane; alone on lane 1 without it. */
       readonly beside?: { readonly lane: number; readonly nextPush: NextPush; readonly stack?: { readonly candidates: LaneCandidates; readonly lines: number } }
     } = {},
@@ -106,7 +108,7 @@ export const fixture = Effect.gen(function* () {
         stack,
         verdicts: makeLandingVerdicts({ ledger, guard: Option.none(), main: '', spare: options.spareFailed !== undefined }),
         lane,
-        host: { name: 'host-a', config: '/l/lander.conf', command: 'gate', ssh: 'host-a', local: true },
+        host: { name: 'host-a', config: '/l/lander.conf', command: 'gate', ssh: 'host-a', local: options.records === undefined },
         limits,
         gates: detached,
         // The deadline and the kill of the lander's lock holder are recorded as taken, never run: no real gate can be ended here.
@@ -124,7 +126,7 @@ export const fixture = Effect.gen(function* () {
             Effect.orElseSucceed(() => ''),
           ),
         remote: clone => clone,
-        appendRemote: () => Effect.void,
+        appendRemote: () => options.records ?? Effect.void,
         logFile: path.join(root, 'land-queue.log'),
         spareFailed: Option.fromNullishOr(options.spareFailed),
         deleteLanded: Option.fromNullishOr(options.deleteLanded),
