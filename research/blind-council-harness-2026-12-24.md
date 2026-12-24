@@ -42,7 +42,7 @@ The work items are in [the open work list](../plans/work/open-work-2026-12-07.md
   bottleneck. Seat D started from a Rust plan and withdrew it: the Claude processes, language servers and compilers hold
   most of the memory, and the model takes most of the time. Its honest range is 1.2-2.5x per item (opinion).
 - **Batching the database insert of each streamed piece.** At most 1.16x CPU (calculated from
-  `plugins/events-bus/bench/README.md`), and it changes what survives a crash.
+  `packages/events-bus/bench/README.md`), and it changes what survives a crash.
 - **Host panel polls only while visible; each event encoded once for all watchers.** Both already work that way.
 - **Batching live text on the page.** Already adopted as HP6 ([plans/15](../plans/15-inspiration.md)), not built. Not a
   new idea.
