@@ -64,6 +64,14 @@ const migrations: ReadonlyArray<Migration> = [
       Effect.asVoid(sql`CREATE INDEX agent_mail_thread_pair ON agent_mail (from_thread, to_address, created_at)`),
     ),
   },
+  {
+    // Each answer counts the earlier answers to the same mail; without this it read every mail, bodies included.
+    // migration-guard-allow: reading the 14,159 mails of a busy installation takes 18 to 25 ms warm and 123 ms from a cold disk (2026-12-24), once
+    id: '006-agent-mail-replies',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(sql`CREATE INDEX agent_mail_replies ON agent_mail (reply_to) WHERE reply_to IS NOT NULL`),
+    ),
+  },
 ]
 
 const Row = Schema.Struct({

@@ -1,7 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { temporaryDatabase } from '@notrecode/kernel-test/database'
-import { Effect } from 'effect'
+import { Effect, Tracer } from 'effect'
+import { SqlClient } from 'effect/sql'
 import { makeStore, type NewMail } from '../src/store.ts'
 
 /**
@@ -51,6 +52,38 @@ describe('the agent mail store', () => {
         ['posted', 'delivered'],
       ])
       assert.deepStrictEqual(yield* store.waitingIn([]), [])
+    }).pipe(Effect.provide(temporaryDatabase('agent-mail.db')), Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('counts the answers to a mail without reading the other mails', () =>
+    Effect.gen(function* () {
+      const store = yield* makeStore
+      const sql = yield* SqlClient.SqlClient
+      yield* Effect.forEach(['first', 'second'], id => store.insert(mail(id, id, 1_000)), { discard: true })
+      yield* store.insert({ ...mail('refused', 'refused', 1_000), state: 'refused' })
+      yield* store.insert({ ...mail('elsewhere', 'elsewhere', 1_000), replyTo: 'm-other' })
+
+      const statements: Array<string> = []
+      const recording = Tracer.make({
+        span: options => {
+          const span = new Tracer.NativeSpan(options)
+          const attribute = span.attribute.bind(span)
+          span.attribute = (key, value) => {
+            if (key === 'db.query.text' && typeof value === 'string') statements.push(value)
+            attribute(key, value)
+          }
+          return span
+        },
+      })
+      assert.strictEqual(yield* store.answersTo('m-asked').pipe(Effect.provideService(Tracer.Tracer, recording)), 2)
+
+      // 2026-12-24: 14,159 mails were read to count the answers to one, 123 ms from a cold disk.
+      assert.strictEqual(statements.length, 1)
+      const plan = yield* sql.unsafe<{ readonly detail: string }>(`EXPLAIN QUERY PLAN ${statements[0]}`, ['m-asked'])
+      assert.deepStrictEqual(
+        plan.map(step => step.detail),
+        ['SEARCH agent_mail USING INDEX agent_mail_replies (reply_to=?)'],
+      )
     }).pipe(Effect.provide(temporaryDatabase('agent-mail.db')), Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
