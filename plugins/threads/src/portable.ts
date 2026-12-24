@@ -1361,6 +1361,8 @@ export const makePortableThreadsPlugin = (
                 limit: limit + 1,
                 correlationId: input.correlationId,
                 extension: input.extension,
+                comment: input.comment,
+                author: input.author,
                 within: input.within,
               })
 

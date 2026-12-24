@@ -439,6 +439,9 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
       ? sql.literal('')
       : sql`AND ${plainKind.test(kind) ? sql.literal(`parts LIKE '%"${kind}"%'`) : sql`parts LIKE ${`%${JSON.stringify(kind)}%`}`} AND EXISTS (SELECT 1 FROM json_each(parts) part
           WHERE json_extract(part.value, '$._tag') = 'Extension' AND json_extract(part.value, '$.kind') = ${kind})`
+  /** The messages that hold `<!--name`; the contract keeps the name to letters, digits and dashes, so it holds no wildcard. */
+  const commentKey = (name: string | undefined) => (name === undefined ? sql.literal('') : sql`AND parts LIKE ${`%<!--${name}%`}`)
+  const authorKey = (kind: string | undefined) => (kind === undefined ? sql.literal('') : sql`AND json_extract(author, '$.kind') = ${kind}`)
   /** The extra `AND` that keeps a page among the thread's newest `within` messages; a shorter thread is read whole. */
   const withinKey = (input: { readonly thread: string; readonly within?: number | undefined }) =>
     input.within === undefined
@@ -1117,12 +1120,14 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
       /** Set only by a page that asks for one idempotency key (`messages.list`); every other read takes the thread. */
       readonly correlationId?: string | undefined
       readonly extension?: string | undefined
+      readonly comment?: string | undefined
+      readonly author?: string | undefined
       readonly within?: number | undefined
     }) =>
       messages(
         input.order === 'asc'
-          ? sql`SELECT ${messageFields} FROM messages WHERE thread_id = ${input.thread} AND ${seqKey(input.correlationId)} > ${input.cursor ?? 0} ${correlationKey(input.correlationId)} ${extensionKey(input.extension)} ${withinKey(input)} ORDER BY ${seqKey(input.correlationId)} ASC LIMIT ${input.limit}`
-          : sql`SELECT ${messageFields} FROM messages WHERE thread_id = ${input.thread} AND ${seqKey(input.correlationId)} < ${input.cursor ?? Number.MAX_SAFE_INTEGER} ${correlationKey(input.correlationId)} ${extensionKey(input.extension)} ${withinKey(input)} ORDER BY ${seqKey(input.correlationId)} DESC LIMIT ${input.limit}`,
+          ? sql`SELECT ${messageFields} FROM messages WHERE thread_id = ${input.thread} AND ${seqKey(input.correlationId)} > ${input.cursor ?? 0} ${correlationKey(input.correlationId)} ${extensionKey(input.extension)} ${commentKey(input.comment)} ${authorKey(input.author)} ${withinKey(input)} ORDER BY ${seqKey(input.correlationId)} ASC LIMIT ${input.limit}`
+          : sql`SELECT ${messageFields} FROM messages WHERE thread_id = ${input.thread} AND ${seqKey(input.correlationId)} < ${input.cursor ?? Number.MAX_SAFE_INTEGER} ${correlationKey(input.correlationId)} ${extensionKey(input.extension)} ${commentKey(input.comment)} ${authorKey(input.author)} ${withinKey(input)} ORDER BY ${seqKey(input.correlationId)} DESC LIMIT ${input.limit}`,
       ),
 
     /**

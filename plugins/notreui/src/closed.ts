@@ -11,13 +11,13 @@ import { parseProgram } from './lang/parse.ts'
  * closed once the person wrote a message after the last message that carries it. A message the person sent by pressing
  * a card carries a `notreui.reply` part and closes nothing, so a card's reply leaves the cards around it open.
  *
- * Decided from the thread's messages, so it holds across reloads and pages with nothing stored: the history is read
- * once per subscription (`messages.list`, the text view, which keeps a message's text whole), then followed with
- * `messages.watch` from where it ended. Every card of a thread view shares that one subscription (the page's client
+ * Decided from the thread's messages, so it holds across reloads and pages with nothing stored: each subscription reads
+ * the messages that carry a card and the last one the person wrote (`messages.list`), then follows `messages.watch`. Every card of a thread view shares that one subscription (the page's client
  * shares identical subscriptions), and each card only looks for its own key in the list.
  */
 
 const pageSize = 500
+const writtenPageSize = 5
 const commentOpener = /<!--notreui/iu
 
 /** The programs of the closed `<!--notreui` comments the text draws, lists' items included. */
@@ -67,43 +67,53 @@ class Fold {
     [...this.cards].flatMap(([key, seq]) => (seq > this.prompt ? [{ key, program: this.programs.get(key) ?? '' }] : []))
 }
 
-/** Every message of a `messages.list` read of the thread, oldest first, page by page. */
-const readAll = Effect.fn('notreui history read')(function* (
-  kernel: KernelShape,
-  threadId: string,
-  filter: { readonly extension?: string },
-  visit: (message: Message) => Effect.Effect<void>,
-) {
+/** The seq of the last message the person wrote (card replies left out), 0 when there is none. */
+const lastWritten = Effect.fn('notreui last written')(function* (kernel: KernelShape, threadId: string) {
   let cursor: number | null = null
   do {
-    const page: typeof messagesList.output.Type = yield* kernel
-      .invoke(messagesList, { thread: threadId, view: 'text' as const, limit: pageSize, ...filter, ...(cursor === null ? {} : { cursor }) })
-      .pipe(Effect.mapError(notReadable(threadId)))
-    yield* Effect.forEach(page.messages, visit, { discard: true })
+    const page: typeof messagesList.output.Type = yield* kernel.invoke(messagesList, {
+      thread: threadId,
+      author: 'human',
+      order: 'desc',
+      limit: writtenPageSize,
+      ...(cursor === null ? {} : { cursor }),
+    })
+    const written = page.messages.find(message => !isReply(message))
+    if (written !== undefined) return written.seq
     cursor = page.next
   } while (cursor !== null)
+
+  return 0
 })
 
-/** The thread's history folded: every card, and the messages the person wrote (card replies left out). */
-const foldHistory = Effect.fn('notreui history fold')(function* (kernel: KernelShape, threadId: string) {
-  const fold = new Fold()
-  const written: Array<number> = []
-  let last = 0
-  yield* readAll(kernel, threadId, {}, message =>
-    Effect.suspend(() => {
-      last = Math.max(last, message.seq)
-      if (message.author.kind === 'human') written.push(message.seq)
-      return fold.cardsOf(message)
-    }),
-  )
-  // The text view leaves extension parts out, so the card replies are read apart, after the history: a reply posted
-  // in between is in this read, never only in the history.
-  const replies = new Set<number>()
-  yield* readAll(kernel, threadId, { extension: replyPartKind }, message => Effect.sync(() => replies.add(message.seq)))
-  for (const seq of written) if (!replies.has(seq)) fold.wrote(seq)
+/**
+ * The thread's history folded, without reading the thread whole: only the messages that hold a card leave the store, and
+ * a thread with no card reads nothing more. `last` is read first, so a message posted during the fold is followed too.
+ */
+const foldHistory = Effect.fn('notreui history fold')(
+  function* (kernel: KernelShape, threadId: string) {
+    const fold = new Fold()
+    const newest = yield* kernel.invoke(messagesList, { thread: threadId, order: 'desc', limit: 1 })
+    let carriers = 0
+    let cursor: number | null = null
+    do {
+      const page: typeof messagesList.output.Type = yield* kernel.invoke(messagesList, {
+        thread: threadId,
+        comment: 'notreui',
+        view: 'text',
+        limit: pageSize,
+        ...(cursor === null ? {} : { cursor }),
+      })
+      yield* Effect.forEach(page.messages, fold.cardsOf, { discard: true })
+      carriers += page.messages.length
+      cursor = page.next
+    } while (cursor !== null)
+    if (carriers > 0) fold.wrote(yield* lastWritten(kernel, threadId))
 
-  return { fold, last }
-})
+    return { fold, last: newest.messages[0]?.seq ?? 0 }
+  },
+  (effect, _, threadId) => Effect.mapError(effect, notReadable(threadId)),
+)
 
 /** The thread's cards the person's next own message would close, with their programs. */
 export const openCards = Effect.fn('notreui open cards')(function* (threadId: string) {

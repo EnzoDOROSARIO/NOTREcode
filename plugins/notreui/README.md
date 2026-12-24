@@ -74,7 +74,8 @@ scroll inside their own box at phone width.
   it turns read-only and shows a muted "Closed" where the answer strip would be; Expand, Pin and Copy program still
   work, and an answered card keeps its strip. A card's reply carries a `notreui.reply` part, so it closes neither its
   card nor the others. Decided from the thread's messages, nothing stored: one `notreui.closed.watch` per thread view
-  (every card on the page shares it) reads the history once, then follows `messages.watch`.
+  (every card on the page shares it) reads the messages that carry a card and the last one the person wrote, then
+  follows `messages.watch`.
 - **Unsent**: what the person changed on a card and never sent is not lost when their own message closes it. That
   message carries one line per such card for the agent alone (`audience: 'agent'`, not drawn in their bubble),
   `[NOTREui card "Title", changed but not sent: n = 3]` (only values that

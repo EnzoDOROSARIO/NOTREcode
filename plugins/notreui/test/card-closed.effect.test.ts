@@ -12,10 +12,11 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { temporaryDatabase } from '@notrecode/kernel-test/database'
 import { agent, human } from '@notrecode/kernel-test/invocation'
 import { threadsPlugin } from '@notrecode/threads'
-import { messagesSend, messagesWatch, threadsCreate } from '@notrecode/threads/contracts'
+import { messagesList, messagesSend, messagesWatch, threadsCreate } from '@notrecode/threads/contracts'
 import { IslandParams } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { Effect, Layer, Option, Schema, Stream } from 'effect'
+import { notreuiClosedWatch, replyPartKind } from '../src/contracts.ts'
 import { notreuiPlugin } from '../src/plugin.ts'
 import card from '../src/ui/card.ts'
 
@@ -154,5 +155,58 @@ describe('a closed notreui card', () => {
       const again = yield* mount(kernel, { threadId: thread.id, text: region })
       yield* settled(again, 'the reloaded region card to close', () => closedOf(again) === 'true')
     }).pipe(Effect.scoped, Effect.provide(temporaryDatabase('notreui-closed.db')), Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('is found without reading the messages that carry no card', () =>
+    Effect.gen(function* () {
+      const read: Array<number> = []
+      const counting = definePlugin({
+        id: 'counting',
+        version: '0.0.0',
+        setup: Effect.succeed([
+          contribute(messagesList).around({
+            name: 'count',
+            wrap: next => input => Effect.tap(next(input), page => Effect.sync(() => read.push(page.messages.length))),
+          }),
+        ]),
+      })
+      const kernel = yield* makeKernelWithBus([threadsPlugin, notreuiPlugin(), agentStandIn, counting])
+      const thread = yield* kernel.invoke(threadsCreate, { title: 'long' }).pipe(withInvocation(alice))
+      const say = (who: typeof alice, text: string) =>
+        kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text }] }).pipe(withInvocation(who))
+      const closedNow = kernel.stream(notreuiClosedWatch, { threadId: thread.id }).pipe(
+        Stream.runHead,
+        Effect.map(event => Option.getOrThrow(event).closed.length),
+        Effect.provideService(CurrentInvocation, alice),
+      )
+      yield* Effect.forEach(Array.from({ length: 40 }), () => say(bot, 'working'), { discard: true })
+      read.length = 0
+      assert.strictEqual(yield* closedNow, 0)
+      assert.isAtMost(
+        read.reduce((sum, count) => sum + count, 0),
+        1,
+        'a thread with no card reads its newest message only',
+      )
+
+      yield* say(bot, `Pick.\n\n<!--NOTREUI\n${plan}\n-->`)
+      assert.strictEqual(yield* closedNow, 0, 'nobody wrote after the card')
+      yield* say(alice, 'Something else.')
+      // More replies than one page of the person's messages: the message they wrote is still found behind them.
+      yield* Effect.forEach(
+        Array.from({ length: 7 }),
+        () =>
+          kernel
+            .invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Extension', kind: replyPartKind, data: { cardKey: 'other' } }] })
+            .pipe(withInvocation(alice)),
+        { discard: true },
+      )
+      read.length = 0
+      assert.strictEqual(yield* closedNow, 1, 'the card before what the person wrote is closed')
+      assert.isAtMost(
+        read.reduce((sum, count) => sum + count, 0),
+        10,
+        'the newest message, the card and the messages the person sent',
+      )
+    }).pipe(Effect.scoped, Effect.provide(temporaryDatabase('notreui-closed-reads.db')), Effect.provide(NodeServices.layer)),
   )
 })
