@@ -121,6 +121,8 @@ it.live('with a web shell loaded, the same loop declares its timeline islands', 
         // The turn's summary line and each tool call's timing (`turnSummary.footer` / `.toolTiming`).
         'turn-summary.footer',
         'turn-summary.tool-meta',
+        // How the Working card names a compaction while it runs.
+        'agent-loop.view.context.compact',
         'agent-loop.context-updated',
         // What the thread waits on, under its Working line (the turn's live view).
         'agent-loop.turn-work',
