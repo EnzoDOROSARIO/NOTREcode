@@ -6,9 +6,10 @@ import { DragPreview, DropEdge } from '@notrecode/web-plugin/drag-preview'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { PageDialog } from '@notrecode/web-plugin/dialog'
 import { describeError } from '@notrecode/web-plugin/errors'
+import { heldAnswer } from '@notrecode/web-plugin/followed-reads'
 import { toasts } from '@notrecode/web-plugin/toast'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
-import { Clock, Effect, Match, Schema } from 'effect'
+import { Clock, Effect, Match, Option, Schema } from 'effect'
 import { accountsAdopt, accountsDisable, accountsEnable, accountsList, accountsQuota, accountsRemove, accountsStatus, AccountView } from '../contracts.ts'
 import {
   AccountModelSettings,
@@ -47,10 +48,18 @@ const OpenMenu = Schema.Struct({ target: Schema.String, x: Schema.Number, y: Sch
 
 export const PanelModel = Schema.Struct({
   accounts: Schema.Array(AccountView),
-  recovery: Schema.Array(RecoveryEntry),
+  /** What routing skips, read while Quota recovery is open: null until it answered. */
+  recovery: Schema.NullOr(Schema.Array(RecoveryEntry)),
+  /** Why the last read of Quota recovery failed, or empty. */
+  recoveryError: Schema.String,
   /** When the accounts were read: the clock their windows' resets count down from. */
   now: Schema.Number,
+  /** The server answered this panel. Accounts drawn before it are the last ones the page read (`heldAnswer`). */
   loaded: Schema.Boolean,
+  /** The list's read: `again` when an account changed while it ran, so it runs once more after its answer. */
+  listing: Schema.Literals(['idle', 'reading', 'again']),
+  /** The first read has taken so long that the panel says it waits for the server. */
+  slow: Schema.Boolean,
   /** `account:<id>`, or empty before the first read. */
   selected: Schema.String,
   /** A narrow pane draws the list or the detail; this says which. */
@@ -91,7 +100,17 @@ const GuardAction = Schema.Literals(['status', 'trust', 'revoke'])
 type GuardAction = typeof GuardAction.Type
 
 export const PanelMessage = UiSchema.TaggedEnum({
-  Loaded: { accounts: Schema.Array(AccountView), recovery: Schema.Array(RecoveryEntry), now: Schema.Number, focus: Schema.String },
+  Loaded: { accounts: Schema.Array(AccountView), now: Schema.Number, focus: Schema.String },
+  /** The accounts another view of this page read last, or none: drawn until this panel's own read answers. */
+  Held: { accounts: Schema.Array(AccountView), now: Schema.Number, focus: Schema.String },
+  /** The list could not be read; what is drawn stays. */
+  ListFailed: { message: Schema.String },
+  /** The first read is still running after ten seconds. */
+  StillWaiting: {},
+  /** Try again, after a list that could not be read. */
+  PressedRetry: {},
+  LoadedRecovery: { recovery: Schema.Array(RecoveryEntry) },
+  RecoveryFailed: { message: Schema.String },
   LoadedSettings: { settings: AccountModelSettings },
   LoadedRules: { rules: Schema.Array(AccountRule) },
   LoadedGuardHook: { answer: GuardHookAnswer },
@@ -150,7 +169,7 @@ export const PanelDef = Html.component({ name: 'AiAccountsPanel', model: PanelMo
 
 const failed = (error: unknown) => Effect.succeed(PanelMessage.Failed({ message: describeError(error) }))
 
-/** The accounts and what routing skips; `focus` is the account the panel was opened on. */
+/** The accounts; `focus` is the account the panel was opened on. */
 export class LoadAccounts extends Command.Service<LoadAccounts>()('ai-accounts-panel/LoadAccounts', {
   args: {},
   success: PanelMessage,
@@ -162,13 +181,39 @@ export class LoadAccounts extends Command.Service<LoadAccounts>()('ai-accounts-p
       const focus = (yield* IslandParams).account ?? ''
 
       return () =>
-        Effect.all({
-          accounts: client.invoke(accountsList, {}),
-          recovery: client.invoke(accountsRecovery, {}).pipe(Effect.orElseSucceed(() => [])),
-          now: Clock.currentTimeMillis,
-        }).pipe(
+        Effect.all({ accounts: client.invoke(accountsList, {}), now: Clock.currentTimeMillis }).pipe(
           Effect.map(read => PanelMessage.Loaded({ ...read, focus })),
-          Effect.catch(failed),
+          Effect.catch(error => Effect.succeed(PanelMessage.ListFailed({ message: describeError(error) }))),
+        )
+    }),
+  )
+}
+
+/** The accounts the page already holds: the status bar reads the same list, so a busy server leaves no empty panel. */
+export class DrawHeld extends Command.Service<DrawHeld>()('ai-accounts-panel/DrawHeld', { args: {}, success: PanelMessage }) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      const focus = (yield* IslandParams).account ?? ''
+
+      return () =>
+        Effect.map(Clock.currentTimeMillis, now =>
+          PanelMessage.Held({ accounts: Option.getOrElse(heldAnswer(client, accountsList, {}), () => []), now, focus }),
+        )
+    }),
+  )
+}
+
+/** What routing skips and why, read only while Quota recovery is open: the list never waits for it. */
+export class LoadRecovery extends Command.Service<LoadRecovery>()('ai-accounts-panel/LoadRecovery', { args: {}, success: PanelMessage, mode: 'switch' }) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return () =>
+        client.invoke(accountsRecovery, {}).pipe(
+          Effect.map(recovery => PanelMessage.LoadedRecovery({ recovery })),
+          Effect.catch(error => Effect.succeed(PanelMessage.RecoveryFailed({ message: describeError(error) }))),
         )
     }),
   )
@@ -361,4 +406,13 @@ export class RemoveAccount extends Command.Service<RemoveAccount>()('ai-accounts
   )
 }
 
-export const panelLayers = [LoadAccounts.layer, LoadSettings.layer, LoadRules.layer, ChangeSettings.layer, WriteAccount.layer, GuardHook.layer] as const
+export const panelLayers = [
+  LoadAccounts.layer,
+  DrawHeld.layer,
+  LoadRecovery.layer,
+  LoadSettings.layer,
+  LoadRules.layer,
+  ChangeSettings.layer,
+  WriteAccount.layer,
+  GuardHook.layer,
+] as const

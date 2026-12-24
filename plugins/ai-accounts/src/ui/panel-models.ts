@@ -184,7 +184,7 @@ const modelLine = PanelDef.fragment((h, model: PanelModel, settings: AccountMode
     ),
 )
 
-const recoveryView = (h: H, model: PanelModel, entries: ReadonlyArray<RecoveryEntry>) =>
+const recoveryView = (h: H, model: PanelModel, entries: ReadonlyArray<RecoveryEntry> | null) =>
   h.div.attr('data-recovery', '').children(
     h.button
       .attr('type', 'button')
@@ -195,8 +195,14 @@ const recoveryView = (h: H, model: PanelModel, entries: ReadonlyArray<RecoveryEn
       .children(`${model.recoveryOpen ? '▾' : '▸'} Quota recovery`),
     model.recoveryOpen &&
       h.div.class(styles.recovery).children(
-        entries.length === 0 && h.p.class(panelStyles.note).children('Routing uses this account now: nothing to recover.'),
-        ...entries.map(entry =>
+        model.recoveryError !== '' &&
+          h.p
+            .class(panelStyles.note)
+            .attr('data-recovery-error', '')
+            .children(`Quota recovery could not be read: ${model.recoveryError}. Close and open this section to try again.`),
+        entries === null && model.recoveryError === '' && h.p.class(panelStyles.note).children('Reading what routing skips…'),
+        entries?.length === 0 && model.recoveryError === '' && h.p.class(panelStyles.note).children('Routing uses this account now: nothing to recover.'),
+        ...(entries ?? []).map(entry =>
           h.div
             .key(entry.account)
             .class(panelStyles.row)
@@ -334,10 +340,6 @@ export const modelsTab = PanelDef.fragment((h, model: PanelModel, account: strin
           .children('Model defaults ›'),
         h.span.class(panelStyles.note).children('Changes save automatically'),
       ),
-      recoveryView(
-        h,
-        model,
-        model.recovery.filter(entry => entry.account === account),
-      ),
+      recoveryView(h, model, model.recovery?.filter(entry => entry.account === account) ?? null),
     )
 })

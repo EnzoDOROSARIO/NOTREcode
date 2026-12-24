@@ -10,7 +10,18 @@ import { type AccountView, noLocalProfile } from '../src/contracts.ts'
 import type { AccountModelRow, AccountModelSettings, GuardHookAnswer } from '../src/panel-contracts.ts'
 import { AddAccountEvents } from '../src/ui/add-account.ts'
 import { AddAccountChild, AiAccountsPanelNoDeps } from '../src/ui/panel.ts'
-import { accountsUrl, ChangeSettings, GuardHook, LoadAccounts, LoadRules, LoadSettings, PanelMessage, WriteAccount } from '../src/ui/panel-state.ts'
+import {
+  accountsUrl,
+  ChangeSettings,
+  DrawHeld,
+  GuardHook,
+  LoadAccounts,
+  LoadRecovery,
+  LoadRules,
+  LoadSettings,
+  PanelMessage,
+  WriteAccount,
+} from '../src/ui/panel-state.ts'
 
 /**
  * DSH's AI accounts panel on Effect UI (owner round 7, r7-img3): the list of accounts (only real ones), the
@@ -79,13 +90,14 @@ const settingsOf = (account: string, over: Partial<AccountModelSettings> = {}): 
 const loaded = (focus = '') =>
   PanelMessage.Loaded({
     accounts: [work, home],
-    recovery: [],
     now: readAt,
     focus,
   })
 
+const held = (accounts: ReadonlyArray<AccountView>, focus = '') => PanelMessage.Held({ accounts, now: readAt, focus })
+
 /** A panel opened on a URL that names none of its state. */
-const fresh = () => Effect.map(HtmlScene.make(AiAccountsPanelNoDeps, {}), s => s.resolve(accountsUrl.reading, accountsUrl.defaults))
+const fresh = () => Effect.map(HtmlScene.make(AiAccountsPanelNoDeps, {}), s => s.resolve(accountsUrl.reading, accountsUrl.defaults).resolve(DrawHeld, held([])))
 
 /** A panel with its first read answered and the first account opened from its row, its models loaded. */
 const opened = () =>
@@ -105,7 +117,7 @@ describe('AI accounts panel', () => {
       assert.include(s.subscriptions, 'changes')
       s.subscription('changes', PanelMessage.StoreChanged())
         .expectHas(LoadAccounts.make())
-        .resolve(LoadAccounts, PanelMessage.Loaded({ accounts: [work], recovery: [], now: readAt, focus: '' }))
+        .resolve(LoadAccounts, PanelMessage.Loaded({ accounts: [work], now: readAt, focus: '' }))
         .expect(Locator.attr('data-accounts-count', ''))
         .toHaveText('1')
         .resolve(LoadSettings, PanelMessage.LoadedSettings({ settings: settingsOf('work') }))
@@ -152,7 +164,7 @@ describe('AI accounts panel', () => {
         auth: { account: 'out', state: 'unauthenticated', method: null, detail: 'Not logged in', checkedAt: readAt },
       }
       const s = yield* fresh()
-      s.resolve(LoadAccounts, PanelMessage.Loaded({ accounts: [out], recovery: [], now: readAt, focus: '' }))
+      s.resolve(LoadAccounts, PanelMessage.Loaded({ accounts: [out], now: readAt, focus: '' }))
         .expect(Locator.inside(Locator.attr('data-account-row', 'out'), Locator.attr('data-part', 'account-state')))
         .toHaveText('Sign-in expired')
         .expect(Locator.inside(Locator.attr('data-account-row', 'out'), Locator.attr('data-part', 'account-state')))
@@ -168,7 +180,7 @@ describe('AI accounts panel', () => {
       const off = view('off', { displayName: 'Codex off', enabled: false })
       const stateOf = (id: string) => Locator.inside(Locator.attr('data-account-row', id), Locator.attr('data-part', 'account-state'))
       const s = yield* fresh()
-      s.resolve(LoadAccounts, PanelMessage.Loaded({ accounts: [work, off], recovery: [], now: readAt, focus: '' }))
+      s.resolve(LoadAccounts, PanelMessage.Loaded({ accounts: [work, off], now: readAt, focus: '' }))
         .expect(stateOf('off'))
         .toHaveAttribute('aria-label', 'Off')
         .expect(stateOf('off'))
@@ -402,7 +414,7 @@ describe('AI accounts panel', () => {
         auth: { account: 'vibe-dsh', state: 'unknown', method: noLocalProfile, detail: 'No Vibe profile for this account on this machine.', checkedAt: 1 },
       }
       const s = yield* fresh()
-      s.resolve(LoadAccounts, PanelMessage.Loaded({ accounts: [absent], recovery: [], now: readAt, focus: '' }))
+      s.resolve(LoadAccounts, PanelMessage.Loaded({ accounts: [absent], now: readAt, focus: '' }))
         .click(Locator.attr('data-account-open', 'vibe-dsh'))
         .resolve(LoadSettings, PanelMessage.LoadedSettings({ settings: settingsOf('vibe-dsh') }))
         .expect(Locator.inside(Locator.attr('data-detail-head', 'vibe-dsh'), Locator.attr('data-status', 'No local profile')))
@@ -412,7 +424,7 @@ describe('AI accounts panel', () => {
         .expect(Locator.attr('data-adopt-login', 'vibe-dsh'))
         .toBeDisabled()
         .resolve(WriteAccount, PanelMessage.Changed({ notice: 'Adopted this machine’s login as vibe.' }))
-        .resolve(LoadAccounts, PanelMessage.Loaded({ accounts: [absent], recovery: [], now: readAt, focus: '' }))
+        .resolve(LoadAccounts, PanelMessage.Loaded({ accounts: [absent], now: readAt, focus: '' }))
         .resolve(LoadSettings, PanelMessage.LoadedSettings({ settings: settingsOf('vibe-dsh') }))
         .expect(Locator.attr('data-panel-notice', ''))
         .toHaveText(/Adopted this machine’s login/)
@@ -434,7 +446,7 @@ describe('AI accounts panel', () => {
         },
       }
       const s = yield* fresh()
-      s.resolve(LoadAccounts, PanelMessage.Loaded({ accounts: [before], recovery: [], now: readAt, focus: '' }))
+      s.resolve(LoadAccounts, PanelMessage.Loaded({ accounts: [before], now: readAt, focus: '' }))
         .click(Locator.attr('data-account-open', 'vibe-1'))
         .resolve(LoadSettings, PanelMessage.LoadedSettings({ settings: settingsOf('vibe-1') }))
         .expect(Locator.attr('data-detail-head', 'vibe-1'))
@@ -455,7 +467,7 @@ describe('AI accounts panel', () => {
         .resolve(WriteAccount, PanelMessage.Changed({ notice: '' }))
         .expect(Locator.attr('data-panel-notice', ''))
         .toHaveText('')
-        .resolve(LoadAccounts, PanelMessage.Loaded({ accounts: [after], recovery: [], now: readAt, focus: '' }))
+        .resolve(LoadAccounts, PanelMessage.Loaded({ accounts: [after], now: readAt, focus: '' }))
         .resolve(LoadSettings, PanelMessage.LoadedSettings({ settings: settingsOf('vibe-1') }))
         // A check that could not confirm the sign-in is Unconfirmed, with its reason on hover, never Not checked.
         .expect(Locator.inside(Locator.attr('data-detail-head', 'vibe-1'), Locator.attr('data-status', 'Unconfirmed')))
@@ -488,7 +500,7 @@ describe('AI accounts panel', () => {
         },
       }
       const s = yield* fresh()
-      s.resolve(LoadAccounts, PanelMessage.Loaded({ accounts: [claude, work], recovery: [], now: readAt, focus: '' }))
+      s.resolve(LoadAccounts, PanelMessage.Loaded({ accounts: [claude, work], now: readAt, focus: '' }))
         .expect(Locator.attr('data-account-row', 'max'))
         .toHaveText(/Max · chatgpt/)
         // The provider's head names the columns; each cell is what is left and its countdown, never wrapping.
@@ -535,7 +547,7 @@ describe('AI accounts panel', () => {
       })
       const cell = Locator.inside(Locator.attr('data-account-row', 'copilot-1'), Locator.attr('data-account-window', 'premium_interactions'))
       const s = yield* fresh()
-      s.resolve(LoadAccounts, PanelMessage.Loaded({ accounts: [copilot(resetsAt)], recovery: [], now: readAt, focus: '' }))
+      s.resolve(LoadAccounts, PanelMessage.Loaded({ accounts: [copilot(resetsAt)], now: readAt, focus: '' }))
         .expect(cell)
         .toHaveText(`75% · 5,234 left1,766 of 7,000 used8d 0h · ${day}`)
         .expect(Locator.inside(Locator.attr('data-account-row', 'copilot-1'), Locator.attr('data-part', 'account-state')))
@@ -545,25 +557,134 @@ describe('AI accounts panel', () => {
 
       const last = yield* fresh()
       last
-        .resolve(LoadAccounts, PanelMessage.Loaded({ accounts: [copilot(readAt + 5 * hour)], recovery: [], now: readAt, focus: '' }))
+        .resolve(LoadAccounts, PanelMessage.Loaded({ accounts: [copilot(readAt + 5 * hour)], now: readAt, focus: '' }))
         .expect(cell)
         .toHaveText(/^75% · 5,234 left1,766 of 7,000 used5h 0m · /)
     }),
   )
 
-  it.effect('scene: a failed read says why', () =>
+  it.effect('scene: a failed first read says why, not that it still loads, and Try again reads once more', () =>
     Effect.gen(function* () {
       const s = yield* fresh()
-      s.resolve(LoadAccounts, PanelMessage.Failed({ message: 'accounts.list failed: the store is locked' }))
+      s.resolve(LoadAccounts, PanelMessage.ListFailed({ message: 'accounts.list failed: the store is locked' }))
         .expect(Locator.attr('data-panel-error', ''))
         .toHaveText('accounts.list failed: the store is locked')
+        .expect(Locator.attr('data-accounts-empty', ''))
+        .toHaveText(/The accounts could not be read/)
+        .click(Locator.attr('data-accounts-retry', ''))
+        .expectExact(LoadAccounts.make())
+        .resolve(LoadAccounts, loaded())
+        .expect(Locator.attr('data-panel-error', ''))
+        .toBeAbsent()
+        .expect(Locator.attr('data-account-row', 'work'))
+        .toExist()
+    }),
+  )
+
+  // Owner 2026-12-24: "after 1min+ still nothing useful shown here", while the status bar of the same page showed the accounts.
+  it.effect('scene: the accounts the page already holds are drawn while the server has not answered, and are named as such', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(AiAccountsPanelNoDeps, {})
+      s.resolve(accountsUrl.reading, accountsUrl.defaults)
+        .expect(Locator.attr('data-accounts-count', ''))
+        .toBeAbsent()
+        .resolve(DrawHeld, held([work]))
+        .keepPending(LoadAccounts)
+        .expect(Locator.attr('data-account-row', 'work'))
+        .toExist()
+        .expect(Locator.attr('data-accounts-refreshing', ''))
+        .toHaveText('Refreshing…')
+        .resolve(LoadAccounts, loaded())
+        .expect(Locator.attr('data-account-row', 'home'))
+        .toExist()
+        .expect(Locator.attr('data-accounts-refreshing', ''))
+        .toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: an answer that came first is never drawn over by the held one', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(AiAccountsPanelNoDeps, {})
+      s.resolve(accountsUrl.reading, accountsUrl.defaults)
+        .resolve(LoadAccounts, loaded())
+        .resolve(DrawHeld, held([work]))
+        .expect(Locator.attr('data-accounts-count', ''))
+        .toHaveText('2')
+    }),
+  )
+
+  it.effect('scene: a failed read keeps the held accounts and says they are not up to date', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(AiAccountsPanelNoDeps, {})
+      s.resolve(accountsUrl.reading, accountsUrl.defaults)
+        .resolve(DrawHeld, held([work]))
+        .resolve(LoadAccounts, PanelMessage.ListFailed({ message: 'the store is locked' }))
+        .expect(Locator.attr('data-account-row', 'work'))
+        .toExist()
+        .expect(Locator.attr('data-accounts-refreshing', ''))
+        .toHaveText('Not up to date')
+        .click(Locator.attr('data-accounts-retry', ''))
+        .expect(Locator.attr('data-accounts-refreshing', ''))
+        .toHaveText('Refreshing…')
+        .resolve(LoadAccounts, loaded())
+        .expect(Locator.attr('data-accounts-retry', ''))
+        .toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: a first read that takes long says that it waits for the server', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(AiAccountsPanelNoDeps, {})
+      s.resolve(accountsUrl.reading, accountsUrl.defaults).resolve(DrawHeld, held([work]))
+      s.subscription('stillWaiting', PanelMessage.StillWaiting())
+      s.keepPending(LoadAccounts)
+        .expect(Locator.attr('data-accounts-refreshing', ''))
+        .toHaveText('Waiting for the server…')
+        .expect(Locator.attr('data-account-row', 'work'))
+        .toExist()
+        .resolve(LoadAccounts, loaded())
+        .expect(Locator.attr('data-accounts-refreshing', ''))
+        .toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: changes during a read never restart it: they read once more after its answer', () =>
+    Effect.gen(function* () {
+      const s = yield* fresh()
+      s.subscription('changes', PanelMessage.StoreChanged())
+      s.subscription('changes', PanelMessage.StoreChanged())
+      // One read only: the first answer is drawn, and starts the one read both changes asked for.
+      s.resolve(LoadAccounts, loaded()).expect(Locator.attr('data-accounts-count', '')).toHaveText('2').expectExact(LoadAccounts.make())
+      s.resolve(LoadAccounts, PanelMessage.Loaded({ accounts: [work], now: readAt, focus: '' }))
+        .expect(Locator.attr('data-accounts-count', ''))
+        .toHaveText('1')
+        .expectNone()
+    }),
+  )
+
+  it.effect('scene: what routing skips is read only when Quota recovery opens, and a failed read is not "nothing to recover"', () =>
+    Effect.gen(function* () {
+      const s = yield* opened()
+      s.expectNone()
+        .click(Locator.attr('data-recovery-toggle', ''))
+        .expectExact(LoadRecovery.make())
+        .expect(Locator.attr('data-recovery', ''))
+        .toHaveText(/Reading what routing skips/)
+        .resolve(LoadRecovery, PanelMessage.RecoveryFailed({ message: 'the store is locked' }))
+        .expect(Locator.attr('data-recovery', ''))
+        .toHaveText(/could not be read: the store is locked/)
+        .click(Locator.attr('data-recovery-toggle', ''))
+        .click(Locator.attr('data-recovery-toggle', ''))
+        .resolve(LoadRecovery, PanelMessage.LoadedRecovery({ recovery: [] }))
+        .expect(Locator.attr('data-recovery', ''))
+        .toHaveText(/nothing to recover/)
     }),
   )
 
   it.effect('scene: no account yet: the empty list and the header both open the add-account dialog', () =>
     Effect.gen(function* () {
       const s = yield* fresh()
-      s.resolve(LoadAccounts, PanelMessage.Loaded({ accounts: [], recovery: [], now: readAt, focus: '' }))
+      s.resolve(LoadAccounts, PanelMessage.Loaded({ accounts: [], now: readAt, focus: '' }))
         .expect(Locator.attr('data-accounts-empty', ''))
         .toHaveText(/No accounts yet/)
         .expect(Locator.attr('data-add-account', 'empty'))
@@ -660,6 +781,7 @@ describe('AI accounts panel', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(AiAccountsPanelNoDeps, {})
       s.resolve(accountsUrl.reading, { q: 'work' })
+        .resolve(DrawHeld, held([]))
         .resolve(LoadAccounts, loaded())
         .expect(Locator.attr('data-account-search', ''))
         .toHaveValue('work')

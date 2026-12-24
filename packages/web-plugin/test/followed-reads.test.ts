@@ -7,8 +7,8 @@ import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { connect, type TransportClient } from '@notrecode/transport/client'
 import { layerStaticTokens, serve } from '@notrecode/transport'
-import { Effect, Fiber, PubSub, Ref, Schema, Stream } from 'effect'
-import { followRead, followReads } from '../src/followed-reads.ts'
+import { Effect, Fiber, Option, PubSub, Ref, Schema, Stream } from 'effect'
+import { followRead, followReads, heldAnswer } from '../src/followed-reads.ts'
 
 const settingGet = defineOperation({ id: 'config.get', kind: 'query', input: Schema.Struct({ key: Schema.String }), output: Schema.String })
 const settingSet = defineOperation({ id: 'config.set', kind: 'mutation', input: Schema.Struct({ key: Schema.String }), output: Schema.String })
@@ -116,6 +116,19 @@ describe('a followed read is asked once, then again only when the server says it
         assert.strictEqual(yield* readUntil(t.client, t.reads, 6), 6, 'a new kernel generation (a plugin and its defaults) drops it')
         yield* t.client.invoke(settingGet, { key: 'a' })
         assert.strictEqual(yield* Ref.get(t.reads), 6)
+      }),
+    )
+
+    // Owner 2026-12-24: a panel stayed empty for over a minute while another view of the page held the same answer.
+    it.effect('a view draws the answer another view got, a stale one included, without asking the server', () =>
+      Effect.gen(function* () {
+        const t = yield* start
+        assert.deepStrictEqual(heldAnswer(t.client, settingGet, { key: 'a' }), Option.none(), 'nothing read yet, nothing held')
+        yield* t.client.invoke(settingGet, { key: 'a' })
+        yield* t.client.invoke(settingSet, { key: 'a' })
+        assert.deepStrictEqual(heldAnswer(t.client, settingGet, { key: 'a' }), Option.some('value of a'), 'a write makes it stale, not gone')
+        assert.deepStrictEqual(heldAnswer(t.client, settingGet, { key: 'b' }), Option.none(), 'another input is another read')
+        assert.strictEqual(yield* Ref.get(t.reads), 1, 'looking at it asks nothing')
       }),
     )
 

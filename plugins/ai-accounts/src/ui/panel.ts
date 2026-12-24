@@ -18,8 +18,10 @@ import { modelsTab } from './panel-models.ts'
 import {
   accountsUrl,
   ChangeSettings,
+  DrawHeld,
   GuardHook,
   LoadAccounts,
+  LoadRecovery,
   LoadRules,
   LoadSettings,
   PanelDef,
@@ -46,9 +48,12 @@ export const AddAccountChild = pagePart('AddAccountDialog', () => import('./add-
 
 const initial: PanelModel = {
   accounts: [],
-  recovery: [],
+  recovery: null,
+  recoveryError: '',
   now: 0,
   loaded: false,
+  listing: 'reading',
+  slow: false,
   selected: '',
   showDetail: false,
   query: '',
@@ -132,15 +137,33 @@ const matches = (view: AccountView, query: string) => {
   return [account.displayName, account.id, AccountNames.product(account), account.provider ?? ''].some(text => text.toLowerCase().includes(words))
 }
 
+/**
+ * A change made elsewhere while the list is being read waits for that answer, then reads once more. Restarting the read
+ * on each change never answers when the server is slower than the changes come (the status bar's fault of 2026-12-19).
+ */
+const listingAfter = (model: PanelModel) => (model.listing === 'again' ? 'reading' : 'idle')
+const readAgain = (model: PanelModel) => (model.listing === 'again' ? [LoadAccounts.make()] : [])
+
+/** A wait this long is the server's, not the network's: the panel says so instead of "Refreshing…" for a minute. */
+const stillWaiting = Stream.tick('10 seconds').pipe(
+  Stream.drop(1),
+  Stream.take(1),
+  Stream.map(() => PanelMessage.StillWaiting()),
+)
+
 export const AiAccountsPanelNoDeps = PanelDef.make({
   init: $ =>
     $.set(initial).run(
       accountsUrl.load(values => PanelMessage.ReadUrl(values)),
+      DrawHeld.make(),
       LoadAccounts.make(),
     ),
   update: {
-    Loaded: ($, { accounts, recovery, now, focus }) => {
-      const next = $.evolve({ accounts, recovery, now, loaded: true, busy: false, checking: '' })
+    Loaded: ($, { accounts, now, focus }) => {
+      const next = $.evolve({ accounts, now, loaded: true, slow: false, busy: false, checking: '', listing: listingAfter($.model) }).run(
+        ...readAgain($.model),
+        ...($.model.recoveryOpen ? [LoadRecovery.make()] : []),
+      )
       // The list opens on no account; an open one reads its settings again, and one that left the list closes.
       const current = $.model.selected
       if (current !== '' && accounts.some(view => `account:${view.account.id}` === current))
@@ -149,6 +172,20 @@ export const AiAccountsPanelNoDeps = PanelDef.make({
       if (focused !== undefined) return next.evolve(selection(`account:${focused.account.id}`, true)).run(LoadSettings.make({ account: focused.account.id }))
       return next.evolve(selection('', false))
     },
+    // Only until the server answers: an answer is never drawn over by an older one.
+    Held: ($, { accounts, now, focus }) => {
+      if ($.model.loaded || accounts.length === 0) return $.evolve({})
+      const next = $.evolve({ accounts, now })
+      return accounts.some(view => view.account.id === focus)
+        ? next.evolve(selection(`account:${focus}`, true)).run(LoadSettings.make({ account: focus }))
+        : next
+    },
+    ListFailed: ($, { message }) =>
+      $.evolve({ busy: false, slow: false, checking: '', error: message, listing: listingAfter($.model) }).run(...readAgain($.model)),
+    StillWaiting: $ => $.evolve({ slow: !$.model.loaded && $.model.listing !== 'idle' }),
+    PressedRetry: $ => $.evolve({ error: '', listing: 'reading' }).run(LoadAccounts.make()),
+    LoadedRecovery: ($, { recovery }) => $.evolve({ recovery, recoveryError: '' }),
+    RecoveryFailed: ($, { message }) => $.evolve({ recoveryError: message }),
     LoadedSettings: ($, { settings }) => $.evolve({ settings, busy: false, error: '' }),
     LoadedRules: ($, { rules }) => $.evolve({ rules }),
     // An answer for an account no longer open is dropped: the open one asks again when its Settings shows.
@@ -157,10 +194,11 @@ export const AiAccountsPanelNoDeps = PanelDef.make({
     PressedGuardHook: ($, { account, action }) => $.evolve({ guardPending: action, error: '' }).run(GuardHook.make({ account, action })),
     PressedBudgets: $ => $.emit(IslandEvents.RunCommand({ command: 'panel.open', input: { kind: 'budgets' } })),
     Changed: ($, { notice }) => {
-      const next = $.evolve({ busy: false, notice, error: '' })
+      // The person's own write reads at once: an answer asked before it would not show it.
+      const next = $.evolve({ busy: false, notice, error: '', listing: 'reading' })
       return $.model.tab === 'usage' ? next.run(LoadAccounts.make(), LoadRules.make()) : next.run(LoadAccounts.make())
     },
-    StoreChanged: $ => $.run(LoadAccounts.make()),
+    StoreChanged: $ => ($.model.listing === 'idle' ? $.evolve({ listing: 'reading' }).run(LoadAccounts.make()) : $.evolve({ listing: 'again' })),
     Failed: ($, { message }) => $.evolve({ busy: false, checking: '', guardPending: '', error: message }),
     Selected: ($, { target }) => {
       const next = $.evolve({ ...selection(target, true), menu: null })
@@ -188,7 +226,7 @@ export const AiAccountsPanelNoDeps = PanelDef.make({
       const selected = accountOf($.model.selected)
       const change = (fields: Omit<AccountModelSettingsChange, 'account'>) =>
         closed.evolve({ busy: true }).run(ChangeSettings.make({ change: { account: selected, ...fields } }))
-      if (target === 'list') return value === 'add' ? closed.evolve({ adding: true }) : closed.run(LoadAccounts.make())
+      if (target === 'list') return value === 'add' ? closed.evolve({ adding: true }) : closed.evolve({ listing: 'reading' }).run(LoadAccounts.make())
       if (target === 'bulk') return change({ showAll: value === 'show-all' })
       if (target.startsWith('model:')) {
         const model = target.slice('model:'.length)
@@ -236,7 +274,8 @@ export const AiAccountsPanelNoDeps = PanelDef.make({
       return $.evolve({ renaming: false, busy: true }).run(WriteAccount.make({ write: { _tag: 'Rename', account, displayName: name } }))
     },
     CancelledName: $ => $.evolve({ renaming: false }),
-    ToggledRecovery: $ => $.evolve({ recoveryOpen: open => !open }),
+    ToggledRecovery: $ =>
+      $.model.recoveryOpen ? $.evolve({ recoveryOpen: false }) : $.evolve({ recoveryOpen: true, recoveryError: '' }).run(LoadRecovery.make()),
     PressedLiftHold: ($, { account }) => $.evolve({ busy: true }).run(WriteAccount.make({ write: { _tag: 'LiftHold', account } })),
     PressedCheck: ($, { account }) => $.evolve({ checking: account, notice: '', error: '' }).run(WriteAccount.make({ write: { _tag: 'Check', account } })),
     PressedAdopt: ($, { kind }) => $.evolve({ busy: true, notice: '', error: '' }).run(WriteAccount.make({ write: { _tag: 'Adopt', kind } })),
@@ -252,10 +291,11 @@ export const AiAccountsPanelNoDeps = PanelDef.make({
       const closed = $.evolve({ adding: false })
       if (added === '') return closed
       const name = $.model.accounts.find(view => view.account.id === added)?.account.displayName ?? added
-      return closed.evolve({ ...selection(`account:${added}`, true), notice: `Added ${name}.`, error: '' }).run(LoadAccounts.make())
+      return closed.evolve({ ...selection(`account:${added}`, true), notice: `Added ${name}.`, error: '', listing: 'reading' }).run(LoadAccounts.make())
     },
   },
-  subscriptions: () => [
+  subscriptions: $ => [
+    !$.model.loaded && $.model.listing !== 'idle' && !$.model.slow ? Subscription.make('stillWaiting', stillWaiting) : false,
     Subscription.make('accountsUrl', accountsUrl.changes.pipe(Stream.map(values => PanelMessage.ReadUrl(values)))),
     Subscription.make('changes', accountChanges(change => change !== 'working').pipe(Stream.map(() => PanelMessage.StoreChanged()))),
   ],
@@ -271,15 +311,31 @@ export const AiAccountsPanelNoDeps = PanelDef.make({
         .class(where === 'head' ? buttonClasses.primarySm : buttonClasses.secondarySm)
         .on('click', PanelMessage.PressedAddAccount())
         .children('Add account')
+    const known = model.loaded || model.accounts.length > 0
+    const unread = !known && model.listing === 'idle'
+    const emptyWords = () => {
+      if (model.accounts.length > 0) return 'No accounts match.'
+      if (model.loaded) return 'No accounts yet.'
+      if (unread) return 'The accounts could not be read.'
+      return model.slow ? 'Loading accounts… The server is slow to answer.' : 'Loading accounts…'
+    }
+    const freshness = () => {
+      if (model.listing === 'idle') return 'Not up to date'
+      return model.slow ? 'Waiting for the server…' : 'Refreshing…'
+    }
+    const retryButton = () =>
+      h.button
+        .attr('type', 'button')
+        .attr('data-accounts-retry', '')
+        .class(buttonClasses.secondarySm)
+        .on('click', PanelMessage.PressedRetry())
+        .children('Try again')
     const list =
       shownAccounts.length === 0
         ? h.div
             .class(styles.emptyRail)
             .attr('data-accounts-empty', '')
-            .children(
-              h.p.class(styles.note).children(model.accounts.length === 0 ? (model.loaded ? 'No accounts yet.' : 'Loading accounts…') : 'No accounts match.'),
-              model.accounts.length === 0 && model.loaded && addButton('empty'),
-            )
+            .children(h.p.class(styles.note).children(emptyWords()), unread && retryButton(), model.accounts.length === 0 && model.loaded && addButton('empty'))
         : AccountList.list(h, {
             views: shownAccounts,
             now: model.now,
@@ -348,7 +404,13 @@ export const AiAccountsPanelNoDeps = PanelDef.make({
       .children(
         // One line: the title, the search, the list's ⋯ and Add account; what a write did goes to the page's toast.
         h.header.class(styles.head).children(
-          h.h2.class(styles.title).children('AI accounts', h.span.class(styles.count).attr('data-accounts-count', '').children(String(model.accounts.length))),
+          h.h2.class(styles.title).children(
+            'AI accounts',
+            known && h.span.class(styles.count).attr('data-accounts-count', '').children(String(model.accounts.length)),
+            // The rows are the page's last known ones until the server answers.
+            known && !model.loaded && h.span.class(styles.note).attr('data-accounts-refreshing', '').children(freshness()),
+            known && !model.loaded && model.listing === 'idle' && retryButton(),
+          ),
           h.div.class(styles.headTools).children(
             h.input
               .attr('type', 'search')

@@ -1,5 +1,7 @@
+import { Codecs } from '@notrecode/kernel/codecs'
+import type { OperationDef, UnaryKind } from '@notrecode/kernel/operation'
 import { encodedOperation, type TransportClient } from '@notrecode/transport/client'
-import { Effect, type Schema, Stream } from 'effect'
+import { Effect, Option, Schema, Stream } from 'effect'
 import { Connection } from './client.ts'
 
 /** A read the page asks once and keeps until the server says it changed. */
@@ -92,3 +94,13 @@ export const followRead = (options: { readonly client: TransportClient; readonly
     page.follows.push(follow)
     return page.listen(follow)
   })
+
+/**
+ * The last answer the page got for this read, from any of its views, without asking the server. It may be stale: a view
+ * draws it at once while it reads again, and says so, never instead of reading. None when no view of the page read it,
+ * or on a client that remembers nothing (a scene, a playback).
+ */
+export const heldAnswer = <I, O, E>(client: TransportClient, operation: OperationDef<I, O, E, UnaryKind>, input: NoInfer<I>): Option.Option<O> =>
+  Option.fromUndefinedOr(client.remembered?.(operation.id, Schema.encodeSync(Codecs.json(operation.input))(input))).pipe(
+    Option.flatMap(Schema.decodeUnknownOption(Codecs.json(operation.output))),
+  )
