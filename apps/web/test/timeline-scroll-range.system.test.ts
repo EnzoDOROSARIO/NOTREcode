@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
-import type { Page } from '@playwright/test'
+import type { Page, WebSocketRoute } from '@playwright/test'
 import { Effect, Schema } from 'effect'
-import { notreCli, openSession, platform, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { DevSession, notreCli, SessionLayer, seeVisible, type Viewport } from '@notrecode/web-testing'
 
 /**
  * A long thread's scroll range while pages land (owner round 95). Dragging the thumb fast up a thread used to fight back:
@@ -319,6 +319,58 @@ const holdsMessages = (page: Page) =>
     }
   })
 
+/** The page's sockets, cut and refused while the network is `down`: the page itself still loads, its server does not answer. */
+const cutsSockets = (page: Page) =>
+  Effect.promise(async () => {
+    let down = false
+    const open = new Set<WebSocketRoute>()
+    const refused = { code: 1011, reason: 'the network is down' }
+    await page.routeWebSocket(
+      () => true,
+      ws => {
+        if (ws.protocols().includes('vite-hmr')) return void ws.connectToServer()
+        if (down) return void ws.close(refused)
+        open.add(ws)
+        const server = ws.connectToServer()
+        ws.onMessage(message => server.send(message))
+        server.onMessage(message => ws.send(message))
+      },
+    )
+    return {
+      cut: Effect.promise(async () => {
+        down = true
+        await Promise.all([...open].map(ws => ws.close(refused)))
+        open.clear()
+      }),
+      restore: Effect.sync(() => {
+        down = false
+      }),
+    }
+  })
+
+/** Scrolls half a screen into the space of the pages not loaded; answers how many of its placeholder bars are in view. */
+const lookAbove = (page: Page) =>
+  Effect.promise(() =>
+    page.evaluate(async () => {
+      const scroller = document.querySelector<HTMLElement>('[id^="thread-scroll"]')
+      const reserve = document.querySelector<HTMLElement>('[data-part="timeline-history-reserve"]')
+      if (scroller === null || reserve === null) return 0
+      scroller.scrollTop += reserve.getBoundingClientRect().bottom - scroller.getBoundingClientRect().top - scroller.clientHeight / 2
+      for (let frame = 0; frame < 3; frame += 1) await new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
+      const pane = scroller.getBoundingClientRect()
+      return [...document.querySelectorAll('[data-part="timeline-earlier-placeholder"] span')].filter(bar => {
+        const box = bar.getBoundingClientRect()
+        return box.height > 0 && box.bottom > pane.top && box.top < pane.bottom
+      }).length
+    }),
+  )
+
+/** The first loaded question, as its number in the thread. */
+const oldestQuestion = (page: Page) =>
+  Effect.promise(() =>
+    page.evaluate(() => Number(/Question (\d+):/u.exec(document.querySelector('#messages [data-turn="user"]')?.textContent ?? '')?.[1] ?? Number.NaN)),
+  )
+
 /** Where the scrollbar draws the thumb, in px from the track's top (0 = the thread's first message). */
 const thumbTop = (reading: Reading, distance: number) => {
   const range = reading.scrollHeight - reading.clientHeight
@@ -330,12 +382,14 @@ const thumbTop = (reading: Reading, distance: number) => {
 const thumbLength = (reading: Reading) => (reading.clientHeight * reading.clientHeight) / reading.scrollHeight
 
 describe('web: a long thread keeps its scroll range while its pages land', () => {
-  it.layer(platform, { excludeTestServices: true })(it => {
+  // One dev session for the file: each test imports its own thread and opens its own pages, and the one that cuts a
+  // connection cuts its page's alone.
+  it.layer(SessionLayer({ script: '[]' }), { excludeTestServices: true, timeout: '90 seconds' })(it => {
     it.effect(
       'a thumb dragged fast up a long thread stays put while the pages above land',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors, home } = yield* openSession('[]')
+          const { paths, open, pageErrors, home } = yield* DevSession
           const imported = yield* Schema.decodeEffect(Imported)(
             yield* notreCli(home, ['ops', 'run', 'threads.import', JSON.stringify({ document: exported(Date.UTC(2026, 11, 1, 18)), asNew: true }), '--json']),
           )
@@ -413,8 +467,48 @@ describe('web: a long thread keeps its scroll range while its pages land', () =>
           yield* reserved(page)
           assert.closeTo(yield* offsetOf(page, middle), middleOffset, 1, 'the place outlives a pane replaced before its rows arrived')
         }).pipe(Effect.scoped),
-      // Boots the dev server (Vite + runtime) and Chromium, then imports a 400-message thread through the CLI for each
-      // viewport, which drags its scrollbar to the top page by page.
+      // Imports a 400-message thread through the CLI, then drags its scrollbar to the top page by page at each viewport.
+      240_000,
+    )
+
+    // A cut connection leaves the space above unread: it shows bars where the reader looks, the card says the page is
+    // reconnecting, and the messages come once the server is back. (A page loaded while its server is away draws the
+    // offline page instead: `offline-shell.system.test.ts`.)
+    it.effect(
+      'the space above says it waits for a server that cannot be reached, and its messages come once the server is back',
+      () =>
+        Effect.gen(function* () {
+          const { paths, open, home } = yield* DevSession
+          const imported = yield* Schema.decodeEffect(Imported)(
+            yield* notreCli(home, ['ops', 'run', 'threads.import', JSON.stringify({ document: exported(Date.UTC(2026, 11, 1, 18)), asNew: true }), '--json']),
+          )
+          for (const viewport of viewports) {
+            const page = yield* open(viewport)
+            const link = yield* cutsSockets(page)
+            yield* Effect.promise(() => page.goto(`${page.url().split('?')[0] ?? ''}?thread=${encodeURIComponent(imported.id)}`))
+            yield* seeVisible(page, `#messages [data-turn="agent"]:has-text("Answer ${turns}:")`, 15_000)
+            yield* reserved(page)
+
+            yield* link.cut
+            const loaded = yield* oldestQuestion(page)
+            // Half a pane holds at least three groups of three bars.
+            assert.isAtLeast(yield* lookAbove(page), 9, 'the space above shows messages on their way, not an empty space')
+            yield* seeVisible(page, '#connection-notice[data-status="reconnecting"]', 15_000)
+            assert.strictEqual(yield* oldestQuestion(page), loaded, 'nothing is read while the server is away')
+            yield* paths.shoot(page, `timeline/waiting-${viewport.name}.png`)
+
+            yield* link.restore
+            yield* Effect.promise(() =>
+              page.waitForFunction(
+                than => Number(/Question (\d+):/u.exec(document.querySelector('#messages [data-turn="user"]')?.textContent ?? '')?.[1] ?? than) < than,
+                loaded,
+                { timeout: landingWait },
+              ),
+            )
+            yield* Effect.promise(() => page.close())
+          }
+        }).pipe(Effect.scoped),
+      // The same import as above, then a drop the transport recovers from, for each viewport.
       240_000,
     )
   })

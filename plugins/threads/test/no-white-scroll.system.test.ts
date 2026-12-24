@@ -97,7 +97,14 @@ const fling = (page: import('@playwright/test').Page) =>
         const probe = () => {
           const pane = scroller.getBoundingClientRect()
           const rows = [...messages.querySelectorAll('[data-turn]')].map(row => row.getBoundingClientRect())
-          const placeholder = document.querySelector('[data-part="timeline-earlier-placeholder"]')?.getBoundingClientRect()
+          // From its first bar to its last, not its box: the box once spanned the whole reserved height, bars off screen.
+          const space = document.querySelector('[data-part="timeline-history-reserve"]')?.getBoundingClientRect()
+          const bars = [...document.querySelectorAll('[data-part="timeline-earlier-placeholder"] > div')].map(group => group.getBoundingClientRect())
+          const [firstBar, lastBar] = [bars[0], bars.at(-1)]
+          const placeholder =
+            space === undefined || firstBar === undefined || lastBar === undefined
+              ? undefined
+              : new DOMRect(firstBar.x, firstBar.y, firstBar.width, Math.min(lastBar.bottom, space.bottom) - firstBar.top)
           const covers = (at: number) => (rect: DOMRect) => rect.height > 0 && rect.top <= at && rect.bottom >= at
           const middle = pane.top + pane.height / 2
           const unread = placeholder !== undefined && covers(middle)(placeholder) && !rows.some(covers(middle))

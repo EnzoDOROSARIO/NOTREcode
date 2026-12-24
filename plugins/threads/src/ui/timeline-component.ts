@@ -816,20 +816,21 @@ const styles = {
    * The estimated height of the pages still to load, above the oldest drawn row. Never the browser's scroll anchor: it is
    * remeasured and resized as pages land, and anchoring on it would move the rows it stands for.
    */
-  // The reservation clips its placeholder: the placeholder is as tall as the whole reservation and only its top shows.
-  historyReserve: css.class({ flex: 'none', overflowAnchor: 'none', overflow: 'hidden' }),
+  // `clip`, not `hidden`: a hidden overflow is a scroll box of its own, and the placeholder would stick to it, off screen.
+  historyReserve: css.class({ flex: 'none', overflowAnchor: 'none', overflow: 'clip' }),
   /**
    * Slack's and Vercel's placeholder for history still arriving, filling the pane (owner, 2026-12-22: "scrolling too fast
-   * still gives me a white screen"). It spans the whole reserved height and sticks to the top of the box, so wherever the
-   * reader lands inside that height the pane holds a column of message-shaped bars instead of an empty area — one group
-   * per message it stands for (an author line, then two lines of an answer), down the pane's own height.
+   * still gives me a white screen"). It is as tall as its bars, or as the reserved height when that is shorter, and sticks to
+   * the top of the pane: wherever the reader lands inside that height the pane holds a column of message-shaped bars
+   * instead of an empty area (an author line, then two lines of an answer, per message).
    */
   earlierPlaceholder: css.class({
     // Never the browser's scroll anchor: anchoring on the bars would move the rows when the page replaces them.
     overflowAnchor: 'none',
     position: 'sticky',
     top: 0,
-    height: '100%',
+    maxHeight: '100%',
+    boxSizing: 'border-box',
     display: 'grid',
     alignContent: 'start',
     gap: 2.5,
@@ -3139,9 +3140,9 @@ export const Timeline = TimelineDef.make({
                         .key('earlier-placeholder')
                         .class(styles.earlierPlaceholder)
                         .attr('data-part', 'timeline-earlier-placeholder')
-                        // Twelve message-shaped groups: past any pane's height (a 390 px phone's to a tall window's), so
+                        // Twenty-four message-shaped groups, about 1,450 px: past a 390 px phone's pane and a tall window's, so
                         // the placeholder covers whatever part of the reservation the reader is looking at.
-                        .children(...Array.from({ length: 12 }, (_, group) => h.div.key(`skeleton:${String(group)}`).children(h.span, h.span, h.span))),
+                        .children(...Array.from({ length: 24 }, (_, group) => h.div.key(`skeleton:${String(group)}`).children(h.span, h.span, h.span))),
                     ),
                   h.div
                     .key(`earlier:${facts.items[0]?.key ?? ''}`)

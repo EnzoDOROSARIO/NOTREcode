@@ -174,7 +174,6 @@
     "apps/web/test/thread-top-bar.system.test.ts": 1,
     "apps/web/test/timeline-cards.system.test.ts": 2,
     "apps/web/test/timeline-fold.system.test.ts": 1,
-    "apps/web/test/timeline-scroll-range.system.test.ts": 1,
     "apps/web/test/timeline.system.test.ts": 1,
     "apps/web/test/toast-footer.system.test.ts": 1,
     "apps/web/test/tool-bodies.system.test.ts": 1,
