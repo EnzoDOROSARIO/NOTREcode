@@ -40,6 +40,8 @@ lane_disk_mb=${NOTRECODE_TEST_DETACHED_LANE_DISK_MB:-13000}
 spare_disk_mb=${NOTRECODE_TEST_DETACHED_SPARE_DISK_MB:-15000}
 lane_idle_minutes=${NOTRECODE_TEST_DETACHED_LANE_IDLE_MINUTES:-240}
 min_disk_mb=${NOTRECODE_TEST_DETACHED_MIN_DISK_MB:-10000}
+# Lockfiles whose compiled modules a lane keeps, about 50 MB each. Below spare_disk_mb it keeps the one it uses.
+kept_module_caches=4
 keep_days=${NOTRECODE_TEST_DETACHED_KEEP_DAYS:-3}
 # The landing gate's lock (land-git.sh): a folder with the gate's pid in it.
 gate_lock=${NOTRECODE_TEST_DETACHED_GATE_LOCK:-/tmp/land-git.lock}
@@ -348,6 +350,27 @@ repack() {
   echo "$(date +%s) repacked: $count packs, $size MB; now $(packs | sed 's/ / packs, /') MB"
 }
 
+# Where a run of this lane keeps the modules Vitest compiled, made and printed; nothing when it cannot be, and the run then
+# uses Vitest's own folder. Vitest empties that one whenever the installed lockfile is not the last run's, and a lane tests
+# one branch after another. So each lockfile has a folder, and the ones used last stay: four, or one on a disk short of
+# room. The lockfile fixes Vitest, Vite and every patch; Node is no part of it, nor of Vitest's keys, so the name adds it.
+# A lane has one run at a time, so nothing else reads the folders this deletes.
+module_cache() { # LANE
+  local modules=$1/node_modules node name folder keep=$kept_module_caches old
+  local base=$modules/.notrecode-module-cache
+  [[ -s $modules/.pnpm/lock.yaml && ! -L $modules && ! -L $base ]] || return 0
+  node=$(node -p 'process.version + " " + process.arch') && [[ -n $node ]] || return 0
+  name=$({ echo "$node"; cat -- "$modules/.pnpm/lock.yaml"; } | git hash-object --stdin) && [[ $name =~ ^[0-9a-f]{40}$ ]] || return 0
+  folder=$base/lock-$name
+  [[ ! -L $folder ]] && mkdir -p -- "$folder" 2>/dev/null && touch -- "$folder" 2>/dev/null || return 0
+  [[ $(disk_mb) -ge $spare_disk_mb ]] || keep=1
+  # The touch above is the last use this sorts by.
+  ls -t -- "$base" | grep -E '^lock-[0-9a-f]{40}$' | grep -vxF "lock-$name" | tail -n +"$keep" | while IFS= read -r old; do
+    [[ -d $base/$old && ! -L $base/$old ]] && rm -rf -- "${base:?}/$old"
+  done
+  echo "$folder"
+}
+
 run_one() { # ID LANE WORKERS, in its own session
   local id=$1 lane=$root/lanes/$2 workers=$3 dir=$runs/$1 sha print rc=0 project
   # The end of a run whose result finds no room on the disk, written while there is some: a rename needs none.
@@ -376,7 +399,8 @@ run_one() { # ID LANE WORKERS, in its own session
     while IFS= read -r file; do [[ -n $file ]] && recording+=("$file"); done <"$dir/recording"
     files=()
     while IFS= read -r file; do files+=("$file"); done <"$dir/files"
-    command=(node node_modules/vitest/vitest.mjs run --project "$project" --maxWorkers="$workers" --reporter=default --reporter=./tooling/test-remote/detached-reporter.ts ${files[@]+"${files[@]}"})
+    local compiled=; [[ $project = unit || $project = system ]] && compiled=$(module_cache "$lane")
+    command=(node node_modules/vitest/vitest.mjs run --project "$project" --maxWorkers="$workers" ${compiled:+"--fsModuleCachePath=$compiled"} --reporter=default --reporter=./tooling/test-remote/detached-reporter.ts ${files[@]+"${files[@]}"})
     [[ $project = typecheck ]] && command=(node tooling/typecheck/main.ts --all --allow-local)
     [[ $project = preflight ]] && command=(node tooling/preflight/main.ts --at-once "$workers")
     local -a limited; limited=()

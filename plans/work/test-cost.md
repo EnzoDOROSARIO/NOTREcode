@@ -264,3 +264,4 @@ From the owner's question of 2026-12-23, "why are our tests slow? how can we imp
 - [ ] Decide what to do with the size report after ten calm main-check runs, with the count of wrongly named files ^sz3rp9tk
 - [ ] Before and after gate times for Vitest forks from a quiet host. The switch stays off until then ^fk5gt2nq
 - [ ] Read the load and the times of the first real gate that uses three workers on the emi host, then correct its speed in the host table ^em8wk6dv
+- [ ] Let a landing gate keep its compiled test modules when the lockfile changes, as the fleet's test lanes do (`module_cache` in `tooling/test-remote/host.sh`). Each gate checkout has one Vitest folder, which Vitest empties at another lockfile. `LANDER_VITEST_CACHE_DIR` was meant for this, but nothing reads the `LAND_VITEST_CACHE_DIR` it sets: use it or delete it. First count how often a gate meets another lockfile and what it loses ^gt5mc8vw
