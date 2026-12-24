@@ -349,8 +349,9 @@ check "on a disk short of room only the folder in use stays, and what the queue 
 rm -rf "$kept"; ln -s "$T/outside" "$kept"; linked=$(folder first); rm "$kept"; : >"$kept"; with first
 check "a folder that is a link or cannot be made: the run goes on as if there were none" '[ -z "$linked" ] && [ "$compiled$rc" = -0 ] && [ "$(ls "$T/outside")" = file ]'
 fi
-# `order` and `places` are one subject in two parts: as one it was the longest of all and the first to be cut on a loaded host.
-if want order || want places; then
+# `order`, `places` and `strangers` are one subject in three parts: as one it was the longest of all and the first to be cut on a
+# loaded host.
+if want order || want places || want strangers; then
 # Each run is submitted with no process to serve it, so all three wait when the order is asked for.
 hosts a=a; mkdir -p "$T/a/d"
 # Said again before each case: a run writes the few milliseconds it really took.
@@ -374,7 +375,11 @@ times; first=$(queue unit t/three.test.ts); second=$(queue unit t/one.test.ts); 
 check "two long ones keep their order" '[ "$(at "$first" picked)" -lt "$(at "$second" picked)" ]'
 times; echo '// fourth' >t/two.test.ts; long=$(queue unit t/one.test.ts --fresh); echo nightly-main >"$T/a/d/runs/$long/owner"; short=$(queue unit t/two.test.ts); serve NOTRECODE_TEST_DETACHED_OVERTAKE_SECONDS=0
 check "and the nightly run gives way however long it waited" '[ "$(at "$short" picked)" -lt "$(at "$long" picked)" ]'
-times; first=$(queue unit t/three.test.ts --fresh); second=$(NOTRECODE_TEST_DETACHED_OWNER=never-seen queue unit t/one.test.ts --fresh); serve
+fi
+if want strangers; then
+# The sender of the first run below is a name the host has served.
+times; queue unit t/one.test.ts >/dev/null; serve; times
+first=$(queue unit t/three.test.ts --fresh); second=$(NOTRECODE_TEST_DETACHED_OWNER=never-seen queue unit t/one.test.ts --fresh); serve
 check "a name the host never served does not go before a run that was there first" '[ "$(at "$first" picked)" -lt "$(at "$second" picked)" ]'
 # A host keeps thousands of ended runs for days, and every command asks each host for its status before it sends anything.
 for v in "$T"/a/d/host-*.sh; do :; done
@@ -415,6 +420,8 @@ NOTRECODE_TEST_DETACHED_OWNER=other queue unit t/three.test.ts >/dev/null; rc=$?
 check "another workspace is not held up by it" '[ $rc = 0 ] && [ "$(waiting a)" = 3 ]'
 hosts a=a,b=b; queue unit t/silent.test.ts >/dev/null; rc=$?
 check "a host with a free place takes the third one" '[ $rc = 0 ] && [ "$(waiting a)" = 3 ] && [ "$(waiting b)" = 1 ]'
+fi
+if want batch; then
 # 25 system files are three runs of one command. The queue is served once all three wait, so the command ends by itself.
 hosts a=a; names=$(for n in $(seq 10 34); do echo "t/s$n.system.test.ts"; done); for f in $names; do echo '// batch' >"$f"; done
 (NOTRECODE_TEST_DETACHED_OWNER=batch NOTRECODE_TEST_DETACHED_LAUNCHER=: client system $names >"$T/batch") & batch=$!
