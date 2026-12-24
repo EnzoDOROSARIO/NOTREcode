@@ -1,5 +1,5 @@
 import type { DialogHost } from '@notrecode/ui-control/dialog'
-import { Effect, Match, Option, Schema } from 'effect'
+import { Effect, Match, Option, Predicate, Schema } from 'effect'
 import type { Pending } from './attachments.ts'
 import { agentReads, type QueuedAttachment } from '@notrecode/web-plugin/agent-reads'
 import { describeError } from '@notrecode/web-plugin/errors'
@@ -13,7 +13,10 @@ const refused = Schema.decodeUnknownOption(Refusal)
 
 /** A refused dialog's one line: its words and its recovery, in the page's own `message: hint.` shape. */
 const failureText = (error: unknown): string =>
-  Option.match(refused(error), { onNone: () => describeError(error), onSome: value => `${value.message}: ${value.hint}.` })
+  // A refused input's own words are the Schema's, for whoever writes the call: the page has plain ones.
+  Predicate.isTagged(error, 'InvalidInput')
+    ? describeError(error)
+    : Option.match(refused(error), { onNone: () => describeError(error), onSome: value => `${value.message}: ${value.hint}.` })
 
 /** What an edit took out of the queue, for the composer: its words and its files. */
 interface Edited {

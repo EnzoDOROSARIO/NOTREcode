@@ -287,8 +287,11 @@ const styles = {
   body: css.class({ display: 'flex', flexDirection: 'column', gap: 0.75, minWidth: 0 }),
   label: css.class({ margin: 0, fontSize: 'xs', color: 'fg-subtle' }),
   // The passage is a link back into the thread: underlined in the accent, as its mark is.
+  // A long one shows its first lines: the link scrolls to the whole of it.
   quote: css.class({
     display: 'block',
+    maxHeight: '6em',
+    overflow: 'hidden',
     padding: 0,
     border: 0,
     backgroundColor: 'transparent',

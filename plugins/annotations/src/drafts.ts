@@ -94,6 +94,17 @@ const quoted = (text: string) =>
     .map(line => `> ${line}`)
     .join('\n')
 
+/** Characters `comments.add` takes: a discussion is for reading at a glance, so a long passage is shortened to fit. */
+const maxDiscussionLength = 4_000
+const shortened = '\n> … (shortened: the whole passage is where this comment is anchored)'
+
+/** A passage as a Markdown quote of at most `room` characters: whole when it fits, else its beginning and a line that says so. */
+const quotedWithin = (text: string, room: number) => {
+  const whole = quoted(text)
+  if (whole.length <= room) return whole
+  return `${whole.slice(0, Math.max(0, room - shortened.length)).trimEnd()}${shortened}`
+}
+
 /** The `comments.add` input a draft becomes: a line (`path`, `line`) or a message, and the words. */
 type CommentsAddInput = {
   readonly thread: string
@@ -114,11 +125,14 @@ const discussionOf = (thread: string, draft: Annotation): CommentsAddInput | und
     if (draft.side === 'old') return undefined
     const lines = draft.endLine > draft.startLine ? `Lines ${String(draft.startLine)}–${String(draft.endLine)}: ` : ''
     // The anchor quotes the line itself; a range names the lines it covers.
-    const text = draft.comment === '' ? quoted(draft.text) : draft.comment
+    const text = draft.comment === '' ? quotedWithin(draft.text, maxDiscussionLength - lines.length) : draft.comment
     return { thread, path: draft.path, line: draft.startLine, text: `${lines}${text}` }
   }
   if (draft.messageId === '') return undefined
-  return { thread, message: draft.messageId, text: draft.comment === '' ? quoted(draft.text) : `${quoted(draft.text)}\n\n${draft.comment}` }
+  const said = draft.comment === '' ? '' : `\n\n${draft.comment}`
+  // The comment is never cut. One that leaves no room for a quote goes alone: its anchor is the message it is about.
+  const room = maxDiscussionLength - said.length
+  return { thread, message: draft.messageId, text: room < 200 ? draft.comment : `${quotedWithin(draft.text, room)}${said}` }
 }
 
 const notFound = (id: string) =>

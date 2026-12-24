@@ -17,7 +17,11 @@ const ErrorShape = Schema.Struct({
 })
 
 /** The operation's own error a call by id (`invokeById`) gets inside `OperationFailed`, whose top level has no message. */
-const WrappedShape = Schema.Struct({ message: Schema.optionalKey(Schema.String), reason: Schema.optionalKey(Schema.String) })
+const WrappedShape = Schema.Struct({
+  _tag: Schema.optionalKey(Schema.String),
+  message: Schema.optionalKey(Schema.String),
+  reason: Schema.optionalKey(Schema.String),
+})
 
 /**
  * The tags this page has words of its own for: the transport's and the kernel's invoke errors, plus the operation
@@ -64,6 +68,27 @@ const remedies: ReadonlyMap<string, string> = new Map(
 /** The one next step a page always has when nothing else says what to do. */
 const nextStep = 'retry, or ⌘K › Traces to see why'
 
+/** Where a Schema error's own text begins to name the argument: `… at ["text"]`. */
+const argumentPath = /\s+at \[(?:"|\d)/u
+const schemaWords = /^(?:Expected|Missing key|Unexpected key)\b/u
+
+/**
+ * A refused input in words for the person who typed it. A Schema error speaks to whoever writes the call (`Expected a
+ * value with a length of at most 4000 at ["text"]`, "tools.list shows its JSON Schema"), so its text never reaches the
+ * page; a check that carries words of its own (`a due day is YYYY-MM-DD`) keeps them. Undefined for a refusal that was
+ * written for a reader already, such as a request over the server's size limit.
+ */
+const refusedInput = (message: string): string | undefined => {
+  const at = message.search(argumentPath)
+  const said = (at < 0 ? message : message.slice(0, at)).trim()
+  const raw = schemaWords.test(said)
+  if (at < 0 && !raw) return undefined
+  if (!raw && said !== '') return `${said} — correct it`
+  const limit = /length of at most (\d+)/u.exec(said)?.[1]
+  if (limit !== undefined) return `This is longer than the limit of ${Number(limit).toLocaleString('en-US')} — shorten it`
+  return 'This was not accepted and nothing was changed — check what you entered'
+}
+
 /** A failed call in the page's words: the line to draw, and the wire tag kept apart for `data-error-tag`. */
 export interface DescribedError {
   readonly text: string
@@ -94,6 +119,10 @@ export const explainError = (error: unknown): DescribedError => {
     .find(candidate => candidate !== undefined && candidate.trim() !== '')
     ?.trim()
   const said = first === undefined || first === 'failed' ? '' : first
+  if (tag === 'InvalidInput' || wrapped?._tag === 'InvalidInput') {
+    const plain = refusedInput(said)
+    if (plain !== undefined) return { text: plain, tag }
+  }
   const step = remedies.get(tag) ?? (hint?.trim() === '' ? undefined : hint?.trim())
   if (said === '') return { text: step ?? `Something went wrong — ${nextStep}`, tag }
   return { text: step === undefined ? `${said} — ${nextStep}` : `${said} — ${step}`, tag }

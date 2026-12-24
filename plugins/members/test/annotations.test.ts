@@ -308,4 +308,28 @@ describe('a commenter’s line comments go to people (multiplayer M15)', () => {
       )
     }).pipe(Effect.scoped, Effect.provide([database, NodeServices.layer])),
   )
+
+  it.effect('a long passage goes to people shortened, with the whole comment and its place; a comment that fills the room goes alone', () =>
+    Effect.gen(function* () {
+      const { kernel, thread, message } = yield* withProject
+      const cleo = withInvocation(people.commenter)
+      const text = 'Retry the fetch on failure. '.repeat(400)
+      const long = 'w'.repeat(3_990)
+      yield* kernel.invoke(annotationsAdd, { threadId: thread, text, comment: 'How many times?', messageId: message }).pipe(cleo)
+      yield* kernel.invoke(annotationsAdd, { threadId: thread, text, messageId: message }).pipe(cleo)
+      yield* kernel.invoke(annotationsAdd, { threadId: thread, text, comment: long, messageId: message }).pipe(cleo)
+
+      const discussed = yield* kernel.invoke(annotationsDiscuss, { threadId: thread }).pipe(cleo)
+      assert.strictEqual(discussed.posted, 3)
+      const { comments } = yield* kernel.invoke(commentsList, { thread }).pipe(withInvocation(root))
+      assert.deepStrictEqual(
+        comments.map(comment => comment.anchor.id),
+        [message, message, message],
+      )
+      const [first, bare, alone] = comments.map(comment => comment.text)
+      assert.match(first ?? '', /^> Retry the fetch on failure\.[^]*\(shortened: [^]*\n\nHow many times\?$/u)
+      assert.match(bare ?? '', /^> Retry the fetch on failure\.[^]*\(shortened: /u)
+      assert.strictEqual(alone, long)
+    }).pipe(Effect.scoped, Effect.provide([database, NodeServices.layer])),
+  )
 })

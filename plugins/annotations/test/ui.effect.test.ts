@@ -263,6 +263,18 @@ describe('the timeline layer', () => {
     }),
   )
 
+  it.effect('a selection that runs past the window keeps Annotate and the comment box inside it', () =>
+    Effect.gen(function* () {
+      const s = yield* layer()
+      const rect = { left: 200, top: -900, right: 400, bottom: 2_400 }
+      s.mounted(Surface, { _tag: 'Selected', passage: { ...passage, rect, end: rect } })
+      s.expect(Locator.attr('data-annotations', 'annotate')).toHaveAttribute('style', /top:\s?min\(2408px, calc\(100vh - 40px\)\)/)
+      s.click(Locator.attr('data-annotations', 'annotate'))
+      s.mounted(FocusField)
+      s.expect(Locator.attr('data-annotations', 'comment')).toHaveAttribute('style', /top:\s?min\(2408px, calc\(100vh - 220px\)\)/)
+    }),
+  )
+
   it.effect('Cancel drops the passage; a touch selection gets the 44 px button', () =>
     Effect.gen(function* () {
       const s = yield* layer()

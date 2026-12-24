@@ -251,14 +251,17 @@ const annotatePlace = (passage: typeof Passage.Type) => {
   const below = passage.touch ? passage.end.bottom + 32 : passage.rect.bottom + 8
   const top = passage.rect.top - height - 8 >= 8 ? passage.rect.top - height - 8 : below
   const centre = passage.touch ? passage.end.right : (passage.rect.left + passage.rect.right) / 2
-  return { left: `clamp(64px, ${px(centre)}, calc(100vw - 64px))`, top: px(top) }
+  // A selection taller than the window ends under it: the button stays inside.
+  return { left: `clamp(64px, ${px(centre)}, calc(100vw - 64px))`, top: `min(${px(top)}, calc(100vh - ${px(height + 8)}))` }
 }
 
 /** The comment box opens where the button was: above the passage, or under it near the pane's top. */
 const cardPlace = (passage: typeof Passage.Type) => {
   const centre = (passage.rect.left + passage.rect.right) / 2
   const left = `clamp(8px, calc(${px(centre)} - min(180px, 50vw - 8px)), calc(100vw - min(360px, 100vw - 16px) - 8px))`
-  return passage.rect.top > 180 ? { left, bottom: `calc(100vh - ${px(passage.rect.top - 8)})` } : { left, top: px(passage.rect.bottom + 8) }
+  return passage.rect.top > 180
+    ? { left, bottom: `calc(100vh - ${px(passage.rect.top - 8)})` }
+    : { left, top: `min(${px(passage.rect.bottom + 8)}, calc(100vh - 220px))` }
 }
 
 /** The draft's popover, under the line it opens from, kept inside the window. */

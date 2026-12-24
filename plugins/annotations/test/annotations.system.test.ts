@@ -364,5 +364,74 @@ describe('web: annotations', () => {
       // Justified: one dev process, two pages, two reloads each, four scripted turns and the plugin's chunks' first compile.
       240_000,
     )
+
+    // Owner 2026-12-24: annotating a long selection was refused, in the words of the Schema.
+    it.effect(
+      'a selection longer than the window and than 4,000 characters is annotated whole, from controls that stay on the screen',
+      () =>
+        Effect.gen(function* () {
+          const paragraphs = Array.from({ length: 60 }, (_, index) => `Step ${String(index + 1)} of the plan. ${'It says what to do and why. '.repeat(5)}`)
+          const long = { text: [paragraphs.join('\n\n')] }
+          const { paths, open, pageErrors } = yield* openSession(JSON.stringify([long, turns[1], long, turns[1]]), { artifacts })
+          if (globalThis.process?.env.NOTRECODE_SCREENSHOTS === '1')
+            yield* (yield* FileSystem.FileSystem).makeDirectory(`${paths.artifacts}/annotations`, { recursive: true })
+          for (const viewport of viewports) {
+            const page = yield* open(pinViewport(viewport))
+            const shoot = (name: string) => paths.shoot(page, `annotations/${name}-${viewport.name}.png`)
+            const insideWindow = (selector: string) =>
+              Effect.promise(() =>
+                page.locator(selector).evaluate(node => {
+                  const box = node.getBoundingClientRect()
+                  return box.top >= 0 && box.bottom <= window.innerHeight
+                }),
+              )
+            yield* fill(page, '#message-draft', `What is the plan (${viewport.name})?`)
+            yield* press(page, '#message-draft', 'Enter')
+            yield* seeText(page, '#messages [data-turn="agent"][data-message-id]', 'Step 60 of the plan')
+            yield* Effect.promise(() => page.locator('#thread-working').waitFor({ state: 'detached', timeout: 30_000 }))
+            yield* Effect.promise(() => page.locator('[data-annotations="layer"]').waitFor({ state: 'attached', timeout: 30_000 }))
+            const length = yield* Effect.promise(() =>
+              page.evaluate(() => {
+                const steps = [...document.querySelectorAll('#messages [data-turn="agent"][data-message-id] p')].filter(each =>
+                  each.textContent?.startsWith('Step '),
+                )
+                const first = steps[0]
+                const last = steps.at(-1)
+                if (first === undefined || last === undefined) return 0
+                steps[30]?.scrollIntoView({ block: 'center' })
+                const range = document.createRange()
+                range.setStart(first, 0)
+                range.setEnd(last, last.childNodes.length)
+                window.getSelection()?.removeAllRanges()
+                window.getSelection()?.addRange(range)
+                return window.getSelection()?.toString().trim().length ?? 0
+              }),
+            )
+            assert.isAbove(length, 4_000)
+            yield* seeVisible(page, '[data-annotations="annotate"]', 30_000)
+            assert.isTrue(yield* insideWindow('[data-annotations="annotate"]'), 'Annotate is on the screen')
+            yield* Effect.promise(() => page.locator('[data-annotations="annotate"]').click())
+            yield* fill(page, '[data-annotations="comment-field"]', 'Split this into two plans')
+            assert.isTrue(yield* insideWindow('[data-annotations="comment"]'), 'the comment box is on the screen')
+            yield* shoot('11-long-comment')
+            yield* press(page, '[data-annotations="comment-field"]', 'Enter')
+            yield* seeText(page, '[data-annotations="open"]', '1 annotation')
+            yield* Effect.promise(() => page.waitForFunction(() => CSS.highlights.has('notre-quote')))
+            yield* Effect.promise(() => page.locator('[data-annotations="open"]').click())
+            yield* seeText(page, '[data-annotations="popover"]', 'Split this into two plans')
+            yield* shoot('12-long-list')
+            yield* Effect.promise(() => page.keyboard.press('Escape'))
+            yield* fill(page, '#message-draft', 'See my note')
+            yield* press(page, '#message-draft', 'Enter')
+            yield* seeText(page, '#messages [data-part="message-quote"]', 'Split this into two plans')
+            const quoted = yield* Effect.promise(() => page.locator('#messages [data-part="message-quote-text"]').first().textContent())
+            assert.include(quoted ?? '', 'Step 60 of the plan', 'the sent message holds the passage to its end')
+            yield* Effect.promise(() => page.close())
+          }
+          assert.deepStrictEqual(pageErrors, [], 'no page or console error')
+        }).pipe(Effect.scoped),
+      // Justified: one dev process, two pages, four scripted turns and the plugin's island chunks' first compile.
+      240_000,
+    )
   })
 })

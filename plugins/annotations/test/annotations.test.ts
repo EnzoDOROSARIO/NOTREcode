@@ -139,6 +139,35 @@ describe('annotations', () => {
     }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
   )
 
+  // Owner 2026-12-24: a selection over 4,000 characters was refused with the Schema's own text.
+  it.live('a long passage and a long comment are kept whole, and reach the message and the model whole', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* session(
+        { home: dirs.home, turns: [{ text: ['Read.'] }] },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'Long' })
+          const text = `${'A line of a long plan. '.repeat(1_000)}the end of the passage`
+          const comment = `${'What I think of it. '.repeat(400)}the end of the comment`
+          // Through the encoded boundary, as the page sends it: that is where the length was refused.
+          yield* kernel.invokeEncoded(annotationsAdd.id, { threadId: thread.id, text, comment: 'short', messageId: 'm1' })
+          const [draft] = (yield* kernel.invoke(annotationsList, { threadId: thread.id })).annotations
+          yield* kernel.invokeEncoded(annotationsUpdate.id, { threadId: thread.id, id: draft?.id ?? '', comment })
+          const sent = yield* kernel.invoke(messagesSend, {
+            thread: thread.id,
+            parts: [{ _tag: 'Text', text: 'See my note' }],
+            annotations: [draft?.id ?? ''],
+          })
+          assert.deepStrictEqual(Quotes.of(sent.parts), [{ text, comment, messageId: 'm1' }])
+          const prompt = JSON.stringify(yield* kernel.invoke(agentContext, { threadId: thread.id }))
+          assert.include(prompt, 'the end of the passage')
+          assert.include(prompt, 'the end of the comment')
+        }),
+      )
+    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+  )
+
   it.live('comments on code lines go out as one message to this thread, another thread or a new one, and the model reads file:line and the code', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch

@@ -135,6 +135,32 @@ describe('describeError', () => {
     )
   })
 
+  // Owner 2026-12-24: annotating a long selection showed `Expected a value with a length of at most 4000 at ["text"] —
+  // Pass input matching the annotations.add input Schema; tools.list shows its JSON Schema.`
+  it('says a refused input in plain words, never the Schema text or the hint for whoever writes the call', () => {
+    const hint = 'Pass input matching the annotations.add input Schema; tools.list shows its JSON Schema.'
+    const refused = (message: string) => describeError(wire({ _tag: 'InvalidInput', operationId: 'annotations.add', by: 'client', message, hint }))
+    const tooLong = 'This is longer than the limit of 4,000 — shorten it'
+    assert.strictEqual(refused('Expected a value with a length of at most 4000\n  at ["text"]'), tooLong)
+    assert.strictEqual(refused('Expected a value with a length of at most 4000\n  at ["text"] (got 5000 characters, limit 4000)'), tooLong)
+    const unaccepted = 'This was not accepted and nothing was changed — check what you entered'
+    assert.strictEqual(refused('Missing key\n  at ["threadId"]'), unaccepted)
+    assert.strictEqual(refused('Expected string, got null\n  at ["items"][0]'), unaccepted)
+    assert.strictEqual(refused('a due day is YYYY-MM-DD\n  at ["due"]'), 'a due day is YYYY-MM-DD — correct it', 'a check with its own words keeps them')
+    assert.strictEqual(
+      describeError({ _tag: 'OperationFailed', error: { _tag: 'InvalidInput', message: 'Missing key\n  at ["id"]' }, hint }),
+      unaccepted,
+      'a call by id wraps the same refusal',
+    )
+  })
+
+  it('keeps a refused input that was written for a reader', () => {
+    assert.strictEqual(
+      describeError(wire({ _tag: 'InvalidInput', message: 'a message needs at least one part or attachment', hint: 'Write something first.' })),
+      'a message needs at least one part or attachment — Write something first.',
+    )
+  })
+
   it('falls back to one line when the value is not a wire error', () => {
     assert.strictEqual(describeError(new Error('boom')), 'Request failed; retry, or reload the page.')
   })

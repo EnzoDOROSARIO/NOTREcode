@@ -11,19 +11,15 @@ import { Schema } from 'effect'
  * an agent posting to the thread never carries a person's.
  */
 
-/** Characters a quoted passage keeps; a longer selection is cut there. */
-const maxQuoteLength = 4_000
-/** Characters a comment keeps. */
-const maxCommentLength = 4_000
 /** Drafts one person keeps on one thread: past it, `annotations.add` refuses. */
 export const maxDrafts = 50
 
 const ThreadId = Schema.NonEmptyString.annotate({ description: 'The thread the annotation is on.' })
 const AnnotationId = Schema.NonEmptyString.annotate({ description: 'The annotation, as `annotations.list` names it.' })
-const QuoteText = Schema.String.check(Schema.isPattern(/\S/u), Schema.isMaxLength(maxQuoteLength)).annotate({
-  description: 'The quoted passage of the thread, as the person selected it; surrounding whitespace is dropped.',
+const QuoteText = Schema.String.check(Schema.isPattern(/\S/u)).annotate({
+  description: 'The quoted passage of the thread, whole, however long, as the person selected it; surrounding whitespace is dropped.',
 })
-const Comment = Schema.String.check(Schema.isMaxLength(maxCommentLength)).annotate({
+const Comment = Schema.String.annotate({
   description: 'What the person says about the passage; empty for a bare quote.',
 })
 const MessageId = Schema.String.annotate({
