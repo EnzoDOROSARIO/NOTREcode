@@ -2765,11 +2765,11 @@ const turnsOf = ({ threadView: { after, turns } }: ThreadPanelModel): ReadonlyAr
   after === 0 ? turns : turns.filter(turn => turn.seq > after)
 
 /**
- * The turns this panel hands its islands (`turnList`): the rail's own numbering as a row id, and the words the rail draws,
+ * The turns this panel hands its islands (`turnList`): the message that opened each, and the words the rail draws,
  * so the composer's statistics popover and a jump list name a turn exactly as the rail does.
  */
 const turnRefsOf = (turns: ReadonlyArray<TurnSummary>): ReadonlyArray<TurnRef> =>
-  turns.map(turn => ({ elementId: scopedId(`msg-${turn.id}`), title: turn.label, preview: turn.preview, kind: turnKind(turn) }))
+  turns.map(turn => ({ seq: turn.seq, title: turn.label, preview: turn.preview, kind: turnKind(turn) }))
 
 /**
  * What shows the thread's messages at a glance (`web.threadMarks`): the marks beside it, the Your messages button, or both. Left

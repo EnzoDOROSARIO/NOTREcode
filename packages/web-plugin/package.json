@@ -78,7 +78,6 @@
     "./quote-marks": "./src/quote-marks.ts",
     "./find-marks": "./src/find-marks.ts",
     "./icons": "./src/icons.ts",
-    "./scroll-to-turn": "./src/scroll-to-turn.ts",
     "./scroll-place": "./src/scroll-place.ts",
     "./in-view": "./src/in-view.ts",
     "./shell-channel": "./src/shell-channel.ts",

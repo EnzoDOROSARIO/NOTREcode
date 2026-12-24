@@ -84,7 +84,6 @@ const notComponents = new Map<string, string>(
     '@notrecode/web-plugin/reload-quiet': 'counts input before a reload',
     '@notrecode/web-plugin/document-column': 'marks and widths the page column handle reads',
     '@notrecode/web-plugin/find-marks': 'highlights text the timeline drew',
-    '@notrecode/web-plugin/scroll-to-turn': 'scrolling',
     '@notrecode/web-plugin/scroll-place': 'scrolling',
     '@notrecode/web-plugin/in-view': 'watches scrolling',
     '@notrecode/web-plugin/composer-route': 'what a composer runs with, as data',
