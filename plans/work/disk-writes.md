@@ -11,7 +11,7 @@ and how often the log is copied back. What is left, largest effect first:
 
 - [ ] The terminal UI attaches to the `notre serve` already running on the same home instead of starting a second full server on the same database (`apps/cli/src/shared-server/attach.ts` never reads `served.json`; the second server wrote 56 MB a minute) ^xsfwpyvf state:open owner:agent #internal
 - [ ] A stored message writes less: find which `messages` indexes and which whole-row rewrites cost the 12.8 MB a minute (76 MB in 30 s with 20 busy agents on emi) ^hz5zqj4r state:open owner:agent #internal
-- [ ] A bus event writes less: find why `bus_events` costs 9.2 MB a minute (about 73 MB in 30 s with 20 busy agents on emi) ^wct7kryr state:open owner:agent #internal
+- [ ] A bus event writes less: find why `bus_events` costs 9.2 MB a minute (about 73 MB in 30 s with 20 busy agents on emi). A stored message's two events (message, thread) have different readers, so both stay, in one write instead of two ^wct7kryr state:open owner:agent #internal
 - [ ] A thread or run row is rewritten only when a field a reader uses changed: `threads` 4.6 and `runs` 3.7 MB a minute ^9q2y0n2w state:open owner:agent #internal
 - [ ] Tables with AUTOINCREMENT rewrite the `sqlite_sequence` page on every insert (5.4 MB a minute): keep it only where an id must never be reused ^yhk15nqm state:open owner:agent #internal
 - [ ] The trace totals (`trace_hourly`, `trace_durations`, 3.3 MB a minute) are saved once per interval, not once per batch of spans ^gp3bmx1n state:open owner:agent #internal

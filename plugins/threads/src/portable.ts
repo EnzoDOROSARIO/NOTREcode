@@ -1329,7 +1329,11 @@ export const makePortableThreadsPlugin = (
               }
 
               return yield* store.appendMessage(draft, appended =>
-                Effect.andThen(live.bus.publish(messagesTopic, appended.message), Effect.asVoid(live.bus.publish(threadsTopic, appended.thread))),
+                // `batched`: the message waits for the thread event right behind it, so both share one write to the bus.
+                Effect.andThen(
+                  live.bus.publish(messagesTopic, appended.message, { batched: true }),
+                  Effect.asVoid(live.bus.publish(threadsTopic, appended.thread)),
+                ),
               )
             }).pipe(inWriteOrder),
         }),
