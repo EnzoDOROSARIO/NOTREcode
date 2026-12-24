@@ -166,7 +166,7 @@ const repoWorkspaceName = (workspace: Pick<Workspace, 'name' | 'repos'>, repo: W
   workspace.repos.length === 0 ? workspace.name : `${workspace.name}-${repo.name}`
 
 const clipPatch = (output: string, maxBytes: number) => {
-  // The JJ runner keeps the last 64 KiB of a larger output: drop the partial file at its head.
+  // The runners keep the end of an output past their bound: drop the partial file at its head.
   const clipped = output.startsWith('… (')
   const full = clipped ? output.slice(Math.max(0, output.indexOf('\ndiff --git ') + 1)) : output
   if (full.length <= maxBytes) return { patch: full, truncated: clipped }

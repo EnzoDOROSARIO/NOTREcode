@@ -59,10 +59,11 @@ export const jjUnpushed = Effect.fn('jj unpushed')(function* <R extends { readon
  */
 export const jjVcsBackend = (jj: Jj, landedCopies = makeLandedCopies(jj)): VcsBackend => ({
   vcs: 'jj',
-  status: repo => jj.text(['status'], { cwd: repo.cwd }),
+  status: repo => jj.text(['status'], { cwd: repo.cwd, whenCut: 'tail' }),
   // From where the workspace left its base, as `changedFiles` reads it: the base's newer commits are not deletions here.
-  diff: repo => JjBase.readThrough(jj, repo, base => jj.text(['diff', '--git', '--from', `fork_point((${base}) | @)`, '--to', '@'], { cwd: repo.cwd })),
-  revisionDiff: ({ cwd }, revision) => jj.text(['diff', '--git', '-r', revision], { cwd, ignoreWorkingCopy: true }),
+  diff: repo =>
+    JjBase.readThrough(jj, repo, base => jj.text(['diff', '--git', '--from', `fork_point((${base}) | @)`, '--to', '@'], { cwd: repo.cwd, whenCut: 'tail' })),
+  revisionDiff: ({ cwd }, revision) => jj.text(['diff', '--git', '-r', revision], { cwd, ignoreWorkingCopy: true, whenCut: 'tail' }),
   snapshot: ({ cwd, message }) =>
     Effect.gen(function* () {
       const [current] = yield* jj.log('@', { cwd })
@@ -117,7 +118,7 @@ export const jjVcsBackend = (jj: Jj, landedCopies = makeLandedCopies(jj)): VcsBa
   trackedFiles: ({ project }) =>
     Effect.gen(function* () {
       const root = yield* jj.root({ cwd: project })
-      const listed = yield* jj.files('@', { cwd: project, maxOutputBytes: fileListLimit })
+      const listed = yield* jj.files('@', { cwd: project, maxOutputBytes: fileListLimit, whenCut: 'tail' })
 
       if (listed[0]?.startsWith(truncatedListing))
         return yield* Effect.fail(

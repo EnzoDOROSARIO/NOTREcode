@@ -4,11 +4,15 @@ import { Duration, Effect, Option, type PlatformError } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { CheckpointRepoFailed, type FileChange } from './contracts.ts'
 
-/** A checkpoint only needs metadata and a summary: keep the output bounded like the jj adapter does. */
-const output = boundedOutput({ maxBytes: 64 * 1024 })
+/** What a read may answer, like the jj adapter's runner: the changed files of a large repository pass 64 KiB. */
+const output = boundedOutput({ maxBytes: 4 * 1024 * 1024 })
+/** stderr is a message for a person: its end says why. */
+const report = boundedOutput({ maxBytes: 64 * 1024 })
 
 interface GitResult {
   readonly stdout: string
+  /** stdout passed its bound, so its start is gone. */
+  readonly cut: boolean
   readonly stderr: string
   readonly exitCode: number
 }
@@ -62,8 +66,8 @@ export const makeGit = Effect.fn('git make')(function* (options: GitOptions = {}
     Effect.scoped(
       Effect.gen(function* () {
         const handle = yield* spawner.spawn(ChildProcess.make(command, args, { cwd, env, extendEnv: true, stdin: 'ignore', forceKillAfter: '1 second' }))
-        return yield* Effect.all([handle.exitCode, output.capture(handle.stdout), output.capture(handle.stderr)], { concurrency: 'unbounded' }).pipe(
-          Effect.map(([exitCode, stdout, stderr]): GitResult => ({ stdout, stderr, exitCode: Number(exitCode) })),
+        return yield* Effect.all([handle.exitCode, output.captureTail(handle.stdout), report.capture(handle.stderr)], { concurrency: 'unbounded' }).pipe(
+          Effect.map(([exitCode, stdout, stderr]): GitResult => ({ stdout: stdout.text, cut: stdout.truncated, stderr, exitCode: Number(exitCode) })),
         )
       }),
     ).pipe(
@@ -96,8 +100,20 @@ export const makeGit = Effect.fn('git make')(function* (options: GitOptions = {}
     )
 
   const text = (args: ReadonlyArray<string>, cwd: string) =>
-    Effect.flatMap(run(args, cwd), result =>
-      result.exitCode === 0
+    Effect.flatMap(run(args, cwd), result => {
+      // A list without its start would read as every changed file, or as no conflict. A restore already happened, and a
+      // patch is shown with its cut (`clipPatch`).
+      if (result.cut && result.exitCode === 0 && (args.includes('--name-status') || args[0] === 'ls-files' || args[0] === 'status'))
+        return Effect.fail(
+          failure(
+            args,
+            0,
+            '',
+            'Git printed more than the 4 MiB read here, so files would be missing from the answer. Run the command in a terminal to see all of it.',
+          ),
+        )
+
+      return result.exitCode === 0
         ? Effect.succeed(result.stdout.trim())
         : Effect.fail(
             failure(
@@ -106,8 +122,8 @@ export const makeGit = Effect.fn('git make')(function* (options: GitOptions = {}
               result.stderr,
               'The repository may need a commit, or the directory may not be a working tree; run the command in a terminal for the full output.',
             ),
-          ),
-    )
+          )
+    })
 
   const status = (cwd: string) => text(['status', '--porcelain'], cwd)
 

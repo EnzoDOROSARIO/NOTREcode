@@ -104,7 +104,7 @@ export const checkout = Effect.fn('workspace checkout')(function* (input: {
   const files = yield* jj
     .raw(['file', 'list', '-r', revision, '-T', manifest], { ...read, maxOutputBytes: 16 * 1024 * 1024 })
     .pipe(Effect.orElseSucceed(() => ''))
-  if (files === '' || files.startsWith('… (') || !files.endsWith('\0')) return added
+  if (files === '' || !files.endsWith('\0')) return added
 
   yield* spawner
     .exitCode(

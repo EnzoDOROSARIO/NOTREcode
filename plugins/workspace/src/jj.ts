@@ -4,10 +4,13 @@ import { Duration, Effect, Option, type PlatformError } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { JjCommandFailed, type Revision } from './contracts.ts'
 import { makeJjSnapshots } from './jj-snapshots.ts'
+import { cutHint } from './cut-output.ts'
 import { explainJjStderr } from './jj-stderr.ts'
 
-/** Keeps a command's output bounded: JJ can print a lot for a large repository. */
-const maxOutputBytes = 64 * 1024
+/** What a call may answer, unless it sets its own bound: a list of a large repository's revisions or bookmarks passes 64 KiB. */
+const maxOutputBytes = 4 * 1024 * 1024
+/** stderr is a message for a person: its end says why. */
+const maxReportBytes = 64 * 1024
 
 /**
  * Every call carries these: JJ pages and colors when it thinks it writes to a terminal, and a scripted call is never one.
@@ -30,7 +33,7 @@ export const readsOnly = (args: ReadonlyArray<string>, runOptions: Pick<JjRunOpt
   // Every other command records the working copy and imports git's refs before it answers, a `bookmark list` as much as a
   // `log`: it only reads when it is told to skip that, and runs to its end like any other write when it is not.
   if (runOptions.ignoreWorkingCopy !== true && !args.includes('--ignore-working-copy')) return false
-  if (command === 'log' || command === 'diff' || command === 'status' || command === 'show') return true
+  if (command === 'log' || command === 'diff' || command === 'interdiff' || command === 'status' || command === 'show') return true
   if (command === 'file') return subcommand === 'show' || subcommand === 'list'
   if (command === 'git') return subcommand === 'root' || (subcommand === 'remote' && args.includes('list'))
   if (command === 'bookmark' || command === 'workspace' || command === 'sparse' || command === 'op')
@@ -90,6 +93,8 @@ const parseRevision = (line: string): Revision | undefined => {
 
 interface JjResult {
   readonly stdout: string
+  /** stdout passed its bound, so its start is gone. */
+  readonly cut: boolean
   readonly stderr: string
   readonly exitCode: number
 }
@@ -97,10 +102,14 @@ interface JjResult {
 export interface JjRunOptions {
   readonly cwd: string
   /**
-   * Overrides `maxOutputBytes` for this call. `jj file list` on a monorepo prints far more paths than the default bound,
-   * and a silently truncated list would read as "these files are not tracked".
+   * Overrides the 4 MiB stdout bound for this call: `jj file list` on a monorepo prints far more paths.
    */
   readonly maxOutputBytes?: number
+  /**
+   * What a read past its bound does. By default it fails: a list without its start would read as "these are all".
+   * `tail` answers the end behind a `… (N bytes dropped)` line, for a caller that shows the cut or checks for it.
+   */
+  readonly whenCut?: 'fail' | 'tail'
   /**
    * Reads JJ's last snapshot instead of taking a new one (`--ignore-working-copy`). A read of history, bookmarks,
    * another workspace's revisions or a frozen revision answers the same either way, and skipping the snapshot keeps it
@@ -185,9 +194,9 @@ export const makeJj = Effect.fn('jj make')(function* (options: JjOptions = {}) {
           ChildProcess.make(command, argv(args, runOptions), { cwd: runOptions.cwd, env, extendEnv: true, stdin: 'ignore', forceKillAfter: '1 second' }),
         )
         const out = boundedOutput({ maxBytes: runOptions.maxOutputBytes ?? maxOutputBytes })
-        const err = boundedOutput({ maxBytes: maxOutputBytes })
-        return yield* Effect.all([handle.exitCode, out.capture(handle.stdout), err.capture(handle.stderr)], { concurrency: 'unbounded' }).pipe(
-          Effect.map(([exitCode, stdout, stderr]): JjResult => ({ stdout, stderr, exitCode: Number(exitCode) })),
+        const err = boundedOutput({ maxBytes: maxReportBytes })
+        return yield* Effect.all([handle.exitCode, out.captureTail(handle.stdout), err.capture(handle.stderr)], { concurrency: 'unbounded' }).pipe(
+          Effect.map(([exitCode, stdout, stderr]): JjResult => ({ stdout: stdout.text, cut: stdout.truncated, stderr, exitCode: Number(exitCode) })),
         )
       }),
     ).pipe(
@@ -207,7 +216,7 @@ export const makeJj = Effect.fn('jj make')(function* (options: JjOptions = {}) {
    * reads of its folder, and a deadline ends the wait for it, never the recording. A recording that failed fails the read
    * under the read's own name: the person asked for a status, not for a snapshot.
    */
-  const run = (args: ReadonlyArray<string>, runOptions: JjRunOptions): Effect.Effect<JjResult, JjCommandFailed> => {
+  const finished = (args: ReadonlyArray<string>, runOptions: JjRunOptions): Effect.Effect<JjResult, JjCommandFailed> => {
     if (recordsFirst(args, runOptions))
       return snapshots
         .read({
@@ -227,6 +236,14 @@ export const makeJj = Effect.fn('jj make')(function* (options: JjOptions = {}) {
 
     return ToCompletion.within(spawned(args, runOptions), materializesTree(args) ? Duration.infinity : wait).pipe(answered(args, leftRunning))
   }
+
+  /** A read whose answer was cut is no answer. A write already happened, however long its report: it never fails for that. */
+  const run = (args: ReadonlyArray<string>, runOptions: JjRunOptions) =>
+    Effect.filterOrFail(
+      finished(args, runOptions),
+      result => !result.cut || result.exitCode !== 0 || runOptions.whenCut === 'tail' || !readsOnly(args, { ignoreWorkingCopy: true }),
+      () => failure(args, 0, '', cutHint('JJ', runOptions.maxOutputBytes ?? maxOutputBytes)),
+    )
 
   const text = (args: ReadonlyArray<string>, runOptions: JjRunOptions) =>
     Effect.flatMap(run(args, runOptions), result =>

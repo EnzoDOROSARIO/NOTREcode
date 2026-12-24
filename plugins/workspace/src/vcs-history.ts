@@ -664,11 +664,16 @@ export const vcsHistoryContributions = ({ jj, git, fs, path, jjBackend, snapshot
     const tracked = yield* git.text(['diff', '--no-color', '-M', base, '--', ...(path === undefined ? [] : [path])], {
       cwd: root,
       maxOutputBytes: logOutputBytes,
+      whenCut: 'tail',
     })
     const untracked = (yield* gitStatus(root)).filter(entry => entry.code === '??' && (path === undefined || entry.path === path)).slice(0, untrackedPatches)
     const added = yield* Effect.forEach(
       untracked,
-      entry => Effect.map(git.raw(['diff', '--no-color', '--no-index', '--', '/dev/null', entry.path], { cwd: root }), result => result.stdout.trimEnd()),
+      entry =>
+        Effect.map(
+          git.raw(['diff', '--no-color', '--no-index', '--', '/dev/null', entry.path], { cwd: root, maxOutputBytes: 64 * 1024, whenCut: 'tail' }),
+          result => result.stdout.trimEnd(),
+        ),
       { concurrency: 4 },
     )
 
@@ -696,12 +701,14 @@ export const vcsHistoryContributions = ({ jj, git, fs, path, jjBackend, snapshot
     jj.text(['diff', '--git', '-r', revision, ...(path === undefined ? [] : ['--', `root-file:${JSON.stringify(path)}`])], {
       cwd: root,
       maxOutputBytes: logOutputBytes,
+      whenCut: 'tail',
       ignoreWorkingCopy: revision !== workingCopyId,
     })
   const gitPatch = (root: string, revision: string, path?: string) =>
     git.text(['show', '--format=', '--patch', '--no-color', '-M', '--end-of-options', revision, ...(path === undefined ? [] : ['--', path])], {
       cwd: root,
       maxOutputBytes: logOutputBytes,
+      whenCut: 'tail',
     })
 
   /** A path as a jj fileset names it exactly, whatever characters it holds. */
@@ -978,10 +985,15 @@ export const vcsHistoryContributions = ({ jj, git, fs, path, jjBackend, snapshot
               ? yield* jj.raw(['file', 'show', '-r', at.commitId, '--', rootFile(input.path)], {
                   cwd: located.root,
                   maxOutputBytes: fileBytes + 1,
+                  whenCut: 'tail',
                   ignoreWorkingCopy: true,
                 })
-              : (yield* git.raw(['cat-file', 'blob', `${at.commitId}:${input.path}`], { cwd: located.root, maxOutputBytes: fileBytes + 1, untrimmed: true }))
-                  .stdout
+              : (yield* git.raw(['cat-file', 'blob', `${at.commitId}:${input.path}`], {
+                  cwd: located.root,
+                  maxOutputBytes: fileBytes + 1,
+                  whenCut: 'tail',
+                  untrimmed: true,
+                })).stdout
           // Over the bound the reader keeps the tail behind a marker: no part of it is the file's start, so none is shown.
           const truncated = new TextEncoder().encode(text).length > fileBytes
           const binary = !truncated && text.includes('\u0000')

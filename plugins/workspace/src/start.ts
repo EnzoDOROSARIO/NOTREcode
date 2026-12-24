@@ -35,11 +35,11 @@ export interface StartDependencies {
 type StartBase = StartOptions['bases'][number]
 type StartWorkspace = StartOptions['workspaces'][number]
 
-/** One tab-separated row per line; a bounded output's lead line (`… (N bytes dropped)`) is no row. */
+/** One tab-separated row per line. */
 const rows = (text: string) =>
   text
     .split('\n')
-    .filter(line => line.trim().length > 0 && !line.startsWith('… ('))
+    .filter(line => line.trim().length > 0)
     .map(line => line.split('\t'))
 
 /** `<epoch seconds>\t<author>\t<subject…>` from the row's `at`th cell on; a subject may hold tabs of its own. */

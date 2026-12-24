@@ -206,7 +206,7 @@ interface Reading {
 const jjListing = (jj: Jj, root: string, reading: Reading = {}): Listing => ({
   root,
   tool: 'jj',
-  files: jj.files('@', { cwd: root, maxOutputBytes: fileListLimit, ignoreWorkingCopy: reading.recorded === true }),
+  files: jj.files('@', { cwd: root, maxOutputBytes: fileListLimit, ignoreWorkingCopy: reading.recorded === true, whenCut: 'tail' }),
 })
 
 /** What git tracks and what it would offer to add: the second kind is uncommitted work, which the unlanded count covers. */
@@ -214,7 +214,7 @@ const gitListing = (git: Git, root: string): Listing => ({
   root,
   tool: 'git',
   files: git
-    .text(['ls-files', '-z', '--cached', '--others', '--exclude-standard'], { cwd: root, maxOutputBytes: fileListLimit, untrimmed: true })
+    .text(['ls-files', '-z', '--cached', '--others', '--exclude-standard'], { cwd: root, maxOutputBytes: fileListLimit, whenCut: 'tail', untrimmed: true })
     .pipe(Effect.map(output => output.split('\0').filter(file => file.length > 0))),
 })
 

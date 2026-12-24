@@ -6,10 +6,7 @@ import { initGitRepo, initRepo, services, workspaceKernel } from './harness.ts'
 const recipeFile = '.notrecode/workspace.json'
 const ignoreEnv = '.env\n'
 
-/** The marker a bounded command output leads with once it printed more than its bound: a truncated list must not read as "untracked". */
-const listingMarker = '… ('
-
-/** 300 tracked paths of ~240 bytes each, so a tracked-file listing prints past the default 64 KiB command bound. */
+/** 300 tracked paths of ~240 bytes each, so a tracked-file listing prints more than 64 KiB: a cut list must not read as "untracked". */
 const longTrackedPaths = Array.from({ length: 300 }, (_, index) => `z-${String(index).padStart(3, '0')}-${'x'.repeat(230)}.txt`)
 
 /** A project with a recipe, an ignored `.env` and whatever extra files a test needs. */
@@ -41,7 +38,7 @@ const recipeRepo = (recipe: string | TestRecipe, extra: Readonly<Record<string, 
   })
 
 /**
- * A project whose tracked-file listing `jj` prints past the default command bound, with a tracked `README.md` the recipe
+ * A project whose tracked-file listing `jj` prints past 64 KiB, with a tracked `README.md` the recipe
  * names in `copy` and edits in a fresh change: the README is the path a truncated listing would call untracked.
  */
 const largeListingRepo = Effect.gen(function* () {
@@ -242,10 +239,10 @@ describe.concurrent('workspace recipes', () => {
     () =>
       Effect.gen(function* () {
         const { root, jj, fs, path } = yield* largeListingRepo
-        // The default command bound cuts this listing short: the recipe must read it with a larger bound, and the tracked
-        // README it names in `copy` must still read as tracked.
+        // A list that lost its start would make the tracked README the recipe names in `copy` read as untracked.
         const listing = yield* jj.files('@', { cwd: root })
-        assert.isTrue(listing[0]?.startsWith(listingMarker) === true, 'expected `jj file list` to print past the default 64 KiB bound')
+        assert.isAbove(listing.join('\n').length, 64 * 1024)
+        assert.include(listing, 'README.md')
 
         const kernel = yield* workspaceKernel()
         const preview = yield* kernel.invoke(workspacesRecipe, { thread: 'large', project: root })
@@ -264,7 +261,8 @@ describe.concurrent('workspace recipes', () => {
       Effect.gen(function* () {
         const { root, git, fs, path } = yield* largeListingGitRepo
         const listing = yield* git.text(['ls-files'], { cwd: root })
-        assert.isTrue(listing.split('\n')[0]?.startsWith(listingMarker) === true, 'expected `git ls-files` to print past the default 64 KiB bound')
+        assert.isAbove(listing.length, 64 * 1024)
+        assert.include(listing.split('\n'), 'README.md')
 
         const kernel = yield* workspaceKernel()
         const preview = yield* kernel.invoke(workspacesRecipe, { thread: 'largegit', project: root })

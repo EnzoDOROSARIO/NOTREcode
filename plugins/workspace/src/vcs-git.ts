@@ -23,7 +23,7 @@ export const gitVcsBackend = (git: Git): VcsBackend => ({
   status: repo => git.status(repo.cwd),
   // From the fork point, as `changedFiles` reads it: commits the base gained since are not this branch's deletions.
   diff: repo => Effect.flatMap(git.text(['merge-base', repo.base, 'HEAD'], { cwd: repo.cwd }), forkPoint => git.diff({ cwd: repo.cwd, base: forkPoint })),
-  revisionDiff: ({ cwd }, revision) => git.text(['show', '--format=', '--patch', '--find-renames', revision], { cwd }),
+  revisionDiff: ({ cwd }, revision) => git.text(['show', '--format=', '--patch', '--find-renames', revision], { cwd, whenCut: 'tail' }),
   snapshot: ({ cwd, message }) =>
     Effect.map(git.snapshot({ cwd, message }), committed => ({
       changeId: committed?.commitId ?? '',
@@ -65,7 +65,7 @@ export const gitVcsBackend = (git: Git): VcsBackend => ({
     }),
   trackedFiles: ({ project }) =>
     Effect.gen(function* () {
-      const listed = (yield* git.text(['ls-files'], { cwd: project, maxOutputBytes: fileListLimit }))
+      const listed = (yield* git.text(['ls-files'], { cwd: project, maxOutputBytes: fileListLimit, whenCut: 'tail' }))
         .split('\n')
         .map(line => line.trim())
         .filter(line => line.length > 0)

@@ -28,7 +28,7 @@ const utf8Bytes = (value: string): number => encoder.encode(value).length
 
 /**
  * Cuts a unified patch to `maxBytes` at the last `diff --git` header that fits, so every file kept is whole. The runner
- * keeps the last 64 KiB of a larger output behind a `… (` marker: what follows starts mid-file, so the first header
+ * keeps the end of an output past its bound behind a `… (` marker: what follows starts mid-file, so the first header
  * after it opens the first whole file, and without one the patch keeps nothing.
  */
 export const clipPatch = (output: string, maxBytes: number): ClippedPatch => {

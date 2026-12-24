@@ -31,5 +31,6 @@ describe('which jj commands only read', () => {
     assert.isTrue(readsOnly(['log', '--no-graph', '--ignore-working-copy', '-r', '@']))
     assert.isTrue(readsOnly(['log', '--no-graph', '-r', '@'], { ignoreWorkingCopy: true }))
     assert.isTrue(readsOnly(['status'], { ignoreWorkingCopy: true }))
+    assert.isTrue(readsOnly(['interdiff', '--summary', '--from', 'a', '--to', 'b'], { ignoreWorkingCopy: true }))
   })
 })

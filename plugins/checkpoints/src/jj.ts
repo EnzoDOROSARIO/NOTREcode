@@ -76,7 +76,8 @@ export const makeJj = Effect.fn('jj make')(function* (options: JjOptions = {}) {
         return { operationId, changeId, commitId }
       }),
     diff: (cwd: string, fromCommit: string) => Effect.map(text(['diff', '--from', fromCommit, '--to', '@', '--summary'], cwd), parseSummary),
-    patch: (cwd: string, fromCommit: string) => text(['diff', '--git', '--from', fromCommit, '--to', '@'], cwd),
+    patch: (cwd: string, fromCommit: string) =>
+      runner.text(['diff', '--git', '--from', fromCommit, '--to', '@'], { cwd, whenCut: 'tail' }).pipe(Effect.mapError(failureOf)),
     restore: (cwd: string, commit: string) => Effect.asVoid(text(['restore', '--from', commit], cwd)),
     conflicted: (cwd: string) => Effect.map(revset('if(conflict, "conflict", "clear")', cwd, '@'), value => value === 'conflict'),
   } satisfies Jj

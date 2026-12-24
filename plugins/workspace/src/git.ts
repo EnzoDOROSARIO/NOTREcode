@@ -3,10 +3,15 @@ import { ToCompletion } from '@notrecode/kernel/command-to-completion'
 import { Duration, Effect, Option, type PlatformError } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { GitCommandFailed, type Revision } from './contracts.ts'
+import { cutHint } from './cut-output.ts'
 import { withTrailers, type Trailer } from './trailers.ts'
 
-/** Keeps a command's output bounded: a diff can be large. */
-const output = boundedOutput({ maxBytes: 64 * 1024 })
+/** What a call may answer, unless it sets its own bound: a list of a large repository's files or commits passes 64 KiB. */
+const maxOutputBytes = 4 * 1024 * 1024
+/** stderr is a message for a person: its end says why. */
+const report = boundedOutput({ maxBytes: 64 * 1024 })
+/** One untracked file's patch, which a person reads: its end is enough, and there can be many of them. */
+const shownPatch = { maxOutputBytes: 64 * 1024, whenCut: 'tail' } as const
 
 export interface GitResult {
   readonly stdout: string
@@ -18,8 +23,13 @@ export interface GitRunOptions {
   readonly cwd: string
   /** Extra environment for this one command, on top of the plugin's. */
   readonly environment?: Readonly<Record<string, string | undefined>>
-  /** Overrides the 64 KiB stdout bound for this call: `git ls-files` on a large repository prints far more. */
+  /** Overrides the 4 MiB stdout bound for this call: `git ls-files` on a large repository prints far more. */
   readonly maxOutputBytes?: number
+  /**
+   * What a read past its bound does. By default it fails: a list without its start would read as "these are all".
+   * `tail` answers the end behind a `… (N bytes dropped)` line, for a caller that shows the cut or checks for it.
+   */
+  readonly whenCut?: 'fail' | 'tail'
   /** Keeps stdout as git printed it: a file's bytes (`cat-file blob`) end where the file does, trailing newline included. */
   readonly untrimmed?: boolean
 }
@@ -124,7 +134,7 @@ export const makeGit = Effect.fn('git make')(function* (options: GitOptions = {}
   const failure = (args: ReadonlyArray<string>, exitCode: number, stderr: string, hint: string) =>
     new GitCommandFailed({ command: commandLine(args), exitCode, stderr, hint })
 
-  const spawned = (args: ReadonlyArray<string>, runOptions: GitRunOptions): Effect.Effect<GitResult, GitCommandFailed> =>
+  const spawned = (args: ReadonlyArray<string>, runOptions: GitRunOptions): Effect.Effect<GitResult & { readonly cut: boolean }, GitCommandFailed> =>
     Effect.scoped(
       Effect.gen(function* () {
         const handle = yield* spawner.spawn(
@@ -137,13 +147,9 @@ export const makeGit = Effect.fn('git make')(function* (options: GitOptions = {}
           }),
         )
         return yield* Effect.all(
-          [
-            handle.exitCode,
-            (runOptions.maxOutputBytes === undefined ? output : boundedOutput({ maxBytes: runOptions.maxOutputBytes })).capture(handle.stdout),
-            output.capture(handle.stderr),
-          ],
+          [handle.exitCode, boundedOutput({ maxBytes: runOptions.maxOutputBytes ?? maxOutputBytes }).captureTail(handle.stdout), report.capture(handle.stderr)],
           { concurrency: 'unbounded' },
-        ).pipe(Effect.map(([exitCode, stdout, stderr]): GitResult => ({ stdout, stderr, exitCode: Number(exitCode) })))
+        ).pipe(Effect.map(([exitCode, stdout, stderr]) => ({ stdout: stdout.text, cut: stdout.truncated, stderr, exitCode: Number(exitCode) })))
       }),
     ).pipe(
       Effect.mapError((error: PlatformError.PlatformError) =>
@@ -171,7 +177,11 @@ export const makeGit = Effect.fn('git make')(function* (options: GitOptions = {}
                 : `Git did not finish within ${timeoutMs} ms and is left to finish: look at the repository again in a moment before you repeat it.`,
             ),
           ),
-        onSome: Effect.succeed,
+        // A read whose answer was cut is no answer. A write already happened, however long its report.
+        onSome: ({ cut, ...result }) =>
+          cut && reads && result.exitCode === 0 && runOptions.whenCut !== 'tail'
+            ? Effect.fail(failure(args, 0, '', cutHint('Git', runOptions.maxOutputBytes ?? maxOutputBytes)))
+            : Effect.succeed(result),
       }),
     )
   }
@@ -274,7 +284,7 @@ export const makeGit = Effect.fn('git make')(function* (options: GitOptions = {}
         .filter(line => line.length > 0)
       const patches = yield* Effect.forEach(
         files,
-        file => Effect.map(tolerant(['diff', '--no-color', '--no-index', '--', '/dev/null', file], { cwd }), result => result.stdout),
+        file => Effect.map(tolerant(['diff', '--no-color', '--no-index', '--', '/dev/null', file], { cwd, ...shownPatch }), result => result.stdout),
         { concurrency: 1 },
       )
 
@@ -283,7 +293,7 @@ export const makeGit = Effect.fn('git make')(function* (options: GitOptions = {}
 
   const diff = ({ cwd, base }: { readonly cwd: string; readonly base: string }) =>
     Effect.gen(function* () {
-      const tracked = yield* text(['diff', '--no-color', base], { cwd })
+      const tracked = yield* text(['diff', '--no-color', base], { cwd, whenCut: 'tail' })
       const untracked = yield* untrackedPatch(cwd)
 
       return [tracked, untracked].filter(part => part.length > 0).join('\n')
@@ -392,7 +402,7 @@ export const makeGit = Effect.fn('git make')(function* (options: GitOptions = {}
     worktreeAdd: ({ project, path, branch, base }) => Effect.asVoid(text(['worktree', 'add', '-b', branch, path, base], { cwd: project })),
     worktreeRemove: ({ project, path }) => Effect.asVoid(text(['worktree', 'remove', '--force', path], { cwd: project })),
     branchDelete: ({ project, branch }) => Effect.asVoid(text(['branch', '-D', branch], { cwd: project })),
-    status: (cwd: string) => text(['status', '--short', '--branch'], { cwd }),
+    status: (cwd: string) => text(['status', '--short', '--branch'], { cwd, whenCut: 'tail' }),
     diff,
     snapshot: ({ cwd, message }) =>
       Effect.gen(function* () {
