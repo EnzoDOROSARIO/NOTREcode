@@ -285,7 +285,14 @@ if want order; then
 hosts a=a; mkdir -p "$T/a/d"
 # Said again before each case: a run writes the few milliseconds it really took.
 times() { printf 't/one.test.ts\t500000\nt/two.test.ts\t2000\nt/three.test.ts\t700000\n' >>"$T/a/d/durations.tsv"; }
-times; long=$(queue unit t/one.test.ts); short=$(queue unit t/two.test.ts); serve
+# How often the choice of the next run goes through the runs that go on: that is every run the host keeps, once a second.
+looks() {
+  { cat "$HERE/tooling/test-remote/disk.sh"; sed '/^verb=/,$d' "$HERE/tooling/test-remote/host.sh"; } >"$T/functions.sh"; : >"$T/looks"
+  HOME=$T/a NOTRECODE_TEST_DETACHED_ROOT=$T/a/d LOOKS=$T/looks bash -c '. "$1"; eval "all_$(declare -f ids)"; ids() { echo "$1" >>"$LOOKS"; all_ids "$1"; }; next_run >/dev/null' _ "$T/functions.sh"
+  grep -c running "$T/looks"
+}
+times; long=$(queue unit t/one.test.ts); one=$(looks); short=$(queue unit t/two.test.ts); two=$(looks); serve
+check "a second run that waits costs no second look at the ones that go on" '[ "$one" -gt 0 ] && [ "$two" = "$one" ]'
 check "a run of few recorded seconds overtakes a longer one that came first" '[ "$(at "$short" picked)" -lt "$(at "$long" picked)" ]'
 times; echo '// again' >t/two.test.ts; long=$(queue unit t/one.test.ts --fresh); short=$(queue unit t/two.test.ts); serve NOTRECODE_TEST_DETACHED_OVERTAKE_SECONDS=0
 check "but not one that waited past the bound" '[ "$(at "$long" picked)" -lt "$(at "$short" picked)" ]'

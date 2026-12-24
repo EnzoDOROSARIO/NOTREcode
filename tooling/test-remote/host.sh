@@ -335,18 +335,21 @@ ahead() { # short|any ROOM ID RANK (landing, urgent or -)
 # A heavy run that has to wait is passed over when waiting for this queue's own runs cannot help it, or while as many
 # heavy runs as the host takes are running; else it keeps its turn, so small runs do not take its memory for ever.
 next_run() {
-  local id owner busy r last class now rank pass=no
+  local id project owner order busy r workers last seconds class now rank taken= pass=no
   now=$(date +%s)
-  if [[ -z $(ids running) ]]; then [[ $(spare_mb) -lt $heavy_mb ]] && pass=yes
+  # Read once, not for each run that waits: this is asked every second, and a look goes through every run the host keeps.
+  for r in $(ids running); do { read -r owner <"$runs/$r/owner" && read -r workers <"$runs/$r/workers"; } 2>/dev/null && taken="$taken $owner $workers"; done
+  if [[ -z $taken ]]; then [[ $(spare_mb) -lt $heavy_mb ]] && pass=yes
   elif heavy_full; then pass=yes; fi
   ids waiting | while read -r id; do
-    [[ $pass = yes ]] && is_heavy "$(cat "$runs/$id/project")" && continue
-    owner=$(cat "$runs/$id/owner"); busy=0
-    for r in $(ids running); do [[ $(cat "$runs/$r/owner") = "$owner" ]] && busy=$((busy + $(cat "$runs/$r/workers"))); done
-    last=$(cat "$root/served/$owner" 2>/dev/null || cat "$runs/$id/order")
-    class=4; rank=$(rank_of "$id")
-    if [[ $rank != 2 ]]; then class=$rank busy=0 last=0; elif is_short "$id"; then class=3; elif [[ $owner != nightly-main && $((now - $(cat "$runs/$id/order") / 1000)) -ge $overtake_seconds ]]; then class=2; fi
-    printf '%s\t%s\t%s\t%s\t%s\n' "$class" "$busy" "$last" "$(cat "$runs/$id/order")" "$id"
+    # Its client may take it back this moment.
+    { read -r project <"$runs/$id/project" && read -r owner <"$runs/$id/owner" && read -r order <"$runs/$id/order"; } 2>/dev/null || continue
+    [[ $pass = yes ]] && is_heavy "$project" && continue
+    busy=0; set -- $taken; while [[ $# -gt 0 ]]; do [[ $1 = "$owner" ]] && busy=$((busy + $2)); shift 2; done
+    last=$order; { read -r last <"$root/served/$owner"; } 2>/dev/null
+    class=4 rank=2; if is_landing "$id"; then rank=0; elif [[ -e $runs/$id/urgent ]]; then rank=1; fi
+    if [[ $rank != 2 ]]; then class=$rank busy=0 last=0; elif is_short "$id"; then class=3; elif [[ $owner != nightly-main && $((now - order / 1000)) -ge $overtake_seconds ]]; then class=2; fi
+    printf '%s\t%s\t%s\t%s\t%s\n' "$class" "$busy" "$last" "$order" "$id"
   done | sort -t"$(printf '\t')" -k1,1n -k2,2n -k3,3n -k4,4n | head -1 | cut -f5
 }
 fingerprint() { git -C "$1" ls-tree -r HEAD | grep -E '(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.node-version)$|	patches/' | cksum; }

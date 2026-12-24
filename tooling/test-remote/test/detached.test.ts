@@ -280,7 +280,7 @@ const parts = {
   leaves: 2,
   restart: 2,
   modules: 6,
-  order: 6,
+  order: 7,
   limit: 5,
   newer: 7,
   landing: 3,
