@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
-import { ignoredFilesIn } from '../src/ignored-files.ts'
+import { Ignored } from '../src/ignored-files.ts'
 import { makeJj } from '../src/jj.ts'
 
 // Ask rsp719ch (2026-12-21): leftovers.list walked every stale workspace folder whole, ignored scratch trees included,
@@ -42,12 +42,12 @@ describe('ignored files of a stale workspace', () => {
           },
         }
 
-        const result = yield* ignoredFilesIn({ jj, fs, path }, root, { maxFiles: 100 })
+        const result = yield* Ignored.inFolder({ jj, fs, path }, root, { maxFiles: 100 })
         assert.strictEqual(result._tag, 'Doubt')
         assert.include(result._tag === 'Doubt' ? result.reason : '', 'more than 100 files')
         assert.isAtMost(listed, 30, `the walk listed ${listed} directories`)
 
-        const small = yield* ignoredFilesIn({ jj, fs, path }, root, { maxFiles: 1_000 })
+        const small = yield* Ignored.inFolder({ jj, fs, path }, root, { maxFiles: 1_000 })
         assert.strictEqual(small._tag, 'Checked')
         assert.strictEqual(small._tag === 'Checked' ? small.ignored.length : 0, 600)
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),

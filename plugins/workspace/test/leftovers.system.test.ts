@@ -3,18 +3,26 @@ import { assert, describe, it } from '@effect/vitest'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { leftoversPlugin } from '@notrecode/leftovers'
-import { leftoversAbandonWork, leftoversInspect, leftoversLand, leftoversList, leftoversPreview, leftoversRemove } from '@notrecode/leftovers/contracts'
+import {
+  leftoversAbandonWork,
+  leftoversInspect,
+  leftoversLand,
+  leftoversList,
+  leftoversPreview,
+  leftoversReap,
+  leftoversRemove,
+} from '@notrecode/leftovers/contracts'
 import { messagesSend, threadsAdopt, threadsArchive, threadsCreate, threadsExport, threadsPurge } from '@notrecode/threads/contracts'
 import { makeThreadsPlugin, threadsPlugin } from '@notrecode/threads'
 import { threadsMark } from '@notrecode/threads/facts'
 import { runsPlugin } from '@notrecode/runs'
 import { toolsCorePlugin } from '@notrecode/tools-core'
-import { Clock, type Duration, Effect, FileSystem, Option, Path, Stream } from 'effect'
+import { Clock, type Duration, Effect, FileSystem, Logger, Option, Path, type PlatformError, Queue, Schema, Stream } from 'effect'
 import { integrationsWatch, isSettled } from '../../integration-queue/src/contracts.ts'
 import { integrationQueuePlugin } from '../../integration-queue/src/index.ts'
 import { workspacesCreate } from '../src/contracts.ts'
 import { workspacePlugin } from '../src/index.ts'
-import { asThread, initRepo, publishOrigin, services } from './harness.ts'
+import { asThread, initGitRepo, initRepo, publishOrigin, services } from './harness.ts'
 
 /** The absolute path of an installed binary, found on `PATH` without spawning a shell (`test/harness.ts` does the same). */
 const executable = (name: string) =>
@@ -34,7 +42,13 @@ const environment = { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@notrecode.local
 
 /** Threads and workspaces in one kernel, plus the leftovers plugin that fans out over kind `workspace`. */
 const kernelWith = (
-  options: { readonly jj?: string; readonly kinds?: ReadonlyArray<string>; readonly settleAfter?: Duration.Input; readonly queue?: boolean } = {},
+  options: {
+    readonly jj?: string
+    readonly kinds?: ReadonlyArray<string>
+    readonly settleAfter?: Duration.Input
+    readonly queue?: boolean
+    readonly sweepMinutes?: number
+  } = {},
 ) =>
   Effect.gen(function* () {
     const jj = options.jj ?? (yield* executable('jj'))
@@ -43,7 +57,10 @@ const kernelWith = (
       options.settleAfter === undefined ? threadsPlugin : makeThreadsPlugin({ settleAfter: options.settleAfter }),
       workspacePlugin({ command: jj, git: { command: git }, environment }),
       toolsCorePlugin(),
-      leftoversPlugin({ kinds: options.kinds ?? ['workspace', 'jj-workspace'] }),
+      leftoversPlugin({
+        kinds: options.kinds ?? ['workspace', 'jj-workspace'],
+        ...(options.sweepMinutes === undefined ? {} : { autoReap: true, autoScanIntervalMinutes: options.sweepMinutes }),
+      }),
       ...(options.queue === true ? [runsPlugin(), integrationQueuePlugin()] : []),
     ])
   }).pipe(Effect.provide(services))
@@ -58,15 +75,29 @@ const archivedWorkspace = (kernel: KernelShape, project: string, title: string) 
     return { thread, workspace }
   })
 
+/** An agent's notes in a folder the project ignores: no commit carries them. */
+const writeNotes = (folder: string, text: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    yield* fs.makeDirectory(`${folder}/.tmp`, { recursive: true })
+    yield* fs.writeFileString(`${folder}/.tmp/report.md`, text)
+  })
+
+/** What an unattended sweep's one log line says it removed. */
+const Swept = Schema.Struct({ removed: Schema.Array(Schema.String) })
+
 /** An archived thread with a workspace whose last message and archive happened that many days ago: exported, purged and adopted back with those dates. */
 const agedWorkspace = (
   kernel: KernelShape,
   project: string,
   input: { readonly title: string; readonly messageDaysAgo: number; readonly archivedDaysAgo: number },
+  prepare: (folder: string) => Effect.Effect<void, PlatformError.PlatformError, FileSystem.FileSystem> = () => Effect.void,
 ) =>
   Effect.gen(function* () {
     const thread = yield* kernel.invoke(threadsCreate, { title: input.title, project })
-    yield* kernel.invoke(workspacesCreate, { thread: thread.id, project }).pipe(withInvocation(asThread(thread.id)))
+    const workspace = yield* kernel.invoke(workspacesCreate, { thread: thread.id, project }).pipe(withInvocation(asThread(thread.id)))
+    // While the thread is still open, so no sweep can meet the archived copy without what this adds.
+    yield* prepare(workspace.path)
     yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'done' }] })
     yield* kernel.invoke(threadsArchive, { thread: thread.id })
     const document = yield* kernel.invoke(threadsExport, { threadId: thread.id })
@@ -224,6 +255,168 @@ describe.concurrent('leftovers kind workspace', () => {
         const preview = yield* kernel.invoke(leftoversPreview, { action: 'remove', ids: [id], olderThanDays: 0 })
         assert.deepStrictEqual(preview.counts, { will: 0, blocked: 1, skipped: 0 })
       }).pipe(Effect.provide(services)),
+    30_000,
+  )
+
+  it.live(
+    'an archived thread’s copy that holds ignored files is blocked with their names, a sweep’s removal keeps it, and it goes once they are gone',
+    () =>
+      Effect.gen(function* () {
+        const { root, jj } = yield* initRepo
+        const kernel = yield* kernelWith()
+        const fs = yield* FileSystem.FileSystem
+        yield* ignoreInBase(jj, root, ['.tmp/', 'node_modules/'])
+
+        const archived = yield* archivedWorkspace(kernel, root, 'holds notes')
+        const folder = archived.workspace.path
+        yield* fs.makeDirectory(`${folder}/.tmp/notes`, { recursive: true })
+        yield* fs.writeFileString(`${folder}/.tmp/notes/report.md`, 'found it\n')
+        yield* fs.makeDirectory(`${folder}/node_modules/x`, { recursive: true })
+        yield* fs.writeFileString(`${folder}/node_modules/x/index.js`, 'installed\n')
+
+        const id = `workspace:${archived.thread.id}`
+        const listed = yield* kernel.invoke(leftoversList, { kinds: ['workspace'], olderThanDays: 0, refresh: true })
+        assert.deepStrictEqual(
+          listed.items.map(item => [item.id, item.removable, item.ignoredFiles, item.reasons]),
+          [[id, false, 1, ['ignored-files']]],
+        )
+        assert.include(listed.items[0]?.blocker ?? '', '.tmp/notes/report.md')
+        const preview = yield* kernel.invoke(leftoversPreview, { action: 'remove', ids: [id], olderThanDays: 0 })
+        assert.deepStrictEqual(preview.counts, { will: 0, blocked: 1, skipped: 0 })
+
+        // The owner's own reap checks again just before it deletes, whatever a caller read earlier.
+        const [refused] = yield* kernel.invoke(leftoversReap, { kind: 'workspace', ids: [id], olderThanDays: 0, project: null })
+        assert.isFalse(refused?.removed)
+        assert.include(refused?.message ?? '', '.tmp/notes/report.md')
+        assert.strictEqual(yield* fs.readFileString(`${folder}/.tmp/notes/report.md`), 'found it\n')
+
+        yield* fs.remove(`${folder}/.tmp`, { recursive: true })
+        const removed = yield* kernel.invoke(leftoversRemove, { ids: [id], confirm: true, olderThanDays: 0 })
+        assert.deepStrictEqual(
+          removed.outcomes.map(outcome => outcome.removed),
+          [true],
+        )
+        assert.isFalse(yield* fs.exists(folder))
+      }).pipe(Effect.provide(services)),
+    30_000,
+  )
+
+  it.live(
+    'the unattended sweep removes a finished thread’s clean copy and keeps the one whose ignored files no commit carries',
+    () =>
+      Effect.gen(function* () {
+        const { root, jj } = yield* initRepo
+        const fs = yield* FileSystem.FileSystem
+        yield* ignoreInBase(jj, root, ['.tmp/'])
+        const sweeps = yield* Queue.unbounded<unknown>()
+        const collector = Logger.make(entry => {
+          const message = Array.isArray(entry.message) ? entry.message : [entry.message]
+          if (message[0] === 'leftovers: auto-reap swept') Queue.offerUnsafe(sweeps, message[1])
+        })
+        // A sweep every 0.3 s of real time: the copies are real jj workspaces, so a test clock cannot drive them.
+        const kernel = yield* kernelWith({ sweepMinutes: 0.005 }).pipe(Effect.provide(Logger.layer([collector], { mergeWithExisting: true })))
+
+        let noted = ''
+        yield* agedWorkspace(kernel, root, { title: 'holds notes', messageDaysAgo: 30, archivedDaysAgo: 20 }, folder => {
+          noted = folder
+          return writeNotes(folder, 'found it\n')
+        })
+        const clean = yield* agedWorkspace(kernel, root, { title: 'clean', messageDaysAgo: 30, archivedDaysAgo: 20 })
+
+        // The notes were there first, so the sweep that takes the clean copy has met them too.
+        const removed: Array<string> = []
+        while (!removed.includes(clean)) removed.push(...(yield* Schema.decodeUnknownEffect(Swept)(yield* Queue.take(sweeps))).removed)
+        assert.isTrue(yield* fs.exists(`${noted}/.tmp/report.md`), 'the sweep deleted notes no commit carries')
+        assert.deepStrictEqual(removed, [clean])
+      }).pipe(Effect.provide(services)),
+    30_000,
+  )
+
+  it.live(
+    'leftovers.remove keeps ignored files no commit carries, whether a person, an agent or an automation calls it',
+    () =>
+      Effect.gen(function* () {
+        const { root, jj } = yield* initRepo
+        const kernel = yield* kernelWith()
+        const fs = yield* FileSystem.FileSystem
+        yield* ignoreInBase(jj, root, ['.tmp/'])
+
+        yield* Effect.forEach(['human', 'agent', 'automation'] as const, kind =>
+          Effect.gen(function* () {
+            const { thread, workspace } = yield* archivedWorkspace(kernel, root, `asked by ${kind}`)
+            yield* writeNotes(workspace.path, 'found it\n')
+            const id = `workspace:${thread.id}`
+            const caller = withInvocation({ participant: { id: `test-${kind}`, kind }, scope: {}, correlationId: `remove-${kind}` })
+            const removed = yield* kernel.invoke(leftoversRemove, { ids: [id], confirm: true, olderThanDays: 0 }).pipe(caller)
+            assert.isTrue(yield* fs.exists(`${workspace.path}/.tmp/report.md`), `${kind}: the notes are gone`)
+            assert.deepStrictEqual(
+              removed.outcomes.map(outcome => outcome.removed),
+              [false],
+            )
+            // An agent's removal is refused for being an agent's; the receipt it reads still says what the copy holds.
+            const preview = yield* kernel.invoke(leftoversPreview, { action: 'remove', ids: [id], olderThanDays: 0 }).pipe(caller)
+            assert.deepStrictEqual(preview.counts, { will: 0, blocked: 1, skipped: 0 }, kind)
+            assert.include(preview.items[0]?.note ?? '', '1 ignored file')
+          }),
+        )
+      }).pipe(Effect.provide(services)),
+    30_000,
+  )
+
+  it.live(
+    'an archived thread’s git copy that holds ignored files is blocked, and its detail names them',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        // The workspaces land next to the repository, so both sit inside the folder the scope removes.
+        const root = `${yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-leftovers-git-' })}/repo`
+        const { git } = yield* initGitRepo(root)
+        yield* fs.writeFileString(`${root}/.gitignore`, '.tmp/\n')
+        yield* git.text(['add', '-A'], { cwd: root })
+        yield* git.text(['-c', 'commit.gpgsign=false', 'commit', '--no-verify', '-m', 'ignore notes'], { cwd: root })
+        const kernel = yield* kernelWith()
+
+        const archived = yield* archivedWorkspace(kernel, root, 'git notes')
+        yield* fs.makeDirectory(`${archived.workspace.path}/.tmp`, { recursive: true })
+        yield* fs.writeFileString(`${archived.workspace.path}/.tmp/é.md`, 'found it\n')
+
+        const id = `workspace:${archived.thread.id}`
+        const listed = yield* kernel.invoke(leftoversList, { kinds: ['workspace'], olderThanDays: 0, refresh: true })
+        assert.deepStrictEqual(
+          listed.items.map(item => [item.id, item.removable, item.ignoredFiles]),
+          [[id, false, 1]],
+        )
+        const inspected = yield* kernel.invoke(leftoversInspect, { ids: [id], olderThanDays: 0 })
+        assert.deepStrictEqual(
+          inspected.details.map(item => [item.error, item.files.map(file => file.path)]),
+          [[null, ['.tmp/é.md']]],
+        )
+      }).pipe(Effect.scoped, Effect.provide(services)),
+    30_000,
+  )
+
+  it.live(
+    'an archived thread’s git copy whose edits were never committed counts them as unlanded, and a removal without force keeps the folder',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        // The workspaces land next to the repository, so both sit inside the folder the scope removes.
+        const root = `${yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-leftovers-git-' })}/repo`
+        yield* initGitRepo(root)
+        const kernel = yield* kernelWith()
+        const archived = yield* archivedWorkspace(kernel, root, 'never committed')
+        yield* fs.writeFileString(`${archived.workspace.path}/draft.txt`, 'draft\n')
+
+        const id = `workspace:${archived.thread.id}`
+        const listed = yield* kernel.invoke(leftoversList, { kinds: ['workspace'], olderThanDays: 0, refresh: true })
+        assert.deepStrictEqual(
+          listed.items.map(item => [item.id, item.commits]),
+          [[id, 1]],
+        )
+        const [outcome] = yield* kernel.invoke(leftoversReap, { kind: 'workspace', ids: [id], olderThanDays: 0, project: null })
+        assert.strictEqual(outcome?.removed, false)
+        assert.strictEqual(yield* fs.readFileString(`${archived.workspace.path}/draft.txt`), 'draft\n')
+      }).pipe(Effect.scoped, Effect.provide(services)),
     30_000,
   )
 

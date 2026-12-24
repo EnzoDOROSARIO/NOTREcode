@@ -13,7 +13,8 @@ import {
 import { Effect, type FileSystem, Option, type Path, Schema } from 'effect'
 import type { Workspace } from './contracts.ts'
 import { workspacesList } from './contracts.ts'
-import { ignoredFilesIn } from './ignored-files.ts'
+import type { Git } from './git.ts'
+import { Ignored, type IgnoredFiles } from './ignored-files.ts'
 import type { Jj } from './jj.ts'
 import { vcsAbandon, vcsBookmarkSet } from './vcs-contracts.ts'
 
@@ -112,16 +113,18 @@ const heldChanges = (jj: Jj, project: string, name: string) =>
     Effect.catch(() => Effect.succeed<ReadonlyArray<HeldCommit>>([])),
   )
 
-/** The ignored files a folder holds, with a name-only hint when one looks like a secret. */
-const ignoredOf = (deps: { readonly jj: Jj; readonly fs: FileSystem.FileSystem; readonly path: Path.Path }, root: string) =>
-  ignoredFilesIn(deps, root).pipe(
-    Effect.map((ignored): ReadonlyArray<IgnoredFile> =>
-      ignored._tag === 'Checked'
-        ? ignored.ignored.map(path => ({ path, sizeBytes: null, looksSecret: /(^|\/)\.env|\.pem$|\.key$|secret|credential/iu.test(path) }))
-        : [],
-    ),
-    Effect.catch(() => Effect.succeed<ReadonlyArray<IgnoredFile>>([])),
-  )
+/** The ignored files a folder holds, with a name-only hint when one looks like a secret; a doubt is the row's error. */
+const filesOf = (ignored: IgnoredFiles): Pick<LeftoverDetail, 'files' | 'error'> =>
+  ignored._tag === 'Checked'
+    ? {
+        files: ignored.ignored.map((path): IgnoredFile => ({
+          path,
+          sizeBytes: null,
+          looksSecret: /(^|\/)\.env|\.pem$|\.key$|secret|credential/iu.test(path),
+        })),
+        error: null,
+      }
+    : { files: [], error: ignored.reason }
 
 /** The bookmark a stray workspace's work lands on: stable per workspace, so landing twice does not fork it. */
 const landTargetOf = (name: string) => `leftovers/${name.replace(/[^a-zA-Z0-9._-]+/gu, '-')}`
@@ -139,7 +142,7 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
 /** The detail of one id: a thread workspace's, or a stray JJ workspace's; a doubt is a word, never an empty list. */
 
 const detailOfOne = Effect.fn('leftover detail one')(function* (
-  deps: { readonly jj: Jj; readonly fs: FileSystem.FileSystem; readonly path: Path.Path },
+  deps: { readonly jj: Jj; readonly git: Git; readonly fs: FileSystem.FileSystem; readonly path: Path.Path },
   workspaces: ReadonlyArray<Workspace>,
   id: string,
 ) {
@@ -169,30 +172,28 @@ const detailOfOne = Effect.fn('leftover detail one')(function* (
         error: 'Its thread workspace is no longer recorded, so there is nothing left to read.',
       } satisfies LeftoverDetail
     const commits = yield* heldChanges(deps.jj, workspace.project, nameOfWorkspace(workspace))
-    const files = yield* ignoredOf(deps, workspace.path)
+    const files = filesOf(yield* Ignored.inWorkspace(deps, workspace))
     return {
       id,
       path: workspace.path,
       target: null,
       commits: [...commits],
-      files: [...files],
+      ...files,
       inUse: null,
       sizeBytes: null,
-      error: null,
     } satisfies LeftoverDetail
   }
   const commits = yield* heldChanges(deps.jj, target.project, target.name)
-  const files = yield* ignoredOf(deps, target.project)
+  const files = filesOf(yield* Ignored.inFolder(deps, target.project))
 
   return {
     id,
     path: target.project,
     target: commits.length === 0 ? null : landTargetOf(target.name),
     commits: [...commits],
-    files: [...files],
+    ...files,
     inUse: null,
     sizeBytes: null,
-    error: null,
   } satisfies LeftoverDetail
 })
 
@@ -205,7 +206,7 @@ const resultsFor = (id: string, results: ReadonlyArray<ActionResult>): ActionRes
  */
 export class WorkspaceLeftovers {
   /** `leftovers.detail`: the commits, the files and the bookmark a row would land on. */
-  static readonly detail = (deps: { readonly jj: Jj; readonly fs: FileSystem.FileSystem; readonly path: Path.Path }) => {
+  static readonly detail = (deps: { readonly jj: Jj; readonly git: Git; readonly fs: FileSystem.FileSystem; readonly path: Path.Path }) => {
     const run = (input: SeamInput) =>
       Effect.gen(function* () {
         const workspaces = yield* readsWorkspaces

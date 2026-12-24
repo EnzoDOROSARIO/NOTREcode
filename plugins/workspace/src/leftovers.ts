@@ -9,6 +9,8 @@ import { threadsFacts } from '@notrecode/threads/facts'
 import { Array, Clock, Effect, type FileSystem, Option, type Path } from 'effect'
 import type { GitCommandFailed, JjCommandFailed, Workspace } from './contracts.ts'
 import { workspacesList, workspacesRemove } from './contracts.ts'
+import type { Git } from './git.ts'
+import { Ignored } from './ignored-files.ts'
 import type { Jj } from './jj.ts'
 
 const dayMillis = 86_400_000
@@ -20,6 +22,7 @@ type Criteria = { readonly olderThanDays: number; readonly project: string | nul
 
 type Deps = {
   readonly jj: Jj
+  readonly git: Git
   readonly fs: FileSystem.FileSystem
   readonly path: Path.Path
   /** How many revisions the workspace holds that auto-archive and `workspaces.remove` count as unlanded. */
@@ -75,7 +78,8 @@ const pastGrace = (input: { readonly thread: Thread; readonly archivedAt: number
  * The workspace side of the leftovers seam: a recorded thread workspace whose checkout is gone (a record that points
  * nowhere, at any age), whose thread is archived past the grace period, or whose thread record no longer exists. Removal
  * goes through `workspaces.remove` without `force`, so a workspace that still holds unintegrated changes is refused with
- * that refusal as the outcome; a record whose checkout is gone is forgotten with `force`: no checkout, so no work to lose.
+ * that refusal as the outcome, and one that holds ignored files is listed with a blocker: no commit carries them, so the
+ * folder's deletion would be their end. A record whose checkout is gone is forgotten with `force`: no checkout, so no work to lose.
  */
 const scan = (deps: Deps) => (criteria: Criteria) =>
   Effect.gen(function* () {
@@ -117,7 +121,7 @@ const scan = (deps: Deps) => (criteria: Criteria) =>
               ownerGone: true,
               project: workspace.project,
               path: workspace.path,
-              ...(yield* removalOf(deps, workspace)),
+              ...(yield* folderRemovalOf(deps, workspace)),
             }
           const archivedAt = thread.value.archivedAt
           if (archivedAt === null || !(yield* pastGrace({ thread: thread.value, archivedAt, now, cutoff }))) return undefined
@@ -132,7 +136,7 @@ const scan = (deps: Deps) => (criteria: Criteria) =>
             ownerGone: true,
             project: workspace.project,
             path: workspace.path,
-            ...(yield* removalOf(deps, workspace)),
+            ...(yield* folderRemovalOf(deps, workspace)),
           }
         }),
       { concurrency: 4 },
@@ -150,7 +154,8 @@ const reap = (deps: Deps) => (input: { readonly ids: ReadonlyArray<string> } & C
       input.ids,
       (id): Effect.Effect<Outcome> => {
         const item = byId.get(id)
-        if (item === undefined || !item.removable) return Effect.succeed({ id, removed: false, message: 'Not a current leftover: run leftovers.list again.' })
+        if (item === undefined || !item.removable)
+          return Effect.succeed({ id, removed: false, message: item?.blocker ?? 'Not a current leftover: run leftovers.list again.' })
         const thread = id.slice('workspace:'.length)
         if (item.gone === true)
           return kernel.invoke(workspacesRemove, { thread, confirm: true, force: true }).pipe(
@@ -198,6 +203,21 @@ const removalOf = (deps: Deps, workspace: Workspace) =>
       }),
     ),
   )
+
+/**
+ * Whether deleting a present copy's folder loses something: its unlanded revisions, then the files no commit carries (an
+ * agent's `.tmp` notes, a copied `.env`). The file list comes first because it records the folder's edits on its way in,
+ * so the revisions counted after it include them. A folder nobody could settle is a blocker with the reason.
+ */
+const folderRemovalOf = Effect.fn('workspace folder-removal')(function* (deps: Deps, workspace: Workspace) {
+  const files = yield* Ignored.inWorkspace(deps, workspace)
+  const removal = yield* removalOf(deps, workspace)
+  if (removal.blocker !== null) return removal
+  if (files._tag === 'Doubt') return { ...removal, removable: false, blocker: files.reason, blockers: [{ message: files.reason, action: null }] }
+  if (files.ignored.length === 0) return { ...removal, ignoredFiles: 0 }
+
+  return { ...removal, removable: false, ...Ignored.blocker(files.ignored), ignoredFiles: files.ignored.length }
+})
 
 /** The threads among `threads` the list draws under Done without a mark: the threads plugin's own `settled` fact. */
 const settledOf = (threads: ReadonlyArray<string>) =>

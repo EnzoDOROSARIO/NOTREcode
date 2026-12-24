@@ -376,6 +376,9 @@ export const workspaceContributions = ({
   const exactChangedFiles = (repo: WorkspaceRepo, from: string): Effect.Effect<ReadonlyArray<WorkspacePathChange>, JjCommandFailed | GitCommandFailed> =>
     vcsOf(repo.vcs).exactChangedFiles({ cwd: repo.path }, from)
 
+  /** A git worktree's edits before their first commit, counted as the one revision jj would hold them in. */
+  const uncommittedEdits: Revision = { changeId: 'uncommitted', commitId: '', description: 'edits no commit holds yet', conflicted: false, empty: false }
+
   /**
    * The workspace's own non-empty revisions above its base, working-copy edits included, for every repository, unless their
    * content already reached the base; a jj revision a remote bookmark reaches is pushed, not pending. `ignoreWorkingCopy`
@@ -391,7 +394,9 @@ export const workspaceContributions = ({
       workspaceRepos(workspace).filter(repo => repo.role !== 'submodule'),
       repo =>
         Effect.gen(function* () {
-          const unlanded = (yield* revisionsOf(repo, options)).filter(revision => !revision.empty)
+          const committed = (yield* revisionsOf(repo, options)).filter(revision => !revision.empty)
+          // jj records edits in `@`; git records nothing until a commit, and a removal deletes the worktree by force.
+          const unlanded = isGit(repo) && (yield* git.dirty(repo.path)) ? [uncommittedEdits, ...committed] : committed
           const revisions = isGit(repo) ? unlanded : yield* jjUnpushed(jj, { cwd: repo.path, revisions: unlanded })
           if (revisions.length === 0) return { repo, revisions }
           // The land queue rewrites what it lands: content already in the base is landed work under new commit ids.
@@ -905,7 +910,7 @@ export const workspaceContributions = ({
   return [
     unlandedHold,
     // Its leftover kinds count unlanded work as auto-archive does: contributed only when the leftovers plugin is loaded too.
-    ...workspaceLeftovers({ jj, fs, path, unlanded: unlandedCount }),
+    ...workspaceLeftovers({ jj, git, fs, path, unlanded: unlandedCount }),
     // Opt-in: a thread that has no workspace gets one before its first turn runs, so `threads.create` stays instant and a
     // failure surfaces in the thread instead of archiving it.
     ...(autoWorkspace === undefined

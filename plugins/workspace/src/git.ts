@@ -72,8 +72,8 @@ export interface Git {
   /** Commits every change under the worktree; `null` when there was nothing to commit. */
   readonly snapshot: (options: { readonly cwd: string; readonly message: string }) => Effect.Effect<{ readonly commitId: string } | null, GitCommandFailed>
   readonly revisions: (options: { readonly cwd: string; readonly base: string }) => Effect.Effect<ReadonlyArray<Revision>, GitCommandFailed>
-  /** Whether the branch holds commits above `base` or a dirty working copy. */
-  readonly pending: (options: { readonly cwd: string; readonly base: string }) => Effect.Effect<boolean, GitCommandFailed>
+  /** Whether the worktree holds edits no commit carries, untracked files included and ignored ones not. */
+  readonly dirty: (cwd: string) => Effect.Effect<boolean, GitCommandFailed>
   readonly head: (cwd: string) => Effect.Effect<string, GitCommandFailed>
   /** Rebases the worktree's branch onto `base` and, when clean, advances `base` in the project checkout. */
   readonly integrate: (options: {
@@ -208,13 +208,7 @@ export const makeGit = Effect.fn('git make')(function* (options: GitOptions = {}
           ),
     )
 
-  const pending = ({ cwd, base }: { readonly cwd: string; readonly base: string }) =>
-    Effect.gen(function* () {
-      const above = yield* text(['rev-list', '--count', `${base}..HEAD`], { cwd })
-
-      if (Number(above) > 0) return true
-      return (yield* text(['status', '--porcelain'], { cwd })).length > 0
-    })
+  const dirty = (cwd: string) => Effect.map(text(['status', '--porcelain'], { cwd }), output => output.length > 0)
 
   const conflicts = (cwd: string) =>
     Effect.map(text(['diff', '--name-only', '--diff-filter=U'], { cwd }), output =>
@@ -410,7 +404,7 @@ export const makeGit = Effect.fn('git make')(function* (options: GitOptions = {}
         return { commitId: parseHead(yield* text(['rev-parse', 'HEAD'], { cwd })) }
       }),
     revisions: ({ cwd, base }) => Effect.map(text(['log', '--format=%H%x09%s', '--numstat', `${base}..HEAD`], { cwd }), output => parseGitLog(output, true)),
-    pending,
+    dirty,
     head: (cwd: string) => Effect.map(text(['rev-parse', 'HEAD'], { cwd }), parseHead),
     integrate,
     submoduleUpdate: (cwd: string) => Effect.asVoid(text(['submodule', 'update', '--init', '--recursive'], { cwd })),

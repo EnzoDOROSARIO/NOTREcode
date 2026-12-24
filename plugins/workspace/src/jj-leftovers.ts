@@ -7,7 +7,7 @@ import { TextKit } from '@notrecode/runtime-contracts/text'
 import { Clock, Effect, type FileSystem, type Path, Result } from 'effect'
 import type { Workspace } from './contracts.ts'
 import { workspacesList, workspaceRepos } from './contracts.ts'
-import { ignoredFilesIn, type IgnoredFiles } from './ignored-files.ts'
+import { Ignored, type IgnoredFiles } from './ignored-files.ts'
 import { commandText, type Jj } from './jj.ts'
 import { jjContentReachedBase } from './vcs-jj.ts'
 
@@ -69,12 +69,6 @@ const epochOf = (stamp: string): number | undefined => {
   return Number.isFinite(parsed) ? parsed : undefined
 }
 
-/** Up to five of the ignored paths, the rest counted: a blocker stays readable. */
-const namedFiles = (files: ReadonlyArray<string>) => {
-  const shown = files.slice(0, 5).join(', ')
-  return files.length > 5 ? `${shown} and ${files.length - 5} more` : shown
-}
-
 interface JjWorkspaceEntry {
   readonly name: string
   readonly root: string
@@ -131,7 +125,7 @@ const inspect = Effect.fn('workspace inspect')(function* (
     return { _tag: 'Doubt', reason: `Could not check whether ${entry.root} exists: ${present.failure.message}` } satisfies Inspection
   // The file list below is this scan's one snapshotting read: it records the edits the folder holds before comparing
   // them, so a separate `jj status` (or `jj util snapshot`) would only be a second process.
-  const ignored = present.success ? yield* ignoredFilesIn(deps, entry.root) : nothingIgnored
+  const ignored = present.success ? yield* Ignored.inFolder(deps, entry.root) : nothingIgnored
   if (ignored._tag === 'Doubt') return { _tag: 'Doubt', reason: ignored.reason } satisfies Inspection
   const held = yield* Effect.result(heldOf(deps.jj, project, entry.name))
 
@@ -222,7 +216,7 @@ const scanStale = Effect.fn('stale scan')(function* (
         const ignored = inspection.ignored
         const notes = [
           held.length === 0 ? null : `it still holds ${held.length} change(s) nothing else keeps: ${held.join('; ')}`,
-          ignored.length === 0 ? null : `it holds ${ignored.length} ignored file(s) \`jj\` does not track: ${namedFiles(ignored)}`,
+          ignored.length === 0 ? null : `it holds ${ignored.length} ignored file(s) \`jj\` does not track: ${Ignored.named(ignored)}`,
         ].filter((note): note is string => note !== null)
         const detail =
           notes.length === 0
@@ -230,9 +224,7 @@ const scanStale = Effect.fn('stale scan')(function* (
             : `${entry.root}; ${notes.join(', and ')}`
         const blockers = [
           held.length === 0 ? null : 'Land those changes (integrate them onto a bookmark) or abandon them, then run leftovers.list again.',
-          ignored.length === 0
-            ? null
-            : `Its folder holds ${ignored.length} ignored file(s) \`jj\` does not track, so deleting it would lose them: ${namedFiles(ignored)}. Move or delete them first, then run leftovers.list again.`,
+          ignored.length === 0 ? null : Ignored.blocker(ignored).blocker,
         ].filter((blocker): blocker is string => blocker !== null)
         const blocker = blockers.length === 0 ? null : blockers.join(' ')
         return {
@@ -253,14 +245,7 @@ const scanStale = Effect.fn('stale scan')(function* (
                       action: 'land' as const,
                     },
                   ]),
-              ...(ignored.length === 0
-                ? []
-                : [
-                    {
-                      message: `It holds ${TextKit.plural({ count: ignored.length, one: 'ignored file' })} a delete would destroy: save ${ignored.length === 1 ? 'it' : 'them'} first.`,
-                      action: 'rescue' as const,
-                    },
-                  ]),
+              ...(ignored.length === 0 ? [] : Ignored.blocker(ignored).blockers),
             ],
           },
         }

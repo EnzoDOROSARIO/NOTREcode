@@ -304,7 +304,7 @@ export const workspacePlugin = (options: WorkspaceOptions = {}) =>
         // Its leftover kinds: contributed only when the leftovers plugin is in the generation too.
         ...jjWorkspaceLeftovers({ jj, fs, path }),
         ...gitLockLeftovers({ jj, fs, path, spawner }),
-        ...WorkspaceLeftovers.detail({ jj, fs, path }),
+        ...WorkspaceLeftovers.detail({ jj, git, fs, path }),
         ...WorkspaceLeftovers.land({ jj }),
         ...WorkspaceLeftovers.abandon({ jj }),
         // The VCS graph: one repository's history and its writes, through git, or jj when the repository is jj's.
