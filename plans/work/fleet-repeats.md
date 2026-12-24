@@ -21,12 +21,14 @@ Left, largest first (ask k440whh8). A host is one of cachyos and m1.
 - [ ] Runs wait far longer than they run. 23 Dec 15:00 to 24 Dec 15:00: 505 h waited by runs that started, 54 h run; another 419 h by runs stopped or replaced before they started. The split is below; no fix is chosen, and a replay needs f7rdg5nq first ^f7qwt7hb
 - [x] The queue notes, while runs wait, the idle cores, the spare memory and why the next run is held, so that a day can be replayed under another rule (ask k440whh8): `waits.tsv` on each host, a line only when one of them changes, at most every 10 s, at most 20,000 lines, no new process. Live only after the landing plan is on main (orchestrator, 24 Dec) ^f7rdg5nq
 - [ ] A start and an end record for each landing gate, with its rule version and the load (ask k440whh8): thread 494b32fb builds it in `land-git.sh`; 49 gates of the day had no record ^f7gate5r
+- [ ] m1 has slow spells in which its tests take five to ten times as long: on 24 Dec five of 16 recorded runs of `detached.test.ts` there had parts cut at 60 s or within a second of it; on cachyos one of 24 came as near and none was cut. The load does not tell them apart; a gate ran beside one of the five, the others were not looked at (ask k440whh8) ^f7mspe3w
 - [ ] From the files being there to the first test file: 2.5 h a day for unit runs, 2 h for system runs; p50 2 to 8 s, the worst system run 186 s ^f7fst8jc
 - [ ] A slow test start in three files: `claude-live` 1.4 h, `web-traffic-budget` 0.7 h, `serve-takeover` 0.6 h of host time a day ^f7srw9nd
 - [ ] Two typechecks in one lane wait for each other: 85 of 489 waited, about 0.9 h a day (calculated) ^f7typ2qe
 - [ ] Each keeper on the Mac lists every process with its start time at most once a second: 34 keepers, 0.05 to 0.2 of a core (calculated) ^f7kpr3wf
 - [ ] A gate's own loops (`land-git.sh`, `give-way.sh`, `gate-clock.sh`) start 1 to 5 programs a second while it runs (read, not measured) ^f7gat4xg
 - [ ] A fleet job that waits (`fj wait`) starts two programs a second; one job ran when it was looked at ^f7fjw5yh
+- [ ] Search every place where a page, a list or an agent's turn waits for something it does not need first (another machine, a program, a disk scan, one slow item of many): a table with place, what it waits for, measured wait, how often and who fixes it, the worst five first, and a guard that finds new ones. The orchestrator sees the table before anything is fixed (its mail ab6b3f9d, the owner's words of 24 Dec 18:23, after ask k440whh8) ^f7wfrst2
 
 ## Where the 505 hours go (f7qwt7hb)
 
