@@ -254,8 +254,8 @@ walk() { # GREP_WORDS…
     printf '%s\t%s\t%s\n' "$s" "$at" "$d"
   done | sort -t"$(printf '\t')" -k2,2n -k3,3
 }
-# Run ids in a state, oldest first. `walked` holds the answer for a verb that asks many times about one moment (`status`, `ls`);
-# the process that serves the queue never sets it, because its runs change while it works.
+# Run ids in a state, oldest first. `walked` holds the answer for whoever asks many times about one moment: `status`, `ls`, and
+# the process that serves the queue, which walks again for each look because its runs change while it works.
 ids() { if [[ $1 = 'done' ]]; then walk 'done'; elif [[ -n ${walked+set} ]]; then printf '%s\n' "$walked"; else walk -v 'done'; fi | awk -F'\t' -v state="$1" '$1==state{print $3}'; }
 # What this host recorded for a run's files, in whole seconds, in `got`. Counted once: `durations.tsv` only grows.
 seconds_of() {
@@ -536,13 +536,17 @@ drain() {
   # Only this process takes runs, so one that is taken and has no state was left by a queue killed in between. An empty state
   # is the same: a machine that went down with the write not on its disk (emi, 2026-12-24).
   for l in "$runs"/*/taken; do [[ ! -e $l || -s ${l%taken}state ]] || mv -- "$l" "${l%taken}state"; done
+  local walked
   while :; do
     [[ -z $ending ]] || exit 0
+    # A run that ends, or is taken back, during a look is seen by the next one, a second later at most: `take` still decides.
+    walked=$(walk -v 'done')
     # A run whose process died with the host (a reboot) goes back to the queue once.
     for id in $(ids running); do
       if ! alive "$(cat "$runs/$id/pid" 2>/dev/null)" && [[ $(state_of "$id") = running ]]; then
         if [[ -f $runs/$id/requeued ]]; then echo 72 >"$runs/$id/rc"; set_state "$id" done
         else : >"$runs/$id/requeued"; rm -f -- "$runs/$id/taken"; set_state "$id" waiting; fi
+        walked=$(walk -v 'done')
       fi
     done
     gate=; if gate_runs; then holder=$(gate_holder); gate=${holder:-shards}; for r in $(ids running); do : >"$runs/$r/gate"; done; fi
@@ -587,6 +591,7 @@ drain() {
     fi
     read -r -t 1 -u 8 _ || true
   done
+  unset walked
   repack 8>&- 9>&- >>"$root/drain.log" 2>&1 &
   flock -u 9; exec 9>&-
   # A submit that lost the lock to this process just before it let go.
@@ -606,7 +611,19 @@ claim_newest() {
   [[ $main_at =~ ^[0-9]+$ ]] || return 0
   read -r at _ 2>/dev/null <"$root/newest"
   [[ $main_at -gt ${at:-0} ]] || return 0
-  printf '%s %s\n' "$main_at" "$(basename "$self")" >"$root/newest.$$" && mv -- "$root/newest.$$" "$root/newest"
+  printf '%s %s\n' "$main_at" "${self##*/}" >"$root/newest.$$" && mv -- "$root/newest.$$" "$root/newest"
+  was_of_main || printf '%s\n' "${self##*/}" >>"$root/of-main"
+}
+# Whether main had this script at some time: the name of each one that took `newest` is kept.
+was_of_main() { local name; while read -r name; do [[ $name = "${self##*/}" ]] && return 0; done 2>/dev/null <"$root/of-main"; return 1; }
+# A checkout that has not rebased for a day asks with the script of that day, so what is made cheaper here would reach the hosts
+# only as fast as threads rebase: on 2026-12-24 such calls started 45 % of the processes on cachyos. A verb that only asks
+# goes on in main's newest script. That one must therefore go on taking the words, and giving the lines, of the older ones.
+# A script main never had, of a branch or a test, answers for itself.
+go_on_in_newest() { # VERB ARGS
+  local script
+  claim_newest; script=$(serving_script)
+  [[ $script = "$self" ]] || ! was_of_main || NOTRECODE_TEST_DETACHED_MAIN='' exec bash "$script" "$@"
 }
 queue_free() { (exec 9>"$root/drain.lock"; flock -n 9); }
 # The queue processes of another version than SCRIPT. A subshell shows its parent's command line and is left out.
@@ -632,7 +649,8 @@ start_drain() {
   else
     local -a awake; awake=()
     while IFS= read -r word; do awake+=("$word"); done < <(keep_awake)
-    perl -MPOSIX -e 'fork and exit; POSIX::setsid(); exec @ARGV' ${awake[@]+"${awake[@]}"} bash "$script" drain </dev/null >>"$root/drain.log" 2>&1
+    # It returns once the queue has a session of its own: what ends with the caller's group would else take the queue along.
+    perl -MPOSIX -e 'pipe my $r, my $w; if (fork) { close $w; <$r>; exit } POSIX::setsid(); close $w; exec @ARGV' ${awake[@]+"${awake[@]}"} bash "$script" drain </dev/null >>"$root/drain.log" 2>&1
   fi
   wake
 }
@@ -663,20 +681,28 @@ report() { # ID
   return 0
 }
 
-# How long ago, in the one unit a reader needs.
-ago() { local s=$(( ($(now_ms) - $1) / 1000 )); if [[ $s -lt 120 ]]; then echo "${s}s"; elif [[ $s -lt 7200 ]]; then echo "$((s / 60))min"; else echo "$((s / 3600))h"; fi; }
-# One line for `ls`: what it runs, how far it is, and since when it has been in that state.
-summary() {
-  local id=$1 dir=$runs/$1 state since finished red
-  state=$(state_of "$id")
-  case $state in running) since=picked;; 'done') since=ended;; *) since=submitted;; esac
-  since=$(awk -v name="$since" '$1 == name {at=$2} END{print at}' "$dir/events")
-  finished=$(grep -a -c -E '^@@notre-file .*"state":"(passed|failed)"' "$dir/log"); red=$(grep -a -c '^@@notre-file .*"state":"failed"' "$dir/log")
-  echo "$id $state $(cat "$dir/owner") $(cat "$dir/project") $finished/$(wc -l <"$dir/files" | tr -d ' ') files, $red red, rc=$(cat "$dir/rc" 2>/dev/null)${since:+, for $(ago "$since")}$(rank_of "$id"; case $got in (0) echo ' landing';; (1) echo ' urgent';; esac)"
+# One line for `ls` for each run id on fd 0: what it runs, how far it is, and since when it has been in that state. One process
+# reads the files of them all: a command for each file made 550 starts for one `ls` of a busy host.
+summaries() {
+  perl -MTime::HiRes=time -e 'my ($runs, $now) = (shift, time * 1000);
+    sub file { open(my $f, "<", "$runs/$_[0]") or return; local $/; my $all = <$f> // ""; $all =~ s/\n+\z//; $all }
+    sub ago { my $s = int(($now - shift) / 1000); $s < 120 ? "${s}s" : $s < 7200 ? int($s / 60) . "min" : int($s / 3600) . "h" }
+    while (my $id = <STDIN>) { chomp $id;
+      my $state = file("$id/state") // (-e "$runs/$id/taken" ? "running" : "unknown"); $state = "waiting" if $state eq "queued";
+      my $name = {running => "picked", done => "ended"}->{$state} // "submitted"; my ($since, $wanted, $ended, $red) = ("", 0, 0, 0);
+      for (split /\n/, file("$id/events") // "") { my ($event, $at) = split; $since = $at if ($event // "") eq $name }
+      if (open(my $files, "<", "$runs/$id/files")) { $wanted++ while <$files> }
+      if (open(my $log, "<", "$runs/$id/log")) { while (<$log>) { next unless /^\@\@notre-file .*"state":"(passed|failed)"/; $ended++; $red++ if $1 eq "failed" } }
+      my $rank = -e "$runs/$id/landing" ? " landing" : -e "$runs/$id/urgent" ? " urgent" : "";
+      print "$id $state ", file("$id/owner") // "", " ", file("$id/project") // "", " $ended/$wanted files, $red red, rc=", file("$id/rc") // "", $since eq "" ? "" : ", for " . ago($since), "$rank\n" }' "$runs"
 }
 
 verb=${1:-ls}; [[ $# -gt 0 ]] && shift
+# Before anything of fd 0 is read, and with no process in between: `wait` ends with its caller.
+case $verb in status | started | wait | log | ls) go_on_in_newest "$verb" "$@";; esac
 case $verb in
+  # Main's newest script answers the older checkouts of main too (go_on_in_newest): in `status`, `started`, `wait`, `log` and
+  # `ls` an argument or a line may be added at the end, never removed or moved.
   status)
     walked=$(walk -v 'done')
     space=$(room); landing=${7:--}; heavy_waits "${5:-unit}" && space=0
@@ -801,7 +827,8 @@ case $verb in
     read -r count size < <(packs); echo "repo.git: $size MB in $count packs; $(disk_mb) MB of disk free$(gate_runs && echo '; a landing gate runs here')"
     echo "machine: load$(uptime | sed 's/.*average[s]*://'), $(cores) cores, $(free_mb) MB of memory free, room for $(room) workers"
     disk_short
-    for id in $(ids running) $(ids waiting) $(ids 'done' | tail -n 10); do summary "$id"; done;;
+    # Not a pipe: with no ended run `ids` answers 1, and the client takes that for a host that did not answer.
+    summaries < <(ids running; ids waiting; ids 'done' | tail -n 10);;
   disk) start_drain; disk_short;; # a queue start is what lets idle lanes go
   drain) drain;;
   _run) run_one "$@";;

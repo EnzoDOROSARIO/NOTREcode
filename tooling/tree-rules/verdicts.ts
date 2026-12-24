@@ -19,7 +19,7 @@ import { nodeImports } from './rules/node-imports.ts'
 import { notices } from './rules/notices.ts'
 import { oldProductName } from './rules/old-product-name.ts'
 import { ownerNames } from './rules/owner-names.ts'
-import { conflictMarkers, jjSpawns } from './rules/scripts.ts'
+import { conflictMarkers, jjSpawns, shellPolls } from './rules/scripts.ts'
 import { ownerVariable, serveOwner } from './rules/serve-owner.ts'
 import { setupLoops } from './rules/setup-loops.ts'
 import { hoverRules, paneRecipes } from './rules/styles.ts'
@@ -75,6 +75,7 @@ const floors: ReadonlyArray<readonly [Pick<TreeRule, 'id' | 'reads'>, number]> =
   [jjSpawns, 1000],
   [nodeImports, 5000],
   [oneHighlighter, 3000],
+  [shellPolls, 10],
   [watchTail, 200],
 ]
 
@@ -248,6 +249,11 @@ const verdicts: ReadonlyArray<TreeVerdict> = [
     'build it with makeTestCoordinator or hostedTestFleetPlugin from @notrecode/fleet/testing',
   ),
   lineVerdict(jjSpawns, 'every jj spawn in plugins and tooling passes --no-pager and --color=never', 'put --no-pager --color=never on its argv'),
+  lineVerdict(
+    shellPolls,
+    'every sleep in a shell script is listed with what makes it cheap',
+    'wait for a signal, or in one process that starts nothing for each look (watch_state in tooling/test-remote/host.sh); else count it in shellSleeps with its reason',
+  ),
   lineVerdict(watchTail, 'every messages.watch a view opens asks for a tail', 'pass a tail, the number of messages the view shows'),
   lineVerdict(oneHighlighter, 'shiki is imported by highlight.ts alone', 'draw code through Highlight from @notrecode/web-plugin/highlight'),
   ...nodeVerdicts,

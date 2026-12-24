@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import type { TreeRule } from '../rule.ts'
 import { diskFloor, watchTail } from '../rules/calls.ts'
 import { oneHighlighter } from '../rules/highlighter.ts'
-import { conflictMarkers, jjSpawns } from '../rules/scripts.ts'
+import { conflictMarkers, jjSpawns, shellPolls, shellSleeps } from '../rules/scripts.ts'
 
 const flags = (rule: TreeRule<ReadonlyArray<string>>, path: string, text: string) => rule.scan({ path, text }) !== undefined
 
@@ -27,6 +27,26 @@ describe('jj spawns', () => {
       ['plugins/a/src/b.ts', 'tooling/land/x.sh', 'plugins/a/test/b.ts', 'tooling/a/b.test.ts', 'packages/a/src/b.ts'].filter(jjSpawns.reads),
       ['plugins/a/src/b.ts', 'tooling/land/x.sh'],
     )
+  })
+})
+
+describe('shell polls', () => {
+  it('flags a loop that sleeps in a script nobody listed', () => {
+    for (const line of ['while ! ready; do sleep 1; done', '  sleep 0.1', 'until [ -f x ]; do cat y; sleep "$poll"; done', 'while sleep "$n" && alive; do'])
+      assert.isTrue(flags(shellPolls, 'tooling/x.sh', line), line)
+    for (const line of ['# sleep 1', 'inhibit --what=sleep:idle true', 'perl -MTime::HiRes=sleep -e 1'])
+      assert.isFalse(flags(shellPolls, 'tooling/x.sh', line), line)
+  })
+
+  it('lets a listed script keep the sleeps it has, and flags one more', () => {
+    const path = 'tooling/test-remote/host.sh'
+    const kept = 'sleep 1\n'.repeat(shellSleeps.get(path)?.count ?? 0)
+    assert.isFalse(flags(shellPolls, path, kept))
+    assert.isTrue(flags(shellPolls, path, `${kept}sleep 1`))
+  })
+
+  it('reads shipped scripts, not the stubs of tests', () => {
+    assert.deepStrictEqual(['tooling/a/b.sh', 'tooling/a/test/b-stub.sh', 'tooling/a/b.ts'].filter(shellPolls.reads), ['tooling/a/b.sh'])
   })
 })
 

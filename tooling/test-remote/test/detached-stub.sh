@@ -509,9 +509,23 @@ if want looks; then
 hosts a=a; id=$(NOTRECODE_TEST_DETACHED_LAUNCHER=: remote submit unit t/one.test.ts); d=$T/a/d/runs
 mkdir -p "$T/a/.nix-profile/bin"; printf '#!/bin/sh\necho >>"$STUB/looks"\nexec /bin/cat "$@"\n' >"$T/a/.nix-profile/bin/cat"; chmod +x "$T/a/.nix-profile/bin/cat"
 asks() { : >"$T/looks"; for v in "$T"/a/d/host-*.sh; do :; done; echo t/two.test.ts | HOME=$T/a NOTRECODE_TEST_DETACHED_ROOT=$T/a/d bash "$v" status aaaaaaaa "" me aaaaaaaa unit - - >"$T/said"; started=$(wc -l <"$T/looks"); before=$(sed -n 's/^ahead-any //p' "$T/said"); }
-asks; one=$started short=$before
-for n in 1 2 3 4 5; do cp -R "$d/$id" "$d/copy-$n"; done; asks; rm -r "$T/a/.nix-profile"
-echo "cat started $one times with 1 run waiting, $started with 6"
+for tool in awk grep wc perl; do printf '#!/bin/sh\necho >>"$STUB/lists"\nexec %s "$@"\n' "$(command -v $tool)" >"$T/a/.nix-profile/bin/$tool"; chmod +x "$T/a/.nix-profile/bin/$tool"; done
+lists() { : >"$T/looks"; : >"$T/lists"; HOME=$T/a NOTRECODE_TEST_DETACHED_ROOT=$T/a/d bash "$v" ls >"$T/listed"; listed=$(cat "$T/looks" "$T/lists" | wc -l); }
+asks; one=$started short=$before; lists; one_listed=$listed
+for n in 1 2 3 4 5; do cp -R "$d/$id" "$d/copy-$n"; done; asks; lists; rm -r "$T/a/.nix-profile"
+echo "cat started $one times with 1 run waiting, $started with 6; ls started $one_listed programs, then $listed"
+check "nor does the list of runs, which still names each one" '[ "$listed" = "$one_listed" ] && [ "$(grep -c " waiting .* unit 0/1 files, 0 red, rc=, for [0-9]*s$" "$T/listed")" = 6 ]'
+# The process that serves a queue looks once a second for as long as anything waits. Three looks at a line it cannot serve, for want of a lane.
+walks() {
+  { cat "$HERE/tooling/test-remote/disk.sh"; sed '/^verb=/,$d' "$HERE/tooling/test-remote/host.sh"; } >"$T/functions.sh"; : >"$T/walked"
+  HOME=$T/a NOTRECODE_TEST_DETACHED_ROOT=$T/a/d NOTRECODE_TEST_DETACHED_LANES=0 WALKED=$T/walked bash -c '. "$1"
+    eval "real_$(declare -f walk)"; walk() { echo walk >>"$WALKED"; real_walk "$@"; }
+    eval "real_$(declare -f next_run)"; next_run() { echo look >>"$WALKED"; [ "$(grep -c look "$WALKED")" -lt 3 ] || kill -TERM $$; real_next_run; }
+    drain' _ "$T/functions.sh"
+  walked=$(awk '/look/{looks++; next} looks==1 || looks==2{n++} END{print n+0}' "$T/walked")
+}
+walks; echo "between three looks the queue went through the kept runs $walked times"
+check "the process that serves the queue goes through the kept runs once for each look" '[ "$(grep -c look "$T/walked")" = 3 ] && [ "$walked" = 2 ]'
 check "a status starts no process for each run that waits" '[ "$started" = "$one" ]'
 check "and still counts the work of every one of them" 'grep -q "^queued 6$" "$T/said" && [ "$before" -ge $((short + 5 * 4)) ]'
 fi
@@ -548,19 +562,29 @@ if want newest; then
 hosts a=a; export NOTRECODE_TEST_DETACHED_LANES=1; echo '// HOLD newest' >t/hold.test.ts
 older() { HOME=$T/a NOTRECODE_TEST_DETACHED_ROOT=$T/a/d bash "$T/a/d/host-older.sh" "$@"; }
 served_by() { for pid in $(serving); do ps -o args= -p "$pid"; done | awk '{print $2}' | sort -u; }
+# A submit does not wait for the queue process it starts, so on a loaded host that one shows up a moment later.
+serves() { for _ in $(seq 1 100); do [ "$(served_by)" = "$1" ] && return 0; sleep 0.1; done; return 1; }
 held=$(queue unit t/hold.test.ts); this=$(cat "$T/a/d/runs/$held/script")
 check "a version that is not on main names itself on no host" '[ ! -e "$T/a/d/newest" ]'
 { cat "$HERE/tooling/test-remote/disk.sh" "$HERE/tooling/test-remote/host.sh"; echo '# older'; } >"$T/a/d/host-older.sh"
 older started "$held" 10 >/dev/null; until_file "$T/a/d/runs/$held/pid"; first=$(cat "$T/a/d/runs/$held/pid"); before=$(served_by)
 cp "$HERE/tooling/test-remote/disk.sh" "$HERE/tooling/test-remote/host.sh" tooling/test-remote/; git add -A; git commit -qm landed; git update-ref refs/remotes/origin/main HEAD
 next=$(remote submit unit t/one.test.ts)
-check "main's version takes a queue over from an older one, and no run is lost or started twice" '[ "$before" = "$T/a/d/host-older.sh" ] && [ "$(served_by)" = "$T/a/d/$this" ] && [ "$(state "$held")" = running ] && [ "$(cat "$T/a/d/runs/$held/pid")" = "$first" ] && kill -0 "$first" && [ "$(state "$next")" = waiting ]'
+check "main's version takes a queue over from an older one, and no run is lost or started twice" '[ "$before" = "$T/a/d/host-older.sh" ] && serves "$T/a/d/$this" && [ "$(state "$held")" = running ] && [ "$(cat "$T/a/d/runs/$held/pid")" = "$first" ] && kill -0 "$first" && [ "$(state "$next")" = waiting ]'
 touch "$T/go"; remote wait "$held" 20 >/dev/null; one=$?; remote wait "$next" 20 >/dev/null; two=$?; rm "$T/go"; drained a
 check "both runs end green" '[ $one = 0 ] && [ $two = 0 ]'
 echo '// HOLD again' >t/hold.test.ts; held=$(queue unit t/hold.test.ts); older started "$held" 10 >/dev/null; until_file "$T/a/d/runs/$held/pid"
-check "an older workspace that submits to an empty queue starts main's version, not its own" '[ "$(served_by)" = "$T/a/d/$this" ]'
+check "an older workspace that submits to an empty queue starts main's version, not its own" 'serves "$T/a/d/$this"'
 older started "$held" 0 >/dev/null
 check "and it does not end the one that serves" '[ "$(served_by)" = "$T/a/d/$this" ] && [ "$(state "$held")" = running ]'
+# The next version of main, which says so in each answer. `$this` was main's before it; host-older.sh never was.
+{ sed 's/^  status)$/  status) echo "from newer $*"/; s/^  ls)/  ls) echo "from newer"/' "$T/a/d/$this"; } >"$T/a/d/host-newer.sh"
+asks() { echo t/one.test.ts | HOME=$T/a NOTRECODE_TEST_DETACHED_ROOT=$T/a/d NOTRECODE_TEST_DETACHED_MAIN=${main:-} bash "$T/a/d/$1" "${@:2}"; }
+main=99999999999 asks host-newer.sh ls >/dev/null
+check "a checkout with an earlier version of main is answered by main's newest, with its own words" '[ "$(asks "$this" ls | head -n 1)" = "from newer" ] && asks "$this" status aaaaaaaa "" me aaaaaaaa unit - - >"$T/said"; grep -q "^from newer aaaaaaaa  me aaaaaaaa unit - -$" "$T/said" && grep -q "^queued [0-9]" "$T/said"'
+check "a version main never had answers for itself" 'asks host-older.sh ls >"$T/said"; [ -s "$T/said" ] && ! grep -q "from newer" "$T/said"'
+rm "$T/a/d/host-newer.sh"
+check "and so does an earlier one when the newest is gone from the host" 'asks "$this" ls >"$T/said"; [ -s "$T/said" ] && ! grep -q "from newer" "$T/said"'
 touch "$T/go"; remote wait "$held" 20 >/dev/null; unset NOTRECODE_TEST_DETACHED_LANES
 fi
 

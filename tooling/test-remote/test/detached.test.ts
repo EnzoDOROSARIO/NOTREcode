@@ -299,7 +299,7 @@ const parts = {
   memory: 6,
   heavy: 3,
   outlives: 3,
-  looks: 2,
+  looks: 4,
   live: 5,
   workers: 5,
   takeover: 3,
@@ -312,12 +312,17 @@ const parts = {
   record: 5,
   nightly: 3,
   versions: 2,
-  newest: 5,
+  newest: 8,
 }
 
 // These get 60 s: over three runs on m1 at load 50 to 60 (2026-12-23) each took 26 to 32 s at least once and five were cut at
 // 30 s, while another run of the same code there was green. On cachyos at load 17 the longest takes 15 s.
+// `newest` took 22 s on the Mac with three more checks (2026-12-24). On m1 at load 33 `preflight-red`, `record` and `nightly` were cut
+// at 30 s that day; on the Mac at load 15 they take 13 to 14 s.
 const slow = new Set([
+  'preflight-red',
+  'record',
+  'nightly',
   'verdict',
   'gate',
   'fenced',
@@ -339,6 +344,7 @@ const slow = new Set([
   'outlives',
   'verbs',
   'preflight',
+  'newest',
 ])
 
 // Three parts at a time: the queue gives this file one worker, and more at once made each part outlast its limit on a loaded host.

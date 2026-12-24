@@ -60,3 +60,34 @@ export const conflictMarkers = treeRule({
     return found.length === 0 ? undefined : found
   },
 })
+
+/** `sleep 1` as a command of its own: after a separator, a brace or a word that opens a list. `--what=sleep:idle` is none. */
+const shellSleep = /(?:^|[;&|{(]|\b(?:do|then|else|while|until)\b)\s*sleep\s+["$\d.]/gu
+
+/**
+ * The shell scripts that sleep, with how often and why that is cheap. A sleep in a script is nearly always a loop that asks
+ * again, and what each look starts is multiplied by every agent that waits: on 2026-12-24 such loops were most of the 900
+ * programs a second each fleet host started, and one status call started 701.
+ */
+export const shellSleeps = new Map([
+  ['deploy/scripts/vps-deploy.sh', { count: 1, why: 'one deploy by hand waits for its server' }],
+  ['plugins/compute-microvm/guest/notrecode-guest-init.sh', { count: 1, why: 'one loop for each virtual machine, at the pace its host sets' }],
+  ['tooling/land-queue/give-way.sh', { count: 1, why: 'one for the command a gate runs' }],
+  ['tooling/land-queue/land-git.sh', { count: 10, why: 'one gate a host: it waits for its own steps, a stop or a push' }],
+  ['tooling/land-queue/land-project.sh', { count: 2, why: 'one landing a host: it looks every 15 s for its turn, and for a push within a set time' }],
+  ['tooling/land-shard/gate-clock.sh', { count: 3, why: 'one for the command a gate runs; a look starts one program' }],
+  ['tooling/test-remote/disk.sh', { count: 1, why: 'three looks at most, after a stop' }],
+  ['tooling/test-remote/host.sh', { count: 7, why: 'one process samples the CPU, waits are one Perl process that starts nothing, and the rest have a bound' }],
+  ['tooling/test-remote/job-runner.sh', { count: 11, why: 'one job in each lane of a host; a waiting call looks at one file' }],
+])
+
+/** Every `sleep` in a shipped shell script is counted in `shellSleeps`, so a loop that asks again is a decision and not a habit. */
+export const shellPolls = treeRule({
+  id: 'shell-polls',
+  reads: path => path.endsWith('.sh') && !testPath.test(path),
+  scan: file => {
+    const found = file.text.split('\n').flatMap((line, index) => (line.trimStart().startsWith('#') ? [] : [...line.matchAll(shellSleep)].map(() => index + 1)))
+    const listed = shellSleeps.get(file.path)?.count ?? 0
+    return found.length > listed ? [`${file.path} sleeps ${found.length} times (lines ${found.join(', ')}), ${listed} listed`] : undefined
+  },
+})

@@ -117,6 +117,9 @@ Two reads answer what an agent otherwise opens an ssh session for:
   run lost. So an older workspace does not bring an older order back, and an edited `host.sh` serves no shared queue before it
   has landed. A workspace from before this rule (2026-12-24) can still start its own version on an empty queue: the next
   `submit` or `wait` from a newer one replaces it.
+- **It also answers the questions of earlier versions of main** (`status`, `started`, `wait`, `log`, `ls`), so a cheaper answer reaches
+  every checkout when it lands, not when each one rebases. The host's `of-main` file names the versions main has had; a version that
+  is not in it, of a branch or a test, answers for itself, and so does an earlier one when the newest is gone.
 - **The same files on the same tree run once**: the id is their hash, so a second request joins the first, unless that one
   can give no whole answer (stopped, cut, failed to install, or a host lost its part): then it is replaced. `--fresh`
   repeats an ended run, and the line of a red verdict is that command for its red files. It replaces the earlier result.
