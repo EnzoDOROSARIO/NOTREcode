@@ -133,11 +133,22 @@ describe('the queue of a gate', () => {
   })
 
   it('a claim fills every worker and leaves the later part of a long share for another plan', () => {
-    const files = Array.from({ length: 12 }, (_, at) => priced(`f${String(at).padStart(2, '0')}`, 20, 20))
-    const first = ShardPlan.claim({ files, hosts: [host('fast', { workers: 2 })], host: 'fast', rounds: 2 })
+    const files = Array.from({ length: 12 }, (_, at) => priced(`f${String(at).padStart(2, '0')}`, 20, 2000))
+    const hosts = [host('fast', { workers: 2 }), host('slow')]
+    const first = ShardPlan.claim({ files, hosts, host: 'fast', rounds: 2 })
     assert.deepStrictEqual(first, { files: ['f00', 'f01', 'f02', 'f03', 'f04', 'f05'], ms: 60_000 })
-    const short = ShardPlan.claim({ files: files.slice(0, 3), hosts: [host('fast', { workers: 4 })], host: 'fast', rounds: 2 })
+    const short = ShardPlan.claim({ files: files.slice(0, 3), hosts: [host('fast', { workers: 4 }), host('slow')], host: 'fast', rounds: 2 })
     assert.deepStrictEqual(short.files, ['f00', 'f01', 'f02'])
+  })
+
+  it('the last host takes everything left in one run, unless that run could reach the limit of a batch', () => {
+    const files = Array.from({ length: 30 }, (_, at) => priced(`f${String(at).padStart(2, '0')}`, 20, 20))
+    const alone = (over: Parameters<typeof host>[1]) => ShardPlan.claim({ files, hosts: [host('fast', over)], host: 'fast', rounds: 2 })
+    assert.deepStrictEqual(alone({ workers: 2 }), { files: files.map(({ file }) => file), ms: 300_000 })
+    // One worker would need 600 s: half of it, then the rest is short enough for one run.
+    assert.strictEqual(alone({ workers: 1 }).files.length, 15)
+    // The same files on a host twice as slow as its record says.
+    assert.strictEqual(alone({ workers: 2, load: 2 }).files.length, 16)
   })
 
   it('claims in any order run every file once, also after a host dropped', () => {

@@ -219,11 +219,14 @@ interface QueueHost {
 const roundMs = 10_000
 /** ... and so does one under this many times what a round costs on that host. */
 const roundCosts = 2.5
+/** The longest run the last host takes in one piece: a third of what ends a batch (`SHARD_BATCH_TIMEOUT`), for a host slower than its record. */
+const aloneMs = 300_000
 
 /**
  * What `host` runs next: every file left is planned over every host from when each is free, and the host takes the part of
  * its own share that starts in the first `1/rounds` of it, or all of a short one. Nothing when the others finish
- * everything left sooner without it.
+ * everything left sooner without it. The last host takes everything: planning again only pays when another host could
+ * take a file, and m1 alone spent up to seven Vitest starts, each waiting for its slowest worker (gates of 2026-12-24).
  */
 const claim = (input: {
   readonly files: ReadonlyArray<PricedFile>
@@ -240,7 +243,8 @@ const claim = (input: {
   const begin = me.freeIn + me.roundCost
   const span = Math.max(begin, ...(lanes.find(host => host.name === me.name)?.lanes ?? [])) - begin
   const least = Math.max(roundMs, roundCosts * me.roundCost)
-  const until = span > 1.5 * least ? begin + Math.max(least, span / input.rounds) : Number.POSITIVE_INFINITY
+  const whole = span <= 1.5 * least || (input.hosts.length === 1 && span <= aloneMs)
+  const until = !whole ? begin + Math.max(least, span / input.rounds) : Number.POSITIVE_INFINITY
   const taken = mine.filter(({ start }) => start < until).map(({ file }) => file)
   const alone = [{ name: me.name, lanes: Array<number>(me.workers).fill(0) }]
   const wanted = new Set(taken)

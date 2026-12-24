@@ -1200,3 +1200,12 @@ From [research/chord-comparison-2026-12-22.md](../research/chord-comparison-2026
 | A warm Vitest kept in each lane                | DEFERRED | It saves at most the 1.9 to 5.3 s a run needs to its first file, and state may leak between runs. The queue wait was ten times that and went first | 2026-12-23 |
 | Emilie's M2 as a test host                     | DEFERRED | It may work only from 00:00 to 08:00, and the roster's allowed hours have not landed. Without them a run could start there in the day              | 2026-12-23 |
 | A run sent with `submit` moves to a freer host | DEFERRED | No client is left to look, and the hosts do not know each other                                                                                    | 2026-12-23 |
+
+## Reusing test passes: narrower keys (2026-12-24)
+
+Counted by replaying ten landing gates of 2026-12-24 (1,755 to 3,200 test files each).
+
+| Item                                                                                                        | Status   | Why                                                                                                                                                                                                                                                                | Decided    |
+| ----------------------------------------------------------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------- |
+| Import single modules instead of a package's entry file, so a test depends on fewer files                   | DEFERRED | No extra stored pass would have been used in the ten gates. A test file loads 164 modules instead of 172 on average (median 27 instead of 28), and a gate runs 2 test files fewer. Loading would be about 1 % faster at most; that figure is calculated, not timed | 2026-12-24 |
+| Guards that declare which files they read (styles, builtins, thin-import-graph, entry-chunk, render-parity) | DEFERRED | At most 18 s saved over all ten gates together, against a new rule for every guard's author. With narrower keys it could be up to 119 s, 60 s of it one render-parity run. Look again if the keys get narrower                                                     | 2026-12-24 |

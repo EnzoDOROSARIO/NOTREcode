@@ -94,6 +94,16 @@ fi
 [ -e "$FAKE_ROOT/hangs-$host" ] && { echo $$ >"$FAKE_ROOT/hung-pid"; exec sleep 60; }
 [ -e "$FAKE_ROOT/dies-$host" ] && { echo "Killed"; exit 137; }
 rm "$FAKE_ROOT/drops-$host" 2>/dev/null && { echo "Killed"; exit 137; }
+# Case 10: emi drops out in its second batch, once this host is inside its first; that one ends when emi is known lost.
+if [ -e "$FAKE_ROOT/halfway" ]; then
+  runs=$(grep -c "^$host " "$FAKE_ROOT/calls")
+  if [ "$host" = emi ] && [ "$runs" -ge 2 ]; then
+    for _ in $(seq 1 400); do [ -e "$FAKE_ROOT/ran-local" ] && break; sleep 0.05; done
+    echo "Killed"; exit 137
+  elif [ "$host" = local ] && [ "$runs" = 1 ]; then
+    for _ in $(seq 1 400); do [ -s "$(cat "$FAKE_ROOT/halfway")/lost.note" ] && break; sleep 0.05; done
+  fi
+fi
 red=0
 for f in "${files[@]}"; do
   if grep -qxF "$host $f" "$FAKE_ROOT/rules" 2>/dev/null; then echo " FAIL  |unit| $f > it works"; red=$((red + 1))
@@ -242,6 +252,32 @@ check "floor running: another host ran a batch, this one claimed nothing before 
 check "floor running: every file ran, exit 0" '[ "$(cat "$out.rc")" = 0 ] && [ "$(runs | sort -u | grep -c .)" = 7 ]'
 check "floor running: the end counts from the start of the shards, the wait for the floor included" 'grep -Eq "ends.* me 0m0[2-9]s" "$out/shards.note"'
 
+fi
+
+if part alone; then
+# 10. The last host takes everything left in one run: from the start when no other host is there, and once the only other
+# one drops out halfway. 24 files of 40 s: 240 s for this host alone, so its share would otherwise go in several rounds.
+cp "$S/host-durations.json" "$S/host-durations.whole"
+many=$(for n in $(seq 10 33); do printf 'g%s.test.ts ' "$n"; done); many=${many% }
+node -e '
+const files = Object.fromEntries(process.argv[2].split(" ").map(name => [name, { duration: 40_000 }]))
+require("fs").writeFileSync(process.argv[1], JSON.stringify({ version: 1, projects: { me: { files }, emi: { files } } }))' "$S/host-durations.json" "$many"
+seven=$FAKE_FILES; export FAKE_FILES=$many
+batches() { grep -c "^$1 " "$S/calls"; }
+every() { [ "$(grep -v "^emi " "$S/calls" | cat - "$S/emi-done" | awk '{ for (i = 2; i <= NF; i++) print $i }' | sort | uniq -c | awk '$1 == 1' | grep -c .)" = 24 ]; }
+: >"$S/emi-done"; export SHARD_EXCLUDE="emi|cachyos"
+out=$S/run10a; run "$out"
+check "one host: every file in one run, exit 0, and the note says one round" '[ "$(cat "$out.rc")" = 0 ] && [ "$(batches local)" = 1 ] && every && grep -q "rounds me 1" "$out/shards.note"'
+echo "local g20.test.ts" >"$S/rules"; out=$S/run10b; run "$out"; : >"$S/rules"
+check "one host: a red in that one run refuses and is named" '[ "$(cat "$out.rc")" = 1 ] && grep -q "FAIL  |unit| g20.test.ts" "$out/tests.log"'
+export SHARD_EXCLUDE=cachyos
+out=$S/run10c; run "$out"; grep "^emi " "$S/calls" >"$S/emi-done"
+check "two hosts: both take part, every file once, nobody lost" '[ "$(cat "$out.rc")" = 0 ] && [ "$(batches local)" -ge 1 ] && [ "$(batches emi)" -ge 1 ] && every && [ ! -e "$out/lost.note" ]'
+out=$S/run10d; rm -f "$S/ran-local"; echo "$out" >"$S/halfway"; run "$out"; rm -f "$S/halfway"; grep -m 1 "^emi " "$S/calls" >"$S/emi-done"
+check "the second host drops out halfway: exit 0, it is named with what it finished" '[ "$(cat "$out.rc")" = 0 ] && grep -Eq "^helper lost: emi after [1-9][0-9]* files \(Killed\)$" "$out/lost.note"'
+check "its first batch counts, the files of its second and all others end here, each once" every
+check "what was left then ran in one run" '[ "$(batches local)" = 2 ]'
+unset SHARD_EXCLUDE; export FAKE_FILES=$seven; mv "$S/host-durations.whole" "$S/host-durations.json"
 fi
 
 # The last part has no guard to close: what is added at the end of this file belongs to it.

@@ -41,7 +41,7 @@ import { ShardSkips } from './shard-skips.ts'
  *
  * One shared queue: a host that is free plans every file left over every host, from the time each file takes there and
  * from when each host is free, runs the first part of its own share in one Vitest invocation and plans again
- * (`ShardPlan.claim`). A host whose batch leaves no Vitest summary stops claiming, its files go back to the queue, and
+ * (`ShardPlan.claim`); the only host left runs everything at once. A host whose batch leaves no Vitest summary stops claiming, its files go back to the queue, and
  * when no host is left each of them tries the rest once more. So does a helper whose batch is late while another host has
  * nothing left to run (`ShardPlan.late`): its run is ended first, and the files it ended red stay red. `--record` keeps one run per host (the static split) and merges every shard's
  * dependencies.json, results.json, read traces and coverage beside the answer. The coverage (`SHARD_COVERAGE`, on by

@@ -36,6 +36,10 @@ line at load 30–60, OOM-killed twice in a row on main-check, so two or three l
    `vitest run`, about half of the time left (`SHARD_ROUNDS`, 2), corrects its times by what the batch really took, and
    plans again. So a slow host never takes a file that would end after a faster one could have run it, and gets nothing
    when the selection is small. A host with no share asks again while files are left or a batch runs.
+   The only host left, from the start or once the others are lost, runs everything left in one Vitest run (2026-12-24):
+   nobody else could take a file, and every extra run costs a start and a wait for its slowest worker. Only when that is
+   planned at more than 5 minutes does it keep the rounds: a batch is ended after `SHARD_BATCH_TIMEOUT` (900 s), and a host
+   can be slower than its record.
    A file that calls `skipIf` or `runIf` is not moved because it is cheap somewhere: a host that skips its cases records
    it as cheap. It goes to the host where it takes longest, while that host is present, in the static split too.
    `SHARD_AWAY_FILES` names files this host runs itself (the line's own test files in a gate): the host-bound ones among
