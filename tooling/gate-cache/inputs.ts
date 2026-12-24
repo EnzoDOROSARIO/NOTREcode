@@ -1,6 +1,6 @@
 /**
  * The globs whose content decides which operations a boot compiles, shared by every gate that reads the registry: the
- * SDK snapshot, the reference docs, the CLI's exposed-command snapshot, and the feature map's `map --check`.
+ * SDK snapshot, the reference docs, the CLI's exposed-command snapshot, and the feature map's `map --check`. They are the key of a run whose reads could not all be recorded.
  *
  * They are coarse on purpose. A registry read boots the real CLI, so a change anywhere in a plugin, a package or the
  * CLI can add or remove an operation; the alternative is a per-gate import graph, which under-invalidates the day a
@@ -22,4 +22,18 @@ export const registryInputs: ReadonlyArray<string> = [
   // either adds or removes operations with no source file changed.
   'packages/runtime/distribution.json',
   'packages/runtime/profiles/*.json',
+]
+
+/**
+ * What decides the answer of a gate that boots the CLI without its process reading it: the installed packages and the
+ * cache itself. Every workspace manifest counts, so a new package always reruns, whichever folder a boot happens to list.
+ */
+export const alwaysInputs: ReadonlyArray<string> = [
+  'package.json',
+  'pnpm-lock.yaml',
+  'pnpm-workspace.yaml',
+  'apps/*/package.json',
+  'packages/*/package.json',
+  'plugins/*/package.json',
+  'tooling/gate-cache/*.ts',
 ]

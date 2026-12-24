@@ -143,10 +143,9 @@ const slug = (gate: string) =>
 
 const Keyed = Schema.Struct({ version: Schema.Literal(1), gate: Schema.String, key: Schema.String })
 
-const Recorded = Schema.Struct({ version: Schema.Literal(2), gate: Schema.String, key: Schema.String, reads: RecordedReads })
-
-const storedOption = <A>(schema: Schema.Codec<A, unknown>) =>
-  Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Struct({ version: Schema.Literal(1), key: Schema.String, value: schema })))
+/** A run's answer and its key: over `reads` when the run was watched whole, over the gate's declared globs otherwise. */
+const recordedEntry = <A>(value: Schema.Codec<A, unknown>) =>
+  Schema.fromJsonString(Schema.Struct({ version: Schema.Literal(3), gate: Schema.String, key: Schema.String, reads: Schema.optionalKey(RecordedReads), value }))
 
 /** Where a gate's cache entry lives: under the root's ignored `node_modules`, or `NOTRECODE_GATE_CACHE_DIR`. */
 const directoryOf = Effect.gen(function* () {
@@ -195,6 +194,56 @@ const keyOrMiss = (scope: GateScope): Effect.Effect<GateFingerprint | undefined,
   GateCache.fingerprint(scope).pipe(
     Effect.catchTag('GateCacheFailure', error => Effect.as(Console.error(`gate cache: ${scope.gate} runs uncached, ${error.message}`), undefined)),
   )
+
+/**
+ * The answer of a gate's last green run while nothing that run read has changed, or the answer of a new one. A run that
+ * answers nothing was red and is never stored; one nobody could watch whole is keyed on `scope.globs`.
+ */
+const recorded = <A, E, R>(options: {
+  readonly scope: GateScope
+  readonly always: ReadonlyArray<string>
+  readonly schema: Schema.Codec<A, unknown>
+  readonly run: (environment: Readonly<Record<string, string>>) => Effect.Effect<Option.Option<A>, E, R>
+}): Effect.Effect<{ readonly cached: boolean; readonly value: Option.Option<A> }, E | GateCacheFailure, R | FileSystem.FileSystem | Path.Path> =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const scope = { ...options.scope, reads: options.scope.reads ?? GateCache.reads() }
+    const entry = recordedEntry(options.schema)
+    const file = yield* entryPath(scope)
+    const base = yield* keyOrMiss({ ...scope, globs: options.always })
+    // Keyed on the globs alone, the entry still answers for the files the gate never reads itself.
+    const keyOf = (reads: RecordedReads | undefined) =>
+      Effect.gen(function* () {
+        if (base === undefined) return undefined
+        if (reads !== undefined) return yield* recordedKey({ root: scope.root, reads, known: scope.reads, base: base.key })
+        const declared = yield* keyOrMiss({ ...scope, globs: [...scope.globs, ...options.always] })
+
+        return declared?.key
+      })
+    const text = scope.noCache ? undefined : yield* readText(file)
+    const stored = text === undefined ? Option.none() : Schema.decodeUnknownOption(entry)(text)
+    if (Option.isSome(stored) && (yield* keyOf(stored.value.reads)) === stored.value.key) return { cached: true, value: Option.some(stored.value.value) }
+    const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-gate-reads-' }).pipe(Effect.option)
+    const started = yield* Clock.currentTimeMillis
+    const value = yield* options.run(Option.isNone(directory) ? {} : yield* recordingEnvironment({ root: scope.root, directory: directory.value }))
+    if (Option.isNone(value)) return { cached: false, value }
+    const recording = Option.isNone(directory) ? { incomplete: 'its folder could not be made' } : yield* recordingOf(directory.value)
+    const reads = 'reads' in recording ? recording.reads : undefined
+    if ('incomplete' in recording) yield* Console.error(`${scope.gate}: keyed on its declared inputs, its reads are not all known: ${recording.incomplete}`)
+    if (reads !== undefined && (yield* writtenSince({ root: scope.root, reads, started }))) return { cached: false, value }
+    const key = yield* keyOf(reads)
+    if (key === undefined) return { cached: false, value }
+    const body = { version: 3 as const, gate: scope.gate, key, value: value.value, ...(reads === undefined ? {} : { reads }) }
+    // A value its own schema cannot encode can never be read back, so it is not cached: one line says why, and the gate still answers.
+    yield* Schema.encodeEffect(entry)(body).pipe(
+      Effect.matchEffect({
+        onSuccess: encoded => writeEntry(file, `${encoded}\n`),
+        onFailure: error => Console.error(`gate cache: ${scope.gate} answered a value its schema cannot encode, so this run is not cached: ${error.message}`),
+      }),
+    )
+
+    return { cached: false, value }
+  }).pipe(Effect.scoped)
 
 /** Reading and writing the gates' cache entries, and the hash that decides whether one may be reused. */
 export class GateCache {
@@ -302,72 +351,28 @@ export class GateCache {
     readonly always: ReadonlyArray<string>
     readonly run: (environment: Readonly<Record<string, string>>) => Effect.Effect<boolean, E, R>
   }): Effect.Effect<{ readonly cached: boolean }, E | GateCacheFailure, R | FileSystem.FileSystem | Path.Path> =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem
-      const scope = { ...options.scope, reads: options.scope.reads ?? GateCache.reads() }
-      const file = yield* entryPath(scope)
-      const base = yield* keyOrMiss({ ...scope, globs: options.always })
-      const text = scope.noCache ? undefined : yield* readText(file)
-      const stored = text === undefined ? Option.none() : Schema.decodeUnknownOption(Schema.fromJsonString(Recorded))(text)
-      const keyOf = (reads: RecordedReads, known: GateReads) => recordedKey({ root: scope.root, reads, known, base: base?.key ?? '' })
-      if (base !== undefined && Option.isSome(stored) && (yield* keyOf(stored.value.reads, scope.reads)) === stored.value.key) return { cached: true }
-      // The last green run left no whole record: only its declared globs can say that nothing changed.
-      const declared = text === undefined || Option.isSome(stored) ? undefined : yield* keyOrMiss(scope)
-      if (declared !== undefined && (yield* readKey(file)) === declared.key) return { cached: true }
-      const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-gate-reads-' }).pipe(Effect.option)
-      const started = yield* Clock.currentTimeMillis
-      const passed = yield* options.run(Option.isNone(directory) ? {} : yield* recordingEnvironment({ root: scope.root, directory: directory.value }))
-      if (!passed) return { cached: false }
-      const recording = Option.isNone(directory) ? { incomplete: 'its folder could not be made' } : yield* recordingOf(directory.value)
-      if ('incomplete' in recording) {
-        yield* Console.log(`${scope.gate}: keyed on its declared inputs, its reads are not all known: ${recording.incomplete}`)
-        const globs = yield* keyOrMiss(scope)
-        if (globs !== undefined) yield* writeEntry(file, `${JSON.stringify({ version: 1, gate: scope.gate, key: globs.key })}\n`)
-
-        return { cached: false }
-      }
-      if (base === undefined || (yield* writtenSince({ root: scope.root, reads: recording.reads, started }))) return { cached: false }
-      const key = yield* keyOf(recording.reads, scope.reads)
-      yield* writeEntry(file, `${JSON.stringify({ version: 2, gate: scope.gate, key, reads: recording.reads })}\n`)
-
-      return { cached: false }
-    }).pipe(Effect.scoped)
+    recorded({
+      scope: options.scope,
+      always: options.always,
+      schema: Schema.Literal(true),
+      run: env => Effect.map(options.run(env), passed => (passed ? Option.some(true as const) : Option.none())),
+    })
 
   /**
-   * Read a value a gate computes from its inputs, without recomputing it when those inputs are unchanged: the shape for a
+   * Read a value a gate computes, without recomputing it while nothing its last run read has changed: the shape for a
    * gate whose expensive step is one subprocess and whose cheap steps must still run (`map --check` reads the operation
-   * registry through three CLI boots, then resolves its own evidence paths on every run). A miss computes, stores and
-   * returns; a hit returns the stored value decoded by `schema`, and a stored value that no longer decodes is a miss.
+   * registry through three CLI boots, then resolves its own evidence paths on every run). Keyed as `runRecorded` is; a
+   * stored value that no longer decodes is a miss.
    */
   static readonly value = <A, E, R>(options: {
     readonly scope: GateScope
+    readonly always: ReadonlyArray<string>
     readonly schema: Schema.Codec<A, unknown>
-    readonly compute: Effect.Effect<A, E, R>
+    readonly compute: (environment: Readonly<Record<string, string>>) => Effect.Effect<A, E, R>
   }): Effect.Effect<A, E | GateCacheFailure, R | FileSystem.FileSystem | Path.Path> =>
     Effect.gen(function* () {
-      const file = yield* entryPath(options.scope)
-      const current = yield* keyOrMiss(options.scope)
-      if (current === undefined) return yield* options.compute
-      if (!options.scope.noCache) {
-        const text = yield* readText(file)
-        const stored = text === undefined ? Option.none() : storedOption(options.schema)(text)
-        if (Option.isSome(stored) && stored.value.key === current.key) return stored.value.value
-      }
-      const value = yield* options.compute
-      // A value its own schema cannot encode can never be read back, so it is not cached: one line says why, and the
-      // gate still answers. Caching is an optimisation here, the same way a cache that cannot be written is.
-      const encoded = yield* Schema.encodeUnknownEffect(options.schema)(value).pipe(
-        Effect.map(Option.some),
-        Effect.catch(error =>
-          Effect.as(
-            Console.error(`gate cache: ${options.scope.gate} answered a value its schema cannot encode, so this run is not cached: ${error.message}`),
-            Option.none<unknown>(),
-          ),
-        ),
-      )
-      if (Option.isNone(encoded)) return value
-      yield* writeEntry(file, `${JSON.stringify({ version: 1, gate: options.scope.gate, key: current.key, value: encoded.value })}\n`)
+      const answer = yield* recorded({ ...options, run: env => Effect.asSome(options.compute(env)) })
 
-      return value
+      return yield* Effect.orDie(Effect.fromOption(answer.value))
     })
 }

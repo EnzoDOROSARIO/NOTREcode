@@ -164,11 +164,13 @@ describe('gate cache skips', () => {
       let computed = 0
       const value = GateCache.value({
         scope: { gate: 'probe value', root, globs: ['plugins/*/src/**/*.ts'], noCache: false },
+        always: [],
         schema: Schema.Array(Schema.String),
-        compute: Effect.sync(() => {
-          computed += 1
-          return ['a']
-        }),
+        compute: () =>
+          Effect.sync(() => {
+            computed += 1
+            return ['a']
+          }),
       })
       assert.deepStrictEqual(yield* value, ['a'])
       assert.deepStrictEqual(yield* value, ['a'])
@@ -213,11 +215,11 @@ describe('gate cache values', () => {
           computed += 1
           return ['a', 'b']
         })
-      assert.deepStrictEqual(yield* GateCache.value({ scope: cache, schema: Names, compute: compute() }), ['a', 'b'])
-      assert.deepStrictEqual(yield* GateCache.value({ scope: cache, schema: Names, compute: compute() }), ['a', 'b'])
+      assert.deepStrictEqual(yield* GateCache.value({ scope: cache, always: [], schema: Names, compute }), ['a', 'b'])
+      assert.deepStrictEqual(yield* GateCache.value({ scope: cache, always: [], schema: Names, compute }), ['a', 'b'])
       assert.strictEqual(computed, 1)
       yield* fs.writeFileString(path.join(root, 'plugins/a/src/x.ts'), 'changed')
-      assert.deepStrictEqual(yield* GateCache.value({ scope: cache, schema: Names, compute: compute() }), ['a', 'b'])
+      assert.deepStrictEqual(yield* GateCache.value({ scope: cache, always: [], schema: Names, compute }), ['a', 'b'])
       assert.strictEqual(computed, 2, 'a changed input recomputes the value')
     }).pipe(Effect.provide(NodeServices.layer)),
   )
@@ -234,9 +236,9 @@ describe('gate cache values', () => {
           computed += 1
           return ['a']
         })
-      yield* GateCache.value({ scope: cache, schema: Names, compute: compute() })
+      yield* GateCache.value({ scope: cache, always: [], schema: Names, compute })
       yield* fs.writeFileString(path.join(root, 'node_modules', '.cache', 'notrecode-gates', 'registry-probe.json'), '{ not json')
-      assert.deepStrictEqual(yield* GateCache.value({ scope: cache, schema: Names, compute: compute() }), ['a'])
+      assert.deepStrictEqual(yield* GateCache.value({ scope: cache, always: [], schema: Names, compute }), ['a'])
       assert.strictEqual(computed, 2)
     }).pipe(Effect.provide(NodeServices.layer)),
   )

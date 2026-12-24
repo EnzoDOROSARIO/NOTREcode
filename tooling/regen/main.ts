@@ -5,6 +5,7 @@ import { Host } from '@notrecode/host'
 import { Console, Effect, FileSystem, Path, Schema, Stdio, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { GateCache } from '../gate-cache/cache.ts'
+import { alwaysInputs } from '../gate-cache/inputs.ts'
 import { requireInstalled } from '../install-check/missing-links.ts'
 import { cacheInputsOf, type Generated, generated, isConflicted } from './generated.ts'
 import { type CheckVerdict, verdictOf } from './verdict.ts'
@@ -20,21 +21,8 @@ file holding conflict markers (git's <<<<<<< or jj's %%%%%%%/+++++++): a generat
 --root <dir>       regenerate into <dir> instead of this checkout (tests)
 --no-cache         run every check, cached or not`
 
-/**
- * What decides a generator's answer without its check reading it, beside the files it owns: the installed packages and
- * this tool. The rest of its key is what its last green check read. Every workspace manifest counts, so a new package
- * always reruns the checks, whichever folder a boot happens to list.
- */
-const always = [
-  'package.json',
-  'pnpm-lock.yaml',
-  'pnpm-workspace.yaml',
-  'apps/*/package.json',
-  'packages/*/package.json',
-  'plugins/*/package.json',
-  'tooling/regen/*.ts',
-  'tooling/gate-cache/*.ts',
-]
+/** What decides a generator's answer without its check reading it, beside the files it owns. The rest of its key is what its last green check read. */
+const always = [...alwaysInputs, 'tooling/regen/*.ts']
 
 class RegenFailed extends Schema.TaggedError<RegenFailed>()('RegenFailed', { message: Schema.String, hint: Schema.String }) {}
 

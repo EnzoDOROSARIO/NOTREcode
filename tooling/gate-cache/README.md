@@ -16,9 +16,9 @@ if (outcome.cached) yield * Console.log('docs/reference: skipped, its inputs and
 ```
 
 1. `runCached` skips the whole run: for a gate whose expensive step is a child process (`regen --check`, `typecheck`).
-2. `cachedValue` skips one computation and returns the stored value: for a gate whose expensive step is one subprocess
+2. `value` skips one computation and returns the stored value: for a gate whose expensive step is one subprocess
    but whose cheap steps must still run (`map --check` reads the registry through three CLI boots, then resolves its own
-   evidence paths every time).
+   evidence paths every time). It is keyed as `runRecorded` is.
 3. `runRecorded` is `runCached` keyed on what the last green run really read: for a gate whose check boots the CLI, where
    a glob wide enough to be safe matches almost every change (`regen --check`). See below.
 4. `fingerprint` on its own, when the caller wants the key and not the cache.

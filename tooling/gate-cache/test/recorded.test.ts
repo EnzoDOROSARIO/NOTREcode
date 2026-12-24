@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Host } from '@notrecode/host'
-import { Effect, FileSystem, Path } from 'effect'
+import { Effect, FileSystem, Path, Schema } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { GateCache } from '../cache.ts'
 
@@ -48,24 +48,27 @@ const gate = (overrides: Record<string, string> = {}) =>
     yield* Effect.forEach(Object.entries({ ...files, ...overrides }), ([file, text]) => write(file, text), { discard: true })
     yield* fs.makeDirectory(path.join(root, 'node_modules'))
     yield* fs.symlink(path.join(root, 'packages/linked'), path.join(root, 'node_modules/linked'))
-    const run = Effect.map(
-      GateCache.runRecorded({
-        scope: { gate: 'probe', root, globs: ['tooling/*.ts', '*.mjs'], noCache: false },
-        always: ['package.json', 'plugins/*/package.json'],
-        run: env =>
-          Effect.scoped(
-            Effect.flatMap(
-              spawner.spawn(
-                ChildProcess.make(host.execPath, ['check.mjs'], { cwd: root, stdin: 'ignore', stdout: 'ignore', stderr: 'ignore', env, extendEnv: true }),
-              ),
-              handle => Effect.map(handle.exitCode, code => code === 0),
-            ),
+    const always = ['package.json', 'plugins/*/package.json']
+    const scope = { root, globs: ['tooling/*.ts', '*.mjs'], noCache: false }
+    const passes = (env: Readonly<Record<string, string>>) =>
+      Effect.scoped(
+        Effect.flatMap(
+          spawner.spawn(
+            ChildProcess.make(host.execPath, ['check.mjs'], { cwd: root, stdin: 'ignore', stdout: 'ignore', stderr: 'ignore', env, extendEnv: true }),
           ),
-      }),
-      result => result.cached,
-    )
+          handle => Effect.map(handle.exitCode, code => code === 0),
+        ),
+      )
+    const run = Effect.map(GateCache.runRecorded({ scope: { ...scope, gate: 'probe' }, always, run: passes }), result => result.cached)
+    let computed = 0
+    const value = GateCache.value({
+      scope: { ...scope, gate: 'probe value' },
+      always,
+      schema: Schema.Number,
+      compute: env => Effect.map(passes(env), () => (computed += 1)),
+    })
 
-    return { run, write, remove: (file: string) => fs.remove(path.join(root, file), { recursive: true }) }
+    return { run, value, write, remove: (file: string) => fs.remove(path.join(root, file), { recursive: true }) }
   })
 
 describe('a key of recorded reads', () => {
@@ -104,6 +107,19 @@ describe('a key of recorded reads', () => {
       assert.isFalse(yield* run)
       yield* remove('docs/linked.md')
       assert.isFalse(yield* run)
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('keeps a computed value until a file its process read changes', () =>
+    Effect.gen(function* () {
+      const { value, write } = yield* gate()
+      assert.strictEqual(yield* value, 1)
+      yield* write('tooling/unrelated.ts', 'changed')
+      assert.strictEqual(yield* value, 1, 'a declared glob matches it, but the process never opened it')
+      yield* write('child.json', '{"changed":true}')
+      assert.strictEqual(yield* value, 2)
+      yield* write('plugins/a/package.json', '{"name":"a"}')
+      assert.strictEqual(yield* value, 3, 'a manifest always counts')
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 

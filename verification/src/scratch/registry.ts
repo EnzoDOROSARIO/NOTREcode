@@ -2,7 +2,7 @@ import { Host } from '@notrecode/host'
 import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { GateCache } from '../../../tooling/gate-cache/cache.ts'
-import { registryInputs } from '../../../tooling/gate-cache/inputs.ts'
+import { alwaysInputs, registryInputs } from '../../../tooling/gate-cache/inputs.ts'
 import { ScratchFailure } from './instance.ts'
 
 /**
@@ -51,6 +51,26 @@ const Listing = Schema.Array(Schema.Struct({ id: Schema.String }))
 const Plugins = Schema.Array(Schema.Struct({ id: Schema.String, kind: Schema.String }))
 const Tools = Schema.Struct({ tools: Schema.Array(Schema.Struct({ operation: Schema.String })) })
 
+/** `Registry.operations` in a process whose reads, and those of every CLI it starts, can be recorded. */
+const readApart = Effect.fn('registry read apart')(function* (root: string, env: Readonly<Record<string, string>>) {
+  const path = yield* Path.Path
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+  const host = yield* Host
+  const failed = (message: string) => new ScratchFailure({ message, hint: 'Run `node --run map -- --check --no-cache` and fix what it reports.' })
+  const handle = yield* spawner
+    .spawn(
+      ChildProcess.make(host.execPath, [path.join(root, 'verification/src/scratch/registry-main.ts')], { cwd: root, stdin: 'ignore', env, extendEnv: true }),
+    )
+    .pipe(Effect.mapError(error => failed(error.message)))
+  const [code, stdout, stderr] = yield* Effect.all(
+    [handle.exitCode, Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr))],
+    { concurrency: 3 },
+  ).pipe(Effect.mapError(error => failed(error.message)))
+  if (Number(code) !== 0) return yield* failed(stderr.trim())
+
+  return yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Array(Schema.String)))(stdout).pipe(Effect.mapError(error => failed(error.message)))
+}, Effect.scoped)
+
 /** The operation ids the feature map must cover. */
 export class Registry {
   /** The static contracts plus every unary operation a boot with every built-in on serves, sorted and unique. */
@@ -86,14 +106,15 @@ export class Registry {
   })
 
   /**
-   * The same listing, skipping the boot when the sources that decide it are unchanged since the last green read: three
-   * CLI processes, seconds, against one hash of the registry inputs. `root` is the checkout whose sources are hashed.
+   * The same listing, read by a process of its own (`registry-main.ts`) and skipped while nothing that process or the
+   * CLI boots under it read has changed. `root` is the checkout whose sources are hashed.
    */
   static readonly operationsCached = Effect.fn('registry operations cached')(function* (options: { readonly root: string; readonly noCache: boolean }) {
     return yield* GateCache.value({
       scope: { gate: 'map registry', root: options.root, globs: registryInputs, noCache: options.noCache },
+      always: alwaysInputs,
       schema: Schema.Array(Schema.String),
-      compute: Registry.operations(),
+      compute: env => readApart(options.root, env),
     })
   })
 }
