@@ -29,7 +29,7 @@ export interface FileStampShape {
   readonly stampNow: (path: string) => FileStampNow
 }
 
-export type FileStampNow = { readonly _tag: 'Present'; readonly stamp: FileChangeStamp } | { readonly _tag: 'Absent' } | { readonly _tag: 'Unknown' }
+type FileStampNow = { readonly _tag: 'Present'; readonly stamp: FileChangeStamp } | { readonly _tag: 'Absent' } | { readonly _tag: 'Unknown' }
 
 const kindOf = (info: { isFile: () => boolean; isDirectory: () => boolean; isSymbolicLink: () => boolean }): FileChangeStamp['kind'] => {
   if (info.isFile()) return 'File'
