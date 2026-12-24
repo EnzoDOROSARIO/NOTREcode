@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { invokeOperation } from '@notrecode/kernel-test/child'
 import { Effect, FileSystem, Path, Schema } from 'effect'
-import { fill, openSession, openStatus, platform, press, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
+import { fill, openQueue, openSession, openStatus, platform, press, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * The owner's round: pressing a queued row's words moved them. A mouse press focuses the text (`stackReadable` gives it
@@ -169,6 +169,7 @@ const queueing = (page: Page, messages: ReadonlyArray<string>) =>
       yield* fill(page, '#message-draft', message)
       yield* press(page, '#message-draft', 'Enter')
     }
+    yield* openQueue(page)
     yield* seeText(page, '[data-part="queue-header"]', `${messages.length} queued`)
     // The rows the page drew at the press are its own pending ones: the stored queue's own rows take their place.
     yield* Effect.promise(() =>

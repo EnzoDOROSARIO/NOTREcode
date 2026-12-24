@@ -6,6 +6,7 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import {
   closeStatus,
   letGuestIn,
+  openQueue,
   openStatus,
   openThreads,
   platform,
@@ -346,7 +347,7 @@ describe('web: the shared composer’s etiquette', () => {
           yield* Effect.promise(() => lee.locator('#steer-queue').click())
           yield* Effect.promise(() => leeGuard.waitFor({ state: 'detached', timeout: 30_000 }))
           // The queue card reads the queue again on the page that queued.
-          yield* openStatus(lee)
+          yield* openQueue(lee)
           yield* openStatus(sam)
           yield* Effect.promise(() => lee.locator('[data-queued]', { hasText: 'Also run the tests' }).waitFor({ state: 'visible', timeout: 30_000 }))
           assert.deepStrictEqual(yield* queued, ['Also run the tests'])
@@ -364,12 +365,12 @@ describe('web: the shared composer’s etiquette', () => {
 
           // Both press Queue on that one revision at once: it queues once.
           yield* Effect.promise(() => Promise.all([sam.locator('#steer-queue').click(), lee.locator('#send').click()]))
-          yield* openStatus(lee)
+          yield* openQueue(lee)
           // The page whose claim won reads the queue again; the other one sent nothing.
           yield* Effect.promise(() =>
             Promise.any(
               [sam, lee].map(page =>
-                page.locator('[data-queued]', { hasText: 'And update the changelog' }).first().waitFor({ state: 'visible', timeout: 30_000 }),
+                page.locator('[data-part="queue-header"]', { hasText: '2 queued' }).first().waitFor({ state: 'visible', timeout: 30_000 }),
               ),
             ),
           )

@@ -6,6 +6,7 @@ import { assert, beforeEach, describe, it } from '@effect/vitest'
 import { StripFold } from '@notrecode/web-plugin/strip-fold'
 import { Effect } from 'effect'
 import type { SteerStatus, SteerWait } from '@notrecode/threads/timeline'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { DragQueued, Queue, QueueEvents, QueueMessage } from '../src/ui/message-queue.ts'
 
 /**
@@ -33,6 +34,9 @@ const row = (id: string) => Locator.attr('data-queued', id)
 const act = (id: string, part: string) => Locator.inside(row(id), Locator.attr('data-queue-action', part))
 const list = Locator.attr('data-part', 'queue-list')
 
+/** The person opened the queue's row in this tab before: it stands open at the next mount. */
+const opened = (panel = 'p1') => StripFold.press('queue', [{ panel, thread: 't1' }], true)
+
 const loadedQueue = (busy: boolean, paused: 'stopped' | 'failed' | null = null) =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(Queue, { panel: 'p1', threadId: 't1', version: 'v1', busy, paused, pending: [], ...unsent })
@@ -46,6 +50,7 @@ const loadedQueue = (busy: boolean, paused: 'stopped' | 'failed' | null = null) 
 beforeEach(() => {
   StripFold.forgetPage()
   globalThis.localStorage?.clear()
+  opened()
 })
 
 /** The queue with a Send now in some state: `sends` and `wait` are what the panel hands it. */
@@ -75,36 +80,68 @@ const sendingQueue = (input: {
   })
 
 describe('the queue in the composer stack', () => {
-  it.effect('says how many wait and that the top runs first, and folds', () =>
+  it.effect('is one row like the others until a person opens it: its name, how many wait, the first one', () =>
     Effect.gen(function* () {
-      const s = yield* loadedQueue(true)
-      s.expect(Locator.attr('data-part', 'queue-header')).toHaveText(/3 queued.*top runs first/u)
+      const header = Locator.attr('data-part', 'queue-header')
+      const first = Locator.attr('data-part', 'queue-next')
+      const pause = Locator.attr('data-queue-action', 'pause')
+      StripFold.forgetPage()
+      globalThis.localStorage?.clear()
+      const s = yield* HtmlScene.make(Queue, { panel: 'p1', threadId: 't1', version: 'v1', busy: true, paused: null, pending: [], ...unsent })
+      const key = Subscription.keyOf('queue', ['t1', 'v1'])
+      s.subscription(key, QueueMessage.Loaded({ messages: three, paused: false, held: null }))
+      s.expect(header).toHaveText('Queue3 queuedfirst')
+      s.expect(header).toHaveAttribute('aria-expanded', 'false')
+      s.expect(Locator.attr('data-queued')).toHaveCount(0)
+      s.expect(pause).toBeAbsent()
+      s.click(header).expectMount(DragQueued({}))
+      s.expect(header).toHaveAttribute('aria-expanded', 'true')
       s.expect(Locator.attr('data-queued')).toHaveCount(3)
-      s.click(Locator.attr('data-part', 'queue-header')).expect(Locator.attr('data-queued')).toHaveCount(0)
-      s.expect(Locator.attr('data-part', 'queue-header')).toHaveAttribute('aria-expanded', 'false')
+      s.expect(first).toBeAbsent()
+      s.expect(pause).toHaveText('Pause the queue')
+      s.click(header).expect(Locator.attr('data-queued')).toHaveCount(0)
     }),
   )
 
-  it.effect('mounted again, a queue the person folded stays folded', () =>
+  it.effect('a new read, a new turn or a hold never opens or folds it: only a press does, tab by tab', () =>
     Effect.gen(function* () {
       const header = Locator.attr('data-part', 'queue-header')
+      const key = Subscription.keyOf('queue', ['t1', 'v1'])
       const s = yield* loadedQueue(true)
       yield* HtmlScene.make(Queue, { panel: 'p2', threadId: 't1', version: 'v1', busy: true, paused: null, pending: [], ...unsent })
       s.click(header)
       // Folded, no row draws, so nothing mounts the drag.
-      const again = yield* HtmlScene.make(Queue, { panel: 'p1', threadId: 't1', version: 'v1', busy: true, paused: null, pending: [], ...unsent })
-      again.subscription(Subscription.keyOf('queue', ['t1', 'v1']), QueueMessage.Loaded({ messages: three, paused: false, held: null }))
+      const again = yield* HtmlScene.make(Queue, { panel: 'p1', threadId: 't1', version: 'v1', busy: false, paused: 'failed', pending: [], ...unsent })
+      again.subscription(key, QueueMessage.Loaded({ messages: three, paused: false, held: { runId: 'run-1', reason: 'no network', continuesAt: null } }))
       again.expect(header).toHaveAttribute('aria-expanded', 'false')
+      again.subscription(key, QueueMessage.Loaded({ messages: [queued('q9', 'new')], paused: false, held: null }))
+      again.expect(header).toHaveAttribute('aria-expanded', 'false')
+      opened('p2')
       const otherTab = yield* HtmlScene.make(Queue, { panel: 'p2', threadId: 't1', version: 'v1', busy: true, paused: null, pending: [], ...unsent })
-      otherTab
-        .subscription(Subscription.keyOf('queue', ['t1', 'v1']), QueueMessage.Loaded({ messages: three, paused: false, held: null }))
-        .expectMount(DragQueued({}))
+      otherTab.subscription(key, QueueMessage.Loaded({ messages: three, paused: false, held: null })).expectMount(DragQueued({}))
       otherTab.expect(header).toHaveAttribute('aria-expanded', 'true')
       const newTab = yield* HtmlScene.make(Queue, { panel: 'p3', threadId: 't1', version: 'v1', busy: true, paused: null, pending: [], ...unsent })
-      newTab.subscription(Subscription.keyOf('queue', ['t1', 'v1']), QueueMessage.Loaded({ messages: three, paused: false, held: null }))
+      newTab.subscription(key, QueueMessage.Loaded({ messages: three, paused: false, held: null }))
       newTab.expect(header).toHaveAttribute('aria-expanded', 'false')
       again.click(header).expectMount(DragQueued({}))
       again.expect(Locator.attr('data-queued')).toHaveCount(3)
+    }),
+  )
+
+  it.effect('says that a message was not sent, or may have been, before it is opened', () =>
+    Effect.gen(function* () {
+      const state = Locator.attr('data-part', 'queue-state')
+      const s = yield* loadedQueue(true)
+      const key = Subscription.keyOf('queue', ['t1', 'v1'])
+      s.expect(state).toBeAbsent()
+      s.subscription(
+        key,
+        QueueMessage.Loaded({ messages: [queued('q1', 'first'), { ...queued('q2', 'second'), state: 'uncertain' }], paused: false, held: null }),
+      )
+      s.expect(state).toHaveText('1 to check')
+      s.subscription(key, QueueMessage.Loaded({ messages: [{ ...queued('q1', 'first'), state: 'failed' }], paused: false, held: null }))
+      s.expect(state).toHaveText('1 not sent')
+      s.expect(state).toHaveAttribute('data-needs', '')
     }),
   )
 
@@ -200,55 +237,76 @@ describe('the queue in the composer stack', () => {
     }),
   )
 
-  // QA 2026-12-12 #8: after Stop the queue kept `1 queued` and never said why nothing went out.
-  it.effect('after Stop the queue says it is paused, once, and Send now sends the top message', () =>
-    Effect.gen(function* () {
-      const s = yield* loadedQueue(false, 'stopped')
-      const paused = Locator.attr('data-part', 'queue-paused')
-      s.expect(paused).toHaveCount(1)
-      s.expect(paused).toHaveText(/^Queue paused after Stop.*Send now$/u)
-      s.click(Locator.inside(paused, Locator.attr('data-queue-action', 'send-paused'))).emitted(QueueEvents.Change({ id: 'q1', change: { _tag: 'RunNext' } }))
-      // A running turn, or a turn that ended on its own, keeps the queue moving: no line.
-      const running = yield* loadedQueue(true, 'stopped')
-      running.expect(paused).toBeAbsent()
-      const idle = yield* loadedQueue(false)
-      idle.expect(paused).toBeAbsent()
-    }),
-  )
-
-  // Owner 2026-12-15 (council decision 9): a turn that failed sends nothing from the queue either, and nothing said so.
-  it.effect('after a failed turn the queue says it is paused, once, and Send now sends the top message', () =>
-    Effect.gen(function* () {
-      const s = yield* loadedQueue(false, 'failed')
-      const paused = Locator.attr('data-part', 'queue-paused')
-      s.expect(paused).toHaveCount(1)
-      s.expect(paused).toHaveText(/^Queue paused after the turn failed.*Send now$/u)
-      s.click(Locator.inside(paused, Locator.attr('data-queue-action', 'send-paused'))).emitted(QueueEvents.Change({ id: 'q1', change: { _tag: 'RunNext' } }))
-      const running = yield* loadedQueue(true, 'failed')
-      running.expect(paused).toBeAbsent()
-    }),
-  )
-
-  // Lead 2026-12-24: the line said that the turn failed and not why, so nobody knew whether Send now would help.
-  it.effect('after a failed turn the queue says why the turn failed, beside Send now', () =>
+  // QA 2026-12-12 #8, owner 2026-12-15, lead 2026-12-24: a queue that waits says so and why, with the one step that sends it.
+  it.effect('behind a stopped or failed turn the row says On hold and why, and Send now sends the top message, folded or open', () =>
     Effect.gen(function* () {
       const reason = 'Claude reached its limit; it resets at 14:00'
-      const held = (paused: 'stopped' | 'failed') =>
+      const header = Locator.attr('data-part', 'queue-header')
+      const state = Locator.attr('data-part', 'queue-state')
+      const why = Locator.attr('data-part', 'queue-paused')
+      const send = Locator.attr('data-queue-action', 'send-paused')
+      const held = (paused: 'stopped' | 'failed', busy = false) =>
         Effect.gen(function* () {
-          const s = yield* HtmlScene.make(Queue, { panel: 'p1', threadId: 't1', version: 'v1', busy: false, paused, pending: [], ...unsent })
+          const s = yield* HtmlScene.make(Queue, { panel: 'p1', threadId: 't1', version: 'v1', busy, paused, pending: [], ...unsent })
           s.subscription(
             Subscription.keyOf('queue', ['t1', 'v1']),
-            QueueMessage.Loaded({ messages: three, paused: false, held: { runId: 'run-1', reason } }),
+            QueueMessage.Loaded({ messages: three, paused: false, held: { runId: 'run-1', reason, continuesAt: null } }),
           ).expectMount(DragQueued({}))
 
           return s
         })
-      const line = Locator.attr('data-part', 'queue-paused')
       const failed = yield* held('failed')
-      failed.expect(line).toHaveText(/^Queue paused after the turn failed: Claude reached its limit; it resets at 14:00.*Send now$/u)
+      failed.expect(why).toHaveText(`Queue paused after the turn failed: ${reason}`)
+      failed.expect(send).toHaveCount(1)
+      failed.click(send).emitted(QueueEvents.Change({ id: 'q1', change: { _tag: 'RunNext' } }))
+      failed.click(header).expect(why).toBeAbsent()
+      failed.expect(header).toHaveText(`Queue3 queuedOn holdthe turn failed: ${reason}`)
+      failed.expect(Locator.attr('data-part', 'queue-hold')).toHaveAttribute('data-tip', `Queue paused after the turn failed: ${reason}`)
+      failed.expect(state).toHaveAttribute('data-needs', '')
+      failed.click(send).emitted(QueueEvents.Change({ id: 'q1', change: { _tag: 'RunNext' } }))
+      opened()
       // A person's Stop is its own reason.
       const stopped = yield* held('stopped')
-      stopped.expect(line).toHaveText(/^Queue paused after Stop.*Send now$/u)
+      stopped.expect(why).toHaveText('Queue paused after Stop')
+      stopped.click(header).expect(header).toHaveText('Queue3 queuedOn holdyou stopped the turn')
+      opened()
+      // A running turn, or a turn that ended on its own, keeps the queue moving.
+      const running = yield* held('failed', true)
+      running.expect(state).toBeAbsent()
+      running.expect(send).toBeAbsent()
+      const idle = yield* loadedQueue(false)
+      idle.expect(state).toBeAbsent()
+    }),
+  )
+
+  // Lead 2026-12-24: a spent limit goes on by itself after the refill, and the card did not say so.
+  it.effect('while a spent limit refills the row names the time it goes on, and Send now sends at once', () =>
+    Effect.gen(function* () {
+      const header = Locator.attr('data-part', 'queue-header')
+      const why = Locator.attr('data-part', 'queue-paused')
+      const now = WallClock.currentTimeMillis()
+      const at = (continuesAt: number) =>
+        Effect.gen(function* () {
+          const s = yield* HtmlScene.make(Queue, { panel: 'p1', threadId: 't1', version: 'v1', busy: true, paused: null, pending: [], ...unsent })
+          const held = { runId: 'quota-resume-1-run', reason: 'the usage limit is reached', continuesAt }
+          s.subscription(Subscription.keyOf('queue', ['t1', 'v1']), QueueMessage.Loaded({ messages: three, paused: false, held })).expectMount(DragQueued({}))
+
+          return s
+        })
+      const clock = (time: number) => new Date(time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      const today = yield* at(now)
+      today.expect(why).toHaveText(`Waiting for the usage limit, continues at ${clock(now)}`)
+      today.expect(Locator.attr('data-queue-action', 'pause')).toBeAbsent()
+      today.click(Locator.attr('data-queue-action', 'send-paused')).emitted(QueueEvents.Change({ id: 'q1', change: { _tag: 'SendNow' } }))
+      today
+        .click(header)
+        .expect(header)
+        .toHaveText(`Queue3 queuedOn holduntil ${clock(now)} · usage limit`)
+      opened()
+      const later = now + 3 * 24 * 60 * 60 * 1_000
+      const day = new Date(later).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })
+      const week = yield* at(later)
+      week.expect(why).toHaveText(`Waiting for the usage limit, continues at ${day}, ${clock(later)}`)
     }),
   )
 
@@ -381,18 +439,16 @@ describe('the queue in the composer stack', () => {
       const s = yield* HtmlScene.make(Queue, { panel: 'p1', threadId: 't1', version: 'v1', busy: false, paused: null, pending: [], ...unsent })
       const key = Subscription.keyOf('queue', ['t1', 'v1'])
       s.subscription(key, QueueMessage.Loaded({ messages: three, paused: false, held: null })).expectMount(DragQueued({}))
-      s.expect(Locator.attr('data-part', 'queue-header')).toHaveText(/3 queued · top runs first/u)
-      s.expect(Locator.attr('data-queue-action', 'pause')).toHaveAttribute('data-tip', 'Pause the queue')
+      s.expect(Locator.attr('data-part', 'queue-header')).toHaveText('Queue3 queued')
       s.click(Locator.attr('data-queue-action', 'pause')).emitted(QueueEvents.Pause({ paused: true }))
       s.subscription(key, QueueMessage.Loaded({ messages: three, paused: true, held: null }))
-      s.expect(Locator.attr('data-part', 'queue-header')).toHaveText(/Paused · 3 queued/u)
+      s.expect(Locator.attr('data-part', 'queue-header')).toHaveText('Queue3 queuedPaused')
       // The rows stay editable and Send now still sends while paused.
       s.click(act('q1', 'remove')).emitted(QueueEvents.Change({ id: 'q1', change: { _tag: 'Remove' } }))
       s.click(act('q1', 'steer')).emitted(QueueEvents.Change({ id: 'q1', change: { _tag: 'RunNext' } }))
       s.subscription(key, QueueMessage.Loaded({ messages: [], paused: true, held: null }))
-      s.expect(Locator.attr('data-part', 'queue-header')).toHaveText(/Paused · 0 queued/u)
-      s.expect(Locator.attr('data-queue-action', 'resume')).toHaveText(/Resume$/u)
-      s.expect(Locator.attr('data-queue-action', 'resume')).toHaveAttribute('data-tip', 'Resume the queue')
+      s.expect(Locator.attr('data-part', 'queue-header')).toHaveText('Queue0 queuedPaused')
+      s.expect(Locator.attr('data-queue-action', 'resume')).toHaveText('Resume the queue')
       s.click(Locator.attr('data-queue-action', 'resume')).emitted(QueueEvents.Pause({ paused: false }))
     }),
   )

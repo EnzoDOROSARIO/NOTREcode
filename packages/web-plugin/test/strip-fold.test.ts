@@ -19,7 +19,7 @@ describe('the fold of a strip above the composer', () => {
       assert.isFalse(StripFold.mount('working', [at('t1')]))
       assert.isFalse(StripFold.mount('goal', [at('t1')]))
       assert.isFalse(StripFold.mount('automations', [at('t1')]))
-      assert.isTrue(StripFold.mount('queue', [at('t1')]))
+      assert.isFalse(StripFold.mount('queue', [at('t1')]))
     }
   })
 

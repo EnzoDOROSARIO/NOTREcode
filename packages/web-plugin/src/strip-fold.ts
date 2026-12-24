@@ -5,7 +5,7 @@ import { deviceStore } from './device-store.ts'
 export type FoldedStrip = 'subagents' | 'working' | 'goal' | 'automations' | 'queue'
 
 /** How a strip starts before anyone pressed it: one constant each, never read from what the strip shows. */
-const startsOpen = { subagents: false, working: false, goal: false, automations: false, queue: true } as const satisfies Record<FoldedStrip, boolean>
+const startsOpen = { subagents: false, working: false, goal: false, automations: false, queue: false } as const satisfies Record<FoldedStrip, boolean>
 
 /**
  * The states this browser keeps across a reload, the oldest dropped first: a thread's own apart from its turns', so a

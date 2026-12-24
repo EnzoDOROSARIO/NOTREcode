@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page, WebSocketRoute } from '@playwright/test'
 import { Console, Effect, FileSystem, Path } from 'effect'
-import { fill, notreCli, openSession, openStatus, platform, press, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
+import { fill, notreCli, openQueue, openSession, openStatus, platform, press, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * Send now on a queued message's row answers like Send now under a sent message (owner 2026-12-24: a person does not tell
@@ -53,8 +53,10 @@ const readRow = (page: Page) =>
         top: Math.round(box?.top ?? 0),
         overflows: row === undefined ? true : row.scrollWidth > row.clientWidth + 1,
         going: row?.querySelector('[data-part="queue-going"]')?.textContent ?? '',
-        /** The card's words as a person sees them: one of the two is hidden by the page's style. */
-        card: document.querySelector<HTMLElement>('[data-part="working-items"] [data-banner-title]')?.innerText.trim() ?? '',
+        /** What the card says about the call it names, as a person sees it: the page's style draws it only while the turn leaves it. */
+        card: ((node: HTMLElement | null) => (node?.checkVisibility() === true ? node.innerText.trim() : ''))(
+          document.querySelector<HTMLElement>('[data-part="working-items"] [data-part="working-leaving"]'),
+        ),
         /** What the card names beside them: the room it has, and its colour. */
         named: ((node: HTMLElement | null) => ({ width: Math.round(node?.clientWidth ?? 0), color: node === null ? '' : getComputedStyle(node).color }))(
           document.querySelector<HTMLElement>('[data-part="working-items"] [data-part="working-detail"]'),
@@ -127,6 +129,7 @@ describe('web: Send now on a queued row', () => {
           for (const text of ['read the logs first', second]) {
             yield* fill(page, '#message-draft', text)
             yield* press(page, '#message-draft', 'Enter')
+            yield* openQueue(page)
             yield* seeVisible(page, `[data-queued]:has-text("${text}")`, 10_000)
           }
           yield* seeText(page, '[data-part="queue-header"]', '2 queued')
@@ -138,7 +141,7 @@ describe('web: Send now on a queued row', () => {
           yield* Console.log(`queue-send-now press ${viewport.name}: "${pressed.going}" after ${String(pressed.millis)} ms`)
           assert.strictEqual(pressed.going, 'Sending…', 'the press is answered by the next frame')
           const sending = yield* readRow(page)
-          assert.deepStrictEqual([waiting.card, sending.card], ['Waiting for', 'Not waiting for'], 'the card right above says the turn leaves the command')
+          assert.deepStrictEqual([waiting.card, sending.card], ['', 'not waiting for'], 'the card right above says the turn leaves the command')
           assert.isAtLeast(sending.named.width, 60, `the command's name keeps room beside the longer words (${String(sending.named.width)} px)`)
           assert.notStrictEqual(sending.named.color, waiting.named.color, 'the command goes quieter, so the two states read apart')
           assert.deepStrictEqual([sending.top, sending.height, sending.overflows], [waiting.top, waiting.height, false], 'the row keeps its box')
@@ -159,7 +162,7 @@ describe('web: Send now on a queued row', () => {
           assert.match(refused.reason, /^Still queued: .+/u)
           assert.deepStrictEqual(
             [refused.going, refused.card, refused.reasonCut, refused.overflows],
-            ['', 'Waiting for', false, false],
+            ['', '', false, false],
             'the whole reason reads, and the row takes a press again',
           )
           assert.isAtMost(refused.reasonGap, 8, 'the reason sits right under the words it is about')

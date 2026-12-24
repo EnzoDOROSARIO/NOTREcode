@@ -172,6 +172,10 @@ export interface WebBoot {
   readonly seeGone: (page: Page, selector: string) => WebEffect<void>
   /** Shows the bands folded into the thread's one line; `within` names the panel when the page has several. */
   readonly openStatus: (page: Page, within?: string, shows?: string) => WebEffect<void>
+  /** Opens Status and the queue's row in it, which stands folded until a person opens it. */
+  readonly openQueue: (page: Page, within?: string) => WebEffect<void>
+  /** Closes a phone's Status sheet by its own button. */
+  readonly closeStatus: (page: Page, within?: string) => WebEffect<void>
   readonly seeVisible: (page: Page, selector: string, timeout?: number) => WebEffect<void>
   /** Lets in the browser a named person's link bound (multiplayer D66): reads its two words and hands them to `approve`. */
   readonly letGuestIn: <E, R>(page: Page, approve: (code: string) => Effect.Effect<unknown, E, R>) => Effect.Effect<void, E, R>

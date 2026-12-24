@@ -1,7 +1,20 @@
 import { assert, describe, it } from '@effect/vitest'
 import { invokeOperation } from '@notrecode/kernel-test/child'
 import { Effect, FileSystem, Path, Schema } from 'effect'
-import { fill, liveTimeout, openLiveSession, openStatus, platform, press, seeAttached, seeGone, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
+import {
+  fill,
+  liveTimeout,
+  openLiveSession,
+  openQueue,
+  openStatus,
+  platform,
+  press,
+  seeAttached,
+  seeGone,
+  seeText,
+  seeVisible,
+  type Viewport,
+} from '@notrecode/web-plugin/testing'
 
 /**
  * Pausing a thread's queue from its card header on the real dev app: while paused a completed turn sends nothing, the
@@ -60,6 +73,7 @@ describe('web: pause and resume a thread’s queue from its card header', () => 
             yield* openStatus(page)
             yield* fill(page, '#message-draft', 'alpha')
             yield* press(page, '#message-draft', 'Enter')
+            yield* openQueue(page)
             yield* seeVisible(page, '[data-queued]:has-text("alpha")', 10_000)
 
             // The header's pause button pauses the queue: the card says so and the store agrees.
@@ -81,7 +95,7 @@ describe('web: pause and resume a thread’s queue from its card header', () => 
             // The pause is persisted: a reload draws the paused header and still holds alpha.
             yield* Effect.promise(() => page.reload())
             yield* seeAttached(page, '#connection[data-status="connected"]')
-            yield* openStatus(page)
+            yield* openQueue(page)
             yield* seeText(page, '[data-part="queue-header"]', 'paused')
             yield* seeVisible(page, '[data-queued]:has-text("alpha")', 10_000)
 

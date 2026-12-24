@@ -14,7 +14,8 @@ import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { QueueChange } from '@notrecode/threads/web/queue-change'
 import { CommandNames, SteerLines } from '@notrecode/threads/web/steer-lines'
 import { SteerStatus, SteerWait } from '@notrecode/threads/timeline'
-import { stackCard, stackIcons, stackReadable, stackText } from '@notrecode/web-plugin/stack-card'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
+import { stackBanner, stackCard, stackIcons, stackReadable, stackRow, stackText } from '@notrecode/web-plugin/stack-card'
 import { StripFold } from '@notrecode/web-plugin/strip-fold'
 
 /**
@@ -45,6 +46,13 @@ const QueueProps = Schema.Struct({
   /** The call the running turn is in while one is on its way: what that Send now does not wait for. */
   wait: Schema.NullOr(SteerWait),
 })
+
+/** The local time a spent limit refills: the clock today, the day too when it is another one. */
+const refillWords = (at: number) => {
+  const time = new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+  if (new Date(at).toDateString() === new Date(WallClock.currentTimeMillis()).toDateString()) return time
+  return `${new Date(at).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })}, ${time}`
+}
 
 const pausedWords = { stopped: 'Queue paused after Stop', failed: 'Queue paused after the turn failed' } as const
 
@@ -230,54 +238,44 @@ const action = css.class({
 })
 
 const styles = {
-  /**
-   * The card's fold line: the whole card wide, its 12 px inset on each side inside that width. Without `border-box` the
-   * width is the content's and the padding adds 24 px of its own, which reaches past the card into the composer stack's
-   * vertical scroller and gives the whole stack a sideways pan (owner 2026-12-20).
-   */
-  headerRow: css.class({ display: 'flex', alignItems: 'center', gap: 1, boxSizing: 'border-box', width: '100%', paddingInline: 1.5 }),
-  header: css.class({
-    display: 'flex',
-    flex: 1,
-    alignItems: 'center',
-    gap: 1,
-    minHeight: '36px',
-    border: 0,
-    backgroundColor: 'transparent',
-    color: 'fg-muted',
-    font: 'inherit',
-    fontSize: 'sm',
-    textAlign: 'left',
-    cursor: 'pointer',
-    _hover: { color: 'fg' },
-  }),
-  headerAction: css.class({ flex: 'none', phone: { width: '44px', height: '44px' } }),
-  status: css.class({ color: 'fg-muted', fontWeight: 'medium' }),
-  /** A paused queue's status line: neutral, never red (a person paused it). */
-  pausedStatus: css.class({ color: 'warning', fontWeight: 'medium' }),
-  /** Resume is a text button beside the paused status line, its label kept on a phone. */
-  resume: css.class({
+  /** The row's fold, all of its line but the button at its end: the mark that turns is drawn after that button. */
+  header: css.class({ alignSelf: 'stretch', _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus' } }),
+  /** Room for the fold's mark at the row's end. */
+  headerRow: css.class({ position: 'relative', $raw: { paddingRight: '36px' }, phone: { $raw: { paddingRight: '44px' } } }),
+  mark: css.class({
+    position: 'absolute',
+    insetInlineEnd: '15px',
+    top: 0,
+    bottom: 0,
     display: 'inline-flex',
-    flex: 'none',
     alignItems: 'center',
-    gap: 0.5,
-    minHeight: '28px',
-    paddingInline: 1,
-    border: 0,
-    borderRadius: 'sm',
-    backgroundColor: 'transparent',
-    color: 'warning',
-    font: 'inherit',
-    fontSize: 'sm',
-    cursor: 'pointer',
-    _hover: { backgroundColor: 'bg-hover' },
-    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus' },
+    color: 'fg-muted',
+    phone: { insetInlineEnd: '23px' },
   }),
-  fold: css.class({ marginLeft: 'auto' }),
-  /** After Stop: one line that says why nothing went out, and the one step that sends it. */
-  paused: css.class({ display: 'flex', alignItems: 'center', gap: 1, paddingInline: 1.5, paddingBottom: 0.5, color: 'fg-muted', fontSize: 'sm' }),
-  /** The words may run over several lines: a failure's reason is read in full, on a phone too. */
-  pausedWords: css.class({ minWidth: 0, overflowWrap: 'anywhere' }),
+  markIcon: css.class({ width: '14px', height: '14px' }),
+  headerState: css.class({ flex: 'none', color: 'fg-muted', '&[data-needs]': { color: 'warning', fontWeight: 'semibold' } }),
+  /** What runs next, cut to one line. */
+  next: css.class({ minWidth: 0, flex: 1, color: 'fg-muted', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
+  /** Why the queue holds: one line, and on a phone two small ones inside the same 44 px, so the time is never cut. */
+  hold: css.class({
+    minWidth: 0,
+    flex: 1,
+    color: 'fg-muted',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+    phone: { whiteSpace: 'normal', fontSize: 'xs', maxHeight: '36px', $raw: { lineHeight: '18px' } },
+  }),
+  /** The whole reason, over the open queue's rows: it runs over several lines, on a phone too. */
+  paused: css.class({
+    margin: 0,
+    $raw: { paddingLeft: '28px' },
+    paddingRight: 1.5,
+    paddingBottom: 0.5,
+    color: 'fg-muted',
+    fontSize: 'sm',
+    overflowWrap: 'anywhere',
+  }),
   list: css.class({ display: 'flex', flexDirection: 'column', margin: 0, padding: 0, paddingBottom: 0.5, listStyle: 'none' }),
   row: css.class({
     display: 'flex',
@@ -566,25 +564,29 @@ export const Queue = QueueDef.make({
     const last = count - 1
     const top = model.messages[0]
     // Claude Code puts the queued text back in the input after Esc; here it stays queued, so the card says so (QA 2026-12-12).
-    const paused =
-      h.props.paused !== null && !h.props.busy && top !== undefined
-        ? h.p
-            .class(styles.paused)
-            .attr('data-part', 'queue-paused')
-            .children(
-              h.span
-                .class(styles.pausedWords)
-                .children(pausedWords[h.props.paused], h.props.paused === 'failed' && model.held !== null ? `: ${model.held.reason}` : ''),
-              h.button
-                .attr('type', 'button')
-                .attr('data-queue-action', 'send-paused')
-                .class(classes(buttonClasses.ghostSm, phoneTargets))
-                .attr('disabled', h.props.sends[top.id]?.taking === undefined ? undefined : '')
-                .on('click', QueueMessage.Pressed({ id: top.id, change: { _tag: 'RunNext' } }))
-                .children('Send now'),
-            )
-        : null
-    const status = model.paused ? `Paused · ${count} queued` : `${count} queued · top runs first`
+    const refill = model.held?.continuesAt ?? null
+    const holds = !model.paused && top !== undefined && (refill !== null || (h.props.paused !== null && !h.props.busy))
+    const failure = h.props.paused === 'failed' ? (model.held?.reason ?? null) : null
+    const why =
+      refill !== null
+        ? `Waiting for the usage limit, continues at ${refillWords(refill)}`
+        : failure !== null
+          ? `${pausedWords.failed}: ${failure}`
+          : pausedWords[h.props.paused ?? 'stopped']
+    // The same in the header's few words, the time first: a narrow line cuts the end.
+    const short =
+      refill !== null
+        ? `until ${refillWords(refill)} · usage limit`
+        : h.props.paused === 'failed'
+          ? `the turn failed${failure === null ? '' : `: ${failure}`}`
+          : 'you stopped the turn'
+    const refused = model.messages.filter(message => message.state === 'failed').length
+    const unsure = model.messages.filter(message => message.state === 'uncertain').length
+    const unsent = refused > 0 ? `${refused} not sent` : unsure > 0 ? `${unsure} to check` : null
+    // A hold is not a pause a person made: nothing to resume, and no pause button that would read as a queue that moves.
+    const state = model.paused ? 'Paused' : holds ? 'On hold' : unsent
+    const needs = !model.paused && (holds ? refill === null : unsent !== null)
+    const next = top?.text ?? pending[0]?.text
     /** A queued message's words, each @ImageN it carries drawn as the composer draws it. */
     const wordsOf = (queued: QueuedMessage) =>
       segmentsOf(queued).map(segment =>
@@ -768,38 +770,59 @@ export const Queue = QueueDef.make({
       .attr('data-version', h.props.version)
       .attr('aria-label', 'Queued messages')
       .children(
-        h.div.class(styles.headerRow).children(
+        h.div.class(classes(stackRow.line, styles.headerRow)).children(
           h.button
             .attr('type', 'button')
-            .class(classes(styles.header, phoneTargets))
+            .class(classes(stackBanner.fold, styles.header))
             .attr('data-part', 'queue-header')
             .attr('aria-expanded', model.folded ? 'false' : 'true')
             .on('click', QueueMessage.Toggled())
             .children(
-              h.span.class(iconMasks.queue).attr('aria-hidden', 'true'),
-              h.span.class(model.paused ? styles.pausedStatus : styles.status).children(status),
-              h.span.class(classes(styles.fold, model.folded ? iconMasks.chevronDown : stackIcons.chevronUp)).attr('aria-hidden', 'true'),
-              h.span.class(srOnly).children(model.folded ? 'Show the queue' : 'Fold the queue'),
+              h.span.class(stackRow.word).attr('data-banner-title', '').children('Queue'),
+              h.span.class(stackBanner.count).children(String(count), h.span.class(srOnly).children(' queued')),
+              state !== null &&
+                h.span
+                  .class(styles.headerState)
+                  .attr('data-part', 'queue-state')
+                  .attr('data-needs', needs ? '' : undefined)
+                  .children(state),
+              model.folded &&
+                holds &&
+                h.span.class(styles.hold).attr('data-part', 'queue-hold').attr('data-tip', why).attr('data-tip-when', 'cut').children(short),
+              model.folded && !holds && next !== undefined && h.span.class(styles.next).attr('data-part', 'queue-next').children(next),
+              h.span
+                .class(styles.mark)
+                .attr('aria-hidden', 'true')
+                .children(h.span.class(classes(stackIcons.chevron, styles.markIcon)).attr('data-banner-chevron', '')),
             ),
-          model.paused
-            ? h.button
-                .attr('type', 'button')
-                .class(classes(styles.resume, phoneTargets))
-                .attr('data-queue-action', 'resume')
-                .attr('aria-label', 'Resume the queue')
-                .attr('data-tip', 'Resume the queue')
-                .on('click', QueueMessage.PauseToggled())
-                .children(h.span.class(iconMasks.play).attr('aria-hidden', 'true'), 'Resume')
-            : h.button
-                .attr('type', 'button')
-                .class(classes(action, styles.headerAction, phoneTargets))
-                .attr('data-queue-action', 'pause')
-                .attr('aria-label', 'Pause the queue')
-                .attr('data-tip', 'Pause the queue')
-                .on('click', QueueMessage.PauseToggled())
-                .children(h.span.class(iconMasks.pause).attr('aria-hidden', 'true')),
+          model.paused &&
+            h.button
+              .attr('type', 'button')
+              .class(stackBanner.button)
+              .attr('data-queue-action', 'resume')
+              .on('click', QueueMessage.PauseToggled())
+              .children('Resume', h.span.class(srOnly).children(' the queue')),
+          holds &&
+            top !== undefined &&
+            h.button
+              .attr('type', 'button')
+              .class(stackBanner.button)
+              .attr('data-queue-action', 'send-paused')
+              .attr('data-tip', 'Send the first queued message now')
+              .attr('disabled', h.props.sends[top.id]?.taking === undefined ? undefined : '')
+              .on('click', QueueMessage.Pressed({ id: top.id, change: { _tag: refill === null ? 'RunNext' : 'SendNow' } }))
+              .children('Send now'),
+          !model.folded &&
+            !model.paused &&
+            !holds &&
+            h.button
+              .attr('type', 'button')
+              .class(stackBanner.button)
+              .attr('data-queue-action', 'pause')
+              .on('click', QueueMessage.PauseToggled())
+              .children('Pause', h.span.class(srOnly).children(' the queue')),
         ),
-        paused,
+        !model.folded && holds && h.p.class(styles.paused).attr('data-part', 'queue-paused').children(why),
         !model.folded &&
           h.ul
             .class(styles.list)

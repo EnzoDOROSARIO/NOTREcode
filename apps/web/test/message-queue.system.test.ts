@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { invokeOperation } from '@notrecode/kernel-test/child'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema } from 'effect'
-import { closeStatus, fill, openSession, openStatus, platform, press, seeGone, seeText, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { closeStatus, fill, openQueue, openSession, openStatus, platform, press, seeGone, seeText, seeVisible, type Viewport } from '@notrecode/web-testing'
 
 /**
  * DSH's stack above the composer on the real dev app (owner round 5): while a turn waits on its tool's approval, the
@@ -126,12 +126,14 @@ describe('web: the composer stack and its queue', () => {
             yield* seeText(page, '#approval', 'Demo write')
 
             // A turn parked on a person shows its approval card alone: no Working row counts while it waits (dogfood 2026-12-04 #6).
-            assert.strictEqual(yield* Effect.promise(() => page.locator('[data-part="working"]').count()), 0, 'no Working row beside the approval card')
+            // The card comes with its request, the run's own state in the event after it: the row is gone once both are read.
+            yield* seeGone(page, '[data-part="working"]')
 
             yield* openStatus(page)
             for (const text of ['alpha', 'beta', 'gamma']) {
               yield* fill(page, '#message-draft', text)
               yield* press(page, '#message-draft', 'Enter')
+              yield* openQueue(page)
               yield* seeVisible(page, `[data-queued]:has-text("${text}")`, 10_000)
             }
             yield* seeText(page, '[data-part="queue-header"]', '3 queued')

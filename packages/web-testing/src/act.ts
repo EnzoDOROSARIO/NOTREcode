@@ -80,6 +80,16 @@ export const openStatus = Effect.fn('page thread status open')(function* (page: 
   )
 })
 
+/** Opens Status and, in it, the queue's row, which stands folded to its first message until a person opens it. */
+export const openQueue = Effect.fn('page thread queue open')(function* (page: Page, within = '') {
+  const header = `${within} [data-part="queue-header"]`.trim()
+  yield* openStatus(page, within, header)
+  yield* Effect.promise(async () => {
+    if ((await page.locator(header).getAttribute('aria-expanded')) === 'false') await page.locator(header).click()
+  })
+  yield* seeAttached(page, `${header}[aria-expanded="true"]`)
+})
+
 /** Closes a phone's Status sheet by its own button: the sheet lies over the message box and the end of the messages. */
 export const closeStatus = Effect.fn('page thread status close')(function* (page: Page, within = '') {
   const open = `${within} [data-part="thread-status"][data-open]`.trim()

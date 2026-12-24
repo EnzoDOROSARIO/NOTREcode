@@ -8,6 +8,7 @@ export {
   listOption,
   openMenu,
   openPhonePanel,
+  openQueue,
   openRowMenu,
   openSettings,
   openStatus,
