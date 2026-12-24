@@ -1122,7 +1122,7 @@ export const connect = Effect.fn('client connect')(function* (
         input: encoded,
         options: requestOptions,
         // A write carrying an idempotency key is safe to send again: the kernel answers the repeat with the first result.
-        repeatable: operation.kind === 'query' || operation.idempotent === true || operation.idempotencyKey?.(input) !== undefined,
+        repeatable: operation.kind === 'query' || operation.idempotent === true || operation.idempotencyKey?.(input, {}) !== undefined,
         check: connection => checkContract(connection, operation),
       })
       if (operation.kind !== 'query') invalidate(operation.invalidates)

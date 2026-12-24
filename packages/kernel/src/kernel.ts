@@ -8,7 +8,7 @@ import type { Contribution, EachContribution } from './contribution.ts'
 import { GenerationRejected, generationRejectedMessage, type InvokeError, PlanDrift, ResolutionError, resolutionError } from './errors.ts'
 import { errorHints } from './hints.ts'
 import { IdempotencyStore, makeIdempotency, makeMemoryIdempotencyStore } from './idempotency.ts'
-import { CurrentInvocation, type Invocation, type ScopeLevel, type ScopeRanking, scopeRanking } from './invocation.ts'
+import { callerIsPerson, CurrentInvocation, type Invocation, type ScopeChain, type ScopeLevel, type ScopeRanking, scopeRanking } from './invocation.ts'
 import {
   type GenerationInfo,
   type InvokeOptions,
@@ -438,6 +438,12 @@ const invocationKey = (levels: ReadonlyArray<ScopeLevel>, invocation: Invocation
   return `${text}${invocation.participant.kind}:${invocation.participant.id}|${key ?? ''}`
 }
 
+/**
+ * The scope an agent's repeat key belongs to, every level and in one order: one agent works in many threads at once, and
+ * the same key in another is another intent. Its scope comes from the turn that makes the call, so a retry keeps it.
+ */
+const scopeKey = (scope: ScopeChain): string => JSON.stringify(Object.entries(scope).sort(([left], [right]) => (left < right ? -1 : 1)))
+
 type PlanCacheFactory = () => PlanCache<CompiledPlan | ResolutionError>
 
 /** The union of services a list of plugins needs, so plugins with different needs can be loaded together. */
@@ -810,12 +816,16 @@ export const makeKernel = Effect.fn('kernel make')(function* <const P extends Re
         if (!generation.operations.has(operation.id)) return absent(unknownOperation(operation))
         return execute(generation, resolve(generation, operation, Context.get(context, CurrentInvocation), input), pin, context)
       })
-      const key = operation.idempotencyKey?.(input)
-      if (key === undefined) return dispatched
-      return Effect.flatMap(Effect.service(CurrentInvocation), invocation => {
+      const keyOf = operation.idempotencyKey
+      if (keyOf === undefined) return dispatched
+      return Effect.flatMap(Effect.zip(Effect.service(CurrentInvocation), callerIsPerson), ([invocation, person]) => {
+        const key = keyOf(input, invocation.scope)
+        if (key === undefined) return dispatched
         const caller = invocation.participant
+        // A person's tabs, reloads and devices come with different scopes and are one intent; an agent is one id at work in many threads.
+        const callerKey = [caller.installation ?? '', caller.id, ...(person ? [] : [scopeKey(invocation.scope)])]
         return idempotency.once({
-          key: JSON.stringify([caller.installation ?? '', caller.id, operation.id, key]),
+          key: JSON.stringify([...callerKey, operation.id, key]),
           run: dispatched,
           output: operation.output,
         })

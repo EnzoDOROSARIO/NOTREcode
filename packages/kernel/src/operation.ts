@@ -1,4 +1,5 @@
 import { type Effect, Schema, type Stream } from 'effect'
+import type { ScopeChain } from './invocation.ts'
 
 export type UnaryKind = 'query' | 'mutation'
 export type StreamKind = 'stream' | 'subscription'
@@ -94,9 +95,11 @@ export interface OperationDef<I, O, E, K extends Kind> {
    * Opt-in protection of a confirmed write against a repeated submit (a double click, a retry after a lost answer): the
    * input's key for this intent (`idempotencyKeyField`), made once by the caller. The same caller repeating the same key
    * within ten minutes gets the first call's result instead of a second effect, even while the first still runs; a call
-   * that failed is forgotten, so its retry runs. Absent, or undefined for an input: every call runs.
+   * that failed is forgotten, so its retry runs. A person is the same caller in every tab and thread; anyone else (an
+   * agent, an automation) is one caller per scope, so one agent in two threads never answers itself. Absent, or undefined
+   * for an input: every call runs. `scope` is the caller's, for a key made from what the input leaves to it.
    */
-  readonly idempotencyKey?: (input: I) => string | undefined
+  readonly idempotencyKey?: (input: I, scope: ScopeChain) => string | undefined
   /**
    * Resume contract for streams: `cursor` reads the position an element represents, `from` returns the input that
    * continues after a position. With it, a restart on a new generation (and a transport reconnect) resumes from the

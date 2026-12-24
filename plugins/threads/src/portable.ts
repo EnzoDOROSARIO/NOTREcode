@@ -15,7 +15,7 @@ import {
 import { contribute, contributeEach, Verdict } from '@notrecode/kernel/contribution'
 import { delegationChain } from '@notrecode/kernel/delegation'
 import { InvalidInput, type InvokeError } from '@notrecode/kernel/errors'
-import { CurrentInvocation, localParticipant, type Participant, withInvocation } from '@notrecode/kernel/invocation'
+import { callerIsPerson, CurrentInvocation, localParticipant, type Participant, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
 import { replayApprovals } from './replay-approvals.ts'
 import { type ThreadChange, ThreadChanges } from './thread-changes.ts'
@@ -27,7 +27,7 @@ import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { leftoverFailure, leftoversOwnerGone } from '@notrecode/leftovers/contracts'
 import { EventBus, type EventBusShape, EventTopic } from '@notrecode/events-bus'
 import { migrate } from '@notrecode/storage'
-import { Clock, Context, Duration, Effect, Option, PartitionedSemaphore, Ref, Schema, Scope, Semaphore, Stream, type Tracer, type Types } from 'effect'
+import { Clock, Context, Duration, Effect, Hash, Option, PartitionedSemaphore, Ref, Schema, Scope, Semaphore, Stream, type Tracer, type Types } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {
   ForeignThread,
@@ -264,6 +264,19 @@ const warnLongRead = Effect.fn('messages long read')(function* (thread: string, 
     { thread, rows, caller: participant.id, via },
   )
 })
+
+/**
+ * A person's message is one message for as long as its thread lives: the key their page keeps for it is stored with the
+ * message, in one transaction, so sending it again after ten minutes, or after a server that died before it answered, posts
+ * nothing. The words are part of the name: a page keeps the key of a send that failed while its text can still be edited, and
+ * edited words are another message (attachments are not: a retry uploads them anew). Only a person's: a page makes a new key
+ * per message, while an agent picks its own and may pick one twice.
+ */
+const personOnce = (participant: Participant, key: string, parts: typeof messagesSend.input.Type.parts): string => {
+  const words = JSON.stringify(parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])))
+
+  return JSON.stringify(['send', participant.installation ?? '', participant.id, key, Hash.string(words) >>> 0, words.length])
+}
 
 const toRef = (participant: Participant): ParticipantRef => ({
   id: participant.id,
@@ -1421,7 +1434,11 @@ export const makePortableThreadsPlugin = (
                 onBehalfOf: onBehalfOf === undefined ? null : toRef(onBehalfOf),
                 chain: onBehalfOf === undefined ? null : delegationChain(onBehalfOf).map(toRef),
                 correlationId: invocation.correlationId,
-                once: input.once ?? null,
+                once:
+                  input.once ??
+                  (input.idempotencyKey !== undefined && (yield* callerIsPerson)
+                    ? personOnce(invocation.participant, input.idempotencyKey, input.parts)
+                    : null),
                 at: yield* Clock.currentTimeMillis,
               }
 

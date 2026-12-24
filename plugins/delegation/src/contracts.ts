@@ -64,10 +64,10 @@ const DelegationError = Schema.Union([DelegationRefused, DelegationFailure])
 /**
  * A delegate with no key of its own is keyed by what it asks for: an agent that called again after its call timed out
  * (the server stalled, the call ran) repeats the same tasks, and got a second set of children for them. The same tasks
- * for the same coordinator within the kernel's idempotency window are that retry.
+ * for the same coordinator thread (named, or the caller's own) within the kernel's idempotency window are that retry.
  */
 const delegationFingerprint = (input: {
-  readonly threadId?: string
+  readonly threadId: string | undefined
   readonly tasks: ReadonlyArray<DelegateTask>
   readonly workspace?: string
   readonly wake?: string
@@ -100,7 +100,7 @@ export const agentDelegate = defineOperation({
   }),
   output: Schema.Struct({ children: Schema.Array(Child), triggerId: Schema.String, note: Schema.String }),
   error: DelegationError,
-  idempotencyKey: input => input.idempotencyKey ?? delegationFingerprint(input),
+  idempotencyKey: (input, scope) => input.idempotencyKey ?? delegationFingerprint({ ...input, threadId: input.threadId ?? scope.thread }),
 })
 
 export const agentChildren = defineOperation({

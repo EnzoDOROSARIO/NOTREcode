@@ -1,9 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Deferred, Effect, Fiber, Option, Ref, Schema } from 'effect'
+import { Clock, Deferred, Effect, Fiber, Option, Ref, Schema } from 'effect'
 import { contribute } from '../src/contribution.ts'
 import { IdempotencyStore, type IdempotencyStoreShape, type IdempotencyRecord } from '../src/idempotency.ts'
 import { idempotencyKeyField } from '../src/idempotency-key.ts'
-import { withInvocation } from '../src/invocation.ts'
+import { type ScopeChain, withInvocation } from '../src/invocation.ts'
 import { makeKernel } from '../src/kernel.ts'
 import { defineOperation } from '../src/operation.ts'
 import { definePlugin } from '../src/plugin.ts'
@@ -81,6 +81,41 @@ describe('an idempotency key on a write', () => {
       yield* kernel.invoke(add, { text: 'b', idempotencyKey: 'k2' }).pipe(caller('ann'))
       yield* kernel.invoke(add, { text: 'b', idempotencyKey: 'k2' }).pipe(caller('bob'))
       assert.deepStrictEqual(yield* Ref.get(store), ['a', 'b', 'b'])
+    }),
+  )
+
+  it.live('a key belongs to the scope the caller works in: one participant in two threads makes two writes, a retry in one makes none', () =>
+    Effect.gen(function* () {
+      const store = yield* Ref.make<ReadonlyArray<string>>([])
+      const kernel = yield* makeKernel([notes(store)])
+      const from = (scope: ScopeChain) =>
+        kernel
+          .invoke(add, { text: 'a', idempotencyKey: 'k1' })
+          .pipe(withInvocation({ participant: { id: 'coordinator', kind: 'agent' }, scope, correlationId: 'c' }))
+      assert.strictEqual(yield* from({ project: 'p', thread: 'one' }), 1)
+      assert.strictEqual(yield* from({ project: 'p', thread: 'two' }), 2, 'another thread is another intent')
+      assert.strictEqual(yield* from({ thread: 'one', project: 'p' }), 1, 'the retry from the first thread, whatever the order of its levels')
+      assert.strictEqual(yield* from({}), 3, 'a caller outside every thread shares no key with one inside')
+      assert.strictEqual(yield* from({}), 3)
+    }),
+  )
+
+  it.live('a person’s key is theirs wherever they work, in the form every earlier build stored', () =>
+    Effect.gen(function* () {
+      const records = new Map<string, IdempotencyRecord>([[JSON.stringify(['', 'ann', 'notes.add', 'k0']), { at: yield* Clock.currentTimeMillis, result: 41 }]])
+      const kept: IdempotencyStoreShape = {
+        get: key => Effect.sync(() => Option.fromUndefinedOr(records.get(key))),
+        put: (key, record) => Effect.sync(() => void records.set(key, record)),
+      }
+      const store = yield* Ref.make<ReadonlyArray<string>>([])
+      const kernel = yield* makeKernel([notes(store)]).pipe(Effect.provideService(IdempotencyStore, kept))
+      const from = (scope: ScopeChain, key: string) =>
+        kernel.invoke(add, { text: 'a', idempotencyKey: key }).pipe(withInvocation({ participant: { id: 'ann', kind: 'human' }, scope, correlationId: 'c' }))
+      assert.strictEqual(yield* from({ thread: 'one' }, 'k0'), 41, 'the answer an earlier build stored')
+      assert.strictEqual(yield* from({}, 'k1'), 1)
+      assert.strictEqual(yield* from({ project: 'p' }, 'k1'), 1, 'another tab')
+      assert.strictEqual(yield* from({ project: 'p', thread: 'one' }, 'k1'), 1)
+      assert.deepStrictEqual(yield* Ref.get(store), ['a'])
     }),
   )
 

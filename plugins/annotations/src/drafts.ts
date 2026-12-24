@@ -184,8 +184,8 @@ export const makeDrafts = (input: { readonly store: DraftStore; readonly bus: Ev
       ),
     )
     const drafts = yield* store.list(owner)
-    // A key names the draft it made: the same key again is the same request, answered without a second draft.
-    const id = request.idempotencyKey === undefined ? WallClock.randomId() : `${owner.participant}:${request.idempotencyKey}`
+    // A key names the draft it made in this thread: the same key again is the same request, answered without a second draft.
+    const id = request.idempotencyKey === undefined ? WallClock.randomId() : `${owner.participant}:${owner.thread}:${request.idempotencyKey}`
     if (drafts.some(draft => draft.id === id)) return yield* answer(owner)
     if (drafts.length >= maxDrafts)
       return yield* new AnnotationLimit({

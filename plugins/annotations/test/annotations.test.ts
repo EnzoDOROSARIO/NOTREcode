@@ -72,7 +72,7 @@ describe('annotations', () => {
   )
 
   // Owner 2026-12-11: clicking Annotate several times added the same annotation several times.
-  it.live('the same idempotency key adds one draft, even sent twice at once; another person or key adds its own', () =>
+  it.live('the same idempotency key adds one draft, even sent twice at once; another person, key or thread adds its own', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch
       yield* session(
@@ -89,6 +89,9 @@ describe('annotations', () => {
           assert.lengthOf(again.annotations, 1, 'a repeated key adds nothing')
           assert.lengthOf((yield* kernel.invoke(annotationsAdd, { ...once, idempotencyKey: 'click-0002' }).pipe(as('alice'))).annotations, 2)
           assert.lengthOf((yield* kernel.invoke(annotationsAdd, once).pipe(as('bob'))).annotations, 1, "bob's key is his own")
+          const elsewhere = yield* kernel.invoke(threadsCreate, { title: 'Elsewhere' })
+          const there = yield* kernel.invoke(annotationsAdd, { ...once, threadId: elsewhere.id }).pipe(as('alice'))
+          assert.lengthOf(there.annotations, 1, 'the same key in another thread is another draft')
         }),
       )
     }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),

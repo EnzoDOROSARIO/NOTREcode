@@ -808,6 +808,43 @@ describe.concurrent('coordinator and subagents', () => {
     caseLimit,
   )
 
+  // 2026-12-23, run 3dc8d2d27648dc09: the same agent coordinated two threads and gave both the same tasks; the second
+  // thread got the first one's children and never had any of its own.
+  it.live(
+    'the same tasks from two coordinator threads start children for each, and a retry from one of them returns its own',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-delegation-' })
+        const released = yield* Deferred.make<void>()
+        yield* session(
+          home,
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const one = yield* kernel.invoke(threadsCreate, { title: 'one' })
+            const two = yield* kernel.invoke(threadsCreate, { title: 'two' })
+            // As an agent's turn calls it: no threadId, the thread is the caller's.
+            const delegateFrom = (thread: string) =>
+              kernel
+                .invoke(agentDelegate, { tasks: [{ task: 'Task: hold the line', agent: 'holder', title: 'held' }] })
+                .pipe(withInvocation({ ...alice, scope: { ...alice.scope, thread } }))
+            const first = yield* delegateFrom(one.id)
+            const second = yield* delegateFrom(two.id)
+            assert.notStrictEqual(second.children[0]?.threadId, first.children[0]?.threadId, 'each thread has its own child')
+            assert.deepStrictEqual(yield* delegateFrom(one.id), first, 'the retry from the first thread')
+            assert.deepStrictEqual(yield* delegateFrom(two.id), second, 'the retry from the second thread')
+            const childrenOf = (threadId: string) =>
+              kernel.invoke(agentChildren, { threadId }).pipe(Effect.map(children => children.map(child => child.threadId)))
+            assert.deepStrictEqual(yield* childrenOf(one.id), [first.children[0]?.threadId])
+            assert.deepStrictEqual(yield* childrenOf(two.id), [second.children[0]?.threadId])
+          }).pipe(Effect.ensuring(Deferred.succeed(released, undefined)), Effect.provideService(CurrentInvocation, alice)),
+          [holdFixture(released)],
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // Boots the local runtime (SQLite, four built-ins) and starts two held subagent turns.
+    caseLimit,
+  )
+
   // 2026-12-20: a delegate that failed part-way left children behind (some running, some rows with no run), so the
   // caller's retry after the error spawned the same work again.
   it.live(
