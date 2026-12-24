@@ -11,7 +11,7 @@ import { pageRegistry } from '@notrecode/web-plugin/page-registry'
 import { stackBanner } from '@notrecode/web-plugin/stack-card'
 import { StripFold } from '@notrecode/web-plugin/strip-fold'
 import { mountIsland, SceneKernel } from '@notrecode/web-testing/scene'
-import { Effect, Stream } from 'effect'
+import { Effect, type Schema, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
 import { compactToolView, liveWorkItem, turnWorkItem } from '../src/ui-metadata.ts'
 import liveWorkIsland, { LiveWork, LiveWorkMessage, LiveWorkNoDeps, ReadPlace, workWatch } from '../src/ui/live-work.ts'
@@ -382,6 +382,67 @@ describe('the Working row', () => {
       assert.strictEqual(detail.textContent, label)
       assert.strictEqual(element.querySelector('[data-part="working-toggle"]')?.getAttribute('aria-label'), 'Show the steps so far (1)')
     }).pipe(Effect.scoped),
+  )
+
+  /**
+   * The journal names a CLI's call "Bash" and never NOTREcode's own agent loop's calls, so a phone that opened a thread
+   * mid-command read no card at all: the thread's stored messages hold the whole call.
+   */
+  it.effect('names the command that runs when the page opens, from the thread’s stored messages', () =>
+    Effect.gen(function* () {
+      const element = document.createElement('div')
+      document.body.append(element)
+      yield* Effect.addFinalizer(() => Effect.sync(() => element.remove()))
+      const author = { id: 'agent:default', kind: 'agent', installation: null }
+      const message = (seq: number, runId: string, parts: ReadonlyArray<Schema.Json>) => ({
+        id: `m${seq}`,
+        thread: 't1',
+        seq,
+        parts: [{ _tag: 'Extension', kind: 'agent.step', data: { runId, step: seq, promptThrough: 0 } }, ...parts],
+        author,
+        onBehalfOf: null,
+        correlationId: `c${seq}`,
+        at: seq * 1_000,
+      })
+      const call = (callId: string, command: string) => ({ _tag: 'ToolCall', callId, tool: 'shell.run', input: { command } })
+      const kernel = yield* SceneKernel.make({
+        scene: 'live-work-stored-call',
+        fixtures: [
+          {
+            operation: 'messages.list',
+            reply: {
+              ok: true,
+              output: {
+                messages: [
+                  message(4, 'run-1', [call('running', 'pnpm install')]),
+                  message(3, 'run-1', [{ _tag: 'ToolResult', callId: 'over', output: 'ok', isError: false }]),
+                  message(2, 'run-1', [call('over', 'git status')]),
+                  message(1, 'run-0', [call('before', 'sleep 900')]),
+                ],
+                next: null,
+              },
+            },
+          },
+        ],
+      })
+      const island = mountIsland({ component: LiveWork, layers: [], kernel, params: { threadId: 't1', runId: 'run-1' } })
+      yield* BrowserHost.mountEffect(island, {}, element, { head: false })
+      const detail = yield* appeared(element, '[data-part="working-detail"]', 'pnpm install')
+      assert.strictEqual(detail.textContent, 'pnpm install')
+      assert.strictEqual(element.querySelector('[data-part="working-toggle"]')?.getAttribute('aria-label'), 'Show the steps so far (2)')
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect('a call whose end arrived before the call itself is over, not waited for', () =>
+    Effect.gen(function* () {
+      const s = yield* placed('r1')
+      const calls = Subscription.keyOf('calls', ['t1'])
+      const stored = Subscription.keyOf('stored', ['t1', 'r1'])
+      s.subscription(Subscription.keyOf('turn', ['r1']), LiveWorkMessage.TurnStarted({ runId: 'r1', startedAt: 1_000 }))
+      s.subscription(calls, LiveWorkMessage.Finished({ runId: 'r1', callId: 'c0', failed: false, at: 3_000 }))
+      s.subscription(stored, LiveWorkMessage.Called({ runId: 'r1', callId: 'c0', tool: 'shell.run', detail: 'Shell run', input: { command: 'ls' }, at: 2_000 }))
+      s.expect(Locator.attr('data-part', 'working-detail')).toHaveText('the model')
+    }),
   )
 
   it.effect('the composer’s Working card keeps to the turn’s current step: what the thread waits on is the turn live view’s', () =>

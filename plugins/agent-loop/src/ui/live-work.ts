@@ -4,6 +4,7 @@ import { css } from '@notrecode/design/css'
 import { TextKit, wallSeconds } from '@notrecode/runtime-contracts/text'
 import { ToolViews } from '@notrecode/runtime-contracts/tool-view'
 import { runsGet, runsWatch } from '@notrecode/runs/contracts'
+import { messagesList } from '@notrecode/threads/contracts'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { classes, phoneTargets, srOnly } from '@notrecode/web-plugin/design'
@@ -52,6 +53,9 @@ const Step = Schema.Struct({
   status: StepStatus,
 })
 type Step = typeof Step.Type
+
+/** A call whose end arrived before the call itself did (the page opened between the two), kept so it never reads as running. */
+const Ended = Schema.Struct({ callId: Schema.String, at: Schema.Number, status: StepStatus })
 
 export const LiveWorkMessage = UiSchema.TaggedEnum({
   /** The slot item's params: the thread and the turn that works now. */
@@ -104,7 +108,7 @@ const LiveWorkModel = Schema.Struct({
   /** The page's last tick: the durations are measured from it, so the view reads no clock. */
   now: Schema.Number,
   /** The running turn as this page saw it: its start and the tool calls so far. */
-  turn: Schema.Struct({ runId: Schema.String, startedAt: Schema.Number, steps: Schema.Array(Step) }),
+  turn: Schema.Struct({ runId: Schema.String, startedAt: Schema.Number, steps: Schema.Array(Step), ended: Schema.Array(Ended) }),
   /** The long-running things the thread waits on, as its last read answered them. */
   work: Schema.Array(RunningWork.Item),
   /** The Working row is unfolded into its steps. */
@@ -230,6 +234,51 @@ const readJournal = ([runId]: readonly [string]) =>
     Stream.filter(message => message !== null),
     Stream.catch(() => Stream.empty),
   )
+
+/** The part that stamps every message of a turn with its run (`partKinds.step`, whose module the page does not load). */
+const stepKind = 'agent.step'
+const ofRun = Schema.decodeUnknownOption(Schema.Struct({ runId: Schema.String }))
+
+/** How many of the thread's last messages name the calls that still run: a call is stored as it starts, its result as it ends. */
+const storedPage = 40
+
+/**
+ * The calls the turn has stored in its thread, read once: a page opened, reloaded or reconnected mid-call reads the whole
+ * call there, its command included. The run journal knows a CLI's calls by the tool's name only ("Bash"), and none of the
+ * calls of NOTREcode's own agent loop.
+ */
+const readStored = ([threadId, runId]: readonly [string, string]) =>
+  Stream.unwrap(
+    KernelClient.use(client => client.invoke(messagesList, { thread: threadId, order: 'desc', limit: storedPage, view: 'page' })).pipe(
+      Effect.map(({ messages }) => {
+        const ofTurn = messages.toReversed()
+        const calls = ofTurn
+          .filter(({ parts }) =>
+            parts.some(part => part._tag === 'Extension' && part.kind === stepKind && Option.getOrUndefined(ofRun(part.data))?.runId === runId),
+          )
+          .flatMap(({ at, parts }) => parts.flatMap(part => (part._tag === 'ToolCall' ? [{ at, part }] : [])))
+        const known = new Set(calls.map(({ part }) => part.callId))
+        const called = calls.map(({ at, part }) => {
+          const command = commandOf(part.input)
+          return LiveWorkMessage.Called({
+            runId,
+            callId: part.callId,
+            tool: part.tool,
+            detail: toolLabel(part.tool),
+            input: part.input,
+            ...(command === undefined ? {} : { command }),
+            at,
+          })
+        })
+        const finished = ofTurn.flatMap(({ at, parts }) =>
+          parts.flatMap(part =>
+            part._tag === 'ToolResult' && known.has(part.callId) ? [LiveWorkMessage.Finished({ runId, callId: part.callId, failed: part.isError, at })] : [],
+          ),
+        )
+        return Stream.fromIterable([...called, ...finished])
+      }),
+    ),
+  ).pipe(Stream.catch(() => Stream.empty))
 
 const ticks = wallSeconds.pipe(Stream.map(now => LiveWorkMessage.Ticked({ now })))
 
@@ -416,7 +465,7 @@ export const LiveWorkNoDeps = LiveWorkDef.make({
       mode: 'composer',
       workingSince: 0,
       now: 0,
-      turn: { runId: '', startedAt: 0, steps: [] },
+      turn: { runId: '', startedAt: 0, steps: [], ended: [] },
       work: [],
       working: false,
     }).run(ReadPlace.make()),
@@ -427,6 +476,7 @@ export const LiveWorkNoDeps = LiveWorkDef.make({
       $.model.threadId === '' || !composer ? false : Subscription.make('calls', [$.model.threadId] as const, watchCalls),
       running && composer ? Subscription.make('turn', [$.model.runId] as const, readTurn) : false,
       running && composer ? Subscription.make('journal', [$.model.runId] as const, readJournal) : false,
+      running && composer && $.model.threadId !== '' ? Subscription.make('stored', [$.model.threadId, $.model.runId] as const, readStored) : false,
       running || !composer ? Subscription.make('tick', ticks) : false,
       $.model.threadId === '' || composer
         ? false
@@ -446,12 +496,12 @@ export const LiveWorkNoDeps = LiveWorkDef.make({
       }),
     TurnStarted: ($, { runId, startedAt }) =>
       $.evolve({
-        turn: runId === $.model.turn.runId ? { ...$.model.turn, startedAt } : { runId, startedAt, steps: [] },
+        turn: runId === $.model.turn.runId ? { ...$.model.turn, startedAt } : { runId, startedAt, steps: [], ended: [] },
         now: Math.max($.model.now, startedAt),
         workingSince: $.model.workingSince === 0 ? startedAt : $.model.workingSince,
       }),
     Called: ($, step) => {
-      const turn = step.runId === $.model.turn.runId ? $.model.turn : { runId: step.runId, startedAt: step.at, steps: [] }
+      const turn = step.runId === $.model.turn.runId ? $.model.turn : { runId: step.runId, startedAt: step.at, steps: [], ended: [] }
       const known = turn.steps.find(each => each.callId === step.callId)
       const command = step.command === undefined ? {} : { command: step.command }
       const input = step.input === undefined ? {} : { input: step.input }
@@ -460,6 +510,7 @@ export const LiveWorkNoDeps = LiveWorkDef.make({
         return known.input === undefined && step.input !== undefined
           ? $.evolve({ turn: { ...turn, steps: withStep(turn.steps, step.callId, each => ({ ...each, detail: step.detail, ...input, ...command })) } })
           : $
+      const over = turn.ended.find(each => each.callId === step.callId)
       const next: Step = {
         callId: step.callId,
         tool: step.tool,
@@ -467,25 +518,21 @@ export const LiveWorkNoDeps = LiveWorkDef.make({
         ...input,
         ...command,
         startedAt: step.at,
-        endedAt: null,
-        status: 'running',
+        endedAt: over?.at ?? null,
+        status: over?.status ?? 'running',
       }
       // A turn of hundreds of calls keeps its last 200 in the fold: the timeline holds them all.
       return $.evolve({ turn: { ...turn, steps: [...turn.steps, next].slice(-200) }, now: Math.max($.model.now, step.at) })
     },
-    Finished: ($, { runId, callId, failed, interrupted, at }) =>
-      runId === $.model.turn.runId
-        ? $.evolve({
-            turn: {
-              ...$.model.turn,
-              steps: withStep($.model.turn.steps, callId, step => ({
-                ...step,
-                endedAt: at,
-                status: interrupted === true ? 'interrupted' : failed ? 'failed' : 'done',
-              })),
-            },
-          })
-        : $,
+    Finished: ($, { runId, callId, failed, interrupted, at }) => {
+      const turn = $.model.turn
+      if (runId !== turn.runId) return $
+      const status: Step['status'] = interrupted === true ? 'interrupted' : failed ? 'failed' : 'done'
+      if (!turn.steps.some(step => step.callId === callId))
+        return $.evolve({ turn: { ...turn, ended: [...turn.ended.filter(each => each.callId !== callId), { callId, at, status }].slice(-200) } })
+      // Several reads tell one end (live, the journal, the thread): the first to say so timed it.
+      return $.evolve({ turn: { ...turn, steps: withStep(turn.steps, callId, step => (step.endedAt === null ? { ...step, endedAt: at, status } : step)) } })
+    },
     Parked: ($, { runId, callId }) =>
       runId === $.model.turn.runId
         ? $.evolve({ turn: { ...$.model.turn, steps: withStep($.model.turn.steps, callId, step => ({ ...step, status: 'approval' })) } })
@@ -555,7 +602,7 @@ const workingView = (h: Html.H<typeof LiveWorkMessage.Type>, model: LiveWorkMode
   const tip = current?.command ?? line
   const duration = since > 0 && model.now > 0 ? TextKit.elapsed({ since, now: model.now }) : ''
   const running = steps.filter(isOpen).toSorted((left, right) => left.startedAt - right.startedAt)
-  const finished = steps.filter(step => !isOpen(step)).toReversed()
+  const finished = steps.filter(step => !isOpen(step)).toSorted((left, right) => (right.endedAt ?? 0) - (left.endedAt ?? 0))
   const stepRow = (step: Step) => {
     const name = describedOf(step) ?? summaryOf(step)
     const over = !isOpen(step)
