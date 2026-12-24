@@ -200,11 +200,14 @@ export const makeWatchStore = (sql: SqlClient.SqlClient): WatchStore => ({
           VALUES (${notice.key}, ${notice.subscriber}, ${notice.target}, ${at}, ${yield* encodeNotice(notice)})
           ON CONFLICT (run_id, subscriber_thread) DO NOTHING`
       const open = yield* sql`SELECT notice FROM thread_turn_notices
-          WHERE run_id = ${notice.key} AND subscriber_thread = ${notice.subscriber} AND done_at IS NULL`.pipe(Effect.flatMap(decodeNotices))
+          WHERE run_id = ${notice.key} AND subscriber_thread = ${notice.subscriber} AND notice IS NOT NULL AND done_at IS NULL`.pipe(
+        Effect.flatMap(decodeNotices),
+      )
 
       return open[0]?.notice ?? null
     }).pipe(Effect.mapError(failure('record a notice'))),
-  unfinishedNotices: sql`SELECT notice FROM thread_turn_notices WHERE done_at IS NULL ORDER BY claimed_at`.pipe(
+  // Read once per start, over at most the notices `pruneNotices` keeps, so it has no index of its own.
+  unfinishedNotices: sql`SELECT notice FROM thread_turn_notices WHERE notice IS NOT NULL AND done_at IS NULL ORDER BY claimed_at`.pipe(
     Effect.flatMap(decodeNotices),
     Effect.map(rows => rows.map(row => row.notice)),
     Effect.mapError(failure('read unfinished notices')),

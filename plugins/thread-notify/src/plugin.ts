@@ -37,7 +37,7 @@ export interface ThreadNotifyOptions {
   readonly goals?: boolean
 }
 
-const migrations: ReadonlyArray<Migration> = [
+export const migrations: ReadonlyArray<Migration> = [
   {
     id: '001-thread-notify',
     run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
@@ -84,14 +84,12 @@ const migrations: ReadonlyArray<Migration> = [
     ),
   },
   {
-    /** A notice stays open until it is posted and its reader woken. Those recorded before were not tracked: they count as done. */
+    /** A notice stays open until it is posted and its reader woken. One recorded before has no `notice`, so it is never open. */
     id: '004-thread-notify-unfinished',
     run: Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
       yield* sql`ALTER TABLE thread_turn_notices ADD COLUMN notice TEXT`
       yield* sql`ALTER TABLE thread_turn_notices ADD COLUMN done_at INTEGER`
-      yield* sql`UPDATE thread_turn_notices SET done_at = claimed_at`
-      yield* sql`CREATE INDEX thread_turn_notices_open ON thread_turn_notices (claimed_at) WHERE done_at IS NULL`
     }),
   },
 ]

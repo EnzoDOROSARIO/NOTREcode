@@ -15,6 +15,7 @@
     "@notrecode/runs": "workspace:*",
     "@notrecode/runtime": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/storage": "workspace:*",
     "@notrecode/thread-notify": "workspace:*",
     "@notrecode/threads": "workspace:*",
     "effect": "catalog:"
