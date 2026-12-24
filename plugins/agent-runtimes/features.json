@@ -48,6 +48,11 @@
           "kind": "system",
           "file": "plugins/agent-runtimes/test/one-line-once.system.test.ts",
           "test": "a report that names what it spent since the last one is counted once, whichever server read it"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/agent-runtimes/test/cache-misses.system.test.ts",
+          "test": "is recorded with the usage row, and a session resumed by another server is compared with its own last request"
         }
       ]
     },

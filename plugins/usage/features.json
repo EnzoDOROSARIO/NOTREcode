@@ -66,8 +66,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/usage-panel/desktop-01-overview.webp",
-          "phone": "apps/web/artifacts/usage-panel/phone-01-overview.webp"
+          "desktop": "plugins/usage/artifacts/usage-panel/desktop-01-overview.webp",
+          "phone": "plugins/usage/artifacts/usage-panel/phone-01-overview.webp"
         },
         {
           "kind": "unit",
@@ -108,11 +108,6 @@
           "kind": "unit",
           "file": "plugins/usage/test/ui-usage.effect.test.ts",
           "test": "names what caused the cache misses, largest first, against the previous period"
-        },
-        {
-          "kind": "unit",
-          "file": "plugins/agent-runtimes/test/cache-misses.system.test.ts",
-          "test": "is recorded with the usage row, and a session resumed by another server is compared with its own last request"
         },
         {
           "kind": "unit",

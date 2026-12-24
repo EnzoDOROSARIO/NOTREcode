@@ -25,7 +25,7 @@ import { openLiveSession } from './fixtures/live-app.ts'
  * next to the running server in the shape `usage.record` writes (six models, two accounts, three projects, four
  * purposes, failures with their reason, timing), against threads and accounts made through their operations; the page
  * reads them through the real `usage.dashboard` and `usage.requests`. `NOTRECODE_SCREENSHOTS=1` writes the pictures under
- * `apps/web/artifacts/usage-panel/`.
+ * `plugins/usage/artifacts/usage-panel/`.
  */
 
 const viewports: ReadonlyArray<Viewport> = [
@@ -150,12 +150,15 @@ const seedMonth = (options: { readonly home: string; readonly rows: ReadonlyArra
  */
 const usagePage = (page: Page) => page.locator('#usage')
 
+/** The pictures stay with the plugin they prove. */
+const picturesIn = (path: Path.Path) => path.resolve(import.meta.dirname, '..', '..', '..', 'plugins', 'usage', 'artifacts', 'usage-panel')
+
 const shoot = (page: Page, name: string) => {
   if (globalThis.process?.env.NOTRECODE_SCREENSHOTS !== '1') return Effect.void
   return Effect.gen(function* () {
     const path = yield* Path.Path
     const fs = yield* FileSystem.FileSystem
-    const directory = path.join(path.resolve(import.meta.dirname, '..'), 'artifacts', 'usage-panel')
+    const directory = picturesIn(path)
     yield* fs.makeDirectory(directory, { recursive: true })
     // The page scrolls inside its panel, so a full-page capture is only the window: a tall window shows the whole page.
     const size = page.viewportSize()
@@ -181,7 +184,7 @@ const shootCard = (page: Page, options: { readonly card: string; readonly name: 
   return Effect.gen(function* () {
     const path = yield* Path.Path
     const bytes = yield* Effect.promise(() => page.locator(options.card).screenshot({ animations: 'disabled' }))
-    yield* writeScreenshotReported({ file: path.join(path.resolve(import.meta.dirname, '..'), 'artifacts', 'usage-panel', options.name), bytes })
+    yield* writeScreenshotReported({ file: path.join(picturesIn(path), options.name), bytes })
   })
 }
 
