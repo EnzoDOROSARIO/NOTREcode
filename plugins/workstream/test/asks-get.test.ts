@@ -70,6 +70,7 @@ describe('workstream.asks.get', () => {
         const unknown = yield* Effect.exit(kernel.invoke(workstreamAsksGet, { id: 'zzzz9999', root: scratch.root }))
         assert.isTrue(Exit.isFailure(unknown))
         assert.match(JSON.stringify(unknown), /zzzz9999/u)
+        assert.match(JSON.stringify(unknown), /"reason":"no-ask"/u, 'a page tells an unknown ask from a read that failed')
       }).pipe(Effect.provide(SqlitePlatform.node({ filename: scratch.database })))
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )

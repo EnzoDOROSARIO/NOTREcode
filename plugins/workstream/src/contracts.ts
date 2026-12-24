@@ -119,7 +119,12 @@ export const ThreadNode = Schema.Struct({
 export const ThreadWork = Schema.Struct({ threadId: Schema.String, nodes: Schema.Array(ThreadNode) })
 export type ThreadWork = typeof ThreadWork.Type
 
-export class WorkstreamFailure extends Schema.TaggedError<WorkstreamFailure>()('WorkstreamFailure', { message: Schema.String, hint: Schema.String }) {}
+export class WorkstreamFailure extends Schema.TaggedError<WorkstreamFailure>()('WorkstreamFailure', {
+  message: Schema.String,
+  hint: Schema.String,
+  /** `no-ask`: the work files were read and hold no such ask. Absent for a read that failed, which may answer next time. */
+  reason: Schema.optionalKey(Schema.Literal('no-ask')),
+}) {}
 
 /** The window's older tip: a name, or the ISO date the window starts at (the last commit before it). */
 const OlderTip = Revision.annotate({

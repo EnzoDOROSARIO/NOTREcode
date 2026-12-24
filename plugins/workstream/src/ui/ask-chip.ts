@@ -2,10 +2,10 @@ import { Command, Component, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
-import { KernelClient } from '@notrecode/web-plugin/client'
+import { Connection, KernelClient } from '@notrecode/web-plugin/client'
 import { codeSpan } from '@notrecode/web-plugin/markdown-blocks'
 import { refCardChip } from '@notrecode/web-plugin/ref-card-chip'
-import { Effect, Schema } from 'effect'
+import { Clock, Effect, Schema } from 'effect'
 import { workstreamAsksGet } from '../contracts.ts'
 import { AskState } from '../markdown.ts'
 import { workPanel } from '../ui-metadata.ts'
@@ -46,14 +46,36 @@ export class ReadParams extends Command.Service<ReadParams>()('ask-chip/ReadPara
   )
 }
 
+/** How long a page takes "no such ask" as the answer: an ask written under an id the page already drew shows after this at worst. */
+const missFor = 10 * 60_000
+
+/**
+ * When the server last said an id is no ask, per page connection. A chip is drawn again each time its message comes back
+ * on screen, and most ids a message names are not asks. A found ask is not kept here: its state moves.
+ */
+const pageMisses = new WeakMap<KernelClient['Service'], Map<string, number>>()
+const missesOf = (client: KernelClient['Service']) => {
+  const page = Connection.of(client)
+  const misses = pageMisses.get(page) ?? new Map<string, number>()
+  pageMisses.set(page, misses)
+
+  return misses
+}
+
 /** The ask behind the id (`workstream.asks.get`); any refusal reads as "no such ask". */
 export class Resolve extends Command.Service<Resolve>()('ask-chip/Resolve', { args: { askId: Schema.String }, success: Message }) {
   static readonly layer = this.toLayer(
-    Effect.map(
-      KernelClient,
-      client =>
-        ({ askId }) =>
-          client.invoke(workstreamAsksGet, { id: askId }).pipe(
+    Effect.map(KernelClient, client => {
+      const misses = missesOf(client)
+
+      return ({ askId }) =>
+        Effect.gen(function* () {
+          const now = yield* Clock.currentTimeMillis
+          const missedAt = misses.get(askId)
+          if (missedAt !== undefined && now - missedAt < missFor) return Message.Missing()
+          misses.delete(askId)
+
+          return yield* client.invoke(workstreamAsksGet, { id: askId }).pipe(
             Effect.match({
               onSuccess: ask =>
                 Message.Resolved({
@@ -66,10 +88,16 @@ export class Resolve extends Command.Service<Resolve>()('ask-chip/Resolve', { ar
                     where: askLine({ path: ask.path, line: ask.line }),
                   },
                 }),
-              onFailure: () => Message.Missing(),
+              onFailure: error => {
+                // Only the server's own word is kept: a dropped connection or an unreadable file says nothing about the id.
+                if (error._tag === 'WorkstreamFailure' && error.reason === 'no-ask') misses.set(askId, now)
+
+                return Message.Missing()
+              },
             }),
-          ),
-    ),
+          )
+        })
+    }),
   )
 }
 

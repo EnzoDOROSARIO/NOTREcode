@@ -1026,6 +1026,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
             return yield* new WorkstreamFailure({
               message: `no ask ^${id} in the work files under ${roots.join(', ')}`,
               hint: 'Capture it first (`notre workstream asks capture --apply`), or list the asks `node --run plans:check` reads.',
+              reason: 'no-ask',
             })
 
           return { files, ...found }
