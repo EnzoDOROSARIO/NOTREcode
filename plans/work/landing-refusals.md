@@ -120,3 +120,10 @@ show) and `926956bd` (main-check records the base diagnostics). The rows above s
 
 2026-12-13 22:45: S1 queued, S4b landed, S3 building, C1 with land-10x-b. Next: re-run the classifier on the cohort that
 starts when S1 and C1 deploy, report rate, first-attempt pass rate and refusals per landed line, then build S1b.
+
+- [ ] A red batch names its failing step or test while it is being split, in the queue's status and in `gates.jsonl`.
+      Seen 2026-12-24 (seqs 3347, 3350, 3352, 3353): the status said `new reds ?` for 24 minutes and no row was written, while
+      two lint findings were the whole cause. The split branch at the end of `land` in `land-git.sh` prints `BATCH_FAILED` and
+      gates the halves without `gate_record`. Also: a line marked withdrawn while it runs (its corrected version is queued) is left
+      out of the next split and of every new gate of that batch; the gate that is running is not stopped. Planted case: a batch
+      of four with one withdrawn is gated again as three. Owner: the landing-plan thread, after its clean-links line. ^b7t3nw9r
