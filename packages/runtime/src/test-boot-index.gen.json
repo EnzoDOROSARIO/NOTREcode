@@ -1729,7 +1729,7 @@
     "installation.restore": ["mcp","policies","relay","self-improve","tracing"],
     "installation.restorePreview": ["policies","relay","tracing"],
     "instructions.list": ["policies","relay","tracing"],
-    "instructions.resolve": ["notreui","policies","references","relay","spaces","tracing"],
+    "instructions.resolve": ["notreui","policies","references","relay","spaces","tracing","workstream"],
     "integrations.cancel": ["mcp","policies","relay","self-improve","tracing"],
     "integrations.dismiss": ["mcp","policies","relay","self-improve","tracing"],
     "integrations.enqueue": ["mcp","policies","relay","self-improve","tracing"],
