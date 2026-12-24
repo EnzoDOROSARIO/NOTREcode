@@ -4,6 +4,7 @@ import { Policy } from './policy.ts'
 import { type InvalidateWhere, Invalidation, type RequestOptions, type TransportClient } from '@notrecode/transport/client'
 import { Clock, Duration, Effect, Option, Predicate, Schema, type Scope, Stream } from 'effect'
 import { MembersFailure } from './contracts.ts'
+import type { PageRead, PageSource } from './page-use.ts'
 
 /** One answer on the device: `bytes` is its JSON length, `at` when it was written. */
 export interface DeviceRow {
@@ -176,12 +177,19 @@ type PageStore = Effect.Success<ReturnType<typeof pageStore>>
  * reloaded tab draws a page it already read without asking a busy server for it, once the server says the thread is still
  * the participant's to keep. A thread it no longer grants leaves the device and the tab; a refused token empties the store.
  */
-export const persistingPages = Effect.fn('persisting pages')(function* (options: { readonly client: TransportClient; readonly store: PageStore }) {
+export const persistingPages = Effect.fn('persisting pages')(function* (options: {
+  readonly client: TransportClient
+  readonly store: PageStore
+  /** Told of each older page the tab got, for the use count. */
+  readonly record?: (read: PageRead) => void
+}) {
   const scope: Scope.Scope = yield* Effect.scope
   const client = options.client
   const store = options.store
   // The pages this tab drew or kept, by device key: what a write or a view's `invalidate` can make stale.
   const held = new Map<string, OlderPage>()
+  // Every older page this tab got, for the use count alone.
+  const got = new Set<string>()
   // The pages being read from the server, each marked once a write naming it lands. Only that one stales it: a scrolling
   // page sends writes that name nothing (`threads.seen`, `docklayout.set`) during every page it reads.
   const reading = new Set<{ readonly page: OlderPage; lost: boolean }>()
@@ -230,6 +238,13 @@ export const persistingPages = Effect.fn('persisting pages')(function* (options:
   }) =>
     Effect.gen(function* () {
       const key = read.page.key
+      const from = yield* Clock.currentTimeMillis
+      const record = (source: PageSource) =>
+        Effect.map(Clock.currentTimeMillis, at => {
+          options.record?.({ source: got.has(key) ? 'again' : source, millis: at - from, at })
+          got.add(key)
+        })
+      let source: PageSource = 'server'
       const asked = { participant: client.participant, thread: read.page.thread }
       const onDevice = yield* Effect.flatMap(store.get(key), Option.match({ onNone: () => Effect.succeedNone, onSome: read.decode }))
       if (Option.isSome(onDevice)) {
@@ -237,14 +252,17 @@ export const persistingPages = Effect.fn('persisting pages')(function* (options:
         const verdict = yield* store.admits({ ...asked, fresh: true })
         if (verdict === 'keeps') {
           held.set(key, read.page)
+          yield* record('device')
           return onDevice.value
         }
         // No answer: the page is not drawn, and stays for the next time the server says it may be.
         if (verdict === 'drops') yield* dropThread(read.page.thread)
+        source = verdict === 'drops' ? 'refused' : 'unanswered'
       }
       const flight = { page: read.page, lost: false }
       reading.add(flight)
       const answer = yield* Effect.onError(read.server, () => Effect.sync(() => reading.delete(flight)))
+      yield* record(source)
       const keepIt = Effect.gen(function* () {
         if ((yield* store.admits(asked)) !== 'keeps') return
         const value = yield* read.encode(answer)

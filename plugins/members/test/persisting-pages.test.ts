@@ -8,6 +8,7 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { connect, Disconnected } from '@notrecode/transport/client'
 import { type Authenticated, layerStaticTokens, serve } from '@notrecode/transport'
 import { Deferred, Effect, Fiber, Option, Queue, Ref, Schema } from 'effect'
+import type { PageRead } from '../src/page-use.ts'
 import { accessAnswer, type DeviceRow, type DeviceRows, type PageAccess, pageStore, persistingPages } from '../src/persisted-pages.ts'
 
 const list = defineOperation({
@@ -103,8 +104,14 @@ const start = Effect.gen(function* () {
     Effect.provideService(Kernel, kernel),
     Effect.provide(layerStaticTokens(tokens)),
   )
-  const client = (options: { readonly token: string; readonly store: Effect.Success<ReturnType<typeof pageStore>> }) =>
-    Effect.flatMap(connect(server.wsUrl, { token: options.token }), client => persistingPages({ client, store: options.store }))
+  const client = (options: {
+    readonly token: string
+    readonly store: Effect.Success<ReturnType<typeof pageStore>>
+    readonly record?: (read: PageRead) => void
+  }) =>
+    Effect.flatMap(connect(server.wsUrl, { token: options.token }), client =>
+      persistingPages({ client, store: options.store, ...(options.record === undefined ? {} : { record: options.record }) }),
+    )
 
   return { reads, gate, arrived, client }
 })
@@ -215,6 +222,29 @@ describe("a thread's older page outlives the tab", () => {
         assert.strictEqual(yield* Ref.get(t.reads), 2, 'the message in full is read from the server')
         yield* reloaded.invoke(list, page, kept)
         assert.strictEqual(yield* Ref.get(t.reads), 2, 'the page itself comes from the device')
+      }),
+    )
+
+    // Stored pages stay only if this count says they are used: a page the tab already had must not pass for one.
+    it.effect('each older page is counted once by where it came from, and one the tab had already read is counted apart', () =>
+      Effect.gen(function* () {
+        const t = yield* start
+        const device = yield* memoryDevice()
+        const sources: Array<string> = []
+        const record = (read: PageRead) => void sources.push(read.source)
+        const first = yield* t.client({ token: 'alice-token', store: device.store, record })
+        for (const page of [older('t', 5), older('t', 5), { thread: 't' }]) yield* first.invoke(list, page, kept)
+        yield* Queue.take(device.written)
+        assert.deepStrictEqual(sources, ['server', 'again'], 'the newest page is not counted')
+
+        const reloaded = yield* t.client({ token: 'alice-token', store: device.store, record })
+        yield* reloaded.invoke(list, older('t', 5), kept)
+        const later = yield* memoryDevice(device.rows)
+        yield* Ref.set(later.fault, 'dropped')
+        yield* (yield* t.client({ token: 'alice-token', store: later.store, record })).invoke(list, older('t', 5), kept)
+        later.privateThreads.add('t')
+        yield* (yield* t.client({ token: 'alice-token', store: later.store, record })).invoke(list, older('t', 5), kept)
+        assert.deepStrictEqual(sources.slice(2), ['device', 'unanswered', 'refused'])
       }),
     )
 

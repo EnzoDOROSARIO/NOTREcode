@@ -3,6 +3,7 @@ import type { WebClientModule } from '@notrecode/web-plugin/web-client'
 import { Deferred, Effect, Option, Stream } from 'effect'
 import { threadsAccess } from '../contracts.ts'
 import { indexedDbRows } from '../indexed-db-rows.ts'
+import { recordRead } from '../page-use.ts'
 import { accessAnswer, pageStore, persistingPages } from '../persisted-pages.ts'
 
 /** A reloaded tab draws a thread's older pages from the device instead of asking a busy server for them again. */
@@ -21,7 +22,7 @@ const persistedPages: WebClientModule = Effect.gen(function* () {
   yield* Effect.forkScoped(Stream.runForEach(hidden, () => store.writeNow))
 
   return Option.some({
-    wrap: client => Effect.andThen(Deferred.succeed(connected, client), persistingPages({ client, store })),
+    wrap: client => Effect.andThen(Deferred.succeed(connected, client), persistingPages({ client, store, record: recordRead })),
     forget: store.clear,
   })
 })
