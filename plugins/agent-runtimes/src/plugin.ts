@@ -51,6 +51,7 @@ import { CliLedger, makeCliLedger } from './cli-ledger.ts'
 import { CompactWindowTrials } from './compact-window-trial.ts'
 import { KeeperClient } from './keeper/client.ts'
 import { RunStates } from '@notrecode/runs/contracts'
+import { continuedElsewhere } from '@notrecode/runs/continued-elsewhere'
 import { ClaudeSessions, type WarmTurn } from './claude-session.ts'
 import { claudeCacheLifetimeMs, claudeCacheWarmDefaultMs, claudeCacheWarmMinPromptTokens, makeCliCacheWarmer } from './cli-cache-warm.ts'
 import { agentExternalSessionsUnposted, agentExternalSessionsWake, WarmSpool } from './warm-unposted.ts'
@@ -1298,7 +1299,6 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
             return { runId: journaled.runId, started: false, state: journaled.state, ...claimed.posted }
           }
           const startRun = kernel.invoke(runsStart, { kind, input: turn, threadId: thread.id, runId: claimed.runId, ...parent }).pipe(
-            Effect.catchTag(runErrorTags, error => Effect.fail(runsFailure(error))),
             // The claim lives until the journal owns the turn: recorded, this run needs no claim (activeRun finds it), and a
             // refusal or an interrupt before that clears it so the next caller claims a new turn instead of joining nothing.
             Effect.ensuring(Effect.sync(() => releaseClaim(thread.id, claimed.runId))),
@@ -1306,12 +1306,15 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           )
           if (input.wait !== true) {
             yield* Effect.forkIn(
-              startRun.pipe(Effect.catchCause(cause => Effect.logWarning('external agent turn failed outside its run; inspect it with runs.get', cause))),
+              startRun.pipe(
+                Effect.catchTag('StaleEpoch', continuedElsewhere),
+                Effect.catchCause(cause => Effect.logWarning('external agent turn failed outside its run; inspect it with runs.get', cause)),
+              ),
               forkScope,
             )
             return { runId: claimed.runId, started: true, state: 'queued' as const, eventsFrom, ...claimed.posted }
           }
-          const run: RunSummary = yield* startRun
+          const run: RunSummary = yield* startRun.pipe(Effect.catchTag(runErrorTags, error => Effect.fail(runsFailure(error))))
 
           return { runId: run.runId, started: true, state: run.state, eventsFrom, ...claimed.posted }
         })

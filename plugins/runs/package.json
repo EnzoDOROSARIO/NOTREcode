@@ -9,6 +9,7 @@
     "./builtin": "./src/builtin.ts",
     "./elsewhere-server": "./src/elsewhere-server.ts",
     "./authoring": "./src/authoring.ts",
+    "./continued-elsewhere": "./src/continued-elsewhere.ts",
     "./contracts": "./src/contracts.ts",
     "./run-control": "./src/run-control.ts",
     "./scope": "./src/run-scope.ts",

@@ -4,6 +4,7 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { modelsUnserved } from '@notrecode/models/contracts/serving'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { runsGet, runsList, runsStart, type RunSummary } from '@notrecode/runs/contracts'
+import { continuedElsewhere } from '@notrecode/runs/continued-elsewhere'
 import { messagesList, messagesSend, threadsGet } from '@notrecode/threads/contracts'
 import { Effect, Option, Schema } from 'effect'
 import {
@@ -251,6 +252,7 @@ const follow = (
     }
   }).pipe(
     Effect.onExit(() => Effect.sync(() => Turns.releaseClaim(sources, input.turn.threadId, runId))),
+    Effect.catchTag('StaleEpoch', continuedElsewhere),
     Effect.catchCause(cause => Effect.logWarning('agent turn failed outside its run; inspect it with runs.get', cause)),
   )
 }
