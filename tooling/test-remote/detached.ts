@@ -21,6 +21,12 @@ interface OlderPart {
   readonly whole: number
 }
 
+/** What a submit says to someone about to check the whole tree before a handover: the landing gate does that anyway. It refuses nothing. */
+export const wholeTreeNotice = (input: { readonly project: string; readonly landing: boolean }): string | undefined =>
+  !input.landing && (input.project === 'typecheck' || input.project === 'preflight')
+    ? `[remote] a handover needs no ${input.project}: the landing gate runs it. Run it only after a change to a type or contract other packages use, or after a rebase with conflicts in code`
+    : undefined
+
 /** What one host answered to `status`: its room now, what it already has, and the times it recorded. */
 export interface HostStatus {
   readonly workerId: string

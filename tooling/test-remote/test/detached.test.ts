@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Base64Url } from 'effect/encoding'
 import { sshArgs } from '../connection.ts'
-import { freerHost, hasPlace, joins, ownRuns, parseReport, parseStatus, planParts, replacedBy, slowedByGate, verdictOf } from '../detached.ts'
+import { freerHost, hasPlace, joins, ownRuns, parseReport, parseStatus, planParts, replacedBy, slowedByGate, verdictOf, wholeTreeNotice } from '../detached.ts'
 import { stubPart } from './stub-part.ts'
 
 const status = (id: string, room: number, lines: ReadonlyArray<string> = []) =>
@@ -123,6 +123,23 @@ describe('a run that still waits', () => {
     assert.isUndefined(from([here, status('full', 2, ['free-disk-mb 1'])]))
     assert.isUndefined(from([here, status('bare', 2, ['lacks flock'])]))
     assert.isUndefined(from([here, status('holds', 2, ['known waiting', 'joinable yes', 'known-attempt 1', 'known-files 1'])]))
+  })
+})
+
+describe('a check of the whole tree before a handover', () => {
+  it('is told that the gate runs it, with the two cases that still need it', () => {
+    for (const project of ['typecheck', 'preflight']) {
+      const notice = wholeTreeNotice({ project, landing: false }) ?? ''
+      assert.include(notice, `needs no ${project}`)
+      assert.include(notice, 'type or contract other packages use')
+      assert.include(notice, 'rebase with conflicts in code')
+      assert.notInclude(notice, '\n')
+    }
+  })
+
+  it('is told nothing for test files, or when the run is part of a landing', () => {
+    assert.isUndefined(wholeTreeNotice({ project: 'unit', landing: false }))
+    assert.isUndefined(wholeTreeNotice({ project: 'typecheck', landing: true }))
   })
 })
 

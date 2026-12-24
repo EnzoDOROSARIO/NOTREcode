@@ -6,6 +6,8 @@ Plugin-first coding and multi-agent harness. Every piece of business logic is an
 
 Run `node --run preflight` (static only, no tests: every static landing check, one verdict, typecheck of the affected packages like the gate) and `node --run check` (scoped checks and the related tests) on the branch head after its last rebase on main. Both must be green; if a red is already red on main, run it on main to confirm and name that red in the pull request. They run locally with no secrets or extra setup. Paste both verdict lines into the pull request's Verification section.
 
+A handover to the landing queue needs neither a preflight nor a whole typecheck: its gate runs them. Hand over with the change's test files and the lint of the changed files green on that revision, and say "typecheck not run". Run the typecheck first only when the change alters a type or contract other packages use (`packages/kernel`, `packages/*-contracts`, a plugin's exported operations or schemas), or after a rebase with conflicts in code.
+
 ## Baseline rules
 
 These apply even without the global contract.

@@ -23,6 +23,7 @@ import {
   planParts,
   replacedBy,
   verdictOf,
+  wholeTreeNotice,
   withoutResult,
 } from './detached.ts'
 import { Nightly } from './nightly.ts'
@@ -650,6 +651,8 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
     const landing = landingWorkspace || words.includes('--main-red')
     const rank = landing ? 'landing' : words.includes('--urgent') ? 'urgent' : '-'
     const [project = '', ...filters] = words.filter(word => !flags.has(word))
+    const notice = wholeTreeNotice({ project, landing })
+    if (notice !== undefined) yield* Console.error(notice)
     const from = ownerName(owner)
     const tests = testsOf(project, yield* pathsOf(snapshot.sha))
     const files = wholeTree.has(project)

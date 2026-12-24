@@ -106,6 +106,8 @@ Two reads answer what an agent otherwise opens an ssh session for:
   or its parent when `@` is empty), and every file of the older run asked for again. `wait` on the replaced id names the new one and
   exits 2. A run that has started, that asked for other files or that may be running on a host that did not answer stays;
   `--keep-older` on `submit` and `run` keeps both, for a proof on two versions.
+- **A typecheck or a preflight says first that a handover does not need it**, in one line with the two cases that do (a changed shared
+  type or contract, a rebase with conflicts in code), and then runs as asked. A landing run is not told (`wholeTreeNotice`, `detached.ts`).
 - **Landing runs go first**, in the order they were sent, and are not counted. A workspace is the landing one when it holds the
   untracked file `.notrecode/landing-runs`; `ls` ends their lines with `landing`. How many runs a host does at once does not change.
   `submit` and `run` with `--main-red` put one command among them, for the fix of a test that is red on main.
