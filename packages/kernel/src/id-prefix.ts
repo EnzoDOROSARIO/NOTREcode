@@ -31,8 +31,10 @@ export type IdPrefixResolution =
  *
  * It decides over the ids the query names, not over the rows it returned: a store that reaches one id twice (two
  * joins onto the same row) answered with that id twice, and that is one id, not two.
+ *
+ * It opens no span: every read that names a thread or a run passes here, and the operation around it already has one.
  */
-export const resolveIdPrefix = Effect.fn('id prefix resolve')(function* <E>(options: {
+export const resolveIdPrefix = Effect.fnUntraced(function* <E>(options: {
   readonly raw: string
   readonly candidates: (prefix: string) => Effect.Effect<ReadonlyArray<string>, E>
 }): Effect.fn.Return<IdPrefixResolution, E> {

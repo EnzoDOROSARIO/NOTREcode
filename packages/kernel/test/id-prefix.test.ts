@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Effect } from 'effect'
+import { Effect, Tracer } from 'effect'
 import { minIdPrefix, resolveIdPrefix } from '../src/id-prefix.ts'
 
 const [first, second, third] = ['aaaaaaaa-1111-4111-8111-111111111111', 'aaaaaaaa-2222-4222-8222-222222222222', 'bbbbbbbb-3333-4333-8333-333333333333'] as const
@@ -12,6 +12,21 @@ const candidates =
     Effect.succeed(stored.filter(id => id >= prefix && id < `${prefix}\uffff`))
 
 describe('resolveIdPrefix', () => {
+  // Half the spans of a page's `runs.list` reads were this one, 0.03 ms each (the owner's server, 2026-12-24).
+  it.effect('opens no span of its own', () =>
+    Effect.gen(function* () {
+      const opened: Array<string> = []
+      const tracer = Tracer.make({
+        span: options => {
+          opened.push(options.name)
+          return new Tracer.NativeSpan(options)
+        },
+      })
+      yield* resolveIdPrefix({ raw: first, candidates: candidates(ids) }).pipe(Effect.withTracer(tracer))
+      assert.deepStrictEqual(opened, [])
+    }),
+  )
+
   it.effect('takes any unique prefix of at least the printed length', () =>
     Effect.gen(function* () {
       const resolution = yield* resolveIdPrefix({ raw: ' bbbbbbbb ', candidates: candidates(ids) })
