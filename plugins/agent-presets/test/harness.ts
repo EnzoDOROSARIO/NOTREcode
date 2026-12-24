@@ -118,8 +118,9 @@ export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, 
     project: null,
     pluginLoad: 'off',
     ...(options.onlyBuiltins === undefined ? {} : { onlyBuiltins: options.onlyBuiltins }),
-    // NOTREui adds its own paragraph to every thread's instructions; these tests read a prompt that holds only what they put in it.
-    builtins: distribution => withConfigBuiltin([...distribution.filter(entry => entry.id !== 'agent-presets' && entry.id !== 'notreui'), ...extra]),
+    // NOTREui and the workstream each add their own paragraph to every thread's instructions; these tests read a prompt
+    // that holds only what they put in it.
+    builtins: distribution => withConfigBuiltin([...distribution.filter(entry => !['agent-presets', 'notreui', 'workstream'].includes(entry.id)), ...extra]),
     plugins: options.plugins ?? [],
   })
   const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: options.home } })))
