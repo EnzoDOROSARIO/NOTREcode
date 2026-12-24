@@ -27,6 +27,7 @@ import {
   serveRestartFailure,
   ServerUptime,
 } from '@notrecode/runtime-contracts/serve-restart'
+import { type RestartAsk, RestartAsks } from './restart-asks.ts'
 import { RestartFailures } from './restart-failure.ts'
 import { soloAudience } from './solo-audience.ts'
 import { entries as catalogRows } from './runtime-exposures.ts'
@@ -178,7 +179,7 @@ export const runtimeOperations = [
 export const runtimePlugin = (
   info: Effect.Effect<RuntimeInfo>,
   project: string | null = null,
-  restart: Effect.Effect<ServeRestarted, ServeRestartFailed> = Effect.fail(noServerHere),
+  restart: (ask: RestartAsk) => Effect.Effect<ServeRestarted, ServeRestartFailed> = () => Effect.fail(noServerHere),
   /** `serve.hot`: the hot server's web rebuilds, current first; `null` once in a process that is not hot. */
   hot: Stream.Stream<HotUpdate | null> = Stream.make(null),
 ) =>
@@ -336,7 +337,10 @@ export const runtimePlugin = (
           run: input => Effect.flatMap(projectOf(input.project), next => trust.grant({ project: next, confirm: input.confirm })),
         }),
         contribute(trustRevoke).impl({ name: 'store', run: input => Effect.flatMap(projectOf(input.project), next => trust.revoke({ project: next })) }),
-        contribute(serveRestart).impl({ name: 'runtime', run: () => restart }),
+        contribute(serveRestart).impl({
+          name: 'runtime',
+          run: ({ reason }) => Effect.flatMap(CurrentInvocation, invocation => restart({ by: RestartAsks.byInvocation(invocation), reason })),
+        }),
         contribute(serveRestartFailure).impl({
           name: 'runtime',
           run: () =>

@@ -281,7 +281,7 @@ sandbox than it applies; the run waits with the reason and the command that runs
 - [x] A turn its account's spent plan stopped goes on by itself on another account with room, else at the refill; a turn whose CLI was stopped ends instead of hanging ^w3hd9vtk
 - [x] A turn parked on a spent plan names the account it is limited to and a command that works; a retry, or a route to another account, replaces the wait and starts the turn ^n7gr2kxm
   - Accounts moved with the thread's remembered route are the other half, in the account routing work.
-- [ ] Every restart of the server records who asked (process, parent, thread), its reason and the build before and after; one the server makes itself never reads as a person ^c4vz8qhs
+- [x] Every restart of the server records who asked (process, parent, thread), its reason and the build before and after; one the server makes itself never reads as a person ^c4vz8qhs
 
 ## A turn left by a terminal that ended: what is left (2026-12-24)
 

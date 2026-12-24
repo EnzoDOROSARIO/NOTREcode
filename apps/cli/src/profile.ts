@@ -12,6 +12,7 @@ import {
   server,
   SurfaceConfig,
   type BuiltinPlugin,
+  type RestartAsk,
   type RuntimeServices,
   type ServerHandoff,
   type SurfaceOverlay,
@@ -108,7 +109,7 @@ export interface CliRuntimeOptions {
     readonly port?: number | undefined
     readonly handoff?: ServerHandoff | undefined
     /** `serve.restart` in this process: the `notre serve` command starts its successor (`apps/cli/src/serve-handoff.ts`). */
-    readonly restart?: Effect.Effect<ServeRestarted, ServeRestartFailed> | undefined
+    readonly restart?: ((ask: RestartAsk) => Effect.Effect<ServeRestarted, ServeRestartFailed>) | undefined
   }
   /** Storage drivers this boot adds beside `sqlite` (`ProfileStorageDrivers`): a counting driver in a budget test. */
   readonly storageDrivers?: ReadonlyArray<StorageDriver>

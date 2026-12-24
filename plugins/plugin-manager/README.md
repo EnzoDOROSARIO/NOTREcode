@@ -262,6 +262,10 @@ dependencies agree. The file is the marker and the repair: `sh <file>` finishes 
 checkout's own code may be mixed. A lock the killed command left is removed only when no git or jj process that old works in
 the checkout. The next Update runs it first. A server start does not look for it yet.
 
+A restart after an update is asked for as the service `automatic-updater`, with the revision the checkout moved to as its
+reason. `<home>/logs/serve.log` keeps that line (`restart asked … by … because …`) and, once the next server recorded
+itself, `restarted … · <build before> → <build after>`.
+
 With `updates.buildCommandLater` (off by default), a server that runs from source with `--hot` does not wait for the build
 of the `notre` command, which it does not run (`src/command-bundle.ts`):
 

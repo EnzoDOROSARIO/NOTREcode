@@ -7,6 +7,7 @@ import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { KeyIdentities } from '@notrecode/federation/identity'
 import { Context, Duration, Effect, type FileSystem, Layer, Option, Path, Ref, Schema, Semaphore, SubscriptionRef } from 'effect'
+import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel, KernelHandle, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { repeatWhileCurrent } from '@notrecode/kernel/repeat-while-current'
 import { processState } from '@notrecode/kernel/process-state'
@@ -588,6 +589,12 @@ const pendingLandsByRuntime = processState({
   make: () => new WeakMap<PluginControl['Service'], SubscriptionRef.SubscriptionRef<PendingLands | null>>(),
 })
 
+/** The restart is this server's own doing: left unnamed, the kernel records it as the person at this machine. */
+const asAutomaticUpdater = <A, E, R>(restart: Effect.Effect<A, E, R>) =>
+  Effect.flatMap(CurrentInvocation, invocation =>
+    restart.pipe(withInvocation({ ...invocation, participant: { id: 'automatic-updater', kind: 'service' }, correlationId: 'automatic-updater' })),
+  )
+
 const pendingLandsOf = Effect.fn('pending lands of')(function* (runtime: PluginControl['Service']) {
   const known = pendingLandsByRuntime.get(runtime)
   if (known !== undefined) return known
@@ -696,7 +703,7 @@ export const makePluginManagerPlugin = (options: {
             hot: hot !== null,
             covers: files => (hot === null || checkoutDirectory === null ? Effect.succeed(false) : hot.covers({ root: checkoutDirectory, files })),
           })
-          if (restart) yield* PendingRestart.landWaits(pendingLands)
+          if (restart) yield* PendingRestart.landWaits(pendingLands, applied.to)
         })
       if (autoRestart !== 'off') {
         const restartFor = (kernel: KernelShape) =>
@@ -720,7 +727,8 @@ export const makePluginManagerPlugin = (options: {
                 current: stillServes,
                 restart: Effect.flatMap(claim, claimed =>
                   claimed
-                    ? kernel.invoke(serveRestart, {}).pipe(
+                    ? kernel.invoke(serveRestart, { reason: `the checkout moved to ${lands.to}` }).pipe(
+                        asAutomaticUpdater,
                         Effect.asVoid,
                         Effect.catchCause(cause =>
                           Effect.logWarning('plugin-manager: the restart after an update did not start; `notre serve --restart` runs it', cause),

@@ -1,6 +1,6 @@
 import { Host } from '@notrecode/host'
 import { serveRestart } from '@notrecode/runtime-contracts/serve-restart'
-import { RestartFailures } from '@notrecode/runtime'
+import { type RestartAsk, RestartAsks, RestartFailures } from '@notrecode/runtime'
 import { Clock, Duration, Effect, Option, Path, Schedule } from 'effect'
 import type { BrowserOpener } from '../browser-open.ts'
 import { diskConfig } from '../disk-config.ts'
@@ -8,6 +8,7 @@ import { cliErrors } from '../errors.ts'
 import { loginLinkFor, loginLinkLine } from '../login-link.ts'
 import { Output } from '../output.ts'
 import { projectPath } from '../project.ts'
+import { restartRecord } from '../restart-record.ts'
 import { ServerCalls, thinServerTarget } from '../remote.ts'
 import { served, type LiveServer } from '../served.ts'
 import { startSuccessor } from '../serve-successor.ts'
@@ -43,15 +44,24 @@ const nextServer = Effect.fn('serve replace ready')(function* (options: {
   return (yield* (yield* Host).isAlive(next)) ? ('booting' as const) : ('gone' as const)
 })
 
+const recordAsk = (options: { readonly home: string; readonly ask: RestartAsk; readonly live: LiveServer }) =>
+  RestartAsks.record({ home: options.home, ask: options.ask, pid: options.live.pid, build: restartRecord.shortVersion(options.live.version) })
+
 /**
  * The next server of a home a service unit serves, started so the unit keeps supervising it (`../serve-unit.ts`):
  * systemd's by the running server itself (`serve.restart`, inside the unit's cgroup, with the unit's own entry), launchd's
  * by restarting the agent.
  */
-const startUnderUnit = Effect.fn('serve replace unit')(function* (options: { readonly live: LiveServer; readonly unit: string; readonly home: string }) {
+const startUnderUnit = Effect.fn('serve replace unit')(function* (options: {
+  readonly live: LiveServer
+  readonly unit: string
+  readonly home: string
+  readonly ask: RestartAsk
+}) {
   const host = yield* Host
   const path = yield* Path.Path
   if (host.platform === 'darwin') {
+    yield* recordAsk({ home: options.home, ask: options.ask, live: options.live })
     const run = yield* serviceUnit.kickstart(options.unit).pipe(Effect.mapError(cliErrors.renderError))
     if (run.exitCode !== 0)
       return yield* cliErrors.failure(
@@ -67,7 +77,8 @@ const startUnderUnit = Effect.fn('serve replace unit')(function* (options: { rea
       `Check this home's server.tokens, or restart the unit with \`systemctl --user restart ${options.unit}\`.`,
     )
   // The installation replaces its own server, whoever's shell typed the command: the other two ways above ask no server at all.
-  return yield* ServerCalls.rendered({ ...target.value, caller: undefined }, serveRestart, {})
+  // The reason still names that shell.
+  return yield* ServerCalls.rendered({ ...target.value, caller: undefined }, serveRestart, { reason: `${options.ask.by} asked`.slice(0, 300) })
 })
 
 const serverVersion = Effect.fn('serve restart version')(function* (server: LiveServer) {
@@ -89,6 +100,8 @@ const serverVersion = Effect.fn('serve restart version')(function* (server: Live
  */
 export const replaceServe = Effect.fn('serve replace command')(function* (options: {
   readonly live: LiveServer
+  /** `--restart`, against a server on another build met without it. */
+  readonly restart: boolean
   readonly open: boolean
   readonly opener: BrowserOpener
   /** The test owner pipe this command holds: the successor inherits it, so the test that started this owns that one too. */
@@ -103,6 +116,9 @@ export const replaceServe = Effect.fn('serve replace command')(function* (option
   const previousVersion = yield* serverVersion(options.live)
   const unit = options.live.unit
   const path = yield* Path.Path
+  const by = yield* restartRecord.byThisCommand(options.restart ? 'notre serve --restart' : 'notre serve')
+  const ask = { by, reason: options.restart ? undefined : 'the running server is another build' }
+  if (unit === undefined) yield* recordAsk({ home, ask, live: options.live })
   // What the next server prints lands after this point of the log: read alone if it stops before it serves.
   const logOffset = yield* RestartFailures.logSize(path.join(home, 'logs', 'serve.log'))
   const started =
@@ -116,7 +132,7 @@ export const replaceServe = Effect.fn('serve replace command')(function* (option
           profile: options.profile,
           ownerPipe: options.ownerPipe,
         }).pipe(Effect.mapError(cliErrors.renderError))
-      : yield* startUnderUnit({ live: options.live, unit, home })
+      : yield* startUnderUnit({ live: options.live, unit, home, ask })
   const nextLabel =
     started.nextPid === undefined ? `the next \`notre serve\` ${unit ?? ''}`.trim() : `the next \`notre serve\` (pid ${String(started.nextPid)})`
   const within = yield* readyWithin

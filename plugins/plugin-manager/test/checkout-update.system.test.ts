@@ -532,6 +532,19 @@ describe('Update notrecode: the checkout it runs from', () => {
   )
 
   it.effect(
+    'names the revision the server started on when the checkout moved before anybody asked',
+    () =>
+      Effect.gen(function* () {
+        const { checkout } = yield* fixture([])
+        const startedOn = yield* git(checkout, 'rev-parse', 'HEAD')
+        const update = yield* CheckoutUpdate.make({ checkout, remote: 'origin', branch: 'main', startedOn })
+        yield* git(checkout, 'commit', '--quiet', '--allow-empty', '-m', 'fix: landed after the start')
+        assert.strictEqual((yield* update.version()).commit, startedOn)
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    30_000,
+  )
+
+  it.effect(
     'lists the commits the checkout holds that the server does not run yet, skipping empty commits',
     () =>
       Effect.gen(function* () {

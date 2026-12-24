@@ -40,8 +40,11 @@ export const serveRestart = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    "Restarts this installation's `notre serve` on the build installed now, interrupting nothing: a new server boots, takes the same port over, and the old one stops accepting, finishes the turns it drives (external CLI turns included, up to its drain cap) and exits, while open pages reconnect and resume their streams. Answers once the new server is started; `notre serve --restart` waits until it serves. Runs only when the user asked.",
-  input: Schema.Struct({}),
+    "Restarts this installation's `notre serve` on the build installed now, interrupting nothing: a new server boots, takes the same port over, and the old one stops accepting, finishes the turns it drives (external CLI turns included, up to its drain cap) and exits, while open pages reconnect and resume their streams. Answers once the new server is started; `notre serve --restart` waits until it serves. Who asked and `reason` are written to the server's log. Runs only when the user asked.",
+  input: Schema.Struct({
+    /** Why, in one plain sentence part, for the server's log (`because …`): `the checkout moved to a8b5ed16`. */
+    reason: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(300))),
+  }),
   output: ServeRestarted,
   error: ServeRestartFailed,
 })

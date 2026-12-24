@@ -94,6 +94,7 @@ import { withLocalParticipant } from './participant.ts'
 import { preparePluginApiSource } from './plugin-api.ts'
 import { type BuiltinProbation, makeBuiltinProbation } from './builtin-probation.ts'
 import { pluginsDisable } from './plugin-switch-contracts.ts'
+import type { RestartAsk } from './restart-asks.ts'
 import { type Profile, type RuntimeInfo, runtimePlugin } from './runtime-plugin.ts'
 import { layerEnvSecrets, Secrets, secretsUsed } from './secrets.ts'
 import { backendSecretsLookup } from '@notrecode/runtime-contracts/secret-backends'
@@ -164,7 +165,7 @@ export interface ProfileOptions {
     readonly port?: number | undefined
     readonly handoff?: ServerHandoff | undefined
     /** `serve.restart` in this process: the `notre serve` command starts its successor (`apps/cli/src/serve-handoff.ts`). */
-    readonly restart?: Effect.Effect<ServeRestarted, ServeRestartFailed> | undefined
+    readonly restart?: ((ask: RestartAsk) => Effect.Effect<ServeRestarted, ServeRestartFailed>) | undefined
     /** Emits when a successor `restart` started died and this server serves on (`--hot` watches core saves again). */
     readonly servingAgain?: Stream.Stream<void> | undefined
     /** A takeover's successor under `--hot`: when it was started, so it serves the saves made while it booted. */
@@ -1075,7 +1076,11 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
             onCoreEdit:
               restartForHot === undefined
                 ? undefined
-                : () => Effect.map(restartForHot, started => `handed over to pid ${started.nextPid}; this one finishes its runs and exits`),
+                : cause =>
+                    Effect.map(
+                      restartForHot({ by: 'this server itself (--hot)', reason: `of ${cause}` }),
+                      started => `handed over to pid ${started.nextPid}; this one finishes its runs and exits`,
+                    ),
             servingAgain: options.server?.servingAgain,
             hotSince: options.server?.hotSince,
             onReload: uptimeReloaded,

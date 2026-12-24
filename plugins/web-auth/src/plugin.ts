@@ -684,7 +684,9 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
         yield* kernel
           .invokeEncoded('config.set', { key: 'server.lan.enabled', value: true, scope: 'installation' })
           .pipe(Effect.mapError(unavailable('turn LAN listening on')))
-        yield* kernel.invoke(serveRestart, {}).pipe(Effect.mapError(unavailable('restart the server onto the local network')))
+        yield* kernel
+          .invoke(serveRestart, { reason: 'the server starts listening on the local network' })
+          .pipe(Effect.mapError(unavailable('restart the server onto the local network')))
 
         return { restarted: true }
       }).pipe(Effect.withSpan('web listen on lan'))

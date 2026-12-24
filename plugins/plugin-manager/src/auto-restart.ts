@@ -295,13 +295,15 @@ export const restartWhenIdle = Effect.fn('installation auto-restart')(function* 
 export interface PendingLands {
   readonly oldestLandAt: number
   readonly newestLandAt: number
+  /** The revision the newest of them moved the checkout to. */
+  readonly to: string
   readonly started: boolean
 }
 
 /** Adds a land to the ones waiting: the oldest keeps its time, and a restart already started does not cover the new one. */
-const landWaits = (pending: SubscriptionRef.SubscriptionRef<PendingLands | null>) =>
+const landWaits = (pending: SubscriptionRef.SubscriptionRef<PendingLands | null>, to: string) =>
   Effect.flatMap(Clock.currentTimeMillis, now =>
-    SubscriptionRef.update(pending, current => ({ oldestLandAt: current?.oldestLandAt ?? now, newestLandAt: now, started: false })),
+    SubscriptionRef.update(pending, current => ({ oldestLandAt: current?.oldestLandAt ?? now, newestLandAt: now, to, started: false })),
   )
 
 /**

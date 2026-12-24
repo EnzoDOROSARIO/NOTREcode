@@ -4,13 +4,23 @@ import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
-import { bootRecovery, type NotrecodeConfig, recoveryConcurrency, RestartFailures, type RuntimeShape, type ServerSocket } from '@notrecode/runtime'
+import {
+  bootRecovery,
+  type NotrecodeConfig,
+  recoveryConcurrency,
+  type RestartAsk,
+  RestartAsks,
+  RestartFailures,
+  type RuntimeShape,
+  type ServerSocket,
+} from '@notrecode/runtime'
 import { RecoveryReport, runsLease, runsRecover, runsStart } from '@notrecode/runs/contracts'
 import { type ServeRestarted, ServeRestartFailed } from '@notrecode/runtime-contracts/serve-restart'
 import { handoverGrace } from '@notrecode/transport'
 import { Clock, Config, Deferred, Duration, Effect, Fiber, FileSystem, Option, Path, PubSub, Queue, Ref, Schedule, Schema, Semaphore, Stream } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import type { OutputShape } from './output.ts'
+import { restartRecord } from './restart-record.ts'
 import { served } from './served.ts'
 import { startSuccessor } from './serve-successor.ts'
 import { serviceUnit } from './serve-unit.ts'
@@ -309,20 +319,6 @@ const rollBack = (options: {
   }).pipe(Effect.withSpan('serve handoff rollback'))
 
 /** `a4f1b8f1` from a checkout's `0.0.3 (source a4f1b8f1fbec)`, else the version as recorded. */
-const shortVersion = (version: string | undefined) => (version === undefined ? 'unknown' : (/\(source ([\da-f]{8})/u.exec(version)?.[1] ?? version))
-
-const clockOf = (at: number) => {
-  const date = new Date(at)
-  return [date.getHours(), date.getMinutes(), date.getSeconds()].map(part => String(part).padStart(2, '0')).join(':')
-}
-
-/**
- * The line the terminal that ran the old server keeps once its successor proved itself (owner 2026-12-11: a restart left
- * only "handed … to pid …" and "stopped …", so nothing said when the server came back nor on which build).
- */
-const restartedLine = (input: { readonly at: number; readonly from: string | undefined; readonly to: string | undefined; readonly pid: string }) =>
-  `restarted ${clockOf(input.at)} · ${shortVersion(input.from)} → ${shortVersion(input.to)} · ${input.pid}`
-
 /**
  * The old server's side, raced against its stop signals: on SIGUSR2 it stops starting work, lets the port go, retitles
  * itself for whoever reads a process list (golden rule 13: it names the server it handed over to), and watches its
@@ -386,13 +382,17 @@ const whenHandedOff = (options: {
       // rejoin there. Without it the draining server kept the port and every worker for the whole drain.
       const fleet = yield* Effect.forkChild(options.kernel.invokeEncoded('fleet.handover', { timeoutMs: Duration.toMillis(cap) }).pipe(Effect.ignore))
       const handed = yield* handOver(options.kernel)
-      const successorVersion = Option.flatMap(yield* served.recorded(home).pipe(Effect.orElseSucceed(() => Option.none())), record =>
-        Option.fromNullishOr(record.version),
-      )
+      // Beside the drain, never before it: a successor that boots slowly records its build after this server let go.
+      const restarted =
+        alone || Option.isNone(successor)
+          ? Effect.void
+          : Effect.gen(function* () {
+              const at = yield* Clock.currentTimeMillis
+              const to = yield* restartRecord.versionServedBy({ home, pid: successor.value, within: '30 seconds' })
+              yield* options.out.status(restartRecord.restartedLine({ at, from: options.version, to, pid: next }))
+            })
+      const said = yield* Effect.forkChild(restarted)
       if (!alone) {
-        yield* options.out.status(
-          restartedLine({ at: yield* Clock.currentTimeMillis, from: options.version, to: Option.getOrUndefined(successorVersion), pid: next }),
-        )
         // A restart that serves forgets the one that failed before it.
         yield* RestartFailures.clear(home).pipe(Effect.ignore)
       }
@@ -406,6 +406,8 @@ const whenHandedOff = (options: {
       }
       const drained = yield* finishRuns({ kernel: options.kernel, handed, cap, announce })
       if (drained.capped) yield* options.out.status(`drain cap reached: interrupting what this server still drives; ${next} resumes it from the journal`)
+      yield* Fiber.join(said)
+
       return yield* Fiber.join(fleet)
     }
   }).pipe(Effect.withSpan('serve handoff drain'))
@@ -528,7 +530,14 @@ const restartWith = Effect.fn('serve restart prepare')(function* (options: {
     return undefined
   })
 
-  return Effect.gen(function* () {
+  const restart = Effect.fn('serve restart')(function* (ask: RestartAsk) {
+    const mine = Option.filter(yield* served.recorded(options.home), record => record.pid === host.pid)
+    yield* RestartAsks.record({
+      home: options.home,
+      ask,
+      pid: host.pid,
+      build: restartRecord.shortVersion(Option.getOrUndefined(mine)?.version),
+    })
     // launchd cannot hand an agent's process over: a successor started here would leave the agent unsupervised.
     if (unit !== undefined && host.platform === 'darwin')
       return yield* new ServeRestartFailed({
@@ -555,7 +564,9 @@ const restartWith = Effect.fn('serve restart prepare')(function* (options: {
     yield* Effect.forkIn(watchSuccessor({ pid: started.nextPid, log: started.log, offset }), scope)
 
     return started
-  }).pipe(oneAtATime.withPermit, Effect.provideContext(services), Effect.provideService(Host, host))
+  })
+
+  return (ask: RestartAsk) => restart(ask).pipe(oneAtATime.withPermit, Effect.provideContext(services), Effect.provideService(Host, host))
 })
 
 export const serveHandoff = {
@@ -569,5 +580,4 @@ export const serveHandoff = {
   startBackgroundWhenTrusted,
   restartWith,
   drainGate,
-  restartedLine,
 } as const

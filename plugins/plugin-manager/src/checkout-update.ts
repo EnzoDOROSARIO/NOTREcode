@@ -359,7 +359,7 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
   }
 
   /**
-   * The build stamp when a release binary carries one, else the checkout's own HEAD; `unknown` when neither answers.
+   * The build stamp when a release binary carries one, else the revision this process pinned at its start, else the checkout's own HEAD; `unknown` when neither answers.
    * Read on the first ask and kept: a checkout that moves later does not change the code this process already runs.
    */
   const readVersion = Effect.fn('notrecode version read')(function* () {
@@ -367,7 +367,7 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
     // A release binary has no checkout: the repository it was built from, as its build stamp names it.
     if (stamped !== undefined) return versionOf(stamped, globalThis.NOTRE_SOURCE_TIME ?? null, 'build', sourceRepository)
     if (options.checkout === null || (yield* missingOf(options.checkout)) !== null) return versionOf(null, null, 'unknown', null)
-    const line = yield* git(options.checkout, ['log', '-1', `--format=%H${field}%cI`, 'HEAD']).pipe(Effect.option)
+    const line = yield* git(options.checkout, ['log', '-1', `--format=%H${field}%cI`, options.startedOn ?? 'HEAD']).pipe(Effect.option)
     const [commit = '', time = ''] = Option.getOrElse(line, () => '')
       .trim()
       .split(field)

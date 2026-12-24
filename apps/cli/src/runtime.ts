@@ -2,7 +2,17 @@ import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { Notices } from '@notrecode/kernel/notices'
 import { type Plugin } from '@notrecode/kernel/plugin'
 import { pluginManagerBuiltin } from '@notrecode/plugin-manager/builtin'
-import { Runtime, Secrets, type BuiltinPlugin, local, serverEntries, withLocalParticipant, type RuntimeServices, type ServerHandoff } from '@notrecode/runtime'
+import {
+  Runtime,
+  Secrets,
+  type BuiltinPlugin,
+  type RestartAsk,
+  local,
+  serverEntries,
+  withLocalParticipant,
+  type RuntimeServices,
+  type ServerHandoff,
+} from '@notrecode/runtime'
 import { Config, Context, Effect, FileSystem, Option, type Path, Stdio, type Stream, type Terminal } from 'effect'
 import type { ServeRestarted, ServeRestartFailed } from '@notrecode/runtime-contracts/serve-restart'
 import { databaseHold } from './database-hold.ts'
@@ -319,7 +329,7 @@ export interface CliRuntimeOptions {
     readonly port?: number | undefined
     readonly handoff?: ServerHandoff | undefined
     /** `serve.restart` in this process: the `notre serve` command starts its successor (`apps/cli/src/serve-handoff.ts`). */
-    readonly restart?: Effect.Effect<ServeRestarted, ServeRestartFailed> | undefined
+    readonly restart?: ((ask: RestartAsk) => Effect.Effect<ServeRestarted, ServeRestartFailed>) | undefined
     /** Emits when a successor `restart` started died and this server serves on (`--hot` watches core saves again). */
     readonly servingAgain?: Stream.Stream<void> | undefined
     /** A takeover's successor under `--hot`: when it was started, so it serves the saves made while it booted. */

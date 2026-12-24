@@ -484,6 +484,7 @@ const runServeWith = Effect.fn('serve run')(function* (options: ServeOptions) {
     if (live.value.unit === undefined) yield* servePriority.check({ home, allowed: options.allowLowPriority === true, successor: false })
     return yield* (yield* Effect.promise(() => import('./serve-replace.ts'))).replaceServe({
       live: live.value,
+      restart: options.restart === true,
       open: options.open === true,
       opener,
       ownerPipe: Option.isSome(pipeLoss),
