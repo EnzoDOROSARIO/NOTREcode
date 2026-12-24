@@ -233,6 +233,21 @@ export const memoryHistory = Effect.fn('memory history')(function* ({ root, orig
 
       return Effect.succeed(id === undefined ? { code: 2 } : { stdout: `${id}\t${ref}\n` })
     }
+    if (
+      command === 'for-each-ref' &&
+      flag === '--format=%(objectname) %(refname:strip=3)' &&
+      args.slice(1).every(ref => ref.startsWith('refs/remotes/origin/'))
+    ) {
+      const asked = args.slice(1).map(ref => ref.slice('refs/remotes/origin/'.length))
+      const listed = [...branches].filter(([branch]) => asked.some(ref => branch === ref || branch.startsWith(`${ref}/`)))
+
+      return Effect.succeed({
+        stdout: listed
+          .toSorted(([a], [b]) => (a < b ? -1 : 1))
+          .map(([branch, id]) => `${id} ${branch}\n`)
+          .join(''),
+      })
+    }
     if (command === 'log' && args.length === 2 && flag === '--format=%B%x00') {
       const [from, to] = name.split('..').map(resolve)
       if (from === undefined || to === undefined)

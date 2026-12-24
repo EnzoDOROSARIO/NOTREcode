@@ -136,6 +136,26 @@ describe.each(worlds)('git, jj and sh: $name', ({ make }) => {
     ),
   )
 
+  it.live('list the branches of origin a checkout holds among the ones asked for, by name, and leave out the rest', () =>
+    live(
+      Effect.gen(function* () {
+        const { history, ask } = yield* make(false)
+        const { clean, main } = yield* forked(history)
+        yield* history.push('l-clean-2', main)
+        const list = (...branches: ReadonlyArray<string>) =>
+          ask('git', [
+            '--git-dir',
+            `${history.repo}/.git`,
+            'for-each-ref',
+            '--format=%(objectname) %(refname:strip=3)',
+            ...branches.map(branch => `refs/remotes/origin/${branch}`),
+          ])
+        assert.deepInclude(yield* list('main', 'l-none', 'l-clean'), { exitCode: 0, stdout: `${clean} l-clean\n${main} main\n`, stderr: '' })
+        assert.deepInclude(yield* list('l-none'), { exitCode: 0, stdout: '', stderr: '' })
+      }),
+    ),
+  )
+
   it.live('ask origin for a branch: there, missing, and no origin to ask', () =>
     live(
       Effect.gen(function* () {
