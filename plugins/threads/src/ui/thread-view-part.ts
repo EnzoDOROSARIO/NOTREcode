@@ -525,6 +525,8 @@ export const ThreadViewModel = Schema.Struct({
   error: Schema.String,
   /** The wire tag behind a failed call's `error`, while its words show: a Settings section that fixes it draws a button. */
   errorTag: Schema.String,
+  /** The server holds no thread at this id (a kept link to a purged one): the panel says so in the conversation's place. */
+  missing: Schema.Boolean,
   /** The notice a refused Copy image, Download or Show in Finder left in `error`: the next image change or try clears it. */
   imageFailure: Schema.String,
   /** The participant this page is signed in as, and the agent choice for this thread: set by the picker. */
@@ -1210,6 +1212,8 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   SteerRefused: { messageId: Schema.String, reason: Schema.String },
   SendFailed: { message: Schema.String, tag: Schema.String, posted: Schema.Boolean },
   Failed: { message: Schema.String, tag: Schema.optionalKey(Schema.String) },
+  /** The watch of this thread was refused because the server holds none at its id. */
+  FoundNoThread: { threadId: Schema.String },
   PickFiles: {},
   /** `byPerson` marks a pick or a paste: only those may go to the answer the message box writes, never a page command's files. */
   GotFiles: { files: Schema.Array(PickedFile), byPerson: Schema.optionalKey(Schema.Boolean) },
@@ -5318,6 +5322,9 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
         errorTag: message.tag,
       }),
     Failed: (message): ThreadViewStep => only({ ...model, busy: false, turnKnown: true, seek: null, error: message.message, errorTag: message.tag ?? '' }),
+    // Nothing this browser kept of it is drawn either: the server no longer has it, so no turn of it runs.
+    FoundNoThread: (message): ThreadViewStep =>
+      only(message.threadId === model.threadId ? { ...model, missing: true, busy: false, turnKnown: true, messages: [] } : model),
   })
 }
 
@@ -5474,12 +5481,14 @@ const watchMessages = (threadId: string, opened: number, replay: boolean, since:
     ),
   ).pipe(
     Stream.map(event => ThreadViewMessage.ReceivedMessages({ event })),
-    // A recording is played once: what failed in it is not asked again.
     Stream.catch(error =>
       Stream.make(
-        replay
-          ? ThreadViewMessage.Failed({ message: describeError(error) })
-          : ThreadViewMessage.WatchFailed({ threadId, opened, reason: explainError(error).text }),
+        explainError(error).tag === 'ThreadNotFound'
+          ? ThreadViewMessage.FoundNoThread({ threadId })
+          : // A recording is played once: what failed in it is not asked again.
+            replay
+            ? ThreadViewMessage.Failed({ message: describeError(error) })
+            : ThreadViewMessage.WatchFailed({ threadId, opened, reason: explainError(error).text }),
       ),
     ),
   )
@@ -5929,6 +5938,7 @@ const emptyModel: ThreadViewModel = {
   turnKnown: false,
   error: '',
   errorTag: '',
+  missing: false,
   imageFailure: '',
   me: '',
   agent: { id: '', model: '' },

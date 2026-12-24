@@ -192,16 +192,21 @@ describe('a long thread open in one browser', () => {
           yield* Effect.promise(() => page.goto(address))
           yield* seeAttached(page, '#connection[data-status="connected"]')
           yield* ready(page)
-          // The server's answer is on the page before the look: until then nothing could be drawn. What the page should say
-          // instead of this hint is ^r7wdgkbn (plans/work/web-sync-engine.md).
-          yield* Effect.promise(() =>
-            page
-              .getByText(/check the id/u)
-              .first()
-              .waitFor({ state: 'visible', timeout: 15_000 }),
-          )
+          // The server's answer is on the page before the look: until then nothing could be drawn.
+          yield* Effect.promise(() => page.getByText('Thread not found').first().waitFor({ state: 'visible', timeout: 15_000 }))
           yield* paths.shoot(page, 'reconnect-older-06-opened-again.png')
           assert.notMatch(yield* Effect.promise(() => page.locator('body').innerText()), /note \d{3}/u, 'no message of a purged thread is drawn')
+          assert.strictEqual(yield* Effect.promise(() => page.locator('[data-part="composer-card"]').count()), 0, 'nothing to type into')
+          // The same page on a phone, for the picture only.
+          const wide = page.viewportSize()
+          yield* Effect.promise(() => page.setViewportSize({ width: 390, height: 844 }))
+          yield* seeVisible(page, '[data-thread-missing]')
+          yield* paths.shoot(page, 'reconnect-older-07-not-found-phone.png')
+          if (wide !== null) yield* Effect.promise(() => page.setViewportSize(wide))
+
+          // The way on leads to the new-thread page, in the same tab.
+          yield* Effect.promise(() => page.locator('[data-thread-missing]').getByRole('button', { name: 'New thread' }).click())
+          yield* seeVisible(page, '#message-draft')
         }).pipe(Effect.scoped),
       liveTimeout,
     )

@@ -4,11 +4,12 @@ import { BrowserHost, Html } from '@effect/ui/html'
 import { assert, describe, it } from '@effect/vitest'
 import type { ApprovalView } from '@notrecode/runtime-contracts/ui'
 import { pageApprovalViews } from '@notrecode/web-plugin/approval-views'
-import { Effect, Layer, Schema } from 'effect'
+import { Effect, Layer, Schema, Stream } from 'effect'
 import { SceneKernel } from '@notrecode/web-testing/scenes/kernel'
 import { KernelClient } from '../src/web/kernel-client.ts'
 import { showThread, ThreadPanelMessage, ThreadPanelModel, ThreadPanelPart } from '@notrecode/threads/web/thread-panel-part'
 import { RunControlMessage } from '@notrecode/runs/web/run-control-part'
+import { messagesWatch, ThreadNotFound } from '@notrecode/threads/contracts'
 import { Drafts } from '@notrecode/threads/web/draft-store'
 import { threadHeaderChannels } from '@notrecode/web-plugin/thread-header-channels'
 import { appeared } from './fixtures/appeared.ts'
@@ -232,6 +233,35 @@ describe('the thread panel part drawn by an Effect UI host', () => {
       const state = yield* appeared(element, '#run-state[data-state="queued"]')
       assert.strictEqual(state.textContent, 'Held back until 14:00')
       assert.isNull(element.querySelector('[data-slot-wait]'))
+    }).pipe(Effect.scoped),
+  )
+
+  // ^r7wdgkbn: a kept link to a purged thread drew an empty thread with a CLI hint and a composer.
+  it.effect('a thread the server does not have is a page that says so, with a way on and nothing to type into', () =>
+    Effect.gen(function* () {
+      const scene = (yield* SceneKernel.make({ scene: 'thread-panel-missing', fixtures: [] })).client
+      const refusing = KernelClient.of({
+        ...scene,
+        stream: (operation, input, options) =>
+          operation.id === messagesWatch.id
+            ? // SAFETY: this is `messages.watch` by its id, whose declared errors include ThreadNotFound; the generic signature cannot tell.
+              (Stream.fail(new ThreadNotFound({ thread: 't1', hint: 'check the id' })) as never)
+            : scene.stream(operation, input, options),
+      })
+      const element = document.createElement('div')
+      document.body.append(element)
+      yield* Effect.addFinalizer(() => Effect.sync(() => element.remove()))
+      yield* BrowserHost.mountEffect(Host, {}, element, { head: false }).pipe(
+        Effect.provide(Layer.provideMerge(ThreadPanelPart.layer, Layer.succeed(KernelClient, refusing))),
+      )
+      const page = yield* appeared(element, '[data-thread-missing]')
+      assert.match(page.textContent ?? '', /Thread not found/u)
+      assert.notMatch(element.textContent ?? '', /check the id|notre /u, 'no command-line hint')
+      assert.deepStrictEqual(
+        [...page.querySelectorAll('button')].map(button => button.textContent),
+        ['New thread', 'Show threads'],
+      )
+      assert.isNull(element.querySelector('[data-part="composer-card"]'), 'nothing to type into')
     }).pipe(Effect.scoped),
   )
 

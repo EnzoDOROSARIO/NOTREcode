@@ -36,6 +36,7 @@ import { ThreadRegions, type ThreadRegionName } from '@notrecode/threads/web/thr
 import { type FleetLink, fleetLink } from '@notrecode/web-plugin/fleet-link'
 import { ThreadAccess } from '@notrecode/threads/web/thread-rights'
 import { pageUrl } from '@notrecode/web-plugin/page-url'
+import { PanelParts, panelIcons } from '@notrecode/web-plugin/panel'
 import { TurnScope, turnUrl } from '@notrecode/threads/web/turn-scope'
 import { ScrubberEvents } from '@notrecode/threads/web/scrub'
 import { ThreadReplayEvent, type ThreadReplayState } from '@notrecode/threads/web/thread-replay'
@@ -101,6 +102,8 @@ export const ThreadPanelOut = Schema.Union([
   // A phone edits a thread's title in its own bar (the strip's tab is not drawn there, `base.css`): the shell renames it
   // through `page.thread.rename`, the command a tab's field runs.
   Schema.TaggedStruct('RenameThread', { threadId: Schema.String, title: Schema.String }),
+  // The way on from a thread that is not there: the page's own commands for a new thread and for the thread list.
+  Schema.TaggedStruct('LeaveMissing', { to: Schema.Literals(['new-thread', 'threads']) }),
 ])
 export type ThreadPanelOut = typeof ThreadPanelOut.Type
 
@@ -255,6 +258,8 @@ export const ThreadPanelMessage = UiSchema.TaggedEnum({
   RememberedColumn: {},
   /** A dock row opens the panel it summarises. */
   OpenedPanel: { kind: Schema.String, params: Schema.Record(Schema.String, Schema.String) },
+  /** The page of a thread that is not there: New thread, or the thread list. */
+  LeftMissing: { to: Schema.Literals(['new-thread', 'threads']) },
   /** A queued message's row (or `page.thread.queue`): move, delete, steer with, run next or edit it. */
   ChangedQueue: { id: Schema.String, change: QueueChange },
   /** The queue was paused or resumed (`page.thread.queue.pause`). */
@@ -779,6 +784,7 @@ const update = (current: ThreadPanelModel, message: ThreadPanelMessage): ThreadP
       model: { ...model, outbox: { _tag: 'OpenPanel', kind: message.kind, params: message.params } },
       commands: [],
     }),
+    LeftMissing: ({ to }): ThreadPanelStep => ({ model: { ...model, outbox: { _tag: 'LeaveMissing', to } }, commands: [] }),
     ChangedQueue: (message): ThreadPanelStep => {
       const { id, change } = message
       const { threadId, busy } = model.threadView
@@ -1529,6 +1535,7 @@ const styles = {
       clipPath: 'inset(8px 0 0)',
     },
   }),
+  missing: css.class({ justifyContent: 'center' }),
   /** A reader's line in the card's place: the card's height and inset, quiet words, no field. */
   viewOnly: css.class({
     display: 'flex',
@@ -2044,6 +2051,29 @@ const headerView = <M, RS>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thread
     )
 }
 
+/**
+ * A thread the server does not have (a kept link to a purged one, a mistyped address): one empty state in the panel's
+ * place, GitHub's and Linear's "not found" page, with nothing to type into. It never says "deleted": the server gives a
+ * caller one answer for a thread that was purged and for one that never was, so an id tells nobody what it once named.
+ */
+const missingView = <M, RS>(h: Html.H<M>, model: ThreadPanelModel, inputs: ThreadPanelInputs<M, RS>) =>
+  h.div
+    .key('thread-missing')
+    .class(classes(styles.panel, styles.missing))
+    .attr('data-thread-panel', model.threadView.threadId)
+    .attr('data-part', 'thread-missing')
+    .attr('role', 'status')
+    .children(
+      PanelParts.empty(h, {
+        icon: panelIcons.search,
+        title: 'Thread not found',
+        text: 'This link points to a thread that is not here. It may have been deleted, or the address is incomplete.',
+        marker: 'data-thread-missing',
+        action: { label: 'New thread', onPress: inputs.wrap(ThreadPanelMessage.LeftMissing({ to: 'new-thread' })) },
+        other: { label: 'Show threads', onPress: inputs.wrap(ThreadPanelMessage.LeftMissing({ to: 'threads' })) },
+      }),
+    )
+
 const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: ThreadPanelInputs<M, RS>) => {
   const toThreadView = (message: ThreadViewMessage) => inputs.wrap(fromThreadView(message))
   /**
@@ -2117,6 +2147,7 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
     model.threadView.threadId === '' ? [composer, scroll] : [skip, scroll, composer]
   // The thread's turns, read once through `threads.turns` (one light row each) for its rail, and published for its own
   // islands (the composer's statistics popover lists them and jumps to one), so the two never disagree on what a turn is.
+  if (model.threadView.missing) return missingView(h, model, inputs)
   if (model.threadView.threadId !== '') turnList.publish({ thread: model.threadView.threadId, turns: turnRefsOf(turnsOf(model)) })
   return (
     h.div

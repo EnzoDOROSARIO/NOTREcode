@@ -683,6 +683,8 @@ const threadPanelAsked = (model: ShellModel, out: ThreadPanelOut, key: string): 
     OpenPanel: (): ShellModel => model,
     // A thread's title edited in its own bar: `GotThreadsMessage` runs `page.thread.rename` for it.
     RenameThread: (): ShellModel => model,
+    // `GotThreadsMessage` runs the page's own command for it too.
+    LeaveMissing: (): ShellModel => model,
     // The panel created its thread: its tab follows, and the new tab reads the thread's own route and agent.
     Created: (out): ShellModel => ({ ...model, threadPanelRequest: { threadId: out.threadId, title: out.title, newTab: false, panel: key } }),
   })
@@ -1741,6 +1743,14 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         const out = next.model.outbox
         const renamed =
           out?._tag === 'RenameThread' ? runCommand(asked, { id: pageCommandId('thread.rename'), input: { threadId: out.threadId, title: out.title } }) : null
+        // The way on from a thread that is not there: this tab's new-thread page, or the thread list.
+        const left =
+          out?._tag === 'LeaveMissing'
+            ? runCommand(
+                asked,
+                out.to === 'new-thread' ? { id: pageCommandId('thread.new'), input: {} } : { id: pageCommandId('panel.open'), input: { kind: 'threads' } },
+              )
+            : null
         // Typing or sending in a preview tab's composer keeps the tab (VS Code).
         const typed =
           message.message._tag === 'GotThreadViewMessage' &&
@@ -1749,13 +1759,14 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
             message.message.message._tag === 'Submitted' ||
             message.message.message._tag === 'SubmittedNow' ||
             message.message.message._tag === 'SubmittedQueue')
-        const base = renamed?.model ?? asked
+        const base = renamed?.model ?? left?.model ?? asked
         const kept =
           typed && model.panels.layout.panels[message.key]?.preview === true ? update(base, toPanels(LayoutMessage.KeptTab({ panel: message.key }))) : null
         return step(kept?.model ?? base, [
           ...lifted(next.commands, toThreads(message.key)),
           ...opening,
           ...(renamed?.commands ?? []),
+          ...(left?.commands ?? []),
           ...(kept?.commands ?? []),
         ])
       },

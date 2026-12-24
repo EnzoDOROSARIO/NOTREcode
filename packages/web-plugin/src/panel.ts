@@ -485,6 +485,8 @@ interface EmptyOptions<M> {
   readonly text?: string | undefined
   /** The one action, as its label and the message it sends. */
   readonly action?: { readonly label: string; readonly onPress: M } | undefined
+  /** A second way on, after the first, where one step does not fit every reader. */
+  readonly other?: { readonly label: string; readonly onPress: M } | undefined
   /** The attribute tests and the shell find this empty state by. */
   readonly marker?: string
 }
@@ -599,6 +601,7 @@ export class PanelParts {
         h.p.class(panelClasses.emptyTitle).children(options.title),
         !(options.text === undefined || options.text === '') && h.p.class(panelClasses.emptyText).children(options.text),
         options.action !== undefined && h.button.attr('type', 'button').class(segmentAction).on('click', options.action.onPress).children(options.action.label),
+        options.other !== undefined && h.button.attr('type', 'button').class(segmentAction).on('click', options.other.onPress).children(options.other.label),
       )
 
   /**
