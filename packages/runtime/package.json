@@ -37,7 +37,6 @@
     "@notrecode/comments": "workspace:*",
     "@notrecode/docklayout": "workspace:*",
     "@notrecode/events-bus": "workspace:*",
-    "@notrecode/federation": "workspace:*",
     "@notrecode/host": "workspace:*",
     "@notrecode/kernel": "workspace:*",
     "@notrecode/language-host": "workspace:*",
@@ -58,6 +57,7 @@
   "devDependencies": {
     "@notrecode/activity": "workspace:*",
     "@notrecode/compute": "workspace:*",
+    "@notrecode/federation": "workspace:*",
     "@notrecode/fleet": "workspace:*",
     "@notrecode/inbox": "workspace:*",
     "@notrecode/kernel-test": "workspace:*",

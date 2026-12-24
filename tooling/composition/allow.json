@@ -34,11 +34,6 @@
       "file": "packages/runtime/src/profiles.ts",
       "specifier": "@notrecode/relay/carrier",
       "reason": "Same composition: the carrier the relay built-in uses to host its channels."
-    },
-    {
-      "file": "packages/runtime/src/profiles.ts",
-      "specifier": "@notrecode/federation/services",
-      "reason": "The server profile provides the federation peer client tag before any plugin loads (wave 1g); it moves to runtime-contracts/services with the remaining federation services."
     }
   ]
 }

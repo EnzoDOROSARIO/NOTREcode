@@ -4,6 +4,7 @@ import {
   ConfigStore,
   type ConfigStoreShape,
   FederationMount,
+  FederationPeerClient,
   type JsonObject,
   LiveConfig,
   type LiveConfigShape,
@@ -28,7 +29,6 @@ import { openHealth, reportHealth } from '@notrecode/runtime-contracts/health'
 import { makeRelayCarriers, RelayCarriers } from '@notrecode/relay/carrier'
 import { makeRelayPortals, RelayPortals } from '@notrecode/relay/config'
 import { RelayPeerApp } from '@notrecode/relay/config'
-import { FederationPeerClient } from '@notrecode/federation/services'
 // Contracts only: the runs plugin itself (and XState) loads with its built-in, not with every module that boots a runtime.
 import { type RecoveryReport, runsLease, runsRecover } from '@notrecode/runs/contracts'
 import { openStorage, type StorageDriver } from '@notrecode/storage'

@@ -1,12 +1,11 @@
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { FederationMount } from '@notrecode/runtime-contracts/services'
-import { RuntimeServerAddress } from '@notrecode/runtime-contracts/services'
+import { FederationMount, FederationPeerClient, RuntimeServerAddress } from '@notrecode/runtime-contracts/services'
 import { Context, Effect, Layer, Option, Ref, Schema } from 'effect'
 import { KeyIdentities } from './identity.ts'
 import { layerFederatedInstallation } from './node.ts'
 import { federationPlugin, makeFederationPlugin } from './plugin.ts'
 import { makeFederationApp } from './server.ts'
-import { FederationEvents, FederationPeerClient, LocalInstallation } from './services.ts'
+import { FederationEvents, LocalInstallation } from './services.ts'
 import type { FederationSettings } from './settings.ts'
 
 class FederationAddressUnfixed extends Schema.TaggedError<FederationAddressUnfixed>()('FederationAddressUnfixed', {

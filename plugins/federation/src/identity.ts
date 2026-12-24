@@ -1,3 +1,4 @@
+import type { KeyIdentity } from '@notrecode/runtime-contracts/services'
 import { Context, Effect, Layer, Result, Schema } from 'effect'
 import { Signature } from 'effect/crypto'
 import { Base64Url } from 'effect/encoding'
@@ -69,13 +70,7 @@ export const canonicalJson = (value: Schema.Json): string => {
 const utf8 = new TextEncoder()
 const canonicalBytes = (payload: Schema.Json): Uint8Array => utf8.encode(canonicalJson(payload))
 
-export interface KeyIdentity {
-  readonly did: string
-  readonly multibase: string
-  /** The 32-byte Ed25519 seed: the only secret, stored by the installation. */
-  readonly seed: Uint8Array
-  readonly sign: (payload: Schema.Json) => Effect.Effect<string>
-}
+export type { KeyIdentity }
 
 export interface VerifyOptions {
   readonly did: string

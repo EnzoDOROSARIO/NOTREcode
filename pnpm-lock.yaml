@@ -1792,9 +1792,6 @@ importers:
       '@notrecode/events-bus':
         specifier: workspace:*
         version: link:../events-bus
-      '@notrecode/federation':
-        specifier: workspace:*
-        version: link:../../plugins/federation
       '@notrecode/host':
         specifier: workspace:*
         version: link:../host
@@ -1850,6 +1847,9 @@ importers:
       '@notrecode/compute':
         specifier: workspace:*
         version: link:../../plugins/compute
+      '@notrecode/federation':
+        specifier: workspace:*
+        version: link:../../plugins/federation
       '@notrecode/fleet':
         specifier: workspace:*
         version: link:../../plugins/fleet

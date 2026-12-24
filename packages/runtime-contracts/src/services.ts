@@ -3,7 +3,7 @@ import type { GenerationInfo, KernelShape } from '@notrecode/kernel/kernel-servi
 import type { PluginApiShimFailed } from '@notrecode/plugin-host'
 import type { Authenticated, Presentation } from '@notrecode/transport'
 import { Context, type Effect, type FileSystem, type Option, type Path, type Ref, Schema, type Scope, type Stream } from 'effect'
-import type { HttpServerRequest, HttpServerResponse } from 'effect/http'
+import type { HttpClient, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import type { ApprovalMode } from './approvals.ts'
 import type { ConfigResolveFailed, ResolvedSetting } from './config-resolve.ts'
 
@@ -338,6 +338,25 @@ export type FederationAppFactory = (kernel: KernelShape) => MountedApp
  * empty and simply holds the installation identity.
  */
 export class FederationMount extends Context.Service<FederationMount, Ref.Ref<Option.Option<FederationAppFactory>>>()('notrecode/runtime/FederationMount') {}
+
+/** An installation's Ed25519 key: what it signs with, and the names peers know it by. */
+export interface KeyIdentity {
+  readonly did: string
+  readonly multibase: string
+  /** The 32-byte Ed25519 seed: the only secret, stored by the installation. */
+  readonly seed: Uint8Array
+  readonly sign: (payload: Schema.Json) => Effect.Effect<string>
+}
+
+/**
+ * Wraps the HTTP client peer calls use, with the installation key: the host provides it when a transport other than plain
+ * HTTP reaches some peers (`@notrecode/relay/peer` dials `relays://` peers). Read with `Effect.serviceOption`; absent,
+ * peers are plain HTTP.
+ */
+export class FederationPeerClient extends Context.Service<
+  FederationPeerClient,
+  (options: { readonly client: HttpClient.HttpClient; readonly identity: KeyIdentity }) => Effect.Effect<HttpClient.HttpClient, never, Scope.Scope>
+>()('notrecode/runtime/FederationPeerClient') {}
 
 /**
  * The address this boot's transport binds (`server.host`, `server.port`): the default a plugin publishes as the URL peers
