@@ -44,12 +44,15 @@ warm_file() {
 fresh_start() { case "$1" in "") return 1 ;; ${WARM_LANDER_FRESH:-}) : >"$WARM_LANDER_DIR/$1.fresh" ;; *) return 1 ;; esac; }
 
 warm_lander() {
-  local file=$1 id code; shift
+  local file=$1 id code limit=${WARM_LANDER_LIMIT:-} began=$SECONDS; shift
   if [ -z "${WARM_LANDER_PORT:-}" ] || ! warm_file "$file" || fresh_start "${1:-}" || ! { exec 8<>"/dev/tcp/127.0.0.1/$WARM_LANDER_PORT"; } 2>/dev/null; then
+    [ -z "$limit" ] || exec timeout "$limit" "$REAL_NODE" "$file" "$@"
     exec "$REAL_NODE" "$file" "$@"
   fi
   { printf '%s\0' "$#" "$WARM_LANDER_DIR" "$PWD" "$file" "$@"; env -0; printf '\0'; } >&8
-  read -r id code <&8 || { echo "warm-lander: no answer for $*" >&2; exit 70; }
+  # This shell ends here with 124, as `timeout` does: that closes the connection, which ends the program too. Bash 3.2
+  # answers a time that ran out like a closed connection.
+  read -r ${limit:+-t "$limit"} id code <&8 || { [ -z "$limit" ] || [ $((SECONDS - began)) -lt "$limit" ] || exit 124; echo "warm-lander: no answer for $*" >&2; exit 70; }
   [ ! -s "$WARM_LANDER_DIR/$id.err" ] || cat "$WARM_LANDER_DIR/$id.err" >&2
   [ ! -s "$WARM_LANDER_DIR/$id.out" ] || cat "$WARM_LANDER_DIR/$id.out"
   exit "$code"
@@ -73,8 +76,8 @@ fake_timeout() {
 
 lander_quick() {
   node() { if warm_file "$1"; then (warm_lander "$@"); else command node "$@"; fi; }
-  # A time limit starts a program, so it cannot hold a shell function: a command answered here runs without it.
-  timeout() { if [ "$2" = node ] && [ -n "${WARM_LANDER_PORT:-}" ] && warm_file "$3"; then shift; "$@"; else command timeout "$@"; fi; }
+  # A time limit starts a program, so it cannot hold a shell function: the call keeps the limit itself (whole seconds).
+  timeout() { if [ "$2" = node ] && [ -n "${WARM_LANDER_PORT:-}" ] && warm_file "$3"; then local WARM_LANDER_LIMIT=$1; shift; "$@"; else command timeout "$@"; fi; }
   # A fake step does no work to put behind others: at the lowest priority it waited seconds for a busy host's next turn.
   # The real priority is static-nice-stub.sh's claim, which does not use this file.
   renice() { :; }

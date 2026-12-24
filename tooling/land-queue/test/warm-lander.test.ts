@@ -17,7 +17,7 @@ describe('warm lander', () => {
           { concurrency: 'unbounded' },
         )
         assert.strictEqual(Number(code), 0, `${stdout}\n${stderr}`)
-        assert.match(stdout, /pass=16 fail=0/u)
+        assert.match(stdout, /pass=18 fail=0/u)
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // Fourteen Node starts, one after the other: 4 s on an idle Mac, ten times that on a loaded host.
     60_000,

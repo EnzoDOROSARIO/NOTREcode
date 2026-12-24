@@ -1,7 +1,7 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Console, Effect, Stdio, Stream } from 'effect'
-import { runCoded, runProgram } from '../../vitest/run-program.ts'
+import { runProgram } from '../../vitest/run-program.ts'
 import { servePrograms } from '../../vitest/serve-programs.ts'
 
 /** What each of the gate's command files exports, for its own `import.meta.main` and for this process. */
@@ -16,12 +16,7 @@ interface Command {
 export const serveLander = servePrograms(({ file, args, cwd, env }) =>
   Effect.flatMap(
     Effect.promise((): Promise<Command> => import(file)),
-    ({ program }) => {
-      const start = { args, cwd, env, extendEnv: false }
-
-      // It waits for its hosts, and other parts' calls must not wait for it: it ends by its failure, never by `process.exitCode`.
-      return file.endsWith('/rerun-alone.ts') ? runCoded(Effect.as(program, 0), start) : runProgram(program, start)
-    },
+    ({ program }) => runProgram(program, { args, cwd, env, extendEnv: false }),
   ),
 )
 

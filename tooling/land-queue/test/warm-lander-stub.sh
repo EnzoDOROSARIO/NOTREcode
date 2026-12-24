@@ -56,6 +56,15 @@ same "a lander's settings with one missing: exit 64" "$T/a" --config "$T/conf/la
 check "each exit code is the command's own" '[ "$codes" = " 0 0 1 64 64 0 0 1 3 2 2 64" ]'
 check "every call was answered by the warm process" '[ "$(ls "$T/lander" | grep -c "\.out$")" = 13 ]'
 
+# A call under `timeout` that never ends: its git holds the pipe this reads, until the program it runs for ends it.
+mkdir "$T/slow" && mkfifo "$T/slow/alive"
+printf '#!/bin/sh\nexec 7>"$T/slow/alive"\nexec sleep 60\n' >"$T/slow/git" && chmod +x "$T/slow/git"
+cat "$T/slow/alive" >/dev/null & held=$!
+(lander_quick; cd "$T/a" && PATH=$T/slow:$PATH && timeout 1 node "$QUEUE/verdict-notes.ts" --base "$base" --json) >"$T/slow/out" 2>&1; rc=$?
+check "a call that outlives its time limit ends with 124, as under timeout" '[ $rc = 124 ] && [ ! -s "$T/slow/out" ]'
+SECONDS=0; wait "$held"
+check "and what it started ended with it" '[ "$SECONDS" -lt 30 ]'
+
 # The stub that started one is killed: its process ends, and says so by closing the pipe this reads.
 mkfifo "$T/alive"
 bash -c '. "$1"; warm_lander_start "$T/killed" 2>"$T/alive"; echo "$WARM_LANDER_PORT" >"$T/started"; kill -9 $$' _ "$HERE/warm-lander.sh" >/dev/null 2>&1 &

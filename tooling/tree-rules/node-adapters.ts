@@ -165,6 +165,9 @@ export const adapters: ReadonlyArray<string> = [
   "tooling/vitest/trace-coverage.ts: from 'node:fs",
   "tooling/vitest/trace-coverage.ts: from 'node:inspector",
   "tooling/vitest/trace-coverage.ts: from 'node:module",
+  // A tool run in the test's own process prints into a string: Node's `Console` over that stream formats values, groups and
+  // tables as the started tool does, and Effect has no such formatter.
+  "tooling/vitest/run-program.ts: from 'node:console",
   // The recorder `regen --check` preloads into a generator's check wraps the Node fs module, the child-process and worker
   // constructors and the module loader, to key the check on what it really read; no Effect service can observe them.
   "tooling/gate-cache/record-reads.ts: from 'node:fs",
