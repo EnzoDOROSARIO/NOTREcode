@@ -3179,6 +3179,22 @@ const makeEngine = (options: {
       Effect.catchCause(cause => Effect.logWarning(`run ${row.run_id} could not be driven; run it again with \`notre runs resume ${row.run_id}\``, cause)),
     )
 
+  /**
+   * The server's own look at a held run that is due. A turn whose settings turn out to apply here now waits for a slot like
+   * any other, so its hold ends first: kept, the turn would go on naming the settings instead of its place in the line.
+   */
+  const lookAtHeld = (row: RunRow) =>
+    Effect.gen(function* () {
+      const needsSlot = row.state === 'queued' && options.drivers.slots.limit !== undefined && (yield* turnKinds).includes(row.kind)
+      if (needsSlot && (yield* heldBack(row)) === undefined) {
+        yield* journal.releaseHold(row.run_id)
+        yield* tellHoldOver(row.run_id)
+      }
+    }).pipe(
+      Effect.catchCause(cause => Effect.logWarning(`run ${row.run_id} still shows why it was held; its next start clears that`, cause)),
+      Effect.andThen(checkHeldAgain(row)),
+    )
+
   /** A project was trusted: the runs that waited for it are checked again at once, here or by the server that looks after them. */
   const projectTrusted = Effect.andThen(journal.checkUntrustedAgain, PubSub.publish(options.timers, undefined)).pipe(
     Effect.catchCause(cause =>
@@ -3268,7 +3284,7 @@ const makeEngine = (options: {
           if (fired.has(waitId(wait))) stuckWaits.set(wait.run_id, now + ceiling)
       }
       const holds = overdue ? yield* journal.takeDueHolds({ now, limit: 100, only: heldRunsToCheck(among) }) : []
-      yield* Effect.forEach(holds, row => Effect.forkScoped(checkHeldAgain(row)), { discard: true })
+      yield* Effect.forEach(holds, row => Effect.forkScoped(lookAtHeld(row)), { discard: true })
       const expired = overdue ? yield* journal.dueDeadlines({ now, limit: 100, among }) : []
       yield* Effect.forEach(expired, run => timeOutParked(run), { concurrency: 8, discard: true })
       if (waited && among === undefined) yield* settleLapsed(now)
