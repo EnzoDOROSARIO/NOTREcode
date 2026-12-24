@@ -26,20 +26,47 @@ describe('files pasted into the composer', () => {
   const log = new File(['b'], 'log.txt', { type: 'text/plain' })
   const names = (model: ReturnType<typeof thread>) => model.arriving.map(entry => entry.file.name)
 
-  it('show from the paste until their own read ends, whichever read ends first', () => {
-    const first = ThreadViewPart.update(thread(), ThreadViewMessage.GotFiles({ files: [shot] })).model
-    const both = ThreadViewPart.update(first, ThreadViewMessage.GotFiles({ files: [log] })).model
+  const item = (name: string, mediaType: string) => ({ name, mediaType, size: 1, dataUrl: `data:${mediaType};base64,Yg==` })
+  const pasted = (...files: ReadonlyArray<File>) =>
+    files.reduce((model, file) => ThreadViewPart.update(model, ThreadViewMessage.GotFiles({ files: [file] })).model, thread())
+  const landed = (model: ReturnType<typeof thread>, read: number, file: ReturnType<typeof item>) =>
+    ThreadViewPart.update(model, ThreadViewMessage.AddedFiles({ read, items: [file], tooLarge: [], unreadable: [] })).model
+  const pending = (model: ReturnType<typeof thread>) => model.pending.map(file => file.name)
+
+  it('keep the order they were pasted in when a later one is read first', () => {
+    const both = pasted(shot, log)
     assert.deepStrictEqual(names(both), ['shot.png', 'log.txt'])
-    const item = { name: 'log.txt', mediaType: 'text/plain', size: 1, dataUrl: 'data:text/plain;base64,Yg==' }
-    const landed = ThreadViewPart.update(both, ThreadViewMessage.AddedFiles({ read: 2, items: [item], tooLarge: [], unreadable: [] })).model
-    assert.deepStrictEqual(names(landed), ['shot.png'])
-    assert.deepStrictEqual(
-      landed.pending.map(file => file.name),
-      ['log.txt'],
+    const early = landed(both, 2, item('log.txt', 'text/plain'))
+    assert.deepStrictEqual(names(early), ['shot.png', 'log.txt'], 'the picture pasted first keeps the first place')
+    assert.strictEqual(early.preparing, 2, 'a Send still waits for both')
+    const done = landed(early, 1, item('shot.png', 'image/png'))
+    assert.deepStrictEqual(names(done), [])
+    assert.deepStrictEqual(pending(done), ['shot.png', 'log.txt'])
+    assert.strictEqual(done.preparing, 0)
+  })
+
+  it('keep the number each picture showed while it was read', () => {
+    const done = landed(
+      landed(pasted(shot, new File(['c'], 'later.png', { type: 'image/png' })), 2, item('later.png', 'image/png')),
+      1,
+      item('shot.png', 'image/png'),
     )
-    const failed = ThreadViewPart.update(landed, ThreadViewMessage.FilesFailed({ read: 1, message: 'could not read the file' })).model
+    assert.deepStrictEqual(
+      done.pending.map(file => [file.name, file.imageRef]),
+      [
+        ['shot.png', '@Image1'],
+        ['later.png', '@Image2'],
+      ],
+    )
+  })
+
+  it('come in when the read before theirs fails', () => {
+    const early = landed(pasted(shot, log), 2, item('log.txt', 'text/plain'))
+    const failed = ThreadViewPart.update(early, ThreadViewMessage.FilesFailed({ read: 1, message: 'could not read the file' })).model
     assert.deepStrictEqual(names(failed), [])
+    assert.deepStrictEqual(pending(failed), ['log.txt'])
     assert.strictEqual(failed.preparing, 0)
+    assert.strictEqual(failed.error, 'could not read the file', 'the reason stays on screen')
   })
 })
 

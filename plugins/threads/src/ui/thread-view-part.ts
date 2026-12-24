@@ -389,6 +389,16 @@ type FindState = typeof FindState.Type
 /** The page a reader waits for at one end of the loaded messages, by the cursor it is read from. */
 const PageLate = Schema.Struct({ edge: PageEdge, cursor: Schema.Number, reason: Schema.String })
 
+/** What a read of files brought: the ones to attach, and the ones left out. */
+const readBack = {
+  items: Schema.Array(Pending),
+  tooLarge: Schema.Array(Schema.String),
+  /** The limit those files are over, as this installation sets it (`artifacts.maxBytes`). */
+  limit: Schema.optionalKey(Schema.Number),
+  unreadable: Schema.Array(Schema.String),
+  selection: Schema.optionalKey(DraftSelection),
+}
+
 export const ThreadViewModel = Schema.Struct({
   threadId: Schema.String,
   title: Schema.String,
@@ -533,6 +543,8 @@ export const ThreadViewModel = Schema.Struct({
   preparing: Schema.Number,
   /** The files those reads were given, by read: the tray draws them from the paste on, before their bytes are read. */
   arriving: Schema.Array(Arriving),
+  /** Reads that ended before one started earlier: they wait for it, so the files keep the order they were pasted in. */
+  early: Schema.Array(Schema.Struct({ read: Schema.Number, ...readBack })),
   /** How many reads of files this tab started: each names its own files in `arriving`. */
   reads: Schema.Number,
   /** The press a file read held back: `''` when none waits, else what the person asked for. */
@@ -1014,12 +1026,7 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   AddedFiles: {
     /** The read these files came from (`arriving`); absent for files a copied message brought back. */
     read: Schema.optionalKey(Schema.Number),
-    items: Schema.Array(Pending),
-    tooLarge: Schema.Array(Schema.String),
-    /** The limit those files are over, as this installation sets it (`artifacts.maxBytes`). */
-    limit: Schema.optionalKey(Schema.Number),
-    unreadable: Schema.Array(Schema.String),
-    selection: Schema.optionalKey(DraftSelection),
+    ...readBack,
     /** The files came back from a copied message rather than from a pick or a paste: a missing one has another fix. */
     restored: Schema.optionalKey(Schema.Boolean),
   },
@@ -2709,6 +2716,12 @@ const pressHeld = (held: ThreadViewModel['held']): ThreadViewMessage =>
 
 const only = (model: ThreadViewModel): ThreadViewStep => ({ model, commands: [] })
 
+/** After a read ended: a later one that ended before it (`early`) comes in now, unless another earlier read still runs. */
+const nextRead = (model: ThreadViewModel): ThreadViewStep => {
+  const next = model.early.find(entry => !model.arriving.some(({ read }) => read < entry.read))
+  return next === undefined ? only(model) : update({ ...model, early: model.early.filter(entry => entry !== next) }, ThreadViewMessage.AddedFiles(next))
+}
+
 /** This thread's attachment row holds something a message carries without words: an empty draft sends it alone. */
 const sendsAlone = (model: ThreadViewModel) => model.sendable.some(entry => entry.threadId === model.threadId && entry.ids.length > 0)
 
@@ -3591,6 +3604,8 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
         : { model: { ...model, preparing: model.preparing + 1 }, commands: [RestoreCopied.make({ files, threadId: model.threadId })] }
     },
     AddedFiles: (message): ThreadViewStep => {
+      const { read: id } = message
+      if (id !== undefined && model.arriving.some(entry => entry.read < id)) return only({ ...model, early: [...model.early, { ...message, read: id }] })
       const cleared = withoutImageFailure(model)
       const read = {
         ...cleared,
@@ -3605,10 +3620,10 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
         arriving: model.arriving.filter(entry => entry.read !== message.read),
       }
       // A press that waited for this read goes now, with everything it read (`held`).
-      return read.held === '' || read.preparing > 0 ? only(read) : update({ ...read, held: '' }, pressHeld(read.held))
+      return read.held === '' || read.preparing > 0 ? nextRead(read) : update({ ...read, held: '' }, pressHeld(read.held))
     },
     FilesFailed: (message): ThreadViewStep =>
-      only({
+      nextRead({
         ...model,
         preparing: Math.max(0, model.preparing - 1),
         arriving: model.arriving.filter(entry => entry.read !== message.read),
@@ -4672,6 +4687,7 @@ const emptyModel: ThreadViewModel = {
   pending: [],
   preparing: 0,
   arriving: [],
+  early: [],
   reads: 0,
   held: '',
   sendable: [],
