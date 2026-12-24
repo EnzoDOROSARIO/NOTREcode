@@ -22,8 +22,9 @@ the thread still opens on its "Since you left" line, without the row.
    check of an installation in one call. It says what changed since the caller last asked: the landing queue and its last
    landings, main (red, green or not fully checked), each machine's load and free disk, account quota, the thread's live
    subagents, and the owner's asks nobody started or that wait for a decision. Levels decide a change, not raw numbers
-   (load `fine`/`busy`/`overloaded`, free disk under 50 GB `low`, quota under 20% `low`). A source that fails or takes over
-   1.5 s is listed as unknown, and the check does not wait for it to stop. This machine is read through `host.status`, which
+   (load `fine`/`busy`/`overloaded`, free disk under 50 GB `low`, quota under 20% `low`). A source that fails is listed as unknown.
+   The whole check waits 1 s: a slower source is shown as it last answered, with its age, or as unknown when it never did.
+   Its read goes on for up to two minutes, checks made meanwhile share it, and the next check has the answer. This machine is read through `host.status`, which
    lists no process, and the asks through one read, so the check stays usable on a busy machine. The last check is kept in memory: after a restart the first one lists everything.
 
 ## How it plugs in
@@ -38,7 +39,7 @@ pane; the dock keeps one tab per thread (`instanceKey: 'threadId'`), so two pane
 The row goes once the reader scrolled from the line to the newest message; the arrow and J pass over messages, so they do
 not count. The line itself stays until the thread is opened again.
 
-Proof: `test/fold.test.ts` (the recap fold), `test/installation.test.ts` (the regular check: unchanged, changed, a source down), `test/installation-cli.test.ts` (its command, recorded in `artifacts/installation.txt`), `test/recap.test.ts` (520 new messages, archived, purged, forked),
+Proof: `test/fold.test.ts` (the recap fold), `test/installation.test.ts` (the regular check: unchanged, changed, a source down, a source slower than the check), `test/installation-cli.test.ts` (its command, recorded in `artifacts/installation.txt`), `test/recap.test.ts` (520 new messages, archived, purged, forked),
 `test/bar.effect.test.ts` (reconnect, Show, read to the end, floors), `test/catch-up.system.test.ts` (three unseen turns, landing,
 the row in Status, Show, J; nothing new, a reply read live, replies missed while hidden, 50 turns away, a phone with a long answer; the
 turn rail's card over Status; the line with this plugin off); screenshots in `apps/web/artifacts/poc-2026-12-05/catch-up/`.

@@ -1,7 +1,7 @@
 import type { WireError } from '@notrecode/kernel/errors'
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
-import { Clock, Effect, Fiber, Option, Ref, Schema, Stream } from 'effect'
+import { Clock, Context, Duration, Effect, Fiber, Option, Ref, Schema, Stream } from 'effect'
 import type { InstallationCheck } from './contracts.ts'
 import {
   AccountRows,
@@ -17,8 +17,12 @@ import {
   MainStatus,
 } from './installation.ts'
 
-/** A machine or a plugin that answers later than this is listed as unknown, so one slow host never holds the check. */
-const patience = '1500 millis'
+/** How long the whole check waits. A source that takes longer is shown as it last answered, or as unknown, so one slow host never holds the check. */
+const patienceMs = 1000
+/** A read the check no longer waits for goes on this long: its answer is there for the next check. */
+const readLimit = Duration.minutes(2)
+/** Reads whose last answer is kept. */
+const answersKept = 500
 /** Landings read per check; the full list shows fewer. */
 const landingsRead = 20
 /** Lines of one source in the full list. */
@@ -30,6 +34,8 @@ interface Reading {
   readonly facts: ReadonlyArray<Fact>
   /** The key prefixes that did not answer, each with why. */
   readonly unknown: ReadonlyArray<{ readonly source: string; readonly keys: string; readonly reason: string }>
+  /** The sources whose facts come from an earlier answer, each with its age. */
+  readonly older: ReadonlyArray<{ readonly source: string; readonly reason: string }>
 }
 
 interface LastCheck {
@@ -47,15 +53,89 @@ const words = (error: WireError | Schema.SchemaError): string => {
   return (message.split('\n')[0] ?? '').slice(0, 200) || error._tag
 }
 
-/**
- * The answer, or nothing once the patience is over. A read that is given up on is interrupted without waiting for its
- * end: a program it started can take longer to stop than the whole check may last.
- */
-const inTime = Effect.fn('catch-up source read')(function* <A, E, R>(effect: Effect.Effect<A, E, R>) {
-  const reading = yield* Effect.forkDetach(effect)
+/** What a source answered, and when; `older` when this check's own read has not ended yet. */
+interface Answer {
+  readonly value: unknown
+  readonly at: number
+  readonly older: boolean
+}
 
-  return yield* Fiber.join(reading).pipe(Effect.timeoutOption(patience), Effect.ensuring(Effect.sync(() => reading.interruptUnsafe())))
+interface Kept {
+  readonly running: { readonly fiber: Fiber.Fiber<Option.Option<unknown>, WireError>; readonly startedAt: number } | undefined
+  readonly answer: { readonly value: unknown; readonly at: number } | undefined
+}
+
+/** One check's way to its sources: every read shares its deadline. */
+class Sources extends Context.Service<
+  Sources,
+  {
+    readonly ask: (input: {
+      readonly operation: string
+      readonly input: unknown
+      readonly take?: 'first' | undefined
+    }) => Effect.Effect<Option.Option<Answer>, WireError, Kernel>
+  }
+>()('@notrecode/catch-up/Sources') {}
+
+/**
+ * The reads of every check, kept while the plugin is loaded. A read that outlasts the check is not stopped: on a busy
+ * machine the asks take longer than any check may wait, so a stopped read would never answer. It ends on its own within
+ * `readLimit`, checks made meanwhile wait for the same one, and the next check has its answer.
+ */
+const makeSources = Effect.gen(function* () {
+  const scope = yield* Effect.scope
+  const kept = yield* Ref.make<ReadonlyMap<string, Kept>>(new Map())
+  const keep = (key: string, change: (before: Kept) => Kept) =>
+    Ref.update(kept, before => {
+      const next = new Map(before)
+      next.delete(key)
+      next.set(key, change(before.get(key) ?? { running: undefined, answer: undefined }))
+      return new Map([...next].slice(-answersKept))
+    })
+
+  return (deadline: number): Context.Service.Shape<typeof Sources> => ({
+    ask: Effect.fn('catch-up source read')(function* (input) {
+      const kernel = yield* Kernel
+      const { participant } = yield* CurrentInvocation
+      // A participant sees only what it may read itself, so answers are never shared between two.
+      const key = JSON.stringify([participant.kind, participant.id, input.operation, input.input])
+      const startedAt = yield* Clock.currentTimeMillis
+      const before = (yield* Ref.get(kept)).get(key)
+      const running = before?.running
+      const start = Effect.gen(function* () {
+        const reading =
+          input.take === 'first'
+            ? kernel.streamEncoded(input.operation, input.input).pipe(Stream.runHead, Effect.map(Option.getOrNull))
+            : kernel.invokeEncoded(input.operation, input.input)
+        const fiber = yield* reading.pipe(
+          Effect.tap(value => Effect.flatMap(Clock.currentTimeMillis, at => keep(key, now => ({ ...now, answer: { value, at } })))),
+          Effect.ensuring(keep(key, now => (now.running?.startedAt === startedAt ? { ...now, running: undefined } : now))),
+          Effect.timeoutOption(readLimit),
+          Effect.forkIn(scope),
+        )
+        yield* keep(key, now => ({ ...now, running: { fiber, startedAt } }))
+
+        return fiber
+      })
+      // One that does not even stop at its limit is left behind.
+      const waitedFor = running !== undefined && running.fiber.pollUnsafe() === undefined && startedAt - running.startedAt < Duration.toMillis(readLimit)
+      const fiber = waitedFor ? running.fiber : yield* start
+      const answered = yield* Fiber.join(fiber).pipe(Effect.timeoutOption(Math.max(0, deadline - startedAt)), Effect.map(Option.flatten))
+      const now = yield* Clock.currentTimeMillis
+      if (Option.isSome(answered)) return Option.some({ value: answered.value, at: now, older: false })
+      const last = (yield* Ref.get(kept)).get(key)?.answer
+
+      return last === undefined ? Option.none() : Option.some({ ...last, older: true })
+    }),
+  })
 })
+
+/** `40 s`, `12 min`, `3 h`: how old an answer is. */
+const age = (ms: number) =>
+  ms < 60_000 ? `${String(Math.round(ms / 1000))} s` : ms < 5_400_000 ? `${String(Math.round(ms / 60_000))} min` : `${String(Math.round(ms / 3_600_000))} h`
+
+const olderReason = (operation: string, at: number) =>
+  Effect.map(Clock.currentTimeMillis, now => `${operation} is still reading: shown as it was ${age(now - at)} ago`)
 
 /** One peer operation, read by id: every source is optional, and one that fails or is slow is unknown. */
 const read = Effect.fnUntraced(function* <S extends Schema.Top & { readonly DecodingServices: never }>(input: {
@@ -69,47 +149,45 @@ const read = Effect.fnUntraced(function* <S extends Schema.Top & { readonly Deco
   readonly keys: string
   readonly facts: (answer: S['Type']) => ReadonlyArray<Fact>
 }) {
-  const kernel = yield* Kernel
-  const unknown = (reason: string): Reading => ({ facts: [], unknown: [{ source: input.source, keys: input.keys, reason }] })
+  const sources = yield* Sources
+  const unknown = (reason: string): Reading => ({ facts: [], unknown: [{ source: input.source, keys: input.keys, reason }], older: [] })
 
-  const answered =
-    input.take === 'first'
-      ? kernel.streamEncoded(input.operation, input.input).pipe(Stream.runHead, Effect.map(Option.getOrElse(() => null)))
-      : kernel.invokeEncoded(input.operation, input.input)
+  return yield* Effect.gen(function* () {
+    const answer = yield* sources.ask({ operation: input.operation, input: input.input, take: input.take })
+    if (Option.isNone(answer)) return unknown(`${input.operation} did not answer in ${String(patienceMs)} ms`)
+    const facts = input.facts(yield* Schema.decodeUnknownEffect(input.schema)(answer.value.value))
+    const older = answer.value.older ? [{ source: input.source, reason: yield* olderReason(input.operation, answer.value.at) }] : []
 
-  return yield* answered.pipe(
-    Effect.flatMap(Schema.decodeUnknownEffect(input.schema)),
-    Effect.map((answer): Reading => ({ facts: input.facts(answer), unknown: [] })),
-    inTime,
-    Effect.map(Option.getOrElse(() => unknown(`${input.operation} did not answer in ${patience.replace(' millis', ' ms')}`))),
-    Effect.catch(error => Effect.succeed(unknown(words(error)))),
-  )
+    return { facts, unknown: [], older } satisfies Reading
+  }).pipe(Effect.catch(error => Effect.succeed(unknown(words(error)))))
 })
 
 const merge = (readings: ReadonlyArray<Reading>): Reading => ({
   facts: readings.flatMap(reading => reading.facts),
   unknown: readings.flatMap(reading => reading.unknown),
+  older: readings.flatMap(reading => reading.older),
 })
 
 const machines = Effect.gen(function* () {
-  const kernel = yield* Kernel
-  const listed = yield* kernel
-    .invokeEncoded('host.targets', {})
-    .pipe(
-      Effect.flatMap(Schema.decodeUnknownEffect(MachineTargets)),
-      inTime,
-      Effect.map(Option.map(answer => answer.targets)),
-      Effect.mapError(words),
-      Effect.result,
-    )
-  if (listed._tag === 'Failure') return { facts: [], unknown: [{ source: 'machines', keys: 'machine:', reason: listed.failure }] } satisfies Reading
-  if (Option.isNone(listed.success))
-    return { facts: [], unknown: [{ source: 'machines', keys: 'machine:', reason: 'host.targets did not answer in time' }] } satisfies Reading
+  const sources = yield* Sources
+  const unlisted = (reason: string): Reading => ({ facts: [], unknown: [{ source: 'machines', keys: 'machine:', reason }], older: [] })
+  const listed = yield* sources.ask({ operation: 'host.targets', input: {} }).pipe(
+    Effect.flatMap(answer =>
+      Option.isNone(answer)
+        ? Effect.succeedNone
+        : Effect.map(Schema.decodeUnknownEffect(MachineTargets)(answer.value.value), ({ targets }) => Option.some({ ...answer.value, targets })),
+    ),
+    Effect.mapError(words),
+    Effect.result,
+  )
+  if (listed._tag === 'Failure') return unlisted(listed.failure)
+  if (Option.isNone(listed.success)) return unlisted(`host.targets did not answer in ${String(patienceMs)} ms`)
+  const { at, older, targets } = listed.success.value
   const readings = yield* Effect.forEach(
-    listed.success.value,
+    targets,
     target => {
       const key = target.id ?? target.host ?? 'local'
-      if (target.connected === false) return Effect.succeed<Reading>({ facts: [InstallationFacts.offline(key, target.name)], unknown: [] })
+      if (target.connected === false) return Effect.succeed<Reading>({ facts: [InstallationFacts.offline(key, target.name)], unknown: [], older: [] })
 
       return read({
         // This machine through the status bar's reading: the full one lists every process, seconds on a busy machine.
@@ -123,13 +201,18 @@ const machines = Effect.gen(function* () {
         keys: `machine:${key}`,
         facts: answer => [InstallationFacts.machine(key, target.name, answer)],
       }).pipe(
-        Effect.map((reading): Reading => ({ ...reading, unknown: reading.unknown.map(entry => ({ ...entry, reason: `${target.name}: ${entry.reason}` })) })),
+        Effect.map((reading): Reading => ({
+          ...reading,
+          unknown: reading.unknown.map(entry => ({ ...entry, reason: `${target.name}: ${entry.reason}` })),
+          older: reading.older.map(entry => ({ ...entry, reason: `${target.name}: ${entry.reason}` })),
+        })),
       )
     },
     { concurrency: 8 },
   )
+  const list: Reading = { facts: [], unknown: [], older: older ? [{ source: 'machines', reason: yield* olderReason('host.targets', at) }] : [] }
 
-  return merge(readings)
+  return merge([list, ...readings])
 })
 
 /**
@@ -201,7 +284,7 @@ const listed = (facts: ReadonlyArray<Fact>) => {
 
 /** One line per source and reason: the queue and its history often fail for the same one. */
 const unanswered = (reading: Reading) => [
-  ...new Map(reading.unknown.map(({ source, reason }) => [`${source} ${reason}`, { source, reason }] as const)).values(),
+  ...new Map([...reading.unknown, ...reading.older].map(({ source, reason }) => [`${source} ${reason}`, { source, reason }] as const)).values(),
 ]
 
 const stateOf = (check: { readonly last: LastCheck | undefined; readonly changes: number; readonly unknown: number }): InstallationCheck['state'] => {
@@ -217,12 +300,14 @@ const stateOf = (check: { readonly last: LastCheck | undefined; readonly changes
  */
 export const makeInstallationCheck = Effect.gen(function* () {
   const seen = yield* Ref.make<ReadonlyMap<string, LastCheck>>(new Map())
+  const sourcesUntil = yield* makeSources
 
   return Effect.fn('catch-up installation')(function* (input: { readonly full?: boolean; readonly threadId?: string }) {
     const invocation = yield* CurrentInvocation
     const thread = input.threadId ?? invocation.scope.thread
     const caller = `${invocation.participant.id} ${thread ?? ''}`
-    const reading = yield* readInstallation(thread)
+    const deadline = (yield* Clock.currentTimeMillis) + patienceMs
+    const reading = yield* readInstallation(thread).pipe(Effect.provideService(Sources, sourcesUntil(deadline)))
     const at = yield* Clock.currentTimeMillis
     const last = (yield* Ref.get(seen)).get(caller)
     const silent = (fact: Fact) => reading.unknown.some(entry => fact.key.startsWith(entry.keys))
@@ -237,7 +322,7 @@ export const makeInstallationCheck = Effect.gen(function* () {
     const changes = last === undefined ? [] : changesOf(last.facts, reading.facts, silent)
 
     return {
-      state: stateOf({ last, changes: changes.length, unknown: reading.unknown.length }),
+      state: stateOf({ last, changes: changes.length, unknown: reading.unknown.length + reading.older.length }),
       since: last?.at ?? null,
       changes,
       unknown: unanswered(reading),

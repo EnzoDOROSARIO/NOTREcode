@@ -44,7 +44,7 @@
     {
       "id": "regular-check",
       "title": "One call says what changed in the installation since you last asked",
-      "summary": "catchUp.installation reads the landing queue and last landings, main's red or green, each machine's load and free disk, account quota, the thread's live subagents and the owner's asks nobody started, then lists only what changed since the caller's last check. One line when nothing changed; a source that does not answer is listed as unknown.",
+      "summary": "catchUp.installation reads the landing queue and last landings, main's red or green, each machine's load and free disk, account quota, the thread's live subagents and the owner's asks nobody started, then lists only what changed since the caller's last check. One line when nothing changed; a source that fails is listed as unknown, and one slower than a second is shown as it last answered, with its age.",
       "surfaces": ["cli", "agent"],
       "operations": ["catchUp.installation"],
       "settings": [],
@@ -58,6 +58,11 @@
           "kind": "unit",
           "file": "plugins/catch-up/test/installation.test.ts",
           "test": "a source that fails is unknown, and what it said before is compared once it answers again"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/catch-up/test/installation.test.ts",
+          "test": "a source slower than every check still answers: its read goes on, is shared, and is shown with its age"
         },
         {
           "kind": "unit",

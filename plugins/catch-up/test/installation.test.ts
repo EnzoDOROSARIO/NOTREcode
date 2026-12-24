@@ -10,7 +10,7 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { temporaryDatabase } from '@notrecode/kernel-test/database'
 import { human } from '@notrecode/kernel-test/invocation'
 import { threadsPlugin } from '@notrecode/threads'
-import { Deferred, Effect, Fiber, Ref, Schema, Stream } from 'effect'
+import { Deferred, Effect, Fiber, Queue, Ref, Schema, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
 
 /**
@@ -45,6 +45,9 @@ const ask = (key: string, stage: string, waits: boolean) => ({ key, title: key, 
 
 const setup = Effect.gen(function* () {
   const askReads = yield* Ref.make(0)
+  /** What the asks wait for before they answer, and one signal per answer given. */
+  const askGate = yield* Ref.make<Effect.Effect<void>>(Effect.void)
+  const askStarts = yield* Queue.unbounded<void>()
   /** While set, the landing queue starts, never answers and takes for ever to stop. */
   const stuck = yield* Ref.make(false)
   const started = yield* Deferred.make<void>()
@@ -90,7 +93,11 @@ const setup = Effect.gen(function* () {
         name: 'asks',
         run: () =>
           Effect.as(
-            Ref.update(askReads, count => count + 1),
+            Effect.gen(function* () {
+              yield* Ref.update(askReads, count => count + 1)
+              yield* Queue.offer(askStarts, undefined)
+              yield* Effect.flatten(Ref.get(askGate))
+            }),
             { rows: [ask('Untouched', 'queued', false), ask('Under way', 'in-progress', false), ask('Undecided', 'in-progress', true)] },
           ),
       }),
@@ -98,7 +105,17 @@ const setup = Effect.gen(function* () {
   })
   const kernel = yield* makeKernelWithBus([threadsPlugin, peersPlugin, catchUpPlugin()])
 
-  return { session, down, askReads, stuck, started, release, check: (full?: boolean) => kernel.invoke(catchUpInstallation, full === undefined ? {} : { full }) }
+  return {
+    session,
+    down,
+    askReads,
+    askGate,
+    askStarts,
+    stuck,
+    started,
+    release,
+    check: (full?: boolean) => kernel.invoke(catchUpInstallation, full === undefined ? {} : { full }),
+  }
 })
 
 describe('catchUp.installation', () => {
@@ -149,11 +166,43 @@ describe('catchUp.installation', () => {
       yield* Ref.set(stuck, true)
       const checking = yield* check().pipe(alice, Effect.forkChild)
       yield* Deferred.await(started)
-      yield* TestClock.adjust('1500 millis')
+      yield* TestClock.adjust('1 second')
       const answer = yield* Fiber.join(checking)
-      assert.deepStrictEqual(answer.unknown, [{ source: 'landing', reason: 'landing.queue did not answer in 1500 ms' }])
+      assert.deepStrictEqual(answer.unknown, [{ source: 'landing', reason: 'landing.queue did not answer in 1000 ms' }])
       assert.isTrue(answer.now.some(line => line.source === 'accounts'))
       yield* Deferred.succeed(release, undefined)
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('a source slower than every check still answers: its read goes on, is shared, and is shown with its age', () =>
+    Effect.gen(function* () {
+      const { askGate, askReads, askStarts, check } = yield* setup
+      const first = yield* Deferred.make<void>()
+      yield* Ref.set(askGate, Deferred.await(first))
+      const late = Effect.gen(function* () {
+        const checking = yield* check(true).pipe(alice, Effect.forkChild)
+        yield* Effect.yieldNow
+        yield* TestClock.adjust('1 second')
+        return yield* Fiber.join(checking)
+      })
+      const asksOf = (answer: { readonly now: ReadonlyArray<{ readonly source: string; readonly text: string }> }) =>
+        answer.now.filter(line => line.source === 'asks').map(line => line.text)
+
+      const blind = yield* late
+      yield* Queue.take(askStarts)
+      assert.deepStrictEqual(blind.unknown, [{ source: 'asks', reason: 'workstream.asks.list did not answer in 1000 ms' }])
+      yield* late
+      assert.strictEqual(yield* Ref.get(askReads), 1, 'a check made while the asks are read waits for that read')
+
+      // The read ends between two checks, and the next read is as slow.
+      yield* Deferred.succeed(first, undefined)
+      yield* TestClock.adjust('1 second')
+      yield* Ref.set(askGate, Effect.never)
+      yield* TestClock.adjust('3 minutes')
+      const older = yield* late
+      assert.deepStrictEqual(asksOf(older), ['Undecided: waits for the owner’s decision', 'Untouched: nobody started it'])
+      assert.deepStrictEqual(older.unknown, [{ source: 'asks', reason: 'workstream.asks.list is still reading: shown as it was 3 min ago' }])
+      assert.strictEqual(yield* Ref.get(askReads), 2)
     }).pipe(Effect.provide(database)),
   )
 })

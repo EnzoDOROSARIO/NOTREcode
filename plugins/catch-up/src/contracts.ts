@@ -65,7 +65,7 @@ export const InstallationCheck = Schema.Struct({
   since: Schema.NullOr(Schema.Number),
   /** What differs from the last check, with what it said then. */
   changes: Schema.Array(Schema.Struct({ ...Lines.fields, before: Schema.NullOr(Schema.String) })),
-  /** What could not be read now, and why: unknown, never unchanged. */
+  /** What could not be read now, and why: unknown, never unchanged. A source still being read says how old the answer shown is. */
   unknown: Schema.Array(Schema.Struct({ source: Schema.String, reason: Schema.String })),
   /** Everything as it stands: on the first check and with `full`, else empty. */
   now: Schema.Array(Lines),
