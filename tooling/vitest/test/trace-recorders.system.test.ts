@@ -165,8 +165,17 @@ describe('trace recorders', () => {
             'a.test.ts': loadingFile('a.txt', `import './shared.ts'\n${starting('node', '--version')}`),
             'b.test.ts': loadingFile('b.txt', "import './through.ts'"),
             'c.test.ts': loadingFile('c.txt', starting('uname')),
+            // These end in the name of a host program and run something of the checkout, or may.
+            'line.test.ts': loadingFile('a.txt', "process.getBuiltinModule('child_process').execSync('node --version; /bin/df')"),
+            'own.test.ts': loadingFile('a.txt', starting('./bin/uname')),
+            'path.test.ts': loadingFile(
+              'a.txt',
+              "process.getBuiltinModule('child_process').execFileSync('uname', [], { env: { PATH: `${process.cwd()}/bin:${process.env.PATH}` } })",
+            ),
           }
           yield* Effect.forEach(Object.entries(files), ([name, content]) => fs.writeFileString(path.join(root, name), content))
+          yield* fs.makeDirectory(path.join(root, 'bin'))
+          yield* fs.writeFileString(path.join(root, 'bin/uname'), '#!/bin/sh\necho checkout\n', { mode: 0o755 })
 
           const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
           const handle = yield* spawner.spawn(
@@ -197,6 +206,7 @@ describe('trace recorders', () => {
           assert.deepStrictEqual(yield* ranBy('b'), ['b.test.ts', 'helper.ts', 'shared.ts', 'through.ts'])
           // Nobody sees what a child loads, unless it only asks about the host.
           assert.isUndefined(yield* ranBy('a'))
+          for (const name of ['line', 'own', 'path']) assert.isUndefined(yield* ranBy(name), name)
           assert.deepStrictEqual(yield* ranBy('c'), ['c.test.ts', 'helper.ts'])
         }),
       ).pipe(Effect.provide(NodeServices.layer)),

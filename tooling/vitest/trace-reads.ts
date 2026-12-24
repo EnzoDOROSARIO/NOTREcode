@@ -224,14 +224,19 @@ const startedWith = (globalThis.__notrecode_trace_env__ ??= { ...process.env })
  */
 const ownVariables = (env: NodeJS.ProcessEnv | undefined) => Object.entries(env ?? process.env).filter(([name, value]) => startedWith[name] !== value)
 
+/** The options of a `child_process` call: its one argument that is neither a text, a list nor a URL. */
+const optionsOf = (args: ReadonlyArray<unknown>) =>
+  args.find(
+    (arg): arg is { readonly cwd?: unknown; readonly env?: NodeJS.ProcessEnv; readonly shell?: unknown } =>
+      Predicate.isObject(arg) && !Array.isArray(arg) && !(arg instanceof URL),
+  )
+
 /**
  * Whether a call's arguments (command, argv, a script's text, its options, the variables it adds) name this checkout. No
  * `cwd` means the worker's, the checkout: a `Worker` has none, so every one counts, whatever its `argv` or `workerData`.
  */
 const overCheckout = (args: ReadonlyArray<unknown>) => {
-  const options = args.find(
-    (arg): arg is { readonly cwd?: unknown; readonly env?: NodeJS.ProcessEnv } => Predicate.isObject(arg) && !Array.isArray(arg) && !(arg instanceof URL),
-  )
+  const options = optionsOf(args)
   const cwd = options?.cwd instanceof URL ? options.cwd.pathname : options?.cwd
   if (!Predicate.isString(cwd)) return true
   const folder = normalize(cwd.startsWith('/') ? cwd : `${root}/${cwd}`)
@@ -283,12 +288,25 @@ const hostProbes = new Set(['df', 'hostname', 'ps', 'uname'])
 /** What keeps the host awake while a turn runs: started outside the checkout, it waits and looks for no path it was told. */
 const sleepInhibitors = new Set(['caffeinate', 'systemd-inhibit'])
 
-const starts = (args: ReadonlyArray<unknown>) => {
+/** Where a host keeps its own programs; `''` is a bare name, looked up in the PATH this worker started with. */
+const systemFolders = new Set(['', '/bin/', '/sbin/', '/usr/bin/', '/usr/sbin/'])
+
+/** Whether a call starts one of the host's own programs and nothing else: no command line, no file or PATH of a test's. */
+const startsHostProgram = (args: ReadonlyArray<unknown>, names: ReadonlySet<string>) => {
   const [command] = args
-  const program = Predicate.isString(command) ? command.slice(command.lastIndexOf('/') + 1) : ''
-  if (hostProbes.has(program)) return
+  if (!Predicate.isString(command)) return false
+  const name = command.lastIndexOf('/') + 1
+  if (!names.has(command.slice(name)) || !systemFolders.has(command.slice(0, name))) return false
+  const options = optionsOf(args)
+  const searched = (options?.env ?? process.env).PATH
+
+  return (options?.shell ?? false) === false && (searched === undefined || searched === startedWith.PATH)
+}
+
+const starts = (args: ReadonlyArray<unknown>) => {
+  if (startsHostProgram(args, hostProbes)) return
   if (overCheckout(args)) mark('spawned')
-  else if (!sleepInhibitors.has(program)) mark('started')
+  else if (!startsHostProgram(args, sleepInhibitors)) mark('started')
 }
 const promisified: unique symbol = Symbol.for('nodejs.util.promisify.custom')
 
