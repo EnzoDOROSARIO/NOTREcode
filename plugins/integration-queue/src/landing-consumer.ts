@@ -108,11 +108,13 @@ interface ConsumerSettings {
    */
   readonly kind?: 'landq run' | 'notre serve' | undefined
   /**
-   * The consumer's own checkout, read every `every` seconds while work waits: once it is behind main@origin no new batch
-   * starts, and when both lanes are idle the checkout moves and the run ends. None in tests and when turned off.
+   * The consumer's own checkout, read every `every` seconds while work waits. Behind main@origin it moves when both lanes
+   * are idle, and the run ends. A move that drains lets no new batch start until then; any other does so only once it
+   * waited `limit` seconds. None in tests and when turned off.
    */
   readonly selfUpdate: Option.Option<{
     readonly every: number
+    readonly limit: number
     readonly behind: Effect.Effect<Option.Option<CheckoutMove>>
     /** Why the checkout stayed where it was; none once it moved. */
     readonly moveTo: (move: CheckoutMove) => Effect.Effect<Option.Option<string>>
@@ -141,6 +143,13 @@ interface RunningLane {
 
 /** The consumer's text rules. */
 class ConsumerRules {
+  static updating = 'the queue updates itself: '
+
+  /** The waiting note while no new batch starts: the lanes whose gates the update waits for. */
+  static updateNote(lanes: ReadonlyArray<number>) {
+    return `${ConsumerRules.updating}waits for ${lanes.length === 1 ? 'lane' : 'lanes'} ${lanes.join(', ')}`
+  }
+
   /** A batch text: its mode, the heavy reason the shell appends to the running event, and its lines. */
   static batch(text: string) {
     const [head = '', ...rest] = Array.filter(text.split('\n'), line => line !== '')
@@ -380,6 +389,22 @@ export const makeLandingConsumer = Effect.fnUntraced(function* (input: ConsumerS
     }
   })
 
+  /** What every queued line waits for while the queue updates itself; none once that is over, on the lines that still say so. */
+  const noteUpdate = Effect.fnUntraced(function* (note: Option.Option<string>) {
+    const latest = yield* ledger.latest.pipe(Effect.orElseSucceed(() => []))
+    const queued = ConsumerRules.batch(`selected\n${(yield* ports.queued).join('\n')}`).lines
+    const wrong = Array.filter(queued, line => {
+      const detail = latest.find(row => row.seq === line.seq)?.detail ?? ''
+
+      return Option.match(note, { onNone: () => detail.startsWith(ConsumerRules.updating), onSome: said => detail !== said })
+    })
+    yield* events(
+      wrong,
+      'queued',
+      Option.getOrElse(note, () => 'waits its turn'),
+    )
+  })
+
   /** One lane's batch in the background; `done` flips when its verdicts and post-record steps are in. */
   const start = Effect.fnUntraced(function* (lane: number, lander: string, mode: GateMode, lines: ReadonlyArray<BatchLine>, driftOk: boolean) {
     const done = yield* Ref.make(false)
@@ -411,6 +436,10 @@ export const makeLandingConsumer = Effect.fnUntraced(function* (input: ConsumerS
     let lastLander = Option.none<string>()
     let lastSelfRead = 0
     let draining = Option.none<CheckoutMove>()
+    // A move no lane waits for, and since when the checkout is behind.
+    let offered = Option.none<{ readonly move: CheckoutMove; readonly since: number }>()
+    // The update that ended the consumer before this one is over.
+    yield* noteUpdate(Option.none())
     // A main sha the checkout could not move to is not drained for again; the next main sha is.
     let skipped = ''
     /** What starts the next turn before its poll: a row in the ledger, or a lane that finished. */
@@ -440,16 +469,25 @@ export const makeLandingConsumer = Effect.fnUntraced(function* (input: ConsumerS
         const self = input.selfUpdate.value
         if (Option.isNone(draining) && (yield* seconds) - lastSelfRead >= self.every && (yield* pending) > 0) {
           lastSelfRead = yield* seconds
-          draining = Option.filter(yield* self.behind, move => move.to !== skipped)
-          if (Option.isSome(draining)) {
+          const read = Option.filter(yield* self.behind, move => move.to !== skipped)
+          const since = Option.match(offered, { onNone: () => lastSelfRead, onSome: open => open.since })
+          // A read that failed answers none: the move found before stays open.
+          if (Option.isSome(read)) offered = Option.some({ move: read.value, since })
+          if (Option.isSome(offered) && (offered.value.move.drain || lastSelfRead - since >= self.limit)) {
+            draining = Option.some(offered.value.move)
+            const { from, to, changed } = offered.value.move
             yield* ports.log(
-              `=== ${LedgerFormat.time(yield* Clock.currentTimeMillis)} self-update: the consumer's checkout ${draining.value.from.slice(0, 12)} is behind main@origin ${draining.value.to.slice(0, 12)}; no new batch until both lanes are idle`,
+              `=== ${LedgerFormat.time(yield* Clock.currentTimeMillis)} self-update: the consumer's checkout ${from.slice(0, 12)} is behind main@origin ${to.slice(0, 12)} (${changed}); no new batch until both lanes are idle`,
             )
           }
         }
-        if (Option.isSome(draining) && Array.every(extraLanes, n => lanes[n] === undefined)) {
-          const move = draining.value
+        const busy = Array.filter(extraLanes, n => lanes[n] !== undefined)
+        if (Option.isSome(draining) && busy.length > 0) yield* noteUpdate(Option.some(ConsumerRules.updateNote(busy)))
+        const open = Option.orElse(draining, () => Option.map(offered, found => found.move))
+        if (Option.isSome(open) && busy.length === 0) {
+          const move = open.value
           draining = Option.none()
+          offered = Option.none()
           const failed = yield* self.moveTo(move)
           if (Option.isNone(failed)) {
             const detail = `consumer re-exec: its checkout moved ${move.from.slice(0, 12)} -> ${move.to.slice(0, 12)} (main@origin); a fresh consumer takes the lease`
@@ -461,6 +499,7 @@ export const makeLandingConsumer = Effect.fnUntraced(function* (input: ConsumerS
             return
           }
           skipped = move.to
+          yield* noteUpdate(Option.none())
           yield* ports.log(`WARNING self-update to ${move.to.slice(0, 12)} skipped: ${failed.value}`)
         }
       }

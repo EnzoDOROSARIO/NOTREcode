@@ -11,7 +11,19 @@ import { capture } from './landing-host-steps.ts'
 export interface CheckoutMove {
   readonly from: string
   readonly to: string
+  /** The queue's own code or the lockfile changed, or nobody can tell: no new batch starts until the checkout moved. */
+  readonly drain: boolean
+  /** The first changed file the move is for, or why it is unknown. */
+  readonly changed: string
 }
+
+/**
+ * The files whose change holds new batches back. Of the rest the consumer runs (what the queue merely imports from other
+ * packages), an older copy lands lines as well as it did a minute before: the lanes go on, and the checkout moves when
+ * both happen to be idle.
+ */
+const drains = (path: string) =>
+  path === 'pnpm-lock.yaml' || ['plugins/integration-queue/', 'tooling/land-queue/', 'tooling/land-line/'].some(own => path.startsWith(own))
 
 const lastLine = (text: string) => text.trim().split('\n').at(-1) ?? ''
 
@@ -50,18 +62,21 @@ export const makeConsumerCheckout = Effect.fn('consumer checkout')(function* (in
 
   /**
    * Whether main changed a file the consumer runs. Main moves with every land: draining for any of them idled one lane for
-   * the whole of the other's gate after each land (2026-12-21, lane 1 after 2878). Any doubt counts as a change.
+   * the whole of the other's gate after each land (2026-12-21, lane 1 after 2878). Any doubt counts as a change to drain for.
    */
-  const runsChanged = Effect.fnUntraced(function* (move: CheckoutMove) {
+  const runsChanged = Effect.fnUntraced(function* (from: string, to: string) {
     // A fetch writes refs through a lock file: killed mid-write it leaves `packed-refs.lock` behind, which blocks every
     // write in this repository (`ToCompletion` keeps it running when the caller that asked for it goes away).
     const fetched = yield* ToCompletion.run(git(['fetch', '-q', 'origin', 'main']))
-    const changed = fetched.ok ? yield* git(['diff', '--name-only', move.from, move.to]) : fetched
-    const listed = yield* runsAt(move.from)
-    if (!changed.ok || Option.isNone(listed)) return true
+    const changed = fetched.ok ? yield* git(['diff', '--name-only', from, to]) : fetched
+    const listed = yield* runsAt(from)
+    if (!changed.ok || Option.isNone(listed)) return Option.some<CheckoutMove>({ from, to, drain: true, changed: 'the changed files could not be read' })
     const touches = (path: string) => listed.value.some(run => (run.endsWith('/') ? path.startsWith(run) : path === run))
 
-    return changed.output.split('\n').some(touches)
+    const files = changed.output.split('\n').filter(touches)
+    const own = files.find(drains)
+
+    return Option.map(Option.fromNullishOr(own ?? files[0]), (file): CheckoutMove => ({ from, to, drain: own !== undefined, changed: file }))
   })
 
   /** Where the checkout would move: main@origin, when it differs from the commit this process runs in a file it runs. */
@@ -70,16 +85,15 @@ export const makeConsumerCheckout = Effect.fn('consumer checkout')(function* (in
     const remote = yield* git(['ls-remote', '--exit-code', 'origin', 'refs/heads/main'])
     const to = remote.ok ? (lastLine(remote.output).split('\t')[0] ?? '') : ''
     if (running === '' || to === '' || running === to) return Option.none<CheckoutMove>()
-    if (!(yield* runsChanged({ from: running, to }))) return Option.none<CheckoutMove>()
 
-    return Option.some({ from: running, to })
+    return yield* runsChanged(running, to)
   })
 
   /**
    * Moves the checkout to `move.to` and reinstalls when the lockfile changed. Only a fast-forward of a clean checkout:
    * anything else is left as it is, with the reason. A failed install moves it back, so old code never runs on new deps.
    */
-  const moveTo = Effect.fnUntraced(function* (move: CheckoutMove) {
+  const moveTo = Effect.fnUntraced(function* (move: Pick<CheckoutMove, 'from' | 'to'>) {
     const viaJj = yield* isJj
     const fetched = yield* ToCompletion.run(viaJj ? jj(['git', 'fetch', '--remote', 'origin', '--branch', 'main']) : git(['fetch', '-q', 'origin', 'main']))
     if (!fetched.ok) return Option.some(`fetch failed: ${lastLine(fetched.output)}`)

@@ -37,6 +37,9 @@ const FleetBudgets = Schema.Struct({
   mainCheckEvery: budgetPart('Seconds between two main-check starts from the consumer (LANDQ_MAIN_CHECK_EVERY, default 300).'),
   readTimeout: budgetPart('Seconds a composition-side read may hold a consumer turn (LANDQ_READ_TIMEOUT, default 60).'),
   selfUpdateEvery: budgetPart('Seconds between two reads of the consumer checkout against main@origin (LANDQ_SELF_UPDATE_EVERY, default 60).'),
+  selfUpdateLimit: budgetPart(
+    'Seconds the consumer may wait for both lanes to be idle before it holds new batches back to update its code (LANDQ_SELF_UPDATE_LIMIT, default 7200).',
+  ),
   heavyChanged: budgetPart('Changed files that make a line heavy (LANDQ_HEAVY_CHANGED, default 150).'),
   heavySelected: budgetPart('Selected files that make a line heavy (LANDQ_HEAVY_SELECTED, default 1000).'),
 })
@@ -196,6 +199,8 @@ export interface QueueConfig {
     readonly readTimeout: number
     /** Seconds between two reads of the consumer's checkout against main@origin (`LANDQ_SELF_UPDATE_EVERY`, 60). */
     readonly selfUpdateEvery: number
+    /** Seconds an update no lane waits for may stay open before it holds new batches back (`LANDQ_SELF_UPDATE_LIMIT`, 7200). */
+    readonly selfUpdateLimit: number
     readonly fullPattern: string
   }
   readonly guard: {
@@ -298,6 +303,7 @@ export const configEnvironmentNames = [
   'LANDQ_RETAKE_MAIN',
   'LANDQ_SELF_UPDATE',
   'LANDQ_SELF_UPDATE_EVERY',
+  'LANDQ_SELF_UPDATE_LIMIT',
   'LANDQ_SPARE',
   'LANDQ_SPARE_ALERT',
   'LANDQ_STATE',
@@ -593,6 +599,7 @@ export class QueueConfigRules {
         mainCheckEvery: budget('mainCheckEvery', 'LANDQ_MAIN_CHECK_EVERY', 300),
         readTimeout: budget('readTimeout', 'LANDQ_READ_TIMEOUT', 60),
         selfUpdateEvery: budget('selfUpdateEvery', 'LANDQ_SELF_UPDATE_EVERY', 60),
+        selfUpdateLimit: budget('selfUpdateLimit', 'LANDQ_SELF_UPDATE_LIMIT', 7200),
         fullPattern: Option.getOrElse(value('LANDQ_FULL_RE'), () => '^$'),
       },
       guard: {

@@ -68,6 +68,7 @@ const fixture = Effect.gen(function* () {
   type SelfUpdate = {
     readonly behind: Effect.Effect<Option.Option<CheckoutMove>>
     readonly moveTo: (move: CheckoutMove) => Effect.Effect<Option.Option<string>>
+    readonly limit?: number
   }
   const consumer = (
     overrides: Partial<ConsumerPorts>,
@@ -92,7 +93,7 @@ const fixture = Effect.gen(function* () {
       stopWhenEmpty,
       pid,
       hostname: 'here',
-      selfUpdate: Option.map(selfUpdate, self => ({ every: 0, ...self })),
+      selfUpdate: Option.map(selfUpdate, self => ({ every: 0, limit: 7200, ...self })),
       drain,
     })
   const details = (branch: string) => Effect.map(ledger.rows, rows => Array.filter(rows, row => row.branch === branch).map(row => `${row.state} ${row.detail}`))
@@ -106,6 +107,8 @@ const fixture = Effect.gen(function* () {
 
   return { fs, path, directory, ledger, calls, note, consumer, details, notes }
 })
+
+const behindMain: CheckoutMove = { from: 'a'.repeat(40), to: 'b'.repeat(40), drain: true, changed: 'tooling/land-queue/land-git.sh' }
 
 describe('the landing consumer', () => {
   it.live('lands the queue on the first lane and gives the lease back', () =>
@@ -726,7 +729,7 @@ describe('the landing consumer', () => {
             if ((yield* latest('c')) !== 'queued') return Option.none()
             yield* Deferred.succeed(release, undefined)
 
-            return Option.some({ from: 'a'.repeat(40), to: 'b'.repeat(40) })
+            return Option.some(behindMain)
           }).pipe(Effect.orDie),
           moveTo: move =>
             Effect.gen(function* () {
@@ -743,8 +746,8 @@ describe('the landing consumer', () => {
         ['lane 1 cachy a', 'lane 2 m1 b'],
       )
       assert.deepStrictEqual(yield* Ref.get(moved), ['bbbb after b pushed'])
-      assert.deepStrictEqual(yield* consumer.handover, Option.some({ from: 'a'.repeat(40), to: 'b'.repeat(40) }))
-      assert.deepStrictEqual(yield* t.details('c'), ['queued by=me'])
+      assert.deepStrictEqual(yield* consumer.handover, Option.some(behindMain))
+      assert.deepStrictEqual(yield* t.details('c'), ['queued by=me', 'queued the queue updates itself: waits for lane 2'])
       assert.deepStrictEqual(yield* t.notes('c'), [
         'consumer re-exec: its checkout moved aaaaaaaaaaaa -> bbbbbbbbbbbb (main@origin); a fresh consumer takes the lease',
       ])
@@ -762,7 +765,7 @@ describe('the landing consumer', () => {
         2,
         true,
         Option.some({
-          behind: Effect.succeed(Option.some({ from: 'a'.repeat(40), to: 'b'.repeat(40) })),
+          behind: Effect.succeed(Option.some(behindMain)),
           moveTo: () =>
             Effect.as(
               Ref.update(tries, n => n + 1),
@@ -778,6 +781,101 @@ describe('the landing consumer', () => {
     }).pipe(Effect.scoped, Effect.provide(platform)),
   )
 
+  describe('while main changed only files the queue imports from other packages', () => {
+    /** `a` in lane 1 and `b` in lane 2, whose gate ends once `c` and `d` landed, or at the drain; the checkout is behind from `c` on. */
+    const lanesGoOn = (limit: number) =>
+      Effect.gen(function* () {
+        const t = yield* fixture
+        yield* t.ledger.enqueue('a', 'me')
+        const started = yield* Deferred.make<void>()
+        const release = yield* Deferred.make<void>()
+        const state = (branch: string) => Effect.map(t.ledger.latest, rows => rows.find(row => row.branch === branch)?.state ?? 'none')
+        const consumer = yield* t.consumer(
+          {
+            next: (_lander, exclude) =>
+              Effect.gen(function* () {
+                const rows = Array.filter(yield* t.ledger.latest, row => row.state === 'queued')
+                const left = Option.isNone(exclude) ? rows.slice(0, 1) : Array.filter(rows, row => row.branch === 'b')
+
+                return Array.isReadonlyArrayEmpty(left) ? '' : `selected\n${left.map(row => `${String(row.seq)}:${row.branch}`).join('\n')}\n`
+              }).pipe(Effect.orDie),
+            chooseFirst: () => Effect.succeed(Option.some({ lander: 'cachy', driftOk: true })),
+            chooseSecond: () => Effect.succeed(Option.some('m1')),
+            lane: (lane, _lander, _mode, lines) =>
+              Effect.gen(function* () {
+                yield* t.note(`lane ${String(lane)} ${lines.map(line => line.branch).join(',')}`)
+                if (lines[0]?.branch === 'a') {
+                  yield* t.ledger.enqueue('b', 'me')
+                  yield* Deferred.await(started)
+                  yield* t.ledger.enqueue('c', 'me')
+                  yield* t.ledger.enqueue('d', 'me')
+                }
+                if (lines[0]?.branch === 'b') {
+                  yield* Deferred.succeed(started, undefined)
+                  yield* Deferred.await(release)
+                }
+                yield* Effect.forEach(lines, line => t.ledger.append(line.seq, line.branch, 'pushed', 'abc'), { discard: true })
+                if (lines[0]?.branch === 'd') yield* Deferred.succeed(release, undefined)
+              }).pipe(Effect.orDie),
+            log: text => Effect.andThen(t.note(`log ${text}`), text.includes('no new batch until') ? Deferred.succeed(release, undefined) : Effect.void),
+          },
+          2,
+          true,
+          Option.some({
+            limit,
+            behind: Effect.gen(function* () {
+              return (yield* state('c')) === 'none' ? Option.none() : Option.some({ ...behindMain, drain: false, changed: 'packages/kernel/src/hints.ts' })
+            }).pipe(Effect.orDie),
+            moveTo: () =>
+              Effect.gen(function* () {
+                yield* t.note(`moved with b ${yield* state('b')}`)
+
+                return Option.none()
+              }).pipe(Effect.orDie),
+          }),
+        )
+        yield* consumer.run()
+        const calls = yield* Ref.get(t.calls)
+
+        return {
+          t,
+          consumer,
+          turns: Array.filter(calls, call => /^(?:lane|moved) /u.test(call)),
+          logs: Array.filter(calls, call => call.includes('no new batch until')),
+        }
+      })
+
+    it.live('keeps giving out batches and moves once, when both lanes are idle', () =>
+      Effect.gen(function* () {
+        const { t, consumer, turns, logs } = yield* lanesGoOn(7200)
+        assert.deepStrictEqual(turns, ['lane 1 a', 'lane 2 b', 'lane 1 c', 'lane 1 d', 'moved with b pushed'])
+        assert.deepStrictEqual(logs, [])
+        assert.isTrue(Option.isSome(yield* consumer.handover))
+        assert.isFalse((yield* t.details('d')).some(detail => detail.includes('updates itself')))
+      }).pipe(Effect.scoped, Effect.provide(platform)),
+    )
+
+    it.live('holds new batches back once the update waited its limit', () =>
+      Effect.gen(function* () {
+        const { turns, logs } = yield* lanesGoOn(0)
+        assert.deepStrictEqual(turns, ['lane 1 a', 'lane 2 b', 'moved with b pushed'])
+        assert.strictEqual(logs.length, 1)
+        assert.include(logs[0], 'packages/kernel/src/hints.ts')
+      }).pipe(Effect.scoped, Effect.provide(platform)),
+    )
+  })
+
+  it.live('takes the word about an update back from a waiting line once the update is over', () =>
+    Effect.gen(function* () {
+      const t = yield* fixture
+      yield* t.ledger.enqueue('a', 'me')
+      yield* t.ledger.append(1, 'a', 'queued', 'the queue updates itself: waits for lane 2')
+      const consumer = yield* t.consumer({})
+      yield* consumer.run()
+      assert.deepStrictEqual((yield* t.details('a')).slice(1, 3), ['queued the queue updates itself: waits for lane 2', 'queued waits its turn'])
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+
   describe('after a handover', () => {
     const handedOver = (ownerAlive: ConsumerPorts['ownerAlive']) =>
       Effect.gen(function* () {
@@ -788,7 +886,7 @@ describe('the landing consumer', () => {
           2,
           true,
           Option.some({
-            behind: Effect.succeed(Option.some({ from: 'a'.repeat(40), to: 'b'.repeat(40) })),
+            behind: Effect.succeed(Option.some(behindMain)),
             moveTo: () => Effect.succeed(Option.none()),
           }),
         )
@@ -883,7 +981,7 @@ describe('the landing consumer', () => {
         // The checkout is behind once: after the move it sits on main@origin, as the real one does.
         const behind = Effect.map(
           Ref.getAndUpdate(reads, n => n + 1),
-          n => (n === 0 ? Option.some({ from: 'a'.repeat(40), to: 'b'.repeat(40) }) : Option.none()),
+          n => (n === 0 ? Option.some(behindMain) : Option.none()),
         )
         const make = t.consumer({ ownerAlive }, 2, true, Option.some({ behind, moveTo: () => Effect.succeed(Option.none()) }))
         const run = (launch: Effect.Effect<void>) => runConsumer({ make, launch, watchSeconds: 1, say: text => Ref.update(said, list => [...list, text]) })

@@ -162,7 +162,12 @@ const selfUpdateOf = Effect.fnUntraced(function* (config: QueueConfig) {
   const checkout = yield* makeConsumerCheckout({ checkout: running })
   const provide = Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, yield* ChildProcessSpawner.ChildProcessSpawner)
 
-  return Option.some({ every: config.limits.selfUpdateEvery, behind: provide(checkout.behind), moveTo: (move: CheckoutMove) => provide(checkout.moveTo(move)) })
+  return Option.some({
+    every: config.limits.selfUpdateEvery,
+    limit: config.limits.selfUpdateLimit,
+    behind: provide(checkout.behind),
+    moveTo: (move: CheckoutMove) => provide(checkout.moveTo(move)),
+  })
 })
 
 const decodeThreadLinksJson = Schema.decodeUnknownOption(Schema.fromJsonString(WorkStamp.ThreadLinks))

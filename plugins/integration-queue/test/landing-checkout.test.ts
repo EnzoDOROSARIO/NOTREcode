@@ -80,7 +80,7 @@ describe('the consumer checkout', () => {
 
         const second = yield* t.push('v2\n')
         const move = yield* self.behind
-        assert.deepStrictEqual(move, Option.some({ from: t.first, to: second }))
+        assert.deepStrictEqual(move, Option.some({ from: t.first, to: second, drain: true, changed: 'the changed files could not be read' }))
         assert.deepStrictEqual(yield* self.moveTo(Option.getOrThrow(move)), Option.none())
         assert.strictEqual(yield* t.fs.readFileString(t.path.join(checkout, 'code.ts')), 'v2\n')
         assert.strictEqual(yield* t.run('jj', ['log', '--no-graph', '-r', '@', '-T', 'change_id'], checkout), change)
@@ -141,7 +141,7 @@ describe('the consumer checkout', () => {
         yield* t.run('git', ['-C', checkout, 'checkout', '-q', '--detach', second])
 
         const move = yield* self.behind
-        assert.deepStrictEqual(move, Option.some({ from: t.first, to: second }))
+        assert.deepStrictEqual(move, Option.some({ from: t.first, to: second, drain: true, changed: 'the changed files could not be read' }))
         assert.deepStrictEqual(yield* self.moveTo(Option.getOrThrow(move)), Option.none())
         assert.strictEqual(yield* t.run('git', ['-C', checkout, 'rev-parse', 'HEAD']), second)
         assert.deepStrictEqual(yield* self.behind, Option.none())
@@ -163,10 +163,29 @@ describe('the consumer checkout', () => {
         assert.deepStrictEqual(yield* self.behind, Option.none())
 
         const runs = yield* t.push('v2\n')
-        assert.deepStrictEqual(yield* self.behind, Option.some({ from, to: runs }))
+        assert.deepStrictEqual(yield* self.behind, Option.some({ from, to: runs, drain: false, changed: 'code.ts' }))
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     60_000,
   )
+
+  for (const own of ['plugins/integration-queue/src/lane.ts', 'tooling/land-queue/land-git.sh', 'tooling/land-line/run.ts', 'pnpm-lock.yaml'])
+    it.live(
+      `holds new batches back when main changed ${own}, also beside a file the queue only imports`,
+      () =>
+        Effect.gen(function* () {
+          const t = yield* scratch
+          yield* t.push(`console.log('code.ts\\n${own}')\n`, 'tooling/land-queue/consumer-runs.ts')
+          const checkout = t.path.join(t.directory, 'plain')
+          yield* t.run('git', ['clone', '-q', t.path.join(t.directory, 'origin.git'), checkout])
+          const from = yield* t.run('git', ['-C', checkout, 'rev-parse', 'HEAD'])
+          const self = yield* makeConsumerCheckout({ checkout })
+
+          yield* t.push('v2\n')
+          const to = yield* t.push('changed\n', own)
+          assert.deepStrictEqual(yield* self.behind, Option.some({ from, to, drain: true, changed: own }))
+        }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+      60_000,
+    )
 })
 
 describe('the consumer launch', () => {
