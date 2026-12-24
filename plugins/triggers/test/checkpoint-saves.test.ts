@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { Deferred, Effect, Layer, Option, Queue, Ref, Schedule, Schema, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { type SourceEvent, triggersCreate, triggersHistory, triggerSource } from '../src/index.ts'
