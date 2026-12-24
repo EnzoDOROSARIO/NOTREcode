@@ -306,4 +306,8 @@ every line is applied again as before, each message still posted once.
 - [x] A server that stalls and wakes up after another one took its turn leaves nothing in that turn: no doubled line, no wrong end, no question shown as withdrawn while it is open ^s8kf3wqn
 - [x] A server that lost a turn before the next one reached its CLI answers nothing the CLI asks: before, the CLI got an empty answer and went on while the person still read the question ^w5tc8nmq
   - The store refuses run writes made under an older claim and keeps one message and one usage row per line of the session; the CLI's keeper listens to the newest server only. Two holes were left (mail d725caea): the question's row in the thread, and the question itself, which the server that lost the turn withdrew while the next one waited on it.
+- [x] A turn never waits while the server looks for project pictures ^h3vk8wqz
+  - At the 21:54 restart each of five turns searched every project folder for a logo before it started: 7 s, five times over.
+  - A turn, a `@p:` mention, the versions panel and the workstream board now ask for the projects without pictures. The project list still shows them; callers that ask together share one search.
+- [ ] The project list shows at once, its pictures when they are found; a new project, or one whose folder changed, is searched again in the background ^r2vn6xkt
 - [ ] A turn that starts right after a stopping server handed over its last turn is not cut: today that server stops without handing it over, and the turn goes on by itself once, on the next server ^g4vr9dkt

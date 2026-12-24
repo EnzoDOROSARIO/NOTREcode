@@ -350,7 +350,7 @@ export const vcsHistoryContributions = ({ jj, git, fs, path, jjBackend, snapshot
   /** The project folder used last (`projects.list`, newest use first), or undefined when none is known. */
   const newestProject = Effect.gen(function* () {
     const kernel = yield* Kernel
-    const listed = yield* kernel.invoke(projectsList, {}).pipe(Effect.exit)
+    const listed = yield* kernel.invoke(projectsList, { images: false }).pipe(Effect.exit)
 
     return Exit.isSuccess(listed) ? listed.value.projects[0]?.path : undefined
   })

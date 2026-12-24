@@ -109,8 +109,8 @@ export interface ProjectsContext {
   readonly serverProject: string | undefined
   /** Look for a logo or favicon in a project folder with no set picture (`detectProjectImages`, on unless turned off). */
   readonly detectImages: boolean
-  /** What detection found per project folder (`null`: nothing), read once per server start. */
-  readonly detected: Map<string, string | null>
+  /** The search for each project folder's own picture (`null`: nothing): it runs once per server start, for every caller. */
+  readonly detected: Map<string, Effect.Effect<string | null>>
 }
 
 /**
@@ -381,6 +381,16 @@ const detectImage = Effect.fn('projects detect image')(function* (files: Files, 
   return null
 })
 
+/** The folder's own picture. Callers that ask while the search runs wait for that one search, and later ones get its answer. */
+const detectedImage = Effect.fn('projects detected image')(function* (context: ProjectsContext, files: Files, folder: string) {
+  const known = context.detected.get(folder)
+  if (known !== undefined) return yield* known
+  const search = yield* Effect.cached(detectImage(files, folder))
+  context.detected.set(folder, search)
+
+  return yield* search
+})
+
 /** `projects.list` with each project without a set picture given the one its folder holds, when detection is on. */
 const listWithImages = Effect.fn('projects list')(function* (context: ProjectsContext) {
   const projects = yield* listProjects(context.sql)
@@ -392,15 +402,17 @@ const listWithImages = Effect.fn('projects list')(function* (context: ProjectsCo
     project =>
       Effect.gen(function* () {
         if (project.image !== null) return project
-        const cached = context.detected.get(project.path)
-        const image = cached === undefined ? yield* detectImage(files.value, project.path) : cached
-        context.detected.set(project.path, image)
+        const image = yield* detectedImage(context, files.value, project.path)
 
         return image === null ? project : { ...project, image, imageSource: 'detected' as const }
       }),
     { concurrency: 4 },
   )
 })
+
+/** `projects.list` for a caller that shows no picture: it reads the database alone, and no project folder. */
+const listWithoutImages = (context: ProjectsContext) =>
+  Effect.map(listProjects(context.sql), projects => projects.map(project => ({ ...project, image: null, imageSource: null })))
 
 /** Sets or clears a known project's picture, after `ProjectImage` checked it (an in-process call skips the input's decode). */
 const setImage = Effect.fn('projects set image')(function* (context: ProjectsContext, typed: string, image: string | null) {
@@ -449,7 +461,11 @@ export const checkRemoteProject = Effect.fn('projects check remote')(function* (
 
 /** `projects.*` over the threads database: the list lives next to the threads it is derived from. */
 export const projectContributions = (context: ProjectsContext) => [
-  contribute(projectsList).impl({ name: 'sqlite', strength: 'default', run: () => Effect.map(listWithImages(context), projects => ({ projects })) }),
+  contribute(projectsList).impl({
+    name: 'sqlite',
+    strength: 'default',
+    run: input => Effect.map(input.images === false ? listWithoutImages(context) : listWithImages(context), projects => ({ projects })),
+  }),
   contribute(projectsAdd).impl({ name: 'sqlite', strength: 'default', run: input => add(context, input.path) }),
   contribute(projectsRemove).impl({ name: 'sqlite', strength: 'default', run: input => remove(context, input.path) }),
   contribute(projectsMove).impl({ name: 'sqlite', strength: 'default', run: input => move(context, input.path, input.before) }),

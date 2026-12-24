@@ -115,7 +115,7 @@ const projectBlock = Effect.fn('project block')(function* (target: string) {
   const kernel = yield* Kernel
   const token = Mentions.token({ kind: 'project', target })
   if (!(yield* registered(projectsList.id))) return `${token} — this installation lists no projects; the folder is the reference.`
-  const projects = yield* kernel.invoke(projectsList, {})
+  const projects = yield* kernel.invoke(projectsList, { images: false })
 
   const project = projects.projects.find(candidate => candidate.path === target)
   if (project === undefined) return `${token} — no project with this folder; list them with projects.list.`

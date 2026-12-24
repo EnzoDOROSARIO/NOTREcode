@@ -130,7 +130,12 @@ export const projectsList = defineOperation({
   exposure: ['default'],
   description:
     'The folders threads run in: the ones a person added and every absolute folder an existing thread names, newest use first, with their open thread counts. Read-only.',
-  input: Schema.Struct({}),
+  input: Schema.Struct({
+    images: Schema.optionalKey(Schema.Boolean).annotate({
+      description:
+        'Whether each project comes with its picture (default true). `false` answers `image: null` for every project and looks into no project folder, for a caller that only needs the folders.',
+    }),
+  }),
   output: Schema.Struct({ projects: Schema.Array(KnownProject) }),
   error: ThreadsStorageFailure,
 })

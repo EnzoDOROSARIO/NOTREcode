@@ -595,7 +595,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
      */
     const projectDirectories =
       isolation === undefined
-        ? yield* kernel.invoke(projectsList, {}).pipe(
+        ? yield* kernel.invoke(projectsList, { images: false }).pipe(
             withInvocation(as),
             Effect.map(listed => listed.projects.filter(project => project.path !== root.root).map(project => project.path)),
             Effect.orElseSucceed(() => []),

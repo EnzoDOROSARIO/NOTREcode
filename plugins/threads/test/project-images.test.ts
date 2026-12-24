@@ -1,7 +1,7 @@
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, FileSystem, Path, Result, Schema } from 'effect'
+import { Effect, FileSystem, Layer, Path, Result, Schema } from 'effect'
 import { Base64 } from 'effect/encoding'
 import { maxProjectImageBytes, ProjectImage, projectsAdd, projectsList, projectsSetImage } from '../src/projects-contracts.ts'
 import { makeThreadsPlugin, threadsPlugin } from '../src/index.ts'
@@ -133,5 +133,44 @@ describe('a detected project image', () => {
       yield* fs.writeFile(path.join(folder, 'logo.png'), pngBytes(24))
       assert.deepStrictEqual(yield* listed(kernel, folder), { image: null, imageSource: null })
     }).pipe(Effect.provide(database), Effect.provide(NodeServices.layer)),
+  )
+
+  /** 2026-12-24: every turn asked for the list of projects at a server start, and each waited 7 s for its own search. */
+  it.live('looks into a folder once for callers that ask together, and not at all for one that wants no picture', () =>
+    Effect.gen(function* () {
+      const real = yield* FileSystem.FileSystem
+      const looks: Array<string> = []
+      const watched = Layer.succeed(FileSystem.FileSystem, {
+        ...real,
+        stat: file =>
+          Effect.andThen(
+            Effect.sync(() => looks.push(file)),
+            real.stat(file),
+          ),
+      })
+      yield* Effect.gen(function* () {
+        const kernel = yield* makeKernelWithBus([threadsPlugin])
+        const { folder, fs, path } = yield* scratchProject(kernel)
+        const logo = path.join(folder, 'logo.png')
+        yield* fs.writeFile(logo, pngBytes(24))
+        const looksAtLogo = () => looks.filter(file => file === logo).length
+
+        const plain = yield* kernel.invoke(projectsList, { images: false })
+        assert.deepStrictEqual(
+          plain.projects.map(project => [project.path, project.image, project.imageSource]),
+          [[folder, null, null]],
+        )
+        assert.strictEqual(looksAtLogo(), 0, 'a caller that wants no picture reads no project folder')
+
+        const found = { image: dataUrl('image/png', pngBytes(24)), imageSource: 'detected' as const }
+        assert.deepStrictEqual(yield* Effect.all([listed(kernel, folder), listed(kernel, folder), listed(kernel, folder)], { concurrency: 3 }), [
+          found,
+          found,
+          found,
+        ])
+        assert.deepStrictEqual(yield* listed(kernel, folder), found)
+        assert.strictEqual(looksAtLogo(), 1, 'one search serves every caller')
+      }).pipe(Effect.provide(database), Effect.provide(watched))
+    }).pipe(Effect.provide(NodeServices.layer)),
   )
 })

@@ -1218,7 +1218,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
               return project === null ? [yield* rootOf(undefined)] : [project]
             }
             if (input.roots !== undefined) return input.roots
-            const projects = Option.flatMap(yield* readOptional('projects.list', {}), decodeProjectList)
+            const projects = Option.flatMap(yield* readOptional('projects.list', { images: false }), decodeProjectList)
 
             if (Option.isSome(projects) && projects.value.projects.length > 0) return projects.value.projects.map(project => project.path)
             return [yield* rootOf(undefined)]

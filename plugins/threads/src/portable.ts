@@ -482,7 +482,7 @@ export const makePortableThreadsPlugin = (
         installation: options.installation ?? localParticipant,
         serverProject: options.serverProject,
         detectImages: options.detectProjectImages !== false,
-        detected: new Map<string, string | null>(),
+        detected: new Map<string, Effect.Effect<string | null>>(),
       }
       return [
         ...projectContributions(projects),
