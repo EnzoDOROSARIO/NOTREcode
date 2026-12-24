@@ -6,7 +6,8 @@ set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 LANDER=$HERE/../../../plugins/integration-queue/src/lander-main.ts
 QUEUE=$HERE/..
-T=$(mktemp -d) || exit 1
+# The real path: a fresh start is in the real folder, a shell says the one it was given (macOS: /private/var, /var).
+T=$(mktemp -d) && T=$(cd "$T" && pwd -P) || exit 1
 trap 'exec 9>&-; rm -rf "$T"' EXIT
 export REAL_NODE GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t T
 REAL_NODE=$(command -v node)
