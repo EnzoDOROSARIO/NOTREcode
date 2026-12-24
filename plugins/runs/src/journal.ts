@@ -242,6 +242,13 @@ export const migrations: ReadonlyArray<Migration> = [
     id: '021-run-account',
     run: statements('ALTER TABLE runs ADD COLUMN account TEXT'),
   },
+  {
+    // A thread's newest run of one kind (the sidebar's counts ask it for every thread): without the kind in the index, a
+    // thread that never ran that kind read all its runs.
+    // migration-guard-allow: on the 19,424 runs of a busy installation the build takes 99 ms warm and 3.6 s from a cold disk (2026-12-24), once
+    id: '022-runs-thread-kind',
+    run: statements('CREATE INDEX runs_thread_kind ON runs (thread_id, kind, updated_at)'),
+  },
 ]
 
 const RunRow = Schema.Struct({

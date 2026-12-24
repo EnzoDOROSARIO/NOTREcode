@@ -51,3 +51,20 @@ describe('reads of the runs table that name no thread', () => {
     }).pipe(Effect.scoped, Effect.provide(platform)),
   )
 })
+
+// 2026-12-24: a thread that never ran a turn of the asked kind read every run it kept: 3.3 s for the sidebar's counts on a cold cache.
+describe('reads of the runs table that name threads', () => {
+  it.live("each thread's newest run of one kind is found by thread and kind", () =>
+    Effect.gen(function* () {
+      const { db } = yield* scratch
+      const kernel = yield* bootKernel({ db })
+
+      const plan = yield* planOf({
+        db,
+        read: kernel.invoke(runsList, { threadIds: ['a', 'b'], kind: 'agent.turn', perThread: 1 }),
+        like: /json_each.*AS named/su,
+      })
+      assert.include(plan, 'SEARCH runs USING INDEX runs_thread_kind (thread_id=? AND kind=?)')
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+})
