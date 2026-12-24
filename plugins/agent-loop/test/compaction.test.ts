@@ -128,6 +128,8 @@ describe('context compaction', () => {
           home: dirs.home,
           workspace: dirs.workspace,
           agentLoop: { agents: [{ id: 'default', model, tools: ['fixture.big'] }], compaction: { ...compaction, keepRecentTurns: 2 } },
+          // The workstream paragraph takes about a quarter of this window, and only pruning is under test here.
+          without: ['workstream'],
           plugins: [fixtureTools(gates)],
           turns: [
             { toolCalls: [{ id: 'big-1', name: 'fixture_big', params: { size: 3_000 } }] },
@@ -175,6 +177,8 @@ describe('context compaction', () => {
             agents: [{ id: 'default', model, tools: ['fixture.big'] }],
             compaction: { ...compaction, keepRecentTurns: 2, pruneHeadChars: 100, pruneTailChars: 50 },
           },
+          // The workstream paragraph takes about a quarter of this window, and only pruning is under test here.
+          without: ['workstream'],
           plugins: [fixtureTools(gates)],
           turns: [
             { toolCalls: [{ id: 'big-1', name: 'fixture_big', params: { size: 3_000 } }] },
