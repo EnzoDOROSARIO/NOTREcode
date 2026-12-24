@@ -25,13 +25,14 @@ export const terminalPanel = {
   source: { _tag: 'Island', module: '@notrecode/terminal/ui/terminal' },
 } satisfies UiContribution
 
-/** The most a terminal takes in one `terminal.input`: a longer block is copied by hand. */
+/** The most `terminal.run` takes: a longer block is copied by hand. */
 const longestRun = 65_536
 
 /**
- * Run in terminal: a new terminal panel on the thread, which types the code into its shell once, Enter included, as
- * opencode's code block action and VS Code's "Run in Terminal" do. A new tab each time, so nothing lands in a shell
- * that is busy with something else.
+ * Run in terminal: runs the code once, Enter included, in the terminal already open on the thread, as VS Code's "Run
+ * Selected Text in Active Terminal" does. With none open, or while each one runs something, a new terminal takes it. The
+ * server picks among the open ones (`terminal.run`), since only it knows which shell is at its prompt; the page shows the
+ * one it answers.
  */
 export const runInTerminalCommand = {
   _tag: 'PageCommand',
@@ -39,15 +40,25 @@ export const runInTerminalCommand = {
   id: 'page.terminal.run',
   title: 'Run in terminal',
   description:
-    "Open a terminal in a thread's workspace and run `text` in its shell, as if typed and followed by Enter. Owner only; runs only when the user asked.",
+    "Run `text` in the terminal open on a thread, as if typed and followed by Enter; with none open, or while it runs something, in a new terminal in the thread's workspace. `folder` runs it in that folder of the workspace (empty: its root). Owner only; runs only when the user asked.",
   input: PageCommands.input(
     Schema.Struct({
       thread: Schema.NonEmptyString,
       text: Schema.NonEmptyString.check(Schema.isMaxLength(longestRun)),
+      folder: Schema.optionalKey(Schema.String),
     }),
   ),
   authority: 'human',
-  run: { _tag: 'OpenPanel', kind: 'terminal', params: { thread: '{input.thread}', run: '{input.text}' } },
+  run: {
+    _tag: 'OpenPanel',
+    kind: 'terminal',
+    params: { thread: '{input.thread}' },
+    from: {
+      operation: 'terminal.run',
+      input: { thread: '{input.thread}', text: '{input.text}', folder: '{input.folder}', open: '{open.key}' },
+      params: { key: 'key' },
+    },
+  },
 } satisfies UiContribution
 
 /** The Run in terminal button on a shell block of an answer: the block's code, in the thread the answer is in. */

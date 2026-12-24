@@ -73,6 +73,35 @@ export const terminalInput = defineOperation({
   error: TerminalError,
 })
 
+export const TerminalRunInput = Schema.Struct({
+  thread: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)).annotate({ description: 'The thread whose terminal runs it.' }),
+  text: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(65_536)).annotate({
+    description: 'The code, one command per line; Enter follows each line.',
+  }),
+  open: Schema.optionalKey(Schema.Array(Schema.String)).annotate({
+    description:
+      'The keys of the terminals it may go to, the preferred one first (a page passes the ones it shows); a terminal Run in terminal opened moments ago follows the given ones. Left out: a new terminal.',
+  }),
+  folder: Schema.optionalKey(Schema.String).annotate({
+    description: 'Run it in this folder of the thread’s workspace (`` is its root); an absolute folder stays as it is. Left out: wherever the terminal is.',
+  }),
+})
+export type TerminalRunInput = typeof TerminalRunInput.Type
+
+export const terminalRun = defineOperation({
+  id: 'terminal.run',
+  kind: 'mutation',
+  exposure: ['admin'],
+  description: `Runs code in a terminal of the thread, as if typed and followed by Enter: in the first of \`open\`, then a terminal it opened moments ago (only when \`open\` is given), whose shell is at its prompt and not taken (a half-typed line there is dropped with Ctrl+C). It waits for a taken one before trying the ones after it, and briefly for one that is starting or still settling when none is free; if a reused terminal does not come back it tries the next, and a new terminal only when none is free or \`open\` is left out. A terminal that runs something, or whose state cannot be read, is never typed into. Answers the terminal it went to. Owner only. ${mutates}`,
+  input: TerminalRunInput,
+  output: Schema.Struct({
+    ...Terminal.fields,
+    /** What `terminal.open` calls it within its thread: a panel opened on this key shows it. */
+    key: Schema.String,
+  }),
+  error: TerminalError,
+})
+
 export const terminalResize = defineOperation({
   id: 'terminal.resize',
   kind: 'mutation',
@@ -122,4 +151,4 @@ export const terminalClose = defineOperation({
   error: TerminalError,
 })
 
-export const terminalOperations = [terminalOpen, terminalList, terminalInput, terminalResize, terminalFollow, terminalClose] as const
+export const terminalOperations = [terminalOpen, terminalList, terminalInput, terminalRun, terminalResize, terminalFollow, terminalClose] as const

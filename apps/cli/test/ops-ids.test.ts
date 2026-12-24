@@ -512,6 +512,7 @@ terminal.input
 terminal.list
 terminal.open
 terminal.resize
+terminal.run
 tests.plan
 tests.run
 thread.pullRequest.list

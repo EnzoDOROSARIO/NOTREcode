@@ -271,7 +271,7 @@ const failed = (message: string): PaletteAnswer => ({ _tag: 'Failed', message })
 
 /** A `Copy` page command's answer: its text onto the clipboard, or why nothing was copied. */
 const copied = (options: { readonly answer: Schema.Json; readonly field: string; readonly operation: string }) => {
-  const text = PageCommandRuns.copiedTextOf(options.answer, options.field)
+  const text = PageCommandRuns.textOf(options.answer, options.field)
   if (text === undefined)
     return Effect.succeed(failed(`${options.operation} answered no ${options.field} to copy: run \`notre ${options.operation.replace('.', ' ')}\` to see why.`))
   return Effect.map(copyText(text), done => (done ? answered('') : failed(`The browser refused the clipboard: copy it by hand: ${text}`)))
@@ -279,7 +279,7 @@ const copied = (options: { readonly answer: Schema.Json; readonly field: string;
 
 /** A `Download` page command's answer: the browser saves the link it names, or the reason nothing was saved. */
 const downloaded = (options: { readonly answer: Schema.Json; readonly field: string; readonly operation: string }) => {
-  const url = PageCommandRuns.copiedTextOf(options.answer, options.field)
+  const url = PageCommandRuns.textOf(options.answer, options.field)
   if (url === undefined) return Effect.succeed(failed(`${options.operation} answered no ${options.field} to download.`))
   return Effect.map(startDownload(url), started =>
     started ? answered('') : failed(`${options.operation} answered ${url}, which is not a download link on this server.`),
@@ -321,6 +321,7 @@ const answer = (client: TransportClient, request: PaletteAction) =>
       }),
     ChangeModel: notRunHere,
     NewThread: notRunHere,
+    OpenAnswered: notRunHere,
     OpenTool: notRunHere,
     Page: notRunHere,
     PageEvent: notRunHere,

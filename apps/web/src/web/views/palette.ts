@@ -53,6 +53,18 @@ export const PaletteAction = Schema.Union([
     download: Schema.optionalKey(Schema.String),
     correlationId: Schema.optionalKey(Schema.String),
   }),
+  /**
+   * A page command that opens the panel an operation names (`OpenPanel` with `from`), placeholders filled: `params` go to
+   * the panel with the answer's text at each path of `answered`.
+   */
+  Schema.TaggedStruct('OpenAnswered', {
+    operation: Schema.String,
+    input: Schema.Record(Schema.String, Schema.Json),
+    kind: Schema.String,
+    params: Schema.Record(Schema.String, Schema.Json),
+    answered: Schema.Record(Schema.String, Schema.String),
+    correlationId: Schema.optionalKey(Schema.String),
+  }),
   /** A plugin's page-local command (`PageCommand.run` `PageEvent`): the page tells its islands, the server never hears. */
   Schema.TaggedStruct('PageEvent', { event: Schema.String, input: Schema.Record(Schema.String, Schema.Json) }),
   /** A shell action (`shell-actions.ts`, the same declaration WebMCP registers as `page.<name>`) with its input. */

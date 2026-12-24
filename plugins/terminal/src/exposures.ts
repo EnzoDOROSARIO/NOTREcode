@@ -21,6 +21,13 @@ export const entries: ReadonlyArray<Exposure> = [
 
   { _tag: 'Tool', operation: 'terminal.input', cli: { positional: ['name', 'data'] } },
 
+  {
+    _tag: 'Tool',
+    operation: 'terminal.run',
+    cli: { positional: ['thread', 'text'] },
+    render: { _tag: 'Text', lines: ['{name}\t{status}\t{pid|default:-}\t{cwd}'] },
+  },
+
   { _tag: 'Tool', operation: 'terminal.resize', cli: { positional: ['name'] } },
 
   { _tag: 'Tool', operation: 'terminal.close', cli: { positional: ['name'] }, render: { _tag: 'Text', lines: ['{name}\t{status}'] } },

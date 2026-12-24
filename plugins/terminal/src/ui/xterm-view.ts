@@ -46,6 +46,8 @@ export const attach = (
     }),
   )
   terminal.open(node)
+  // xterm takes keys in a helper textarea: mark it as the field an open focuses.
+  terminal.textarea?.setAttribute('data-autofocus', '')
   terminal.attachCustomKeyEventHandler(event => {
     const send = event.type === 'keydown' && event.shiftKey && (event.metaKey || event.ctrlKey) && event.code === 'KeyE'
     if (send) handlers.onSendSelection()

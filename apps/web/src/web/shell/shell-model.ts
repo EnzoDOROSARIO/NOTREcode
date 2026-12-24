@@ -533,6 +533,8 @@ export const ShellMessage = UiSchema.TaggedEnum({
   PressedCommand: { command: PaletteCommand },
   PaletteAnswered: { state: Schema.String },
   PaletteFailed: { message: Schema.String },
+  /** The operation a page command opens a panel from answered: the panel of `kind` on `params` is shown. */
+  AnsweredPanel: { kind: Schema.String, params: Schema.Record(Schema.String, Schema.Json) },
   LoadedShellActions: {},
   FinishedPageRun: { error: Schema.String },
   MovedFocus: {},

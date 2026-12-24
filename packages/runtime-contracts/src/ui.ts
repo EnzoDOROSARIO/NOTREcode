@@ -320,8 +320,11 @@ export class PanelBadges {
   static readonly pillOf = pillOf
 }
 
-/** The text a `Copy` or `Download` page command's `field` names in its query's answer, or undefined when the answer has no text there. */
-const copiedTextOf = (answer: Schema.Json, field: string): string | undefined => {
+/**
+ * The text a page command's answer holds at a dotted path (`field` of a `Copy` or `Download`, `from.params` of an
+ * `OpenPanel`), or undefined when it has none there.
+ */
+const textOf = (answer: Schema.Json, field: string): string | undefined => {
   const value = field.split('.').reduce<Schema.Json | undefined>(fieldOf, answer)
   return typeof value === 'string' && value !== '' ? value : undefined
 }
@@ -332,9 +335,9 @@ const copiedTextOf = (answer: Schema.Json, field: string): string | undefined =>
  */
 const pageEventAttribute = (event: string) => `data-${event.replace(/[:.]/gu, '-')}`
 
-/** How the page reads what a `Copy` page command puts on the clipboard, and where a `PageEvent` leaves its last detail. */
+/** How the page reads the text a page command takes from an operation's answer, and where a `PageEvent` leaves its last detail. */
 export class PageCommandRuns {
-  static readonly copiedTextOf = copiedTextOf
+  static readonly textOf = textOf
   static readonly pageEventAttribute = pageEventAttribute
 }
 

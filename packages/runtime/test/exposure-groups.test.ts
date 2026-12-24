@@ -227,6 +227,9 @@ const runtimeDispatch = (file: string, argument: string) =>
   // A plugin's page command (`PageCommand.run`): the operation its contribution names, checked on the server as any call.
   // Its `PageCommand.rows`: the query the palette reads for that command's rows, checked the same way.
   (file === 'apps/web/src/web/views/palette-component.ts' && argument === 'rows.operation') ||
+  // A page command that opens a panel from an answer (`OpenPanel.from`, `ui.contributions`): the operation its plugin
+  // names (`terminal.run`), checked on the server as any call.
+  (file === 'apps/web/src/web/shell/shell-update.ts' && argument === 'operation') ||
   // A palette tab (`PaletteScope`, `ui.contributions`): the query its plugin names for its rows, and the facts it reads.
   (file === 'apps/web/src/web/views/palette-scopes.ts' && (argument === 'read.operation' || argument === 'facts.operation')) ||
   // The palette's quick add (`PaletteScope.capture`, `ui.contributions`): the operation its plugin declares for the typed

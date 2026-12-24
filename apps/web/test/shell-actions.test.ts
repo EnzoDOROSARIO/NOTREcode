@@ -361,6 +361,72 @@ describe('shell actions: one list for the palette and WebMCP', () => {
     }
   })
 
+  // Run in terminal: the server picks the terminal, so the command sends it the open ones and keeps the code out of the
+  // params, which the layout saves.
+  it('a command that opens the panel an operation names calls it with the open ones, the one shown last first', async () => {
+    const actions = await Effect.runPromise(loadShellActions)
+    const removeKind = registry.registerKind({ id: 'test.shell', title: 'Shell', plugin: 'test', multiple: true })
+    const removeCommand = registry.registerPageCommand({
+      _tag: 'PageCommand',
+      plugin: 'test',
+      id: 'page.test.run',
+      title: 'Run in shell',
+      description: 'Run text in a shell.',
+      input: { type: 'object', properties: { thread: { type: 'string' }, text: { type: 'string' }, folder: { type: 'string' } }, required: ['thread', 'text'] },
+      authority: 'human',
+      run: {
+        _tag: 'OpenPanel',
+        kind: 'test.shell',
+        params: { thread: '{input.thread}' },
+        from: {
+          operation: 'test.shell.run',
+          input: { thread: '{input.thread}', text: '{input.text}', folder: '{input.folder}', open: '{open.key}' },
+          params: { key: 'key' },
+        },
+      },
+    })
+    try {
+      const shell = withThread('')
+      const opened = (layout: typeof emptyLayout, params: Record<string, string>) => Layouts.openPanel(layout, { kind: 'test.shell', params })
+      const layout = opened(opened(opened(emptyLayout, { key: 'a', thread: 't1' }), { key: 'b', thread: 't1' }), { thread: 't1' })
+      const idOf = (at: typeof emptyLayout, key: string) => Object.values(at.panels).find(panel => panel.params['key'] === key)?.id ?? ''
+      const run = (model: Partial<typeof shell.panels>, input: Record<string, string>) =>
+        actions()
+          .find(action => action.name === 'test.run')
+          ?.run({ m: ShellMessage, model: { ...shell, panels: { ...shell.panels, ...model } }, input, correlationId: '' })
+      const sent = (input: Record<string, string | ReadonlyArray<string>>) => [
+        ShellMessage.PaletteRan({
+          action: { _tag: 'OpenAnswered', operation: 'test.shell.run', input, kind: 'test.shell', params: { thread: 't1' }, answered: { key: 'key' } },
+        }),
+      ]
+
+      assert.deepStrictEqual(
+        run({ layout, recent: [idOf(layout, 'b'), idOf(layout, 'a')] }, { thread: 't1', text: 'ls' }),
+        sent({ thread: 't1', text: 'ls', open: ['b', 'a'] }),
+      )
+      assert.deepStrictEqual(
+        run({ layout: emptyLayout, recent: [] }, { thread: 't1', text: 'ls', folder: 'app' }),
+        sent({ thread: 't1', text: 'ls', folder: 'app', open: [] }),
+      )
+
+      // After a reload `recent` is empty: the shown tab (c) leads the hidden ones (a, b) still in tab order.
+      const three = opened(opened(opened(emptyLayout, { key: 'a', thread: 't1' }), { key: 'b', thread: 't1' }), { key: 'c', thread: 't1' })
+      assert.deepStrictEqual(
+        run({ layout: three, recent: [] }, { thread: 't1', text: 'ls' }),
+        sent({ thread: 't1', text: 'ls', open: ['c', 'a', 'b'] }),
+        'recent first, then the active tab of its group, then the rest',
+      )
+      assert.deepStrictEqual(
+        run({ layout: three, recent: [idOf(three, 'a')] }, { thread: 't1', text: 'ls' }),
+        sent({ thread: 't1', text: 'ls', open: ['a', 'c', 'b'] }),
+        'a recent panel leads, then the shown tab, then the rest',
+      )
+    } finally {
+      removeCommand()
+      removeKind()
+    }
+  })
+
   it('opens a view that declares the main area there, moving its tab out of a side area’s rail', async () => {
     const actions = (await Effect.runPromise(loadShellActions))()
     const remove = registry.registerKind({ id: 'test.dashboard', title: 'Dashboard', plugin: 'test', multiple: false, rail: true, opensIn: 'main' })
