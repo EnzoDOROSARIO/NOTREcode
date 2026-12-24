@@ -8,7 +8,7 @@ import type { TransportClient } from '@notrecode/transport/client'
 import { Effect, Match, Option, Record, Schema } from 'effect'
 import type { PaletteAction } from './palette.ts'
 import { describeError } from '../errors.ts'
-import { SettingsGroups } from '@notrecode/web-plugin/settings-groups'
+import { SettingsFilters } from '@notrecode/web-plugin/settings-filter'
 import { type PickOption, ToolCatalog } from './palette-tool-catalog.ts'
 import type { PaletteTool, ToolForm, ToolResult } from './palette-tools.ts'
 import { type Shape, SettingShape } from '@notrecode/web-plugin/settings-form/shape'
@@ -67,7 +67,7 @@ const formOf = (tool: PaletteTool) => {
     .fields.filter(field => !(field.required && isConfirm(field.shape)))
     .map((field): FormField => {
       const picker = ToolCatalog.pickerOf(tool, field.name)
-      const named = field.title === '' ? SettingsGroups.labelOf(field.name) : field.title
+      const named = field.title === '' ? SettingsFilters.labelOf(field.name) : field.title
       const said = placeholderOf(field.description)
       return {
         name: field.name,

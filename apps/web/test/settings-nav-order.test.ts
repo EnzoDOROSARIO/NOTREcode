@@ -15,7 +15,7 @@ import { presenceSettings } from '@notrecode/presence/ui-metadata'
 import { devicesSettingsSection } from '@notrecode/relay/ui-metadata'
 import { secretsSettingsLink } from '@notrecode/secret-stores/ui-metadata'
 import { browsersSettingsSection, signOutTimerSettingsSection } from '@notrecode/web-auth/ui-metadata'
-import { SettingsGroups } from '@notrecode/web-plugin/settings-groups'
+import { SettingsFilters } from '@notrecode/web-plugin/settings-filter'
 import { SettingsSectionsPart } from '@notrecode/config/web/settings-sections-part'
 import type { ShellBodyRequirements } from '../src/web/shell/shell-layout.ts'
 
@@ -62,7 +62,7 @@ const listed = () => {
   return SettingsSectionsPart.sections(registry, index, undefined)
 }
 
-const headings = () => SettingsGroups.group(listed()).map(group => [group.title, group.sections.map(section => section.label)] as const)
+const headings = () => SettingsFilters.group(listed()).map(group => [group.title, group.sections.map(section => section.label)] as const)
 
 describe('Settings’ left list order', () => {
   it('puts people and sharing under one heading right after General, You first and the sign-out timer last', () => {
@@ -74,7 +74,7 @@ describe('Settings’ left list order', () => {
   })
 
   it('gives each People & sharing row a glyph of its own, so the rows read apart at a glance', () => {
-    const people = SettingsGroups.group(listed()).find(group => group.category === 'people')
+    const people = SettingsFilters.group(listed()).find(group => group.category === 'people')
     assert.isDefined(people)
     const glyphs = people.sections.map(section => section.icon)
     assert.strictEqual(new Set(glyphs).size, glyphs.length, `one glyph per row (${people.sections.map(section => section.label).join(', ')})`)
@@ -90,7 +90,7 @@ describe('Settings’ left list order', () => {
     const all = listed()
     assert.strictEqual(all.length, declared.length + 1, 'every declared section and the shell’s General')
     for (const section of all) {
-      const found = all.filter(entry => SettingsGroups.matches(entry, { origin: 'all', query: section.label, modified: false }, index))
+      const found = all.filter(entry => SettingsFilters.matches(entry, { origin: 'all', query: section.label, modified: false }, index))
       assert.include(
         found.map(entry => entry.value),
         section.value,

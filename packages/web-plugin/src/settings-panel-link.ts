@@ -25,7 +25,7 @@ export interface PanelKindForLink {
  * The row a shown settings section ends with, or undefined when its plugin declares no view a person could open there:
  * the plugin's first view that opens alone (in `ui.contributions` order, which is when the plugin registered it). A view
  * opened on values is left out, because a settings section names none to bind it to: a link the layout would refuse to
- * open is not drawn. `plugin` is the section's (`SettingsGroups.shownPlugin`).
+ * open is not drawn. `plugin` is the section's (`SettingsFilters.shownPlugin`).
  */
 export const settingsPanelLink = (options: {
   readonly plugin: string

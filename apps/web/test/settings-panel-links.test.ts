@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import type { PanelKindForLink } from '@notrecode/web-plugin/settings-panel-link'
 import { settingsPanelLink } from '@notrecode/web-plugin/settings-panel-link'
 import type { SettingsSection } from '@notrecode/web-plugin/settings-groups'
-import { SettingsGroups } from '@notrecode/web-plugin/settings-groups'
+import { SettingsFilters } from '@notrecode/web-plugin/settings-filter'
 
 /**
  * r85 forms, item 5: a settings section ends with an `Open …` row for a view its plugin declares, read from the panel
@@ -68,14 +68,14 @@ describe('web: a settings section opens a view its plugin declares', () => {
 
 describe('web: which plugin a settings section is about', () => {
   it("a plugin's own section names it; the shell's page for a plugin's settings is about that plugin", () => {
-    assert.strictEqual(SettingsGroups.shownPlugin(section({ plugin: 'mcp', value: 'plugin:mcp-servers' })), 'mcp')
+    assert.strictEqual(SettingsFilters.shownPlugin(section({ plugin: 'mcp', value: 'plugin:mcp-servers' })), 'mcp')
     // `config:<plugin>` draws a plugin's settings, so the plugin is what the page is about (the shell owns the page).
-    assert.strictEqual(SettingsGroups.shownPlugin(section({ plugin: '', value: 'config:host-monitor' })), 'host-monitor')
+    assert.strictEqual(SettingsFilters.shownPlugin(section({ plugin: '', value: 'config:host-monitor' })), 'host-monitor')
   })
 
   it("the shell's own pages are about no plugin, and neither is nothing shown", () => {
-    assert.strictEqual(SettingsGroups.shownPlugin(section({ plugin: '', value: 'general' })), '')
-    assert.strictEqual(SettingsGroups.shownPlugin(section({ plugin: '', value: 'plugin:health.settings' })), '')
-    assert.strictEqual(SettingsGroups.shownPlugin(undefined), '')
+    assert.strictEqual(SettingsFilters.shownPlugin(section({ plugin: '', value: 'general' })), '')
+    assert.strictEqual(SettingsFilters.shownPlugin(section({ plugin: '', value: 'plugin:health.settings' })), '')
+    assert.strictEqual(SettingsFilters.shownPlugin(undefined), '')
   })
 })

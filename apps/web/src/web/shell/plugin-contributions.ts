@@ -1,3 +1,5 @@
+// Kept in the boot chunk: the plugin contracts below need it on every load, and alone it was one more chunk to fetch.
+import '@notrecode/runtime-contracts/settings-category'
 import { encodedOperation } from '@notrecode/transport/client'
 import { Effect } from 'effect'
 import { loadChunk } from '@notrecode/web-plugin/chunk-load'

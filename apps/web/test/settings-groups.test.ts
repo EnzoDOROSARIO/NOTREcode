@@ -1,4 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
+import { SettingsFilters } from '@notrecode/web-plugin/settings-filter'
 import { SettingsGroups, type SettingsIndex, type SettingsSection } from '@notrecode/web-plugin/settings-groups'
 
 const section = (value: string, label: string, over: Partial<SettingsSection> = {}): SettingsSection => ({
@@ -36,7 +37,7 @@ const none = { origin: 'all', query: '', modified: false } as const
 
 describe('Settings sections grouping', () => {
   it('puts the sections under their headings in a fixed order and leaves an empty heading out', () => {
-    const groups = SettingsGroups.group([
+    const groups = SettingsFilters.group([
       section('plugin:health.settings', 'Health', { category: 'advanced' }),
       section('config:x', 'X', { group: 'plugins', category: 'plugins' }),
       section('general', 'General'),
@@ -75,7 +76,7 @@ describe('Settings sections grouping', () => {
   })
 
   it('the search finds a section by its words or by a setting’s label, key or description', () => {
-    const found = (query: string) => values(listed.filter(entry => SettingsGroups.matches(entry, { ...none, query }, index)))
+    const found = (query: string) => values(listed.filter(entry => SettingsFilters.matches(entry, { ...none, query }, index)))
     assert.deepStrictEqual(found('BROWSER'), ['plugin:webmcp.settings'], 'by keyword, case-insensitively')
     assert.deepStrictEqual(found('turn runs'), ['general'], 'by a setting’s description: every word must match')
     assert.deepStrictEqual(found('page actions'), ['plugin:webmcp.settings'], 'by the label a person reads')
@@ -84,25 +85,25 @@ describe('Settings sections grouping', () => {
   })
 
   it('Modified keeps the sections whose plugin has a changed setting, and the search then reads only those', () => {
-    const modified = (query: string) => values(listed.filter(entry => SettingsGroups.matches(entry, { ...none, modified: true, query }, index)))
+    const modified = (query: string) => values(listed.filter(entry => SettingsFilters.matches(entry, { ...none, modified: true, query }, index)))
     assert.deepStrictEqual(modified(''), ['plugin:webmcp.settings'])
     assert.deepStrictEqual(modified('turn runs'), [])
-    assert.isTrue(SettingsGroups.searching({ query: '', modified: true }))
-    assert.isFalse(SettingsGroups.searching({ query: '  ', modified: false }))
+    assert.isTrue(SettingsFilters.searching({ query: '', modified: true }))
+    assert.isFalse(SettingsFilters.searching({ query: '  ', modified: false }))
   })
 
   it('the origin switch keeps notrecode’s own or the plugins’ sections, and counts each', () => {
-    assert.deepStrictEqual(values(listed.filter(entry => SettingsGroups.inOrigin(entry, 'plugins'))), ['plugin:webmcp.settings'])
-    assert.deepStrictEqual(SettingsGroups.counts(listed), { all: 4, harness: 3, plugins: 1 })
+    assert.deepStrictEqual(values(listed.filter(entry => SettingsFilters.inOrigin(entry, 'plugins'))), ['plugin:webmcp.settings'])
+    assert.deepStrictEqual(SettingsFilters.counts(listed), { all: 4, harness: 3, plugins: 1 })
   })
 
   it('names a setting for a person from its key', () => {
-    assert.strictEqual(SettingsGroups.labelOf('webmcp.pageActions'), 'Page actions')
-    assert.strictEqual(SettingsGroups.labelOf('budgets.enabled'), 'Budgets enabled')
-    assert.strictEqual(SettingsGroups.labelOf('runs.poll-interval'), 'Poll interval')
+    assert.strictEqual(SettingsFilters.labelOf('webmcp.pageActions'), 'Page actions')
+    assert.strictEqual(SettingsFilters.labelOf('budgets.enabled'), 'Budgets enabled')
+    assert.strictEqual(SettingsFilters.labelOf('runs.poll-interval'), 'Poll interval')
     // Acronyms read in capitals (dogfood 2026-12-04 #17).
-    assert.strictEqual(SettingsGroups.labelOf('ai-accounts.enabled'), 'AI accounts enabled')
-    assert.strictEqual(SettingsGroups.labelOf('mcp.serverUrl'), 'Server URL')
-    assert.strictEqual(SettingsGroups.labelOf('tools.idle'), 'Idle')
+    assert.strictEqual(SettingsFilters.labelOf('ai-accounts.enabled'), 'AI accounts enabled')
+    assert.strictEqual(SettingsFilters.labelOf('mcp.serverUrl'), 'Server URL')
+    assert.strictEqual(SettingsFilters.labelOf('tools.idle'), 'Idle')
   })
 })

@@ -7,7 +7,8 @@ import { css } from '@notrecode/design/css'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { Link } from '@notrecode/web-plugin/link'
 import { documentColumnClass } from '@notrecode/web-plugin/document-column'
-import { SettingsGroups, type SettingsSection } from '@notrecode/web-plugin/settings-groups'
+import { SettingsFilters } from '@notrecode/web-plugin/settings-filter'
+import type { SettingsSection } from '@notrecode/web-plugin/settings-groups'
 import type { LayoutAction } from '@notrecode/runtime-contracts/layout'
 import { pageSettingsUrl } from '@notrecode/web-plugin/page-settings-url'
 import { SettingsOrigin } from '@notrecode/web-plugin/settings-origin'
@@ -169,7 +170,7 @@ const update = (model: SettingsSectionsModel, message: SettingsSectionsMessage):
       // A section picked from the narrowed list stays within those results: the query keeps narrowing the list and the
       // page scrolls to that section there, so the search never disappears from the box (it was cleared here before).
       const opened = { ...model, focused: message.value, pushed: model.pushed || message.push }
-      const revealed = SettingsGroups.searching(model) ? [RevealSection.make({ section: message.value })] : []
+      const revealed = SettingsFilters.searching(model) ? [RevealSection.make({ section: message.value })] : []
       const requested = message.url === undefined ? [] : [WriteSectionUrl.make({ changes: message.url })]
       return { model: opened, commands: [...requested, ...revealed, ...(message.push ? [FocusPanel.make({})] : [])], selected: message.value }
     },
@@ -392,11 +393,11 @@ const tools = <M>(h: Html.H<M>, model: SettingsSectionsModel, wrap: (message: Se
 /** The list's host and the shown section's panel; the host keeps one key so a push or a Back never remounts the list. */
 const view = <M, R>(h: Html.H<M>, model: SettingsSectionsModel, inputs: SettingsSectionsInputs<M, R>) => {
   const all = settingsSectionsList(inputs.registry, inputs.index, inputs.enabled)
-  const searching = SettingsGroups.searching(model)
+  const searching = SettingsFilters.searching(model)
   const filter = { origin: model.origin, query: model.query, modified: model.modified }
-  const matching = all.filter(section => SettingsGroups.matches(section, filter, inputs.index))
-  const listed = matching.filter(section => SettingsGroups.inOrigin(section, model.origin))
-  const grouped = SettingsGroups.group(listed)
+  const matching = all.filter(section => SettingsFilters.matches(section, filter, inputs.index))
+  const listed = matching.filter(section => SettingsFilters.inOrigin(section, model.origin))
+  const grouped = SettingsFilters.group(listed)
   const flat = grouped.flatMap(group => group.sections)
   const active = all.find(section => section.value === inputs.selected) ?? all[0]
   // The section the `Open …` row belongs to: the shown one, or while the search results draw, the last one the list
@@ -404,8 +405,8 @@ const view = <M, R>(h: Html.H<M>, model: SettingsSectionsModel, inputs: Settings
   const kept = model.shown
   const shownSection = searching ? (all.find(section => section.value === kept.section) ?? active) : active
   // The plugin the list's own draws kept for this section (`shown.plugin`); on the draw that first learns one, the rule runs
-  // here (`SettingsGroups.shownPlugin`) and travels back with that draw (`SettingsSectionsFacts.asked`).
-  const shownPlugin = kept.section === shownSection?.value ? kept.plugin : SettingsGroups.shownPlugin(shownSection)
+  // here (`SettingsFilters.shownPlugin`) and travels back with that draw (`SettingsSectionsFacts.asked`).
+  const shownPlugin = kept.section === shownSection?.value ? kept.plugin : SettingsFilters.shownPlugin(shownSection)
   // What the list's update keeps with this draw, so its next one already knows the row's plugin.
   const shared = shownSection === undefined ? [] : [[{ section: shownSection.value, plugin: shownPlugin }, 'SectionAsked'] as const]
   const focused = flat.some(section => section.value === model.focused)
@@ -426,7 +427,7 @@ const view = <M, R>(h: Html.H<M>, model: SettingsSectionsModel, inputs: Settings
     })),
     folders: inputs.rail.folders,
     rail: inputs.rail.kept,
-    counts: SettingsGroups.counts(matching),
+    counts: SettingsFilters.counts(matching),
     origin: model.origin,
     query: model.query,
     modified: model.modified,

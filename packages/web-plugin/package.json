@@ -154,6 +154,7 @@
     "./format": "./src/format.ts",
     "./page-url": "./src/page-url.ts",
     "./page-settings-url": "./src/page-settings-url.ts",
+    "./settings-filter": "./src/settings-filter.ts",
     "./settings-groups": "./src/settings-groups.ts",
     "./settings-panel-link": "./src/settings-panel-link.ts",
     "./context-column": "./src/context-column.ts",

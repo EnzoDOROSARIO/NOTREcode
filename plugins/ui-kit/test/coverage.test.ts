@@ -113,6 +113,7 @@ const notComponents = new Map<string, string>(
     '@notrecode/web-plugin/format': 'text formatting',
     '@notrecode/web-plugin/page-url': 'URL state',
     '@notrecode/web-plugin/page-settings-url': 'URL state',
+    '@notrecode/web-plugin/settings-filter': "the search and headings of Settings' sections, as data",
     '@notrecode/web-plugin/settings-groups': 'the sections of Settings, as data',
     '@notrecode/web-plugin/settings-panel-link': 'which view a settings section links to',
     '@notrecode/web-plugin/context-column': "the context column's place, as data",
