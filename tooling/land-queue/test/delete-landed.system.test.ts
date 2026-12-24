@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, FileSystem, Path, type Scope } from 'effect'
+import { Effect, FileSystem, Path, Ref, type Scope } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { captureProcess } from '@notrecode/kernel/bounded-output'
 
@@ -151,15 +151,20 @@ const replacedFixture = Effect.gen(function* () {
   const fetched = yield* jj(local, ['git', 'fetch', '--remote', 'origin'])
   assert.strictEqual(fetched.exitCode, 0, fetched.stderr)
   yield* jj(local, ['bookmark', 'track', 'main@origin'])
+  // Each version one minute after the last: the rule compares commit times in whole seconds, and on a fast run an amend
+  // falls into the second of the commit it amends.
+  const minutes = yield* Ref.make(0)
   /** Writes one commit on `from`, or amends the one `amend` names, and pushes it as `branch`; answers its commit. */
   const line = (input: { readonly from?: string; readonly amend?: string; readonly branch: string; readonly text: string }) =>
     Effect.gen(function* () {
       const file = (input.amend ?? input.branch).replaceAll('/', '-')
-      const at = input.amend === undefined ? yield* jj(local, ['new', input.from ?? 'main']) : yield* jj(local, ['edit', '--ignore-immutable', input.amend])
-      assert.strictEqual(at.exitCode, 0, at.stderr)
+      const moved = input.amend === undefined ? yield* jj(local, ['new', input.from ?? 'main']) : yield* jj(local, ['edit', '--ignore-immutable', input.amend])
+      assert.strictEqual(moved.exitCode, 0, moved.stderr)
       // jj moves the bookmark of an amended commit along: the pushed name must keep the old version.
       yield* fs.writeFileString(path.join(local, file), `${input.text}\n`)
-      const described = yield* jj(local, ['describe', '--ignore-immutable', '-m', `feat: ${file}`])
+      const minute = String(yield* Ref.updateAndGet(minutes, count => count + 1)).padStart(2, '0')
+      const at = `debug.commit-timestamp="2026-01-01T00:${minute}:00Z"`
+      const described = yield* jj(local, ['describe', '--ignore-immutable', '-m', `feat: ${file}`, '--config', at])
       assert.strictEqual(described.exitCode, 0, described.stderr)
       const sha = (yield* jj(local, ['log', '--no-graph', '-r', '@', '-T', 'commit_id'])).stdout.trim()
       const pushed = yield* git(local, ['push', '-q', 'origin', `${sha}:refs/heads/${input.branch}`])
