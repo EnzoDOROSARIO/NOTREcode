@@ -47,10 +47,30 @@ const pictureSize = (bytes: Uint8Array) => {
   return { width: header.getUint32(16), height: header.getUint32(20) }
 }
 
-/** The cases that share the desktop scenes: one page after the other, so no case holds more than a quarter of them. */
+/** The cases that share the scenes: one page after the other, so no case holds more than a quarter or a third of them. */
 const desktopShares = [0, 1, 2, 3]
+/** Fewer phone scenes, but each one takes its picture: that is most of the time a phone scene costs on a busy host. */
+const phoneShares = [0, 1, 2]
 
-/** The viewer the browser cases open, built and served once, with one Chromium, and the scenes they opened so far. */
+/** A phone page's picture in this run, and the file that holds the committed one. */
+interface PhoneShot {
+  readonly scene: string
+  readonly file: string
+  readonly bytes: Uint8Array
+}
+
+/** Every plugin's declared scenes. Reading them loads each plugin's scene file, which took over 10 s on a busy host. */
+class Declared extends Context.Service<Declared>()('test/scene-captures/Declared', {
+  make: Effect.gen(function* () {
+    const path = yield* Path.Path
+
+    return { index: yield* SceneIndex.discover(path.resolve(import.meta.dirname, '../../..')) }
+  }),
+}) {
+  static readonly layer = Layer.effect(this, this.make)
+}
+
+/** The viewer the browser cases open, built and served once, with one Chromium, and what they opened so far. */
 class Viewer extends Context.Service<Viewer>()('test/scene-captures/Viewer', {
   make: Effect.gen(function* () {
     const pages = yield* serveSandbox()
@@ -62,8 +82,10 @@ class Viewer extends Context.Service<Viewer>()('test/scene-captures/Viewer', {
     // A plugin with no web island (the TUI Config screen) declares terminal scenes: the web viewer cannot mount them.
     const mounted = index.filter(entry => sceneIsland(entry.scenes.plugin) !== undefined && capturedPlugin(entry.scenes.plugin))
     const opened: Array<string> = []
+    // A phone page is its scene's island, so no two phone pictures may be the same: the last case compares them all.
+    const phone: Array<PhoneShot> = []
 
-    return { url: pages.url, browser, mounted, drawn: mounted.flatMap(entry => entry.scenes.scenes), opened }
+    return { url: pages.url, browser, mounted, drawn: mounted.flatMap(entry => entry.scenes.scenes), opened, phone }
   }),
 }) {
   static readonly layer = Layer.effect(this, this.make)
@@ -127,11 +149,12 @@ const assertIslandBox = Effect.fn('scene island box')(function* (page: Page, sce
 })
 
 describe('the scene captures', () => {
-  it.layer(NodeServices.layer)(it => {
+  // Named, like the block below, so the scene files are loaded before the first case and not inside its time.
+  it.layer(Declared.layer.pipe(Layer.provideMerge(NodeServices.layer)), { timeout: '60 seconds' })('from the declarations', it => {
     it.effect('names one WebP per scene by its stable id, at its declared viewport and the canonical scheme', () =>
       Effect.gen(function* () {
         const path = yield* Path.Path
-        const index = yield* SceneIndex.discover(path.resolve(import.meta.dirname, '../../..'))
+        const { index } = yield* Declared
         const scenes = index.flatMap(entry => entry.scenes.scenes)
         const files = yield* Effect.forEach(scenes, scene =>
           captureFile({ root: appRoot(path), scene: scene.id, viewport: scene.viewport === 'phone' ? '390' : '1280', scheme: captureScheme }),
@@ -164,7 +187,7 @@ describe('the scene captures', () => {
         const path = yield* Path.Path
         const fs = yield* FileSystem.FileSystem
         const repository = path.resolve(import.meta.dirname, '../../..')
-        const index = yield* SceneIndex.discover(repository)
+        const { index } = yield* Declared
         const root = appRoot(path)
         const mounted = index.filter(entry => sceneIsland(entry.scenes.plugin) !== undefined).flatMap(entry => entry.scenes.scenes)
         assert.isAtLeast(mounted.length, 1, 'the index declares web-mountable scenes to require committed captures for')
@@ -194,7 +217,10 @@ describe('the scene captures', () => {
     )
   })
 
-  it.layer(Viewer.layer.pipe(Layer.provideMerge(NodeServices.layer)), { excludeTestServices: true, timeout: '60 seconds' })(it => {
+  // The block has a name so the viewer is bundled before its first case: an unnamed layer is built inside that case, and
+  // the first quarter of the scenes then took 72 s on a busy host, where the other three took 21 to 31 s.
+  // It keeps the 120 s the bundling had inside a case: over 60 s once on a host that was swapping.
+  it.layer(Viewer.layer.pipe(Layer.provideMerge(NodeServices.layer)), { excludeTestServices: true, timeout: '120 seconds' })('in one viewer', it => {
     for (const share of desktopShares) {
       it.effect(
         `opens every desktop scene until its state is drawn, and writes its WebP only under NOTRECODE_SCREENSHOTS=1: part ${share + 1} of ${desktopShares.length}`,
@@ -215,55 +241,56 @@ describe('the scene captures', () => {
       )
     }
 
-    it.effect(
-      'opens every phone scene until its state is drawn, captures it as its island’s own box, not the 390 × 844 viewport around it, and no two alike',
-      () =>
-        Effect.gen(function* () {
-          const { drawn } = yield* Viewer
-          const path = yield* Path.Path
-          const fs = yield* FileSystem.FileSystem
-          const page = yield* scenePage('390')
-          // The phone captures of this run: a phone page is its scene's island, so no two of them may be the same picture.
-          const phone: Array<{ readonly scene: string; readonly file: string; readonly bytes: Uint8Array }> = []
-          for (const scene of drawn.filter(each => each.viewport === 'phone')) {
-            yield* openScene(page, scene, '390')
-            const bytes = yield* capturePicture(page, '390')
-            // The scene root is the frame the viewer draws the island into, and a phone page makes its box the island's.
-            const top = yield* Effect.promise(() => page.locator('#scene-frame').evaluate(frame => frame.getBoundingClientRect().top))
-            assert.isBelow(
-              top,
-              captureViewport('390').height,
-              `${scene.id}: the scene root starts inside the 390 × 844 viewport, not below a list that fills it`,
-            )
-            yield* assertIslandBox(page, scene.id, bytes)
-            const file = yield* captureFile({ root: appRoot(path), scene: scene.id, viewport: '390', scheme: captureScheme })
-            if (capturing) yield* writeCapture(file, bytes)
-            phone.push({ scene: scene.id, file: capturing ? file : yield* committedFile(file), bytes })
-          }
-          // A run narrowed to a few plugins compares the phone pictures it took; the whole run needs two to compare at all.
-          if (capturedPlugin('')) assert.isAtLeast(phone.length, 2, 'the index declares more than one phone scene to compare')
-          // Every phone capture is its own picture, in this run and in the committed file: nine identical list screenshots
-          // were what a scene below the fold left behind, and a name-only check could not tell them apart.
-          const pictures = yield* Effect.forEach(phone, shot => Effect.map(fs.readFile(shot.file), committed => ({ ...shot, committed })))
-          for (const [one, other] of pictures.flatMap((one, here) => pictures.slice(here + 1).map(other => [one, other] as const))) {
-            assert.isFalse(
-              samePicture(one.bytes, other.bytes),
-              `${one.scene} and ${other.scene} captured the same pixels in this run: a phone page is its scene's island`,
-            )
-            assert.isFalse(
-              samePicture(one.committed, other.committed),
-              `${path.basename(one.file)} and ${path.basename(other.file)} are one picture on disk: re-record them with NOTRECODE_SCREENSHOTS=1`,
-            )
-          }
-        }),
-      120_000,
-    )
+    for (const share of phoneShares) {
+      it.effect(
+        `opens every phone scene until its state is drawn, captures it as its island’s own box, not the 390 × 844 viewport around it: part ${share + 1} of ${phoneShares.length}`,
+        () =>
+          Effect.gen(function* () {
+            const { drawn, phone } = yield* Viewer
+            const path = yield* Path.Path
+            const page = yield* scenePage('390')
+            for (const scene of drawn.filter(each => each.viewport === 'phone').filter((_, at) => at % phoneShares.length === share)) {
+              yield* openScene(page, scene, '390')
+              const bytes = yield* capturePicture(page, '390')
+              // The scene root is the frame the viewer draws the island into, and a phone page makes its box the island's.
+              const top = yield* Effect.promise(() => page.locator('#scene-frame').evaluate(frame => frame.getBoundingClientRect().top))
+              assert.isBelow(
+                top,
+                captureViewport('390').height,
+                `${scene.id}: the scene root starts inside the 390 × 844 viewport, not below a list that fills it`,
+              )
+              yield* assertIslandBox(page, scene.id, bytes)
+              const file = yield* captureFile({ root: appRoot(path), scene: scene.id, viewport: '390', scheme: captureScheme })
+              if (capturing) yield* writeCapture(file, bytes)
+              phone.push({ scene: scene.id, file: capturing ? file : yield* committedFile(file), bytes })
+            }
+          }),
+        120_000,
+      )
+    }
 
-    it.effect('opened every web-mountable scene exactly once over the cases above', () =>
+    // `tooling/land-queue/retake-main.ts` picks these cases by name, this one too: it writes the stamps of the pictures.
+    it.effect('opened every web-mountable scene exactly once over the cases above, and no two phone pictures are alike', () =>
       Effect.gen(function* () {
-        const { drawn, mounted, opened } = yield* Viewer
+        const { drawn, mounted, opened, phone } = yield* Viewer
         const path = yield* Path.Path
+        const fs = yield* FileSystem.FileSystem
         assert.deepStrictEqual(opened.toSorted(), drawn.map(scene => scene.id).toSorted(), 'run the whole file: this case reads what the others opened')
+        // A run narrowed to a few plugins compares the phone pictures it took; the whole run needs two to compare at all.
+        if (capturedPlugin('')) assert.isAtLeast(phone.length, 2, 'the index declares more than one phone scene to compare')
+        // Every phone capture is its own picture, in this run and in the committed file: nine identical list screenshots
+        // were what a scene below the fold left behind, and a name-only check could not tell them apart.
+        const pictures = yield* Effect.forEach(phone, shot => Effect.map(fs.readFile(shot.file), committed => ({ ...shot, committed })))
+        for (const [one, other] of pictures.flatMap((one, here) => pictures.slice(here + 1).map(other => [one, other] as const))) {
+          assert.isFalse(
+            samePicture(one.bytes, other.bytes),
+            `${one.scene} and ${other.scene} captured the same pixels in this run: a phone page is its scene's island`,
+          )
+          assert.isFalse(
+            samePicture(one.committed, other.committed),
+            `${path.basename(one.file)} and ${path.basename(other.file)} are one picture on disk: re-record them with NOTRECODE_SCREENSHOTS=1`,
+          )
+        }
         // Every scene was just retaken from the UI on disk: the stamp `captures:check` compares the next change against.
         if (capturing) {
           yield* CaptureFreshness.stamp({
