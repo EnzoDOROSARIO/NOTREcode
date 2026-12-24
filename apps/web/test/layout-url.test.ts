@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Layout, LayoutDocument } from '@notrecode/docklayout'
+import { Layouts } from '@notrecode/runtime-contracts/layout'
 import { applyThreadUrl } from '../src/web/layout-url.ts'
 import { PageUrl } from '../src/web/url-state.ts'
 
@@ -82,5 +83,32 @@ describe('the thread in the URL', () => {
     assert.strictEqual(traces?.id, 'p3', 'its id comes from the layout sequence, not the sender')
     const namedHere = applyThreadUrl(documentOf(base), { ...PageUrl.initial, panel: 'p1', view: 'usage' })
     assert.strictEqual(namedHere.layout.groups['g1']?.active, 'p1', 'the panel id wins over the kind when this device has it')
+  })
+
+  // Closing the last tab leaves no main group: a link opened then drew an empty page instead of what it names.
+  it('opens what a link names when every tab of the main area was closed', () => {
+    const empty: Layout = { ...base, root: null, groups: {}, panels: {}, active: null }
+    const sidebar: Layout = {
+      ...empty,
+      groups: { g2: { id: 'g2', panels: ['p4'], active: 'p4' } },
+      panels: { p4: { id: 'p4', kind: 'threads', params: {} } },
+      docks: { left: { group: 'g2', collapsed: false, width: 280 }, right: { group: null, collapsed: false, width: 320 } },
+      active: 'g2',
+      seq: 5,
+    }
+    for (const layout of [empty, sidebar])
+      for (const link of [
+        { url: { thread: 't1', panel: '', view: '' }, kind: 'thread' },
+        { url: { thread: '', panel: '', view: 'usage' }, kind: 'usage' },
+      ]) {
+        const opened = applyThreadUrl(documentOf(layout), link.url).layout
+        const main = Layouts.mainGroups(opened)
+        assert.strictEqual(main.length, 1, 'the main area has a group again')
+        assert.strictEqual(opened.active, main[0], 'and the focus')
+        const shown = opened.groups[main[0] ?? '']
+        assert.strictEqual(opened.panels[shown?.active ?? '']?.kind, link.kind)
+        assert.strictEqual(shown?.panels.length, 1, 'the sidebar keeps its own tabs')
+        assert.deepStrictEqual(opened.groups['g2'], layout.groups['g2'])
+      }
   })
 })

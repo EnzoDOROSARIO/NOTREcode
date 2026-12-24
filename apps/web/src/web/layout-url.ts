@@ -38,7 +38,6 @@ const openTab = (document: LayoutDocument, options: { readonly group: Group; rea
       ...document,
       layout: {
         ...layout,
-        root: layout.root ?? { _tag: 'Leaf', group: group.id },
         active: group.id,
         groups: { ...layout.groups, [group.id]: { ...group, panels, active: panelId } },
         panels: { ...layout.panels, [panelId]: panel },
@@ -47,6 +46,12 @@ const openTab = (document: LayoutDocument, options: { readonly group: Group; rea
     },
   }
 }
+
+/** Opens a tab in a main area whose last tab was closed: a new group there, never a side area's. */
+const openAlone = (document: LayoutDocument, options: { readonly kind: string; readonly params: Panel['params'] }): LayoutDocument => ({
+  ...document,
+  layout: Layouts.openPanel(document.layout, { ...options, to: { _tag: 'Root', edge: 'right' } }),
+})
 
 /** A thread opens beside the focused tab, else beside the tab its link's `panel` hint names. */
 const threadGroup = (layout: Layout, nearPanelId: string): Group | undefined => {
@@ -90,6 +95,7 @@ export const applyThreadUrl = (
         { ...document, layout: { ...document.layout, panels: { ...document.layout.panels, [blank.id]: { ...blank, params: { ...blank.params, threadId } } } } },
         blank.id,
       )
+    if (document.layout.root === null) return openAlone(document, { kind: 'thread', params: { threadId } })
     const group = threadGroup(document.layout, panelId)
     if (group === undefined) return document
     const opened = openTab(document, { group, kind: 'thread', params: { threadId } })
@@ -104,6 +110,7 @@ export const applyThreadUrl = (
   if (kindred !== undefined) return focusPanel(document, kindred.id)
   // A view this device has no tab of opens, as a Linear link opens its view wherever the receiver left off; a kind no
   // plugin registers draws the layout's own "no plugin provides" notice in that tab instead of vanishing.
+  if (document.layout.root === null) return openAlone(document, { kind: view, params: {} })
   const group = viewGroup(document.layout)
   if (group === undefined) return document
   const opened = openTab(document, { group, kind: view, params: {} })
