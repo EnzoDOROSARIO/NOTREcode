@@ -297,6 +297,7 @@ describe('placeLabels', () => {
           priority: 0,
           state: 'idle',
           width: id.length * 6.6,
+          nameless: false,
         }
       }),
     )
@@ -346,6 +347,7 @@ describe('placeLabels', () => {
         priority: 0,
         state: 'working',
         width: 60,
+        nameless: false,
       }
     })
     const obstacles = [...lone.segments.values()].map(segment => ({
@@ -417,6 +419,15 @@ describe('the opening view', () => {
       assert.strictEqual(calm.camera.k, 0.9)
       const [x, y] = toScreen(orientation, calm.camera, [quiet.layout.now, 0])
       assert.isTrue(x >= 0 && x <= desk.width && y >= 0 && y <= desk.height)
+    }
+  })
+
+  it('leaves the names beside main their room on a phone, with and without live work', () => {
+    const phone = { width: 390, height: 700 }
+    for (const rows of [working, parked]) {
+      const { layout, view } = map(rows)
+      const { camera } = openingView({ layout, orientation: 'portrait', viewport: phone, branches: view, trunkRoom: 150 })
+      assert.isAtMost(toScreen('portrait', camera, [layout.now, 0])[0], phone.width - 150)
     }
   })
 

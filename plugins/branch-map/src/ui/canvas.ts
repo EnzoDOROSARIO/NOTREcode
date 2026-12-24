@@ -1,6 +1,6 @@
 import { type Branch, type BranchMapSnapshot, liveStates, stateRank, type TrunkSync } from '../contracts.ts'
 import { dayMarks, xOnMain } from '../days.ts'
-import { labelRoomOf, type Obstacle, placeLabels, type Tip, textWidth, tipLabelWidth, unitVector } from '../labels.ts'
+import { fitName, labelRoomOf, nameRoom, type Obstacle, placeLabels, type Tip, textWidth, tipLabelWidth, unitVector } from '../labels.ts'
 import {
   type Camera,
   centerOn,
@@ -21,6 +21,7 @@ import {
 } from '../layout.ts'
 import { describeBranch, lineage, nextWaiting, shortAge, spatialNext, stackNext } from '../navigation.ts'
 import { decodeView, type Edge, type EdgeChip, edgeChips, encodeView, openingView, repoKey, restoredView, type ViewBranch } from '../opening.ts'
+import { placeTrunkChips, trunkRoom } from '../trunk-chips.ts'
 import { stateColors, trunkColor } from './states.ts'
 
 /**
@@ -84,6 +85,18 @@ const syncText = (sync: TrunkSync | null, input: { readonly named: boolean } = {
   return [sync.ahead > 0 ? `↑${sync.ahead}` : '', sync.behind > 0 ? `↓${sync.behind}` : '', input.named ? sync.remote : '']
     .filter(part => part !== '')
     .join(' ')
+}
+
+/** The chips of main and its remote: what each says, and how wide that is. Nothing without the times of both heads. */
+const trunkHeads = (snapshot: BranchMapSnapshot | null) => {
+  const sync = snapshot?.trunkSync ?? null
+  if (snapshot === null || sync === null || sync.at === null || sync.remoteAt === null) return null
+  const same = sync.ahead === 0 && sync.behind === 0
+  const after = (same ? `= ${sync.remote}` : syncText(sync, { named: false })) ?? ''
+  return {
+    local: { name: snapshot.trunk, at: sync.at, text: after, badge: badgeWidthOf(snapshot.trunk), after: textWidth(after, 11.5) },
+    remote: same ? null : { name: sync.remote, at: sync.remoteAt, badge: badgeWidthOf(sync.remote), after: 0 },
+  }
 }
 
 const syncPaint = `fill="var(--notre-color-fg-muted)" font-size="11.5" font-weight="600" font-variant-numeric="tabular-nums" paint-order="stroke" stroke="var(--notre-color-bg)" stroke-width="4"`
@@ -265,6 +278,10 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
   /** Room for the widest drawn name, so Fit and the pan limits never cut one off. */
   let labelRoom = 0
   const margins = () => mapMargins({ orientation: input.orientation, viewport: size(), labelRoom })
+  const roomBesideMain = () => {
+    const heads = trunkHeads(input.snapshot)
+    return heads === null ? 0 : trunkRoom(heads.remote === null ? [heads.local] : [heads.local, heads.remote])
+  }
   /** Where a branch being looked at sits: a little toward the live side. */
   const focusAt = (): Point => (input.orientation === 'portrait' ? [0.4, 0.5] : [0.42, 0.5])
   const fitAll = () => (layout === null ? camera : frame(input.orientation, size(), layout.bounds, margins()))
@@ -282,7 +299,7 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
     const root = input.snapshot?.root ?? ''
     const restored = restoredView({ saved: decodeView(input.saved), root, orientation: input.orientation, now: now(), branches: viewBranches() })
     if (restored === undefined) {
-      camera = openingView({ layout, orientation: input.orientation, viewport: size(), branches: viewBranches() }).camera
+      camera = openingView({ layout, orientation: input.orientation, viewport: size(), branches: viewBranches(), trunkRoom: roomBesideMain() }).camera
       placed = true
       return
     }
@@ -550,47 +567,40 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
     const portrait = input.orientation === 'portrait'
     const [mx, my] = screenOf([layout.now, 0])
     const name = input.snapshot?.trunk ?? 'main'
-    const trunkSync = input.snapshot?.trunkSync ?? null
-    const sides = portrait
-      ? `<text x="${mx - 8}" y="18" text-anchor="end" fill="var(--notre-color-fg-subtle)" font-size="11.5">◀ live</text><text x="${mx + 8}" y="18" fill="var(--notre-color-fg-subtle)" font-size="11.5">parked ▶</text>`
-      : `<text x="${mx + 12}" y="${my - 12}" fill="var(--notre-color-fg-subtle)" font-size="11">live</text><text x="${mx + 12}" y="${my + 20}" fill="var(--notre-color-fg-subtle)" font-size="11">parked</text>`
-    const heads =
-      trunkSync === null || trunkSync.at === null || trunkSync.remoteAt === null ? null : { at: trunkSync.at, remoteAt: trunkSync.remoteAt, sync: trunkSync }
+    const heads = trunkHeads(input.snapshot)
+    /** The live and parked sides, named at main's end; the drawing puts "parked" where no chip covers it. */
+    const sides = ([px, py]: Point) =>
+      portrait
+        ? `<text x="${mx - 8}" y="18" text-anchor="end" fill="var(--notre-color-fg-subtle)" font-size="11.5">◀ live</text><text data-side="parked" x="${px}" y="${py}" fill="var(--notre-color-fg-subtle)" font-size="11.5">parked ▶</text>`
+        : `<text x="${mx + 12}" y="${my - 12}" fill="var(--notre-color-fg-subtle)" font-size="11">live</text><text data-side="parked" x="${px}" y="${py}" fill="var(--notre-color-fg-subtle)" font-size="11">parked</text>`
     if (heads === null) {
       const badgeWidth = badgeWidthOf(name)
-      const sync = syncText(trunkSync)
+      const sync = syncText(input.snapshot?.trunkSync ?? null)
       const [x, y] = portrait ? [mx - badgeWidth / 2, 42] : [mx + 30, my + 4]
       return [
-        sides,
+        sides(portrait ? [mx + 8, 18] : [mx + 12, my + 20]),
         trunkBadge({ name, x, y, width: badgeWidth, head: 'local' }),
         sync === null ? '' : `<text data-trunk-sync x="${x + badgeWidth + 8}" y="${y}" ${syncPaint}>${escapeText(sync)}</text>`,
       ]
     }
     const pinned = ([x, y]: Point): Point => (portrait ? [x, Math.min(height - 12, Math.max(52, y))] : [Math.min(width - 12, Math.max(12, x)), y])
-    const local = pinned(screenOf([xOnMain({ layout, now: now(), at: heads.at }), 0]))
-    const same = heads.sync.ahead === 0 && heads.sync.behind === 0
-    const out = [sides]
-    const chip = (input: {
-      readonly at: Point
-      readonly name: string
-      readonly head: 'local' | 'remote'
-      readonly row: number
-      readonly after: string | null
-    }) => {
-      const badgeWidth = badgeWidthOf(input.name)
-      const [px, py] = input.at
-      const [x, y] = portrait ? [px + 12, py + 4 + input.row * 22] : [px - badgeWidth / 2, py + 26 + input.row * 22]
+    const onMain = (drawn: Layout, at: number) => pinned(screenOf([xOnMain({ layout: drawn, now: now(), at }), 0]))
+    const local = { ...heads.local, at: onMain(layout, heads.local.at) }
+    const remote = heads.remote === null ? null : { ...heads.remote, at: onMain(layout, heads.remote.at) }
+    const places = placeTrunkChips({ orientation: input.orientation, width, end: [mx, my], local, remote })
+    const dot = ([x, y]: Point, fill: string) => `<circle cx="${x}" cy="${y}" r="5" fill="${fill}" stroke="${trunkColor}" stroke-width="2"/>`
+    const [lx, ly] = places.local
+    const out = [
+      sides(places.parked),
+      dot(local.at, trunkColor),
+      trunkBadge({ name, x: lx, y: ly, width: local.badge, head: 'local' }),
+      local.text === '' ? '' : `<text data-trunk-sync x="${lx + local.badge + 8}" y="${ly}" ${syncPaint}>${escapeText(local.text)}</text>`,
+    ]
+    if (remote !== null && places.remote !== null)
       out.push(
-        `<circle cx="${px}" cy="${py}" r="5" fill="${input.head === 'local' ? trunkColor : 'var(--notre-color-bg)'}" stroke="${trunkColor}" stroke-width="2"/>`,
-        trunkBadge({ name: input.name, x, y, width: badgeWidth, head: input.head }),
-        input.after === null ? '' : `<text data-trunk-sync x="${x + badgeWidth + 8}" y="${y}" ${syncPaint}>${escapeText(input.after)}</text>`,
+        dot(remote.at, 'var(--notre-color-bg)'),
+        trunkBadge({ name: remote.name, x: places.remote[0], y: places.remote[1], width: remote.badge, head: 'remote' }),
       )
-    }
-    chip({ at: local, name, head: 'local', row: 0, after: same ? `= ${heads.sync.remote}` : syncText(heads.sync, { named: false }) })
-    if (same) return out
-    const remote = pinned(screenOf([xOnMain({ layout, now: now(), at: heads.remoteAt }), 0]))
-    const close = portrait ? Math.abs(remote[1] - local[1]) < 22 : Math.abs(remote[0] - local[0]) < badgeWidthOf(heads.sync.remote) + 60
-    chip({ at: remote, name: heads.sync.remote, head: 'remote', row: close ? 1 : 0, after: null })
     return out
   }
 
@@ -655,16 +665,16 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
         const priority =
           (focus === id ? -12 : input.selected === id || hover === id ? -10 : 0) + stateRank(branch.state) + (lights !== null && lights.has(id) ? -0.5 : 0)
         const ageText = ` ${shortAge(branch.tipAt, now())}`
-        const text = branch.name
+        const place = { at, from, side: unit.side, last: index === unit.chain.length - 1 }
+        // A portrait name runs level toward the screen's near edge; a landscape one runs up or down, into the map's margin.
+        const text = input.orientation === 'portrait' ? fitName({ name: branch.name, age: ageText, room: nameRoom(place, width) }) : branch.name
         tips.push({
           id,
-          at,
-          from,
-          side: unit.side,
-          last: index === unit.chain.length - 1,
+          ...place,
           priority,
           state: branch.state,
           width: tipLabelWidth({ name: text, age: ageText }),
+          nameless: text === '',
         })
         meta.set(id, { branch, at, opacity, text, ageText })
       })

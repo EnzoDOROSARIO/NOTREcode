@@ -391,6 +391,90 @@ describe('the branch map edge chips', () => {
     })
   })
 
+  it('keeps the names of main, its remote and the parked side clear of each other and inside a phone', () => {
+    const snapshot = daySnapshot()
+    const boxesOf = (host: HTMLElement) => {
+      const boxes = new Map<string, { left: number; right: number; top: number; bottom: number }>()
+      for (const head of ['local', 'remote'] as const) {
+        const rect = host.querySelector(`[data-trunk-badge="${head}"] rect`)
+        if (rect === null) throw new Error(`no ${head} chip`)
+        const [x = 0, y = 0, w = 0, h = 0] = ['x', 'y', 'width', 'height'].map(name => Number(rect.getAttribute(name)))
+        boxes.set(head, { left: x, right: x + w, top: y, bottom: y + h })
+      }
+      const words = [...host.querySelectorAll('svg text')]
+      const parked = words.find(text => text.textContent?.startsWith('parked'))
+      const sync = host.querySelector('[data-trunk-sync]')
+      if (parked === undefined || sync === null) throw new Error('no parked label or no count')
+      for (const [name, text] of [
+        ['parked', parked],
+        ['sync', sync],
+      ] as const) {
+        const [x, y] = [Number(text.getAttribute('x')), Number(text.getAttribute('y'))]
+        // jsdom has no text metrics: 6 px a character is under what the 11 px font draws.
+        boxes.set(name, { left: x, right: x + (text.textContent?.length ?? 0) * 6, top: y - 8, bottom: y + 2 })
+      }
+      return boxes
+    }
+    const clear = (host: HTMLElement, where: string) => {
+      const boxes = [...boxesOf(host)]
+      for (const [index, [name, a]] of boxes.entries())
+        for (const [other, b] of boxes.slice(index + 1))
+          assert.isFalse(a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom, `${where}: ${name} covers ${other}`)
+    }
+    const now = localAt(16, 14, 30)
+    const minutes = 60_000
+    const syncs = [
+      { remote: 'main@origin', ahead: 0, behind: 2, at: now - 30 * minutes, remoteAt: now - 20 * minutes },
+      { remote: 'main@origin', ahead: 2, behind: 0, at: now - 20 * minutes, remoteAt: now - 30 * minutes },
+      { remote: 'main@origin', ahead: 0, behind: 2, at: now - 300 * minutes, remoteAt: now - 5 * minutes },
+    ]
+    const phone = { width: 390, height: 760 }
+    for (const [index, trunkSync] of syncs.entries()) {
+      withCanvas(inputFor({ ...snapshot, trunkSync }, 'landscape'), ({ host }) => clear(host, `landscape ${index}`))
+      withCanvas(
+        inputFor({ ...snapshot, trunkSync }, 'portrait'),
+        ({ host }) => {
+          clear(host, `phone ${index}`)
+          for (const name of ['local', 'remote', 'sync'])
+            assert.isAtMost(boxesOf(host).get(name)?.right ?? Infinity, phone.width, `phone ${index}: ${name} is cut off`)
+        },
+        phone,
+      )
+    }
+  })
+
+  it('shortens a name at its end before the edge of a phone cuts its start, and hides it when only a few pixels are left', () => {
+    const name = 'agent-web-ux-enter-sends'
+    const phone = { width: 390, height: 760 }
+    for (const state of ['working', 'idle'] as const) {
+      const snapshot = snapshotOf([branch(name, state, 3, 2)])
+      const live = state === 'working'
+      const drawn = (room: number) => {
+        const target: Point = [live ? room : phone.width - room, 380]
+        return withCanvas(
+          inputFor(snapshot, 'portrait', cameraAt('portrait', tipOf(snapshot, name), target, 3)),
+          ({ host, viewport, events }) => {
+            const label = [...host.querySelectorAll('svg g[transform] > text')].find(text => /\b2h$/u.test(text.textContent ?? ''))
+            const hit = host.querySelector(`[data-hit="${name}"]`)
+            if (hit === null) throw new Error('the branch cannot be tapped')
+            hit.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }))
+            viewport.dispatchEvent(new MouseEvent('pointerup', { bubbles: true }))
+            assert.deepStrictEqual(events.at(-1), { _tag: 'Selected', id: name }, `${state}, ${room} px: a tap opens the details, which name it`)
+            return label?.textContent ?? ''
+          },
+          phone,
+        )
+      }
+      assert.strictEqual(drawn(260), `${name} 2h`, `${state}: a name with room is whole`)
+      const short = /^(.+)… 2h$/u.exec(drawn(180))?.[1] ?? ''
+      assert.isTrue(short.length >= 12 && name.startsWith(short), `${state}: keeps its start and its age, got "${short}"`)
+      // 7.7 px a letter is the widest a bold branch name drew on a phone picture.
+      assert.isAtMost(12 + (short.length + 1) * 7.7 + 3 * 6.2, 180, `${state}: the short name still reaches the edge`)
+      assert.match(drawn(90), /^agen.*… 2h$/u, `${state}: a few letters are left`)
+      assert.strictEqual(drawn(28), '', `${state}: too little room shows no name`)
+    }
+  })
+
   it('keeps the open branch on screen when its details take the lower half of a phone', () => {
     const snapshot = snapshotOf([branch('open', 'working', 3, 2), branch('other', 'idle', 4, 1)])
     const segment = layoutOf(snapshot).segments.get('open')

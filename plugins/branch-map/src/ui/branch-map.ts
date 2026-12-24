@@ -215,6 +215,8 @@ const styles = {
     borderBottomWidth: '1px',
     borderBottomStyle: 'solid',
     borderBottomColor: 'border',
+    // 390 px holds the counts, Find, Fit and ⋯ on one line only with tighter gaps: the 44 px targets keep their size.
+    phone: { gap: 0.25, paddingInline: 1 },
   }),
   counts: css.class({ display: 'inline-flex', flexWrap: 'nowrap', gap: 0.25, minWidth: 0 }),
   count: css.class({

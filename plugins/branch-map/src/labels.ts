@@ -22,6 +22,8 @@ export interface Tip {
   readonly state: string
   /** The label's width on screen. */
   readonly width: number
+  /** The screen's edge leaves no room for its name: the tip is drawn alone, never named and never folded into a pill. */
+  readonly nameless: boolean
 }
 
 export interface Obstacle {
@@ -91,6 +93,34 @@ export const textWidth = (text: string, size: number) => text.length * size * 0.
 /** The tip label's width: its name, then its age. */
 export const tipLabelWidth = (input: { readonly name: string; readonly age: string }) => textWidth(input.name, 12.5) + textWidth(input.age, 11) + 6
 
+/** The space a name past the tip leaves between itself and the tip, and a name inside a stack leaves at its fork. */
+const tipGap = 12
+const forkGap = 8
+
+/** A name keeps this far from the screen's edge. */
+const edgeGap = 4
+
+/** Under this room for its letters a name says nothing: the tip stands alone and a tap names it in the details. */
+const leastNameRoom = 40
+
+/** A letter of a bold name at its widest usual size; `textWidth` is the average, which a name at the edge may exceed. */
+const wideLetter = 12.5 * 0.62
+
+/** The room a level name has between where it starts and the screen's edge it runs toward. */
+export const nameRoom = (tip: Pick<Tip, 'at' | 'from' | 'side' | 'last'>, width: number) => {
+  const toward = sideDirection('portrait', tip.side)[0]
+  const start = tip.last ? tip.at[0] + toward * tipGap : tip.from[0] + toward * forkGap
+  return (toward < 0 ? start : width - start) - edgeGap
+}
+
+/** The name as it fits in `room` with its whole age: whole, cut at its end with "…", or nothing when too little would be left. */
+export const fitName = (input: { readonly name: string; readonly age: string; readonly room: number }): string => {
+  const letters = [...input.name]
+  const room = input.room - tipLabelWidth({ name: '', age: input.age })
+  if (letters.length * wideLetter <= room) return input.name
+  return room < leastNameRoom ? '' : `${letters.slice(0, Math.floor(room / wideLetter) - 1).join('')}…`
+}
+
 /** The screen room past the outermost tips that the widest name with its age needs, clear of its tip. */
 export const labelRoomOf = (names: ReadonlyArray<string>) => Math.max(0, ...names.map(name => tipLabelWidth({ name, age: ' 12h' }))) + labelClearance * 2 + 12
 
@@ -109,7 +139,7 @@ export const placeLabels = (input: {
   ]
   const hits = (a: Point, b: Point, r: number, own: string) => boxes.some(box => box.own !== own && segmentDistance(a, b, box.a, box.b) < r + box.r)
   const labels: Array<PlacedLabel> = []
-  const ordered = input.tips.filter(input.labelled).toSorted((a, b) => a.priority - b.priority || a.id.localeCompare(b.id))
+  const ordered = input.tips.filter(tip => !tip.nameless && input.labelled(tip)).toSorted((a, b) => a.priority - b.priority || a.id.localeCompare(b.id))
   for (const tip of ordered) {
     const along = unitVector(tip.from, tip.at)
     const length = Math.hypot(tip.at[0] - tip.from[0], tip.at[1] - tip.from[1])
@@ -120,10 +150,10 @@ export const placeLabels = (input: {
       const radians = (angle * Math.PI) / 180
       const top: Point = [Math.sin(radians), -Math.cos(radians)]
       const a: Point = tip.last
-        ? [tip.at[0] + direction[0] * 12, tip.at[1] + direction[1] * 12]
+        ? [tip.at[0] + direction[0] * tipGap, tip.at[1] + direction[1] * tipGap]
         : beside
           ? [tip.at[0] + 10, (tip.from[1] + tip.at[1]) / 2]
-          : [tip.from[0] + direction[0] * 8 + top[0] * 11, tip.from[1] + direction[1] * 8 + top[1] * 11]
+          : [tip.from[0] + direction[0] * forkGap + top[0] * 11, tip.from[1] + direction[1] * forkGap + top[1] * 11]
       return { id: tip.id, a, b: [a[0] + direction[0] * tip.width, a[1] + direction[1] * tip.width], angle, flipped }
     }
     const tries = tip.last
@@ -139,7 +169,7 @@ export const placeLabels = (input: {
   const time: Point = input.orientation === 'portrait' ? [0, -1] : [1, 0]
   const cells = new Map<string, Array<Tip>>()
   for (const tip of input.tips) {
-    if (shown.has(tip.id) || tip.priority <= input.forced) continue
+    if (shown.has(tip.id) || tip.nameless || tip.priority <= input.forced) continue
     const key = `${tip.side}:${Math.floor(dot(tip.at, time) / 70)}`
     cells.set(key, [...(cells.get(key) ?? []), tip])
   }

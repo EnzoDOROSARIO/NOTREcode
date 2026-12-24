@@ -45,8 +45,8 @@ const boundsOf = (points: ReadonlyArray<Point>): Bounds => ({
   bottom: Math.max(...points.map(point => point[1])),
 })
 
-const fitOf = (orientation: Orientation, viewport: Viewport, points: ReadonlyArray<Point>) =>
-  frame(orientation, viewport, boundsOf(points), { left: padding, right: padding, top: padding, bottom: padding })
+const fitOf = (orientation: Orientation, viewport: Viewport, points: ReadonlyArray<Point>, right: number) =>
+  frame(orientation, viewport, boundsOf(points), { left: padding, right, top: padding, bottom: padding })
 
 /** Now at a comfortable zoom, toward the end time runs to. */
 const atNow = (layout: Layout, orientation: Orientation, viewport: Viewport): Camera =>
@@ -63,11 +63,15 @@ export const openingView = (input: {
   readonly orientation: Orientation
   readonly viewport: Viewport
   readonly branches: ReadonlyArray<ViewBranch>
+  /** Portrait: the room the names of main and its remote need to the right of main; the view opens with them whole. */
+  readonly trunkRoom?: number
 }): OpeningView => {
   const { layout, orientation, viewport } = input
+  const right = orientation === 'portrait' ? Math.max(padding, input.trunkRoom ?? 0) : padding
+  const withTrunk = (camera: Camera): Camera => (orientation === 'portrait' ? { ...camera, x: Math.min(camera.x, viewport.width - right) } : camera)
   const drawn = input.branches.filter(branch => layout.segments.has(branch.id))
   const live = drawn.filter(branch => liveStates.has(branch.state)).toSorted(byActivity)
-  if (live.length === 0) return { camera: atNow(layout, orientation, viewport), framed: [] }
+  if (live.length === 0) return { camera: withTrunk(atNow(layout, orientation, viewport)), framed: [] }
 
   const framed = live.slice(0, newestLive).map(branch => branch.id)
   let points: ReadonlyArray<Point> = [[layout.now, 0], ...framed.flatMap(id => extentOf(layout, id))]
@@ -75,16 +79,16 @@ export const openingView = (input: {
   for (const branch of needing) {
     if (framed.includes(branch.id)) continue
     const widened = [...points, ...extentOf(layout, branch.id)]
-    if (fitOf(orientation, viewport, widened).k < readable) continue
+    if (fitOf(orientation, viewport, widened, right).k < readable) continue
     points = widened
     framed.push(branch.id)
   }
 
-  const fit = fitOf(orientation, viewport, points)
+  const fit = fitOf(orientation, viewport, points, right)
   const k = clamp(fit.k, readable, comfortable)
   if (k === fit.k) return { camera: fit, framed }
   const bounds = boundsOf(points)
-  return { camera: centerOn(orientation, viewport, [(bounds.left + bounds.right) / 2, (bounds.top + bounds.bottom) / 2], k), framed }
+  return { camera: withTrunk(centerOn(orientation, viewport, [(bounds.left + bounds.right) / 2, (bounds.top + bounds.bottom) / 2], k)), framed }
 }
 
 export type Edge = 'left' | 'right' | 'top' | 'bottom'
