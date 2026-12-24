@@ -240,3 +240,12 @@ Both come from the owner's question of 2026-12-23, "why are our tests slow? how 
 ## Resume here
 
 Nothing is built. Start T1, T3, T5 and T4's shadow; run T2's replay on the next week of batches before switching it on.
+
+## Follow-ups from the slow-test round of 2026-12-24
+
+From the owner's question of 2026-12-23, "why are our tests slow? how can we improve it further?". One line per piece of work that waits.
+
+- [x] Boot only the needed plugins in three more slow files. `plugins/reviews/test/review-empty-patch.test.ts` does (`l-review-small-boot`: tests 12.0 s to 2.0 s). `plugins/agent-loop/test/tool-search.test.ts` stays on the full start: it would save 1.1 s, and its first case searches the whole shipped catalog. The first case of `apps/tui/test/screen-plugins.test.ts` stays too: the full plugin list is its claim ^t7sm4wbx
+- [ ] Decide what to do with the size report after ten calm main-check runs, with the count of wrongly named files ^sz3rp9tk
+- [ ] Before and after gate times for Vitest forks from a quiet host. The switch stays off until then ^fk5gt2nq
+- [ ] Read the load and the times of the first real gate that uses three workers on the emi host, then correct its speed in the host table ^em8wk6dv
