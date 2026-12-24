@@ -238,6 +238,13 @@ const isNoticeOnly = (message: Message): boolean =>
       part => part._tag === 'Extension' && (part.kind === sessionMarkerKind || part.kind === sessionSpentKind || part.kind === interruptPartKind),
     ))
 
+/** Which of a thread's messages a read visits: those past `after`, without the ones the agent `notBy` wrote itself. */
+interface HistoryRange {
+  readonly threadId: string
+  readonly after?: number
+  readonly notBy?: string
+}
+
 /**
  * The thread as the external runtime reads it: the CLI's own session marker, the seq its last turn answered, the
  * pending prompt and the highest seq this turn may read. Separated from the run body so both the start path (which
@@ -245,18 +252,22 @@ const isNoticeOnly = (message: Message): boolean =>
  */
 export class ExternalThreadHistory {
   /** Visits the thread's messages past `after` (all of them without it) a page at a time, holding no more than one page. */
-  static readonly each = (input: { readonly threadId: string; readonly after?: number; readonly visit: (message: Message) => void }) =>
+  static readonly each = (input: HistoryRange & { readonly visit: (message: Message) => void }) =>
     Effect.gen(function* () {
       const kernel = yield* Kernel
       yield* MessagePages.each(page => kernel.invoke(messagesList, page), {
-        query: { thread: input.threadId, limit: Page },
+        query: {
+          thread: input.threadId,
+          limit: Page,
+          ...(input.notBy === undefined ? {} : { notBy: participantIdOf(input.notBy) }),
+        },
         after: input.after,
         why: 'a new CLI session is told what the thread said since its last one',
       }).pipe(Stream.runForEach(page => Effect.sync(() => page.messages.forEach(message => input.visit(message)))))
     })
 
   /** The thread's messages past `after`, or all of them without it. */
-  static readonly since = (input: { readonly threadId: string; readonly after?: number }) =>
+  static readonly since = (input: HistoryRange) =>
     Effect.gen(function* () {
       const all: Array<Message> = []
       yield* ExternalThreadHistory.each({ ...input, visit: message => all.push(message) })
@@ -364,13 +375,27 @@ export class ExternalThreadHistory {
   }
 
   /**
-   * Whether `messages`, the thread's newest, settle the agent's frontier (`lastOwnSeq`) and hold every message past it and
-   * past `below`: an older message answered at most through its own seq, below the frontier already read.
+   * The thread's messages that settle what the agent has not answered: its newest ones back to one of its answers, and
+   * what others wrote before those, past that answer's prompt (and past `below`). The agent's own messages between are
+   * left out: a turn writes hundreds, each start read them all back, and 60 turns read 13.8 MB for the 0.13 MB their
+   * prompts held (2026-12-24). They matter only behind input that may still wait, which one of them may have answered; an
+   * answer counts at most through its own seq, so then the thread is read whole from that input on.
    */
-  static readonly reachesFrontier = (messages: ReadonlyArray<Message>, input: { readonly agent: string; readonly below?: number }) => {
-    const oldest = messages[0]?.seq
-    return oldest !== undefined && oldest <= Math.min(ExternalThreadHistory.lastOwnSeq(messages, input.agent), input.below ?? Number.POSITIVE_INFINITY)
-  }
+  static readonly toFrontier = (input: { readonly threadId: string; readonly agent: string; readonly below?: number }) =>
+    Effect.gen(function* () {
+      const { threadId, agent } = input
+      const newest = yield* ExternalThreadHistory.newest({ threadId, enough: read => ExternalThreadHistory.lastOwnSeq(read, agent) > 0 })
+      const after = Math.min(ExternalThreadHistory.lastOwnSeq(newest, agent), input.below ?? Number.POSITIVE_INFINITY)
+      const oldest = newest[0]?.seq
+      if (oldest === undefined || oldest <= after + 1) return newest
+      const before = (messages: ReadonlyArray<Message>, seq: number) => messages.filter(message => message.seq < seq)
+      const others = before(yield* ExternalThreadHistory.since({ threadId, after, notBy: agent }), oldest)
+      const waiting = ExternalThreadHistory.pending(others, { after, through: oldest, agent }).find(message => promptLine(message).length > 0)
+      if (waiting === undefined) return [...others, ...newest]
+      const whole = before(yield* ExternalThreadHistory.since({ threadId, after: waiting.seq - 1 }), oldest)
+
+      return [...before(others, waiting.seq), ...whole, ...newest]
+    })
 
   /**
    * The model the thread last recorded a change to; null when it recorded none. Read through the changes alone, which have

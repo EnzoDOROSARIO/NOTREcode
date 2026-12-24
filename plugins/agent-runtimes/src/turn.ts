@@ -557,7 +557,8 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     const runModel = (asked === undefined ? (input.sessionModel ?? deps.model) : Option.getOrUndefined(cli)) ?? null
     // Only what the prompt reads: a turn's closures outlive it in a warm session's registration, and a whole thread held
     // there per turn grew the serve by hundreds of MB.
-    const history = yield* ExternalThreadHistory.since({ threadId: input.threadId, after: input.after }).pipe(
+    // The agent's own messages since then are its last turn, tool results whole, and no prompt holds them.
+    const history = yield* ExternalThreadHistory.since({ threadId: input.threadId, after: input.after, notBy: input.agent }).pipe(
       Effect.flatMap(messages => ExternalThreadHistory.withTexts(messages, readArtifactText(as))),
     )
     const liveHistory = yield* liveGoalRounds(history)
@@ -1935,10 +1936,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
       const account = Option.isSome(record) ? record.value.account : Option.getOrNull(Option.map((yield* dispatchRecord).launch, launch => launch.account))
       yield* runOn(account)
       yield* Ref.set(currentHost, 'local')
-      const posted =
-        deps.protocol.steerServer === undefined
-          ? []
-          : ExternalThreadHistory.steeredFor(yield* ExternalThreadHistory.messages(input.threadId).pipe(withInvocation(as)), runId)
+      const posted = deps.protocol.steerServer === undefined ? [] : ExternalThreadHistory.steeredFor(history, runId)
       const result = yield* insidePlan(register =>
         runExternalProcess(deps.spawner, {
           binary: deps.binary,

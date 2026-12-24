@@ -983,10 +983,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           const kernel = yield* Kernel
           const { turn } = settled
           const messages = yield* liveGoalRounds(
-            yield* ExternalThreadHistory.newest({
-              threadId: turn.threadId,
-              enough: read => ExternalThreadHistory.reachesFrontier(read, { agent: definition.id, below: turn.through }),
-            }),
+            yield* ExternalThreadHistory.toFrontier({ threadId: turn.threadId, agent: definition.id, below: turn.through }),
           )
           const frontier = ExternalThreadHistory.lastOwnSeq(messages, definition.id)
           const pending = ExternalThreadHistory.pendingThrough(messages, { after: frontier, agent: definition.id })
@@ -1026,12 +1023,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           if (Option.isNone(turn) || turn.value.isolation !== undefined) return yield* settled
           if (!(yield* ExternalThreadHistory.mayHaveInputPast({ threadId: latest.threadId, through: turn.value.through, agent: definition.id })))
             return yield* settled
-          const messages = yield* liveGoalRounds(
-            yield* ExternalThreadHistory.newest({
-              threadId: latest.threadId,
-              enough: read => ExternalThreadHistory.reachesFrontier(read, { agent: definition.id }),
-            }),
-          )
+          const messages = yield* liveGoalRounds(yield* ExternalThreadHistory.toFrontier({ threadId: latest.threadId, agent: definition.id }))
           // Input another agent answered since was read there: restarting this one on it replayed a thread that moved on (2026-12-20).
           const after = Math.max(
             ExternalThreadHistory.lastOwnSeq(messages, definition.id),
@@ -1205,10 +1197,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
               const read =
                 input.freshSession === true || input.retry === true
                   ? yield* ExternalThreadHistory.messages(thread.id)
-                  : yield* ExternalThreadHistory.newest({
-                      threadId: thread.id,
-                      enough: read => ExternalThreadHistory.reachesFrontier(read, { agent: definition.id }),
-                    })
+                  : yield* ExternalThreadHistory.toFrontier({ threadId: thread.id, agent: definition.id })
               const messages = yield* liveGoalRounds(read)
               const frontier = ExternalThreadHistory.lastOwnSeq(messages, definition.id)
               const pendingThrough = ExternalThreadHistory.pendingThrough(messages, { after: frontier, agent: definition.id })
@@ -1272,7 +1261,10 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
               const inherited = stored !== null && ExternalThreadHistory.isInherited(stored, thread)
               const forkAt =
                 inherited && thread.importedFrom === null && protocol.forksSession === true
-                  ? ExternalThreadHistory.forkPoint(messages, { agent: definition.id, marker: stored.seq })
+                  ? ExternalThreadHistory.forkPoint(yield* ExternalThreadHistory.since({ threadId: thread.id, after: Math.min(stored.seq, frontier) - 1 }), {
+                      agent: definition.id,
+                      marker: stored.seq,
+                    })
                   : null
               const session = (inherited && forkAt === null) || (switched && definition.protocol === vibeProtocolId) ? null : stored
               const freshCause = freshCauseOf({
