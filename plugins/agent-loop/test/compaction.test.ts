@@ -278,6 +278,8 @@ describe('context compaction', () => {
             agents: [{ id: 'default', model, tools: ['fixture.big'] }],
             compaction: { contextWindow: 1_000, threshold: 0.5, keepRecentTurns: 1, ...summarizer },
           },
+          // The workstream paragraphs take a good part of this window, and only the pruning floor is under test here.
+          without: ['workstream'],
           plugins: [fixtureTools(gates)],
           turns: [
             { toolCalls: [{ id: 'big-1', name: 'fixture_big', params: { size: 5_000 } }] },
