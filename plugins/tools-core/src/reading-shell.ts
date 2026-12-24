@@ -16,12 +16,16 @@ import { quoteShell } from './shell-words.ts'
  * Reading commands that write on the side, told not to: Git refreshes its index, jj snapshots the working copy, and many
  * tools keep a cache.
  */
+const jjReads = 'jj() { command jj --ignore-working-copy "$@"; }\n'
+
 const prelude = (temporary: string) =>
-  [
-    `export TMPDIR=${quoteShell(temporary)} XDG_CACHE_HOME=${quoteShell(`${temporary}/cache`)} GIT_OPTIONAL_LOCKS=0`,
-    'jj() { command jj --ignore-working-copy "$@"; }',
-    '',
-  ].join('\n')
+  `export TMPDIR=${quoteShell(temporary)} XDG_CACHE_HOME=${quoteShell(`${temporary}/cache`)} GIT_OPTIONAL_LOCKS=0\n${jjReads}`
+
+/** The command behind the prelude, or `undefined` when none stands in front of it. */
+const withoutPrelude = (command: string) => {
+  const at = command.startsWith('export TMPDIR=') ? command.indexOf(` GIT_OPTIONAL_LOCKS=0\n${jjReads}`) : -1
+  return at === -1 ? undefined : command.slice(command.indexOf(jjReads, at) + jjReads.length)
+}
 
 const unavailable = (command: string, reason: string) =>
   new ShellFailure({
@@ -114,4 +118,4 @@ const heldThread = Effect.gen(function* () {
   return (yield* OnlyReads.stateOf(scope.thread, lockedThreads)) === 'free' ? undefined : scope.thread
 })
 
-export const ReadingShell = { folders, heldThread, prelude, report, unavailable } as const
+export const ReadingShell = { folders, heldThread, prelude, report, unavailable, withoutPrelude } as const

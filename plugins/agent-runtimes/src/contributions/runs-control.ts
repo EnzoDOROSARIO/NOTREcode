@@ -1,4 +1,5 @@
-import { AgentLoopFailure, agentInterrupt, agentRun, agentsGet, deliveryUncertain } from '@notrecode/agent-loop/contracts'
+import { BackgroundCommands } from '@notrecode/agent-loop'
+import { AgentLoopFailure, agentBackgroundCommands, agentInterrupt, agentRun, agentsGet, deliveryUncertain } from '@notrecode/agent-loop/contracts'
 import { agentTurnEnding, agentTurnRoom, QueueFailure } from '@notrecode/agent-loop/queue'
 import { ThreadSettings } from '@notrecode/agent-loop/thread-settings'
 import { agentExternalRoom } from '@notrecode/agent-runtime-contracts/accounts'
@@ -444,6 +445,23 @@ const runsControl = (sources: RuntimeSources): ReadonlyArray<Contribution | Each
           .pipe(Effect.catchTag(runErrorTags, error => Effect.fail(runsFailure(error))))
 
         return { runId: input.runId, state: cancelled.run.state }
+      }),
+  }),
+  contribute(agentBackgroundCommands).around({
+    name: sources.definition.id,
+    band: 'policy',
+    wrap: next => input =>
+      Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const detail = yield* kernel
+          .invoke(runsGet, { runId: input.runId })
+          .pipe(Effect.catchTag(runErrorTags, error => (error._tag === 'RunNotFound' ? Effect.succeed(null) : Effect.fail(runsFailure(error)))))
+        if (detail === null || detail.kind !== sources.kind) return yield* next(input)
+        // Only a CLI this server follows, and that reports its background work, can name it.
+        const tasks = sources.kills.get(input.runId)?.background?.()
+        const found = { ends: tasks ?? [], leaves: [], known: tasks !== undefined || RunStates.isTerminal(detail.state) }
+
+        return { ...found, text: BackgroundCommands.beforePress(found) }
       }),
   }),
 ]

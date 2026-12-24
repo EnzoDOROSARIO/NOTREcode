@@ -6,8 +6,20 @@ import { makeKernel } from '@notrecode/kernel/kernel'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect } from 'effect'
 import { contextEnv } from '../src/context-env.ts'
-import { type ShellRunResult, shellRun, WorkspaceRootMissing, workspaceRoot } from '../src/contracts.ts'
+import {
+  shellEndThreadJobs,
+  shellOutput,
+  shellRun,
+  type ShellRunResult,
+  shellThreadJobs,
+  WorkspaceRootMissing,
+  workspaceRoot,
+} from '../src/contracts.ts'
+import { ReadingShell } from '../src/reading-shell.ts'
+import { sandboxExecCommand } from '../src/sandbox-darwin.ts'
+import { sandboxCommand } from '../src/sandbox-settings.ts'
 import { ShellJobs } from '../src/shell.ts'
+import { WrittenCommand } from '../src/written-command.ts'
 import { agentIn, alice, workspace } from './harness.ts'
 
 /** The prefix the wrapper writes ahead of the command, read back: what a `shell.run` in this turn is handed. */
@@ -81,4 +93,55 @@ describe('the context a turn exports into its shell', () => {
       assert.notInclude(handed(ran), 'export NOTRE_WORKSPACE=', 'a thread with no folder exports no root, and never another one')
     }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
   )
+
+  it.live('a background job keeps the command its agent wrote, not the exports that run in front of it', () =>
+    Effect.gen(function* () {
+      const { kernel } = yield* workspace({ tools: { turnContext: { project: "it's p" } } })
+      const command = `printf %s "$NOTRE_THREAD_ID"; exec /bin/sleep 30`
+      const started = yield* kernel.invoke(shellRun, { command, background: true }).pipe(withInvocation(agentIn('t1')))
+      if (started._tag !== 'Started') return assert.fail('a background job answers with its id')
+      const own = [{ jobId: started.jobId, name: command }]
+      assert.deepStrictEqual((yield* kernel.invoke(shellThreadJobs, { threadId: 't1' })).own, own)
+      const read = yield* kernel.invoke(shellOutput, { jobId: started.jobId }).pipe(withInvocation(alice))
+      assert.strictEqual(read.command, command)
+      assert.deepStrictEqual(yield* kernel.invoke(shellEndThreadJobs, { threadId: 't1' }), { ended: own })
+    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+  )
+})
+
+describe('the command as it was written', () => {
+  const commands = ['pnpm dev', "echo 'it'\\''s'; true", `export PORT='1'; pnpm dev`, `/bin/sh -c 'tail -f x'`]
+  const context = [
+    ['NOTRE_THREAD_ID', "t'; 1"],
+    ['NOTRE_AGENT_ID', undefined],
+    ['NOTRE_CLI', '/usr/bin/node /x/main.ts'],
+  ] as const
+
+  it.each(commands)('is read back from behind the exports: %s', command => {
+    assert.strictEqual(WrittenCommand.of(WrittenCommand.withContext(context, command), { sandboxed: false }), command)
+  })
+
+  const inEither = (command: string) => [
+    sandboxCommand({
+      bwrap: '/usr/bin/bwrap',
+      root: '/w s',
+      cwd: '/w s',
+      command,
+      filter: '\\040\\000',
+      network: false,
+      allowWrite: [],
+      caps: {},
+      prlimit: undefined,
+    }),
+    sandboxExecCommand({ sandboxExec: '/usr/bin/sandbox-exec', profile: `(allow file-write* (subpath "/w's"))`, command }),
+  ]
+
+  it.each(commands)('is read back from inside either sandbox: %s', command => {
+    for (const wrapped of inEither(command)) assert.strictEqual(WrittenCommand.of(WrittenCommand.withContext(context, wrapped), { sandboxed: true }), command)
+  })
+
+  it.each(commands)('is read back from the shell of a thread that only reads, with the sandbox off for the others: %s', command => {
+    for (const wrapped of inEither(`${ReadingShell.prelude("/t mp/it's")}${command}`))
+      assert.strictEqual(WrittenCommand.of(WrittenCommand.withContext(context, wrapped), { sandboxed: false }), command)
+  })
 })
