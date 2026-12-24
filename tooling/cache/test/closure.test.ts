@@ -1,11 +1,11 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, FileSystem, Layer, Option, Path } from 'effect'
+import { Effect, FileSystem, Layer, Option, Path, type Schema } from 'effect'
 import { Digest } from 'effect/crypto'
 import type { PlatformError } from 'effect/PlatformError'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { recordOf, traceOf } from '../../../plugins/project-checks/src/test-select.ts'
-import { linksOf } from '../closure.ts'
+import { linksOf, manifestsIn } from '../closure.ts'
 import { installedIn } from '../installed.ts'
 import { readTree } from '../inputs.ts'
 import { listedBy, listingOf } from '../listing.ts'
@@ -116,6 +116,7 @@ const testKey = (
       links: yield* linksOf({ cwd: root, tree }),
       listing: listingOf(tree),
       installed: yield* installedIn(root),
+      manifests: yield* manifestsIn({ cwd: root, tree }),
     })
 
     return key
@@ -149,6 +150,66 @@ describe('per-file test keys', () => {
         assert.notStrictEqual(yield* key, before, 'the manifest of the test file itself changed')
       }),
     ).pipe(Effect.provide(layer)),
+  )
+
+  it.effect(
+    'move with every field of that manifest that decides what loads, and with no script or description',
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const repo = yield* repository
+          const place = 'packages/b/package.json'
+          const manifest = {
+            name: 'b',
+            version: '1.0.0',
+            description: 'one',
+            type: 'module',
+            scripts: { build: 'one' },
+            exports: { '.': { node: './src/b.ts', default: './src/b.ts' } },
+            imports: { '#b': './src/b.ts' },
+            dependencies: { a: 'workspace:*', other: '1.0.0' },
+          }
+          const says = (changed: Readonly<Record<string, Schema.Json>>) => repo.write(place, JSON.stringify({ ...manifest, ...changed }))
+          const key = testKey(repo.root, 'test/a.test.ts', { read: ['packages/b/src/b.ts'] })
+          const whole = testKey(repo.root, 'test/a.test.ts', { read: ['packages/b/src/b.ts', place] })
+          yield* says({})
+          const before = yield* key
+          const beforeWhole = yield* whole
+
+          const misses: ReadonlyArray<readonly [string, Readonly<Record<string, Schema.Json>>]> = [
+            ['an export', { exports: { '.': './src/other.ts' } }],
+            ['the order of the conditions', { exports: { '.': { default: './src/b.ts', node: './src/b.ts' } } }],
+            ['an import', { imports: { '#b': './src/other.ts' } }],
+            ['the version of a dependency', { dependencies: { a: 'workspace:*', other: '1.0.1' } }],
+            ['a dependency that moved to another kind', { dependencies: { a: 'workspace:*' }, devDependencies: { other: '1.0.0' } }],
+            ['the type', { type: 'commonjs' }],
+            ['the version', { version: '1.0.1' }],
+            ['a field nobody listed', { unheard: true }],
+            ['a script pnpm runs while it installs', { scripts: { build: 'one', postinstall: 'one' } }],
+          ]
+          for (const [what, changed] of misses) {
+            yield* says(changed)
+            assert.notStrictEqual(yield* key, before, what)
+          }
+          const hits: ReadonlyArray<readonly [string, Readonly<Record<string, Schema.Json>>]> = [
+            ['a script', { scripts: { build: 'two', check: 'one' } }],
+            ['no script', { scripts: {} }],
+            ['the description', { description: 'two' }],
+          ]
+          for (const [what, changed] of hits) {
+            yield* says(changed)
+            assert.strictEqual(yield* key, before, what)
+            assert.notStrictEqual(yield* whole, beforeWhole, `${what}, for a test that read the manifest`)
+          }
+          yield* repo.write(place, '{ "name": "b", ')
+          const broken = yield* key
+          assert.notStrictEqual(broken, before, 'a manifest nobody can read')
+          yield* repo.write(place, '{ "name": "c", ')
+          assert.notStrictEqual(yield* key, broken, 'every byte of it counts')
+        }),
+      ).pipe(Effect.provide(layer)),
+    // About twenty-five reads of a small git tree.
+    30_000,
   )
 
   it.effect(

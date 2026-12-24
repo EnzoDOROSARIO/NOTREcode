@@ -40,6 +40,8 @@ declare global {
   var __notrecode_trace_reads__: Map<string, Trace> | undefined
   var __notrecode_trace_reads_wrapped__: boolean | undefined
   var __notrecode_trace_packages__: Trace | undefined
+  /** The worker's variables before its first test file set any. */
+  var __notrecode_trace_env__: NodeJS.ProcessEnv | undefined
   // `processState` (packages/kernel/src/process-state.ts): what our modules keep across a fresh copy of themselves.
   var __notrecodeProcessState: Map<string, unknown> | undefined
   // Node's own functions, kept from before the wrap: this file is loaded once per test file, the wrap happens once.
@@ -190,8 +192,13 @@ const namesRoot = (values: ReadonlyArray<unknown>) => {
   }
 }
 
-/** The variables a child gets that this worker does not have: what every child inherits says nothing about this one. */
-const ownVariables = (env: NodeJS.ProcessEnv | undefined) => Object.entries(env ?? {}).filter(([name, value]) => process.env[name] !== value)
+const startedWith = (globalThis.__notrecode_trace_env__ ??= { ...process.env })
+
+/**
+ * The variables a child gets that this worker did not start with: what every child inherits says nothing about this one. A
+ * child given none inherits the worker's, with whatever a test set there.
+ */
+const ownVariables = (env: NodeJS.ProcessEnv | undefined) => Object.entries(env ?? process.env).filter(([name, value]) => startedWith[name] !== value)
 
 /**
  * Whether a call's arguments (command, argv, a script's text, its options, the variables it adds) name this checkout. No

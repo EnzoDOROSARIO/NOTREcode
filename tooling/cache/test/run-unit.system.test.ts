@@ -74,6 +74,7 @@ const lanes = {
 })\n`,
   // The same without the variable: a child that cannot know this checkout keeps its file servable.
   'outside.test.ts': `${imports}test('starts a child elsewhere', async () => {
+  process.env.OWN = 'none'
   const options = { cwd: '/', env: { FIXTURE: 'none' }, extendEnv: true }
   const code = await run(Effect.flatMap(ChildProcessSpawner.ChildProcessSpawner, spawner => spawner.exitCode(ChildProcess.make('sh', ['-c', 'exit 0'], options))))
   expect(Number(code)).toBe(0)
@@ -261,6 +262,13 @@ const answer = new Promise(done => child.once('message', done))
 child.send(from)
 return await answer`,
   'child-worker': `const worker = new Worker('const { parentPort, workerData } = require("node:worker_threads"); parentPort.postMessage(require("node:fs").readFileSync(workerData, "utf8"))', { eval: true, workerData: from })\nreturn await new Promise(done => worker.once('message', done))`,
+  // A variable set on the test's own process, which every child it starts inherits.
+  'child-own-variable': `process.env.FIXTURE = from\ntry {\n  return childProcess.execFileSync('sh', ['-c', 'cat "$FIXTURE"'], { cwd: out, encoding: 'utf8' })\n} finally {\n  delete process.env.FIXTURE\n}`,
+  'child-own-variable-copied': `process.env.FIXTURE = from\ntry {\n  return childProcess.execFileSync('sh', ['-c', 'cat "$FIXTURE"'], { cwd: out, env: { ...process.env }, encoding: 'utf8' })\n} finally {\n  delete process.env.FIXTURE\n}`,
+  'effect-child-own-variable': `process.env.FIXTURE = from
+const child = ChildProcess.make('sh', ['-c', 'cat "$FIXTURE" > copied'], { cwd: out, extendEnv: true })
+await Effect.runPromise(Effect.flatMap(ChildProcessSpawner.ChildProcessSpawner, spawner => spawner.exitCode(child)).pipe(Effect.provide(NodeServices.layer))).finally(() => delete process.env.FIXTURE)
+return text(to)`,
   'effect-child-script': `await run(fs => fs.writeFileString(out + '/copy.sh', 'cp "' + from + '" copied'))
 await Effect.runPromise(Effect.flatMap(ChildProcessSpawner.ChildProcessSpawner, spawner => spawner.exitCode(ChildProcess.make('sh', ['copy.sh'], { cwd: out }))).pipe(Effect.provide(NodeServices.layer)))
 return text(to)`,
@@ -730,6 +738,48 @@ export default defineConfig({
         }),
       ).pipe(Effect.provide(layer)),
     // One real Vitest run and ten tree reads.
+    120_000,
+  )
+
+  it.effect(
+    'outlive a new script or description of a package, unless the test read its manifest itself',
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const manifest = (more: Readonly<Record<string, Schema.Json>>) =>
+            `${JSON.stringify({ name: '@notrecode/lib', type: 'module', description: 'one', ...more })}\n`
+          const reading = (how: string) =>
+            `${imports}import { createRequire } from 'node:module'\ntest('reads the manifest', async () => expect((${how}).description).toBe('one'))\n`
+          const readers = {
+            'by-import.test.ts': reading(`(await import('./packages/lib/package.json')).default`),
+            'by-read.test.ts': reading(`JSON.parse(await read('packages/lib/package.json'))`),
+            'by-require.test.ts': reading(`createRequire(import.meta.url)('./packages/lib/package.json')`),
+          }
+          const repo = yield* fixture({
+            'packages/lib/package.json': manifest({}),
+            'packages/lib/src/value.ts': 'export const value = 1\n',
+            'loads.test.ts': `import { expect, test } from 'vitest'\nimport { value } from './packages/lib/src/value.ts'\ntest('loads', () => expect(value).toBe(1))\n`,
+            ...readers,
+          })
+          const first = yield* runVitest({ context: repo.context, filters: [] })
+          assert.deepStrictEqual([first.failed, first.stored], [[], 4], first.notes.join(' | '))
+          const gate = yield* repo.another
+          const context = { ...repo.context, cwd: gate.root }
+          const every = [...Struct.keys(readers), 'loads.test.ts']
+          const changes: ReadonlyArray<readonly [string, Readonly<Record<string, Schema.Json>>, ReadonlyArray<string>]> = [
+            ['nothing', {}, []],
+            ['its description', { description: 'two' }, Struct.keys(readers)],
+            ['a script', { scripts: { build: 'one' } }, Struct.keys(readers)],
+            ['an export', { exports: { './value': './src/value.ts' } }, every],
+            ['the version of a dependency', { dependencies: { effect: '1.0.0' } }, every],
+          ]
+          for (const [what, more, expected] of changes) {
+            yield* gate.write('packages/lib/package.json', manifest(more))
+            assert.deepStrictEqual(yield* missing(context), expected, what)
+          }
+        }),
+      ).pipe(Effect.provide(layer)),
+    // One real Vitest run and six tree reads.
     120_000,
   )
 

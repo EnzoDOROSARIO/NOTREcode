@@ -6,7 +6,7 @@ import { TrackedLinks } from '@notrecode/project-checks/tracked-links'
 import { Gates } from '../land/gates.ts'
 import { quarantineList, SystemProject } from '../land-queue/system-project.ts'
 import { type CacheContext, envParts, toolchainOf, type VitestOutcome } from './cache.ts'
-import { linksOf, resolutionParts } from './closure.ts'
+import { linksOf, manifestsIn, resolutionParts } from './closure.ts'
 import { listedBy, listingOf } from './listing.ts'
 import { installedIn, isInstalledPath } from './installed.ts'
 import { digest, readTree, type Tree } from './inputs.ts'
@@ -206,11 +206,12 @@ export const runVitest = Effect.fn('cache vitest run')(function* (input: {
       const listing = listingOf(tree)
       const links = yield* linksOf({ cwd, tree })
       const installed = yield* installedIn(cwd)
+      const manifests = yield* manifestsIn({ cwd, tree })
       const looked = yield* Effect.forEach(
         files,
         file =>
           (input.context.read
-            ? Effect.flatMap(scopes(file), projects => Passes.find({ shelf, file, projects, tree, links, listing, installed }))
+            ? Effect.flatMap(scopes(file), projects => Passes.find({ shelf, file, projects, tree, links, listing, installed, manifests }))
             : Effect.succeedNone
           ).pipe(Effect.map(pass => ({ file, pass }))),
         { concurrency: 16 },
@@ -271,6 +272,7 @@ export const runVitest = Effect.fn('cache vitest run')(function* (input: {
       const afterListing = listingOf(after)
       const afterLinks = yield* linksOf({ cwd, tree: after })
       const afterInstalled = yield* installedIn(cwd)
+      const afterManifests = yield* manifestsIn({ cwd, tree: after })
       const record = Option.getOrUndefined(yield* recordOf(cwd))
       const own = yield* ownTraces(cwd)
       // Main's full trace, where a gate brought it: it only ever adds inputs to what this run saw.
@@ -325,7 +327,7 @@ export const runVitest = Effect.fn('cache vitest run')(function* (input: {
           everything: trace.spawned || readers.unseen([file, ...modules], trace.addons),
         }
         const projects = yield* scopes(file)
-        const [key] = yield* Passes.passKeysOf({ file, projects, closure, tree, links, listing, installed })
+        const [key] = yield* Passes.passKeysOf({ file, projects, closure, tree, links, listing, installed, manifests })
         const [afterKey] = yield* Passes.passKeysOf({
           file,
           projects: yield* afterScopes(file),
@@ -334,9 +336,10 @@ export const runVitest = Effect.fn('cache vitest run')(function* (input: {
           links: afterLinks,
           listing: afterListing,
           installed: afterInstalled,
+          manifests: afterManifests,
         })
         if (key !== afterKey) return yield* refuse('an input changed while it ran')
-        const base = { shelf, signer, file, projects, tree, closure, millis: verdict.millis, links, listing, installed }
+        const base = { shelf, signer, file, projects, tree, closure, millis: verdict.millis, links, listing, installed, manifests }
         if (verdict.state === 'failed') return yield* Passes.keep({ ...base, passed: false }).pipe(Effect.as(0))
         if (otherPool) return 0
         if (verdict.flaky) return yield* refuse('passed after a retry')

@@ -154,6 +154,7 @@ export const adapters: ReadonlyArray<string> = [
   "tooling/cache/test/run-unit.system.test.ts: from 'node:child_process",
   "tooling/cache/test/run-unit.system.test.ts: from 'node:fs",
   "tooling/cache/test/run-unit.system.test.ts: from 'node:fs/promises",
+  "tooling/cache/test/run-unit.system.test.ts: from 'node:module",
   "tooling/cache/test/run-unit.system.test.ts: from 'node:os",
   "tooling/cache/test/run-unit.system.test.ts: from 'node:path",
   "tooling/cache/test/run-unit.system.test.ts: from 'node:url",

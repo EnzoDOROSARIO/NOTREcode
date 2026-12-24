@@ -1,6 +1,6 @@
 import { Effect, Option } from 'effect'
 import type { Links } from '@notrecode/project-checks/tracked-links'
-import { closureParts } from './closure.ts'
+import { closureParts, type Manifests } from './closure.ts'
 import type { Installed } from './installed.ts'
 import { digest, type Tree } from './inputs.ts'
 import type { Listing } from './listing.ts'
@@ -102,6 +102,7 @@ const passKeysOf = Effect.fn('cache pass keys')(function* (input: {
   readonly links: Links
   readonly listing: Listing
   readonly installed: Installed
+  readonly manifests: Manifests
 }) {
   const { closure, file, tree } = input
   const parts = (yield* closureParts({
@@ -112,6 +113,7 @@ const passKeysOf = Effect.fn('cache pass keys')(function* (input: {
     links: input.links,
     listing: input.listing,
     installed: input.installed,
+    manifests: input.manifests,
   })) ??
     // No pass is ever stored for such a file, so this key finds none.
     ['a link leaves the checkout']
@@ -124,7 +126,7 @@ const passKeysOf = Effect.fn('cache pass keys')(function* (input: {
     ...parts,
   ])
   const [own, ...shared] = input.projects
-  const keyOf = (project: string) => digest(['vitest pass v7', project, inputs])
+  const keyOf = (project: string) => digest(['vitest pass v8', project, inputs])
 
   return [yield* keyOf(own), ...(yield* Effect.forEach(shared, keyOf))] as const
 })
@@ -149,6 +151,7 @@ const find = Effect.fn('cache pass find')(function* (input: {
   readonly links: Links
   readonly listing: Listing
   readonly installed: Installed
+  readonly manifests: Manifests
 }) {
   const servable = yield* Voids.servable({ stores: input.shelf.stores, file: input.file })
   for (const lines of yield* closuresOf(input)) {
@@ -177,6 +180,7 @@ const keep = Effect.fn('cache pass keep')(function* (input: {
   readonly millis: number
   readonly listing: Listing
   readonly installed: Installed
+  readonly manifests: Manifests
 }) {
   const put = Effect.fn('cache pass put')(function* (fields: { readonly key: string; readonly task: string; readonly deps?: ReadonlyArray<string> }) {
     const entry: Entry = { version: 1, ok: true, millis: input.millis, at: new Date().toISOString(), log: '', ...fields }

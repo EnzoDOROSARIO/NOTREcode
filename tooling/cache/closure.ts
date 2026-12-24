@@ -1,7 +1,7 @@
-import { Effect, FileSystem, Path, Schema } from 'effect'
+import { Effect, FileSystem, Path, Predicate, Schema } from 'effect'
 import { type Links, TrackedLinks } from '@notrecode/project-checks/tracked-links'
 import { type Installed, isInstalledPath } from './installed.ts'
-import type { Tree } from './inputs.ts'
+import { digest, type Tree } from './inputs.ts'
 import type { Listing } from './listing.ts'
 
 /**
@@ -83,6 +83,40 @@ export const resolutionParts = Effect.fn('cache resolution parts')(function* (in
   return [...compiled, ...['pnpm-workspace.yaml', '.npmrc'].map(file => `layout ${file} ${input.tree.get(file) ?? 'missing'}`)]
 })
 
+/** The fields of a `package.json` that no import, install or tool the tests use looks at. One nobody listed here counts. */
+const saysNothing = new Set(['author', 'bugs', 'description', 'homepage', 'keywords', 'license', 'repository'])
+/** The scripts pnpm runs while it installs: they may change what a test loads. */
+const runsOnInstall = /install$|prepare$/iu
+
+/** A `package.json` without what cannot change a test that never read it: its description, and the scripts people run. */
+const loadingPart = (text: string) => {
+  const manifest = decodeObject(text)
+  if (manifest._tag === 'None') return text
+  const { scripts, ...rest } = manifest.value
+  const kept = Object.entries(rest).filter(([field]) => !saysNothing.has(field))
+  const installing = Predicate.isObject(scripts) ? Object.entries(scripts).filter(([name]) => runsOnInstall.test(name)) : []
+
+  // Entries, not an object: the order of `exports` conditions decides which one is taken, and stays as written.
+  return JSON.stringify([kept, installing])
+}
+
+/** What each tracked `package.json` says about loading, as one digest, read once per tree. */
+export type Manifests = ReadonlyMap<string, string>
+
+export const manifestsIn = Effect.fn('cache manifests')(function* (input: { readonly cwd: string; readonly tree: Tree }) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  // A link's id says where it points, not what is there: it keeps that id.
+  const files = [...input.tree].filter(([file, id]) => /(?:^|\/)package\.json$/u.test(file) && id.startsWith('100')).map(([file]) => file)
+  const found = yield* Effect.forEach(
+    files,
+    file => Effect.flatMap(fs.readFileString(path.join(input.cwd, file)), text => Effect.map(digest([loadingPart(text)]), part => [file, part] as const)),
+    { concurrency: 32 },
+  )
+
+  return new Map(found) satisfies Manifests
+})
+
 /** The ids of one test file's closure: `<path> <mode> <blob>` for every file, plus a listing or a probe answer per path. */
 export const closureParts = Effect.fn('cache closure parts')(function* (input: {
   readonly file: string
@@ -103,6 +137,8 @@ export const closureParts = Effect.fn('cache closure parts')(function* (input: {
   /** A folder's tracked listing, as one digest: a name added to or removed from it moves the key of every file that listed it. */
   readonly listing: Listing
   readonly installed: Installed
+  /** What a manifest nobody read says about loading (`manifestsIn`); one the test read is in its closure whole. */
+  readonly manifests: Manifests
 }) {
   if (input.modules === undefined) return undefined
   const read = TrackedLinks.behind(input.links, [...input.modules, ...(input.trace?.read ?? [])])
@@ -112,7 +148,8 @@ export const closureParts = Effect.fn('cache closure parts')(function* (input: {
   if (read === undefined || listed === undefined || walked === undefined || probed === undefined) return undefined
   const paths = new Set([...read.paths, ...read.followed, ...listed.followed, ...walked.followed, ...probed.followed])
   const parts = [...paths].sort().map(path => `${path} ${input.tree.get(path) ?? 'missing'}`)
-  for (const place of [...manifestsOf(input.tree, paths)].sort()) parts.push(`manifest ${place} ${input.tree.get(place) ?? 'missing'}`)
+  for (const place of [...manifestsOf(input.tree, paths)].sort())
+    parts.push(`manifest ${place} ${input.manifests.get(place) ?? input.tree.get(place) ?? 'missing'}`)
   for (const folder of [...new Set(walked.paths)].sort()) parts.push(`listed ${folder} ${yield* input.listing(folder, 'below')}`)
   for (const folder of [...new Set(listed.paths)].sort()) parts.push(`names ${folder} ${yield* input.listing(folder, 'names')}`)
 

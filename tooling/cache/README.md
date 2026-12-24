@@ -49,7 +49,7 @@ ended and its passes are stored.
    (`CI=1` and `NOTRECODE_HEAVY_QUEUE=off` in every keyed run, so a gate and its shard share one key) and the project's config
    and global setup modules, except the quarantine list, which only chooses the files that run: a file that left it lately
    is keyed by the commit that last listed it (`released.ts`), so no pass from before its quarantine answers for it. What decides which file an import reaches is in the key too, because no loaded file shows it: the
-   manifests nearest to every loaded file, the compiler options of every tsconfig (not its `include`), `pnpm-workspace.yaml`
+   manifests nearest to every loaded file (without `scripts`, `description` and the like; one a test read counts whole), the compiler options of every tsconfig (not its `include`), `pnpm-workspace.yaml`
    and `.npmrc`. Aliases are in `vitest.config.ts`; Vitest's own module cache gets the same inputs from
    `tooling/vitest/cache-key.ts`. A file that started a child process or a worker over the checkout is
    keyed by the whole tree, because no trace sees what a child reads. So is a file that loaded a module importing a bundler
