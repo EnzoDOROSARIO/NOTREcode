@@ -13,7 +13,10 @@ For the thread's recorded workspace, in this order:
       approval-waiting run, or another jj workspace's `@` is one of its revisions above the base or builds on them.
    2. the workspace holds revisions above its base that the base does not already hold (`WorkspaceHasChanges`, listing
       each `repo: changeId description`). Revisions the land queue rewrote onto the base count as landed.
-   3. the checkout folder is gone (`WorkspaceMissingDirectory`).
+   3. the folder holds files no commit carries because the project ignores them (`WorkspaceHasIgnoredFiles`, naming them):
+      an agent's `.tmp` notes, a copied `.env`. Folders an install or build makes again (`node_modules`, `dist`…) do not
+      count.
+   4. the checkout folder is gone (`WorkspaceMissingDirectory`).
 2. **Forgets the checkout** in each member repository: `jj workspace forget <name>` for a jj repository (and
    `git worktree prune` when the folder was already gone), or `git worktree remove` plus deleting the workspace's branch
    for a plain git repository. Submodules go with their superproject.
@@ -21,7 +24,7 @@ For the thread's recorded workspace, in this order:
 4. **Drops the record** and its recipe slot, so the next workspace of the project can reuse the slot and its ports.
 
 It prints the thread, workspace name and path it removed. It asks before acting; `--yes` confirms without asking (needed
-under a pipe or `--json`). `--force` also discards unlanded work, removes a workspace still in use, and forgets a record whose folder is gone.
+under a pipe or `--json`). `--force` also discards unlanded work and ignored files, removes a workspace still in use, and forgets a record whose folder is gone.
 
 It does **not** delete bookmarks or abandon revisions. `jj workspace forget` leaves the repository's history alone, so a
 `keep/` bookmark still points at its revisions after the folder is gone.

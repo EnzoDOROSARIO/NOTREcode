@@ -23,6 +23,7 @@ import {
   autoWorkspaceKernel,
   conflictMain,
   executable,
+  initGitRepo,
   initRepo,
   installationRoot,
   publishOrigin,
@@ -52,6 +53,23 @@ const heldTurn = definePlugin({
     }),
   ),
 })
+
+/** `main` ignores `.tmp/`, where an agent keeps its notes. */
+const ignoreNotes = (root: string, jj: Effect.Success<typeof initRepo>['jj']) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    yield* fs.writeFileString(`${root}/.gitignore`, '.tmp/\n')
+    yield* jj.text(['describe', '-m', 'ignore notes'], { cwd: root })
+    yield* jj.text(['bookmark', 'set', 'main', '-r', '@'], { cwd: root })
+    yield* jj.text(['new'], { cwd: root })
+  })
+
+const writeNotes = (folder: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    yield* fs.makeDirectory(`${folder}/.tmp`, { recursive: true })
+    yield* fs.writeFileString(`${folder}/.tmp/report.md`, 'found it\n')
+  })
 
 describe.concurrent('jj thread workspaces', () => {
   it.live(
@@ -105,6 +123,66 @@ describe.concurrent('jj thread workspaces', () => {
         assert.lengthOf(matches, 1, 'the stray registration is replaced by the recorded workspace')
       }).pipe(Effect.provide(services)),
     30_000,
+  )
+
+  it.live(
+    'a stray jj workspace that holds ignored files is refused with their names, and nothing is deleted',
+    () =>
+      Effect.gen(function* () {
+        const { root, jj } = yield* initRepo
+        const kernel = yield* workspaceKernel()
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        yield* ignoreNotes(root, jj)
+        yield* fs.makeDirectory(`${root}-threads`, { recursive: true })
+        const target = path.join(`${root}-threads`, 'thread-stray')
+        yield* jj.text(['workspace', 'add', target, '--name', 'thread-stray', '-r', 'main'], { cwd: root })
+        yield* writeNotes(target)
+
+        const refused = yield* Effect.exit(kernel.invoke(workspacesCreate, { thread: 'stray', project: root }))
+        assert.isTrue(yield* fs.exists(path.join(target, '.tmp', 'report.md')), 'the notes are gone')
+        assert.include(JSON.stringify(refused), '.tmp/report.md')
+
+        yield* fs.remove(path.join(target, '.tmp'), { recursive: true })
+        yield* kernel.invoke(workspacesCreate, { thread: 'stray', project: root })
+      }).pipe(Effect.provide(services)),
+    45_000,
+  )
+
+  it.live(
+    'remove refuses a jj or git workspace whose ignored files no commit carries and names them; force deletes it',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const { root, jj } = yield* initRepo
+        yield* ignoreNotes(root, jj)
+        // The workspaces land next to the repository, so both sit inside the folder the scope removes.
+        const gitRoot = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-remove-git-' }), 'repo')
+        const { git } = yield* initGitRepo(gitRoot)
+        yield* fs.writeFileString(path.join(gitRoot, '.gitignore'), '.tmp/\n')
+        yield* git.text(['add', '-A'], { cwd: gitRoot })
+        yield* git.text(['-c', 'commit.gpgsign=false', 'commit', '--no-verify', '-m', 'ignore notes'], { cwd: gitRoot })
+        const kernel = yield* workspaceKernel()
+
+        yield* Effect.forEach([root, gitRoot], (project, index) =>
+          Effect.gen(function* () {
+            const thread = `noted-${index}`
+            const workspace = yield* kernel.invoke(workspacesCreate, { thread, project })
+            yield* writeNotes(workspace.path)
+
+            const refused = yield* Effect.exit(kernel.invoke(workspacesRemove, { thread, confirm: true }))
+            assert.isTrue(yield* fs.exists(path.join(workspace.path, '.tmp', 'report.md')), `${project}: the notes are gone`)
+            assert.include(JSON.stringify(refused), 'WorkspaceHasIgnoredFiles')
+            assert.include(JSON.stringify(refused), '.tmp/report.md')
+            assert.strictEqual((yield* kernel.invoke(workspacesGet, { thread })).path, workspace.path, 'the refused workspace keeps its record')
+
+            yield* kernel.invoke(workspacesRemove, { thread, confirm: true, force: true })
+            assert.isFalse(yield* fs.exists(workspace.path))
+          }),
+        )
+      }).pipe(Effect.scoped, Effect.provide(services)),
+    45_000,
   )
 
   it.live(

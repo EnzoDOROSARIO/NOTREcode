@@ -17,6 +17,7 @@ import {
   type Revision,
   WorkspaceExists,
   WorkspaceHasChanges,
+  WorkspaceHasIgnoredFiles,
   WorkspaceInUse,
   WorkspaceIoFailure,
   WorkspaceMissingDirectory,
@@ -64,6 +65,7 @@ import { workspaceLeftovers } from './leftovers.ts'
 import { checkout } from './checkout.ts'
 import { type OriginalBytes, repairStackConflict, stackRepairRootEnv } from './conflict-repair.ts'
 import type { Git } from './git.ts'
+import { Ignored } from './ignored-files.ts'
 import type { Jj } from './jj.ts'
 import { projectValue, resolveProject, type ResolvedProject, type ResolvedRepo } from './project.ts'
 import { WorkspaceRecipes, type RecipeDefinition, type RecipeRefusal } from './recipe.ts'
@@ -671,7 +673,7 @@ export const workspaceContributions = ({
   /**
    * A repository can already hold a JJ workspace named for a thread that has no record: a creation interrupted before
    * its record landed. A stray with no changes is forgotten and its folder removed so the create can run; one holding
-   * work is refused with the folder named, and nothing in it is deleted.
+   * work, or ignored files no commit carries, is refused with the folder named, and nothing in it is deleted.
    */
   const clearStrayWorkspaces = (thread: string, planned: ReadonlyArray<PlannedRepo>, multi: boolean): Effect.Effect<void, WorkspaceCreateError> =>
     Effect.gen(function* () {
@@ -687,7 +689,8 @@ export const workspaceContributions = ({
           .map(line => line.split('\t'))
           .find(([workspace]) => workspace === name)?.[1]
         if (strayRoot === undefined || strayRoot === '') continue
-        if (yield* directoryExists(strayRoot)) {
+        const present = yield* directoryExists(strayRoot)
+        if (present) {
           // Snapshot the stray working copy so its edits count as changes instead of staying invisible untracked files.
           yield* jj.text(['status'], { cwd: strayRoot }).pipe(Effect.ignore)
         }
@@ -704,6 +707,13 @@ export const workspaceContributions = ({
             thread,
             path: strayRoot,
             hint: `A JJ workspace named ${name} already exists at ${strayRoot} and holds changes. Inspect it with \`jj status\` in that folder, integrate or remove its work, then forget it with \`jj workspace forget ${name}\` and delete the folder before creating the workspace again.`,
+          })
+        const loss = present ? Ignored.loss(strayRoot, yield* Ignored.inFolder({ fs, path, jj }, strayRoot)) : null
+        if (loss !== null)
+          return yield* new WorkspaceExists({
+            thread,
+            path: strayRoot,
+            hint: `A JJ workspace named ${name} was left at ${strayRoot}, and creating it again would delete that folder. ${loss.reason} Move what you need out of it, then forget it with \`jj workspace forget ${name}\` and delete the folder before creating the workspace again.`,
           })
         yield* jj.text(['workspace', 'forget', name], { cwd: repo.project, ignoreWorkingCopy: true })
         yield* fs.remove(strayRoot, { recursive: true, force: true }).pipe(Effect.mapError(ioFailure(strayRoot)))
@@ -1811,6 +1821,8 @@ export const workspaceContributions = ({
                 holders,
                 hint: 'Wait for the run to settle (or cancel it) and move the other workspace off these revisions, or pass `force: true` to remove it anyway.',
               })
+            // Read first: listing jj's files records the folder's edits, so the revisions counted next include them.
+            const ignored = yield* Ignored.inWorkspace({ fs, path, jj, git }, workspace)
             const pending = yield* pendingRevisions(workspace)
             const changed = pending.flatMap(entry => entry.revisions.map(revision => `${entry.repo.name}: ${revision.changeId} ${revision.description}`.trim()))
             if (changed.length > 0)
@@ -1819,6 +1831,14 @@ export const workspaceContributions = ({
                 path: workspace.path,
                 changed,
                 hint: 'Land the work first with `notre landing enqueue --thread <id>`, or pass `force: true` to discard it.',
+              })
+            const loss = Ignored.loss(workspace.path, ignored)
+            if (loss !== null)
+              return yield* new WorkspaceHasIgnoredFiles({
+                thread: workspace.thread,
+                path: workspace.path,
+                files: loss.files,
+                hint: `${loss.reason} Move what you need out of it first, or pass \`force: true\` to delete the folder with everything in it.`,
               })
           }
           // Submodules first: removing the superproject's worktree also removes their folders.

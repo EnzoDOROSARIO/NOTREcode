@@ -186,6 +186,15 @@ export class WorkspaceHasChanges extends Schema.TaggedError<WorkspaceHasChanges>
   hint: Schema.String,
 }) {}
 
+/** Removal is refused while the folder holds files no commit carries (an agent's `.tmp` notes, a local config), or could not be read. */
+export class WorkspaceHasIgnoredFiles extends Schema.TaggedError<WorkspaceHasIgnoredFiles>()('WorkspaceHasIgnoredFiles', {
+  thread: Schema.String,
+  path: Schema.String,
+  /** The files, relative to `path`; empty when the folder could not be read, and `hint` says why. */
+  files: Schema.Array(Schema.String),
+  hint: Schema.String,
+}) {}
+
 export class WorkspaceInUse extends Schema.TaggedError<WorkspaceInUse>()('WorkspaceInUse', {
   thread: Schema.String,
   path: Schema.String,
@@ -241,6 +250,7 @@ const RemoveError = Schema.Union([
   WorkspaceMissingDirectory,
   WorkspaceInUse,
   WorkspaceHasChanges,
+  WorkspaceHasIgnoredFiles,
   WorkspaceStorageFailure,
   WorkspaceIoFailure,
   JjCommandFailed,
@@ -744,12 +754,12 @@ export const workspacesRemove = defineOperation({
   id: 'workspaces.remove',
   kind: 'mutation',
   exposure: ['admin'],
-  description: `Forgets a thread workspace in JJ and deletes its directory, then drops the record. Requires \`confirm: true\`; unless \`force: true\`, refuses while the thread has a live run or another jj workspace's \`@\` sits on its revisions, and while it still holds unintegrated changes. ${mutates}`,
+  description: `Forgets a thread workspace in JJ and deletes its directory, then drops the record. Requires \`confirm: true\`; unless \`force: true\`, refuses while the thread has a live run or another jj workspace's \`@\` sits on its revisions, and while it still holds unintegrated changes or ignored files no commit carries. ${mutates}`,
   input: Schema.Struct({
     thread: ThreadId,
     confirm: Schema.Literal(true).annotate({ description: 'Must be true: forgetting a workspace and deleting its folder cannot be undone here.' }),
     force: Schema.optionalKey(Schema.Boolean).annotate({
-      description: 'Also discard unintegrated changes, remove a workspace still in use, and forget one whose directory is already gone.',
+      description: 'Also discard unintegrated changes and ignored files, remove a workspace still in use, and forget one whose directory is already gone.',
     }),
   }),
   output: Schema.Struct({ thread: Schema.String, name: Schema.String, path: Schema.String }),

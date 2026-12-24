@@ -173,10 +173,20 @@ const blockerOf = (files: ReadonlyArray<string>) => {
   } satisfies Pick<Leftover, 'blocker' | 'blockers'>
 }
 
+/** Why a direct removal of `root` is refused, or null when no ignored file would go with it. */
+const lossOf = (root: string, found: IgnoredFiles): { readonly files: ReadonlyArray<string>; readonly reason: string } | null => {
+  if (found._tag === 'Doubt') return { files: [], reason: found.reason }
+  if (found.ignored.length === 0) return null
+  const count = TextKit.plural({ count: found.ignored.length, one: 'ignored file' })
+
+  return { files: found.ignored, reason: `${root} holds ${count} no commit carries: ${namedFiles(found.ignored)}.` }
+}
+
 /** What deleting a folder would lose beside its commits: one reading for every scan, detail and refusal. */
 export class Ignored {
   static readonly inFolder = ignoredFilesIn
   static readonly inWorkspace = ignoredFilesOf
   static readonly named = namedFiles
+  static readonly loss = lossOf
   static readonly blocker = blockerOf
 }
