@@ -1361,6 +1361,7 @@ export const makePortableThreadsPlugin = (
                 limit: limit + 1,
                 correlationId: input.correlationId,
                 extension: input.extension,
+                within: input.within,
               })
 
               const messages = rows.slice(0, limit)

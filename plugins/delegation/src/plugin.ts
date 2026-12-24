@@ -1689,6 +1689,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
        */
       const readThreadSubagents = (threadId: string) =>
         Effect.gen(function* () {
+          const kernel = yield* Kernel
           const viewer = (yield* CurrentInvocation).participant.id
           const finishedKey = (runId: string) => `${viewer}\u0000${runId}`
           const views = yield* Effect.cached(toolViews)
@@ -1730,8 +1731,12 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
                   ),
             { concurrency: 6 },
           )
-          // CLI subagents: the newest messages only, never a long thread's whole transcript.
-          const messages = yield* turnMessages(threadId, 0, 2)
+          // CLI subagents: the newest messages only, never a long thread's whole transcript, and none of them when no
+          // message there started one: most threads never do, and the 1,000 messages weigh 1.4 MB on average (2026-12-24).
+          const started = yield* kernel
+            .invoke(messagesList, { thread: threadId, extension: 'agent.subagent', within: 1_000, order: 'desc', limit: 1 })
+            .pipe(Effect.orElseSucceed(() => ({ messages: [] })))
+          const messages = started.messages.length === 0 ? [] : yield* turnMessages(threadId, 0, 2)
           const launching = CallSubagents.launchingRuns(messages).slice(0, 8)
           const cli = yield* Effect.gen(function* () {
             if (launching.length === 0) return []

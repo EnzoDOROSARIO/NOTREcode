@@ -15,6 +15,20 @@ const postUnder = (kernel: KernelShape, thread: string, correlationId: string, v
 const bodies = (page: { readonly messages: ReadonlyArray<Message> }) =>
   page.messages.flatMap(message => message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])))
 
+describe('messages.list among the newest messages', () => {
+  it.effect('finds a marked message inside the window and none behind it', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
+      const thread = yield* createThread(kernel)
+      yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Extension', kind: 'fixture.mark', data: {} }] }).pipe(withInvocation(alice))
+      yield* Effect.forEach(['one', 'two'], value => send(kernel, thread.id, value))
+      const marked = (within: number) =>
+        Effect.map(kernel.invoke(messagesList, { thread: thread.id, extension: 'fixture.mark', within, order: 'desc', limit: 1 }), page => page.messages.length)
+      assert.deepStrictEqual(yield* Effect.forEach([2, 3, 50], marked), [0, 1, 1], 'the mark is the third newest of three messages')
+    }).pipe(Effect.provide(database)),
+  )
+})
+
 describe('messages.list by correlation id', () => {
   it.effect('filters a page to the messages posted under one id, however many newer messages arrived', () =>
     Effect.gen(function* () {
