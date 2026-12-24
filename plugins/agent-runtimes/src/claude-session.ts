@@ -294,6 +294,15 @@ const moveCommand = Effect.fn('command moves for a press')(function* (input: {
 })
 
 /**
+ * A message its sender wants read at once: the command it waits behind goes on in the background, and only a turn with
+ * nothing to move, or one that still holds the message after the move, is interrupted for it (`WarmTurn.take`).
+ */
+const readNow = Effect.fn('message is read now')(function* (input: { readonly warm: WarmTurn; readonly messageId: string; readonly line: string }) {
+  yield* moveCommand(input)
+  if (yield* input.warm.holds(input.messageId)) yield* input.warm.take(input.messageId, input.line)
+})
+
+/**
  * Wake turns reading a warm session now, by keeper: a live turn attaching to the same session folds them, so they settle
  * quietly and the live turn, which already reads the session, posts what is left once.
  */
@@ -415,6 +424,7 @@ export const ClaudeSessions = {
   newRequestId,
   makeWay,
   moveCommand,
+  readNow,
   /** The warm turn a run is answering in this process, if any. */
   turnOf: (runId: string): WarmTurn | undefined => turns.get(runId),
   /**

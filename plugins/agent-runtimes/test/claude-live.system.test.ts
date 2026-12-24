@@ -6,6 +6,7 @@ import { agentRun, agentSteer, agentSteerDeliver } from '@notrecode/agent-loop'
 import { agentQueueAdd } from '@notrecode/agent-loop/queue'
 import { questionsList } from '@notrecode/agent-loop/questions'
 import { contribute, Verdict } from '@notrecode/kernel/contribution'
+import { withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import type { Runtime } from '@notrecode/runtime'
@@ -454,6 +455,9 @@ const heldSteerPost = Effect.gen(function* () {
   }
 })
 
+/** Another agent's `now` cuts the turn at once: only a person's moves the command first. */
+const byAnAgent = withInvocation({ participant: { id: 'agent:lead', kind: 'agent' }, scope: {}, correlationId: 'by-an-agent' })
+
 /** A recorded session replayed by the fake claude, a turn started on it, and a steer written while it runs. */
 const steered = (input: { readonly capture: string; readonly prompt: string; readonly steer: string; readonly mode: 'next-step' | 'now' }) =>
   Effect.gen(function* () {
@@ -475,7 +479,9 @@ const steered = (input: { readonly capture: string; readonly prompt: string; rea
           Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: turn => turn !== undefined }),
           Effect.timeout('15 seconds'),
         )
-        const steer = yield* kernel.invoke(agentSteer, { runId: run.runId, text: input.steer, mode: input.mode })
+        const steer = yield* kernel
+          .invoke(agentSteer, { runId: run.runId, text: input.steer, mode: input.mode })
+          .pipe(effect => (input.mode === 'now' ? byAnAgent(effect) : effect))
         const settled = yield* kernel
           .invoke(runsGet, { runId: run.runId })
           .pipe(
@@ -523,7 +529,7 @@ describe('steering a warm Claude Code turn', () => {
     }),
   )
 
-  live('a now steer interrupts the running tool, then the message is answered, and the turn does not fail', () =>
+  live('an agent’s now steer interrupts the running tool, then the message is answered, and the turn does not fail', () =>
     Effect.gen(function* () {
       const outcome = yield* steered({
         capture: 'interrupt-running-tool-now',
@@ -980,8 +986,11 @@ describe("a person's message behind a command of a warm Claude Code turn", () =>
 })
 
 describe('Send now with and without a command to move', () => {
-  /** One press on a warm turn whose gate never opens: whether it was delivered, what the thread reads, and the interrupts written. */
-  const pressedOn = (prompt: string) =>
+  /**
+   * One message a person wants read now, on a warm turn whose gate never opens: `Send now` on a message the CLI holds, or
+   * the composer's steer now. Whether it was delivered, what the thread reads, and the interrupts written.
+   */
+  const pressedOn = (prompt: string, by: 'send-now' | 'steer-now' = 'send-now') =>
     Effect.gen(function* () {
       const dirs = yield* scratch
       yield* reapedAtEnd(dirs.home)
@@ -1009,8 +1018,11 @@ describe('Send now with and without a command to move', () => {
           const run = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'claude-code' })
           // The CLI is in the turn, so the press meets what it does now.
           yield* reads(prompt)
-          const steer = yield* kernel.invoke(agentSteer, { runId: run.runId, text: 'PRESSED by a person', mode: 'next-step' })
-          const taken = yield* kernel.invoke(agentSteerDeliver, { runId: run.runId, messageId: steer.messageId ?? '' })
+          const steer = yield* kernel.invoke(agentSteer, { runId: run.runId, text: 'PRESSED by a person', mode: by === 'steer-now' ? 'now' : 'next-step' })
+          const taken =
+            by === 'steer-now'
+              ? { delivered: steer.delivered === 'next-step' }
+              : yield* kernel.invoke(agentSteerDeliver, { runId: run.runId, messageId: steer.messageId ?? '' })
 
           return { taken, text: yield* reads('PRESSED') }
         }),
@@ -1031,6 +1043,23 @@ describe('Send now with and without a command to move', () => {
   live('a model that is writing has nothing to move: the turn is interrupted for the message', () =>
     Effect.gen(function* () {
       const outcome = yield* pressedOn('WRITES a long answer')
+      assert.deepStrictEqual(outcome.taken, { delivered: true })
+      assert.strictEqual(outcome.interrupts, 1)
+    }),
+  )
+
+  // 2026-12-24: the page's Alt+Enter cut the command the plan says it moves.
+  live('a person’s steer now moves the command too, and nothing is cut', () =>
+    Effect.gen(function* () {
+      const outcome = yield* pressedOn('run the long command', 'steer-now')
+      assert.deepStrictEqual(outcome.taken, { delivered: true })
+      assert.strictEqual(outcome.interrupts, 0)
+    }),
+  )
+
+  live('a person’s steer now interrupts a model that is writing', () =>
+    Effect.gen(function* () {
+      const outcome = yield* pressedOn('WRITES a long answer', 'steer-now')
       assert.deepStrictEqual(outcome.taken, { delivered: true })
       assert.strictEqual(outcome.interrupts, 1)
     }),
@@ -1675,7 +1704,7 @@ describe('Now on a warm Claude Code turn', () => {
           )
           // A steer the running CLI queues, then Now: the interrupt answers it `still_queued`, so it drains after.
           const queued = yield* kernel.invoke(agentSteer, { runId: run.runId, text: 'queued steer', mode: 'next-step' })
-          const now = yield* kernel.invoke(agentSteer, { runId: run.runId, text: 'now steer', mode: 'now' })
+          const now = yield* byAnAgent(kernel.invoke(agentSteer, { runId: run.runId, text: 'now steer', mode: 'now' }))
           yield* fs.writeFileString(gate, '')
           const settled = yield* kernel
             .invoke(runsGet, { runId: run.runId })
@@ -1690,7 +1719,7 @@ describe('Now on a warm Claude Code turn', () => {
       assert.strictEqual(outcome.now.delivered, 'next-step')
       assert.strictEqual(outcome.settled.state, 'completed', outcome.settled.reason ?? '')
       assert.include(outcome.text, 'echo: queued steer')
-      assert.include(outcome.text, 'echo: now steer')
+      assert.include(outcome.text, 'echo: [agent:lead] now steer')
       const read = (yield* fs.readFileString(inputs)).split('\n').filter(Boolean)
       assert.strictEqual(read.length, new Set(read).size, 'no message was written to the CLI twice')
       assert.lengthOf(read, 3)

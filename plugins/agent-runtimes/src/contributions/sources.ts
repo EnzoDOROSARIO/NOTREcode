@@ -31,7 +31,8 @@ type SteerLive = (input: {
   readonly parts: ReadonlyArray<MessagePart>
   readonly mode: 'next-step' | 'now'
   /** Whether the command the turn is in makes way for this message. */
-  readonly makesWay: boolean
+  /** How soon the command the message waits behind moves to the background: `at-once` for a person's `now`. */
+  readonly makesWay: 'after-a-while' | 'at-once' | 'never'
   /** `messages.send` `once`: a message the thread already holds under it was handed to a CLI before, and is not again. */
   readonly once?: string | undefined
 }) => Effect.Effect<Option.Option<(typeof agentSteer)['output']['Type']>, NonNullable<(typeof agentSteer)['error']>['Type'] | InvokeError, Kernel>

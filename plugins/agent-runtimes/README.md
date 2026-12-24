@@ -254,8 +254,8 @@ leaves both to the CLI: a command then holds the turn until its own timeout (2 m
 
 A person's message does not wait the 30 s: once it has waited 2 s behind a command of a warm session, the CLI is asked to
 move that command (its `background_tasks` control request, the same as Ctrl+B), and again while it still holds the message.
-"Send now" asks at once. With no command to move it interrupts the turn as soon as the CLI says so; after a move it
-interrupts only when the message still waits 2 s later. A message from another agent
+"Send now", and a message a person steers in with `now` (Alt+Enter or ⌘/Ctrl+Enter in the composer), ask at once. With no
+command to move the turn is interrupted as soon as the CLI says so; after a move only when the message still waits 2 s later. A message from another agent
 or an automation waits for the command. With the setting at 0 nothing is moved, and "Send now" interrupts.
 
 Codex returns from a running command by itself, and polls it, and OpenCode moves one to the background after 2 min.
@@ -304,7 +304,7 @@ instead of resuming when warm sessions were turned off meanwhile, and the run of
 recently used idle one stops before a new one starts, and a running turn is never refused or delayed. A message sent to a running
 warm turn (`agent.steer`) is posted and written to the CLI's live stdin named by its message id: `next-step` as
 `priority: "next"`, which joins the turn at its next tool boundary or becomes the CLI's next turn, and `now` as an
-interrupt `control_request` followed by the message. The run waits for that message's answer too, an interrupted result
+interrupt `control_request` followed by the message (a person's `now` moves the command first, see above). The run waits for that message's answer too, an interrupted result
 is not a failure, and `SteerDelivery` events on agent.events say `queued`, `delivered` (the CLI started it) and
 `applied` (a result answered it). A turn that settles while its CLI's background tasks still run is followed: at the
 first sign of their end (a `task_notification`, or a result that answers no message) a wake run (`ExternalTurnInput.wake`)

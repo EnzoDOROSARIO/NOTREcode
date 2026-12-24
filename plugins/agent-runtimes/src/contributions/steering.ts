@@ -39,7 +39,8 @@ const steering = (sources: RuntimeSources): ReadonlyArray<Contribution> => [
         const mode = sources.queuesSteering ? 'next-step' : (input.mode ?? 'next-step')
         const warm = activeStates.some(state => state === detail.state) ? ClaudeSessions.turnOf(input.runId) : undefined
         // An agent's or an automation's message waits for the command, as before.
-        const makesWay = sources.commandsMakeWay && mode === 'next-step' && (yield* CurrentInvocation).participant.kind === 'human'
+        const byPerson = (yield* CurrentInvocation).participant.kind === 'human'
+        const makesWay = !sources.commandsMakeWay || !byPerson ? 'never' : mode === 'now' ? 'at-once' : 'after-a-while'
         const live = warm === undefined ? Option.none() : yield* sources.steerLive({ runId: input.runId, warm, parts, mode, makesWay, once: input.once })
         if (Option.isSome(live)) return live.value
         // The run named here reads nothing now: it waits in line for a slot or already ended (a wake run is often the

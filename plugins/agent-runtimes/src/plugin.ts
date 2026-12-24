@@ -362,7 +362,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
         readonly warm: WarmTurn
         readonly parts: ReadonlyArray<MessagePart>
         readonly mode: 'next-step' | 'now'
-        readonly makesWay: boolean
+        readonly makesWay: 'after-a-while' | 'at-once' | 'never'
         readonly once?: string | undefined
       }) =>
         Effect.gen(function* () {
@@ -410,13 +410,15 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
               })
             : []
           const text = ExternalThreadHistory.steerLine(read ?? message, handed && protocol.images === true)
-          yield* input.warm.keepLine(message.id, ClaudeSessions.takenInput({ text, images, uuid: message.id }))
+          const line = ClaudeSessions.takenInput({ text, images, uuid: message.id })
+          yield* input.warm.keepLine(message.id, line)
           yield* input.warm.write(
             ClaudeSessions.steerInput({
               text,
               images,
               uuid: message.id,
-              mode: input.mode,
+              // The `now` line cuts the command: one that makes way is asked to move first.
+              mode: input.makesWay === 'at-once' ? 'next-step' : input.mode,
               requestId,
             }),
           )
@@ -432,7 +434,8 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
               state,
             })
           yield* event('queued')
-          if (input.makesWay) yield* Effect.forkIn(ClaudeSessions.makeWay({ warm: input.warm, messageId: message.id }), forkScope)
+          if (input.makesWay === 'after-a-while') yield* Effect.forkIn(ClaudeSessions.makeWay({ warm: input.warm, messageId: message.id }), forkScope)
+          if (input.makesWay === 'at-once') yield* Effect.forkIn(ClaudeSessions.readNow({ warm: input.warm, messageId: message.id, line }), forkScope)
           yield* Deferred.await(progress.delivered).pipe(
             Effect.andThen(event('delivered')),
             Effect.andThen(Deferred.await(progress.applied)),
