@@ -128,10 +128,23 @@ const traceFor = (key: string) => {
   return trace
 }
 
+/**
+ * Empties the page's custom elements. A worker keeps one happy-dom page for all its files, and a tag stays with the first
+ * class defined for it: beside fresh modules it would hand the next file elements of the dropped copy of that class. The
+ * registry has no public way back, so its own maps (symbol keys, `CustomElementRegistry.js`) are cleared.
+ */
+const forgetElements = () => {
+  const registry: object | undefined = globalThis.customElements
+  if (registry === undefined) return
+  for (const held of Object.getOwnPropertySymbols(registry).map(key => Object.getOwnPropertyDescriptor(registry, key)?.value))
+    if (held instanceof Map) held.clear()
+}
+
 /** Drops this checkout's modules and what they keep, so the worker's next file reads for itself what it depends on. */
 const forget = () => {
   traces.clear()
   globalThis.__notrecodeProcessState = undefined
+  forgetElements()
   vi.resetModules()
 }
 

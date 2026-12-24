@@ -39,7 +39,64 @@ const configFile = (install: string) =>
     '',
   ].join('\n')
 
+const elementModule = [
+  'export class Chip extends HTMLElement {}',
+  "export const defineChip = () => { if (customElements.get('trace-chip') === undefined) customElements.define('trace-chip', Chip) }",
+  '',
+].join('\n')
+
+const elementTest = [
+  "import { expect, test } from 'vitest'",
+  "import { Chip, defineChip } from './chip.ts'",
+  '',
+  "test('the tag makes elements of the class this file imported', () => {",
+  '  defineChip()',
+  "  expect(document.createElement('trace-chip')).toBeInstanceOf(Chip)",
+  '})',
+  '',
+].join('\n')
+
+const pageConfig = (install: string) =>
+  [
+    'export default {',
+    '  test: {',
+    `    projects: [{ test: { name: 'trace-page', environment: 'happy-dom', isolate: false, pool: 'threads', maxWorkers: 1, include: ['*.test.ts'], setupFiles: [${JSON.stringify(`${install}/tooling/vitest/trace-reads.ts`)}] } }],`,
+    '  },',
+    '}',
+    '',
+  ].join('\n')
+
 describe('trace recorders', () => {
+  it.effect(
+    'a recorded file of a shared worker gets its own copy of a custom element, not the one an earlier file defined',
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const install = path.resolve(import.meta.dirname, '../../..')
+          const root = yield* fs.makeTempDirectoryScoped({ directory: path.join(install, 'node_modules'), prefix: '.trace-page-' })
+          yield* fs.writeFileString(path.join(root, 'vitest.config.ts'), pageConfig(install))
+          yield* fs.writeFileString(path.join(root, 'chip.ts'), elementModule)
+          yield* fs.writeFileString(path.join(root, 'a.test.ts'), elementTest)
+          yield* fs.writeFileString(path.join(root, 'b.test.ts'), elementTest)
+
+          const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+          const handle = yield* spawner.spawn(
+            ChildProcess.make('node', [path.join(install, 'node_modules/vitest/vitest.mjs'), 'run', '--root', root, '--no-color'], {
+              cwd: root,
+              env: { NO_COLOR: '1', CI: '1', NOTRECODE_TRACE_READS: '1' },
+              extendEnv: true,
+            }),
+          )
+          const [exitCode, output] = yield* Effect.all([handle.exitCode, Stream.mkString(Stream.decodeText(handle.all))], { concurrency: 'unbounded' })
+          assert.strictEqual(Number(exitCode), 0, output)
+          assert.match(output, /Tests\s+2 passed/u)
+        }),
+      ).pipe(Effect.provide(NodeServices.layer)),
+    timeout,
+  )
+
   it.effect(
     'the coverage recorder reads the modules a file loaded without charging them to the file',
     () =>
