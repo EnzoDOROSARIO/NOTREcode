@@ -6,7 +6,8 @@ import { TrackedLinks } from '@notrecode/project-checks/tracked-links'
 import { Gates } from '../land/gates.ts'
 import { quarantineList, SystemProject } from '../land-queue/system-project.ts'
 import { type CacheContext, envParts, toolchainOf, type VitestOutcome } from './cache.ts'
-import { linksOf, listingOf, resolutionParts } from './closure.ts'
+import { linksOf, resolutionParts } from './closure.ts'
+import { listedBy, listingOf } from './listing.ts'
 import { installedIn, isInstalledPath } from './installed.ts'
 import { digest, readTree, type Tree } from './inputs.ts'
 import { type Closure, Passes, type Scopes } from './passes.ts'
@@ -41,6 +42,7 @@ const OwnTrace = Schema.Struct({
   file: Schema.String,
   read: Schema.Array(Schema.String),
   listed: Schema.Array(Schema.String),
+  walked: Schema.Array(Schema.String),
   probed: Schema.Array(Schema.String),
   spawned: Schema.Boolean,
   addons: Schema.Boolean,
@@ -66,24 +68,32 @@ const readsUnseenOnDemand = new RegExp(String.raw`\bimport\(\s*(['"])(?:${bundle
  */
 const pinned = { CI: '1', NOTRECODE_HEAVY_QUEUE: 'off' }
 
+/** Vite looks for these files in its main process: a new one that matches reaches the test, and no trace sees the folders. */
+const globs = /\bimport\.meta\.glob\b/u
+
 /** Whether what a test file loaded can read this checkout out of the trace's sight; each source is read once per run. */
 const unseenReaders = Effect.fn('cache unseen readers')(function* (input: { readonly cwd: string; readonly modules: Iterable<string> }) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const always = new Set<string>()
   const onDemand = new Set<string>()
+  const globbing = new Set<string>()
   yield* Effect.forEach(
     new Set(input.modules),
     module =>
       Effect.map(fs.readFileString(path.join(input.cwd, module)).pipe(Effect.orElseSucceed(() => '')), text => {
         const code = text.replace(typeImport, '')
+        if (globs.test(code)) globbing.add(module)
         if (readsUnseen.test(code)) always.add(module)
         else if (readsUnseenOnDemand.test(code)) onDemand.add(module)
       }),
     { concurrency: 32, discard: true },
   )
 
-  return (loaded: ReadonlyArray<string>, addons: boolean) => loaded.some(module => always.has(module) || (addons && onDemand.has(module)))
+  return {
+    unseen: (loaded: ReadonlyArray<string>, addons: boolean) => loaded.some(module => always.has(module) || (addons && onDemand.has(module))),
+    globs: (loaded: ReadonlyArray<string>) => loaded.some(module => globbing.has(module)),
+  }
 })
 
 /**
@@ -265,7 +275,7 @@ export const runVitest = Effect.fn('cache vitest run')(function* (input: {
       const own = yield* ownTraces(cwd)
       // Main's full trace, where a gate brought it: it only ever adds inputs to what this run saw.
       const merged = Option.getOrUndefined(yield* traceOf(cwd))
-      const unseen = yield* unseenReaders({
+      const readers = yield* unseenReaders({
         cwd,
         modules: missFiles.flatMap(file => [file, ...(record?.files.get(file) ?? [])]).filter(module => tree.has(module)),
       })
@@ -306,11 +316,13 @@ export const runVitest = Effect.fn('cache vitest run')(function* (input: {
         // The config loads the quarantine list only to choose which files run, so what it holds is no input of one that ran
         // (an edit ended every stored pass, 2026-12-23); `released.ts` has the one thing it does say. `entries.ts`, which
         // reads it, stays an input, and so does the list for a test that loads or reads it itself.
+        const [ownFolders, earlierFolders] = [listedBy(trace), listedBy(earlier)]
         const closure: Closure = {
           read: [...record.inputs.filter(path => path !== quarantineList), ...modules, ...trace.read, ...(earlier?.read ?? [])],
-          listed: [...trace.listed, ...(earlier?.listed ?? [])],
+          listed: [...ownFolders.listed, ...earlierFolders.listed],
+          walked: [...ownFolders.walked, ...earlierFolders.walked, ...(readers.globs([file, ...modules]) ? ['.'] : [])],
           probed: [...trace.probed, ...(earlier?.probed ?? [])],
-          everything: trace.spawned || unseen([file, ...modules], trace.addons),
+          everything: trace.spawned || readers.unseen([file, ...modules], trace.addons),
         }
         const projects = yield* scopes(file)
         const [key] = yield* Passes.passKeysOf({ file, projects, closure, tree, links, listing, installed })
@@ -332,7 +344,7 @@ export const runVitest = Effect.fn('cache vitest run')(function* (input: {
         // A skipped test proves nothing, and why it was skipped (a tool this host lacks, a run cut short) is in no key.
         if (verdict.passed !== verdict.tests) return yield* refuse(`only ${verdict.passed} of its ${verdict.tests} tests ran and passed`)
         const opened = TrackedLinks.behind(links, [...closure.read, ...closure.probed])
-        const folders = TrackedLinks.behind(links, closure.listed)
+        const folders = TrackedLinks.behind(links, [...closure.listed, ...closure.walked])
         if (opened === undefined || folders === undefined) return yield* refuse('it followed a link out of the checkout')
         // The disk state in the key was read after the run: a path written since it started is not what the tests saw.
         for (const input of new Set([...opened.paths, ...folders.paths].filter(isInstalledPath))) {

@@ -40,6 +40,7 @@ const Trace = Schema.Struct({
   file: Schema.optionalKey(Schema.String),
   read: Schema.optionalKey(Schema.Array(Schema.String)),
   listed: Schema.optionalKey(Schema.Array(Schema.String)),
+  walked: Schema.optionalKey(Schema.Array(Schema.String)),
   probed: Schema.optionalKey(Schema.Array(Schema.String)),
 })
 
@@ -100,7 +101,12 @@ export const mergeRecordCaches = Effect.fn('shard record merge')(function* (inpu
   const byHost: globalThis.Record<string, { readonly files: globalThis.Record<string, FileResult> }> = {}
   const traced: globalThis.Record<
     string,
-    { readonly read: ReadonlyArray<string>; readonly listed: ReadonlyArray<string>; readonly probed: ReadonlyArray<string> }
+    {
+      readonly read: ReadonlyArray<string>
+      readonly listed: ReadonlyArray<string>
+      readonly walked?: ReadonlyArray<string>
+      readonly probed: ReadonlyArray<string>
+    }
   > = {}
   // Most files load the same modules unchanged and observe them alike: each distinct (path, record) is kept once.
   const records: Array<readonly [string, unknown]> = []
@@ -152,6 +158,8 @@ export const mergeRecordCaches = Effect.fn('shard record merge')(function* (inpu
       traced[trace.value.file] = {
         read: trace.value.read ?? [],
         listed: trace.value.listed ?? [],
+        // Absent stays absent: the cache reads a trace without it as one that walked every folder it listed.
+        ...(trace.value.walked === undefined ? {} : { walked: trace.value.walked }),
         probed: trace.value.probed ?? [],
       }
     }

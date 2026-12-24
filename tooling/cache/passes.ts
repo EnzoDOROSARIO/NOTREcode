@@ -3,6 +3,7 @@ import type { Links } from '@notrecode/project-checks/tracked-links'
 import { closureParts } from './closure.ts'
 import type { Installed } from './installed.ts'
 import { digest, type Tree } from './inputs.ts'
+import type { Listing } from './listing.ts'
 import { type Entry, type Signer, type Store, Stores, type Trust, type TrustedKeys } from './store.ts'
 import { Voids } from './voids.ts'
 
@@ -16,7 +17,9 @@ import { Voids } from './voids.ts'
 /** What one run saw a file depend on. `everything` is a file that started a child over this checkout: no trace sees its reads. */
 export interface Closure {
   readonly read: ReadonlyArray<string>
+  /** Folders it saw the names of, and folders it saw every path below (`listedBy`). */
   readonly listed: ReadonlyArray<string>
+  readonly walked: ReadonlyArray<string>
   readonly probed: ReadonlyArray<string>
   readonly everything: boolean
 }
@@ -37,13 +40,14 @@ const everythingLine = '* '
 const linesOf = (closure: Closure) => [
   ...(closure.everything ? [everythingLine] : []),
   ...[...new Set(closure.read)].sort().map(path => `r ${path}`),
-  ...[...new Set(closure.listed)].sort().map(path => `l ${path}`),
+  ...[...new Set(closure.walked)].sort().map(path => `l ${path}`),
+  ...[...new Set(closure.listed)].sort().map(path => `n ${path}`),
   ...[...new Set(closure.probed)].sort().map(path => `p ${path}`),
 ]
 
 const closureOf = (lines: ReadonlyArray<string>): Closure => {
   const under = (kind: string) => lines.filter(line => line.startsWith(kind)).map(line => line.slice(2))
-  return { read: under('r '), listed: under('l '), probed: under('p '), everything: lines.includes(everythingLine) }
+  return { read: under('r '), listed: under('n '), walked: under('l '), probed: under('p '), everything: lines.includes(everythingLine) }
 }
 
 /** The closures an index entry's flat `deps` holds, newest first. */
@@ -96,7 +100,7 @@ const passKeysOf = Effect.fn('cache pass keys')(function* (input: {
   readonly closure: Closure
   readonly tree: Tree
   readonly links: Links
-  readonly listing: (folder: string) => Effect.Effect<string>
+  readonly listing: Listing
   readonly installed: Installed
 }) {
   const { closure, file, tree } = input
@@ -104,7 +108,7 @@ const passKeysOf = Effect.fn('cache pass keys')(function* (input: {
     file,
     tree,
     modules: closure.read,
-    trace: { read: [], listed: closure.listed, probed: closure.probed },
+    trace: { read: [], listed: closure.listed, walked: closure.walked, probed: closure.probed },
     links: input.links,
     listing: input.listing,
     installed: input.installed,
@@ -143,7 +147,7 @@ const find = Effect.fn('cache pass find')(function* (input: {
   readonly projects: Scopes
   readonly tree: Tree
   readonly links: Links
-  readonly listing: (folder: string) => Effect.Effect<string>
+  readonly listing: Listing
   readonly installed: Installed
 }) {
   const servable = yield* Voids.servable({ stores: input.shelf.stores, file: input.file })
@@ -171,7 +175,7 @@ const keep = Effect.fn('cache pass keep')(function* (input: {
   readonly closure: Closure
   readonly passed: boolean
   readonly millis: number
-  readonly listing: (folder: string) => Effect.Effect<string>
+  readonly listing: Listing
   readonly installed: Installed
 }) {
   const put = Effect.fn('cache pass put')(function* (fields: { readonly key: string; readonly task: string; readonly deps?: ReadonlyArray<string> }) {

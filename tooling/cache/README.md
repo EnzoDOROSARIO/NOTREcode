@@ -43,8 +43,9 @@ ended and its passes are stored.
 2. A task key hashes the task, its argv, the Node version, the platform, the installed dependency tree
    (`node_modules/.pnpm/lock.yaml`), its environment allowlist and every file under its roots plus every top-level file.
 3. A unit test file is keyed by what its own passing run loaded and read (`run-unit.ts`, `passes.ts`), never by the tree:
-   the modules Vitest recorded, the files it read, the listing of every folder it listed and whether each path it probed
-   exists (`tooling/vitest/trace-reads.ts`), plus the toolchain, the platform, the `NOTRECODE_*`/Node environment allowlist
+   the modules Vitest recorded, the files it read, the names in every folder it listed (every path
+   below, when it listed recursively or through `import.meta.glob`) and whether each path it probed exists
+   (`tooling/vitest/trace-reads.ts`), plus the toolchain, the platform, the `NOTRECODE_*`/Node environment allowlist
    (`CI=1` and `NOTRECODE_HEAVY_QUEUE=off` in every keyed run, so a gate and its shard share one key) and the project's config
    and global setup modules, except the quarantine list, which only chooses the files that run: a file that left it lately
    is keyed by the commit that last listed it (`released.ts`), so no pass from before its quarantine answers for it. What decides which file an import reaches is in the key too, because no loaded file shows it: the

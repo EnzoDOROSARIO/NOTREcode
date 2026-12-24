@@ -52,6 +52,8 @@ declare global {
 interface Trace {
   readonly read: Set<string>
   readonly listed: Set<string>
+  /** The listed folders a call walked to the bottom (`recursive: true`): it saw every name below, not only the folder's own. */
+  readonly walked: Set<string>
   readonly probed: Set<string>
   /** A child process or a worker thread that names this checkout, or a native addon that may read files: nothing here sees what it reads. */
   spawned: boolean
@@ -88,11 +90,11 @@ const relative = (target: Target) => {
   return absolute === root ? '.' : absolute.slice(root.length + 1)
 }
 
-const empty = (): Trace => ({ read: new Set(), listed: new Set(), probed: new Set(), spawned: false, started: false, told: false })
+const empty = (): Trace => ({ read: new Set(), listed: new Set(), walked: new Set(), probed: new Set(), spawned: false, started: false, told: false })
 
 /** What `from` saw, `into` depends on too. */
 const inherit = (into: Trace, from: Trace) => {
-  for (const kind of ['read', 'listed', 'probed'] as const) for (const path of from[kind]) into[kind].add(path)
+  for (const kind of ['read', 'listed', 'walked', 'probed'] as const) for (const path of from[kind]) into[kind].add(path)
   for (const flag of ['spawned', 'started', 'told'] as const) into[flag] ||= from[flag]
 }
 
@@ -158,7 +160,7 @@ const mark = (flag: 'spawned' | 'started' | 'told') => {
   if (!packages[flag] && fromPackage()) packages[flag] = true
 }
 
-const charge = (kind: ReadKind, target: Target) => {
+const charge = (kind: ReadKind | 'walked', target: Target) => {
   if (globalThis.__notrecode_trace_reads_paused__ === true) return
   const file = globalThis.__vitest_worker__?.filepath
   const path = relative(target)
@@ -328,12 +330,17 @@ const noting = (name: string, kind: CallKind, promised: boolean) => (args: Reado
     const cwd = Predicate.hasProperty(second, 'cwd') && (Predicate.isString(second.cwd) || second.cwd instanceof URL) ? FsCalls.spelled(second.cwd) : undefined
     for (const pattern of [first].flat()) {
       const fixed = FsCalls.fixedPart(String(pattern))
-      charge('listed', fixed.startsWith('/') || cwd === undefined ? fixed : `${cwd}/${fixed}`)
+      const folder = fixed.startsWith('/') || cwd === undefined ? fixed : `${cwd}/${fixed}`
+      charge('listed', folder)
+      // The pattern was held against every path below, not only the folder's own names.
+      charge('walked', folder)
     }
     return
   }
   if (promised && name === 'open' && !(second instanceof URL) && !(second instanceof Uint8Array) && !reads(second)) mark('told')
   charge(kind, first)
+  // `readdir` and `opendir` both take `recursive`: such a call saw everything below the folder.
+  if (kind === 'listed' && Predicate.hasProperty(second, 'recursive') && Boolean(second.recursive)) charge('walked', first)
 }
 
 /** Wraps every function of `fs` or `fs.promises` in place, and the `native` form two of them carry. */
@@ -390,7 +397,7 @@ afterAll(() => {
   native.mkdirSync(directory, { recursive: true })
   native.writeFileSync(
     `${directory}/${key.replaceAll('/', '__')}.json`,
-    `${JSON.stringify({ file: key, read: sorted(trace.read), listed: sorted(trace.listed), probed: sorted(trace.probed), spawned: trace.spawned, addons: held.bundlers > 0 })}\n`,
+    `${JSON.stringify({ file: key, read: sorted(trace.read), listed: sorted(trace.listed), walked: sorted(trace.walked), probed: sorted(trace.probed), spawned: trace.spawned, addons: held.bundlers > 0 })}\n`,
   )
   forget()
 })

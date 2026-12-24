@@ -94,7 +94,13 @@ interface RecordedFiles {
  * What one unit test file read without importing it, traced on main's full run (`tooling/vitest/trace-reads.ts`): the
  * checkout files it read, the folders it listed and the paths it probed, each relative to the checkout.
  */
-const FileTrace = Schema.Struct({ read: Schema.Array(Schema.String), listed: Schema.Array(Schema.String), probed: Schema.Array(Schema.String) })
+const FileTrace = Schema.Struct({
+  read: Schema.Array(Schema.String),
+  listed: Schema.Array(Schema.String),
+  /** The listed folders it walked to the bottom; the result cache's keys tell them apart, the selection does not. */
+  walked: Schema.optionalKey(Schema.Array(Schema.String)),
+  probed: Schema.Array(Schema.String),
+})
 export type FileTrace = typeof FileTrace.Type
 
 /** `reads.json`, the merged trace main-check keeps beside Vitest's record (`tooling/land-shard/shard-unit.ts --record`). */
@@ -185,7 +191,9 @@ export const traceOf = Effect.fn('test-select traces')(function* (cwd: string) {
   const files = new Map<string, FileTrace>()
   for (const text of texts.flatMap(Option.toArray)) {
     const decoded = own(text)
-    if (Option.isSome(decoded)) files.set(decoded.value.file, { read: decoded.value.read, listed: decoded.value.listed, probed: decoded.value.probed })
+    if (Option.isNone(decoded)) continue
+    const { file, ...trace } = decoded.value
+    files.set(file, trace)
   }
   return files.size === 0 ? Option.none<Map<string, FileTrace>>() : Option.some(files)
 })

@@ -2,11 +2,13 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Layer, Option, Path } from 'effect'
 import { Digest } from 'effect/crypto'
+import type { PlatformError } from 'effect/PlatformError'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { recordOf, traceOf } from '../../../plugins/project-checks/src/test-select.ts'
-import { linksOf, listingOf } from '../closure.ts'
+import { linksOf } from '../closure.ts'
 import { installedIn } from '../installed.ts'
 import { readTree } from '../inputs.ts'
+import { listedBy, listingOf } from '../listing.ts'
 import { unitKey, unitsOf } from '../packages.ts'
 import { Passes } from '../passes.ts'
 
@@ -74,11 +76,12 @@ const repository = Effect.gen(function* () {
     JSON.stringify({ version: 1, files: { 'test/a.test.ts': { read: ['data/notes.txt'], listed: ['data'], probed: ['data/missing.txt'] } } }),
   )
   const remove = (file: string) => fs.remove(path.join(root, file)).pipe(Effect.orDie)
+  const removeAll = (folder: string) => fs.remove(path.join(root, folder), { recursive: true }).pipe(Effect.orDie)
   yield* sh(root, ['init', '-q'])
   yield* sh(root, ['add', '-A', '-f'])
   yield* sh(root, ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'init'])
 
-  return { root, write, remove, link }
+  return { root, write, remove, removeAll, link }
 }).pipe(Effect.provide(layer))
 
 /** The key of one file's pass under the closure this checkout recorded for it, plus what a test adds to that closure. */
@@ -88,6 +91,7 @@ const testKey = (
   more: {
     readonly read?: ReadonlyArray<string>
     readonly listed?: ReadonlyArray<string>
+    readonly walked?: ReadonlyArray<string>
     readonly probed?: ReadonlyArray<string>
     readonly everything?: boolean
   } = {},
@@ -96,9 +100,11 @@ const testKey = (
     const tree = yield* readTree(root)
     const modules = Option.getOrUndefined(yield* recordOf(root))?.files.get(file) ?? new Set<string>()
     const trace = Option.getOrUndefined(yield* traceOf(root))?.get(file)
+    const folders = listedBy(trace)
     const closure = {
       read: [...modules, ...(trace?.read ?? []), ...(more.read ?? [])],
-      listed: [...(trace?.listed ?? []), ...(more.listed ?? [])],
+      listed: [...folders.listed, ...(more.listed ?? [])],
+      walked: [...folders.walked, ...(more.walked ?? [])],
       probed: [...(trace?.probed ?? []), ...(more.probed ?? [])],
       everything: more.everything === true,
     }
@@ -214,17 +220,17 @@ describe('per-file test keys', () => {
   )
 
   it.effect(
-    'move when a file appears anywhere under a listed root, in a probed folder, or under a child process that can read everything',
+    'move when a file appears anywhere under a walked root, in a probed folder, or under a child process that can read everything',
     () =>
       Effect.scoped(
         Effect.gen(function* () {
           const repo = yield* repository
           const file = 'test/a.test.ts'
-          const root = yield* testKey(repo.root, file, { listed: ['.'] })
+          const root = yield* testKey(repo.root, file, { walked: ['.'] })
           const probe = yield* testKey(repo.root, file, { probed: ['extra'] })
           const child = yield* testKey(repo.root, file, { everything: true })
           yield* repo.write('extra/new.md', 'new\n')
-          assert.notStrictEqual(yield* testKey(repo.root, file, { listed: ['.'] }), root, 'the trace names the checkout root `.`')
+          assert.notStrictEqual(yield* testKey(repo.root, file, { walked: ['.'] }), root, 'the trace names the checkout root `.`')
           assert.notStrictEqual(yield* testKey(repo.root, file, { probed: ['extra'] }), probe, 'a folder that now exists answers the probe')
           assert.notStrictEqual(yield* testKey(repo.root, file, { everything: true }), child, 'no trace sees what a child reads')
         }),
@@ -249,13 +255,80 @@ describe('per-file test keys', () => {
   )
 })
 
-describe('a folder listing', () => {
+describe('a folder a test listed by name only', () => {
+  it.effect(
+    'moves the key for every name that appears, goes or changes kind, and for no file further down',
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const repo = yield* repository
+          const file = 'tooling/check/other.ts'
+          yield* repo.write('shelf/one/deep/a.txt', 'a\n')
+          yield* repo.write('shelf/two.txt', 'two\n')
+          const names = testKey(repo.root, file, { listed: ['shelf'] })
+          const walked = testKey(repo.root, file, { walked: ['shelf'] })
+          const reads = testKey(repo.root, file, { listed: ['shelf'], read: ['shelf/one/deep/a.txt'] })
+          const byHand = testKey(repo.root, file, { listed: ['shelf', 'shelf/one', 'shelf/one/deep'] })
+          const before = { names: yield* names, walked: yield* walked, reads: yield* reads, byHand: yield* byHand }
+
+          yield* repo.write('shelf/one/deep/b.txt', 'b\n')
+          assert.strictEqual(yield* names, before.names, 'a file two folders down is not in the listing')
+          assert.notStrictEqual(yield* walked, before.walked, 'a recursive listing saw it')
+          assert.notStrictEqual(yield* byHand, before.byHand, 'a walk by hand listed the folder it is in')
+          yield* repo.remove('shelf/one/deep/b.txt')
+
+          yield* repo.write('shelf/one/deep/a.txt', 'changed\n')
+          assert.strictEqual(yield* names, before.names)
+          assert.notStrictEqual(yield* reads, before.reads, 'a file below that the test also read')
+          yield* repo.write('shelf/one/deep/a.txt', 'a\n')
+
+          const faults: ReadonlyArray<readonly [string, Effect.Effect<void, PlatformError>, Effect.Effect<void, PlatformError>]> = [
+            ['a new file', repo.write('shelf/new.txt', ''), repo.remove('shelf/new.txt')],
+            ['a new folder', repo.write('shelf/new/deep/a.txt', ''), repo.remove('shelf/new/deep/a.txt')],
+            ['a removed file', repo.remove('shelf/two.txt'), repo.write('shelf/two.txt', 'two\n')],
+            ['a removed folder', repo.remove('shelf/one/deep/a.txt'), repo.write('shelf/one/deep/a.txt', 'a\n')],
+            [
+              'a renamed file',
+              Effect.andThen(repo.remove('shelf/two.txt'), repo.write('shelf/three.txt', 'two\n')),
+              Effect.andThen(repo.remove('shelf/three.txt'), repo.write('shelf/two.txt', 'two\n')),
+            ],
+            [
+              'a file that became a folder',
+              Effect.andThen(repo.remove('shelf/two.txt'), repo.write('shelf/two.txt/a', '')),
+              Effect.andThen(repo.removeAll('shelf/two.txt'), repo.write('shelf/two.txt', 'two\n')),
+            ],
+            [
+              'a file that became a link',
+              Effect.andThen(repo.remove('shelf/two.txt'), Effect.orDie(repo.link('one', 'shelf/two.txt'))),
+              Effect.andThen(repo.remove('shelf/two.txt'), repo.write('shelf/two.txt', 'two\n')),
+            ],
+          ]
+          for (const [what, plant, undo] of faults) {
+            yield* plant
+            assert.notStrictEqual(yield* names, before.names, what)
+            yield* undo
+            assert.strictEqual(yield* names, before.names, `${what}, undone`)
+          }
+        }),
+      ).pipe(Effect.provide(layer)),
+    // About forty reads of a small git tree.
+    30_000,
+  )
+
+  it('is told from a walked one by the trace, and a trace that cannot tell counts as walked', () => {
+    assert.deepStrictEqual(listedBy({ listed: ['a', 'b'], walked: ['b'] }), { listed: ['a'], walked: ['b'] })
+    assert.deepStrictEqual(listedBy({ listed: ['a', 'b'], walked: [] }), { listed: ['a', 'b'], walked: [] })
+    assert.deepStrictEqual(listedBy({ listed: ['a', 'b'] }), { listed: [], walked: ['a', 'b'] })
+  })
+})
+
+describe('a walked folder', () => {
   it.effect('names every file under the folder and no file beside it, whatever order the tree came in', () =>
     Effect.gen(function* () {
       const inside = ['data/z.txt', 'data/deep/er/a.txt', 'data/a.txt']
       // `data-x` and `data.txt` sort before `data/`, `data0` right after it: a run that starts or ends one name off takes one.
       const beside = ['data-x/a.txt', 'data.txt', 'data0/a.txt', 'dat/a.txt', 'other/data/a.txt']
-      const of = (files: ReadonlyArray<string>) => listingOf(new Map(files.map(file => [file, 'hash'])))('data')
+      const of = (files: ReadonlyArray<string>) => listingOf(new Map(files.map(file => [file, 'hash'])))('data', 'below')
       const listed = yield* of(inside)
       assert.strictEqual(yield* of([...beside, ...inside].reverse()), listed, 'a file beside the folder is not listed')
       for (const file of inside) assert.notStrictEqual(yield* of([...beside, ...inside.filter(other => other !== file)]), listed, `${file} is listed`)

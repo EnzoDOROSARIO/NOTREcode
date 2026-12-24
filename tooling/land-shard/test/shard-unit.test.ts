@@ -123,7 +123,7 @@ printf '{"file":"a.test.ts","passed":true,"modules":{"m1.ts":${shared},"a.ts":{"
 printf '{"file":"b.test.ts","passed":false,"modules":{"m1.ts":${shared}}}' >node_modules/.vitest/coverage/b.test.ts.json
 printf '{"version":2,"projects":{"unit":{"modules":["m1","m2"],"files":{"a.test.ts":{"at":1,"deps":[0,1]},"b.test.ts":{"at":2,"deps":[1]}},"config":{"at":1,"deps":[0]}}}}' >"${cache}/dependencies.json"
 printf '{"version":1,"projects":{"unit":{"files":{"a.test.ts":{"duration":1000},"b.test.ts":{"duration":2000,"failed":true}}}}}' >"${cache}/results.json"
-printf '{"file":"a.test.ts","read":["data/a.txt"],"listed":["data"],"probed":["data/missing.txt"]}' >node_modules/.vitest/reads/a.test.ts.json
+printf '{"file":"a.test.ts","read":["data/a.txt"],"listed":["data","docs"],"walked":["docs"],"probed":["data/missing.txt"]}' >node_modules/.vitest/reads/a.test.ts.json
 printf ' ✓ |unit| a.test.ts (3 tests | 1 skipped) 9ms\\n Test Files  2 passed (2)\\n      Tests  2 passed (2)\\n'
 exit 0
 `,
@@ -220,7 +220,8 @@ describe.concurrent('shard-unit', () => {
           const reads = decodeReads(yield* read('reads.json'))
           assert.deepStrictEqual(reads.files['a.test.ts'], {
             read: ['data/a.txt'],
-            listed: ['data'],
+            listed: ['data', 'docs'],
+            walked: ['docs'],
             probed: ['data/missing.txt'],
           })
           // Coverage needs one module graph per test file, so the recording isolates them.

@@ -49,6 +49,14 @@ const lanes = {
   'imports.test.ts': `import { expect, test } from 'vitest'\nimport { value } from './src/value.ts'\ntest('imports', () => expect(value).toBeGreaterThan(0))\n`,
   'reads.test.ts': `${imports}test('reads', async () => expect((await read('data/notes.txt')).length).toBeGreaterThan(0))\n`,
   'lists.test.ts': `${imports}test('lists', async () => expect((await run(Effect.flatMap(FileSystem.FileSystem, fs => fs.readDirectory('docs')))).length).toBeGreaterThan(0))\n`,
+  'walks.test.ts': `${imports}test('walks', async () => {
+  const found = await run(Effect.flatMap(FileSystem.FileSystem, fs => fs.readDirectory('docs', { recursive: true })))
+  expect(found.length).toBeGreaterThan(0)
+})\n`,
+  'globs.test.ts': `${imports}test('globs', async () => {
+  const found = await run(Effect.flatMap(FileSystem.FileSystem, fs => fs.glob('**/*.md', { root: 'docs' })))
+  expect(found.length).toBeGreaterThan(0)
+})\n`,
   'spawns.test.ts': `${imports}test('spawns', async () => {
   const code = await run(Effect.flatMap(ChildProcessSpawner.ChildProcessSpawner, spawner => spawner.exitCode(ChildProcess.make('cat', ['child/input.txt']))))
   expect(Number(code)).toBe(0)
@@ -91,6 +99,7 @@ export const shared = await Effect.runPromise(Effect.flatMap(FileSystem.FileSyst
   'data/notes.txt': 'one\n',
   'data/shared.txt': 'one\n',
   'docs/a.md': 'a\n',
+  'docs/more/a.md': 'a\n',
   'child/input.txt': 'one\n',
   'behind/notes.txt': 'one\n',
 }
@@ -435,7 +444,7 @@ describe('unit verdicts', () => {
           const lander = { CI: '1', NOTRECODE_HEAVY_QUEUE: 'off', NOTRECODE_TEST_REMOTE_SLOT: '2', NOTRECODE_CACHE_URL: 'elsewhere' }
           const shard = { ...repo.context, environment: lander }
           const first = yield* runVitest({ context: shard, filters: [] })
-          assert.deepStrictEqual([first.failed, first.ran, first.passedTests, first.stored], [[], 11, 11, 11], first.notes.join(' | '))
+          assert.deepStrictEqual([first.failed, first.ran, first.passedTests, first.stored], [[], 13, 13, 13], first.notes.join(' | '))
 
           // A gate's checkout: other folder, no record, no trace, no CI.
           const gate = yield* repo.another
@@ -461,10 +470,17 @@ describe('unit verdicts', () => {
           yield* gate.write('docs/b.md', 'b\n')
           assert.deepStrictEqual(
             yield* missing(context),
-            ['lists.test.ts', ...unseen].sort(),
+            ['globs.test.ts', 'lists.test.ts', 'walks.test.ts', ...unseen].sort(),
             'a file added to a listed folder; a child process or a bundler may read anything',
           )
           yield* fs.remove(path.join(gate.root, 'docs/b.md'))
+          yield* gate.write('docs/more/b.md', 'b\n')
+          assert.deepStrictEqual(
+            yield* missing(context),
+            ['globs.test.ts', 'walks.test.ts', ...unseen].sort(),
+            'a file further down reaches only the tests that walked there',
+          )
+          yield* fs.remove(path.join(gate.root, 'docs/more/b.md'))
           yield* gate.write('behind/later.txt', '')
           assert.deepStrictEqual(yield* missing(context), ['links.test.ts', ...unseen].sort(), 'a file added where a link leads')
           yield* fs.remove(path.join(gate.root, 'behind/later.txt'))
