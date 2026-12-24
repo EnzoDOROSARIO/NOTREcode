@@ -214,8 +214,9 @@ id=$(remote submit unit t/one.test.ts); remote wait "$id" 1 >/dev/null; rc=$?; c
 check "beside a landing gate that is not in its slice nothing starts, and the wait says why it stays" '[ $rc = 75 ] && [ ! -e "$T/a/d/runs/$id/pid" ] && grep -q "waits for a landing gate there.*the only host it may use" "$T/said-wait"'
 other=$(remote submit unit t/two.test.ts)
 # The gate ends while two runs wait, and the next one is there before the queue looks again: one run starts, not both.
+# Its pipe keeps its name: a gate that starts late would open the old name, end at once, and leave `gate_ends` waiting for ever.
 echo '// HOLD owed' >t/hold.test.ts; mkfifo "$T/gate-ends-2"; gate_until "$T/gate-ends-2" & next=$!
-echo $next >"$T/gate/pid"; echo >"$T/gate-ends"; wait $gate; gate=$next; mv "$T/gate-ends-2" "$T/gate-ends"
+echo $next >"$T/gate/pid"; echo >"$T/gate-ends"; wait $gate; gate=$next; ln -sf "$T/gate-ends-2" "$T/gate-ends"
 remote wait "$id" 20 >/dev/null; rc=$?; remote wait "$other" 1 >/dev/null; held=$?
 echo "the first wait ended $rc, the second $held; runs with a process: $(cd "$T/a/d/runs" && ls -d */pid | tr '\n' ' ')"
 check "after a gate one waiting run starts, also when the next gate is already there, and only one" '[ $rc = 0 ] && [ $held = 75 ] && [ ! -e "$T/a/d/runs/$other/pid" ]'
