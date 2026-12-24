@@ -1028,7 +1028,7 @@ describe('codex app-server: a runtime that names the protocol', () => {
             assert.deepStrictEqual(settled, ['cancelled'])
             assert.deepInclude(steered, {
               _tag: 'Success',
-              success: { runId: started.runId, mode: 'next-step', delivered: 'queued', queuedId: queued.messages[0]?.id ?? '' },
+              success: { runId: started.runId, mode: 'next-step', delivered: 'queued', queuedFor: 'next-turn', queuedId: queued.messages[0]?.id ?? '' },
             })
             assert.deepStrictEqual(
               queued.messages.map(message => message.text),
