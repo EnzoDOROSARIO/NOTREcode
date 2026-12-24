@@ -161,6 +161,8 @@ export const opencodeProtocol: ExternalProtocol = {
   efforts: [],
   args: opencodeArgs,
   stdin: prompt => prompt,
+  // `serve --stdio` prints where it listens and ends with its stdin, as the server behind `--standalone` does.
+  steerServer: { args: ['serve', '--stdio', '--port', '0'], standalone: '--standalone', connect: '--server' },
   images: true,
   parseLine: opencodeEvents,
   // OpenCode reads its global AGENTS.md from its config directory (and `~/.claude/CLAUDE.md` when that is missing); its

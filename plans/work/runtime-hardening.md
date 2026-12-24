@@ -235,7 +235,9 @@ decided in [09-decisions.md](../09-decisions.md); how others do it is in
 - [ ] What the first real Claude Code turn (2026-12-24, [measured](../../research/long-commands-2026-12-23.md)) left open: a moved command outlives 30 minutes, it shows in the thread's background commands, and a CLI too old for the setting or for `background_tasks` is refused or named ^wepda1cs
 - [x] Pi gives a command no time limit at all, so one that hangs holds its turn for good: a limit or a move to the background, as a setting (part of `4j6j3qc0`; what three of the five do is in the [table](../../research/long-commands-2026-12-23.md)) ^p4h7wq2c
 - [x] An Antigravity turn whose agent has answered but whose process waits for a background command ends, or says what it waits for (part of `4j6j3qc0`; its answer is held back until the command ends, the steps are in the [research note](../../research/long-commands-2026-12-23.md)) ^a6g3tn9x
-- [ ] OpenCode through its own server, so a person's message reaches a running turn and moves the command at once instead of after 2 minutes (part of `4j6j3qc0`) ^c5r8km4d
+- [x] OpenCode through its own server, so a person's message reaches a running turn and moves the command at once instead of after 2 minutes (part of `4j6j3qc0`) ^c5r8km4d
+- [ ] One real OpenCode turn with a message sent during its command, and one with "Send now": only the stand-in program was used (left out of `c5r8km4d`) ^h6tq3wzn
+- [ ] One real Antigravity (`agy`) turn that leaves a command running, and its row seen in a browser on desktop and phone: only the stand-in program was used (left out of `a6g3tn9x`) ^k7p3wd9z
 - [ ] One real turn each with Copilot and Vibe, a command of 6 minutes: does the turn wait, is the command killed, is its end told (part of `4j6j3qc0`) ^v2s9yb6j
 - [ ] Say for Antigravity, Copilot, OpenCode, Pi and Vibe whether a long command holds the turn, and cover the ones where it does ^4j6j3qc0
 - [ ] A plan step that waits for a named event after its declared work was cut off says so where the event is awaited; today only an approval does (left out of t4wc8rk3) ^cw7he4rn

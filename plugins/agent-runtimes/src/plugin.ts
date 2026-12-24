@@ -895,6 +895,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
         leftoverWaitMs: definition.antigravityWaitMs ?? leftoverDefaultWaitMs,
         /** Ten by default on macOS and Linux (`agent-runtimes.processPriority`): the CLI and every command it starts. */
         launchPriority: LaunchPriority.chosen(definition.launchPriority),
+        queueAdd: agentQueueAdd,
         onBackground: wake => watchBackground({ turn: wake.turn, keeperId: wake.keeperId, after: wake.after, taskIds: [...wake.taskIds] }, wake.runId),
         warmSessions:
           definition.claudeSessions === true && protocol.id === claudeCodeProtocolId
@@ -1423,7 +1424,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
         steerLive,
         queuesSteering: definition.protocol === codexProtocolId || definition.protocol === codexAppServerProtocol.id,
         keepsWarm: definition.claudeSessions === true && protocol.id === claudeCodeProtocolId,
-        commandsMakeWay: options.protocol === claudeCodeProtocolId && definition.claudeDetachAfterMs !== 0,
+        commandsMakeWay: (options.protocol === claudeCodeProtocolId && definition.claudeDetachAfterMs !== 0) || protocol.steerServer !== undefined,
         kills,
         stopOnRegister: runId => {
           stopOnRegister.add(runId)

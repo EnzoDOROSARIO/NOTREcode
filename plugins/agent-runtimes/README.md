@@ -735,7 +735,8 @@ turn that had opened a new session would have posted a second marker with anothe
 1. **Same-process interrupt only.** `agent.interrupt` kills the child only when this process owns it. A run resumed or
    driven in another process cancels at the activity boundary (after the CLI finishes). A cross-process kill needs the
    daemon/process-registry from [plans/11-feature-gap.md](../../plans/11-feature-gap.md) G22.
-2. **External steering is `next-step` only.** `claude -p` reads its prompt (`--input-format stream-json` on stdin, closed
+2. **External steering is `next-step` only**, except on a warm Claude Code session and on a local OpenCode turn, whose own
+   server runs beside its CLI (`keeper/opencode-bridge.ts`) and takes a message while it runs. `claude -p` reads its prompt (`--input-format stream-json` on stdin, closed
    after the prompt) and `codex exec` its argument once, at spawn, so neither accepts input mid-turn: the next safe point
    is the end of the CLI turn. `agent.steer { mode: 'next-step' }` posts the message and, once the run settles, starts the
    follow-up turn resuming the same CLI session (`delivered: 'next-step'`; an ended run answers `new-run` at once).

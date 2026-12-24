@@ -47,6 +47,7 @@ import { serveSessions } from './sessions.ts'
 import { makeToolGroups } from './tool-groups.ts'
 import { LeftoverWork } from '../leftover-work.ts'
 import { mcpPassVariable } from '../mcp-gateway.ts'
+import type * as OpenCodeBridges from './opencode-bridge.ts'
 
 /**
  * The keeper: one small process per external CLI turn (plans/03-harness.md, zero-downtime restart). It owns the CLI child
@@ -94,8 +95,11 @@ const outputDrainLimit = Duration.seconds(20)
 /** How long a CLI whose leftover commands were stopped gets to hand its answer over and end; never longer than it waited for them. */
 const leftoverGrace = Duration.seconds(30)
 
+/** The CLI of the turn: the one running now, when a turn went on with a second one. */
+type Cli = Pick<ChildProcessSpawner.ChildProcessHandle, 'pid' | 'kill'>
+
 /** Stops the CLI's whole process group (it leads one): SIGTERM, then SIGKILL after `killGrace`, and waits for it. */
-const stopCli = (child: ChildProcessSpawner.ChildProcessHandle) => Effect.ignore(child.kill({ forceKillAfter: killGrace }))
+const stopCli = (child: Cli) => Effect.ignore(child.kill({ forceKillAfter: killGrace }))
 
 interface Ended {
   readonly exitCode: number | null
@@ -123,6 +127,16 @@ const serveMcpAddress = Effect.fn('keeper mcp address')(
   Effect.catchCause(cause => Effect.as(Effect.logWarning('the keeper could not open its MCP address', { cause: String(cause) }), undefined)),
   Effect.map(Option.fromUndefinedOr),
 )
+
+/** OpenCode's own server beside its CLI (`KeeperSpec.steerServer`), loaded only by a keeper whose CLI has one. */
+const openBridge = Effect.fnUntraced(function* (options: Parameters<typeof OpenCodeBridges.openOpenCodeBridge>[0]) {
+  const [{ goOnArgs, openOpenCodeBridge }, NodeHttpClient] = yield* Effect.promise(() =>
+    Promise.all([import('./opencode-bridge.ts'), import('@effect/platform-node/NodeHttpClient')]),
+  )
+  const client = yield* Layer.build(NodeHttpClient.layerNodeHttpOptions({ keepAlive: false }))
+
+  return { ...(yield* openOpenCodeBridge(options).pipe(Effect.provideContext(client))), goOnArgs }
+})
 
 const program = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
@@ -157,7 +171,7 @@ const program = Effect.gen(function* () {
   /** A server asked to stop the CLI: once it ended, nobody wants its lines, so the keeper leaves without waiting for Done. */
   const killed = yield* Deferred.make<void>()
   /** The CLI once it started, or null when it could not (`ended` then says why). */
-  const spawned = yield* Deferred.make<ChildProcessSpawner.ChildProcessHandle | null>()
+  const spawned = yield* Deferred.make<Cli | null>()
   /**
    * The spool: every entry is appended before any server can see it, so whatever a server applied is on disk, and a turn
    * whose server and keeper both died still finds its lines and its end. One writer at a time keeps the order.
@@ -171,121 +185,201 @@ const program = Effect.gen(function* () {
         Effect.catch(error => Effect.logWarning('the keeper could not write its spool', { error: error.message })),
       )
 
+  /** One printer at a time: a line is numbered, kept and shown in that order, whoever prints it. */
+  const printLock = yield* Semaphore.make(1)
+  // One append for all the lines that arrived together: one each took milliseconds on a loaded host, and a CLI that
+  // printed a lot just before it exited lost its last lines to the drain below.
+  const print = (arrived: ReadonlyArray<string>) =>
+    printLock.withPermits(1)(
+      Effect.flatMap(Clock.currentTimeMillis, now => {
+        const before = lines.length
+        for (const line of arrived) lines.push(line)
+        return (spec.session === null ? Effect.void : Effect.forEach(arrived, (line, i) => countTurn(line, before + i + 1, now), { discard: true })).pipe(
+          Effect.andThen(appendSpool(...arrived.map((text, i): SpoolEntry => ({ _tag: 'Line', seq: before + i + 1, text })))),
+          Effect.andThen(SubscriptionRef.set(printed, lines.length)),
+          Effect.andThen(Effect.flatMap(Clock.currentTimeMillis, at => Ref.set(lastSeen, at))),
+        )
+      }),
+    )
+  /** What the servers wrote to a turn with a `steerServer`, whose CLI took its one prompt and reads no more. */
+  const steers = yield* Queue.unbounded<string>()
+  /** Nobody wants the turn any more: its CLI is not followed by another. */
+  let abandons = false
+
   const spawnCli = Effect.gen(function* () {
     const pass = globalThis.crypto.randomUUID()
     const ownAddress = spec.mcp === undefined ? Option.none<string>() : yield* serveMcpAddress({ home: spec.owner.home, pass })
     // Never one inherited from the server: a server started inside a session would hand on that session's password.
-    const { [mcpPassVariable]: _inherited, ...env } = spec.env
-    const child = yield* spawner.spawn(
-      yield* LaunchPriority.launch({
-        priority: spec.launchPriority,
-        binary: spec.binary,
-        args: Option.match(ownAddress, { onNone: () => spec.args, onSome: url => spec.args.map(arg => arg.replaceAll(spec.mcp ?? url, url)) }),
-        options: {
-          cwd: spec.cwd,
-          env: Option.isSome(ownAddress) ? { ...env, [mcpPassVariable]: pass } : env,
-          extendEnv: false,
-          stdin: 'pipe',
-          stdout: 'pipe',
-          stderr: 'pipe',
-          forceKillAfter: '1 second',
-        },
-      }),
-    )
-    const encoder = new TextEncoder()
-    yield* Stream.run(Stream.fromQueue(input).pipe(Stream.map(text => encoder.encode(text))), child.stdin).pipe(
-      // A CLI that closed its stdin (it ended, or reads no more) takes no further line: its own end says what happened.
-      Effect.catchIf(PlatformError.isPlatformError, () => Effect.void),
-      Effect.forkScoped,
-    )
-    /** One line at a time: the CLI's own and the keeper's (`LeftoverWork`) are numbered, spooled and shown in one order. */
-    const lineLock = yield* Semaphore.make(1)
-    // One append for all the lines that arrived together: one each took milliseconds on a loaded host, and a CLI that
-    // printed a lot just before it exited lost its last lines to the drain below.
-    const keepLines = (arrived: ReadonlyArray<string>) =>
-      lineLock.withPermits(1)(
-        Effect.flatMap(Clock.currentTimeMillis, now => {
-          const before = lines.length
-          for (const line of arrived) lines.push(line)
-          return (spec.session === null ? Effect.void : Effect.forEach(arrived, (line, i) => countTurn(line, before + i + 1, now), { discard: true })).pipe(
-            Effect.andThen(appendSpool(...arrived.map((text, i): SpoolEntry => ({ _tag: 'Line', seq: before + i + 1, text })))),
-            Effect.andThen(SubscriptionRef.set(printed, lines.length)),
-            Effect.andThen(Effect.flatMap(Clock.currentTimeMillis, at => Ref.set(lastSeen, at))),
-          )
+    const { [mcpPassVariable]: _inherited, ...inherited } = spec.env
+    const env: Readonly<Record<string, string>> = Option.isSome(ownAddress) ? { ...inherited, [mcpPassVariable]: pass } : inherited
+    const steered = spec.steerServer
+    const bridge =
+      steered === undefined
+        ? undefined
+        : yield* openBridge({
+            launch: { priority: spec.launchPriority, binary: spec.binary, args: steered.args },
+            cwd: spec.cwd,
+            env,
+            sessionId: steered.sessionId,
+            print,
+          })
+    if (bridge !== undefined) yield* Stream.fromQueue(steers).pipe(Stream.runForEach(bridge.write), Effect.forkScoped)
+    const own = Option.match(ownAddress, { onNone: () => spec.args, onSome: url => spec.args.map(arg => arg.replaceAll(spec.mcp ?? url, url)) })
+    const beside = bridge?.server
+    const args = beside == null || steered === undefined ? own : own.flatMap(arg => (arg === steered.standalone ? [steered.connect, beside.url] : [arg]))
+
+    const start = Effect.fnUntraced(function* (cli: { readonly args: ReadonlyArray<string>; readonly input: Stream.Stream<string> }) {
+      const child = yield* spawner.spawn(
+        yield* LaunchPriority.launch({
+          priority: spec.launchPriority,
+          binary: spec.binary,
+          args: cli.args,
+          options: {
+            cwd: spec.cwd,
+            env: beside == null ? env : { ...env, OPENCODE_PASSWORD: beside.password },
+            extendEnv: false,
+            stdin: 'pipe',
+            stdout: 'pipe',
+            stderr: 'pipe',
+            forceKillAfter: '1 second',
+          },
         }),
       )
-    /** The wait the CLI announced last, until it prints again: null while it works. */
-    let leftoverWait: symbol | null = null
-    /** Ends a wait that lasts too long: first the commands, whose end lets the answer out, then a CLI that still does not end. */
-    const endLeftover = Effect.fnUntraced(function* (wait: symbol, waitMs: number) {
-      const over = Effect.map(Deferred.isDone(ended), done => done || leftoverWait !== wait)
-      yield* Effect.sleep(Duration.millis(waitMs))
-      if (yield* over) return
-      yield* tools.stopTools({ cli: child.pid, grace: killGrace })
-      yield* Effect.sleep(Duration.min(leftoverGrace, Duration.millis(waitMs)))
-      if (yield* over) return
-      yield* keepLines([LeftoverWork.stopped(waitMs)])
-      yield* stopCli(child)
-    })
-    const noteLeftover = (line: string) =>
-      Effect.gen(function* () {
-        const leftover = spec.leftover
-        if (leftover === undefined || leftoverWait !== null || !line.includes(leftover.notice)) return
-        const wait = Symbol('leftover')
-        leftoverWait = wait
-        yield* keepLines([LeftoverWork.waiting])
-        if (leftover.waitMs > 0) yield* Effect.forkScoped(endLeftover(wait, leftover.waitMs))
+      const encoder = new TextEncoder()
+      yield* Stream.run(cli.input.pipe(Stream.map(text => encoder.encode(text))), child.stdin).pipe(
+        // A CLI that closed its stdin (it ended, or reads no more) takes no further line: its own end says what happened.
+        Effect.catchIf(PlatformError.isPlatformError, () => Effect.void),
+        Effect.forkScoped,
+      )
+      /** The wait the CLI announced last, until it prints again: null while it works. */
+      let leftoverWait: symbol | null = null
+      /** Ends a wait that lasts too long: first the commands, whose end lets the answer out, then a CLI that still does not end. */
+      const endLeftover = Effect.fnUntraced(function* (wait: symbol, waitMs: number) {
+        const over = Effect.map(Deferred.isDone(ended), done => done || leftoverWait !== wait)
+        yield* Effect.sleep(Duration.millis(waitMs))
+        if (yield* over) return
+        yield* tools.stopTools({ cli: child.pid, grace: killGrace })
+        yield* Effect.sleep(Duration.min(leftoverGrace, Duration.millis(waitMs)))
+        if (yield* over) return
+        yield* print([LeftoverWork.stopped(waitMs)])
+        yield* stopCli(child)
       })
-    const pump = yield* child.stdout.pipe(
-      Stream.decodeText(),
-      Stream.splitLines,
-      Stream.runForEachArray(arrived =>
-        Effect.suspend(() => {
+      const noteLeftover = (line: string) =>
+        Effect.gen(function* () {
+          const leftover = spec.leftover
+          if (leftover === undefined || leftoverWait !== null || !line.includes(leftover.notice)) return
+          const wait = Symbol('leftover')
+          leftoverWait = wait
+          yield* print([LeftoverWork.waiting])
+          if (leftover.waitMs > 0) yield* Effect.forkScoped(endLeftover(wait, leftover.waitMs))
+        })
+      const pump = yield* child.stdout.pipe(
+        Stream.decodeText(),
+        Stream.splitLines,
+        Stream.runForEachArray(arrived => {
           leftoverWait = null
-          return keepLines(arrived)
+          const kept = bridge === undefined ? arrived : arrived.filter(bridge.heard)
+          return kept.length === 0 ? Effect.void : print(kept)
         }),
-      ),
-      Effect.ignore,
-      Effect.forkScoped,
-    )
-    const pumpErr = yield* child.stderr.pipe(
-      Stream.decodeText(),
-      Stream.splitLines,
-      Stream.runForEach(line =>
-        Effect.suspend(() => {
-          stderr.push(line)
-          if (stderr.length > stderrLines) stderr.shift()
-          return noteLeftover(line)
-        }),
-      ),
-      Effect.ignore,
-      Effect.forkScoped,
-    )
+        Effect.ignore,
+        Effect.forkScoped,
+      )
+      const pumpErr = yield* child.stderr.pipe(
+        Stream.decodeText(),
+        Stream.splitLines,
+        Stream.runForEach(line =>
+          Effect.suspend(() => {
+            stderr.push(line)
+            if (stderr.length > stderrLines) stderr.shift()
+            return noteLeftover(line)
+          }),
+        ),
+        Effect.ignore,
+        Effect.forkScoped,
+      )
+
+      return { child, pumps: [pump, pumpErr] }
+    })
+    type Started = Effect.Success<ReturnType<typeof start>>
+
+    /** Waits for a CLI's end, with every line it printed kept. */
+    const endOf = Effect.fnUntraced(function* ({ child, pumps }: Started) {
+      const exit = yield* child.exitCode.pipe(
+        Effect.map((code): Ended => ({ exitCode: Number(code), signal: null })),
+        Effect.catchIf(PlatformError.isPlatformError, error => Effect.succeed<Ended>({ exitCode: null, signal: error.message })),
+      )
+      // Before its end is announced: whoever resumes the session finds no tool of the dead CLI still working.
+      if (spec.session !== null && !(yield* wasAsked)) yield* tools.end({ cli: child.pid, grace: killGrace })
+      // Every line the CLI printed is kept before its end is announced, but a process it left behind can hold its output
+      // open for hours: the end waits only a short drain for it.
+      const silent = Effect.suspend(() => {
+        const before = lines.length
+        return Effect.as(Effect.sleep(outputDrain), before)
+      }).pipe(Effect.repeat({ until: before => before === lines.length }))
+      yield* Effect.forEach(
+        pumps,
+        fiber => Effect.raceFirst(Fiber.await(fiber), silent).pipe(Effect.timeoutOption(outputDrainLimit), Effect.andThen(Fiber.interrupt(fiber))),
+        { discard: true },
+      )
+
+      return exit
+    })
+
+    const first = yield* start({ args, input: Stream.fromQueue(input) })
+    let current = first
+    /**
+     * The end of a turn with a `steerServer`: a message the CLI never read (it came as the CLI was leaving) is asked by
+     * a second CLI on the same session, so the turn a person wrote into is the one that answers.
+     */
+    const goesOn = Effect.fnUntraced(function* (steering: NonNullable<typeof bridge>, exit: Ended) {
+      const turn = yield* steering.settle({ exitCode: exit.exitCode, goesOn: !abandons && !(yield* Deferred.isDone(killed)) })
+      if (turn.unread.length === 0) {
+        yield* steering.end
+        return { exit: turn.succeeded ? { exitCode: 0, signal: null } : exit, next: undefined }
+      }
+      const pictures = turn.unread.flatMap(message => message.pictures)
+      const folder = pictures.length === 0 ? '' : yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-steer-' })
+      const files = yield* Effect.forEach(pictures, (picture, index) => {
+        const file = path.join(folder, `${index + 1}.${picture.mediaType.split('/')[1] ?? 'png'}`)
+        return Effect.as(
+          fs.writeFile(
+            file,
+            Uint8Array.from(atob(picture.base64), char => char.charCodeAt(0)),
+          ),
+          file,
+        )
+      })
+      const next = yield* start({
+        args: steering.goOnArgs(args, { sessionId: turn.sessionId, files }),
+        input: Stream.make(turn.unread.map(message => message.text).join('\n\n')),
+      })
+
+      return { exit, next }
+    })
     yield* Effect.forkScoped(
       Effect.gen(function* () {
-        const exit = yield* child.exitCode.pipe(
-          Effect.map((code): Ended => ({ exitCode: Number(code), signal: null })),
-          Effect.catchIf(PlatformError.isPlatformError, error => Effect.succeed<Ended>({ exitCode: null, signal: error.message })),
-        )
-        // Before its end is announced: whoever resumes the session finds no tool of the dead CLI still working.
-        if (spec.session !== null && !(yield* wasAsked)) yield* tools.end({ cli: child.pid, grace: killGrace })
-        // Every line the CLI printed is kept before its end is announced, but a process it left behind can hold its output
-        // open for hours: the end waits only a short drain for it.
-        const silent = Effect.suspend(() => {
-          const before = lines.length
-          return Effect.as(Effect.sleep(outputDrain), before)
-        }).pipe(Effect.repeat({ until: before => before === lines.length }))
-        yield* Effect.forEach(
-          [pump, pumpErr],
-          fiber => Effect.raceFirst(Fiber.await(fiber), silent).pipe(Effect.timeoutOption(outputDrainLimit), Effect.andThen(Fiber.interrupt(fiber))),
-          { discard: true },
-        )
+        let exit = yield* endOf(first)
+        while (bridge !== undefined) {
+          const turn = yield* goesOn(bridge, exit).pipe(
+            Effect.catch(error =>
+              Effect.succeed({ exit: { exitCode: null, signal: `the CLI could not go on with your message: ${error.message}` }, next: undefined }),
+            ),
+          )
+          exit = turn.exit
+          if (turn.next === undefined) break
+          current = turn.next
+          // A Kill that arrived between the two CLIs found none to stop.
+          if (abandons || (yield* Deferred.isDone(killed))) yield* stopCli(current.child)
+          exit = yield* endOf(current)
+        }
         yield* appendSpool({ _tag: 'Exit', exitCode: exit.exitCode, signal: exit.signal, stderr: [...stderr] })
         yield* Deferred.succeed(ended, exit)
       }),
     )
 
-    return child
+    const cli: Cli = { pid: first.child.pid, kill: options => Effect.suspend(() => current.child.kill(options)) }
+
+    return cli
   })
 
   /**
@@ -476,7 +570,8 @@ const program = Effect.gen(function* () {
               yield* Deferred.succeed(launch, undefined)
             }
             // A wake turn only reads, yet the turn the CLI started may ask: with no live turn attached, its answer is taken.
-            if (frame._tag === 'Write' && (newest || (!controls && (yield* Ref.get(controlling)) === 0))) yield* toCli(frame.text)
+            if (frame._tag === 'Write' && (newest || (!controls && (yield* Ref.get(controlling)) === 0)))
+              yield* spec.steerServer === undefined ? toCli(frame.text) : Queue.offer(steers, frame.text)
             if (frame._tag === 'EndInput' && (newest || reaps)) {
               // On a warm session only a server making room sends it. One from before `reap` connects as a turn does.
               const first = !leaving
@@ -712,6 +807,7 @@ const program = Effect.gen(function* () {
     Effect.as(abandoned, 'abandoned' as const),
     Effect.as(Effect.andThen(Deferred.await(killed), Deferred.await(ended)), 'killed' as const),
   ])
+  if (outcome === 'abandoned') abandons = true
   if (outcome === 'abandoned' && child !== null && !(yield* Deferred.isDone(ended))) yield* stopCli(child)
   if (outcome === 'killed') yield* logEnd({ cause: 'kill' })
   else if (outcome === 'abandoned') yield* logEnd({ cause: 'abandoned' })

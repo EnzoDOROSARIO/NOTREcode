@@ -241,6 +241,13 @@ export interface ExternalProtocol {
   /** The CLI's input for one prompt; `uuid` names the message for a CLI that answers many (a warm Claude Code). */
   readonly stdin: (prompt: string, images?: ReadonlyArray<ExternalImage>, uuid?: string) => string | null
   /**
+   * How a one-turn CLI runs against a server of its own that NOTREcode starts beside it, so a person's message joins the
+   * running turn: `args` start the server, and `connect` with its address takes the place of `standalone` in the turn's
+   * own arguments. Absent: a message sent during the turn waits for its end. Only OpenCode has one, and the keeper
+   * speaks its API (`keeper/opencode-bridge.ts`).
+   */
+  readonly steerServer?: { readonly args: ReadonlyArray<string>; readonly standalone: string; readonly connect: string }
+  /**
    * The CLI receives the person's pictures (`ExternalProtocolArgs.images`, or the `images` its `stdin` gets). Absent means
    * it reads text only: the prompt names each picture and the `vision.look` tool instead.
    */

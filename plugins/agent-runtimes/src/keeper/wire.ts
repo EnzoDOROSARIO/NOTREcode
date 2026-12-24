@@ -38,6 +38,14 @@ export const KeeperSpec = Schema.Struct({
    * across restarts, and has them when it starts during one.
    */
   mcp: Schema.optionalKey(Schema.String),
+  /**
+   * A one-turn CLI whose own server the keeper starts beside it (`ExternalProtocol.steerServer`), so a person's message
+   * joins the turn while it runs. `args` start that server; `standalone` is the option of the CLI that the server's
+   * address replaces.
+   */
+  steerServer: Schema.optionalKey(
+    Schema.Struct({ args: Schema.Array(Schema.String), standalone: Schema.String, connect: Schema.String, sessionId: Schema.NullOr(Schema.String) }),
+  ),
   /** How long the keeper waits for a server with nobody attached: then it stops the CLI and exits (golden rule 13). */
   attachTimeoutMs: Schema.Int,
   /** Directories the turn made for this CLI (pictures, an instructions scope); the keeper removes them when it exits. */

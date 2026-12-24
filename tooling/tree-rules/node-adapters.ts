@@ -61,6 +61,8 @@ export const adapters: ReadonlyArray<string> = [
   "plugins/agent-runtimes/test/fixtures/fake-claude-warm.mjs: from 'node:child_process",
   "plugins/agent-runtimes/test/fixtures/fake-claude-warm.mjs: from 'node:fs",
   "plugins/agent-runtimes/test/fixtures/fake-claude-warm.mjs: from 'node:path",
+  // The fake `opencode serve` a message joins a running turn through: an HTTP server in a plain child script.
+  "plugins/agent-runtimes/test/fixtures/fake-opencode.mjs: from 'node:http",
   // The fake subscription CLIs append one line per start to a test's spawn log, with no Effect runtime in their process.
   "plugins/ai-accounts/test/fixtures/fake-cli.mjs: from 'node:fs",
   // The fake login CLI the cancel test writes spawns a helper and records both pids: the imports are that child's, the

@@ -18,6 +18,7 @@ import type { ContributionDomain, RuntimeSources } from './sources.ts'
  * here (plans/work/claude-runtime.md D1), so on a turn this process does not hold warm it queues the message as
  * `next-step` does (`delivered: "queued"`), naming the turn when another server drives it or its CLI is not attached yet:
  * the server driving it then takes the message from the queue and steers it in; a warm Claude Code session's running turn reads it on its live stdin (S9),
+ * as does an OpenCode turn through the server beside its CLI (`keeper/opencode-bridge.ts`),
  * also when the message was sent to another run of the thread that waits in line or ended: the answer names the turn that
  * took it.
  */

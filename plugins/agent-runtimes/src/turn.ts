@@ -63,6 +63,7 @@ import {
 } from './external-receipt.ts'
 import { callBound } from './call-bound.ts'
 import { ContributedInstructions, type SessionInstructions } from './contributed-instructions.ts'
+import type { QueueAdd } from './contributions/sources.ts'
 import { CodexRollout } from './codex-rollout.ts'
 import { ExternalThreadHistory } from './history.ts'
 import { liveGoalRounds } from '@notrecode/agent-loop/contracts'
@@ -452,6 +453,8 @@ export interface TurnDeps {
     readonly wakeIdleMs?: number | undefined
     readonly maxWarmIdle: number
   } | null
+  /** Queues a message a person sent into a turn that ended without reading it, so the next turn asks it. */
+  readonly queueAdd: QueueAdd
   /**
    * A warm turn settled while its CLI's background tasks still run: start watching that session from keeper line `after`,
    * so their late output reaches the thread in a wake turn (plans/work/claude-runtime.md S10).
@@ -1736,6 +1739,37 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
 
         return true
       })
+    /**
+     * The messages a person sent into this turn that its CLI never read (it failed first, or they came as it ended) wait
+     * in the thread's queue, so the next turn asks them. Queued under their own id: a drive that settles the turn again
+     * queues nothing twice.
+     */
+    const onUnread = (uuids: ReadonlyArray<string>) =>
+      Effect.gen(function* () {
+        if (uuids.length === 0) return
+        const messages = yield* ExternalThreadHistory.messages(input.threadId).pipe(withInvocation(as))
+        yield* Effect.forEach(
+          messages.filter(message => uuids.includes(message.id)),
+          message => {
+            const attachments = message.parts.filter(part => part._tag === 'AttachmentRef')
+            const { installation, ...author } = message.author
+            return kernel
+              .invoke(deps.queueAdd, {
+                threadId: input.threadId,
+                text: message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])).join('\n\n'),
+                ...(attachments.length === 0 ? {} : { attachments }),
+                clientId: message.id,
+              })
+              .pipe(withInvocation({ ...as, participant: installation === null ? author : { ...author, installation } }))
+          },
+          { discard: true },
+        )
+      }).pipe(
+        Effect.catch(error =>
+          Effect.logWarning('a message this turn did not read could not be queued: send it again', { threadId: input.threadId, uuids, error: error._tag }),
+        ),
+        Effect.provideService(Kernel, kernel),
+      )
     const keeperFor = (options: {
       readonly local: boolean
       readonly account: string | null
@@ -1792,6 +1826,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         leftoverWaitMs: deps.leftoverWaitMs,
         authorize: authorizeLaunch,
         takenOver: scope.takenOver,
+        steers: deps.protocol.steerServer === undefined ? undefined : { threadId: input.threadId, onUnread },
         session,
       }
     }
@@ -1852,6 +1887,10 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
       const account = Option.isSome(record) ? record.value.account : Option.getOrNull(Option.map((yield* dispatchRecord).launch, launch => launch.account))
       yield* runOn(account)
       yield* Ref.set(currentHost, 'local')
+      const posted =
+        deps.protocol.steerServer === undefined
+          ? []
+          : ExternalThreadHistory.steeredFor(yield* ExternalThreadHistory.messages(input.threadId).pipe(withInvocation(as)), runId)
       const result = yield* insidePlan(register =>
         runExternalProcess(deps.spawner, {
           binary: deps.binary,
@@ -1886,6 +1925,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             spooled: Option.getOrUndefined(spool),
             authorize: authorizeLaunch,
             takenOver: scope.takenOver,
+            steers: deps.protocol.steerServer === undefined ? undefined : { threadId: input.threadId, posted, onUnread },
           },
         }).pipe(withPlatform),
       )

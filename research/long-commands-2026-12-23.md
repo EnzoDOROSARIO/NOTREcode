@@ -80,8 +80,8 @@ turn's end, whatever the command does, and "Send now" can only answer that.
 What follows:
 
 - Pi is the one where the first incident can repeat as it was: one command, no limit.
-- OpenCode has the request we need, but `run --standalone` keeps its server to itself. Reaching it means driving
-  `opencode serve` ourselves, which would also let a message in during a turn.
+- OpenCode has the request we need, but `run --standalone` keeps its server to itself. Since 2026-12-24 NOTREcode starts
+  that server itself (`opencode serve --stdio`) and `run --server` beside it, which also lets a message in during a turn.
 - For Antigravity, look at the process and not at the agent: a turn that has answered can stay open for hours.
 
 ### Antigravity: what its two reports say (read 2026-12-24, no turn run)

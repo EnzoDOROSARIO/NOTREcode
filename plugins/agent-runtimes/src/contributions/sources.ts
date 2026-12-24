@@ -17,7 +17,7 @@ type RunKind = (typeof import('@notrecode/runs/authoring'))['runKind']
 type AwaitEvent = (typeof import('@notrecode/runs/authoring'))['awaitEvent']
 
 /** Queueing a message for the next turn, typed through its own module for the same reason. */
-type QueueAdd = (typeof import('@notrecode/agent-loop/queue'))['agentQueueAdd']
+export type QueueAdd = (typeof import('@notrecode/agent-loop/queue'))['agentQueueAdd']
 
 /** The turn this runtime starts: `agent.run`'s own input, output and errors, as its implementation receives them. */
 type StartTurn = (

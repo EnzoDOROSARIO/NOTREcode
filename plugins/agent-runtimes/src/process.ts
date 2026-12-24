@@ -93,6 +93,15 @@ export interface KeeperOptions {
    * Absent: nobody else can.
    */
   readonly takenOver?: Effect.Effect<boolean> | undefined
+  /** The thread of a one-turn CLI whose own server runs beside it (`ExternalProtocol.steerServer`): messages join its turn. */
+  readonly steers?:
+    | {
+        readonly threadId: string
+        readonly posted?: ReadonlyArray<string> | undefined
+        /** The messages that joined the turn and that its CLI ended without reading. */
+        readonly onUnread: (uuids: ReadonlyArray<string>) => Effect.Effect<void>
+      }
+    | undefined
   /** Run the turn on the thread's warm session (`agent-runtimes.claudeSessions`) instead of a CLI of its own. */
   readonly session?: WarmSession | undefined
 }
@@ -424,6 +433,8 @@ export const makeTracker = Effect.fn('claude session tracker')(function* (uuids:
       closed = true
       return reserving > 0 ? Deferred.await(reserved) : Effect.void
     }),
+    /** The messages the CLI never read. */
+    unread: () => [...tracked].flatMap(([uuid, entry]) => (Deferred.isDoneUnsafe(entry.delivered) || Deferred.isDoneUnsafe(entry.applied) ? [] : [uuid])),
     /** The messages no result answered yet. */
     unanswered: () => [...tracked].flatMap(([uuid, entry]) => (Deferred.isDoneUnsafe(entry.applied) ? [] : [uuid])),
     continueHeld: (write: (uuid: string) => Effect.Effect<void>) => {
@@ -778,6 +789,8 @@ export const runExternalProcess = <E>(
             // result (its next message): an answer offered to an ended queue is dropped, and the CLI waits for it forever.
             if (turnEnded?.(line) === true && request.keeper?.session === undefined) yield* Queue.end(answers)
           }
+          // What the server beside a one-turn CLI says about a joined message: the turn's tracker reads it, the turn does not.
+          if (request.keeper?.steers !== undefined && Option.isSome(SessionLines.decode(line))) return
           if (resultLine?.(line) === true) yield* Ref.set(sawResult, true)
           const parsed = request.protocol.parseLine(line)
           if (parsed._tag === 'None') {
@@ -920,6 +933,11 @@ export const runExternalProcess = <E>(
         Effect.gen(function* () {
           // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- lines are applied in stream order
           for (const line of spool.lines) yield* keptLine({ ...line, replay: line.seq <= spool.acked })
+          const steers = request.keeper?.steers
+          if (steers !== undefined) {
+            const named = new Set(spool.lines.flatMap(line => line.text.split('\n').flatMap(SessionLines.uuidsNamed)))
+            yield* steers.onUnread((steers.posted ?? []).filter(uuid => !named.has(uuid)))
+          }
           // A turn whose result line is spooled is whole: its CLI only still waited for the input a dead server never closed.
           if (spool.exit === null && resultLine !== undefined && (yield* Ref.get(sawResult))) return { exitCode: 0, signal: null }
           if (spool.exit === null) return { exitCode: null, signal: `${deliveryUncertain}: the keeper ended before its CLI did, so the turn may be cut short` }
@@ -935,8 +953,17 @@ export const runExternalProcess = <E>(
           const host = yield* Host
           const session = keeper.session
           const wake = session?.wake
+          const steers = session === undefined ? keeper.steers : undefined
+          const steerServer = request.protocol.steerServer
+          /** Where a person's message joins this turn: its warm session, or the server beside its one-turn CLI. */
+          const joinedThread = session?.threadId ?? steers?.threadId
           const tracker =
-            session === undefined ? undefined : yield* makeTracker(session.resume?.uuids ?? session.messages.map(message => message.uuid), wake !== undefined)
+            session !== undefined
+              ? yield* makeTracker(session.resume?.uuids ?? session.messages.map(message => message.uuid), wake !== undefined)
+              : steers === undefined
+                ? undefined
+                : // The run's own prompt is tracked and never answered: this turn ends with its CLI, not with a result.
+                  yield* makeTracker([keeper.runId, ...(steers.posted ?? [])], false)
           if (tracker !== undefined) subagentTaskEnd = tracker.endsSubagentTask
           /** A settled turn whose messages the session already held was not answered: it fails with the way to ask again. */
           const answeredOr = (exit: { readonly exitCode: number | null; readonly signal: string | null }) => {
@@ -1119,6 +1146,9 @@ export const runExternalProcess = <E>(
               env: { ...environment, PWD: request.cwd },
               owner: { home: keeper.home, pid: host.pid },
               ...(request.mcpGateway?.http === undefined ? {} : { mcp: request.mcpGateway.http.url }),
+              ...(steers === undefined || steerServer === undefined
+                ? {}
+                : { steerServer: { ...steerServer, args: [...request.extraArgs, ...steerServer.args], sessionId: request.sessionId } }),
               attachTimeoutMs: keeper.attachTimeoutMs,
               listenTimeoutMs: keeper.attachTimeoutMs,
               cleanup: [...keeper.cleanup],
@@ -1201,7 +1231,7 @@ export const runExternalProcess = <E>(
             after,
             // A wake turn only reads the session; it never takes write control from a live turn on the same keeper.
             control: wake === undefined,
-            answersOwed: () => (tracker?.unanswered().length ?? 0) > 0,
+            answersOwed: () => session !== undefined && (tracker?.unanswered().length ?? 0) > 0,
             until:
               tracker === undefined
                 ? undefined
@@ -1222,7 +1252,7 @@ export const runExternalProcess = <E>(
                   if (lines !== '') yield* controls.write(lines)
                 }
                 // While this turn runs, a steer may write to its CLI and join it (plans/work/claude-runtime.md S9).
-                if (session !== undefined && tracker !== undefined) {
+                if (joinedThread !== undefined && tracker !== undefined) {
                   // A connection whose keeper is gone never takes the line: the turn's resumed CLI gets the message instead.
                   const write = (text: string) => Effect.raceFirst(controls.write(text), controls.ended)
                   const turnScope = yield* Effect.scope
@@ -1240,7 +1270,7 @@ export const runExternalProcess = <E>(
                     yield* write(given === 'withdrawn' ? `${interrupt}${line}` : interrupt)
                   })
                   ClaudeSessions.follow(keeper.runId, {
-                    threadId: session.threadId,
+                    threadId: joinedThread,
                     write,
                     reserve: tracker.reserve,
                     holds: tracker.holds,
@@ -1261,7 +1291,7 @@ export const runExternalProcess = <E>(
                   // The server before this one ended between a withdrawal and the message's return: no CLI holds it. One it
                   // did get is dropped by its name, and nothing is stopped for it here.
                   yield* Effect.forEach(
-                    session.resume === undefined ? [] : (session.withdrawn ?? []),
+                    session?.resume === undefined ? [] : (session.withdrawn ?? []),
                     line => write(ClaudeSessions.takenInput({ ...line, images: [] })),
                     {
                       discard: true,
@@ -1350,7 +1380,11 @@ export const runExternalProcess = <E>(
           // A turn that joined a CLI already gone read no line of it: its session is the one the thread recorded. A CLI this
           // turn started names it itself, or it never got that far (a refused launch, a lost session).
           const cutSession = cliSession ?? (reused ? request.sessionId : null)
-          if (tracker !== undefined && result.endedItself && cutSession !== null && !recovering && resume?.retry !== true) {
+          if (steers !== undefined && tracker !== undefined) {
+            yield* tracker.close
+            yield* steers.onUnread(tracker.unread().filter(uuid => uuid !== keeper.runId))
+          }
+          if (session !== undefined && tracker !== undefined && result.endedItself && cutSession !== null && !recovering && resume?.retry !== true) {
             yield* tracker.close
             const uuids = tracker.unanswered()
             if (uuids.length > 0 || (wake !== undefined && tracker.working())) {

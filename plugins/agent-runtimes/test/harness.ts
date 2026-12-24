@@ -116,6 +116,7 @@ const runtimeModes = [
   'hang-with-codex',
   'opencode',
   'opencode-hang',
+  'opencode-no-serve',
   'copilot',
   'copilot-hang',
   'vibe',
@@ -237,13 +238,17 @@ export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, 
   }
   if (options.mode === 'codex' || options.mode === 'both' || options.mode === 'hang-with-codex')
     runtimes.push(withSpawner(codexRuntime(fake(['--fake-codex'])), nodeServices))
-  if (options.mode === 'opencode' || options.mode === 'opencode-hang') {
+  if (options.mode === 'opencode' || options.mode === 'opencode-hang' || options.mode === 'opencode-no-serve') {
     const opencode = {
       binary: process.execPath,
-      args: [options.fakeOpencode, ...(options.mode === 'opencode-hang' ? ['--fake-hang'] : [])],
+      args: [
+        options.fakeOpencode,
+        ...(options.mode === 'opencode-hang' ? ['--fake-hang'] : []),
+        ...(options.mode === 'opencode-no-serve' ? ['--fake-no-serve'] : []),
+      ],
       ...options.runtimeOptions,
     }
-    runtimes.push(withSpawner(opencodeRuntime(opencode), nodeServices))
+    runtimes.push(withSpawner(opencodeRuntime(opencode), kept))
   }
   if (options.mode === 'copilot' || options.mode === 'copilot-hang') {
     const copilot = { binary: process.execPath, args: [options.fakeCopilot, ...(options.mode === 'copilot-hang' ? ['--fake-hang'] : [])] }
