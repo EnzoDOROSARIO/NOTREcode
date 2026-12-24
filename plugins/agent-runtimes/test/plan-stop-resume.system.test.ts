@@ -1,0 +1,284 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { assert, describe, it } from '@effect/vitest'
+import { agentRun } from '@notrecode/agent-loop'
+import {
+  agentExternalAccount,
+  agentExternalAccountFailed,
+  agentExternalPlanCheck,
+  agentExternalRateLimits,
+  agentExternalSessionCarry,
+  type ExternalAccountLease,
+  ExternalAccountUnavailable,
+} from '@notrecode/agent-runtime-contracts/accounts'
+import { contribute } from '@notrecode/kernel/contribution'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { runsGet, runsList, runsWatch } from '@notrecode/runs'
+import { RunStates } from '@notrecode/runs/contracts'
+import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
+import { Clock, Effect, Ref, Schedule, type Scope, Stream } from 'effect'
+import { messagesOf, scratch, type Scratch, session, textOf } from './harness.ts'
+
+/** Two fake CLI starts and up to two SQLite boots per test. */
+const timeout = 30_000
+
+const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>) =>
+  it.live(name, () => Effect.scoped(Effect.provide(test(), NodeServices.layer)), timeout)
+
+/** What the accounts know, kept outside the runtime so a second boot reads what the first one learned. */
+interface Plans {
+  readonly profiles: string
+  /** The accounts in the order they are used. */
+  readonly order: ReadonlyArray<string>
+  /** The accounts whose plan is spent. */
+  readonly spent: Ref.Ref<ReadonlySet<string>>
+  /** When the spent plans are full again, or null before the first strict turn asked. */
+  readonly resetAt: Ref.Ref<number | null>
+  readonly resetAfter: number
+  /** The account that has room once the reset is over. */
+  readonly refilled: string
+}
+
+const plansOf = (dirs: Scratch, input: { readonly order: ReadonlyArray<string>; readonly resetAfter: number }) =>
+  Effect.gen(function* () {
+    const plans: Plans = {
+      profiles: `${dirs.home}/profiles`,
+      order: input.order,
+      spent: yield* Ref.make<ReadonlySet<string>>(new Set()),
+      resetAt: yield* Ref.make<number | null>(null),
+      resetAfter: input.resetAfter,
+      refilled: 'ok',
+    }
+
+    return plans
+  })
+
+/**
+ * A stand-in for `@notrecode/ai-accounts`: accounts in a fixed order, a plan that is spent once its CLI reported that the
+ * provider bills it (or refused it), and a strict lease that takes the first account with room or names the reset.
+ */
+const planAccounts = (plans: Plans) => {
+  const lease = (account: string): ExternalAccountLease => ({ account, environment: { CLAUDE_CONFIG_DIR: `${plans.profiles}/${account}` } })
+  const spend = (account: string) => Ref.update(plans.spent, spent => new Set([...spent, account]))
+
+  return definePlugin({
+    id: 'fixture-plan-accounts',
+    version: '1.0.0',
+    operations: [agentExternalAccount, agentExternalAccountFailed, agentExternalPlanCheck, agentExternalRateLimits, agentExternalSessionCarry],
+    setup: Effect.succeed([
+      contribute(agentExternalAccount).impl({
+        name: 'plans',
+        run: request =>
+          Effect.gen(function* () {
+            const spent = yield* Ref.get(plans.spent)
+            const allowed = request.requiredAccount === undefined ? plans.order : [request.requiredAccount]
+            const free = allowed.find(account => !request.exclude.includes(account) && !(request.strictQuota === true && spent.has(account)))
+            if (free !== undefined) return lease(free)
+            const now = yield* Clock.currentTimeMillis
+            const known = yield* Ref.get(plans.resetAt)
+            if (known !== null && now >= known) return lease(plans.refilled)
+            const resetAt = known ?? now + plans.resetAfter
+            yield* Ref.set(plans.resetAt, resetAt)
+
+            return yield* new ExternalAccountUnavailable({
+              agent: request.agent,
+              message: 'every account is spent',
+              hint: 'Wait for the reset.',
+              resetAt,
+            })
+          }),
+      }),
+      contribute(agentExternalAccountFailed).impl({ name: 'refused', run: request => Effect.as(spend(request.account), { retry: true }) }),
+      contribute(agentExternalRateLimits).impl({
+        name: 'reported',
+        run: request => Effect.as(request.windows.some(window => window.overage === true) ? spend(request.account) : Effect.void, {}),
+      }),
+      contribute(agentExternalPlanCheck).impl({
+        name: 'plan',
+        run: request =>
+          Effect.map(Ref.get(plans.spent), spent => ({
+            stop: spent.has(request.account) ? { message: `stopped on account ${request.account}: plan spent`, until: null } : null,
+            nextCheckMs: 600_000,
+          })),
+      }),
+      contribute(agentExternalSessionCarry).impl({ name: 'carry', run: () => Effect.succeed({ carried: true, detail: 'copied' }) }),
+    ]),
+  })
+}
+
+const boot = <A, E>(dirs: Scratch, plans: Plans, quotaResume: boolean, use: Effect.Effect<A, E, Kernel>) =>
+  session({ ...dirs, mode: 'claude', runtimeOptions: { quotaResume }, plugins: [planAccounts(plans)] }, use)
+
+/** A turn that answered part of `answer-first` and was then stopped: its run id and why it says it ended. */
+const stoppedTurn = (input: { readonly model?: string } = {}) =>
+  Effect.gen(function* () {
+    const kernel = yield* Kernel
+    const thread = yield* kernel.invoke(threadsCreate, { title: 'a long job' })
+    yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'answer-first' }] })
+    const started = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'claude-code', wait: true, ...input })
+    const run = yield* kernel.invoke(runsGet, { runId: started.runId })
+    assert.strictEqual(run.state, 'failed')
+    assert.include(textOf(yield* messagesOf(thread.id)), 'half done', 'it had answered before it was stopped')
+
+    return { threadId: thread.id, runId: started.runId, reason: run.reason ?? '' }
+  })
+
+const followUpId = (runId: string) => `quota-resume-1-${runId}`
+
+const settled = (runId: string) =>
+  Effect.flatMap(Effect.service(Kernel), kernel =>
+    kernel.stream(runsWatch, { runId }).pipe(
+      Stream.filter(event => event.event._tag === 'Lifecycle' && RunStates.isTerminal(event.event.state)),
+      Stream.runHead,
+      Effect.andThen(kernel.invoke(runsGet, { runId })),
+    ),
+  )
+
+/** The follow-up once its row exists, and once it is parked when `parked` is asked. */
+const followUpOf = (runId: string, parked = false) =>
+  Effect.flatMap(Effect.service(Kernel), kernel =>
+    kernel.invoke(runsGet, { runId: followUpId(runId) }).pipe(
+      Effect.filterOrFail(run => !parked || run.state === 'waiting'),
+      Effect.retry({ schedule: Schedule.spaced('50 millis'), times: 200 }),
+    ),
+  )
+
+const wentOnAs = (plans: Plans, threadId: string, account: string) =>
+  Effect.map(messagesOf(threadId), messages => {
+    const text = textOf(messages)
+    assert.include(text, `profile:${plans.profiles}/${account}`)
+    assert.include(text, 'prompt:answer-first', 'the same message is read again')
+    assert.match(text, /resume:sess-(?:billed|exhausted)/u, 'the session that holds the work so far is resumed')
+  })
+
+// Orchestrator order 57ae5ed6 (2026-12-24): turns stopped by their plan stayed stopped until a person restarted them.
+describe.concurrent('a turn stopped after it began, because its plan is spent', () => {
+  live('goes on by itself on the next account that has room', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const plans = yield* plansOf(dirs, { order: ['billed', 'ok'], resetAfter: 600_000 })
+      yield* boot(
+        dirs,
+        plans,
+        true,
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const stopped = yield* stoppedTurn()
+          assert.match(stopped.reason, /plan spent/u)
+          assert.match(stopped.reason, /goes on by itself/u)
+          const follow = yield* followUpOf(stopped.runId)
+          const done = yield* settled(follow.runId)
+          assert.strictEqual(done.state, 'completed', done.reason ?? '')
+          assert.deepInclude(done.output, { account: 'ok' })
+          yield* wentOnAs(plans, stopped.threadId, 'ok')
+          assert.strictEqual((yield* kernel.invoke(runsList, { threadId: stopped.threadId, limit: 10 })).length, 2, 'one stop starts one turn')
+        }),
+      )
+    }),
+  )
+
+  live('goes on too when the provider itself refused it half way', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const plans = yield* plansOf(dirs, { order: ['exhausted', 'ok'], resetAfter: 600_000 })
+      yield* boot(
+        dirs,
+        plans,
+        true,
+        Effect.gen(function* () {
+          const stopped = yield* stoppedTurn()
+          const done = yield* settled((yield* followUpOf(stopped.runId)).runId)
+          assert.strictEqual(done.state, 'completed', done.reason ?? '')
+          yield* wentOnAs(plans, stopped.threadId, 'ok')
+        }),
+      )
+    }),
+  )
+
+  live('keeps the model it was asked to run on', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const plans = yield* plansOf(dirs, { order: ['billed', 'ok'], resetAfter: 600_000 })
+      yield* boot(
+        dirs,
+        plans,
+        true,
+        Effect.gen(function* () {
+          const stopped = yield* stoppedTurn({ model: 'claude-code/haiku' })
+          const follow = yield* followUpOf(stopped.runId)
+          assert.deepInclude(follow.input, { model: 'claude-code/haiku' })
+          yield* settled(follow.runId)
+        }),
+      )
+    }),
+  )
+
+  live('waits for the refill when no account has room, and then goes on', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const plans = yield* plansOf(dirs, { order: ['billed'], resetAfter: 1_000 })
+      yield* boot(
+        dirs,
+        plans,
+        true,
+        Effect.gen(function* () {
+          const stopped = yield* stoppedTurn()
+          const done = yield* settled((yield* followUpOf(stopped.runId)).runId)
+          assert.strictEqual(done.state, 'completed', done.reason ?? '')
+          assert.include(done.activities.map(activity => activity.name).join(','), 'quota-check:1,quota-reset:1,quota-check:2')
+          yield* wentOnAs(plans, stopped.threadId, 'ok')
+        }),
+      )
+    }),
+  )
+
+  live('is still waiting for the same refill after a restart', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const plans = yield* plansOf(dirs, { order: ['billed'], resetAfter: 600_000 })
+      const before = yield* boot(
+        dirs,
+        plans,
+        true,
+        Effect.gen(function* () {
+          const stopped = yield* stoppedTurn()
+          const parked = yield* followUpOf(stopped.runId, true)
+          assert.strictEqual(parked.pendingWait?.until, yield* Ref.get(plans.resetAt))
+
+          return { ...stopped, wait: parked.pendingWait }
+        }),
+      )
+      yield* boot(
+        dirs,
+        plans,
+        true,
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const parked = yield* kernel.invoke(runsGet, { runId: followUpId(before.runId) })
+          assert.strictEqual(parked.state, 'waiting')
+          assert.deepStrictEqual(parked.pendingWait, before.wait)
+          assert.strictEqual((yield* kernel.invoke(runsList, { threadId: before.threadId, limit: 10 })).length, 2)
+        }),
+      )
+    }),
+  )
+
+  live('stays stopped, and says what to do, when the thread turned auto-retry off', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const plans = yield* plansOf(dirs, { order: ['billed', 'ok'], resetAfter: 600_000 })
+      yield* boot(
+        dirs,
+        plans,
+        false,
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const stopped = yield* stoppedTurn()
+          assert.notMatch(stopped.reason, /goes on by itself/u)
+          assert.match(stopped.reason, /call agent\.run again/u)
+          assert.strictEqual((yield* kernel.invoke(runsList, { threadId: stopped.threadId, limit: 10 })).length, 1)
+        }),
+      )
+    }),
+  )
+})

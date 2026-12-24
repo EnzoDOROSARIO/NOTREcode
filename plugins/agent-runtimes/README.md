@@ -374,21 +374,22 @@ the account plugin is gone. The profile environment it never journaled is read f
 the CLI reports live is recorded as always (`agent.external.accountFailed`), but a strict turn keeps its pin: it starts no
 second CLI on another account inside the attempt it already began.
 
-## Resume after a quota refusal (opt-in)
+## Going on after a spent plan
 
-`plugins.builtin.agent-runtimes.config.quotaResume: true` (off by default, per installation) covers the turn the strict
-mode cannot: an ordinary turn whose every account refused it for quota before any output. That turn still fails — its CLI
-was launched, so the dispatch fence forbids starting it again — and its receipt keeps `refusal: 'quota'`. Once the drive
-that settled it sees the run `failed`, the runtime starts one follow-up `agent.run` on the same thread and agent, claimed
-in strict quota mode whatever `NOTRECODE_EXTERNAL_QUOTA_HOLDS` says. The follow-up reads the same unanswered input,
-parks on `quota-reset:<n>` until the earliest reset the account plugin names (an exhausted account's `exhaustedUntil`,
-else its cooldown), then runs on the account it proved. Without a known reset the strict admission refuses, so nothing
-spins.
+`plugins.builtin.agent-runtimes.config.quotaResume` (on by default) covers a turn a spent plan ended: every account
+refused it before any output, or it was stopped, or refused, after it had begun. That turn fails — its CLI was launched, so
+the dispatch fence forbids starting it again — and its receipt keeps `refusal: 'quota'`. Once the drive that settled it sees
+the run `failed`, the runtime starts one follow-up `agent.run` on the same thread, agent, model and session, claimed in
+strict quota mode whatever `NOTRECODE_EXTERNAL_QUOTA_HOLDS` says. It sends the latest input again and goes on at once on the
+first account, in the accounts' own order, whose reading proves room; extra usage is never used. With no such account it
+parks on `quota-reset:<n>` until the earliest reset the account plugin names (an exhausted account's `exhaustedUntil`, else
+its cooldown), also across a restart. Without a known reset the strict admission refuses, so nothing spins. A thread whose
+route names an account waits for that account. A turn that worked on a fleet worker starts no follow-up: its files are there.
 
 `agent-runtimes.quotaResume` is thread-scoped too (`notre config set agent-runtimes.quotaResume true --thread <id>`): the
 composer's auto-retry chip writes that thread layer, and the turn reads it with `config.resolve` before the follow-up
-starts, so one thread waits for a reset while another fails as before. With no layer set the value the plugin's generation
-was built with (the project's or the installation's) applies, and a kernel without `config.resolve` keeps it.
+starts, so one thread goes on while another stays stopped. With no layer set the value the plugin's generation was built
+with (the project's or the installation's) applies, and a kernel without `config.resolve` keeps it.
 
 ## A turn lost to a restart (`delivery uncertain`)
 
@@ -407,9 +408,9 @@ A message no turn could be started for (a guard refused it, or its thread is set
 after `unreadRetryMs` (default 2 min), then ever more slowly, up to 15 times that.
 
 The follow-up's run id is `quota-resume-<n>-<first run id>`: one failure starts at most one follow-up, and a chain stops
-after three in a row. A turn a person starts begins a new chain. A person's message sent through `agent.run` while a
-follow-up is still `waiting` cancels it and runs a turn of its own, which reads both messages. A run settled by
-`runs.recover` after a restart starts no follow-up.
+after three in a row that got nothing done. One that worked, or a turn a person starts, begins a new chain. A person's
+message sent through `agent.run` while a follow-up is still `waiting` cancels it and runs a turn of its own, which reads
+both messages. A process that ends between the failure and its follow-up's first row starts none.
 
 ## Command Code (`cmd`, keyed)
 

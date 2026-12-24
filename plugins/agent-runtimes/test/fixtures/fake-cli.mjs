@@ -32,7 +32,7 @@ const echo = argv.includes('--fake-echo-argv')
 const echoes = () => (echo ? ` argv:[${argv.join(' ')}] codexHome:${process.env.CODEX_HOME ?? 'unset'}` : '')
 
 // The account's profile, as ai-accounts selects it. A profile named `exhausted` answers like Claude Code at its usage
-// limit, before any assistant output.
+// limit, before any assistant output; a prompt asking for `answer-first` has answered before that.
 const profile = process.env.CLAUDE_CONFIG_DIR ?? 'default'
 
 let requests = 0
@@ -40,6 +40,7 @@ const claude = prompt => {
   const session = flag('--resume') ?? 'sess-1'
   if (profile.endsWith('/exhausted')) {
     write({ type: 'system', subtype: 'init', session_id: 'sess-exhausted', model: 'claude-sonnet-4-5' })
+    if (prompt.includes('answer-first')) write({ type: 'assistant', session_id: 'sess-exhausted', message: { content: [{ type: 'text', text: 'half done' }] } })
     write({
       type: 'rate_limit_event',
       rate_limit_info: { status: 'rejected', rateLimitType: 'five_hour', resetsAt: 1764000000, overageStatus: 'rejected', isUsingOverage: false },

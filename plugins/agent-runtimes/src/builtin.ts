@@ -141,9 +141,9 @@ export const AgentRuntimesConfig = Schema.Struct({
   }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
   quotaResume: Schema.Boolean.annotate({
     description:
-      'After a turn fails because every account refused it for quota before any output, start one follow-up turn that waits for the earliest reset the account plugin names, then runs the same message. At most 3 in a row; a new message cancels a waiting one. A thread sets its own from the composer, so one thread waits for a reset and another fails as before. Off by default. Default false.',
-    default: false,
-  }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
+      'After a spent plan ends a turn (every account refused it, or it was stopped or refused half way), start one follow-up turn that goes on with the same message and the same session: at once on another account that has room, never on extra usage, else at the earliest reset the account plugin names. A thread that names its account waits for that one. At most 3 in a row that get nothing done; a new message cancels a waiting one. A thread sets its own from the composer, so one thread goes on and another stays stopped. Default true.',
+    default: true,
+  }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(true))),
   unreadRetryMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))).annotate({
     description:
       'How long a message no turn could be started for (the model of its thread belongs to another runtime, or something refused the start) waits before it is tried again, so it is read without a restart once the cause is fixed. Each refusal for the same reason doubles the wait, up to 15 times this value. Default 2 min.',

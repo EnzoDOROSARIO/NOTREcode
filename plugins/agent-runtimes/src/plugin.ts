@@ -175,11 +175,13 @@ const freshCauseOf = (input: { readonly neverResumes: boolean; readonly asked: b
 
 /** A quota follow-up's run id: its place in the chain and the turn a person started, so one failure never starts two. */
 const quotaResumePrefix = 'quota-resume-'
-/** Follow-ups in a row for one message; the next turn a person starts begins a new chain. */
+/** Follow-ups in a row that got nothing done; one that worked, or a turn a person starts, begins a new chain. */
 const maxQuotaResumes = 3
 
 /** The run id of the follow-up a quota failure starts, or null once the chain reached its cap. */
-const quotaResumeOf = (failedRunId: string) => {
+const quotaResumeOf = (failedRunId: string, worked: boolean) => {
+  // A long job may cross more plans than the cap: it only ends a chain that gets nowhere.
+  if (worked) return `${quotaResumePrefix}1-${failedRunId}`
   const chained = /^quota-resume-(?<depth>\d+)-(?<root>.+)$/u.exec(failedRunId)?.groups
   const depth = chained?.depth === undefined ? 0 : Number(chained.depth)
   const root = chained?.root ?? failedRunId
@@ -812,22 +814,14 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           Effect.map(Option.getOrElse((): boolean => definition.quotaResume === true)),
         )
       /**
-       * A turn every account refused for quota before any output fails; with `quotaResume` on for its thread, one follow-up
-       * reads the same input in strict quota mode, so it parks on the earliest reset the account plugin names and starts a
-       * CLI only once an account proves headroom. It waits for the failed run to settle first, whichever drive settles it,
-       * and its run id derives from that run, so one failure starts at most one follow-up and a chain stops at
-       * `maxQuotaResumes`.
+       * A turn a spent plan ended fails; with `quotaResume` on for its thread, one follow-up reads the same input in strict
+       * quota mode and the same session, so it goes on now on an account that proves headroom, or parks on the earliest
+       * reset the account plugin names. It waits for the failed run to settle first, whichever drive settles it, and its run
+       * id derives from that run, so one failure starts at most one follow-up.
        */
-      const resumeAfterQuota = (spent: { readonly runId: string; readonly threadId: string }) =>
+      const resumeAfterQuota = (spent: { readonly runId: string; readonly threadId: string }, runId: string) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
-          if (!(yield* resumeQuotaIn(spent.threadId))) return
-          const runId = quotaResumeOf(spent.runId)
-          if (runId === null)
-            return yield* Effect.logWarning('a turn was refused for quota again after its follow-ups; no further follow-up starts', {
-              runId: spent.runId,
-              follow: maxQuotaResumes,
-            })
           yield* kernel.stream(runsWatch, { runId: spent.runId }).pipe(
             Stream.filter(event => event.event._tag === 'Lifecycle' && RunStates.isTerminal(event.event.state)),
             Stream.runHead,
@@ -835,10 +829,37 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           const failed = yield* kernel.invoke(runsGet, { runId: spent.runId })
           if (failed.state !== 'failed') return
           strictResumes.add(runId)
+          const turn = decodeTurnInput(failed.input)
+          const { model, reasoningEffort } = Option.getOrElse(turn, (): Partial<typeof ExternalTurnInput.Type> => ({}))
+          // `retry`: a turn stopped after it answered has read its message, so nothing is pending and its input goes again.
           yield* kernel
-            .invoke(agentRun, { threadId: spent.threadId, agent: definition.id, runId, ...profileOf(decodeTurnInput(failed.input)) })
+            .invoke(agentRun, {
+              threadId: spent.threadId,
+              agent: definition.id,
+              runId,
+              retry: true,
+              ...profileOf(turn),
+              ...(model === undefined ? {} : { model }),
+              ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
+            })
             .pipe(Effect.ensuring(Effect.sync(() => strictResumes.delete(runId))))
         }).pipe(Effect.catchCause(cause => Effect.logWarning('the follow-up of a turn refused for quota did not start', { cause })))
+      /** Starts that follow-up beside the failing turn, and answers whether one starts. */
+      const followQuota = (spent: { readonly runId: string; readonly threadId: string; readonly worked: boolean }) =>
+        Effect.gen(function* () {
+          if (!(yield* resumeQuotaIn(spent.threadId))) return false
+          const runId = quotaResumeOf(spent.runId, spent.worked)
+          if (runId === null) {
+            yield* Effect.logWarning('a turn was refused for quota again after its follow-ups; no further follow-up starts', {
+              runId: spent.runId,
+              follow: maxQuotaResumes,
+            })
+            return false
+          }
+          yield* Effect.forkIn(resumeAfterQuota(spent, runId), forkScope)
+
+          return true
+        })
       // Before any turn of this boot: groups a killed server left running are stopped, and every new one is written down.
       const ledger = yield* makeCliLedger({ fs: fileSystem, path, runtime: definition.id, scope: forkScope })
       const piLimitMs = definition.piCommandLimitMs ?? piDefaultCommandLimitMs
@@ -892,7 +913,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
             : null,
         globalInstructions: definition.globalInstructions ?? true,
         waitForSignIn: definition.waitForSignIn === true,
-        quotaSpent: spent => Effect.asVoid(Effect.forkIn(resumeAfterQuota(spent), forkScope)),
+        quotaSpent: followQuota,
         mcpGateway: yield* McpGateway,
         plainChatRoot: yield* PlainChatRoot,
         publish: event => publishAgentEvent(bus, event),
@@ -1107,7 +1128,8 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
             Config.withDefault(false),
             Effect.orElseSucceed(() => false),
           )
-          const strictQuota = installationStrict || (input.runId !== undefined && strictResumes.has(input.runId))
+          const followsUp = input.runId !== undefined && strictResumes.has(input.runId)
+          const strictQuota = installationStrict || followsUp
           // The role this turn carries (`profile`, the composer's agent select): its brief and the accounts it may run as,
           // frozen with the turn so a replay keeps what it was claimed with.
           const profile =
@@ -1142,7 +1164,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
               // provider sends) replaces every quota follow-up still waiting for its reset on the thread, this agent's or
               // another provider's: the turn it starts reads the same messages, and a refusal of it starts a chain of its
               // own. Joining the parked follow-up would leave the switch waiting for a reset it no longer needs.
-              const asksNow = input.message !== undefined || input.retry === true || input.freshSession === true
+              const asksNow = !followsUp && (input.message !== undefined || input.retry === true || input.freshSession === true)
               const parked = asksNow ? yield* parkedQuotaFollowUps(thread.id) : []
               yield* Effect.forEach(
                 parked,

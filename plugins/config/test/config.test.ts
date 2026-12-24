@@ -104,7 +104,7 @@ describe('settings registry', () => {
     // The composer's auto-retry tick writes a thread's own value over the installation's.
     assert.deepInclude(registry.byKey.get('agent-runtimes.quotaResume')?.info, {
       scopes: ['installation', 'project', 'thread'],
-      default: false,
+      default: true,
       path: ['plugins', 'builtin', 'agent-runtimes', 'config', 'quotaResume'],
     })
 

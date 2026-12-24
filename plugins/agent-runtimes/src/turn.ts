@@ -203,12 +203,19 @@ const failureHint = (input: {
  * The way out of a turn the account plugin's every account refused for quota: wait for the reset its message names, or
  * switch the thread's account or provider and run the turn again now (a retry replaces a quota follow-up still waiting).
  */
-const quotaHint = (input: { readonly threadId: string; readonly agent: string }) =>
-  `Every ${input.agent} account this turn could use is spent. Wait for the reset and call agent.run again (\`agent-runtimes.quotaResume\` on runs it then on its own), or ${switchRoute(input)}`
+const quotaHint = (input: { readonly threadId: string; readonly agent: string; readonly goesOn: boolean }) =>
+  input.goesOn
+    ? `Every ${input.agent} account this turn could use is spent. It ${goesOnText} To run it sooner, ${switchRoute(input)}`
+    : `Every ${input.agent} account this turn could use is spent. Wait for the reset and call agent.run again (\`agent-runtimes.quotaResume\` on runs it then on its own), or ${switchRoute(input)}`
+
+/** What a turn stopped by quota does next when its thread lets it go on: nobody has to restart it. */
+const goesOnText = 'goes on by itself: now on another account this thread may use that has room, else as soon as one is refilled.'
 
 /** The way out of a turn stopped inside its plan: its session keeps the work, so running it again goes on from there. */
-const planStopHint = (input: { readonly threadId: string; readonly agent: string }) =>
-  `The work so far is kept. Wait for the reset and call agent.run again, or ${switchRoute(input)} To let this account go past its plan, allow extra usage on it in the Subscriptions panel: the provider bills it.`
+const planStopHint = (input: { readonly threadId: string; readonly agent: string; readonly goesOn: boolean }) =>
+  input.goesOn
+    ? `The work so far is kept, and the turn ${goesOnText} To run it sooner, ${switchRoute(input)}`
+    : `The work so far is kept. Wait for the reset and call agent.run again, or ${switchRoute(input)} To let this account go past its plan, allow extra usage on it in the Subscriptions panel: the provider bills it.`
 
 /** How long a running turn waits before it asks about its plan again when nobody answered. */
 const planRecheckMs = 60_000
@@ -337,10 +344,11 @@ export interface TurnDeps {
   /** Refuse a turn when no account plugin answers `accounts.list`, instead of running the CLI's own login. */
   readonly requiresAccountPlugin: boolean
   /**
-   * Called once a drive settles a turn on a quota refusal no account was left to answer, before the turn fails: the
-   * runtime decides there whether a strict follow-up waits for the reset (`quotaResume`).
+   * Called once a drive settles a turn that a spent plan ended, before the turn fails: the runtime decides there whether
+   * a strict follow-up goes on with it (`quotaResume`), and answers whether one does. `worked` says the turn had already
+   * produced something.
    */
-  readonly quotaSpent: (spent: { readonly runId: string; readonly threadId: string }) => Effect.Effect<void, never, Kernel>
+  readonly quotaSpent: (spent: { readonly runId: string; readonly threadId: string; readonly worked: boolean }) => Effect.Effect<boolean, never, Kernel>
   /** A program run once on the worker, in the run directory, before a remote turn's CLI (`remoteSetup`); absent by default. */
   readonly remoteSetup: ReadonlyArray<string> | undefined
   /** How long a turn on a fleet worker may run before the worker kills its process group. */
@@ -2300,8 +2308,12 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           yield* Effect.annotateCurrentSpan({ 'account.fallback.from': ranAccount, 'account.fallback.reason': 'plan-spent' })
           continue
         }
-        const refusal =
+        // Refused half way: only the CLI's own report counts (a working turn's stderr can say anything), and the turn is not
+        // started over here. Its session keeps the work, so the follow-up goes on from there.
+        const refusedMidway = !silent && result.signal === null && reported !== null && refusalOf(reported) === 'quota'
+        const refusedAtStart =
           (reported !== null || result.exitCode !== 0) && silent && result.signal === null ? refusalOf(`${reported ?? ''}\n${result.stderr}`) : null
+        const refusal = refusedMidway ? 'quota' : refusedAtStart
         // Once per turn: a session that is gone (a carried copy the CLI cannot load, a profile wiped) is not a failure of the
         // turn, which runs again in a fresh session told what it continues.
         if (cut === null && resumable !== null && silent && result.signal === null && lostSessionIn(`${reported ?? ''}\n${result.stderr}`)) {
@@ -2339,7 +2351,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           )
         // A strict turn keeps the account it proved: another CLI attempt inside this same started effect would spend an
         // account nobody checked. The refusal is still recorded, so routing knows the account it proved is spent.
-        if (!answer.retry || failed.length + 1 >= attemptLimit || pinned !== null || cut !== null)
+        if (!answer.retry || refusedMidway || failed.length + 1 >= attemptLimit || pinned !== null || cut !== null)
           return { ...result, account: ranAccount, failedAccounts: [...failed, ranAccount], refusal }
         failed.push(ranAccount)
         refused = { ...result, account: ranAccount, failedAccounts: failed, refusal }
@@ -2611,11 +2623,16 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     const outcome = settled.value.result
     const storedSession = settled.value.sessionId
     const reportedFailure = settled.value.failure
-    if (outcome.refusal === 'quota' && scope.mode === 'forward')
-      if (isolation === undefined) yield* deps.quotaSpent({ runId, threadId: input.threadId }).pipe(Effect.provideService(Kernel, kernel))
+    const worked = (yield* Ref.get(produced)) > 0
+    // What a worker's turn wrote stays on that worker: going on elsewhere would go on without it.
+    const elsewhere = worked && (yield* Ref.get(currentHost)) !== 'local'
+    const goesOn =
+      outcome.refusal === 'quota' && scope.mode === 'forward' && isolation === undefined && !elsewhere
+        ? yield* deps.quotaSpent({ runId, threadId: input.threadId, worked }).pipe(Effect.provideService(Kernel, kernel))
+        : false
 
     if (outcome.planStop !== undefined)
-      return yield* new ExternalAgentFailure({ message: outcome.planStop, hint: planStopHint({ threadId: input.threadId, agent: input.agent }) })
+      return yield* new ExternalAgentFailure({ message: outcome.planStop, hint: planStopHint({ threadId: input.threadId, agent: input.agent, goesOn }) })
     if (reportedFailure !== null) {
       // A normalized provider failure is already the whole message: the report replaced the gateway's page with one fixed
       // diagnostic, and the CLI's stderr for that failure is the page itself, so neither is appended and nothing restarts.
@@ -2628,7 +2645,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         message: `the external agent reported a failure: ${reportedFailure}${outcome.stderr === '' ? '' : ` (stderr: ${outcome.stderr})`}`,
         hint:
           outcome.refusal === 'quota'
-            ? quotaHint({ threadId: input.threadId, agent: input.agent })
+            ? (worked ? planStopHint : quotaHint)({ threadId: input.threadId, agent: input.agent, goesOn })
             : failureHint({ binary: deps.binary, threadId: input.threadId, agent: input.agent, fullAccess, asks, protocolHint: deps.protocol.failureHint }),
       })
     }

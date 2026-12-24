@@ -626,8 +626,8 @@ const ThreadContextNoDeps = ThreadContextDef.make({
     const report = model.report
     if (h.props.part === 'meter') return h.span.class(styles.anchor).children(meter(h, model), popover(h, model))
     const id = (base: string) => headerId(model.facts, base)
-    // The auto-retry chip: this thread keeps a tick when a turn every account refused for quota resumes once the reset it
-    // names is due (agent-runtimes' `quotaResume`); pressing it flips the thread's own choice.
+    // The auto-retry chip: this thread keeps a tick when a turn a spent plan ended goes on by itself, on another account or
+    // at the reset (agent-runtimes' `quotaResume`); pressing it flips the thread's own choice.
     if (h.props.part === 'quota') {
       if (report === null) return h.span
       const on = report.quotaResume
@@ -638,7 +638,12 @@ const ThreadContextNoDeps = ThreadContextDef.make({
           .attr('data-quota-toggle', '')
           .attr('aria-pressed', on ? 'true' : 'false')
           .attr('aria-label', words)
-          .attr('data-tip', on ? `${words}: this thread waits for the reset and answers` : `${words}: press to wait for the reset and answer`)
+          .attr(
+            'data-tip',
+            on
+              ? `${words}: this thread goes on by itself, on another account with room or at the reset`
+              : `${words}: press to go on by itself after a quota stop`,
+          )
           .attr('data-on', on ? 'true' : 'false')
           .class(styles.quotaChip)
           .children(h.span.class(on ? iconMasks.check : iconMasks.clock).attr('aria-hidden', 'true'), h.span.class(styles.quotaWord).children('Auto-retry')),
