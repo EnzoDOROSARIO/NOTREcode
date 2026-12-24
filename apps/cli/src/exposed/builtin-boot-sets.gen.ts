@@ -325,6 +325,7 @@ export const builtinContributors: Contributors = {
   "landing.claim": ["mcp"],
   "landing.drop": ["mcp"],
   "landing.enqueue": ["mcp"],
+  "landing.installScripts": ["mcp"],
   "landing.pushTurn": ["mcp"],
   "landing.renew": ["mcp"],
   "landing.reorder": ["mcp"],
