@@ -234,12 +234,12 @@ describe('web: a working thread lists its subagents under its row', () => {
                 assert.strictEqual(finished, 0, 'a finished subagent stays folded away')
               })
             // The idle parent's row is folded: its subagent at work is listed under Running, by its parent's name. The one
-            // that waits on its own is not: it is on its parent's "Show 1 waiting" line.
+            // that waits on its own is not: it is on its parent's "1 waiting" line.
             yield* once('under Running', ['Woken again'])
             assert.strictEqual(yield* Effect.promise(() => page.locator(`#threads [data-thread="${parked}"]`).count()), 0, 'a parked one is not under Running')
             yield* Effect.promise(() => page.locator(`[data-row-children="${lead}"]`).click())
-            yield* seeText(page, `[data-row-children-waiting="${lead}"]`, 'Show 1 waiting')
-            yield* seeText(page, '#threads', 'Show 2 finished')
+            yield* seeText(page, `[data-row-children-waiting="${lead}"]`, '1 waiting')
+            yield* seeText(page, '#threads', '2 finished')
             yield* paths.shoot(page, `row-subagents/${viewport.name}-03-waiting-folded.png`)
             yield* Effect.promise(() => page.locator(`[data-row-children-waiting="${lead}"]`).click())
             yield* once('under its parent', ['Woken again', 'Parked on a wake'])
@@ -253,7 +253,7 @@ describe('web: a working thread lists its subagents under its row', () => {
               const page = yield* open(viewport)
               yield* openThreads(page, viewport)
               yield* Effect.promise(() => page.locator(`[data-row-children="${lead}"]`).click())
-              yield* seeText(page, `[data-row-children-waiting="${lead}"]`, 'Show 1 waiting')
+              yield* seeText(page, `[data-row-children-waiting="${lead}"]`, '1 waiting')
               const drawn = yield* Effect.promise(() => page.locator(`#threads [data-thread="${parked}"]`).count())
               assert.strictEqual(drawn, 0, `the parked one is folded on ${viewport.name}`)
               return { viewport, page }

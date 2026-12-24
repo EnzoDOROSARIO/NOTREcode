@@ -608,4 +608,4 @@ Slices, in order:
 Left over from the owner's ask of 2026-12-23 ("we went from not enough to too many"); the decision is in
 [plans/09](../09-decisions.md), the deferral in [plans/31](../31-deferred.md).
 
-- [ ] An opened "Show N waiting" or "Show N finished" line stays open after a page reload, both lines the same way
+- [ ] An opened "N waiting" or "N finished" line stays open after a page reload, both lines the same way

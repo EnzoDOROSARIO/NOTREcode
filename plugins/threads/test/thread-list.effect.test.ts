@@ -2830,11 +2830,11 @@ describe("a thread's sub-threads in the list", () => {
       s.expect(Locator.attr('data-thread', 'sub-a')).toBeAbsent()
       // Only running subagents (on by default) leaves the settled one out until asked for.
       s.expect(Locator.attr('data-thread', 'sub-b')).toBeAbsent()
-      s.expect(Locator.attr('data-row-children-finished', 'lead')).toHaveText('Show 1 finished')
+      s.expect(Locator.attr('data-row-children-finished', 'lead')).toHaveText('1 finished')
       s.click(Locator.attr('data-row-children-finished', 'lead'))
       s.expect(Locator.attr('data-thread', 'sub-b')).toHaveAttribute('data-child-of', 'lead')
       s.expect(Locator.attr('data-thread', 'sub-c')).toBeAbsent()
-      s.expect(Locator.attr('data-row-children-finished', 'lead')).toHaveText('Hide finished')
+      s.expect(Locator.attr('data-row-children-finished', 'lead')).toHaveText('1 finished')
       s.click(Locator.attr('data-row-children', 'lead')).resolve(RememberListFolds, Component.noop)
       s.expect(Locator.attr('data-row-children', 'lead')).toHaveAttribute('aria-expanded', 'false')
       s.expect(Locator.attr('data-thread', 'sub-b')).toBeAbsent()
@@ -2868,12 +2868,12 @@ describe("a thread's sub-threads in the list", () => {
       s.expect(Locator.attr('data-thread', 'late')).toHaveAttribute('data-child-of', 'lead')
       // The one parked on a wake goes on by itself: it is counted on its line, and drawn once that line is opened.
       s.expect(Locator.attr('data-thread', 'parked')).toBeAbsent()
-      s.expect(Locator.attr('data-row-children-waiting', 'lead')).toHaveText('Show 1 waiting')
+      s.expect(Locator.attr('data-row-children-waiting', 'lead')).toHaveText('1 waiting')
       s.click(Locator.attr('data-row-children-waiting', 'lead'))
       s.expect(Locator.attr('data-thread', 'parked')).toHaveAttribute('data-child-of', 'lead')
       s.expect(Locator.inside(Locator.attr('data-thread', 'parked'), Locator.text('Waiting · 2 runs to finish'))).toExist()
       s.expect(Locator.attr('data-thread', 'done-000')).toBeAbsent()
-      s.expect(Locator.attr('data-row-children-finished', 'lead')).toHaveText('Show 400 finished')
+      s.expect(Locator.attr('data-row-children-finished', 'lead')).toHaveText('400 finished')
     }),
   )
 
@@ -2893,7 +2893,7 @@ describe("a thread's sub-threads in the list", () => {
             { ...child('asks'), state: 'waiting', waitingOn: 'Bash', wake: { on: '2 runs to finish', at: null } },
             { ...child('unsaid'), state: 'waiting' },
             { ...child('failed'), state: 'failed' },
-            { ...child('on-wake'), state: 'waiting', wake: { on: '2 runs to finish', at: null } },
+            { ...child('on-wake'), state: 'waiting', wake: { on: 'a timer', at: 4_000_000_000_000 } },
             { ...child('on-jobs'), state: 'waiting', backgroundJobs: 2 },
             { ...child('on-quota'), state: 'waiting', waitingOn: 'quota' },
             child('done'),
@@ -2903,21 +2903,25 @@ describe("a thread's sub-threads in the list", () => {
       const nested = () => s.all(Locator.attr('data-child-of', 'lead')).map(node => node.attrs?.['data-thread'])
       const line = Locator.attr('data-row-children-waiting', 'lead')
       assert.deepStrictEqual(nested(), ['unsaid', 'asks', 'works', 'failed'])
-      s.expect(line).toHaveText('Show 3 waiting')
+      s.expect(line).toHaveText('3 waiting')
       s.expect(line).toHaveAttribute('aria-expanded', 'false')
-      s.expect(Locator.attr('data-row-children-finished', 'lead')).toHaveText('Show 1 finished')
+      s.expect(Locator.attr('data-row-children-finished', 'lead')).toHaveText('1 finished')
       s.click(line)
       assert.deepStrictEqual(nested(), ['unsaid', 'asks', 'works', 'failed', 'on-quota', 'on-jobs', 'on-wake'])
-      s.expect(line).toHaveText('Hide waiting')
+      s.expect(line).toHaveText('3 waiting')
       s.expect(line).toHaveAttribute('aria-expanded', 'true')
-      // Folding the row folds the line with it, as its finished ones.
+      // A timer's row says when it goes on, where the others say how long ago they moved.
+      s.expect(Locator.inside(Locator.attr('data-thread', 'on-wake'), Locator.attr('data-part', 'row-age'))).toHaveText(/2096$/)
+      // Folding the row folds the line with it, as its finished ones; its own second line then counts them.
+      const split = Locator.inside(Locator.attr('data-thread', 'lead'), Locator.attr('data-part', 'row-detail'))
       s.click(Locator.attr('data-row-children', 'lead')).resolve(RememberListFolds, Component.noop)
+      s.expect(split).toHaveText(/1 running · 3 waiting$/)
       s.click(Locator.attr('data-row-children', 'lead')).resolve(RememberListFolds, Component.noop)
-      s.expect(line).toHaveText('Show 3 waiting')
+      s.expect(line).toHaveText('3 waiting')
       // What it waited for came: it works again, and leaves the line at once.
       s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'on-wake', state: 'running' } }))
       s.expect(Locator.attr('data-thread', 'on-wake')).toHaveAttribute('data-child-of', 'lead')
-      s.expect(line).toHaveText('Show 2 waiting')
+      s.expect(line).toHaveText('2 waiting')
     }),
   )
 
@@ -2944,7 +2948,7 @@ describe("a thread's sub-threads in the list", () => {
       }
       read('idle')
       s.expect(Locator.attr('data-thread', 'middle')).toBeAbsent()
-      s.expect(Locator.attr('data-row-children-waiting', 'lead')).toHaveText('Show 1 waiting')
+      s.expect(Locator.attr('data-row-children-waiting', 'lead')).toHaveText('1 waiting')
     }),
   )
 
@@ -3026,7 +3030,7 @@ describe("a thread's sub-threads in the list", () => {
       s.expect(Locator.attr('data-thread', 'done-sub')).toBeAbsent()
       // A failed subagent still asks for the person: it stays drawn, and only the finished one is behind Show.
       s.expect(Locator.attr('data-thread', 'broke-sub')).toHaveAttribute('data-child-of', 'lead')
-      s.expect(Locator.attr('data-row-children-finished', 'lead')).toHaveText('Show 1 finished')
+      s.expect(Locator.attr('data-row-children-finished', 'lead')).toHaveText('1 finished')
       listOption(s, 'display:runningSubagentsOnly')
       s.resolve(RememberListDisplay, Component.noop)
       s.expect(Locator.attr('data-thread', 'done-sub')).toHaveAttribute('data-child-of', 'lead')
@@ -3051,16 +3055,16 @@ describe("a thread's sub-threads in the list", () => {
       )
       s.expect(Locator.attr('data-thread', 'broke-sub')).toHaveAttribute('data-child-of', 'lead')
       s.expect(Locator.attr('data-thread', 'done-sub')).toBeAbsent()
-      s.expect(Locator.attr('data-row-children-finished', 'lead')).toHaveText('Show 1 finished')
+      s.expect(Locator.attr('data-row-children-finished', 'lead')).toHaveText('1 finished')
       // The failure sits with the running ones, above the line that holds the finished ones back.
       const lines = s.all(Locator.tag('li')).map(node => Locator.textOf(node))
       const failedAt = lines.findIndex(line => line.includes('broke-sub'), 1)
-      const showAt = lines.indexOf('Show 1 finished')
+      const showAt = lines.indexOf('1 finished')
       assert.isTrue(failedAt !== -1 && showAt !== -1 && failedAt < showAt, `failed at ${failedAt}, Show at ${showAt}`)
       // Dismiss marks it done: it joins the finished ones behind the line at once.
       s.click(Locator.attr('data-row-dismiss', 'broke-sub'))
       s.expect(Locator.attr('data-thread', 'broke-sub')).toBeAbsent()
-      s.expect(Locator.attr('data-row-children-finished', 'lead')).toHaveText('Show 2 finished')
+      s.expect(Locator.attr('data-row-children-finished', 'lead')).toHaveText('2 finished')
       s.expectExact(MarkThread.make({ threadId: 'broke-sub', mark: 'done' })).resolve(MarkThread, ThreadListMessage.Marked({ threadId: 'broke-sub' }))
       s.expect(Locator.attr('data-thread', 'broke-sub')).toBeAbsent()
     }),
@@ -3100,7 +3104,7 @@ describe("a thread's sub-threads in the list", () => {
       )
       s.expect(Locator.attr('data-thread', 'broke-sub')).toHaveAttribute('data-child-of', 'lead')
       s.expect(Locator.attr('data-thread', 'done-sub')).toBeAbsent()
-      s.expect(Locator.attr('data-row-children-finished', 'lead')).toHaveText('Show 1 finished')
+      s.expect(Locator.attr('data-row-children-finished', 'lead')).toHaveText('1 finished')
     }),
   )
 
@@ -3143,7 +3147,7 @@ describe("a thread's sub-threads in the list", () => {
 
   // Owner 2026-12-19: the pinned orchestrator ("164 subagents") opened to rows finished 6 m to 5 h ago. An opened row
   // draws its running and waiting subagents; the finished ones wait behind "Show N finished", and the count stays whole.
-  it.effect('scene: an opened row draws its running subagents and keeps the finished ones behind Show N finished', () =>
+  it.effect('scene: an opened row draws its running subagents and keeps the finished ones behind their counted line', () =>
     Effect.gen(function* () {
       const s = yield* loadedScene([thread('lead', 9), thread('run', 8), thread('ask', 7), thread('old-a', 6), thread('old-b', 5)], { facts: 'pending' })
       s.subscription(
@@ -3173,7 +3177,7 @@ describe("a thread's sub-threads in the list", () => {
           next: 'page-2',
         }),
       )
-      s.expect(Locator.attr('data-row-children-finished', 'lead')).toHaveText('Show 162 finished')
+      s.expect(Locator.attr('data-row-children-finished', 'lead')).toHaveText('162 finished')
       s.click(Locator.attr('data-row-children-finished', 'lead'))
       s.expect(Locator.attr('data-thread', 'old-a')).toExist()
       s.expect(Locator.attr('data-thread', 'old-b')).toExist()

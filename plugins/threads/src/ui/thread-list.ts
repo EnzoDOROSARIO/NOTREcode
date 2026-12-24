@@ -702,7 +702,7 @@ const childPageMax = 200
 
 /**
  * One page of a row's subagent threads, with their facts: a page whose rows waited for the list's own facts read drew
- * its failed subagents behind "Show N finished" until that read answered (owner 2026-12-20: 12 to 30 s on :7340). A
+ * its failed subagents behind "N finished" until that read answered (owner 2026-12-20: 12 to 30 s on :7340). A
  * server that cannot read facts leaves them to that read.
  */
 const readChildPage = (input: { readonly parent: string; readonly limit: number; readonly cursor?: string | undefined }) => {
@@ -808,7 +808,7 @@ const opensChildren = (model: ChildFolds, threadId: string) =>
 const opensByItself = (model: ChildFolds, threadId: string) => !model.expandedParents.includes(threadId) && opensChildren(model, threadId)
 
 /**
- * How many subagents an opened row's first page reads: a row that holds its finished ones behind "Show N finished" reads
+ * How many subagents an opened row's first page reads: a row that holds its finished ones behind "N finished" reads
  * them all (up to `childPageMax`), since a failed one past its newest few is drawn too (owner 2026-12-20: 17 of 25 failed
  * subagents hid behind the line); any other reads `web.subagentsShown`.
  */
@@ -1624,7 +1624,7 @@ type ChildRowsInput = Pick<
  * section share. A busy subagent is drawn once (owner 2026-12-23: working ones were drawn nowhere): by the item under the
  * row (`thread.row.children`) when that item said so, else nested here, whatever page of the finished ones is shown.
  *
- * One that waits on its own (a wake, its background jobs, a spent quota) is behind "Show N waiting" (owner 2026-12-23:
+ * One that waits on its own (a wake, its background jobs, a spent quota) is behind "N waiting" (owner 2026-12-23:
  * "we went from not enough to too many", 11 at work among far more rows): it goes on by itself, so it asks for nobody.
  * One that works, asks for the person or failed is never behind that line, nor is a waiting one with such a one below it.
  */
@@ -1662,13 +1662,13 @@ const childRows = (model: ChildRowsInput) => {
   /** Whether a subagent waits on its own with nothing below it that works, asks for the person or failed. */
   const rests = (id: string): boolean =>
     waitsByItself(model, id) && !aboveBusy.has(id) && childrenOf(id).every(child => !stillDrawn(child.id) || rests(child.id))
-  /** The resting subagents an opened row's "Show N waiting" line stands for. */
+  /** The resting subagents an opened row's "N waiting" line stands for. */
   const waitingOf = (parent: string) => {
     const item = drawnByItem(parent)
     return childrenOf(parent).filter(child => !item.has(child.id) && rests(child.id)).length
   }
   /**
-   * Whether an opened row keeps its finished subagents behind "Show N finished": a row the person opened always (owner
+   * Whether an opened row keeps its finished subagents behind "N finished": a row the person opened always (owner
    * 2026-12-19: an orchestrator opened to rows finished hours ago), a row open because it runs while Only running ones is on.
    */
   const narrows = (parent: string) => !opensByItself(model, parent) || model.runningSubagentsOnly
@@ -1708,8 +1708,8 @@ const stateUnread = (model: Pick<ActiveInput, 'factsMissed'> & Pick<DrawnInput, 
 /**
  * The subagents a turn works on at any depth that the Active section draws, each with its ancestors root first (owner
  * 2026-12-20: running grandchildren drew nowhere): each one no drawn row draws under it already. A parent the filter or
- * a folded section leaves out, one behind "Show N finished", or a line of the item under a row (it nests nothing) draws
- * no subagent, so its subagents are here. One that rests is not: its parent's "Show N waiting" line stands for it. The sections are the state grouping's, under All and Working.
+ * a folded section leaves out, one behind "N finished", or a line of the item under a row (it nests nothing) draws
+ * no subagent, so its subagents are here. One that rests is not: its parent's "N waiting" line stands for it. The sections are the state grouping's, under All and Working.
  */
 const activeSubagentRows = (model: DrawnInput): ReadonlyArray<{ readonly thread: Thread; readonly ancestors: ReadonlyArray<string> }> => {
   const states = ListScope.states(model.filter)
@@ -2352,6 +2352,7 @@ const styles = {
   // A subagent's row under its parent: one step in, on a tree line from the parent's glyph with an elbow into its own.
   // The design's elbow: the row sits 30 px in, and a rounded corner runs from the row above into its own middle.
   nested: css.class({
+    position: 'relative',
     $raw: { marginLeft: '30px' },
     '&::before': {
       content: '""',
@@ -2366,9 +2367,12 @@ const styles = {
       pointerEvents: 'none',
       $raw: { top: '-17px', height: 'calc(50% + 17px)', borderBottomLeftRadius: '6px' },
     },
+    // A phone's row is 44 px high: the line starts from the middle of the one above there too.
+    phone: { '&::before': { $raw: { top: '-23px', height: 'calc(50% + 23px)' } } },
   }),
   // A subagent's own subagent: one step further in, its tree line from its parent's glyph.
   nestedDeeper: css.class({
+    position: 'relative',
     $raw: { paddingLeft: '36px' },
     '&::before': { content: '""', position: 'absolute', left: '30px', top: 0, bottom: 0, width: '1px', backgroundColor: 'border-strong' },
     '&::after': { content: '""', position: 'absolute', left: '30px', top: '16px', width: '8px', height: '1px', backgroundColor: 'border-strong' },
@@ -2378,16 +2382,20 @@ const styles = {
   chevronDown: css.class({ transform: 'rotate(90deg)' }),
   // `row-subagents`' pager, under the last subagent an opened row draws.
   childrenMore: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 0.5,
     marginLeft: 1,
-    paddingBlock: 0.25,
+    paddingBlock: 0.5,
     paddingInline: 1,
     border: 0,
     borderRadius: 'sm',
     backgroundColor: 'transparent',
     color: 'fg-muted',
     font: 'inherit',
-    fontSize: 'xs',
+    fontSize: 'sm',
     cursor: 'pointer',
+    phone: { fontSize: 'base' },
     _hover: { backgroundColor: 'bg-hover', color: 'fg' },
     _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus' },
   }),
@@ -4353,6 +4361,12 @@ const makeThreadList = (compact: boolean) =>
         return wake === null ? '' : ThreadRow.wakeWords(wake, model.now)
       }
 
+      /** When a row sleeping until a timer goes on, which is what a reader of it asks; every other row's last activity. */
+      const ageWords = (thread: Thread): string => {
+        const at = parkedWords(thread.id) === '' || backgroundJobsOf(thread.id) > 0 ? null : (model.facts[thread.id]?.wake?.at ?? null)
+        return at === null || at <= model.now ? TextKit.age({ now: model.now, at: thread.updatedAt, style: 'row' }) : TextKit.until({ now: model.now, at })
+      }
+
       /**
        * The title's weight: bold while the row asks for the person (a run waits on them, the last turn failed), plain while a
        * turn works or someone posted unread, quiet once the work finished.
@@ -4494,13 +4508,24 @@ const makeThreadList = (compact: boolean) =>
             ),
         ]
       }
+      /**
+       * What a folded parent's subagents do, while some wait on their own: those are in no section, so this line is where
+       * they are counted, and its chevron's number holds the finished ones too. Opened, its rows and lines say it.
+       */
+      const foldedWords = (thread: Thread): string => {
+        const waiting = isExpanded(thread.id) ? 0 : waitingCount(thread.id)
+        if (waiting === 0) return ''
+        const running = childrenOf(thread.id).filter(child => stateOf(child.id) === 'working').length
+        return `${running === 0 ? '' : `${running} running · `}${waiting} waiting`
+      }
       const detailLine = (thread: Thread) => {
         const chain = chainOf(thread)
         const parked = parkedWords(thread.id)
         // A compact row has no second line, but one drawn away from its parent does: it also says what a parked one waits for.
-        const text = !model.dense ? detailOf(thread) : chain === '' ? '' : parked
+        const own = !model.dense ? detailOf(thread) : chain === '' ? '' : parked
+        const text = [own, foldedWords(thread)].filter(words => words !== '').join(' · ')
         if (text === '' && chain === '') return []
-        const asks = parked === '' && (stateOf(thread.id) === 'waiting' || stateOf(thread.id) === 'failed')
+        const asks = own !== '' && parked === '' && (stateOf(thread.id) === 'waiting' || stateOf(thread.id) === 'failed')
         // A hidden glyph holds the first column, so the text starts at the title's edge at every width and density.
         return [
           h.span.class(styles.detail).children(
@@ -5967,7 +5992,7 @@ const makeThreadList = (compact: boolean) =>
                         // A paired machine that did not answer: the row says so in words, not only in its muted colour.
                         ...(offline(thread.id) ? [h.span.class(styles.hostOffline).attr('data-part', 'row-offline').children('offline')] : []),
                         ...modelMark(thread),
-                        h.span.class(styles.age).children(TextKit.age({ now: model.now, at: thread.updatedAt, style: 'row' })),
+                        h.span.class(styles.age).attr('data-part', 'row-age').children(ageWords(thread)),
                       ),
                       rowTools(thread),
                     ]),
@@ -6050,7 +6075,7 @@ const makeThreadList = (compact: boolean) =>
         (visibleOf(thread.id).length > shownOf(thread.id).length ||
           (model.finishedShown.includes(thread.id) && (model.childPages[thread.id]?.next ?? null) !== null))
       /**
-       * Whether an opened row draws its "Show N finished" line: not while its first subagent page is still read, when N
+       * Whether an opened row draws its "N finished" line: not while its first subagent page is still read, when N
        * is the whole count and drops as the page lands (owner 2026-12-20: "Show 51 finished", then 49 a second later).
        */
       const holdsFinished = (thread: Thread) =>
@@ -6074,7 +6099,10 @@ const makeThreadList = (compact: boolean) =>
               .attr(`data-row-children-${held}`, thread.id)
               .attr('aria-expanded', open ? 'true' : 'false')
               .on('click', toggled({ threadId: thread.id }))
-              .children(open ? `Hide ${held}` : `Show ${count} ${held}`),
+              .children(
+                h.span.class(classes(iconMasks.chevron, open ? styles.chevronDown : false)).attr('aria-hidden', 'true'),
+                h.span.children(`${count} ${held}`),
+              ),
           )
       }
 

@@ -91,6 +91,15 @@ describe('a thread row on a phone', () => {
           assert.isFalse(yield* Effect.promise(() => page.locator(`[data-row-actions="${id}"] > span`).isVisible()), 'no ⋯ on a phone row')
           yield* openRowMenu(page, page.locator(row))
           yield* seeVisible(page, '#thread-row-menu [data-row-menu-item="done"]')
+          // Hung off the row's clipped ⋯ the menu ran past the screen's right edge and widened the page (417 px on a 390 px phone).
+          const menu = yield* boxOf(page, '#thread-row-menu')
+          assert.isAtLeast(menu.x, 0, 'the menu starts on the screen')
+          assert.isAtMost(menu.x + menu.width, phone.width, 'the menu ends on the screen')
+          assert.isAtMost(
+            yield* Effect.promise(() => page.evaluate(() => document.documentElement.scrollWidth)),
+            phone.width,
+            'the menu keeps the page’s width',
+          )
           yield* Effect.promise(() => page.keyboard.press('Escape'))
           const rowBox = yield* boxOf(page, row)
           assert.isBelow(Math.round(rowBox.height), 64, 'the row keeps its height')
