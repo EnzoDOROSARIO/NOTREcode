@@ -848,7 +848,9 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
     for (const row of claimedBefore) untimed.set(row.id, settleAt)
     yield* settleLapsed
     // A row in line with the time of an earlier claim: an older server's claim does not write that time, so it would look lapsed.
-    yield* sql`UPDATE message_queue SET sending_until = NULL WHERE state != 'sending' AND sending_until IS NOT NULL`
+    // Read first: with no such row a boot writes nothing, so it does not wait for another process's write lock.
+    const stale = yield* sql`SELECT id FROM message_queue WHERE state != 'sending' AND sending_until IS NOT NULL LIMIT 1`
+    if (stale.length > 0) yield* sql`UPDATE message_queue SET sending_until = NULL WHERE state != 'sending' AND sending_until IS NOT NULL`
     const threads = yield* sql<{ readonly thread_id: string }>`SELECT DISTINCT thread_id FROM message_queue WHERE state = 'queued'`
     yield* Effect.forEach(threads, row => sendAfter(row.thread_id, undefined), { discard: true })
   })
