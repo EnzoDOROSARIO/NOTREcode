@@ -300,6 +300,17 @@ export const migrations: ReadonlyArray<Migration> = [
     run: statements('CREATE INDEX runs_listed ON runs (state, kind, updated_at DESC, run_id, thread_id, project)'),
   },
   {
+    // What people were told of a hold: 0 nothing, 1 the reason in its thread, 2 also that it waits for them.
+    id: '027-run-held-shown',
+    run: statements(
+      'ALTER TABLE runs ADD COLUMN held_shown INTEGER NOT NULL DEFAULT 0',
+      'ALTER TABLE runs ADD COLUMN held_why TEXT',
+      'ALTER TABLE runs ADD COLUMN held_command TEXT',
+      'ALTER TABLE runs ADD COLUMN held_project TEXT',
+      'ALTER TABLE runs ADD COLUMN held_untrusted INTEGER NOT NULL DEFAULT 0',
+    ),
+  },
+  {
     // When each daily pass last ended, and with which options: a restart then waits for the rest of the day.
     id: '029-run-passes',
     run: statements('CREATE TABLE run_passes (pass TEXT PRIMARY KEY, options TEXT NOT NULL, ended_at INTEGER NOT NULL) WITHOUT ROWID'),
@@ -357,6 +368,14 @@ const RunRow = Schema.Struct({
   held_again_at: Schema.NullOr(Schema.Number),
   /** The AI account the run's drive last said it runs on (`RunScope.runsOn`); null: it never said. */
   account: Schema.NullOr(Schema.String),
+  /** What people were told of the hold: 0 nothing, 1 the reason in its thread, 2 also that it waits for them. */
+  held_shown: Schema.Number,
+  /** The hold for a person: why the run waits, and the command that runs it with its project's settings. */
+  held_why: Schema.NullOr(Schema.String),
+  held_command: Schema.NullOr(Schema.String),
+  /** The project whose settings hold it, and whether trusting that project is what is missing. */
+  held_project: Schema.NullOr(Schema.String),
+  held_untrusted: Schema.Number,
 })
 export type RunRow = typeof RunRow.Type
 
@@ -377,6 +396,11 @@ const summaryFields = {
   compensation_error: RunRow.fields.compensation_error,
   timeout_millis: RunRow.fields.timeout_millis,
   held_back: RunRow.fields.held_back,
+  held_shown: RunRow.fields.held_shown,
+  held_why: RunRow.fields.held_why,
+  held_command: RunRow.fields.held_command,
+  held_project: RunRow.fields.held_project,
+  held_untrusted: RunRow.fields.held_untrusted,
 }
 
 /**
@@ -483,6 +507,7 @@ const decodeMoved = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ thre
 const decodePicked = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ at: Schema.Number })))
 const decodeTimed = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ at: Schema.Number, updated_at: Schema.Number })))
 const decodeGone = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ at: Schema.Number })))
+const decodeClaim = Schema.decodeUnknownEffect(Schema.NonEmptyArray(Schema.Struct({ epoch: Schema.Number, held_shown: Schema.Number })))
 const decodeRedrives = Schema.decodeUnknownEffect(Schema.NonEmptyArray(Schema.Struct({ redrives: Schema.Number })))
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Json))
 const encodeBody = Schema.encodeEffect(Schema.fromJsonString(RunEventBody))
@@ -509,6 +534,8 @@ const decodeRecords = Schema.decodeUnknownEffect(
 )
 /** How soon a check that failed is made again, and the longest wait between two of them. */
 const heldAgainMillis = { first: 1_000, most: 5 * 60_000 }
+/** After this many failed checks (about half a minute) a held run counts as waiting for a person, while it is still checked. */
+const heldTriesBeforePerson = 5
 const unsettledStates = ['queued', 'running', 'waiting', 'waitingApproval', 'paused']
 const decodeDue = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ due: Schema.NullOr(Schema.Number) })))
 const HungCallRow = Schema.Struct({ run_id: Schema.String, key: Schema.String, label: Schema.NullOr(Schema.String) })
@@ -1117,10 +1144,12 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
           const free = options.respectLease ? sql`(lease_until IS NULL OR lease_until <= ${at} OR owner = ${options.owner})` : sql`1 = 1`
           const rows = yield* sql`UPDATE runs SET epoch = epoch + 1, updated_at = ${at}, owner = ${options.owner}, lease_until = ${at + options.leaseMillis},
               handed_over = 0, held_back = NULL, held_again_at = NULL, held_tries = 0
-              WHERE run_id = ${options.runId} AND ${free} RETURNING epoch`
+              WHERE run_id = ${options.runId} AND ${free} RETURNING epoch, held_shown`
 
-          if (rows.length === 0) return Option.none<number>()
-          return Option.some((yield* decodeEpoch(rows))[0].epoch)
+          if (rows.length === 0) return Option.none<{ readonly epoch: number; readonly heldShown: boolean }>()
+          const [claimed] = yield* decodeClaim(rows)
+
+          return Option.some({ epoch: claimed.epoch, heldShown: claimed.held_shown > 0 })
         }),
       ),
 
@@ -1128,14 +1157,25 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
      * Writes down why a run that did not end waits, unless another process drives it now; true when that is news. `again`:
      * the check itself failed, so the run is due for another one (`takeDueHolds`); without it the run waits for a person.
      */
-    holdBack: (options: { readonly runId: string; readonly owner: string; readonly reason: string; readonly again: boolean }) =>
+    holdBack: (options: {
+      readonly runId: string
+      readonly owner: string
+      readonly reason: string
+      readonly why: string
+      readonly command: string
+      readonly project: string | null
+      readonly untrusted: boolean
+      readonly again: boolean
+    }) =>
       query('holdBack')(
         Effect.gen(function* () {
           const at = yield* now
           const again = options.again ? sql`CASE WHEN held_again_at > ${at} THEN held_again_at ELSE ${at + heldAgainMillis.first} END` : sql`NULL`
           const free = sql`run_id = ${options.runId} AND state IN ${sql.in(unsettledStates)}
               AND (owner IS NULL OR owner = ${options.owner} OR lease_until IS NULL OR lease_until <= ${at})`
-          const news = yield* sql`UPDATE runs SET held_back = ${options.reason} WHERE ${free} AND held_back IS NOT ${options.reason} RETURNING run_id`
+          const news = yield* sql`UPDATE runs SET held_back = ${options.reason}, held_why = ${options.why}, held_command = ${options.command},
+                held_project = ${options.project}, held_untrusted = ${options.untrusted ? 1 : 0}, held_shown = 0
+              WHERE ${free} AND held_back IS NOT ${options.reason} RETURNING run_id`
           yield* sql`UPDATE runs SET held_again_at = ${again} WHERE ${free}`
 
           return news.length > 0
@@ -1154,6 +1194,40 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
                 AND ${amongRuns(options.only)} AND (r.lease_until IS NULL OR r.lease_until <= ${options.now}) ORDER BY r.held_again_at LIMIT ${options.limit})
               RETURNING ${runColumns}`,
           decodeRuns,
+        ),
+      ),
+    /**
+     * The held runs whose hold people do not know yet, or not that it now waits for them; each is given to one caller.
+     * `runId`: one run, at once. `before`: any run last written by then, for a command that wrote its run down as held until
+     * its own claim and ended first.
+     */
+    takeHoldsToShow: (options: { readonly owner: string } & ({ readonly runId: string } | { readonly before: number })) =>
+      query('takeHoldsToShow')(
+        Effect.gen(function* () {
+          const at = yield* now
+          const level = sql`CASE WHEN held_again_at IS NULL OR held_tries >= ${heldTriesBeforePerson} THEN 2 ELSE 1 END`
+          const which = 'runId' in options ? sql`run_id = ${options.runId}` : sql`updated_at <= ${options.before}`
+          return yield* decodeRuns(
+            yield* sql`UPDATE runs SET held_shown = ${level} WHERE held_back IS NOT NULL AND held_shown < ${level} AND ${which}
+              AND state IN ${sql.in(unsettledStates)} AND (owner IS NULL OR owner = ${options.owner} OR lease_until IS NULL OR lease_until <= ${at})
+              RETURNING ${runColumns}`,
+          )
+        }),
+      ),
+    /** A project was trusted: the runs held because theirs was not are due for another check, by whichever process looks after them. */
+    checkUntrustedAgain: query('checkUntrustedAgain')(
+      Effect.flatMap(
+        now,
+        at => sql`UPDATE runs SET held_again_at = ${at}, held_tries = 0
+          WHERE held_untrusted = 1 AND held_back IS NOT NULL AND held_again_at IS NULL AND state IN ${sql.in(unsettledStates)}`,
+      ),
+    ),
+    /** The hold people were told of is over; true for the one caller that says so. */
+    takeHoldShown: (runId: string) =>
+      query('takeHoldShown')(
+        Effect.map(
+          sql`UPDATE runs SET held_shown = 0 WHERE run_id = ${runId} AND held_shown > 0 AND held_back IS NULL RETURNING run_id`,
+          rows => rows.length > 0,
         ),
       ),
     /** Nothing waits on the check any more: no signal to apply, no work to start. */

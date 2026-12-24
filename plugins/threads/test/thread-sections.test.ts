@@ -97,4 +97,11 @@ describe('a turn that stopped moving leaves Active', () => {
     )
     assert.deepStrictEqual(ThreadSections.workOf(all), { working: 2, inLine: 1, waiting: 6 })
   })
+
+  it('a turn held back for its project never reads as working', () => {
+    const held = { needsYou: true, why: '', command: '', project: null, untrusted: false }
+    for (const state of ['queued', 'running', 'waiting']) assert.strictEqual(ThreadSections.runRowState({ kind: 'agent.turn', state, held }), 'waiting')
+    assert.strictEqual(ThreadSections.runRowState({ kind: 'agent.turn', state: 'running' }), 'working')
+    assert.strictEqual(sectionOf(facts({ state: 'waiting', waitingOn: 'held' })), 'needs-you')
+  })
 })

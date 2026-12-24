@@ -418,7 +418,7 @@ export class DrivingSettings extends Context.Service<
     readonly differs: (options: {
       readonly project: string
       readonly applied?: string | null
-    }) => Effect.Effect<{ readonly why: string; readonly unread: boolean } | undefined>
+    }) => Effect.Effect<{ readonly why: string; readonly unread: boolean; readonly untrusted: boolean } | undefined>
   }
 >()('notrecode/runtime/DrivingSettings') {}
 

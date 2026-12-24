@@ -202,6 +202,14 @@ const summaryOf = (row: Omit<RunSummaryRow, 'snapshot'>, view: LifecycleView): R
       row.agent_account === null ? { id: row.agent_id, model: row.agent_model } : { id: row.agent_id, model: row.agent_model, account: row.agent_account }
   if (row.host !== null) base.host = row.host
   if (row.background_tasks !== null) base.backgroundTasks = row.background_tasks
+  if (row.held_back !== null && row.held_shown > 0)
+    base.held = {
+      needsYou: row.held_shown === 2,
+      why: row.held_why ?? row.held_back,
+      command: row.held_command ?? `notre runs resume ${row.run_id}`,
+      project: row.held_project,
+      untrusted: row.held_untrusted === 1,
+    }
   return base
 }
 
@@ -223,6 +231,11 @@ const summary = (row: RunRow): RunSummary => {
       compensation_error: row.compensation_error,
       timeout_millis: row.timeout_millis,
       held_back: row.held_back,
+      held_shown: row.held_shown,
+      held_why: row.held_why,
+      held_command: row.held_command,
+      held_project: row.held_project,
+      held_untrusted: row.held_untrusted,
       agent_id: Option.isSome(turn) ? turn.value.agent : null,
       agent_model: Option.isSome(turn) ? (turn.value.model ?? turn.value.selectedModel ?? null) : null,
       agent_account: Option.isSome(turn) ? (row.account ?? turn.value.account ?? turn.value.sessionAccount ?? null) : null,
@@ -474,8 +487,13 @@ interface HeldBack {
   readonly project: string | null
   readonly message: string
   readonly hint: string
+  /** The reason in plain words, for the run's own thread and the inbox, and the bare command. */
+  readonly why: string
+  readonly command: string
   /** The check itself failed, so it is made again without anybody asking; false when only a person can run it. */
   readonly again: boolean
+  /** Trusting the project is what is missing. */
+  readonly untrusted: boolean
 }
 type SettingsDifference = Effect.Success<ReturnType<typeof DrivingSettings.Service.differs>>
 /** One generation of a live server: `differs` says why it would not drive a project's runs, or nothing when it does. */
@@ -484,19 +502,37 @@ interface LiveServer {
   /** The plugins it runs on; null while it boots, and for a server of a build that does not say. */
   readonly pin: PinRef | null
 }
-const heldFor = (run: { readonly runId: string; readonly project: string | null; readonly difference: NonNullable<SettingsDifference> }): HeldBack => {
-  const { why, unread } = run.difference
+const heldFor = (run: {
+  readonly runId: string
+  readonly kind: string
+  readonly project: string | null
+  readonly difference: NonNullable<SettingsDifference>
+}): HeldBack => {
+  const { why, unread, untrusted } = run.difference
   const whose = run.project ?? 'its project'
-  const command =
-    run.project === null ? `\`notre runs resume ${run.runId}\` in its project folder` : `\`cd '${run.project}' && notre runs resume ${run.runId}\``
+  const resume = `notre runs resume ${run.runId}`
+  const command = run.project === null ? resume : `cd '${run.project.replaceAll("'", `'\\''`)}' && ${resume}`
+  const said = run.project === null ? `\`${command}\` in its project folder` : `\`${command}\``
+  const cause = unread
+    ? `the settings of ${whose} could not be checked (${why})`
+    : untrusted
+      ? `${whose} has its own settings and is not trusted`
+      : `${whose} has its own settings, which are not the ones here (${why})`
+  const what = run.kind === 'agent.turn' ? 'this turn' : 'this run'
+  const plain = unread
+    ? `This project's settings could not be checked, so ${what} was not started yet.`
+    : untrusted
+      ? `This project has its own settings and is not trusted yet, so ${what} was not started here.`
+      : `This project has its own settings, so ${what} was not started here.`
 
   return {
     project: run.project,
-    message: unread
-      ? `run ${run.runId} waits: whether ${whose} has settings of its own could not be checked (${why})`
-      : `run ${run.runId} waits: the process about to run it has other settings than ${whose} (${why})`,
-    hint: unread ? `It is checked again by itself. Run it now with its own settings: ${command}` : `Run it with its own settings: ${command}`,
+    message: `run ${run.runId} waits: ${cause}`,
+    hint: unread ? `It is checked again by itself. Run it now with its own settings: ${said}` : `Run it with its own settings: ${said}`,
+    why: plain,
+    command,
     again: unread,
+    untrusted,
   }
 }
 
@@ -614,7 +650,7 @@ const makeEngine = (options: {
    */
   const heldBack = (row: RunRow, differs = options.differs): Effect.Effect<HeldBack | undefined, never, Kernel> =>
     Effect.gen(function* () {
-      const hold = (project: string | null, difference: NonNullable<SettingsDifference>) => heldFor({ runId: row.run_id, project, difference })
+      const hold = (project: string | null, difference: NonNullable<SettingsDifference>) => heldFor({ runId: row.run_id, kind: row.kind, project, difference })
       const projects = new Set(row.project === null ? [] : [row.project])
       if (row.thread_id !== null) {
         const thread = yield* Effect.result((yield* Kernel).invokeEncoded('threads.get', { thread: row.thread_id }))
@@ -622,7 +658,7 @@ const makeEngine = (options: {
           const project = threadProjectOf(thread.success)
           if (project !== undefined && project !== null) projects.add(project)
         } else if (!isAbsentThread(thread.failure))
-          return hold(row.project, { why: `its thread could not be read: ${failureTagOf(thread.failure)}`, unread: true })
+          return hold(row.project, { why: `its thread could not be read: ${failureTagOf(thread.failure)}`, unread: true, untrusted: false })
       }
       for (const project of projects) {
         const difference = yield* differs(project)
@@ -640,7 +676,11 @@ const makeEngine = (options: {
       const differences = yield* Effect.forEach(live, there => there.differs(project))
 
       return differences.includes(undefined) ? undefined : differences[0]
-    }).pipe(Effect.catchTag('JournalError', error => Effect.succeed({ why: `the running servers could not be read: ${error.message}`, unread: true })))
+    }).pipe(
+      Effect.catchTag('JournalError', error =>
+        Effect.succeed({ why: `the running servers could not be read: ${error.message}`, unread: true, untrusted: false }),
+      ),
+    )
   /** The project of a turn's thread, or `undefined` when there is no such thread, it names no project or it cannot be read. */
   const projectOfThread = (threadId: string) =>
     Effect.gen(function* () {
@@ -687,6 +727,38 @@ const makeEngine = (options: {
   const heldHere = new Set<string>()
   /** The held runs this process checks again: a command that owns no recovery ends soon, so it takes on its own only. */
   const heldRunsToCheck = (among: ReadonlyArray<string> | undefined) => (options.recoversRuns && among === undefined ? undefined : [...heldHere])
+  const writeHold = (runId: string, held: HeldBack) =>
+    journal.holdBack({
+      runId,
+      owner,
+      reason: `${held.message}. ${held.hint}`,
+      why: held.why,
+      command: held.command,
+      project: held.project,
+      untrusted: held.untrusted,
+      again: held.again,
+    })
+  /** Tells the run's thread and the inbox how its hold stands: held, and for whom, or over. */
+  const tellHold = (row: RunRow): Effect.Effect<void, JournalError, Kernel> =>
+    Effect.gen(function* () {
+      const told = summary(row)
+      const event = lifecycleEvent(RunLifecycle.read(row.snapshot))
+      yield* journal.appendEvent(row.run_id, told.held === undefined ? event : { ...event, reason: told.reason, held: told.held })
+      yield* (yield* Kernel)
+        .invoke(runsAsked, told)
+        .pipe(
+          Effect.catchCause(cause =>
+            Cause.hasInterruptsOnly(cause)
+              ? Effect.interrupt
+              : Effect.logWarning(`run ${row.run_id} could not tell the inbox whether it is held back; the thread still shows it`, cause),
+          ),
+        )
+    })
+  /** Says that a hold people were told of is over: the thread stops showing it, and the inbox stops counting it. */
+  const tellHoldOver = (runId: string) =>
+    Effect.gen(function* () {
+      if (yield* journal.takeHoldShown(runId)) yield* tellHold(yield* load(runId))
+    })
   /** `claim` for a drive: a run whose project has other settings than this process applies is written down as waiting, never taken. */
   const claimToDrive = (row: RunRow, request: Parameters<Journal['claim']>[0]) =>
     Effect.gen(function* () {
@@ -696,8 +768,8 @@ const makeEngine = (options: {
 
         return { _tag: 'Asked' as const, epoch: yield* claim(request) }
       }
-      if (yield* journal.holdBack({ runId: row.run_id, owner, reason: `${held.message}. ${held.hint}`, again: held.again }))
-        yield* Effect.logWarning(`${held.message}. ${held.hint}`)
+      if (yield* writeHold(row.run_id, held)) yield* Effect.logWarning(`${held.message}. ${held.hint}`)
+      yield* Effect.forEach(yield* journal.takeHoldsToShow({ runId: row.run_id, owner }), tellHold, { discard: true })
       if (held.again) {
         heldHere.add(row.run_id)
         // The timer fiber may be asleep past the next check.
@@ -756,9 +828,14 @@ const makeEngine = (options: {
    * Every drive, recovery and settle starts here, so this is where a process that leaves its runs to the server stops. Only
    * a claim that ends a run (a stop, a stall) calls it directly; one that runs its work goes through `claimToDrive`.
    */
-  const claim = (request: Parameters<Journal['claim']>[0]): Effect.Effect<Option.Option<number>, JournalError | RunNotFound | RunStateConflict> =>
+  const claim = (request: Parameters<Journal['claim']>[0]): Effect.Effect<Option.Option<number>, JournalError | RunNotFound | RunStateConflict, Kernel> =>
     leave === undefined
-      ? journal.claim(request)
+      ? Effect.gen(function* () {
+          const claimed = yield* journal.claim(request)
+          if (Option.isSome(claimed) && claimed.value.heldShown) yield* tellHoldOver(request.runId)
+
+          return Option.map(claimed, taken => taken.epoch)
+        })
       : Effect.flatMap(load(request.runId), row =>
           Effect.fail(
             new RunStateConflict({
@@ -1777,7 +1854,8 @@ const makeEngine = (options: {
       const places = RunSlots.places({ turns, working, limit: options.drivers.slots.limit })
 
       return runs.map(run => {
-        const place = places.get(run.runId)
+        // A held run says why it is held: a free slot would not start it.
+        const place = run.held === undefined ? places.get(run.runId) : undefined
         return place === undefined ? run : { ...run, place, reason: SlotWords.sentence(place) }
       })
     })
@@ -2675,9 +2753,9 @@ const makeEngine = (options: {
           // A deferred start journals the row and answers; the caller's fork drives it by starting the same id again
           // (that call finds the row, and `kick` advances it). Recovery drives one left queued by a crash.
           if (input.deferDrive === true && options.notTaken !== undefined) {
-            const held = heldFor({ runId, ...options.notTaken })
+            const held = heldFor({ runId, kind: input.kind, ...options.notTaken })
             // This command's own claim clears it again.
-            yield* journal.holdBack({ runId, owner, reason: `${held.message}. ${held.hint}`, again: held.again })
+            yield* writeHold(runId, held)
           }
           if (input.deferDrive === true || waitsForSlot || leave !== undefined) return Option.some(summary(yield* load(runId)))
 
@@ -2950,6 +3028,8 @@ const makeEngine = (options: {
   const settleLapsed = (now: number) =>
     Effect.gen(function* () {
       if (!options.recoversRuns || options.drivers.handingOver) return
+      // A command of a stricter project that ended before it drove the run it had written down: nobody else says why it waits.
+      yield* Effect.forEach(yield* journal.takeHoldsToShow({ before: now - leaseMillis, owner }), tellHold, { discard: true })
       const lapsed = yield* journal.lapsedRuns({ since: options.drivers.bootedAt ?? now, at: now, graceMillis: leaseMillis, limit: 100 })
       const leftToRecovery = (runId: string) => {
         const awaiting = options.drivers.awaitingRecovery.get(runId)
@@ -3003,12 +3083,22 @@ const makeEngine = (options: {
       if (row.state === 'queued') return yield* Effect.andThen(kick(row.run_id), announceRested(row.run_id))
       if (row.state === 'running') return yield* Effect.asVoid(takeBack(row))
       if ((yield* journal.pendingSignals(row.run_id)).length > 0) return yield* Effect.andThen(driveParked(row), announceRested(row.run_id))
-      if (RunLifecycle.read(row.snapshot).pendingApproval?.live !== true) return yield* journal.releaseHold(row.run_id)
+      if (RunLifecycle.read(row.snapshot).pendingApproval?.live !== true) {
+        yield* journal.releaseHold(row.run_id)
+        return yield* tellHoldOver(row.run_id)
+      }
       yield* askAgain(row.run_id)
     }).pipe(
       Effect.withSpan('run check settings again', { attributes: { runId: row.run_id } }),
       Effect.catchCause(cause => Effect.logWarning(`run ${row.run_id} could not be driven; run it again with \`notre runs resume ${row.run_id}\``, cause)),
     )
+
+  /** A project was trusted: the runs that waited for it are checked again at once, here or by the server that looks after them. */
+  const projectTrusted = Effect.andThen(journal.checkUntrustedAgain, PubSub.publish(options.timers, undefined)).pipe(
+    Effect.catchCause(cause =>
+      Effect.logWarning('the turns that waited for this project could not be checked again; run each with `notre runs resume <run>`', cause),
+    ),
+  )
 
   const waitId = (wait: { readonly run_id: string; readonly key: string }) => `${wait.run_id} ${wait.key}`
   const timerLoop = Effect.gen(function* () {
@@ -3287,6 +3377,7 @@ const makeEngine = (options: {
     drive,
     driveAgain,
     kick,
+    projectTrusted,
     withSlotReasons,
     takeLeft,
     forceStop,
@@ -3756,6 +3847,12 @@ export const runsPlugin = (options: RunsOptions = {}) => {
           build: () => ({ phase: 'admit', name: 'sender-settings', guard: engine.senderGuard }),
         }),
         contribute(runsStart).impl({ name: 'journal', run: engine.start }),
+        // By id: the runtime owns the operation, and a kernel without one trusts nothing.
+        contributeEach({
+          only: 'trust.grant',
+          select: operation => operation.id === 'trust.grant',
+          build: () => ({ phase: 'observe', name: 'held-runs', tap: event => (event._tag === 'Succeeded' ? engine.projectTrusted : Effect.void) }),
+        }),
         contribute(runsDrive).impl({ name: 'journal', run: engine.drive }),
         contribute(runsResume).admit({ name: 'granted-kind', guard: input => runGranted('resuming', input) }),
         contribute(runsRetry).admit({ name: 'granted-kind', guard: input => runGranted('retrying', input) }),

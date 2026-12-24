@@ -121,6 +121,33 @@ describe('the rows the runs’ lifecycle moves', () => {
     }),
   )
 
+  it.effect('a run held back for its project clears its row’s live step, and so does the next change that ends the hold', () =>
+    Effect.gen(function* () {
+      const held: RunEvent = {
+        ...progressed,
+        event: {
+          _tag: 'Lifecycle',
+          state: 'running',
+          reason: 'waits',
+          pendingApproval: null,
+          held: { needsYou: true, why: 'w', command: 'c', project: null, untrusted: false },
+        },
+      }
+      const steps = yield* TurnSteps.ofLifecycles({
+        entries: Stream.make(held, progressed, progressed),
+        threads: new Map(),
+        threadOf: () => Effect.succeed('thread-held'),
+      }).pipe(Stream.runCollect)
+      assert.deepStrictEqual(
+        Array.from(steps, entry => entry.step),
+        [
+          { threadId: 'thread-held', state: null },
+          { threadId: 'thread-held', state: null },
+        ],
+      )
+    }),
+  )
+
   // Owner 2026-12-20: a lead whose background task ended mid-turn dropped to Idle, then back to Active at its next step.
   it.effect('a run that ends leaves its row working while another run on that thread moved it since', () =>
     Effect.gen(function* () {

@@ -67,7 +67,10 @@ export class JoinRuns extends Command.Service<JoinRuns>()('keep-awake-chip/JoinR
       const client = yield* KernelClient
 
       const runs = client.invoke(runsList, { states: ['running'], limit: 200 }).pipe(
-        Effect.map(rows => rows.map(row => ({ runId: row.runId, kind: row.kind, threadId: row.threadId, state: row.state }))),
+        Effect.map(rows =>
+          // A run held back for its project keeps nothing awake.
+          rows.flatMap(row => (row.held === undefined ? [{ runId: row.runId, kind: row.kind, threadId: row.threadId, state: row.state }] : [])),
+        ),
         Effect.orElseSucceed(() => noRuns),
       )
       // One `threads.get` per drawn thread, shared through the page's client with every panel that draws it; the threads

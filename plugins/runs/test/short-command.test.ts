@@ -9,7 +9,7 @@ import { Host } from '@notrecode/host'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { DrivingSettings, HostLifetime } from '@notrecode/runtime-contracts/services'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
-import { Clock, Context, Deferred, Effect, Fiber, FileSystem, Layer, Ref, Schedule, Schema, Stream } from 'effect'
+import { Clock, Context, Deferred, Effect, Fiber, FileSystem, Layer, Option, Ref, Schedule, Schema, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { awaitTimer, runKind } from '../src/authoring.ts'
 import {
@@ -71,10 +71,10 @@ const drivingIn = (booted: string): typeof DrivingSettings.Service => ({
   differs: ({ project, applied }) =>
     Effect.succeed(
       project === brokenProject
-        ? { why: 'its settings could not be read', unread: true }
+        ? { why: 'its settings could not be read', unread: true, untrusted: false }
         : project === plainProject || approvalsIn(project) === (applied === undefined ? approvalsIn(booted) : applied)
           ? undefined
-          : { why: `its approvals are ${approvalsIn(project)} (approvals.mode)`, unread: false },
+          : { why: `its approvals are ${approvalsIn(project)} (approvals.mode)`, unread: false, untrusted: false },
     ),
 })
 
@@ -411,6 +411,7 @@ describe('a short command beside a live server', () => {
       assert.strictEqual(written.state, 'queued')
       assert.include(written.reason ?? '', 'approvals.mode')
       assert.include(written.reason ?? '', `cd '${strictProject}' && notre runs resume run-1`)
+      assert.isUndefined(written.held, 'nobody is asked while the command itself is about to drive it')
       // The command lives on and drives it: the reason goes with its claim.
       const done = yield* command.kernel.invoke(runsStart, start).pipe(from(strictProject))
       assert.strictEqual(done.state, 'completed')
@@ -418,9 +419,9 @@ describe('a short command beside a live server', () => {
     }).pipe(Effect.scoped, Effect.provide(platform)),
   )
 
-  for (const [project, why] of [
-    [strictProject, 'approvals.mode'],
-    [brokenProject, 'could not be read'],
+  for (const [project, why, plain] of [
+    [strictProject, 'approvals.mode', 'This project has its own settings, so this run was not started here.'],
+    [brokenProject, 'could not be read', "This project's settings could not be checked, so this run was not started yet."],
   ] as const)
     it.live(`leaves a run of ${project} waiting when it dies: a restarted server does not take it back, and says why`, () =>
       Effect.gen(function* () {
@@ -442,6 +443,19 @@ describe('a short command beside a live server', () => {
         assert.strictEqual(waiting.state, 'queued')
         assert.include(waiting.reason ?? '', why)
         assert.include(waiting.reason ?? '', `cd '${project}' && notre runs resume run-1`)
+        assert.deepStrictEqual(waiting.held, {
+          needsYou: project === strictProject,
+          why: plain,
+          command: `cd '${project}' && notre runs resume run-1`,
+          project,
+          untrusted: false,
+        })
+        const said = yield* restarted.kernel.stream(runsWatch, { runId: 'run-1' }).pipe(
+          Stream.filter(entry => entry.event._tag === 'Lifecycle' && entry.event.held !== undefined),
+          Stream.runHead,
+          Effect.timeout('8 seconds'),
+        )
+        assert.isTrue(Option.isSome(said), 'the thread is told that the run waits')
         assert.deepInclude(yield* claimsOf(restarted.sql), { epoch: 0, redrives: 0 })
         const refused = yield* Effect.flip(restarted.kernel.invoke(runsResume, { runId: 'run-1' }))
         assert.strictEqual(refused._tag, 'RunStateConflict')
@@ -453,9 +467,62 @@ describe('a short command beside a live server', () => {
           const done = yield* own.kernel.invoke(runsResume, { runId: 'run-1' }).pipe(from(project))
           assert.strictEqual(done.state, 'completed')
           assert.notInclude(done.reason ?? '', 'waits')
+          assert.isUndefined(done.held, 'the hold is over with the claim')
         } else assert.strictEqual((yield* restarted.kernel.invoke(runsCancel, { runId: 'run-1' })).run.state, 'cancelled')
       }).pipe(Effect.scoped, Effect.provide(platform)),
     )
+
+  it.live('a run of a project nobody trusts yet waits, and is checked again as soon as a person trusts it', () =>
+    Effect.gen(function* () {
+      const { db, file } = yield* scratch
+      const trusted = yield* Ref.make(false)
+      const trustGrant = defineOperation({
+        id: 'trust.grant',
+        kind: 'mutation',
+        description: 'Trusts one project.',
+        input: Schema.Struct({ project: Schema.String }),
+        output: Schema.Struct({}),
+      })
+      const trust = definePlugin({
+        id: 'fixture-trust',
+        version: '1.0.0',
+        operations: [trustGrant],
+        setup: Effect.succeed([contribute(trustGrant).impl({ name: 'grant', run: () => Effect.as(Ref.set(trusted, true), {}) })]),
+      })
+      // Left by an earlier process: a recovery pass leaves a run its own process has just written down to that starter.
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const command = yield* process({ db, lifetime: shortCommand, project: strictProject })
+          yield* command.kernel
+            .invoke(runsStart, { kind: 'fixture.lines', input: { path: file, lines: ['A'] }, runId: 'run-1', deferDrive: true })
+            .pipe(from(strictProject))
+        }),
+      )
+      const live = yield* process({
+        db,
+        lifetime: server,
+        plugins: [trust],
+        driving: {
+          ...drivingIn(plainProject),
+          differs: () =>
+            Effect.map(Ref.get(trusted), known => (known ? undefined : { why: 'its .notrecode/config.json is not trusted', unread: false, untrusted: true })),
+        },
+      })
+      assert.strictEqual((yield* live.kernel.invoke(runsRecover, {})).resumed.length, 0)
+      assert.deepStrictEqual((yield* live.kernel.invoke(runsGet, { runId: 'run-1' })).held, {
+        needsYou: true,
+        why: 'This project has its own settings and is not trusted yet, so this run was not started here.',
+        command: `cd '${strictProject}' && notre runs resume run-1`,
+        project: strictProject,
+        untrusted: true,
+      })
+      assert.isFalse(yield* fileExists(file), 'nothing of it ran before')
+      yield* live.kernel.invoke(trustGrant, { project: strictProject })
+      yield* reaches(live.kernel, 'completed')
+      assert.deepInclude(yield* claimsOf(live.sql), { epoch: 1 })
+      assert.strictEqual((yield* fileLines(file)).length, 1)
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
 
   it.live('starts a run whose thread could not be read once by itself, and once', () =>
     Effect.gen(function* () {

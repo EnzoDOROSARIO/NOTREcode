@@ -48,6 +48,8 @@ interface DigestRun {
   readonly state: RunSummary['state']
   readonly reason: string | null
   readonly pendingApproval: string | null
+  /** Held back for its project's own settings: why, and the command that runs it there. */
+  readonly held?: NonNullable<RunSummary['held']>
 }
 
 export interface ThreadDigest {
@@ -190,12 +192,14 @@ export const digestThread = (input: DigestInput): ThreadDigest => {
           state: input.run.state,
           reason: input.run.reason,
           pendingApproval: input.run.pendingApproval === null ? null : input.run.pendingApproval.reason,
+          ...(input.run.held === undefined ? {} : { held: input.run.held }),
         }
   const unansweredCalls = calls.filter(call => !results.has(call.callId)).length
   const active = run !== null && activeStates.includes(run.state)
   const attention: Array<string> = []
   if (run?.state === 'waitingApproval')
     attention.push(`run ${run.runId} waits for approval (${run.pendingApproval ?? 'a tool call'}): notre runs approve ${run.runId}`)
+  if (run?.held?.needsYou === true) attention.push(`run ${run.runId} waits for you (${run.held.why}): ${run.held.command}`)
   if (run?.state === 'paused') attention.push(`run ${run.runId} is paused: notre runs resume ${run.runId}`)
   if (run?.state === 'failed') attention.push(`run ${run.runId} failed${run.reason === null ? '' : ` (${excerpt(run.reason)})`}: notre runs retry ${run.runId}`)
   if (!active && unansweredCalls > 0) attention.push(`${unansweredCalls} tool call(s) never got a result: notre runs show ${run?.runId ?? '<run>'}`)
@@ -260,7 +264,9 @@ export const digestMarkdown = (digest: ThreadDigest): string => {
   const section = (title: string, lines: ReadonlyArray<string>) => (lines.length === 0 ? [] : ['', `## ${title}`, '', ...lines])
   const run = state.run
   const stateLines = [
-    run === null ? '- no run yet' : `- run \`${run.runId}\`: ${run.state}${run.reason === null ? '' : ` (${excerpt(run.reason)})`}`,
+    run === null
+      ? '- no run yet'
+      : `- run \`${run.runId}\`: ${run.held === undefined ? run.state : `waiting (${run.held.why})`}${run.reason === null ? '' : ` (${excerpt(run.reason)})`}`,
     state.lastSeq === null || state.lastAt === null
       ? '- no messages yet'
       : `- ${TextKit.plural({ count: state.messages, one: 'message' })}, last seq ${state.lastSeq} by ${state.lastAuthor ?? '?'} at ${isoTime(state.lastAt)}`,

@@ -1,5 +1,5 @@
 import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@notrecode/cli-plugin/tui'
-import { RunState, RunTimeline, RunStates, RunWaits, WaitReason } from '@notrecode/runs/contracts'
+import { HeldRun, RunState, RunTimeline, RunStates, RunWaits, WaitReason } from '@notrecode/runs/contracts'
 import { RunStateIcons } from '../state-icons.ts'
 import { Schema } from 'effect'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
@@ -36,6 +36,7 @@ const Run = Schema.Struct({
   ),
   createdAt: Schema.Number,
   updatedAt: Schema.Number,
+  held: Schema.optionalKey(HeldRun),
 })
 
 /** What a row's keys read: which run it is, the state the row answered with, and the thread whose card decides a wait. */
@@ -65,6 +66,7 @@ const keyOf = (row: ScreenRow) => {
  */
 const waitingFor = (run: Schema.Schema.Type<typeof Run>): string | undefined => {
   if (run.pendingApproval !== null) return `Waiting for approval: ${firstLine(run.pendingApproval.reason)}`
+  if (run.held !== undefined) return run.held.needsYou ? `${run.held.why} Run: ${run.held.command}` : run.held.why
   if (run.pendingWait === null) return undefined
   const { kind, until, event, reason } = run.pendingWait
   if (reason !== undefined) return RunWaits.line({ reason, until, now: WallClock.currentTimeMillis() })
@@ -89,7 +91,7 @@ const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
     const sentence = doing(run)
     return {
       key: run.runId,
-      label: `${RunStateIcons.icon(run.state)} ${run.kind} · ${run.state}`,
+      label: `${RunStateIcons.icon(run.held === undefined ? run.state : 'waiting')} ${run.kind} · ${run.held === undefined ? run.state : run.held.needsYou ? 'waits for you' : 'waiting'}`,
       detail: sentence === '' ? facts(run) : `${sentence} · ${facts(run)}`,
       data: { runId: run.runId, state: run.state, threadId: run.threadId },
     }

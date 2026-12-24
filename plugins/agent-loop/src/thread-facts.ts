@@ -2,7 +2,7 @@ import { QuotaWait } from '@notrecode/runtime-contracts/quota-wait'
 import { contribute } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
-import { runsList, runsStatusLines, runsWatchLifecycle } from '@notrecode/runs/contracts'
+import { runsList, runsStatusLines, runsWatchLifecycle, type RunSummary } from '@notrecode/runs/contracts'
 import { messagesList, StartedBy, type StartedByCreator, threadsGet, threadsList } from '@notrecode/threads/contracts'
 import { type PlacementFacts, type ThreadFacts, threadsCounts, threadsCountsChanges, threadsFacts, threadsPlacementFacts } from '@notrecode/threads/facts'
 import { ThreadSections } from '@notrecode/threads/thread-sections'
@@ -19,6 +19,12 @@ const waiting: ReadonlyArray<string> = ['queued', 'waitingApproval', 'waiting', 
 
 /** What a row waits on while its turn is parked on a spent plan's reset (an external turn's `quota-reset:<n>` wait). */
 const quotaWait = 'quota'
+
+/** What a row waits on the person for while its run is held back for its project's own settings (`RunSummary.held`). */
+const heldWait = 'held'
+
+/** What a held run waits for while its project's settings are checked again by itself: nothing for a person to do. */
+const settingsCheck = { on: "its project's settings are checked again by itself", at: null }
 
 /** The event a CLI session's background work waits on (`agent.background:<keeper>:<line>`). */
 const backgroundEventPrefix = 'agent.background:'
@@ -69,32 +75,33 @@ const activityOf = (threadId: string) =>
 
 /**
  * The tool each thread's run waits on the person for, by thread: any run kind (a turn, a CLI's question, a workflow), so a
- * row waiting on someone is grouped under Needs you whatever parked it.
+ * row waiting on someone is grouped under Needs you whatever parked it. A run only a person can start in its project
+ * (`held`) waits on them too; an approval on the same thread is said first.
  */
-const waitsIn = (runs: typeof runsList.output.Type) =>
-  new Map(
-    runs.flatMap(run =>
-      run.state !== 'waitingApproval' || run.threadId === null || run.pendingApproval === null
-        ? []
-        : [[run.threadId, run.pendingApproval.request?.tool ?? 'approval'] as const],
-    ),
+const personWaitsOf = (going: ReadonlyArray<RunSummary>): ReadonlyMap<string, string> => {
+  const held = going.flatMap(run => (run.threadId !== null && run.held?.needsYou === true ? [[run.threadId, heldWait] as const] : []))
+  const asked = going.flatMap(run =>
+    run.threadId === null || run.pendingApproval === null || run.state !== 'waitingApproval'
+      ? []
+      : [[run.threadId, run.pendingApproval.request?.tool ?? 'approval'] as const],
   )
 
-/** The threads whose run waits on the person, for a caller that reads no other run (`attentionCount`). */
-const personWaits = Effect.gen(function* () {
-  const kernel = yield* Kernel
-
-  return waitsIn(yield* kernel.invoke(runsList, { states: ['waitingApproval'], limit: 500 }))
-}).pipe(Effect.orElseSucceed(() => new Map<string, string>()))
+  return new Map([...held, ...asked])
+}
 
 /** The runs still going on a thread that the list draws it working or waiting for (`ThreadSections.runRowState`). */
 const goingOn: ReadonlyArray<'queued' | 'running' | 'waitingApproval' | 'waiting' | 'paused'> = ['queued', 'running', 'waitingApproval', 'waiting', 'paused']
+
+/** Every run still going: few ever are, so they are read by state and matched to the threads by the caller. */
+const goingRuns = Effect.gen(function* () {
+  return yield* (yield* Kernel).invoke(runsList, { states: goingOn, limit: 1000 })
+})
 
 /**
  * The row state a thread's runs still going give it, by the list's own live reading: an external CLI's turn works as an
  * agent loop turn does, and a CLI session's background work waits for its jobs. `null` when none moves the row.
  */
-const liveOf = (runs: ReadonlyArray<{ readonly kind: string; readonly state: string }>) => {
+const liveOf = (runs: ReadonlyArray<Pick<RunSummary, 'kind' | 'state' | 'held'>>) => {
   const states = runs.map(ThreadSections.runRowState)
 
   return states.includes('working') ? ('working' as const) : states.includes('waiting') ? ('waiting' as const) : null
@@ -139,25 +146,16 @@ const turnsBehind = Effect.fn('thread facts turns behind background work')(funct
 
 /**
  * The runs a page's facts are placed by, read in a fixed handful of bulk calls for the whole page (the same reading as
- * `threads.placementFacts`): each thread's last turn, the runs still going (the ones waiting on the person among them), and
+ * `threads.placementFacts`): each thread's last turn, the runs still going (the ones waiting on the person or held among them), and
  * each thread's newest run of any kind (whether it ever ran, and the model an external CLI's turn ran). A page of a hundred
  * rows costs three reads, never one per row, and one more per CLI whose background work was written last (`turnsBehind`). The newest runs are asked for by thread: each is found on the index, whatever the history holds.
  */
 const bulkRuns = Effect.fn('thread facts runs')(function* (threads: ReadonlyArray<string>) {
-  const kernel = yield* Kernel
-  const [lastTurns, going, anyRuns] = yield* Effect.all(
-    [
-      newestRuns(threads, turnRunKind),
-      // Few runs are ever still going, so they are read by state and matched to the rows here.
-      kernel.invoke(runsList, { states: goingOn, limit: 1000 }),
-      newestRuns(threads),
-    ],
-    { concurrency: 3 },
-  )
+  const [lastTurns, going, anyRuns] = yield* Effect.all([newestRuns(threads, turnRunKind), goingRuns, newestRuns(threads)], { concurrency: 3 })
   const behindOf = yield* turnsBehind(anyRuns)
 
   return {
-    waits: waitsIn(going),
+    waits: personWaitsOf(going),
     behindOf,
     lastOf: new Map(lastTurns.flatMap(run => (run.threadId === null ? [] : [[run.threadId, run] as const]))),
     goingOf: Map.groupBy(going, run => run.threadId ?? ''),
@@ -180,7 +178,7 @@ type RunPlacement = Pick<ThreadFacts, 'state' | 'waitingOn' | 'empty'>
 const stateFromRuns = (input: {
   /** The tool the thread asks the person about, when that decides the row (`placedOf`). */
   readonly waitingOn: string | undefined
-  readonly last: { readonly state: string } | undefined
+  readonly last: Pick<RunSummary, 'state' | 'held'> | undefined
   /** The reset the last turn waits for when it is parked on a spent quota (`quotaResetOf`). */
   readonly quotaReset: number | null
   readonly live: 'working' | 'waiting' | null
@@ -195,6 +193,7 @@ const stateFromRuns = (input: {
   if (input.quotaReset !== null) return { state: 'waiting', waitingOn: quotaWait, empty: false }
   if (last === undefined)
     return input.live !== null ? { state: input.live, waitingOn, empty: false } : { state: input.base.state, waitingOn, empty: input.empty && !input.anyRun }
+  if (last.held !== undefined) return { state: 'waiting', waitingOn, empty: false }
   if (working.includes(last.state)) return { state: 'working', waitingOn, empty: false }
   // A turn waiting to start leaves its thread at work while another run of the thread still works.
   if (waiting.includes(last.state)) return { state: input.live === 'working' ? 'working' : 'waiting', waitingOn, empty: false }
@@ -213,14 +212,17 @@ const placedOf = (base: RowFacts, runs: RunsRead) => {
       ? newest
       : turn
   // A newer turn that only waits in line (a wake run queued behind the turn that asks) does no work: the request stays shown.
-  const asksPerson = waitingOn !== undefined && last?.state !== 'running'
+  const asksPerson = waitingOn !== undefined && (last?.state !== 'running' || last.held !== undefined)
   const turnGoes = last !== undefined && (working.includes(last.state) || waiting.includes(last.state))
   const going = runs.goingOf.get(base.thread) ?? []
   const live = asksPerson || (turnGoes && last.state !== 'queued') ? null : liveOf(going)
   const anyRun = base.empty && runs.used.has(base.thread)
   const quotaReset = asksPerson ? null : quotaResetOf(last)
   const placement = stateFromRuns({ waitingOn: asksPerson ? waitingOn : undefined, last, quotaReset, live, empty: base.empty, anyRun, base })
-  const line = placement.state === 'waiting' && placement.waitingOn === '' ? (last?.place ?? going.find(run => run.place !== undefined)?.place) : undefined
+  const line =
+    last?.held === undefined && placement.state === 'waiting' && placement.waitingOn === ''
+      ? (last?.place ?? going.find(run => run.place !== undefined)?.place)
+      : undefined
   const placed = { ...placement, inLine: line !== undefined }
   // A background wait only decides the row when no turn works or waits on the person and no other run works.
   const background = asksPerson || turnGoes || live === 'working' ? { jobs: 0, reason: '' } : backgroundOf(going)
@@ -228,7 +230,9 @@ const placedOf = (base: RowFacts, runs: RunsRead) => {
   const waitsBeside = [...(turnGoes ? [last] : []), ...going].find(run => run.state === 'waiting' && run.pendingWait?.reason !== undefined)
   const ownReason = asksPerson || placed.state !== 'waiting' ? '' : (waitsBeside?.pendingWait?.reason?.label ?? '')
   const waits = { backgroundJobs: background.jobs, waitReason: background.reason || ownReason }
-  return { last, asksPerson, turnGoes, live, placed, line, quotaReset, waits }
+  // Nobody has to act while the check is made again by itself: the row waits as one parked on a wake does.
+  const wake = !asksPerson && last?.held !== undefined ? { wake: settingsCheck } : {}
+  return { last, asksPerson, turnGoes, live, placed: { ...placed, ...wake }, line, quotaReset, waits }
 }
 
 /** A row's facts from the bulk runs: `activity` is read only for a thread that works right now. */
@@ -361,7 +365,7 @@ const inScope = Effect.fn('threads count in scope')(function* (threads: Readonly
 const attentionCount = (scope: CountScope) =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
-    const waits = yield* personWaits
+    const waits = personWaitsOf(yield* goingRuns.pipe(Effect.orElseSucceed(() => [])))
     const questions = yield* kernel.invoke(questionsList, { status: 'open', limit: 200 }).pipe(Effect.orElseSucceed(() => []))
 
     const threads = new Set([
@@ -397,7 +401,7 @@ const atWorkContribution = whenLoaded(
           },
         )
         const { lines } = output
-        const threadless = runs.filter(run => run.threadId === null)
+        const threadless = runs.filter(run => run.threadId === null && run.held === undefined)
         const working = counts.working + threadless.filter(run => run.state === 'running').length
         const inLine = counts.inLine + threadless.filter(run => run.place !== undefined).length
 

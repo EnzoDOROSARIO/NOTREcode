@@ -898,8 +898,13 @@ export const makeShellView = (options: ShellViewOptions) => {
                 // A thread whose turn runs rings its tab's icon, from the run its panel already follows.
                 busy: panel => panel.kind === shellKinds.thread && model.threads[panel.id]?.threadView.busy === true,
                 // A turn parked on its own question runs nothing: the tab draws the waiting mark, not the busy ring.
-                waiting: panel =>
-                  panel.kind === shellKinds.thread && model.threads[panel.id]?.threadView.answerWait === true ? 'Needs your answer' : undefined,
+                // One held back for its project's settings runs nothing either.
+                waiting: panel => {
+                  const item = panel.kind === shellKinds.thread ? model.threads[panel.id] : undefined
+                  if (item?.threadView.answerWait === true) return 'Needs your answer'
+                  const held = item?.runControl.held ?? null
+                  return held === null ? undefined : held.needsYou ? 'Waits for you' : 'Waiting'
+                },
                 // The view's own actions, as its kind declares them, on its title row or in its sidebar's bar.
                 panelActions: panel =>
                   PanelActions.of({ registry, panel, threadId: ShellRead.currentThreadId(model), run: command => ShellMessage.PressedCommand({ command }) }),

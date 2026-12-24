@@ -212,8 +212,10 @@ const isTurnKind = (kind: string) => kind === 'agent.turn' || (kind.startsWith('
  * about a wait. `threads.facts` reads the stored runs with it, so a row the list moved to Active is counted there too.
  * `null`: the run does not move the row.
  */
-const runRowState = (run: { readonly kind: string; readonly state: string }): 'working' | 'waiting' | null => {
+const runRowState = (run: { readonly kind: string; readonly state: string; readonly held?: object | undefined }): 'working' | 'waiting' | null => {
   if (run.kind.endsWith('.background')) return run.state === 'waiting' ? 'waiting' : null
+  // Held back for its project's own settings (`RunSummary.held`): queued or running by its journal, and nothing of it works.
+  if (run.held !== undefined && isTurnKind(run.kind)) return 'waiting'
   if (isTurnKind(run.kind) || run.state === 'waiting') return rowStateOfRun(run.state)
 
   return null

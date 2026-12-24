@@ -31,6 +31,8 @@ const parked: RunControlFacts = {
   pendingApproval: { key: 'approval-1', reason: 'fs.write is not in the allow list' },
   pendingWait: null,
   decided: null,
+  held: null,
+  copied: false,
   call: {
     tool: 'Fs write',
     summary: 'path notes.txt · content plan',

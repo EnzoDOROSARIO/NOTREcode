@@ -50,6 +50,8 @@ export const RunControlMessage = UiSchema.TaggedEnum({
   ClickedRetry: {},
   ClickedRetryNow: {},
   ClickedStop: {},
+  ClickedCopyHeld: {},
+  ClickedTrustHeld: {},
   /** One of the answers the waiting tool declares (`ApprovalView`), by its place in `declared`. */
   ClickedDeclared: { index: Schema.Int },
   /** A choice of the question the run waits on: a single choice answers at once, a multi-select one toggles. */
@@ -76,6 +78,10 @@ export const RunControlEvents = UiSchema.TaggedEnum({
   Retry: {},
   RetryNow: {},
   Stop: {},
+  /** Copy command on a held run: the page's host writes the clipboard. */
+  CopyHeld: {},
+  /** Trust project on a held run: the page's host asks the person first, in the page dialog. */
+  TrustHeld: {},
   /** A declared answer pressed: the host runs its command with its input. */
   Declared: { command: Schema.String, input: Schema.Record(Schema.String, Schema.Json) },
   /** The question the run waits on, answered in the card (`questions.answer`). */
@@ -193,6 +199,9 @@ const answerSeat = { phone: { minHeight: '44px', minWidth: '44px', width: '100%'
  */
 const declaredRow = { display: 'flex', justifyContent: 'flex-end', flexWrap: 'wrap', gap: 1, marginTop: 0.5 } as const
 const declaredSeat = { phone: { flex: '1 1 0', minHeight: '44px', minWidth: '44px' } } as const
+/** A held run's ways out on a phone: the main one takes a row of its own, the others share the one under it. */
+const heldMainSeat = { phone: { flex: '1 1 100%', minHeight: '44px', minWidth: '44px' } } as const
+
 const styles = {
   // A failed run's line is the last thing above the composer: it keeps its own row and its own space under it, so it
   // cannot read as colliding with the composer's plan-mode bar (QA 2026-11-28 item 4).
@@ -245,14 +254,17 @@ const styles = {
     backgroundColor: 'bg-code',
     fontFamily: 'mono',
     fontSize: 'sm',
+    whiteSpace: 'pre-wrap',
     overflowWrap: 'anywhere',
   }),
   more: css.class({ justifySelf: 'start', maxWidth: '100%', width: '100%' }),
   moreToggle: css.class({ color: 'fg-muted', cursor: 'pointer', fontSize: 'xs' }),
   reason: css.class({ margin: 0, color: 'fg-muted', fontSize: 'xs', whiteSpace: 'pre-line' }),
   // Claude Code's and Codex's retry line: what stopped the turn and the time left, the two ways out at its end.
+  // One column no wider than the card, as `failureText`: a long command would push the buttons out of sight.
   wait: css.class({
     display: 'grid',
+    gridTemplateColumns: 'minmax(0, 1fr)',
     gap: 0.25,
     paddingBlock: 1,
     paddingInline: 1.5,
@@ -305,6 +317,25 @@ const styles = {
   waitAnswer: css.class({ phone: { minHeight: '44px', minWidth: '44px' } }),
   declaredActions: css.class(declaredRow),
   declaredAnswer: css.class(declaredSeat),
+  heldMain: css.class(heldMainSeat),
+  // Quieter than its neighbours by its missing edge, never by grey words: those read as a disabled button.
+  heldQuiet: css.class({ phone: { ...declaredSeat.phone, '&:is(:enabled, :disabled)': { borderColor: 'border' } } }),
+  // Why it waits and where: what a person decides on, so in the text colour, not in the grey of an aside.
+  heldText: css.class({ margin: 0, fontSize: 'sm', overflowWrap: 'anywhere' }),
+  // Beside Trust the command is the second way, and Copy takes it whole: one line, so it does not outweigh the reason.
+  heldCommandLine: css.class({
+    marginTop: 0.5,
+    maxWidth: '100%',
+    paddingBlock: 0.25,
+    paddingInline: 1,
+    borderRadius: 'sm',
+    backgroundColor: 'bg-code',
+    fontFamily: 'mono',
+    fontSize: 'xs',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  }),
   // Who asked, with the agent's mark: the sidebar group and the tab dot already say it waits on the person.
   asking: css.class({ display: 'flex', alignItems: 'center', gap: 0.75, margin: 0, color: 'fg-muted', fontSize: 'xs' }),
   // The answer a lost race leaves where the buttons were (Slack replaces approval buttons with "Approved by @x"): the
@@ -360,6 +391,13 @@ const styles = {
   }),
 }
 
+/** A held run's buttons, from the main one to the quietest. */
+const heldSeats = {
+  main: `${buttonClasses.primarySm} ${styles.heldMain}`,
+  second: `${buttonClasses.secondarySm} ${styles.declaredAnswer}`,
+  quiet: `${buttonClasses.ghostSm} ${styles.heldQuiet}`,
+}
+
 /**
  * A question wait's record in the transcript once it is answered or skipped (GitHub's "approved these changes"): the
  * question muted above, "✓ You answered · now", then the answer whole on its own line. Null for an approval's receipt, which keeps its words.
@@ -396,7 +434,7 @@ const RunControlDef = Html.component({
 })
 
 /** An answer whose files are on their way, or failed, stays with the person: sending it would leave them behind. */
-const isHeld = (model: { readonly held?: string }) => (model.held ?? '') !== ''
+const answerWaits = (model: { readonly answerWaits?: string }) => (model.answerWaits ?? '') !== ''
 
 /** One choice is the answer (Slack's and Linear's one-tap replies); several are picked, then sent. */
 const choose = <S extends { emit(event: typeof RunControlEvents.Type): S }>(
@@ -407,7 +445,7 @@ const choose = <S extends { emit(event: typeof RunControlEvents.Type): S }>(
   if (
     question === null ||
     !$.model.mayDecide ||
-    isHeld($.model) ||
+    answerWaits($.model) ||
     $.model.answering ||
     $.model.sent !== '' ||
     !question.options.some(option => option.label === label)
@@ -465,7 +503,9 @@ export const RunControl = RunControlDef.make({
     RegistryChanged: ($, { version }) => $.set({ ...$.model, registry: version }),
     Ticked: ($, { now }) => $.set({ ...$.model, now }),
     ClickedRetryNow: $ => ($.model.pendingWait?.reason?.retryNow === null || $.model.answering ? $ : $.emit(RunControlEvents.RetryNow())),
-    ClickedStop: $ => ($.model.pendingWait === null || $.model.answering ? $ : $.emit(RunControlEvents.Stop())),
+    ClickedStop: $ => (($.model.pendingWait === null && $.model.held === null) || $.model.answering ? $ : $.emit(RunControlEvents.Stop())),
+    ClickedCopyHeld: $ => ($.model.held === null ? $ : $.emit(RunControlEvents.CopyHeld())),
+    ClickedTrustHeld: $ => ($.model.held === null || $.model.answering ? $ : $.emit(RunControlEvents.TrustHeld())),
     ClickedApprove: $ => ($.model.pendingApproval === null || $.model.answering ? $ : $.emit(RunControlEvents.Approve())),
     ClickedApproveForThread: $ => ($.model.pendingApproval === null || $.model.answering ? $ : $.emit(RunControlEvents.ApproveForThread())),
     ClickedReject: $ => ($.model.pendingApproval === null || $.model.answering ? $ : $.emit(RunControlEvents.Reject({ reason: $.model.rejectReason.trim() }))),
@@ -483,13 +523,13 @@ export const RunControl = RunControlDef.make({
     ComposerAnswered: ($, { custom, sent, typing }) => {
       if (sent === $.model.answerSent) return typing === $.model.composerTyping ? $ : $.set({ ...$.model, composerTyping: typing })
       const next = { ...$.model, answerSent: sent, composerTyping: typing }
-      if ($.model.question === null || isHeld($.model) || $.model.answering || $.model.sent !== '') return $.set(next)
+      if ($.model.question === null || answerWaits($.model) || $.model.answering || $.model.sent !== '') return $.set(next)
       return $.set({ ...next, sent: [...$.model.picked, custom.trim()].join(', ') }).emit(
         RunControlEvents.AnsweredQuestion({ selected: $.model.picked, custom }),
       )
     },
     ClickedSend: $ =>
-      $.model.question === null || isHeld($.model) || $.model.answering || $.model.sent !== '' || $.model.picked.length === 0
+      $.model.question === null || answerWaits($.model) || $.model.answering || $.model.sent !== '' || $.model.picked.length === 0
         ? $
         : $.set({ ...$.model, sent: $.model.picked.join(', ') }).emit(RunControlEvents.AnsweredQuestion({ selected: $.model.picked, custom: '' })),
   },
@@ -545,13 +585,18 @@ export const RunControl = RunControlDef.make({
     // A rate limit or an outage the run waits out (owner round 52): the countdown, then Retry now and Stop.
     const reason = facts.state === 'waiting' ? facts.pendingWait?.reason : undefined
     const until = facts.pendingWait?.until ?? null
-    const waitButton = (label: string, buttonId: string, message: typeof RunControlMessage.Type) =>
+    const waitButton = (
+      label: string,
+      buttonId: string,
+      message: typeof RunControlMessage.Type,
+      seat = classes(buttonClasses.secondarySm, styles.waitAnswer),
+    ) =>
       h.button
         .attr('type', 'button')
         .attr('id', id(buttonId))
         .disabled(facts.answering)
         .attr('aria-busy', facts.answering ? 'true' : undefined)
-        .class(classes(buttonClasses.secondarySm, styles.waitAnswer))
+        .class(seat)
         .on('click', message)
         .children(label)
     const waiting =
@@ -579,6 +624,69 @@ export const RunControl = RunControlDef.make({
                 ...[reason.detail, reason.hint]
                   .filter((text): text is string => text !== null && text !== '')
                   .map(text => h.p.class(styles.waitDetail).children(text)),
+              ),
+          ]
+    // Held back for its project's own settings: a command in that project runs it, so the card carries the command. While
+    // the check is made again by itself, it asks nothing of anyone.
+    const heldRun = facts.held
+    const mayTrust = heldRun !== null && heldRun.needsYou && heldRun.untrusted && heldRun.project !== null && facts.mayDecide
+    const held =
+      heldRun === null
+        ? []
+        : [
+            h.div
+              .attr('id', id('run-held'))
+              .class(styles.wait)
+              .attr('data-held', heldRun.needsYou ? 'person' : 'check')
+              .children(
+                h.p
+                  .attr('id', id('run-held-line'))
+                  .class(styles.waitLine)
+                  .attr('role', 'status')
+                  .children(
+                    h.span.class(styles.waitDot).attr('aria-hidden', 'true'),
+                    !heldRun.needsYou
+                      ? "Waiting: its project's settings are checked again by itself"
+                      : heldRun.untrusted
+                        ? 'Waits for you: project not trusted'
+                        : 'Waits for you: run it in its project',
+                  ),
+                h.p
+                  .class(styles.heldText)
+                  .children(
+                    !heldRun.needsYou
+                      ? heldRun.why
+                      : mayTrust
+                        ? `${heldRun.why} Trust the project to start it here, or run the command in its folder.`
+                        : `${heldRun.why} Run the command in the project folder.`,
+                  ),
+                ...(heldRun.project === null ? [] : [h.p.attr('id', id('run-held-project')).class(styles.heldText).children(heldRun.project)]),
+                ...(heldRun.needsYou
+                  ? [
+                      h.pre
+                        .attr('id', id('run-held-command'))
+                        .attr('data-tip', mayTrust ? heldRun.command : undefined)
+                        .attr('tabindex', '0')
+                        .attr('aria-label', 'Command')
+                        .class(mayTrust ? styles.heldCommandLine : styles.args)
+                        .children(heldRun.command),
+                    ]
+                  : []),
+                h.div.class(styles.declaredActions).children(
+                  // Asks first, in the page dialog a person alone may answer: nothing is trusted by this press.
+                  ...(mayTrust ? [waitButton('Trust project…', 'run-held-trust', RunControlMessage.ClickedTrustHeld(), heldSeats.main)] : []),
+                  ...(heldRun.needsYou
+                    ? [
+                        waitButton(
+                          facts.copied ? 'Copied' : 'Copy command',
+                          'run-held-copy',
+                          RunControlMessage.ClickedCopyHeld(),
+                          mayTrust ? heldSeats.second : heldSeats.main,
+                        ),
+                      ]
+                    : []),
+                  waitButton('Stop', 'run-stop', RunControlMessage.ClickedStop(), heldSeats.quiet),
+                ),
               ),
           ]
     const record = facts.decided === null ? null : questionRecord(facts.decided, facts.now)
@@ -625,7 +733,7 @@ export const RunControl = RunControlDef.make({
       return h.div
         .attr('id', id('run-control'))
         .class(styles.runControl)
-        .children(...decided, ...waiting, ...failure, ...error)
+        .children(...decided, ...held, ...waiting, ...failure, ...error)
     // D22: arguments may hold a secret, and only a decider needs them; the redaction reads like every other one. A page
     // that joined after the call was asked has no call yet, yet the wait's request says arguments exist.
     const operation = facts.call?.operation ?? pending.request?.tool ?? ''
@@ -738,7 +846,7 @@ export const RunControl = RunControlDef.make({
         .attr('id', id('approval-send'))
         .attr('data-tip', 'Send (⌘ or Ctrl+Enter)')
         .attr('aria-description', 'Send (⌘ or Ctrl+Enter)')
-        .disabled(facts.answering || isHeld(facts) || !hasDraft)
+        .disabled(facts.answering || answerWaits(facts) || !hasDraft)
         .attr('aria-busy', facts.answering ? 'true' : undefined)
         .class(buttonClasses.secondarySm)
         .on('click', RunControlMessage.ClickedSend())
@@ -821,7 +929,7 @@ export const RunControl = RunControlDef.make({
                           hint: option.description === '' ? [] : [option.description],
                           recommended: option.recommended === true,
                           pressed: facts.picked.includes(option.label) || facts.sent === option.label,
-                          disabled: facts.answering || isHeld(facts) || facts.sent !== '',
+                          disabled: facts.answering || answerWaits(facts) || facts.sent !== '',
                           behind: typedAnswers,
                         })
                           .key(`choice:${option.label}`)

@@ -24,6 +24,54 @@ const live = <A, E>(name: string, test: () => Effect.Effect<A, E, NodeServices.N
   it.live(name, () => Effect.scoped(Effect.provide(test(), NodeServices.layer)), 10_000)
 
 describe('threads.facts', () => {
+  live('a turn held back for its project never works: it waits for the person, or only for the next check of its settings', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const gates = { reached: yield* Deferred.make<void>(), release: yield* Deferred.make<void>() }
+      const needsYou = yield* Ref.make(true)
+      const holds = definePlugin({
+        id: 'fixture-holds',
+        version: '1.0.0',
+        setup: Effect.succeed([
+          contribute(runsList).finalize({
+            name: 'held',
+            map: runs =>
+              Effect.map(Ref.get(needsYou), forPerson =>
+                runs.map(run => ({ ...run, held: { needsYou: forPerson, why: 'Its approvals are ask.', command: 'c', project: null, untrusted: false } })),
+              ),
+          }),
+        ]),
+      })
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          agentLoop: { agents: [{ id: 'default', model: 'scripted/default', tools: ['fixture.wait'] }] },
+          plugins: [fixtureTools(gates), holds],
+          turns: [{ toolCalls: [{ name: 'fixture_wait', params: {} }] }, { text: ['released'] }],
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'strict' })
+          yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'go' }] })
+          const run = yield* kernel.invoke(agentRun, { threadId: thread.id })
+          yield* Deferred.await(gates.reached)
+          const row = Effect.map(kernel.invoke(threadsFacts, { threads: [thread.id] }), ({ facts }) => facts[0])
+
+          assert.deepInclude(yield* row, { state: 'waiting', waitingOn: 'held', wake: null })
+          assert.deepInclude(yield* kernel.invoke(threadsCounts, {}), { attention: 1, working: 0 })
+
+          yield* Ref.set(needsYou, false)
+          assert.deepInclude(yield* row, { state: 'waiting', waitingOn: '', wake: { on: "its project's settings are checked again by itself", at: null } })
+          assert.deepInclude(yield* kernel.invoke(threadsCounts, {}), { attention: 0, working: 0 })
+
+          yield* Deferred.succeed(gates.release, undefined)
+          yield* settled(run.runId)
+        }),
+      )
+    }),
+  )
+
   live('says which thread works and on what, which one is idle, and what the caller has not read', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch

@@ -731,7 +731,8 @@ describe.concurrent('runs operations', () => {
           snapshot: RunLifecycle.initial('run-1').persisted,
           pin: { identity: 'x', plugins: [] },
         })
-        const claim = (owner: string) => Effect.map(journal.claim({ runId: 'run-1', owner, leaseMillis: 1_000, respectLease: false }), Option.getOrThrow)
+        const claim = (owner: string) =>
+          Effect.map(journal.claim({ runId: 'run-1', owner, leaseMillis: 1_000, respectLease: false }), claimed => Option.getOrThrow(claimed).epoch)
         const stale = yield* claim('a')
         const fresh = yield* claim('b')
         const error = yield* Effect.flip(journal.commitActivity({ runId: 'run-1', epoch: stale, name: 'a', idempotencyKey: 'k', result: '{}' }))
@@ -768,14 +769,14 @@ describe.concurrent('runs operations', () => {
 
         const first = yield* claim('a')
         assert.strictEqual(yield* listed, 'before', 'until the drive says, the account its input names')
-        yield* journal.setAccount({ runId: 'run-1', epoch: first, account: 'refused' })
-        yield* journal.setAccount({ runId: 'run-1', epoch: first, account: 'ran' })
+        yield* journal.setAccount({ runId: 'run-1', epoch: first.epoch, account: 'refused' })
+        yield* journal.setAccount({ runId: 'run-1', epoch: first.epoch, account: 'ran' })
         assert.strictEqual(yield* listed, 'ran')
 
         const second = yield* claim('b')
-        yield* journal.setAccount({ runId: 'run-1', epoch: first, account: 'late' })
+        yield* journal.setAccount({ runId: 'run-1', epoch: first.epoch, account: 'late' })
         assert.strictEqual(yield* listed, 'ran')
-        yield* journal.setAccount({ runId: 'run-1', epoch: second, account: 'after' })
+        yield* journal.setAccount({ runId: 'run-1', epoch: second.epoch, account: 'after' })
         assert.strictEqual(yield* listed, 'after')
       }).pipe(Effect.provide(SqlitePlatform.node({ filename: db })))
     }).pipe(Effect.provide(platform)),
@@ -796,7 +797,8 @@ describe.concurrent('runs operations', () => {
           snapshot: RunLifecycle.initial('run-1').persisted,
           pin: { identity: 'x', plugins: [] },
         })
-        const claim = (owner: string) => Effect.map(journal.claim({ runId: 'run-1', owner, leaseMillis: 1_000, respectLease: false }), Option.getOrThrow)
+        const claim = (owner: string) =>
+          Effect.map(journal.claim({ runId: 'run-1', owner, leaseMillis: 1_000, respectLease: false }), claimed => Option.getOrThrow(claimed).epoch)
         const sql = yield* SqlClient.SqlClient
         const step = (key: string) => ({ _tag: 'Progress' as const, key, label: 'tool', phase: 'started' as const })
         const summary = Effect.map(journal.listRunSummaries({ runIds: ['run-1'], limit: 1 }), rows => rows[0])
@@ -820,6 +822,46 @@ describe.concurrent('runs operations', () => {
     }).pipe(Effect.provide(platform)),
   )
 
+  it.effect('a hold whose check keeps failing asks for a person after five checks, and each step is told once', () =>
+    Effect.gen(function* () {
+      const { db } = yield* scratch
+      yield* Effect.gen(function* () {
+        yield* migrate({ plugin: 'runs', migrations })
+        const journal = yield* makeJournal({ onEvent: Effect.void, onSignal: Effect.void })
+        yield* journal.createRun({
+          runId: 'run-1',
+          kind: 'k',
+          threadId: null,
+          input: null,
+          snapshot: RunLifecycle.initial('run-1').persisted,
+          pin: { identity: 'x', plugins: [] },
+        })
+        const told = Effect.map(journal.takeHoldsToShow({ runId: 'run-1', owner: 'a' }), rows => rows.map(row => row.held_shown))
+        yield* journal.holdBack({
+          runId: 'run-1',
+          owner: 'a',
+          reason: 'unread',
+          why: 'Unread.',
+          command: 'notre runs resume run-1',
+          project: null,
+          untrusted: false,
+          again: true,
+        })
+        assert.deepStrictEqual(yield* told, [1], 'the reason shows at once')
+        assert.deepStrictEqual(yield* told, [], 'and is told once')
+
+        const levels: Array<ReadonlyArray<number>> = []
+        for (let check = 1; check <= 6; check += 1) {
+          yield* TestClock.adjust('5 minutes')
+          const due = yield* journal.takeDueHolds({ now: yield* Clock.currentTimeMillis, limit: 10 })
+          assert.strictEqual(due.length, 1)
+          levels.push(yield* told)
+        }
+        assert.deepStrictEqual(levels, [[], [], [], [], [2], []])
+      }).pipe(Effect.provide(SqlitePlatform.node({ filename: db })))
+    }).pipe(Effect.provide(platform)),
+  )
+
   it.effect('a lease: a live one keeps recovery out, a heartbeat extends it, a release or its lapse lets another owner claim', () =>
     Effect.gen(function* () {
       const { db } = yield* scratch
@@ -835,7 +877,7 @@ describe.concurrent('runs operations', () => {
           pin: { identity: 'x', plugins: [] },
         })
         const recover = (owner: string) => journal.claim({ runId: 'run-1', owner, leaseMillis: 100, respectLease: true })
-        const epoch = Option.getOrThrow(yield* journal.claim({ runId: 'run-1', owner: 'a', leaseMillis: 100, respectLease: false }))
+        const { epoch } = Option.getOrThrow(yield* journal.claim({ runId: 'run-1', owner: 'a', leaseMillis: 100, respectLease: false }))
         assert.isTrue(Option.isNone(yield* recover('b')), 'a live lease of another owner')
 
         yield* TestClock.adjust('60 millis')
@@ -849,7 +891,7 @@ describe.concurrent('runs operations', () => {
         assert.isTrue(Option.isSome(taken), 'the lease lapsed')
         assert.isFalse(yield* journal.heartbeat({ runId: 'run-1', epoch, leaseMillis: 100 }), 'a superseded driver cannot extend it')
 
-        yield* journal.releaseLease({ runId: 'run-1', epoch: Option.getOrThrow(taken) })
+        yield* journal.releaseLease({ runId: 'run-1', epoch: Option.getOrThrow(taken).epoch })
         assert.isTrue(Option.isSome(yield* recover('c')), 'released: free at once')
       }).pipe(Effect.provide(SqlitePlatform.node({ filename: db })))
     }).pipe(Effect.provide(platform)),

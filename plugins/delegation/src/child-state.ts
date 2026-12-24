@@ -5,7 +5,7 @@ import { ThreadSections } from '@notrecode/threads/thread-sections'
 import { Option } from 'effect'
 import type { ChildStatus, TurnChild } from './contracts.ts'
 
-type ChildRun = Pick<RunSummary, 'kind' | 'state' | 'createdAt' | 'updatedAt' | 'pendingWait'>
+type ChildRun = Pick<RunSummary, 'kind' | 'state' | 'createdAt' | 'updatedAt' | 'pendingWait' | 'held'>
 type Placed = Pick<PlacementFacts, 'state' | 'waitingOn' | 'inLine' | 'wake' | 'backgroundJobs' | 'waitReason' | 'startedAt' | 'endedAt'>
 
 interface Reading {
@@ -29,8 +29,10 @@ const waitWords = (input: { readonly run: ChildRun | undefined; readonly placed:
   const label = input.run?.state === 'waiting' ? input.run.pendingWait?.reason?.label : undefined
   if (label !== undefined) return label
   const placed = input.placed
+  if (placed === undefined && input.run?.held !== undefined) return "Its project's own settings"
   if (placed === undefined) return unknownWait
   if (placed.waitingOn === 'quota') return 'Its quota to reset'
+  if (placed.waitingOn === 'held') return 'You, to run it in its project'
   if (placed.waitingOn !== '') return `Your answer: ${placed.waitingOn}`
   if (placed.inLine) return 'Its turn in line'
   if (placed.wake?.dead !== undefined) return `${placed.wake.on} (${placed.wake.dead})`
@@ -81,7 +83,7 @@ const childState = (input: { readonly run: Option.Option<ChildRun>; readonly pla
   const runLive = run !== undefined && !RunStates.isTerminal(run.state)
   const threadLive = placed !== undefined && (placed.state === 'working' || placed.state === 'waiting')
   if (runLive || threadLive) {
-    const waits = threadLive ? placed.state === 'waiting' : run?.state === 'waiting'
+    const waits = threadLive ? placed.state === 'waiting' : run?.state === 'waiting' || run?.held !== undefined
     const since = sinceOf({ waits, run, placed })
 
     return {

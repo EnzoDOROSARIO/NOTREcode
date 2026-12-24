@@ -594,7 +594,7 @@ export const NotificationInboxNoDeps = Definition.make({
               .attr('data-tip', 'Open the run')
               .class(styles.run)
               .on('click', InboxMessage.OpenedRun({ runId }))
-              .children(runId.slice(0, 12)),
+              .children('Open run'),
             separator(h),
           ]
 

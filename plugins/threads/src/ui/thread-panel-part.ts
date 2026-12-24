@@ -718,7 +718,7 @@ const update = (current: ThreadPanelModel, message: ThreadPanelMessage): ThreadP
       const answered = approvalFollowed(model.threadView, model.runControl, step.model)
       // A rate limit's countdown, or a question the run asked: the turn does no work, so the timeline draws no Working clock.
       const answerWait = RunControlPart.waitsOnAnswer(step.model)
-      const waitingOut = (step.model.state === 'waiting' && step.model.pendingWait?.reason !== undefined) || answerWait
+      const waitingOut = (step.model.state === 'waiting' && step.model.pendingWait?.reason !== undefined) || step.model.held !== null || answerWait
       const inLine = placeInLine(step.model)
       const { place } = step.model
       const same = answered.waitingOut === waitingOut && answered.answerWait === answerWait && answered.inLine === inLine && answered.place === place
@@ -1008,6 +1008,13 @@ const runStateWords = new Map([
   ['failed', 'Failed'],
   ['cancelled', 'Stopped'],
 ])
+
+/** What the header says the run waits on, for the state's own mark; nothing while it works. */
+const waitingOnOf = (wait: { readonly answerWait: boolean; readonly held: boolean; readonly backgroundWait: boolean }) => {
+  if (wait.answerWait) return 'answer'
+  if (wait.held) return 'held'
+  return wait.backgroundWait ? 'background' : undefined
+}
 
 const activeRunStates = ['queued', 'running', 'waitingApproval', 'waiting', 'paused']
 
@@ -1872,15 +1879,20 @@ const FocusTitleField = Mount.make('FocusThreadTitle', { args: {} }, (node: Elem
   }),
 )
 
-/** Why a queued turn waits, in words: "Starting" for an hour read as a hang. Its place in the line for a slot, or what else holds it. */
+/** Why a queued turn waits, in words: "Starting" for an hour read as a hang. Its place in the line for a slot, or what else keeps it; the run card says it of a held one. */
 const placeInLine = (run: ThreadPanelModel['runControl']): string =>
-  run.state === 'queued' ? (run.place === null ? run.reason : SlotWords.sentence(run.place)) : ''
+  run.state === 'queued' && run.held === null ? (run.place === null ? run.reason : SlotWords.sentence(run.place)) : ''
+
+/** A turn held back for its project's settings, in the words of the list and the tab. */
+const heldWords = (held: { readonly needsYou: boolean }): string => (held.needsYou ? 'Waits for you' : 'Waiting')
 
 const headerView = <M, RS>(h: Html.H<M>, model: ThreadPanelModel, inputs: ThreadPanelInputs<M, RS>) => {
   const { threadView, runControl } = model
   const answerWait = RunControlPart.waitsOnAnswer(runControl)
   const backgroundJobs = backgroundWaitOf(model)
   const backgroundWait = backgroundJobs > 0
+  // The run card says why a held turn waits, as it does for a question.
+  const cardWait = answerWait ? 'Needs your answer' : runControl.held === null ? undefined : heldWords(runControl.held)
   // A question wait is said once, by the run card that holds the question: the header keeps it for screen readers only.
   // A thread that mirrors a CLI subagent runs no turn of its own: the header says the subagent's state instead.
   const shownState = backgroundWait
@@ -1891,9 +1903,9 @@ const headerView = <M, RS>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thread
         : 'failed'
       : runControl.state
   const place = shownState === 'queued' ? placeInLine(runControl) : ''
-  const slot = shownState === 'queued' ? runControl.place : null
+  const slot = place === '' ? null : runControl.place
   const stateWords = place === '' ? runStateWords.get(shownState) : place
-  const words = answerWait ? undefined : backgroundWait ? ThreadRow.backgroundWords(model.threadView) : stateWords
+  const words = cardWait !== undefined ? undefined : backgroundWait ? ThreadRow.backgroundWords(model.threadView) : stateWords
   const runStateView = () => {
     if (backgroundWait)
       return [
@@ -1901,7 +1913,7 @@ const headerView = <M, RS>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thread
         h.span.class(classes(iconMasks.terminal, styles.runIcon)).attr('aria-hidden', 'true'),
         h.span.class(styles.runWords).children(ThreadRow.backgroundWords(model.threadView)),
       ]
-    if (words === undefined) return [h.span.class(srOnly).children(answerWait ? 'Needs your answer' : shownState)]
+    if (words === undefined) return [h.span.class(srOnly).children(cardWait ?? shownState)]
     if (slot === null) return [h.span.class(runDot(shownState, place)), h.span.class(styles.runWords).children(words)]
 
     // The line above the composer says the whole sentence: here its short form, and the ring alone on a phone.
@@ -1961,7 +1973,7 @@ const headerView = <M, RS>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thread
             .attr('id', scopedId('run-state'))
             .class(styles.runState)
             .attr('data-state', shownState)
-            .attr('data-waiting-on', answerWait ? 'answer' : backgroundWait ? 'background' : undefined)
+            .attr('data-waiting-on', waitingOnOf({ answerWait, held: runControl.held !== null, backgroundWait }))
             // The line above the composer announces a turn in line: said here too, each step up would be read twice.
             .attr('aria-live', slot === null ? 'polite' : undefined)
             .children(...runStateView()),
@@ -2011,7 +2023,7 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
       call: pendingCall(model.threadView),
       panel: inputs.panel,
       mayDecide: ThreadAccess.may(model.threadView.rights, 'approve'),
-      held,
+      answerWaits: held,
       threadId: model.threadView.threadId,
       wrap: message => inputs.wrap(fromRunControl(message)),
     })
@@ -2636,6 +2648,7 @@ const bottomStatus = (model: ThreadPanelModel): string => {
   const backgroundJobs = backgroundWaitOf(model)
   // A request is on the message box already, in sight at every place in the messages.
   if (model.runControl.state === 'waitingApproval') return requestOnComposer(model) ? '' : 'Needs your approval'
+  if (model.runControl.held !== null) return requestOnComposer(model) ? '' : heldWords(model.runControl.held)
   if (backgroundJobs > 0) return ThreadRow.backgroundWords(model.threadView)
   if (model.threadView.inLine !== '') return model.threadView.inLine
   return working(model.threadView) ? 'Working' : ''
@@ -2751,11 +2764,12 @@ const hasComposer = ({ threadView }: ThreadPanelModel): boolean =>
  * The run rests on a request the person answers here, so its card sits on the message box instead of at the end of the
  * messages. Read from the run itself: no plugin can claim the place. A batch of questions has its form there already
  * (agent-loop's `questions.dock`), so its card, only the count and Skip all, stays with the messages.
+ * A turn held back until the person trusts its project, or runs it there, rests on them the same way; one that only checks
+ * again by itself does not.
  */
 const requestOnComposer = (model: ThreadPanelModel): boolean =>
-  model.runControl.state === 'waitingApproval' &&
-  model.runControl.pendingApproval !== null &&
-  model.runControl.question?.batch === undefined &&
+  (model.runControl.held?.needsYou === true ||
+    (model.runControl.state === 'waitingApproval' && model.runControl.pendingApproval !== null && model.runControl.question?.batch === undefined)) &&
   model.threadView.scrub === null &&
   hasComposer(model)
 

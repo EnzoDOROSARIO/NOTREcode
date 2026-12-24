@@ -586,6 +586,12 @@ const runStateOf = (activity: ReadonlyArray<ThreadActivity>, threadId: string): 
   activity.find(entry => entry.threadId === threadId)?.state ?? ''
 
 /**
+ * The facts of a row whose run just went on: a hold they name is over, so it does not come back when the live state drops
+ * out before the next read. It reads as working until that read says how the run stands.
+ */
+const holdOver = (facts: Facts): Facts => (facts.waitingOn === 'held' ? { ...facts, state: 'working', waitingOn: '' } : facts)
+
+/**
  * Where a row goes in its group: the rows a run works on first, in their stable order (`ThreadRow.orderActive`), then the
  * rest in the order the sort asked for. Running and waiting share one place, so a turn pausing on a tool never moves
  * its row (owner, 2026-12-13: active threads do not change order).
@@ -4230,10 +4236,17 @@ const makeThreadList = (compact: boolean) =>
         const wanted = reading?.wanted.split(',') ?? []
         const asked = [...$.model.factsMissed, ...wanted]
         const moved = wanted.some(thread => $.model.factsAt[thread] === factsStale)
+        /** Asked for before the row's run moved: a hold it names that the row no longer shows is the one that ended. */
+        const namesEndedHold = (fact: Facts) => {
+          const known = $.model.facts[fact.thread]
+          return fact.waitingOn === 'held' && $.model.factsAt[fact.thread] === factsStale && known !== undefined && known.waitingOn !== 'held'
+        }
         const read = {
           facts: {
             ...$.model.facts,
-            ...Object.fromEntries(facts.map(fact => [fact.thread, withPendingMark(fact, $.model.pendingMarks[fact.thread])])),
+            ...Object.fromEntries(
+              facts.map(fact => [fact.thread, withPendingMark(namesEndedHold(fact) ? holdOver(fact) : fact, $.model.pendingMarks[fact.thread])]),
+            ),
           },
           factsAt: {
             ...$.model.factsAt,
@@ -4356,11 +4369,13 @@ const makeThreadList = (compact: boolean) =>
       },
       TurnProgress: ($, { step }) => {
         const changed = (step.state ?? '') !== runStateOf($.model.activity, step.threadId)
+        const known = $.model.facts[step.threadId]
         // The row's new age and place come from `threads.watch`; a turn ran on it, so it is no longer a draft. Only its
         // own facts are read again (the other rows did not move). A run that settled reads them too, so a background job
         // that just ended drops the row's waiting state even when the job's run never had a chip of its own.
         return $.evolve({
           activity: withRunState($.model.activity, step.threadId, step.state),
+          facts: step.state === 'running' && known?.waitingOn === 'held' ? { ...$.model.facts, [step.threadId]: holdOver(known) } : $.model.facts,
           factsAt: changed || step.state === null ? { ...$.model.factsAt, [step.threadId]: factsStale } : $.model.factsAt,
           empty: $.model.empty.includes(step.threadId) ? $.model.empty.filter(id => id !== step.threadId) : $.model.empty,
         })
@@ -4496,6 +4511,9 @@ const makeThreadList = (compact: boolean) =>
         return TextKit.age({ now: model.now, at: since ?? thread.updatedAt, style: 'row' })
       }
 
+      /** A turn only a person can go on with, in its own project: the row says so at every density, for nothing in this list can. */
+      const isHeld = (threadId: string) => stateOf(threadId) === 'waiting' && parkedWords(threadId) === '' && model.facts[threadId]?.waitingOn === 'held'
+
       /**
        * The title's weight: bold while the row asks for the person (a run waits on them, the last turn failed), plain while a
        * turn works or someone posted unread, quiet once the work finished.
@@ -4527,7 +4545,8 @@ const makeThreadList = (compact: boolean) =>
         const done = facts?.done === true || facts?.settled === true
         const [mark, glyphWords] = state === 'idle' && done ? glyphs.done : glyphs[state]
         // A question the run asked reads as one everywhere: the card, the header and the tab say Needs your answer.
-        const said = state === 'waiting' && pageApprovalViews.asksQuestion(facts?.waitingOn) ? 'Needs your answer' : glyphWords
+        const asked = state === 'waiting' && pageApprovalViews.asksQuestion(facts?.waitingOn) ? 'Needs your answer' : glyphWords
+        const said = isHeld(thread.id) ? ThreadRow.heldWords : asked
         return [
           h.span
             .attr('data-part', 'row-glyph')
@@ -4573,6 +4592,7 @@ const makeThreadList = (compact: boolean) =>
           if (parked !== '') return parked
           const tool = facts?.waitingOn ?? ''
           if (tool === 'quota') return ThreadRow.quotaWords(facts?.resumesAt ?? null, model.now)
+          if (tool === 'held') return ThreadRow.heldWords
           if (pageApprovalViews.asksQuestion(tool)) return 'Asked a question'
           return tool === '' ? 'Waiting for you' : `Wants to run ${tool}`
         }
@@ -4655,7 +4675,8 @@ const makeThreadList = (compact: boolean) =>
         const chain = chainOf(thread)
         const parked = parkedWords(thread.id)
         // A compact row has no second line, but one drawn away from its parent does: it also says what a parked one waits for.
-        const own = !model.dense ? detailOf(thread) : chain === '' ? '' : parked
+        // A held one has its line too: its way on is in another folder, which the glyph alone cannot say.
+        const own = !model.dense || isHeld(thread.id) ? detailOf(thread) : chain === '' ? '' : parked
         const text = [own, subagentWords(thread)].filter(words => words !== '').join(' · ')
         if (text === '' && chain === '') return []
         const asks = own !== '' && parked === '' && (stateOf(thread.id) === 'waiting' || stateOf(thread.id) === 'failed')

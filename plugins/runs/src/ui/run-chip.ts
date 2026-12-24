@@ -9,9 +9,9 @@ import { classes, idText } from '@notrecode/web-plugin/design'
 import { codeSpan } from '@notrecode/web-plugin/markdown-blocks'
 import { chipStyles } from '@notrecode/web-plugin/reference-chip'
 import { Clock, Effect, Option, Schema } from 'effect'
-import { RunState, runsGet } from '../contracts.ts'
+import { HeldRun, RunState, runsGet } from '../contracts.ts'
 import { runsPanel } from '../ui-metadata.ts'
-import { runReasonTone, runShortId, runStateMarks } from './run-states.ts'
+import { runMarkOf, runShortId } from './run-states.ts'
 
 /**
  * A run id an answer writes as inline code (a bare UUID no thread answered), drawn as Linear draws an issue mention and
@@ -28,6 +28,7 @@ const Found = Schema.Struct({
   threadId: Schema.NullOr(Schema.String),
   reason: Schema.NullOr(Schema.String),
   updatedAt: Schema.Number,
+  held: Schema.optionalKey(HeldRun),
   /** The title of the thread the run drove, when it is another thread's and that thread answered; `''` otherwise. */
   title: Schema.String,
   /** When this read answered: the age is measured from it. */
@@ -84,6 +85,7 @@ export class Resolve extends Command.Service<Resolve>()('run-chip/Resolve', { ar
               threadId: run.value.threadId,
               reason: run.value.reason,
               updatedAt: run.value.updatedAt,
+              ...(run.value.held === undefined ? {} : { held: run.value.held }),
               title,
               readAt,
             },
@@ -126,16 +128,16 @@ const Def = Html.component({ name: 'RunChip', model: Model, message: Message, ev
 const nameOf = (model: Model, found: Found): string => (found.threadId === null || found.threadId === model.reading ? found.kind : found.title)
 
 const cardBody = <M>(h: Html.H<M>, model: Model, found: Found) => {
-  const mark = runStateMarks[found.state]
+  const mark = runMarkOf(found)
   const reason = found.reason?.split('\n')[0]?.trim() ?? ''
   return [
     h.p.class(classes(styles.line, idText)).attr('data-run-card-id', '').children(model.runId),
     h.p.class(styles.meta).children(`${found.kind} · ${mark.word} · ${TextKit.age({ now: found.readAt, at: found.updatedAt, style: 'detail' })}`),
-    reason !== '' &&
+    (found.held?.why ?? reason) !== '' &&
       h.p
-        .class(classes(styles.reason, runReasonTone(found.state)))
+        .class(classes(styles.reason, mark.reasonTone))
         .attr('data-run-card-reason', '')
-        .children(reason),
+        .children(found.held?.why ?? reason),
   ]
 }
 
@@ -153,7 +155,7 @@ export const RunChipNoDeps = Def.make({
   view: (h, model) => {
     const found = model.found
     if (found === null) return h.code.class(codeSpan).children(model.runId)
-    const mark = runStateMarks[found.state]
+    const mark = runMarkOf(found)
     const name = nameOf(model, found)
     const label = name === '' ? runShortId(model.runId) : name
     return PreviewCard(h, {

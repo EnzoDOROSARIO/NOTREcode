@@ -77,6 +77,19 @@ export class ApprovalChanged extends Schema.TaggedError<ApprovalChanged>()('Appr
 
 export const RunPin = Schema.Struct({ identity: Schema.String, plugins: Schema.Array(Schema.String) })
 
+/**
+ * A run no process here may drive as things stand: its project has settings of its own. `why` says so for a person, and
+ * `command` runs it with those settings. `untrusted`: nobody trusts `project` yet, and trusting it has the run checked again. `needsYou`: it waits for that command; false while the check is made again by itself.
+ */
+export const HeldRun = Schema.Struct({
+  needsYou: Schema.Boolean,
+  why: Schema.String,
+  command: Schema.String,
+  project: Schema.NullOr(Schema.String),
+  untrusted: Schema.Boolean,
+})
+export type HeldRun = typeof HeldRun.Type
+
 export const RunSummary = Schema.Struct({
   runId: Schema.String,
   kind: Schema.String,
@@ -110,6 +123,8 @@ export const RunSummary = Schema.Struct({
   host: Schema.optionalKey(Schema.String),
   /** For a background-work run (`*.background`): how many background tasks it waits on (`input.tasks`); absent otherwise. */
   backgroundTasks: Schema.optionalKey(Schema.Number),
+  /** Set while the run is held back for its project's own settings; absent otherwise. */
+  held: Schema.optionalKey(HeldRun),
 })
 export type RunSummary = typeof RunSummary.Type
 
@@ -138,6 +153,8 @@ export const RunEventBody = Schema.Union([
     stoppedBy: Schema.optionalKey(StoppedBy),
     /** On the event an approval answer causes: its kind and the participant who answered, so every watcher can say who. */
     answered: Schema.optionalKey(Schema.Struct({ kind: Schema.Literals(['approve', 'reject']), by: Schema.String })),
+    /** The run is held back in this state, for `reason`; the next event without it says the hold is over. */
+    held: Schema.optionalKey(HeldRun),
   }),
   Schema.TaggedStruct('Activity', {
     name: Schema.String,

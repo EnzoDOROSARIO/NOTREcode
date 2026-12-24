@@ -38,7 +38,6 @@ import {
   runsResume,
   runsRetry,
   runsStart,
-  type RunState,
   type RunSummary,
 } from '@notrecode/runs'
 import { threadsAncestry } from '@notrecode/threads/ancestry'
@@ -305,7 +304,12 @@ const receipt = { _tag: 'Accepted' } satisfies PublishReceipt
 const refused = (message: string): PublishReceipt => ({ _tag: 'Failed', message })
 const kindKey = (producer: string, kind: string, version: number) => JSON.stringify([producer, kind, version])
 
-const attentionKindFor = (state: RunState): AttentionKind | undefined => {
+/** The run waits for the person to start it in its project, whose settings no process here applies (`RunSummary.held`). */
+const heldForYou = (run: RunSummary) => run.held?.needsYou === true
+
+const attentionKindFor = (run: RunSummary): AttentionKind | undefined => {
+  const { state } = run
+  if (heldForYou(run)) return 'needsApproval'
   if (state === 'waitingApproval') return 'needsApproval'
   if (state === 'failed') return 'failed'
   if (state === 'completed') return 'finished'
@@ -324,6 +328,8 @@ interface RunRecipient {
 }
 
 const runBody = (kind: AttentionKind, run: RunSummary, thread: Thread | undefined, parent: Thread | undefined): string => {
+  if (run.held?.needsYou === true)
+    return `${run.held.why} ${run.held.untrusted ? 'Trust the project in the thread, or run it' : 'Run it'} from the project folder: \`${run.held.command}\``
   if (kind === 'needsApproval') {
     const reason = run.pendingApproval?.reason ?? `Run ${run.runId} is waiting for an approval.`
     return parent === undefined ? reason : `${reason}\nIn a thread started from “${parent.title}”.`
@@ -626,7 +632,7 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
       const recipientsFor = (run: RunSummary, kind: AttentionKind, invocation: Invocation) =>
         Effect.gen(function* () {
           const thread = yield* threadOf(run.threadId)
-          const title = RunTitles.of(kind, run.kind)
+          const title = heldForYou(run) ? RunTitles.held(run.kind) : RunTitles.of(kind, run.kind)
           const parent = kind === 'needsApproval' && thread !== undefined ? yield* parentOf(thread.id) : undefined
           const body = runBody(kind, run, thread, parent)
           if (kind === 'needsApproval' && thread !== undefined) {
@@ -736,11 +742,11 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
         Effect.gen(function* () {
           const run = yield* runNow(observed)
           const invocation = yield* CurrentInvocation
-          const kind = attentionKindFor(run.state)
+          const kind = attentionKindFor(run)
           const existing = yield* store.itemsForRun(run.runId)
           const at = yield* Clock.currentTimeMillis
           const recipients: ReadonlyArray<RunRecipient> = kind === undefined ? [] : yield* recipientsFor(run, kind, invocation)
-          const tool = kind === 'needsApproval' ? run.pendingApproval?.request?.tool : undefined
+          const tool = kind === 'needsApproval' && !heldForYou(run) ? run.pendingApproval?.request?.tool : undefined
           const wanted =
             tool === undefined || run.threadId === null ? recipients : yield* notAskedElsewhere({ recipients, thread: run.threadId, tool, now: at })
           const keep = new Map(wanted.map(recipient => [recipientKey(recipient.participant), recipient]))
@@ -792,7 +798,7 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
        * What a call on a run answers. A run that asks inside its own drive (`pendingApproval.live`) tells `runs.asked`
        * itself, and `runs.approve` answers before that drive reads the decision: its summary would open the row again.
        */
-      const followRun = (run: RunSummary) => (run.pendingApproval?.live === true ? Effect.void : syncRun(run))
+      const followRun = (run: RunSummary) => (run.pendingApproval?.live === true || run.held !== undefined ? Effect.void : syncRun(run))
 
       /** Everything `@token` can resolve to in this thread: its creator, people who posted, current watchers, the directory. */
       const mentionCandidates = (message: MentionSource, thread: Thread | undefined) =>

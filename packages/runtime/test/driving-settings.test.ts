@@ -104,8 +104,10 @@ describe('whether a process applies the settings of another project', () => {
       assert.include(yield* why({ file: undefined, hooks: ['.claude/settings.json'] }), 'plugins or hooks')
       const unread = yield* asked({ file: undefined, trustFails: true })
       assert.isTrue(unread?.unread)
+      assert.isFalse(unread?.untrusted)
       assert.match(unread?.why ?? '', /^its settings could not be read: .* holds 513 files, above the 512-file limit\. Remove generated files\.$/u)
-      assert.deepInclude(yield* asked({ file: { approvals: { mode: 'ask' } } }), { unread: false })
+      assert.deepInclude(yield* asked({ file: { approvals: { mode: 'ask' } } }), { unread: false, untrusted: false })
+      assert.deepInclude(yield* asked({ file: { approvals: { mode: 'ask' } }, status: 'untrusted' }), { unread: false, untrusted: true })
     }),
   )
 

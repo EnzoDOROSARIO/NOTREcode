@@ -4,6 +4,7 @@ import { rePin, RunError, RunSummary } from './follow-contracts.ts'
 
 export {
   ApprovalChanged,
+  HeldRun,
   JournalError,
   PendingApproval,
   PendingWait,

@@ -5,6 +5,7 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { runsCancel, runsPlugin } from '@notrecode/runs'
+import { DrivingSettings } from '@notrecode/runtime-contracts/services'
 import { messagesList, messagesSend, threadsCreate, threadsGet, threadsMany } from '@notrecode/threads/contracts'
 import { agent } from '@notrecode/kernel-test/invocation'
 import { threadsFacts } from '@notrecode/threads/facts'
@@ -223,6 +224,34 @@ describe('attention inbox', () => {
         (yield* listInbox(kernel, {})).items.map(item => item.kind),
         ['finished'],
       )
+      assert.strictEqual((yield* countsInbox(kernel)).needsYou, 0)
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.live('a turn its project’s own settings hold back waits for the person, and leaves their inbox once it is stopped', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernelWithBus(plugins()).pipe(
+        Effect.provideService(DrivingSettings, {
+          project: '/work/plain',
+          applied: Effect.succeed('full-access'),
+          differs: ({ project }) =>
+            Effect.succeed(project === '/work/strict' ? { why: 'its approvals are ask (approvals.mode)', unread: false, untrusted: false } : undefined),
+        }),
+      )
+      const thread = yield* createThread(kernel, { title: 'Fix login', project: '/work/strict' })
+      const inbox = yield* watchInbox(kernel, {})
+      snapshotOf(inbox.first)
+
+      yield* Effect.exit(startRun(kernel, { kind: 'fixture.finish', input: { label: 'ship' }, threadId: thread.id, runId: 'strict' }))
+      const waits = yield* takeUntil(inbox.next, upsertedByKind('needsApproval')).pipe(Effect.map(openedOf))
+      assert.deepInclude(waits.item, { runId: 'strict', thread: thread.id, participant: aliceRef, needsYou: true, title: 'Waits for you: fixture.finish' })
+      assert.include(waits.item.body, 'This project has its own settings, so')
+      assert.include(waits.item.body, "cd '/work/strict' && notre runs resume strict")
+      assert.notMatch(waits.item.body, /^run /iu, 'it opens with the reason, not with an id')
+      assert.strictEqual((yield* countsInbox(kernel)).needsYou, 1)
+
+      yield* kernel.invoke(runsCancel, { runId: 'strict' }).pipe(withInvocation(alice))
+      yield* takeUntil(inbox.next, event => event._tag === 'Removed')
       assert.strictEqual((yield* countsInbox(kernel)).needsYou, 0)
     }).pipe(Effect.provide(database)),
   )

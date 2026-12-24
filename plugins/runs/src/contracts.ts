@@ -31,6 +31,7 @@ import { runMachineId, runMachineVersion, RunState } from './run-schemas.ts'
 
 export {
   ApprovalChanged,
+  HeldRun,
   JournalError,
   PendingApproval,
   PendingWait,
@@ -969,13 +970,14 @@ export const runsRelease = defineOperation({
 /**
  * Internal seam: a run that waits for its answer inside its own drive (`pendingApproval.live`) opened its request, or is
  * past it. `runs.start` has not returned by then, so whoever tells people that a run waits on them observes this. `state`
- * says which: `waitingApproval` while the request is open, anything else once it is gone.
+ * says which: `waitingApproval` while the request is open, anything else once it is gone. A run held back for its project's
+ * settings is told the same way: `held` while it is, without it once the hold is over.
  */
 export const runsAsked = defineOperation({
   id: 'runs.asked',
   kind: 'mutation',
   description:
-    'Internal to the runs plugin: a run that keeps working while it asks opened its request, or had it answered. Changes nothing itself. Runs only when the user asked.',
+    'Internal to the runs plugin: a run that keeps working while it asks opened its request, or had it answered, or a run was held back, or let go. Changes nothing itself. Runs only when the user asked.',
   seam: true,
   input: RunSummary,
   output: Schema.Struct({}),

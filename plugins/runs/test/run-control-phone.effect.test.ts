@@ -87,7 +87,11 @@ const sheet = await Effect.gen(function* () {
   const source = yield* fs.readFileString(file)
 
   const extractor = createCssExtractionService({ preset: notrecodePreset, matchers: ['@notrecode/design/css'] })
-  return createStylesheet(notrecodePreset, { tokenVariableNames: 'authored' }).generate(extractor.extractStyles(source, file, new Set(['css'])))
+  // `generate` merges its whole list into one style, where a later `flex` replaces an earlier one: one sheet per style.
+  return extractor
+    .extractStyles(source, file, new Set(['css']))
+    .map(style => createStylesheet(notrecodePreset, { tokenVariableNames: 'authored' }).generate([style]))
+    .join('\n')
 }).pipe(Effect.provide(NodeServices.layer), Effect.runPromise)
 const rules = rulesOf(sheet)
 
@@ -114,6 +118,8 @@ const parked = (content: string): RunControlFacts => ({
   pendingApproval: { key: 'approval-1', reason: 'fs.write is not in the allow list' },
   pendingWait: null,
   decided: null,
+  held: null,
+  copied: false,
   call: { tool: 'Fs write', summary: content, operation: 'fs.write', input: { path: 'notes.txt', content } },
   answering: false,
   error: '',

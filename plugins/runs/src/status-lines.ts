@@ -29,6 +29,10 @@ const stateLine = (state: string) => {
   switch (state) {
     case 'waitingApproval':
       return 'waiting for you'
+    case 'heldForYou':
+      return 'waiting for you to run it in its project'
+    case 'held':
+      return "waiting, its project's settings are checked again by itself"
     case 'paused':
       return 'paused by you'
     case 'waiting':
@@ -46,11 +50,14 @@ const stateLine = (state: string) => {
  * block does not know sorts last: it is mentioned, without claiming to know what it needs.
  */
 const priority = (state: string) => {
-  const order = ['waitingApproval', 'paused', 'waiting', 'running', 'queued'].indexOf(state)
-  return order === -1 ? 5 : order
+  const order = ['waitingApproval', 'heldForYou', 'paused', 'waiting', 'held', 'running', 'queued'].indexOf(state)
+  return order === -1 ? 7 : order
 }
 
-type RunRow = Pick<RunSummary, 'runId' | 'threadId' | 'state' | 'updatedAt' | 'lastActivityAt' | 'place'>
+type RunRow = Pick<RunSummary, 'runId' | 'threadId' | 'state' | 'updatedAt' | 'lastActivityAt' | 'place' | 'held'>
+
+/** A run held back for its project's settings is neither queued nor at work, whatever its journal state says. */
+const shownState = (run: RunRow): string => (run.held === undefined ? run.state : run.held.needsYou ? 'heldForYou' : 'held')
 
 /**
  * One row per thread: what it is doing now, and how to attach to it. A run that names no thread (an automation, a
@@ -71,9 +78,9 @@ const runLines = (runs: ReadonlyArray<RunRow>, now: number) => {
     } else known.runs.push(run)
   }
   return [...bySubject.values()].map(entry => {
-    const [first] = [...entry.runs].sort((left, right) => priority(left.state) - priority(right.state))
+    const [first] = [...entry.runs].sort((left, right) => priority(shownState(left)) - priority(shownState(right)))
     const more = entry.runs.length > 1 ? ` (+${entry.runs.length - 1} more)` : ''
-    const doing = first?.place === undefined ? stateLine(first?.state ?? '') : SlotWords.row(first.place).toLowerCase()
+    const doing = first === undefined ? '' : first.place === undefined ? stateLine(shownState(first)) : SlotWords.row(first.place).toLowerCase()
     return `${entry.label} ${doing}${more} · ${TextKit.age({ now, at: first?.state === 'running' ? (first.lastActivityAt ?? first.updatedAt) : first?.updatedAt, style: 'detail' })} · ${entry.hint}`
   })
 }
@@ -85,7 +92,7 @@ const runLines = (runs: ReadonlyArray<RunRow>, now: number) => {
  */
 const statusOf = (runs: ReadonlyArray<RunRow>, now: number) => {
   const subject = (run: RunRow) => run.threadId ?? run.runId
-  const working = new Set(runs.filter(run => run.state === 'running').map(subject))
+  const working = new Set(runs.filter(run => shownState(run) === 'running').map(subject))
   const inLine = new Set(runs.filter(run => run.place !== undefined && !working.has(subject(run))).map(subject))
 
   return {

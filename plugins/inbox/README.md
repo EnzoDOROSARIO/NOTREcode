@@ -62,6 +62,7 @@ One row is one ask for one recipient. `kind` (and its `needsYou` flag) says what
 | --------------------------------------------------- | --------------- | --------- | ----------------------------------------------------------------------- |
 | a run parks on an approval (`runs.start/approve/…`) | `needsApproval` | yes       | the human behind the caller and the thread's human creator              |
 | an agent CLI's run asks and goes on (`runs.asked`)  | `needsApproval` | yes       | as above; the row clears once the request is answered                   |
+| a run is held for its project's settings (`held`)   | `needsApproval` | yes       | as above, only once it waits for a person; clears when it runs or ends  |
 | a run fails                                         | `failed`        | no        | the human behind the caller and the thread's human creator              |
 | a run completes in a thread a human created         | `finished`      | no        | the thread's human creator (external delivery skipped while they watch) |
 | `messages.send` with `@id` or `@name` in the text   | `mentioned`     | no        | the mentioned participant (human or agent), never the author            |

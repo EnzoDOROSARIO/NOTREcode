@@ -339,7 +339,7 @@ const type = (model: Pick<ComposerModel, Received>, latest: ComposerFacts, messa
 const answerable = (model: Pick<ComposerModel, 'facts' | 'run' | 'asked'>): Omit<AskedQuestion, 'allowCustom'> | null => {
   const { question, pendingApproval, mayDecide, answering } = model.run
   if (model.facts.answerWait && mayDecide && !answering && question?.allowCustom === true)
-    return { id: question.id, as: pendingApproval?.request?.agent || 'the agent', options: question.options.length, held: model.run.held ?? '' }
+    return { id: question.id, as: pendingApproval?.request?.agent || 'the agent', options: question.options.length, held: model.run.answerWaits ?? '' }
   return model.asked?.allowCustom === true ? model.asked : null
 }
 

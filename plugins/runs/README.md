@@ -512,6 +512,21 @@ A difference and a check that failed (the thread or the settings could not be re
 A due timer whose run may not be driven here is looked at again after `timerPollInterval`. `runs resume` in the project
 applies an answer or a timer written down while the run was held.
 
+A hold is told, never drawn as work. `held_shown` in the journal says how far (`takeHoldsToShow`, each step told once):
+
+1. **0, nothing yet:** a command wrote its own run down and is about to drive it. If the command ends first, the server's
+   lapse sweep tells the hold after one lease.
+2. **1, the reason:** the check failed and is made again by itself. The thread and its row say so; nobody is asked anything.
+3. **2, waits for a person:** the settings differ, or five checks failed in a row (about half a minute).
+
+From 1 on, `RunSummary.held` and the run's `Lifecycle` event carry `{ needsYou, why, command, project, untrusted }`: the card above
+the composer shows the reason in plain words and the project's folder, and at 2 the command with Copy command. When the
+project is only not trusted yet (`untrusted`), the card's Trust project… asks in the page dialog, which names the folder and
+what trusting it allows; only a person can answer it, and only its Trust calls `trust.grant`. Once that
+succeeded, the runs held for it are checked again at once. At 2 the run also counts as waiting for you in the thread list,
+`threads.facts` (`waitingOn: 'held'`) and the inbox (through `runs.asked`). The claim that takes the run, or its end, clears it
+everywhere. Proof: `test/held-turn.system.test.ts`.
+
 ## Open
 
 1. **Leases bound recovery, not explicit takeovers.** After a crash someone must resume (`recoverRuns` at boot), at the earliest once the lease lapsed (Design 10). `runs.resume` still takes over a `running` run another live process drives; fencing stops the old driver from committing, not from performing its in-flight side effect.

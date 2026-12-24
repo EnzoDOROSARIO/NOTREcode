@@ -12,7 +12,7 @@ import { PanelUrl } from '@notrecode/web-plugin/url-state'
 import { readThreadTitles, ThreadTitle, titleOfThread } from '@notrecode/web-plugin/thread-titles'
 import { Clock, Effect, Option, Schema, Stream } from 'effect'
 import { RunSummary, RunWaits, runsList } from '../contracts.ts'
-import { runReasonTone, runShortId, runStateMarks } from './run-states.ts'
+import { runMarkOf, runShortId, runStateMarks } from './run-states.ts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 
 /**
@@ -269,14 +269,17 @@ const titleOf = (model: RunsModel, row: RunRow): string => {
   return title === '' ? row.kind : title
 }
 
-/** Running runs first (what a person looks for), then the list's own order: most recently updated first. */
-const ordered = (rows: ReadonlyArray<RunRow>): ReadonlyArray<RunRow> => rows.toSorted((a, b) => Number(b.state === 'running') - Number(a.state === 'running'))
+const isAtWork = (row: RunRow) => row.state === 'running' && row.held === undefined
 
-const isStuck = (model: RunsModel, row: RunRow) => row.state === 'running' && model.now - row.updatedAt > stuckAfter
+/** Running runs first (what a person looks for), then the list's own order: most recently updated first. */
+const ordered = (rows: ReadonlyArray<RunRow>): ReadonlyArray<RunRow> => rows.toSorted((a, b) => Number(isAtWork(b)) - Number(isAtWork(a)))
+
+const isStuck = (model: RunsModel, row: RunRow) => isAtWork(row) && model.now - row.updatedAt > stuckAfter
 
 /** What a waiting or parked run waits for: the decision or the timer the row would otherwise hide. */
 const waitingFor = (row: RunRow, now: number): string | undefined => {
   if (row.pendingApproval !== null) return `Asks: ${row.pendingApproval.reason}`
+  if (row.held !== undefined) return row.held.why
   if (row.pendingWait === null) return undefined
   if (row.pendingWait.reason !== undefined) return RunWaits.line({ reason: row.pendingWait.reason, until: row.pendingWait.until, now })
   const until = row.pendingWait.until === null ? '' : ` until ${moment(row.pendingWait.until)}`
@@ -295,7 +298,7 @@ const visible = (model: RunsModel): ReadonlyArray<RunRow> => {
 
 /** One run: one button that opens its trace — state mark, name, kind and short id, the failure's first line, time. */
 const rowView = RunsDef.fragment((h, model: RunsModel, row: RunRow) => {
-  const mark = runStateMarks[row.state]
+  const mark = runMarkOf(row)
   const reason = row.reason?.split('\n')[0]?.trim() ?? ''
   const waiting = waitingFor(row, model.now)
   return h.li
@@ -333,7 +336,7 @@ const rowView = RunsDef.fragment((h, model: RunsModel, row: RunRow) => {
               ? []
               : h.span
                   .attr('data-run-reason', row.runId)
-                  .class(classes(styles.reason, runReasonTone(row.state)))
+                  .class(classes(styles.reason, mark.reasonTone))
                   .attr('data-tip', row.reason ?? '')
                   .children(reason),
             waiting === undefined ? [] : h.span.class(panelClasses.note).children(waiting),

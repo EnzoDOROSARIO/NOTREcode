@@ -47,7 +47,7 @@ const driven = Effect.fn('test run driven')(function* (journal: Journal, sql: Sq
     snapshot: RunLifecycle.initial(runId).persisted,
     pin: { identity: 'x', plugins: [] },
   })
-  const epoch = Option.getOrThrow(yield* journal.claim({ runId, owner: 'a', leaseMillis: 1_000, respectLease: false }))
+  const { epoch } = Option.getOrThrow(yield* journal.claim({ runId, owner: 'a', leaseMillis: 1_000, respectLease: false }))
   yield* sql`UPDATE runs SET state = 'running' WHERE run_id = ${runId}`
 
   return epoch

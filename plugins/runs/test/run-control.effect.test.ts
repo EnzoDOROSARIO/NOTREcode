@@ -8,8 +8,9 @@ import type { RunState } from '../src/contracts.ts'
 import type { KernelClient } from '@notrecode/web-plugin/client'
 import type { ApprovalView } from '@notrecode/runtime-contracts/ui'
 import { pageApprovalViews } from '@notrecode/web-plugin/approval-views'
-import { Effect, Schema, Stream } from 'effect'
-import { RunControlMessage as PartMessage, RunControlPart } from '../src/ui/run-control-part.ts'
+import { Effect, Exit, Fiber, Schema, Stream } from 'effect'
+import { pageDialogs } from '@notrecode/web-plugin/dialog'
+import { RunControlMessage as PartMessage, RunControlPart, trustHeldProject } from '../src/ui/run-control-part.ts'
 import { RunControl, RunControlEvents, RunControlMessage } from '../src/ui/run-control-component.ts'
 import { type RunControlFacts, runControlChannels } from '@notrecode/web-plugin/run-control'
 import { compactAge } from '@notrecode/web-plugin/compact-age'
@@ -46,6 +47,8 @@ const parked: RunControlFacts = {
   threadId: '',
   asksQuestion: false,
   question: null,
+  held: null,
+  copied: false,
 }
 
 /** Opens the card on `facts`, with the tools' `views` the page knows (none by default). */
@@ -133,6 +136,65 @@ describe('the run control card draws the run the thread panel publishes', () => 
       parkedAfter.expect(Locator.attr('id', 'run-wait-line')).toHaveText('Rate limited · paused after 8 attempts')
       parkedAfter.expect(Locator.attr('id', 'run-retry-now')).toExist()
       parkedAfter.expect(Locator.attr('id', 'retry')).toBeAbsent()
+    }),
+  )
+
+  it.effect('a run held back for its project says so, shows the command with Copy, and offers Stop', () =>
+    Effect.gen(function* () {
+      const command = "cd '/work/strict' && notre runs resume run-1"
+      const why = 'This project has its own settings and is not trusted yet, so this turn was not started here.'
+      const held = { needsYou: true, why, command, project: '/Users/bea/work/strict', untrusted: true }
+      const facts = { ...parked, state: 'running' as const, pendingApproval: null, call: null, held }
+      const s = yield* opened('rc-held', facts)
+      s.expect(Locator.attr('id', 'run-held-line')).toHaveText('Waits for you: project not trusted')
+      s.expect(Locator.attr('id', 'run-held')).toHaveText(/was not started here\. Trust the project to start it here, or run the command in its folder\./u)
+      s.expect(Locator.attr('id', 'run-held')).toHaveText(/Trust project…Copy commandStop$/u)
+      s.expect(Locator.attr('id', 'run-held-project')).toHaveText('/Users/bea/work/strict')
+      s.click(Locator.attr('id', 'run-held-trust')).emitted(RunControlEvents.TrustHeld())
+      s.expect(Locator.attr('id', 'run-held-command')).toHaveText(command)
+      s.click(Locator.attr('id', 'run-held-copy')).emitted(RunControlEvents.CopyHeld())
+      s.click(Locator.attr('id', 'run-stop')).emitted(RunControlEvents.Stop())
+      const checking = yield* opened('rc-held-check', { ...facts, held: { ...held, needsYou: false, untrusted: false } })
+      checking.expect(Locator.attr('id', 'run-held-line')).toHaveText("Waiting: its project's settings are checked again by itself")
+      checking.expect(Locator.attr('id', 'run-held-trust')).toBeAbsent()
+      const known = yield* opened('rc-held-known', { ...facts, held: { ...held, untrusted: false } })
+      known.expect(Locator.attr('id', 'run-held-trust')).toBeAbsent()
+      known.expect(Locator.attr('id', 'run-held-line')).toHaveText('Waits for you: run it in its project')
+      known.expect(Locator.attr('id', 'run-held')).toHaveText(/was not started here\. Run the command in the project folder\./u)
+      const watching = yield* opened('rc-held-watching', { ...facts, mayDecide: false })
+      watching.expect(Locator.attr('id', 'run-held-trust')).toBeAbsent()
+    }),
+  )
+
+  it.effect('Trust project… asks a person first: Cancel trusts nothing, Trust grants that folder', () =>
+    Effect.gen(function* () {
+      const project = '/Users/bea/work/strict'
+      const held = { needsYou: true, why: 'Not trusted yet.', command: 'notre runs resume run-1', project, untrusted: true }
+      const waiting = { ...RunControlPart.init('run-1'), state: 'running', held }
+      const pressed = RunControlPart.update(waiting, PartMessage.TrustHeld())
+      assert.strictEqual(pressed.commands.length, 1)
+      assert.deepStrictEqual(RunControlPart.update(pressed.model, PartMessage.TrustHeld()).commands, [], 'a second press asks nothing more')
+      const known = { ...waiting, held: { ...held, untrusted: false } }
+      assert.deepStrictEqual(RunControlPart.update(known, PartMessage.TrustHeld()).commands, [])
+
+      const granted: Array<Schema.Json> = []
+      const client = { invokeById: (operation: string, input: Schema.Json) => Effect.sync((): Schema.Json => (granted.push([operation, input]), null)) }
+      const answered = (choice: 'cancel' | 'confirm') =>
+        Effect.gen(function* () {
+          const asking = yield* Effect.forkChild(trustHeldProject(client, pageDialogs, project), { startImmediately: true })
+          const open = pageDialogs.pending()
+          assert.match(open?.request.body ?? '', /^\/Users\/bea\/work\/strict\n\n.*config, plugins and hooks/u)
+          const id = open?.id ?? ''
+          assert.isTrue(Exit.isFailure(yield* Effect.exit(pageDialogs.answer({ id, choice: 'confirm', by: 'agent' }))), 'an agent may not answer')
+          yield* pageDialogs.answer({ id, choice, by: 'human' })
+
+          return yield* Fiber.join(asking)
+        })
+      assert.deepStrictEqual(yield* answered('cancel'), PartMessage.Delivered())
+      assert.deepStrictEqual(granted, [])
+      assert.deepStrictEqual(yield* answered('confirm'), PartMessage.Delivered())
+      assert.deepStrictEqual(granted, [['trust.grant', { project, confirm: true }]])
+      assert.isFalse(RunControlPart.update(pressed.model, PartMessage.Delivered()).model.answering, 'Cancel gives the buttons back')
     }),
   )
 
@@ -550,7 +612,7 @@ describe('a wait whose tool declares its answers draws them instead of the appro
 
   it.effect('while a file of the answer is on its way, neither a choice nor the composer’s words send it', () =>
     Effect.gen(function* () {
-      const facts = { ...asked, asksQuestion: true, question: { ...question, allowCustom: true }, held: 'Files are still uploading.' }
+      const facts = { ...asked, asksQuestion: true, question: { ...question, allowCustom: true }, answerWaits: 'Files are still uploading.' }
       const s = yield* opened('rc-question-held', facts, [askedView])
       s.expect(Locator.attr('id', 'approval-choice-0')).toBeDisabled()
       s.subscription('answer', RunControlMessage.ComposerAnswered({ custom: 'with examples', sent: 1, typing: false }))

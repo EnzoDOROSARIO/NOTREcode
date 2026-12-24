@@ -31,7 +31,8 @@ const lifecycleStepOf = (entry: RunEvent, threadOf: (runId: string) => string | 
   const threadId = threadOf(entry.runId)
   const event = entry.event
   if (threadId === undefined || event._tag !== 'Lifecycle') return undefined
-  if (RunStates.isTerminal(event.state)) return { threadId, state: null }
+  // A run held back for its project's settings works no more: the row reads the facts again, which say what it waits for.
+  if (RunStates.isTerminal(event.state) || event.held !== undefined) return { threadId, state: null }
   if (event.state === 'waiting' && isBackgroundWait(event)) return undefined
   // A run parked on work that still goes on (a CLI session's background tasks, a timer) works; an answer moves any run.
   // The same reading as `ThreadSections.rowStateOfRun` (what `threads.facts` makes of these states), so the counts agree;
@@ -78,7 +79,10 @@ const heldSteps = <E, R>(steps: Stream.Stream<RunStep | typeof returned, E, R>):
 /** Whether a lifecycle change moves a row: the run ended, a run parked (not a background wait), or someone answered its approval. */
 const movesRow = (entry: RunEvent): boolean =>
   entry.event._tag === 'Lifecycle' &&
-  (RunStates.isTerminal(entry.event.state) || (entry.event.state === 'waiting' && !isBackgroundWait(entry.event)) || entry.event.answered !== undefined)
+  (RunStates.isTerminal(entry.event.state) ||
+    entry.event.held !== undefined ||
+    (entry.event.state === 'waiting' && !isBackgroundWait(entry.event)) ||
+    entry.event.answered !== undefined)
 
 /**
  * The rows the runs' lifecycle moves. A run this page saw no turn step of (it parked before the page opened, or it is
@@ -89,8 +93,19 @@ const lifecycleSteps = <E, R>(options: {
   readonly entries: Stream.Stream<RunEvent, E, R>
   readonly threads: Map<string, string>
   readonly threadOf: (runId: string) => Effect.Effect<string | null>
-}): Stream.Stream<RunStep, E, R> =>
-  options.entries.pipe(
+}): Stream.Stream<RunStep, E, R> => {
+  /** The runs last seen held back: their next lifecycle change says the hold is over, so the row reads the facts again. */
+  const held = new Set<string>()
+  const released = (entry: RunEvent): TurnStep | undefined => {
+    if (entry.event._tag !== 'Lifecycle') return undefined
+    if (entry.event.held !== undefined) {
+      held.add(entry.runId)
+      return undefined
+    }
+    const threadId = options.threads.get(entry.runId)
+    return held.delete(entry.runId) && threadId !== undefined ? { threadId, state: null } : undefined
+  }
+  return options.entries.pipe(
     Stream.mapEffect(entry =>
       options.threads.has(entry.runId) || !movesRow(entry)
         ? Effect.succeed(entry)
@@ -102,10 +117,12 @@ const lifecycleSteps = <E, R>(options: {
           ),
     ),
     Stream.filterMap(entry => {
-      const step = lifecycleStepOf(entry, runId => options.threads.get(runId))
+      const release = released(entry)
+      const step = lifecycleStepOf(entry, runId => options.threads.get(runId)) ?? release
       return step === undefined ? Result.failVoid : Result.succeed({ runId: entry.runId, step })
     }),
   )
+}
 
 /** How the page reads a turn's steps and its run's lifecycle as the thread list's rows. */
 export class TurnSteps {

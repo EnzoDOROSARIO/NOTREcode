@@ -19,8 +19,19 @@ export const runStateMarks = {
 const failedReason = css.class({ color: 'danger-ink' })
 const quietReason = css.class({ color: 'fg-muted' })
 
-/** The colour of a run's reason: red is a failure's alone; a place in line, a pause or a stop reads as quiet text. */
-export const runReasonTone = (state: RunSummary['state']): string => (state === 'failed' ? failedReason : quietReason)
+interface RunMark {
+  readonly glyph: string
+  readonly word: string
+  readonly tone: string
+  /** The colour of the run's reason: red is a failure's alone; a place in line, a pause or a stop reads as quiet text. */
+  readonly reasonTone: string
+}
+
+/** A run's mark as a person reads it: one held back for its project's settings waits, whatever its journal state says. */
+export const runMarkOf = (run: Pick<RunSummary, 'state' | 'held'>): RunMark =>
+  run.held === undefined
+    ? { ...runStateMarks[run.state], reasonTone: run.state === 'failed' ? failedReason : quietReason }
+    : { ...runStateMarks.waiting, word: run.held.needsYou ? 'Waits for you' : 'Waiting', reasonTone: quietReason }
 
 /** The id's first 8 hex digits (a UUID's head, wherever it sits), else its last segment: what a person can compare. */
 export const runShortId = (runId: string): string => /[0-9a-f]{8}/u.exec(runId)?.[0] ?? (runId.split(':').at(-1) ?? runId).slice(0, 12)

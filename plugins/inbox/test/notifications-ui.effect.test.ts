@@ -517,6 +517,7 @@ describe('the Notifications panel', () => {
       s.expect(Locator.inside(row, Locator.attr('data-part', 'evidence'))).toHaveAttribute('data-clamped', 'false')
       s.expect(Locator.inside(row, Locator.attr('data-part', 'expand'))).toHaveText('Show less')
       s.expect(Locator.inside(Locator.attr('data-inbox-item', 'f-10'), Locator.attr('data-part', 'expand'))).toBeAbsent()
+      s.expect(Locator.inside(row, Locator.attr('data-part', 'run'))).toHaveText('Open run')
       s.click(Locator.inside(row, Locator.attr('data-part', 'run'))).emitted(IslandEvents.OpenPanel({ kind: 'runs', params: { runId: 'run-a1b2c3d4' } }))
     }),
   )

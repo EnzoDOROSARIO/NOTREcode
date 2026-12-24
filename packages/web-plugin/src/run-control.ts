@@ -55,6 +55,18 @@ const RunWait = Schema.Struct({
 })
 type RunWait = typeof RunWait.Type
 
+/** A run held back because its project has settings of its own: why, and the command that runs it with them. */
+const RunHeld = Schema.Struct({
+  /** It waits for a person to run the command; false while the check is made again by itself. */
+  needsYou: Schema.Boolean,
+  why: Schema.String,
+  command: Schema.String,
+  /** The project whose settings hold it. */
+  project: Schema.NullOr(Schema.String),
+  /** Nobody trusts that project yet: the card links to where a person can. */
+  untrusted: Schema.Boolean,
+})
+
 /** Who answered the run's approval or question: its kind, the name resolved for it, and when the run heard it. */
 export const Decided = Schema.NullOr(
   Schema.Struct({
@@ -104,6 +116,10 @@ export const RunControlFacts = Schema.Struct({
   pendingApproval: Schema.NullOr(RunApproval),
   /** The explained wait the run rests in: the card's countdown line with Retry now and Stop. */
   pendingWait: Schema.NullOr(RunWait),
+  /** The run is held back for its project's settings: the card says why, with the command to copy. */
+  held: Schema.NullOr(RunHeld),
+  /** The held run's command was copied from the card. */
+  copied: Schema.Boolean,
   decided: Decided,
   /** The call the run is parked on, read from the thread view; absent until its event arrives. */
   call: Schema.NullOr(RunControlCall),
@@ -119,7 +135,7 @@ export const RunControlFacts = Schema.Struct({
   /** That question once read: the card draws its choices; null until `questions.list` answers, or when none matched. */
   question: Schema.NullOr(WaitingQuestion),
   /** Why its answer waits (a file on its way, or one that failed), in words; `''` or absent when it can go. */
-  held: Schema.optionalKey(Schema.String),
+  answerWaits: Schema.optionalKey(Schema.String),
 })
 export type RunControlFacts = typeof RunControlFacts.Type
 
@@ -129,6 +145,8 @@ const emptyFacts: RunControlFacts = {
   reason: '',
   pendingApproval: null,
   pendingWait: null,
+  held: null,
+  copied: false,
   decided: null,
   call: null,
   answering: false,
@@ -156,6 +174,12 @@ const sameFacts = (left: RunControlFacts, right: RunControlFacts): boolean =>
   left.reason === right.reason &&
   left.pendingApproval === right.pendingApproval &&
   left.pendingWait === right.pendingWait &&
+  left.held?.needsYou === right.held?.needsYou &&
+  left.held?.why === right.held?.why &&
+  left.held?.command === right.held?.command &&
+  left.held?.project === right.held?.project &&
+  left.held?.untrusted === right.held?.untrusted &&
+  left.copied === right.copied &&
   left.decided === right.decided &&
   sameCall(left.call, right.call) &&
   left.answering === right.answering &&
@@ -164,7 +188,7 @@ const sameFacts = (left: RunControlFacts, right: RunControlFacts): boolean =>
   left.runId === right.runId &&
   left.threadId === right.threadId &&
   left.asksQuestion === right.asksQuestion &&
-  left.held === right.held &&
+  left.answerWaits === right.answerWaits &&
   JSON.stringify(left.question) === JSON.stringify(right.question)
 
 /** One channel per thread tab, by the layout's panel id. */

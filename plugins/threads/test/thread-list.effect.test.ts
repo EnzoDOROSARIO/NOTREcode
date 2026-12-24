@@ -2325,6 +2325,35 @@ describe('the thread list empty drafts', () => {
       s.expect(Locator.inside(Locator.attr('data-section', 'earlier'), Locator.attr('data-thread', 'b'))).toExist()
     }),
   )
+
+  // Seen 2026-12-24 in the frames of the held-turn picture test: after Trust the row read running, Waits for you, running,
+  // Waits for you, Finished, because a gap in the live state uncovered the facts read before the hold ended.
+  it.effect('scene: a hold that is over never comes back from facts read before its run went on', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('strict', 2), thread('quiet', 1)])
+      const held = { ...fact('strict', false), state: 'waiting' as const, waitingOn: 'held' }
+      const waits = Locator.inside(Locator.attr('data-section', 'needs-you'), Locator.attr('data-thread', 'strict'))
+      const works = Locator.inside(Locator.attr('data-section', 'running'), Locator.attr('data-thread', 'strict'))
+      const reading = Subscription.keyOf('facts', ['strict', 0])
+      s.subscription(Subscription.keyOf('facts', ['quiet,strict', 0]), ThreadListMessage.LoadedFacts({ facts: [held, fact('quiet', false)] }))
+      s.expect(waits).toExist()
+      // Its facts are asked for again, and the run goes on before they answer.
+      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'strict', state: null } }))
+      s.subscription(reading, ThreadListMessage.ReadingFacts({ wanted: 'strict', version: 0 }))
+      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'strict', state: 'running' } }))
+      s.expect(works).toExist()
+      // The run's own event that the hold is over drops the live state for a moment, and the older answer comes in.
+      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'strict', state: null } }))
+      s.expect(waits).toBeAbsent()
+      s.subscription(reading, ThreadListMessage.LoadedFacts({ facts: [held] }))
+      s.expect(waits).toBeAbsent()
+      // An answer asked for since is believed again: the run ended, or was held back once more.
+      const again = Subscription.keyOf('facts', ['strict', 0, 1])
+      s.subscription(again, ThreadListMessage.ReadingFacts({ wanted: 'strict', version: 0 }))
+      s.subscription(again, ThreadListMessage.LoadedFacts({ facts: [held] }))
+      s.expect(waits).toExist()
+    }),
+  )
 })
 
 describe('the thread list rows', () => {

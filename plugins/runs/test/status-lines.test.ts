@@ -63,6 +63,22 @@ describe('runs status lines', () => {
     assert.strictEqual(label([]), null)
   })
 
+  it('a run held back for its project is not at work, and says whether it waits for you', () => {
+    const row = (threadId: string, needsYou: boolean) =>
+      ({
+        runId: `run-${threadId}`,
+        threadId,
+        state: 'running',
+        updatedAt: now,
+        held: { needsYou, why: 'w', command: 'c', project: null, untrusted: false },
+      }) as const
+    assert.deepStrictEqual(StatusLineText.runLines([row('thread-a', true), row('thread-b', false)], now), [
+      'thread thread-a waiting for you to run it in its project · just now · notre chat thread-a --follow',
+      "thread thread-b waiting, its project's settings are checked again by itself · just now · notre chat thread-b --follow",
+    ])
+    assert.strictEqual(StatusItems.text({ item: runsStatusItem, answer: StatusLineText.statusOf([row('thread-a', true)], now) }), '1 waiting')
+  })
+
   it('ages a running run from its last new step, not from a re-drive that touched it', () => {
     assert.deepStrictEqual(
       StatusLineText.runLines([{ runId: 'run-1', threadId: 'thread-aaaaaaaa', state: 'running', updatedAt: now, lastActivityAt: now - 3 * 3_600_000 }], now),

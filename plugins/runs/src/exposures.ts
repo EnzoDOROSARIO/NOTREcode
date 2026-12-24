@@ -28,7 +28,11 @@ export const entries: ReadonlyArray<Exposure> = [
       _tag: 'Table',
       columns: [
         { label: 'RUN', value: '{runId|head:8}' },
-        { label: 'STATE', value: '{state}' },
+        // A run held back for its project's settings works on nothing, whatever its journal state says.
+        {
+          label: 'STATE',
+          value: '[[{held|missing:own|guard}{state}]][[{held|present:held|guard}{held.needsYou|yes:waits for you}{held.needsYou|no:waiting}]]',
+        },
         { label: 'KIND', value: '{kind}' },
         { label: 'THREAD', value: '{threadId|head:8|default:-}' },
         { label: 'ACCOUNT', value: '{agent.account|default:-}' },
@@ -73,7 +77,8 @@ export const entries: ReadonlyArray<Exposure> = [
     render: {
       _tag: 'Text',
       lines: [
-        'run {runId} · {kind} · {state}[[: {reason}]][[ · thread {threadId|head:8}]]',
+        'run {runId} · {kind} · [[{held|missing:own|guard}{state}]][[{held|present:held|guard}{held.needsYou|yes:waits for you}{held.needsYou|no:waiting}]][[: {reason}]][[ · thread {threadId|head:8}]]',
+        '[[run it in its project: {held.command}]]',
         '[[waiting for approval {pendingApproval.key}: {pendingApproval.reason}]]',
         'input  {input|json|head:120}',
         '[[output {output|json|head:120}]]',

@@ -2455,7 +2455,7 @@
     "triggers.update": ["mcp","policies","relay","self-improve","tracing"],
     "triggers.watch": ["policies","relay","tracing"],
     "triggers.webhook": ["mcp","policies","self-improve","tracing"],
-    "trust.grant": ["mcp","policies","relay","self-improve","tracing"],
+    "trust.grant": ["mcp","policies","relay","runs","self-improve","tracing"],
     "trust.revoke": ["mcp","policies","self-improve","tracing"],
     "trust.status": ["policies","relay","tracing"],
     "tui.call": ["mcp","policies","relay","self-improve","tracing"],

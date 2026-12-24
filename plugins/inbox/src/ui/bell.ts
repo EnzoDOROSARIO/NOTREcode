@@ -330,6 +330,8 @@ const stepOf = (item: InboxItem) =>
     answer => answer.primary && (answer.command === 'page.settings.section' || (answer.command === 'page.thread.open' && answer.input['picker'] === true)),
   )
 
+const firstSentence = (text: string): string => text.split(/(?<=[.?!])\s/u, 1)[0] ?? text
+
 const rowContent = (h: BellH, model: Model, row: Row) => {
   const unread = row.item.status === 'unread'
   const writer = InboxRows.writerOf(row.item)
@@ -340,12 +342,15 @@ const rowContent = (h: BellH, model: Model, row: Row) => {
     unread ? h.span.class(styles.unreadDot).attr('aria-label', 'Unread') : null,
     // A mention or a reply leads with who wrote it once their picture is read, as the panel's row does (M37), else its mark.
     picture === undefined ? InboxRows.kindMark(h, row.item) : h.span.class(styles.lead).children(ProfilePictures.face(h, picture)),
-    h.span
-      .class(styles.text)
-      .children(
-        h.span.class(styles.rowTitle, lines).attr('data-unread', String(unread)).children(row.item.title),
-        h.span.class(styles.rowMeta, lines).children(row.threadTitle ?? (row.item.body === '' ? InboxRows.labelOf(row.item) : row.item.body)),
-      ),
+    h.span.class(styles.text).children(
+      h.span.class(styles.rowTitle, lines).attr('data-unread', String(unread)).children(row.item.title),
+      h.span.class(styles.rowMeta, lines).children(row.threadTitle ?? (row.item.body === '' ? InboxRows.labelOf(row.item) : row.item.body)),
+      // What waits on the person says why under its thread, as the panel's row does: its first sentence, on one line.
+      row.item.kind === 'needsApproval' &&
+        row.threadTitle !== null &&
+        row.item.body !== '' &&
+        h.span.attr('data-part', 'why').class(styles.rowMeta, styles.oneLine).children(firstSentence(row.item.body)),
+    ),
     h.span
       .class(styles.age)
       .attr('data-tip', TextKit.timestamp({ at: row.item.updatedAt }))

@@ -43,6 +43,8 @@ const reasonOf = <E>(cause: Cause.Cause<E>) => {
   return error instanceof TrustError ? `${error.reason}. ${error.hint}` : (Cause.pretty(cause).split('\n')[0] ?? '')
 }
 
+const untrustedWhy = 'its .notrecode/config.json is not trusted, so what it asks for is unknown'
+
 /** `DrivingSettings` of one runtime: `load` reads the configuration a trusted project would boot with, from the files. */
 export const makeDrivingSettings = Effect.fn('driving settings')(function* <E, F>(options: {
   readonly project: string | null
@@ -80,7 +82,7 @@ export const makeDrivingSettings = Effect.fn('driving settings')(function* <E, F
         const added = Option.match(here, { onNone: (): ReadonlyArray<string> => [], onSome: value => value.fromProject })
         return added.length === 0 ? undefined : `it runs with ${added.join(', ')} from ${booted}, which ${project} does not set`
       }
-      if (status !== 'trusted') return 'its .notrecode/config.json is not trusted, so what it asks for is unknown'
+      if (status !== 'trusted') return untrustedWhy
       if (loads.plugins.length > 0 || loads.hooks.length > 0) return 'it loads plugins or hooks of its own'
       if (Option.isNone(here)) return 'it has settings of its own and the other side did not say which it applies'
       const own = yield* options.load(project)
@@ -98,12 +100,13 @@ export const makeDrivingSettings = Effect.fn('driving settings')(function* <E, F
     applied,
     differs: request =>
       compare(request).pipe(
-        Effect.map(why => (why === undefined ? undefined : { why, unread: false })),
+        Effect.map(why => (why === undefined ? undefined : { why, unread: false, untrusted: why === untrustedWhy })),
         // The caller says it, once per run; it asks again, so a warning here would repeat.
         Effect.catchCause(cause =>
           Effect.as(Effect.logDebug(`the settings of ${request.project} could not be compared with the ones applied here`, cause), {
             why: `its settings could not be read: ${reasonOf(cause)}`,
             unread: true,
+            untrusted: false,
           }),
         ),
       ),

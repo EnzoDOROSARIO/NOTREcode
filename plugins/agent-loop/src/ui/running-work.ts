@@ -45,6 +45,8 @@ const RunRow = Schema.Struct({
   kind: Schema.String,
   state: Schema.String,
   createdAt: Schema.Number,
+  /** Present while the run is held back for its project's own settings: nothing of it runs. */
+  held: Schema.optionalKey(Schema.Struct({ needsYou: Schema.Boolean })),
 })
 const Runs = Schema.Array(RunRow)
 
@@ -149,7 +151,7 @@ const of = (input: Input): ReadonlyArray<Item> => {
   }
 
   for (const row of input.runs) {
-    if (row.runId === input.runId) continue
+    if (row.runId === input.runId || row.held !== undefined) continue
     if (row.state === 'completed' || row.state === 'failed' || row.state === 'cancelled') continue
     if (row.kind === 'agent.turn' || row.kind.startsWith('agent.external.')) continue
     const name = runName(row.kind)
