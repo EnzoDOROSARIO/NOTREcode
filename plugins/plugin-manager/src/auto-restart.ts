@@ -190,7 +190,7 @@ const reachOf = Effect.fn('land reach')(function* (input: {
 
 /** An update that moved the checkout, ran every step and changed code only a new process serves is worth restarting for. */
 const restartsAfter = (input: {
-  readonly applied: UpdateApplied
+  readonly applied: Pick<UpdateApplied, 'from' | 'to' | 'files' | 'problem'>
   readonly hot: boolean
   readonly covers: (served: ReadonlyArray<string>) => Effect.Effect<boolean>
 }): Effect.Effect<boolean> =>

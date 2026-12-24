@@ -98,6 +98,7 @@ import {
 import { CheckoutUpdate } from './checkout-update.ts'
 import { CommandBundle } from './command-bundle.ts'
 import { makeManager, managerId } from './manager.ts'
+import { OutsideMoves } from './outside-moves.ts'
 import { PersonalConfig } from './personal-config.ts'
 import { scaffold } from './create.ts'
 import { Marketplace } from './marketplace.ts'
@@ -654,6 +655,8 @@ export const makePluginManagerPlugin = (options: {
       const startedAt = globalThis.performance.timeOrigin
       const checkoutDirectory = options.updates.checkout ?? runningCheckout
       const hot = control.hotSources
+      const pinned = SourcePin.revision()
+      const ownCheckout = checkoutDirectory !== null && runningCheckout !== null && path.resolve(checkoutDirectory) === path.resolve(runningCheckout)
       // A server that runs the bundle needs it at its next start, and without the hot watcher nothing else builds the web page.
       const buildLater = options.updates.buildCommandLater === true && hot !== null && globalThis.NOTRE_SOURCE_COMMIT === undefined
       const checkoutUpdate = yield* CheckoutUpdate.make({
@@ -661,7 +664,8 @@ export const makePluginManagerPlugin = (options: {
         remote: options.updates.remote ?? 'origin',
         branch: followedBranch,
         buildLater,
-        keepOldPackages: SourcePin.revision() !== undefined,
+        keepOldPackages: pinned !== undefined,
+        startedOn: ownCheckout ? pinned?.commit : undefined,
         restartPlan: Effect.map(SubscriptionRef.get(pendingLands), pending =>
           LandPolicy.restartPlan({ mode: autoRestart, updates: options.updates, startedAt, pending }),
         ),
@@ -682,20 +686,8 @@ export const makePluginManagerPlugin = (options: {
       const applyUpdate =
         hot === null
           ? run(checkoutUpdate.apply())
-          : Effect.andThen(
-              hot.hold,
-              run(
-                checkoutUpdate.apply({
-                  moved: ({ directory, files }) =>
-                    LandPolicy.reachOf({
-                      files,
-                      hot: true,
-                      covers: served => hot.covers({ root: directory, files: served }),
-                    }).pipe(Effect.flatMap(reach => (reach === 'in-place' ? hot.release({ reload: true }) : Effect.void))),
-                }),
-              ).pipe(Effect.ensuring(hot.release({ reload: false }))),
-            )
-      const scheduleRestart = (applied: UpdateApplied) =>
+          : Effect.andThen(hot.hold, run(checkoutUpdate.apply({ moved: OutsideMoves.serveInPlace(hot) })).pipe(Effect.ensuring(hot.release({ reload: false }))))
+      const scheduleRestart = (applied: Pick<UpdateApplied, 'from' | 'to' | 'files' | 'problem'>) =>
         Effect.gen(function* () {
           if (autoRestart === 'off') return
           const restart = yield* LandPolicy.restartsAfter({
@@ -738,6 +730,32 @@ export const makePluginManagerPlugin = (options: {
               }),
           })
         yield* Effect.forkScoped(Effect.flatMap(handle.ready, restartFor))
+      }
+      if (pinned !== undefined && ownCheckout) {
+        const waiting = processState({ key: '@notrecode/plugin-manager/plugin#outsideMoveWaits', make: () => Ref.makeUnsafe<HeldSince>(undefined) })
+        const follow = (kernel: KernelShape) =>
+          OutsideMoves.follow({
+            checkout: checkoutUpdate,
+            hot,
+            current: stillServes,
+            landed: scheduleRestart,
+            every: '1 minute',
+            held: UpdateHold.watch({
+              since: waiting,
+              // A whole install and a build of the command fit in it.
+              after: '15 minutes',
+              report: event =>
+                reportHealth({
+                  source: 'Update NOTREcode',
+                  problem: 'an update from outside the server is not finished',
+                  notifyEveryMillis: Duration.toMillis('1 day'),
+                  ...(event.status === 'failed'
+                    ? { hint: event.hold.action, error: event.hold.reason, status: event.status }
+                    : { hint: 'Nothing to do: the server follows the checkout again.', status: event.status }),
+                }).pipe(Effect.provideService(Kernel, kernel)),
+            }),
+          })
+        yield* Effect.forkScoped(Effect.flatMap(handle.ready, follow))
       }
       if (autoRestart !== 'off' && autoRestartOnFor({ configured: options.updates.autoRestartOn, branch: followedBranch, installed }) === 'land') {
         // One look at a time: a pushed verdict and the fallback fetch landing together must not update the checkout twice.

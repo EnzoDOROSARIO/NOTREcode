@@ -72,10 +72,10 @@ Steps for A, each one taken back by leaving out the flag and restarting:
 
 Risks:
 
-1. **An update from outside the server.** `notre-update` moves the checkout and installs without telling the server, and removes
-   old packages at once. The server keeps the revision it started on for its source, but a package it loads for the first time
-   afterwards may be gone, and it follows the change only at its next own update. Before the switch, `notre-update` has to ask
-   the running server to update, or restart it. Read from the code, not tried.
+1. **An update from outside the server.** `notre-update` moves the checkout and installs without telling the server. The server
+   now notices such a move and takes it like its own update, once the install has ended (`plugins/plugin-manager/src/outside-moves.ts`),
+   so `notre-update` needs no change. What stays: pnpm clears packages nothing uses any more only when its last clean-up is over
+   a week old; an install from a shell that does so can take away a package the server has not loaded yet, until it restarts.
 2. **A slower start:** about 4 s from source against 2.5 s for the bundle, at each restart.
 3. **Memory:** a server from source, with old generations until they drain, against the bundle. Section 2 measures the growth;
    the difference at the start is not measured yet.
@@ -85,4 +85,4 @@ Risks:
 
 `OPEN` (owner): the switch itself, once section 2 has its numbers.
 
-What is left is on [the worklist](open-work-2026-12-07.md): `^p1nn3dda`, `^b00tmrkr`, `^xtrn5pdt` and `^warmpage`.
+What is left is on [the worklist](open-work-2026-12-07.md): `^p1nn3dda`, `^b00tmrkr` and `^warmpage`.

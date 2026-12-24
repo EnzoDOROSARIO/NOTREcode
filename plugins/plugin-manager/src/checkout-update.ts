@@ -1,6 +1,7 @@
 import { captureProcess } from '@notrecode/kernel/bounded-output'
 import { checkoutOf } from '@notrecode/kernel/checkout'
 import { ToCompletion } from '@notrecode/kernel/command-to-completion'
+import { processState } from '@notrecode/kernel/process-state'
 import { Array, Clock, Duration, Effect, FileSystem, Option, Path, type PlatformError, PubSub, Schedule, Stream } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { notrecodeVersion, sourceRepository } from '@notrecode/runtime-contracts/build-stamp'
@@ -15,6 +16,7 @@ import type {
   UpdateCheckout,
   UpdateStatus,
 } from './contracts.ts'
+import type { Hold } from './auto-restart.ts'
 import { CommandBundle } from './command-bundle.ts'
 import { CutMove } from './cut-move.ts'
 import { Store } from './store.ts'
@@ -169,6 +171,24 @@ const installOf = (keepOldPackages: boolean): ReadonlyArray<string> => [
 ]
 
 /**
+ * The commit of each checkout a server that stays on its revision has taken so far, for the whole process: an update can
+ * retire the generation it runs in, and the next one must not take the same commit again.
+ */
+const takenCommits = processState({ key: '@notrecode/plugin-manager/checkout-update#takenCommits', make: () => new Map<string, string>() })
+
+type Moved = (input: { readonly directory: string; readonly files: ReadonlyArray<string> }) => Effect.Effect<void>
+
+/** What a look for a move made outside the server found. */
+type OutsideMove =
+  | { readonly kind: 'none' }
+  /** The checkout moved, and something must end before a server may follow it. */
+  | { readonly kind: 'waits'; readonly hold: Hold }
+  | { readonly kind: 'taken'; readonly move: Pick<UpdateApplied, 'from' | 'to' | 'files' | 'problem'> }
+
+/** What pnpm writes when an install ends. */
+const installRecords = ['.pnpm-workspace-state-v1.json', '.modules.yaml']
+
+/**
  * The checkout reader and updater. `checkout` is the directory notrecode runs from (`null`: not a checkout); `remote` and
  * `branch` are what it follows (`origin`, `main`).
  */
@@ -183,6 +203,8 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
    * pnpm otherwise clears them on an install a week after its last clean-up; the next install by hand does it then.
    */
   readonly keepOldPackages?: boolean | undefined
+  /** The commit a server that stays on its revision started on; `followOutside` and the next update count from it. */
+  readonly startedOn?: string | undefined
   /** The build that runs after every update of a checkout that holds the CLI's build script: what `notre-update` builds. */
   readonly build?: ReadonlyArray<string>
   /** Leaves that build for later (`buildCommand`), unless the change alters what the command and the server say to each other. */
@@ -203,6 +225,11 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
     Effect.provideService(effect, ChildProcessSpawner.ChildProcessSpawner, spawner)
   const tracking = `${options.remote}/${options.branch}`
   const buildLater = options.buildLater === true
+  const takenIn = (directory: string) => (options.startedOn === undefined ? undefined : (takenCommits.get(directory) ?? options.startedOn))
+  const take = (directory: string, commit: string) =>
+    Effect.sync(() => {
+      if (options.startedOn !== undefined) takenCommits.set(directory, commit)
+    })
   const bundle = options.checkout === null ? null : yield* CommandBundle.make({ directory: options.checkout, build })
 
   const git = (cwd: string, args: ReadonlyArray<string>) => provide(text({ command: 'git', args, cwd }))
@@ -565,14 +592,73 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
       return { ran, problem: null, next: [restart] }
     })
 
+  /** The paths that differ between two commits; `null` when git cannot name them: every reader then treats them as touching everything. */
+  const filesBetween = (directory: string, from: string, to: string) =>
+    git(directory, ['diff', '--name-only', from, to]).pipe(
+      Effect.map((listing): ReadonlyArray<string> | null => listing.split('\n').filter(line => line !== '')),
+      Effect.orElseSucceed(() => null),
+    )
+
+  /**
+   * Whether the packages of the checked-out lockfile are not installed yet: the lockfile is still being written, or pnpm
+   * finished no install since. An install that runs now looks the same as one nobody started.
+   */
+  const owesInstall = Effect.fn('checkout install owed')(function* (directory: string, files: ReadonlyArray<string> | null) {
+    if (files !== null && !files.includes('pnpm-lock.yaml')) return false
+    const lockfile = path.join(directory, 'pnpm-lock.yaml')
+    if (!(yield* fs.exists(lockfile).pipe(Effect.orElseSucceed(() => false)))) return false
+    const written = yield* provide(run({ command: 'git', args: ['diff', '--quiet', 'HEAD', '--', 'pnpm-lock.yaml'], cwd: directory }))
+    if (written.exitCode !== 0) return true
+    const changedAt = (file: string) =>
+      fs.stat(file).pipe(
+        Effect.map(info => Option.match(info.mtime, { onNone: () => 0, onSome: date => date.getTime() })),
+        Effect.orElseSucceed(() => 0),
+      )
+    const installs = yield* Effect.forEach(installRecords, name => changedAt(path.join(directory, 'node_modules', name)))
+
+    return Math.max(...installs) < (yield* changedAt(lockfile))
+  })
+
+  /**
+   * Takes a move this server did not make (`notre-update`, or `jj new main@origin` by hand) as if it were its own update.
+   * Only a server that stays on its revision needs it: no file event reaches it. It waits until the packages, and a command
+   * that must match the server, are those of the new commit; local revisions on top of the branch are a person's work.
+   */
+  const followOutside = Effect.fn('checkout outside move')(function* (input: { readonly moved: Moved }) {
+    const none: OutsideMove = { kind: 'none' }
+    const directory = options.checkout
+    const taken = directory === null ? undefined : takenIn(directory)
+    if (directory === null || taken === undefined) return none
+    const head = yield* git(directory, ['rev-parse', 'HEAD'])
+    if (head === taken) return none
+    const landed = yield* provide(run({ command: 'git', args: ['merge-base', '--is-ancestor', head, `refs/remotes/${tracking}`], cwd: directory }))
+    if (landed.exitCode !== 0) return none
+    const waits = (reason: string, action: string): OutsideMove => ({
+      kind: 'waits',
+      hold: { reason: `The checkout moved to ${head.slice(0, 8)} and the server still runs ${taken.slice(0, 8)}. ${reason}`, action },
+    })
+    const { marker, script } = yield* cutMoveOf(directory)
+    if (script !== null)
+      return waits('The update that moved it did not finish.', `Run \`sh ${marker}\`: it finishes the update, and the server follows by itself.`)
+    const files = yield* filesBetween(directory, taken, head)
+    if (yield* owesInstall(directory, files))
+      return waits('Its packages are not installed.', `Run \`cd ${directory} && ${install.join(' ')}\`: the server follows by itself once it ends.`)
+    const stale = buildLater && bundle !== null && (yield* bundle.exists) ? yield* bundle.stale : null
+    if (bundle !== null && stale !== null && (yield* bundle.mustMatch(stale)))
+      return waits('The `notre` command is not built for it.', `Run \`${bundle.line}\`: the server follows by itself once it ends.`)
+    yield* take(directory, head)
+    if (files !== null) yield* input.moved({ directory, files })
+    const answer: OutsideMove = { kind: 'taken', move: { from: taken, to: head, files, problem: null } }
+
+    return answer
+  })
+
   /**
    * `moved` hears the paths the update changed as soon as the checkout moved, before the install and the build: a `--hot`
    * server serves a plugin-only land from them without waiting for a bundle it does not run. With `buildLater`, a change to
    * what the command and the server say to each other is heard only after the build, so the server never speaks it first.
    */
-  const apply = Effect.fn('checkout update apply')(function* (input?: {
-    readonly moved?: ((input: { readonly directory: string; readonly files: ReadonlyArray<string> }) => Effect.Effect<void>) | undefined
-  }) {
+  const apply = Effect.fn('checkout update apply')(function* (input?: { readonly moved?: Moved | undefined }) {
     if (options.checkout === null) return yield* Store.failed(notCheckout, 'Run `notre upgrade` for this kind of install.')
     const directory = options.checkout
     const missing = yield* missingOf(directory)
@@ -604,9 +690,13 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
     const head = yield* git(directory, ['rev-parse', 'HEAD'])
     const from = (cut === null ? null : CutMove.fromOf(cut)) ?? head
     const vcs = before.checkout?.vcs ?? 'git'
+    // A move from outside that this server has not taken yet belongs to this update, its missing install included.
+    const taken = takenIn(directory)
+    const missed = taken === undefined || taken === from ? [] : yield* filesBetween(directory, taken, from)
+    const installs = before.installs || (yield* owesInstall(directory, missed))
     if (before.behind > 0) {
       const to = yield* git(directory, ['rev-parse', `refs/remotes/${tracking}`])
-      yield* markMove(marker, CutMove.script({ directory, marker, vcs, from: head, to, install: before.installs ? install : null, lockWait: options.lockWait }))
+      yield* markMove(marker, CutMove.script({ directory, marker, vcs, from: head, to, install: installs ? install : null, lockWait: options.lockWait }))
       // jj moves its working copy onto the fetched trunk itself; under jj a git fast-forward would leave it to reconcile.
       // Both name the revision the marker does, whatever another workspace fetches in between.
       yield* ToCompletion.run(
@@ -615,11 +705,8 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
           : writeRefs({ command: 'git', args: ['merge', '--ff-only', '--quiet', to], cwd: directory }),
       )
     }
-    // Unknown when git cannot name them: every reader then treats the land as touching everything.
-    const files = yield* git(directory, ['diff', '--name-only', from, 'HEAD']).pipe(
-      Effect.map((listing): ReadonlyArray<string> | null => listing.split('\n').filter(line => line !== '')),
-      Effect.orElseSucceed(() => null),
-    )
+    const reached = yield* git(directory, ['rev-parse', 'HEAD'])
+    const files = yield* filesBetween(directory, taken ?? from, reached)
     const stale = buildLater && bundle !== null ? yield* bundle.stale : null
     const postponed = buildLater && (stale === null || bundle === null || !(yield* bundle.mustMatch(stale)))
     const heard = input?.moved !== undefined && files !== null ? input.moved({ directory, files }) : Effect.void
@@ -628,7 +715,7 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
     const unmark = fs
       .remove(marker, { force: true })
       .pipe(Effect.mapError(error => Store.failed(`The update could not remove ${marker}: ${error.message}`, `Finish it by hand: sh ${marker}`)))
-    const finished = yield* finish(directory, before.behind > 0 && before.installs, !postponed, unmark)
+    const finished = yield* finish(directory, before.behind > 0 && installs, !postponed, Effect.andThen(unmark, take(directory, reached)))
     if (buildsFirst) yield* heard
     const after = yield* statusIn(directory, false)
 
@@ -787,8 +874,8 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
   return {
     status,
     fetch: () => touchingRefs(fetch()),
-    apply: (input?: { readonly moved?: ((input: { readonly directory: string; readonly files: ReadonlyArray<string> }) => Effect.Effect<void>) | undefined }) =>
-      touchingRefs(alone(apply(input))),
+    apply: (input?: { readonly moved?: Moved | undefined }) => touchingRefs(alone(apply(input))),
+    followOutside: (input: { readonly moved: Moved }) => alone(followOutside(input)),
     keep: () => changingWorkingCopy(keep()),
     drop: (input: { readonly confirm?: boolean | undefined }) => changingWorkingCopy(drop(input)),
     changes,

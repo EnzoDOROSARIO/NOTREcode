@@ -112,6 +112,10 @@ After an update the server compares the two revisions:
    still holds the revision this server runs. A build that fails, or a machine short of memory, leaves the page as it was and
    shows in `notre health list`. An open page then offers Reload.
 
+A checkout moved by something else (`notre-update` in a shell, `jj new main@origin`) is taken the same way: the server looks
+when a ref moves and once a minute. It waits while an install the move needs has not ended, and says so in
+`notre health list` after 15 minutes. It does not follow a revision of your own, one that is not on the tracked branch.
+
 Not covered: a child process started from a source file, and a file a plugin reads by path, see the checkout as it is now.
 
 ## Multi-file local plugins

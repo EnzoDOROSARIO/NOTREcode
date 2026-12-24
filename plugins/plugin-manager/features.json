@@ -483,6 +483,16 @@
         },
         {
           "kind": "system",
+          "file": "plugins/plugin-manager/test/outside-moves.system.test.ts",
+          "test": "is taken as it moves: a plugin change in place, a kernel change by the restart"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/plugin-manager/test/outside-moves.system.test.ts",
+          "test": "waits for the install of new packages, and an update that comes first runs it"
+        },
+        {
+          "kind": "system",
           "file": "plugins/plugin-manager/test/checkout-update.system.test.ts",
           "test": "stashes a git checkout's edits or drops them only when confirmed, then the update fast-forwards"
         },
