@@ -40,7 +40,7 @@ import { type MarkdownRefs, markdownNodes, refNodes } from '@notrecode/web-plugi
 import { type Embed, InlineRefs } from '@notrecode/web-plugin/inline-refs'
 import { TimelineFacts, timelineChannels } from './timeline-facts.ts'
 import { TextKit, wallSeconds } from '@notrecode/runtime-contracts/text'
-import { Quotes } from '@notrecode/threads/contracts'
+import { type MessageAnchor, Quotes } from '@notrecode/threads/contracts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
@@ -1365,7 +1365,7 @@ const TimelineModel = Schema.Struct({
 
 /** The posted answers stamped with a revision whose files nobody has read yet, each with its whole text. */
 const unreadAnchors = (model: typeof TimelineModel.Type) => {
-  const answers = new Map<string, { messageId: string; threadId: string; anchor: { changeId: string; commitId: string }; text: string; failures: number }>()
+  const answers = new Map<string, { messageId: string; threadId: string; anchor: MessageAnchor; text: string; failures: number }>()
   for (const item of model.facts.items) {
     if (item._tag !== 'Prose' || item.live || item.anchor === undefined || !AnchoredPaths.due(model.anchors[item.messageId])) continue
     const known = answers.get(item.messageId)

@@ -318,7 +318,10 @@ export const vcsFile = defineOperation({
   error: Schema.Union([AtRevisionError, VcsPathNotFound]),
 })
 
-/** Which of some paths were files at a revision: one read for every file a message names. */
+/**
+ * Which of some paths were files at a revision: one read for every file a message names. `revision` also takes a
+ * message's own key (`anchorRevision`), which the thread workspaces turn into the revision kept for it.
+ */
 export const vcsPaths = defineOperation({
   id: 'vcs.paths',
   kind: 'query',

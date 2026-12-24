@@ -173,12 +173,22 @@ export type MessagePart = typeof MessagePart.Type
 
 /**
  * The `Extension` part kind an agent's message carries when its thread works in a jj workspace: the revision its text
- * was written against, so a file it names opens as it read then (the workspace plugin stamps it as the message is posted).
+ * was written against, so a file it names opens as it read then. The workspace plugin stamps a key as the message is
+ * posted and keeps the revision under it once jj has answered, so no message waits for jj.
  */
 export const messageAnchorKind = 'workspace.anchor'
 
-export const MessageAnchor = Schema.Struct({ changeId: Schema.String, commitId: Schema.String })
+/** Answers posted before 2026-12-24 hold the revision itself: posted messages are kept as they are, not rewritten. */
+export const MessageAnchor = Schema.Union([Schema.Struct({ key: Schema.String }), Schema.Struct({ changeId: Schema.String, commitId: Schema.String })])
 export type MessageAnchor = typeof MessageAnchor.Type
+
+const anchorPrefix = 'anchor:'
+
+/** A message's key as `vcs.paths` takes it for a revision. */
+export const anchorRevision = {
+  of: (key: string): string => `${anchorPrefix}${key}`,
+  keyOf: (revision: string): string | undefined => (revision.startsWith(anchorPrefix) ? revision.slice(anchorPrefix.length) : undefined),
+}
 
 /** Provenance (`author`, `onBehalfOf`, `correlationId`) is stamped from the invocation, never taken from the input. */
 export const Message = Schema.Struct({

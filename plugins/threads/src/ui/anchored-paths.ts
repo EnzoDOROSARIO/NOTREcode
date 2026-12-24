@@ -2,6 +2,7 @@ import { InlineRefs } from '@notrecode/web-plugin/inline-refs'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { codePath, linkTarget } from '@notrecode/web-plugin/markdown-blocks'
 import { Effect, Schema } from 'effect'
+import { anchorRevision, type MessageAnchor } from '../contracts.ts'
 
 /**
  * The files an anchored answer names, as the revision it was written against held them (`vcs.paths`): a link to one
@@ -22,7 +23,7 @@ export type AnchorRead = typeof AnchorRead.Type
 interface Anchored {
   readonly messageId: string
   readonly threadId: string
-  readonly anchor: { readonly changeId: string; readonly commitId: string }
+  readonly anchor: MessageAnchor
   readonly text: string
   /** The read's failures so far: 1 makes this the one retry. */
   readonly failures: number
@@ -61,15 +62,15 @@ const PathsAnswer = Schema.Struct({ commitId: Schema.String, present: Schema.Arr
 /** One answer's paths at its revision: the exact commit first, its change when that commit is gone. */
 const read = Effect.fn('anchored paths read one')(function* (anchored: Anchored) {
   const paths = pathsOf(anchored.text)
-  if (paths.length === 0) return { commitId: anchored.anchor.commitId, present: [], failures: 0 } satisfies AnchorRead
+  if (paths.length === 0) return { commitId: null, present: [], failures: 2 } satisfies AnchorRead
   const client = yield* KernelClient
-  return yield* client
-    .invokeById('vcs.paths', { thread: anchored.threadId, revision: anchored.anchor.commitId, fallback: anchored.anchor.changeId, paths: [...paths] })
-    .pipe(
-      Effect.flatMap(Schema.decodeUnknownEffect(PathsAnswer)),
-      Effect.map((answer): AnchorRead => ({ commitId: answer.commitId, present: answer.present, failures: 0 })),
-      Effect.orElseSucceed((): AnchorRead => ({ commitId: null, present: [], failures: anchored.failures + 1 })),
-    )
+  const at =
+    'key' in anchored.anchor ? { revision: anchorRevision.of(anchored.anchor.key) } : { revision: anchored.anchor.commitId, fallback: anchored.anchor.changeId }
+  return yield* client.invokeById('vcs.paths', { thread: anchored.threadId, ...at, paths: [...paths] }).pipe(
+    Effect.flatMap(Schema.decodeUnknownEffect(PathsAnswer)),
+    Effect.map((answer): AnchorRead => ({ commitId: answer.commitId, present: answer.present, failures: 0 })),
+    Effect.orElseSucceed((): AnchorRead => ({ commitId: null, present: [], failures: anchored.failures + 1 })),
+  )
 })
 
 export class AnchoredPaths {

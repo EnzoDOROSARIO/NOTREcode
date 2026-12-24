@@ -96,6 +96,21 @@ export const migrations: ReadonlyArray<Migration> = [
       Effect.asVoid(sql`CREATE TABLE jj_auto_land (project TEXT PRIMARY KEY, updated_at INTEGER NOT NULL)`),
     ),
   },
+  {
+    // The revision an agent's message was written against, under the key the message carries (`workspace.anchor`).
+    id: '007-jj-message-anchors',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(
+        sql`CREATE TABLE jj_message_anchors (
+          key TEXT PRIMARY KEY,
+          thread_id TEXT NOT NULL,
+          change_id TEXT NOT NULL,
+          commit_id TEXT NOT NULL,
+          created_at INTEGER NOT NULL
+        ) WITHOUT ROWID`,
+      ),
+    ),
+  },
 ]
 
 const WorkspaceRow = Schema.Struct({
@@ -119,6 +134,8 @@ const RepoRow = Schema.Struct({
 
 const decodeWorkspaces = Schema.decodeUnknownEffect(Schema.Array(WorkspaceRow))
 const decodeRepos = Schema.decodeUnknownEffect(Schema.Array(RepoRow))
+
+const decodeAnchors = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ change_id: Schema.String, commit_id: Schema.String })))
 
 const decodeAutoLand = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ project: Schema.String })))
 
@@ -246,6 +263,22 @@ export const makeStore = (sql: SqlClient.SqlClient) => {
         ? sql`INSERT INTO jj_auto_land (project, updated_at) VALUES (${input.project}, ${input.at}) ON CONFLICT (project) DO UPDATE SET updated_at = excluded.updated_at`
         : sql`DELETE FROM jj_auto_land WHERE project = ${input.project}`
       ).pipe(Effect.catchTag('SqlError', failStorage), Effect.asVoid),
+
+    keepAnchor: (anchor: { readonly key: string; readonly thread: string; readonly changeId: string; readonly commitId: string; readonly at: number }) =>
+      sql`INSERT INTO jj_message_anchors (key, thread_id, change_id, commit_id, created_at)
+        VALUES (${anchor.key}, ${anchor.thread}, ${anchor.changeId}, ${anchor.commitId}, ${anchor.at})`.pipe(
+        Effect.retry({ while: isBusy, schedule: busyRetry }),
+        Effect.catchTag('SqlError', failStorage),
+        Effect.asVoid,
+      ),
+
+    /** The revision kept under a message's key; none while jj has not answered, or when it could not. */
+    anchor: (key: string) =>
+      sql`SELECT change_id, commit_id FROM jj_message_anchors WHERE key = ${key}`.pipe(
+        Effect.flatMap(decodeAnchors),
+        Effect.mapError(storageFailure),
+        Effect.map(rows => Option.map(Option.fromIterable(rows), row => ({ changeId: row.change_id, commitId: row.commit_id }))),
+      ),
 
     remove: (thread: string) =>
       sql

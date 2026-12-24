@@ -1188,7 +1188,7 @@ describe('a file an answer links to', () => {
         input: { thread: '{threadId}', path: '{path}', line: '{line}', revision: '{revision}' },
       })
       yield* Effect.addFinalizer(() => Effect.sync(dispose))
-      const anchored: Item = { ...prose, key: 'm8:0', messageId: 'm8', text: 'See `src/add.ts:4`.', anchor: { changeId: 'kxqpmzvw', commitId: 'c0ffee12' } }
+      const anchored: Item = { ...prose, key: 'm8:0', messageId: 'm8', text: 'See `src/add.ts:4`.', anchor: { key: 'k9' } }
       const s = yield* opened('t-path-retry', { items: [anchored] })
       const failed = (failures: number) => TimelineMessage.ReadAnchors({ reads: { m8: { commitId: null, present: [], failures } } })
       s.subscription('anchored-paths::m8', failed(1))

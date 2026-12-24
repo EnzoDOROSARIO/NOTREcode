@@ -193,6 +193,7 @@ export const workspacePlugin = (options: WorkspaceOptions = {}) =>
         timeoutMs: options.git?.timeoutMs ?? options.timeoutMs ?? 60_000,
       })
       const store = makeStore(sql)
+      const messageAnchors = yield* messageAnchorContributions({ store })
       // The jj config files that tag a commit made in an agent's own shell: one directory per generation, removed with it,
       // and never inside a workspace, where a commit would snapshot it. A machine that cannot make one keeps every other
       // workspace operation: only the trailer is off.
@@ -296,7 +297,7 @@ export const workspacePlugin = (options: WorkspaceOptions = {}) =>
         // An agent's cleanup once took `~/.notrecode/artifacts` for a cache: removing a live store is refused.
         ...(options.liveStores === undefined ? [] : liveStoreGuardContributions(options.liveStores)),
         // An agent's message carries the revision it was written against, so a file it names opens as it read then.
-        ...messageAnchorContributions.map(whenLoaded),
+        ...messageAnchors.map(whenLoaded),
         // Its leftover kinds: contributed only when the leftovers plugin is in the generation too.
         ...jjWorkspaceLeftovers({ jj, fs, path }),
         ...gitLockLeftovers({ jj, fs, path, spawner }),
