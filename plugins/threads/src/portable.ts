@@ -387,8 +387,15 @@ export const ForkIdentity = Context.Reference<ForkIdentityShape | undefined>('no
 /** The change feeds on the event bus: every process sharing the bus backend sees them. */
 const threadsTopic = EventTopic.make({
   name: 'threads.threads',
-  /** `messageBy`: who wrote the message, when a new message is all that changed. */
-  schema: Schema.Struct({ thread: Thread, messageBy: Schema.optionalKey(Schema.String) }),
+  /**
+   * `left`: what the change took the thread out of, which its new row alone does not say. `messageBy`: who wrote the
+   * message, when a new message is all that changed.
+   */
+  schema: Schema.Struct({
+    thread: Thread,
+    left: Schema.optionalKey(Schema.Literals(['no-folder', 'store'])),
+    messageBy: Schema.optionalKey(Schema.String),
+  }),
 })
 const messagesTopic = EventTopic.make({ name: 'threads.messages', schema: Message })
 /** The participant whose marks or places moved: only their own counts change. */
@@ -542,9 +549,7 @@ export const makePortableThreadsPlugin = (
       // Revisions follow the bus, so a change another process on the same database made gets one too. A dropped
       // delivery is a hole in the history: every cursor handed out before it answers `Gone`.
       const followed = yield* live.bus.subscribe(threadsTopic)
-      yield* Effect.forkScoped(
-        followed.pipe(Stream.runForEach(delivery => (delivery._tag === 'Lagged' ? changes.reset : changes.record(delivery.value.thread)))),
-      )
+      yield* Effect.forkScoped(followed.pipe(Stream.runForEach(delivery => (delivery._tag === 'Lagged' ? changes.reset : changes.record(delivery.value)))))
       const publishThread = (thread: Thread) => Effect.as(live.bus.publish(threadsTopic, { thread }), thread)
       /** The kinds of link whose threads a list leaves out. */
       const unlistedKinds = Effect.gen(function* () {
@@ -1216,10 +1221,13 @@ export const makePortableThreadsPlugin = (
           run: ({ since, ...input }) =>
             Stream.unwrap(
               Effect.gen(function* () {
-                const watched = (thread: Thread) => input.project === undefined || thread.project === input.project
-                const eventOf = (change: ThreadChange): ThreadsEvent => {
+                // `''` is the threads without a folder, as `threads.list` reads it.
+                const watched = (thread: Thread) => input.project === undefined || (thread.project ?? '') === input.project
+                const eventOf = (change: ThreadChange): ThreadsEvent | undefined => {
                   const cursor = changes.cursorOf(change.revision)
-                  return change.thread.archivedAt !== null && input.includeArchived !== true
+                  if (!watched(change.thread))
+                    return input.project === '' && change.left === 'no-folder' ? { _tag: 'Removed', thread: change.thread.id, cursor } : undefined
+                  return change.left === 'store' || (change.thread.archivedAt !== null && input.includeArchived !== true)
                     ? { _tag: 'Removed', thread: change.thread.id, cursor }
                     : { _tag: 'Upserted', thread: change.thread, cursor }
                 }
@@ -1246,8 +1254,9 @@ export const makePortableThreadsPlugin = (
                   })
                   for (const change of kept) {
                     delivered = change.revision
-                    if (!watched(change.thread) || unlisted.has(change.thread.id)) continue
-                    events.push(eventOf(change))
+                    const event = unlisted.has(change.thread.id) ? undefined : eventOf(change)
+                    if (event === undefined) continue
+                    events.push(event)
                     told = change.revision
                   }
                   // Changes elsewhere moved the history on: a bookmark keeps this watcher's cursor inside what is kept.
@@ -1532,7 +1541,11 @@ export const makePortableThreadsPlugin = (
               const project = options.checkProject === undefined ? input.project : yield* options.checkProject(input.project)
               const folder = project ?? input.project
               yield* checkRemoteProject(projects, folder)
-              return yield* changeThread(at => store.setProject({ thread: input.thread, project: folder, at }))
+              return yield* Clock.currentTimeMillis.pipe(
+                Effect.flatMap(at => store.setProject({ thread: input.thread, project: folder, at })),
+                Effect.tap(thread => live.bus.publish(threadsTopic, { thread, left: 'no-folder' })),
+                Semaphore.withPermit(live.writes),
+              )
             }),
         }),
         contribute(threadsArchive).impl({
@@ -1574,7 +1587,13 @@ export const makePortableThreadsPlugin = (
           // `confirm: true` in the input is the explicit opt-in: nothing is deleted without it.
           run: input =>
             (input.confirm === true
-              ? Purge.run({ store, threads: input.threads, forks: input.forks ?? [], inOrder: Semaphore.withPermit(live.writes) })
+              ? Purge.run({
+                  store,
+                  threads: input.threads,
+                  forks: input.forks ?? [],
+                  inOrder: Semaphore.withPermit(live.writes),
+                  gone: thread => live.bus.publish(threadsTopic, { thread, left: 'store' }),
+                })
               : Purge.preview({ store, threads: input.threads })
             ).pipe(
               Effect.tap(({ purged, skipped }) => Effect.annotateCurrentSpan({ purged: purged.length, skipped: skipped.length })),

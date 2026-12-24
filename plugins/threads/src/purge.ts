@@ -137,12 +137,16 @@ const run = Effect.fn('threads purge.run')(function* (input: {
   readonly threads: ReadonlyArray<string>
   readonly forks: ReadonlyArray<string>
   readonly inOrder: InOrder
+  /** Told of each thread that went, with its last row: a watch that lists archived threads takes it away by it. */
+  readonly gone: (thread: Thread) => Effect.Effect<unknown>
 }) {
   const kernel = yield* Kernel
   const purge = (thread: string) =>
     Effect.gen(function* () {
+      const last = yield* input.store.getThread(thread).pipe(Effect.catchTag('ThreadNotFound', () => Effect.succeed(undefined)))
       const kept = (yield* input.inOrder(input.store.beginPurge(thread))) ? yield* keepForForks({ store: input.store, thread }) : true
       const result = yield* input.store.purge(thread, yield* Clock.currentTimeMillis, input.inOrder)
+      if (result.purged && last !== undefined) yield* input.gone(last)
 
       return result.purged
         ? { purged: [thread], skipped: [], ...(kept ? {} : { warning: notCopied }) }
