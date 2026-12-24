@@ -44,7 +44,7 @@ import {
 } from './contracts.ts'
 import { applyEdits, editHint } from './edits.ts'
 import { Fuzzy } from './fuzzy.ts'
-import { type GrepChild } from './grep-child.ts'
+import type { GrepChild } from './grep-child.ts'
 import { GrepSearch } from './grep-search.ts'
 import { isBinary, splitLines, type ToolLimits } from './limits.ts'
 import { applyChunks, parsePatch } from './patch.ts'

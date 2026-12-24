@@ -83,6 +83,8 @@ describe('toolsCoreFsPlugin', () => {
           './context-env': './src/context-env.ts',
           './contracts': './src/contracts.ts',
           './fs': './src/fs-plugin.ts',
+          // The hidden child `fs.grep` runs a repeating pattern in: the CLI's generated entry table imports it.
+          './grep-main': './src/grep-main.ts',
           './notification': './src/notification.ts',
           './ui/approval-mode': './src/ui/approval-mode.ts',
           './ui/files': './src/ui/files.ts',
