@@ -12,7 +12,13 @@ const Selected = Schema.TaggedStruct('Selected', {
   added: Schema.optionalKey(Schema.Array(Schema.String)),
   fallbacks: Schema.optionalKey(Schema.Array(Schema.String)),
   deferred: Schema.optionalKey(
-    Schema.Struct({ files: Schema.Array(Schema.String), seconds: Schema.Number, slow: Schema.Array(Schema.String), budgetSeconds: Schema.Number }),
+    Schema.Struct({
+      files: Schema.Array(Schema.String),
+      seconds: Schema.Number,
+      slow: Schema.Array(Schema.String),
+      budgetSeconds: Schema.Number,
+      refill: Schema.optionalKey(Schema.Array(Schema.String)),
+    }),
   ),
   unrelated: Schema.optionalKey(Schema.Struct({ files: Schema.Array(Schema.String), seconds: Schema.Number })),
   bounded: Schema.optionalKey(Schema.Struct({ reason: Schema.String, paths: Schema.Array(Schema.String) })),
@@ -53,7 +59,13 @@ export const LanderSelection = {
     readonly added?: ReadonlyArray<string> | undefined
     readonly bounded?: { readonly reason: string; readonly paths: ReadonlyArray<string> } | undefined
     readonly deferred?:
-      | { readonly files: ReadonlyArray<string>; readonly seconds: number; readonly slow: ReadonlyArray<string>; readonly budgetSeconds: number }
+      | {
+          readonly files: ReadonlyArray<string>
+          readonly seconds: number
+          readonly slow: ReadonlyArray<string>
+          readonly budgetSeconds: number
+          readonly refill?: ReadonlyArray<string> | undefined
+        }
       | undefined
     readonly unrelated?: { readonly files: ReadonlyArray<string>; readonly seconds: number } | undefined
     readonly fallbacks?: ReadonlyArray<string> | undefined
@@ -62,8 +74,9 @@ export const LanderSelection = {
       [...(input.bounded ? [`bounded ${input.bounded.reason} ${input.bounded.paths.slice(0, 2).join(',')}`] : []), ...(input.added ?? [])].join('+') || 'record'
     const slow =
       input.deferred && input.deferred.slow.length > 0 ? `; slow over ${input.fileMax}s, main-check only: ${input.deferred.slow.slice(0, 3).join(',')}` : ''
+    const refill = input.deferred?.refill === undefined ? '' : `, ${input.deferred.refill.length} of them left out with room to spare (test_refill)`
     const deferred = input.deferred
-      ? `; deferred ${input.deferred.files.length} (${input.deferred.seconds}s recorded) to main-check over the ${input.deferred.budgetSeconds}s budget${slow}`
+      ? `; deferred ${input.deferred.files.length} (${input.deferred.seconds}s recorded) to main-check over the ${input.deferred.budgetSeconds}s budget${refill}${slow}`
       : ''
     const unrelated = input.unrelated
       ? `; not related ${input.unrelated.files.length} (${input.unrelated.seconds}s recorded): they read nothing that moved`

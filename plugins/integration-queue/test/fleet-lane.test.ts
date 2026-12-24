@@ -207,6 +207,8 @@ describe.concurrent('fleet lane', () => {
     assert.isTrue(command.startsWith('LANDQ_TOKEN=t1 LANDER_CONFIG=/c LAND_PUSH_WAIT=30 LAND_SHARD_ABOVE=0 $(command -v systemd-inhibit'))
     assert.isTrue(command.includes('--why=landq-gate:l-a,l-b --mode=block)'))
     assert.isTrue(command.endsWith(' bash /b/land-git.sh l-a l-b '))
+    assert.isFalse(command.includes('LAND_REFILL'))
+    assert.isTrue(LaneGate.command({ token: 't1', host, mode: 'selected', branches: ['l-a'], refill: true }).includes(' LAND_REFILL=on '))
     const stamped = LaneGate.command({
       token: 't1',
       host,

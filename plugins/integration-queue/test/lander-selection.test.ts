@@ -44,6 +44,17 @@ describe('LanderSelection', () => {
     assert.deepStrictEqual(LanderSelection.files({ files: ['a.test.ts'], added: ['tree-guards'], treeGuards: ['g.test.ts'], regate: [] }), ['a.test.ts'])
   })
 
+  it('notes how many deferred files the budget had room for', () => {
+    assert.strictEqual(
+      LanderSelection.note({
+        count: 4,
+        fileMax: '90',
+        deferred: { files: ['c.test.ts', 'd.test.ts'], seconds: 12, slow: [], budgetSeconds: 900, refill: ['c.test.ts'] },
+      }),
+      'selected 4 (record); deferred 2 (12s recorded) to main-check over the 900s budget, 1 of them left out with room to spare (test_refill)',
+    )
+  })
+
   it('notes what ran and why, what was deferred and the fallbacks', () => {
     assert.strictEqual(
       LanderSelection.note({

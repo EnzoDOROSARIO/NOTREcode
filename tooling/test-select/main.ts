@@ -17,7 +17,7 @@ import { recordOf, type Selection, select, TestSelectCore, TestSelectFailed, tra
  */
 
 const usage = [
-  'node tooling/test-select/main.ts [--base <rev>] [--json] [--why] [--run] [--budget <seconds>] [--wall <seconds> --hosts <shard-hosts.tsv>] [--max-file <seconds>] [--file-overhead <seconds>] [--related] [--red-before <file>] [--durations <results.json>]',
+  'node tooling/test-select/main.ts [--base <rev>] [--json] [--why] [--run] [--budget <seconds>] [--wall <seconds> --hosts <shard-hosts.tsv>] [--max-file <seconds>] [--file-overhead <seconds>] [--related] [--red-before <file>] [--no-refill] [--durations <results.json>]',
   'node tooling/test-select/main.ts --advise [--json] [--durations <results.json>]',
   '',
   "`node --run test:select`: the unit test files this checkout's change has to run, from the record of what every test",
@@ -43,6 +43,8 @@ const usage = [
   '--file-overhead <s>  what each file costs the budget beyond its recorded time: import, transform, setup (default 0)',
   '--red-before  a file naming one test file a line, the ones earlier gates refused a line for: `--budget` runs them',
   '              right after the tree guards; a missing file changes nothing',
+  '--no-refill   leave out the files nothing connects to the change closer than its boot, however much of `--budget` is left;',
+  '              `deferred.refill` names those that would have fitted. A change the record cannot carry still fills it',
   '--related     leave out the files that load a changed module and read nothing that moved in it, by name through the',
   '              imports; they are listed as `unrelated`, apart from `deferred`, and their time is not refilled',
   '--durations <results.json>  the recorded times (Vitest results.json of a full run); a file it lacks counts 3 s',
@@ -81,11 +83,12 @@ interface Options {
   advise: boolean
   related: boolean
   redBefore?: string | undefined
+  refill: boolean
 }
 
 /** `--base <rev>`, `--base=<rev>`, `--json`, `--run`, `--help`; anything else is a usage error, never a silent default. */
 const options = Effect.fn('test-select options')(function* (args: ReadonlyArray<string>) {
-  const parsed: Options = { json: false, why: false, run: false, help: false, maxFile: 90, fileOverhead: 0, advise: false, related: false }
+  const parsed: Options = { json: false, why: false, run: false, help: false, maxFile: 90, fileOverhead: 0, advise: false, related: false, refill: true }
   const seconds = (flag: string, value: string | undefined) => {
     const number = Number(value)
     return value === undefined || !Number.isFinite(number) || number < 0 ? Effect.fail(unknown(`${flag} needs a number of seconds`)) : Effect.succeed(number)
@@ -125,6 +128,7 @@ const options = Effect.fn('test-select options')(function* (args: ReadonlyArray<
     else if (arg === '--run') parsed.run = true
     else if (arg === '--advise') parsed.advise = true
     else if (arg === '--related') parsed.related = true
+    else if (arg === '--no-refill') parsed.refill = false
     else if (arg === '--help') parsed.help = true
     else return yield* unknown(arg)
   }
@@ -135,7 +139,7 @@ const options = Effect.fn('test-select options')(function* (args: ReadonlyArray<
 const unknown = (arg: string) =>
   new UsageError({
     message: `test-select: unknown argument \`${arg}\``,
-    hint: 'Run `node --run test:select --help` for its flags: --base, --json, --why, --run, --budget, --wall, --hosts, --max-file, --file-overhead, --related, --red-before and --durations.',
+    hint: 'Run `node --run test:select --help` for its flags: --base, --json, --why, --run, --budget, --wall, --hosts, --max-file, --file-overhead, --related, --red-before, --no-refill and --durations.',
   })
 /**
  * What the answer adds beyond the record, in the words the `Selection` uses: a change that touches a contributed command
@@ -343,6 +347,8 @@ const budget = Effect.fn('test-select budget')(function* (input: { readonly answ
     wall: Array.isReadonlyArrayEmpty(hosts) ? undefined : { seconds: input.flags.wall ?? 600, hosts },
     maxFileSeconds: input.flags.maxFile,
     fileOverheadSeconds: input.flags.fileOverhead,
+    // Without a record that carries the change, nobody knows what connects to it: the budget is filled as before.
+    deferOthers: !input.flags.refill && selection.bounded === undefined,
     text: file => fs.readFileString(path.join(input.answer.root, file)).pipe(Effect.orElseSucceed(() => '')),
   })
 })

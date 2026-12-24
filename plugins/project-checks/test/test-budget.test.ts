@@ -322,6 +322,17 @@ describe('a budgeted landing run', () => {
         'plugins/a/test/b.test.ts',
       ])
       expect(answer.deferred?.files).toContain('apps/web/test/far.test.ts')
+      expect(answer.deferred?.refill).toEqual(['apps/web/test/far.test.ts'])
+    }),
+  )
+
+  it.effect('names as left out with room to spare exactly what the filled budget would have run on top', () =>
+    Effect.gen(function* () {
+      for (const budgetSeconds of [0, 5, 10, 20, 10_000]) {
+        const filled = yield* cut({ budgetSeconds })
+        const answer = yield* cut({ budgetSeconds, deferOthers: true })
+        expect([...answer.files, ...(answer.deferred?.refill ?? [])].sort()).toEqual(filled.files)
+      }
     }),
   )
 

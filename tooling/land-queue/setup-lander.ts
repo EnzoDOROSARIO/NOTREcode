@@ -140,6 +140,7 @@ const queueKeys: ReadonlyArray<KeyMap> = [
   { key: 'hold_on_red', flag: 'hold-on-red' },
   { key: 'post_merge', flag: 'post-merge' },
   { key: 'batch', flag: 'batch' },
+  { key: 'test_refill', flag: 'test-refill' },
   { key: 'queue', flag: 'queue-file' },
 ]
 

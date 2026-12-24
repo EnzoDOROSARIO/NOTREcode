@@ -797,6 +797,7 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
             graceSeconds: config.limits.grace,
             verdictSeconds: config.limits.verdictGrace,
           },
+          refill: config.testRefill,
           run: script => Effect.map(remote(lander, script), answer => answer.ok),
           read: script => Effect.map(remote(lander, `bash -c ${quoted(script)}`), answer => (answer.ok ? answer.output.trim() : '')),
           remote: clone => rpath(lander, clone),

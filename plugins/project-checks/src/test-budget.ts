@@ -60,8 +60,9 @@ interface BudgetInput {
   /** What one more file costs beyond its recorded time (import, transform, setup). */
   readonly fileOverheadSeconds: number
   /**
-   * Leaves tiers 7 and 8 out however much budget is left (default: it fills the budget). For a run an agent waits for: when the
-   * record cannot answer, that tier is the whole project, and nothing connects it to the change.
+   * Leaves tiers 7 and 8 out however much budget is left (default: it fills the budget), and names in `deferred.refill`
+   * the ones that would have fitted. For a run an agent waits for: when the record cannot answer, that tier is the whole
+   * project, and nothing connects it to the change.
    */
   readonly deferOthers?: boolean | undefined
   /** A test file's source, by path relative to the checkout (`''` when unreadable). */
@@ -248,15 +249,24 @@ export const budgeted = Effect.fn('test-select budget')(function* (input: Budget
   let spent = 0
   if (input.deferOthers === true) deferred.push(...last)
   const fill = [cutBefore, redBefore, narrow, near, wide, importers, packageImporters, ...(input.deferOthers === true ? [] : [others, far])]
+  const fits = (file: string) => spent + costOf(file) <= input.budgetSeconds && total + costOf(file) <= wallSeconds
   // In a bounded answer, a file the record connects to the change comes before one that is only part of the sample.
   const sampled = (file: string) =>
     !cutBefore.includes(file) && !redBefore.includes(file) && selection.why?.[file]?.every(reason => reason.startsWith(boundedReason)) === true
   for (const file of fill.flatMap(shortestFirst).sort((left, right) => Number(sampled(left)) - Number(sampled(right)))) {
-    if (spent + costOf(file) <= input.budgetSeconds && total + costOf(file) <= wallSeconds) {
+    if (fits(file)) {
       run.push(file)
       spent += costOf(file)
       total += costOf(file)
     } else deferred.push(file)
+  }
+  // What the budget still had room for, so a red main finds in one of these can be counted against leaving them out.
+  const refill: Array<string> = []
+  for (const file of input.deferOthers === true ? [others, far].flatMap(shortestFirst) : []) {
+    if (!fits(file)) continue
+    refill.push(file)
+    spent += costOf(file)
+    total += costOf(file)
   }
   const runUnrecorded = selection.unrecorded.filter(file => run.includes(file))
   const hosts = input.wall?.hosts ?? []
@@ -277,6 +287,7 @@ export const budgeted = Effect.fn('test-select budget')(function* (input: Budget
       seconds: Math.round(deferred.reduce((sum, file) => sum + secondsOf(file), 0)),
       slow: slow.sort(),
       budgetSeconds: Math.round(Math.min(input.budgetSeconds, wallSeconds)),
+      ...(refill.length === 0 ? {} : { refill: refill.sort() }),
     },
   }
 })

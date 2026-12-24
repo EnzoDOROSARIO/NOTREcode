@@ -339,6 +339,7 @@ export const Selection = Schema.Union([
         seconds: Schema.Number,
         slow: Schema.Array(Schema.String),
         budgetSeconds: Schema.Number,
+        refill: Schema.optionalKey(Schema.Array(Schema.String)),
       }),
     ),
     unrelated: Schema.optionalKey(Schema.Struct({ files: Schema.Array(Schema.String), seconds: Schema.Number })),

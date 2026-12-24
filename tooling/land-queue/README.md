@@ -729,8 +729,9 @@ the answer names it when it is not the base itself.
 
 The owner asked for a batch of four to land in 3–6 minutes, not 6–20. What closed the gap, by seconds saved per hour of
 work: the selector fills a recorded-seconds budget (`LAND_TEST_BUDGET`, default 900 s, about 75–130 s wall) in tier
-order — changed test files, tree guards, same-package tests, files whose source imports a changed module, the rest
-shortest first, then what only the boot of every plugin connects — and defers the rest to main-check, which names a
+order — changed test files, tree guards, same-package tests, files whose source imports a changed module; what nothing
+closer than a boot connects to the change stays out even with room to spare, unless `test_refill=on` in `landq.conf`
+(`--test-refill on`) — and defers the rest to main-check, which names a
 deferred red within about 15 minutes; a whole-project refusal spends the same budget; the gate leaves out what no moved
 name reaches ([`--related`](../test-select/README.md), `LAND_RELATED=off` runs it) and names it in its log, and spends
 the budget first on the files earlier gates refused a line for (`LAND_RED_BEFORE=off` keeps the usual order); long poles

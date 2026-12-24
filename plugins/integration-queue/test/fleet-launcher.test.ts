@@ -134,6 +134,12 @@ describe('fleet launcher config', () => {
     )
   })
 
+  it('fills a gate budget with tests nothing connects to the change only for test_refill=on', () => {
+    assert.isFalse(configOf(conf).testRefill)
+    assert.isTrue(configOf(`${conf}\ntest_refill=on`).testRefill)
+    assert.isFalse(configOf(`${conf}\ntest_refill=off`).testRefill)
+  })
+
   it('reads the post-merge backstop mode from post_merge, shadow by default, and its window and red-minute cap', () => {
     assert.deepStrictEqual(configOf(conf).postMerge, { mode: 'shadow', every: 300, maxRedMinutes: 30 })
     assert.deepStrictEqual(configOf(`${conf}\npost_merge=off`).postMerge.mode, 'off')

@@ -1772,7 +1772,7 @@ export const whyLines = (selection: Selection): ReadonlyArray<string> => {
     ...(selection.carried ?? []).map(file => `carried ${file}: its recorded run executed none of the code that moved`),
     ...(selection.deferred?.files ?? []).map(
       file =>
-        `deferred ${file}: ${selection.deferred?.slow.includes(file) ? 'over the per-file cap' : 'over the bound'} (selected by ${(why[file] ?? ['?']).join('; ')})`,
+        `deferred ${file}: ${selection.deferred?.slow.includes(file) ? 'over the per-file cap' : selection.deferred?.refill?.includes(file) ? 'nothing connects it to the change closer than its boot' : 'over the bound'} (selected by ${(why[file] ?? ['?']).join('; ')})`,
     ),
   ]
 }

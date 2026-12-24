@@ -220,6 +220,8 @@ export interface QueueConfig {
   readonly autoDeploy: boolean
   readonly requirePush: boolean
   readonly affinity: boolean
+  /** `test_refill=on`: a gate spends what is left of its test budget on files nothing connects to the change (off by default). */
+  readonly testRefill: boolean
   /**
    * The tree-health circuit breaker (`hold_on_red`: `on` holds, `shadow` only logs what it would hold, anything else
    * is off): hold lines while main is red on what they touch.
@@ -334,6 +336,7 @@ const confKeys = new Set([
   'main_system_workers',
   'post_merge',
   'batch',
+  'test_refill',
   'retake_main',
   'stats_cmd',
   'never',
@@ -624,6 +627,7 @@ export class QueueConfigRules {
       autoDeploy: on('LANDQ_AUTO_DEPLOY', true),
       requirePush: on('LANDQ_REQUIRE_PUSH', false),
       affinity: on('LANDQ_REGATE_AFFINITY', true),
+      testRefill: keys.get('test_refill') === 'on',
       hold: {
         mode: Option.match(
           Option.filter(Option.fromNullishOr(keys.get('hold_on_red')), found => found !== ''),

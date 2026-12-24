@@ -84,6 +84,12 @@ check "the selector gets the reds of the kept gates by default" 'echo "$SELECTAR
 printf "if (arg === '--budget') {}\n" >"$W/tooling/test-select/main.ts"
 run_gate
 check "a tree whose selector lacks --red-before gets the call without it" 'echo "$SELECTARGS" | grep -q -- --budget && ! echo "$SELECTARGS" | grep -q -- --red-before'
+check "a tree whose selector lacks --no-refill gets the call without it" '! echo "$SELECTARGS" | grep -q -- --no-refill'
+printf "if (arg === '--budget') {}\nif (arg === '--no-refill') {}\n" >"$W/tooling/test-select/main.ts"
+run_gate
+check "the budget is not filled with files nothing connects to the change" 'echo "$SELECTARGS" | grep -q -- --budget && echo "$SELECTARGS" | grep -q -- --no-refill'
+LAND_REFILL=on run_gate
+check "LAND_REFILL=on fills the budget again" 'echo "$SELECTARGS" | grep -q -- --budget && ! echo "$SELECTARGS" | grep -q -- --no-refill'
 LAND_TEST_BUDGET=off run_gate
 check "LAND_TEST_BUDGET=off asks for the whole selection" '[ -n "$SELECTARGS" ] && ! echo "$SELECTARGS" | grep -q -- --budget'
 printf 'no budget here\n' >"$W/tooling/test-select/main.ts"

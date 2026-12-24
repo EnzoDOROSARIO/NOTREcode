@@ -285,6 +285,10 @@ RELATED=${LAND_RELATED:-on}
 # The budget goes first to the files an earlier gate on this host refused a line for (`tests.new` under LANDER_GATE_LOGS),
 # then in the usual order (test-select --red-before). LAND_RED_BEFORE=off keeps the usual order alone.
 RED_BEFORE=${LAND_RED_BEFORE:-on}
+# What is left of the budget stays unspent instead of going to files nothing connects to the change (test-select
+# --no-refill); `deferred.refill` in select.json names those that would have fitted, and main-check runs them.
+# LAND_REFILL=on fills it again; the queue passes it for `test_refill=on` in landq.conf.
+REFILL=${LAND_REFILL:-off}
 MAPDIR=node_modules/.vitest/vitest/da39a3ee5e6b4b0d3255bfef95601890afd80709
 # Size budgets (2026-12-07): land-line sets them per line against main alone, so two stacked lines that both moved one
 # conflict here, or pass alone and overflow together. Such a batch takes the incoming side, then set-budgets.ts measures
@@ -679,6 +683,7 @@ unit_tests() { # → tests.log; SELECTNOTE says what ran and why
   if [ "$RED_BEFORE" = on ] && [ ${#budget[@]} -gt 0 ] && grep -q -- "'--red-before'" tooling/test-select/main.ts 2>/dev/null; then
     lander red-before "$LANDER_GATE_LOGS" >"$G/red-before.files" 2>"$G/red-before.err" && budget+=(--red-before "$G/red-before.files")
   fi
+  [ "$REFILL" != on ] && [ ${#budget[@]} -gt 0 ] && grep -q -- "'--no-refill'" tooling/test-select/main.ts 2>/dev/null && budget+=(--no-refill)
   # 2026-12-13 (owner: a gate takes 5-10 min; nothing ever selects the whole project): the whole run is bounded to
   # LAND_TEST_WALL seconds (600) over the shard hosts, split by recorded duration, and a change the record cannot carry
   # answers a bounded selection (touched files and tree guards first) instead of `Full`; the rest is deferred, named.

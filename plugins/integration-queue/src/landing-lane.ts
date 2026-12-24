@@ -98,6 +98,8 @@ interface LaneInput {
   readonly lane: number
   readonly host: LaneHost
   readonly limits: LaneLimits
+  /** `test_refill=on` in landq.conf: every gate fills its test budget again. */
+  readonly refill?: boolean
   /** `rssh`: one short script on the lander; ok is its exit 0. */
   readonly run: (script: string) => Effect.Effect<boolean>
   /** One short script on the lander: its trimmed output, empty when it failed. */
@@ -388,6 +390,7 @@ export class LaneGate {
     readonly regateDrop?: ReadonlyArray<string>
     /** The other lane's staged commit this gate stands on instead of main. */
     readonly stackBase?: string | undefined
+    readonly refill?: boolean | undefined
   }) {
     const list = input.branches.map(branch => `${branch} `).join('')
     const why = `landq-gate:${input.branches.join(',')}`
@@ -395,12 +398,14 @@ export class LaneGate {
     const shard = input.mode === 'alone' ? 'LAND_SHARD_ABOVE=0 ' : ''
     const drop = input.regateDrop === undefined || input.regateDrop.length === 0 ? '' : `LAND_REGATE_DROP='${input.regateDrop.join(' ')}' `
 
+    const refill = input.refill === true ? 'LAND_REFILL=on ' : ''
+
     // Only a batch can split; a half waits this long for the one before it to reach main (`publishReady`).
     const wait = input.branches.length > 1 ? 'LAND_PUSH_WAIT=30 ' : ''
 
     const stack = input.stackBase === undefined ? '' : `LAND_STACK_BASE=${input.stackBase} `
 
-    return `${WorkStamp.env(input.workItems ?? [])}LANDQ_TOKEN=${input.token} LANDER_CONFIG=${input.host.config} ${wait}${shard}${drop}${stack}${awake} ${input.host.command} ${list}`
+    return `${WorkStamp.env(input.workItems ?? [])}LANDQ_TOKEN=${input.token} LANDER_CONFIG=${input.host.config} ${wait}${shard}${drop}${stack}${refill}${awake} ${input.host.command} ${list}`
   }
 
   /**
@@ -664,7 +669,7 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
       )
       const branches = lines.map(line => line.branch)
       const regateDrop = LaneGate.staleRefusals({ rows: yield* ledger.rows.pipe(Effect.orElseSucceed(() => [])), branches })
-      const command = LaneGate.command({ token, host, mode, branches, workItems, regateDrop, stackBase: Option.getOrUndefined(yield* Ref.get(on))?.sha })
+      const command = LaneGate.command({ token, host, mode, branches, workItems, regateDrop, refill: input.refill, stackBase: Option.getOrUndefined(yield* Ref.get(on))?.sha })
       yield* stopPending
       const launched = yield* detached.launch(base, command, out)
       if (launched !== 0) {

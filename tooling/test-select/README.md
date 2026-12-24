@@ -301,6 +301,12 @@ passes it unless `LAND_RED_BEFORE=off`, from the `tests.new` of the gate folders
 main's own reds and files that passed on a second try. The history is per host: a fresh host has none and uses
 the order without it until its first refusals.
 
+`--no-refill` leaves what is left of the budget unspent after the files that import a package the change touched: the rest
+and the far files reach the change only through a boot. `Selected.deferred.refill` names those the budget still had room for,
+so a red main-check finds in one of them can be counted. A change the record cannot carry (`Selected.bounded`) fills the
+budget as before: there, nobody knows what is connected. The lander passes it unless `test_refill=on` in `landq.conf`
+(`LAND_REFILL=on` for one gate). main-check's first round never does.
+
 `--related` takes out the files no name of the change reaches (`plugins/project-checks/src/related.ts`). Most of a
 landing's files loaded the changed module only because they boot the runtime: this follows the statements that moved
 through the statements, imports and re-exports that read them. It judges only a file whose every reason is `imports …`,
