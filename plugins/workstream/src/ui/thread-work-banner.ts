@@ -18,7 +18,7 @@ import { type BoardRow, workstreamAsksClose, workstreamBoard } from '../contract
  * Workstreams panel on it. An ask still open beside it carries a Decline: the relay captures each bullet of an owner
  * message, and the owner turns down a wrong capture in one press. A thread with no linked work draws nothing.
  *
- * It reads again after each tool call and turn of the thread, as the context column does, and every 30 s while a row is
+ * It reads again within 5 s of a tool call or the end of a turn of the thread, and every 30 s while a row is
  * still open: a landing happens outside the thread and announces nothing here.
  */
 
@@ -69,8 +69,9 @@ const rowOf = (row: BoardRow): typeof Row.Type => ({
   proposed: row.kind === 'ask' && row.state === 'open',
 })
 
-const load = (client: KernelClient['Service'], threadId: string) =>
-  client.invoke(workstreamBoard, { threadId }).pipe(
+/** The thread's rows, without the changelog: it is most of the board's answer and the banner draws none of it. */
+export const loadThreadWork = (client: KernelClient['Service'], threadId: string) =>
+  client.invoke(workstreamBoard, { threadId, changelog: false }).pipe(
     Effect.map(board => ThreadWorkBannerMessage.Loaded({ rows: board.rows.map(rowOf) })),
     Effect.catch(error =>
       Effect.succeed(
@@ -90,16 +91,20 @@ export class LoadThreadWork extends Command.Service<LoadThreadWork>()('thread-wo
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      return ({ threadId }) => load(client, threadId)
+      return ({ threadId }) => loadThreadWork(client, threadId)
     }),
   )
 }
 
-/** A tool call that ended (a link, a capture, a commit) or a turn that finished: read again, at most every half second. */
+/**
+ * A tool call that ended (a link, a capture, a commit) or a turn that finished: one read for every five seconds of them.
+ * A read runs jj on the server, so a busy thread must not ask for one per call; the first event of a group starts its
+ * five seconds, so a thread that never pauses is still read.
+ */
 export const threadWorkChanges = (threadId: string) =>
   Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(agentEvents, { threadId })))).pipe(
     Stream.filter(delivery => isAgentProgress(delivery) && (delivery.event._tag === 'ToolFinished' || delivery.event._tag === 'TurnFinished')),
-    Stream.debounce('500 millis'),
+    Stream.groupedWithin(Number.MAX_SAFE_INTEGER, '5 seconds'),
     Stream.map(() => ThreadWorkBannerMessage.Refresh()),
     Stream.catch(() => Stream.empty),
   )
@@ -121,7 +126,7 @@ export class DeclineAsk extends Command.Service<DeclineAsk>()('thread-work-banne
 
       return ({ threadId, project, id }) =>
         client.invoke(workstreamAsksClose, { root: project, id, state: 'declined', words: 'Not an ask', by: 'owner', apply: true }).pipe(
-          Effect.andThen(load(client, threadId)),
+          Effect.andThen(loadThreadWork(client, threadId)),
           Effect.catch(error => Effect.succeed(ThreadWorkBannerMessage.Failed({ message: `The ask was not declined: ${describeError(error)}` }))),
         )
     }),

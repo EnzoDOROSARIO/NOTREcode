@@ -7,16 +7,20 @@ import { type AgentEvent, agentEvents } from '@notrecode/agent-loop/contracts'
 import { contribute } from '@notrecode/kernel/contribution'
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { makeKernel } from '@notrecode/kernel/kernel'
+import type { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { human } from '@notrecode/kernel-test/invocation'
 import { IslandEvents } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
-import { Deferred, Effect, Ref, Stream } from 'effect'
+import { Deferred, Effect, Ref, Schedule, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
+import { WorkstreamBoard } from '../src/board.ts'
+import { workstreamBoard } from '../src/contracts.ts'
 import { threadWorkBanner, threadWorkEntries, workCard } from '../src/ui-metadata.ts'
 import threadWorkBannerIsland, {
   DeclineAsk,
   LoadThreadWork,
+  loadThreadWork,
   StartThreadWork,
   ThreadWorkBanner,
   ThreadWorkBannerMessage,
@@ -36,10 +40,26 @@ const started = (threadId: string) =>
     return s
   })
 
+/** The page's client over a kernel in this process, as Alice. */
+const clientOf = (kernel: Kernel['Service']) => {
+  const alice = human('alice')
+  return KernelClient.of({
+    participant: alice.participant,
+    invoke: (operation, input) => kernel.invoke(operation, input).pipe(Effect.provideService(CurrentInvocation, alice)),
+    invokeById: (operation, input) => kernel.invokeEncoded(operation, input).pipe(Effect.provideService(CurrentInvocation, alice)),
+    stream: (operation, input) => kernel.stream(operation, input).pipe(Stream.provideService(CurrentInvocation, alice)),
+    generations: Stream.empty,
+    status: Stream.empty,
+    nextAttempt: Stream.empty,
+    retryNow: Effect.void,
+    protocol: Effect.succeed(2),
+    backlog: Effect.succeed({ streams: 0, queued: 0 }),
+  })
+}
+
 /** How many times the banner is told to read again once `agent.events` delivered `events` and stayed open. */
-const refreshesAfter = (events: ReadonlyArray<AgentEvent>) =>
+const refreshesAfter = (events: ReadonlyArray<AgentEvent>, every: '0 seconds' | '1 second' = '0 seconds') =>
   Effect.gen(function* () {
-    const alice = human('alice')
     const sent = yield* Deferred.make<void>()
     const kernel = yield* makeKernel([
       definePlugin({
@@ -51,6 +71,7 @@ const refreshesAfter = (events: ReadonlyArray<AgentEvent>) =>
             name: 'impl',
             run: () =>
               Stream.fromIterable(events.map((event, cursor) => ({ _tag: 'Delivery' as const, cursor, event }))).pipe(
+                deliveries => (every === '0 seconds' ? deliveries : Stream.schedule(deliveries, Schedule.spaced(every))),
                 Stream.concat(Stream.fromEffect(Deferred.succeed(sent, undefined)).pipe(Stream.drain)),
                 Stream.concat(Stream.never),
               ),
@@ -58,28 +79,19 @@ const refreshesAfter = (events: ReadonlyArray<AgentEvent>) =>
         ]),
       }),
     ])
-    const client = KernelClient.of({
-      participant: alice.participant,
-      invoke: (operation, input) => kernel.invoke(operation, input).pipe(Effect.provideService(CurrentInvocation, alice)),
-      invokeById: (operation, input) => kernel.invokeEncoded(operation, input).pipe(Effect.provideService(CurrentInvocation, alice)),
-      stream: (operation, input) => kernel.stream(operation, input).pipe(Stream.provideService(CurrentInvocation, alice)),
-      generations: Stream.empty,
-      status: Stream.empty,
-      nextAttempt: Stream.empty,
-      retryNow: Effect.void,
-      protocol: Effect.succeed(2),
-      backlog: Effect.succeed({ streams: 0, queued: 0 }),
-    })
+    const client = clientOf(kernel)
     const refreshes = yield* Ref.make(0)
     yield* threadWorkChanges('t1').pipe(
       Stream.runForEach(() => Ref.update(refreshes, count => count + 1)),
       Effect.provideService(KernelClient, client),
       Effect.forkChild,
     )
+    // The deliveries cross several fibers before they are grouped: let them arrive, then move time a second at a step.
+    const settle = Effect.forEach(Array.from({ length: 50 }), () => Effect.yieldNow, { discard: true })
+    const seconds = every === '0 seconds' ? 5 : events.length + 5
+    yield* settle
+    yield* Effect.forEach(Array.from({ length: seconds }), () => Effect.andThen(TestClock.adjust('1 second'), settle), { discard: true })
     yield* Deferred.await(sent)
-    // The deliveries cross several fibers before they reach the debounce: let them arrive, then move time.
-    yield* Effect.forEach(Array.from({ length: 50 }), () => Effect.yieldNow, { discard: true })
-    yield* TestClock.adjust('1 second')
     return yield* Ref.get(refreshes)
   }).pipe(Effect.scoped)
 
@@ -191,6 +203,46 @@ describe('the thread work dock item', () => {
         1,
       )
       assert.strictEqual(yield* refreshesAfter([{ _tag: 'TextDelta', ...base, delta: 'Done' }]), 0)
+    }),
+  )
+
+  it.effect('a busy thread that never pauses is read once in five seconds, not once per tool call', () =>
+    Effect.gen(function* () {
+      const calls = Array.from({ length: 20 }, (_, index): AgentEvent => ({
+        _tag: 'ToolFinished',
+        runId: 'r1',
+        threadId: 't1',
+        step: index,
+        callId: `c${String(index)}`,
+        isError: false,
+      }))
+      const reads = yield* refreshesAfter(calls, '1 second')
+      assert.isAtLeast(reads, 3, 'the reads do not wait for the thread to pause')
+      assert.isAtMost(reads, 5)
+    }),
+  )
+
+  it.effect('asks for the rows of its thread without the changelog, which it never draws', () =>
+    Effect.gen(function* () {
+      const asked = yield* Ref.make<ReadonlyArray<unknown>>([])
+      const kernel = yield* makeKernel([
+        definePlugin({
+          id: 'board-fixture',
+          version: '1.0.0',
+          operations: [workstreamBoard],
+          setup: Effect.succeed([
+            contribute(workstreamBoard).impl({
+              name: 'impl',
+              run: input =>
+                Ref.update(asked, all => [...all, input]).pipe(
+                  Effect.as({ projects: [], rows: [], groups: [], changelog: [], counts: WorkstreamBoard.counts([]), since: 0 }),
+                ),
+            }),
+          ]),
+        }),
+      ])
+      yield* loadThreadWork(clientOf(kernel), 't1')
+      assert.deepStrictEqual(yield* Ref.get(asked), [{ threadId: 't1', changelog: false }])
     }),
   )
 

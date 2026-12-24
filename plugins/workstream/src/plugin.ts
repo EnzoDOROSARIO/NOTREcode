@@ -113,6 +113,7 @@ type BoardInput = {
   readonly roots?: ReadonlyArray<string> | undefined
   readonly threadId?: string | undefined
   readonly since?: number | undefined
+  readonly changelog?: boolean | undefined
   readonly now?: number | undefined
 } & BoardFilter
 
@@ -1062,6 +1063,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
         readonly queue: ReadonlyMap<string, { readonly position: number; readonly status: string }>
         readonly now: number
         readonly since: number
+        readonly changelog: boolean
       }) =>
         Effect.gen(function* () {
           const sources = yield* askSources(input.root)
@@ -1072,7 +1074,9 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
           const revs = files.flatMap(file => file.asks.flatMap(ask => ask.revs))
           // The cached read answers the same rows with a walk bounded by whether trunk moved; a cache that fails falls back
           // to the full read inside it, so the board never reads less than it did.
-          const revisions = input.jj ? yield* readCachedBoardRevisions({ store: boardCache, root: input.root, roots, revs, since: input.since }) : []
+          const revisions = input.jj
+            ? yield* readCachedBoardRevisions({ store: boardCache, root: input.root, roots, revs, since: input.changelog ? input.since : null })
+            : []
           const written = input.jj ? yield* writtenTimes({ root: input.root, sources, files, captured: { path: captured, at: capturedAt } }) : undefined
 
           return {
@@ -1098,6 +1102,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
         Effect.gen(function* () {
           const now = input.now ?? (yield* Clock.currentTimeMillis)
           const since = input.since ?? now - 7 * day
+          const changelog = input.changelog !== false
           const page = Option.flatMap(yield* readOptional('threads.list', { includeArchived: true, limit: 200 }), decodeThreadPage)
           const known = new Map(Option.match(page, { onNone: () => [], onSome: value => value.threads.map(thread => [thread.id, thread] as const) }))
           const links = yield* store.all()
@@ -1150,9 +1155,13 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
             if (!queue.has(entry.thread)) queue.set(entry.thread, { position, status: entry.status })
           }
           const path = yield* Path.Path
-          let boards = yield* Effect.forEach(unique, each => boardOf({ root: each.root, jj: each.jj, threads: threadsIn(each.root), queue, now, since }), {
-            concurrency: 4,
-          })
+          let boards = yield* Effect.forEach(
+            unique,
+            each => boardOf({ root: each.root, jj: each.jj, threads: threadsIn(each.root), queue, now, since, changelog }),
+            {
+              concurrency: 4,
+            },
+          )
           // The fleet's landing queue fills the same field when it is visible: a built row whose thread workspace carries
           // the queued bookmark gets that line's place. It reads only the rows already built, so a project with none
           // costs one encode and no jj call; `integrations.list` wins when both name a thread, since that queue lands it.
@@ -1181,9 +1190,13 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
             }
             // Rewritten only when a row gained a place: the projection is pure, so this is the same board plus the queue.
             if (added)
-              boards = yield* Effect.forEach(unique, each => boardOf({ root: each.root, jj: each.jj, threads: threadsIn(each.root), queue, now, since }), {
-                concurrency: 4,
-              })
+              boards = yield* Effect.forEach(
+                unique,
+                each => boardOf({ root: each.root, jj: each.jj, threads: threadsIn(each.root), queue, now, since, changelog }),
+                {
+                  concurrency: 4,
+                },
+              )
           }
           const rows = boards
             .flatMap(board => board.rows)
@@ -1212,7 +1225,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
             projects: unique.map((each, index) => ({ root: each.root, name: path.basename(each.root), error: boards[index]?.error ?? null })),
             rows: waiting,
             groups: WorkstreamBoard.groups(waiting),
-            changelog: boards.flatMap(board => board.changelog).toSorted((left, right) => right.at - left.at),
+            changelog: !changelog ? [] : boards.flatMap(board => board.changelog).toSorted((left, right) => right.at - left.at),
             counts: WorkstreamBoard.counts(waiting),
             since,
           }

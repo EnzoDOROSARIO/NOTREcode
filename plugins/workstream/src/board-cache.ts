@@ -120,7 +120,7 @@ export const readCachedBoardRevisions = Effect.fn('workstream board revisions re
   readonly root: string
   readonly roots: ReadonlyArray<string>
   readonly revs: ReadonlyArray<string>
-  readonly since: number
+  readonly since: number | null
 }) {
   // The board reads every project, and most keep their plans in the same folder: without the repository in the key each
   // project emptied the other's rows, so no read was ever answered from the cache and each one wrote it whole again.
@@ -148,7 +148,7 @@ const rememberFull = Effect.fn('workstream board cache fill')(function* (input: 
   readonly store: BoardCacheStore
   readonly root: string
   readonly revs: ReadonlyArray<string>
-  readonly since: number
+  readonly since: number | null
   readonly head: string
   readonly key: string
 }) {

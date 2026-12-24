@@ -4,7 +4,7 @@ import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Effect, Exit, FileSystem, Path } from 'effect'
-import { workstreamAsksBuilt, workstreamHistory, workstreamRestore } from '../src/contracts.ts'
+import { workstreamAsksBuilt, workstreamAsksClose, workstreamBoard, workstreamHistory, workstreamLink, workstreamRestore } from '../src/contracts.ts'
 import { workstreamPlugin } from '../src/plugin.ts'
 
 /**
@@ -26,6 +26,8 @@ const asks = [
   '  - option B: Cards',
   '- [ ] Same command again ^cccc0003 state:open dupe:aaaa0001',
   '- [ ] Never mind ^dddd0004 state:declined reason:"no"',
+  '- [x] Done and confirmed ^eeee0005 state:closed-by-owner reason:"works"',
+  '- [ ] On main already ^ffff0006 state:landed rev:0123456789ab',
 ].join('\n')
 
 const agent: Invocation = { participant: { id: 'agent:coder', kind: 'agent' }, scope: { thread: 't1' }, correlationId: 't1' }
@@ -70,7 +72,7 @@ describe('workstream.asks.built', () => {
     ),
   )
 
-  it.effect('refuses an undecided question, a duplicate and a declined ask, and changes no file', () =>
+  it.effect('refuses an undecided question, a duplicate and an ask that is declined, closed or landed, and changes no file', () =>
     withScratch(({ root, file }) =>
       Effect.gen(function* () {
         const kernel = yield* makeKernel([workstreamPlugin()])
@@ -81,8 +83,30 @@ describe('workstream.asks.built', () => {
         assert.match(yield* refusal('bbbb0002'), /has not decided/u)
         assert.match(yield* refusal('cccc0003'), /duplicate of \^aaaa0001/u)
         assert.match(yield* refusal('dddd0004'), /already declined/u)
+        assert.match(yield* refusal('eeee0005'), /already closed-by-owner/u)
+        assert.match(yield* refusal('ffff0006'), /already landed/u)
         const fs = yield* FileSystem.FileSystem
         assert.strictEqual(yield* fs.readFileString(file), asks)
+      }),
+    ),
+  )
+
+  it.effect('a built ask is neither landed nor closed: the board counts it built, and only the person closes it', () =>
+    withScratch(({ root, file }) =>
+      Effect.gen(function* () {
+        const kernel = yield* makeKernel([workstreamPlugin()])
+        const fs = yield* FileSystem.FileSystem
+        yield* kernel.invoke(workstreamLink, { threadId: 't1', nodes: ['aaaa0001'], root })
+        const read = kernel.invoke(workstreamBoard, { threadId: 't1' }).pipe(Effect.map(board => [board.rows.map(row => row.stage), board.counts]))
+        const none = { queued: 0, inProgress: 0, built: 0, landed: 0, closed: 0, needsYou: 0 }
+        assert.deepStrictEqual(yield* read, [['in-progress'], { ...none, inProgress: 1 }])
+        yield* kernel.invoke(workstreamAsksBuilt, { root, id: 'aaaa0001', apply: true }).pipe(withInvocation(agent))
+        assert.deepStrictEqual(yield* read, [['built'], { ...none, built: 1 }])
+
+        const close = { root, id: 'aaaa0001', state: 'closed-by-owner', words: 'done', by: 'owner', apply: true } as const
+        const refused = yield* Effect.exit(kernel.invoke(workstreamAsksClose, close).pipe(withInvocation(agent)))
+        assert.isTrue(Exit.isFailure(refused), 'an agent that marked an ask built still cannot close it')
+        assert.include(yield* fs.readFileString(file), '- [ ] Send the command to the open terminal ^aaaa0001 state:built')
       }),
     ),
   )

@@ -738,6 +738,11 @@ export const workstreamBoard = defineOperation({
       }),
     ),
     since: Schema.optionalKey(Schema.Int.annotate({ description: "The changelog window's start in ms; default 7 days ago." })),
+    changelog: Schema.optionalKey(
+      Schema.Boolean.annotate({
+        description: '`false` leaves out the landed `Changelog:` lines, by far the largest part of the answer, and the walk that finds them; default true.',
+      }),
+    ),
     now: Schema.optionalKey(Schema.Int.annotate({ description: 'The clock to read; default the current time.' })),
     ...FilterFields,
   }),

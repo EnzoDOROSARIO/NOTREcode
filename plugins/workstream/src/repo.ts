@@ -318,14 +318,20 @@ const boardRevisionRows = (output: string) =>
       return { change, commit, onTrunk: trunk === '1', at: Number(seconds) * 1000, description: description.join(fieldSeparator) }
     })
 
+/** The window's `Changelog:` commits, as one more part of a board revset; a read that wants no changelog walks none of them. */
+const changelogPart = (since: number | null) =>
+  since === null
+    ? ''
+    : ` | (::trunk() & committer_date(after:"${new Date(since).toISOString().replace(/\.\d{3}Z$/u, 'Z')}") & description(substring:"Changelog:"))`
+
 const boardRevisions = Effect.fn('workstream board revisions read')(function* (input: {
   readonly root: string
   readonly revs: ReadonlyArray<string>
-  readonly since: number
+  /** The changelog window's start; null reads no changelog. */
+  readonly since: number | null
 }) {
-  const after = new Date(input.since).toISOString().replace(/\.\d{3}Z$/u, 'Z')
   const revs = [...new Set(input.revs)].map(rev => ` | present(${rev})`).join('')
-  const revset = `(::trunk() & description(substring:"Work-")) | ((::visible_heads() ~ ::trunk()) & description(substring:"Work-")) | (::trunk() & committer_date(after:"${after}") & description(substring:"Changelog:"))${revs}`
+  const revset = `(::trunk() & description(substring:"Work-")) | ((::visible_heads() ~ ::trunk()) & description(substring:"Work-"))${changelogPart(input.since)}${revs}`
   const output = yield* jj({ root: input.root, args: ['log', '--no-graph', '-r', revset, '-T', boardRevisionTemplate] })
 
   return boardRevisionRows(output)
@@ -339,11 +345,11 @@ const boardRevisions = Effect.fn('workstream board revisions read')(function* (i
 const boardBounded = Effect.fn('workstream board bounded revisions read')(function* (input: {
   readonly root: string
   readonly revs: ReadonlyArray<string>
-  readonly since: number
+  /** The changelog window's start; null reads no changelog. */
+  readonly since: number | null
 }) {
-  const after = new Date(input.since).toISOString().replace(/\.\d{3}Z$/u, 'Z')
   const revs = [...new Set(input.revs)].map(rev => ` | present(${rev})`).join('')
-  const revset = `(::trunk() & committer_date(after:"${after}") & description(substring:"Changelog:")) | ((::visible_heads() ~ ::trunk()) & description(substring:"Work-"))${revs}`
+  const revset = `((::visible_heads() ~ ::trunk()) & description(substring:"Work-"))${changelogPart(input.since)}${revs}`
   const output = yield* jj({ root: input.root, args: ['log', '--no-graph', '-r', revset, '-T', boardRevisionTemplate] })
 
   return boardRevisionRows(output)

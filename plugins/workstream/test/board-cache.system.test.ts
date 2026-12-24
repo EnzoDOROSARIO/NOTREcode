@@ -155,6 +155,27 @@ describe('the board reads its trunk revisions incrementally', () => {
   )
 
   it.effect(
+    'a read without the changelog answers the same rows, and jj prints none of the window',
+    () =>
+      Effect.gen(function* () {
+        const scratch = yield* scratchRepository()
+        yield* Effect.gen(function* () {
+          const kernel = yield* makeKernel([workstreamPlugin()])
+          // The window holds every fixture commit, so a read that still walked it would print them all.
+          const input = { roots: [scratch.root], since: 0 }
+          yield* kernel.invoke(workstreamBoard, input)
+          const full = yield* measured(kernel.invoke(workstreamBoard, input))
+          const narrow = yield* measured(kernel.invoke(workstreamBoard, { ...input, changelog: false }))
+          assert.isAbove(full.value.changelog.length, 0)
+          assert.deepStrictEqual(narrow.value.changelog, [])
+          assert.deepStrictEqual(narrow.value.rows, full.value.rows)
+          assert.isBelow(narrow.bytes, Math.ceil(full.bytes / 2), `${String(narrow.bytes)} vs ${String(full.bytes)} bytes`)
+        }).pipe(Effect.provide(SqlitePlatform.node({ filename: scratch.database })))
+      }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, countingSpawner))),
+    60_000,
+  )
+
+  it.effect(
     'a cache this installation no longer has costs a full read, never a wrong one',
     () =>
       Effect.gen(function* () {
