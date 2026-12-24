@@ -4,9 +4,10 @@ import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { type Plugin } from '@notrecode/kernel/plugin'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
-import { Effect, FileSystem, Layer, Path, Schedule } from 'effect'
+import { Effect, FileSystem, Layer, Option, Path, Schedule } from 'effect'
 import { Digest } from 'effect/crypto'
 import type { CostModel, TestFile } from '../src/contracts.ts'
+import type { HostReading } from '../src/host-reading.ts'
 import { fleetEnroll, fleetPlugin } from '../src/index.ts'
 import { runWorker } from '../src/worker.ts'
 import { spawnWorkerProcess } from './worker-process.ts'
@@ -37,6 +38,10 @@ const testSource = (test: FixtureTest) =>
 
 /** Provided once per test, as an entry point would. */
 export const platformLayer = Layer.mergeAll(NodeServices.layer, NodeCrypto.layerDigest, NodeCrypto.layerSecureRandom, NodeSocket.layerWebSocketConstructor)
+
+/** A worker's reading with this much free disk, so a test decides the disk instead of the machine it runs on. */
+export const freeDisk = (gib: number): Effect.Effect<Option.Option<HostReading>> =>
+  Effect.succeed(Option.some({ freeDiskBytes: gib * 1024 ** 3, freeMemoryBytes: 8 * 1024 ** 3, sampledAtMs: 0 }))
 
 /** Where `workspace.root` points when a test does not pass `workspace` to a fleet operation. */
 const installationRoot = '/fleet-installation'
@@ -100,6 +105,8 @@ export const startCluster = Effect.fn('fleet cluster start')(function* (input: {
   readonly slots?: number | undefined
   /** Debug-only worker setting: keep each run's materialized snapshot directory after it ends. */
   readonly keepRunDirectories?: boolean | undefined
+  /** What each in-process worker reads of its disk and memory. Default: 64 GiB free, whatever this machine has. */
+  readonly probe?: Effect.Effect<Option.Option<HostReading>> | undefined
   /** More plugins beside the fleet, e.g. one that contributes to fleet.candidates as tailscale does. */
   readonly plugins?: ReadonlyArray<Plugin> | undefined
   /** Output frames one stream may hold unconsumed; the coordinator's default when unset. */
@@ -139,7 +146,11 @@ export const startCluster = Effect.fn('fleet cluster start')(function* (input: {
   yield* Effect.forEach(
     Array.from({ length: input.workers }, (_, index) => `worker-${index + 1}`),
     workerId =>
-      Effect.forkScoped(Effect.scoped(runWorker({ ...join(workerId), slots: input.slots ?? 1, keepRunDirectories: input.keepRunDirectories ?? false }))),
+      Effect.forkScoped(
+        Effect.scoped(
+          runWorker({ ...join(workerId), slots: input.slots ?? 1, keepRunDirectories: input.keepRunDirectories ?? false, probe: input.probe ?? freeDisk(64) }),
+        ),
+      ),
     { discard: true },
   )
   yield* coordinator.awaitWorkers(input.workers + processCount)

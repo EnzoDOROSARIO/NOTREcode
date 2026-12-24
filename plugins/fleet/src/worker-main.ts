@@ -6,6 +6,8 @@ import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import { Host } from '@notrecode/host'
 import { Config, Console, Deferred, Effect, FileSystem, Layer, Option, Path, Ref, Schedule } from 'effect'
 import { Command, Flag } from 'effect/cli'
+import type { HostReading } from './host-reading.ts'
+import { KeptFolders } from './kept-folder.ts'
 import type { CleanupReport } from './move-cleanup.ts'
 import type { CoordinatorMessage } from './protocol.ts'
 import { CoordinatorUnreachable, EnrollmentDenied, runWorker, WorkerError, type WorkerSessionEnd } from './worker.ts'
@@ -137,6 +139,15 @@ const serve = Effect.fn('fleet serve')(function* (input: JoinWorkerInput, option
       Effect.provideService(Path.Path, path),
       Effect.orDie,
     )
+  // Opened once for the daemon, not per session: a coordinator that restarts must not cost each workspace its folder.
+  const keptFolders =
+    input.keepRunDirectories === true
+      ? undefined
+      : Option.getOrUndefined(
+          yield* Effect.option(
+            KeptFolders.make({ homeDirectory: home, blobDirectory: path.resolve(input.blobCache ?? path.join(home, 'blobs')), probe: options.probe }),
+          ),
+        )
   const attempt = (presented: string, rejoining: boolean) =>
     Effect.gen(function* () {
       return yield* Effect.scoped(
@@ -152,6 +163,8 @@ const serve = Effect.fn('fleet serve')(function* (input: JoinWorkerInput, option
           execPath: input.execPath,
           cache: { maxBytes: input.cacheMaxBytes, maxRuns: input.cacheMaxRuns },
           keepRunDirectories: input.keepRunDirectories ?? false,
+          keptFolders,
+          probe: options.probe,
           keepAwake: input.keepAwake ?? true,
           onWelcome: welcome =>
             Effect.gen(function* () {
@@ -258,7 +271,7 @@ export const joinWorker = Effect.fn('join worker')(function* (input: JoinWorkerI
     // A worker from before the home lease wrote only this file: a live or unreadable one still holds the home.
     yield* WorkerHomeLease.refusePidMarker({ pidFile, home, subject: input.workerId, action: 'join' })
     yield* fs.writeFileString(pidFile, `${(yield* Host).pid}\n`)
-    return yield* serve(input, options, home)
+    return yield* Effect.scoped(serve(input, options, home))
   }).pipe(
     Effect.ensuring(
       Effect.gen(function* () {
@@ -291,6 +304,8 @@ export interface JoinWorkerOptions {
   readonly onStatus?: ((line: string) => Effect.Effect<void>) | undefined
   /** How long to wait before each rejoin attempt. Default: 500 ms doubling, jittered, at most one attempt per 30 s. */
   readonly reconnect?: Schedule.Schedule<unknown> | undefined
+  /** The free disk and memory this worker reports and acts on. Default: this machine's own; a test hands in a fixed reading. */
+  readonly probe?: Effect.Effect<Option.Option<HostReading>> | undefined
 }
 
 const splitList = (value: string) =>
