@@ -91,6 +91,37 @@ layer(NodeServices.layer)('tree:check', it => {
     }).pipe(Effect.scoped),
   )
 
+  // No other test judges G6 and G16, so each is shown here to go red on an offender and to leave its allowed neighbour alone.
+  it.effect('names a plugin that depends on the shell (G6) and a library that writes a plugin operation id (G16)', () =>
+    Effect.gen(function* () {
+      const { root } = yield* planted
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const write = Effect.fn('plant')(function* (file: string, text: string) {
+        yield* fs.makeDirectory(path.dirname(path.join(root, file)), { recursive: true })
+        yield* fs.writeFileString(path.join(root, file), text)
+      })
+      const manifest = (name: string, field: 'dependencies' | 'devDependencies') =>
+        JSON.stringify({ name: `@notrecode/${name}`, [field]: { '@notrecode/docklayout': 'workspace:*' } })
+      const importsLayout = "import { Dock } from '@notrecode/docklayout'\nexport const dock = Dock\n"
+      yield* write('plugins/declares/package.json', manifest('declares', 'dependencies'))
+      yield* write('plugins/imports/package.json', manifest('imports', 'devDependencies'))
+      yield* write('plugins/imports/src/view.ts', importsLayout)
+      yield* write('plugins/tests-only/package.json', manifest('tests-only', 'devDependencies'))
+      yield* write('plugins/tests-only/test/view.test.ts', importsLayout)
+      yield* write('plugins/models/src/list.ts', "export const list = defineOperation({ id: 'models.list' })\n")
+      yield* write('packages/names/src/call.ts', "export const call = (client: any) => client.invokeById('models.list', {})\n")
+      yield* write(
+        'packages/mentions/src/call.ts',
+        "// 'models.list' fills this picker\nexport const call = (client: any, id: string) => client.invokeById(id, {})\n",
+      )
+      const report = yield* checkTree({ root })
+      const filesOf = (rule: string) => report.reds.filter(red => red.rule === rule).map(red => red.file)
+      assert.deepStrictEqual(filesOf('plugin-shell-deps'), ['plugins/declares/package.json', 'plugins/imports/package.json'])
+      assert.deepStrictEqual(filesOf('packages-no-plugin-operations'), ['packages/names/src/call.ts'])
+    }).pipe(Effect.scoped),
+  )
+
   it.effect('exits 1 on a red', () =>
     Effect.gen(function* () {
       const { root } = yield* planted
