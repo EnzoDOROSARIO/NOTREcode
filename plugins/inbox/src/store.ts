@@ -155,6 +155,16 @@ export const migrations: ReadonlyArray<Migration> = [
         ),
       ),
   }),
+  {
+    // The rows auto-archive may still take, with all `nextArchiveAt` asks, the columns that are null here included: without them SQLite still reads each row whole.
+    // migration-guard-allow: building it over the 15,041 rows of a busy installation takes 7 to 60 ms in memory (2026-12-24), once
+    id: '009-inbox-waiting',
+    run: Effect.flatMap(
+      Effect.service(SqlClient.SqlClient),
+      sql => sql`CREATE INDEX inbox_items_waiting ON inbox_items (status, kind, needs_you, updated_at, created_at, archived_at, resolved_at, snooze, waiting_on)
+        WHERE archived_at IS NULL AND resolved_at IS NULL AND snooze IS NULL AND waiting_on IS NULL`,
+    ).pipe(Effect.asVoid),
+  },
 ]
 
 const ParticipantJson = Schema.fromJsonString(ParticipantRef)
@@ -820,6 +830,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient }) => {
     /**
      * When the first row `autoArchive` would archive becomes due, or null when no row waits. The pass reads this before
      * every write it would make, so an inbox with nothing due costs one read instead of a transaction and its events.
+     * Every change of a row asks again, so the index is named: left to choose, SQLite reads each waiting row whole.
      */
     nextArchiveAt: (input: { readonly readMs: number; readonly unreadMs: number; readonly failedReadMs: number }) =>
       sql`SELECT MIN(CASE
@@ -827,7 +838,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient }) => {
             WHEN needs_you = 0 AND kind <> 'failed' AND status = 'unread' AND ${input.unreadMs} > 0 THEN created_at + ${input.unreadMs}
             WHEN kind = 'failed' AND status = 'read' AND ${input.failedReadMs} > 0 THEN updated_at + ${input.failedReadMs}
           END) AS due
-          FROM inbox_items
+          FROM inbox_items INDEXED BY inbox_items_waiting
           WHERE archived_at IS NULL AND resolved_at IS NULL AND snooze IS NULL AND waiting_on IS NULL`.pipe(
         Effect.flatMap(decodeDue),
         Effect.mapError(storageFailure),
