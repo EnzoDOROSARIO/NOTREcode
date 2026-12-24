@@ -11,8 +11,9 @@ import { threadsUnsubscribe } from '../src/index.ts'
 import { WatchModel } from '../src/watch-model.ts'
 import { agentOn, agentThread, nextNotice, noticeFeed, noticesOf, prompt, scratch, session, settled, textOf } from './harness.ts'
 
-/** Four real SQLite boots with a scripted turn each; the 2 s default is too tight for a cold runtime boot. */
-const timeout = 8_000
+/** Real SQLite boots with a scripted turn each. The first test also loads every built-in plugin,
+ * which passed 15 s on a host with several gates (2026-12-24); each wait after the start keeps its own limit of 4 to 6 s. */
+const timeout = 45_000
 
 const userText = (request: ModelRequest) => request.messages.flatMap(message => (message.role === 'user' ? [String(message.content)] : [])).join('\n')
 

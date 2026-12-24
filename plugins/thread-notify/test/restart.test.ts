@@ -11,8 +11,9 @@ import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Deferred, Effect, Schedule } from 'effect'
 import { agentThread, nextNotice, noticeFeed, noticesOf, prompt, scratch, session, settled } from './harness.ts'
 
-/** Two cold SQLite boots on one home, each with a scripted turn. */
-const timeout = 15_000
+/** Two cold SQLite boots on one home, each with a scripted turn. The first test also loads every built-in plugin,
+ * which passed 15 s on a host with several gates (2026-12-24); each wait after the start keeps its own limit of 4 to 6 s. */
+const timeout = 45_000
 
 const userText = (request: ModelRequest) => request.messages.flatMap(message => (message.role === 'user' ? [String(message.content)] : [])).join('\n')
 const script = (request: ModelRequest) => (userText(request).includes('[thread notice]') ? { text: ['acknowledged'] } : { text: ['parser fixed'] })
