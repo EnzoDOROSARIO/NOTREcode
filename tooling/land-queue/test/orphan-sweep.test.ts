@@ -126,6 +126,23 @@ describe('orphan-sweep', () => {
     }),
   )
 
+  it.effect('finds a process by its real folder when the root it is given is a link', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const work = yield* fs.realPath(yield* fs.makeTempDirectoryScoped())
+      yield* fs.makeDirectory(`${work}/real`)
+      yield* fs.symlink(`${work}/real`, `${work}/link`)
+      const ps = dump(`  221     1 01:00:00 /usr/bin/node --import vite`, `  222     1 01:00:00 /usr/bin/node ${work}/link/a.ts`)
+      const cwd = `221\t${work}/real/apps/web\n`
+      const result = yield* run(['--root', `${work}/link`, '--budget-seconds', '60', '--ps-file', '{ps}', '--cwd-file', '{cwd}'], { ps, cwd })
+      assert.strictEqual(result.code, 0, result.stderr)
+      assert.deepStrictEqual(
+        readOrphans(result.stdout).map(orphan => orphan.pid),
+        [221, 222],
+      )
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
   it.effect('reads the cwd record through ORPHAN_SWEEP_CWD_FILE as --cwd-file', () =>
     Effect.gen(function* () {
       const ps = dump(`  211     1 01:00:00 /usr/bin/node --import vite`, `  212     1 01:00:00 /usr/bin/node --import vite`)

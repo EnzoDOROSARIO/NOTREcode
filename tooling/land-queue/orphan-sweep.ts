@@ -312,8 +312,10 @@ export const program = Effect.gen(function* () {
   }
   const envCwdFile = yield* Config.String('ORPHAN_SWEEP_CWD_FILE').pipe(Config.withDefault(''))
   const cwdFile = options.cwdFile !== undefined ? options.cwdFile : envCwdFile
+  // `lsof` answers real folders, a command line the path it was started with: a root behind a link counts as both.
+  const roots = yield* Effect.forEach(options.roots, root => fs.realPath(root).pipe(Effect.match({ onSuccess: real => [root, real], onFailure: () => [root] })))
   const selected = yield* select({
-    roots: options.roots,
+    roots: roots.flat(),
     budgetSeconds: options.budgetSeconds,
     psFile: options.psFile,
     cwdFile,

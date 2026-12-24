@@ -181,6 +181,7 @@ const baseOf = Effect.fn('static-diff base set')(function* (args: Args) {
 })
 
 export const program = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem
   const argv = yield* (yield* Stdio.Stdio).args
   if (argv.includes('--help')) {
     yield* Console.log(usage)
@@ -188,7 +189,9 @@ export const program = Effect.gen(function* () {
   }
   const parsed = parseArgs(argv)
   if (parsed.args === undefined) return yield* new UsageError({ message: `${parsed.why ?? 'invalid arguments'}\n\n${usage}` })
-  const args = parsed.args
+  const { root } = parsed.args
+  // The steps print real paths, also when the checkout is reached through a link.
+  const args = { ...parsed.args, root: root === '' ? root : yield* fs.realPath(root).pipe(Effect.orElseSucceed(() => root)) }
 
   const candidateText = yield* readText(args.output)
   const candidate: Scan = Option.isSome(candidateText)

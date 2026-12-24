@@ -842,7 +842,10 @@ export const program = Effect.gen(function* () {
   if (command === 'cache-hits') return yield* Console.log(LanderSelection.cacheHits(yield* readLog(first)))
   if (command === 'reuse') return yield* Console.log(yield* reuse(first))
   if (command === 'listed-files') {
-    const files = LanderSelection.listedFiles({ json: yield* readLog(first), root: second })
+    const fs = yield* FileSystem.FileSystem
+    // vitest lists real paths, also when the worktree is reached through a link.
+    const root = yield* fs.realPath(second).pipe(Effect.orElseSucceed(() => second))
+    const files = LanderSelection.listedFiles({ json: yield* readLog(first), root })
     if (files.length === 0) return yield* new LanderRefused({ gate: 'list', hint: 'vitest listed no file: the gate runs the floor only.' })
 
     return yield* printLines(files)

@@ -74,6 +74,18 @@ describe('LanderSelection', () => {
     assert.deepStrictEqual(LanderSelection.listedFiles({ json: 'nope', root: '/w' }), [])
   })
 
+  it.effect('lists the files of a worktree reached through a link by their place in it: vitest answers real paths', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const work = yield* fs.realPath(yield* fs.makeTempDirectoryScoped())
+      yield* fs.makeDirectory(`${work}/real`)
+      yield* fs.symlink(`${work}/real`, `${work}/link`)
+      yield* fs.writeFileString(`${work}/list.json`, JSON.stringify([{ file: `${work}/real/a.test.ts` }]))
+      const { stdout, code } = yield* callLander(['listed-files', `${work}/list.json`, `${work}/link`])
+      assert.deepStrictEqual({ stdout, code }, { stdout: 'a.test.ts\n', code: 0 })
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
   it.effect('answers land-git.sh from the command line: select-files writes the note, select-reason names a refusal', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem

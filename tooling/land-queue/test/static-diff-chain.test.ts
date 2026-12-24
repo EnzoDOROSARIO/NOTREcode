@@ -27,6 +27,22 @@ const withRecord = Effect.gen(function* () {
   return { state, diagnostics }
 })
 
+describe('static-diff root', () => {
+  it.effect('names a finding by its place in the checkout when the root is a link to it', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const work = yield* fs.realPath(yield* fs.makeTempDirectoryScoped())
+      yield* fs.makeDirectory(`${work}/real`)
+      yield* fs.symlink(`${work}/real`, `${work}/link`)
+      const fixture = new URL('./fixtures/static-diff/typecheck-unicode-absolute.txt', import.meta.url).pathname
+      yield* fs.writeFileString(`${work}/log`, (yield* fs.readFileString(fixture)).replaceAll('/ws/', `${work}/real/`))
+      const answer = yield* run(['--step', 'typecheck', '--output', `${work}/log`, '--root', `${work}/link`, '--findings'])
+      assert.include(answer.stdout, '<ws>/')
+      assert.notInclude(answer.stdout, work)
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+})
+
 describe('static-diff base chain', () => {
   it.effect('reads the nearest ancestor record when the tip has none, and names that sha', () =>
     Effect.gen(function* () {
