@@ -43,7 +43,7 @@ describe('web: a long paste of short lines', () => {
             const page = yield* open(viewport)
             yield* Effect.promise(() => page.locator('#message-draft').waitFor())
             yield* pasteText(page, log)
-            yield* seeText(page, '#attachment-tray', 'pasted-')
+            yield* seeText(page, '#attachment-tray', 'Pasted text')
             yield* paths.shoot(page, `long-paste/${viewport.name}.png`)
             yield* Effect.promise(() => page.close())
           }

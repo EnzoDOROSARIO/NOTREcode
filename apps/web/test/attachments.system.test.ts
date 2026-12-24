@@ -82,7 +82,19 @@ describe('web: attachments', () => {
             yield* shoot('01-composer')
 
             yield* press(page, '#message-draft', 'Enter')
-            yield* seeAttached(page, '#messages [data-part="file-image"]')
+            // A pasted picture is named in the words (`@Image1`), so it is drawn among them and not in the row of files below.
+            const picture = '#messages [data-turn="user"] [data-part="inline-image"] img'
+            yield* seeAttached(page, picture)
+            assert.isAbove(
+              yield* Effect.promise(() =>
+                page
+                  .locator(picture)
+                  .first()
+                  .evaluate(async (image: HTMLImageElement) => (await image.decode(), image.naturalWidth)),
+              ),
+              0,
+              'the picture is drawn, not an empty box',
+            )
             yield* seeText(page, '#messages [data-part="file-chip"]', 'notes.md')
             yield* seeText(page, '#messages', 'A blue chart titled build times')
             assert.strictEqual(yield* count(page, '#attachment-tray [data-part="pending-file"]', ''), 0, 'the tray empties once sent')
@@ -90,7 +102,7 @@ describe('web: attachments', () => {
 
             // A 200 KB paste goes in as a text file the model reads whole, not into the draft (dshfiles' large paste).
             yield* pasteText(page, `${'2026-12-05 00:12:01 INFO build step finished\n'.repeat(4_700)}END`)
-            yield* seeText(page, '#attachment-tray', 'pasted-')
+            yield* seeText(page, '#attachment-tray', 'Pasted text')
             assert.strictEqual((yield* Effect.promise(() => page.locator('#message-draft').innerText())).trim(), '', 'the draft stays empty')
             yield* fill(page, '#message-draft', 'Why did the build slow down?')
             yield* shoot('03-large-paste')
