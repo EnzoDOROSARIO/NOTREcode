@@ -406,6 +406,32 @@ describe('a do round retried after its instruction was posted', () => {
   )
 
   scenario(
+    'an approval asked after work was cut off says first that the work may be half done',
+    ({ kernel }) =>
+      Effect.gen(function* () {
+        const thread = yield* threadOf(kernel, 'an approval after a lost deploy')
+        const act = (says: string, next: Deploy['next'] = 'answer') => deploying({ thread: thread.id, says, next })
+        const plan = stepPlan({
+          run: [act('deploy 1'), act('deploy 2', 'crash')],
+          condition: { _tag: 'Approval', reason: 'production', note: 'Read the release notes — then approve.' },
+        })
+        const started = yield* kernel.invoke(plansStart, { threadId: thread.id, plan })
+        assert.strictEqual(started.state, 'failed')
+
+        const retried = yield* kernel.invoke(runsRetry, { runId: started.runId })
+
+        assert.strictEqual(retried.state, 'waitingApproval')
+        const asked = (yield* kernel.invoke(runsGet, { runId: started.runId })).pendingApproval?.reason.split('\n')
+        assert.deepStrictEqual(asked, [
+          'The work before this approval was cut off and may be half done: the server stopped during action 2 of 2 and its result was lost. It was not run again, so check what it left behind before you approve.',
+          'Read the release notes — then approve.',
+        ])
+        assert.deepStrictEqual(deploysIn(yield* messagesIn(kernel, thread.id)), ['deploy 1', 'deploy 2'])
+      }),
+    [{ id: 'green', command: 'echo', args: ['ok'] }],
+  )
+
+  scenario(
     'work cut off before it answered is not repeated by a next round nobody asked for',
     ({ kernel }) =>
       Effect.gen(function* () {

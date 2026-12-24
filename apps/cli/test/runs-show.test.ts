@@ -100,7 +100,7 @@ describe('notre runs show', () => {
         assert.isTrue(shown.success, shown.output)
         const [head, approval] = shown.stdout.split('\n')
         assert.match(head ?? '', /· waitingApproval(?: · thread \S+)?$/u)
-        assert.match(approval ?? '', /^waiting for approval: \S+$/u)
+        assert.match(approval ?? '', /^waiting for approval \S+: \S.*$/u)
         assert.include(shown.stderr, `next: notre runs timeline ${waiting?.runId ?? ''}`)
       }),
     // Three in-process boots of the CLI profile and one scripted turn that parks.

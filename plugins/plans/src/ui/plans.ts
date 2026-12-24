@@ -270,11 +270,15 @@ const conditionWords = (condition: Condition): string =>
 const stepTitle = (step: PlanStepView): string => step.title ?? step.key
 
 /** What the open plan asks of a person now: a gate to answer, a parked step to give rounds to, or nothing. */
-type Ask = { readonly _tag: 'Gate'; readonly step: PlanStepView } | { readonly _tag: 'Parked'; readonly step: PlanStepView } | { readonly _tag: 'None' }
+type Ask =
+  | { readonly _tag: 'Gate'; readonly step: PlanStepView; readonly reason: string }
+  | { readonly _tag: 'Parked'; readonly step: PlanStepView }
+  | { readonly _tag: 'None' }
 
 const askOf = (detail: PlanDetail): Ask => {
-  const gate = detail.run.pendingApproval === null ? undefined : detail.steps.find(step => step.state === 'waiting' && step.condition._tag === 'Approval')
-  if (gate !== undefined) return { _tag: 'Gate', step: gate }
+  const asked = detail.run.pendingApproval
+  const gate = asked === null ? undefined : detail.steps.find(step => step.state === 'waiting' && step.condition._tag === 'Approval')
+  if (asked !== null && gate !== undefined) return { _tag: 'Gate', step: gate, reason: asked.reason }
   const parked =
     detail.run.pendingWait?.event === planExtendEvent ? detail.steps.find(step => step.state === 'waiting' || step.state === 'rejected') : undefined
   return parked === undefined ? { _tag: 'None' } : { _tag: 'Parked', step: parked }
@@ -421,14 +425,13 @@ const glyphTone = {
   failed: styles.glyphFailed,
 } satisfies Record<PlanStepState, string>
 
-/** The gate a person answers: what to read, then Approve, or Reject with a comment. */
-const gateView = PlansDef.fragment((h, model: PlansModel, step: PlanStepView) => {
-  const note = step.condition._tag === 'Approval' ? step.condition.note : undefined
-  return h.div
+/** The gate a person answers: what its approval says, as every other surface shows it, then Approve, or Reject with a comment. */
+const gateView = PlansDef.fragment((h, model: PlansModel, step: PlanStepView, reason: string) =>
+  h.div
     .attr('data-plan-gate', step.key)
     .class(styles.ask)
     .children(
-      note === undefined ? [] : h.p.class(panelClasses.note).children(note),
+      reason.split('\n').map(line => h.p.class(panelClasses.note).children(line)),
       model.form === 'reject'
         ? [
             h.textarea
@@ -471,8 +474,8 @@ const gateView = PlansDef.fragment((h, model: PlansModel, step: PlanStepView) =>
               .on('click', () => PlansMessage.ChoseForm({ form: 'reject' }))
               .children('Reject…'),
           ),
-    )
-})
+    ),
+)
 
 /** A parked step: why it stopped, and Give more rounds with the justification `plans.extend` asks for. */
 const parkedView = PlansDef.fragment((h, model: PlansModel, detail: PlanDetail, step: PlanStepView) =>
@@ -556,7 +559,7 @@ const stepView = PlansDef.fragment((h, model: PlansModel, detail: PlanDetail, as
             .class(panelClasses.rowAside)
             .children(step.rounds === 0 ? stateWords[step.state] : `${stateWords[step.state]} · ${TextKit.plural({ count: step.rounds, one: 'round' })}`),
         ),
-      !asked ? [] : ask._tag === 'Gate' ? gateView(h, model, step) : parkedView(h, model, detail, step),
+      !asked ? [] : ask._tag === 'Gate' ? gateView(h, model, step, ask.reason) : parkedView(h, model, detail, step),
     )
 })
 

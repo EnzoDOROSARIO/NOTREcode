@@ -96,7 +96,7 @@ const detail = (id: string, run: Partial<PlanDetail['run']>, steps: ReadonlyArra
   steps: [...steps],
 })
 
-const atGate = detail('p-gate', { state: 'waitingApproval', pendingApproval: { key: 'plan.p-gate.ship', reason: 'production' } }, [
+const atGate = detail('p-gate', { state: 'waitingApproval', pendingApproval: { key: 'plan.p-gate.ship', reason: 'Read the diff in #42 first.' } }, [
   step('port', { title: 'Port the exporter', state: 'done', rounds: 2 }),
   step('tests', { title: 'Make the suite pass', state: 'done', rounds: 1 }),
   step('ship', { title: 'Ship to production', condition: { _tag: 'Approval', reason: 'production', note: 'Read the diff in #42 first.' }, state: 'waiting' }),
@@ -156,6 +156,17 @@ describe('Plans on Effect UI', () => {
         .resolve(OpenPlan, PlansMessage.Opened({ detail: { ...atGate, run: { ...atGate.run, state: 'completed', pendingApproval: null } } }))
         .expect(Locator.attr('data-plan-gate', 'ship'))
         .toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: a gate after cut-off work shows the warning the approval carries, then what to read', () =>
+    Effect.gen(function* () {
+      const reason = 'The work before this approval was cut off and may be half done.\nRead the diff in #42 first.'
+      const s = yield* opened({ ...atGate, run: { ...atGate.run, pendingApproval: { key: 'plan.p-gate.ship', reason } } })
+      s.expect(Locator.inside(Locator.attr('data-plan-gate', 'ship'), Locator.text('The work before this approval was cut off and may be half done.')))
+        .toExist()
+        .expect(Locator.inside(Locator.attr('data-plan-gate', 'ship'), Locator.text('Read the diff in #42 first.')))
+        .toExist()
     }),
   )
 

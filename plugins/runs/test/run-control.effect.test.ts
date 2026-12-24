@@ -150,6 +150,20 @@ describe('the run control card draws the run the thread panel publishes', () => 
     }),
   )
 
+  it.effect('a reason that does not repeat the title is shown whole, dashes included', () =>
+    Effect.gen(function* () {
+      const reason = 'The work before this approval was cut off and may be half done.\nRun the smoke test — $ smoke · in /srv — then approve.'
+      const s = yield* opened('rc-whole', {
+        ...parked,
+        call: null,
+        pendingApproval: { key: 'plan.p1.ship', reason, request: { tool: 'plans.step', agent: null, cwd: null, digest: 'd-1' } },
+      })
+      // The page keeps the line break (`pre-line`); the scene reads any run of white space as one space.
+      s.expect(Locator.attr('id', 'approval-reason')).toHaveText(reason.replace('\n', ' '))
+      s.expect(Locator.attr('id', 'approval-preview')).toBeAbsent()
+    }),
+  )
+
   it.effect('the approval card names the AI account the run spends beside its agent and directory', () =>
     Effect.gen(function* () {
       const s = yield* opened('rc-account', {

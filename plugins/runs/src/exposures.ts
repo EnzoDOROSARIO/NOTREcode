@@ -74,7 +74,7 @@ export const entries: ReadonlyArray<Exposure> = [
       _tag: 'Text',
       lines: [
         'run {runId} · {kind} · {state}[[: {reason}]][[ · thread {threadId|head:8}]]',
-        '[[waiting for approval: {pendingApproval.key}]]',
+        '[[waiting for approval {pendingApproval.key}: {pendingApproval.reason}]]',
         'input  {input|json|head:120}',
         '[[output {output|json|head:120}]]',
         // `fingerprint` is the word the parity recorder masks: the identity is a content hash of the plugins a run is

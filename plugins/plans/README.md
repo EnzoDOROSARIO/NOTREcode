@@ -49,7 +49,8 @@ ended, and a cancel stops between two and undoes the step from what is journaled
 when that was safe when it started and still is (a query, an `idempotent` operation, a run started under its own id).
 Otherwise nobody knows whether it happened, and the plan asks instead of repeating it: a step whose
 condition does not hold then parks on `plan.extend`, a rollback stops as `failed` until `runs.compensate`, which runs that action
-again (check its effect first), and work declared for after a step or the plan says in the thread where it stopped.
+again (check its effect first), and work declared for after a step or the plan says in the thread where it stopped. An
+`Approval` asked after such work opens with that warning on every surface, so nobody approves half-done work unknowingly.
 
 ### A step asks its guard before it spends a round
 

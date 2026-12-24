@@ -133,14 +133,20 @@ const declaredOf = (facts: RunControlFacts): ReadonlyArray<DeclaredAnswer> | nul
         }),
       ) ?? null)
 
+/** The why of an ask that opens as the title does ("codex wants to run shell — …"); `null` for any other reason, which is shown whole. */
+const afterAsk = (reason: string): string | null => {
+  const dash = reason.indexOf(' — ')
+  return dash !== -1 && reason.slice(0, dash).includes(' wants to run ') ? reason.slice(dash + 3) : null
+}
+
 /**
  * The command a CLI's ask names in the sentence it parked with (`codex wants to run shell — $ ls · in /work` → `ls`), or
  * `null` when the sentence names none: the wait never stores the call's arguments.
  */
 const commandOfReason = (reason: string): string | null => {
-  const marker = reason.indexOf(' — $ ')
-  if (marker === -1) return null
-  const rest = reason.slice(marker + 5)
+  const asked = afterAsk(reason)
+  if (asked === null || !asked.startsWith('$ ')) return null
+  const rest = asked.slice(2)
   const where = rest.lastIndexOf(' · in ')
   return where === -1 ? rest : rest.slice(0, where)
 }
@@ -251,7 +257,7 @@ const styles = {
   }),
   more: css.class({ justifySelf: 'start', maxWidth: '100%', width: '100%' }),
   moreToggle: css.class({ color: 'fg-muted', cursor: 'pointer', fontSize: 'xs' }),
-  reason: css.class({ margin: 0, color: 'fg-muted', fontSize: 'xs' }),
+  reason: css.class({ margin: 0, color: 'fg-muted', fontSize: 'xs', whiteSpace: 'pre-line' }),
   // Claude Code's and Codex's retry line: what stopped the turn and the time left, the two ways out at its end.
   wait: css.class({
     display: 'grid',
@@ -697,14 +703,7 @@ export const RunControl = RunControlDef.make({
               .class(styles.where)
               .children(whereText),
           ]
-    // The sentence the run parked with repeats the title ("The agent wants to run fs.write — …"): only the why after
-    // the dash is news.
-    const why =
-      declared !== null || askedCommand !== null
-        ? ''
-        : pending.reason.includes(' — ')
-          ? pending.reason.slice(pending.reason.indexOf(' — ') + 3)
-          : pending.reason
+    const why = declared !== null || askedCommand !== null ? '' : (afterAsk(pending.reason) ?? pending.reason)
     // ⌘/Ctrl+Enter answers with the card's main button: Allow once, or the primary answer a declared wait offers.
     const primaryIndex = declared === null ? -1 : declared.findIndex(each => each.primary)
     // A question answered in place sends with Send when it has one (several choices); its own words go in the composer.

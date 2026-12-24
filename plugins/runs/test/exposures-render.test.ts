@@ -22,6 +22,20 @@ describe('the runs exposures’ render specs', () => {
     assert.include(lines[2] ?? '', 'agent')
   })
 
+  it('runs show prints what a waiting approval asks', () => {
+    const entry = entries.find(each => each._tag === 'Tool' && each.operation === 'runs.get')
+    if (entry?._tag !== 'Tool' || entry.render === undefined) return assert.fail('runs.get has a render spec')
+    const reason = 'The work before this approval was cut off and may be half done.\nRead the diff.'
+    const lines = text(entry.render, {
+      runId: 'run-1',
+      kind: 'plan.run',
+      state: 'waitingApproval',
+      input: {},
+      pendingApproval: { key: 'plan.p1.ship', reason },
+    })
+    assert.include(lines.join('\n'), `waiting for approval plan.p1.ship: ${reason}`)
+  })
+
   it('runs list names the account and model each turn was routed to', () => {
     const entry = entries.find(each => each._tag === 'Tool' && each.operation === 'runs.list')
     if (entry?._tag !== 'Tool' || entry.render === undefined) return assert.fail('runs.list has a render spec')

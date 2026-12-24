@@ -249,6 +249,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 1. ✓ Durable runs: a crash or restart resumes without repeating side effects that already happened.
 2. ✓ Pause, resume, cancel and retry a run. A run resumes on changed plugins only when asked.
 3. ✓ Runs wait days for approvals, timers and named events without a live process.
+   3a. ◐ An approval that follows work the server lost says so first: which action was cut off, that the work may be half done, and to check what it left behind, in the page, the terminal and the inbox. missing: the same words where a step waits for an event instead of a person, and an approval that follows work that failed.
 4. ✓ Two processes never drive the same run at once.
 5. ✓ Skip a failed step, timeouts per step and per run, child runs, compensation steps.
 6. ✓ Automations: WHEN something happens (timer, cron, run state, message, process, event, webhook, poll, script, GitHub PR), IF a filter matches, THEN wake, start, invoke or signal.
@@ -580,7 +581,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 191. ◐ A queued message the server refuses for now, because it is restarting, keeps its place and tries again by itself until it goes out once; one a person or a guard refused says who refused it and why, and is not tried again on its own. missing: the row naming when it sends next and what it waits for, and one button that sends the whole queue.
 192. ◐ One call answers the regular check of an installation: what changed since the caller last asked in the landing queue and last landings, main red or green, each machine's load and free disk, account quota, the thread's live subagents and the owner's asks nobody started; one line when nothing changed, and what could not be read is said to be unknown (`catchUp.installation`). missing: the last check is kept in memory, so a restart lists everything once.
 
-191. ◐ A file an answer names or the Files panel shows downloads to the person's own device: a link to an archive, installer, document or recording downloads on a click, Files has a Download button, and the browser saves the file itself whatever its size. The link lives five minutes, a folder is refused with a hint to ask for an archive, `.env` files and hidden folders of home stay closed, and only the owner downloads from outside the workspace. missing: a whole folder as one archive, a pinned link downloading the file as its revision held it, a workspace placed on another machine.
+192. ◐ A file an answer names or the Files panel shows downloads to the person's own device: a link to an archive, installer, document or recording downloads on a click, Files has a Download button, and the browser saves the file itself whatever its size. The link lives five minutes, a folder is refused with a hint to ask for an archive, `.env` files and hidden folders of home stay closed, and only the owner downloads from outside the workspace. missing: a whole folder as one archive, a pinned link downloading the file as its revision held it, a workspace placed on another machine.
 
 ## 11. Distribution: federation, fleet, relay and pools
 

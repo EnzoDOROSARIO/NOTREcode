@@ -3,6 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { todosWrite } from '@notrecode/agent-plan/contracts'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
+import { renderOutput } from '@notrecode/runtime-contracts/render'
 import { threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, FileSystem, Path, type Scope } from 'effect'
 import { SqlClient } from 'effect/sql'
@@ -69,6 +70,15 @@ describe('plans.fromTodos', () => {
       )
     }),
   )
+
+  it('plans show prints what a waiting approval asks', () => {
+    const tool = planExposures.find(each => each._tag === 'Tool' && each.operation === 'plans.get')
+    if (tool?._tag !== 'Tool' || tool.render === undefined) return assert.fail('plans.get has a render spec')
+    const reason = 'The work before this approval was cut off and may be half done.\nRead the diff.'
+    const output = { plan: { plan: { id: 'p1', threadId: 't1', title: 'Ship', runId: 'r1' }, run: { pendingApproval: { key: 'k', reason } }, steps: [] } }
+    const lines = (renderOutput({ spec: tool.render, output })?.lines ?? []).map(line => line.text)
+    assert.include(lines.join('\n'), `waiting for approval: ${reason}`)
+  })
 
   scenario('turns three open todos into three steps, in the order they were written', kernel =>
     Effect.gen(function* () {

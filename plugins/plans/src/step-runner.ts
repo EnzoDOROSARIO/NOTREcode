@@ -295,9 +295,13 @@ const journalReceipt = (input: { readonly step: Step; readonly round: number; re
  * round was needed rather than an attempt nobody can see.
  */
 const probed = (input: { readonly plan: PlanRunInput; readonly step: Step; readonly round: number }) =>
-  activity(PlanKeys.probeActivityOf(input.step.key, input.round), () => evaluateCondition({ plan: input.plan, step: input.step, attempt: 1, evidence: '' }), {
-    output: ConditionOutcome,
-  })
+  activity(
+    PlanKeys.probeActivityOf(input.step.key, input.round),
+    () => evaluateCondition({ plan: input.plan, step: input.step, attempt: 1, evidence: '', cutOff: null }),
+    {
+      output: ConditionOutcome,
+    },
+  )
 
 /**
  * What a step reports once its condition holds, whether a round or a probe proved it: the receipt's own activity, then the
@@ -330,13 +334,14 @@ const evaluated = Effect.fn('plans evaluated')(function* (input: {
   readonly roundOutput: RoundOutput
 }) {
   const condition: Condition = input.step.condition
+  const cutOff = input.roundOutput.unsure === undefined ? null : { action: input.roundOutput.actions + 1, of: oneByOne(input.step.run ?? []).length }
   const run =
     condition._tag === 'Judge'
       ? Effect.flatMap(
           evidenceOf({ plan: input.plan, step: input.step, round: input.round, instruction: input.instruction, roundOutput: input.roundOutput }),
-          evidence => evaluateCondition({ plan: input.plan, step: input.step, attempt: input.attempt, evidence }),
+          evidence => evaluateCondition({ plan: input.plan, step: input.step, attempt: input.attempt, evidence, cutOff }),
         )
-      : evaluateCondition({ plan: input.plan, step: input.step, attempt: input.attempt, evidence: '' })
+      : evaluateCondition({ plan: input.plan, step: input.step, attempt: input.attempt, evidence: '', cutOff })
   // A person and an event journal their own wait and its outcome; what a check or a judge said has to be journaled here.
   if (condition._tag === 'Approval' || condition._tag === 'Event') return yield* run
   return yield* activity(PlanKeys.checkActivityOf(input.step.key, input.round), () => run, { output: ConditionOutcome })

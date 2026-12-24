@@ -234,6 +234,8 @@ decided in [09-decisions.md](../09-decisions.md); how others do it is in
 - [ ] A command job survives a server restart, or its loss is reported once on its thread ^nesm15m2
 - [ ] One real Claude Code turn proves the move: the setting is honoured, the moved command shows in the thread's background commands, it outlives 30 minutes and its end wakes the thread; a CLI too old for the setting is refused or named ^wepda1cs
 - [ ] Say for Antigravity, Copilot, OpenCode, Pi and Vibe whether a long command holds the turn, and cover the ones where it does ^4j6j3qc0
+- [ ] A plan step that waits for a named event after its declared work was cut off says so where the event is awaited; today only an approval does (left out of t4wc8rk3) ^cw7he4rn
+- [ ] An approval asked after a step's declared work failed, not cut off, says what failed before a person approves it (left out of t4wc8rk3) ^d3fa9kpx
 
 ## A message that arrives as a turn ends (2026-12-24)
 

@@ -39,7 +39,7 @@ export const planExposures: ReadonlyArray<Exposure> = [
       _tag: 'Text',
       lines: [
         { when: '{plan|missing:none}', lines: ['no plan on this thread; `notre plans start <thread>` starts one from its todos.'] },
-        { when: '{plan.plan.id}', lines: detail('plan.plan.') },
+        { when: '{plan.plan.id}', lines: [...detail('plan.plan.'), '[[waiting for approval: {plan.run.pendingApproval.reason}]]'] },
       ],
     },
   },
