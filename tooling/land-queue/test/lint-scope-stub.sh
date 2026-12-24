@@ -3,10 +3,14 @@
 # line on the same main linted its changed files on one host and the whole tree on the other, where main's own red
 # refused it). The real gates() on a fake checkout: a planner that fails, and a regate, both keep the lint on the line's
 # changed files; only a toolchain change lints the whole tree; the gate note names the scope and why. Against the tree
-# before this change, a failed planner and a regate lint the whole tree and the note is silent.
+# before this change, a failed planner and a regate lint the whole tree and the note is silent. One process answers a
+# stub's lander calls (warm-lander.sh); the `manifest` part starts Node for the real planner, as every real gate does.
 set -u
 PARTS=" ${*:2} "; want() { [ "$PARTS" = "  " ] || case "$PARTS" in *" $1 "*) ;; *) return 1 ;; esac; }
-LG=${1:--}; [ "$LG" = - ] && LG=$(cd "$(dirname "$0")/.." && pwd)/land-git.sh
+SETUPDIR=$(cd "$(dirname "$0")/.." && pwd)
+LG=${1:--}; [ "$LG" = - ] && LG=$SETUPDIR/land-git.sh
+export REAL_NODE; REAL_NODE=$(command -v node)
+. "$SETUPDIR/test/warm-lander.sh"
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 pass=0 fail=0
 check() { if eval "$2"; then echo "ok   $1"; pass=$((pass + 1)); else echo "FAIL $1"; fail=$((fail + 1)); fi; }
@@ -19,17 +23,18 @@ for f in tooling/land-queue/gates-main.ts tooling/land-shard/shard-unit.ts tooli
   tooling/land-queue/gates.ts tooling/land-queue/gate-steps-main.ts tooling/lint-all/main.ts plugins/integration-queue/src/landing-regate-main.ts; do echo '#' >"$f"; done
 echo 'export const a = 1' >plugins/a/src/a.ts && echo '{}' >package.json && echo '# p' >plans/p.md
 git add -A && git commit -qm base && git remote add origin "$T/origin.git" && git push -q origin main
-node "$(dirname "$LG")/setup-lander.ts" --config "$T/conf/lander.conf" --clone "$W" --wt "$T/x/wt" --main-wt "$T/x/main" \
+warm_lander_start "$T/lander" || exit 1
+(warm_lander "$SETUPDIR/setup-lander.ts" --config "$T/conf/lander.conf" --clone "$W" --wt "$T/x/wt" --main-wt "$T/x/main" \
   --gates "$G" --gate-logs "$T/x/logs" --test-map "$T/x/map" --known-reds "$T/x/known-reds.txt" --flakes "$T/x/flakes.txt" \
-  --gates-file "$T/x/gates.jsonl" --shard-hosts "$T/x/hosts.tsv" >/dev/null
+  --gates-file "$T/x/gates.jsonl" --shard-hosts "$T/x/hosts.tsv") >/dev/null || exit 1
 export LANDER_CONFIG=$T/conf/lander.conf
 mkdir -p "$G" "$T/x" "$T/bin" && : >"$T/x/known-reds.txt"
 # PLANNER: fail (exit 1), a canned steps.sh, or `real` for the planner beside land-git.sh; PLAN: the regate plan. The whole lint is red (main's own cast elsewhere),
 # a lint on the changed files is green.
 export FLOOR_RAN=$T/floor-ran OWED_RED=$T/owed-red; echo 0 >"$FLOOR_RAN" # the exit code of a floor that ran the rule tests
-export CALLS=$T/calls PLAN=$T/plan PLANNER=$T/planner REAL_NODE=$(command -v node) REAL_PLANNER=$(dirname "$LG")/gate-steps-main.ts
-cat >"$T/bin/node" <<'EOF'
-#!/usr/bin/env bash
+export CALLS=$T/calls PLAN=$T/plan PLANNER=$T/planner REAL_PLANNER=$(dirname "$LG")/gate-steps-main.ts
+fake_timeout "$T/bin" "$LG" || exit 1
+fake_command "$T/bin" node <<'EOF'
 case "$*" in
   *lander-main.ts\ *) exec "$REAL_NODE" "$@" ;;
   *landing-regate-main.ts\ plan*) cat "$PLAN"; exit 0 ;;
@@ -44,12 +49,10 @@ case "$*" in
 esac
 echo "node $*" >>"$CALLS"; exit 0
 EOF
-cat >"$T/bin/pnpm" <<'EOF'
-#!/usr/bin/env bash
+fake_command "$T/bin" pnpm <<'EOF'
 echo "pnpm $*" >>"$CALLS"
 case "$*" in *vitest*rules.test.ts*) [ -e "$OWED_RED" ] && { printf ' FAIL  |unit| rules.test.ts > a crossing import\n Test Files  1 failed (1)\n'; exit 1; } ;; esac; exit 0
 EOF
-chmod +x "$T/bin/"*
 line() { # line <file>...: the line under test changes these files on top of main
   git -C "$W" checkout -q -B line origin/main
   for f in "$@"; do echo "// $RANDOM" >>"$W/$f"; done
@@ -58,13 +61,13 @@ line() { # line <file>...: the line under test changes these files on top of mai
 gate() { # gate [env...]: one gates() run of a batch of one; prints RC and GATETIME, the step calls land in $CALLS
   : >"$CALLS"; rm -rf "$G"; mkdir -p "$G"
   env "$@" PATH="$T/bin:$PATH" LAND_SOURCE_ONLY=1 LAND_W=$W LAND_G=$G bash -c '
-    . "$1"
+    . "$1"; . "$WARM_LANDER_TEST/warm-lander.sh"; lander_quick
     MEMBERS=(line); TESTS=""; REGEN=0; BUDGETS=0; BTOUCH=0
     unit_tests() { echo 1 >"$G/tests.ran"; echo "unit_tests" >>"$CALLS"; [ ! -e "$FLOOR_RAN" ] || { echo rules.test.ts >"$G/floor.early"; cat "$FLOOR_RAN" >"$G/tests.floor.rc"; }; }
     # REPAIR: a step only a generator explains is red, and its repair commits a tree the floor never saw.
     [ -z "${REPAIR:-}" ] || { derived_owned() { return 0; }; derived_fix() { git commit -q --allow-empty -m repair; DERIVEDNOTE="; repaired"; }; }
     gates; rc=$?
-    printf "RC=%s\nGATETIME=%s\n" "$rc" "${GATETIME:-}"' _ "$LG" >"$T/out" 2>&1
+    printf "RC=%s\nGATETIME=%s\n" "$rc" "${GATETIME:-}"' _ "$LG" >"$T/out" 2>&1 9>&-
 }
 val() { sed -n "s/^$1=//p" "$T/out" | head -1; }
 called() { grep -qF -- "$1" "$CALLS"; }
