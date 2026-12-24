@@ -1238,9 +1238,14 @@ Counted by replaying ten landing gates of 2026-12-24 (1,755 to 3,200 test files 
 
 ## Database speed (2026-12-24)
 
-| Item                                        | Status   | Why                                                                                                                                                                                                                   |
-| ------------------------------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Database reads off the server's main thread | DEFERRED | Faster queries took most of SQLite's share of the main thread, so little is left to gain: a median 3% in ten samples, 27% at most. Looked at again if several samples pass 50% ([^dbrdc5w1](work/database-speed.md)). |
+| Item                                          | Status   | Why                                                                                                                                                                                                                   |
+| --------------------------------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Database reads off the server's main thread   | DEFERRED | Faster queries took most of SQLite's share of the main thread, so little is left to gain: a median 3% in ten samples, 27% at most. Looked at again if several samples pass 50% ([^dbrdc5w1](work/database-speed.md)). |
+| Kept answers for repeated reads               | DEFERRED | No change number proves that a list or a permission is still fresh. Looked at again once repeats are counted ([^dbbyt5r9](work/database-speed.md)).                                                                   |
+| Small writes collected for 500 ms             | DEFERRED | A message a person sends must be stored at once, and nobody measured which other writes could share a commit ([^dbcmt5w8](work/database-speed.md)).                                                                   |
+| Every read of an extension on a second reader | DEFERRED | Many rows cost more to hand over than to read, so only a long read that returns little gains.                                                                                                                         |
+| Reader processes that can be killed           | DEFERRED | `node:sqlite` cannot stop a running read. Looked at again if one read blocks the single reader.                                                                                                                       |
+| Another database engine                       | DEFERRED | The time went to statements that read whole tables, and another engine would read them too.                                                                                                                           |
 
 ## Annotations written on a busy server (2026-12-24)
 
