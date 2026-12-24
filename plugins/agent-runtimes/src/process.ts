@@ -498,6 +498,11 @@ export const makeTracker = Effect.fn('claude session tracker')(function* (uuids:
   readonly approvalMode: ApprovalMode | null
   /** notrecode's MCP server for this CLI (`ExternalProtocolArgs.mcpGateway`); only a turn on this machine is handed one. */
   readonly mcpGateway?: McpGatewayServer | undefined
+  /**
+   * The names this CLI's own shell inherits (its thread, its agent, the installation's home), so a `notre` command it runs
+   * is that agent's and not the person's. No run, because a warm CLI outlives one; only a turn on this machine is handed any.
+   */
+  readonly turnEnvironment?: Readonly<Record<string, string>> | undefined
   /** The pictures a protocol with `images` receives; only a turn on this machine has them written to its workspace. */
   readonly images?: ReadonlyArray<ExternalImage> | undefined
   /** The projects a person added, which this CLI may reach beside its working directory (`ExternalProtocolArgs.directories`). */
@@ -707,7 +712,7 @@ export const runExternalProcess = <E>(
         environment: request.environment,
         profile,
         terminal: base,
-        gateway,
+        gateway: { ...request.turnEnvironment, ...gateway },
       })
       const encoder = new TextEncoder()
       const answers = yield* Queue.unbounded<string, Cause.Done>()

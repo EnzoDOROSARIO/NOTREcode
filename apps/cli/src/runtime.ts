@@ -103,12 +103,20 @@ const ThreadAgent = Schema.Struct({ id: Schema.String })
 
 /**
  * The agent turn whose shell runs this command (`NOTRE_THREAD_ID`): the agent a native turn exports (`NOTRE_AGENT_ID`),
- * else the thread's own agent (`agents.ofThread`), which an agent CLI's shell inherits without the variable. A boot that
- * loads no agents cannot name one, and the command keeps the configured participant.
+ * else the thread's own agent (`agents.ofThread`). A boot that loads no agents cannot name one, and the command keeps the
+ * configured participant. So does a command on another home than the turn's (`NOTRE_HOME`): in the scratch installation
+ * an agent starts for a check, that thread and agent are nobody.
  */
-const turnCaller = Effect.fn('cli turn caller')(function* (kernel: KernelShape) {
+const turnCaller = Effect.fn('cli turn caller')(function* (kernel: KernelShape, home: string) {
   const thread = yield* turnVariable('NOTRE_THREAD_ID')
   if (Option.isNone(thread)) return undefined
+  const turnHome = yield* turnVariable('NOTRE_HOME')
+  if (Option.isSome(turnHome)) {
+    const fs = yield* FileSystem.FileSystem
+    // Two spellings of one folder (a link in the path) are the same home.
+    const real = (folder: string) => fs.realPath(folder).pipe(Effect.orElseSucceed(() => folder))
+    if ((yield* real(turnHome.value)) !== (yield* real(home))) return undefined
+  }
   const exported = yield* turnVariable('NOTRE_AGENT_ID')
   if (Option.isSome(exported)) return { agent: exported.value, thread: thread.value }
   const ofThread = yield* kernel
@@ -136,8 +144,8 @@ const boot = Effect.fn('cli boot')(function* <A, E>(
     if (Option.isSome(control)) cliErrors.printWith({ notInstalled: new Set((yield* control.value.active).notInstalled) })
     // Provenance (thread author, message author, approval mode) is the installation's configured participant, and the
     // surface is this terminal: a stop this command sends records that it came from the CLI, not from a page. Run from an
-    // agent turn's shell, it is that turn's agent acting for the participant.
-    const turn = yield* turnCaller(kernel)
+    // agent turn's shell, it is that turn's agent acting for the participant; a server is nobody's command.
+    const turn = lifetime.takesRuns === true ? undefined : yield* turnCaller(kernel, runtime.config.home)
     return yield* use({ kernel, runtime, project }).pipe(
       withLocalParticipant({
         participant: runtime.config.participant,

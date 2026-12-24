@@ -35,6 +35,11 @@ describe('a notre call from a turn shell', () => {
         assert.strictEqual(threadOnly.author.kind, 'agent')
         assert.match(threadOnly.author.id, /^agent:/u)
         assert.strictEqual(threadOnly.onBehalfOf?.id, 'local')
+
+        // The turn names its installation: here it is this one, there the agent works on a scratch home of its own.
+        const turn = { NOTRE_THREAD_ID: thread, NOTRE_AGENT_ID: 'agent:executor' }
+        assert.strictEqual((yield* send('same home', { ...turn, NOTRE_HOME: dirs.home })).author.id, 'agent:executor')
+        assert.deepStrictEqual((yield* send('another home', { ...turn, NOTRE_HOME: dirs.project })).author, { id: 'local', kind: 'human' })
       }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
     60_000,
   )

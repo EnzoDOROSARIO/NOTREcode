@@ -593,7 +593,8 @@ answers, is stopped, or hits `remoteTurnTimeoutMs`.
 7. **The CLI owns its loop and approvals.** The runtime offers it no `approvalMode` and a nominal `maxSteps` (the CLI
    decides when to stop). Its own permission flags are what `args` is for. notrecode's tools reach it through the MCP
    gateway (`agent-runtimes.mcpGateway`, Claude Code and Codex): `notre mcp serve` with the turn's `NOTRE_THREAD_ID` and
-   `NOTRE_RUN_ID`, so each call runs in that thread, under the thread's own approval mode.
+   `NOTRE_RUN_ID`, so each call runs in that thread, under the thread's own approval mode. The CLI's shell gets `NOTRE_THREAD_ID`, `NOTRE_AGENT_ID` and `NOTRE_HOME`,
+   so a `notre` command there is the agent's, not the person's.
 8. **An account switch never loses context, and never asks.** Every account here is the owner's, so a carry moves the
    transcript without a prompt (Claude Code's session file and folder, found by a checked id); a runtime that never
    resumes gets no brief. The brief follows t3code's portable handoff (a budgeted selection and a pointer to the rest)

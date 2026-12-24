@@ -5,7 +5,7 @@ import { captureProcess } from '@notrecode/kernel/bounded-output'
 import { hotSinceVariable } from '@notrecode/runtime-contracts/serve-restart'
 import { makeNodeListener } from '@notrecode/transport/node-server'
 import { Effect, FileSystem, Option, Path, Schedule } from 'effect'
-import { startSuccessor, takeHotSince, takeServeSocket } from '../src/serve-successor.ts'
+import { dropTurn, startSuccessor, takeHotSince, takeServeSocket } from '../src/serve-successor.ts'
 
 /** The variable set to `value` for one test, and put back as it was. */
 const withVariable = (name: string, value: string) =>
@@ -48,6 +48,18 @@ describe('serve successor: the time a --hot server handed over', () => {
       assert.isUndefined(yield* takeHotSince)
       assert.isUndefined(globalThis.process.env[hotSinceVariable])
     }).pipe(Effect.scoped),
+  )
+})
+
+describe('a server started from an agent turn', () => {
+  it.live('hands nothing it starts the name of that turn, so a terminal in the page is the person', () =>
+    Effect.gen(function* () {
+      const names = ['NOTRE_THREAD_ID', 'NOTRE_AGENT_ID', 'NOTRE_RUN_ID', 'NOTRE_HOME']
+      yield* Effect.forEach(names, name => withVariable(name, 'from-the-turn'))
+      yield* dropTurn
+      const child = yield* captureProcess({ command: 'env', timeout: '10 seconds', maxBytes: 1 << 20 })
+      assert.notInclude(child.stdout, 'from-the-turn')
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 })
 

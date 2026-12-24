@@ -186,6 +186,44 @@ describe.concurrent('jj thread workspaces', () => {
   )
 
   it.live(
+    'force from an agent or an automation deletes neither notes nor unlanded changes, and still removes a folder that holds none',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const { root, jj } = yield* initRepo
+        yield* ignoreNotes(root, jj)
+        const kernel = yield* workspaceKernel()
+
+        yield* Effect.forEach(['agent', 'automation'] as const, kind =>
+          Effect.gen(function* () {
+            const thread = `forced-${kind}`
+            const workspace = yield* kernel.invoke(workspacesCreate, { thread, project: root })
+            const remove = kernel
+              .invoke(workspacesRemove, { thread, confirm: true, force: true })
+              .pipe(withInvocation({ participant: { id: `test-${kind}`, kind }, scope: {}, correlationId: thread }))
+
+            yield* writeNotes(workspace.path)
+            const notes = yield* Effect.exit(remove)
+            assert.isTrue(yield* fs.exists(`${workspace.path}/.tmp/report.md`), `${kind}: the notes are gone`)
+            assert.include(JSON.stringify(notes), '.tmp/report.md')
+            assert.include(JSON.stringify(notes), 'ask the person to remove it')
+            yield* fs.remove(`${workspace.path}/.tmp`, { recursive: true })
+
+            yield* fs.writeFileString(`${workspace.path}/work.txt`, 'half done')
+            const changes = yield* Effect.exit(remove)
+            assert.isTrue(yield* fs.exists(`${workspace.path}/work.txt`), `${kind}: the change is gone`)
+            assert.include(JSON.stringify(changes), 'WorkspaceHasChanges')
+            yield* fs.remove(`${workspace.path}/work.txt`)
+
+            yield* remove
+            assert.isFalse(yield* fs.exists(workspace.path))
+          }),
+        )
+      }).pipe(Effect.scoped, Effect.provide(services)),
+    45_000,
+  )
+
+  it.live(
     'a stray jj workspace that holds changes is refused with the folder named and nothing is deleted',
     () =>
       Effect.gen(function* () {

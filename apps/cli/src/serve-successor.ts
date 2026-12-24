@@ -42,6 +42,14 @@ export const takeHotSince = Effect.sync(() => {
   return value !== undefined && value !== '' && Number.isSafeInteger(since) ? since : undefined
 })
 
+/**
+ * The turn whose shell started this server, taken out of the environment: left there, a terminal the person opens in the
+ * page would inherit it, and their own `notre` commands would count as that agent's.
+ */
+export const dropTurn = Effect.sync(() => {
+  for (const name of ['NOTRE_THREAD_ID', 'NOTRE_AGENT_ID', 'NOTRE_RUN_ID', 'NOTRE_HOME']) takeVariable(name)
+})
+
 const takeVariable = (name: string) => {
   const env = globalThis.process?.env
   const value = env?.[name]

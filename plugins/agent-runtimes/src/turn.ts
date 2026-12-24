@@ -2260,6 +2260,14 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               ownsHome: leased.ownsHome === true,
               protocol: protocolOf(resumable),
               localEnvironment: added.environment,
+              // A worker has another home, where this thread is unknown.
+              turnEnvironment: local
+                ? {
+                    NOTRE_THREAD_ID: input.threadId,
+                    NOTRE_AGENT_ID: `agent:${input.agent}`,
+                    ...(deps.keeperHome === null ? {} : { NOTRE_HOME: deps.keeperHome }),
+                  }
+                : undefined,
               prompt: withContinuation(images.length === 0 ? prompt : ExternalThreadHistory.promptOf(history, { ...range, images: true })),
               images,
               sessionId: resumable,

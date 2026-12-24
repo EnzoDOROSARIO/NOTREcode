@@ -68,3 +68,35 @@ describe.concurrent('agent.run { isolation }', () => {
     ),
   )
 })
+
+describe("the environment an agent's CLI starts with", () => {
+  live("names its thread and agent, so a notre command in its shell is that agent's", () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const environments = yield* Ref.make<ReadonlyArray<NonNullable<ChildProcess.CommandOptions['env']>>>([])
+      const spawner = (real: ChildProcessSpawner.ChildProcessSpawner['Service']) =>
+        ChildProcessSpawner.make(command =>
+          Effect.andThen(
+            command._tag === 'StandardCommand' && argsOf(command).join(' ').includes('stream-json')
+              ? Ref.update(environments, all => [...all, command.options.env ?? {}])
+              : Effect.void,
+            real.spawn(command),
+          ),
+        )
+      yield* session(
+        { ...dirs, mode: 'claude', spawner },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'named' })
+          yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'claude-code', message: prompt, wait: true })
+          const seen = yield* Ref.get(environments)
+          assert.isNotEmpty(seen)
+          for (const environment of seen) {
+            assert.strictEqual(environment['NOTRE_THREAD_ID'], thread.id)
+            assert.strictEqual(environment['NOTRE_AGENT_ID'], 'agent:claude-code')
+          }
+        }),
+      )
+    }),
+  )
+})

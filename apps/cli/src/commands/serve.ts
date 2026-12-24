@@ -31,7 +31,7 @@ import { served, type LiveServer, type ServedAddress } from '../served.ts'
 import { ServeExit, type ServeExitArm } from '../serve-exit.ts'
 import { type ServedSocket, serveHandoff } from '../serve-handoff.ts'
 import { servingDecision } from '../serve-decision.ts'
-import { takeHotSince, takeServeSocket } from '../serve-successor.ts'
+import { dropTurn, takeHotSince, takeServeSocket } from '../serve-successor.ts'
 import { serviceUnit } from '../serve-unit.ts'
 import { buildKey, relationOf, type BuildRelation } from '../shared-server/build-id.ts'
 import { setupLink } from '../setup-link.ts'
@@ -490,6 +490,7 @@ const runServeWith = Effect.fn('serve run')(function* (options: ServeOptions) {
   // Taken by every serve, used by a successor alone: one started from a shell that inherited it missed no save.
   const startedAt = yield* takeHotSince
   const socket = yield* takeServeSocket
+  yield* dropTurn
   const hotSince = takeover ? startedAt : undefined
   // Either owner going away ends the server: the pipe a bundle proof hands it, or the test run that spawned it.
   const losses = Array.getSomes([pipeLoss, yield* testOwnerLoss])

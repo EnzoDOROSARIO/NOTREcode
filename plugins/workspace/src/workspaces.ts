@@ -1,6 +1,6 @@
 import { contribute, type Contribution, type EachContribution } from '@notrecode/kernel/contribution'
 import { type InvokeError } from '@notrecode/kernel/errors'
-import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
+import { callerIsPerson, CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { threadsArchiveHolds, threadsGet, ThreadsStorageFailure } from '@notrecode/threads/contracts'
@@ -1812,6 +1812,10 @@ export const workspaceContributions = ({
           const present = yield* directoryExists(workspace.path)
           const exists = present && (yield* checkoutExists(workspace))
           if (!exists && input.force !== true) return yield* Effect.fail(missingDirectory(workspace))
+          // `force` discards work only for a person: an agent, a plan or a trigger still gets the loss named and nothing deleted.
+          const person = yield* callerIsPerson
+          const discards = input.force === true && person
+          const wayOut = (forced: string) => (person ? forced : 'or ask the person to remove it: only they can discard it.')
           if (exists && input.force !== true) {
             const holders = yield* holdersOf(workspace)
             if (holders.length > 0)
@@ -1821,6 +1825,8 @@ export const workspaceContributions = ({
                 holders,
                 hint: 'Wait for the run to settle (or cancel it) and move the other workspace off these revisions, or pass `force: true` to remove it anyway.',
               })
+          }
+          if (exists && !discards) {
             // Read first: listing jj's files records the folder's edits, so the revisions counted next include them.
             const ignored = yield* Ignored.inWorkspace({ fs, path, jj, git }, workspace)
             const pending = yield* pendingRevisions(workspace)
@@ -1830,7 +1836,7 @@ export const workspaceContributions = ({
                 thread: workspace.thread,
                 path: workspace.path,
                 changed,
-                hint: 'Land the work first with `notre landing enqueue --thread <id>`, or pass `force: true` to discard it.',
+                hint: `Land the work first with \`notre landing enqueue --thread <id>\`, ${wayOut('or pass `force: true` to discard it.')}`,
               })
             const loss = Ignored.loss(workspace.path, ignored)
             if (loss !== null)
@@ -1838,7 +1844,18 @@ export const workspaceContributions = ({
                 thread: workspace.thread,
                 path: workspace.path,
                 files: loss.files,
-                hint: `${loss.reason} Move what you need out of it first, or pass \`force: true\` to delete the folder with everything in it.`,
+                hint: `${loss.reason} Move what you need out of it first, ${wayOut('or pass `force: true` to delete the folder with everything in it.')}`,
+              })
+          }
+          // A folder that is there and no longer a checkout cannot say what it holds.
+          if (present && !exists && !discards) {
+            const files = yield* fs.readDirectory(workspace.path).pipe(Effect.mapError(ioFailure(workspace.path)))
+            if (files.length > 0)
+              return yield* new WorkspaceHasIgnoredFiles({
+                thread: workspace.thread,
+                path: workspace.path,
+                files: files.slice(0, 5),
+                hint: 'The folder is no longer a checkout, so nothing can say which of its files exist elsewhere. Move what you need out of it first, or ask the person to remove it: only they can discard it.',
               })
           }
           // Submodules first: removing the superproject's worktree also removes their folders.

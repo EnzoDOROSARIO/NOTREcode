@@ -797,7 +797,7 @@ export const runCodexAppServerTurn = Effect.fn('codex app server turn run')(func
         extraArgs: [...request.extraArgs, ...codexConfigArgs({ gateway: request.mcpGateway, effort: request.effort, instructions: request.instructions })],
         launchPriority: request.launchPriority,
         cwd: request.cwd,
-        environment: request.environment,
+        environment: { ...request.environment, ...request.turnEnvironment },
         model: request.model,
         threadId: request.sessionId,
         forkAt: request.forkAt,
