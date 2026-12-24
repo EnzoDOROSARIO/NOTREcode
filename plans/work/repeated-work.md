@@ -17,10 +17,10 @@ Owner's ask em3p4h8g. Counts are one hour of the live server's own totals; times
 - [ ] An `^id` of a plan item in a message is looked up as an ask and refused: 487 of 504 lookups in an hour failed; that these were plan items is likely, not checked. Answer the item instead (ask em3p4h8g) ^r3tem9qa
 - [ ] A CLI start asks the disk the same thing again: 2,640 of 3,850 file calls in `doctor --json`, 718 of 1,703 in `threads list --json`; the time it costs is not measured (ask em3p4h8g) ^r3cfs6vb
 - [ ] The context cards read `workstream.board` twice for one answer: 856 calls, 562 s an hour (ask em3p4h8g) ^r3brd4xz
-- [ ] `fleet.hosts` reads the whole landing queue on each call: 1,657 calls, 748 s an hour (ask em3p4h8g) ^r3fht8mc
+- [x] `fleet.hosts` reads the whole landing queue on each call, 1,657 calls and 748 s an hour, and 99.9 % of its time was that read: `fleet.watch` now carries the hosts, so the status bar draws them and asks nothing (ask em3p4h8g) ^r3fht8mc
 - [ ] `config.resolve` (3,470 calls, 764 s) and `instructions.resolve` (323 calls, 787 s, 56 KB each) an hour: find how many give the answer they gave before (ask em3p4h8g) ^r3cnf5gy
 
 Rules: prefer removing the caller over adding a cache; a cache needs its invalidation tested; a reused test pass needs
 identical inputs. Other threads own git and jj polling, the page's network, database statements and test selection.
 
-Resume here: turn `tracing.repeats` on for an hour on the live server (the orchestrator's call), then the rows by cost, each with its own before and after.
+Resume here: the two reads of `workstream.board` per context card (^r3brd4xz) next. Also turn `tracing.repeats` on for an hour on the live server (the orchestrator's call), then the rows by cost, each with its own before and after.

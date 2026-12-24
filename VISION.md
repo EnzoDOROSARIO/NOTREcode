@@ -700,6 +700,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 13. ◐ Leftovers clean themselves up once the owner turns on one switch (`leftovers.autoReap`): a timed sweep removes the thread workspaces a removal would take (due from the thread's last message, so the idle days before an automatic archive are not waited twice), and the scratch instances and unpinned artifacts of threads archived or purged a set number of days ago (`leftovers.autoReapAfterDays`, 7 by default), never a pinned or held artifact, anything of an open thread, nor a workspace made by hand (listed, and removed only when a person says so), with one log line per sweep naming what it removed and what it refused. missing: the sweep's result is not in the activity timeline.
 14. ◐ The Host status items update from a feed the server pushes only when a shown number changes, and a hidden tab costs the server nothing. missing: landing, and a slower disk reading than CPU.
 15. ◐ A person or an agent asks which reads the server makes again for nothing: the same question with the same answer within 1, 10 or 60 seconds, by caller, with the time and bytes it cost; off until asked for. missing: landing, and the same count for commands, files and jobs on other machines.
+16. ◐ An open page never asks again for what the server can tell it: the status bar's count of machines is pushed when a machine moves, with no landing queue read behind it. missing: landing, and the other reads made again for nothing in the plan on repeated work.
 
 ## 15. Ecosystem
 

@@ -515,7 +515,7 @@ const fleetExposures: ReadonlyArray<Exposure> = [
   {
     _tag: 'Internal',
     operation: fleetWatch.id,
-    reason: 'subscription: the Fleet panel and status bar re-read fleet.hosts when it fires; fleet.hosts is the exposed read',
+    reason: 'subscription: the status bar draws the hosts it pushes; fleet.hosts is the exposed read',
   },
   {
     _tag: 'Internal',
@@ -1149,8 +1149,10 @@ export const fleetPlugin = (options: FleetOptions) =>
       const rosterWritten = yield* PubSub.unbounded<void>()
       const announced = <A, E, R>(write: Effect.Effect<A, E, R>) => Effect.tap(write, () => PubSub.publish(rosterWritten, undefined))
       /**
-       * A change to what `fleet.hosts` answers: workers come and go and take work through the coordinator's events, people
-       * edit the roster, and a timed pause ends and allowed hours open and close on their own (the 30 s tick). Only a moved host is said.
+       * The hosts `fleet.watch` says, at once and on each change: workers come and go and take work through the
+       * coordinator's events, people edit the roster, and a timed pause ends and allowed hours open and close on their own
+       * (the 30 s tick, whose first beat is the first answer). It never asks the landing queue, which a status bar would
+       * pay for each time a host turned busy or idle.
        */
       const hostChanges = Stream.mergeAll(
         [Stream.fromPubSub(coordinator.events).pipe(Stream.as(undefined)), Stream.fromPubSub(rosterWritten), Stream.tick(pauseExpiryCheck)],
@@ -1159,16 +1161,8 @@ export const fleetPlugin = (options: FleetOptions) =>
         },
       ).pipe(
         Stream.mapEffect(() => hostList),
-        Stream.map(hosts =>
-          hosts
-            .map(host =>
-              [host.id, host.name, host.connected, host.status, host.paused, host.weight, host.note, host.absence?.cause, JSON.stringify(host.hours)].join(' '),
-            )
-            .join('\n'),
-        ),
-        Stream.changes,
-        Stream.drop(1),
-        Stream.map(() => ({ at: WallClock.currentTimeMillis() })),
+        Stream.map(hosts => ({ hosts: hosts.map(({ id, name, connected, status, paused, hours }) => ({ id, name, connected, status, paused, hours })) })),
+        Stream.changesWith((before, after) => JSON.stringify(before) === JSON.stringify(after)),
       )
 
       // The away notice looks on its own clock: a host leaves whether or not anyone has the Fleet page open.

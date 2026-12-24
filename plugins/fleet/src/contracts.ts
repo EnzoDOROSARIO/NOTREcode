@@ -283,14 +283,18 @@ export const fleetHosts = defineOperation({
   output: Schema.Struct({ hosts: Schema.Array(FleetHost) }),
 })
 
+/** What of a host `fleet.watch` says: what a list of machines draws, and nothing the landing queue has to be asked for. */
+export const WatchedHost = Schema.Struct(Struct.pick(FleetHost.fields, ['id', 'name', 'connected', 'status', 'paused', 'hours']))
+export type WatchedHost = typeof WatchedHost.Type
+
 export const fleetWatch = defineOperation({
   id: 'fleet.watch',
   kind: 'subscription',
   exposure: ['ui'],
   description:
-    'Says when what fleet.hosts answers moved: a host joined, left, was paused, resumed, renamed, reweighted, noted, given other allowed hours, forgotten, its hours began or ended, or it turned busy or idle. Carries no hosts; read fleet.hosts on each.',
+    'Every host with its name, connection, status, pause and allowed hours: now, then again each time one of them moved (a host joined, left, was paused, resumed, renamed or forgotten, its hours began or ended, it turned busy or idle). fleet.hosts has the rest: capacity, note, landing gates.',
   input: Schema.Struct({}),
-  output: Schema.Struct({ at: Schema.Number }),
+  output: Schema.Struct({ hosts: Schema.Array(WatchedHost) }),
 })
 
 /** What a `ReadHost` asks a worker for: the machine's readings, or its processes cut the way `host.processes` cuts them. */

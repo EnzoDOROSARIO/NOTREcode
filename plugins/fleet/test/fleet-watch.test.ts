@@ -1,36 +1,55 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, Queue, Ref, Schedule, Stream } from 'effect'
-import { fleetHosts, fleetHostSet, fleetWatch } from '../src/contracts.ts'
+import { contribute } from '@notrecode/kernel/contribution'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { Effect, Queue, Schema, Stream } from 'effect'
+import { fleetHosts, fleetHostSet, fleetWatch, type WatchedHost } from '../src/contracts.ts'
 import { live, startCluster } from './cluster.ts'
 
-/**
- * The status bar's fleet count read `fleet.hosts` every 10 s while nothing changed (32 reads in five idle minutes).
- * `fleet.watch` says when a host's connection, status, pause, weight, name or note moved, so the count reads only then.
- */
+const landingQueue = defineOperation({ id: 'landing.queue', kind: 'query', input: Schema.Struct({}), output: Schema.Array(Schema.Never) })
 
+/**
+ * The status bar read `fleet.hosts` again each time `fleet.watch` said that something moved, and each of those reads asked
+ * the landing queue, for a chip that draws names and states. The watch carries them, so nobody has to ask.
+ */
 describe('fleet.watch', () => {
   // 10 s: a real coordinator; nothing joins.
   it.live(
-    'says when a person pauses or resumes a host',
+    'says the hosts at once and again when a person pauses one, without asking the landing queue',
     () =>
       live(
         Effect.gen(function* () {
-          const cluster = yield* startCluster({ workers: 0 })
-          const seen = yield* Queue.unbounded<number>()
-          yield* Effect.forkScoped(Stream.runForEach(cluster.kernel.stream(fleetWatch, {}), change => Queue.offer(seen, change.at)))
-          // The subscription goes live a few turns after it is asked for: a write before that is no change it could miss.
-          const paused = yield* Ref.make(false)
-          const toggle = Effect.flatMap(
-            Ref.getAndUpdate(paused, value => !value),
-            wasPaused => cluster.kernel.invoke(fleetHostSet, wasPaused ? { host: 'wsl-box', resume: true } : { host: 'wsl-box', pauseMinutes: 5 }),
+          let queueReads = 0
+          const landing = definePlugin({
+            id: 'landing',
+            version: '1.0.0',
+            operations: [landingQueue],
+            setup: Effect.succeed([
+              contribute(landingQueue).impl({
+                name: 'counted',
+                run: () =>
+                  Effect.sync(() => {
+                    queueReads += 1
+                    return []
+                  }),
+              }),
+            ]),
+          })
+          const cluster = yield* startCluster({ workers: 0, plugins: [landing] })
+          yield* cluster.kernel.invoke(fleetHostSet, { host: 'wsl-box', note: 'Windows' })
+          const seen = yield* Queue.unbounded<ReadonlyArray<WatchedHost>>()
+          yield* Effect.forkScoped(Stream.runForEach(cluster.kernel.stream(fleetWatch, {}), ({ hosts }) => Queue.offer(seen, hosts)))
+          const next = Queue.take(seen).pipe(
+            Effect.map(hosts => hosts.map(host => [host.id, host.status, host.paused])),
+            Effect.timeout('5 seconds'),
           )
-          yield* Effect.raceFirst(Queue.take(seen), Effect.repeat(toggle, Schedule.spaced('250 millis'))).pipe(Effect.timeout('5 seconds'))
-          yield* Queue.clear(seen)
-          const before = (yield* cluster.kernel.invoke(fleetHosts, {})).hosts.find(host => host.id === 'wsl-box')
-          yield* toggle
-          yield* Queue.take(seen).pipe(Effect.timeout('5 seconds'))
-          const after = (yield* cluster.kernel.invoke(fleetHosts, {})).hosts.find(host => host.id === 'wsl-box')
-          assert.notStrictEqual(before?.paused, after?.paused)
+          assert.deepStrictEqual(yield* next, [['wsl-box', 'offline', false]])
+          yield* cluster.kernel.invoke(fleetHostSet, { host: 'wsl-box', pauseMinutes: 5 })
+          assert.deepStrictEqual(yield* next, [['wsl-box', 'offline', true]])
+          assert.strictEqual(queueReads, 0)
+          // The full read is the one that asks it.
+          yield* cluster.kernel.invoke(fleetHosts, {})
+          assert.strictEqual(queueReads, 1)
         }),
       ),
     10_000,

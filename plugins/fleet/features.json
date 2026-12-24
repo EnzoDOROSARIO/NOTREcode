@@ -190,7 +190,7 @@
         {
           "kind": "unit",
           "file": "plugins/fleet/test/fleet-watch.test.ts",
-          "test": "says when a person pauses or resumes a host"
+          "test": "says the hosts at once and again when a person pauses one, without asking the landing queue"
         },
         {
           "kind": "unit",

@@ -6,7 +6,7 @@ import { Effect, Schema } from 'effect'
 import { HostHours } from '../src/allowed-hours.ts'
 import { FleetHost } from '../src/contracts.ts'
 import { type HostAbsence, hostAbsence, type RefusalCause } from '../src/host-absence.ts'
-import { FleetChipMessage, FleetChipNoDeps, PollHosts } from '../src/ui/fleet-chip.ts'
+import { FleetChipMessage, FleetChipNoDeps, RetryLater } from '../src/ui/fleet-chip.ts'
 import {
   CopyCommand,
   Enroll,
@@ -625,29 +625,28 @@ describe('fleet: the status bar count', () => {
   it.effect('draws nothing with no host, then "connected/known · paused" that opens the Fleet panel', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(FleetChipNoDeps, {})
-      s.expectHas(PollHosts.make({ delayMillis: 0 }))
-        .resolve(PollHosts, FleetChipMessage.Seen({ hosts: [] }))
+      // It draws what fleet.watch pushes and never reads the fleet itself: `expectNone` is no command at all.
+      s.expectNone()
+        .check(current => assert.deepStrictEqual(current.subscriptions(), ['hosts']))
+        .subscription('hosts', FleetChipMessage.Seen({ hosts: [] }))
         .expect(chip)
         .toBeAbsent()
-        // An idle fleet is read again only when fleet.watch says a host changed, never on a timer.
+        .subscription('hosts', FleetChipMessage.Seen({ hosts: roster }))
         .expectNone()
-        .check(current => assert.deepStrictEqual(current.subscriptions(), ['changes']))
-        .subscription('changes', FleetChipMessage.Changed())
-        .expectExact(PollHosts.make({ delayMillis: 0 }))
-        .resolve(PollHosts, FleetChipMessage.Seen({ hosts: roster }))
         .expect(chip)
         .toHaveText('2/4 hosts · 1 paused')
         .expect(chip)
         .toHaveAttribute('data-tip', 'linux-tower · busy\nmac-mini · paused\nfamily-mac · allowed 00:00–08:00\nwsl-box · offline')
         .click(chip)
         .emitted(IslandEvents.OpenPanel({ kind: 'fleet.hosts', params: {} }))
-        // A failed read retries later; a refused one stops asking.
-        .subscription('changes', FleetChipMessage.Changed())
-        .resolve(PollHosts, FleetChipMessage.Failed({ blocked: false }))
+        // A failed feed is followed again later; a refused one is not.
+        .subscription('hosts', FleetChipMessage.Failed({ blocked: false }))
         .expect(chip)
         .toBeAbsent()
-        .expectExact(PollHosts.make({ delayMillis: 30_000 }))
-        .resolve(PollHosts, FleetChipMessage.Failed({ blocked: true }))
+        .check(current => assert.deepStrictEqual(current.subscriptions(), []))
+        .resolve(RetryLater, FleetChipMessage.Retried())
+        .check(current => assert.deepStrictEqual(current.subscriptions(), ['hosts']))
+        .subscription('hosts', FleetChipMessage.Failed({ blocked: true }))
         .expectNone()
         .check(current => assert.deepStrictEqual(current.subscriptions(), []))
     }),
