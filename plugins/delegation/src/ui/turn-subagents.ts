@@ -74,7 +74,7 @@ export const TurnSubagentsMessage = UiSchema.TaggedEnum({
   /** A row's Open thread or Show its call. */
   Pressed: { id: Schema.String },
   /** A row pressed: its closing message opens in place, or closes. */
-  RowToggled: { id: Schema.String },
+  RowToggled: { key: Schema.String },
   /** The header pressed: the list folds to it, or opens. */
   Toggled: {},
   /** An opened running row's Stop subagent: asked first in the page dialog, stopping a child is a person's decision. */
@@ -335,6 +335,12 @@ type Shown = (typeof stateOrder)[number]
 const shownOf = (row: TurnChild): Shown =>
   row.state === 'failed' && row.redoneBy !== undefined ? 'redone' : row.state === 'running' && row.waitingOn !== undefined ? 'waiting' : row.state
 
+/**
+ * What a row is remembered by while the list reads again: a delegation's thread, since its `id` is its child's newest run
+ * and moves on when the child is woken or resumed. A CLI subagent keeps its call, whose thread can turn up later.
+ */
+const childKey = (row: TurnChild): string => (row.source === 'notrecode' ? (row.threadId ?? row.id) : row.id)
+
 /** The turn's own subagents: a row whose parent is not in the list (it was cut) counts as the turn's own. */
 const turnOwn = (rows: ReadonlyArray<TurnChild>) => rows.filter(row => row.parent === null || !rows.some(each => each.id === row.parent))
 
@@ -360,10 +366,18 @@ const countsOf = (rows: ReadonlyArray<TurnChild>): ReadonlyArray<{ readonly stat
 
 /** What the list reads from its rows: the summary and each row's duration. */
 export class TurnSubagentRows {
-  /** The turn's own rows, then the thread's other subagents still running: one banner names every one at work. */
+  /**
+   * The turn's own rows, then the thread's other subagents still running: one banner names every one at work. The two are
+   * read apart, so a child woken in between is in both under two runs: its later one is listed, once.
+   */
   static readonly withRunning = (input: { readonly turn: ReadonlyArray<TurnChild>; readonly thread: ReadonlyArray<TurnChild> }): ReadonlyArray<TurnChild> => {
-    const listed = new Set(input.turn.map(row => row.id))
-    return [...input.turn, ...input.thread.filter(row => row.state === 'running' && !listed.has(row.id))]
+    const running = new Map(input.thread.filter(row => row.state === 'running').map(row => [childKey(row), row] as const))
+    const turn = input.turn.map(row => {
+      const now = running.get(childKey(row))
+      return now !== undefined && now.startedAt > row.startedAt ? now : row
+    })
+    const listed = new Set(turn.map(childKey))
+    return [...turn, ...[...running].filter(([key]) => !listed.has(key)).map(([, row]) => row)]
   }
 
   /** DSH's run-fold summary: the turn's own total with its noun, then the failed, the running and the succeeded counts. */
@@ -750,7 +764,7 @@ const Model = Schema.Struct({
    * (a list whose subagents all succeeded folded, any other open), and from then on only a press on the header moves it.
    */
   folded: Schema.NullOr(Schema.Boolean),
-  /** The rows opened in place, by id. */
+  /** The rows opened in place, by `childKey`, as `StripFold` keeps them for the list's next mount. */
   open: Schema.Array(Schema.String),
   /** The rows whose Stop was asked or pressed and has not answered. */
   stopping: Schema.Array(Schema.String),
@@ -781,6 +795,10 @@ const placesOf = ({ panel, threadId: thread, runId: turn, banner }: Model): Read
   ...(banner ? [{ panel, thread }] : []),
   ...(turn === '' ? [] : [{ panel, thread, turn }]),
 ]
+
+/** The first rows a mounted list draws open as the person left them: each turn mounts its own list, live and then as its footer. */
+const reopened = (before: Model, model: Model): Model =>
+  before.threadId === '' && model.threadId !== '' ? { ...model, open: StripFold.openRows('subagents', placesOf(model)) } : model
 
 /** Places the fold on the first rows drawn; what the subagents do afterwards never moves it (owner 2026-12-23). */
 const placed = (model: Model): Model =>
@@ -994,12 +1012,13 @@ type RowItem = Html.Element<typeof TurnSubagentsMessage.Type, never, Html.Events
 const rowView = Def.fragment((h, model: Model, row: TurnChild): RowItem => {
   const outcome = outcomeOf(row)
   const duration = TurnSubagentRows.duration(row, model.now)
-  const open = model.open.includes(row.id)
+  const key = childKey(row)
+  const open = model.open.includes(key)
   const bodyId = `turn-subagent-body-${row.id}`
   const goLabel = row.threadId === null ? 'Show its call' : 'Open in a tab'
   const children = childrenOf(model.rows, row.id)
   const nested = children.length === 0 ? null : TextKit.plural({ count: children.length, one: 'subagent' })
-  return h.li.key(row.id).children(
+  return h.li.key(key).children(
     h.div
       .class(styles.line)
       .attr('data-state', shownOf(row))
@@ -1015,7 +1034,7 @@ const rowView = Def.fragment((h, model: Model, row: TurnChild): RowItem => {
           .attr('aria-expanded', open ? 'true' : 'false')
           .attr('aria-controls', bodyId)
           .attr('aria-label', [`${row.name}: ${row.task}`, outcome, nested, duration].filter(part => part !== null).join(', '))
-          .on('click', TurnSubagentsMessage.RowToggled({ id: row.id }))
+          .on('click', TurnSubagentsMessage.RowToggled({ key }))
           .children(
             glyphOf(h, row),
             h.span
@@ -1147,10 +1166,10 @@ export const TurnSubagentsNoDeps = Def.make({
     }).run(RecallTurnSubagents.make(), LoadTurnSubagents.make()),
   update: {
     Loaded: ($, { threadId, runId, rows, now, ended, banner, panel }) =>
-      settled($, placed({ ...$.model, threadId, runId, rows, ended, banner, panel, now: Math.max($.model.now, now), error: '' })),
+      settled($, placed(reopened($.model, { ...$.model, threadId, runId, rows, ended, banner, panel, now: Math.max($.model.now, now), error: '' }))),
     // A read that answered first is newer than anything recalled.
     Recalled: ($, { threadId, runId, rows, now, ended, banner, panel }) =>
-      $.model.threadId === '' ? $.set(placed({ ...$.model, threadId, runId, rows, now, ended, banner, panel })) : $,
+      $.model.threadId === '' ? $.set(placed(reopened($.model, { ...$.model, threadId, runId, rows, now, ended, banner, panel }))) : $,
     Missed: $ => $,
     Failed: ($, { message }) => settled($, { ...$.model, error: message }),
     Refresh: $ => read($, $.model),
@@ -1160,10 +1179,11 @@ export const TurnSubagentsNoDeps = Def.make({
       StripFold.press('subagents', placesOf($.model), !folded)
       return $.evolve({ folded })
     },
-    RowToggled: ($, { id }) =>
-      $.evolve({
-        open: $.model.open.includes(id) ? $.model.open.filter(each => each !== id) : [...$.model.open, id],
-      }),
+    RowToggled: ($, { key }) => {
+      const open = $.model.open.includes(key) ? $.model.open.filter(each => each !== key) : [...$.model.open, key]
+      StripFold.keepRows('subagents', placesOf($.model), open)
+      return $.evolve({ open })
+    },
     PressedStop: ($, { id }) => {
       const row = $.model.rows.find(each => each.id === id)
       if (row === undefined || $.model.stopping.includes(id)) return $

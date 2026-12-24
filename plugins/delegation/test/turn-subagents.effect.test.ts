@@ -158,7 +158,7 @@ describe('the subagents under a turn', () => {
       s.expect(Locator.attr('data-part', 'group')).toHaveCount(3)
       // One state names itself in the header's counts: no group heading repeats it.
       // Two that failed keep the list (all succeeded would fold it away): one state, no heading.
-      const settled = yield* loaded([crashed, { ...crashed, id: 'run-f', name: 'figs', task: 'Count the figs', startedAt: 3_000 }])
+      const settled = yield* loaded([crashed, { ...crashed, id: 'run-f', threadId: 'child-f', name: 'figs', task: 'Count the figs', startedAt: 3_000 }])
       settled.expect(Locator.attr('data-part', 'group')).toBeAbsent()
       settled.expect(Locator.attr('id', 'turn-subagents-run-b')).toHaveText(/^pears.*figs/su)
     }),
@@ -411,7 +411,16 @@ describe('the subagents under a turn', () => {
 
   it.effect('an open running delegation stops after the person confirms; a CLI subagent and a settled one have no Stop', () =>
     Effect.gen(function* () {
-      const working: TurnChild = { ...delegated, id: 'run-c', name: 'cherries', state: 'running', result: null, detail: null, finishedAt: null }
+      const working: TurnChild = {
+        ...delegated,
+        id: 'run-c',
+        threadId: 'child-c',
+        name: 'cherries',
+        state: 'running',
+        result: null,
+        detail: null,
+        finishedAt: null,
+      }
       const s = yield* loaded([working, delegated, cli])
       const body = (id: string) => Locator.attr('id', `turn-subagent-body-${id}`)
       s.click(row('run-c'))
@@ -477,7 +486,13 @@ describe('the subagents under a turn', () => {
 
   it.effect('an open failed delegation retries at once beside Open thread; one that cannot says why, with no dead button', () =>
     Effect.gen(function* () {
-      const cancelled: TurnChild = { ...crashed, id: 'run-x', name: 'plums', retryBlockedBy: 'A cancelled run cannot be retried: delegate the task again.' }
+      const cancelled: TurnChild = {
+        ...crashed,
+        id: 'run-x',
+        threadId: 'child-x',
+        name: 'plums',
+        retryBlockedBy: 'A cancelled run cannot be retried: delegate the task again.',
+      }
       const s = yield* loaded([delegated, crashed, cancelled])
       const body = (id: string) => Locator.attr('id', `turn-subagent-body-${id}`)
       s.click(row('run-a'))
@@ -561,7 +576,7 @@ describe('the subagents under a turn', () => {
   // Owner 2026-12-11: "2 subagents · 2 succeeded" stayed under the Working line for the rest of a long turn.
   it.effect('under a running turn, subagents that all succeeded leave its line; a failed or running one keeps it', () =>
     Effect.gen(function* () {
-      const settled = yield* loaded([delegated, { ...delegated, id: 'run-c', name: 'plums' }])
+      const settled = yield* loaded([delegated, { ...delegated, id: 'run-c', threadId: 'child-c', name: 'plums' }])
       settled.expect(Locator.attr('data-turn-subagents', '2')).toHaveAttribute('hidden', '')
       settled.expect(Locator.attr('data-part', 'summary')).toBeAbsent()
       const failing = yield* loaded([delegated, crashed])
@@ -667,6 +682,47 @@ describe('the subagents under a turn', () => {
       live.s.expect(head).toHaveAttribute('aria-expanded', 'true')
       const footer = yield* banner({ threadId: 'untouched', runId: 'turn-1', ended: true, rows: [done('a')] })
       footer.s.expect(head).toHaveAttribute('aria-expanded', 'true')
+    }),
+  )
+
+  // A delegation's row takes its child's newest run as its id, so the id a person opened is gone after a wake.
+  const awake = (id: string): TurnChild => ({ ...delegated, id, startedAt: 10_000, state: 'running', result: null, detail: null, finishedAt: null })
+
+  it.effect('an opened row stays open when its subagent is woken, and closes on a press', () =>
+    Effect.gen(function* () {
+      const { s, reads } = yield* banner({ threadId: 'woken', runId: 'turn-1', ended: false, rows: [awake('run-a'), crashed] })
+      s.click(row('run-a'))
+      reads([awake('run-a2'), crashed])
+      s.expect(row('run-a2')).toHaveAttribute('aria-expanded', 'true')
+      s.expect(row('run-b')).toHaveAttribute('aria-expanded', 'false')
+      s.click(row('run-a2'))
+      reads([awake('run-a3'), crashed])
+      s.expect(row('run-a3')).toHaveAttribute('aria-expanded', 'false')
+    }),
+  )
+
+  it.effect("an opened row stays open in its turn's footer and a new turn's banner, in its own tab", () =>
+    Effect.gen(function* () {
+      const drawn = (panel: string, runId: string, ended: boolean, id: string) =>
+        banner({ threadId: 'kept-rows', runId, ended, rows: [awake(id), crashed], panel })
+      const live = yield* drawn('p1', 'turn-1', false, 'run-a')
+      live.s.click(row('run-a'))
+      const footer = yield* drawn('p1', 'turn-1', true, 'run-a')
+      footer.s.expect(row('run-a')).toHaveAttribute('aria-expanded', 'true')
+      const next = yield* drawn('p1', 'turn-2', false, 'run-a2')
+      next.s.expect(row('run-a2')).toHaveAttribute('aria-expanded', 'true')
+      const beside = yield* drawn('p2', 'turn-2', false, 'run-a2')
+      beside.s.expect(row('run-a2')).toHaveAttribute('aria-expanded', 'false')
+    }),
+  )
+
+  it.effect('a subagent woken between the two reads of the banner is listed once', () =>
+    Effect.sync(() => {
+      const rows = TurnSubagentRows.withRunning({ turn: [delegated], thread: [awake('run-a2')] })
+      assert.deepStrictEqual(
+        rows.map(each => each.id),
+        ['run-a2'],
+      )
     }),
   )
 

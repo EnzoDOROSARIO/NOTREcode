@@ -35,6 +35,17 @@ describe('the fold of a strip above the composer', () => {
     assert.isUndefined(StripFold.read('subagents', [at('t1', 'p2')]))
   })
 
+  it('keeps the rows left open for the next mount, per tab, until a reload', () => {
+    StripFold.keepRows('subagents', [at('t1'), { ...at('t1'), turn: 'turn-1' }], ['child-a'])
+    assert.deepStrictEqual(StripFold.openRows('subagents', [at('t1'), { ...at('t1'), turn: 'turn-2' }]), ['child-a'])
+    assert.deepStrictEqual(StripFold.openRows('subagents', [{ ...at('t1'), turn: 'turn-1' }]), ['child-a'])
+    assert.deepStrictEqual(StripFold.openRows('subagents', [at('t1', 'p2')]), [])
+    StripFold.keepRows('subagents', [at('t1')], [])
+    assert.deepStrictEqual(StripFold.openRows('subagents', [at('t1')]), [], 'a closed row stays closed')
+    StripFold.forgetPage()
+    assert.deepStrictEqual(StripFold.openRows('subagents', [{ ...at('t1'), turn: 'turn-1' }]), [])
+  })
+
   it('keeps the newest 200 presses', () => {
     for (let index = 0; index <= 200; index++) StripFold.press('queue', [at(`t${String(index)}`)], false)
     StripFold.forgetPage()

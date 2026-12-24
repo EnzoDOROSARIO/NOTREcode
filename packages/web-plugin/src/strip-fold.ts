@@ -12,6 +12,9 @@ const pressed = deviceStore('notrecode.strip-folds', Schema.Record(Schema.String
 const keptDrawn = 500
 const drawn = new Map<string, boolean>()
 
+/** The rows a person opened inside a strip, by the same places: for the page's life, as what the page drew. */
+const opened = new Map<string, ReadonlyArray<string>>()
+
 /** Where a strip sits: the panel (tab) that draws it, its thread, and its turn for a list each turn draws its own copy of. */
 export interface StripPlace {
   readonly panel: string
@@ -21,11 +24,11 @@ export interface StripPlace {
 
 const keyOf = (strip: FoldedStrip, place: StripPlace) => [strip, place.panel, place.thread, place.turn ?? ''].join('\u0000')
 
-const draw = (key: string, open: boolean) => {
-  drawn.delete(key)
-  drawn.set(key, open)
-  const oldest = drawn.keys().next()
-  if (drawn.size > keptDrawn && oldest.done !== true) drawn.delete(oldest.value)
+const keep = <Value>(kept: Map<string, Value>, key: string, value: Value) => {
+  kept.delete(key)
+  kept.set(key, value)
+  const oldest = kept.keys().next()
+  if (kept.size > keptDrawn && oldest.done !== true) kept.delete(oldest.value)
 }
 
 /**
@@ -49,18 +52,35 @@ export class StripFold {
   /** The state a strip mounts with: the known one, else `open`, which every later mount on this page then keeps. */
   static readonly mount = (strip: FoldedStrip, places: ReadonlyArray<StripPlace>, open: boolean): boolean => {
     const state = StripFold.read(strip, places) ?? open
-    for (const place of places) draw(keyOf(strip, place), state)
+    for (const place of places) keep(drawn, keyOf(strip, place), state)
     return state
   }
 
   /** The person opened or closed the strip. */
   static readonly press = (strip: FoldedStrip, places: ReadonlyArray<StripPlace>, open: boolean): void => {
     const keys = places.map(place => keyOf(strip, place))
-    for (const key of keys) draw(key, open)
+    for (const key of keys) keep(drawn, key, open)
     const others = Object.entries(pressed.read()).filter(([key]) => !keys.includes(key))
     pressed.write(Object.fromEntries([...others, ...keys.map(key => [key, open] as const)].slice(-keptPresses)))
   }
 
+  /** The rows the person left open in the strip, for the next mount of it on this page. */
+  static readonly openRows = (strip: FoldedStrip, places: ReadonlyArray<StripPlace>): ReadonlyArray<string> => {
+    for (const place of places) {
+      const rows = opened.get(keyOf(strip, place))
+      if (rows !== undefined) return rows
+    }
+    return []
+  }
+
+  /** The person opened or closed a row: `rows` are the ones open now, by a name that outlives the strip and its reads. */
+  static readonly keepRows = (strip: FoldedStrip, places: ReadonlyArray<StripPlace>, rows: ReadonlyArray<string>): void => {
+    for (const place of places) keep(opened, keyOf(strip, place), rows)
+  }
+
   /** What a reload forgets: the page's memory, never the person's presses. */
-  static readonly forgetPage = (): void => drawn.clear()
+  static readonly forgetPage = (): void => {
+    drawn.clear()
+    opened.clear()
+  }
 }
