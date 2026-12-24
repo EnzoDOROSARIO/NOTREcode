@@ -73,6 +73,55 @@ const removes = (page: Page) =>
     page.locator('#attachment-tray [data-part="tray-remove"]').evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label') ?? '')),
   )
 
+/** Holds every file read the page starts until the returned effect lets them go, as a large picture on a busy page does. */
+const holdReads = (page: Page) =>
+  Effect.promise(() =>
+    page.evaluate(() => {
+      const stream = Blob.prototype.stream
+      const released = new Promise<void>(resolve => {
+        document.addEventListener('release-reads', () => resolve(), { once: true })
+      })
+      Blob.prototype.stream = function () {
+        const { readable, writable } = new TransformStream<Uint8Array<ArrayBuffer>, Uint8Array<ArrayBuffer>>()
+        void released.then(() => stream.call(this).pipeTo(writable))
+        return readable
+      }
+      void released.then(() => {
+        Blob.prototype.stream = stream
+      })
+    }),
+  ).pipe(Effect.as(Effect.promise(() => page.evaluate(() => document.dispatchEvent(new Event('release-reads'))))))
+
+/** 2026-12-24: the name of a picture read late went to the end of what was typed meanwhile, and Cmd+Z reached nothing. */
+const typeOnAfterPaste = (input: {
+  readonly page: Page
+  readonly shoot: (name: string) => Effect.Effect<unknown, unknown, FileSystem.FileSystem | Path.Path>
+}) =>
+  Effect.gen(function* () {
+    const { page, shoot } = input
+    yield* Effect.promise(() => page.locator('#message-draft').click())
+    yield* Effect.promise(() => page.keyboard.type('Compare '))
+    const release = yield* holdReads(page)
+    yield* pastePicture(page, { name: 'late.png', colour: '#3b6fe0' })
+    yield* seeAttached(page, '[data-part="pending-file"]')
+    yield* Effect.promise(() => page.keyboard.type('with that'))
+    assert.strictEqual(yield* draft(page), 'Compare with that', 'the picture is still being read')
+    yield* release
+    yield* seeAttached(page, '#message-draft [data-image-reference="@Image1"]')
+    assert.strictEqual(yield* draft(page), 'Compare @Image1 with that')
+    yield* Effect.promise(() => page.keyboard.type('!'))
+    assert.strictEqual(yield* draft(page), 'Compare @Image1 with that!', 'the caret stayed with the words')
+    yield* shoot('01-typed-on')
+    yield* pressKey(page, 'ControlOrMeta+z')
+    assert.strictEqual(yield* draft(page), 'Compare @Image1 with that')
+    yield* pressKey(page, 'ControlOrMeta+z')
+    yield* seeGone(page, '[aria-label="Remove late.png"]')
+    assert.strictEqual(yield* draft(page), 'Compare with that', 'one Undo takes the picture back')
+    yield* pressKey(page, 'ControlOrMeta+z')
+    assert.strictEqual(yield* draft(page), 'Compare with ', 'the next one takes the words before it')
+    yield* fill(page, '#message-draft', '')
+  })
+
 /** Owner 2026-12-19: a picture removed by mistake had no way back. */
 const undoRemovedImage = (input: {
   readonly page: Page
@@ -166,6 +215,7 @@ describe('web: the composer is an Effect UI body the thread view hosts', () => {
             assert.strictEqual(yield* draft(page), '/', 'the slash is a character the field keeps')
             yield* pressKey(page, 'Escape')
             yield* fill(page, '#message-draft', '')
+            yield* typeOnAfterPaste({ page, shoot: name => shoot(`late-picture-${name}`) })
             yield* undoRemovedImage({ page, phone: viewport.name === 'phone', shoot: name => shoot(`undo-image-${name}`) })
             yield* Effect.promise(() => page.close())
           }

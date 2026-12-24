@@ -8,9 +8,9 @@ const items = { draft: 'Compare this with yesterday', pending: [], items: [png, 
 
 describe('image references in an unsent draft', () => {
   it('replaces the selected words and counts images, not text files', () => {
-    const added = ImageDraft.add({ ...items, selection: { value: items.draft, start: 8, end: 12 } })
+    const added = ImageDraft.add({ ...items, place: { start: 8, end: 12 } })
     assert.strictEqual(added.draft, 'Compare @Image1 @Image2 with yesterday')
-    assert.deepStrictEqual(added.draftCaret, { value: added.draft, offset: 'Compare @Image1 @Image2 '.length })
+    assert.deepStrictEqual(added.edit?.at?.caret, 'Compare @Image1 @Image2 '.length)
     assert.deepStrictEqual(
       added.pending.map(file => file.imageRef),
       ['@Image1', undefined, '@Image2'],

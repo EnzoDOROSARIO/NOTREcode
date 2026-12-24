@@ -3,8 +3,24 @@ import { Attachments, maxPending, Pending } from '@notrecode/threads/web/attachm
 
 export const DraftSelection = Schema.Struct({ value: Schema.String, start: Schema.Number, end: Schema.Number })
 export const DraftCaret = Schema.Struct({ value: Schema.String, offset: Schema.Number })
-/** A change the page made to the draft for the person (the tray's ×): the field takes it as one Undo step while it holds `from`. */
-export const DraftEdit = Schema.Struct({ from: Schema.String, value: Schema.String })
+/**
+ * A change the page made to the draft for the person (the tray's ×, a picture's name): the field takes it as one Undo step
+ * while it holds `from`. `at` names the one stretch of `from` that changed, and where a caret standing in it goes.
+ */
+export const DraftEdit = Schema.Struct({
+  from: Schema.String,
+  value: Schema.String,
+  at: Schema.optionalKey(Schema.Struct({ start: Schema.Number, end: Schema.Number, caret: Schema.Number })),
+})
+type DraftEdit = typeof DraftEdit.Type
+/** One draft written while files are read: the stretch of the draft before it that it replaced, and whether a picture's name did. */
+export const DraftStep = Schema.Struct({ value: Schema.String, start: Schema.Number, end: Schema.Number, named: Schema.Boolean })
+type DraftStep = typeof DraftStep.Type
+/** A stretch of the draft, empty where only a caret stood. */
+interface Place {
+  readonly start: number
+  readonly end: number
+}
 /** A picture taken out of the draft, and its place among the files. */
 export const RemovedImage = Schema.Struct({ file: Pending, index: Schema.Number })
 type RemovedImage = typeof RemovedImage.Type
@@ -18,7 +34,8 @@ const add = (input: {
   readonly draft: string
   readonly pending: ReadonlyArray<Pending>
   readonly items: ReadonlyArray<Pending>
-  readonly selection?: typeof DraftSelection.Type
+  /** Where the names go, in place of what stands there; the draft's end when absent. */
+  readonly place?: Place | undefined
 }) => {
   const used = tokens(input.draft)
   for (const file of input.pending) if (file.imageRef !== undefined) used.add(file.imageRef)
@@ -35,17 +52,65 @@ const add = (input: {
     return { ...file, imageRef }
   })
   const pending = [...input.pending, ...items]
-  if (refs.length === 0) return { pending, draft: input.draft, draftCaret: null }
-  const selection = input.selection?.value === input.draft ? input.selection : undefined
-  const before = input.draft.slice(0, selection?.start ?? input.draft.length)
-  const after = input.draft.slice(selection?.end ?? input.draft.length)
+  if (refs.length === 0) return { pending, draft: input.draft, edit: null }
+  const { start, end } = input.place ?? { start: input.draft.length, end: input.draft.length }
+  const before = input.draft.slice(0, start)
+  const after = input.draft.slice(end)
   const spaceBefore = before !== '' && !/\s$/u.test(before) ? ' ' : ''
   const spaceAfter = after.startsWith(' ') ? '' : ' '
   const inserted = `${before}${spaceBefore}${refs.join(' ')}${spaceAfter}`
   const draft = inserted + after
-  const offset = inserted.length + (spaceAfter === '' ? 1 : 0)
-  return { pending: retain({ pending, draft }), draft, draftCaret: { value: draft, offset } }
+  const caret = inserted.length + (spaceAfter === '' ? 1 : 0)
+  return { pending: retain({ pending, draft }), draft, edit: { from: input.draft, value: draft, at: { start, end, caret } } }
 }
+
+/** The stretch of `from` that `to` replaced. Between equal letters it is a guess: `boook` may have gained any of its three. */
+const changed = (from: string, to: string): Place => {
+  const most = Math.min(from.length, to.length)
+  let start = 0
+  while (start < most && from[start] === to[start]) start++
+  let kept = 0
+  while (kept < most - start && from[from.length - 1 - kept] === to[to.length - 1 - kept]) kept++
+  return { start, end: from.length - kept }
+}
+
+/** The drafts written since a read of files began, now that the draft reads `draft`. */
+const trace = (trail: ReadonlyArray<DraftStep>, draft: string, named?: Place): ReadonlyArray<DraftStep> => {
+  const last = trail.at(-1)
+  if (last === undefined) return [{ value: draft, start: 0, end: 0, named: false }]
+  return last.value === draft ? trail : [...trail, { value: draft, ...(named ?? changed(last.value, draft)), named: named !== undefined }]
+}
+
+/** Where `place` stands after one step; undefined once the words around it were deleted together. */
+const carried = (place: Place, step: DraftStep, by: number): Place | undefined => {
+  const caret = place.start === place.end
+  // Words typed at the caret come after the picture pasted there; an earlier picture's name stays before it.
+  if (caret && step.start === place.start && !step.named) return place
+  if (step.end <= place.start) return { start: place.start + by, end: place.end + by }
+  if (step.start >= place.end) return place
+  // Selected words typed over are gone: the picture goes where they began.
+  return !caret && step.start >= place.start ? { start: place.start, end: place.start } : undefined
+}
+
+/**
+ * Where a place read from the field stands in the draft of now. A picture is read after its paste, and a person types on
+ * meanwhile (2026-12-24: its name went to the end of what they typed).
+ */
+const placeNow = (trail: ReadonlyArray<DraftStep>, seen: typeof DraftSelection.Type | undefined): Place | undefined => {
+  const from = seen === undefined ? -1 : trail.findLastIndex(step => step.value === seen.value)
+  if (seen === undefined || from < 0) return undefined
+  let place: Place | undefined = { start: seen.start, end: seen.end }
+  for (let at = from + 1; at < trail.length && place !== undefined; at++) {
+    const step = trail[at]
+    const before = trail[at - 1]
+    if (step !== undefined && before !== undefined) place = carried(place, step, step.value.length - before.value.length)
+  }
+  return place
+}
+
+/** The page's edits the field may not have drawn yet, `edit` the latest: each starts from the draft the one before it left. */
+const chain = (edits: ReadonlyArray<DraftEdit> | null | undefined, edit: DraftEdit | null): ReadonlyArray<DraftEdit> | null =>
+  edit === null ? null : edits?.at(-1)?.value === edit.from ? [...edits, edit] : [edit]
 
 const retain = (input: { readonly pending: ReadonlyArray<Pending>; readonly draft: string }) => {
   if (!input.pending.some(file => file.imageRef !== undefined)) return input.pending
@@ -101,7 +166,7 @@ const drop = (input: {
     draft,
     pending: input.pending.filter((_, at) => at !== input.index),
     removed: keepRemoved(input.removed, file?.imageRef === undefined ? [] : [{ file, index: input.index }]),
-    draftEdit: draft === input.draft ? null : { from: input.draft, value: draft },
+    edit: draft === input.draft ? null : { from: input.draft, value: draft },
   }
 }
 
@@ -136,4 +201,4 @@ const restore = (input: {
   return { draft, pending: [...input.pending, ...items] }
 }
 
-export const ImageDraft = { add, retain, follow, remove, drop, restore, pattern }
+export const ImageDraft = { add, trace, placeNow, chain, retain, follow, remove, drop, restore, pattern }

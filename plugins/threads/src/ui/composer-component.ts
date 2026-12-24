@@ -104,7 +104,7 @@ export const Editor = Html.customElement({
     recalling: Schema.Boolean,
     imageTokens: Schema.Array(Schema.String),
     draftCaret: Schema.NullOr(DraftCaret),
-    draftEdit: Schema.NullOr(DraftEdit),
+    draftEdits: Schema.NullOr(Schema.Array(DraftEdit)),
   },
   events: {
     [ComposerEditor.drafted]: Schema.Struct({ value: Schema.String, gone: Schema.optionalKey(Schema.Number) }),
@@ -522,7 +522,7 @@ export const Composer = ComposerDef.make({
             .imageTokens(facts.pending.flatMap(file => (file.imageRef === undefined ? [] : [file.imageRef])))
             .sentDrafts(model.gone)
             // Before `value`, which then finds the draft already there and keeps the Undo history.
-            .draftEdit(facts.draftEdit ?? null)
+            .draftEdits(facts.draftEdits ?? null)
             .value(model.draft)
             .draftCaret(facts.draftCaret ?? null)
             .recalling(facts.recalling && facts.draft === model.draft)

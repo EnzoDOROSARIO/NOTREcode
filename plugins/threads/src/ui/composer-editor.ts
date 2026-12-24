@@ -274,16 +274,26 @@ export class ComposerEditor extends HTMLElement {
   }
 
   /**
-   * The page changed the draft for the person (the tray's × took a picture and its name out): one Undo step, so Cmd+Z
-   * brings the name back (owner 2026-12-19). Set before `value`, which then finds the field as it wants it. A field that
-   * holds another draft (just mounted, or typed into since) leaves it to `value`. The press took the focus to a button
-   * that is gone now, so with a mouse the field takes it back, or Cmd+Z would reach nothing; a finger's press must not
-   * open the keyboard.
+   * The page changed the draft for the person (the tray's × took a picture and its name out, a pasted picture's name came
+   * in): one Undo step each, so Cmd+Z takes back that change alone (owner 2026-12-19). Set before `value`, which then finds the field as it wants it. A field that
+   * holds another draft (just mounted, or typed into since) leaves it to `value`.
    */
-  set draftEdit(edit: typeof DraftEdit.Type | null) {
-    if (edit === null || edit.from !== this.value || edit.value === edit.from) return
+  set draftEdits(edits: ReadonlyArray<typeof DraftEdit.Type> | null) {
+    for (const edit of edits ?? []) if (edit.from === this.value && edit.value !== edit.from) this.#take(edit)
+  }
+
+  /**
+   * The ×'s press took the focus to a button that is gone now, so with a mouse the field takes it back, or Cmd+Z would
+   * reach nothing; a finger's press must not open the keyboard. A name that comes in (`at`) never moves the focus: the
+   * person may be elsewhere by the time the picture is read.
+   */
+  #take(edit: typeof DraftEdit.Type) {
     const kept = commonEnd(edit.from, edit.value)
-    const moved = (at: number) => (edit.from.length - at <= kept ? at - edit.from.length + edit.value.length : Math.min(at, edit.value.length))
+    const by = edit.value.length - edit.from.length
+    const moved = (at: number) => {
+      if (edit.at === undefined) return edit.from.length - at <= kept ? at + by : Math.min(at, edit.value.length)
+      return at < edit.at.start ? at : at > edit.at.end ? at + by : edit.at.caret
+    }
     const [start, end] = this.#readSelection()
     this.#remember({ value: edit.from, selection: [start, end] })
     this.#redo = []
@@ -292,6 +302,7 @@ export class ComposerEditor extends HTMLElement {
     this.#current = { value: edit.value, selection: [moved(start), moved(end)] }
     this.#render(edit.value)
     this.setSelectionRange(moved(start), moved(end))
+    if (edit.at !== undefined) return
     const focused = globalThis.document.activeElement
     const free = focused === null || focused === globalThis.document.body || focused.matches('[data-part="tray-remove"]')
     if (free && globalThis.matchMedia('(hover: hover) and (pointer: fine)').matches) this.focus({ preventScroll: true })

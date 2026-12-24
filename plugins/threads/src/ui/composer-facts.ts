@@ -21,7 +21,7 @@ export const ComposerFacts = Schema.Struct({
   taken: Schema.NullOr(Schema.String),
   draftCaret: Schema.optionalKey(Schema.NullOr(DraftCaret)),
   /** The tray's × rewrote the draft: one Undo step of the field, not a new draft. */
-  draftEdit: Schema.optionalKey(Schema.NullOr(DraftEdit)),
+  draftEdits: Schema.optionalKey(Schema.NullOr(Schema.Array(DraftEdit))),
   /** The draft is an earlier message ↑ recalled, unedited: ↑ and ↓ walk the recall (`composer-recall.ts`). */
   recalling: Schema.Boolean,
   busy: Schema.Boolean,
@@ -68,7 +68,7 @@ const sameOtherFacts = (left: ComposerFacts, right: ComposerFacts): boolean =>
   left.draftReplaces === right.draftReplaces &&
   left.taken === right.taken &&
   left.draftCaret === right.draftCaret &&
-  left.draftEdit === right.draftEdit &&
+  left.draftEdits === right.draftEdits &&
   left.recalling === right.recalling &&
   left.busy === right.busy &&
   left.subagentWorking === right.subagentWorking &&

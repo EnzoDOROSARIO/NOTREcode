@@ -66,7 +66,7 @@ import type { ComposerTrayEvents } from '@notrecode/threads/web/composer-tray-co
 import { drawComposerFacts } from '@notrecode/threads/web/composer-facts'
 import { composerAnswers } from '@notrecode/web-plugin/composer-answers'
 import { composerFieldIn } from '@notrecode/threads/web/composer-field'
-import { DraftCaret, DraftEdit, DraftSelection, ImageDraft, RemovedImage } from '@notrecode/threads/web/image-draft'
+import { DraftCaret, DraftEdit, DraftSelection, DraftStep, ImageDraft, RemovedImage } from '@notrecode/threads/web/image-draft'
 import { ComposerRecall, PromptRecall, RecallStep } from '@notrecode/threads/web/composer-recall'
 import { Drafts } from '@notrecode/threads/web/draft-store'
 import { readStart, writeStart } from '@notrecode/threads/web/start-memory'
@@ -406,7 +406,10 @@ const readBack = {
   /** The limit those files are over, as this installation sets it (`artifacts.maxBytes`). */
   limit: Schema.optionalKey(Schema.Number),
   unreadable: Schema.Array(Schema.String),
+  /** What was selected in the field as the read began: the pasted picture's name goes there. */
   selection: Schema.optionalKey(DraftSelection),
+  /** Where the caret stood as it ended: the name goes there when the place of the paste was deleted meanwhile. */
+  caret: Schema.optionalKey(DraftSelection),
 }
 
 export const ThreadViewModel = Schema.Struct({
@@ -571,8 +574,10 @@ export const ThreadViewModel = Schema.Struct({
   /** The press a file read held back: `''` when none waits, else what the person asked for. */
   held: Schema.Literals(['', 'send', 'queue', 'now']),
   draftCaret: Schema.optionalKey(Schema.NullOr(DraftCaret)),
-  /** The tray's × rewrote the draft: the field takes that as an edit Undo steps back over, not as a new draft. */
-  draftEdit: Schema.optionalKey(Schema.NullOr(DraftEdit)),
+  /** The tray's × or a picture's name rewrote the draft: the field takes each as an edit Undo steps back over, not as a new draft. */
+  draftEdits: Schema.optionalKey(Schema.NullOr(Schema.Array(DraftEdit))),
+  /** The drafts written while files are read, so a name read late finds the place of its paste (`ImageDraft.placeNow`). */
+  trail: Schema.Array(DraftStep),
   /** Pictures taken out of this unsent draft: Undo brings back a name, and its picture returns from here. */
   removedImages: Schema.Array(RemovedImage),
   /**
@@ -1633,6 +1638,14 @@ const composerSelection = (threadId: string) => {
   return field === null ? undefined : { value: field.value, start: field.selectionStart, end: field.selectionEnd }
 }
 
+type SeenSelection = ReturnType<typeof composerSelection>
+
+/** What the field showed as a read began and as it ended, each absent when this thread's composer was not on the page. */
+const placesOf = (selection: SeenSelection, caret: SeenSelection) => ({
+  ...(selection === undefined ? {} : { selection }),
+  ...(caret === undefined ? {} : { caret: { ...caret, start: caret.end } }),
+})
+
 /**
  * A copied message's files put back in the composer: each one is read from the artifact store, so the next message carries
  * the same picture or file rather than the Markdown that describes it. The attachments land through `AddedFiles`, exactly
@@ -1653,7 +1666,7 @@ class RestoreCopied extends Command.Service<RestoreCopied>()('RestoreCopied', {
           const restored = yield* restore.restoredFiles(client, { files })
 
           const read = { items: restored.items, tooLarge: [], unreadable: restored.unreadable, restored: true }
-          return selection === undefined ? ThreadViewMessage.AddedFiles(read) : ThreadViewMessage.AddedFiles({ ...read, selection })
+          return ThreadViewMessage.AddedFiles({ ...read, ...placesOf(selection, composerSelection(threadId)) })
         }).pipe(Effect.catch(error => Effect.succeed(ThreadViewMessage.FilesFailed({ message: `could not bring the files back: ${describeError(error)}` }))))
     }),
   )
@@ -1673,7 +1686,7 @@ class ReadFiles extends Command.Service<ReadFiles>()('ReadFiles', {
           const io = yield* attachmentIo
           const read = { ...(yield* io.readFiles(client, files)), read: id }
 
-          return selection === undefined ? ThreadViewMessage.AddedFiles(read) : ThreadViewMessage.AddedFiles({ ...read, selection })
+          return ThreadViewMessage.AddedFiles({ ...read, ...placesOf(selection, composerSelection(threadId)) })
         }).pipe(Effect.catch(error => Effect.succeed(ThreadViewMessage.FilesFailed({ message: `could not read the file: ${describeError(error)}`, read: id }))))
     }),
   )
@@ -3739,8 +3752,8 @@ const typedInto = (model: ThreadViewModel, draft: string) => {
 }
 
 const removedAt = (model: ThreadViewModel, index: number) => {
-  const { removed, ...left } = ImageDraft.drop({ draft: model.draft, pending: model.pending, removed: model.removedImages, index })
-  return { ...left, removedImages: removed }
+  const { removed, edit, ...left } = ImageDraft.drop({ draft: model.draft, pending: model.pending, removed: model.removedImages, index })
+  return { ...left, removedImages: removed, draftEdits: ImageDraft.chain(model.draftEdits, edit) }
 }
 
 const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewStep => {
@@ -3952,14 +3965,20 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       if (id !== undefined && model.arriving.some(entry => entry.read < id)) return only({ ...model, early: [...model.early, { ...message, read: id }] })
       if (id !== undefined && droppedWhole(model, id)) return nextRead(withoutDropped(model, id))
       const cleared = withoutImageFailure(withoutDropped(model, id))
+      const trail = ImageDraft.trace(model.trail, model.draft)
+      const { edit, ...added } = ImageDraft.add({
+        draft: model.draft,
+        pending: model.pending,
+        items: message.items.filter((_, at) => !model.dropped.some(entry => entry.read === id && entry.file === message.sources?.[at])),
+        place: ImageDraft.placeNow(trail, message.selection) ?? ImageDraft.placeNow(trail, message.caret),
+      })
       const read = {
         ...cleared,
-        ...ImageDraft.add({
-          draft: model.draft,
-          pending: model.pending,
-          items: message.items.filter((_, at) => !model.dropped.some(entry => entry.read === id && entry.file === message.sources?.[at])),
-          ...(message.selection === undefined ? {} : { selection: message.selection }),
-        }),
+        ...added,
+        // The field moves its own caret with the edit: the person may be typing elsewhere by now.
+        ...(edit === null
+          ? {}
+          : { draftCaret: null, draftEdits: ImageDraft.chain(model.draftEdits, edit), trail: ImageDraft.trace(trail, edit.value, edit.at) }),
         error: addedFilesNotice(message) ?? cleared.error,
         preparing: Math.max(0, model.preparing - 1),
         arriving: model.arriving.filter(entry => entry.read !== message.read),
@@ -4657,10 +4676,16 @@ const updateKeepingTag = (model: ThreadViewModel, message: ThreadViewMessage): T
   const replaced = updated.model.threadId === model.threadId && updated.model.draft !== model.draft && message._tag !== 'ComposerTyped'
   const sends = updated.model.draft === '' && (updated.model.sending !== model.sending || updated.model.queuing !== model.queuing)
   const counted = replaced ? { ...updated.model, draftReplaces: updated.model.draftReplaces + 1, taken: sends ? model.draft : null } : updated.model
-  // The tray's edit is over once the draft moves on, and a sent draft's removed pictures belong to nothing any more.
-  const over = counted.draft !== model.draft && message._tag !== 'RemovedFile' && (counted.draftEdit ?? null) !== null
+  // The page's edits are over once the draft moves on, and a sent draft's removed pictures belong to nothing any more.
+  const drawnEdits = counted.draftEdits ?? null
+  const over = drawnEdits !== null && drawnEdits.at(-1)?.value !== counted.draft
   const forgets = sends && counted.removedImages.length > 0
-  const edited = over || forgets ? { ...counted, ...(over ? { draftEdit: null } : {}), ...(forgets ? { removedImages: [] } : {}) } : counted
+  // Only drafts written while files are read say where a paste's place went.
+  const trail = counted.preparing > 0 ? ImageDraft.trace(counted.trail, counted.draft) : counted.trail.length > 0 ? [] : counted.trail
+  const edited =
+    over || forgets || trail !== counted.trail
+      ? { ...counted, trail, ...(over ? { draftEdits: null } : {}), ...(forgets ? { removedImages: [] } : {}) }
+      : counted
   if (edited.threadId === model.threadId && (edited.draft !== model.draft || edited.pending !== model.pending))
     Drafts.save({ threadId: edited.threadId, draft: edited.draft, pending: edited.pending })
   if (edited.pending !== model.pending) dropRemoved(model, edited)
@@ -5139,6 +5164,7 @@ const emptyModel: ThreadViewModel = {
   arriving: [],
   dropped: [],
   early: [],
+  trail: [],
   reads: 0,
   held: '',
   sendable: [],
@@ -5753,7 +5779,7 @@ const composerView = <M>(h: Html.H<M>, model: ThreadViewModel, inputs: ThreadVie
     draftReplaces: model.draftReplaces,
     taken: model.taken,
     draftCaret: model.draftCaret ?? null,
-    draftEdit: model.draftEdit ?? null,
+    draftEdits: model.draftEdits ?? null,
     recalling: PromptRecall.showing(model.recall, model.draft),
     busy: model.busy,
     subagentWorking: MirroredWorks.workingSince(model) !== undefined,

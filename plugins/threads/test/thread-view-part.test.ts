@@ -1018,10 +1018,10 @@ describe('thread view attachments', () => {
     const start = { ...threadViewInitial('t1', 'x'), draft: words, pending: [image(1), image(2), image(3)] }
     const removed = send(start, { _tag: 'RemovedFile', index: 1 }).model
     assert.deepStrictEqual([removed.draft, names(removed)], ['a @Image1 b c @Image3 ', ['1.png', '3.png']])
-    assert.deepStrictEqual(removed.draftEdit, { from: words, value: removed.draft }, 'the field takes it as one Undo step')
+    assert.deepStrictEqual(removed.draftEdits, [{ from: words, value: removed.draft }], 'the field takes it as one Undo step')
     const undone = send(removed, { _tag: 'ComposerTyped', value: words }).model
     assert.deepStrictEqual(undone.pending, start.pending)
-    assert.isNull(undone.draftEdit)
+    assert.isNull(undone.draftEdits)
     const redone = send(undone, { _tag: 'ComposerTyped', value: removed.draft }).model
     assert.deepStrictEqual(names(redone), ['1.png', '3.png'])
     const emptied = send(redone, { _tag: 'ComposerTyped', value: '' }).model

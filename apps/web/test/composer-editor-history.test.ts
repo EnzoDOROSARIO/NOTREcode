@@ -61,7 +61,7 @@ describe('the composer keeps its own Undo and Redo', () => {
     field.setSelectionRange(16, 16)
     // What a draw after the × writes, in its order: the files left, the edit, the draft.
     field.imageTokens = []
-    field.draftEdit = { from: 'see @Image1 now!', value: 'see now!' }
+    field.draftEdits = [{ from: 'see @Image1 now!', value: 'see now!' }]
     field.value = 'see now!'
     assert.deepStrictEqual([field.value, field.selectionStart], ['see now!', 8], 'the caret stays behind the same words')
     press(field, { key: 'z', metaKey: true })
@@ -77,7 +77,7 @@ describe('the composer keeps its own Undo and Redo', () => {
 
   it('a composer drawn again takes the draft as it is: the last × is no Undo step of a new field', () => {
     const field = editor('')
-    field.draftEdit = { from: 'see @Image1 now', value: 'see now' }
+    field.draftEdits = [{ from: 'see @Image1 now', value: 'see now' }]
     field.value = 'see now'
     press(field, { key: 'z', metaKey: true })
     assert.strictEqual(field.value, 'see now')
@@ -86,7 +86,7 @@ describe('the composer keeps its own Undo and Redo', () => {
   it('the × gives the focus back to the field, so Cmd+Z reaches it', () => {
     const field = editor('see @Image1 now')
     field.blur()
-    field.draftEdit = { from: 'see @Image1 now', value: 'see now' }
+    field.draftEdits = [{ from: 'see @Image1 now', value: 'see now' }]
     assert.strictEqual(document.activeElement, field)
   })
 
