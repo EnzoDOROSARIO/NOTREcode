@@ -335,18 +335,14 @@ export const questionContributions = Effect.fn('question contributions')(functio
   const climbEnds = (question: { readonly createdAt: number; readonly expiresAt: number }) =>
     question.createdAt + Math.floor((question.expiresAt - question.createdAt) / 2)
   const changes = yield* PubSub.unbounded<{ readonly questionId: string; readonly threads: ReadonlyArray<string>; readonly recipient: string }>()
-  /** Tells `questions.watch` which threads show these questions now: the asking one, where it is relayed, who holds it. */
-  const announce = (questions: ReadonlyArray<Question>) =>
-    Effect.forEach(
-      questions,
-      question =>
-        PubSub.publish(changes, {
-          questionId: question.id,
-          threads: [question.threadId, question.relayThreadId, question.heldBy?.threadId].flatMap(thread => (thread == null ? [] : [thread])),
-          recipient: question.recipient,
-        }),
-      { discard: true },
-    )
+  /** Which threads show a question now: the asking one, where it is relayed, who holds it. */
+  const changeOf = (question: Question) => ({
+    questionId: question.id,
+    threads: [question.threadId, question.relayThreadId, question.heldBy?.threadId].flatMap(thread => (thread == null ? [] : [thread])),
+    recipient: question.recipient,
+  })
+  /** Tells `questions.watch` that these questions were written. */
+  const announce = (questions: ReadonlyArray<Question>) => Effect.forEach(questions, question => PubSub.publish(changes, changeOf(question)), { discard: true })
   const poll = Duration.millis(settings.pollMillis ?? 1_000)
   const pending = waiters.get(sql) ?? new Map<string, Deferred.Deferred<void>>()
   waiters.set(sql, pending)
@@ -1920,6 +1916,18 @@ export const questionContributions = Effect.fn('question contributions')(functio
       return yield* notFound(`for call ${input.callId}`)
     })
 
+  /**
+   * The questions open now, then each write. It subscribes before it reads: a page that read its questions first and
+   * watches next would otherwise never hear of one asked between the two (an agent asks at once in a new thread).
+   */
+  const openThenWrites = (open: ReturnType<typeof rows>) =>
+    Effect.gen(function* () {
+      const subscription = yield* PubSub.subscribe(changes)
+      const found = yield* open
+
+      return Stream.concat(Stream.fromIterable(found.map(changeOf)), Stream.fromSubscription(subscription))
+    })
+
   /** One thread's question writes, for a reader of that thread, or every question waiting on the caller without a thread. */
   const watch = (input: typeof questionsWatch.input.Type) =>
     Stream.unwrap(
@@ -1928,11 +1936,15 @@ export const questionContributions = Effect.fn('question contributions')(functio
         if (threadId === undefined) {
           const invocation = yield* CurrentInvocation
           const recipient = humanBehind(invocation.participant)
-          return Stream.fromPubSub(changes).pipe(Stream.filter(change => change.recipient === recipient))
+          const mine = sql<{ readonly question: string }>`SELECT question FROM inbox_questions WHERE status = 'open' AND recipient = ${recipient}`
+
+          return (yield* openThenWrites(rows(mine))).pipe(Stream.filter(change => change.recipient === recipient))
         }
-        return yield* readableThread(threadId, `the questions of thread ${threadId}`).pipe(
-          Effect.as(Stream.fromPubSub(changes).pipe(Stream.filter(change => change.threads.includes(threadId)))),
-        )
+        yield* readableThread(threadId, `the questions of thread ${threadId}`)
+        const shown = sql<{ readonly question: string }>`SELECT question FROM inbox_questions WHERE status = 'open'
+            AND (thread_id = ${threadId} OR relay_thread_id = ${threadId})`
+
+        return (yield* openThenWrites(rows(shown))).pipe(Stream.filter(change => change.threads.includes(threadId)))
       }),
     )
 

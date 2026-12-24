@@ -12,7 +12,7 @@ import { toolsExposed } from '@notrecode/runtime-contracts/exposure'
 import { runsPlugin } from '@notrecode/runs'
 import { threadsPlugin } from '@notrecode/threads'
 import { messagesList, messagesSend, threadsArchiveHolds, threadsLink } from '@notrecode/threads/contracts'
-import { Clock, Deferred, Effect, Fiber, Queue, Schema, type Scope, Stream } from 'effect'
+import { Clock, Deferred, Effect, Fiber, Option, Queue, Schema, type Scope, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { makeInboxPlugin } from '@notrecode/inbox'
 import { inboxCounts, inboxList } from '@notrecode/inbox/contracts'
@@ -607,17 +607,15 @@ describe('questions (ask the user)', () => {
     withQuestions({}, kernel =>
       Effect.gen(function* () {
         const seen = yield* Queue.unbounded<{ readonly questionId: string; readonly recipient: string }>()
+        // Open before the watch, so it is heard of once and the watch is known to follow from there.
+        const asking = yield* kernel
+          .invoke(questionsAsk, { questions: [{ question: 'Ship it?', options: [{ label: 'Yes' }] }], wait: false })
+          .pipe(withInvocation(agentIn('t-watch')))
         const watching = yield* kernel.stream(questionsWatch, {}).pipe(
           Stream.provideService(CurrentInvocation, alice),
           Stream.runForEach(change => Queue.offer(seen, change)),
           Effect.forkScoped,
         )
-        // Let the watch fiber subscribe to the pubsub before the first write is announced.
-        yield* Effect.yieldNow
-        yield* Effect.yieldNow
-        const asking = yield* kernel
-          .invoke(questionsAsk, { questions: [{ question: 'Ship it?', options: [{ label: 'Yes' }] }], wait: false })
-          .pipe(withInvocation(agentIn('t-watch')))
         const first = yield* Queue.take(seen).pipe(Effect.timeout('5 seconds'))
         assert.strictEqual(first.questionId, asking.questionId)
         assert.strictEqual(first.recipient, 'alice')
@@ -632,6 +630,21 @@ describe('questions (ask the user)', () => {
         assert.strictEqual(next.questionId, second.questionId, 'bob’s question did not reach alice’s watch')
         assert.strictEqual(next.recipient, 'alice')
         yield* Fiber.interrupt(watching)
+      }),
+    ),
+  )
+
+  it.live('questions.watch starts with the questions still open: one asked just before it is heard of', () =>
+    withQuestions({}, kernel =>
+      Effect.gen(function* () {
+        const ask = (question: string) => kernel.invoke(questionsAsk, { questions: [{ question }], wait: false }).pipe(withInvocation(agentIn('t-late')))
+        const settled = yield* ask('Already answered?')
+        yield* kernel.invoke(questionsAnswer, { id: settled.questionId, custom: 'yes' }).pipe(withInvocation(alice))
+        const open = yield* ask('Asked while the page opens?')
+        const first = yield* kernel
+          .stream(questionsWatch, {})
+          .pipe(Stream.provideService(CurrentInvocation, alice), Stream.runHead, Effect.timeout('5 seconds'))
+        assert.strictEqual(Option.getOrUndefined(first)?.questionId, open.questionId)
       }),
     ),
   )

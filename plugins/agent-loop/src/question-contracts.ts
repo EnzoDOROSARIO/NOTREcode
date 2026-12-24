@@ -447,10 +447,10 @@ export const questionsWatch = defineOperation({
   kind: 'subscription',
   exposure: ['ui'],
   description:
-    'Every write to a question as it happens (asked, answered, passed up, expired): one thread’s questions with `threadId` (refused without read access to it), or every question waiting on the caller without it, so an open question form or the Questions panel reads again. Read-only.',
+    'The questions still open when it starts, then every write to a question as it happens (asked, answered, passed up, expired): one thread’s questions with `threadId` (refused without read access to it), or every question waiting on the caller without it, so an open question form or the Questions panel reads again. Read-only.',
   input: Schema.Struct({ threadId: Schema.optionalKey(Schema.NonEmptyString) }),
   output: QuestionChange,
-  error: QuestionRefused,
+  error: Schema.Union([QuestionRefused, QuestionStorageFailure]),
 })
 
 export const questionsGet = defineOperation({
