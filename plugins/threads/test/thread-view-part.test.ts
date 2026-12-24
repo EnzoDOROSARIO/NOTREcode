@@ -801,7 +801,10 @@ describe('thread view turns', () => {
     assert.deepInclude(reveals(near)[0], { messageId: message(9).id, wash: true })
 
     const far = send(open, { _tag: 'OpenedTurn', messageId: message(3).id, seq: 3 })
-    assert.deepStrictEqual([reveals(far), far.commands.map(argsOf)], [[], [{ threadId: 't1', opened: open.opened, messageId: message(3).id, seq: 3 }]])
+    assert.deepStrictEqual(
+      [reveals(far), far.commands.map(argsOf)],
+      [[], Array.from({ length: 2 }, () => ({ threadId: 't1', opened: open.opened, messageId: message(3).id, seq: 3, tries: 1 }))],
+    )
     const landed = send(far.model, {
       _tag: 'ReceivedAround',
       threadId: 't1',
@@ -1120,7 +1123,7 @@ describe('the bounded first page', () => {
     const asked = send(model, { _tag: 'RevealedMessage', messageId: 'm5', root: 'thread-scroll' })
     assert.deepStrictEqual(
       asked.commands.map(command => [command.name, argsOf(command)]),
-      [['LoadAround', { threadId: 't1', opened: model.opened, messageId: 'm5', seq: 0 }]],
+      ['LoadAround', 'WatchPlace'].map(name => [name, { threadId: 't1', opened: model.opened, messageId: 'm5', seq: 0, tries: 1 }]),
       'm5 is not loaded: its page is read, not a reveal that finds nothing',
     )
     const answer = { _tag: 'ReceivedAround', threadId: 't1', opened: model.opened, messageId: 'm5', seq: 0, messages: page(1, 40), next: 40 } as const
@@ -1143,7 +1146,7 @@ describe('the bounded first page', () => {
     const asked = send(model, { _tag: 'RevealedMessage', messageId: '', root: 'thread-scroll', seq: 7 })
     assert.deepStrictEqual(
       asked.commands.map(command => command.name),
-      ['LoadAround'],
+      ['LoadAround', 'WatchPlace'],
     )
     const found = send(asked.model, { _tag: 'ReceivedAround', threadId: 't1', opened: model.opened, messageId: '', seq: 7, messages: page(1, 40), next: 40 })
     assert.deepStrictEqual(
@@ -1310,6 +1313,55 @@ describe('thread view "Since you left" line', () => {
     assert.strictEqual(early.model.seek?.messageId, second)
     const landed = around(early.model, { messageId: second, seq: 0 }, range(881, 960), 960)
     assert.deepInclude(argsOf(landed.commands.find(command => command.name === 'RevealMessage')), { messageId: second })
+  })
+
+  it('a jump that gets no answer says what it waits for and asks again, until its page lands', () => {
+    const open = tailOf({ ...threadViewInitial('t1', 'Fix login'), me: 'alice' }, 4_921, 5_000).model
+    const target = fromAgent(300).id
+    const place = { threadId: 't1', opened: open.opened, messageId: target, seq: 0 }
+    const first = send(open, ThreadViewMessage.RevealedMessage({ messageId: target, root: 'thread-scroll' }))
+    const second = send(first.model, ThreadViewMessage.PlaceWasLate({ ...place, tries: 1, connected: true }))
+    assert.deepStrictEqual(reads(second), ['LoadAround'])
+    assert.deepInclude(second.model.seek, { messageId: target, tries: 2, waitsFor: 'server' })
+    const stale = send(second.model, ThreadViewMessage.PlaceWasLate({ ...place, tries: 1, connected: true }))
+    assert.deepStrictEqual(reads(stale), [], 'the watch of an earlier ask says nothing')
+    const cut = send(second.model, ThreadViewMessage.PlaceWasLate({ ...place, tries: 2, connected: false }))
+    assert.deepInclude(cut.model.seek, { tries: 3, waitsFor: 'connection' })
+    const landed = around(cut.model, { messageId: target, seq: 0 }, range(281, 360), 360)
+    assert.deepInclude(landed.model, { seek: null, earlier: 281, later: 360 })
+    assert.deepStrictEqual(reads(send(landed.model, ThreadViewMessage.PlaceWasLate({ ...place, tries: 3, connected: true }))), [])
+  })
+
+  it('your last message is found in the turns when no page holds it, and read with one read', () => {
+    const open = tailOf({ ...threadViewInitial('t1', 'Fix login'), me: 'alice' }, 4_921, 5_000).model
+    const turn = (seq: number, by: string) => ({
+      id: `turn-${seq}`,
+      seq,
+      at: seq,
+      by,
+      label: 'Hi',
+      preview: '',
+      state: 'answered' as const,
+      failed: false,
+      question: false,
+    })
+    const known = { ...open, turns: [turn(40, 'alice'), turn(300, 'alice'), turn(900, 'bea')] }
+    const asked = send(known, ThreadViewMessage.RevealedOwn({ root: 'thread-scroll' }))
+    assert.deepStrictEqual(reads(asked), ['LoadAround'])
+    assert.deepInclude(asked.model.seek, { messageId: 'turn-300', seq: 300 })
+    assert.strictEqual(ThreadViewPart.goingWords(asked.model), 'Going to the message')
+    const none = send(open, ThreadViewMessage.RevealedOwn({ root: 'thread-scroll' }))
+    assert.isNull(none.model.seek)
+  })
+
+  it('back to the newest message ends a jump that still waits, and its page does not take the reader away', () => {
+    const open = tailOf({ ...threadViewInitial('t1', 'Fix login'), me: 'alice' }, 4_921, 5_000).model
+    const target = fromAgent(300).id
+    const waiting = send(open, ThreadViewMessage.RevealedMessage({ messageId: target, root: 'thread-scroll' })).model
+    const back = send(waiting, ThreadViewMessage.ReturnedToNewest()).model
+    assert.isNull(back.seek)
+    const late = around(back, { messageId: target, seq: 0 }, range(281, 360), 360)
+    assert.strictEqual(late.model.messages, back.messages)
   })
 
   it('a place the reader left far back is read around once, drawn, and left to the pane to scroll to', () => {

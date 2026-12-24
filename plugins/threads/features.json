@@ -499,7 +499,7 @@
     {
       "id": "long-threads",
       "title": "Read a long thread: folded briefs and older pages that load as you scroll",
-      "summary": "A person's message longer than 12 lines folds to them with a fade and \"Show all N lines\", opening to \"Show less\" (page.timeline.message.lines, keyboard reachable). A thread opens on its last page with no \"Show earlier messages\" button (owner round 52, Slack and Telegram): an unseen mark two screens above the oldest row reads the page before while the reader still scrolls, the first message on screen keeping its offset as the page lands (0 px drift on a 400-message thread). Jump to message (page.timeline.message.reveal) reads the pages down to an older message and shows it; page.timeline.earlier stays the command path.",
+      "summary": "A person's message longer than 12 lines folds to them with a fade and \"Show all N lines\", opening to \"Show less\" (page.timeline.message.lines, keyboard reachable). A thread opens on its last page with no \"Show earlier messages\" button (owner round 52, Slack and Telegram): an unseen mark two screens above the oldest row reads the page before while the reader still scrolls, the first message on screen keeping its offset as the page lands (0 px drift on a 400-message thread). Jump to message (page.timeline.message.reveal) reads the page around an older message and shows it; \"Your last message\" on the composer's edge (page.timeline.message.own) does so for the newest message you sent, however far back, and a jump whose answer is lost says what it waits for and asks again; page.timeline.earlier stays the command path.",
       "surfaces": ["web"],
       "operations": [],
       "proof": [
@@ -522,6 +522,16 @@
           "kind": "unit",
           "file": "plugins/threads/test/thread-view-part.test.ts",
           "test": "a jump to a message older than the loaded pages reads the page around it once, then draws and reveals it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/thread-view-part.test.ts",
+          "test": "your last message is found in the turns when no page holds it, and read with one read"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/threads/artifacts/own-last-desktop.png",
+          "phone": "plugins/threads/artifacts/own-last-phone.png"
         }
       ]
     },

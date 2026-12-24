@@ -55,6 +55,7 @@ describe('threads.turns', () => {
       // The start of the answer, one line, and nothing else of it: the 4 kB tool payload is not in the answer.
       assert.strictEqual(answer.turns[0]?.preview, 'Answer 1: renamed the helper.')
       assert.strictEqual(answer.turns[1]?.preview, '')
+      assert.deepStrictEqual(new Set(answer.turns.map(turn => turn.by)), new Set(['alice']), 'each turn names who sent it')
       assert.notInclude(JSON.stringify(answer), 'x'.repeat(100), 'no message body travels with the turns')
       assert.isBelow(JSON.stringify(answer).length, 2000, 'a thread of two turns reads a couple of hundred bytes')
       // A question tool is what a person is asked with, whatever the turn's other tools did.

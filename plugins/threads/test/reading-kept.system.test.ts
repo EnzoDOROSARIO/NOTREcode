@@ -14,15 +14,19 @@ import { openSession, platform, seeAttached, seeVisible, type Viewport } from '@
 
 const desktop: Viewport = { name: 'desktop', width: 1280, height: 800 }
 const phone: Viewport = { name: 'phone', width: 390, height: 844 }
+const narrow: Viewport = { name: 'narrow-phone', width: 360, height: 740 }
 /** `READING_MESSAGES=60000` is the size of the thread the owner reads; the suite proves the same on a thread that imports fast. */
 const messages = Effect.runSync(Config.withDefault(Config.Int('READING_MESSAGES'), 3000))
 /** More than the newest page (80), so the page read after a reconnect no longer reaches the rows on screen. */
 const missed = 120
 
 const human = { id: 'local', kind: 'human', installation: null } as const
+/** The person the test page is signed in as (`devParticipant` in apps/web): only their messages are "your" messages. */
+const reader = { ...human, id: 'web-dev' } as const
 const agent = { id: 'agent', kind: 'agent', installation: null } as const
 
-const exported = (now: number) => ({
+/** `lastOwn`: the reader wrote every other message up to this one, and none after it; 0: they wrote none, another person did. */
+const exported = (now: number, lastOwn: number) => ({
   format: 'notrecode.threads.export',
   version: 1,
   exportedAt: now,
@@ -42,7 +46,7 @@ const exported = (now: number) => ({
     thread: 'reading',
     seq: index + 1,
     parts: [{ _tag: 'Text', text: `Row ${index + 1}.${'\n\nmore'.repeat(4 + (index % 5))}` }],
-    author: index % 2 === 0 ? human : agent,
+    author: index % 2 === 1 || (lastOwn > 0 && index >= lastOwn) ? agent : lastOwn > 0 ? reader : human,
     onBehalfOf: null,
     correlationId: `b${index + 1}`,
     at: now - (messages - index) * 60_000,
@@ -60,7 +64,9 @@ interface Link {
   pages: 'pass' | 'hold' | 'refuse' | 'lose one'
   /** The newest page is asked for without a cursor: a test that loses it names it. */
   tail: boolean
-  /** The page asks taken off the wire by `lose one`. */
+  /** What an ask must hold to be meant, `''` for every one: a page read ahead of the scroll must not be lost in place of a jump's. */
+  only: string
+  /** The page asks that got no answer. */
   lost: number
   /** The watches changed that way: none means the restart was never played. */
   hits: number
@@ -92,12 +98,10 @@ const proxied = (page: Page, link: Link) =>
             link.hits += 1
             return
           }
-          if (link.pages !== 'pass' && text.includes('"messages.list"') && (link.tail || text.includes('"cursor"'))) {
-            if (link.pages === 'lose one') {
-              link.pages = 'pass'
-              link.lost += 1
-            }
+          if (link.pages !== 'pass' && text.includes('"messages.list"') && text.includes(link.only) && (link.tail || text.includes('"cursor"'))) {
             if (link.pages === 'refuse') server.send(text.replace(/"thread":"[^"]+"/u, '"thread":"gone"'))
+            if (link.pages !== 'refuse') link.lost += 1
+            if (link.pages === 'lose one') link.pages = 'pass'
             return
           }
           server.send(message)
@@ -146,15 +150,18 @@ const scrollTo = (page: Page, top: number) =>
   )
 
 /** The thread open on its newest message, its socket proxied. */
-const openedOn = Effect.fn('thread opened')(function* (viewport: Viewport) {
+const openedOn = Effect.fn('thread opened')(function* (viewport: Viewport, lastOwn = 0) {
   const session = yield* openSession('[]', { artifacts: new URL('../artifacts', import.meta.url).pathname })
-  const { id } = Schema.decodeUnknownSync(WithId)(yield* session.invoke('threads.import', { document: exported(Date.UTC(2026, 11, 24, 6)), asNew: true }))
+  const { id } = Schema.decodeUnknownSync(WithId)(
+    yield* session.invoke('threads.import', { document: exported(Date.UTC(2026, 11, 24, 6), lastOwn), asNew: true }),
+  )
   const page = yield* session.openAt(viewport, `/?panel=p1&view=thread&thread=${encodeURIComponent(id)}`)
   const link: Link = {
     down: false,
     restarted: false,
     pages: 'pass',
     tail: false,
+    only: '',
     lost: 0,
     hits: 0,
     snapshots: 0,
@@ -631,6 +638,40 @@ describe('web: reading older messages', () => {
         }).pipe(Effect.scoped),
       240_000,
     )
+
+    for (const viewport of [desktop, phone, narrow])
+      it.effect(
+        `one press goes to the own last message, far back, also when the server gives no answer at first, on a ${viewport.name}`,
+        () =>
+          Effect.gen(function* () {
+            const own = 1001
+            const { page, link, pageErrors } = yield* openedOn(viewport, own)
+            const going = page.locator('[data-part="thread-going"]')
+            const button = page.locator('[data-part="thread-own"]')
+            const row = page.locator('#messages [data-message-id]').filter({ hasText: `Row ${own}.` })
+            yield* scrollTo(page, -4000)
+            yield* Effect.promise(() => button.waitFor({ state: 'visible' }))
+            yield* Effect.promise(() => page.screenshot({ path: new URL(`../artifacts/own-last-${viewport.name}.png`, import.meta.url).pathname }))
+            // The page around a message is asked for without a cursor.
+            link.tail = true
+            link.only = '"around"'
+            link.pages = 'hold'
+            yield* Effect.promise(() => button.click())
+            yield* Effect.promise(() => going.filter({ hasText: 'waiting for the server' }).waitFor({ state: 'visible', timeout: 20_000 }))
+            yield* Effect.promise(() => page.screenshot({ path: new URL(`../artifacts/own-last-waits-${viewport.name}.png`, import.meta.url).pathname }))
+            assert.isAtLeast(link.lost, 1, 'the ask got no answer')
+            link.pages = 'pass'
+            // Nobody presses again: the next ask is the page's own, 16 seconds after the one before.
+            yield* Effect.promise(() => row.waitFor({ state: 'visible', timeout: 40_000 }))
+            yield* Effect.promise(() => going.waitFor({ state: 'detached' }))
+            yield* Effect.promise(() => page.screenshot({ path: new URL(`../artifacts/own-last-there-${viewport.name}.png`, import.meta.url).pathname }))
+            const around = yield* Effect.promise(() => page.locator('#messages').innerText())
+            assert.include(around, `Row ${own - 1}.`, 'what led to it is there')
+            assert.include(around, `Row ${own + 1}.`, 'and what followed')
+            assert.deepStrictEqual(pageErrors, [], 'no page errors')
+          }).pipe(Effect.scoped),
+        240_000,
+      )
 
     it.effect(
       'says why older messages do not come, and reads them once they can be read, pressed or not',

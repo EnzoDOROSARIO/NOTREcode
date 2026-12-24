@@ -21,12 +21,18 @@ const live = band('processes.processes', 'live', '1 process running')
 const failed = band('checks.checks', 'failed', 'Checks failed')
 
 /** Each case is its own thread: the page keeps what a thread's bands said last. */
-const scene = (threadId: string, views: ReadonlyArray<ThreadBandView>, props: { away?: boolean; fresh?: number; working?: string; open?: boolean } = {}) => {
+const scene = (
+  threadId: string,
+  views: ReadonlyArray<ThreadBandView>,
+  props: { away?: boolean; fresh?: number; own?: boolean; going?: string; working?: string; open?: boolean } = {},
+) => {
   lineViews.of(threadId).publish(views)
   return HtmlScene.make(ThreadEdge, {
     threadId,
     away: true,
     fresh: 0,
+    own: false,
+    going: '',
     working: '',
     open: false,
     bottomId: 'bottom',
@@ -45,6 +51,31 @@ describe("the composer's edge", () => {
       s.expect(Locator.attr('id', 'bottom')).toHaveText('2 new')
       s.expect(urgent).toBeAbsent()
       s.click(HtmlLocator.role('button', { name: '2 new: back to the newest message' })).emitted(ThreadEdgeEvents.Returned())
+    }),
+  )
+
+  it.effect('back in the messages, one press goes to the own last message; at the newest one it is away', () =>
+    Effect.gen(function* () {
+      const s = yield* scene('e-own', [], { own: true })
+      const own = Locator.attr('data-part', 'thread-own')
+
+      s.expect(own).toHaveText('Your last message')
+      s.click(own).emitted(ThreadEdgeEvents.WentToOwn())
+      s.props(current => ({ ...current, away: false }))
+      s.expect(own).toBeAbsent()
+      s.props(current => ({ ...current, away: true, own: false }))
+      s.expect(own).toBeAbsent()
+    }),
+  )
+
+  it.effect('a jump under way says what it waits for, also when asked for at the newest message, and can be ended', () =>
+    Effect.gen(function* () {
+      const s = yield* scene('e-going', [], { own: true, away: false, going: 'Going to the message: waiting for the server' })
+
+      s.expect(edge).toHaveAttribute('data-away', '')
+      s.expect(Locator.attr('data-part', 'thread-going')).toHaveText('Going to the message: waiting for the server')
+      s.expect(said('going')).toHaveText('Going to the message: waiting for the server')
+      s.click(Locator.attr('id', 'bottom')).emitted(ThreadEdgeEvents.Returned())
     }),
   )
 

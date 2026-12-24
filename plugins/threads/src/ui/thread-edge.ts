@@ -10,7 +10,8 @@ import { lineViews } from './line-views.ts'
 /**
  * The buttons on the composer's top edge while the reader is back in the messages (plans/work/web-thread-ux.md RM-6): the
  * way back to the newest message, which says how many arrived since, and what failed or needs the person, by its name,
- * which opens Status. They sit in a gutter the composer's column always keeps, so they cover neither the messages nor a
+ * which opens Status. Between them, the way to the person's own last message (Telegram's and Slack's one press to a place
+ * far off), or what a jump under way waits for. They sit in a gutter the composer's column always keeps, so they cover neither the messages nor a
  * draft and move nothing as they come and go. Zen mode drops the thread's line, so there the second one also shows at the
  * newest message.
  */
@@ -21,6 +22,10 @@ const ThreadEdgeProps = Schema.Struct({
   away: Schema.Boolean,
   /** Messages that arrived since the reader left the newest one. */
   fresh: Schema.Number,
+  /** The person sent a message in this thread: one press goes to the last one. */
+  own: Schema.Boolean,
+  /** What a jump under way waits for. Empty when none is. */
+  going: Schema.String,
   /** What the run does, for a phone with nothing new to count: "Working". Empty at rest. */
   working: Schema.String,
   /** Status is open. */
@@ -34,6 +39,7 @@ const ThreadEdgeProps = Schema.Struct({
 const ThreadEdgeMessage = UiSchema.TaggedEnum({
   Said: { views: Schema.Array(ThreadBandView) },
   PressedBottom: {},
+  PressedOwn: {},
   PressedUrgent: {},
   Left: {},
 })
@@ -41,6 +47,8 @@ const ThreadEdgeMessage = UiSchema.TaggedEnum({
 export const ThreadEdgeEvents = UiSchema.TaggedEnum({
   /** Back to the newest message. */
   Returned: {},
+  /** To the person's own last message. */
+  WentToOwn: {},
   /** What failed or needs the person was pressed: Status opens, or closes again. */
   PressedStatus: {},
   /** Escape on the second button: Status closes. */
@@ -107,6 +115,7 @@ const styles = {
     backgroundColor: 'danger',
     '&[data-state="needs"]': { backgroundColor: 'warning', transform: 'rotate(45deg)' },
   }),
+  going: css.class({ alignSelf: 'center', minWidth: 0, paddingInline: 1.25, color: 'fg-muted' }),
   /** The run's state in a phone's button; a wider screen has it in sight elsewhere and keeps the bare arrow. */
   working: css.class({ display: 'none', phoneLayout: { display: 'inline' } }),
 }
@@ -126,11 +135,14 @@ export const ThreadEdge = Html.component({
   update: {
     Said: ($, { views }) => $.evolve({ views }),
     PressedBottom: $ => $.emit(ThreadEdgeEvents.Returned()),
+    PressedOwn: $ => $.emit(ThreadEdgeEvents.WentToOwn()),
     PressedUrgent: $ => $.emit(ThreadEdgeEvents.PressedStatus()),
     Left: $ => $.emit(ThreadEdgeEvents.LeftStatus()),
   },
   view: (h, model) => {
-    const { away, fresh, working, open, bottomId, urgentId, controls } = h.props
+    const { away: reading, own, going, fresh, working, open, bottomId, urgentId, controls } = h.props
+    // A jump asked for at the newest message is under way like one from further back, and Back to the newest ends it.
+    const away = reading || going !== ''
     const urgent = ThreadBands.pick(model.views, 1).facts.find(fact => fact.state === 'failed' || fact.state === 'needs')
     const words = fresh > 0 ? `${String(fresh)} new` : working
     const edge = h.div
@@ -151,6 +163,18 @@ export const ThreadEdge = Html.component({
             .on('click', ThreadEdgeMessage.PressedUrgent())
             .on('keydown', ({ key }) => (key === 'Escape' && open ? ThreadEdgeMessage.Left() : undefined))
             .children(h.span.class(styles.mark).attr('data-state', urgent.state).attr('aria-hidden', 'true'), h.span.class(truncate).children(urgent.text)),
+        going !== '' && h.span.key('going').class(classes(styles.going, truncate)).attr('data-part', 'thread-going').children(going),
+        away &&
+          own &&
+          going === '' &&
+          h.button
+            .key('own')
+            .attr('type', 'button')
+            .attr('data-part', 'thread-own')
+            .class(styles.button)
+            .attr('data-tip', 'Go to your last message')
+            .on('click', ThreadEdgeMessage.PressedOwn())
+            .children(h.span.class(iconMasks.arrowUp).attr('aria-hidden', 'true'), h.span.class(truncate).children('Your last message')),
         away &&
           h.button
             .key('bottom')
@@ -167,6 +191,8 @@ export const ThreadEdge = Html.component({
       )
     // Said once each, whatever is drawn: that something is new, never each count; what needs the person, never a clock.
     const announced = (key: string, text: string) => h.span.key(key).class(srOnly).attr('role', 'status').attr('data-announced', key).children(text)
-    return h.div.class(styles.host).children(edge, announced('new', away && fresh > 0 ? 'New messages below' : ''), announced('urgent', urgent?.text ?? ''))
+    return h.div
+      .class(styles.host)
+      .children(edge, announced('new', away && fresh > 0 ? 'New messages below' : ''), announced('going', going), announced('urgent', urgent?.text ?? ''))
   },
 })

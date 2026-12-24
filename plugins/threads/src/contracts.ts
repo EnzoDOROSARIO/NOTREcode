@@ -995,6 +995,8 @@ export const TurnSummary = Schema.Struct({
   seq: Seq,
   /** When the person sent it (ms since the epoch). */
   at: Schema.Int,
+  /** The participant id of the person who sent it; absent once the message left for the thread's archive. */
+  by: Schema.optionalKey(Schema.String),
   /** The person's words in one line, at most 120 characters; `User message` when they carried none. */
   label: Schema.String,
   /** The start of what answered it in one line, at most 240 characters; `''` while nothing did. */
@@ -1013,7 +1015,7 @@ export const threadsTurns = defineOperation({
   kind: 'query',
   exposure: ['default'],
   description:
-    'Every turn of a thread, oldest first, one light row each: the id and seq of the message a person sent, when they sent it, a short label, the start of what answered it, what that answer did and whether it failed or asked a person something. No message bodies, so a rail over a thread of thousands of messages costs one small read instead of every page. Read as the caller, through the same redactions as `messages.list`. Read-only.',
+    'Every turn of a thread, oldest first, one light row each: the id and seq of the message a person sent, who sent it and when, a short label, the start of what answered it, what that answer did and whether it failed or asked a person something. No message bodies, so a rail over a thread of thousands of messages costs one small read instead of every page. Read as the caller, through the same redactions as `messages.list`. Read-only.',
   input: Schema.Struct({
     thread: Schema.String.annotate({ description: 'The thread whose turns to read.' }),
     from: Schema.optionalKey(Seq).annotate({

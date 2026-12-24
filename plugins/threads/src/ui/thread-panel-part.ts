@@ -1993,20 +1993,15 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                                 threadId: model.threadView.threadId,
                                 away: !isFollowing(model.reading),
                                 fresh: freshSince(model),
+                                own: ThreadViewPart.ownNewest(model.threadView) !== null,
+                                going: ThreadViewPart.goingWords(model.threadView),
                                 working: bottomStatus(model),
                                 open: model.status.open,
                                 bottomId: scopedId('to-bottom'),
                                 urgentId: scopedId('thread-urgent'),
                                 controls: scopedId('thread-status'),
                               },
-                              onEmit: event =>
-                                inputs.wrap(
-                                  event._tag === 'Returned'
-                                    ? ThreadPanelMessage.PressedBottom()
-                                    : event._tag === 'LeftStatus'
-                                      ? ThreadPanelMessage.ClosedStatus()
-                                      : ThreadPanelMessage.ToggledStatus({ opener: scopedId('thread-urgent') }),
-                                ),
+                              onEmit: event => inputs.wrap(edgeMessages[event._tag]()),
                             }),
                           inputs.region(ThreadRegions.composer, {
                             'core:request': () =>
@@ -2424,6 +2419,14 @@ const bottomStatus = (model: ThreadPanelModel): string => {
   if (backgroundJobs > 0) return ThreadRow.backgroundWords(backgroundJobs)
   if (model.threadView.inLine !== '') return model.threadView.inLine
   return working(model.threadView) ? 'Working' : ''
+}
+
+/** What each press on the composer's edge does (`ThreadEdge`). */
+const edgeMessages = {
+  Returned: () => ThreadPanelMessage.PressedBottom(),
+  WentToOwn: () => ThreadPanelMessage.GotThreadViewMessage({ message: ThreadViewMessage.RevealedOwn({ root: scopedId('thread-scroll') }) }),
+  PressedStatus: () => ThreadPanelMessage.ToggledStatus({ opener: scopedId('thread-urgent') }),
+  LeftStatus: () => ThreadPanelMessage.ClosedStatus(),
 }
 
 const newestSeq = (messages: ThreadPanelModel['threadView']['messages']): number => messages.reduce((newest, message) => Math.max(newest, message.seq), 0)

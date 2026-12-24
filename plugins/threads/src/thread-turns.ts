@@ -37,6 +37,8 @@ const foldedAtOnce = 256
 const Tools = Schema.fromJsonString(Schema.Array(Schema.String))
 
 const TurnRow = Schema.Struct({
+  /** Read from the message itself, so the kept rows need no column for it; null for one they fold or the archive holds. */
+  by: Schema.NullOr(Schema.String),
   id: Schema.String,
   seq: Schema.Number,
   at: Schema.Number,
@@ -93,6 +95,7 @@ const toTurn = (row: TurnRow): TurnSummary => ({
   id: row.id,
   seq: row.seq,
   at: row.at,
+  ...(row.by === null ? {} : { by: row.by }),
   label: row.label === '' ? 'User message' : row.label,
   preview: row.preview ?? '',
   state: turnState(row.tools),
@@ -105,7 +108,7 @@ const fold = (open: TurnRow | undefined, rows: ReadonlyArray<typeof FoldedRow.Ty
   const turns: Array<TurnRow> = open === undefined ? [] : [open]
   for (const row of rows) {
     if (row.asked === 1) {
-      turns.push({ id: row.id, seq: row.seq, at: row.at, label: clipped(oneLine(row.words), maxLabel), preview: null, tools: [], failed: 0 })
+      turns.push({ by: null, id: row.id, seq: row.seq, at: row.at, label: clipped(oneLine(row.words), maxLabel), preview: null, tools: [], failed: 0 })
       continue
     }
     const turn = turns.at(-1)
@@ -156,7 +159,8 @@ export const makeThreadTurns = (sql: SqlClient.SqlClient) => {
 
   const rowsOf = (thread: string, from: number, last: number) =>
     Effect.flatMap(
-      sql`SELECT id, seq, at, label, preview, tools, failed FROM thread_turns
+      sql`SELECT id, seq, at, label, preview, tools, failed,
+          (SELECT json_extract(author, '$.id') FROM messages WHERE messages.id = thread_turns.id) AS by FROM thread_turns
         WHERE thread_id = ${thread} AND seq >= ${from} ORDER BY seq DESC LIMIT ${last}`,
       decodeTurns,
     )

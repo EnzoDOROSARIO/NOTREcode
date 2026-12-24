@@ -228,7 +228,7 @@ describe('the pages a thread tab holds', () => {
     for (const target of [700, 5]) {
       const run = reader.send(ThreadViewMessage.RevealedMessage({ messageId: `m${target}`, root: 'thread-scroll' }))
       assert.include(seqs(reader.model), target)
-      assert.deepStrictEqual(run, ['LoadAround', 'RevealMessage', 'LoadLater', 'WatchPage'], 'one read, however far it is, and the page after it')
+      assert.deepStrictEqual(run, ['LoadAround', 'WatchPlace', 'RevealMessage', 'LoadLater', 'WatchPage'], 'one read, however far it is, and the page after it')
       reader.at = target
     }
   })

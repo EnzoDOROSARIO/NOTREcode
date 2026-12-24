@@ -23,7 +23,7 @@ import { QuickActionBinding } from './views/quick-action-binding.ts'
 import { RunControlMessage } from '@notrecode/runs/web/run-control-part'
 import { FollowsFocus } from '@notrecode/web-plugin/thread-launchers'
 import { ThreadPanelMessage, type ThreadPanelModel } from '@notrecode/threads/web/thread-panel-part'
-import { ThreadViewMessage } from '@notrecode/threads/web/thread-view-part'
+import { ThreadViewMessage, ThreadViewPart } from '@notrecode/threads/web/thread-view-part'
 import { TurnScope, turnScopeLabels } from '@notrecode/threads/web/turn-scope'
 import { FindKind } from '@notrecode/threads/find-in-thread'
 import { ScrubberEvents } from '@notrecode/threads/web/scrub'
@@ -1754,6 +1754,22 @@ export const shellActions: ReadonlyArray<ShellAction> = [
         return toThreadView(call, [ThreadViewMessage.RevealedMessage({ messageId: '', root: 'thread-scroll', seq: call.input.seq })])
       return 'Name the message: `messageId`, or `seq` for the newest message at or before that place.'
     },
+  }),
+  action({
+    name: 'timeline.message.own',
+    affects: [WebPaths.place],
+    when: WebWhen.focused,
+    title: 'Go to your last message',
+    description:
+      'Scrolls the newest message the person sent in the focused thread into view and washes it for a moment. One that is not loaded is read with the messages around it, never with everything between.',
+    input: Schema.Struct({}),
+    run: call => {
+      const thread = currentThread(call.model)
+      if (typeof thread === 'string') return thread
+      if (ThreadViewPart.ownNewest(thread.threadView) === null) return 'No message of yours is known in this thread yet.'
+      return toThreadView(call, [ThreadViewMessage.RevealedOwn({ root: 'thread-scroll' })])
+    },
+    palette: () => [{ label: 'Go to your last message', icon: 'arrowUp', keywords: 'my own last message jump scroll back sent', input: empty, onQuery: true }],
   }),
   action({
     name: 'timeline.message.lines',
