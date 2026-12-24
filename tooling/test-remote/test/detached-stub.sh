@@ -4,7 +4,7 @@
 # RED fails, HOLD waits for a file, SILENT ends green without a word about the file. Every wait is for a signal with a
 # bound; the bound is only reached when a case fails. The parts share nothing and each is a few seconds long. `remote` asks the
 # client in the process of the test that runs this part (stub-part.ts); `client` is a process of its own (main.ts), for a
-# claim about that process. The parts `stop` and `held` are such claims and belong to detached.system.test.ts.
+# claim about that process. The parts `stop`, `cut` and `held` are such claims and belong to detached.system.test.ts.
 set -u
 PART=${1:-}
 : "${DETACHED_SERVED:?run it with: pnpm exec vitest run tooling/test-remote/test/detached -t \"<part>:\"}"
@@ -182,6 +182,10 @@ out=$(remote wait "$other" 20); rc=$?
 check "the run beside it is untouched" '[ $rc = 0 ]'
 touch "$T/go"; again=$(remote submit unit t/hold.test.ts); out=$(remote wait "$again" 20); rc=$?; rm "$T/go"
 check "a stopped run is replaced, not joined" '[ $rc = 0 ] && [ "$again" = "$id" ] && echo "$out" | grep -q "^Green: 1 files"'
+fi
+
+if want cut; then
+hosts a=a
 echo '// HOLD cap' >t/hold.test.ts; out=$(NOTRECODE_TEST_DETACHED_CAP_SECONDS=1 remote run unit t/hold.test.ts); rc=$?
 touch "$T/go"; again=$(remote run unit t/hold.test.ts); after=$?; rm "$T/go"
 check "a run cut at its time limit is replaced, not joined" '[ $rc = 1 ] && [ $after = 0 ] && echo "$again" | grep -q "^Green"'
