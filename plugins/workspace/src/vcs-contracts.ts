@@ -164,6 +164,10 @@ export const vcsLog = defineOperation({
       description:
         'Leave out the revisions the trunk already holds: its ancestors (the trunk’s own head stays, and so do the working copies), and on jj the work it landed under a new commit id: a revision whose first description line the trunk holds, or an empty one with no description standing on such revisions only, left out only when every descendant the view lists is left out too (the current working copy stays). Default true; false lists them. Ignored when `revset` names the view.',
     }),
+    recordedOnly: Schema.optionalKey(Schema.Boolean).annotate({
+      description:
+        'jj only: read what jj already recorded, without recording the working copy first. The read then waits for no other jj command and writes nothing, and an edit appears once any jj command recorded it. Default false; git ignores it.',
+    }),
   }),
   output: Schema.Struct({
     ...Located,

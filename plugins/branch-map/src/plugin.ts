@@ -60,7 +60,8 @@ const syncOf = (kernel: KernelShape, log: typeof vcsLog.output.Type): Effect.Eff
     const at = timeOf(localId)
     return Effect.succeed({ remote: remote.label, ahead: 0, behind: 0, at, remoteAt: at })
   }
-  const range = (revset: string) => kernel.invoke(vcsLog, { root: log.root, revset, limit: syncLimit }).pipe(Effect.map(read => read.revisions))
+  const range = (revset: string) =>
+    kernel.invoke(vcsLog, { root: log.root, revset, limit: syncLimit, recordedOnly: true }).pipe(Effect.map(read => read.revisions))
   return Effect.all([range(`${remote.label}..${local.label}`), range(`${local.label}..${remote.label}`)], { concurrency: 2 }).pipe(
     Effect.map(([ahead, behind]) => ({
       remote: remote.label,
@@ -76,7 +77,8 @@ const syncOf = (kernel: KernelShape, log: typeof vcsLog.output.Type): Effect.Eff
 /**
  * The branch map's one read. `vcs.log` draws the graph; `runs.list` and `questions.list` say which thread works or waits
  * on the person, `landing.queue` which bookmark lands. Each of those three is optional: a plugin that is off, failed, or a read
- * the caller's grant does not cover leaves its states unknown and is reported, and the map still draws.
+ * the caller's grant does not cover leaves its states unknown and is reported, and the map still draws. Every `vcs.log` is
+ * `recordedOnly`: the map shows revisions, so it neither records the working copy nor waits behind the agents' jj commands.
  */
 /** `notre branch-map`: one line per branch with its state and thread, then each source and whether it answered. */
 const branchMapExposure: ToolExposure = {
@@ -129,6 +131,7 @@ export const branchMapPlugin = (options: BranchMapOptions = {}) =>
             ...(input.root === undefined ? {} : { root: input.root }),
             ...(input.thread === undefined ? {} : { thread: input.thread }),
             limit: revisionLimit,
+            recordedOnly: true,
           })
           .pipe(
             Effect.mapError(
@@ -173,6 +176,7 @@ export const branchMapPlugin = (options: BranchMapOptions = {}) =>
             root: log.root,
             revset: 'working_copies() & ::(trunk() | bookmarks("main") | bookmarks("master") | bookmarks("trunk"))',
             limit: revisionLimit,
+            recordedOnly: true,
           })
           .pipe(
             Effect.map(read => read.revisions.filter(revision => !listed.has(revision.commitId))),

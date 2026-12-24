@@ -140,6 +140,8 @@ const ownersPlugin = (options: {
   readonly landedUnder?: boolean
   /** Counts the repository reads, to tell an answer from the last read from a new one. */
   readonly reads?: { count: number }
+  /** Keeps each repository read's input. */
+  readonly asked?: Array<typeof vcsLog.input.Type>
 }) =>
   definePlugin({
     id: 'branch-map-owners',
@@ -156,6 +158,7 @@ const ownersPlugin = (options: {
           name: 'fixture',
           run: input =>
             Effect.sync(() => {
+              options.asked?.push(input)
               if (options.reads !== undefined && input.revset === undefined) options.reads.count += 1
               return logFor(options, input.revset)
             }),
@@ -268,6 +271,20 @@ describe('branchMap.read', () => {
       const error = yield* readWith({ vcs: 'git', owners: [] }).pipe(Effect.flip)
       assert.strictEqual(error._tag, 'BranchMapUnavailable')
       assert.match(error._tag === 'BranchMapUnavailable' ? error.hint : '', /jj repository/)
+    }),
+  )
+
+  it.effect('reads only what jj recorded, on every read of the repository', () =>
+    Effect.gen(function* () {
+      const asked: Array<typeof vcsLog.input.Type> = []
+      yield* TestClock.setTime(now)
+      const kernel = yield* makeKernel([ownersPlugin({ vcs: 'jj', owners: [], behind: 2, asked }), branchMapPlugin()])
+      yield* kernel.invoke(branchMapRead, {})
+      assert.deepStrictEqual(
+        asked.map(input => input.recordedOnly),
+        [true, true, true, true],
+        'the work view, the landed working copies and both sides of the trunk count',
+      )
     }),
   )
 

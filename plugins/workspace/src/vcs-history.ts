@@ -430,11 +430,13 @@ export const vcsHistoryContributions = ({ jj, git, fs, path, jjBackend, snapshot
     )
   })
 
-  const jjLog = Effect.fn('vcs log jj')(function* (root: string, revset: string, limit: number) {
+  const jjLog = Effect.fn('vcs log jj')(function* (root: string, revset: string, limit: number, recordedOnly: boolean) {
     // The one snapshot a History refresh takes: the revset names `@`, so it has to see the edits no jj command recorded
-    // yet. Everything else that refresh reads (`vcs checkout`, the frozen revision a row shows) skips the snapshot.
+    // yet. Everything else that refresh reads (`vcs checkout`, the frozen revision a row shows) skips the snapshot, and so
+    // does a caller that asked for `recordedOnly`: the snapshot waits behind every other jj command of the repository.
     const output = yield* jj.text(['log', '--no-graph', '-r', revset, '--limit', String(limit + 1), '-T', jjRevisionTemplate], {
       cwd: root,
+      ignoreWorkingCopy: recordedOnly,
       maxOutputBytes: logOutputBytes,
     })
 
@@ -511,10 +513,10 @@ export const vcsHistoryContributions = ({ jj, git, fs, path, jjBackend, snapshot
    * The current view with the landed copies left out (`landedCopies`): read past `limit` when copies leave, so the view
    * still lists `limit` revisions, up to `landedReadBound`. `landedHidden` counts the copies it left out.
    */
-  const jjWorkLog = Effect.fn('vcs log jj work')(function* (root: string, limit: number) {
+  const jjWorkLog = Effect.fn('vcs log jj work')(function* (root: string, limit: number, recordedOnly: boolean) {
     let readLimit = limit
     for (;;) {
-      const read = yield* jjLog(root, jjWorkRevset, readLimit)
+      const read = yield* jjLog(root, jjWorkRevset, readLimit, recordedOnly)
       const trunk = yield* jjTrunkDescriptions(root)
       // The cached trunk titles narrow the read: only a revision whose title the trunk holds can be a copy.
       const copies = yield* landedCopiesOf({
@@ -904,14 +906,15 @@ export const vcsHistoryContributions = ({ jj, git, fs, path, jjBackend, snapshot
           // to the implementation, so the same default is applied here.
           const hideLanded = input.hideLanded ?? true
           const paths = input.paths ?? []
+          const recordedOnly = input.recordedOnly ?? false
           // A path filter reads the full view: the work view's landed-copy pass has no path-aware read.
           const jjWorkView = located.vcs === 'jj' && hideLanded && input.revset === undefined && paths.length === 0
           const read =
             located.vcs === 'git'
               ? yield* gitLog(located.root, input.revset, limit, hideLanded, paths)
               : jjWorkView
-                ? yield* jjWorkLog(located.root, limit)
-                : yield* jjLog(located.root, jjPathRevset(input.revset ?? jjFullRevset, paths), limit)
+                ? yield* jjWorkLog(located.root, limit, recordedOnly)
+                : yield* jjLog(located.root, jjPathRevset(input.revset ?? jjFullRevset, paths), limit, recordedOnly)
           const checkout = located.vcs === 'jj' ? yield* jjCheckout(located.root) : yield* gitCheckout(located.root)
           const landedHidden = jjWorkView ? Math.min(read.landedHidden + (yield* jjLandedHidden(located.root, limit)), limit + 1) : read.landedHidden
           // Git's uncommitted row comes on top of the `limit` commits, never in place of one.

@@ -41,7 +41,8 @@ run, landed (an integration settled at or after the tip), idle.
 
 ## Limits
 
-1. There is no JJ change stream: a revision made outside a turn shows on the next reload.
+1. There is no JJ change stream: a revision made outside a turn shows on the next reload. The map reads what jj recorded
+   and never records the working copy itself, so an edit shows once any jj command has recorded it.
 2. `vcs.log` has no files, so the finder has no files lane.
 3. Not built yet: drag-and-drop rebase, file-overlap arcs, "since you looked", folding copies, older
    history on demand.

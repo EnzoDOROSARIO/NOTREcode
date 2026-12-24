@@ -132,6 +132,32 @@ describe('jj reads', () => {
   )
 
   it.live(
+    'vcs.log with recordedOnly records nothing, and lists an edit once another jj command recorded it',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const { root, jj } = yield* initRepo
+        const kernel = yield* workspaceKernel()
+        const current = (log: typeof vcsLog.output.Type) => log.revisions.find(revision => revision.workingCopy)?.commitId
+        const before = current(yield* kernel.invoke(vcsLog, { root }))
+        assert.isDefined(before, 'the work view lists the working copy')
+
+        // Both ways a view is read: the work view, and a named revset.
+        yield* fs.writeFileString(path.join(root, 'edit.txt'), 'edit\n')
+        const work = yield* operationsWritten(jj, root, kernel.invoke(vcsLog, { root, recordedOnly: true }))
+        const named = yield* operationsWritten(jj, root, kernel.invoke(vcsLog, { root, revset: '@', recordedOnly: true }))
+        assert.deepStrictEqual([work.written, named.written], [0, 0], 'neither read writes an operation')
+        assert.deepStrictEqual([current(work.value), current(named.value)], [before, before], 'the edit is not recorded yet')
+
+        const recorded = current(yield* kernel.invoke(vcsLog, { root }))
+        assert.notStrictEqual(recorded, before, 'a plain read records it')
+        assert.strictEqual(current(yield* kernel.invoke(vcsLog, { root, recordedOnly: true })), recorded, 'and then the recorded view has it')
+      }).pipe(Effect.provide(services)),
+    30_000,
+  )
+
+  it.live(
     'workspaces.status records a repository once for its three reads, and nothing when the working copy did not change',
     () =>
       Effect.gen(function* () {
