@@ -57,7 +57,7 @@ describe('the catch-up row', () => {
         .resolve(TellLine, BarMessage.ToldLine())
       s.expect(Locator.attr('data-catch-up', 'recap')).toHaveText('Since you left 2 turns · 1 tool call · done — All done.')
       s.expect(show).toBeAbsent()
-      s.mounted(Landing, { _tag: 'Scrolled', dividerAbove: true })
+      s.mounted(Landing, { _tag: 'Scrolled', dividerAbove: true, away: 0 })
       s.click(show).emitted(IslandEvents.RunCommand({ command: 'thread.status', input: { open: false } }))
     }),
   )
@@ -77,6 +77,24 @@ describe('the catch-up row', () => {
         .resolve(ReadRecap, BarMessage.GotRecap({ recap: recap({ after: 9 }) }))
         .resolve(TellLine, BarMessage.ToldLine())
       s.expect(row).toExist()
+    }),
+  )
+
+  it.effect('Show asks the timeline for the page around the place when its line is not loaded, and scrolls to it when it is', () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(CatchUpBarNoDeps, {})
+      s.send(landed(1_000))
+      s.resolve(ReadRecap, BarMessage.GotRecap({ recap: recap({ after: 1_000 }) })).resolve(TellLine, BarMessage.ToldLine())
+      s.send(BarMessage.Reported({ report: { _tag: 'Scrolled', dividerAbove: false, away: 1_000 } }))
+      const jump = () => s.model.jump
+      const closed = IslandEvents.RunCommand({ command: 'thread.status', input: { open: false } })
+      s.send(BarMessage.PressedShow())
+        .emitted(closed)
+        .emitted(IslandEvents.RunCommand({ command: 'timeline.message.reveal', input: { seq: 1_000 } }))
+      assert.isNull(jump(), 'there is no line to scroll to')
+      s.send(BarMessage.Reported({ report: { _tag: 'Scrolled', dividerAbove: true, away: 0 } }))
+      s.send(BarMessage.PressedShow()).emitted(closed)
+      assert.strictEqual(jump()?.at, 1)
     }),
   )
 

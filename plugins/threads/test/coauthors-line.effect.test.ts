@@ -35,6 +35,7 @@ const facts = (items: ReadonlyArray<Item>): TimelineFacts => ({
   items,
   earlier: false,
   later: null,
+  landing: false,
   above: 0,
   drawn: items.length,
   expanded: [],

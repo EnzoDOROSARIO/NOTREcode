@@ -1740,7 +1740,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     webmcpLocal: true,
     title: 'Show a message in the thread',
     description:
-      'Scrolls the message `messageId` of the focused thread into view and washes it for a moment, as the Media viewer’s Jump to message does after page.thread.open; or, with `seq` instead, the newest message at or before that place (a sub-thread’s fork point, as the breadcrumb’s parent opens it), reading the older pages it needs.',
+      'Scrolls the message `messageId` of the focused thread into view and washes it for a moment, as the Media viewer’s Jump to message does after page.thread.open; or, with `seq` instead, the newest message at or before that place (a sub-thread’s fork point, as the breadcrumb’s parent opens it). A message that is not loaded is read with the ones around it, never with everything between.',
     input: Schema.Struct({
       messageId: Schema.optionalKey(Schema.String.check(Schema.isNonEmpty())),
       seq: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),

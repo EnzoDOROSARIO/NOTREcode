@@ -371,7 +371,8 @@ interface Anchor {
  *
  * The height is measured, never estimated: rows in the pane are the anchors, and whatever their distance to the column's end
  * lost or gained as the window changed (`data-later`) is what the block takes over. What the block cannot absorb (rows
- * that came back taller than they left) goes to the scroll offset.
+ * that came back taller than they left) goes to the scroll offset. While newer messages are left to read the block is at
+ * least a pane high, also after a jump that measured nothing: reaching it is what asks for them.
  */
 export const LaterReserve = Mount.makeStream('TimelineLaterReserve', { args: { scroller: Schema.String } }, (node: HTMLElement, { scroller }) =>
   Stream.callback<typeof TimelineMessage.Type>(queue =>
@@ -397,8 +398,7 @@ export const LaterReserve = Mount.makeStream('TimelineLaterReserve', { args: { s
               })
             }
             const resize = (wanted: number) => {
-              const least = gap() + 1
-              space = node.dataset.later === undefined || wanted < least ? 0 : wanted
+              space = node.dataset.later === undefined ? 0 : Math.max(wanted, box.clientHeight, gap() + 1)
               const top = box.scrollTop
               node.style.display = space > 0 ? '' : 'none'
               node.style.height = `${String(space > 0 ? space - gap() : 0)}px`
@@ -460,6 +460,8 @@ export const LaterReserve = Mount.makeStream('TimelineLaterReserve', { args: { s
             const resized = new ResizeObserver(settle)
             resized.observe(column)
             box.addEventListener('scroll', scrolled, { passive: true })
+            // A thread opened again on an older window: the messages after it are still to read.
+            if (through !== undefined) unanchored(box, () => resize(0))
             settle()
             return () => {
               windowed.disconnect()
@@ -3268,7 +3270,7 @@ export const Timeline = TimelineDef.make({
                   ),
               ]
             }),
-            ...(facts.later === null
+            ...(facts.later === null || facts.landing
               ? []
               : [
                   h.div

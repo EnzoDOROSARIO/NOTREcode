@@ -537,7 +537,7 @@ describe('thread view messages', () => {
     const alone = send(above, received({ _tag: 'Delta', cursor: 1, message: message(1) })).model
     assert.deepStrictEqual(alone.messages, shown.messages, 'one message of the new log joins no row of the old one')
     const newest = send(above, received({ _tag: 'Snapshot', thread: 't1', messages: [message(1), message(2)], cursor: 2 }))
-    assert.deepInclude(newest.model, { messages: [message(1), message(2)], later: null, latest: 0, trimmed: false, stale: false })
+    assert.deepInclude(newest.model, { messages: [message(1), message(2)], later: null, latest: 0, trimmed: true, stale: false })
     assert.include(
       newest.commands.map(command => command.name),
       'LandOnNewest',
@@ -788,6 +788,29 @@ describe('thread view turns', () => {
     const reopened = arrives(threadViewInitial('t1', 'Fix login'), 3)
     const stale = send(reopened.model, { _tag: 'ReceivedTurns', threadId: 't1', asked: 't1:3:1', from: 1, turns: [turn(3)] })
     assert.deepStrictEqual([stale.model.turns, stale.model.turnsReading], [[], 't1:3:0'])
+  })
+
+  it('lands on a turn: the loaded row at once, else the page around it', () => {
+    const open = ThreadViewPart.update(
+      threadViewInitial('t1', 'Fix login'),
+      received({ _tag: 'Snapshot', thread: 't1', messages: [message(8), message(9)], cursor: 9, earlier: 8 }),
+    ).model
+    const reveals = (step: ReturnType<typeof arrives>) => step.commands.filter(command => command.name === 'RevealMessage').map(argsOf)
+    const near = send(open, { _tag: 'OpenedTurn', messageId: message(9).id, seq: 9 })
+    assert.deepInclude(reveals(near)[0], { messageId: message(9).id, wash: true })
+
+    const far = send(open, { _tag: 'OpenedTurn', messageId: message(3).id, seq: 3 })
+    assert.deepStrictEqual([reveals(far), far.commands.map(argsOf)], [[], [{ threadId: 't1', opened: open.opened, messageId: message(3).id, seq: 3 }]])
+    const landed = send(far.model, {
+      _tag: 'ReceivedAround',
+      threadId: 't1',
+      opened: open.opened,
+      messageId: message(3).id,
+      seq: 3,
+      messages: [message(1), message(2), message(3), message(4)],
+      next: 5,
+    })
+    assert.deepInclude(reveals(landed)[0], { messageId: message(3).id, wash: true })
   })
 })
 
@@ -1090,45 +1113,38 @@ describe('the bounded first page', () => {
   const page = (from: number, count = timelinePage) => Array.from({ length: count }, (_, index) => message(from + index))
 
   // Owner round 52: no "Show earlier messages" button, so a jump to an old message (Jump to message,
-  // page.timeline.message.reveal) reads the pages before by itself until the message is loaded, then reveals it.
-  it('a jump to a message older than the loaded pages reads them one at a time, then draws and reveals it', () => {
+  // page.timeline.message.reveal) reads the page around the message by itself, then reveals it.
+  it('a jump to a message older than the loaded pages reads the page around it once, then draws and reveals it', () => {
     const model = openedOnPage(41)
     const asked = send(model, { _tag: 'RevealedMessage', messageId: 'm5', root: 'thread-scroll' })
     assert.deepStrictEqual(
-      asked.commands.map(command => command.name),
-      ['LoadEarlier'],
-      'm5 is not loaded: the page before is read, not a reveal that finds nothing',
+      asked.commands.map(command => [command.name, argsOf(command)]),
+      [['LoadAround', { threadId: 't1', opened: model.opened, messageId: 'm5', seq: 0 }]],
+      'm5 is not loaded: its page is read, not a reveal that finds nothing',
     )
-    const first = send(asked.model, { _tag: 'ReceivedEarlier', threadId: 't1', opened: model.opened, cursor: 41, messages: page(21, 20), next: 21 })
+    const answer = { _tag: 'ReceivedAround', threadId: 't1', opened: model.opened, messageId: 'm5', seq: 0, messages: page(1, 40), next: 40 } as const
+    const found = send(asked.model, answer)
     assert.deepStrictEqual(
-      first.commands.map(command => command.name),
-      ['LoadEarlier'],
-      'still above it: one more page',
+      found.commands.map(command => [command.name, argsOf(command)]),
+      [['RevealMessage', { root: 'thread-scroll', messageId: 'm5', wash: true }]],
     )
-    assert.deepStrictEqual(argsOf(first.commands[0]), { threadId: 't1', cursor: 21, opened: model.opened })
-    const found = send(first.model, { _tag: 'ReceivedEarlier', threadId: 't1', opened: model.opened, cursor: 21, messages: page(1, 20), next: null })
-    assert.deepStrictEqual(
-      found.commands.map(command => command.name),
-      ['RevealMessage'],
-    )
-    assert.deepStrictEqual(argsOf(found.commands[0]), { root: 'thread-scroll', messageId: 'm5', wash: true })
-    assert.isAtLeast(found.model.shown, timelinePage + 40 - 4, 'the window reaches down to m5, so its row is drawn')
+    assert.deepStrictEqual([found.model.earlier, found.model.later], [null, 40], 'the pages on both sides stay on the server until they are asked for')
     // A loaded message is revealed at once.
     assert.deepStrictEqual(
-      send(found.model, { _tag: 'RevealedMessage', messageId: 'm150', root: 'thread-scroll' }).commands.map(command => command.name),
+      send(found.model, { _tag: 'RevealedMessage', messageId: 'm15', root: 'thread-scroll' }).commands.map(command => command.name),
       ['RevealMessage'],
     )
   })
 
   // Owner 2026-12-12: the breadcrumb's way up opens the parent where the sub-thread started (its fork seq).
-  it('a jump to a place reads the pages before it, then reveals the newest message at or before it', () => {
+  it('a jump to a place reads the page around it, then reveals the newest message at or before it', () => {
     const model = openedOnPage(41)
     const asked = send(model, { _tag: 'RevealedMessage', messageId: '', root: 'thread-scroll', seq: 7 })
     assert.deepStrictEqual(
       asked.commands.map(command => command.name),
-      ['LoadEarlier'],
+      ['LoadAround'],
     )
-    const found = send(asked.model, { _tag: 'ReceivedEarlier', threadId: 't1', opened: model.opened, cursor: 41, messages: page(1, 40), next: null })
+    const found = send(asked.model, { _tag: 'ReceivedAround', threadId: 't1', opened: model.opened, messageId: '', seq: 7, messages: page(1, 40), next: 40 })
     assert.deepStrictEqual(
       found.commands.map(command => command.name),
       ['RevealMessage'],
@@ -1217,23 +1233,93 @@ describe('thread view "Since you left" line', () => {
     assert.strictEqual(arrive(read, fromAgent(3), 3).seen.seq, 1)
   })
 
-  it('a place older than the loaded tail reads earlier pages until the line is loaded, and draws every row after it', () => {
-    const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, at) => fromAgent(from + at))
+  const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, at) => fromAgent(from + at))
+  const tailOf = (model: ThreadViewModel, from: number, to: number) =>
+    send(model, received({ _tag: 'Snapshot', thread: 't1', messages: range(from, to), cursor: to, earlier: from }))
+  const reads = (step: { readonly commands: ReadonlyArray<Command.Command<unknown, unknown>> }) =>
+    step.commands.filter(command => ['LoadEarlier', 'LoadAround', 'LoadTail', 'LoadLater'].includes(command.name)).map(command => command.name)
+  const around = (
+    model: ThreadViewModel,
+    asked: { readonly messageId: string; readonly seq: number },
+    messages: ReadonlyArray<ThreadMessage>,
+    next: number | null,
+  ) => send(model, ThreadViewMessage.ReceivedAround({ threadId: 't1', opened: model.opened, ...asked, messages: [...messages], next }))
+
+  it('a place far above the loaded tail opens on its line with one read, none of the pages between', () => {
     const model = { ...threadViewInitial('t1', 'Fix login'), me: 'alice' }
-    const seen = send(model, ThreadViewMessage.ReceivedSeen({ thread: 't1', seq: 10, at: null })).model
-    const tail = send(seen, received({ _tag: 'Snapshot', thread: 't1', messages: range(101, 180), cursor: 180, earlier: 101 }))
-    const first = tail.commands.find(command => command.name === 'LoadEarlier')
-    assert.deepInclude(argsOf(first), { threadId: 't1', cursor: 101 })
-    const page = (cursor: number, messages: ReadonlyArray<ThreadMessage>, next: number | null) =>
-      ThreadViewMessage.ReceivedEarlier({ threadId: 't1', opened: tail.model.opened, cursor, messages: [...messages], next })
-    const middle = send(tail.model, page(101, range(21, 100), 21))
-    assert.deepInclude(argsOf(middle.commands.find(command => command.name === 'LoadEarlier')), { cursor: 21 })
-    const reached = send(middle.model, page(21, range(1, 20), null))
-    assert.isUndefined(
-      reached.commands.find(command => command.name === 'LoadEarlier'),
-      'the line is loaded: no more pages',
+    const seen = send(model, ThreadViewMessage.ReceivedSeen({ thread: 't1', seq: 100, at: null })).model
+    const tail = tailOf(seen, 4_921, 5_000)
+    assert.deepStrictEqual(reads(tail), ['LoadAround'])
+    assert.deepInclude(argsOf(tail.commands.find(command => command.name === 'LoadAround')), { threadId: 't1', messageId: '', seq: 100 })
+    const landed = around(tail.model, { messageId: '', seq: 100 }, range(81, 160), 160)
+    assert.deepStrictEqual(reads(landed), [], 'one read, then nothing')
+    assert.deepInclude(landed.model, { earlier: 81, later: 160, latest: 5_000 })
+    assert.isTrue(ThreadViewPart.rows(landed.model).some(item => item._tag === 'Since'))
+    assert.isAtLeast(landed.model.shown, ThreadViewPart.rows(landed.model).length, 'the line and every row after it is drawn')
+  })
+
+  it('a place less than a page above the tail reads that page, so the window still reaches the newest message', () => {
+    const model = { ...threadViewInitial('t1', 'Fix login'), me: 'alice' }
+    const seen = send(model, ThreadViewMessage.ReceivedSeen({ thread: 't1', seq: 80, at: null })).model
+    const tail = tailOf(seen, 101, 180)
+    assert.deepStrictEqual(reads(tail), ['LoadEarlier'])
+    const reached = send(
+      tail.model,
+      ThreadViewMessage.ReceivedEarlier({ threadId: 't1', opened: tail.model.opened, cursor: 101, messages: range(21, 100), next: 21 }),
     )
-    assert.isAtLeast(reached.model.shown, 170, 'every row after the line is drawn')
+    assert.deepStrictEqual(reads(reached), [])
+    assert.strictEqual(reached.model.later, null)
+    assert.isTrue(ThreadViewPart.rows(reached.model).some(item => item._tag === 'Since'))
+  })
+
+  it('a jump to a message thousands back is one read, whatever arrives meanwhile, and lands on it', () => {
+    const open = tailOf({ ...threadViewInitial('t1', 'Fix login'), me: 'alice' }, 4_921, 5_000).model
+    const target = fromAgent(300).id
+    const asked = send(open, ThreadViewMessage.RevealedMessage({ messageId: target, root: 'thread-scroll' }))
+    assert.deepStrictEqual(reads(asked), ['LoadAround'])
+    const meanwhile = send(asked.model, received({ _tag: 'Delta', message: fromAgent(5_001), cursor: 5_001 }))
+    assert.deepStrictEqual(reads(meanwhile), [])
+    const landed = around(meanwhile.model, { messageId: target, seq: 0 }, range(281, 360), 360)
+    assert.deepStrictEqual(reads(landed), [])
+    assert.deepInclude(argsOf(landed.commands.find(command => command.name === 'RevealMessage')), { messageId: target })
+    assert.strictEqual(landed.model.seek, null)
+    assert.deepInclude(landed.model, { later: 360, latest: 5_001 })
+    // Until the message is scrolled to, the reader stands at the page's end without having gone there.
+    assert.deepStrictEqual(reads(send(landed.model, ThreadViewMessage.ShowedLater())), [])
+    const there = send(landed.model, ThreadViewMessage.RevealSettled({ found: true })).model
+    assert.deepStrictEqual(reads(send(there, ThreadViewMessage.ShowedLater())), ['LoadLater'], 'read on from the message as usual')
+  })
+
+  it('a jump to a message the thread no longer holds ends, and leaves the reader where they are', () => {
+    const open = tailOf({ ...threadViewInitial('t1', 'Fix login'), me: 'alice' }, 4_921, 5_000).model
+    const asked = send(open, ThreadViewMessage.RevealedMessage({ messageId: 'gone', root: 'thread-scroll' })).model
+    const answered = around(asked, { messageId: 'gone', seq: 0 }, [], null)
+    assert.strictEqual(answered.model.seek, null)
+    assert.strictEqual(answered.model.messages, asked.messages)
+  })
+
+  it('a second jump pressed before the first answers is the one that lands', () => {
+    const open = tailOf({ ...threadViewInitial('t1', 'Fix login'), me: 'alice' }, 4_921, 5_000).model
+    const [first, second] = [fromAgent(300).id, fromAgent(900).id]
+    const one = send(open, ThreadViewMessage.RevealedMessage({ messageId: first, root: 'thread-scroll' })).model
+    const two = send(one, ThreadViewMessage.RevealedMessage({ messageId: second, root: 'thread-scroll' })).model
+    const early = around(two, { messageId: first, seq: 0 }, range(281, 360), 360)
+    assert.strictEqual(early.model.seek?.messageId, second)
+    const landed = around(early.model, { messageId: second, seq: 0 }, range(881, 960), 960)
+    assert.deepInclude(argsOf(landed.commands.find(command => command.name === 'RevealMessage')), { messageId: second })
+  })
+
+  it('a night away that let the last read message go still says where it is, and the jump there is one read', () => {
+    const read = tailOf({ ...threadViewInitial('t1', 'Fix login'), me: 'alice' }, 4_921, 5_000).model
+    // The window kept only the newest pages while the tab was hidden; the place stands at 1 000.
+    const back = { ...read, trimmed: true, seen: { thread: 't1', seq: 1_000, at: null, line: 'hold' as const } }
+    assert.isFalse(ThreadViewPart.rows(back).some(item => item._tag === 'Since'))
+    assert.strictEqual(ThreadViewPart.placeAway(back), 1_000)
+    const asked = send(back, ThreadViewMessage.RevealedMessage({ messageId: '', root: 'thread-scroll', seq: 1_000 }))
+    assert.deepStrictEqual(reads(asked), ['LoadAround'])
+    const landed = around(asked.model, { messageId: '', seq: 1_000 }, range(981, 1_060), 1_060)
+    assert.isTrue(ThreadViewPart.rows(landed.model).some(item => item._tag === 'Since'))
+    assert.strictEqual(ThreadViewPart.placeAway(landed.model), 0)
   })
 
   const minutes = (count: number) => count * 60_000

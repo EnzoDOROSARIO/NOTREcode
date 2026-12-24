@@ -28,6 +28,8 @@ export const TimelineFacts = Schema.Struct({
    * scrolled away from keep their height below the rows (`timeline-component.ts` `LaterReserve`).
    */
   later: Schema.NullOr(Schema.Number),
+  /** A jump is still on its way to its row: the end of the rows is not watched until it is there. */
+  landing: Schema.Boolean,
   /** Tool rows the reader opened. */
   expanded: Schema.Array(Schema.String),
   /**
@@ -48,6 +50,7 @@ const emptyFacts: TimelineFacts = {
   above: 0,
   drawn: 0,
   later: null,
+  landing: false,
   expanded: [],
   thumbs: {},
   unreadable: {},

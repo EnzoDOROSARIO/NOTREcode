@@ -2114,6 +2114,8 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                     .attr('data-part', 'thread-scroll')
                     // Whether the reader's place was read yet (`threads.seen`): a "Since you left" line can only follow it.
                     .attr('data-seen', model.threadView.seen.thread === model.threadView.threadId ? 'read' : 'reading')
+                    // The reader's place while its line is outside the loaded window (0: none): the catch-up row jumps there.
+                    .attr('data-place-away', String(ThreadViewPart.placeAway(model.threadView)))
                     .class(styles.scroll)
                     .children(
                       h.span

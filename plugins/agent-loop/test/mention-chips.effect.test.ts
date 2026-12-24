@@ -217,6 +217,7 @@ const facts = (text: string): TimelineFacts => ({
   items: [{ _tag: 'User', key: 'm1:0', messageId: 'm1', author: undefined, authorName: undefined, text, steer: undefined, files: [], quotes: [], at: 0 }],
   earlier: false,
   later: null,
+  landing: false,
   above: 0,
   drawn: 1,
   expanded: [],

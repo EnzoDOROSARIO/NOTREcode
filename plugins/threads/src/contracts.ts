@@ -906,6 +906,10 @@ export const messagesList = defineOperation({
   input: Schema.Struct({
     thread: Schema.String,
     cursor: Schema.optionalKey(Seq),
+    around: Schema.optionalKey(Schema.String.check(Schema.isNonEmpty())).annotate({
+      description:
+        'The page that holds this message id, oldest first: a quarter of `limit` before it, the rest from it on. Replaces `cursor` and `order`; an id the thread does not hold answers an empty page.',
+    }),
     order: Schema.optionalKey(Schema.Literals(['asc', 'desc'])),
     limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 500 }))),
     maxBytes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 5_000_000 }))).annotate({

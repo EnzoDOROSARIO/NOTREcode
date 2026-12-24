@@ -348,6 +348,7 @@ const toTurn = (row: typeof TurnRow.Type): TurnSummary => {
 
 const decodeThreads = Schema.decodeUnknownEffect(Schema.Array(ThreadRow))
 const decodeThreadIds = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ id: Schema.String })))
+const decodeSeqAhead = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ seq: Schema.NullOr(Schema.Number) })))
 const decodeMessages = Schema.decodeUnknownEffect(Schema.Array(MessageRow))
 const decodeSearchRows = Schema.decodeUnknownEffect(Schema.Array(SearchRowDb))
 const decodeLinkedRows = Schema.decodeUnknownEffect(Schema.Array(LinkedRowDb))
@@ -1155,6 +1156,17 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
      */
     latestMessages: (input: { readonly thread: string; readonly after: number; readonly limit: number }) =>
       messages(sql`SELECT ${messageFields} FROM messages WHERE thread_id = ${input.thread} AND seq > ${input.after} ORDER BY seq DESC LIMIT ${input.limit}`),
+
+    /** The seq of the message `before` places ahead of `message` (the thread's first when it has fewer), undefined for an id the thread lacks. */
+    seqAhead: (input: { readonly thread: string; readonly message: string; readonly before: number }) =>
+      sql`SELECT MIN(seq) AS seq FROM (
+            SELECT seq FROM messages
+            WHERE thread_id = ${input.thread} AND seq <= (SELECT seq FROM messages WHERE id = ${input.message} AND thread_id = ${input.thread})
+            ORDER BY seq DESC LIMIT ${input.before + 1})`.pipe(
+        Effect.flatMap(decodeSeqAhead),
+        Effect.map(rows => rows[0]?.seq ?? undefined),
+        Effect.mapError(storageFailure),
+      ),
 
     listMessages: (input: {
       readonly thread: string

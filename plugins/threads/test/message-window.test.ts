@@ -74,8 +74,8 @@ class Reader {
 
   private readonly answer = (command: Command.Command<unknown, unknown>): ThreadViewMessage | undefined => {
     const { opened } = this.model
-    // SAFETY: every command this reader answers by a cursor declares it as a number; one without it reads 0.
-    const { cursor = 0 } = (argsOf(command) ?? {}) as { readonly cursor?: number }
+    // SAFETY: every command this reader answers by a cursor declares it as a number, and a jump its message and seq; one without reads the default.
+    const { cursor = 0, messageId = '', seq = 0 } = (argsOf(command) ?? {}) as { readonly cursor?: number; readonly messageId?: string; readonly seq?: number }
     if (command.name === 'LoadEarlier') {
       const from = Math.max(1, cursor - timelinePage)
       return ThreadViewMessage.ReceivedEarlier({ threadId: 't1', opened, cursor, messages: range(from, cursor - 1), next: from > 1 ? from : null })
@@ -84,10 +84,16 @@ class Reader {
       const to = Math.min(this.total, cursor + timelinePage)
       return ThreadViewMessage.ReceivedLater({ threadId: 't1', opened, cursor, messages: range(cursor + 1, to), next: to < this.total ? to : null })
     }
+    if (command.name === 'LoadAround') {
+      const from = Math.max(1, (messageId === '' ? seq : Number(messageId.slice(1))) - 19)
+      const to = Math.min(this.total, from + timelinePage - 1)
+      return ThreadViewMessage.ReceivedAround({ threadId: 't1', opened, messageId, seq, messages: range(from, to), next: to < this.total ? to : null })
+    }
     if (command.name === 'LoadTail') {
       const from = Math.max(1, this.total - timelinePage + 1)
       return ThreadViewMessage.ReceivedTail({ threadId: 't1', opened, messages: range(from, this.total), next: from > 1 ? from : null })
     }
+    if (command.name === 'RevealMessage') return ThreadViewMessage.RevealSettled({ found: true })
     if (command.name !== 'MeasureWindow') return undefined
     const held = seqs(this.model)
     const above = held.findLast(seq => seq < this.at - reach)
@@ -222,7 +228,7 @@ describe('the pages a thread tab holds', () => {
     for (const target of [700, 5]) {
       const run = reader.send(ThreadViewMessage.RevealedMessage({ messageId: `m${target}`, root: 'thread-scroll' }))
       assert.include(seqs(reader.model), target)
-      assert.include(run, 'RevealMessage')
+      assert.deepStrictEqual(run, ['LoadAround', 'RevealMessage'], 'one read, however far it is')
       reader.at = target
     }
   })

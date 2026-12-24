@@ -1396,11 +1396,14 @@ export const makePortableThreadsPlugin = (
             Effect.gen(function* () {
               yield* store.getThread(input.thread)
               const limit = input.limit ?? defaultPageSize
+              const start =
+                input.around === undefined ? undefined : yield* store.seqAhead({ thread: input.thread, message: input.around, before: Math.floor(limit / 4) })
+              if (input.around !== undefined && start === undefined) return { messages: [], next: null }
               // One extra row says whether another page exists without a COUNT.
               const rows = yield* store.listMessages({
                 thread: input.thread,
-                cursor: input.cursor,
-                order: input.order ?? 'asc',
+                cursor: start === undefined ? input.cursor : start - 1,
+                order: start === undefined ? (input.order ?? 'asc') : 'asc',
                 limit: limit + 1,
                 correlationId: input.correlationId,
                 extension: input.extension,

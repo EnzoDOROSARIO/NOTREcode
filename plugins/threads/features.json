@@ -521,7 +521,7 @@
         {
           "kind": "unit",
           "file": "plugins/threads/test/thread-view-part.test.ts",
-          "test": "a jump to a message older than the loaded pages reads them one at a time, then draws and reveals it"
+          "test": "a jump to a message older than the loaded pages reads the page around it once, then draws and reveals it"
         }
       ]
     },

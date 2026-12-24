@@ -151,4 +151,18 @@ describe('threads.archiveMessages', () => {
       assert.isFalse(yield* (yield* FileSystem.FileSystem).exists(segment), 'a purge deletes the segment with the thread')
     }).pipe(Effect.provide(onDisk)),
   )
+
+  it.effect('a page around a moved message restores the thread before it looks for the message', () =>
+    Effect.gen(function* () {
+      const { kernel, thread, before } = yield* archivedMonthAgo
+      const around = { thread, around: before[0]?.id ?? '' }
+      const seqs = Effect.map(kernel.invoke(messagesList, around), page => page.messages.map(message => message.seq))
+      const kept = yield* seqs
+      assert.include(kept, before[0]?.seq)
+
+      assert.strictEqual((yield* kernel.invoke(threadsArchiveMessages, { apply: true })).messages, 2)
+      assert.deepStrictEqual(yield* seqs, kept, 'the same page as before the move')
+      assert.deepStrictEqual(yield* coldOf(thread), [])
+    }).pipe(Effect.provide(onDisk)),
+  )
 })

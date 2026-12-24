@@ -572,8 +572,8 @@ export const ThreadViewModel = Schema.Struct({
   /** Rows the timeline draws: the last `shown` (`timeline.ts` `windowItems`); nearing the top raises it. */
   shown: Schema.Number,
   /**
-   * A jump to a message not loaded yet (`timeline.message.reveal`, Jump to message): the pages before are read until it
-   * is, then its row is drawn and revealed. Null when no jump waits.
+   * A jump to a message not loaded yet (`timeline.message.reveal`, Jump to message): the page around it is read, then its
+   * row is drawn and revealed. Null when no jump waits.
    */
   seek: Schema.NullOr(
     Schema.Struct({
@@ -586,6 +586,8 @@ export const ThreadViewModel = Schema.Struct({
        * before it, read once its page is loaded. `messageId` is `''` until then.
        */
       seq: Schema.optionalKey(Schema.Number),
+      /** Its page was asked for (`LoadAround`): no second read while the answer is on its way. */
+      asked: Schema.Boolean,
     }),
   ),
   /** The run waits out a rate limit or an outage (its run control counts down): the timeline draws no "Working" line. */
@@ -626,11 +628,19 @@ export const ThreadViewModel = Schema.Struct({
    */
   later: Schema.NullOr(Schema.Number),
   /**
+   * A jump's page is drawn but its row is not scrolled to yet: the reader still stands at the page's end, which is no wish
+   * to read on, so the page after it is not asked for until the row is in view.
+   */
+  landing: Schema.Boolean,
+  /**
    * The newest seq the thread is known to hold, for a window that stops before it (`later`): a message that arrives
    * meanwhile is not drawn, and the page that would close the gap has to reach it.
    */
   latest: Schema.Number,
-  /** Pages far from the reader were let go (`message-window.ts`): the open's own read back to its unread line is over. */
+  /**
+   * The window is where the reader is, not where the open put it: pages far from them were let go (`message-window.ts`),
+   * a jump landed, or the open's unread line was reached. The open moves it to that line no more.
+   */
   trimmed: Schema.Boolean,
   /** The rows come from an event log that is gone (`readAgain`): they stay drawn until the newest page replaces them. */
   stale: Schema.Boolean,
@@ -763,15 +773,15 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
     turns: Schema.NullOr(Schema.Array(TurnSummary)),
   },
   /**
-   * The page of messages ending at `seq`: a turn pressed on the rail that the page did not hold. It replaces the loaded
-   * window, so the reader lands on that turn instead of drawing every row between it and the newest message.
+   * The page of messages around a place the window did not hold. It replaces the loaded window, so the reader lands there
+   * without reading or drawing what lies between it and the newest message.
    */
-  ReceivedTurnPage: {
+  ReceivedAround: {
     threadId: Schema.String,
     opened: Schema.Number,
+    /** What was asked for: a message's id, or `''` with the seq of a place. */
     messageId: Schema.String,
-    /** The seq of the pressed turn: the page before the window is read from it. */
-    cursor: Schema.Number,
+    seq: Schema.Number,
     messages: Schema.Array(ThreadMessageSchema),
     next: Schema.NullOr(Schema.Number),
   },
@@ -1164,12 +1174,15 @@ class LoadTurns extends Command.Service<LoadTurns>()('LoadTurns', {
   )
 }
 
+/** Messages kept before a place the window moves to, so the reader sees what led to it. */
+const aroundBefore = 20
+
 /**
- * The messages from the turn a press named forward: one read lands on a turn however far back it sits, with the turn at
- * the top of the window and the answers after it drawn below (Slack's and Discord's jump to a date, without paging the
- * whole history in between). `opened` is the open that asked: an answer for a tab that moved on draws nothing.
+ * The page around a place the window does not hold: one read however far back it sits (Slack's and Discord's jump to a
+ * date), never the history in between. A message is named by its id, a place (a fork point, the reader's unread line) by
+ * its seq. `opened` is the open that asked: an answer for a tab that moved on draws nothing.
  */
-class LoadTurnPage extends Command.Service<LoadTurnPage>()('LoadTurnPage', {
+class LoadAround extends Command.Service<LoadAround>()('LoadAround', {
   args: { threadId: Schema.String, opened: Schema.Number, messageId: Schema.String, seq: Schema.Number },
   success: ThreadViewMessage,
 }) {
@@ -1178,10 +1191,22 @@ class LoadTurnPage extends Command.Service<LoadTurnPage>()('LoadTurnPage', {
       const client = yield* KernelClient
 
       return ({ threadId, opened, messageId, seq }) =>
-        client.invoke(messagesList, { thread: threadId, order: 'asc', cursor: seq - 1, limit: timelinePage, view: 'page' }, messagesOnce).pipe(
-          Effect.map(page => ThreadViewMessage.ReceivedTurnPage({ threadId, opened, messageId, cursor: seq, messages: [...page.messages], next: page.next })),
-          Effect.catch(failed),
-        )
+        client
+          .invoke(
+            messagesList,
+            {
+              thread: threadId,
+              order: 'asc',
+              ...(messageId === '' ? { cursor: Math.max(0, seq - aroundBefore) } : { around: messageId }),
+              limit: timelinePage,
+              view: 'page',
+            },
+            messagesOnce,
+          )
+          .pipe(
+            Effect.map(page => ThreadViewMessage.ReceivedAround({ threadId, opened, messageId, seq, messages: [...page.messages], next: page.next })),
+            Effect.catch(failed),
+          )
     }),
   )
 }
@@ -2184,7 +2209,7 @@ const layer = Layer.mergeAll(
   LoadEarlier.layer,
   LoadMessage.layer,
   LoadTurns.layer,
-  LoadTurnPage.layer,
+  LoadAround.layer,
   LoadTail.layer,
   LoadLater.layer,
   InvalidateMessages.layer,
@@ -2223,7 +2248,7 @@ type ThreadViewServices =
   | LoadEarlier
   | LoadMessage
   | LoadTurns
-  | LoadTurnPage
+  | LoadAround
   | LoadTail
   | LoadLater
   | LoadThumb
@@ -2338,6 +2363,9 @@ const wholeBodies = (model: ThreadViewModel) => {
 
   return [...seqs].map(seq => LoadMessage.make({ threadId: model.threadId, opened: model.opened, seq }))
 }
+
+/** The page before the loaded window. */
+const readEarlier = (model: ThreadViewModel, cursor: number) => LoadEarlier.make({ threadId: model.threadId, cursor, opened: model.opened })
 
 const steerOrder = { queued: 0, delivered: 1, applied: 2 } as const
 
@@ -2975,7 +3003,7 @@ const receivedMessages = (model: ThreadViewModel, event: MessagesEvent): ThreadV
     if (event._tag === 'Delta') return only({ ...model, queued })
     // The server restarted: the thread is the same one, so a reader further up keeps the rows they are reading.
     if (!model.following && sameThread(model, event.messages)) return receivedMessages({ ...model, stale: false }, event)
-    const read = receivedMessages({ ...model, stale: false, messages: [], earlier: null, later: null, latest: 0, trimmed: false }, event)
+    const read = receivedMessages({ ...model, stale: false, messages: [], earlier: null, later: null, latest: 0, trimmed: true }, event)
     return model.later === null ? read : { ...read, commands: [...read.commands, LandOnNewest.make({ scroller: scopedId('thread-scroll') })] }
   }
   // A window that stops before the newest message (`later`): one arriving now would be drawn past a hole, so it waits for
@@ -3063,56 +3091,56 @@ const bounded = (step: ThreadViewStep, limit = windowLimit): ThreadViewStep => {
   }
 }
 
-/** Messages an open reads back to reach its "Since you left" line; a place older than that opens on the oldest read. */
-const lineReach = 1_000
-
 /**
- * Zulip lands on the first unread message however far back it is: while the reader's place is older than the loaded
- * tail, the page before it is read, and once the line is loaded every row read is drawn (at most `lineReach`).
+ * Zulip lands on the first unread message however far back it is: a place up to a page above the loaded tail has that
+ * page read, so the window still reaches the newest message; one further back moves the window there (`LoadAround`).
  */
 const reachLine = (step: ThreadViewStep): ThreadViewStep => seekMessage(reachUnread(step))
 
+type Said = Extract<Item, { readonly _tag: 'User' | 'Prose' }>
+const isSaid = (item: Item): item is Said => item._tag === 'User' || item._tag === 'Prose'
+
+/** The newest message the timeline draws at or before `seq`, else the first it draws after: a tool's own message has no row. */
+const saidNear = (model: ThreadViewModel, seq: number): string | undefined => {
+  const before = new Set(model.messages.filter(item => item.seq <= seq).map(item => item.id))
+  const said = rowsOf(model).filter(isSaid)
+  return (said.findLast(item => before.has(item.messageId)) ?? said[0])?.messageId
+}
+
+/** Whether the loaded window holds what a jump waits for; the end of the thread on either side is as far as it goes. */
+const holds = (model: ThreadViewModel, seek: { readonly messageId: string; readonly seq?: number }): boolean => {
+  if (seek.messageId !== '') return model.messages.some(item => item.id === seek.messageId)
+  const place = seek.seq ?? 0
+  return ((model.messages[0]?.seq ?? 0) <= place || model.earlier === null) && (model.later === null || place <= model.later)
+}
+
 /**
- * Telegram's and Slack's jump to an old message: while the message a jump waits for is older than the loaded pages, the
- * page before is read (one read at a time, shared with the unread line's); once it is loaded, the window grows to draw
- * its row and the row is revealed. A thread whose first message is loaded without it reveals what it can.
+ * Telegram's and Slack's jump to an old message: the page around a message the window does not hold is read once, then
+ * the drawn rows grow to its row and the row is revealed. Nothing between it and the newest message is read or drawn.
  */
 const seekMessage = (step: ThreadViewStep): ThreadViewStep => {
   const model = step.model
   const seek = model.seek
   if (seek === null || model.messages.length === 0) return step
-  if (seek.seq !== undefined && seek.messageId === '') {
-    const target = seek.seq
-    if (model.later !== null && target > model.later)
-      return { ...step, commands: [...step.commands, LoadTail.make({ threadId: model.threadId, opened: model.opened })] }
-    // The page holding the place is read first; then the newest message the timeline draws at or before it.
-    if ((model.messages[0]?.seq ?? 0) > target && model.earlier !== null)
-      return step.commands.some(command => command.name === 'LoadEarlier')
-        ? step
-        : { ...step, commands: [...step.commands, LoadEarlier.make({ threadId: model.threadId, cursor: model.earlier, opened: model.opened })] }
-    const before = new Set(model.messages.filter(item => item.seq <= target).map(item => item.id))
-    const drawn = rowsOf(model).findLast(item => (item._tag === 'User' || item._tag === 'Prose') && before.has(item.messageId))
-    const messageId = drawn === undefined || (drawn._tag !== 'User' && drawn._tag !== 'Prose') ? undefined : drawn.messageId
-    if (messageId === undefined) return { ...step, model: { ...model, seek: null } }
-    return seekMessage({ ...step, model: { ...model, seek: { messageId, root: seek.root, wash: seek.wash } } })
-  }
-  const loaded = model.messages.some(item => item.id === seek.messageId)
-  // A window that stops before the newest message may stop before this one: the newest page is read first, then back.
-  if (!loaded && model.later !== null)
-    return step.commands.some(command => command.name === 'LoadTail')
+  if (!holds(model, seek) && !model.replay)
+    return seek.asked
       ? step
-      : { ...step, commands: [...step.commands, LoadTail.make({ threadId: model.threadId, opened: model.opened })] }
-  if (!loaded && model.earlier !== null)
-    return step.commands.some(command => command.name === 'LoadEarlier')
-      ? step
-      : { ...step, commands: [...step.commands, LoadEarlier.make({ threadId: model.threadId, cursor: model.earlier, opened: model.opened })] }
+      : {
+          ...step,
+          model: { ...model, seek: { ...seek, asked: true } },
+          commands: [...step.commands, LoadAround.make({ threadId: model.threadId, opened: model.opened, messageId: seek.messageId, seq: seek.seq ?? 0 })],
+        }
   const rows = rowsOf(model)
-  const at = rows.findIndex(item => (item._tag === 'User' || item._tag === 'Prose') && item.messageId === seek.messageId)
-  const below = at === -1 ? 0 : rows.slice(at).filter(item => item._tag !== 'Divider' && item._tag !== 'Since').length
+  const drawn = rows.some(item => isSaid(item) && item.messageId === seek.messageId)
+  const messageId = drawn ? seek.messageId : saidNear(model, model.messages.find(item => item.id === seek.messageId)?.seq ?? seek.seq ?? 0)
+  if (messageId === undefined) return { ...step, model: { ...model, seek: null } }
+  const at = rows.findIndex(item => isSaid(item) && item.messageId === messageId)
+  const below = rows.slice(at).filter(item => item._tag !== 'Divider' && item._tag !== 'Since').length
   return {
     ...step,
-    model: { ...model, seek: null, shown: Math.max(model.shown, below) },
-    commands: [...step.commands, RevealMessage.make({ root: seek.root, messageId: seek.messageId, wash: seek.wash })],
+    // The reader went somewhere: an unread line read later must not pull the window away from it.
+    model: { ...model, seek: null, trimmed: true, shown: Math.max(model.shown, below) },
+    commands: [...step.commands, RevealMessage.make({ root: seek.root, messageId, wash: seek.wash })],
   }
 }
 
@@ -3178,18 +3206,20 @@ const findJump = (model: ThreadViewModel, find: FindState): ThreadViewStep => {
     }
   // Only scrolled to: the find marks paint the match itself, and a wash over the whole message hid it for 1.6 s
   // (owner 2026-12-11: "it highlights the whole source text, then after a while what's needed").
-  return seekMessage(only({ ...model, find, seek: { messageId: match.messageId, root: scopedId('thread-scroll'), wash: false } }))
+  return seekMessage(only({ ...model, find, seek: { messageId: match.messageId, root: scopedId('thread-scroll'), wash: false, asked: false } }))
 }
 
 const reachUnread = (step: ThreadViewStep): ThreadViewStep => {
   const model = step.model
   const seen = model.seen
   const oldest = model.messages[0]?.seq
-  if (model.replay || model.trimmed || oldest === undefined || seen.thread !== model.threadId || seen.seq === 0 || seen.line === 'follow') return step
-  if (oldest > seen.seq && model.earlier !== null)
-    return model.messages.length >= lineReach
-      ? step
-      : { ...step, commands: [...step.commands, LoadEarlier.make({ threadId: model.threadId, cursor: model.earlier, opened: model.opened })] }
+  if (model.replay || model.trimmed || model.seek !== null || oldest === undefined) return step
+  if (seen.thread !== model.threadId || seen.seq === 0 || seen.line === 'follow') return step
+  if (oldest > seen.seq && model.earlier !== null) {
+    const { threadId, opened } = model
+    const read = oldest - seen.seq <= timelinePage ? readEarlier(model, model.earlier) : LoadAround.make({ threadId, opened, messageId: '', seq: seen.seq })
+    return { ...step, commands: [...step.commands, read] }
+  }
   const rows = rowsOf(model).length
   return rows > model.shown ? { ...step, model: { ...model, shown: rows } } : step
 }
@@ -3243,7 +3273,8 @@ const returned = (model: ThreadViewModel, at: number): ThreadViewStep => {
 const placed = (model: ThreadViewModel, thread: string, seq: number): ThreadViewStep => {
   if (thread !== model.threadId || model.seen.thread !== model.threadId || model.away === null) return only(model)
   const place = Math.max(model.seen.seq, seq)
-  const missed = model.messages.some(item => item.seq > place && item.author.id !== model.me)
+  // A window that stops before the newest message does not hold what arrived meanwhile: it only knows how far it goes.
+  const missed = (model.later !== null && model.latest > place) || model.messages.some(item => item.seq > place && item.author.id !== model.me)
   return reportSeen({
     ...model,
     away: null,
@@ -3741,40 +3772,50 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
     },
     /**
      * A turn pressed on the rail: the row scrolled to and washed when the page holds it, else the messages around it read
-     * first (`LoadTurnPage`), one read however far back the turn sits.
+     * first (`LoadAround`), one read however far back the turn sits.
      */
-    OpenedTurn: (message): ThreadViewStep => {
-      if (model.threadId === '' || model.replay) return only(model)
-      if (model.messages.some(item => item.id === message.messageId))
-        return seekMessage(only({ ...model, seek: { messageId: message.messageId, root: scopedId('thread-scroll'), wash: true } }))
-      return { model, commands: [LoadTurnPage.make({ threadId: model.threadId, opened: model.opened, messageId: message.messageId, seq: message.seq })] }
-    },
-    ReceivedTurnPage: (message): ThreadViewStep => {
+    OpenedTurn: (message): ThreadViewStep =>
+      model.threadId === '' || model.replay
+        ? only(model)
+        : seekMessage(
+            only({
+              ...model,
+              seek: {
+                messageId: message.messageId,
+                seq: message.seq,
+                root: scopedId('thread-scroll'),
+                wash: true,
+                asked: false,
+              },
+            }),
+          ),
+    ReceivedAround: (message): ThreadViewStep => {
       if (message.threadId !== model.threadId || message.opened !== model.opened) return only(model)
-      if (message.messages.length === 0) return only(model)
-      // The page ends at the pressed turn: the messages after it are not loaded any more, so the watch stops appending
-      // (`later`) and no row is drawn with a hole before it. `Back to the newest message` reads the newest page again.
-      const newest = model.messages.reduce((top, item) => Math.max(top, item.seq), model.latest)
-      const last = message.messages.at(-1)?.seq ?? 0
-      // The window opens on the pressed turn: the pages before it are read from its own seq, and the messages after it are
-      // drawn below, so the reader can carry on reading forward from where the jump landed.
+      // A second jump pressed meanwhile still waits for its own page.
+      const answered = model.seek !== null && model.seek.messageId === message.messageId && (model.seek.seq ?? 0) === message.seq
+      if (message.messages.length === 0) return only(answered ? { ...model, seek: null } : model)
+      const newest = Math.max(model.latest, newestIn(model.messages))
+      const oldest = message.messages[0]?.seq ?? 0
+      // The page replaces the window: the messages after it are not loaded any more, so the watch stops appending (`later`)
+      // and no row is drawn with a hole before it. `Back to the newest message` reads the newest page again.
       const page = withThumbs(
         {
           ...model,
           messages: [...message.messages],
-          earlier: message.cursor,
-          shown: timelinePage,
-          later: last >= newest ? null : last,
+          earlier: oldest <= 1 ? null : oldest,
+          later: message.next === null ? gapAfter(message.messages, newest) : newestIn(message.messages),
           latest: newest,
           trimmed: true,
           error: '',
         },
         message.messages,
       )
-      return seekMessage({
-        model: { ...page.model, seek: { messageId: message.messageId, root: scopedId('thread-scroll'), wash: true } },
-        commands: page.commands,
+      const landed = seekMessage({
+        commands: [...page.commands, ...wholeBodies(page.model)],
+        model: { ...page.model, shown: Math.max(timelinePage, rowsOf(page.model).length) },
       })
+      const landing = landed.commands.some(command => command.name === 'RevealMessage')
+      return findAfterLoad({ ...landed, model: { ...landed.model, landing, seek: answered ? null : landed.model.seek } })
     },
     ReceivedTail: (message): ThreadViewStep => {
       if (message.threadId !== model.threadId || message.opened !== model.opened) return only(model)
@@ -3785,6 +3826,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
           earlier: message.next,
           shown: timelinePage,
           later: gapAfter(message.messages, model.latest),
+          landing: false,
           error: '',
         },
         message.messages,
@@ -3796,7 +3838,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
         : { ...step, commands: [...step.commands, LandOnNewest.make({ scroller: scopedId('thread-scroll') })] }
     },
     ShowedLater: (): ThreadViewStep =>
-      model.later === null || model.threadId === ''
+      model.later === null || model.threadId === '' || model.landing
         ? only(model)
         : { model, commands: [LoadLater.make({ threadId: model.threadId, opened: model.opened, cursor: model.later })] },
     ReceivedLater: (message): ThreadViewStep => {
@@ -3998,8 +4040,8 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
           ...model,
           seek:
             message.seq === undefined
-              ? { messageId: message.messageId, root: message.root, wash: true }
-              : { messageId: '', root: message.root, wash: true, seq: message.seq },
+              ? { messageId: message.messageId, root: message.root, wash: true, asked: false }
+              : { messageId: '', root: message.root, wash: true, seq: message.seq, asked: false },
         }),
       ),
     FindOpened: (message): ThreadViewStep => {
@@ -4030,7 +4072,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       const kinds = scopedKinds(model.find.kinds, message.kind)
       return findRead(findJump(model, locatedFind(model, { ...model.find, open: true, kinds }, undefined)))
     },
-    RevealSettled: (): ThreadViewStep => only(model),
+    RevealSettled: (): ThreadViewStep => only(model.landing ? { ...model, landing: false } : model),
     Replay: (message): ThreadViewStep => replayed(model, message.event),
     Interrupt: (): ThreadViewStep => (model.runId === '' ? only(model) : { model, commands: [InterruptTurn.make({ runId: model.runId, force: false })] }),
     ForceStop: (): ThreadViewStep => (model.runId === '' ? only(model) : { model, commands: [InterruptTurn.make({ runId: model.runId, force: true })] }),
@@ -4064,7 +4106,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
         error: message.message,
         errorTag: message.tag,
       }),
-    Failed: (message): ThreadViewStep => only({ ...model, busy: false, error: message.message, errorTag: message.tag ?? '' }),
+    Failed: (message): ThreadViewStep => only({ ...model, busy: false, seek: null, error: message.message, errorTag: message.tag ?? '' }),
   })
 }
 
@@ -4561,6 +4603,7 @@ const emptyModel: ThreadViewModel = {
   turnsFor: '',
   turnsReading: '',
   later: null,
+  landing: false,
   latest: 0,
   trimmed: false,
   stale: false,
@@ -4685,6 +4728,17 @@ const seenThrough = (model: ThreadViewModel): number => {
   return model.seen.seq
 }
 
+/**
+ * The reader's place while its "Since you left" line waits outside the loaded window, or 0: the catch-up row's jump asks
+ * for the page around it, since the timeline has no line to scroll to.
+ */
+const placeAway = (model: ThreadViewModel): number => {
+  const { thread, line, seq } = model.seen
+  const [oldest, newest] = [model.messages[0]?.seq, model.messages.at(-1)?.seq]
+  if (model.replay || thread !== model.threadId || line !== 'hold' || oldest === undefined || newest === undefined) return 0
+  return oldest > seq + 1 || (model.later !== null && newest <= seq) ? seq : 0
+}
+
 /** The rows `itemsOf` drew for a thread's last inputs: a keystroke in the composer redraws the view, not the rows. */
 const keptRows = new WeakMap<ReadonlyArray<ThreadMessage>, Kept<ReadonlyArray<Item>>>()
 
@@ -4744,6 +4798,7 @@ const timelineFactsOf = (model: ThreadViewModel): TimelineFacts => {
     items: visible.items,
     earlier: hidden > 0 || model.earlier !== null,
     later: model.later,
+    landing: model.landing,
     above: (model.earlier === null ? 0 : model.earlier - 1) + hidden,
     drawn: Math.max(1, model.messages.length - hidden),
     expanded: model.expanded,
@@ -5406,6 +5461,7 @@ export class ThreadViewPart {
   static readonly view = view
   /** The timeline rows a draw shows: what a test reads to see whether a "Since you left" line is drawn. */
   static readonly rows = rowsOf
+  static readonly placeAway = placeAway
   static readonly preferencesOf = preferencesOf
   static readonly roleOf = roleOf
   /** The timeline's chunk, fetched ahead of its first draw: a new thread's page has no timeline until its first send. */

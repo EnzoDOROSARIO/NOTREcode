@@ -56,6 +56,8 @@ const BarModel = Schema.Struct({
   after: Schema.Number,
   recap: Schema.NullOr(Recap),
   dividerAbove: Schema.Boolean,
+  /** The reader's place when the timeline does not hold its line: Show asks the timeline for the page around it. */
+  away: Schema.Number,
   /** The reader read from the line to the newest message: the row is gone, J still finds the line. */
   readToEnd: Schema.Boolean,
   jump: Schema.NullOr(Jump),
@@ -141,17 +143,23 @@ const BarDef = Html.component({ name: 'CatchUpBar', model: BarModel, message: Ba
 
 const nextJump = (model: BarModel) => ({ at: (model.jump?.at ?? 0) + 1 })
 
+/** The page around the reader's place, read in one go however far back it is. */
+const showPlace = (seq: number) => IslandEvents.RunCommand({ command: 'timeline.message.reveal', input: { seq } })
+
 export const CatchUpBarNoDeps = BarDef.make({
-  init: $ => $.set({ phase: 'opening', after: 0, recap: null, dividerAbove: false, readToEnd: false, jump: null }),
+  init: $ => $.set({ phase: 'opening', after: 0, recap: null, dividerAbove: false, away: 0, readToEnd: false, jump: null }),
   update: {
     Reported: ($, { report }) => {
       return Match.valueTags(report, {
         Landed: report => $.evolve({ phase: 'landed', after: report.seq, recap: null, readToEnd: false }).run(ReadRecap.make({ after: report.seq })),
         NothingNew: () => $.evolve({ phase: 'quiet' }),
-        Scrolled: report => $.evolve({ dividerAbove: report.dividerAbove }),
+        Scrolled: report => $.evolve({ dividerAbove: report.dividerAbove, away: report.away }),
         ReadToEnd: () => $.evolve({ readToEnd: true }),
         Grew: () => ($.model.phase === 'landed' ? $.run(ReadRecap.make({ after: $.model.after })) : $.evolve({})),
-        PressedJump: () => ($.model.phase === 'landed' ? $.evolve({ jump: nextJump($.model) }) : $.evolve({})),
+        PressedJump: () => {
+          if ($.model.phase !== 'landed') return $.evolve({})
+          return $.model.away > 0 ? $.evolve({}).emit(showPlace($.model.away)) : $.evolve({ jump: nextJump($.model) })
+        },
       })
     },
     GotRecap: ($, { recap }) => $.evolve({ recap }).run(TellLine.make({ text: hasNews(recap) ? lineFacts(recap) : '' })),
@@ -159,7 +167,10 @@ export const CatchUpBarNoDeps = BarDef.make({
     RecapFailed: $ => $.evolve({}),
     ToldLine: $ => $,
     // The line is in the messages Status lies over: it closes, so the reader sees where they are taken.
-    PressedShow: $ => $.evolve({ jump: nextJump($.model) }).emit(IslandEvents.RunCommand({ command: 'thread.status', input: { open: false } })),
+    PressedShow: $ => {
+      const closed = IslandEvents.RunCommand({ command: 'thread.status', input: { open: false } })
+      return $.model.away > 0 ? $.evolve({}).emit(closed).emit(showPlace($.model.away)) : $.evolve({ jump: nextJump($.model) }).emit(closed)
+    },
   },
   view: (h, model) => {
     const recap = model.recap
@@ -185,7 +196,7 @@ export const CatchUpBarNoDeps = BarDef.make({
                   running !== '' && h.span.attr('data-catch-up', 'still-running').children(` · ${running}`),
                   recap.lastAnswer !== '' && h.span.children(' — ', h.span.class(styles.answer).children(recap.lastAnswer)),
                 ),
-              model.dividerAbove &&
+              (model.dividerAbove || model.away > 0) &&
                 h.button
                   .key('show')
                   .attr('type', 'button')
