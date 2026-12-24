@@ -114,6 +114,23 @@ describe('a sent message settles in place', () => {
     assert.strictEqual(settled?.thumbs['artifact:shot'], picture.dataUrl, 'the server copy shows the picked picture while its thumbnail would load')
   })
 
+  // Owner 2026-12-24: "the 'sending' state takes too long (even on not busy machines)": it stayed until the server's copy
+  // was read back, long after the server had the message.
+  it('stops saying it is being sent once the server has it, in the same row, before its copy is read back', () => {
+    const pressed = send(idle({ draft: 'Fix the banner' }), ThreadViewMessage.Submitted({}))
+    const posted = send(pressed, ThreadViewMessage.PostedMessage())
+    const own = (model: ThreadViewModel) =>
+      Recording.timeline(model).items.flatMap(item =>
+        item._tag === 'User' && item.text === 'Fix the banner' ? [{ pending: item.pending, posted: item.posted }] : [],
+      )
+    assert.deepStrictEqual(own(pressed), [{ pending: true, posted: undefined }])
+    assert.deepStrictEqual(own(posted), [{ pending: true, posted: true }])
+    assert.deepStrictEqual(rowsOf([frame(posted)], 'Fix the banner'), rowsOf([frame(pressed)], 'Fix the banner'))
+    const read = send(posted, arrived(message(3, base + 2 * minute, 'alice', [{ _tag: 'Text', text: 'Fix the banner' }])))
+    assert.deepStrictEqual(own(read), [{ pending: undefined, posted: undefined }])
+    assert.deepStrictEqual(rowsOf([frame(read)], 'Fix the banner'), rowsOf([frame(pressed)], 'Fix the banner'))
+  })
+
   it('a send that did not post leaves no bubble behind', () => {
     const start = idle({ draft: 'Fix the banner' })
     const pressed = send(start, ThreadViewMessage.Submitted({}))

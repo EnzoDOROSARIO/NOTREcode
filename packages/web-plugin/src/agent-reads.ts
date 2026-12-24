@@ -211,6 +211,8 @@ export interface AgentReads {
       readonly runId: string
       readonly text: string
       readonly attachments?: ReadonlyArray<QueuedAttachment>
+      /** Ids of the draft annotations the message carries as quotes. */
+      readonly annotations?: ReadonlyArray<string>
       readonly mode?: SteerMode
       readonly idempotencyKey?: string
     },

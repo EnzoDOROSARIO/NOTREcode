@@ -5,22 +5,24 @@ import { IslandEvents, IslandParams } from '@notrecode/web-plugin'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { CopiedQuote, CopiedMessages } from '@notrecode/web-plugin/clipboard'
+import { DraftAnnotations, draftAnnotations } from '@notrecode/web-plugin/draft-annotations'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { panelClasses, PanelParts } from '@notrecode/web-plugin/panel'
 import { Effect, Queue, Schema, Stream, type Types } from 'effect'
-import { Annotation, AnnotationEvent, annotationsAdd, annotationsRemove, annotationsReveal, annotationsUpdate, annotationsWatch } from '../contracts.ts'
+import { annotationsAdd, annotationsRemove, annotationsReveal, annotationsUpdate } from '../contracts.ts'
 import { annotationIcons } from './icons.ts'
+import { LocalDrafts, ShownAnnotation, ShownEvent } from './local-drafts.ts'
 
 /**
  * The thread's draft annotations as a list (DSH's annotations popover, r10-img4): numbered, the passage (pressing it
  * shows it in the thread), the comment, Edit and Delete. Two islands draw it: the composer's chip (`ui/chip.ts`, the list
- * opens above the chip) and the Annotations panel beside the thread (`ui/panel.ts`). Both follow `annotations.watch`, so
- * a draft written anywhere (the timeline's Annotate, a command, another tab) shows at once.
+ * opens above the chip) and the Annotations panel beside the thread (`ui/panel.ts`). Both follow the
+ * thread's drafts (`local-drafts.ts`), so one written anywhere (the timeline's Annotate, a command, another tab) shows at once.
  */
 
 export const DraftsMessage = UiSchema.TaggedEnum({
   /** The watch of the island's thread answered: the thread it is for rides along, so a write names it. */
-  Watched: { threadId: Schema.String, event: AnnotationEvent },
+  Watched: { threadId: Schema.String, event: ShownEvent },
   WatchFailed: { message: Schema.String },
   Toggled: {},
   Closed: {},
@@ -30,6 +32,8 @@ export const DraftsMessage = UiSchema.TaggedEnum({
   Saved: {},
   Cancelled: {},
   Removed: { id: Schema.String },
+  /** Saves a draft that failed to reach the server again. */
+  Retried: { id: Schema.String },
   ClearedAll: {},
   Answered: {},
   Failed: { message: Schema.String },
@@ -41,7 +45,7 @@ export const DraftsMessage = UiSchema.TaggedEnum({
 })
 export type DraftsMessage = typeof DraftsMessage.Type
 
-const Action = Schema.Literals(['update', 'remove', 'clear', 'reveal'])
+const Action = Schema.Literals(['update', 'remove', 'clear', 'reveal', 'retry'])
 
 /** One write of the list through the page's connection: its answer comes back through the watch, so success says nothing. */
 export class CallDrafts extends Command.Service<CallDrafts>()('annotations/CallDrafts', {
@@ -63,9 +67,13 @@ export class CallDrafts extends Command.Service<CallDrafts>()('annotations/CallD
           case 'update':
             return client.invoke(annotationsUpdate, { threadId, id: input.id, comment: input.comment }).pipe(Effect.asVoid, Effect.mapError(describeError))
           case 'remove':
-            return client.invoke(annotationsRemove, { threadId, id: input.id, confirm: true }).pipe(Effect.asVoid, Effect.mapError(describeError))
+            return LocalDrafts.remove(client, threadId, input.id).pipe(Effect.mapError(describeError))
+          case 'retry':
+            return LocalDrafts.retry(client, input.id)
           case 'clear':
-            return client.invoke(annotationsRemove, { threadId, confirm: true }).pipe(Effect.asVoid, Effect.mapError(describeError))
+            return draftAnnotations
+              .forgetUnsaved(threadId)
+              .pipe(Effect.andThen(client.invoke(annotationsRemove, { threadId, confirm: true })), Effect.asVoid, Effect.mapError(describeError))
           case 'reveal':
             return client.invoke(annotationsReveal, { threadId, id: input.id }).pipe(Effect.asVoid, Effect.mapError(describeError))
         }
@@ -160,9 +168,13 @@ const watched = Stream.unwrap(
     const threadId = (yield* IslandParams)['threadId'] ?? ''
 
     if (threadId === '') return Stream.make(DraftsMessage.Watched({ threadId, event: { _tag: 'Drafts', annotations: [] } }))
-    return client.stream(annotationsWatch, { threadId }).pipe(Stream.map(event => DraftsMessage.Watched({ threadId, event })))
+    return LocalDrafts.follow(client, threadId).pipe(
+      Stream.map(feed =>
+        feed._tag === 'Event' ? DraftsMessage.Watched({ threadId, event: feed.event }) : DraftsMessage.WatchFailed({ message: feed.message }),
+      ),
+    )
   }),
-).pipe(Stream.catchCause(cause => Stream.make(DraftsMessage.WatchFailed({ message: `The annotations could not be read (${String(cause)}).` }))))
+)
 
 /** A press or a key outside the open list closes it, as a menu does. */
 export const Dismiss = Mount.makeStream('AnnotationsDismiss', { args: {} }, (element: Element) =>
@@ -190,7 +202,7 @@ export const Dismiss = Mount.makeStream('AnnotationsDismiss', { args: {} }, (ele
 const DraftsModel = Schema.Struct({
   threadId: Schema.String,
   /** `null` until the first answer of the watch: unknown, never "no annotations". */
-  annotations: Schema.NullOr(Schema.Array(Annotation)),
+  annotations: Schema.NullOr(Schema.Array(ShownAnnotation)),
   open: Schema.Boolean,
   /** The draft whose comment is being edited, and the comment as typed. */
   editing: Schema.NullOr(Schema.Struct({ id: Schema.String, comment: Schema.String })),
@@ -328,6 +340,8 @@ const styles = {
     _focus: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '1px' },
   }),
   editorActions: css.class({ display: 'flex', justifyContent: 'flex-end', gap: 1 }),
+  // One draft's failure sits in its own row, under its comment.
+  unsaved: css.class({ margin: 0, fontSize: 'sm', color: 'danger-ink', overflowWrap: 'anywhere' }),
   error: css.class({ margin: 0, marginTop: 1, fontSize: 'sm', color: 'danger-ink' }),
 }
 
@@ -342,7 +356,7 @@ export const FocusField = Mount.make('AnnotationsFocusField', { args: {} }, (ele
   }),
 )
 
-const listView = (h: Html.H<DraftsMessage>, model: DraftsModel, annotations: ReadonlyArray<Annotation>) =>
+const listView = (h: Html.H<DraftsMessage>, model: DraftsModel, annotations: ReadonlyArray<ShownAnnotation>) =>
   h.ol
     .class(styles.rows)
     .attr('data-annotations', 'list')
@@ -358,13 +372,16 @@ const listView = (h: Html.H<DraftsMessage>, model: DraftsModel, annotations: Rea
             h.span.class(styles.number).children(`${String(annotation.index)}.`),
             h.div.class(styles.body).children(
               h.p.class(styles.label).children('Selected text'),
-              h.button
-                .attr('type', 'button')
-                .class(styles.quote)
-                .attr('data-annotation-quote', String(annotation.index))
-                .attr('aria-label', `Show annotation ${String(annotation.index)} in the thread: ${annotation.text}`)
-                .on('click', DraftsMessage.Revealed({ id: annotation.id }))
-                .children(annotation.text),
+              // Only a saved one is a link: the server shows it in the thread, and it knows no other.
+              annotation.state === undefined
+                ? h.button
+                    .attr('type', 'button')
+                    .class(styles.quote)
+                    .attr('data-annotation-quote', String(annotation.index))
+                    .attr('aria-label', `Show annotation ${String(annotation.index)} in the thread: ${annotation.text}`)
+                    .on('click', DraftsMessage.Revealed({ id: annotation.id }))
+                    .children(annotation.text)
+                : h.p.class(styles.comment).attr('data-annotation-quote', String(annotation.index)).children(annotation.text),
               h.p.class(styles.label).children('Your comment'),
               editing === null
                 ? annotation.comment === ''
@@ -396,28 +413,52 @@ const listView = (h: Html.H<DraftsMessage>, model: DraftsModel, annotations: Rea
                         h.button.attr('type', 'button').class(buttonClasses.primarySm).on('click', DraftsMessage.Saved()).children('Save'),
                       ),
                   ),
+              annotation.state === 'failed' &&
+                h.p
+                  .class(styles.unsaved)
+                  .attr('role', 'alert')
+                  .children(`Not saved: ${annotation.error ?? ''}`),
+              annotation.state === 'saving' && h.p.class(styles.noComment).attr('role', 'status').children('Saving…'),
             ),
             h.div.class(styles.actions).children(
-              h.button
-                .attr('type', 'button')
-                .class(buttonClasses.iconSm)
-                .attr('aria-label', `Edit annotation ${String(annotation.index)}`)
-                .attr('data-tip', 'Edit')
-                .on('click', DraftsMessage.Edited({ id: annotation.id }))
-                .children(h.span.class(annotationIcons.pencil).attr('aria-hidden', 'true')),
-              h.button
-                .attr('type', 'button')
-                .class(buttonClasses.iconSm)
-                .attr('aria-label', `Delete annotation ${String(annotation.index)}`)
-                .attr('data-tip', 'Delete')
-                .on('click', DraftsMessage.Removed({ id: annotation.id }))
-                .children(h.span.class(annotationIcons.trash).attr('aria-hidden', 'true')),
+              annotation.state === 'failed' &&
+                h.button
+                  .attr('type', 'button')
+                  .class(buttonClasses.secondarySm)
+                  .attr('data-annotations', 'retry')
+                  .attr('aria-label', `Save annotation ${String(annotation.index)} again`)
+                  .on('click', DraftsMessage.Retried({ id: annotation.id }))
+                  .children('Retry'),
+              annotation.state === undefined &&
+                h.button
+                  .attr('type', 'button')
+                  .class(buttonClasses.iconSm)
+                  .attr('aria-label', `Edit annotation ${String(annotation.index)}`)
+                  .attr('data-tip', 'Edit')
+                  .on('click', DraftsMessage.Edited({ id: annotation.id }))
+                  .children(h.span.class(annotationIcons.pencil).attr('aria-hidden', 'true')),
+              // A draft on its way to the server cannot be deleted there yet.
+              annotation.state !== 'saving' &&
+                h.button
+                  .attr('type', 'button')
+                  .class(buttonClasses.iconSm)
+                  .attr('aria-label', `Delete annotation ${String(annotation.index)}`)
+                  .attr('data-tip', 'Delete')
+                  .on('click', DraftsMessage.Removed({ id: annotation.id }))
+                  .children(h.span.class(annotationIcons.trash).attr('aria-hidden', 'true')),
             ),
           )
       }),
     )
 
-const count = (annotations: ReadonlyArray<Annotation>) => (annotations.length === 1 ? '1 annotation' : `${String(annotations.length)} annotations`)
+const counted = (total: number) => (total === 1 ? '1 annotation' : `${String(total)} annotations`)
+
+/** What the next message carries, then what it cannot carry yet: "3 annotations, 1 not saved". */
+const count = (annotations: ReadonlyArray<ShownAnnotation>) => {
+  const unsaved = annotations.filter(annotation => annotation.state === 'failed').length
+  if (unsaved === 0) return counted(annotations.length)
+  return unsaved === annotations.length ? `${counted(unsaved)} not saved` : `${counted(annotations.length - unsaved)}, ${String(unsaved)} not saved`
+}
 
 const chipView = (h: Html.H<DraftsMessage>, model: DraftsModel) => {
   const annotations = model.annotations ?? []
@@ -439,7 +480,7 @@ const chipView = (h: Html.H<DraftsMessage>, model: DraftsModel) => {
         .attr('type', 'button')
         .class(styles.clear)
         .attr('data-annotations', 'clear')
-        .attr('aria-label', `Delete the ${count(annotations)}`)
+        .attr('aria-label', `Delete the ${counted(annotations.length)}`)
         .attr('data-tip', 'Delete all')
         .on('click', DraftsMessage.ClearedAll())
         .children('×'),
@@ -501,10 +542,14 @@ export const makeDraftsView = (options: { readonly name: string; readonly frame:
       Watched: ($, { threadId, event }) => {
         if (event._tag === 'Reveal') return $.evolve({ threadId })
         const annotations = event.annotations
-        const editing = $.model.editing !== null && annotations.some(annotation => annotation.id === $.model.editing?.id) ? $.model.editing : null
-        const next = $.evolve({ threadId, annotations, editing, open: $.model.open && annotations.length > 0 })
+        const edited = $.model.editing
+        const still = edited === null ? undefined : annotations.find(annotation => DraftAnnotations.same(annotation.id, edited.id))
+        const editing = edited === null || still === undefined ? null : { ...edited, id: still.id }
+        const next = $.evolve({ threadId, annotations, editing, error: '', open: $.model.open && annotations.length > 0 })
         // The chip is the composer's attachment: the drafts alone are a message, so Send works on an empty draft.
-        return options.frame === 'chip' ? next.emit(IslandEvents.SendableChanged({ ids: annotations.map(annotation => annotation.id) })) : next
+        return options.frame === 'chip'
+          ? next.emit(IslandEvents.SendableChanged({ ids: annotations.flatMap(annotation => (annotation.state === 'failed' ? [] : [annotation.id])) }))
+          : next
       },
       WatchFailed: ($, { message }) => $.evolve({ error: message }),
       Toggled: $ => $.evolve({ open: !$.model.open, editing: null }),
@@ -523,6 +568,7 @@ export const makeDraftsView = (options: { readonly name: string; readonly frame:
       },
       Cancelled: $ => $.evolve({ editing: null }),
       Removed: ($, { id }) => $.run(CallDrafts.make({ threadId: $.model.threadId, action: 'remove', id, comment: '' })),
+      Retried: ($, { id }) => $.run(CallDrafts.make({ threadId: $.model.threadId, action: 'retry', id, comment: '' })),
       ClearedAll: $ => $.evolve({ open: false, editing: null }).run(CallDrafts.make({ threadId: $.model.threadId, action: 'clear', id: '', comment: '' })),
       Answered: $ => $.evolve({ error: '' }),
       Failed: ($, { message }) => $.evolve({ error: message }),

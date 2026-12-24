@@ -2955,8 +2955,13 @@ export const Timeline = TimelineDef.make({
                   : []),
                 ...steerView(item),
                 // On its way: no message exists yet to copy or act on, and the line says so instead of a bare "Working".
+                // Held by the server but not read back: an empty line keeps the row's height until its actions take the place.
                 ...(item.pending === true
-                  ? [h.p.class(styles.steerStatus).attr('data-part', 'message-sending').attr('role', 'status').children('Sending…')]
+                  ? [
+                      item.posted === true
+                        ? h.p.class(styles.steerStatus).attr('aria-hidden', 'true').children('\u00a0')
+                        : h.p.class(styles.steerStatus).attr('data-part', 'message-sending').attr('role', 'status').children('Sending…'),
+                    ]
                   : [actionsView(item, mail === null ? 'user' : 'agent')]),
               ),
           ]

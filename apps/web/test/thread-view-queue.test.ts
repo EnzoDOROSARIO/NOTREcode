@@ -215,6 +215,44 @@ describe('a message with pictures sent while a turn runs', () => {
     }
   })
 
+  // Owner 2026-12-24: a message sent while a turn ran left its annotations in the composer, and went without them.
+  it('words sent while a turn runs take the annotations with them, out of the composer at the press', () => {
+    const annotated: ThreadViewModel = {
+      ...running(),
+      draft: 'look at these',
+      pending: [],
+      sendable: [
+        { threadId: 't1', item: 'annotations', ids: ['a1', 'a2'] },
+        { threadId: 't2', item: 'annotations', ids: ['b1'] },
+      ],
+    }
+    for (const [message, name] of [
+      [ThreadViewMessage.Submitted({}), 'SteerTurn'],
+      [ThreadViewMessage.SubmittedNow(), 'SteerTurn'],
+      [ThreadViewMessage.SubmittedQueue(), 'QueueTurn'],
+    ] as const) {
+      const step = send(annotated, message)
+      assert.strictEqual(step.commands[0]?.name, name)
+      assert.deepInclude(argsOf(step.commands[0]), { text: 'look at these', annotations: ['a1', 'a2'] })
+      assert.deepStrictEqual(
+        step.model.sendable.map(entry => entry.threadId),
+        ['t2'],
+        `${message._tag} leaves only another thread's`,
+      )
+    }
+  })
+
+  it('annotations made while the last send is unanswered go with the next press, alone or with words', () => {
+    const pressed = send({ ...running(), draft: 'first', pending: [] }, ThreadViewMessage.SubmittedQueue()).model
+    const annotated: ThreadViewModel = { ...pressed, sendable: [{ threadId: 't1', item: 'annotations', ids: ['a1'] }] }
+    for (const text of ['', 'second']) {
+      const step = send({ ...annotated, draft: text }, ThreadViewMessage.SubmittedQueue())
+      assert.strictEqual(step.commands[0]?.name, 'QueueTurn')
+      assert.deepInclude(argsOf(step.commands[0]), { threadId: 't1', text, annotations: ['a1'], whileSending: true })
+      assert.deepStrictEqual(step.model.sendable, [])
+    }
+  })
+
   // dshfiles: Cmd/Ctrl+Enter on an empty draft over a running turn steers every queued message into it.
   it('Cmd+Enter on an empty draft steers the whole queue into the running turn', () => {
     const empty: ThreadViewModel = { ...running(), draft: '', pending: [] }

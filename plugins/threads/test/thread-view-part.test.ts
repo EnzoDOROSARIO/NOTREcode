@@ -362,6 +362,7 @@ describe('thread view messages', () => {
     const sent = send(held, { _tag: 'Submitted' })
     assert.strictEqual(sent.commands[0]?.name, 'SendMessage')
     assert.deepInclude(argsOf(sent.commands[0]), { threadId: 't1', text: '', files: [], annotations: ['a1'] }, 'the send lists only this thread’s drafts')
+    assert.isFalse(ThreadViewPart.sendsAlone(sent.model), 'they left the composer with the press, before any answer')
     assert.isTrue(ThreadViewPart.sendsAlone(openThread(held, 't1', 'Fix login', undefined)), 'a reopen keeps what the mounted chip said')
     const settled = send(held, ThreadViewMessage.ChangedSendable({ threadId: 't1', item: 'annotations.chip', ids: [] })).model
     assert.isFalse(ThreadViewPart.sendsAlone(settled))

@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { agentContext } from '@notrecode/agent-loop/context'
-import { agentRun } from '@notrecode/agent-loop/contracts'
+import { agentRun, agentSteer } from '@notrecode/agent-loop/contracts'
 import {
   annotationsAdd,
   annotationsList,
@@ -416,6 +416,48 @@ describe('annotations', () => {
             'posted once each: the queue carried them, the send adds no second copy',
           )
           assert.deepStrictEqual(yield* drafts(), [])
+        }),
+      )
+    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+  )
+
+  // Owner 2026-12-24: a message sent into a running turn left without its annotations, which stayed in the composer.
+  it.live('a message steered into the running turn takes the drafts it lists, and only those', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const gates = { reached: yield* Deferred.make<void>(), release: yield* Deferred.make<void>() }
+      yield* session(
+        {
+          home: dirs.home,
+          turns: [{ toolCalls: [{ name: 'fixture_wait', params: {} }] }, { text: ['read them'] }],
+          plugins: [gate(gates)],
+          tools: ['fixture.wait'],
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'Steer' })
+          yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'first' }] })
+          const run = yield* kernel.invoke(agentRun, { threadId: thread.id })
+          yield* Deferred.await(gates.reached)
+          const { annotations } = yield* Effect.andThen(
+            kernel.invoke(annotationsAdd, { threadId: thread.id, text: 'Use a queue', comment: 'why not a lock?' }),
+            kernel.invoke(annotationsAdd, { threadId: thread.id, text: 'Ship on Friday' }),
+          )
+          const quoted = (text: string) =>
+            Effect.map(kernel.invoke(messagesList, { thread: thread.id }), found =>
+              Quotes.of(found.messages.find(message => message.parts.some(part => part._tag === 'Text' && part.text === text))?.parts ?? []).map(
+                quote => quote.text,
+              ),
+            )
+          const left = () => Effect.map(kernel.invoke(annotationsList, { threadId: thread.id }), found => found.annotations.map(each => each.text))
+
+          yield* kernel.invoke(agentSteer, { runId: run.runId, text: 'an agent steers this' })
+          assert.deepStrictEqual(yield* quoted('an agent steers this'), [], 'a steer that lists no draft carries none')
+          assert.lengthOf(yield* left(), 2)
+          yield* kernel.invoke(agentSteer, { runId: run.runId, text: 'look at this', annotations: [annotations[0]?.id ?? ''] })
+          assert.deepStrictEqual(yield* quoted('look at this'), ['Use a queue'])
+          assert.deepStrictEqual(yield* left(), ['Ship on Friday'])
+          yield* Deferred.succeed(gates.release, undefined)
         }),
       )
     }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),

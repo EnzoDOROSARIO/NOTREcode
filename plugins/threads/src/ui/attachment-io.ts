@@ -1,7 +1,7 @@
 import { HtmlFiles } from '@effect/ui/html'
 import type { MessagePart } from '@notrecode/threads/contracts'
 import { viewer } from '@notrecode/web-plugin/viewer'
-import { Effect, Schema } from 'effect'
+import { Effect, Schema, Semaphore } from 'effect'
 import { Intent, type KernelClient } from '@notrecode/web-plugin/client'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { attachmentReads } from '@notrecode/web-plugin/attachment-reads'
@@ -157,7 +157,9 @@ const sendParts = Effect.fn('attachment parts send')(function* (
 
 /**
  * Stores each pending file in its own request, or in parts when it is large, pinned to the thread like `messages.send`
- * attachments, and returns the parts that reference them: no frame grows with the files, whatever their size.
+ * attachments, and returns the parts that reference them: no frame grows with the files, whatever their size. Files go
+ * side by side, so nine pictures take about as long as the slowest and not the sum, while the bytes on the wire at once
+ * stay within one part's (`partBytes`). A file in parts goes alone: the server holds all of its bytes until it is stored.
  */
 export const uploadAttachments = Effect.fn('attachments upload')(function* (
   client: KernelClient['Service'],
@@ -165,20 +167,28 @@ export const uploadAttachments = Effect.fn('attachments upload')(function* (
 ) {
   const options = input.correlationId === '' ? undefined : { correlationId: input.correlationId }
   const kept = { thread: input.threadId, pinned: true }
+  const wire = yield* Semaphore.make(partBytes)
   const store = (file: Pending) => {
     const base64 = file.dataUrl.slice(file.dataUrl.indexOf(',') + 1)
-    if (base64.length <= partChars) return attachmentReads.of().put(client, { ...kept, name: file.name, base64: file.dataUrl }, options)
+    const bytes = Math.max(1, Math.min(partBytes, Math.ceil((base64.length * 3) / 4)))
+    if (base64.length <= partChars)
+      return wire.withPermits(bytes)(attachmentReads.of().put(client, { ...kept, name: file.name, base64: file.dataUrl }, options))
     const mediaType = file.mediaType.split(';')[0] ?? ''
     const named = { ...kept, name: file.name, ...(plainMediaType.test(mediaType) ? { mediaType } : {}) }
-    return sendParts(client, { base64, options }).pipe(Effect.flatMap(upload => attachmentReads.of().put(client, { ...named, upload }, options)))
+    return wire.withPermits(bytes)(
+      sendParts(client, { base64, options }).pipe(Effect.flatMap(upload => attachmentReads.of().put(client, { ...named, upload }, options))),
+    )
   }
-  return yield* Effect.forEach(input.files, file =>
-    store(file).pipe(
-      Effect.map((artifact): AttachmentRefPart => {
-        const ref = { _tag: 'AttachmentRef' as const, uri: artifact.uri, mediaType: artifact.mediaType, size: artifact.size }
-        const named = artifact.name === null ? ref : { ...ref, name: artifact.name }
-        return file.imageRef === undefined ? named : { ...named, imageRef: file.imageRef }
-      }),
-    ),
+  return yield* Effect.forEach(
+    input.files,
+    file =>
+      store(file).pipe(
+        Effect.map((artifact): AttachmentRefPart => {
+          const ref = { _tag: 'AttachmentRef' as const, uri: artifact.uri, mediaType: artifact.mediaType, size: artifact.size }
+          const named = artifact.name === null ? ref : { ...ref, name: artifact.name }
+          return file.imageRef === undefined ? named : { ...named, imageRef: file.imageRef }
+        }),
+      ),
+    { concurrency: 'unbounded' },
   )
 })

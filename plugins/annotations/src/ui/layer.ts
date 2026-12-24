@@ -5,11 +5,13 @@ import { IslandEvents, IslandParams, type IslandModule } from '@notrecode/web-pl
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { inlineError } from '@notrecode/web-plugin/design'
 import { Intent, KernelClient } from '@notrecode/web-plugin/client'
+import { DraftAnnotations } from '@notrecode/web-plugin/draft-annotations'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { Effect, Match, Schema, Stream } from 'effect'
-import { Annotation, AnnotationEvent, annotationsAdd, annotationsRemove, annotationsUpdate, annotationsWatch } from '../contracts.ts'
+import { annotationsUpdate } from '../contracts.ts'
 import { FocusField } from './drafts-view.ts'
 import { annotationIcons } from './icons.ts'
+import { LocalDrafts, ShownAnnotation, ShownEvent } from './local-drafts.ts'
 import { Box, layerUi, Passage, Pin, Reveal, Surface, SurfaceReport } from './surface.ts'
 
 /**
@@ -20,15 +22,18 @@ import { Box, layerUi, Passage, Pin, Reveal, Surface, SurfaceReport } from './su
  *    selection settles, 44 px). It opens the comment box: "Add a comment, Enter to save", Cancel / Annotate.
  * 2. Each draft is underlined in the text; a small numbered pin sits in the margin at the passage's first line. Hovering
  *    or pressing a pin (or, on a phone, the underlined text) shows that draft's one popover: never a stack of them.
+ *    A draft is drawn from the press, before the server has it; one that could not be saved loses its underline and its
+ *    pin reads "!", with why, Retry and Delete in its popover.
  * 3. `annotations.reveal` (a quote pressed in the composer's list) scrolls to the passage and washes it for a moment.
  */
 
 export const LayerMessage = UiSchema.TaggedEnum({
   /** The watch of the island's thread answered: the thread it is for rides along, so a write names it. */
-  Watched: { threadId: Schema.String, event: AnnotationEvent },
+  Watched: { threadId: Schema.String, event: ShownEvent },
   /** The island names its thread before the watch answers: a slow or refused watch still leaves a write its thread. */
   Bound: { threadId: Schema.String },
-  WatchFailed: {},
+  /** The server refused this person the drafts: a read that only failed is asked again and says nothing here. */
+  Refused: {},
   Reported: { report: SurfaceReport },
   Annotated: {},
   Typed: { value: Schema.String },
@@ -42,20 +47,23 @@ export const LayerMessage = UiSchema.TaggedEnum({
   EditTyped: { value: Schema.String },
   EditSaved: {},
   Removed: { id: Schema.String },
-  Answered: { added: Schema.Boolean },
-  /** `key`: the idempotency key an add was sent with, kept so a retry of the same annotation cannot add it twice. */
-  Failed: { message: Schema.String, key: Schema.String },
+  Retried: { id: Schema.String },
+  Answered: {},
+  Failed: { message: Schema.String },
 })
 type LayerMessage = typeof LayerMessage.Type
 
 const Write = Schema.Union([
-  /** `key`: the add's idempotency key, `''` to make one. */
-  Schema.TaggedStruct('Add', { text: Schema.String, comment: Schema.String, messageId: Schema.String, key: Schema.String }),
+  Schema.TaggedStruct('Add', { text: Schema.String, comment: Schema.String, messageId: Schema.String }),
+  Schema.TaggedStruct('Retry', { id: Schema.String }),
   Schema.TaggedStruct('Update', { id: Schema.String, comment: Schema.String }),
   Schema.TaggedStruct('Remove', { id: Schema.String }),
 ])
 
-/** A draft write; the watch brings the drafts back. An added draft also drops the browser's selection it came from. */
+/**
+ * A draft write. An add shows its draft at once and drops the browser's selection it came from, so the next passage can
+ * be selected while it saves; how it went is the draft's own state (`local-drafts.ts`), never this command's answer.
+ */
 export class WriteDraft extends Command.Service<WriteDraft>()('annotations/WriteDraft', {
   args: { threadId: Schema.String, write: Write },
   success: LayerMessage,
@@ -64,27 +72,22 @@ export class WriteDraft extends Command.Service<WriteDraft>()('annotations/Write
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      const call = (threadId: string, write: typeof Write.Type, key: string): Effect.Effect<void, string> => {
-        return Match.valueTags(write, {
+      return ({ threadId, write }) =>
+        Match.valueTags(write, {
           Add: write =>
-            client
-              .invoke(annotationsAdd, { threadId, text: write.text, comment: write.comment, messageId: write.messageId, idempotencyKey: key })
-              .pipe(Effect.asVoid, Effect.mapError(describeError)),
-          Update: write =>
-            client.invoke(annotationsUpdate, { threadId, id: write.id, comment: write.comment }).pipe(Effect.asVoid, Effect.mapError(describeError)),
-          Remove: write => client.invoke(annotationsRemove, { threadId, id: write.id, confirm: true }).pipe(Effect.asVoid, Effect.mapError(describeError)),
-        })
-      }
-      return ({ threadId, write }) => {
-        const key = write._tag !== 'Add' ? '' : write.key === '' ? Intent.fresh() : write.key
-        return call(threadId, write, key).pipe(
-          Effect.tap(() => (write._tag === 'Add' ? Effect.sync(() => window.getSelection()?.removeAllRanges()) : Effect.void)),
+            Effect.suspend(() => {
+              window.getSelection()?.removeAllRanges()
+              return LocalDrafts.save(client, { key: Intent.fresh(), threadId, text: write.text, comment: write.comment, messageId: write.messageId })
+            }),
+          Retry: write => LocalDrafts.retry(client, write.id),
+          Update: write => client.invoke(annotationsUpdate, { threadId, id: write.id, comment: write.comment }).pipe(Effect.asVoid),
+          Remove: write => LocalDrafts.remove(client, threadId, write.id),
+        }).pipe(
           Effect.match({
-            onSuccess: () => LayerMessage.Answered({ added: write._tag === 'Add' }),
-            onFailure: error => LayerMessage.Failed({ message: `${error}. Try again.`, key }),
+            onSuccess: () => LayerMessage.Answered(),
+            onFailure: error => LayerMessage.Failed({ message: `${describeError(error)}. Try again.` }),
           }),
         )
-      }
     }),
   )
 }
@@ -97,30 +100,29 @@ const watched = Stream.unwrap(
     if (threadId === '') return Stream.empty
     return Stream.concat(
       Stream.make(LayerMessage.Bound({ threadId })),
-      client.stream(annotationsWatch, { threadId }).pipe(Stream.map(event => LayerMessage.Watched({ threadId, event }))),
+      LocalDrafts.follow(client, threadId).pipe(
+        Stream.filter(feed => feed._tag === 'Event' || feed.refused),
+        Stream.map(feed => (feed._tag === 'Event' ? LayerMessage.Watched({ threadId, event: feed.event }) : LayerMessage.Refused())),
+      ),
     )
   }),
-).pipe(Stream.catchCause(() => Stream.make(LayerMessage.WatchFailed())))
+)
 
 /** The one draft whose popover shows, where it opens from, and whether a press keeps it open past the pointer. */
 const Active = Schema.Struct({ id: Schema.String, anchor: Box, pinned: Schema.Boolean, editing: Schema.NullOr(Schema.String) })
 
 const LayerModel = Schema.Struct({
   threadId: Schema.String,
-  annotations: Schema.Array(Annotation),
+  annotations: Schema.Array(ShownAnnotation),
   /** The passage selected now, while the Annotate button or the comment box is up. */
   selection: Schema.NullOr(Passage),
   composing: Schema.Boolean,
   comment: Schema.String,
-  /** An add is in flight: the comment box closed at the press and reopens with why if the add is refused. */
-  saving: Schema.Boolean,
-  /** The idempotency key of the annotation being written, kept across a retry after a failure; `''` before the first send. */
-  key: Schema.String,
   pins: Schema.Array(Pin),
   active: Schema.NullOr(Active),
   reveal: Schema.NullOr(Reveal),
   error: Schema.String,
-  /** The drafts watch was refused or ended: this person may not annotate here (a viewer, a guest), so no Annotate. */
+  /** The drafts watch was refused: this person may not annotate here (a viewer, a guest), so no Annotate. */
   closed: Schema.Boolean,
 })
 type LayerModel = typeof LayerModel.Type
@@ -208,6 +210,11 @@ const styles = {
     cursor: 'pointer',
     _hover: { backgroundColor: 'accent-subtle' },
     '&[aria-expanded="true"]': { backgroundColor: 'accent', color: 'bg', borderColor: 'accent' },
+    // On its way to the server: the same mark, not settled yet.
+    '&[data-state="saving"]': { borderStyle: 'dashed' },
+    // Not on the server: the mark it stood for is gone, and the pin says why it is still here.
+    '&[data-state="failed"]': { borderColor: 'danger', color: 'danger-ink' },
+    '&[data-state="failed"][aria-expanded="true"]': { backgroundColor: 'danger', color: 'bg', borderColor: 'danger' },
     touch: { minWidth: '44px', height: '44px' },
   }),
   popover: css.class({
@@ -293,8 +300,6 @@ export const AnnotationsLayerNoDeps = LayerDef.make({
       selection: null,
       composing: false,
       comment: '',
-      saving: false,
-      key: '',
       pins: [],
       active: null,
       reveal: null,
@@ -305,42 +310,43 @@ export const AnnotationsLayerNoDeps = LayerDef.make({
   update: {
     Watched: ($, { threadId, event }) => {
       if (event._tag === 'Reveal') return $.evolve({ threadId, reveal: { at: event.at, text: event.annotation.text, messageId: event.annotation.messageId } })
-      const active = $.model.active !== null && event.annotations.some(annotation => annotation.id === $.model.active?.id) ? $.model.active : null
-      return $.evolve({ threadId, annotations: event.annotations, active })
+      const shown = $.model.active
+      // A draft just saved comes back under the server's id: its open popover stays with it.
+      const still = shown === null ? undefined : event.annotations.find(annotation => DraftAnnotations.same(annotation.id, shown.id))
+      const active = shown === null || still === undefined ? null : { ...shown, id: still.id }
+      return $.evolve({ threadId, annotations: event.annotations, active, closed: false })
     },
     Bound: ($, { threadId }) => $.evolve({ threadId }),
     // A server without the plugin, or drafts this person may not keep (a viewer, a guest): the layer offers nothing rather
     // than an Annotate whose add would be refused.
-    WatchFailed: $ => $.evolve({ annotations: [], closed: true, selection: null, composing: false }),
+    Refused: $ => $.evolve({ annotations: [], closed: true, selection: null, composing: false }),
     Reported: ($, { report }) => {
       return Match.valueTags(report, {
         Selected: report => {
-          // The comment box holds its passage while the person types and while its add is in flight: a new selection does not move it.
-          return $.model.composing || $.model.saving ? $.evolve({}) : $.evolve({ selection: report.passage, active: null, error: '' })
+          // The comment box holds its passage while the person types: a new selection does not move it.
+          return $.model.composing ? $.evolve({}) : $.evolve({ selection: report.passage, active: null, error: '' })
         },
-        Unselected: () => ($.model.composing || $.model.saving ? $.evolve({}) : $.evolve({ selection: null })),
+        Unselected: () => ($.model.composing ? $.evolve({}) : $.evolve({ selection: null })),
         Placed: report => $.evolve({ pins: report.pins, active: followPin($.model.active, report) }),
         PressedMark: report => $.evolve({ active: { id: report.id, anchor: report.line, pinned: true, editing: null }, selection: null }),
         Dismissed: () => $.evolve({ active: null }),
       })
     },
     Annotated: $ =>
-      $.model.selection === null || $.model.threadId === '' || $.model.closed
-        ? $.evolve({})
-        : $.evolve({ composing: true, comment: '', saving: false, key: '' }),
+      $.model.selection === null || $.model.threadId === '' || $.model.closed ? $.evolve({}) : $.evolve({ composing: true, comment: '', error: '' }),
     Typed: ($, { value }) => $.evolve({ comment: value }),
     Saved: $ => {
       const passage = $.model.selection
-      if ($.model.saving) return $.evolve({})
+      if (!$.model.composing) return $.evolve({})
       if (passage === null) return $.evolve({ composing: false })
-      return $.evolve({ composing: false, saving: true, error: '' }).run(
+      return $.evolve({ composing: false, comment: '', selection: null, error: '' }).run(
         WriteDraft.make({
           threadId: $.model.threadId,
-          write: { _tag: 'Add', text: passage.text, comment: $.model.comment.trim(), messageId: passage.messageId, key: $.model.key },
+          write: { _tag: 'Add', text: passage.text, comment: $.model.comment.trim(), messageId: passage.messageId },
         }),
       )
     },
-    Cancelled: $ => $.evolve({ composing: false, comment: '', selection: null, saving: false, key: '' }),
+    Cancelled: $ => $.evolve({ composing: false, comment: '', selection: null }),
     Hovered: ($, { id }) => {
       if ($.model.active?.pinned === true) return $.evolve({})
       const pin = $.model.pins.find(each => each.id === id)
@@ -368,20 +374,14 @@ export const AnnotationsLayerNoDeps = LayerDef.make({
       )
     },
     Removed: ($, { id }) => $.evolve({ active: null }).run(WriteDraft.make({ threadId: $.model.threadId, write: { _tag: 'Remove', id } })),
-    Answered: ($, { added }) =>
-      added ? $.evolve({ composing: false, comment: '', selection: null, error: '', saving: false, key: '' }) : $.evolve({ error: '' }),
-    Failed: ($, { message, key }) =>
-      $.evolve({
-        error: message,
-        saving: false,
-        key: key === '' ? $.model.key : key,
-        composing: $.model.composing || (key !== '' && $.model.saving && $.model.selection !== null),
-      }),
+    Retried: ($, { id }) => $.evolve({ active: null }).run(WriteDraft.make({ threadId: $.model.threadId, write: { _tag: 'Retry', id } })),
+    Answered: $ => $.evolve({ error: '' }),
+    Failed: ($, { message }) => $.evolve({ error: message }),
   },
   view: (h, model) => {
     const annotate = () => {
       const passage = model.selection
-      if (passage === null || model.closed || model.composing || model.saving || model.threadId === '') return null
+      if (passage === null || model.closed || model.composing || model.threadId === '') return null
       const place = annotatePlace(passage)
       return h.button
         .key('annotate')
@@ -444,6 +444,7 @@ export const AnnotationsLayerNoDeps = LayerDef.make({
       const active = model.active
       const annotation = active === null ? undefined : model.annotations.find(each => each.id === active.id)
       if (active === null || annotation === undefined) return null
+      const failed = annotation.state === 'failed'
       return h.div
         .key(`popover:${annotation.id}`)
         .attr(layerUi, 'popover')
@@ -457,22 +458,25 @@ export const AnnotationsLayerNoDeps = LayerDef.make({
         .children(
           h.div.class(styles.popoverHead).children(
             h.span.class(styles.number).children(`Annotation ${String(annotation.index)}`),
-            h.span.children(
-              h.button
-                .attr('type', 'button')
-                .class(buttonClasses.iconSm)
-                .attr('aria-label', `Edit annotation ${String(annotation.index)}`)
-                .attr('data-tip', 'Edit')
-                .on('click', LayerMessage.Edited())
-                .children(h.span.class(annotationIcons.pencil).attr('aria-hidden', 'true')),
-              h.button
-                .attr('type', 'button')
-                .class(buttonClasses.iconSm)
-                .attr('aria-label', `Delete annotation ${String(annotation.index)}`)
-                .attr('data-tip', 'Delete')
-                .on('click', LayerMessage.Removed({ id: annotation.id }))
-                .children(h.span.class(annotationIcons.trash).attr('aria-hidden', 'true')),
-            ),
+            // A draft on its way to the server has nothing to edit or delete there yet.
+            annotation.state === 'saving' && h.span.class(styles.number).attr('role', 'status').children('Saving…'),
+            annotation.state === undefined &&
+              h.span.children(
+                h.button
+                  .attr('type', 'button')
+                  .class(buttonClasses.iconSm)
+                  .attr('aria-label', `Edit annotation ${String(annotation.index)}`)
+                  .attr('data-tip', 'Edit')
+                  .on('click', LayerMessage.Edited())
+                  .children(h.span.class(annotationIcons.pencil).attr('aria-hidden', 'true')),
+                h.button
+                  .attr('type', 'button')
+                  .class(buttonClasses.iconSm)
+                  .attr('aria-label', `Delete annotation ${String(annotation.index)}`)
+                  .attr('data-tip', 'Delete')
+                  .on('click', LayerMessage.Removed({ id: annotation.id }))
+                  .children(h.span.class(annotationIcons.trash).attr('aria-hidden', 'true')),
+              ),
           ),
           h.p.class(styles.quote).children(annotation.text),
           active.editing === null
@@ -498,24 +502,47 @@ export const AnnotationsLayerNoDeps = LayerDef.make({
                     { preventDefault: true },
                   ),
               ),
+          failed &&
+            h.div.children(
+              h.p
+                .attr('role', 'alert')
+                .class(inlineError)
+                .children(`Not saved: ${annotation.error ?? ''}`),
+              h.div.class(styles.actions).children(
+                h.button
+                  .attr('type', 'button')
+                  .class(buttonClasses.secondarySm)
+                  .on('click', LayerMessage.Removed({ id: annotation.id }))
+                  .children('Delete'),
+                h.button
+                  .attr('type', 'button')
+                  .class(buttonClasses.primarySm)
+                  .attr('data-annotations', 'retry')
+                  .on('click', LayerMessage.Retried({ id: annotation.id }))
+                  .children('Retry'),
+              ),
+            ),
         )
     }
 
-    const pins = model.pins.map(pin =>
-      h.button
+    const pins = model.pins.map(pin => {
+      const state = model.annotations.find(each => each.id === pin.id)?.state
+      const failed = state === 'failed'
+      return h.button
         .key(pin.id)
         .attr('type', 'button')
         .attr(layerUi, 'pin')
         .attr('data-annotation-pin', String(pin.index))
-        .attr('aria-label', `Annotation ${String(pin.index)}`)
+        .attr('aria-label', `Annotation ${String(pin.index)}${failed ? ', not saved' : state === 'saving' ? ', saving' : ''}`)
         .attr('aria-expanded', model.active?.id === pin.id ? 'true' : 'false')
+        .attr('data-state', state ?? 'saved')
         .class(styles.pin)
         .style({ left: px(pin.left), top: px((pin.top + pin.bottom) / 2 - 10) })
         .on('mouseenter', LayerMessage.Hovered({ id: pin.id }))
         .on('mouseleave', LayerMessage.Left())
         .on('click', LayerMessage.PressedPin({ id: pin.id }))
-        .children(String(pin.index)),
-    )
+        .children(failed ? '!' : String(pin.index))
+    })
 
     return h.div
       .class(styles.host)
@@ -525,7 +552,7 @@ export const AnnotationsLayerNoDeps = LayerDef.make({
           annotations: model.annotations,
           active: model.active?.id ?? '',
           reveal: model.reveal,
-          pending: (model.composing || model.saving) && model.selection !== null ? { text: model.selection.text, messageId: model.selection.messageId } : null,
+          pending: model.composing && model.selection !== null ? { text: model.selection.text, messageId: model.selection.messageId } : null,
         }).pipe(Mount.map(report => LayerMessage.Reported({ report }))),
       )
       .children(...pins, annotate(), card(), popover())

@@ -1,7 +1,7 @@
 import { Mount } from '@effect/ui'
 import { QuoteMarks } from '@notrecode/web-plugin/quote-marks'
 import { Duration, Effect, Queue, Schema, Stream } from 'effect'
-import { Annotation } from '../contracts.ts'
+import { ShownAnnotation } from './local-drafts.ts'
 
 /**
  * The timeline's side of the annotations layer, ported from DSH's `AnnotateSelection.tsx` and `annotation-anchors.ts`
@@ -51,7 +51,7 @@ export const Surface = Mount.makeStream(
   'AnnotationsSurface',
   {
     args: {
-      annotations: Schema.Array(Annotation),
+      annotations: Schema.Array(ShownAnnotation),
       active: Schema.String,
       reveal: Schema.NullOr(Reveal),
       /** The passage the comment box is open on: it keeps its wash while the selection moves into the box. */
@@ -103,18 +103,20 @@ export const Surface = Mount.makeStream(
         }
 
         const paint = () => {
+          const marks = QuoteMarks.finder(scroller)
           ranges = new Map(
             current.annotations.flatMap(annotation => {
-              const range = QuoteMarks.locate({ root: scroller, text: annotation.text, messageId: annotation.messageId })
+              const range = marks.locate({ text: annotation.text, messageId: annotation.messageId })
               if (range === undefined) return []
               const entry: [string, Range] = [annotation.id, range]
               return [entry]
             }),
           )
-          QuoteMarks.paint({ name: QuoteMarks.names.drafts, owner, ranges: [...ranges.values()] })
-          const active = ranges.get(current.active)
-          const pending =
-            current.pending === null ? undefined : QuoteMarks.locate({ root: scroller, text: current.pending.text, messageId: current.pending.messageId })
+          // A draft that was not saved keeps its pin and loses its mark: an underline reads as saved.
+          const unsaved = new Set(current.annotations.flatMap(annotation => (annotation.state === 'failed' ? [annotation.id] : [])))
+          QuoteMarks.paint({ name: QuoteMarks.names.drafts, owner, ranges: [...ranges].flatMap(([id, range]) => (unsaved.has(id) ? [] : [range])) })
+          const active = unsaved.has(current.active) ? undefined : ranges.get(current.active)
+          const pending = current.pending === null ? undefined : marks.locate(current.pending)
           QuoteMarks.paint({ name: QuoteMarks.names.active, owner, ranges: [active, pending].filter(range => range !== undefined) })
           place()
         }
@@ -148,6 +150,7 @@ export const Surface = Mount.makeStream(
           if (!(event.target instanceof Node) || !scroller.contains(event.target)) return
           if (window.getSelection()?.isCollapsed === false) return
           for (const [id, range] of ranges) {
+            if (current.annotations.some(annotation => annotation.id === id && annotation.state === 'failed')) continue
             const line = QuoteMarks.lines(range).find(
               box => event.clientX >= box.left && event.clientX <= box.right && event.clientY >= box.top && event.clientY <= box.bottom,
             )

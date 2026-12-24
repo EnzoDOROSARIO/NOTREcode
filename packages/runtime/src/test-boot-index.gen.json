@@ -1351,7 +1351,7 @@
     "agent.queue.send": ["mcp","members","policies","relay","self-improve","tracing"],
     "agent.queue.transfer": ["mcp","members","policies","relay","self-improve","tracing"],
     "agent.run": ["agent-runtimes","agents","budgets","federation","handoff","mcp","members","policies","relay","self-improve","tracing"],
-    "agent.steer": ["agent-runtimes","federation","mcp","members","policies","relay","self-improve","tracing"],
+    "agent.steer": ["agent-runtimes","annotations","federation","mcp","members","policies","relay","self-improve","tracing"],
     "agent.steer.deliver": ["agent-runtimes","mcp","members","policies","relay","self-improve","tracing"],
     "agent.stopCheck": ["policies","tracing"],
     "agent.threadRoute": ["mcp","policies","self-improve","tracing"],

@@ -1,4 +1,5 @@
 import { agentQueueAdd, agentQueueRemove, QueueFailure } from '@notrecode/agent-loop/queue'
+import { AgentLoopFailure, agentSteer } from '@notrecode/agent-loop/contracts'
 import { contribute } from '@notrecode/kernel/contribution'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
@@ -90,6 +91,29 @@ export const annotationsPlugin = () =>
             map: output =>
               drafts.sent(output.queued.threadId, Quotes.of(output.queued.attachments)).pipe(
                 Effect.catchCause(cause => Effect.logWarning('the queued annotations stayed in the drafts', cause)),
+                Effect.as(output),
+              ),
+          }),
+        ),
+        // A message sent into the running turn takes its drafts the same way (owner 2026-12-24: it left without them, and
+        // they stayed in the composer).
+        whenLoaded(
+          contribute(agentSteer).prepare({
+            name: 'annotations-steer',
+            map: input =>
+              drafts.quotesOf(input.annotations ?? [], Quotes.of(input.attachments ?? [])).pipe(
+                Effect.map(quotes => (quotes.length === 0 ? input : { ...input, attachments: [...(input.attachments ?? []), ...quotes] })),
+                Effect.mapError(error => new AgentLoopFailure({ message: `the annotations could not be sent: ${error.message}`, hint: error.hint })),
+              ),
+          }),
+        ),
+        whenLoaded(
+          contribute(agentSteer).finalize({
+            name: 'annotations-steered',
+            // By id, not by the answer's quotes: a steer another server took answers no message to read them from.
+            map: (output, input) =>
+              drafts.delivered(input.annotations ?? []).pipe(
+                Effect.catchCause(cause => Effect.logWarning('the steered annotations stayed in the drafts', cause)),
                 Effect.as(output),
               ),
           }),

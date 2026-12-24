@@ -5,6 +5,7 @@ import { AgentEvent, agentEventsOperation, agentReads, type AccountRow, type Age
 import { ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-effort'
 import { runsList, runsWatch, RunStates } from '@notrecode/runs/contracts'
 import { DraftCoauthorParts } from '@notrecode/drafts/coauthors'
+import { draftAnnotations } from '@notrecode/web-plugin/draft-annotations'
 import {
   Message as ThreadMessageSchema,
   type Message as ThreadMessage,
@@ -422,9 +423,18 @@ export const ThreadViewModel = Schema.Struct({
    * This page's last send that starts a turn, posted after the message of seq `after`: drawn as the last message until
    * the server's copy arrives, which then takes its row (`TimelineInput.sending`). Kept once posted, so that row keeps
    * its key; cleared when the send did not post. `key`: the correlation id it was posted under in a thread another
-   * installation hosts, which picks its copy among other installations' (`TimelineInput.sending.key`); `''` elsewhere.
+   * installation hosts, which picks its copy among other installations' (`TimelineInput.sending.key`); `''` elsewhere. `posted`: the server
+   * holds the message, so its row stops saying "Sending…" before the copy is read back.
    */
-  ownSend: Schema.NullOr(Schema.Struct({ after: Schema.Number, text: Schema.String, files: Schema.Array(Pending), key: Schema.String })),
+  ownSend: Schema.NullOr(
+    Schema.Struct({
+      after: Schema.Number,
+      text: Schema.String,
+      files: Schema.Array(Pending),
+      key: Schema.String,
+      posted: Schema.optionalKey(Schema.Boolean),
+    }),
+  ),
   /** How many sends this page named for a thread another installation hosts (`peerSendKey`): each press gets its own. */
   peerSends: Schema.Number,
   /**
@@ -909,6 +919,8 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
     posted: Schema.Boolean,
     setup: Schema.optionalKey(WorkspaceSetup),
   },
+  /** The server holds the message; its turn has not started yet. */
+  PostedMessage: {},
   /** `eventsFrom`: the bus offset the turn's events begin after, when the runtime says it (`agent.run`). */
   StartedRun: { runId: Schema.String, eventsFrom: Schema.optionalKey(Schema.Int) },
   Steered: { runId: Schema.String, delivered: Schema.String, messageId: Schema.String, mode: SteerMode },
@@ -1910,9 +1922,19 @@ const claimFirst = (client: typeof KernelClient.Service, claim: typeof DraftClai
         Effect.orElseSucceed(() => Option.none<ThreadViewMessage>()),
       )
 
+/** The draft annotations a send names: none when it takes none. */
+const naming = (annotations: ReadonlyArray<string>) => (annotations.length === 0 ? {} : { annotations })
+
+/** Another page sent this draft first: this send carried nothing, so its annotations come back. */
+const carried = (answer: ThreadViewMessage) => answer._tag !== 'SentByOther'
+
 /** A held steer's line is dated now, so it reads "Lee sent just now". */
 const RaiseGuard = Command.make('RaiseGuard', { args: {} }, () => Effect.map(Clock.currentTimeMillis, now => ThreadViewMessage.RaisedGuard({ now })))
 
+/**
+ * Posts a message and starts its turn, and says each once it happened: `PostedMessage` as soon as the server holds the
+ * words, `StartedRun` when the turn runs. The draft annotations leave with the press (`DraftAnnotations.carry`).
+ */
 class SendMessage extends Command.Service<SendMessage>()('SendMessage', {
   args: {
     threadId: Schema.String,
@@ -1938,6 +1960,7 @@ class SendMessage extends Command.Service<SendMessage>()('SendMessage', {
     settings: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
   },
   success: ThreadViewMessage,
+  stream: true,
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
@@ -1961,37 +1984,37 @@ class SendMessage extends Command.Service<SendMessage>()('SendMessage', {
         settings,
       }) => {
         const idempotencyKey = kept === '' ? Intent.fresh() : kept
-        let messagePosted = posted === true
-        return Effect.gen(function* () {
-          const lost = yield* claimFirst(client, claim)
-          if (Option.isSome(lost)) return lost.value
-          const attached =
-            files.length === 0 ? [] : yield* attachmentIo.pipe(Effect.flatMap(io => io.uploadAttachments(client, { threadId, files, correlationId })))
-          const parts: typeof messagesSend.input.Type.parts = [...(text === '' ? [] : [{ _tag: 'Text' as const, text }]), ...attached]
-          if (route !== null && keepRoute) {
-            const settingsView = pageSettings.of()
-            const target = { thread: threadId, key: routeSetting }
-            yield* ThreadRouteSave.beforeSend({
-              route,
-              write: settingsView.setThread({ ...target, value: route }),
-              read: Effect.suspend(() => settingsView.thread(target)),
-              connected: client.status.pipe(
-                Stream.filter(status => status === 'connected'),
-                Stream.runHead,
-                Effect.asVoid,
-              ),
-              posted: messagePosted,
-            }).pipe(Effect.provideService(KernelClient, client))
-          }
-          // The words land before the workspace work: a repository problem can fail the setup, never leave the message unsent.
-          if (!messagePosted) {
-            yield* client.invoke(
-              messagesSend,
-              { thread: threadId, parts, idempotencyKey, ...(annotations === undefined ? {} : { annotations }) },
-              correlated(correlationId),
-            )
-            messagePosted = true
-          }
+        const post = draftAnnotations.carry({
+          ids: annotations ?? [],
+          carried,
+          send: Effect.fnUntraced(function* (taken) {
+            const lost = yield* claimFirst(client, claim)
+            if (Option.isSome(lost)) return lost.value
+            const attached =
+              files.length === 0 ? [] : yield* attachmentIo.pipe(Effect.flatMap(io => io.uploadAttachments(client, { threadId, files, correlationId })))
+            const parts: typeof messagesSend.input.Type.parts = [...(text === '' ? [] : [{ _tag: 'Text' as const, text }]), ...attached]
+            if (route !== null && keepRoute) {
+              const settingsView = pageSettings.of()
+              const target = { thread: threadId, key: routeSetting }
+              yield* ThreadRouteSave.beforeSend({
+                route,
+                write: settingsView.setThread({ ...target, value: route }),
+                read: Effect.suspend(() => settingsView.thread(target)),
+                connected: client.status.pipe(
+                  Stream.filter(status => status === 'connected'),
+                  Stream.runHead,
+                  Effect.asVoid,
+                ),
+                posted: posted === true,
+              }).pipe(Effect.provideService(KernelClient, client))
+            }
+            if (posted !== true) yield* client.invoke(messagesSend, { thread: threadId, parts, idempotencyKey, ...naming(taken) }, correlated(correlationId))
+
+            return ThreadViewMessage.PostedMessage()
+          }),
+        })
+        // The words land before the workspace work: a repository problem can fail the setup, never leave the message unsent.
+        const start = Effect.gen(function* () {
           if (workspace !== undefined)
             yield* startChunk.pipe(Effect.flatMap(chunk => chunk.ThreadStart.createWorkspace(client, { threadId, ...workspace, correlationId })))
           if (settings !== undefined && Object.keys(settings).length > 0)
@@ -2005,17 +2028,34 @@ class SendMessage extends Command.Service<SendMessage>()('SendMessage', {
             ...(model === '' ? {} : { model }),
             ...(Option.isNone(reasoningEffort) ? {} : { reasoningEffort: reasoningEffort.value }),
           }
-          return yield* agentReads
-            .of()
-            .run(client, input, correlated(correlationId))
-            .pipe(
-              Effect.map(run => ThreadViewMessage.StartedRun({ runId: run.runId, ...(run.eventsFrom === undefined ? {} : { eventsFrom: run.eventsFrom }) })),
-              Effect.catch(error => sendFailed(error, true)),
-            )
-        }).pipe(
-          Effect.catch(error => sendFailed(error, messagePosted, idempotencyKey)),
-          // However the send ends, the new thread's other readers stop waiting for where it begins.
-          Effect.onExit(exit => threadStarts.settle(threadId, Exit.isSuccess(exit) && exit.value._tag === 'StartedRun' ? exit.value.eventsFrom : undefined)),
+          const run = yield* agentReads.of().run(client, input, correlated(correlationId))
+
+          return ThreadViewMessage.StartedRun({ runId: run.runId, ...(run.eventsFrom === undefined ? {} : { eventsFrom: run.eventsFrom }) })
+        })
+        // However the send ends, the new thread's other readers stop waiting for where it begins.
+        const settled = (exit: Exit.Exit<ThreadViewMessage>) =>
+          Exit.isSuccess(exit) && exit.value._tag === 'PostedMessage'
+            ? Effect.void
+            : threadStarts.settle(threadId, Exit.isSuccess(exit) && exit.value._tag === 'StartedRun' ? exit.value.eventsFrom : undefined)
+        return Stream.fromEffect(
+          post.pipe(
+            Effect.catch(error => sendFailed(error, posted === true, idempotencyKey)),
+            Effect.onExit(settled),
+          ),
+        ).pipe(
+          Stream.flatMap(message =>
+            message._tag === 'PostedMessage'
+              ? Stream.concat(
+                  Stream.make(message),
+                  Stream.fromEffect(
+                    start.pipe(
+                      Effect.catch(error => sendFailed(error, true)),
+                      Effect.onExit(settled),
+                    ),
+                  ),
+                )
+              : Stream.make(message),
+          ),
         )
       }
     }),
@@ -2029,6 +2069,8 @@ class SteerTurn extends Command.Service<SteerTurn>()('SteerTurn', {
     threadId: Schema.String,
     text: Schema.String,
     files: Schema.Array(Pending),
+    /** The draft annotations the composer shows: the only ones the message carries. */
+    annotations: Schema.optionalKey(Schema.Array(Schema.String)),
     mode: SteerMode,
     correlationId: Schema.String,
     claim: Schema.optionalKey(DraftClaim),
@@ -2039,36 +2081,38 @@ class SteerTurn extends Command.Service<SteerTurn>()('SteerTurn', {
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      return ({ runId, threadId, text, files, mode, correlationId, claim }) =>
-        claimFirst(client, claim).pipe(
-          Effect.flatMap(lost =>
-            Option.isSome(lost)
-              ? Effect.succeed(lost.value)
-              : Effect.gen(function* () {
-                  const attachments =
-                    files.length === 0 ? [] : yield* attachmentIo.pipe(Effect.flatMap(io => io.uploadAttachments(client, { threadId, files, correlationId })))
-                  const result = yield* agentReads.of().steer(
-                    client,
-                    {
-                      runId,
-                      text,
-                      mode,
-                      ...(attachments.length === 0 ? {} : { attachments }),
-                      ...(correlationId === '' ? {} : { idempotencyKey: correlationId }),
-                    },
-                    correlated(correlationId),
-                  )
+      return ({ runId, threadId, text, files, annotations, mode, correlationId, claim }) =>
+        draftAnnotations
+          .carry({
+            ids: annotations ?? [],
+            carried,
+            send: Effect.fnUntraced(function* (taken) {
+              const lost = yield* claimFirst(client, claim)
+              if (Option.isSome(lost)) return lost.value
+              const attachments =
+                files.length === 0 ? [] : yield* attachmentIo.pipe(Effect.flatMap(io => io.uploadAttachments(client, { threadId, files, correlationId })))
+              const result = yield* agentReads.of().steer(
+                client,
+                {
+                  runId,
+                  text,
+                  mode,
+                  ...(attachments.length === 0 ? {} : { attachments }),
+                  ...naming(taken),
+                  ...(correlationId === '' ? {} : { idempotencyKey: correlationId }),
+                },
+                correlated(correlationId),
+              )
 
-                  return ThreadViewMessage.Steered({
-                    runId: result.runId,
-                    delivered: result.delivered,
-                    messageId: result.messageId ?? '',
-                    mode: result.mode ?? mode,
-                  })
-                }),
-          ),
-          Effect.catch(error => Effect.succeed(ThreadViewMessage.SteerFailed({ message: describeError(error), text }))),
-        )
+              return ThreadViewMessage.Steered({
+                runId: result.runId,
+                delivered: result.delivered,
+                messageId: result.messageId ?? '',
+                mode: result.mode ?? mode,
+              })
+            }),
+          })
+          .pipe(Effect.catch(error => Effect.succeed(ThreadViewMessage.SteerFailed({ message: describeError(error), text }))))
     }),
   )
 }
@@ -2100,30 +2144,34 @@ class QueueTurn extends Command.Service<QueueTurn>()('QueueTurn', {
       const client = yield* KernelClient
 
       return ({ threadId, text, files, annotations, correlationId, claim, whileSending }) =>
-        Effect.gen(function* () {
-          const lost = yield* claimFirst(client, claim)
-          if (Option.isSome(lost)) return lost.value
-          const clientId = correlationId === '' ? senderId() : correlationId
-          const attachments =
-            files.length === 0 ? [] : yield* attachmentIo.pipe(Effect.flatMap(io => io.uploadAttachments(client, { threadId, files, correlationId: clientId })))
-          yield* agentReads
-            .of()
-            .queue.add(
-              client,
-              { threadId, text, clientId, ...(attachments.length === 0 ? {} : { attachments }), ...(annotations === undefined ? {} : { annotations }) },
-              correlated(clientId),
-            )
+        draftAnnotations
+          .carry({
+            ids: annotations ?? [],
+            carried,
+            send: Effect.fnUntraced(function* (taken) {
+              const lost = yield* claimFirst(client, claim)
+              if (Option.isSome(lost)) return lost.value
+              const clientId = correlationId === '' ? senderId() : correlationId
+              const attachments =
+                files.length === 0
+                  ? []
+                  : yield* attachmentIo.pipe(Effect.flatMap(io => io.uploadAttachments(client, { threadId, files, correlationId: clientId })))
+              yield* agentReads
+                .of()
+                .queue.add(client, { threadId, text, clientId, ...(attachments.length === 0 ? {} : { attachments }), ...naming(taken) }, correlated(clientId))
 
-          return whileSending === true ? ThreadViewMessage.QueuedMore({ text }) : ThreadViewMessage.QueuedMessage({ text })
-        }).pipe(
-          Effect.catch(error =>
-            Effect.succeed(
-              whileSending === true
-                ? ThreadViewMessage.QueuedMoreFailed({ message: `Could not queue it: ${describeError(error)}`, text, files })
-                : ThreadViewMessage.SteerFailed({ message: `Could not queue it: ${describeError(error)}`, text }),
+              return whileSending === true ? ThreadViewMessage.QueuedMore({ text }) : ThreadViewMessage.QueuedMessage({ text })
+            }),
+          })
+          .pipe(
+            Effect.catch(error =>
+              Effect.succeed(
+                whileSending === true
+                  ? ThreadViewMessage.QueuedMoreFailed({ message: `Could not queue it: ${describeError(error)}`, text, files })
+                  : ThreadViewMessage.SteerFailed({ message: `Could not queue it: ${describeError(error)}`, text }),
+              ),
             ),
-          ),
-        )
+          )
     }),
   )
 }
@@ -2731,6 +2779,12 @@ const annotationsOf = (model: ThreadViewModel) => {
   return ids.length === 0 ? {} : { annotations: ids }
 }
 
+/**
+ * What the attachment rows hold once this thread's went with a press, so the next press cannot take the same drafts. A
+ * send that fails gives them back: the row shows them again and lists them again (`ChangedSendable`).
+ */
+const withoutSendable = (model: ThreadViewModel) => model.sendable.filter(entry => entry.threadId !== model.threadId)
+
 /** The shared draft's revision a send of `text` claims; none while the composer is this page's own. */
 const claimOf = (model: ThreadViewModel, text: string) =>
   model.shared.draftId === '' ? {} : { claim: { draftId: model.shared.draftId, seq: model.shared.seq, text } }
@@ -2746,6 +2800,7 @@ const sendingFrom = (model: ThreadViewModel, files: ThreadViewModel['pending'] =
   sending: { draft: model.draft, files },
   draft: '',
   pending: model.pending.filter(file => !files.includes(file)),
+  sendable: withoutSendable(model),
   guard: null,
 })
 
@@ -2865,6 +2920,7 @@ const steerNow = (model: ThreadViewModel, correlationId: string): ThreadViewStep
             files: model.pending,
             mode: 'now',
             correlationId,
+            ...annotationsOf(model),
             ...claimOf(model, text),
           }),
         ],
@@ -2876,7 +2932,18 @@ const steerNow = (model: ThreadViewModel, correlationId: string): ThreadViewStep
   return (
     guarded(model, 'now') ?? {
       model: sendingFrom(model),
-      commands: [SteerTurn.make({ runId: model.runId, threadId: model.threadId, text, files: [], mode: 'now', correlationId, ...claimOf(model, text) })],
+      commands: [
+        SteerTurn.make({
+          runId: model.runId,
+          threadId: model.threadId,
+          text,
+          files: [],
+          mode: 'now',
+          correlationId,
+          ...annotationsOf(model),
+          ...claimOf(model, text),
+        }),
+      ],
     }
   )
 }
@@ -2927,10 +2994,10 @@ const queuedWhileSending = (model: ThreadViewModel, correlationId: string): Thre
   if (model.sending === null || model.threadId === '') return only(model)
   const text = model.draft.trim()
   const files = model.pending
-  if (text === '' && files.length === 0) return only(model)
+  if (text === '' && files.length === 0 && !sendsAlone(model)) return only(model)
   return {
-    model: { ...model, draft: '', pending: [], queuing: [...model.queuing, { text, files, settled: false }] },
-    commands: [QueueTurn.make({ threadId: model.threadId, text, files, correlationId, whileSending: true })],
+    model: { ...model, draft: '', pending: [], sendable: withoutSendable(model), queuing: [...model.queuing, { text, files, settled: false }] },
+    commands: [QueueTurn.make({ threadId: model.threadId, text, files, correlationId, whileSending: true, ...annotationsOf(model) })],
   }
 }
 
@@ -2950,6 +3017,7 @@ const submitted = (model: ThreadViewModel, correlationId: string): ThreadViewSte
             files: model.pending,
             mode: 'next-step',
             correlationId,
+            ...annotationsOf(model),
             ...claimOf(model, text),
           }),
         ],
@@ -2961,7 +3029,16 @@ const submitted = (model: ThreadViewModel, correlationId: string): ThreadViewSte
       guarded(model, 'next-step') ?? {
         model: sendingFrom(model),
         commands: [
-          SteerTurn.make({ runId: model.runId, threadId: model.threadId, text, files: [], mode: 'next-step', correlationId, ...claimOf(model, text) }),
+          SteerTurn.make({
+            runId: model.runId,
+            threadId: model.threadId,
+            text,
+            files: [],
+            mode: 'next-step',
+            correlationId,
+            ...annotationsOf(model),
+            ...claimOf(model, text),
+          }),
         ],
       }
     )
@@ -3660,6 +3737,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       if (message.after === '') return only(next)
       return { model: next, commands: [imageAction({ action: message.after, uri: message.uri, src: message.dataUrl, model: next })] }
     },
+    PostedMessage: (): ThreadViewStep => only(model.ownSend === null ? model : { ...model, ownSend: { ...model.ownSend, posted: true } }),
     StartedRun: (message): ThreadViewStep => {
       const acknowledged = {
         ...sentFrom(model),

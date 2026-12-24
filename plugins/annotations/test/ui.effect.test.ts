@@ -6,6 +6,7 @@ import type { Annotation } from '@notrecode/annotations/contracts'
 import { AnnotationsChipNoDeps } from '../src/ui/chip.ts'
 import { CallDrafts, Dismiss, DraftsMessage, FocusField, RestoreDrafts } from '../src/ui/drafts-view.ts'
 import { AnnotationsLayerNoDeps, LayerMessage, WriteDraft } from '../src/ui/layer.ts'
+import type { ShownAnnotation } from '../src/ui/local-drafts.ts'
 import { AnnotationsPanelNoDeps } from '../src/ui/panel.ts'
 import { Surface } from '../src/ui/surface.ts'
 import { composerChip, pageCommands, selectionLayer } from '../src/ui-metadata.ts'
@@ -34,7 +35,7 @@ const annotation = (index: number, over: Partial<Annotation> = {}): Annotation =
   ...over,
 })
 
-const drafts = (annotations: ReadonlyArray<Annotation>) => DraftsMessage.Watched({ threadId: 't1', event: { _tag: 'Drafts', annotations } })
+const drafts = (annotations: ReadonlyArray<ShownAnnotation>) => DraftsMessage.Watched({ threadId: 't1', event: { _tag: 'Drafts', annotations } })
 
 const chip = Locator.attr('data-annotations', 'open')
 const popover = Locator.attr('data-annotations', 'popover')
@@ -132,6 +133,27 @@ describe('the composer chip', () => {
       s.expect(popover).toBeAbsent()
     }),
   )
+
+  it.effect('counts an unsaved annotation apart, never sends it, and its row retries or deletes it', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(AnnotationsChipNoDeps, {})
+      const failed: ShownAnnotation = { ...annotation(2), id: 'local:k2', state: 'failed', error: 'The server is offline' }
+      s.subscription('drafts', drafts([annotation(1), { ...annotation(2), id: 'local:k2', state: 'saving' }]))
+      s.emitted(IslandEvents.SendableChanged({ ids: ['a1', 'local:k2'] }))
+      s.expect(chip).toHaveText('2 annotations')
+      s.subscription('drafts', drafts([annotation(1), failed]))
+      s.emitted(IslandEvents.SendableChanged({ ids: ['a1'] }))
+      s.expect(chip).toHaveText('1 annotation, 1 not saved')
+      s.click(chip)
+      s.expectMount(Dismiss({}))
+      s.expect(HtmlLocator.role('alert')).toHaveText('Not saved: The server is offline')
+      s.expect(HtmlLocator.role('button', { name: 'Edit annotation 2' })).toBeAbsent()
+      s.expect(HtmlLocator.role('button', { name: 'Delete annotation 2' })).toExist()
+      s.click(HtmlLocator.role('button', { name: 'Save annotation 2 again' }))
+      s.expectHas(CallDrafts.make({ threadId: 't1', action: 'retry', id: 'local:k2', comment: '' }))
+      s.resolve(CallDrafts, DraftsMessage.Answered())
+    }),
+  )
 })
 
 describe('the Annotations panel', () => {
@@ -179,7 +201,7 @@ const layer = () =>
   })
 
 describe('the timeline layer', () => {
-  it.effect('a selection offers Annotate; the comment box saves on Enter and closes once the draft is written', () =>
+  it.effect('a selection offers Annotate; the comment box saves on Enter and closes', () =>
     Effect.gen(function* () {
       const s = yield* layer()
       s.expect(Locator.attr('data-annotations', 'annotate')).toBeAbsent()
@@ -192,8 +214,8 @@ describe('the timeline layer', () => {
       s.mounted(Surface, { _tag: 'Unselected' })
       s.type(Locator.attr('data-annotations', 'comment-field'), 'why three?')
       s.keydown(Locator.attr('data-annotations', 'comment-field'), 'Enter')
-      s.expectHas(WriteDraft.make({ threadId: 't1', write: { _tag: 'Add', text: 'the retry loop', comment: 'why three?', messageId: 'm1', key: '' } }))
-      s.resolve(WriteDraft, LayerMessage.Answered({ added: true }))
+      s.expectHas(WriteDraft.make({ threadId: 't1', write: { _tag: 'Add', text: 'the retry loop', comment: 'why three?', messageId: 'm1' } }))
+      s.resolve(WriteDraft, LayerMessage.Answered())
       s.expect(Locator.attr('data-annotations', 'comment')).toBeAbsent()
       s.expect(Locator.attr('data-annotations', 'annotate')).toBeAbsent()
     }),
@@ -201,7 +223,8 @@ describe('the timeline layer', () => {
 
   // Owner 2026-12-11: Annotate pressed again while its request was in flight added the annotation again.
   // Owner 2026-12-18: on a busy host the comment box stayed up for seconds after Annotate, until the add answered.
-  it.effect('the comment box closes at the press; a refused add reopens it with why, and its retry reuses the key', () =>
+  // Owner 2026-12-24: and the next selection had no Annotate until then.
+  it.effect('the comment box closes at the press, and another selection offers Annotate while the first still saves', () =>
     Effect.gen(function* () {
       const s = yield* layer()
       s.mounted(Surface, { _tag: 'Selected', passage })
@@ -209,20 +232,54 @@ describe('the timeline layer', () => {
       s.mounted(FocusField)
       s.type(Locator.attr('data-annotations', 'comment-field'), 'why three?')
       s.click(Locator.attr('data-annotations', 'save'))
-      s.expectHas(WriteDraft.make({ threadId: 't1', write: { _tag: 'Add', text: 'the retry loop', comment: 'why three?', messageId: 'm1', key: '' } }))
+      s.expectHas(WriteDraft.make({ threadId: 't1', write: { _tag: 'Add', text: 'the retry loop', comment: 'why three?', messageId: 'm1' } }))
       s.keepPending(WriteDraft)
       s.expect(Locator.attr('data-annotations', 'comment')).toBeAbsent()
       s.expect(Locator.attr('data-annotations', 'annotate')).toBeAbsent()
       s.mounted(Surface, { _tag: 'Selected', passage: { ...passage, text: 'another passage' } })
-      s.expect(Locator.attr('data-annotations', 'annotate')).toBeAbsent()
-      s.resolve(WriteDraft, LayerMessage.Failed({ message: 'offline. Try again.', key: 'key-0001' }))
-      s.mounted(FocusField)
-      s.expect(HtmlLocator.role('alert')).toHaveText('offline. Try again.')
-      s.expect(Locator.attr('data-annotations', 'comment-field')).toHaveValue('why three?')
-      s.click(Locator.attr('data-annotations', 'save'))
-      s.expectHas(WriteDraft.make({ threadId: 't1', write: { _tag: 'Add', text: 'the retry loop', comment: 'why three?', messageId: 'm1', key: 'key-0001' } }))
-      s.resolve(WriteDraft, LayerMessage.Answered({ added: true }))
-      s.expect(Locator.attr('data-annotations', 'comment')).toBeAbsent()
+      s.expect(Locator.attr('data-annotations', 'annotate')).toExist()
+      s.resolve(WriteDraft, LayerMessage.Answered())
+      s.expect(Locator.attr('data-annotations', 'annotate')).toExist()
+    }),
+  )
+
+  // Owner 2026-12-24: "idk if it did work or not since its properly highlighted but also got the error".
+  it.effect('a draft says one thing: saving, or not saved with why, Retry and Delete, or nothing once the server has it', () =>
+    Effect.gen(function* () {
+      const s = yield* layer()
+      const place = (id: string) => s.mounted(Surface, { _tag: 'Placed', margin: true, pins: [{ id, index: 1, left: 820, top: 100, bottom: 120 }] })
+      const show = (over: Partial<ShownAnnotation>) =>
+        s.subscription('drafts', LayerMessage.Watched({ threadId: 't1', event: { _tag: 'Drafts', annotations: [{ ...annotation(1), ...over }] } }))
+      const pin = Locator.attr('data-annotation-pin', '1')
+      const box = Locator.attr('data-annotations', 'mark-popover')
+
+      show({ id: 'local:k1', state: 'saving' })
+      place('local:k1')
+      s.expect(pin).toHaveAttribute('aria-label', 'Annotation 1, saving')
+      s.click(pin)
+      s.expect(HtmlLocator.role('status')).toHaveText('Saving…')
+      s.expect(HtmlLocator.role('alert')).toBeAbsent()
+      s.expect(HtmlLocator.role('button', { name: 'Delete annotation 1' })).toBeAbsent()
+
+      show({ id: 'local:k1', state: 'failed', error: 'The server is offline' })
+      s.expect(pin).toHaveText('!')
+      s.expect(pin).toHaveAttribute('aria-label', 'Annotation 1, not saved')
+      s.expect(HtmlLocator.role('alert')).toHaveText('Not saved: The server is offline')
+      s.expect(HtmlLocator.role('status')).toBeAbsent()
+      s.click(Locator.attr('data-annotations', 'retry'))
+      s.expectHas(WriteDraft.make({ threadId: 't1', write: { _tag: 'Retry', id: 'local:k1' } }))
+      s.resolve(WriteDraft, LayerMessage.Answered())
+
+      show({ id: 'local:k1', state: 'saving' })
+      s.click(pin)
+      // The server's copy has its own id: the open popover stays with the draft.
+      show({ id: 'alice:k1' })
+      s.expect(box).toExist()
+      place('alice:k1')
+      s.expect(pin).toHaveText('1')
+      s.expect(HtmlLocator.role('alert')).toBeAbsent()
+      s.expect(HtmlLocator.role('status')).toBeAbsent()
+      s.expect(HtmlLocator.role('button', { name: 'Delete annotation 1' })).toExist()
     }),
   )
 
@@ -243,8 +300,8 @@ describe('the timeline layer', () => {
       s.mounted(FocusField)
       s.type(Locator.attr('data-annotations', 'comment-field'), 'why three?')
       s.click(Locator.attr('data-annotations', 'save'))
-      s.expectHas(WriteDraft.make({ threadId: 't1', write: { _tag: 'Add', text: 'the retry loop', comment: 'why three?', messageId: 'm1', key: '' } }))
-      s.resolve(WriteDraft, LayerMessage.Answered({ added: true }))
+      s.expectHas(WriteDraft.make({ threadId: 't1', write: { _tag: 'Add', text: 'the retry loop', comment: 'why three?', messageId: 'm1' } }))
+      s.resolve(WriteDraft, LayerMessage.Answered())
     }),
   )
 
@@ -256,7 +313,7 @@ describe('the timeline layer', () => {
       s.subscription('drafts', LayerMessage.Bound({ threadId: 't1' }))
       s.mounted(Surface, { _tag: 'Selected', passage })
       s.expect(Locator.attr('data-annotations', 'annotate')).toExist()
-      s.subscription('drafts', LayerMessage.WatchFailed())
+      s.subscription('drafts', LayerMessage.Refused())
       s.expect(Locator.attr('data-annotations', 'annotate')).toBeAbsent()
       s.mounted(Surface, { _tag: 'Selected', passage: { ...passage, text: 'another passage' } })
       s.expect(Locator.attr('data-annotations', 'annotate')).toBeAbsent()
@@ -316,7 +373,7 @@ describe('the timeline layer', () => {
       s.expect(Locator.attr('data-annotations', 'mark-popover')).toExist()
       s.click(HtmlLocator.role('button', { name: 'Delete annotation 1' }))
       s.expectHas(WriteDraft.make({ threadId: 't1', write: { _tag: 'Remove', id: 'a1' } }))
-      s.resolve(WriteDraft, LayerMessage.Answered({ added: false }))
+      s.resolve(WriteDraft, LayerMessage.Answered())
       s.expect(Locator.attr('data-annotations', 'mark-popover')).toBeAbsent()
     }),
   )

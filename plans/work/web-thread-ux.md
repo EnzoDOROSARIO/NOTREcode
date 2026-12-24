@@ -629,3 +629,14 @@ Seen while proving that a tab lets go of far messages. The first and the third a
 - [ ] The round "Back to the newest message" button can be pressed while the "Since you left" bar shows: the bar lies over it, its "Hide the recap" button on top. The bar's own "Latest" does the same meanwhile, and the layout is older than the tab memory work (ask00064) ^b7tnvrcp
 - [ ] A settings change that has nothing to do with messages stops and restarts every open message, thread and inbox stream on the server (`onGenerationChange: 'restart'` in `packages/kernel/src/kernel.ts` restarts on any new generation). Measured on the live server on 24 Dec: `leftovers.autoReap`, `plugin-manager.updates` and `delegation.maxChildren` each did it. Wanted: a stream restarts only when the contributions to its own operation changed ^6pd9k1dg
 - [ ] The page's first load is back under 422,000 B gzip. The tab memory work raised the limit to 426,500 (measured 426,288 on 24 Dec). Look first at what a late page, a far jump and a reload add to the thread view, then at the parts named in ^ht7fr5tk; how much each wins back is not measured yet (ask00064) ^pg6sz2kb
+
+## Sending and annotating on a busy server (2026-12-24)
+
+Owner (2026-12-24, two pictures): a message read "Sending…" while its annotations were still in the composer, "Sending…"
+lasted too long, Annotate and a sent annotation took long to show, and one annotation was highlighted and refused at once.
+The page now owns what was just written (`packages/web-plugin/src/draft-annotations.ts`): the composer's chip, the timeline
+layer and the Annotations panel draw one list, the server's drafts plus the page's own, less what a message is taking.
+Numbers: `verification/bench/web-frame/README.md`.
+
+- [ ] Keep an annotation the server has not saved yet over a page reload, per tab: `deviceStore` is shared between tabs, so two tabs would both send it (owner's message of 2026-12-24 on annotations and "Sending…") ^kv7m3q9w
+- [ ] Upload a pasted picture while the message is still being written, so "Sending…" does not wait for it (62-626 ms of each send of a 600x600 noise picture on a busy m1, `verification/bench/web-frame/README.md`); a picture removed before the send must leave nothing on the server (owner's message of 2026-12-24 on annotations and "Sending…") ^c5w8h2pq

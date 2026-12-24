@@ -89,6 +89,8 @@ const DraftRow = Schema.Struct({
 
 const decodeRows = Schema.decodeUnknownEffect(Schema.Array(DraftRow))
 
+const decodeThreads = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ thread: Schema.String })))
+
 const storageFailure = (cause: { readonly message: string }) =>
   new AnnotationStorageFailure({
     message: `the draft annotations could not be read or written: ${cause.message}`,
@@ -139,6 +141,16 @@ export const makeStore = (sql: SqlClient.SqlClient) => ({
       ),
       Effect.mapError(storageFailure),
     ),
+
+  /** The threads that hold the participant's drafts `ids` names: a write that names a run, not a thread, finds them here. */
+  threadsOf: (participant: string, ids: ReadonlyArray<string>): Effect.Effect<ReadonlyArray<string>, AnnotationStorageFailure> =>
+    ids.length === 0
+      ? Effect.succeed([])
+      : sql`SELECT DISTINCT thread FROM annotation_drafts WHERE participant = ${participant} AND ${sql.in('id', ids)} ORDER BY thread ASC`.pipe(
+          Effect.flatMap(decodeThreads),
+          Effect.map(rows => rows.map(row => row.thread)),
+          Effect.mapError(storageFailure),
+        ),
 
   insert: (draft: NewDraft): Effect.Effect<void, AnnotationStorageFailure> =>
     sql`INSERT INTO annotation_drafts (id, thread, participant, text, comment, message_id, path, start_line, end_line, side, revision, line_hash, created_at)

@@ -132,6 +132,8 @@ export const TimelineItem = Schema.Union([
     at: Schema.Number,
     /** Sent by this page and not acknowledged yet: drawn at once, marked as sending, instead of a bare "Working". */
     pending: Schema.optionalKey(Schema.Boolean),
+    /** A `pending` one the server already holds, its copy not read back yet: nothing is on its way any more. */
+    posted: Schema.optionalKey(Schema.Boolean),
     /** The others who typed it with its author, from the part the drafts plugin records on a co-typed send. */
     coauthors: Schema.optionalKey(Schema.Array(Coauthor)),
   }),
@@ -312,6 +314,8 @@ export interface TimelineInput {
      * the first human message under a did after `after` is it. The host's own people write under their plain ids.
      */
     readonly underPeerKey?: boolean
+    /** The server answered that it holds the message: the row stops saying it is being sent. */
+    readonly posted?: boolean
     /**
      * The correlation id the send was posted under, kept by the host on its copy: with it, that copy alone is the echo.
      * Under a peer key every person of every other installation writes under a did too, so with three installations
@@ -732,6 +736,7 @@ export const timelineItems = (input: TimelineInput, posted: PostedRows = postedR
       quotes: [],
       at: 0,
       pending: true,
+      ...(sending.posted === true ? { posted: true } : {}),
     })
   }
   for (const step of [...(input.unposted ?? []), input.live]) {
@@ -771,7 +776,7 @@ export const timelineItems = (input: TimelineInput, posted: PostedRows = postedR
   // A turn parked on a person does no work: the approval card is the one signal, not a "Working" clock beside it.
   // A bare "Working" line with no clock and no thinking is the empty placeholder (owner 2026-12-15): it goes, the
   // composer's spinner and Stop already say the turn runs.
-  if (input.busy && !pending && input.waiting !== true && !TimelineRead.parked(input.toolStatus)) {
+  if (input.busy && (!pending || sending.posted === true) && input.waiting !== true && !TimelineRead.parked(input.toolStatus)) {
     const since = TimelineRead.workingSince({ messages: input.messages, runId: running })
     const thought = lastLine(input.live.reasoning ?? '')
     if (since > 0 || thought !== '')

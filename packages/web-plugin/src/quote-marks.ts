@@ -96,31 +96,61 @@ const rangeOf = (input: { readonly block: Element; readonly text: string }): Ran
   return range
 }
 
-/**
- * The element a quote points at: the smallest block of its message that holds the text, or the message itself when the
- * text crosses blocks. The message is the one `messageId` names while it is drawn, else the first that holds the text.
- */
-const targetOf = (input: { readonly root: Element; readonly text: string; readonly messageId: string }): Element | undefined => {
-  const needle = squash(input.text)
-  if (needle === '') return undefined
-  const holders = [...input.root.querySelectorAll(messageSelector)].filter(candidate => squash(candidate.textContent).includes(needle))
-  const message = holders.find(candidate => input.messageId !== '' && candidate.getAttribute('data-message-id') === input.messageId) ?? holders[0]
-  if (message === undefined) return undefined
-  return [...message.querySelectorAll(blockSelector)]
-    .filter(block => squash(block.textContent).includes(needle))
-    .reduce<Element>((best, block) => (squash(block.textContent).length < squash(best.textContent).length ? block : best), message)
+/** Where a quote was selected: its text, and the message it names. */
+interface QuotePlace {
+  readonly text: string
+  readonly messageId: string
 }
 
-/** The range a quote covers in `root`: its own text when the target holds it, else the whole target. */
-const locate = (input: { readonly root: Element; readonly text: string; readonly messageId: string }): Range | undefined => {
-  const target = targetOf(input)
-  if (target === undefined) return undefined
-  const found = rangeOf({ block: target, text: input.text })
-  if (found !== undefined) return found
-  const range = target.ownerDocument.createRange()
-  range.selectNodeContents(target)
-  return range
+/**
+ * Finds quotes in the messages `root` draws now. One finder serves one paint: it reads each message's text at most once,
+ * whatever the number of quotes, and reads the others only for a quote its own message does not hold (owner 2026-12-24:
+ * 42 drafts read every drawn message 42 times on each frame of a streamed answer).
+ */
+const finder = (root: Element) => {
+  const texts = new Map<Element, string>()
+  const textOf = (element: Element) => {
+    const known = texts.get(element)
+    if (known !== undefined) return known
+    const text = squash(element.textContent)
+    texts.set(element, text)
+    return text
+  }
+  let messages: ReadonlyArray<Element> | undefined
+  const drawn = () => (messages ??= [...root.querySelectorAll(messageSelector)])
+
+  /**
+   * The element a quote points at: the smallest block of its message that holds the text, or the message itself when the
+   * text crosses blocks. The message is the one `messageId` names while it is drawn, else the first that holds the text.
+   */
+  const targetOf = (quote: QuotePlace): Element | undefined => {
+    const needle = squash(quote.text)
+    if (needle === '') return undefined
+    const holds = (element: Element) => textOf(element).includes(needle)
+    const named = quote.messageId === '' ? undefined : drawn().find(each => each.getAttribute('data-message-id') === quote.messageId && holds(each))
+    const message = named ?? drawn().find(holds)
+    if (message === undefined) return undefined
+    return [...message.querySelectorAll(blockSelector)]
+      .filter(holds)
+      .reduce<Element>((best, block) => (textOf(block).length < textOf(best).length ? block : best), message)
+  }
+
+  /** The range a quote covers: its own text when the target holds it, else the whole target. */
+  const locate = (quote: QuotePlace): Range | undefined => {
+    const target = targetOf(quote)
+    if (target === undefined) return undefined
+    const found = rangeOf({ block: target, text: quote.text })
+    if (found !== undefined) return found
+    const range = target.ownerDocument.createRange()
+    range.selectNodeContents(target)
+    return range
+  }
+
+  return { locate }
 }
+
+/** The range one quote covers in `root`; a caller with several uses one `finder`. */
+const locate = (input: QuotePlace & { readonly root: Element }): Range | undefined => finder(input.root).locate(input)
 
 /** The page's highlight registry; absent where the browser has no CSS Custom Highlights (the marks are then skipped). */
 const registry = (): HighlightRegistry | undefined => ('CSS' in globalThis && 'highlights' in globalThis.CSS ? globalThis.CSS.highlights : undefined)
@@ -181,6 +211,7 @@ const hits = (range: Range, x: number, y: number): boolean => lines(range).some(
 export class QuoteMarks {
   static readonly names = quoteHighlights
   static readonly selected = selected
+  static readonly finder = finder
   static readonly locate = locate
   static readonly paint = paint
   static readonly reveal = reveal

@@ -594,6 +594,8 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 
 194. ◐ What I paste shows at once: a picture, a file or a long text has its tile above the message box with the paste, before the page has read it and whatever the server does, and several pastes keep the order and the numbers they came in. missing: a measurement by hand on a phone.
 
+196. ◐ A message leaves the composer whole: its words, pictures and annotations go in one step at the press and come back together when the send is refused, also when it is sent into a running turn or queued; Annotate appears from the selection alone, and an annotation is kept on the page at once and reads as one thing at a time, saving, saved, or not saved with Retry, which never makes a second one. missing: an annotation not saved yet is lost when the page reloads.
+
 ## 11. Distribution: federation, fleet, relay and pools
 
 1. ✓ Installations and participants have self-certifying identities. A thread's identity never depends on where it is hosted.

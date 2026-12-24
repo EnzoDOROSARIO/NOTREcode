@@ -26,6 +26,16 @@ quote parts (`@notrecode/threads` `quotePartKind`), `finalize` settles them once
 keeps them. The agent loop gives each quote to the model as a Markdown quote with its comment; the web timeline draws
 them as quote blocks in the sent message; `notre threads messages` prints them.
 
+A message steered into the running turn (`agent.steer`) and a queued one (`agent.queue.add`) take the drafts they list
+the same way.
+
+On the page a draft exists from the press, before the server answers (`src/ui/local-drafts.ts`, over
+`@notrecode/web-plugin/draft-annotations`). It reads as one thing at a time: saving (underlined, its pin says so), saved, or
+not saved, which keeps its pin and its row with the reason and Retry but loses its underline. A retry sends the first
+`idempotencyKey` again, so a save whose answer was lost is not made twice. A send takes the drafts out of the chip in the
+same step as the words and the pictures, and a refused send puts all of them back. A draft not saved yet is lost on a
+reload.
+
 The web UI is three islands: the timeline layer (`thread.body`: the Annotate button, the comment box, the drafts'
 underlines with a numbered margin pin and one popover each, the reveal; any posted message is annotated, a person's as
 an agent's, and the quote keeps its message id; the layer draws only when `reader` is not `view`, so a viewer reads

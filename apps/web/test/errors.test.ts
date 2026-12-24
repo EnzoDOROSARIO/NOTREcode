@@ -109,6 +109,13 @@ describe('describeError', () => {
     )
   })
 
+  it('asks for a retry, not for a permission, when a busy connection refused the call', () => {
+    const denied = (by: string) => describeError(wire({ _tag: 'OperationDenied', by, reason: 'this connection already runs 64 requests, its limit' }))
+    assert.strictEqual(denied('transport/limits'), 'this connection already runs 64 requests, its limit — retry in a moment')
+    assert.include(denied('transport/session'), 'reload the page to sign in again')
+    assert.include(denied('transport'), 'this install does not allow it')
+  })
+
   it('says something went wrong when the wire error carries no words at all', () => {
     assert.strictEqual(describeError(wire({ _tag: 'JournalError' })), 'Something went wrong — retry, or ⌘K › Traces to see why')
   })

@@ -329,6 +329,30 @@ export const makeDrafts = (input: { readonly store: DraftStore; readonly bus: Ev
     yield* answer(owner)
   })
 
+  /** The caller's threads holding the drafts `ids` names: a steer names its run, so its drafts say which thread they wait on. */
+  const holding = (ids: ReadonlyArray<string>) =>
+    Effect.flatMap(Effect.service(CurrentInvocation), invocation => store.threadsOf(invocation.participant.id, ids))
+
+  /** `quotesFor` for a message that names no thread. */
+  const quotesOf = Effect.fn('annotations attach to a steer')(function* (listed: ReadonlyArray<string>, carried: ReadonlyArray<Quote>) {
+    const threads = yield* holding(listed)
+
+    return (yield* Effect.forEach(threads, thread => quotesFor(thread, listed, carried))).flat()
+  })
+
+  /** The steering message was stored, here or on the server that runs the turn: the drafts it listed are delivered. */
+  const delivered = Effect.fn('annotations delivered')(function* (listed: ReadonlyArray<string>) {
+    const invocation = yield* CurrentInvocation
+    yield* Effect.forEach(
+      yield* holding(listed),
+      thread => {
+        const owner = { thread, participant: invocation.participant.id }
+        return Effect.andThen(store.remove(owner, listed), answer(owner))
+      },
+      { discard: true },
+    )
+  })
+
   const unknownThread = (thread: string) =>
     new AnnotationThreadUnknown({
       message: `no thread ${thread} to send the annotations to`,
@@ -427,5 +451,5 @@ export const makeDrafts = (input: { readonly store: DraftStore; readonly bus: Ev
     return { ...left, posted: posted.length }
   }, discussing.withPermit)
 
-  return { list, add, update, remove, reveal, send, discuss, watch, quotesFor, sent, restore }
+  return { list, add, update, remove, reveal, send, discuss, watch, quotesFor, quotesOf, sent, delivered, restore }
 }

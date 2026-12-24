@@ -89,6 +89,7 @@ const notComponents = new Map<string, string>(
     '@notrecode/web-plugin/link': 'what a press on a link does; it adds no look',
     '@notrecode/web-plugin/approval-views': 'which views answer an approval, as data',
     '@notrecode/web-plugin/panel-channel': 'one channel per panel',
+    '@notrecode/web-plugin/draft-annotations': 'the draft annotations this page is saving or sending, as data',
     '@notrecode/web-plugin/thread-titles': 'reads thread titles',
     '@notrecode/web-plugin/thread-starts': 'where a new thread begins on the event log',
     '@notrecode/web-plugin/id-scope': 'element ids',

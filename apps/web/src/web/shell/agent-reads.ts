@@ -57,6 +57,7 @@ const views: AgentReads = {
           text: input.text,
           ...(input.mode === undefined ? {} : { mode: input.mode }),
           ...(attachments.length === 0 ? {} : { attachments }),
+          ...(input.annotations === undefined ? {} : { annotations: input.annotations }),
           ...(input.idempotencyKey === undefined ? {} : { idempotencyKey: input.idempotencyKey }),
         },
         options,

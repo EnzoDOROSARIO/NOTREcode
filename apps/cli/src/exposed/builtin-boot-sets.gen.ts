@@ -160,7 +160,7 @@ export const builtinContributors: Contributors = {
   "agent.queue.send": ["mcp","members"],
   "agent.queue.transfer": ["mcp","members"],
   "agent.run": ["agents","handoff","mcp","members","workspace"],
-  "agent.steer": ["mcp","members"],
+  "agent.steer": ["annotations","mcp","members"],
   "agent.steer.deliver": ["mcp","members"],
   "agent.threadRoute": ["mcp"],
   "agentPresets.create": ["mcp"],

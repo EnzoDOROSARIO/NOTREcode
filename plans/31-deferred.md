@@ -1238,3 +1238,10 @@ Counted by replaying ten landing gates of 2026-12-24 (1,755 to 3,200 test files 
 | Item                                        | Status   | Why                                                                                                                                                                                                 |
 | ------------------------------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Database reads off the server's main thread | DEFERRED | Faster queries took most of SQLite's share of the main thread, so the gain left is unknown. Decided again on ten samples a side, with load and running turns ([^dbrdc5w1](work/database-speed.md)). |
+
+## Annotations written on a busy server (2026-12-24)
+
+| Item                                                      | Status   | Why                                                                                                                                                                                                                                 |
+| --------------------------------------------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| An annotation not saved yet survives a page reload        | DEFERRED | It lives in the page's memory until the server has it. The page's stored state (`deviceStore`) is shared between tabs, so two tabs would both hold and send it; a per-tab store is the way ([row kv7m3q9w](work/web-thread-ux.md)). |
+| A pasted picture is uploaded while the message is written | DEFERRED | "Sending…" with a picture is mostly its upload. Uploading at the paste needs a rule for a picture removed or never sent, and the paste work owns those files today ([row c5w8h2pq](work/web-thread-ux.md)).                         |

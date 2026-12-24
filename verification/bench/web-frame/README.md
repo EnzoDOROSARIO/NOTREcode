@@ -1,7 +1,7 @@
 # What a frame of the built web page costs
 
 ```sh
-node verification/bench/web-frame/frame.ts [--messages 2000] [--rounds 3] [--profile <dir>] [--minify] [--paste-only] [--live]
+node verification/bench/web-frame/frame.ts [--messages 2000] [--rounds 3] [--profile <dir>] [--minify] [--paste-only] [--send-only] [--live]
 ```
 
 Builds the page in production mode (unminified unless `--minify`, so a profile names its functions), seeds a scratch home
@@ -26,6 +26,11 @@ is read and can be sent. Each runs once with the server answering (`"server":"id
 (`"frozen"`), which is a server too busy to answer. The page reloads before each pair: the `"first"` paste asks the server
 for the size limit, the next one finds the answer kept, if one came. `--paste-only` runs just these, with the long thread
 open; `--live` also sends that thread a message every 250 ms, as while an agent works in it.
+
+`--send-only` runs only sends, each once with the server answering (`"idle"`) and once with its process stopped for 400 ms
+of every 500 (`"slowed"`): a text alone, and a text with annotations and a picture. In ms after Enter it prints when the
+text, the annotations and the picture left the composer, when the message showed and its "Sending…" went, and when each
+call left the page and was answered. Turns answer from a script, so no model is timed.
 
 | field                                          | what it is                                                                                                     |
 | ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
@@ -82,6 +87,36 @@ limit; after, up to 100 ms for a file the default limit allows.
 
 With an idle server the difference is within the spread between rounds. The next paste is slow too while the server is
 frozen, since no answer came to keep; once one came, a frozen server delays nothing before or after.
+
+## Measured 2026-12-24: what a send waits for
+
+The `--send-only` sends, old and new code in turn on one machine (m1, busy with other work), a thread of 20,000 messages;
+median (fastest-slowest) in ms after Enter. "Sending…" ends when the message is known to be on the server.
+
+Four sends of each code, load 45-76:
+
+| send                      | server | annotations leave the composer | "Sending…" ends               |
+| ------------------------- | ------ | ------------------------------ | ----------------------------- |
+| text                      | idle   |                                | 237 (67-1833) → 112 (62-325)  |
+| text                      | slowed |                                | 383 (381-384) → 378 (369-387) |
+| annotations and a picture | slowed | 448 (420-874) → 51 (50-57)     | 457 (427-897) → 437 (426-919) |
+
+Twelve sends of the old code and six of the new, load 28-61 (the run reached its time limit before the new code's second
+six, so the old code alone has the slowest minutes):
+
+| send with annotations and a picture, idle server | old → new                     |
+| ------------------------------------------------ | ----------------------------- |
+| annotations leave the composer                   | 231 (138-834) → 51 (50-56)    |
+| the upload starts                                | 48 (45-59) → 65 (62-69)       |
+| "Sending…" ends                                  | 301 (175-887) → 258 (161-597) |
+| of which after the server had answered           | 70 (50-112) → 14 (13-18)      |
+
+1. The annotations leave with the text and the picture, whatever the server does.
+2. "Sending…" no longer waits for the message to be pushed back: about 55 ms less. The upload starts about 17 ms later,
+   since the composer empties first. The rest, about 40 ms, is the gain.
+3. What is left is the server: the picture's upload (62 to 626 ms here, a 600x600 picture of noise) and its answer to `messages.send`. The spread of the
+   uploads is larger than the gain, so the medians of "Sending…" say little on their own: in the four sends of the first
+   run it read 177 → 345 with an idle server, all of it upload time. On a slowed server it is nearly all waiting.
 
 ## Measured 2026-12-06: the three fixes of roadmap row 23
 

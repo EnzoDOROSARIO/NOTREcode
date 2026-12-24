@@ -14,6 +14,8 @@ const ErrorShape = Schema.Struct({
   hint: Schema.optionalKey(Schema.String),
   reason: Schema.optionalKey(Schema.String),
   error: Schema.optionalKey(Schema.Unknown),
+  /** Who refused, on a denial. */
+  by: Schema.optionalKey(Schema.String),
 })
 
 /** The operation's own error a call by id (`invokeById`) gets inside `OperationFailed`, whose top level has no message. */
@@ -65,6 +67,12 @@ const remedies: ReadonlyMap<string, string> = new Map(
   } satisfies Remedy),
 )
 
+/** A denial that passes by itself or with a new session, by the name it is refused under: nobody has to allow anything. */
+const passingDenials: ReadonlyMap<string, string> = new Map([
+  ['transport/limits', 'retry in a moment'],
+  ['transport/session', 'reload the page to sign in again, then retry'],
+])
+
 /** The one next step a page always has when nothing else says what to do. */
 const nextStep = 'retry, or ⌘K › Traces to see why'
 
@@ -111,7 +119,7 @@ const unfiled: DescribedError = { text: 'Request failed; retry, or reload the pa
 export const explainError = (error: unknown): DescribedError => {
   const decoded = Schema.decodeUnknownOption(ErrorShape)(error)
   if (Option.isNone(decoded)) return unfiled
-  const { _tag: tag, hint } = decoded.value
+  const { _tag: tag, hint, by } = decoded.value
   // M67: a call by id fails with `OperationFailed` around the operation's error; its words are the wrapped error's, as the
   // CLI prints them. Without them Settings › Profiles said what to revoke but not what still shares.
   const wrapped = Option.getOrUndefined(Schema.decodeUnknownOption(WrappedShape)(decoded.value.error))
@@ -123,7 +131,7 @@ export const explainError = (error: unknown): DescribedError => {
     const plain = refusedInput(said)
     if (plain !== undefined) return { text: plain, tag }
   }
-  const step = remedies.get(tag) ?? (hint?.trim() === '' ? undefined : hint?.trim())
+  const step = passingDenials.get(by ?? '') ?? remedies.get(tag) ?? (hint?.trim() === '' ? undefined : hint?.trim())
   if (said === '') return { text: step ?? `Something went wrong — ${nextStep}`, tag }
   return { text: step === undefined ? `${said} — ${nextStep}` : `${said} — ${step}`, tag }
 }
