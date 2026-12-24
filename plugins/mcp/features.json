@@ -224,7 +224,7 @@
         {
           "kind": "unit",
           "file": "plugins/mcp/test/forward-http.test.ts",
-          "test": "a session that starts while no server runs lists the last server's tools, on the owner's token only"
+          "test": "a session that starts while no server runs lists the last server's tools"
         },
         {
           "kind": "unit",
@@ -234,7 +234,7 @@
         {
           "kind": "unit",
           "file": "plugins/mcp/test/forward-http.test.ts",
-          "test": "a server that refuses the token is believed at once"
+          "test": "a server that restarts with another password is reached without the session noticing"
         }
       ]
     }
