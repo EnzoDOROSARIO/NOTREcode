@@ -109,8 +109,9 @@ After an update the server compares the two revisions:
 2. The kernel, the runtime, a shared package or a dependency changed: nothing is loaded in place until the restart, which
    later updates wait for too. Old dependency packages stay on disk until the next `pnpm install`.
 3. Something the page is made of changed: the page is built once, into a folder of its own, and published when the checkout
-   still holds the revision this server runs. A build that fails, or a machine short of memory, leaves the page as it was and
-   shows in `notre health list`. An open page then offers Reload.
+   still holds the revision this server runs. A build that fails, or a machine short of memory, leaves the page as it was; the
+   log, `serve.hot` and `notre health list` say why and since when it is behind. Once the new one is published, an open page
+   offers Reload.
 
 A checkout moved by something else (`notre-update` in a shell, `jj new main@origin`) is taken the same way: the server looks
 when a ref moves and once a minute. It waits while an install the move needs has not ended, and says so in

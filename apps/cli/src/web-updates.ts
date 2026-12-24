@@ -1,5 +1,5 @@
 import { Host, LaunchPriority } from '@notrecode/host'
-import { Clock, Config, Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
+import { Clock, Config, DateTime, Effect, FileSystem, Option, Path, Ref, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { BuildInputs, inputsFile } from '../../web/src/build-inputs.ts'
 import { OldAssets } from '../../web/src/old-assets.ts'
@@ -20,6 +20,8 @@ class WebUpdateStopped extends Schema.TaggedError<WebUpdateStopped>()('WebUpdate
   message: Schema.String,
   hint: Schema.String,
   again: Schema.Boolean,
+  /** What was measured when it stopped: shown with the message, and never a reason to say it again. */
+  measured: Schema.optionalKey(Schema.String),
 }) {}
 
 const stampFile = '.source-commit'
@@ -33,7 +35,8 @@ interface WebUpdatesInput {
   readonly stagingRoot: string
   /** `HotGate.serves`: the commit this process runs, null while it is not the checkout's. */
   readonly serves: Stream.Stream<string | null>
-  readonly memoryShort: Effect.Effect<boolean, never, FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner>
+  /** Why the machine counts as short of memory, with its numbers; none while it is not. */
+  readonly memoryShort: Effect.Effect<Option.Option<string>, never, FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner>
   readonly news: WebBuildNews
   readonly retryAfter?: number
 }
@@ -152,11 +155,13 @@ export const followWebUpdates = Effect.fn('web updates follow')(function* (input
   const look = Effect.fn('web update')(function* (commit: string) {
     if ((yield* stamped) === commit) return yield* input.news.unchanged
     yield* holds(commit)
-    if (yield* input.memoryShort)
+    const short = yield* input.memoryShort
+    if (Option.isSome(short))
       return yield* new WebUpdateStopped({
         message: 'this machine is short of memory, so the new page waits',
         hint: 'Nothing to do: it is tried again every minute. Closing a large app brings it sooner.',
         again: true,
+        measured: short.value,
       })
     yield* withWebBuildLock({
       root: input.root,
@@ -183,6 +188,8 @@ export const followWebUpdates = Effect.fn('web updates follow')(function* (input
       }).pipe(Effect.scoped),
     })
   })
+  /** When the served page fell behind the server, over every update since; none while it is the right one. */
+  const behind = yield* Ref.make(Option.none<string>())
   /** Looks until there is nothing left to do for `commit`; a failure is said once, however often it is met. */
   const settle = Effect.fn('web update settle')(function* (commit: string) {
     let said = ''
@@ -197,13 +204,21 @@ export const followWebUpdates = Effect.fn('web updates follow')(function* (input
           ),
         ),
       )
-      if (stopped === undefined) return
-      if (stopped.message !== said)
+      if (stopped === undefined) return yield* Ref.set(behind, Option.none())
+      if (stopped.message !== said) {
+        const now = DateTime.formatIso(yield* DateTime.now)
+        const since = yield* Ref.modify(behind, known => {
+          const from = Option.getOrElse(known, () => `${now.slice(0, 10)} ${now.slice(11, 16)} UTC`)
+
+          return [from, Option.some(from)] as const
+        })
+        const reason = `${stopped.message}${'measured' in stopped && stopped.measured !== undefined ? ` (${stopped.measured})` : ''}`
         yield* input.news.failed({
-          problem: `web build of ${commit.slice(0, 12)}: ${stopped.message}; the open pages keep the build they have`,
-          shown: stopped.message,
+          problem: `web build of ${commit.slice(0, 12)}: ${reason}; the open pages keep the build they have, behind since ${since}`,
+          shown: `${reason}; this page is behind since ${since}`,
           hint: stopped.hint,
         })
+      }
       said = stopped.message
       if (!stopped.again) return
       yield* Effect.sleep(input.retryAfter ?? 60_000)

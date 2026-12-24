@@ -84,7 +84,8 @@ Risks:
 3. **Memory:** a server from source, with old generations until they drain, against the bundle. Section 2 measures the growth;
    and compares both on one host.
 4. **Not pinned:** a child process started from a source file reads the checkout as it is now.
-5. **An old page on a machine short of memory,** for as long as it is short. The server says so.
+5. **An old page on a machine short of memory,** for as long as it is short. The server says why, with the numbers,
+   and since when.
 6. **The way back needs the bundle:** it is built at low priority after an update, so a return in that minute runs the source.
 
 `OPEN` (owner): the switch itself. Way A is the orchestrator's recommendation, not a decision. It goes to the owner once the

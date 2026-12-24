@@ -16,8 +16,8 @@ import { ParsedCommand } from './parsed-command.ts'
  *
  * A slot is a file naming its owner (pid, the kernel's own start time for that pid, the workspace, the command), and the
  * files have fixed names — `slot-1.json`, `slot-2.json` — created with `wx`: the name is the mutex, so three runs that
- * read "one free" at the same moment can never all write a file. Two slots, one while the kernel reports memory pressure
- * or the machine swaps heavily, re-read on every step of a wait; the load average is never read, because it lags and it
+ * read "one free" at the same moment can never all write a file. Two slots, one while the machine is short of memory
+ * (`pressureOn`), re-read on every step of a wait; the load average is never read, because it lags and it
  * counts the queue's own work. A slot frees itself: a holder that is dead, or a pid the kernel handed to a newer
  * process, holds nothing, so no run is ever stopped and no run has to clean up after a crash.
  *
@@ -41,6 +41,10 @@ const waitingGraceMs = 15 * 60_000
 /** Two heavy runs at once on a laptop, and one while the machine is short of memory. */
 const slotsFree = 2
 const slotsUnderPressure = 1
+/** Linux: the share of the last 10 s in which some program stood still waiting for memory, in percent. */
+const stalledAbove = 10
+/** Linux: what one heavy run takes (3000 MB) and the reserve the fleet's own queue keeps beside it (1500 MB). */
+const littleAvailableMb = 4500
 /** Platforms whose `ps` reports a process's own start time: without one, a dead slot could never be told from a live. */
 const platformsWithHolders = new Set(['darwin', 'linux'])
 
@@ -260,9 +264,33 @@ const coresOn = Effect.fn('heavy machine cores')(function* (input: {
   return 1
 })
 
+// A machine with no swap uses none of it; a line this build cannot read is unknown, never 0 %.
+const shareOf = (used: number, total: number) => (!Number.isFinite(used) || !Number.isFinite(total) ? undefined : total > 0 ? used / total : 0)
+const percentOf = (used: number | undefined) => (used === undefined ? 'unknown' : `${Math.round(used * 100)}%`)
+
 /**
- * Whether the kernel is short of memory, and why. macOS reports a pressure level and its swap usage; Linux reports a
- * memory pressure average and its swap; anywhere else says so, and pressure reads false: holding the machine to one slot
+ * Linux is short of memory when programs stand still waiting for it and little is available. Either alone is no reason:
+ * a busy machine stalled 31 % of the time with 9 GB available (2026-12-24), and used swap is where idle programs belong. An
+ * available figure nobody can read does not excuse a stall.
+ *
+ * `pressure` is `/proc/pressure/memory` (`some avg10=0.00 avg60=0.00 avg300=0.00 total=0`), `meminfo` `/proc/meminfo`.
+ */
+const linuxPressure = (input: { readonly pressure: string; readonly meminfo: string }) => {
+  const kilobytes = (name: string) => Number(new RegExp(`^${name}:\\s+(\\d+)`, 'mu').exec(input.meminfo)?.[1])
+  const stalled = Number(/some avg10=([\d.]+)/u.exec(input.pressure)?.[1])
+  const available = Math.round(kilobytes('MemAvailable') / 1024)
+  const swapTotal = kilobytes('SwapTotal')
+  const enough = Number.isFinite(available) && available >= littleAvailableMb
+
+  return {
+    pressure: stalled > stalledAbove && !enough,
+    outcome: `programs waited for memory ${Number.isFinite(stalled) ? `${stalled}%` : 'an unknown share'} of the last 10 s, ${Number.isFinite(available) ? `${available} MB` : 'an unknown amount'} available, swap used ${percentOf(shareOf(swapTotal - kilobytes('SwapFree'), swapTotal))}`,
+  }
+}
+
+/**
+ * Whether the kernel is short of memory, and why. macOS reports a pressure level and its swap usage; Linux reports
+ * how long programs stall for memory and how much is available (`linuxPressure`); anywhere else says so, and pressure reads false: holding the machine to one slot
  * on a guess is worse than not holding it.
  */
 const pressureOn = Effect.fn('heavy machine pressure')(function* (input: {
@@ -270,34 +298,22 @@ const pressureOn = Effect.fn('heavy machine pressure')(function* (input: {
   readonly spawner: ChildProcessSpawner.ChildProcessSpawner['Service']
   readonly platform: string
 }) {
-  // A machine with no swap uses none of it; a line this build cannot read is unknown, never 0 %.
-  const share = (used: number, total: number) => (!Number.isFinite(used) || !Number.isFinite(total) ? undefined : total > 0 ? used / total : 0)
-  const percent = (used: number | undefined) => (used === undefined ? 'unknown' : `${Math.round(used * 100)}%`)
   if (input.platform === 'darwin') {
     // `kern.memorystatus_vm_pressure_level`: 1 normal, 2 warning, 4 critical.
     const level = Number.parseInt(yield* textOf(input.spawner, 'sysctl', ['-n', 'kern.memorystatus_vm_pressure_level']), 10)
     // `total = 4096.00M  used = 3072.00M  free = 1024.00M  (encrypted)`.
     const swap = yield* textOf(input.spawner, 'sysctl', ['-n', 'vm.swapusage'])
-    const used = share(Number(/used = ([\d.]+)M/u.exec(swap)?.[1]), Number(/total = ([\d.]+)M/u.exec(swap)?.[1]))
+    const used = shareOf(Number(/used = ([\d.]+)M/u.exec(swap)?.[1]), Number(/total = ([\d.]+)M/u.exec(swap)?.[1]))
 
     return {
       pressure: level > 1 || (used ?? 0) > 0.75,
-      outcome: `memory pressure level ${Number.isFinite(level) ? level : 'unknown'}, swap used ${percent(used)}`,
+      outcome: `memory pressure level ${Number.isFinite(level) ? level : 'unknown'}, swap used ${percentOf(used)}`,
     }
   }
   if (input.platform === 'linux') {
-    // `/proc/pressure/memory`: `some avg10=0.00 avg60=0.00 avg300=0.00 total=0`.
-    const psi = yield* textIn(input.fs, '/proc/pressure/memory')
-    const some = Number(/some avg10=([\d.]+)/u.exec(psi)?.[1])
-    const meminfo = yield* textIn(input.fs, '/proc/meminfo')
-    const total = Number(/SwapTotal:\s+(\d+)/u.exec(meminfo)?.[1])
-    const free = Number(/SwapFree:\s+(\d+)/u.exec(meminfo)?.[1])
-    const used = share(total - free, total)
+    const [pressure, meminfo] = yield* Effect.all([textIn(input.fs, '/proc/pressure/memory'), textIn(input.fs, '/proc/meminfo')])
 
-    return {
-      pressure: (Number.isFinite(some) && some > 10) || (used ?? 0) > 0.75,
-      outcome: `memory pressure avg10 ${Number.isFinite(some) ? some : 'unknown'}, swap used ${percent(used)}`,
-    }
+    return linuxPressure({ pressure, meminfo })
   }
 
   return { pressure: false, outcome: 'no memory pressure reading on this platform' }
@@ -547,6 +563,7 @@ export const HeavyRuns = {
   workerCapOf,
   queuedLine,
   keyOf,
+  linuxPressure,
   machine,
   admit,
   read,

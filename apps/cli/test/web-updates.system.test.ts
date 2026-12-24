@@ -1,8 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { layerNode } from '@notrecode/host'
-import { Effect, FileSystem, Layer, Path, Queue, Ref, type Scope, Stream } from 'effect'
+import { Effect, FileSystem, Layer, Option, Path, Queue, Ref, type Scope, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { TestClock } from 'effect/testing'
 import { BuildInputs } from '../../web/src/build-inputs.ts'
 import type { WebBuildNews } from '../src/web-build-news.ts'
 import { followWebUpdates } from '../src/web-updates.ts'
@@ -70,7 +71,7 @@ const following = Effect.fn('web updates scratch')(function* (
     serves: Stream.fromQueue(serves),
     memoryShort: Effect.map(
       Ref.updateAndGet(looks, count => count + 1),
-      count => count <= (options.shortFor ?? 0),
+      count => (count <= (options.shortFor ?? 0) ? Option.some(`${count}000 MB available`) : Option.none()),
     ),
     news,
     retryAfter: 20,
@@ -171,11 +172,14 @@ describe('the page of a server that follows updates', () => {
   )
 
   live(
-    'waits while the machine is short of memory, and says so once',
+    'waits while the machine is short of memory, and says once why and since when',
     Effect.gen(function* () {
       const { serve, next, update, page, looks } = yield* following({ shortFor: 3 })
       yield* serve(yield* update('two'))
-      assert.match(yield* next, /^failed: this machine is short of memory/u)
+      assert.match(
+        yield* next,
+        /^failed: this machine is short of memory, so the new page waits \(1000 MB available\); this page is behind since \d{4}-\d\d-\d\d \d\d:\d\d UTC$/u,
+      )
       assert.strictEqual(yield* page, 'one')
       assert.deepStrictEqual([yield* next, yield* next], ['started', 'ready'])
       assert.strictEqual(yield* Ref.get(looks), 4)
@@ -189,12 +193,33 @@ describe('the page of a server that follows updates', () => {
       const { serve, next, update, page } = yield* following()
       yield* serve(yield* update('broken'))
       assert.strictEqual(yield* next, 'started')
-      assert.strictEqual(yield* next, 'failed: src/page.txt:1:1 error: unexpected token')
+      assert.match(yield* next, /^failed: src\/page\.txt:1:1 error: unexpected token; this page is behind since /u)
       assert.strictEqual(yield* page, 'one')
       yield* serve(yield* update('two'))
       assert.deepStrictEqual([yield* next, yield* next], ['started', 'ready'])
       assert.strictEqual(yield* page, 'two')
     }),
+  )
+
+  it.effect('is behind since the first update it missed, until it is the right one again', () =>
+    Effect.gen(function* () {
+      const { serve, next, update } = yield* following()
+      const missed = Effect.gen(function* () {
+        assert.strictEqual(yield* next, 'started')
+
+        return /behind since (.*)$/u.exec(yield* next)?.[1]
+      })
+      yield* TestClock.setTime(Date.UTC(2026, 11, 24, 5, 7))
+      yield* serve(yield* update('broken'))
+      assert.strictEqual(yield* missed, '2026-12-24 05:07 UTC')
+      yield* TestClock.setTime(Date.UTC(2026, 11, 24, 6, 30))
+      yield* serve(yield* update('still broken', 'docs/read-me.txt'))
+      assert.strictEqual(yield* missed, '2026-12-24 05:07 UTC')
+      yield* serve(yield* update('two'))
+      assert.deepStrictEqual([yield* next, yield* next], ['started', 'ready'])
+      yield* serve(yield* update('broken'))
+      assert.strictEqual(yield* missed, '2026-12-24 06:30 UTC')
+    }).pipe(Effect.scoped, Effect.provide(Layer.provideMerge(layerNode, NodeServices.layer))),
   )
 
   live(

@@ -244,7 +244,7 @@ type HeavyRunRow = typeof HeavyRunRow.Type
  * The heavy work this machine holds and the line for it (orchestrator's decision, 2026-12-22; the owner may veto): the
  * `system` and `acceptance` vitest runs,
  * web builds and whole typechecks that took a slot, who is waiting for one, and how many slots the machine allows now
- * (two, one while the kernel reports memory pressure or heavy swapping). Read from the same files the queue itself reads,
+ * (two, one while the machine is short of memory). Read from the same files the queue itself reads,
  * one reader for both. Read-only.
  */
 export const hostQueue = defineOperation({

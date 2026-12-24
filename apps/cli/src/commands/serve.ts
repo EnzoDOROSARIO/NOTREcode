@@ -560,9 +560,9 @@ const runServeWith = Effect.fn('serve run')(function* (options: ServeOptions) {
                     serves: hotServes,
                     home: prepared.home,
                     memoryShort: Effect.flatMap(env, current => HeavyRuns.read({ env: current })).pipe(
-                      Effect.map(read => read.machine.pressure),
+                      Effect.map(read => (read.machine.pressure ? Option.some(read.machine.outcome) : Option.none())),
                       // Unknown is not short: the build still waits its turn among the heavy runs.
-                      Effect.orElseSucceed(() => false),
+                      Effect.orElseSucceed(() => Option.none<string>()),
                     ),
                   }),
                   handedOff,
