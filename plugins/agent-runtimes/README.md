@@ -279,7 +279,7 @@ warm turn (`agent.steer`) is posted and written to the CLI's live stdin named by
 interrupt `control_request` followed by the message. The run waits for that message's answer too, an interrupted result
 is not a failure, and `SteerDelivery` events on agent.events say `queued`, `delivered` (the CLI started it) and
 `applied` (a result answered it). A turn that settles while its CLI's background tasks still run is followed: at the
-first sign of their end (a `task_notification`, or the CLI's own next result) a wake run (`ExternalTurnInput.wake`)
+first sign of their end (a `task_notification`, or a result that answers no message) a wake run (`ExternalTurnInput.wake`)
 reads the session from that turn's last line up to the CLI's next result, posts the late output on the thread and
 records the ended task ids (`external-wake` in its run record). One wake run reads a session at a time, on every server of the home: a later one stays on disk, its background run says
 "Waiting for an earlier report to be posted" and names the run it waits for, and it starts when that run has ended.

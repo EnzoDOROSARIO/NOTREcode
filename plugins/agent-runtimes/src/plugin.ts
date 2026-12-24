@@ -111,15 +111,19 @@ type PendingWake = typeof PendingWake.Type
 const encodePendingWake = Schema.encodeSync(Schema.fromJsonString(PendingWake))
 const decodePendingWake = Schema.decodeUnknownOption(Schema.fromJsonString(PendingWake))
 
-/** A warm session's line after its turn that may mean background work reported: a task's end or the CLI's own next result. */
+/** A warm session's line after its turn that may mean background work reported: a task's end, or a result and the messages it answered. */
 const decodeLateLine = Schema.decodeUnknownOption(
   Schema.fromJsonString(
     Schema.Union([
       Schema.Struct({ type: Schema.Literal('system'), subtype: Schema.Literal('task_notification'), task_id: Schema.optionalKey(Schema.String) }),
-      Schema.Struct({ type: Schema.Literal('result') }),
+      Schema.Struct({ type: Schema.Literal('result'), user_message_uuids: Schema.optionalKey(Schema.Array(Schema.String)) }),
     ]),
   ),
 )
+
+/** Whether a late line is the answer to a message: the turn that sent the message posts it, in whichever server it runs. */
+const answersMessage = (text: string) =>
+  Option.exists(decodeLateLine(text), line => line.type === 'result' && line.user_message_uuids !== undefined && line.user_message_uuids.length > 0)
 
 /**
  * Whether a late line wakes the session's thread: the CLI's own next result, or the end of a task the settled turn left
@@ -127,7 +131,7 @@ const decodeLateLine = Schema.decodeUnknownOption(
  * on it waited for an answer that never came (owner 2026-12-14: "Working · Thinking" for minutes).
  */
 const wakesOn = (taskIds: ReadonlyArray<string>) => (text: string) =>
-  Option.exists(decodeLateLine(text), line => line.type === 'result' || line.task_id === undefined || taskIds.includes(line.task_id))
+  !answersMessage(text) && Option.exists(decodeLateLine(text), line => line.type === 'result' || line.task_id === undefined || taskIds.includes(line.task_id))
 
 /** How many idle warm Claude Code sessions this machine keeps by default (`ClaudeSessions.idleCapFor`, D1.6). */
 const warmIdleDefault = Effect.map(
@@ -497,6 +501,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           )
           yield* Effect.gen(function* () {
             const record = yield* KeeperClient.find({ home: keeperHome, runId: wake.keeperId })
+            let answeredHere = false
             const reported = Option.isNone(record)
               ? // A keeper gone before this watcher attached (restart, reap, OOM) leaves the late lines in its spool: the
                 // wake run posts them from there.
@@ -512,14 +517,20 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
                   control: false,
                   onAttached: () => Effect.void,
                   onLine: () => Effect.void,
-                  until: text => Effect.succeed(wakesOn(wake.taskIds)(text)),
+                  // The answer to a message ends the watch only while its turn runs here: that turn arms a watch of its own
+                  // for the work still running. Answered by another server's turn, or by one that was cut, it changes nothing.
+                  until: text =>
+                    Effect.sync(() => {
+                      answeredHere = answersMessage(text) && ClaudeSessions.liveBusy(wake.keeperId, armedBy)
+                      return answeredHere || wakesOn(wake.taskIds)(text)
+                    }),
                 }).pipe(
                   Effect.scoped,
                   Effect.timeoutOption(Duration.millis(definition.claudeBackgroundPinMs ?? claudeBackgroundPinDefaultMs)),
                   Effect.option,
                   Effect.map(ended => Option.isSome(Option.flatten(ended))),
                 )
-            const taken = reported ? yield* takeSession : 'folded'
+            const taken = reported && !answeredHere ? yield* takeSession : 'folded'
             // The wake turn starts before the background run ends, so the thread never looks idle between the two.
             const leftOnDisk = yield* Effect.gen(function* () {
               if (taken !== 'taken') return taken === 'denied'

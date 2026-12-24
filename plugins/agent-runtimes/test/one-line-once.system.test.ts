@@ -412,6 +412,14 @@ const twoWatchers = (options: { readonly killReader: boolean }) =>
         yield* other.next('answer')
         yield* kernel.invoke(messagesSend, { thread: threadId, parts: [{ _tag: 'Text', text: 'a question meanwhile' }] })
         assert.strictEqual((yield* kernel.invoke(agentRun, { threadId, agent: 'claude-code', wait: true })).state, 'completed')
+        if (!options.killReader) {
+          // The other server watches the session for its task, and reads the answer this server's turn already posted.
+          const woken = yield* wakesOf(threadId).pipe(
+            Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: runs => runs.length > 0 }),
+            Effect.timeoutOption('3 seconds'),
+          )
+          assert.isTrue(Option.isNone(woken), 'the answer to a message starts no wake turn')
+        }
         yield* fs.writeFileString(beside('tasks'), '')
         const [reader] = yield* eventually("the other server's wake reads the session", wakesOf(threadId), runs => runs.some(run => run.state === 'running'))
         yield* Deferred.succeed(go, undefined)
@@ -450,7 +458,11 @@ const twoWatchers = (options: { readonly killReader: boolean }) =>
 
 describe('one session whose report wakes two servers', () => {
   // Two boots of the built-in plugins, one in a process of its own.
-  it.live('the later wake waits for the first, says so, and then runs', () => twoWatchers({ killReader: false }), 60_000)
+  it.live(
+    'the answer to a message wakes neither; the report wakes both, and the later wake waits for the first, says so, and then runs',
+    () => twoWatchers({ killReader: false }),
+    60_000,
+  )
 
   it.live('the server of the first wake dies: its wake is finished here, and the waiting one runs once', () => twoWatchers({ killReader: true }), 60_000)
 })
