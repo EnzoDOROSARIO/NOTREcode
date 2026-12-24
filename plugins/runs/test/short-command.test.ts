@@ -1114,6 +1114,54 @@ describe('a command a person watches, beside a live server', () => {
         }).pipe(Effect.scoped, Effect.provide(platform)),
     )
 
+  it.live('a process started for a turn takes it although the server is just looking at the turn again', () =>
+    Effect.gen(function* () {
+      const { db } = yield* scratch
+      const drives = yield* Ref.make(0)
+      const turns = definePlugin({
+        id: 'fixture-turns',
+        version: '1.0.0',
+        setup: Effect.succeed(
+          runKind({
+            kind: 'fixture.turn',
+            description: 'An agent turn that counts its drives.',
+            startOperation: 'agent.run',
+            input: Schema.Struct({}),
+            output: Schema.Struct({ ok: Schema.Boolean }),
+            run: () =>
+              Effect.as(
+                Ref.update(drives, count => count + 1),
+                { ok: true },
+              ),
+          }),
+        ),
+      })
+      const idle = definePlugin({
+        id: 'fixture-idle-host',
+        version: '1.0.0',
+        setup: Effect.succeed([contribute(runsHostHeld).around({ name: 'process', wrap: () => () => Effect.succeed({ outcome: 'started' as const }) })]),
+      })
+      const live = yield* process({ db, lifetime: server, plugins: [turns, idle] })
+      yield* live.kernel.invoke(runsStart, { kind: 'fixture.turn', input: {}, runId: 'run-1' }).pipe(from(strictProject), Effect.exit, Effect.forkScoped)
+      const sql = yield* live.sql
+      // Held, and its place given back: the server reads the settings again in a second at the earliest.
+      yield* sql`SELECT run_id FROM runs WHERE run_id = 'run-1' AND held_back IS NOT NULL AND lease_until IS NULL`.pipe(
+        Effect.repeat({ schedule: Schedule.spaced('10 millis'), until: rows => rows.length > 0 }),
+        Effect.timeout('8 seconds'),
+      )
+
+      // What the server's next look does: it takes a place for the turn until it has read the settings.
+      const at = yield* Clock.currentTimeMillis
+      yield* sql`UPDATE runs SET owner = 'the server', lease_until = ${at + 300}, held_again_at = ${at + 60_000} WHERE run_id = 'run-1'`
+      const own = yield* process({ db, lifetime: foreground, project: strictProject, plugins: [turns, idle], runs: { maxRunningTurns: 4, lease: 1_000 } })
+      yield* own.kernel.invoke(runsTakeHeld, { runId: 'run-1' })
+
+      const run = yield* own.kernel.invoke(runsGet, { runId: 'run-1' })
+      assert.strictEqual(run.state, 'completed', run.reason ?? '')
+      assert.strictEqual(yield* Ref.get(drives), 1)
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+
   it.live('a run that no started process takes is told as held after a few checks', () =>
     Effect.gen(function* () {
       const { db, file } = yield* scratch

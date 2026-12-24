@@ -3187,6 +3187,25 @@ const makeEngine = (options: {
   )
 
   /**
+   * Drives a held run here, tried again while the server has it for a moment: each time it looks at the run it takes a
+   * place for it until it has read the settings, and a process that asks just then is told that the run is gone. A claim
+   * ends the hold; a refusal by this process's own settings leaves no next check. The tries last about two leases, so a
+   * place kept by a server that died has lapsed.
+   */
+  const takeTurn = (runId: string) =>
+    Effect.gen(function* () {
+      const row = yield* load(runId)
+      if (row.held_back === null) return true
+      yield* checkHeldAgain(row)
+      const after = yield* load(runId)
+
+      return after.held_back === null || after.held_again_at === null
+    }).pipe(
+      Effect.repeat({ schedule: Schedule.max([Schedule.exponential(Duration.millis(leaseMillis / 64)), Schedule.recurs(7)]), until: taken => taken }),
+      Effect.flatMap(taken => (taken ? Effect.void : Effect.logWarning(`run ${runId} was not free to take; the server starts it again at its next check`))),
+    )
+
+  /**
    * `runs.takeHeld`: a process a server started in the run's own project drives it, exactly as the server would have. Its
    * settings were read by this boot; the trust they rest on is asked again, because a person can withdraw it meanwhile.
    * It answers once nothing is driven here any more: a subagent the turn started runs here too, and one started in the
@@ -3200,7 +3219,7 @@ const makeEngine = (options: {
       if (undo ? row.compensation !== 'pending' && row.compensation !== 'running' : row.held_back === null) return
       if (options.bootedIn === null || !(yield* options.trusted(options.bootedIn)))
         return yield* Effect.logWarning(`run ${runId} stays held: ${options.bootedIn ?? 'this folder'} is not a trusted project`)
-      if (!undo) return yield* checkHeldAgain(row)
+      if (!undo) return yield* takeTurn(runId)
       yield* compensateRun(runId, { rePin: false, respectLease: true }).pipe(
         Effect.catchCause(cause =>
           Effect.logWarning(`the steps of run ${runId} could not be undone; undo them with \`notre runs compensate ${runId} --yes\``, cause),
