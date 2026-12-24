@@ -867,7 +867,8 @@ open question 6).
 
 `notre serve` is the only command that starts, opens or replaces this home's server (`src/commands/serve.ts`). A home runs
 one server, because two would run its triggers and schedules twice, and every record names the build that wrote it
-(`servers/served.json`, schema 3), so:
+(`servers/served.json`, schema 3, readable by its own user only: it also holds the password that server minted for this
+home's agent sessions), so:
 
 1. **Nothing serves**: it starts and stays in the foreground.
 2. **The same build serves**: it prints `already running at <url>` and a one-use login link minted by that server (the

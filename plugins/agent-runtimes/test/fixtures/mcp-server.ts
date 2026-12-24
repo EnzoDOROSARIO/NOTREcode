@@ -27,12 +27,13 @@ const program = Effect.gen(function* () {
     journalPlugin({ read: call('reads', `read by ${process.pid}`), write: call('writes', 'written') }),
   ])
   const owner = { id: 'owner', kind: 'human' as const }
-  const tokens = layerStaticTokens(new Map([['test-token-owner', { participant: owner, scope: {}, owner: true }]]))
+  const password = `server-password-${globalThis.crypto.randomUUID()}`
+  const tokens = layerStaticTokens(new Map([[password, { participant: owner, scope: {}, owner: true }]]))
   const app = yield* makeHttpApp({ kernel, onBehalfOf: owner, path: '/mcp' }).pipe(Effect.provide(tokens))
   const server = yield* makeNodeHttpServer({ port: 0, host: '127.0.0.1' })
   yield* server.serve(app)
   const served = path.join(home, 'servers', 'served.json')
-  yield* fs.writeFileString(`${served}.next`, JSON.stringify({ url: HttpServer.formatAddress(server.address), pid: process.pid }))
+  yield* fs.writeFileString(`${served}.next`, JSON.stringify({ url: HttpServer.formatAddress(server.address), pid: process.pid, password }))
   yield* fs.rename(`${served}.next`, served)
   return yield* Effect.never
 })

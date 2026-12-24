@@ -3,12 +3,14 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { harnessVersionTargets } from '@notrecode/agent-runtime-contracts/version-targets'
 import { fakeProtocol } from '@notrecode/agent-runtime-contracts/testing'
+import { Host } from '@notrecode/host'
 import { contribute } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { Effect, FileSystem, Layer, Option, Schema } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { claudeCodeProtocol, codexProtocol, externalAgentPlugin, McpGatewayServers, withProtocols } from '../src/index.ts'
+import { mcpPassVariable } from '../src/mcp-gateway.ts'
 import { ClaudeCliPolicy, cliModel } from '../src/protocols.ts'
 import { firstBootInSetup, scratch, session, spawns } from './harness.ts'
 
@@ -889,22 +891,29 @@ describe('the MCP gateway a CLI turn is handed', () => {
       assert.notProperty(McpGatewayServers.reach(gateway, { served, project: '/repo', threadId: 't1' }), 'http')
     })
 
-    it.effect('sends the owner token and the claim the stdio forwarder sends, read when Claude Code connects', () =>
+    it.effect('sends the password its keeper gave it, or else the running server’s, with the claim the stdio forwarder sends', () =>
       Effect.gen(function* () {
         const home = (yield* scratch).home
         const fs = yield* FileSystem.FileSystem
         yield* fs.makeDirectory(`${home}/secrets`, { recursive: true })
-        // As `notre serve` mints it: no trailing newline, so a bare `read` reaches end of file and fails.
+        yield* fs.makeDirectory(`${home}/servers`, { recursive: true })
         yield* fs.writeFileString(`${home}/secrets/SERVER_OWNER`, 'owner-token_1')
+        // As `notre serve` writes it: no trailing newline, so a bare `read` reaches end of file and fails.
+        const record = (pid: number) =>
+          fs.writeFileString(`${home}/servers/served.json`, JSON.stringify({ schema: 3, pid, url: 'http://127.0.0.1:7340', password: 'server-password_1' }))
+        yield* record((yield* Host).pid)
         const atHome = McpGatewayServers.reach(McpGatewayServers.for({ home, host: { execPath: '/opt/notre/bin/notre', script: undefined }, overHttp: true }), {
           served,
           project: '/repo',
           threadId: 't1',
         })
         const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-        const out = yield* spawner.string(ChildProcess.make('/bin/sh', ['-c', atHome.http?.headersHelper ?? 'exit 1']))
-        const headers = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Record(Schema.String, Schema.String)))(out)
-        assert.strictEqual(headers.authorization, 'Bearer owner-token_1')
+        const helper = (env: Record<string, string>) =>
+          spawner.string(ChildProcess.make('/bin/sh', ['-c', atHome.http?.headersHelper ?? 'exit 1'], { env: { PATH: '/usr/bin:/bin', ...env } }))
+        const decode = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Record(Schema.String, Schema.String)))
+        assert.strictEqual(decode(yield* helper({ [mcpPassVariable]: 'keeper-pass' })).authorization, 'Bearer keeper-pass')
+        const headers = decode(yield* helper({}))
+        assert.strictEqual(headers.authorization, 'Bearer server-password_1')
         const core = gateway.args.flatMap((arg, index) => (gateway.args[index - 1] === '--core' ? [arg] : []))
         assert.deepStrictEqual(JSON.parse(decodeURIComponent(headers['x-notrecode-forwarded-caller'] ?? '')), {
           scope: { project: '/repo', thread: 't1' },
@@ -912,6 +921,9 @@ describe('the MCP gateway a CLI turn is handed', () => {
           exclude: ['mcp.servers.*', 'mcp.approvals.*'],
           core,
         })
+        // Above every pid macOS and Linux give out: the record of a server that died.
+        yield* record(2 ** 30)
+        assert.strictEqual(yield* helper({}), '', 'nothing is sent to the port a dead server left')
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     )
 

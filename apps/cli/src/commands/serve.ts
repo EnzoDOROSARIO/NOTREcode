@@ -621,7 +621,14 @@ const runServeWith = Effect.fn('serve run')(function* (options: ServeOptions) {
           // Record the address before announcing: `notre web login` in another terminal, a launcher or a test that reacts to
           // the printed URL must find where the page answers.
           const servedVersion = Option.getOrUndefined(yield* served.versionOf(kernel.invokeEncoded('installation.version', {})))
-          yield* served.record({ home: runtime.config.home, url: running.url, hot, version: servedVersion, explicitHost: prepared.explicitHost })
+          yield* served.record({
+            home: runtime.config.home,
+            url: running.url,
+            hot,
+            version: servedVersion,
+            explicitHost: prepared.explicitHost,
+            password: runtime.homePassword,
+          })
           // A server that serves answers any restart that failed before it.
           yield* RestartFailures.clear(runtime.config.home).pipe(Effect.ignore)
           const lanOrigins = yield* lanOriginsOf({ kernel, runtime })

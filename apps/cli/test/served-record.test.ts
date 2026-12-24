@@ -86,8 +86,10 @@ describe('the address file a `notre serve` records', () => {
       Effect.gen(function* () {
         const dirs = yield* scratch
         const host = yield* Host
-        yield* served.record({ home: dirs.home, url: 'http://127.0.0.1:7340/' })
+        yield* served.record({ home: dirs.home, url: 'http://127.0.0.1:7340/', password: 'server-password' })
         const mine = decode(yield* dirs.fs.readFileString(dirs.recordFile))
+        assert.strictEqual(mine.password, 'server-password')
+        assert.strictEqual((yield* dirs.fs.stat(dirs.recordFile)).mode & 0o777, 0o600, 'it holds a password: its own user reads it, nobody else')
         assert.strictEqual(mine.pid, host.pid)
         assert.strictEqual(mine.url, 'http://127.0.0.1:7340', 'the recorded address never keeps a trailing slash')
 

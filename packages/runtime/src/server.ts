@@ -70,6 +70,12 @@ const addressInUse = Schema.is(AddressInUse)
  */
 export interface ServerControl {
   readonly address: Effect.Effect<RunningServer>
+  /**
+   * The owner's authority for programs on this machine, minted per server process and recorded next to its address
+   * (`<home>/servers/served.json`), so what is sent to an address opens that server alone: a program that takes the port of
+   * a server that died is never handed the owner token.
+   */
+  readonly homePassword: string
   /** Resolves the new token table before anything changes: a missing secret fails and keeps the running settings. */
   readonly update: (settings: ServerSettings) => Effect.Effect<{ readonly rebound: boolean; readonly address: RunningServer }, unknown>
   /**
@@ -237,6 +243,7 @@ export const startServer = Effect.fn('runtime server start')(function* (options:
   }
   // One per process: two tabs share it, and a restart hands the page a new one on its next load.
   const localToken = LocalSignIn.mintToken()
+  const homePassword = LocalSignIn.mintToken()
   /**
    * The installation owner's own credential: the token `notre serve` minted, or a browser session speaking for that
    * participant. `server.expose` limits what *other* callers may call, so this one is served every operation the local
@@ -370,7 +377,13 @@ export const startServer = Effect.fn('runtime server start')(function* (options:
       if (localMode === 'no-sign-in') yield* LocalSignIn.refuseRemoteBind(settings.config, (yield* Path.Path).join(settings.config.home, 'config.json'))
       const local = localMode === 'sign-in' ? undefined : { token: localToken, participant: LocalSignIn.participantOf(settings.config) }
       const configured = yield* tokenTable(settings.config)
-      const tokens = local === undefined ? configured : new Map([...configured, [local.token, LocalSignIn.authenticated(local)]])
+      const ownerEntry = settings.config.server.tokens.find(entry => entry.token === OwnerAuthorities.tokenReference)
+      const tokens = new Map([
+        ...configured,
+        ...(local === undefined ? [] : [[local.token, LocalSignIn.authenticated(local)] as const]),
+        // What the owner token opens, and nothing on an installation that has none.
+        ...(ownerEntry === undefined ? [] : [[homePassword, { participant: ownerEntry.participant, scope: ownerEntry.scope ?? {} }] as const]),
+      ])
       const declared = yield* pluginRoutes(settings.config)
 
       const entries = [...settings.config.server.expose, ...(settings.extraExpose ?? [])]
@@ -441,6 +454,7 @@ export const startServer = Effect.fn('runtime server start')(function* (options:
 
   const control: ServerControl = {
     address: Effect.map(Ref.get(current), each => each.address),
+    homePassword,
     update: settings =>
       lock.withPermit(
         Effect.gen(function* () {

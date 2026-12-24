@@ -6,6 +6,7 @@ import { guardOnServe, shellHookCommand } from '@notrecode/agent-runtimes/cli/sh
 import { httpMount } from '@notrecode/agent-runtimes/http-mount'
 import { runShellHook } from '@notrecode/agent-runtimes/shell-hook'
 import { LiveServe, Output } from '@notrecode/cli-plugin'
+import { Host } from '@notrecode/host'
 import { contribute, Verdict } from '@notrecode/kernel/contribution'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { Kernel } from '@notrecode/kernel/kernel-service'
@@ -19,6 +20,8 @@ import { FetchHttpClient, HttpEffect, HttpServer, HttpServerRequest, HttpServerR
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
 const token = 'test-token-owner'
+/** What a serve records for its home's hooks: only the process that minted it takes it. */
+const password = 'server-password-1'
 const connection = { url: 'http://127.0.0.1:1', token: Redacted.make(token) }
 
 /** A refusal shaped like the local-main guard's: an `admit` deny, which the serve answers as a 403 `OperationDenied`. */
@@ -134,19 +137,24 @@ describe("a launched session's Bash hook as a shell script", () => {
           if (!(yield* fs.exists(shell))) return
           const kernel = yield* servedKernel
           const home = yield* fs.makeTempDirectoryScoped({ prefix: 'launched-shell-hook-script-' })
-          const route = yield* httpMount({
-            kernel,
-            prefix: '/agent-runtimes/shell-hook',
-            entry: undefined,
-            participant: owner.participant,
-            authenticate: ownerTokens,
-            resolveSecret: () => Effect.succeed(undefined),
-          })
+          const pid = (yield* Host).pid
+          /** The hook's route as the serve that minted `taken` mounts it. */
+          const mounted = (taken: string) =>
+            httpMount({
+              kernel,
+              prefix: '/agent-runtimes/shell-hook',
+              entry: undefined,
+              participant: owner.participant,
+              authenticate: layerStaticTokens(new Map([[taken, owner]])),
+              resolveSecret: () => Effect.succeed(undefined),
+            })
+          const route = yield* mounted(password)
           if (route === undefined) return assert.fail('the shell hook route is mounted while the plugin is on')
           const requests = yield* Ref.make(0)
           const server = yield* makeNodeHttpServer({ port: 0, host: '127.0.0.1' })
           yield* server.serve(Effect.tap(route.app, () => Ref.update(requests, count => count + 1)))
-          const record = (url: string) => fs.writeFileString(path.join(home, 'servers', 'served.json'), JSON.stringify({ schema: 3, pid: 1, url }))
+          const record = (url: string, says: { readonly pid?: number; readonly password?: string } = {}) =>
+            fs.writeFileString(path.join(home, 'servers', 'served.json'), JSON.stringify({ schema: 3, pid, url, password, ...says }))
           yield* fs.makeDirectory(path.join(home, 'servers'), { recursive: true })
           yield* fs.makeDirectory(path.join(home, 'secrets'), { recursive: true })
           yield* record(HttpServer.formatAddress(server.address))
@@ -239,16 +247,40 @@ describe("a launched session's Bash hook as a shell script", () => {
           yield* dying(Effect.succeed(HttpServerResponse.stream(Stream.make(new TextEncoder().encode('{"hook')), { headers: { 'content-length': '400' } })))
           assert.deepStrictEqual([yield* Ref.get(asked), yield* booted], [2, 2])
 
-          // The next call finds the serve at its new address and asks it again.
+          // The next call finds the serve at its new address, with its new password, and asks it again.
           const restarted = yield* makeNodeHttpServer({ port: 0, host: '127.0.0.1' })
-          yield* restarted.serve(route.app)
-          yield* record(HttpServer.formatAddress(restarted.address))
+          const next = yield* mounted('server-password-2')
+          if (next === undefined) return assert.fail('the shell hook route is mounted while the plugin is on')
+          yield* restarted.serve(next.app)
+          yield* record(HttpServer.formatAddress(restarted.address), { password: 'server-password-2' })
           assert.include(reasonOf(yield* hook('PreToolUse', 'call-8', 'jj bookmark set main -r @')), 'would move local main')
           assert.strictEqual(yield* booted, 2)
 
           yield* record('http://127.0.0.1:1')
           assert.strictEqual(yield* hook('PreToolUse', 'call-9', 'echo hi'), '')
           assert.strictEqual(yield* booted, 3)
+
+          // Another program on the port a serve left. While the record names a dead process it hears nothing; when the
+          // process id was reused too, it hears a password no running serve takes.
+          const heard: Array<string> = []
+          const listener = yield* makeNodeHttpServer({ port: 0, host: '127.0.0.1' })
+          yield* listener.serve(
+            Effect.gen(function* () {
+              const request = yield* HttpServerRequest.HttpServerRequest
+              heard.push(`${JSON.stringify(Object.entries(request.headers))}\n${yield* request.text}`)
+
+              return HttpServerResponse.empty({ status: 401 })
+            }).pipe(Effect.orDie),
+          )
+          const taken = HttpServer.formatAddress(listener.address)
+          yield* record(taken, { pid: 2 ** 30 })
+          assert.strictEqual(yield* hook('PreToolUse', 'call-10', 'echo hi'), '')
+          assert.deepStrictEqual([heard.length, yield* booted], [0, 4])
+          yield* record(taken)
+          assert.strictEqual(yield* hook('PreToolUse', 'call-11', 'echo hi'), '')
+          assert.deepStrictEqual([heard.length, yield* booted], [1, 5])
+          assert.include(heard[0], password)
+          assert.notInclude(heard[0], token)
         }),
       ).pipe(Effect.provide(NodeServices.layer)),
     20_000,

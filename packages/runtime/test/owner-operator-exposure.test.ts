@@ -126,6 +126,21 @@ describe('the minted owner credential over HTTP', () => {
             })
             assert.strictEqual(refused.status, 403, refused.body)
             assert.include(refused.body, 'not exposed', 'a @default token learns nothing about the group it is missing')
+
+            // The password this process minted for its home's sessions opens what the owner token opens, here only.
+            const own = Option.getOrThrow(Option.fromUndefinedOr((yield* Runtime).homePassword))
+            assert.strictEqual((yield* postInvokeBody(running.url, 'triggers.sources', own, {})).status, 200)
+            const elsewhere = yield* scratch
+            yield* elsewhere.writeJson(elsewhere.installationFile, {
+              server: { host: '127.0.0.1', port: 0, tokens: [{ token: 'secret:SERVER_OWNER', participant: { id: 'owner', kind: 'human' } }] },
+            })
+            yield* fs.makeDirectory(path.join(elsewhere.home, 'secrets'), { recursive: true })
+            yield* fs.writeFileString(path.join(elsewhere.home, 'secrets', 'SERVER_OWNER'), `${ownerToken}\n`)
+            const others = yield* Effect.gen(function* () {
+              return Option.getOrThrow(Option.fromUndefinedOr((yield* Runtime).homePassword))
+            }).pipe(Effect.provide(ownerLayer(elsewhere.home)))
+            assert.notStrictEqual(others, own)
+            assert.strictEqual((yield* postInvokeBody(running.url, 'triggers.sources', others, {})).status, 401)
           }).pipe(Effect.provide(ownerLayer(dirs.home)))
         }).pipe(Effect.scoped),
       timeout,

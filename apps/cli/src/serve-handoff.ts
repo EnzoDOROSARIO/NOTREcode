@@ -279,7 +279,14 @@ const rollBack = (options: {
     const home = options.runtime.config.home
     yield* options.runtime.rebind
     yield* served.reclaim(home)
-    yield* served.record({ home, url: options.url, hot: options.hot, version: options.version, explicitHost: options.explicitHost })
+    yield* served.record({
+      home,
+      url: options.url,
+      hot: options.hot,
+      version: options.version,
+      explicitHost: options.explicitHost,
+      password: options.runtime.homePassword,
+    })
     yield* Ref.set(options.draining, false)
     titleProcess(`notre serve :${portOf(options.url)}`)
     yield* options.out.status(

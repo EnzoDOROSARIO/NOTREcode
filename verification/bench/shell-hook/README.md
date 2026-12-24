@@ -9,8 +9,8 @@ node apps/cli/src/main.ts serve --port 0      # with NOTRECODE_HOME=<scratch hom
 node verification/bench/shell-hook/main.ts --home <scratch home> [--runs 20] [--warmup 3] [--json]
 ```
 
-It needs a running `notre serve` for that home (it reads `servers/served.json` and the owner token in
-`secrets/SERVER_OWNER`). Each Pre sample runs `echo hi` (no spawn limit) as a fresh tool-use id; each Post sample has no marker, so the
+It needs a running `notre serve` for that home (it reads the address and password in
+`servers/served.json`). Each Pre sample runs `echo hi` (no spawn limit) as a fresh tool-use id; each Post sample has no marker, so the
 script exits without a request, the case of every command that took no spawn slot.
 
 ## Numbers
@@ -28,6 +28,16 @@ connection itself, with no `curl` and no `cat`.
 The bench runs the one-line form Codex gets, a shell that starts a shell; Claude Code starts the script itself. One trivial
 command in a real Claude Code 2.1.354 session with a stub model, from the end of the model's message to the next request,
 median of 9: 27.5 ms with no hook, 103.6 ms with the curl hook, 42.5 ms with this one.
+
+### Sending the server's password instead of the owner token
+
+x86-64 Linux with 12 cores, Node 24, load average 13, 2026-12-24: the hook before (`f959f65c`) and after, each against its own
+scratch serve, one sample of each in turn, 400 pairs.
+
+| Hook                              | Before | After  | After minus before, mean (95%) |
+| --------------------------------- | ------ | ------ | ------------------------------ |
+| shell script, Pre                 | 7.1 ms | 7.1 ms | 0.06 ± 0.15 ms                 |
+| shell script, Post (no slot held) | 4.4 ms | 4.4 ms | -0.01 ± 0.08 ms                |
 
 ### Before: `curl`
 

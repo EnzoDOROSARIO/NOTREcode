@@ -227,6 +227,8 @@ export interface RuntimeShape {
   /** The address at boot (server profile). `address` follows a rebind after `server.host` / `server.port` change. */
   readonly server: Option.Option<RunningServer>
   readonly address: Effect.Effect<Option.Option<RunningServer>>
+  /** `ServerControl.homePassword`, for the record `notre serve` writes; never in an operation's answer or a log. */
+  readonly homePassword: string | undefined
   /**
    * Closes the server profile's listener (`ServerControl.release`); the kernel keeps running to finish its runs, and the
    * trigger supervisor, the chat listener and the relay connection keep running until `stopBackground`. Nothing elsewhere.
@@ -1145,6 +1147,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
           recovery: recovery === undefined ? Effect.succeedNone : Effect.map(recovery.first, Option.some),
           server: bootAddress,
           address,
+          homePassword: Option.getOrUndefined(serving)?.homePassword,
           release: Option.isSome(serving) ? Effect.andThen(Ref.set(holdsAddress, false), serving.value.release) : Effect.void,
           stopBackground: Scope.close(background, Exit.void),
           startBackground,

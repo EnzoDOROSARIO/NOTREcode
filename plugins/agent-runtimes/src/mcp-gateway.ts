@@ -70,14 +70,36 @@ const gatewayExcluded = ['mcp.servers.*', 'mcp.approvals.*']
 /** The header the serve's `/mcp` reads a forwarded caller's claim from (`forwardedCallerHeader` in `@notrecode/mcp`). */
 const forwardedCallerHeader = 'x-notrecode-forwarded-caller'
 
+/**
+ * Set by a keeper in its CLI's environment: the password of the address it serves for that CLI (`@notrecode/mcp/forward-http`),
+ * sent there instead of the server's. An environment is readable by its own user only; arguments are not.
+ */
+export const mcpPassVariable = 'NOTRECODE_MCP_PASS'
+
 const decodeServed = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Struct({ url: Schema.String })))
 
 /** One word for `sh`: bare when it is plainly safe, single-quoted otherwise. */
 const shellQuote = (word: string) => (/^[A-Za-z0-9_@%+=:,./-]+$/u.test(word) ? word : `'${word.replaceAll("'", `'\\''`)}'`)
 
 /**
- * The launched session's Bash hook as one `/bin/sh`, since a CLI boot per hook event cost ~0.45 s: it posts the owner
- * token (`secret:SERVER_OWNER`, the file `notre serve` mints) and the hook's stdin to the home's running serve
+ * Reads into `u` and `t` the address and the password of the serve that home `$h` records, `t` empty when there is none.
+ * Everything a session sends to that address sends this password, which one server process minted and only it takes: a
+ * program that got the port, or the process id, of a serve that died is never handed the owner token.
+ */
+const servedInShell = [
+  'j=; t=',
+  '{ read -r j < "$h/servers/served.json"; } 2>/dev/null',
+  'u=${j#*"\\"url\\":\\""}',
+  'u=${u%%"\\""*}',
+  'p=${j#*"\\"pid\\":"}',
+  'p=${p%%[!0-9]*}',
+  'case $j in *"\\"password\\":\\""*) t=${j#*"\\"password\\":\\""}; t=${t%%"\\""*};; esac',
+  'kill -0 "$p" 2>/dev/null || t=',
+]
+
+/**
+ * The launched session's Bash hook as one `/bin/sh`, since a CLI boot per hook event cost ~0.45 s: it posts the
+ * running serve's password (`servedInShell`) and the hook's stdin to that serve
  * (`http-mount.ts`), and runs `fallback` (the CLI hook, which boots) only when no serve answers. A `sh` that is bash (macOS,
  * Arch, Fedora) opens the connection itself, because every process it starts is added to each command an agent runs; any
  * other `sh`, or an address that is not plain http, posts with curl: the system's by full path (a wrapped one first on PATH
@@ -103,11 +125,8 @@ const shellHookScript = (options: { readonly home: string; readonly fallback: Re
     'id=${id%%"\\""*}',
     'case $id in *[!A-Za-z0-9_-]*) id=;; esac',
     'if [ -n "$post" ] && [ -n "$id" ]; then [ -e "$m/$id" ] || exit 0; rm -f "$m/$id"; fi',
-    'j=; t=',
-    '{ read -r j < "$h/servers/served.json"; read -r t < "$h/secrets/SERVER_OWNER"; } 2>/dev/null',
-    'u=${j#*"\\"url\\":\\""}',
-    'u=${u%%"\\""*}',
-    'if [ -n "$j" ] && [ -n "$t" ]; then',
+    ...servedInShell,
+    'if [ -n "$t" ]; then',
     'a=${u#http://}; code=; body=; up=',
     'case $BASH_VERSION:$u in ?*:http://*[!0-9.a-z:-]*) ;; ?*:http://*:[0-9]*) {',
     'up=1',
@@ -194,14 +213,16 @@ export class McpGatewayServers {
   /**
    * An `overHttp` gateway pointed at the serve `served` (`<home>/servers/served.json`) records, on loopback: the CLI
    * then posts to it itself, with the headers the stdio forwarder would send (`plugins/mcp/src/forward.ts`), instead of
-   * spawning `notre mcp serve` per session. The token is read when the CLI connects, so it never reaches the CLI's argv.
+   * spawning `notre mcp serve` per session. What it sends as its token is read when the CLI connects, so it never reaches the
+   * CLI's argv: its keeper's password when it has one (`mcpPassVariable`), the serve's when its keeper could not listen.
    * Unchanged (stdio) when the gateway is not `overHttp` or no address can be read.
    */
   static reach(
     gateway: McpGatewayServer,
     turn: { readonly served: string | undefined; readonly project: string; readonly threadId: string },
   ): McpGatewayServer {
-    if (gateway.overHttp !== true || turn.served === undefined) return gateway
+    const home = gateway.env.NOTRECODE_HOME
+    if (gateway.overHttp !== true || turn.served === undefined || home === undefined) return gateway
     const served = decodeServed(turn.served)
     if (Option.isNone(served)) return gateway
     const url = new URL(served.value.url)
@@ -210,8 +231,10 @@ export class McpGatewayServers {
       JSON.stringify({ scope: { project: turn.project, thread: turn.threadId }, include: gatewayExposed, exclude: gatewayExcluded, core: gatewayCore }),
     )
     const headersHelper = [
-      // `notre serve` writes the token with no trailing newline: `read` then fails at end of file with `t` already set.
-      `read -r t < ${shellQuote(`${gateway.env.NOTRECODE_HOME}/secrets/SERVER_OWNER`)} || [ -n "$t" ] || exit 1`,
+      `t=$${mcpPassVariable}`,
+      `if [ -z "$t" ]; then h=${shellQuote(home)}`,
+      ...servedInShell,
+      'fi; [ -n "$t" ] || exit 1',
       `printf '{"authorization":"Bearer %s","${forwardedCallerHeader}":"%s"}\\n' "$t" ${shellQuote(claim)}`,
     ].join('\n')
     return { ...gateway, http: { url: `${url.origin}/mcp`, headersHelper: `/bin/sh -c ${shellQuote(headersHelper)}` } }

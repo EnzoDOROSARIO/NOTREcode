@@ -83,7 +83,6 @@ export class ReadOnlyTools {
 /** One request that may still be waiting for a server. */
 export interface HeldRequest {
   readonly id: RpcId
-  readonly sender: string | undefined
   withdrawn: boolean
 }
 
@@ -96,8 +95,8 @@ const decodeCancelled = Schema.decodeUnknownOption(Schema.Struct({ requestId: Rp
 export class HeldRequests {
   readonly #held = new Set<HeldRequest>()
 
-  hold(message: RpcMessage, sender?: string): HeldRequest {
-    const held = { id: message.id ?? null, sender, withdrawn: false }
+  hold(message: RpcMessage): HeldRequest {
+    const held = { id: message.id ?? null, withdrawn: false }
     if (message.id !== undefined) this.#held.add(held)
     return held
   }
@@ -106,12 +105,12 @@ export class HeldRequests {
     this.#held.delete(held)
   }
 
-  /** Reads one message from `sender`; one that is not a `notifications/cancelled` changes nothing. */
-  heed(message: RpcMessage, sender?: string): void {
+  /** Reads one message; one that is not a `notifications/cancelled` changes nothing. */
+  heed(message: RpcMessage): void {
     if (message.method !== 'notifications/cancelled') return
     const cancelled = decodeCancelled(message.params)
     if (Option.isNone(cancelled)) return
-    for (const held of this.#held) if (held.id === cancelled.value.requestId && held.sender === sender) held.withdrawn = true
+    for (const held of this.#held) if (held.id === cancelled.value.requestId) held.withdrawn = true
   }
 }
 

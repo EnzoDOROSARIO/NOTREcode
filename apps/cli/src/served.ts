@@ -49,6 +49,11 @@ export const ServedAddress = Schema.Struct({
    * `--host` an older predecessor forwarded on every restart, which pinned loopback over `server.lan.enabled`.
    */
   explicitHost: Schema.optionalKey(Schema.String),
+  /**
+   * The password this server process minted for programs on this machine (`ServerControl.homePassword`): a session's shell
+   * hook and its MCP address send it instead of the owner token. A secret, like `secrets/SERVER_OWNER`: never printed.
+   */
+  password: Schema.optionalKey(Schema.String),
 })
 export type ServedAddress = typeof ServedAddress.Type
 
@@ -102,6 +107,7 @@ const record = (options: {
   readonly hot?: boolean
   readonly version?: string | undefined
   readonly explicitHost?: string | undefined
+  readonly password?: string | undefined
 }) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
@@ -123,6 +129,7 @@ const record = (options: {
       hot: options.hot === true,
       version: options.version ?? versionLabel,
       ...(options.explicitHost === undefined ? {} : { explicitHost: options.explicitHost }),
+      ...(options.password === undefined ? {} : { password: options.password }),
       ...Option.match(Option.fromNullishOr(yield* serviceUnit.current), { onNone: () => ({}), onSome: unit => ({ unit }) }),
     }
     yield* fs.writeFileString(`${file}.${String(host.pid)}.tmp`, JSON.stringify(address), { mode: 0o600 })

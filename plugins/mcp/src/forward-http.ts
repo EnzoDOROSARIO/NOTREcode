@@ -12,7 +12,9 @@ import { decodeRpc, HeldRequests, ReadOnlyTools, type RpcId, type RpcMessage, Un
  * Claude Code tries an MCP server four times in about seven seconds when it starts and never again (2.1.354), so a session
  * born during a restart had no NOTREcode tools until it ended (2026-12-23).
  *
- * It adds no authority: every request carries the CLI's own token, and the server checks it as before.
+ * Neither side sends the owner's token. The CLI holds `pass`, which only this address takes, and the server is sent the
+ * password its record names, which only that server process takes. So a program that takes the port a dead keeper or a dead
+ * server left reads a password that opens nothing.
  */
 
 /** Set per connection, or recomputed for this one. `accept-encoding` stays out so that the body can be read here. */
@@ -34,7 +36,7 @@ const dropped = new Set([
 ])
 const passing = (headers: Headers.Headers): Headers.Headers => Headers.removeMany(headers, dropped)
 
-const decodeServed = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Struct({ url: Schema.String, pid: Schema.Int })))
+const decodeServed = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Struct({ url: Schema.String, pid: Schema.Int, password: Schema.String })))
 
 /** What a session asks first, kept for one that starts while no server answers. A page after the first is never kept. */
 const kept = new Set(['server/discover', 'tools/list', 'prompts/list', 'resources/list', 'resources/templates/list'])
@@ -117,8 +119,10 @@ const respond = (answer: Answer) =>
       })
 
 export interface ForwardHttpOptions {
-  /** The installation's home: its `servers/served.json` names the running server, `secrets/SERVER_OWNER` holds its token. */
+  /** The installation's home: its `servers/served.json` names the running server and holds that server's password. */
   readonly home: string
+  /** The password of this address, made for one session: a request without it is refused and reaches no server. */
+  readonly pass: string
   /** How long a tool call waits for a server. Claude Code gives a call up after 60 s, so the answer must come before that. */
   readonly callWait?: Duration.Input
   /** How long anything else waits. Claude Code gives a connection attempt 30 s. */
@@ -139,22 +143,22 @@ export const forwardHttp = Effect.fn('mcp forward http')(function* (options: For
   const wait = Duration.fromInputUnsafe(options.wait ?? '25 seconds')
   const keptAfter = Duration.toMillis(Duration.fromInputUnsafe(options.keptAfter ?? '2 seconds'))
   const servedFile = path.join(options.home, 'servers', 'served.json')
-  const ownerFile = path.join(options.home, 'secrets', 'SERVER_OWNER')
   const answersFile = path.join(options.home, 'cache', 'mcp-answers.json')
   const readOnly = new ReadOnlyTools()
   const held = new HeldRequests()
 
   /**
-   * Where the server is now, read for every attempt: a server that came back may have moved. None while the recorded one
-   * does not run: a request carries the owner's token, and any program may listen on the port a dead server left.
+   * Where the server is now and what it takes, read together for every attempt: a server that came back may have moved,
+   * and always has another password. None while the recorded one does not run.
    */
   const address = Effect.gen(function* () {
     const served = yield* fs.readFileString(servedFile).pipe(Effect.map(decodeServed), Effect.orElseSucceed(Option.none))
-    if (Option.isNone(served) || !URL.canParse(served.value.url) || !(yield* host.isAlive(served.value.pid))) return Option.none<string>()
+    if (Option.isNone(served) || !URL.canParse(served.value.url) || !(yield* host.isAlive(served.value.pid)))
+      return Option.none<{ readonly url: string; readonly password: string }>()
     const url = new URL(served.value.url)
     if (url.hostname === '0.0.0.0' || url.hostname === '[::]') url.hostname = '127.0.0.1'
 
-    return Option.some(`${url.origin}/mcp`)
+    return Option.some({ url: `${url.origin}/mcp`, password: served.value.password })
   })
 
   const readAnswers = fs.readFileString(answersFile).pipe(
@@ -163,13 +167,6 @@ export const forwardHttp = Effect.fn('mcp forward http')(function* (options: For
   )
   // What an earlier session learned about the tools holds until this one lists them itself.
   for (const answer of yield* readAnswers) readOnly.learn({ result: answer.result })
-
-  /** Only the owner's token reads or writes the kept answers: with no server to check a token, the file it is kept in does. */
-  const isOwner = (headers: Headers.Headers) =>
-    fs.readFileString(ownerFile).pipe(
-      Effect.map(token => token.trim() !== '' && headers.authorization === `Bearer ${token.trim()}`),
-      Effect.orElseSucceed(() => false),
-    )
 
   const keyOf = (request: HttpServerRequest.HttpServerRequest, message: RpcMessage) =>
     message.method !== undefined && kept.has(message.method) && message.params?.cursor === undefined
@@ -192,12 +189,16 @@ export const forwardHttp = Effect.fn('mcp forward http')(function* (options: For
   })
 
   const send = Effect.fn('mcp forward http send')(function* (request: HttpServerRequest.HttpServerRequest, body: string | undefined) {
-    const at = yield* Effect.fromOption(yield* address)
+    const server = yield* Effect.fromOption(yield* address)
     const query = request.url.includes('?') ? request.url.slice(request.url.indexOf('?')) : ''
-    const headers = passing(request.headers)
+    const headers = Headers.set(passing(request.headers), 'authorization', `Bearer ${server.password}`)
     const method = HttpMethod.isHttpMethod(request.method) ? request.method : 'GET'
-    const made = HttpClientRequest.make(method)(`${at}${query}`, { headers })
-    return yield* client.execute(body === undefined ? made : HttpClientRequest.bodyText(made, body, headers['content-type'] ?? 'application/json'))
+    const made = HttpClientRequest.make(method)(`${server.url}${query}`, { headers })
+    const response = yield* client.execute(body === undefined ? made : HttpClientRequest.bodyText(made, body, headers['content-type'] ?? 'application/json'))
+    if (response.status !== 401) return response
+    // A server that has just taken the port over, and has not recorded its password yet: it ran nothing.
+    yield* Effect.ignore(response.text)
+    return yield* Effect.fromOption(Option.none<HttpClientResponse.HttpClientResponse>())
   })
 
   /**
@@ -226,28 +227,26 @@ export const forwardHttp = Effect.fn('mcp forward http')(function* (options: For
   /** One request and its answer. A tool call gets an answer the model can read whatever happens. */
   const exchange = Effect.fn('mcp forward http exchange')(function* (request: HttpServerRequest.HttpServerRequest, body: string, message: RpcMessage) {
     const arrived = yield* Clock.currentTimeMillis
-    const sender = request.headers.authorization
-    held.heed(message, sender)
-    const waiting = held.hold(message, sender)
+    held.heed(message)
+    const waiting = held.hold(message)
     const tool = message.method === 'tools/call' && message.id !== undefined ? message.id : undefined
     const limit = tool === undefined ? wait : callWait
     const until = arrived + Duration.toMillis(limit)
     const key = keyOf(request, message)
-    const owner = key !== undefined && (yield* isOwner(request.headers))
 
     const isAnswer = (each: RpcMessage) => each.method === undefined && each.id === message.id
     const seen = (each: RpcMessage) =>
       Effect.suspend(() => {
         if (each.result === undefined) return Effect.void
         readOnly.learn(each)
-        return key !== undefined && owner ? Effect.ignore(keep(key, each.result)) : Effect.void
+        return key !== undefined ? Effect.ignore(keep(key, each.result)) : Effect.void
       })
 
     /** What a request nobody takes gets: the last server's answer when it has one, and after its wait, the retry message. */
     const refused = Effect.gen(function* () {
       if (waiting.withdrawn) return Option.some(refusal(message.id))
       const now = yield* Clock.currentTimeMillis
-      if (key !== undefined && owner && message.id !== undefined && now >= arrived + keptAfter) {
+      if (key !== undefined && message.id !== undefined && now >= arrived + keptAfter) {
         const found = (yield* readAnswers).find(answer => answer.key === key)
         if (found !== undefined) return Option.some(bodyOf(JSON.stringify({ jsonrpc: '2.0', id: message.id, result: found.result })))
       }
@@ -390,6 +389,7 @@ export const forwardHttp = Effect.fn('mcp forward http')(function* (options: For
   return Effect.gen(function* () {
     const request = yield* HttpServerRequest.HttpServerRequest
     if (request.url.split('?')[0] !== '/mcp') return HttpServerResponse.empty({ status: 404 })
+    if (request.headers.authorization !== `Bearer ${options.pass}`) return HttpServerResponse.empty({ status: 401 })
     if (request.method !== 'POST') return yield* pass(request)
     const body = yield* request.text
     // A batch or an unreadable body is the server's to refuse, and never sent twice.

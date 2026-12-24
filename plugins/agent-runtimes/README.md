@@ -537,13 +537,15 @@ answers, is stopped, or hits `remoteTurnTimeoutMs`.
     Claude Code gets a per-launch `--settings` and Codex `-c hooks.PreToolUse` / `hooks.PostToolUse`, both running
     a short `/bin/sh` script that asks `shell.guard`: a command that moves local `main` or runs past its spawn limit
     is denied before it runs, and the Post event gives the slot back (a 15-minute lease frees a lost one). The script
-    reads the home's `servers/served.json` and the owner token (`secrets/SERVER_OWNER`, file backend) and POSTs the
+    reads the address, the process id and the password the running serve recorded in the home's `servers/served.json`
+    (mode 0600; a new password at each start, which only that process takes, so a program on a dead serve's port learns
+    nothing it can use) and POSTs the
     event to the serve's `/agent-runtimes/shell-hook` mount, so every call claims from that serve's one lease map
     (`verification/bench/shell-hook`). A `sh` that is bash (macOS, Arch) opens the connection itself; any other posts
     with `/usr/bin/curl`, or the `curl` on PATH without one. Claude Code starts the script from an argument list, with no
     shell around it. An answer cut short by a restart counts as no answer. A Pre that took a slot (answer 201) leaves a
     marker under `servers/shell-hook/`; a Post with no marker exits without a request. With no serve
-    answering, or another secrets backend, it falls back to `notre agent-runtimes shell-hook`, which boots a kernel
+    answering, or a serve too old to record a password, it falls back to `notre agent-runtimes shell-hook`, which boots a kernel
     of its own (about 0.5–2 s).
     The account's own settings are never edited for Claude Code. Codex runs a session-flag hook only once its config
     trusts the hook's hash, so before a turn in a Codex home notrecode made a short `codex app-server` lists the hooks
@@ -557,7 +559,7 @@ answers, is stopped, or hits `remoteTurnTimeoutMs`.
     default since 2026-12-24; `stdio` turns it off). With `stdio` each session keeps a `notre mcp serve` forwarder alive:
     seven warm sessions then take about 1,180 MB in all against about 810 MB, 53 MB more each (three runs per mode,
     [the trial](../../research/blind-council-harness-2026-12-24.md#1-tools-through-the-running-server)). With `http`, `--mcp-config` names the serve's `/mcp` from `servers/served.json`, and a `/bin/sh`
-    `headersHelper` sends the owner token and the forwarder's claim (scope, include, exclude, core) when Claude Code
+    `headersHelper` sends a password and the forwarder's claim (scope, include, exclude, core) when Claude Code
     connects. A session kept its tools across a full serve stop and start (throwaway home, 2026-12-20). With no serve
     record the turn stays on stdio. Codex and OpenCode stay on stdio.
 13. **That session keeps its tools whatever the server does.** Claude Code tries a server four times in about 7 s when it
@@ -568,7 +570,12 @@ answers, is stopped, or hits `remoteTurnTimeoutMs`.
     and then says that it was never sent; a session that starts then gets the last server's tool list. A call whose
     server died while it ran is sent again only when its tool is marked read-only: any other answers that its result is
     lost and that the agent should check first. A waiting call its client cancelled, or whose client went away, is dropped
-    and never reaches the next server. Nothing is sent while the recorded server's process does not run. A keeper that cannot listen leaves the server's own address in place.
+    and never reaches the next server. Nothing is sent while the recorded server's process does not run.
+    The owner token is in none of this: the keeper makes one password per session, hands it to its CLI in
+    `NOTRECODE_MCP_PASS` and takes nothing else on that address, and sends the server the password that server recorded. A
+    program that takes the port of a killed keeper or server can read a request and answer it falsely, but what it reads
+    opens nothing. A keeper that cannot listen leaves the server's own address in place; that session sends the server's
+    password itself, and has to reconnect after a restart.
     Sessions started by an older build keep the server's address until they end.
 
 ## Tests

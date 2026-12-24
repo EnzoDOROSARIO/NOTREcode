@@ -13,7 +13,7 @@ export const slotHeldStatus = 201
 const refusedStatus = 401
 
 /**
- * `POST <prefix>` with the owner token on the first line and the hook's stdin after it: the launched session's shell hook
+ * `POST <prefix>` with the serve's password (or the owner token) on the first line and the hook's stdin after it: the launched session's shell hook
  * (`shellHookScript`) runs `runShellHook` here, in the serve that holds the one lease map, so the hook itself is a shell
  * script instead of a CLI boot. The token travels in the body because a header would put it on curl's argv.
  */
@@ -28,12 +28,13 @@ const shellHookRoute = (options: {
     if (request.method !== 'POST') return HttpServerResponse.text('POST only', { status: 405 })
     const body = yield* request.text.pipe(Effect.orElseSucceed(() => ''))
     const newline = body.indexOf('\n')
-    if (newline < 0) return HttpServerResponse.text('the owner token, then the hook input', { status: refusedStatus })
+    if (newline < 0) return HttpServerResponse.text('the password this server recorded, then the hook input', { status: refusedStatus })
     const authenticated = yield* Effect.flatMap(Authenticate, service => service.authenticate(body.slice(0, newline))).pipe(
       Effect.provide(options.authenticate),
       Effect.option,
     )
-    if (authenticated._tag === 'None' || authenticated.value.owner !== true) return HttpServerResponse.text('not the owner token', { status: refusedStatus })
+    if (authenticated._tag === 'None' || authenticated.value.owner !== true)
+      return HttpServerResponse.text('not a password of this server', { status: refusedStatus })
     const answer = yield* runShellHook(body.slice(newline + 1), {
       guard: input => options.kernel.invoke(shellGuard, input),
       explain: error => (error._tag === 'OperationDenied' ? { message: error.reason, hint: error.hint ?? '' } : { message: error.message, hint: '' }),

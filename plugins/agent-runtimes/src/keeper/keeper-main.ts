@@ -45,6 +45,7 @@ import { makeBackgroundTasks, pinnedByPollsOnly } from './background-tasks.ts'
 import { makeOpenAsks } from './open-asks.ts'
 import { serveSessions } from './sessions.ts'
 import { makeToolGroups } from './tool-groups.ts'
+import { mcpPassVariable } from '../mcp-gateway.ts'
 
 /**
  * The keeper: one small process per external CLI turn (plans/03-harness.md, zero-downtime restart). It owns the CLI child
@@ -99,7 +100,7 @@ interface Ended {
  * speaks to the server over HTTP. One that cannot open it leaves the CLI the server's address, as before.
  */
 const serveMcpAddress = Effect.fn('keeper mcp address')(
-  function* (options: { readonly home: string }) {
+  function* (options: { readonly home: string; readonly pass: string }) {
     const [{ forwardHttp }, { makeNodeHttpServer }, NodeHttpClient] = yield* Effect.promise(() =>
       Promise.all([import('@notrecode/mcp/forward-http'), import('@notrecode/transport/node-server'), import('@effect/platform-node/NodeHttpClient')]),
     )
@@ -164,7 +165,10 @@ const program = Effect.gen(function* () {
       )
 
   const spawnCli = Effect.gen(function* () {
-    const ownAddress = spec.mcp === undefined ? Option.none<string>() : yield* serveMcpAddress({ home: spec.owner.home })
+    const pass = globalThis.crypto.randomUUID()
+    const ownAddress = spec.mcp === undefined ? Option.none<string>() : yield* serveMcpAddress({ home: spec.owner.home, pass })
+    // Never one inherited from the server: a server started inside a session would hand on that session's password.
+    const { [mcpPassVariable]: _inherited, ...env } = spec.env
     const child = yield* spawner.spawn(
       yield* LaunchPriority.launch({
         priority: spec.launchPriority,
@@ -172,7 +176,7 @@ const program = Effect.gen(function* () {
         args: Option.match(ownAddress, { onNone: () => spec.args, onSome: url => spec.args.map(arg => arg.replaceAll(spec.mcp ?? url, url)) }),
         options: {
           cwd: spec.cwd,
-          env: spec.env,
+          env: Option.isSome(ownAddress) ? { ...env, [mcpPassVariable]: pass } : env,
           extendEnv: false,
           stdin: 'pipe',
           stdout: 'pipe',
