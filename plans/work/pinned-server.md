@@ -26,7 +26,8 @@ Before the reload, while the update fetched and installed, one garbage collectio
 
 No small fix removes a pause a person would feel. The scan (`packages/runtime/src/hot-holders.ts`) could remember the owner of
 each folder and save 50 to 80 ms of those 200 (calculated from the profile). It is left as it is. What a person can feel is
-the first page after a start (`^warmpage`). Not traced: an update that changes the page.
+the first page after a start; a `--pinned` server now compresses the page in the background once it runs, and a restart hands
+over only once the next server has answered its own page (`^warmpage`). Not traced: an update that changes the page.
 
 ## 2. A day of real updates (`^p1nn3dda`)
 
@@ -36,7 +37,7 @@ the thread that owns it, low priority, with a memory limit and an end after 24 h
 the disk has less than 15 GB left. Nothing by replay. The restart cachyos still needs is one of the cases: a server killed in
 the middle of an update.
 
-Written down before the run, `CANDIDATE` until the orchestrator agrees:
+`DECIDED` (orchestrator, 2026-12-24, the owner may veto), written down before the run:
 
 | What is counted                                | Passed when                                                                                                             |
 | ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
@@ -45,7 +46,10 @@ Written down before the run, `CANDIDATE` until the orchestrator agrees:
 | Landings the server did not take, or half took | None. After each update every loaded plugin and the page name the revision the server says it serves                    |
 | Longest time a page stayed old                 | 5 minutes while memory is free. Time waited for memory is reported on its own, with the kernel's reading                |
 | Longest time without an answer                 | 2 seconds, and never while no update runs                                                                               |
-| Memory at the start and the end                | The server grew by less than 200 MB from its first hour to its last, and by no fixed amount per reload                  |
+| The first page after each start                | Reported on its own, not judged: how many starts the day had, the median and the worst time                             |
+| An open page during an update                  | At least three times in the day, a page with an unsent draft, an open terminal and a running turn of the test agent keeps all three |
+| Memory, against the bundle                     | The server grew by less than 200 MB from its first hour to its last, and by no fixed amount per reload. A bundle server runs on the same host over the same hours, and both numbers are reported |
+| An update with a broken plugin                 | The old version keeps answering, and the message says what to do                                                       |
 | The host's restart in the middle of an update  | The next start finishes the update or says what to fix; no mixed revision is served                                     |
 | Left behind                                    | No process, no staging folder and no unit once it ended                                                                 |
 
@@ -78,11 +82,13 @@ Risks:
    a week old; an install from a shell that does so can take away a package the server has not loaded yet, until it restarts.
 2. **A slower start:** about 4 s from source against 2.5 s for the bundle, at each restart.
 3. **Memory:** a server from source, with old generations until they drain, against the bundle. Section 2 measures the growth;
-   the difference at the start is not measured yet.
+   and compares both on one host.
 4. **Not pinned:** a child process started from a source file reads the checkout as it is now.
 5. **An old page on a machine short of memory,** for as long as it is short. The server says so.
 6. **The way back needs the bundle:** it is built at low priority after an update, so a return in that minute runs the source.
 
-`OPEN` (owner): the switch itself, once section 2 has its numbers.
+`OPEN` (owner): the switch itself. Way A is the orchestrator's recommendation, not a decision. It goes to the owner once the
+day of section 2 has passed and memory is compared with the bundle.
 
-What is left is on [the worklist](open-work-2026-12-07.md): `^p1nn3dda`, `^b00tmrkr` and `^warmpage`.
+What is left is on [the worklist](open-work-2026-12-07.md): `^p1nn3dda`, `^b00tmrkr`, `^warmpage` (the live
+measurement), `^c0mpr3ss` and `^m3mshrt0`.
