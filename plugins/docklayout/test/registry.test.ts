@@ -67,6 +67,20 @@ describe('registry', () => {
     expect(registry.slotItems('thread.composer.dock').map(each => each.id)).toEqual(['agent-plan.pinned-step', 'goals.row'])
   })
 
+  it('hands out the same items until something registers, and asks about a stand-in every time', () => {
+    const served = new Set<string>()
+    const registry = createRegistry<IslandParams>({ servesAny: ids => ids.some(id => served.has(id)) })
+    const body = () => Promise.resolve(labelBody('badge'))
+    registry.registerSlotItem({ slot: 'thread.row.badges', id: 'vcs.mark', body })
+    const first = registry.slotItems('thread.row.badges')
+    expect(registry.slotItems('thread.row.badges')).toBe(first)
+    registry.registerSlotItem({ slot: 'thread.row.badges', id: 'share.solo', body, unlessServed: ['invites.create'] })
+    const ids = () => registry.slotItems('thread.row.badges').map(item => item.id)
+    expect(ids()).toEqual(['vcs.mark', 'share.solo'])
+    served.add('invites.create')
+    expect(ids(), 'served since, with nothing registered').toEqual(['vcs.mark'])
+  })
+
   it('loads a body once for concurrent callers, retries after a failure, forgets it on unregister', async () => {
     const notes = labelBody('notes')
     const registry = createRegistry<IslandParams>()

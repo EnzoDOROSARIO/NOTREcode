@@ -138,7 +138,10 @@ export interface Registry<R = never> {
   readonly rename: (names: Readonly<Record<string, string>>) => void
   /** A kind's own title, as its plugin declares it, whatever the person renamed it to. */
   readonly declaredTitle: (id: string) => string | undefined
-  /** A slot's items, unordered: `orderContributions` (with the view) applies their `before`/`after`. */
+  /**
+   * A slot's items, unordered: `orderContributions` (with the view) applies their `before`/`after`. The same array until
+   * something registers, unless an item in it stands in for a control (`unlessServed`).
+   */
   readonly slotItems: (slot: string) => ReadonlyArray<SlotItem<R>>
   /** How the timeline draws a tool's row (`ToolView`), registered by the plugin that owns the tool. */
   readonly registerToolView: (view: ToolView) => () => void
@@ -244,8 +247,11 @@ export const createRegistry = <R = never>(options: { readonly servesAny?: (ids: 
     return copy
   }
   let version = 0
+  /** Each slot's items until the next change: every row a list draws reads its slots, on every draw. */
+  const heldBySlot = new Map<string, ReadonlyArray<SlotItem<R>>>()
   const changed = () => {
     version++
+    heldBySlot.clear()
     for (const listener of listeners) listener()
   }
   const loaderOf = (key: string) => (key.startsWith('slot:') ? items.get(key)?.body : kinds.get(key)?.body)
@@ -309,10 +315,14 @@ export const createRegistry = <R = never>(options: { readonly servesAny?: (ids: 
       changed()
     },
     declaredTitle: id => (kinds.get(id) ?? [...kinds.values()].find(kind => kind.aliases?.includes(id) === true))?.title,
-    slotItems: slot =>
-      [...items.values()].filter(
-        item => item.slot === slot && !hidden.has(slotItemKey(item)) && (item.unlessServed === undefined || options.servesAny?.(item.unlessServed) !== true),
-      ),
+    slotItems: slot => {
+      const held = heldBySlot.get(slot) ?? [...items.values()].filter(item => item.slot === slot && !hidden.has(slotItemKey(item)))
+      heldBySlot.set(slot, held)
+      // What the page serves changes without a registration, so a stand-in is asked about on every read.
+      return held.some(item => item.unlessServed !== undefined)
+        ? held.filter(item => item.unlessServed === undefined || options.servesAny?.(item.unlessServed) !== true)
+        : held
+    },
     // A view has no body to load: registering it again replaces the data, and the rows draw it on their next pass.
     registerToolView: view => register(toolViews, view.tool, view),
     toolView: tool => toolViews.get(tool),

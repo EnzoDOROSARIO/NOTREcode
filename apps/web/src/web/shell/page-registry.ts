@@ -46,10 +46,20 @@ pagePanels.provide(() =>
  * form.
  */
 export const pageSlotSource = (registry: ShellRegistry): SlotSource => {
+  /** The order of each list of items the registry handed out: it hands out the same one until something registers. */
+  const orders = new WeakMap<ReturnType<ShellRegistry['slotItems']>, ReturnType<ShellRegistry['slotItems']>>()
+  const ordered = (slot: string) => {
+    const items = registry.slotItems(slot)
+    const known = orders.get(items)
+    if (known !== undefined) return known
+    const made = resolveSlot(items).ordered
+    orders.set(items, made)
+    return made
+  }
   /** The slot's items that hold for `params`, in their declared order, whether or not their operations are served. */
   const settled = (slot: string, params: Readonly<Record<string, string>>) =>
-    resolveSlot(registry.slotItems(slot))
-      .ordered.filter(item => slotWhenHolds({ when: item.when, params }))
+    ordered(slot)
+      .filter(item => slotWhenHolds({ when: item.when, params }))
       .map(item => ({ id: item.id, requires: item.requires, fallback: item.fallback }))
   return {
     ordered: (slot, params) => settled(slot, params).filter(item => pageOperations.serves(item.requires)),
