@@ -94,9 +94,7 @@ const installation = (options: Partial<ForwardHttpOptions> = {}) =>
 
     /** Another session's forwarder on the same home. */
     const session = Effect.gen(function* () {
-      const app = yield* forwardHttp({ home, keptAfter: '1 millis', ...options }).pipe(
-        Effect.provideService(FileSystem.FileSystem, watched),
-      )
+      const app = yield* forwardHttp({ home, keptAfter: '1 millis', ...options }).pipe(Effect.provideService(FileSystem.FileSystem, watched))
       const server = yield* makeNodeHttpServer({ port: 0, host: '127.0.0.1', gracefulShutdownTimeout: '1 millis' })
       yield* server.serve(app)
       const url = `${HttpServer.formatAddress(server.address)}/mcp`
