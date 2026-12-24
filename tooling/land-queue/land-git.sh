@@ -1132,6 +1132,17 @@ floor_refused_triage() {
 # and kept its node_modules, feature-map.test.ts passed there, and main's red was blamed on 3004.
 clean_checkout() { lander clean-checkout; } # run in the checkout, after git checkout
 
+# Gitignored generated output survives `git clean` and leaked one line's build into the next line's gates (2026-12-06):
+# wipe it, keeping only Vitest's dependency map (unit_tests restores main-check's copy over it anyway). `find` enters no
+# link, where `rm -rf apps/*/dist` also deletes in a checkout that a linked `apps` leads to.
+drop_generated() { # run in the checkout, after clean_checkout
+  find apps -mindepth 2 -maxdepth 2 -name dist -prune -exec rm -rf {} + 2>/dev/null
+  find docs -mindepth 3 -maxdepth 3 -path docs/site/src/generated -prune -exec rm -rf {} + 2>/dev/null
+  [ -d node_modules/.vitest ] && [ ! -L node_modules ] || return 0
+  find node_modules/.vitest -mindepth 1 \( -type f ! -name dependencies.json -o -type l \) -delete 2>/dev/null
+  find node_modules/.vitest -mindepth 1 -type d -empty -delete 2>/dev/null
+}
+
 # carry_change_ids <base> <original-tip>: `git rebase` writes new commits without jj's `change-id` header, so a landed
 # rewrite would come back to every workspace as a stranger and its original would linger (2026-12-17). Each commit the
 # rebase wrote (base..HEAD) gets back the change id of the original it replays, matched by author, date and message (a
@@ -1200,11 +1211,7 @@ stage() { # stage <branch>... → sets MEMBERS (and WANTED, each one's commits),
   cd "$R" && git fetch -q origin
   ensure_worktree "$W" origin/main 'gate worktree' || { host_failure "the gate worktree $W is not a usable git checkout" "$@"; return 0; }
   cd "$W" && git rebase --abort >/dev/null 2>&1; git checkout -q -f -B _lander origin/main && clean_checkout
-  # Gitignored generated output survives `git clean` and leaked one line's build into the next line's gates (2026-12-06):
-  # wipe it, keeping only Vitest's dependency map (unit_tests restores main-check's copy over it anyway).
-  rm -rf docs/site/src/generated apps/*/dist
-  [ -d node_modules/.vitest ] && find node_modules/.vitest -mindepth 1 \( -type f ! -name dependencies.json -o -type l \) -delete 2>/dev/null
-  [ -d node_modules/.vitest ] && find node_modules/.vitest -mindepth 1 -type d -empty -delete 2>/dev/null
+  drop_generated
   MEMBERS=(); WANTED=(); DROPPED=""; STAGED_ON=$(git rev-parse origin/main); TESTS=""; REGEN=0; LOCKFILE=0; LOCKWHY=""; LTOUCH=0; BUDGETS=0; BTOUCH=0
   local base from tip commits own replayed
   for b in "$@"; do

@@ -337,16 +337,22 @@ const staticShadowRecord = Effect.fn('lander static shadow record')(function* (i
  * or plugins that git tracks no file in is not part of the build. Seq 3020: only the gate dropped them; the main
  * rerun kept `plugins/observability/node_modules` after main deleted the plugin, its feature-map test passed there, and
  * the gate blamed main's red on the line.
+ *
+ * It never deletes through a link. When `packages` itself is a link git does not track, the link goes and what it leads
+ * to stays: its folders are not this tree's, git tracks nothing in them, and 2026-12-24 two scratch trees lost the
+ * `packages` of the checkout they had linked to.
  */
 const cleanCheckout = Effect.fn('lander checkout clean')(function* (work: string) {
   yield* LanderGit.gitOrFail({ work, args: ['clean', '-fdq', '-e', 'node_modules'] })
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const candidates = yield* Effect.forEach(['apps', 'packages', 'plugins'], root =>
-    fs.readDirectory(path.join(work, root)).pipe(
-      Effect.map(names => names.toSorted().map(name => `${root}/${name}`)),
-      Effect.orElseSucceed(() => []),
-    ),
+    Effect.gen(function* () {
+      if (Option.isSome(yield* fs.readLink(path.join(work, root)).pipe(Effect.option))) return [root]
+      const names = yield* fs.readDirectory(path.join(work, root))
+
+      return names.toSorted().map(name => `${root}/${name}`)
+    }).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => [])),
   )
   const stale = yield* Effect.filter(candidates.flat(), dir =>
     Effect.gen(function* () {

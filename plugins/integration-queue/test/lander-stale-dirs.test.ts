@@ -55,4 +55,34 @@ describe('lander clean-checkout', () => {
       assert.deepStrictEqual(yield* lander(), { stdout: '', code: 0 })
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
+
+  it.effect('drops a link to a folder outside the tree and keeps every file it leads to', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-lander-links-' })
+      const work = path.join(root, 'tree')
+      const outside = path.join(root, 'outside')
+      const kept = ['packages/host/package.json', 'one/package.json'].map(file => path.join(outside, file))
+      for (const file of kept) {
+        yield* fs.makeDirectory(path.dirname(file), { recursive: true })
+        yield* fs.writeFileString(file, '{}\n')
+      }
+      yield* fs.makeDirectory(path.join(work, 'plugins/live'), { recursive: true })
+      yield* fs.writeFileString(path.join(work, 'plugins/live/package.json'), '{}\n')
+      yield* fs.writeFileString(path.join(work, '.gitignore'), '/packages\n/plugins/linked\n')
+      yield* run({ args: ['git', 'init', '-q', '-b', 'main'], cwd: work })
+      yield* run({ args: ['git', 'add', '-A'], cwd: work })
+      yield* run({ args: ['git', 'commit', '-qm', 'base'], cwd: work })
+      yield* fs.symlink(path.join(outside, 'packages'), path.join(work, 'packages'))
+      yield* fs.symlink(path.join(outside, 'one'), path.join(work, 'plugins/linked'))
+
+      const { stdout, code } = yield* callLander(['clean-checkout'], { cwd: work })
+
+      for (const file of kept) assert.isTrue(yield* fs.exists(file), `${file} is outside the tree and was deleted`)
+      assert.deepStrictEqual({ stdout, code }, { stdout: 'STALE_PKGDIR dropped: packages plugins/linked\n', code: 0 })
+      assert.isFalse(yield* fs.exists(path.join(work, 'packages')))
+      assert.isTrue(yield* fs.exists(path.join(work, 'plugins/live/package.json')))
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
 })

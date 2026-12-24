@@ -94,14 +94,15 @@ const fixture = (root: string) =>
  * Sources the lander (as the gate replay does: `LAND_SOURCE_ONLY=1` defines the functions and stops before any gate runs)
  * inside the fixture worktree, then calls the drop `stage` calls before the gate reads the tree.
  */
-const landerDrops = (input: { readonly config: string; readonly worktree: string; readonly land: string }) =>
+const landerDrops = (input: { readonly config: string; readonly worktree: string; readonly land: string; readonly step?: 'drop_generated' }) =>
   run('bash', [
     '-c',
-    'cd "$2" || exit 1; LANDER_CONFIG=$1 LAND_W=$2 LAND_SOURCE_ONLY=1 . "$3"; clean_checkout',
+    'cd "$2" || exit 1; LANDER_CONFIG=$1 LAND_W=$2 LAND_SOURCE_ONLY=1 . "$3"; "$4"',
     'land',
     input.config,
     input.worktree,
     input.land,
+    input.step ?? 'clean_checkout',
   ])
 
 const caseOfStaleDirs = (input: { readonly fs: FileSystem.FileSystem; readonly path: Path.Path; readonly root: string }) =>
@@ -123,6 +124,34 @@ const caseOfStaleDirs = (input: { readonly fs: FileSystem.FileSystem; readonly p
     assert.strictEqual(again.stdout.trim(), '', 'a cleaned tree still printed a drop')
   })
 
+/** One tree with build output of its own, and one whose `apps`, `docs` and `node_modules` lead to folders outside it. */
+const caseOfGenerated = (input: { readonly fs: FileSystem.FileSystem; readonly path: Path.Path; readonly root: string }) =>
+  Effect.gen(function* () {
+    const { fs, path, root } = input
+    const { config } = yield* fixture(root)
+    const land = path.join(import.meta.dirname, '..', 'land-git.sh')
+    const generated = ['apps/live/dist/a.js', 'docs/site/src/generated/a.json', 'node_modules/.vitest/a.json']
+    const outside = path.join(root, 'outside')
+    const linked = path.join(root, 'linked')
+    for (const file of [...generated, 'node_modules/.vitest/x/dependencies.json'].flatMap(name => [path.join(root, name), path.join(outside, name)])) {
+      yield* fs.makeDirectory(path.dirname(file), { recursive: true })
+      yield* fs.writeFileString(file, '{}\n')
+    }
+    yield* fs.makeDirectory(linked)
+    for (const name of ['apps', 'docs', 'node_modules']) yield* fs.symlink(path.join(outside, name), path.join(linked, name))
+
+    for (const worktree of [root, linked]) {
+      const ran = yield* landerDrops({ config, worktree, land, step: 'drop_generated' })
+      assert.strictEqual(ran.exitCode, 0, `the lander function failed: ${ran.stderr}`)
+    }
+    for (const name of generated) {
+      assert.isFalse(yield* fs.exists(path.join(root, name)), `${name} is an earlier line's output and survived`)
+      assert.isTrue(yield* fs.exists(path.join(outside, name)), `${name} was deleted through a link`)
+    }
+    assert.isTrue(yield* fs.exists(path.join(root, 'node_modules/.vitest/x/dependencies.json')), 'the dependency map was wiped too')
+    assert.isTrue(yield* fs.exists(path.join(root, 'apps/live/src/keep.ts')), 'a source file was wiped too')
+  })
+
 describe('the lander drops a package directory the tree no longer owns', () => {
   it.effect(
     'a directory holding only node_modules and test is removed, and one with a tracked file stays',
@@ -133,6 +162,19 @@ describe('the lander drops a package directory the tree no longer owns', () => {
         const root = yield* fs.makeTempDirectory({ prefix: 'notrecode-stale-pkgdirs-' })
         // A failed assertion must not leave the fixture tree behind: the leak check names it and the next run pays for it.
         return yield* caseOfStaleDirs({ fs, path, root }).pipe(Effect.ensuring(fs.remove(root, { recursive: true }).pipe(Effect.ignore)))
+      }).pipe(Effect.provide(NodeServices.layer)),
+    30_000,
+  )
+
+  it.effect(
+    'the output an earlier line built is removed, and none a link leads to outside the tree',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const root = yield* fs.makeTempDirectory({ prefix: 'notrecode-generated-' })
+
+        return yield* caseOfGenerated({ fs, path, root }).pipe(Effect.ensuring(fs.remove(root, { recursive: true }).pipe(Effect.ignore)))
       }).pipe(Effect.provide(NodeServices.layer)),
     30_000,
   )
