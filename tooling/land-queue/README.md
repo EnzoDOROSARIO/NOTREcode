@@ -195,6 +195,12 @@ flags, or from an explicit variable. A missing file or key is an error that name
    seconds once more after each check, isolated, to note which functions each file executes. The selector then skips a file
    that loads a changed module and runs none of the change (`tooling/test-select/coverage-upkeep.ts`). It never changes the
    verdict, starts nothing while a gate runs, and delays the next check by its own length (15 minutes at most).
+   `main_check_first_seconds=<n>` (`--main-check-first-seconds`, 1200 unless set, 0 turns it off) is the budget of a first
+   round before the whole project: the tests the changes since the last checked commit reach, in the gates' own order
+   (`cut-first.ts`). Those are the ones the landing gates cut at their 900 s, all landings at once. A red of it is rerun
+   alone and told at once, with the landing that touched most of what the test was picked for (`most likely from …`, a
+   guess, not a bisect). Its files do not run again: the whole run takes their results and ends with one record. Without an
+   answer from the selector the whole project runs as before. The log line is `main-check <sha>: FIRST …`.
    A red of a complete run ends that file's stored passes on every `host` line (`pass-voids.ts`, `tooling/cache/README.md`
    Keys 4): the void goes over ssh into the store that host's `lander.conf` names and is read back. A host that does not
    return it is named in a `WARNING` and kept in `main-check/voids.pending`, which the next main-check writes first; after

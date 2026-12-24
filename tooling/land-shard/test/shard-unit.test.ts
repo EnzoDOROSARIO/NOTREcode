@@ -95,7 +95,8 @@ const decodeReads = Schema.decodeUnknownSync(Schema.fromJsonString(Reads))
 /** One module record two recorded files observed alike (tooling/vitest/trace-coverage.ts writes one per file). */
 const shared = JSON.stringify({ blob: 'm1', skeleton: 's', called: { '@f:0': 'h' }, bindings: { f: '0:h' }, loads: [] })
 
-const recordFixture = Effect.gen(function* () {
+/** `earlier`: the `rc` of a round of the same commit that already ran a.test.ts, handed over as `SHARD_EARLIER`. */
+const recordFixture = Effect.fnUntraced(function* (earlier?: string) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-shard-record-' })
@@ -133,10 +134,33 @@ exit 0
   const durations = path.join(root, 'results.json')
   yield* fs.writeFileString(hosts, 'local local 22 10 4 4.8\n')
   yield* fs.writeFileString(durations, '{"version":1,"projects":{"unit":{"files":{}}}}')
+  const before = path.join(root, 'before')
+  if (earlier !== undefined) {
+    const kept = path.join(before, 'box.log.cache')
+    yield* fs.makeDirectory(kept, { recursive: true })
+    yield* fs.makeDirectory(path.join(before, 'queue'))
+    const rows = { projects: { unit: { modules: ['early'], files: { 'a.test.ts': { deps: [0] } } } } }
+    yield* Effect.forEach(
+      [
+        ['rc', `${earlier}\n`],
+        ['queue/record-box.files', 'a.test.ts\n'],
+        ['box.log', ''],
+        ['tests.log', '=== shard box\nthe earlier round\n'],
+        ['box.log.cache/host', 'box\n'],
+        ['box.log.cache/speed', '1\n'],
+        ['box.log.cache/files', 'a.test.ts\n'],
+        ['box.log.cache/dependencies.json', JSON.stringify(rows)],
+        ['box.log.cache/results.json', '{"projects":{"unit":{"files":{"a.test.ts":{"duration":70}}}}}'],
+      ] as const,
+      ([name, text]) => fs.writeFileString(path.join(before, name), text),
+      { discard: true },
+    )
+  }
   const result = yield* exec({
     command: globalThis.process.execPath,
     args: [shardUnit, tree, out, '--record'],
     env: {
+      SHARD_EARLIER: earlier === undefined ? '' : before,
       SHARD_HOSTS_FILE: hosts,
       SHARD_DURATIONS: durations,
       SHARD_REMOTE_ROOT: path.join(root, 'remote'),
@@ -152,7 +176,7 @@ exit 0
       PATH: `${bin}:${globalThis.process.env['PATH'] ?? ''}`,
     },
   })
-  if (result.code !== 0) {
+  if (result.code !== (earlier === '1' ? 1 : 0)) {
     const listed = yield* fs.readDirectory(out).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
     const names = [...listed].sort()
     const details: Array<string> = []
@@ -202,7 +226,7 @@ describe.concurrent('shard-unit', () => {
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const { root, read } = yield* recordFixture
+          const { root, read } = yield* recordFixture()
           assert.strictEqual((yield* read('rc')).trim(), '0')
           assert.match(yield* read('tests.log'), /^=== shard local\n/u)
           assert.match(yield* read('shards.note'), /; skipped tests: a\.test\.ts 1\/3 on local$/mu)
@@ -242,6 +266,51 @@ describe.concurrent('shard-unit', () => {
             modules: { 'm1.ts': JSON.parse(shared), 'a.ts': { blob: 'a', opaque: 'no source map' } },
           })
           assert.strictEqual(coverage.value.get('b.test.ts')?.passed, false)
+        }),
+      ).pipe(Effect.provide(NodeServices.layer)),
+    timeout,
+  )
+
+  it.effect(
+    '--record after an earlier round of the commit runs only the other files, and its record and verdict hold both',
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const { root, read } = yield* recordFixture('1')
+          assert.match(yield* fs.readFileString(path.join(root, 'vitest.args')), / b\.test\.ts$/mu)
+          assert.notMatch(yield* fs.readFileString(path.join(root, 'vitest.args')), /a\.test\.ts/u)
+          // The other files are green, the earlier round had a red.
+          assert.strictEqual((yield* read('rc')).trim(), '1')
+          assert.match(yield* read('tests.log'), /^=== shard box\nthe earlier round\n=== shard local\n/u)
+          assert.match(yield* read('shards.note'), / 1 file\(s\) of an earlier round;/u)
+          const unit = decodeDependencies(yield* read('dependencies.json')).projects['unit']
+          assert.deepStrictEqual(
+            Object.entries(unit?.files ?? {}).map(([file, row]) => [file, row.deps.map(at => unit?.modules[at])]),
+            [
+              ['a.test.ts', ['early']],
+              ['b.test.ts', ['m2']],
+            ],
+          )
+          assert.deepStrictEqual(Object.keys(decodeResults(yield* read('results.json')).projects['unit']?.files ?? {}), ['a.test.ts', 'b.test.ts'])
+        }),
+      ).pipe(Effect.provide(NodeServices.layer)),
+    timeout,
+  )
+
+  it.effect(
+    '--record runs every file again when the earlier round gave no verdict',
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const { root, read } = yield* recordFixture('77')
+          const args = yield* fs.readFileString(path.join(root, 'vitest.args'))
+          assert.match(args, /a\.test\.ts/u)
+          assert.match(args, /b\.test\.ts/u)
+          assert.match(yield* read('shards.note'), / earlier round not used \(rc 77\);/u)
         }),
       ).pipe(Effect.provide(NodeServices.layer)),
     timeout,

@@ -17,6 +17,7 @@ const parts = [
   ['base-status', 'writes the static diagnostics on their own and gives way to a gate'],
   ['turns', 'checks one commit at a time, the newest one, and holds until the time it is given'],
   ['reruns', 'reruns every red file once, alone, before it calls it a red'],
+  ['cut-first', 'runs the tests the gates cut first and tells their reds before the whole project starts'],
   ['limit', 'ends at its total limit and never calls what did not run green'],
   ['new-code', 'leaves the next commit to a new process once its own code changed'],
   ['stopped', 'ends its run on the lander when it is stopped itself'],

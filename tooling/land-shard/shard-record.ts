@@ -138,6 +138,10 @@ export const mergeRecordCaches = Effect.fn('shard record merge')(function* (inpu
   const covered: globalThis.Record<string, { readonly passed: boolean; readonly modules: ReadonlyArray<number> }> = {}
 
   for (const directory of input.directories) {
+    // Vitest keeps a file's last time and modules on a host long after another host took the file over: only this run's share counts,
+    // or a host's old row replaces the fresh one of the host that just ran the file.
+    const share = Option.map(yield* read(path.join(directory, 'files')), text => new Set(text.split(/\s+/u).filter(Boolean)))
+    const inShare = (file: string) => Option.isNone(share) || share.value.has(file)
     const dependencies = yield* decode(decodeDependencies, path.join(directory, 'dependencies.json'))
     if (Option.isSome(dependencies)) {
       for (const [name, project] of Object.entries(dependencies.value.projects)) {
@@ -156,16 +160,12 @@ export const mergeRecordCaches = Effect.fn('shard record merge')(function* (inpu
           const globalSetup = remap({ project, into, row: project.globalSetup })
           into.globalSetup ??= globalSetup
         }
-        for (const [file, row] of Object.entries(project.files)) into.files[file] = remap({ project, into, row })
+        for (const [file, row] of Object.entries(project.files)) if (inShare(file)) into.files[file] = remap({ project, into, row })
       }
     }
     const table = Number(Option.getOrElse(yield* read(path.join(directory, 'speed')), () => '1')) || 1
     const host = Option.getOrElse(yield* read(path.join(directory, 'host')), () => '').trim()
     const ran = yield* decode(decodeResults, path.join(directory, 'results.json'))
-    // Vitest keeps a file's last time on a host long after another host took the file over: only this run's share counts,
-    // or a host's old time replaces the fresh one another host just measured.
-    const share = Option.map(yield* read(path.join(directory, 'files')), text => new Set(text.split(/\s+/u).filter(Boolean)))
-    const inShare = (file: string) => Option.isNone(share) || share.value.has(file)
     if (Option.isSome(ran)) {
       for (const [project, { files }] of Object.entries(ran.value.projects)) {
         const mine = Record.filter(files, (_, file) => inShare(file))

@@ -131,6 +131,36 @@ describe('shard record merge', () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
+  // Vitest keeps the row of a file another host took over: main's record then named what an older commit's test loaded.
+  it.effect("a file's modules are the ones this run saw, never an old row a host kept", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const out = yield* fs.makeTempDirectoryScoped()
+      const shard = Effect.fnUntraced(function* (host: string, share: string, rows: globalThis.Record<string, string>) {
+        const directory = path.join(out, `${host}.cache`)
+        yield* fs.makeDirectory(directory)
+        yield* fs.writeFileString(path.join(directory, 'files'), `${share}\n`)
+        const modules = Object.values(rows)
+        const files = Object.fromEntries(Object.keys(rows).map((file, at) => [file, { deps: [at] }]))
+        yield* fs.writeFileString(path.join(directory, 'dependencies.json'), JSON.stringify({ projects: { unit: { modules, files } } }))
+
+        return directory
+      })
+      const directories = [
+        yield* shard('box', 'a.test.ts', { 'a.test.ts': 'src/now.ts' }),
+        yield* shard('m1', 'b.test.ts', { 'a.test.ts': 'src/before.ts', 'b.test.ts': 'src/b.ts' }),
+      ]
+      yield* mergeRecordCaches({ out, directories, previous: path.join(out, 'none.json'), reference: undefined })
+      const { unit } = decodeMerged(yield* fs.readFileString(path.join(out, 'dependencies.json'))).projects
+
+      assert.deepStrictEqual(
+        Record.map(unit.files, row => row.deps.map(at => unit.modules[at])),
+        { 'a.test.ts': ['src/now.ts'], 'b.test.ts': ['src/b.ts'] },
+      )
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
   // 2026-12-24: 451 unit files ran for the web entry because a server module they loaded names it for Vite.
   it.effect('a trace is complete when the file passed and nothing read past it', () =>
     Effect.gen(function* () {

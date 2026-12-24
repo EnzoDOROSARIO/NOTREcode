@@ -202,6 +202,8 @@ describe('setup-lander', () => {
           '45',
           '--main-check-coverage-seconds',
           '600',
+          '--main-check-first-seconds',
+          '300',
           '--main-system-workers',
           path.join(dir, 'workers.json'),
           '--retake-main',
@@ -248,6 +250,7 @@ describe('setup-lander', () => {
         assert.strictEqual(yield* shellValue(conf, 'main_check_leads'), 'lead-a lead-b')
         assert.strictEqual(yield* shellValue(conf, 'main_check_total_minutes'), '45')
         assert.strictEqual(yield* shellValue(conf, 'main_check_coverage_seconds'), '600')
+        assert.strictEqual(yield* shellValue(conf, 'main_check_first_seconds'), '300')
         assert.strictEqual(yield* shellValue(conf, 'main_system_workers'), path.join(dir, 'workers.json'))
         assert.strictEqual(yield* shellValue(conf, 'retake_main'), retake)
         assert.strictEqual(yield* shellValue(conf, 'stats_cmd'), stats)

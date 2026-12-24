@@ -54,6 +54,10 @@ import { ShardSkips } from './shard-skips.ts'
  * against SHARD_TOTAL_TIMEOUT (90 min for the whole run): a run still going then is ended and is no record. The split
  * reads each host's own times (`host-durations.json` beside SHARD_DURATIONS, written by every record run).
  *
+ * `SHARD_EARLIER=<out-dir>` (`--record`): an earlier round of the same commit, which ran some of the files first. Its files
+ * do not run again: its log, reds and records join this run's, so the answer covers every file. A round without a verdict
+ * (its `rc` is not 0 or 1) is left out, and every file runs. The caller vouches that the commit is the same.
+ *
  * `--stored`, a gate's shards: each shard runs its files through the verdict store (`tooling/cache/run-unit.ts`), which
  * serves what its host already passed and keeps what passes there. The caller vouches that it installed `<tree>` from the
  * frozen lockfile. Without it, and with `--record`, a shard is plain Vitest: main-check is what checks the store.
@@ -102,6 +106,30 @@ const lastLine = (text: string) => {
 }
 
 const collapseNote = (text: string) => text.replace(/;+/gu, ';').replace(/ *;*$/u, '')
+
+/** What `SHARD_EARLIER` ran: undefined unless its verdict covers every file it was given. */
+const earlierRound = Effect.fn('shard-unit earlier round')(function* (folder: string) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const read = (file: string) => fs.readFileString(path.join(folder, file)).pipe(Effect.orElseSucceed(() => ''))
+  const names = (directory: string) => fs.readDirectory(directory).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
+  const rc = (yield* read('rc')).trim()
+  if (rc !== '0' && rc !== '1') return { rc, used: undefined }
+  const lists = (yield* names(path.join(folder, 'queue'))).filter(name => /^record-.*\.files$/u.test(name))
+  const listed = yield* Effect.forEach(lists, name => read(path.join('queue', name)))
+  const kept = yield* names(folder)
+  // A share that ran again elsewhere left its first cache behind, without the log.
+  const caches = kept.filter(name => name.endsWith('.log.cache') && kept.includes(name.slice(0, -'.cache'.length)))
+
+  return {
+    rc,
+    used: {
+      files: new Set(listed.flatMap(text => text.split('\n').filter(Boolean))),
+      log: yield* read('tests.log'),
+      caches: caches.map(name => path.join(folder, name)),
+    },
+  }
+})
 
 /** Why a host was lost: its log's first error line, without the brackets and semicolons the verdict line is built with. */
 const lostReason = (input: { readonly log: string; readonly rc: string }) => {
@@ -662,6 +690,13 @@ const program = Effect.gen(function* () {
     }
     picked = fileText.value.split('\n').filter(line => line !== '')
   }
+  const earlierFolder = record ? yield* envString('SHARD_EARLIER') : ''
+  const earlier = earlierFolder === '' ? undefined : yield* earlierRound(path.resolve(earlierFolder))
+  const done = earlier?.used
+  if (done !== undefined) picked = (picked ?? ShardPlan.listedFiles({ listText, tree })).filter(file => !done.files.has(file))
+  if (earlier !== undefined) {
+    skipNote += done === undefined ? ` earlier round not used (rc ${earlier.rc || 'missing'});` : ` ${String(done.files.size)} file(s) of an earlier round;`
+  }
   const awayEnv = record ? '' : yield* envString('SHARD_AWAY_FILES')
   // The unit project leaves a quarantined file out, so a batch of only such files ends without a summary and drops its host.
   const quarantined = yield* SystemProject.quarantinedIn(tree)
@@ -1040,14 +1075,14 @@ const program = Effect.gen(function* () {
       if (GateClock.totalReached(yield* readText(retryLog))) totalReached = true
       finals.push(retryLog)
     }
-    let tests = ''
+    let tests = done?.log ?? ''
     for (const log of finals) tests += `=== shard ${path.basename(log, '.log')}\n${yield* readText(log)}`
     yield* writeText(path.join(out, 'tests.log'), tests)
     const skips = ShardSkips.note({
       logs: yield* Effect.forEach(finals, log => Effect.map(readText(log), text => ({ host: path.basename(log, '.log'), log: text }))),
       files: new Set((yield* Effect.forEach(running, h => readText(path.join(queue, `record-${h}.files`)))).flatMap(text => text.split('\n'))),
     })
-    let rc = 0
+    let rc = done !== undefined && earlier?.rc === '1' ? 1 : 0
     for (const log of finals) {
       const host = path.basename(log, '.log').replace(/-retry$/u, '')
       if (!ShardPlan.complete({ log: yield* readText(log), expected: counts[host] ?? 0 })) {
@@ -1077,7 +1112,12 @@ const program = Effect.gen(function* () {
     yield* writeText(path.join(out, 'shards.note'), `${noteLine('')}\n`)
     if (rc !== 75 && rc !== 77) {
       const reference = entries.find(entry => Number(entry.speed) === 1)?.name
-      const recorded = yield* mergeRecordCaches({ out, directories: finals.map(log => `${log}.cache`), previous: hostDurations, reference })
+      const recorded = yield* mergeRecordCaches({
+        out,
+        directories: [...(done?.caches ?? []), ...finals.map(log => `${log}.cache`)],
+        previous: hostDurations,
+        reference,
+      })
       const measured = Object.entries(recorded).map(([name, speed]) => `${name} ${speed.toFixed(2)}`)
       yield* writeText(path.join(out, 'shards.note'), `${noteLine(`; recorded speeds ${measured.join(', ')}`)}\n`)
     }

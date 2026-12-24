@@ -6,7 +6,7 @@
 # part. A part builds its own scratch origin and lander, so parts run side by side; with no part named, all run in turn.
 set -u
 MC=${1:?pass the main-check entry}
-PARTS="config lander base-status turns reruns limit new-code stopped voids"
+PARTS="config lander base-status turns reruns cut-first limit new-code stopped voids"
 PART=${2:-}
 if [ -z "$PART" ]; then rc=0; for p in $PARTS; do echo "# $p"; bash "$0" "$MC" "$p" || rc=1; done; exit $rc; fi
 case " $PARTS " in *" $PART "*) ;; *) echo "no part $PART; the parts: $PARTS" >&2; exit 64 ;; esac
@@ -63,10 +63,18 @@ if (hold) {
   while (!fs.existsSync(`${hold}.release`) && Date.now() < until) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100)
 }
 fs.mkdirSync(out, { recursive: true })
+// A main-check's first round (SHARD_FILES) answers STUB_FIRST_LOG and FAKE_FIRST_RC. Each run says what it was given, and
+// what had been told by then.
+const first = process.env.SHARD_FILES
+const earlier = process.env.SHARD_EARLIER
+if (process.env.STUB_ROUNDS) {
+  const told = fs.existsSync(process.env.STUB_NOTIFY) ? fs.readFileSync(process.env.STUB_NOTIFY, 'utf8').split('MAIN-RED').length - 1 : 0
+  fs.appendFileSync(process.env.STUB_ROUNDS, `${first ? `first ${fs.readFileSync(first, 'utf8').trim().split('\n').join(' ')}` : `whole ${earlier ? 'after a round' : 'alone'}`}, ${told} told\n`)
+}
 if (process.env.STUB_UNIT_RUNS) fs.appendFileSync(process.env.STUB_UNIT_RUNS, fs.readFileSync('.git-head', 'utf8'))
 // STUB_UNIT_LOG=<file>: the run's Vitest log.
-const log = process.env.STUB_UNIT_LOG
-fs.writeFileSync(out + '/tests.log', log ? fs.readFileSync(log, 'utf8') : ' Test Files  1 passed (1)\n      Tests  1 passed (1)\n')
+const log = first ? process.env.STUB_FIRST_LOG : process.env.STUB_UNIT_LOG
+fs.writeFileSync(out + '/tests.log', (earlier ? fs.readFileSync(earlier + '/tests.log', 'utf8') : '') + (log ? fs.readFileSync(log, 'utf8') : ' Test Files  1 passed (1)\n      Tests  1 passed (1)\n'))
 fs.writeFileSync(out + '/host-durations.json', '{"projects":{}}')
 fs.writeFileSync(out + '/shards.note', 'shard 1 done\n')
 fs.writeFileSync(out + '/dependencies.json', '{}')
@@ -75,7 +83,9 @@ fs.writeFileSync(out + '/total-limit', process.env.SHARD_TOTAL_TIMEOUT ?? '')
 // STUB_NOT_RUN=<files>: what a run that its total limit ended (FAKE_SHARD_RC=77) names.
 if (process.env.STUB_NOT_RUN) fs.writeFileSync(out + '/not-run.txt', process.env.STUB_NOT_RUN.split(' ').join('\n') + '\n')
 if (process.env.FAKE_SHARD_SECONDS) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Number(process.env.FAKE_SHARD_SECONDS) * 1000)
-process.exitCode = Number(process.env.FAKE_SHARD_RC ?? 0)
+const rc = (first ? process.env.FAKE_FIRST_RC : process.env.FAKE_SHARD_RC) ?? 0
+fs.writeFileSync(out + '/rc', `${rc}\n`)
+process.exitCode = Number(rc)
 JS
 # The rerun of the reds: it keeps what it was asked and what had been told or recorded by then, and answers STUB_RERUN_LOG.
 cat >"$T/src/tooling/land-shard/rerun-alone.ts" <<'JS'
@@ -211,6 +221,8 @@ cat >"$L/bin/node" <<EOF
 case "\$1" in
   tooling/land-shard/shard-unit.ts) git rev-parse HEAD >.git-head; exec $REAL_NODE "\$@" ;;
   plugins/integration-queue/src/lander-main.ts) case "\$2" in failing-ids | finished-red-ids | test-times) shift; exec $REAL_NODE "$SETUPDIR/../../plugins/integration-queue/src/lander-main.ts" "\$@" ;; esac ;;
+  # STUB_SELECTED=<file>: the selector's answer; without it, none.
+  tooling/test-select/main.ts) echo "\$*" >>"$T/selects"; [ -n "\${STUB_SELECTED:-}" ] && cat "\$STUB_SELECTED"; exit 0 ;;
   -e | tooling/land-shard/rerun-alone.ts | tooling/land-queue/static-steps.ts) exec $REAL_NODE "\$@" ;;
   tooling/land-queue/static-diff-main.ts)
     step=""; prev=""
@@ -335,7 +347,9 @@ cat >"$L/bin/pnpm" <<EOF
 exit 1
 EOF
 chmod +x "$L/bin/pnpm"
-advance retry; run3 landq3.conf; MOVED=$(git -C "$T/src" rev-parse HEAD)
+# The first round installs too, and would take the one failure this case needs.
+{ cat "$T/landq3.conf"; echo main_check_first_seconds=0; } >"$T/landq3-whole.conf"
+advance retry; run3 landq3-whole.conf; MOVED=$(git -C "$T/src" rev-parse HEAD)
 check "a retry after main moved checks the new tip, not the old sha" 'grep -q "main-check ${NEW} (attempt 1)" "$T/out3" && grep -q "main moved on to ${MOVED:0:12}" "$T/out3" && grep -q "main-check ${MOVED} (attempt 2)" "$T/out3" && grep -q "^main $MOVED " "$L/known-reds.txt" && [ "$(cat "$L/test-map/sha")" = "$MOVED" ]'
 printf '#!/usr/bin/env bash\nexit 0\n' >"$L/bin/pnpm"; chmod +x "$L/bin/pnpm"
 
@@ -397,6 +411,40 @@ advance suite; run3 landq3.conf
 check "a file that fails as a whole in either run clears no test in it, and what the rerun finds is told too" 'for id in "x/a.test.ts > waits" "x/a.test.ts > other" "x/b.test.ts" "x/b.test.ts > late"; do grep -q "MAIN-RED $id after ${NEW:0:12}" "$STUB_NOTIFY" || MISSING=$id; done; [ -z "${MISSING:-}" ]'
 fi
 
+if [ "$PART" = cut-first ]; then
+# --- The tests the landing gates cut run before the whole project, and their reds are told before it starts.
+export STUB_ROUNDS=$T/rounds STUB_SELECTED=$T/selected STUB_FIRST_LOG=$T/first.log STUB_RERUN_LOG=$T/rerun.log STUB_UNIT_LOG=$T/unit.log
+answer() { printf '{"_tag":"Selected","files":["x/a.test.ts","x/b.test.ts"],"why":{"x/a.test.ts":["imports src/hands.ts"]}}\n' >"$STUB_SELECTED"; }
+land() { git -C "$T/src" add -A && git -C "$T/src" commit -q -m "$1"; LANDED=$(git -C "$T/src" rev-parse HEAD); }
+fresh() { rm -f "$STUB_ROUNDS" "$STUB_RERUNS" "$T/selects" "$MARK"; }
+check "with no checked commit there is no first round" '[ ! -e "$T/selects" ]'
+answer; mkdir -p "$T/src/src"; echo 1 >"$T/src/src/hands.ts"; land "feat(chat): hands go to serve"; HANDS=$LANDED
+echo 1 >"$T/src/src/other.ts"; land "fix(web): something else"
+reds "$STUB_FIRST_LOG" 'x/a.test.ts > adds=12' 'x/b.test.ts > waits=10001'; reds "$STUB_RERUN_LOG" 'x/a.test.ts > adds=12'
+printf ' Test Files  1 passed (1)\n      Tests  1 passed (1)\n' >"$STUB_UNIT_LOG"
+export FAKE_FIRST_RC=1 STUB_RERUN_RC=1 FAKE_SHARD_RC=1
+fresh; advance top; run3 landq3.conf
+check "one selection over every landing since the last checked commit, on its own budget" '[ "$(wc -l <"$T/selects")" -eq 1 ] && grep -q -- "--base $MAIN --budget 1200 " "$T/selects"'
+check "its red is told before the whole project starts, which goes on after the round" '[ "$(cat "$STUB_ROUNDS")" = "$(printf "first x/a.test.ts x/b.test.ts, 0 told\nwhole after a round, 1 told")" ]'
+check "the message names the landing that touched what the test was picked for" 'grep -q "MAIN-RED x/a.test.ts > adds after ${NEW:0:12}" "$STUB_NOTIFY" && grep -A1 "^x/a.test.ts > adds$" "$T/out3" | grep -q "^    most likely from ${HANDS:0:12} feat(chat): hands go to serve$"'
+check "each red is rerun once and told once, and the record at the end holds it" '[ "$(cat "$STUB_RERUNS")" = "--main x/a.test.ts x/b.test.ts" ] && [ "$(grep -c MAIN-RED "$STUB_NOTIFY")" = 1 ] && [ "$(cat "$MCD/reds-$NEW.txt")" = "x/a.test.ts > adds" ] && grep -q "1 red, 0 new, 1 of 2 red first and green alone" "$T/out3" && [ "$(cat "$MCD/last-sha")" = "$NEW" ]'
+# The whole run finds one more: only that one is rerun.
+reds "$STUB_UNIT_LOG" 'x/k.test.ts > later=5'; reds "$STUB_RERUN_LOG" 'x/a.test.ts > adds=12' 'x/k.test.ts > later=5'
+fresh; advance more; run3 landq3.conf
+check "a red only the whole run finds is rerun without the round's" '[ "$(cat "$STUB_RERUNS")" = "$(printf -- "--main x/a.test.ts x/b.test.ts\n--main x/k.test.ts")" ] && grep -q "MAIN-RED x/k.test.ts > later" "$STUB_NOTIFY" && grep -qx "red x/a.test.ts > adds" "$L/known-reds.txt" && grep -qx "red x/k.test.ts > later" "$L/known-reds.txt"'
+# Never a skip: whatever goes wrong with the round, the whole project runs with every file.
+printf ' Test Files  1 passed (1)\n      Tests  1 passed (1)\n' >"$STUB_UNIT_LOG"; export FAKE_SHARD_RC=0
+whole() { fresh; advance "$1"; run3 landq3.conf; [ "$(grep -c "^whole alone" "$STUB_ROUNDS")" = 1 ] && [ "$(cat "$MCD/last-sha")" = "$NEW" ]; }
+: >"$STUB_SELECTED"; whole silent; R1=$?
+printf '{"_tag":"Full","reason":"no-record","paths":[]}\n' >"$STUB_SELECTED"; whole full; R2=$?
+check "no answer, or one that asks for everything: every file runs in the whole project" '[ "$R1 $R2" = "0 0" ] && ! grep -q "^first" "$STUB_ROUNDS" && grep -q "no first round" "$T/out3"'
+answer; FAKE_FIRST_RC=75; whole broken; R1=$?
+FAKE_FIRST_RC=77; whole cut; R2=$?
+check "a round that broke or was cut covers nothing: every file runs in the whole project" '[ "$R1 $R2" = "0 0" ] && grep -q "FIRST .* cut at its time limit" "$T/out3"'
+FAKE_FIRST_RC=0; echo "main_check_first_seconds=0" >>"$T/landq3.conf"; whole off; R1=$?
+check "0 turns it off" '[ "$R1" = 0 ] && [ ! -e "$T/selects" ]'
+fi
+
 if [ "$PART" = limit ]; then
 export STUB_UNIT_LOG=$T/unit.log STUB_RERUN_LOG=$T/rerun.log
 # --- One total limit for a check, the time it waits for gates included. A run it ends is reported and never a record.
@@ -421,7 +469,7 @@ if [ "$PART" = new-code ]; then
 # --- A landing that changes main-check while it runs (2026-12-23: the process that checked 3b447b57 looped on with the
 # code from before the rerun and the even split had landed).
 mkdir -p "$T/tool/tooling/land-queue" "$T/tool/tooling/land-shard"; ln -s "$SETUPDIR/../../node_modules" "$T/tool/node_modules"
-cp "$SETUPDIR"/{main-check,conf,lead-notice,system-deferred,pass-voids}.ts "$T/tool/tooling/land-queue/"; cp "$SETUPDIR/../land-shard/runner.ts" "$T/tool/tooling/land-shard/"
+cp "$SETUPDIR"/{main-check,conf,cut-first,lead-notice,system-deferred,pass-voids}.ts "$T/tool/tooling/land-queue/"; cp "$SETUPDIR/../land-shard/runner.ts" "$T/tool/tooling/land-shard/"
 ln -s "$SETUPDIR/../cache" "$T/tool/tooling/cache"
 moving() { # moving <hold>: a main-check from the copy, held in its unit run; the next push leaves its mark meanwhile
   rm -f "$1.started" "$1.release"
