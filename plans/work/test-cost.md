@@ -1,3 +1,11 @@
+---
+work: plan
+id: tstcst01
+workstream: rcjhw814
+short: Testcost
+audience: internal
+---
+
 # Test and gate cost: fewer gates per landing, not half the tests
 
 Status: `PREFERRED`, 2026-12-22. The orchestrator's decision after a council, the owner may veto. Planned and measured only: no product code changed and no test was deleted.
