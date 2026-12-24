@@ -155,7 +155,14 @@
           "kind": "cli",
           "recording": "plugins/tracing/artifacts/analytics-repeats.txt"
         }
-      ]
+      ],
+      "evidence": {
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": ["plugins/tracing/artifacts/analytics-repeats.txt"]
+        }
+      }
     },
     {
       "id": "skill-loads",
