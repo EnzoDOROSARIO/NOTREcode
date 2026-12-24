@@ -33,7 +33,6 @@ import { makeRegion, type RegionOptions, Regions, ShellRegions } from './regions
 import { PanelPage } from './panel-page.ts'
 import { SettingsSectionsPart } from '@notrecode/web-plugin/settings-sections-part'
 import { StatusItems } from './status-items.ts'
-import { HotIndicator } from './hot-indicator.ts'
 import { TabMenu } from './tab-menu.ts'
 import { type ShellBodyRequirements, ShellLayout, type ShellRegistry, shellKinds, shellSlots, slotBudget } from './shell-layout.ts'
 import { HistoryMenu } from './history-menu.ts'
@@ -80,6 +79,8 @@ const QuickActionsReplaceChild = pagePart('QuickActionsReplace', () => import('.
 const TipsHostChild = pagePart('TipsHost', () => import('./tips-host.ts').then(module => module.TipsHost))
 import { contextCardsRegion } from '../views/context-arrangement.ts'
 const ContextColumnChild = pagePart('ContextColumn', () => import('../views/context-column-component.ts').then(module => module.ContextColumn))
+/** The hot reload item (`hot-indicator.ts`): its own chunk, because only a page of `notre serve --hot` draws it. */
+const HotIndicatorChild = pagePart('HotIndicator', () => import('./hot-indicator.ts').then(module => module.HotIndicator))
 const RailUndo = pagePart('RailUndo', () => import('../views/rail-undo-toast.ts').then(module => module.RailUndo))
 const FollowFrame = pagePart('FollowFrame', () => import('@notrecode/presence/web/follow-frame').then(module => module.FollowFrame))
 /** The folded tag's status-bar chip, from the same chunk: a follow that is tucked away loads one module, not two. */
@@ -741,7 +742,8 @@ export const makeShellView = (options: ShellViewOptions) => {
             when: { hot: model.hot === null ? '' : 'true' },
             key: 'statusbar',
             core: {
-              'core:hot': () => (model.hot === null ? null : HotIndicator(h, { key: 'hot-indicator', props: { hot: model.hot, connection: model.status } })),
+              'core:hot': () =>
+                model.hot === null ? null : HotIndicatorChild(h, { key: 'hot-indicator', props: { hot: model.hot, connection: model.status } }),
             },
             drag: StatusItems.drag,
             dragAxis: 'row',
