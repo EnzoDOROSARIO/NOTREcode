@@ -102,6 +102,10 @@ export const AgentRuntimesConfig = Schema.Struct({
     description:
       'The longest a running local turn takes to notice that its keeper process died. The turn then stops what is left of the CLI, withdraws a question or approval nobody can answer any more, and ends so you can retry it. Default 5 s.',
   }),
+  keeperProgram: Schema.optionalKey(Schema.NonEmptyString).annotate({
+    description:
+      "The full path of the native keeper, a small program that holds each local turn's CLI in about 1 MB instead of about 50 MB. Applies to sessions started afterwards. When it is missing, does not start or belongs to another version, the turn runs under the built-in keeper and the server's log says why. OpenCode and Antigravity turns always run under the built-in one, which also does what only they need. Default: the built-in keeper.",
+  }),
   mcpGateway: Schema.Boolean.annotate({
     description:
       "Hand each Claude Code, Codex and OpenCode turn on this machine notrecode's own MCP server (`notre mcp serve`): the exposed operations and the configured MCP servers' tools. Default true.",

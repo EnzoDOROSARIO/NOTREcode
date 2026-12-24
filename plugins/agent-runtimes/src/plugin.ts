@@ -902,6 +902,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
         keeperAttachTimeoutMs: definition.keeperAttachTimeoutMs ?? 120_000,
         keeperLostMs: definition.keeperLostMs,
         leftoverWaitMs: definition.antigravityWaitMs ?? leftoverDefaultWaitMs,
+        keeperProgram: definition.keeperProgram,
         /** Ten by default on macOS and Linux (`agent-runtimes.processPriority`): the CLI and every command it starts. */
         launchPriority: LaunchPriority.chosen(definition.launchPriority),
         queueAdd: agentQueueAdd,

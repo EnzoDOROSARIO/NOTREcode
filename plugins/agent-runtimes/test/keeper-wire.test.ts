@@ -1,0 +1,32 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { assert, describe, it } from '@effect/vitest'
+import { Effect, FileSystem, Schema } from 'effect'
+import * as Digest from 'effect/crypto/Digest'
+import { ClientFrame, KeeperEnd, KeeperFrame, keeperProtocol, KeeperRecord, KeeperSpec, SpoolEntry } from '../src/keeper/wire.ts'
+
+/**
+ * The native keeper is built apart from the server and knows one version of these formats. A change that keeps the
+ * version would let an older one hold a turn whose frames it does not understand.
+ */
+describe('the keeper formats', () => {
+  it.effect('change only together with their version', () =>
+    Effect.gen(function* () {
+      const formats = [KeeperSpec, ClientFrame, KeeperFrame, KeeperRecord, SpoolEntry, KeeperEnd].map(format => Schema.toJsonSchemaDocument(format))
+      const digest = yield* Digest.Digest
+      const hash = yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(JSON.stringify(formats)))
+      assert.deepStrictEqual(
+        { version: keeperProtocol, formats: hash.slice(0, 16) },
+        { version: 1, formats: '8e193ab6a175f890' },
+        'a format changed: raise keeperProtocol and PROTOCOL in native/helper.blood, teach the native keeper the change, then record both here',
+      )
+    }).pipe(Effect.provide(Digest.layerWebCrypto)),
+  )
+
+  it.effect('have the same version in the native keeper', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const source = yield* fs.readFileString(`${import.meta.dirname}/../native/helper.blood`)
+      assert.strictEqual(/^priv const PROTOCOL: i64 = (\d+)$/mu.exec(source)?.[1], String(keeperProtocol))
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+})

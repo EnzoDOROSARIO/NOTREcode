@@ -34,6 +34,7 @@ const entryPlugins = (config: AgentRuntimesConfig) => {
   const keeperLimit = {
     ...(config.keeperAttachTimeoutMs === undefined ? {} : { keeperAttachTimeoutMs: config.keeperAttachTimeoutMs }),
     ...(config.keeperLostMs === undefined ? {} : { keeperLostMs: config.keeperLostMs }),
+    ...(config.keeperProgram === undefined ? {} : { keeperProgram: config.keeperProgram }),
   }
   // Every runtime launches its CLI at this niceness, and the whole command tree under it inherits it (`LaunchPriority`).
   const priority = { launchPriority: LaunchPriority.chosen(config.processPriority) }

@@ -18,6 +18,7 @@ import { KeeperClient } from '../src/keeper/client.ts'
 const program = `${import.meta.dirname}/fixtures/mcp-server.ts`
 const ownerToken = 'test-token-owner'
 const decodeHeaders = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({ authorization: Schema.String })))
+const decodeUrl = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({ url: Schema.String })))
 const decodeServed = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({ url: Schema.String, password: Schema.String })))
 
 const installation = Effect.gen(function* () {
@@ -41,24 +42,18 @@ const installation = Effect.gen(function* () {
     return { ...decodeServed(yield* fs.readFileString(served)), pid: child.pid, kill: Effect.ignore(child.kill({ killSignal: 'SIGKILL' })) }
   })
 
-  /** A session under a keeper, connected the way its CLI would: with the address the keeper put in the CLI's arguments and the headers its helper prints there. */
-  const session = (runId: string) =>
+  /** A shell script under a keeper that was told the server's address, and the lines it prints. */
+  const launch = (options: { runId: string; args: ReadonlyArray<string>; env?: Readonly<Record<string, string>>; mcp: string }) =>
     Effect.gen(function* () {
-      const gateway = McpGatewayServers.reach(McpGatewayServers.for({ home, host: { execPath: '/usr/bin/false', script: undefined }, overHttp: true }), {
-        served: '{"url":"http://127.0.0.1:1"}',
-        project: home,
-        threadId: runId,
-      })
-      const launched = gateway.http?.url ?? ''
       const record = yield* KeeperClient.start(spawner, {
         home,
-        runId,
+        runId: options.runId,
         binary: '/bin/sh',
-        args: ['-c', 'echo "$0"; /bin/sh -c "$1"; exec sleep 600', launched, gateway.http?.headersHelper ?? ''],
+        args: ['-c', ...options.args],
         cwd: home,
-        env: { PATH: '/usr/bin:/bin' },
+        env: { PATH: '/usr/bin:/bin', ...options.env },
         owner: { home, pid: host.pid },
-        mcp: launched,
+        mcp: options.mcp,
         attachTimeoutMs: 60_000,
         listenTimeoutMs: 30_000,
         cleanup: [],
@@ -79,6 +74,24 @@ const installation = Effect.gen(function* () {
         onLine: line => Queue.offer(printed, line.text),
       }).pipe(Effect.scoped, Effect.ignore, Effect.forkScoped)
       yield* Effect.addFinalizer(() => (cli === null ? Effect.void : host.signalGroup({ pid: cli, signal: 'SIGKILL' }).pipe(Effect.ignore)))
+
+      return { record, printed }
+    })
+
+  /** A session under a keeper, connected the way its CLI would: with the address the keeper put in the CLI's arguments and the headers its helper prints there. */
+  const session = (runId: string) =>
+    Effect.gen(function* () {
+      const gateway = McpGatewayServers.reach(McpGatewayServers.for({ home, host: { execPath: '/usr/bin/false', script: undefined }, overHttp: true }), {
+        served: '{"url":"http://127.0.0.1:1"}',
+        project: home,
+        threadId: runId,
+      })
+      const launched = gateway.http?.url ?? ''
+      const { record, printed } = yield* launch({
+        runId,
+        args: ['echo "$0"; /bin/sh -c "$1"; exec sleep 600', launched, gateway.http?.headersHelper ?? ''],
+        mcp: launched,
+      })
       const url = yield* Queue.take(printed)
       const { authorization } = decodeHeaders(yield* Queue.take(printed))
       assert.notStrictEqual(url, launched)
@@ -106,7 +119,7 @@ const installation = Effect.gen(function* () {
       Effect.map(text => text.trim().split('\n').length),
       Effect.orElseSucceed(() => 0),
     )
-  return { fs, hold, ran, server, session }
+  return { fs, hold, launch, ran, server, session }
 })
 
 describe('a session keeps its NOTREcode tools while the server is away', () => {
@@ -184,6 +197,31 @@ describe('a session keeps its NOTREcode tools while the server is away', () => {
         assert.strictEqual((yield* ask(`${server.url}/mcp`)).status, 401, 'what it heard opens no server')
       }).pipe(Effect.scoped, Effect.provide(Layer.merge(NodeServices.layer, NodeHttpClient.layerNodeHttpOptions({ keepAlive: false })))),
     // A server and a keeper start as node processes from source.
+    60_000,
+  )
+
+  it.live(
+    'an address in the environment is its own too, and a CLI that is handed none has no address held for it',
+    () =>
+      Effect.gen(function* () {
+        const home = yield* installation
+        const mcp = 'http://127.0.0.1:1/mcp'
+        const script = 'echo "$SETTINGS"; echo "${NOTRECODE_MCP_PASS:+a password}"; exec sleep 600'
+        const [handed, without] = yield* Effect.all(
+          [
+            home.launch({ runId: 'run-settings', args: [script], env: { SETTINGS: `{"url":"${mcp}"}` }, mcp }),
+            home.launch({ runId: 'run-without', args: [script], env: { SETTINGS: 'none' }, mcp }),
+          ],
+          { concurrency: 'unbounded' },
+        )
+
+        const { url } = decodeUrl(yield* Queue.take(handed.printed))
+        assert.match(url, /^http:\/\/127\.0\.0\.1:\d+\/mcp$/u)
+        assert.notStrictEqual(url, mcp)
+        assert.strictEqual(yield* Queue.take(handed.printed), 'a password')
+        assert.deepStrictEqual([yield* Queue.take(without.printed), yield* Queue.take(without.printed)], ['none', ''])
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // Two keepers start as node processes from source.
     60_000,
   )
 })

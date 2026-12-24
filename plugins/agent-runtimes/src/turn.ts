@@ -437,6 +437,8 @@ export interface TurnDeps {
   readonly keeperLostMs: number | undefined
   /** How long a CLI whose agent answered waits for a command it left running (`antigravityWaitMs`); 0 has no limit. */
   readonly leftoverWaitMs: number
+  /** The native keeper to start (`keeperProgram`); undefined starts the built-in one. */
+  readonly keeperProgram: string | undefined
   /**
    * The niceness a local CLI starts at, and every command it starts with it (`agent-runtimes.processPriority`); null
    * leaves it at the server's own priority, as on a platform with no `nice`.
@@ -1869,6 +1871,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         attachTimeoutMs: deps.keeperAttachTimeoutMs,
         lostMs: deps.keeperLostMs,
         leftoverWaitMs: deps.leftoverWaitMs,
+        program: deps.keeperProgram,
         authorize: authorizeLaunch,
         takenOver: scope.takenOver,
         steers: deps.protocol.steerServer === undefined ? undefined : { threadId: input.threadId, onUnread },
@@ -1966,6 +1969,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             cleanup: [],
             attachTimeoutMs: deps.keeperAttachTimeoutMs,
             lostMs: deps.keeperLostMs,
+            program: deps.keeperProgram,
             existing: Option.getOrUndefined(record),
             spooled: Option.getOrUndefined(spool),
             authorize: authorizeLaunch,
@@ -2042,6 +2046,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               cleanup: [],
               attachTimeoutMs: deps.keeperAttachTimeoutMs,
               lostMs: deps.keeperLostMs,
+              program: deps.keeperProgram,
               authorize: authorizeLaunch,
               takenOver: scope.takenOver,
               session: {

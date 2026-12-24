@@ -1,0 +1,1369 @@
+/// The address of NOTREcode's tools that a session keeps while `notre serve` comes and goes. Same contract as
+/// plugins/mcp/src/forward-http.ts and resend.ts: it passes each request on to the server this home records now, holds it
+/// while none answers, and never sends a change twice. The CLI holds `pass`, which only this address takes; the server is
+/// sent the password its record names. One connection per request, on both sides.
+namespace helper
+
+priv const WEBS: u64 = 96
+priv const HEAD_LIMIT: u64 = 65536
+/// What a client that reads slowly may have waiting before its server is read no further.
+priv const WEB_OUTBOX: u64 = 262144
+priv const HEAD_MS: u64 = 30000
+priv const RETRY_MS: u64 = 250
+/// Claude Code gives a call up after 60 s and a connection attempt after 30 s, so the answer must come before that.
+priv const CALL_WAIT_MS: u64 = 45000
+priv const OTHER_WAIT_MS: u64 = 25000
+priv const KEPT_AFTER_MS: u64 = 2000
+priv const KEPT_ANSWERS: u64 = 12
+priv const KEEP_ALIVE_MS: u64 = 15000
+
+priv const AWAY: str = "notre serve does not answer. It is probably restarting: try again in a minute, or start it with `notre serve`."
+priv const LOST: str = "notre serve stopped while this call was running, so its answer is lost. It may or may not have taken effect. It was not sent again: check whether it did, then call it again only if it did not."
+priv const NEVER_SENT: str = "notre serve did not answer for 45s, so this call was never sent and changed nothing. It is probably restarting: call it again in a minute. If it keeps failing, start it with `notre serve`."
+
+/// How a message's body ends, and how much of it is still to come.
+@derive(Copy)
+priv enum Framing {
+    Length(u64),
+    ChunkSize,
+    ChunkData(u64),
+    ChunkEnd,
+    Trailer,
+    /// With its connection.
+    Close,
+    Done,
+    Broken,
+}
+
+/// What a head says, without the headers that belong to one connection.
+priv struct Head {
+    priv first: str,
+    priv lines: std.bytes.Bytes,
+    priv framing: Framing,
+    priv has_length: bool,
+    priv has_type: bool,
+    priv events: bool,
+    priv expects: bool,
+    priv authorization: str,
+    priv version: str,
+    priv claim: str,
+}
+
+/// One JSON-RPC message; empty for a batch or for anything else. Ids are JSON text.
+priv struct Rpc {
+    priv id: Option<str>,
+    priv method: Option<str>,
+    priv name: Option<str>,
+    priv cursor: bool,
+    /// The request a `notifications/cancelled` gives up.
+    priv cancels: Option<str>,
+    /// The notifications a `subscriptions/listen` asks for, as JSON.
+    priv wishes: str,
+    priv result: Option<Range>,
+}
+
+@derive(Copy)
+priv enum Mode {
+    Exchange,
+    /// The session's notification stream, open as long as the client keeps it.
+    Listen,
+    /// A legacy session's own stream or its end, passed on as it is.
+    Pass,
+}
+
+@derive(Copy)
+priv enum Stage {
+    Head,
+    Body,
+    /// The request is whole: a server has it, or it waits for one.
+    Working,
+    /// Everything it hears is in `out`.
+    Finished,
+}
+
+/// What becomes of the server's body.
+@derive(Copy)
+priv enum Use {
+    Head,
+    Collect,
+    Events,
+    Raw,
+}
+
+priv struct Web {
+    priv fd: i32,
+    priv stage: Stage,
+    priv arrived: u64,
+    priv inbox: std.bytes.Bytes,
+    priv framing: Framing,
+    /// The status a request refused by its head gets once its body has passed; 0 for one that is served.
+    priv refuse: u64,
+    priv out: std.bytes.Bytes,
+    priv sent: u64,
+
+    priv method: str,
+    priv query: str,
+    priv lines: std.bytes.Bytes,
+    priv has_type: bool,
+    priv body: std.bytes.Bytes,
+    priv rpc: Rpc,
+    priv mode: Mode,
+    priv key: Option<str>,
+    /// Its client may still cancel it before a server takes it.
+    priv held: bool,
+    priv withdrawn: bool,
+    /// The one repeat a request whose answer was lost gets, when repeating it is safe.
+    priv again: bool,
+    /// The client heard the head of an event stream.
+    priv streaming: bool,
+    priv answered: bool,
+    priv acknowledged: bool,
+    priv alive_at: u64,
+    /// When the next server is tried; 0 while one has the request.
+    priv retry_at: u64,
+
+    priv up: i32,
+    priv up_out: std.bytes.Bytes,
+    priv up_sent: u64,
+    priv up_in: std.bytes.Bytes,
+    priv up_framing: Framing,
+    priv up_use: Use,
+    priv status: u64,
+    priv up_lines: std.bytes.Bytes,
+    priv up_has_type: bool,
+    priv got: std.bytes.Bytes,
+    priv scanned: u64,
+}
+
+priv struct Gate {
+    /// -1 without an address: the CLI was given none.
+    priv listener: i32,
+    priv pass: str,
+    priv home: str,
+    priv webs: Vec<Web>,
+    /// Which tools only read, as the `tools/list` answers that passed by named them.
+    priv read_only: Vec<str>,
+    priv learned: bool,
+}
+
+priv fn no_gate() -> Gate {
+    Gate { listener: -1, pass: "", home: "", webs: [], read_only: [], learned: false }
+}
+
+priv fn no_rpc() -> Rpc {
+    Rpc { id: .None, method: .None, name: .None, cursor: false, cancels: .None, wishes: "{}", result: .None }
+}
+
+// ---- text of a message
+
+priv fn lower(byte: u8) -> u8 {
+    if byte >= 'A' && byte <= 'Z' { byte + 32 } else { byte }
+}
+
+priv fn hex_value(byte: u8) -> u64 {
+    if byte >= '0' && byte <= '9' { return (byte - '0').to_u64() }
+    let small: u8 = lower(byte)
+    if small >= 'a' && small <= 'f' { (small - 'a').to_u64() + 10 } else { 16 }
+}
+
+priv fn copy_of(d: [u8]) -> str {
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    push_text(mut out, d)
+    out.to_str() ?? ""
+}
+
+priv fn trimmed(d: [u8], from: u64, to: u64) -> Range {
+    let a: u64 = from
+    let b: u64 = to
+    while a < b && (d[a] == ' ' || d[a] == '\t' || d[a] == '\r' || d[a] == '\n') { a += 1 }
+    while b > a && (d[b - 1] == ' ' || d[b - 1] == '\t' || d[b - 1] == '\r' || d[b - 1] == '\n') { b -= 1 }
+    Range { from: a, to: b }
+}
+
+priv fn number_of(d: [u8]) -> Option<u64> {
+    if d.len() == 0 || d.len() > 15 { return .None }
+    let value: u64 = 0
+    for byte in d {
+        if byte < '0' || byte > '9' { return .None }
+        value = value * 10 + (byte - '0').to_u64()
+    }
+    .Some(value)
+}
+
+/// Set per connection, or made anew for this one.
+priv fn is_dropped(name: str) -> bool {
+    match name {
+        "accept-encoding" | "authorization" | "connection" | "content-encoding" | "content-length" | "date" | "expect" | "host" | "keep-alive" | "proxy-authenticate" | "proxy-authorization" | "te" | "trailer" | "transfer-encoding" | "upgrade" => true,
+        _ => false,
+    }
+}
+
+/// A head up to its blank line, or nothing when it is none: one request must never read as two on the other side.
+priv fn read_head(d: [u8]) -> Option<Head> {
+    let head: Head = Head { first: "", lines: std.bytes.Bytes.new(), framing: .Close, has_length: false, has_type: false, events: false, expects: false, authorization: "", version: "", claim: "" }
+    let at: u64 = 0
+    let chunked: bool = false
+    let length: u64 = 0
+    while at < d.len() {
+        let end: u64 = std.bytes.find_byte(d, at, d.len(), '\n')
+        if end == d.len() || end == at || d[end - 1] != '\r' { return .None }
+        let line: [u8] = d[at..end - 1]
+        at = end + 1
+        if std.bytes.find_byte(line, 0, line.len(), '\r') < line.len() || std.bytes.find_byte(line, 0, line.len(), 0) < line.len() { return .None }
+        if head.first.is_empty() {
+            head.first = copy_of(line)
+            if head.first.is_empty() { return .None }
+            continue
+        }
+        let colon: u64 = std.bytes.find_byte(line, 0, line.len(), ':')
+        if colon == 0 || colon == line.len() { return .None }
+        let named: std.bytes.Bytes = std.bytes.Bytes.new()
+        for byte in line[0..colon] {
+            if byte <= ' ' || byte >= 127 { return .None }
+            named.push_byte(lower(byte))
+        }
+        let name: str = copy_of(named.view_of())
+        let range: Range = trimmed(line, colon + 1, line.len())
+        let value: [u8] = line[range.from..range.to]
+        if name == "content-length" {
+            let .Some(count) = number_of(value) else { return .None }
+            if head.has_length && count != length { return .None }
+            head.has_length = true
+            length = count
+        } else if name == "transfer-encoding" {
+            if chunked || value.len() != 7 || !std.bytes.eq_ignore_ascii_case(value, 0, 7, "chunked") { return .None }
+            chunked = true
+        } else if name == "authorization" {
+            head.authorization = copy_of(value)
+        } else if name == "expect" {
+            head.expects = true
+        } else if name == "mcp-protocol-version" {
+            head.version = copy_of(value)
+        } else if name == "x-notrecode-forwarded-caller" {
+            head.claim = copy_of(value)
+        } else if name == "content-type" {
+            head.has_type = true
+            head.events = value.len() >= 17 && std.bytes.eq_ignore_ascii_case(value, 0, 17, "text/event-stream")
+        }
+        if is_dropped(name) { continue }
+        head.lines.push_bytes(named.view_of())
+        head.lines.push_bytes(b": ")
+        head.lines.push_bytes(value)
+        head.lines.push_bytes(b"\r\n")
+    }
+    if chunked && head.has_length { return .None }
+    if chunked { head.framing = .ChunkSize } else if head.has_length { head.framing = .Length(length) }
+    .Some(move head)
+}
+
+/// Where the head in `d` ends, its blank line left out, or nothing while it is not whole.
+priv fn head_end(d: [u8]) -> Option<u64> {
+    let at: u64 = std.bytes.find(d, 0, d.len(), b"\r\n\r\n")
+    if at == d.len() { .None } else { .Some(at + 2) }
+}
+
+/// Moves the body bytes that arrived from `from` to `to`, and says what is still to come.
+priv fn unframe(framing: Framing, mut from: std.bytes.Bytes, mut to: std.bytes.Bytes) -> Framing {
+    let state: Framing = framing
+    let at: u64 = 0
+    let len: u64 = from.len()
+    let going: bool = true
+    while going {
+        match state {
+            .Length(left) => {
+                let size: u64 = std.num.min(left, len - at)
+                to.push_bytes(from.view_of()[at..at + size])
+                at += size
+                state = if size == left { .Done } else { .Length(left - size) }
+                going = false
+            },
+            .ChunkSize => {
+                let end: u64 = std.bytes.find_byte(from.view_of(), at, len, '\n')
+                if end == len {
+                    if len - at > 1024 { state = .Broken }
+                    going = false
+                } else {
+                    let size: u64 = 0
+                    let digits: u64 = 0
+                    while at < end && digits < 12 && hex_value(from.view_of()[at]) < 16 {
+                        size = size * 16 + hex_value(from.view_of()[at])
+                        digits += 1
+                        at += 1
+                    }
+                    let next: u8 = from.view_of()[at]
+                    if digits == 0 || (next != '\r' && next != '\n' && next != ';' && next != ' ') {
+                        state = .Broken
+                        going = false
+                    } else {
+                        state = if size == 0 { .Trailer } else { .ChunkData(size) }
+                    }
+                    at = end + 1
+                }
+            },
+            .ChunkData(left) => {
+                let size: u64 = std.num.min(left, len - at)
+                to.push_bytes(from.view_of()[at..at + size])
+                at += size
+                state = if size == left { .ChunkEnd } else { .ChunkData(left - size) }
+                if size < left { going = false }
+            },
+            .ChunkEnd => {
+                if len - at < 2 {
+                    going = false
+                } else if from.view_of()[at] != '\r' || from.view_of()[at + 1] != '\n' {
+                    state = .Broken
+                    going = false
+                } else {
+                    at += 2
+                    state = .ChunkSize
+                }
+            },
+            .Trailer => {
+                let end: u64 = std.bytes.find_byte(from.view_of(), at, len, '\n')
+                if end == len {
+                    going = false
+                } else {
+                    if end - at <= 1 {
+                        state = .Done
+                        going = false
+                    }
+                    at = end + 1
+                }
+            },
+            .Close => {
+                to.push_bytes(from.view_of()[at..len])
+                at = len
+                going = false
+            },
+            .Done => { going = false },
+            .Broken => { going = false },
+        }
+    }
+    if at == len { reset(mut from) } else { from.consume(at) }
+    state
+}
+
+// ---- JSON-RPC
+
+/// Where a field of the object `d` stands in it. Only for a field of `d` itself: inside a list's element an offset counts
+/// from that element.
+priv fn range_of(d: [u8], c: std.json.Cursor) -> Range fails { std.json.Bad } {
+    let raw: [u8] = c.raw()?
+    trimmed(d, c.offset(), c.offset() + raw.len())
+}
+
+/// An id as `JSON.stringify` writes it.
+priv fn id_of(c: std.json.Cursor) -> str fails { std.json.Bad } {
+    match c.kind()? {
+        .Str => {
+            let out: std.bytes.Bytes = std.bytes.Bytes.new()
+            push_json(mut out, c.as_str()?)
+            copy_of(out.view_of())
+        },
+        .Number => copy_of(c.raw()?),
+        .Null => "null",
+        _ => fail std.json.Bad { at: 0, expected: "an id", found: .Other },
+    }
+}
+
+priv fn read_params(mut rpc: Rpc, params: std.json.Cursor) fails { std.json.Bad } {
+    if !(params.kind()? is .Object) { fail std.json.Bad { at: 0, expected: "an object", found: .Other } }
+    rpc.name = text_of(params, "name")
+    rpc.cursor = params.get_field("cursor")? is .Some(_)
+    if params.get_field("requestId")? is .Some(id) {
+        rpc.cancels = try { .Some(id_of(id)?) } catch { std.json.Bad { .. } => .None }
+    }
+    if params.get_field("notifications")? is .Some(wishes) {
+        if wishes.kind()? is .Object { rpc.wishes = copy_of(wishes.raw()?) }
+    }
+}
+
+priv fn read_fields(line: [u8]) -> Rpc fails { std.json.Bad } {
+    let rpc: Rpc = no_rpc()
+    let c: std.json.Cursor = std.json.Cursor.new(line)
+    if c.get_field("id")? is .Some(id) { rpc.id = .Some(id_of(id)?) }
+    if c.get_field("method")? is .Some(method) { rpc.method = .Some(method.as_str()?) }
+    if c.get_field("params")? is .Some(params) { read_params(mut rpc, params)? }
+    if c.get_field("result")? is .Some(result) {
+        rpc.result = .Some(range_of(line, result)?)
+    }
+    rpc
+}
+
+priv fn read_rpc(line: [u8]) -> Rpc {
+    let range: Range = trimmed(line, 0, line.len())
+    if range.from == range.to || line[range.from] != '{' || !is_whole_json(line) { return no_rpc() }
+    try { read_fields(line)? } catch { std.json.Bad { .. } => no_rpc() }
+}
+
+priv fn is_repeatable(method: str) -> bool {
+    match method {
+        "initialize" | "server/discover" | "ping" | "tools/list" | "prompts/list" | "prompts/get" | "resources/list" | "resources/templates/list" | "resources/read" | "completion/complete" | "logging/setLevel" | "notifications/initialized" | "notifications/cancelled" | "notifications/roots/list_changed" => true,
+        _ => false,
+    }
+}
+
+/// What a session asks first, kept for one that starts while no server answers.
+priv fn is_kept(method: str) -> bool {
+    match method {
+        "server/discover" | "tools/list" | "prompts/list" | "resources/list" | "resources/templates/list" => true,
+        _ => false,
+    }
+}
+
+/// Reads one result; one that lists no tools changes nothing.
+priv fn learn(mut names: Vec<str>, result: [u8]) {
+    let reads: Vec<str> = []
+    let others: Vec<str> = []
+    let listed: bool = try {
+        let c: std.json.Cursor = std.json.Cursor.new(result)
+        let found: bool = false
+        if c.kind()? is .Object {
+            if c.get_field("tools")? is .Some(tools) {
+                let list: std.json.Cursor = tools
+                while list.next_elem()? is .Some(tool) {
+                    let name: str = tool.field("name")?.as_str()?
+                    let reads_only: bool = false
+                    if tool.get_field("annotations")? is .Some(notes) { reads_only = notes.opt_bool("readOnlyHint")? ?? false }
+                    if reads_only { reads.push(move name) } else { others.push(move name) }
+                }
+                found = true
+            }
+        }
+        found
+    } catch { std.json.Bad { .. } => false }
+    if !listed { return }
+    for name in others { let _ = drop(mut names, name) }
+    for name in reads { add(mut names, name) }
+}
+
+/// Whether a request whose answer was lost may be sent once more.
+priv fn may_resend(g: Gate, i: u64) -> bool {
+    let .Some(method) = g.webs[i].rpc.method else { return false }
+    if method != "tools/call" { return is_repeatable(method) }
+    let .Some(name) = g.webs[i].rpc.name else { return false }
+    index_of(g.read_only, name) is .Some(_)
+}
+
+// ---- the last server's answers
+
+priv fn read_file(path: str) -> std.bytes.Bytes needs { Sys } {
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    let fd: i32 = open_file(path, std.os.O_RDONLY)
+    if fd < 0 { return out }
+    let piece: std.bytes.Bytes = std.bytes.Bytes.zeroed(CHUNK)
+    while true {
+        match read_some(fd, mut piece) {
+            .Some(count) => out.push_bytes(piece.view_of()[0..count]),
+            .Later => {},
+            .End => break,
+        }
+    }
+    close_fd(mut fd)
+    out
+}
+
+/// Every answer in the file with its key and the JSON of its result; none when the file is not what it should be.
+priv fn kept_answers(file: [u8], mut keys: Vec<str>, mut results: Vec<std.bytes.Bytes>) {
+    let whole_file: bool = is_whole_json(file)
+    let read: bool = whole_file && (try {
+        let list: std.json.Cursor = std.json.Cursor.new(file).field("answers")?
+        while list.next_elem()? is .Some(answer) {
+            let key: str = answer.field("key")?.as_str()?
+            let result: std.json.Cursor = answer.field("result")?
+            let json: std.bytes.Bytes = std.bytes.Bytes.new()
+            json.push_bytes(result.raw()?)
+            keys.push(move key)
+            results.push(move json)
+        }
+        true
+    } catch { std.json.Bad { .. } => false })
+    if !read {
+        keys.clear()
+        results.clear()
+    }
+}
+
+priv fn answers_file(g: Gate) -> str { "${g.home}/cache/mcp-answers.json" }
+
+priv fn kept_answer(g: Gate, key: str) -> Option<std.bytes.Bytes> needs { Sys } {
+    let file: std.bytes.Bytes = read_file(answers_file(g))
+    let keys: Vec<str> = []
+    let results: Vec<std.bytes.Bytes> = []
+    kept_answers(file.view_of(), mut keys, mut results)
+    let .Some(at) = index_of(keys, key) else { return .None }
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    out.push_bytes(results[at].view_of())
+    .Some(move out)
+}
+
+priv fn push_answer(mut out: std.bytes.Bytes, key: str, result: [u8]) {
+    out.push_bytes(b"{\"key\":")
+    push_json(mut out, key)
+    out.push_bytes(b",\"result\":")
+    out.push_bytes(result)
+    out.push_byte('}')
+}
+
+priv fn keep_answer(g: Gate, key: str, result: [u8]) needs { Sys } {
+    let path: str = answers_file(g)
+    let file: std.bytes.Bytes = read_file(path)
+    let keys: Vec<str> = []
+    let results: Vec<std.bytes.Bytes> = []
+    kept_answers(file.view_of(), mut keys, mut results)
+    if index_of(keys, key) is .Some(at) {
+        if std.bytes.eq(results[at].view_of(), result) { return }
+    }
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    out.push_bytes(b"{\"answers\":[")
+    push_answer(mut out, key, result)
+    let count: u64 = 1
+    for i in 0..keys.len() {
+        if keys[i] == key || count == KEPT_ANSWERS { continue }
+        count += 1
+        out.push_byte(',')
+        push_answer(mut out, keys[i], results[i].view_of())
+    }
+    out.push_bytes(b"]}")
+    make_folders("${g.home}/cache")
+    let staged: str = "$path.${random_token()}"
+    let fd: i32 = open_file(staged, std.os.O_WRONLY | std.os.O_CREAT | std.os.O_TRUNC)
+    if fd < 0 { return }
+    let written: u64 = write_file(fd, out.view_of())
+    close_fd(mut fd)
+    if written < out.len() {
+        let _ = Sys.unlink(c_path(staged))
+        return
+    }
+    try { let _ = Sys.rename(c_path(staged), c_path(path))? } catch { std.os.Errno { .. } => {} }
+}
+
+/// `text` with its `%41` read, or nothing when one is broken.
+priv fn uri_decoded(text: str) -> Option<std.bytes.Bytes> {
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < text.len() {
+        if text.byte(i) != '%' {
+            out.push_byte(text.byte(i))
+            i += 1
+            continue
+        }
+        if i + 2 >= text.len() || hex_value(text.byte(i + 1)) > 15 || hex_value(text.byte(i + 2)) > 15 { return .None }
+        out.push_byte((hex_value(text.byte(i + 1)) * 16 + hex_value(text.byte(i + 2))).to_u8())
+        i += 3
+    }
+    .Some(move out)
+}
+
+priv fn surface_in(claim: [u8]) -> str fails { std.json.Bad } {
+    let c: std.json.Cursor = std.json.Cursor.new(claim)
+    let scope: std.json.Cursor = c.field("scope")?
+    while scope.next_field()? is .Some(level) { let _ = level.value.as_str()? }
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    let names: Vec<str> = ["include", "exclude", "core"]
+    out.push_byte('{')
+    for i in 0..names.len() {
+        if c.get_field(names[i])? is .Some(listed) {
+            let tools: Vec<str> = strings(listed)?
+            if out.len() > 1 { out.push_byte(',') }
+            push_json(mut out, names[i])
+            out.push_bytes(b":[")
+            for t in 0..tools.len() {
+                if t > 0 { out.push_byte(',') }
+                push_json(mut out, tools[t])
+            }
+            out.push_byte(']')
+        }
+    }
+    out.push_byte('}')
+    copy_of(out.view_of())
+}
+
+/// The tools a session is served, whatever thread it runs in: sessions of two threads may share an answer.
+priv fn surface_of(claim: str) -> str {
+    let .Some(text) = uri_decoded(claim) else { return claim.clone() }
+    if !is_whole_json(text.view_of()) { return claim.clone() }
+    try { surface_in(text.view_of())? } catch { std.json.Bad { .. } => claim.clone() }
+}
+
+// ---- what the client hears
+
+priv fn push_size(mut out: std.bytes.Bytes, size: u64) {
+    let digits: u64 = 1
+    while digits < 16 && (size >> (digits * 4)) > 0 { digits += 1 }
+    while digits > 0 {
+        digits -= 1
+        out.push_byte(hex(((size >> (digits * 4)) & 15).to_u8()))
+    }
+}
+
+priv fn push_chunk(mut out: std.bytes.Bytes, d: [u8]) {
+    if d.len() == 0 { return }
+    push_size(mut out, d.len())
+    out.push_bytes(b"\r\n")
+    out.push_bytes(d)
+    out.push_bytes(b"\r\n")
+}
+
+priv fn push_status(mut out: std.bytes.Bytes, status: u64) {
+    out.push_str("HTTP/1.1 $status ${if status == 200 { "OK" } else { "Answer" }}\r\n")
+}
+
+priv fn has_no_body(status: u64) -> bool { status == 204 || status == 304 }
+
+priv fn finish(mut w: Web) {
+    if w.streaming { w.out.push_bytes(b"0\r\n\r\n") }
+    w.stage = .Finished
+}
+
+priv fn push_event(mut w: Web, message: [u8]) {
+    let event: std.bytes.Bytes = std.bytes.Bytes.new()
+    event.push_bytes(b"event: message\ndata: ")
+    event.push_bytes(message)
+    event.push_bytes(b"\n\n")
+    push_chunk(mut w.out, event.view_of())
+}
+
+/// A whole answer: a response of its own, or the last event of a stream that is open.
+priv fn answer(mut w: Web, status: u64, lines: [u8], has_type: bool, body: [u8]) {
+    w.held = false
+    if w.streaming {
+        let range: Range = trimmed(body, 0, body.len())
+        push_event(mut w, body[range.from..range.to])
+        finish(mut w)
+        return
+    }
+    push_status(mut w.out, status)
+    w.out.push_bytes(lines)
+    if !has_type { w.out.push_bytes(b"content-type: application/json\r\n") }
+    if has_no_body(status) {
+        w.out.push_bytes(b"connection: close\r\n\r\n")
+    } else {
+        w.out.push_str("content-length: ${body.len()}\r\nconnection: close\r\n\r\n")
+        if w.method != "HEAD" { w.out.push_bytes(body) }
+    }
+    finish(mut w)
+}
+
+priv fn answer_empty(mut w: Web, status: u64) {
+    push_status(mut w.out, status)
+    w.out.push_bytes(b"content-length: 0\r\nconnection: close\r\n\r\n")
+    w.stage = .Finished
+}
+
+priv fn refusal(mut w: Web) {
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    out.push_bytes(b"{\"jsonrpc\":\"2.0\",\"id\":")
+    out.push_str(w.rpc.id ?? "null")
+    out.push_bytes(b",\"error\":{\"code\":-32603,\"message\":")
+    push_json(mut out, AWAY)
+    out.push_bytes(b"}}")
+    answer(mut w, 503, b"", false, out.view_of())
+}
+
+/// A tool result only this address can give, which the model reads instead of a transport error.
+priv fn tool_notice(mut w: Web, text: str) {
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    out.push_bytes(b"{\"jsonrpc\":\"2.0\",\"id\":")
+    out.push_str(w.rpc.id ?? "null")
+    out.push_bytes(b",\"result\":{\"content\":[{\"type\":\"text\",\"text\":")
+    push_json(mut out, text)
+    out.push_bytes(b"}],\"isError\":true,\"resultType\":\"complete\"}}")
+    answer(mut w, 200, b"", false, out.view_of())
+}
+
+priv fn is_tool_call(w: Web) -> bool {
+    (w.rpc.method ?? "") == "tools/call" && w.rpc.id is .Some(_)
+}
+
+priv fn start_stream(mut w: Web, status: u64, lines: [u8], has_type: bool, events: bool) {
+    w.held = false
+    w.streaming = true
+    push_status(mut w.out, status)
+    w.out.push_bytes(lines)
+    if !has_type { w.out.push_str(if events { "content-type: text/event-stream\r\n" } else { "content-type: application/json\r\n" }) }
+    if events && std.bytes.find(lines, 0, lines.len(), b"cache-control:") == lines.len() { w.out.push_bytes(b"cache-control: no-cache\r\n") }
+    w.out.push_bytes(b"transfer-encoding: chunked\r\nconnection: close\r\n\r\n")
+}
+
+// ---- the server's side
+
+/// The port and address of `http://127.0.0.1:7340`; nothing for a name this address cannot look up.
+priv fn read_url(url: str) -> Option<(u32, u16)> {
+    if !url.starts_with("http://") { return .None }
+    let rest: str = url[7..]
+    let end: u64 = 0
+    while end < rest.len() && rest.byte(end) != '/' && rest.byte(end) != '?' { end += 1 }
+    let colon: u64 = end
+    for i in 0..end {
+        if rest.byte(i) == ':' { colon = i }
+    }
+    // A closing bracket after the last colon: an IPv6 address without a port.
+    let name: str = rest[0..colon].clone()
+    let port: u64 = 80
+    if colon < end {
+        let digits: Vec<u8> = std.bytes.of_str(rest[colon + 1..end])
+        let .Some(number) = number_of(digits) else { return .None }
+        port = number
+    }
+    if port == 0 || port > 65535 { return .None }
+    if name == "0.0.0.0" || name == "[::]" || name == "localhost" { name = "127.0.0.1" }
+    let addr: u32 = 0
+    let shift: u32 = 0
+    let parts: Vec<str> = name.split(".")
+    if parts.len() != 4 { return .None }
+    for i in 0u64..4 {
+        let .Some(value) = number_of(std.bytes.of_str(parts[i])) else { return .None }
+        if value > 255 { return .None }
+        addr = addr | (value.to_u32() << shift)
+        shift += 8
+    }
+    .Some((addr, port.to_u16()))
+}
+
+priv fn hang_up(mut w: Web) needs { Sys } {
+    close_fd(mut w.up)
+    w.up_out = std.bytes.Bytes.new()
+    w.up_sent = 0
+    w.up_in = std.bytes.Bytes.new()
+    w.got = std.bytes.Bytes.new()
+    w.scanned = 0
+    w.up_use = .Head
+}
+
+/// No server took the request: it waits for the next one. A client that went away gave it up.
+priv fn missed(mut w: Web, wait: u64, now: u64) needs { Sys } {
+    hang_up(mut w)
+    if w.fd < 0 { w.stage = .Finished }
+    w.retry_at = now + wait
+}
+
+priv fn push_notice(mut w: Web, method: str, wishes: Option<str>) {
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    out.push_str("{\"jsonrpc\":\"2.0\",\"method\":\"$method\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/subscriptionId\":${w.rpc.id ?? "null"}}")
+    if wishes is .Some(asked) {
+        out.push_bytes(b",\"notifications\":")
+        out.push_str(asked)
+    }
+    out.push_bytes(b"}}")
+    push_event(mut w, out.view_of())
+}
+
+/// The subscription has no server: the client's stream stays open and quiet, and the next server is asked for the same.
+priv fn resubscribe(mut w: Web, wait: u64, now: u64) needs { Sys } {
+    if !w.streaming { start_stream(mut w, 200, b"", false, true) }
+    if !w.acknowledged {
+        w.acknowledged = true
+        let wishes: str = w.rpc.wishes.clone()
+        push_notice(mut w, "notifications/subscriptions/acknowledged", .Some(move wishes))
+    }
+    missed(mut w, wait, now)
+}
+
+priv fn wishes_for(w: Web, name: str) -> bool {
+    let bytes: Vec<u8> = std.bytes.of_str(w.rpc.wishes)
+    try { std.json.Cursor.new(bytes).opt_bool(name)? ?? false } catch { std.json.Bad { .. } => false }
+}
+
+/// A new server took the subscription: the lists may have changed in between.
+priv fn tell_changed(mut w: Web) {
+    if wishes_for(w, "toolsListChanged") { push_notice(mut w, "notifications/tools/list_changed", .None) }
+    if wishes_for(w, "promptsListChanged") { push_notice(mut w, "notifications/prompts/list_changed", .None) }
+    if wishes_for(w, "resourcesListChanged") { push_notice(mut w, "notifications/resources/list_changed", .None) }
+}
+
+/// No server has the request: `wait` is what a subscription waits, everything else tries again after `RETRY_MS`.
+priv fn no_server(mut g: Gate, i: u64, now: u64) needs { Sys } {
+    if g.webs[i].mode is .Listen {
+        resubscribe(mut g.webs[i], if g.webs[i].streaming { 1000 } else { RETRY_MS }, now)
+        return
+    }
+    missed(mut g.webs[i], RETRY_MS, now)
+}
+
+/// Where the server is now and what it takes, read together for every attempt: a server that came back may have moved,
+/// and always has another password.
+priv fn dial(mut g: Gate, i: u64, now: u64) needs { Sys } {
+    hang_up(mut g.webs[i])
+    g.webs[i].retry_at = 0
+    let file: std.bytes.Bytes = read_file("${g.home}/servers/served.json")
+    let url: str = ""
+    let password: str = ""
+    let pid: i64 = 0
+    let known: bool = is_whole_json(file.view_of()) && (try {
+        let c: std.json.Cursor = std.json.Cursor.new(file.view_of())
+        url = c.field("url")?.as_str()?
+        password = c.field("password")?.as_str()?
+        pid = c.field("pid")?.as_i64()?
+        true
+    } catch { std.json.Bad { .. } => false })
+    if !known || pid <= 0 || pid > 0x7fffffff || Sys.kill(pid.to_i32(), 0) != 0 || password.contains("\r") || password.contains("\n") {
+        no_server(mut g, i, now)
+        return
+    }
+    let .Some(target) = read_url(url) else {
+        no_server(mut g, i, now)
+        return
+    }
+    let (address, port) = target
+    let fd: i32 = try { Sys.socket(2, 1, 0)? } catch { std.os.Errno { .. } => -1 }
+    if fd < 0 {
+        no_server(mut g, i, now)
+        return
+    }
+    prepare_fd(fd)
+    let _ = Sys.setsockopt(fd, 6, 1, std.os.SockOpt { value: 1 }, 4)
+    let linux: bool = std.os.linux()
+    let addr: std.os.SockAddrIn = std.os.SockAddrIn { len: if linux { 2 } else { 16 }, family: if linux { 0 } else { 2 }, port: (port >> 8) | ((port & 255) << 8), addr: address, zero: [0; 120] }
+    let started: bool = try {
+        let _ = Sys.connect(fd, addr, 16)?
+        true
+    } catch { std.os.Errno { code } => code == (if linux { 115 } else { 36 }) || code == std.os.EINTR }
+    if !started {
+        close_fd(mut fd)
+        no_server(mut g, i, now)
+        return
+    }
+    let out: std.bytes.Bytes = std.bytes.Bytes.with_capacity(g.webs[i].body.len() + 1024)
+    out.push_str("${g.webs[i].method} /mcp${g.webs[i].query} HTTP/1.1\r\nhost: ${address & 255}.${(address >> 8) & 255}.${(address >> 16) & 255}.${address >> 24}:$port\r\nauthorization: Bearer $password\r\nconnection: close\r\n")
+    out.push_bytes(g.webs[i].lines.view_of())
+    if !(g.webs[i].mode is .Pass) {
+        if !g.webs[i].has_type { out.push_bytes(b"content-type: application/json\r\n") }
+        out.push_str("content-length: ${g.webs[i].body.len()}\r\n")
+    }
+    out.push_bytes(b"\r\n")
+    out.push_bytes(g.webs[i].body.view_of())
+    g.webs[i].up = fd
+    g.webs[i].up_out = move out
+}
+
+/// A server had the request and its answer is lost.
+priv fn cut(mut g: Gate, i: u64, now: u64) needs { Sys } {
+    hang_up(mut g.webs[i])
+    if g.webs[i].fd < 0 {
+        g.webs[i].stage = .Finished
+        return
+    }
+    match g.webs[i].mode {
+        .Listen => {
+            resubscribe(mut g.webs[i], RETRY_MS, now)
+            return
+        },
+        .Pass => {
+            if g.webs[i].streaming { finish(mut g.webs[i]) } else { refusal(mut g.webs[i]) }
+            return
+        },
+        .Exchange => {},
+    }
+    if g.webs[i].again && may_resend(g, i) {
+        g.webs[i].again = false
+        dial(mut g, i, now)
+        return
+    }
+    if is_tool_call(g.webs[i]) { tool_notice(mut g.webs[i], LOST) } else { refusal(mut g.webs[i]) }
+}
+
+/// Keeps what an answer teaches: which tools only read, and what the next session may be answered from.
+priv fn heard(mut g: Gate, i: u64, message: [u8], result: Range) needs { Sys } {
+    learn(mut g.read_only, message[result.from..result.to])
+    if g.webs[i].key is .Some(key) { keep_answer(g, key, message[result.from..result.to]) }
+}
+
+/// The JSON one event carries: its `data:` lines.
+priv fn data_of(event: [u8]) -> std.bytes.Bytes {
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    let first: bool = true
+    let at: u64 = 0
+    while at < event.len() {
+        let end: u64 = std.bytes.find_byte(event, at, event.len(), '\n')
+        if std.bytes.starts_with(event[at..end], b"data:") {
+            let range: Range = trimmed(event, at + 5, end)
+            if !first { out.push_byte('\n') }
+            first = false
+            out.push_bytes(event[range.from..range.to])
+        }
+        at = end + 1
+    }
+    mended(out.view_of())
+}
+
+priv fn take_event(mut g: Gate, i: u64, event: [u8]) needs { Sys } {
+    let message: std.bytes.Bytes = data_of(event)
+    let rpc: Rpc = if message.is_empty() { no_rpc() } else { read_rpc(message.view_of()) }
+    let is_answer: bool = false
+    if rpc.method is .None {
+        if rpc.id is .Some(id) { is_answer = id == (g.webs[i].rpc.id ?? "") }
+    }
+    if g.webs[i].mode is .Listen {
+        if (rpc.method ?? "") == "notifications/subscriptions/acknowledged" {
+            if g.webs[i].acknowledged { return }
+            g.webs[i].acknowledged = true
+        }
+        // A server that stops ends the subscription; the session's goes on with the next server.
+        if is_answer { return }
+    } else if is_answer {
+        g.webs[i].answered = true
+        if rpc.result is .Some(result) { heard(mut g, i, message.view_of(), result) }
+    }
+    push_chunk(mut g.webs[i].out, event)
+}
+
+/// Passes on every whole event that arrived. One cut inside is left out.
+priv fn take_events(mut g: Gate, i: u64) needs { Sys } {
+    let all: std.bytes.Bytes = std.mem.replace(mut g.webs[i].got, std.bytes.Bytes.new())
+    let len: u64 = all.len()
+    let from: u64 = 0
+    let at: u64 = g.webs[i].scanned
+    while true {
+        let line: u64 = std.bytes.find_byte(all.view_of(), at, len, '\n')
+        if line == len {
+            at = len
+            break
+        }
+        let next: u64 = line + 1
+        if next < len && all.view_of()[next] == '\r' { next += 1 }
+        if next >= len {
+            // What follows this line end decides whether the event is whole.
+            at = line
+            break
+        }
+        if all.view_of()[next] != '\n' {
+            at = line + 1
+            continue
+        }
+        take_event(mut g, i, all.view_of()[from..next + 1])
+        from = next + 1
+        at = from
+    }
+    if from > 0 { all.consume(from) }
+    g.webs[i].scanned = at - from
+    g.webs[i].got = move all
+}
+
+/// The server's head is whole: what becomes of its body.
+priv fn take_head(mut g: Gate, i: u64, head: Head, now: u64) needs { Sys } {
+    let status: u64 = 0
+    let first: Vec<u8> = std.bytes.of_str(head.first)
+    if first.len() >= 12 && head.first.starts_with("HTTP/1.") { status = number_of(first.view_of()[9..12]) ?? 0 }
+    if status == 0 {
+        cut(mut g, i, now)
+        return
+    }
+    if status < 200 { return }
+    // A server that has just taken the port over, and has not recorded its password yet: it ran nothing.
+    if status == 401 {
+        no_server(mut g, i, now)
+        return
+    }
+    let good: bool = status < 300
+    g.webs[i].status = status
+    g.webs[i].up_framing = if has_no_body(status) || g.webs[i].method == "HEAD" { .Done } else { head.framing }
+    match g.webs[i].mode {
+        .Exchange => {
+            if status == 503 {
+                // A server that is stopping refuses whatever it did before: the next one is asked, when that is safe.
+                if may_resend(g, i) { no_server(mut g, i, now) } else { cut(mut g, i, now) }
+                return
+            }
+            if good && head.events && g.webs[i].rpc.id is .Some(_) {
+                g.webs[i].up_use = .Events
+                if !g.webs[i].streaming { start_stream(mut g.webs[i], 200, head.lines.view_of(), true, true) }
+                return
+            }
+        },
+        .Listen => {
+            if good && head.events {
+                g.webs[i].up_use = .Events
+                if g.webs[i].streaming { tell_changed(mut g.webs[i]) } else { start_stream(mut g.webs[i], 200, head.lines.view_of(), true, true) }
+                return
+            }
+            if g.webs[i].streaming {
+                if good { tell_changed(mut g.webs[i]) }
+                resubscribe(mut g.webs[i], 5000 + RETRY_MS, now)
+                return
+            }
+        },
+        .Pass => {
+            if g.webs[i].up_framing is .Done {
+                g.webs[i].up_use = .Collect
+            } else {
+                g.webs[i].up_use = .Raw
+                start_stream(mut g.webs[i], status, head.lines.view_of(), head.has_type, false)
+                return
+            }
+        },
+    }
+    g.webs[i].up_use = .Collect
+    g.webs[i].up_has_type = head.has_type
+    g.webs[i].up_lines = std.bytes.Bytes.new()
+    g.webs[i].up_lines.push_bytes(head.lines.view_of())
+}
+
+/// The server's whole body is here.
+priv fn take_whole(mut g: Gate, i: u64) needs { Sys } {
+    let body: std.bytes.Bytes = std.mem.replace(mut g.webs[i].got, std.bytes.Bytes.new())
+    if g.webs[i].mode is .Exchange {
+        let text: std.bytes.Bytes = mended(body.view_of())
+        if read_rpc(text.view_of()).result is .Some(result) { heard(mut g, i, text.view_of(), result) }
+    }
+    let lines: std.bytes.Bytes = std.mem.replace(mut g.webs[i].up_lines, std.bytes.Bytes.new())
+    answer(mut g.webs[i], g.webs[i].status, lines.view_of(), g.webs[i].up_has_type, body.view_of())
+    hang_up(mut g.webs[i])
+}
+
+/// The body is over, whole or not.
+priv fn body_over(mut g: Gate, i: u64, whole_body: bool, now: u64) needs { Sys } {
+    match g.webs[i].up_use {
+        .Head => cut(mut g, i, now),
+        .Collect => {
+            if whole_body { take_whole(mut g, i) } else if g.webs[i].mode is .Listen {
+                g.webs[i].got.clear()
+                take_whole(mut g, i)
+            } else { cut(mut g, i, now) }
+        },
+        // A server that stops ends or cuts the stream: either way the answer is missing.
+        .Events => {
+            if g.webs[i].mode is .Exchange && g.webs[i].answered {
+                hang_up(mut g.webs[i])
+                finish(mut g.webs[i])
+            } else { cut(mut g, i, now) }
+        },
+        .Raw => {
+            hang_up(mut g.webs[i])
+            finish(mut g.webs[i])
+        },
+    }
+}
+
+priv fn read_server(mut g: Gate, i: u64, mut chunk: std.bytes.Bytes, now: u64) needs { Sys } {
+    let closed: bool = false
+    match read_some(g.webs[i].up, mut chunk) {
+        .Some(count) => g.webs[i].up_in.push_bytes(chunk.view_of()[0..count]),
+        .Later => return,
+        .End => { closed = true },
+    }
+    while g.webs[i].up >= 0 && g.webs[i].up_use is .Head {
+        let .Some(end) = head_end(g.webs[i].up_in.view_of()) else {
+            if closed && g.webs[i].up_sent == 0 {
+                no_server(mut g, i, now)
+            } else if closed || g.webs[i].up_in.len() > HEAD_LIMIT { cut(mut g, i, now) }
+            return
+        }
+        let read: Option<Head> = read_head(g.webs[i].up_in.view_of()[0..end])
+        g.webs[i].up_in.consume(end + 2)
+        let .Some(head) = read else {
+            cut(mut g, i, now)
+            return
+        }
+        take_head(mut g, i, head, now)
+    }
+    if g.webs[i].up < 0 || !(g.webs[i].stage is .Working) { return }
+    let before: Framing = g.webs[i].up_framing
+    let framing: Framing = unframe(before, mut g.webs[i].up_in, mut g.webs[i].got)
+    g.webs[i].up_framing = framing
+    if g.webs[i].up_use is .Events { take_events(mut g, i) }
+    if g.webs[i].up_use is .Raw {
+        let piece: std.bytes.Bytes = std.mem.replace(mut g.webs[i].got, std.bytes.Bytes.new())
+        push_chunk(mut g.webs[i].out, piece.view_of())
+    }
+    if framing is .Done {
+        body_over(mut g, i, true, now)
+    } else if framing is .Broken {
+        body_over(mut g, i, false, now)
+    } else if closed { body_over(mut g, i, framing is .Close, now) }
+}
+
+priv fn write_server(mut g: Gate, i: u64, now: u64) needs { Sys } {
+    let len: u64 = g.webs[i].up_out.len()
+    while g.webs[i].up_sent < len {
+        match write_some(g.webs[i].up, g.webs[i].up_out.view_of()[g.webs[i].up_sent..]) {
+            .Some(count) => { g.webs[i].up_sent += count },
+            .Later => return,
+            .End => {
+                // Not one byte left: nothing on the other side can have run it.
+                if g.webs[i].up_sent == 0 { no_server(mut g, i, now) } else { g.webs[i].up_sent = len }
+                return
+            },
+        }
+    }
+    // Its answer is all that is left to come; the length says that something was sent.
+    g.webs[i].up_out = std.bytes.Bytes.new()
+}
+
+/// What a request nobody takes gets: the last server's answer when it has one, and after its wait, the retry message.
+priv fn try_again(mut g: Gate, i: u64, now: u64) needs { Sys } {
+    if g.webs[i].mode is .Listen {
+        dial(mut g, i, now)
+        return
+    }
+    if g.webs[i].withdrawn {
+        refusal(mut g.webs[i])
+        return
+    }
+    if now >= g.webs[i].arrived + KEPT_AFTER_MS && g.webs[i].rpc.id is .Some(_) {
+        if g.webs[i].key is .Some(key) {
+            if kept_answer(g, key) is .Some(result) {
+                let out: std.bytes.Bytes = std.bytes.Bytes.new()
+                out.push_str("{\"jsonrpc\":\"2.0\",\"id\":${g.webs[i].rpc.id ?? "null"},\"result\":")
+                out.push_bytes(result.view_of())
+                out.push_byte('}')
+                answer(mut g.webs[i], 200, b"", false, out.view_of())
+                return
+            }
+        }
+    }
+    let calls: bool = is_tool_call(g.webs[i])
+    if now < g.webs[i].arrived + (if calls { CALL_WAIT_MS } else { OTHER_WAIT_MS }) {
+        dial(mut g, i, now)
+    } else if calls { tool_notice(mut g.webs[i], NEVER_SENT) } else { refusal(mut g.webs[i]) }
+}
+
+// ---- the client's side
+
+priv fn same_text(a: str, b: str) -> bool {
+    if a.len() != b.len() { return false }
+    let apart: u8 = 0
+    for i in 0..a.len() { apart = apart | (a.byte(i) ^ b.byte(i)) }
+    apart == 0
+}
+
+/// The request line and headers: who asks, for what, and how its body comes.
+priv fn take_request(mut g: Gate, i: u64, head: Head) {
+    let words: Vec<str> = head.first.split(" ")
+    if words.len() != 3 || !words[2].starts_with("HTTP/1.") || !words[1].starts_with("/") {
+        answer_empty(mut g.webs[i], 400)
+        return
+    }
+    let target: str = words[1].clone()
+    let question: u64 = 0
+    while question < target.len() && target.byte(question) != '?' { question += 1 }
+    g.webs[i].framing = if head.framing is .Close { .Length(0) } else { head.framing }
+    if target[0..question] != "/mcp" {
+        g.webs[i].refuse = 404
+    } else if !same_text(head.authorization, "Bearer ${g.pass}") {
+        g.webs[i].refuse = 401
+    }
+    let method: str = words[0].clone()
+    g.webs[i].method = match method {
+        "POST" | "GET" | "DELETE" | "HEAD" | "PUT" | "PATCH" | "OPTIONS" | "TRACE" => move method,
+        _ => "GET",
+    }
+    g.webs[i].query = target[question..].clone()
+    g.webs[i].has_type = head.has_type
+    g.webs[i].lines.push_bytes(head.lines.view_of())
+    if head.expects { g.webs[i].out.push_bytes(b"HTTP/1.1 100 Continue\r\n\r\n") }
+    if g.webs[i].method == "POST" {
+        // Read by the message's key once its body is here.
+        g.webs[i].key = .Some("${head.version} ${surface_of(head.claim)}")
+    } else {
+        g.webs[i].mode = .Pass
+    }
+    g.webs[i].stage = .Body
+}
+
+/// The request is whole: it goes to the server.
+priv fn begin(mut g: Gate, i: u64, now: u64) needs { Sys } {
+    if g.webs[i].refuse > 0 {
+        answer_empty(mut g.webs[i], g.webs[i].refuse)
+        return
+    }
+    g.webs[i].stage = .Working
+    g.webs[i].arrived = now
+    if g.webs[i].mode is .Pass {
+        g.webs[i].body = std.bytes.Bytes.new()
+        dial(mut g, i, now)
+        return
+    }
+    if !g.learned {
+        // What an earlier session learned about the tools holds until this one lists them itself.
+        g.learned = true
+        let file: std.bytes.Bytes = read_file(answers_file(g))
+        let keys: Vec<str> = []
+        let results: Vec<std.bytes.Bytes> = []
+        kept_answers(file.view_of(), mut keys, mut results)
+        for at in 0..results.len() { learn(mut g.read_only, results[at].view_of()) }
+    }
+    // A batch or an unreadable body is the server's to refuse, and never sent twice.
+    let text: std.bytes.Bytes = mended(g.webs[i].body.view_of())
+    g.webs[i].rpc = read_rpc(text.view_of())
+    let method: str = g.webs[i].rpc.method ?? ""
+    if method == "notifications/cancelled" {
+        if g.webs[i].rpc.cancels is .Some(id) {
+            for other in 0..g.webs.len() {
+                if g.webs[other].held && (g.webs[other].rpc.id ?? "") == id { g.webs[other].withdrawn = true }
+            }
+        }
+    }
+    if method == "subscriptions/listen" {
+        g.webs[i].mode = .Listen
+        g.webs[i].alive_at = now
+    }
+    let rest: str = g.webs[i].key ?? ""
+    g.webs[i].key = if is_kept(method) && !g.webs[i].rpc.cursor { .Some("$method $rest") } else { .None }
+    g.webs[i].held = g.webs[i].rpc.id is .Some(_)
+    dial(mut g, i, now)
+}
+
+/// The client went away. A request a server took runs to its end, as if the client still read; any other is given up.
+priv fn client_left(mut w: Web) needs { Sys } {
+    close_fd(mut w.fd)
+    let taken: bool = w.up >= 0 && w.up_sent > 0 && w.mode is .Exchange && (w.up_use is .Head || w.up_use is .Collect)
+    if !(w.stage is .Working) || !taken {
+        hang_up(mut w)
+        w.stage = .Finished
+    }
+}
+
+priv fn read_client(mut g: Gate, i: u64, mut chunk: std.bytes.Bytes, now: u64) needs { Sys } {
+    match read_some(g.webs[i].fd, mut chunk) {
+        .Some(count) => {
+            // One request per connection: what follows it is nobody's.
+            if g.webs[i].stage is .Head || g.webs[i].stage is .Body { g.webs[i].inbox.push_bytes(chunk.view_of()[0..count]) }
+        },
+        .Later => return,
+        .End => {
+            client_left(mut g.webs[i])
+            return
+        },
+    }
+    if g.webs[i].stage is .Head {
+        let .Some(end) = head_end(g.webs[i].inbox.view_of()) else {
+            if g.webs[i].inbox.len() > HEAD_LIMIT { answer_empty(mut g.webs[i], 431) }
+            return
+        }
+        let read: Option<Head> = read_head(g.webs[i].inbox.view_of()[0..end])
+        g.webs[i].inbox.consume(end + 2)
+        let .Some(head) = read else {
+            answer_empty(mut g.webs[i], 400)
+            return
+        }
+        take_request(mut g, i, head)
+    }
+    if !(g.webs[i].stage is .Body) { return }
+    let before: Framing = g.webs[i].framing
+    let framing: Framing = unframe(before, mut g.webs[i].inbox, mut g.webs[i].body)
+    g.webs[i].framing = framing
+    if g.webs[i].refuse > 0 { g.webs[i].body.clear() }
+    if framing is .Broken { answer_empty(mut g.webs[i], 400) }
+    if framing is .Done { begin(mut g, i, now) }
+}
+
+priv fn write_client(mut w: Web) needs { Sys } {
+    if w.fd < 0 {
+        w.out.clear()
+        return
+    }
+    let len: u64 = w.out.len()
+    while w.sent < len {
+        match write_some(w.fd, w.out.view_of()[w.sent..]) {
+            .Some(count) => { w.sent += count },
+            .Later => return,
+            .End => {
+                client_left(mut w)
+                return
+            },
+        }
+    }
+    reset(mut w.out)
+    w.sent = 0
+}
+
+priv fn accept_webs(mut g: Gate, now: u64) needs { Sys } {
+    while g.webs.len() < WEBS {
+        let addr: std.os.SockAddrIn = std.os.SockAddrIn { len: 0, family: 0, port: 0, addr: 0, zero: [0; 120] }
+        let len: std.os.SockLen = std.os.SockLen { len: 16 }
+        let fd: i32 = Sys.accept(g.listener, mut addr, mut len)
+        if fd < 0 { return }
+        prepare_fd(fd)
+        let _ = Sys.setsockopt(fd, 6, 1, std.os.SockOpt { value: 1 }, 4)
+        g.webs.push(Web {
+            fd: fd,
+            stage: .Head,
+            arrived: now,
+            inbox: std.bytes.Bytes.new(),
+            framing: .Length(0),
+            refuse: 0,
+            out: std.bytes.Bytes.new(),
+            sent: 0,
+            method: "",
+            query: "",
+            lines: std.bytes.Bytes.new(),
+            has_type: false,
+            body: std.bytes.Bytes.new(),
+            rpc: no_rpc(),
+            mode: .Exchange,
+            key: .None,
+            held: false,
+            withdrawn: false,
+            again: true,
+            streaming: false,
+            answered: false,
+            acknowledged: false,
+            alive_at: 0,
+            retry_at: 0,
+            up: -1,
+            up_out: std.bytes.Bytes.new(),
+            up_sent: 0,
+            up_in: std.bytes.Bytes.new(),
+            up_framing: .Close,
+            up_use: .Head,
+            status: 0,
+            up_lines: std.bytes.Bytes.new(),
+            up_has_type: false,
+            got: std.bytes.Bytes.new(),
+            scanned: 0,
+        })
+    }
+}
+
+/// How long nothing has to happen here, at most `wait`.
+priv fn gate_wait(g: Gate, wait: u64, now: u64) -> u64 {
+    let least: u64 = wait
+    for i in 0..g.webs.len() {
+        let at: u64 = g.webs[i].retry_at
+        if at == 0 || !(g.webs[i].stage is .Working) { continue }
+        least = std.num.min(least, if at > now { at - now } else { 0 })
+    }
+    least
+}
+
+priv fn waited(fd: i32, writes: bool) -> std.os.PollFd {
+    std.os.PollFd { fd: fd, events: if writes { std.os.POLLIN | std.os.POLLOUT } else { std.os.POLLIN }, revents: 0 }
+}
+
+priv fn poll_client(g: Gate, i: u64) -> std.os.PollFd { waited(g.webs[i].fd, g.webs[i].out.len() > 0) }
+
+/// Not read while its client lags behind.
+priv fn poll_server(g: Gate, i: u64) -> std.os.PollFd {
+    if g.webs[i].out.len() - g.webs[i].sent > WEB_OUTBOX { return waited(-1, false) }
+    waited(g.webs[i].up, g.webs[i].up_out.len() > 0)
+}
+
+priv fn gate_step(mut g: Gate, i: u64, client: bool, server_in: bool, server_out: bool, mut chunk: std.bytes.Bytes, now: u64) needs { Sys } {
+    if client && g.webs[i].fd >= 0 { read_client(mut g, i, mut chunk, now) }
+    if g.webs[i].stage is .Working {
+        if server_out && g.webs[i].up >= 0 && g.webs[i].up_out.len() > 0 { write_server(mut g, i, now) }
+        if server_in && g.webs[i].up >= 0 { read_server(mut g, i, mut chunk, now) }
+    }
+    if g.webs[i].stage is .Working && g.webs[i].retry_at > 0 && now >= g.webs[i].retry_at { try_again(mut g, i, now) }
+    if g.webs[i].stage is .Working && g.webs[i].mode is .Listen && g.webs[i].streaming && now >= g.webs[i].alive_at {
+        g.webs[i].alive_at = now + KEEP_ALIVE_MS
+        push_chunk(mut g.webs[i].out, b": waiting\n\n")
+    }
+    write_client(mut g.webs[i])
+}
+
+priv fn drop_webs(mut g: Gate, now: u64) needs { Sys } {
+    let i: u64 = 0
+    while i < g.webs.len() {
+        let slow: bool = (g.webs[i].stage is .Head || g.webs[i].stage is .Body) && now >= g.webs[i].arrived + HEAD_MS
+        let over: bool = g.webs[i].stage is .Finished && g.webs[i].out.is_empty()
+        if !slow && !over {
+            i += 1
+            continue
+        }
+        hang_up(mut g.webs[i])
+        close_fd(mut g.webs[i].fd)
+        forget(mut g.webs, i)
+    }
+}

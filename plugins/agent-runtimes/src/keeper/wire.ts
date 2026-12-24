@@ -11,7 +11,17 @@ import type { Socket } from 'effect/socket'
 
 const Owner = Schema.Struct({ home: Schema.String, pid: Schema.Int })
 
+/**
+ * The version of everything in this file. The native keeper is built apart from the server, so it refuses a spec of a
+ * version it does not know, and the turn runs under the built-in one. Raise it with `PROTOCOL` in `native/helper.blood`
+ * whenever a frame, the spec, the record or the spool changes (`test/keeper-wire.test.ts` notices). It is never sent a
+ * spec with `steerServer` or `leftover`, which it does not know: those turns run under the built-in one.
+ */
+export const keeperProtocol = 1
+
 export const KeeperSpec = Schema.Struct({
+  /** `keeperProtocol` of the server that wrote it. The built-in keeper is always the server's own build and ignores it. */
+  protocol: Schema.optionalKey(Schema.Int),
   runId: Schema.String,
   binary: Schema.String,
   args: Schema.Array(Schema.String),
@@ -33,7 +43,8 @@ export const KeeperSpec = Schema.Struct({
   spool: Schema.String,
   owner: Owner,
   /**
-   * The server's `/mcp` address in `args`. The keeper hands its CLI an address of its own instead, which passes on to
+   * The server's `/mcp` address, as it stands in `args` or `env` (OpenCode reads its settings there). When it stands in
+   * one of them, the keeper hands its CLI an address of its own instead, which passes on to
    * whatever server the home runs and holds a request while none does (`@notrecode/mcp/forward-http`): the CLI keeps its tools
    * across restarts, and has them when it starts during one.
    */
@@ -119,7 +130,7 @@ export const decodeKeeperEnd = Schema.decodeUnknownOption(Schema.fromJsonString(
  * so), `Write` for a later stdin line (a permission answer, a message) and `EndInput` to close it, an ack per line
  * handled, a kill, or done. Only the newest attached server may write: an older one's frames are ignored.
  */
-const ClientFrame = Schema.Union([
+export const ClientFrame = Schema.Union([
   /** `after` null reads only the lines printed from now on: a warm session's next turn, not the ones it answered before. */
   /** `control` false is a reader only (a wake turn or a background watcher): it never takes stdin control from a turn. */
   Schema.TaggedStruct('Hello', {
@@ -210,7 +221,7 @@ export const socketLines = Effect.fn('keeper socket open')(function* (socket: So
 })
 
 /** One line of a keeper's spool: a CLI stdout line, the highest line a server acknowledged, or how the CLI ended. */
-const SpoolEntry = Schema.Union([
+export const SpoolEntry = Schema.Union([
   Schema.TaggedStruct('Line', { seq: Schema.Int, text: Schema.String }),
   Schema.TaggedStruct('Ack', { seq: Schema.Int }),
   Schema.TaggedStruct('Exit', { exitCode: Schema.NullOr(Schema.Int), signal: Schema.NullOr(Schema.String), stderr: Schema.Array(Schema.String) }),

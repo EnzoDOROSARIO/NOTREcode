@@ -1197,6 +1197,7 @@ Each row is an item of [runtime hardening](work/runtime-hardening.md), named by 
 | ----------------------------------------------------------------- | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
 | A view per agent over shared rows, with a merge a person can read | CANDIDATE | Taken from BloodDB ([07](07-deployment-storage.md)); SQLite rows can do it. Starts when two agents have overwritten each other's memory, settings or plan       | 2026-12-23 |
 | Shipping a Blood, Rust or Ultra core instead of fixing TypeScript | DEFERRED  | A native version is written to learn why it is faster ([poc/native-cores](../poc/native-cores/README.md)); it ships only if the fixed TypeScript stays too slow | 2026-12-23 |
+| The native keeper in our releases, and as the default             | DEFERRED  | Memory, not speed, is why it exists. It needs a week of use, a trusted compiler in CI, two more platforms and signing ([work](work/native-keeper.md))           | 2026-12-24 |
 
 ## Chord comparison (2026-12-22)
 

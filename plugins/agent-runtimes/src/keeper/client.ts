@@ -11,6 +11,7 @@ import {
   encodeKeeperSpec,
   type KeeperFrame,
   type KeeperRecord,
+  keeperProtocol,
   type KeeperSpec,
   keeperStartExits,
   socketLines,
@@ -150,22 +151,22 @@ const find = Effect.fn('keeper find')(function* (options: { readonly home: strin
   return alive ? record : Option.none<KeeperRecord>()
 })
 
+/** How long a native keeper gets to listen before the built-in one takes its place: it needs some 20 ms on a busy host. */
+const nativeListenMs = 5_000
+
 /**
- * Starts a keeper for one CLI turn and returns its record once it listens, waiting at most `listenTimeoutMs` (a loaded
- * host starts a node process slowly), and stops the keeper when it gave up: its CLI only starts once a server attached,
- * so nothing ran. A keeper that ends before it listens fails the turn at once, with its reason. It is detached and
- * unreferenced, so this process's scope never stops it: its own rules do (see `keeper-main.ts`). The spec, credentials included, goes on its stdin.
+ * Starts a keeper for one CLI turn and returns its record once it listens. With `program` that is the native one, and
+ * the built-in one when it does not start: a keeper runs its CLI only once a server attached, so the first ran nothing.
  */
 const start = Effect.fn('keeper start')(function* (
   spawner: ChildProcessSpawner.ChildProcessSpawner['Service'],
-  spec: Omit<KeeperSpec, 'record' | 'spool'> & { readonly home: string; readonly listenTimeoutMs: number },
+  spec: Omit<KeeperSpec, 'record' | 'spool' | 'protocol'> & {
+    readonly home: string
+    readonly listenTimeoutMs: number
+    readonly program?: string | undefined
+  },
 ) {
   const fs = yield* FileSystem.FileSystem
-  const path = yield* Path.Path
-  const host = yield* Host
-  const command = yield* keeperCommand
-  if (command === undefined) return yield* keeperFailure('this build cannot start a keeper process')
-  const [program = '', ...args] = command
   // A thread workspace deleted outside NOTREcode stays the thread's root (no silent fallback into the project checkout),
   // so the spawn would fail with a bare NotFound and a Retry that can never succeed: name the folder and the recovery.
   if (!(yield* fs.exists(spec.cwd).pipe(Effect.orElseSucceed(() => false))))
@@ -173,6 +174,51 @@ const start = Effect.fn('keeper start')(function* (
       message: `the folder this turn runs in is gone: ${spec.cwd}`,
       hint: "If it was this thread's workspace, drop its record with workspaces.remove (force: true) so the next turn runs in the thread's project, or pick another folder for the thread (notre threads set-project).",
     })
+  const { program, ...rest } = spec
+  // The native keeper neither starts a CLI's own server beside it nor watches for a command left running.
+  if (program !== undefined && spec.steerServer === undefined && spec.leftover === undefined) {
+    // The arguments are only read by a person: they name the process as the built-in keeper's title does.
+    const native = yield* startOne(spawner, {
+      spec: { ...rest, listenTimeoutMs: Math.min(spec.listenTimeoutMs, nativeListenMs) },
+      command: [program, spec.runId, 'for', spec.home],
+      // Not SIGTERM: a keeper that leaves in order removes the turn's folders, and the built-in one still needs them.
+      giveUp: 'SIGKILL',
+    }).pipe(
+      Effect.asSome,
+      Effect.catch(error =>
+        Effect.logWarning(
+          `The native keeper ${program} did not start (${error.message}): this session runs under the built-in one. Check the path, or stop using it with \`notre config unset agent-runtimes.keeperProgram\`.`,
+        ).pipe(Effect.as(Option.none<KeeperRecord>())),
+      ),
+    )
+    if (Option.isSome(native)) return native.value
+  }
+  const command = yield* keeperCommand
+  if (command === undefined) return yield* keeperFailure('this build cannot start a keeper process')
+
+  return yield* startOne(spawner, { spec: rest, command, giveUp: 'SIGTERM' })
+})
+
+/**
+ * Starts this keeper and waits at most `listenTimeoutMs` until it listens (a loaded host starts a node process slowly),
+ * and stops it when it gave up. A keeper that ends before it listens fails at once, with its reason. It is detached and
+ * unreferenced, so this process's scope never stops it: its own rules do (see `keeper-main.ts`). The spec, credentials
+ * included, goes on its stdin.
+ */
+const startOne = Effect.fn('keeper start one')(function* (
+  spawner: ChildProcessSpawner.ChildProcessSpawner['Service'],
+  options: {
+    readonly spec: Omit<KeeperSpec, 'record' | 'spool' | 'protocol'> & { readonly home: string; readonly listenTimeoutMs: number }
+    readonly command: ReadonlyArray<string>
+    /** What stops a keeper that did not listen in time. */
+    readonly giveUp: 'SIGTERM' | 'SIGKILL'
+  },
+) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const host = yield* Host
+  const { spec } = options
+  const [program = '', ...args] = options.command
   const record = recordOf({ path, home: spec.home, runId: spec.runId })
   const spool = spoolOf({ path, home: spec.home, runId: spec.runId })
   yield* fs.remove(record).pipe(Effect.ignore)
@@ -183,7 +229,7 @@ const start = Effect.fn('keeper start')(function* (
       const child = yield* spawner.spawn(
         ChildProcess.make(program, args, { cwd: spec.cwd, detached: true, stdin: 'pipe', stdout: 'ignore', stderr: 'ignore', extendEnv: true }),
       )
-      yield* Stream.run(Stream.make(new TextEncoder().encode(`${encodeKeeperSpec({ ...rest, record, spool })}\n`)), child.stdin).pipe(
+      yield* Stream.run(Stream.make(new TextEncoder().encode(`${encodeKeeperSpec({ ...rest, protocol: keeperProtocol, record, spool })}\n`)), child.stdin).pipe(
         // A keeper that ended before it read all of it: its exit below says why, the broken pipe does not.
         Effect.ignore,
       )
@@ -203,7 +249,7 @@ const start = Effect.fn('keeper start')(function* (
   const ready = yield* Effect.raceFirst(recorded, stopped).pipe(Effect.timeoutOption(Duration.millis(spec.listenTimeoutMs)))
   const listening = Option.flatten(ready)
   if (Option.isNone(listening)) {
-    yield* host.signal({ pid: keeper.pid, signal: 'SIGTERM' }).pipe(Effect.ignore)
+    yield* host.signal({ pid: keeper.pid, signal: options.giveUp }).pipe(Effect.ignore)
     return yield* new ExternalAgentFailure({
       message: `the keeper for this turn did not start listening within ${Duration.format(Duration.millis(spec.listenTimeoutMs))}; its CLI never ran`,
       hint: 'Retry the run. On a loaded host, give keepers longer with `notre config set agent-runtimes.keeperAttachTimeoutMs <ms>`.',

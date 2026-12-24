@@ -79,6 +79,8 @@ export interface KeeperOptions {
   readonly lostMs?: number | undefined
   /** How long the CLI may wait for a command its agent left running before the keeper stops it; 0 or absent has no limit. */
   readonly leftoverWaitMs?: number | undefined
+  /** The native keeper to start for this turn; the built-in one starts without it, or when it does not start. */
+  readonly program?: string | undefined
   /** The keeper a previous server left for this run: re-attach to it instead of starting a CLI. */
   readonly existing?: KeeperRecord | undefined
   /** The spool a keeper that is gone left for this run: settle the turn from it instead of starting a CLI. */
@@ -1163,6 +1165,7 @@ export const runExternalProcess = <E>(
                 : { steerServer: { ...steerServer, args: [...request.extraArgs, ...steerServer.args], sessionId: request.sessionId } }),
               attachTimeoutMs: keeper.attachTimeoutMs,
               listenTimeoutMs: keeper.attachTimeoutMs,
+              program: keeper.program,
               cleanup: [...keeper.cleanup],
               account: keeper.account,
               ...(request.protocol.leftoverNotice === undefined

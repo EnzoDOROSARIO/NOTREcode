@@ -222,6 +222,13 @@ A local CLI turn on an installation with a home (the built-in entry gives it one
    directories the turn handed it (pictures, an instructions scope). The CLI ledger never records a keeper's CLI, so
    the next boot re-attaches to it rather than stopping it.
 
+**A native keeper, off by default.** `native/` holds the same keeper written in Blood, a language that compiles to a small
+program. Name a built one with `notre config set agent-runtimes.keeperProgram <path>` and local turns run under it; when it
+does not listen within 5 seconds the turn uses the built-in one and the log says why. Nothing ran before that, so the
+turn loses nothing. OpenCode and Antigravity turns stay under the built-in one: the first has a server of its own started beside
+it, the second is watched for a command left running, and the native keeper does neither. It is not in our releases: [native/README.md](native/README.md) says how it is built, compared
+and what is not proven.
+
 ### Claude Code's tools and token diet
 
 A notrecode-driven `claude-code` turn runs Claude Code's own tools, with defaults that keep its prompt cache stable

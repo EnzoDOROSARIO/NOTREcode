@@ -41,6 +41,21 @@
         },
         {
           "kind": "system",
+          "file": "plugins/agent-runtimes/test/keeper-mcp.system.test.ts",
+          "test": "an address in the environment is its own too, and a CLI that is handed none has no address held for it"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/agent-runtimes/test/keeper-native.system.test.ts",
+          "test": "holds the turn, and is named after its run and home"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-runtimes/test/keeper-wire.test.ts",
+          "test": "have the same version in the native keeper"
+        },
+        {
+          "kind": "system",
           "file": "plugins/agent-runtimes/test/one-line-once.system.test.ts",
           "test": "two background tasks report to a reader in each server: every line and answer is stored once"
         },

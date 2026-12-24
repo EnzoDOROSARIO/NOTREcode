@@ -48,6 +48,8 @@ export const ExternalRuntimeOptions = Schema.Struct({
   keeperAttachTimeoutMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
   /** The longest a running turn takes to notice that its keeper process died, and then settle. Default 5 s. */
   keeperLostMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
+  /** The native keeper (`plugins/agent-runtimes/native`) to start for local turns; when it does not start, the built-in one does. */
+  keeperProgram: Schema.optionalKey(Schema.NonEmptyString),
   /**
    * The niceness this runtime's CLI runs at, and every command it starts with it (`packages/host/src/launch-priority.ts`):
    * on a laptop the owner works on, a test run or a web build an agent started then yields to their editor. Off leaves

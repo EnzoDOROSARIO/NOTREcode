@@ -1,0 +1,2094 @@
+/// The process that keeps one agent CLI and every line it printed, so a server can go away and another one can take over.
+/// Same contract as plugins/agent-runtimes/src/keeper (keeper-main.ts, wire.ts). One thread, one `poll` loop.
+/// blood build helper.main -o helper && ./helper < spec.json
+namespace helper
+
+priv const CHUNK: u64 = 65536
+/// What a connection may have waiting: a server that reads slowly costs this much, not the whole session.
+priv const OUTBOX: u64 = 65536
+/// A buffer that grew past this for one large line is given back.
+priv const KEEP_BUFFER: u64 = 262144
+/// The length of `{"_tag":"Line",`, which opens a line's spool entry.
+priv const LINE_TAG: u64 = 15
+priv const TICK_MS: u64 = 250
+priv const HELLO_MS: u64 = 5000
+priv const KILL_GRACE_MS: u64 = 3000
+priv const LEAVE_GRACE_MS: u64 = 1000
+priv const DRAIN_MS: u64 = 2000
+priv const DRAIN_LIMIT_MS: u64 = 20000
+priv const CLOSE_GRACE_MS: u64 = 10000
+priv const SETTLE_MS: u64 = 1000
+priv const PS_LIMIT_MS: u64 = 5000
+priv const START_SLACK_S: i64 = 2
+priv const STDERR_LINES: u64 = 20
+
+priv const EXIT_SPEC: u8 = 64
+priv const EXIT_LISTEN: u8 = 69
+priv const EXIT_RECORD: u8 = 73
+
+priv const PASS_VARIABLE: str = "NOTRECODE_MCP_PASS"
+
+priv const SIGHUP: i32 = 1
+priv const SIGINT: i32 = 2
+priv const SIGKILL: i32 = 9
+priv const SIGPIPE: i32 = 13
+priv const SIGTERM: i32 = 15
+
+priv const SLOT_LISTENER: u64 = 0
+priv const SLOT_STDIN: u64 = 1
+priv const SLOT_STDOUT: u64 = 2
+priv const SLOT_STDERR: u64 = 3
+priv const SLOT_PS: u64 = 4
+priv const FIRST_CONN: u64 = 5
+/// The first slot after the servers' connections.
+priv const SLOTS: u64 = 64
+/// The listener of the CLI's tools address, then two slots for each of its connections.
+priv const SLOT_GATE: u64 = 64
+priv const FIRST_WEB: u64 = 65
+
+@derive(Copy)
+@repr(C)
+priv struct PollSet {
+    priv items: [std.os.PollFd; 257],
+}
+
+@derive(Copy)
+@repr(C)
+priv struct Time {
+    priv seconds: i64,
+    priv nanos: i64,
+}
+
+/// The C calls the helper makes, each with the signature `std` gives it.
+priv extern service Sys {
+    fn open(@ptr path: [u8], flags: i32, ...mode: u32) -> i32 fails { std.os.Errno } = "open";
+    fn close(fd: i32) -> i32 = "close";
+    fn read(fd: i32, mut buf: [u8]) -> i64 fails { std.os.Errno } = "read";
+    fn pread(fd: i32, mut buf: [u8], offset: i64) -> i64 fails { std.os.Errno } = "pread";
+    fn write(fd: i32, buf: [u8]) -> i64 fails { std.os.Errno } = "write";
+    fn fcntl(fd: i32, cmd: i32, ...arg: i32) -> i32 = "fcntl";
+    fn access(@ptr path: [u8], mode: i32) -> i32 = "access";
+    fn mkdir(@ptr path: [u8], mode: u32) -> i32 = "mkdir";
+    fn rename(@ptr from: [u8], @ptr to: [u8]) -> i32 fails { std.os.Errno } = "rename";
+    fn unlink(@ptr path: [u8]) -> i32 = "unlink";
+    fn socket(domain: i32, ty: i32, proto: i32) -> i32 fails { std.os.Errno } = "socket";
+    fn setsockopt(fd: i32, level: i32, name: i32, value: std.os.SockOpt, len: u32) -> i32 = "setsockopt";
+    fn bind(fd: i32, addr: std.os.SockAddrIn, len: u32) -> i32 fails { std.os.Errno } = "bind";
+    fn connect(fd: i32, addr: std.os.SockAddrIn, len: u32) -> i32 fails { std.os.Errno } = "connect";
+    fn listen(fd: i32, backlog: i32) -> i32 fails { std.os.Errno } = "listen";
+    fn getsockname(fd: i32, mut addr: std.os.SockAddrIn, mut len: std.os.SockLen) -> i32 fails { std.os.Errno } = "getsockname";
+    fn accept(fd: i32, mut addr: std.os.SockAddrIn, mut len: std.os.SockLen) -> i32 = "accept";
+    fn poll(mut fds: PollSet, nfds: std.ffi.CNfds, timeout_ms: i32) -> i32 = "poll";
+    fn clock(id: i32, mut time: Time) -> i32 = "clock_gettime";
+    fn getpid() -> i32 = "getpid";
+    fn kill(pid: i32, sig: i32) -> i32 = "kill";
+    fn wait(pid: i32, mut status: std.sys.SpawnStatus, options: i32) -> i32 = "waitpid";
+    fn pipe(mut fds: std.sys.PipePair) -> i32 fails { std.os.Errno } = "pipe";
+    fn signal(sig: i32, handler: u64) -> u64 = "signal";
+    fn sigmask(how: i32, mut set: std.sys.SigSet, mut old: std.sys.SigSet) -> i32 = "sigprocmask";
+    fn sigpending(mut set: std.sys.SigSet) -> i32 = "sigpending";
+    fn actions_init(mut actions: std.sys.SpawnActions) -> i32 = "posix_spawn_file_actions_init";
+    fn actions_destroy(mut actions: std.sys.SpawnActions) -> i32 = "posix_spawn_file_actions_destroy";
+    fn actions_dup(mut actions: std.sys.SpawnActions, from: i32, to: i32) -> i32 = "posix_spawn_file_actions_adddup2";
+    fn actions_open(mut actions: std.sys.SpawnActions, fd: i32, @ptr path: [u8], flags: i32, mode: u16) -> i32 = "posix_spawn_file_actions_addopen";
+    fn actions_dir(mut actions: std.sys.SpawnActions, @ptr path: [u8]) -> i32 = "posix_spawn_file_actions_addchdir_np";
+    fn attrs_init(mut attrs: std.sys.SpawnAttrs) -> i32 = "posix_spawnattr_init";
+    fn attrs_destroy(mut attrs: std.sys.SpawnAttrs) -> i32 = "posix_spawnattr_destroy";
+    fn attrs_flags(mut attrs: std.sys.SpawnAttrs, flags: i16) -> i32 = "posix_spawnattr_setflags";
+    fn attrs_pgroup(mut attrs: std.sys.SpawnAttrs, pgroup: i32) -> i32 = "posix_spawnattr_setpgroup";
+    fn attrs_sigmask(mut attrs: std.sys.SpawnAttrs, mut mask: std.sys.SigSet) -> i32 = "posix_spawnattr_setsigmask";
+    fn attrs_sigdefault(mut attrs: std.sys.SpawnAttrs, mut set: std.sys.SigSet) -> i32 = "posix_spawnattr_setsigdefault";
+}
+
+priv struct Session {
+    priv idle_ms: u64,
+    priv background_pin_ms: u64,
+    priv unanswered_ms: u64,
+    priv thread: Option<str>,
+}
+
+priv struct Spec {
+    priv run_id: str,
+    priv binary: str,
+    priv args: Vec<str>,
+    priv niceness: Option<i64>,
+    priv cwd: str,
+    priv env: Vec<str>,
+    priv path: str,
+    priv record: str,
+    priv spool: str,
+    priv home: str,
+    priv owner_pid: i64,
+    priv attach_ms: u64,
+    priv cleanup: Vec<str>,
+    priv account: Option<str>,
+    /// The server's tools address in `args`, which the CLI gets an address of its own for.
+    priv mcp: Option<str>,
+    priv session: Option<Session>,
+}
+
+/// One request the CLI waits on, and the number of the line it printed.
+priv struct Ask {
+    priv id: str,
+    priv seq: u64,
+}
+
+/// Bytes cut into lines at `\n`, `\r\n` or a lone `\r`, whatever pieces they arrive in.
+priv struct Splitter {
+    priv pending: std.bytes.Bytes,
+    priv start: u64,
+    priv scanned: u64,
+    priv skip_newline: bool,
+}
+
+@derive(Copy)
+priv struct Range {
+    priv from: u64,
+    priv to: u64,
+}
+
+/// Where the spool holds one line's entry; `held` is its index in memory when the spool could not take it.
+@derive(Copy)
+priv struct Kept {
+    priv at: u64,
+    priv len: u64,
+    priv held: Option<u64>,
+}
+
+priv struct Conn {
+    priv fd: i32,
+    priv inbox: Splitter,
+    priv outbox: std.bytes.Bytes,
+    priv sent: u64,
+    priv hello_by: u64,
+    priv attached: bool,
+    /// 0 for a reader; the newest controlling connection has the highest number.
+    priv control: u64,
+    /// A server making room, not a turn: it counts as nobody attached.
+    priv reaps: bool,
+    /// It hears what its outbox holds, then its connection ends.
+    priv bye: bool,
+    priv pid: Option<i64>,
+    priv next_line: u64,
+    /// How much of `next_line` the outbox already took.
+    priv part: u64,
+    priv told_launch: bool,
+    priv told_exit: bool,
+    priv mute: bool,
+    priv gone: bool,
+}
+
+@derive(Copy)
+priv struct Process {
+    priv pid: i32,
+    priv parent: i32,
+    priv group: i32,
+    priv started: i64,
+}
+
+@derive(Copy)
+priv enum Phase {
+    /// No server launched the CLI yet.
+    Waiting,
+    Running,
+    /// The CLI ended by itself: what it left running is being stopped.
+    Clearing,
+    /// Its last output is read.
+    Draining,
+    Ended,
+}
+
+@derive(Copy)
+priv enum Timer {
+    None,
+    Idle,
+    BackgroundPin,
+    Unanswered,
+}
+
+priv struct Keeper {
+    priv spec: Spec,
+    priv pid: i32,
+    priv token: str,
+    priv listener: i32,
+    priv port: u64,
+    priv chunk: std.bytes.Bytes,
+    priv scratch: std.bytes.Bytes,
+
+    priv phase: Phase,
+    priv started_at: u64,
+    priv cli: i32,
+    priv cli_reaped: bool,
+    priv group_gone: bool,
+    /// The spawn was tried and the record names the CLI.
+    priv spawned: bool,
+    priv exit_code: Option<i64>,
+    priv exit_signal: Option<str>,
+    /// When a CLI asked to stop gets SIGKILL; 0 when nobody asked.
+    priv kill_at: u64,
+    priv stopped: bool,
+    priv cli_in: i32,
+    priv cli_out: i32,
+    priv cli_err: i32,
+    priv input: std.bytes.Bytes,
+    priv input_sent: u64,
+    priv input_ended: bool,
+    priv out: Splitter,
+    priv err: Splitter,
+    priv errors: Vec<str>,
+    priv drain_by: u64,
+    priv drain_limit: u64,
+
+    priv lines: Vec<Kept>,
+    priv held: Vec<Vec<u8>>,
+    priv spool: i32,
+    priv spool_size: u64,
+    priv spool_torn: bool,
+    priv acked: u64,
+
+    priv conns: Vec<Conn>,
+    priv controls: u64,
+    /// The controlling connections, oldest first: the last one controls stdin, also after it left.
+    priv controllers: Vec<u64>,
+    priv last_seen: u64,
+    priv left_at: u64,
+
+    priv launch: bool,
+    priv killed: bool,
+    priv done: bool,
+    priv kill_by: Option<i64>,
+    priv end_input_by: Option<i64>,
+    priv done_by: Option<i64>,
+    priv timer: Timer,
+    /// Set once a timer closed the CLI's stdin: when it is stopped if it does not end.
+    priv close_by: u64,
+    /// When a CLI closed to make room is stopped, if a poll still holds it then.
+    priv room_by: u64,
+    /// A warm session that closes takes no further turn; one that attaches now is told so.
+    priv closing: bool,
+    priv leaving: bool,
+
+    priv answering: bool,
+    priv asks: Vec<Ask>,
+    priv asked_at: u64,
+    priv tasks: Vec<str>,
+    priv polling_tasks: Vec<str>,
+    priv polling_tools: Vec<str>,
+
+    priv open_tools: Vec<str>,
+    priv noted: Vec<Process>,
+    priv look: bool,
+    priv look_at: u64,
+    priv ps: i32,
+    priv ps_out: i32,
+    priv ps_by: u64,
+    priv ps_text: std.bytes.Bytes,
+    priv clearing: Vec<i32>,
+    priv clear_by: u64,
+    priv record_stale: bool,
+    priv gate: Gate,
+}
+
+// ---- system helpers
+
+priv fn millis(id: i32) -> u64 needs { Sys } {
+    let time: Time = Time { seconds: 0, nanos: 0 }
+    let _ = Sys.clock(id, mut time)
+    time.seconds.to_u64() * 1000 + time.nanos.to_u64() / 1000000
+}
+
+priv fn now_ms() -> u64 needs { Sys } {
+    millis(if std.os.linux() { 1 } else { 6 })
+}
+
+priv fn close_fd(mut fd: i32) needs { Sys } {
+    if fd >= 0 { let _ = Sys.close(fd) }
+    fd = -1
+}
+
+priv fn prepare_fd(fd: i32) needs { Sys } {
+    let _ = Sys.fcntl(fd, std.os.F_SETFD, std.os.FD_CLOEXEC)
+    let flags: i32 = Sys.fcntl(fd, std.os.F_GETFL, 0)
+    let _ = Sys.fcntl(fd, std.os.F_SETFL, flags | std.os.O_NONBLOCK)
+}
+
+@derive(Copy)
+priv enum Io {
+    Some(u64),
+    /// The end of the stream, or a peer that is gone.
+    End,
+    Later,
+}
+
+priv fn io_error(code: i32) -> Io {
+    if code == std.os.EAGAIN || code == std.os.EINTR { .Later } else { .End }
+}
+
+priv fn read_some(fd: i32, mut chunk: std.bytes.Bytes) -> Io needs { Sys } {
+    let count: i64 = try { Sys.read(fd, mut chunk.slice_mut(0, CHUNK))? } catch { std.os.Errno { code } => return io_error(code) }
+    if count == 0 { .End } else { .Some(count.to_u64()) }
+}
+
+priv fn write_some(fd: i32, bytes: [u8]) -> Io needs { Sys } {
+    let count: i64 = try { Sys.write(fd, bytes)? } catch { std.os.Errno { code } => return io_error(code) }
+    .Some(count.to_u64())
+}
+
+/// The whole of `bytes` to a file, or how much of it went before it failed.
+priv fn write_file(fd: i32, bytes: [u8]) -> u64 needs { Sys } {
+    let at: u64 = 0
+    while at < bytes.len() {
+        match write_some(fd, bytes[at..]) {
+            .Some(count) => { at += count },
+            .Later => {},
+            .End => return at,
+        }
+    }
+    at
+}
+
+/// A path as C reads it, with its closing NUL.
+priv fn c_path(path: str) -> Vec<u8> {
+    let out: Vec<u8> = std.bytes.of_str(path)
+    out.push(0)
+    out
+}
+
+priv fn open_file(path: str, flags: i32) -> i32 needs { Sys } {
+    try { Sys.open(c_path(path), flags | std.os.O_CLOEXEC, 384)? } catch { std.os.Errno { .. } => -1 }
+}
+
+priv fn group_alive(group: i32) -> bool needs { Sys } {
+    group > 1 && Sys.kill(-group, 0) == 0
+}
+
+priv fn parent_of(path: str) -> str {
+    let slash: u64 = 0
+    for i in 0..path.len() {
+        if path.byte(i) == '/' { slash = i }
+    }
+    path[0..slash].clone()
+}
+
+/// `path` and the folders above it, for their owner only.
+priv fn make_folders(path: str) needs { Sys } {
+    for i in 1..path.len() {
+        if path.byte(i) == '/' { let _ = Sys.mkdir(c_path(path[0..i].clone()), 448) }
+    }
+    let _ = Sys.mkdir(c_path(path), 448)
+}
+
+/// Where a program is, on the PATH it will run with.
+priv fn find_program(name: str, path: str) -> Option<str> needs { Sys } {
+    if name.contains("/") { return if Sys.access(c_path(name), 1) == 0 { .Some(name.clone()) } else { .None } }
+    for folder in path.split(":") {
+        let candidate: str = if folder.is_empty() { "./$name" } else { "$folder/$name" }
+        if Sys.access(c_path(candidate), 1) == 0 { return .Some(move candidate) }
+    }
+    .None
+}
+
+// ---- text
+
+priv fn is_continuation(byte: u8) -> bool { byte >= 0x80 && byte < 0xc0 }
+
+/// How many bytes the character at `at` takes, and whether it is valid; a broken one counts what a decoder replaces at once.
+priv fn character(d: [u8], at: u64) -> (u64, bool) {
+    let first: u8 = d[at]
+    if first < 0x80 { return (1, true) }
+    let size: u64 = if first >= 0xc2 && first < 0xe0 { 2 } else if first >= 0xe0 && first < 0xf0 { 3 } else if first >= 0xf0 && first < 0xf5 { 4 } else { 1 }
+    if size == 1 { return (1, false) }
+    if at + 1 >= d.len() { return (1, false) }
+    let second: u8 = d[at + 1]
+    let low: u8 = if first == 0xe0 { 0xa0 } else if first == 0xf0 { 0x90 } else { 0x80 }
+    let high: u8 = if first == 0xed { 0x9f } else if first == 0xf4 { 0x8f } else { 0xbf }
+    if second < low || second > high { return (1, false) }
+    for i in 2..size {
+        if at + i >= d.len() || !is_continuation(d[at + i]) { return (i, false) }
+    }
+    (size, true)
+}
+
+/// The bytes as text, with U+FFFD where they are not UTF-8.
+priv fn push_text(mut out: std.bytes.Bytes, d: [u8]) {
+    let at: u64 = 0
+    let from: u64 = 0
+    while at < d.len() {
+        let (size, valid) = character(d, at)
+        if !valid {
+            out.push_bytes(d[from..at])
+            out.push_bytes(b"\xef\xbf\xbd")
+            from = at + size
+        }
+        at += size
+    }
+    out.push_bytes(d[from..])
+}
+
+priv fn hex(value: u8) -> u8 {
+    if value < 10 { '0' + value } else { 'a' + (value - 10) }
+}
+
+/// One JSON string, as `JSON.stringify` writes it.
+priv fn push_json(mut out: std.bytes.Bytes, d: [u8]) {
+    out.push_byte('"')
+    let from: u64 = 0
+    for i in 0..d.len() {
+        let byte: u8 = d[i]
+        if byte >= 0x20 && byte != '"' && byte != '\\' { continue }
+        out.push_bytes(d[from..i])
+        from = i + 1
+        out.push_byte('\\')
+        if byte == '"' || byte == '\\' {
+            out.push_byte(byte)
+        } else if byte == 8 {
+            out.push_byte('b')
+        } else if byte == 9 {
+            out.push_byte('t')
+        } else if byte == 10 {
+            out.push_byte('n')
+        } else if byte == 12 {
+            out.push_byte('f')
+        } else if byte == 13 {
+            out.push_byte('r')
+        } else {
+            out.push_bytes(b"u00")
+            out.push_byte(hex(byte >> 4))
+            out.push_byte(hex(byte & 15))
+        }
+    }
+    out.push_bytes(d[from..])
+    out.push_byte('"')
+}
+
+priv fn push_json_or_null(mut out: std.bytes.Bytes, text: Option<str>) {
+    if text is .Some(value) { push_json(mut out, value) } else { out.push_bytes(b"null") }
+}
+
+priv fn push_number_or_null(mut out: std.bytes.Bytes, number: Option<i64>) {
+    if number is .Some(value) { out.push_i64(value) } else { out.push_bytes(b"null") }
+}
+
+/// A buffer whose content is used up, small again when one large line had grown it.
+priv fn reset(mut buffer: std.bytes.Bytes) {
+    if buffer.len() > KEEP_BUFFER { buffer = std.bytes.Bytes.new() } else { buffer.clear() }
+}
+
+priv fn Splitter.new() -> Splitter {
+    Splitter { pending: std.bytes.Bytes.new(), start: 0, scanned: 0, skip_newline: false }
+}
+
+priv fn Splitter.feed(mut s: Splitter, bytes: [u8]) {
+    if s.start == s.pending.len() {
+        reset(mut s.pending)
+        s.start = 0
+        s.scanned = 0
+    } else if s.start > 0 {
+        s.pending.consume(s.start)
+        s.scanned -= s.start
+        s.start = 0
+    }
+    s.pending.push_bytes(bytes)
+}
+
+/// The next whole line in `pending`.
+priv fn Splitter.next(mut s: Splitter) -> Option<Range> {
+    let len: u64 = s.pending.len()
+    if s.skip_newline && s.scanned < len {
+        s.skip_newline = false
+        if s.pending.view_of()[s.scanned] == '\n' {
+            s.scanned += 1
+            s.start = s.scanned
+        }
+    }
+    let newline: u64 = std.bytes.find_byte(s.pending.view_of(), s.scanned, len, '\n')
+    let end: u64 = std.bytes.find_byte(s.pending.view_of(), s.scanned, newline, '\r')
+    if end == len {
+        s.scanned = len
+        return .None
+    }
+    let line: Range = Range { from: s.start, to: end }
+    let after: u64 = end + 1
+    if end < newline {
+        if after == len { s.skip_newline = true } else if after == newline { after += 1 }
+    }
+    s.start = after
+    s.scanned = after
+    .Some(line)
+}
+
+/// What is left without a line end, once nothing more comes.
+priv fn Splitter.rest(mut s: Splitter) -> Option<Range> {
+    let line: Range = Range { from: s.start, to: s.pending.len() }
+    s.start = line.to
+    s.scanned = line.to
+    if line.from == line.to { .None } else { .Some(line) }
+}
+
+// ---- reading JSON
+
+/// The escape at `i` when it is half a character: 1 for a first half, 2 for a second one, 0 for anything else.
+priv fn half_at(d: [u8], i: u64) -> u64 {
+    if i + 6 > d.len() || d[i] != '\\' || d[i + 1] != 'u' || (d[i + 2] | 0x20) != 'd' { return 0 }
+    let digit: u8 = d[i + 3] | 0x20
+    if digit == '8' || digit == '9' || digit == 'a' || digit == 'b' { return 1 }
+    if digit >= 'c' && digit <= 'f' { return 2 }
+    0
+}
+
+/// `line` with half a character alone (`"\ud83d"`) written as U+FFFD, as Node writes it: `std.json` refuses the whole line.
+priv fn mended(line: [u8]) -> std.bytes.Bytes {
+    let out: std.bytes.Bytes = std.bytes.Bytes.with_capacity(line.len())
+    let from: u64 = 0
+    let i: u64 = 0
+    while i < line.len() {
+        if line[i] != '\\' {
+            i += 1
+            continue
+        }
+        let half: u64 = half_at(line, i)
+        if half == 0 {
+            i += 2
+        } else if half == 1 && half_at(line, i + 6) == 2 {
+            i += 12
+        } else {
+            out.push_bytes(line[from..i])
+            out.push_bytes(b"\\ufffd")
+            i += 6
+            from = i
+        }
+    }
+    out.push_bytes(line[from..])
+    out
+}
+
+priv fn text_of(c: std.json.Cursor, key: str) -> Option<str> {
+    try { c.opt_str(key)? } catch { std.json.Bad { .. } => .None }
+}
+
+priv fn is_whole_json(line: [u8]) -> bool {
+    let c: std.json.Cursor = std.json.Cursor.new(line)
+    try {
+        c.skip_value()?
+        c.at_end()
+    } catch { std.json.Bad { .. } => false }
+}
+
+priv fn strings(list: std.json.Cursor) -> Vec<str> fails { std.json.Bad } {
+    let out: Vec<str> = []
+    let c: std.json.Cursor = list
+    while c.next_elem()? is .Some(item) { out.push(item.as_str()?) }
+    out
+}
+
+priv fn whole(c: std.json.Cursor, key: str) -> u64 fails { std.json.Bad } {
+    c.field(key)?.as_u64()?
+}
+
+priv fn read_session(c: std.json.Cursor) -> Option<Session> fails { std.json.Bad } {
+    let session: std.json.Cursor = c.field("session")?
+    if session.kind()? is .Null { return .None }
+    .Some(Session {
+        idle_ms: whole(session, "idleMs")?,
+        background_pin_ms: whole(session, "backgroundPinMs")?,
+        unanswered_ms: whole(session, "unansweredMs")?,
+        thread: session.opt_str("threadId")?,
+    })
+}
+
+/// The version of the launch data, frames, spool and record this helper speaks: `keeperProtocol` in ../src/keeper/wire.ts.
+priv const PROTOCOL: i64 = 1
+
+priv fn is_spec_field(name: str) -> bool {
+    match name {
+        "protocol" | "runId" | "binary" | "args" | "launchPriority" | "cwd" | "env" | "record" | "spool" | "owner" | "mcp" | "attachTimeoutMs" | "cleanup" | "account" | "session" => true,
+        _ => false,
+    }
+}
+
+/// A field this build does not know is refused, not skipped: the server then starts the helper of its own build.
+priv fn check_spec(line: [u8]) fails { std.json.Bad } {
+    let c: std.json.Cursor = std.json.Cursor.new(line)
+    while c.next_field()? is .Some(field) {
+        if !is_spec_field(std.bytes.to_str(field.key_raw) ?? "") { fail std.json.Bad { at: 0, expected: "a known field", found: .Other } }
+    }
+    if std.json.Cursor.new(line).opt_i64("protocol")? is .Some(version) {
+        if version != PROTOCOL { fail std.json.Bad { at: 0, expected: "a version this helper speaks", found: .Other } }
+    }
+    let env: std.json.Cursor = std.json.Cursor.new(line).field("env")?
+    while env.next_field()? is .Some(field) {
+        if std.bytes.find_byte(field.key_raw, 0, field.key_raw.len(), 92) < field.key_raw.len() { fail std.json.Bad { at: 0, expected: "a plain name", found: .Other } }
+    }
+    if std.json.Cursor.new(line).opt_str("mcp")? is .Some(address) {
+        if read_url(address) is .None { fail std.json.Bad { at: 0, expected: "an address this helper can dial", found: .Other } }
+    }
+}
+
+priv fn read_spec(line: [u8]) -> Spec fails { std.json.Bad } {
+    check_spec(line)?
+    let c: std.json.Cursor = std.json.Cursor.new(line)
+    let env: Vec<str> = []
+    let path: str = "/usr/bin:/bin"
+    let fields: std.json.Cursor = c.field("env")?
+    while fields.next_field()? is .Some(field) {
+        let key: str = std.bytes.to_str(field.key_raw) ?? ""
+        let value: str = field.value.as_str()?
+        // Never one inherited from the server: a server started inside a session would hand on that session's password.
+        if key == PASS_VARIABLE { continue }
+        env.push("$key=$value")
+        if key == "PATH" { path = move value }
+    }
+    let owner: std.json.Cursor = c.field("owner")?
+    let account: std.json.Cursor = c.field("account")?
+    Spec {
+        run_id: c.field("runId")?.as_str()?,
+        binary: c.field("binary")?.as_str()?,
+        args: strings(c.field("args")?)?,
+        niceness: c.opt_i64("launchPriority")?,
+        cwd: c.field("cwd")?.as_str()?,
+        env: move env,
+        path: move path,
+        record: c.field("record")?.as_str()?,
+        spool: c.field("spool")?.as_str()?,
+        home: owner.field("home")?.as_str()?,
+        owner_pid: owner.field("pid")?.as_i64()?,
+        attach_ms: whole(c, "attachTimeoutMs")?,
+        cleanup: strings(c.field("cleanup")?)?,
+        mcp: c.opt_str("mcp")?,
+        account: if account.kind()? is .Null { .None } else { .Some(account.as_str()?) },
+        session: read_session(c)?,
+    }
+}
+
+// ---- the record, the spool and the end log
+
+priv fn push_groups(mut out: std.bytes.Bytes, noted: Vec<Process>) {
+    let seen: Vec<i32> = groups_of(noted)
+    out.push_byte('[')
+    for i in 0..seen.len() {
+        if i > 0 { out.push_byte(',') }
+        out.push_i64(seen[i].to_i64())
+    }
+    out.push_byte(']')
+}
+
+priv fn write_record(mut k: Keeper) -> bool needs { Sys } {
+    if k.leaving { return true }
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    out.push_bytes(b"{\"runId\":")
+    push_json(mut out, k.spec.run_id)
+    out.push_bytes(b",\"pid\":")
+    out.push_i64(k.pid.to_i64())
+    out.push_bytes(b",\"port\":")
+    out.push_u64(k.port)
+    out.push_bytes(b",\"token\":\"")
+    out.push_str(k.token)
+    out.push_bytes(b"\",\"childPid\":")
+    push_number_or_null(mut out, child_pid(k))
+    out.push_bytes(b",\"owner\":{\"home\":")
+    push_json(mut out, k.spec.home)
+    out.push_bytes(b",\"pid\":")
+    out.push_i64(k.spec.owner_pid)
+    out.push_bytes(b"},\"account\":")
+    push_json_or_null(mut out, k.spec.account)
+    if k.spec.session is .Some(session) {
+        out.push_bytes(b",\"background\":{\"tasks\":")
+        out.push_u64(k.tasks.len())
+        out.push_bytes(b",\"polls\":")
+        out.push_u64(k.polling_tasks.len())
+        out.push_str("},\"answering\":${k.answering}")
+        out.push_bytes(b",\"toolGroups\":")
+        push_groups(mut out, k.noted)
+        if session.thread is .Some(thread) {
+            out.push_bytes(b",\"threadId\":")
+            push_json(mut out, thread)
+        }
+    }
+    out.push_byte('}')
+    let staged: str = "${k.spec.record}.${k.pid}"
+    let fd: i32 = open_file(staged, std.os.O_WRONLY | std.os.O_CREAT | std.os.O_TRUNC)
+    if fd < 0 { return false }
+    let written: u64 = write_file(fd, out.view_of())
+    close_fd(mut fd)
+    if written < out.len() { return false }
+    try {
+        let _ = Sys.rename(c_path(staged), c_path(k.spec.record))?
+        true
+    } catch { std.os.Errno { .. } => false }
+}
+
+/// Appends `scratch`, one entry with its newline, and says where it went.
+priv fn append_spool(mut k: Keeper) -> Option<u64> needs { Sys } {
+    if k.spool < 0 {
+        k.spool = open_file(k.spec.spool, std.os.O_RDWR | std.os.O_CREAT | std.os.O_APPEND)
+        if k.spool < 0 { return .None }
+    }
+    if k.spool_torn {
+        if write_file(k.spool, b"\n") == 0 { return .None }
+        k.spool_size += 1
+        k.spool_torn = false
+    }
+    let at: u64 = k.spool_size
+    let written: u64 = write_file(k.spool, k.scratch.view_of())
+    k.spool_size += written
+    if written < k.scratch.len() {
+        k.spool_torn = written > 0
+        return .None
+    }
+    .Some(at)
+}
+
+priv fn push_exit(mut out: std.bytes.Bytes, k: Keeper) {
+    out.push_bytes(b"\"exitCode\":")
+    push_number_or_null(mut out, k.exit_code)
+    out.push_bytes(b",\"signal\":")
+    push_json_or_null(mut out, k.exit_signal)
+    out.push_bytes(b",\"stderr\":[")
+    for i in 0..k.errors.len() {
+        if i > 0 { out.push_byte(',') }
+        push_json(mut out, k.errors[i])
+    }
+    out.push_byte(']')
+}
+
+priv fn log_end(k: Keeper, cause: str, by: Option<i64>, used_by: Option<str>) needs { Sys } {
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    out.push_bytes(b"{\"runId\":")
+    push_json(mut out, k.spec.run_id)
+    out.push_bytes(b",\"keeper\":")
+    out.push_i64(k.pid.to_i64())
+    out.push_str(",\"cause\":\"$cause\"")
+    if by is .Some(pid) { out.push_str(",\"by\":$pid") }
+    if used_by is .Some(use) { out.push_str(",\"usedBy\":\"$use\"") }
+    out.push_str(",\"at\":${millis(0)}}\n")
+    let base: view str = if k.spec.record.ends_with(".json") { k.spec.record[0..k.spec.record.len() - 5] } else { k.spec.record[0..] }
+    let fd: i32 = open_file("$base.end.jsonl", std.os.O_WRONLY | std.os.O_CREAT | std.os.O_APPEND)
+    if fd < 0 { return }
+    let _ = write_file(fd, out.view_of())
+    close_fd(mut fd)
+}
+
+// ---- what a session's lines say
+
+priv fn forget<T>(mut list: Vec<T>, i: u64) {
+    try { let _ = list.remove(i)? } catch { std.NotFound { .. } => {} }
+}
+
+priv fn index_of(list: Vec<str>, id: str) -> Option<u64> {
+    for i in 0..list.len() {
+        if list[i] == id { return .Some(i) }
+    }
+    .None
+}
+
+priv fn add(mut list: Vec<str>, id: str) {
+    if index_of(list, id) is .None { list.push(id.clone()) }
+}
+
+priv fn drop(mut list: Vec<str>, id: str) -> bool {
+    let .Some(i) = index_of(list, id) else { return false }
+    forget(mut list, i)
+    true
+}
+
+priv fn is_word(byte: u8) -> bool {
+    (byte >= 'a' && byte <= 'z') || (byte >= 'A' && byte <= 'Z') || (byte >= '0' && byte <= '9') || byte == '_'
+}
+
+priv fn is_space(byte: u8) -> bool { (byte >= 9 && byte <= 13) || byte == 32 }
+
+/// Past the next whole `word` from `from`, or 0 when there is none.
+priv fn after_word(d: [u8], from: u64, word: [u8]) -> u64 {
+    let at: u64 = std.bytes.find(d, from, d.len(), word)
+    while at < d.len() {
+        let end: u64 = at + word.len()
+        if (at == 0 || !is_word(d[at - 1])) && (end == d.len() || !is_word(d[end])) { return end }
+        at = std.bytes.find(d, at + 1, d.len(), word)
+    }
+    0
+}
+
+priv fn skip_spaces(d: [u8], from: u64) -> u64 {
+    let at: u64 = from
+    while at < d.len() && is_space(d[at]) { at += 1 }
+    at
+}
+
+priv fn starts_with_word(d: [u8], at: u64, word: [u8]) -> bool {
+    let end: u64 = at + word.len()
+    end <= d.len() && d[at..end] == word && (end == d.len() || !is_word(d[end]))
+}
+
+/// A shell command that only waits: `landq wait`, or an `until …; do … sleep … done` loop.
+priv fn is_pure_poll(d: [u8]) -> bool {
+    let at: u64 = after_word(d, 0, b"landq")
+    while at > 0 {
+        let next: u64 = skip_spaces(d, at)
+        if next > at && starts_with_word(d, next, b"wait") { return true }
+        at = after_word(d, at, b"landq")
+    }
+    let until: u64 = after_word(d, 0, b"until")
+    let loops: u64 = after_word(d, 0, b"while")
+    let from: u64 = if until == 0 || (loops > 0 && loops < until) { loops } else { until }
+    if from == 0 { return false }
+    let semicolon: u64 = std.bytes.find_byte(d, from, d.len(), ';')
+    while semicolon < d.len() {
+        let next: u64 = skip_spaces(d, semicolon + 1)
+        if starts_with_word(d, next, b"do") {
+            let slept: u64 = after_word(d, next + 2, b"sleep")
+            return slept > 0 && after_word(d, slept, b"done") > 0
+        }
+        semicolon = std.bytes.find_byte(d, semicolon + 1, d.len(), ';')
+    }
+    false
+}
+
+/// Follows an assistant's or a user's tool calls and results.
+priv fn follow_tools(mut k: Keeper, c: std.json.Cursor) fails { std.json.Bad } {
+    let blocks: std.json.Cursor = c.field("message")?.field("content")?
+    if !(blocks.kind()? is .Array) { return }
+    while blocks.next_elem()? is .Some(block) {
+        let .Some(kind) = text_of(block, "type") else { continue }
+        if kind == "tool_use" {
+            let .Some(id) = text_of(block, "id") else { continue }
+            add(mut k.open_tools, id)
+            k.look = true
+            if !((text_of(block, "name") ?? "") == "Bash") { continue }
+            let command: Option<str> = text_of(block.field("input")?, "command")
+            if command is .Some(text) && is_pure_poll(text) { add(mut k.polling_tools, id) }
+        } else if kind == "tool_result" {
+            if text_of(block, "tool_use_id") is .Some(id) { let _ = drop(mut k.open_tools, id) }
+            k.look = true
+        }
+    }
+}
+
+/// A line the CLI of a warm session printed.
+priv fn ask_at(k: Keeper, id: str) -> Option<u64> {
+    for i in 0..k.asks.len() {
+        if k.asks[i].id == id { return .Some(i) }
+    }
+    .None
+}
+
+priv fn drop_ask(mut k: Keeper, id: str) {
+    if ask_at(k, id) is .Some(i) { forget(mut k.asks, i) }
+}
+
+priv fn count_line(mut k: Keeper, printed: [u8], seq: u64, now: u64) {
+    let text: std.bytes.Bytes = mended(printed)
+    let line: [u8] = text.view_of()
+    if !is_whole_json(line) { return }
+    let c: std.json.Cursor = std.json.Cursor.new(line)
+    let .Some(kind) = text_of(c, "type") else { return }
+    if kind == "assistant" || kind == "user" {
+        try { follow_tools(mut k, c)? } catch { std.json.Bad { .. } => {} }
+    } else if kind == "result" {
+        k.asks.clear()
+        if k.answering { k.record_stale = true }
+        k.answering = false
+    } else if kind == "command_lifecycle" {
+        // A resumed CLI completes a message its session already held with no result.
+        if k.answering && (text_of(c, "state") ?? "") == "completed" {
+            k.answering = false
+            k.record_stale = true
+        }
+    } else if kind == "control_request" {
+        if text_of(c, "request_id") is .Some(id) {
+            if ask_at(k, id) is .Some(i) { k.asks[i].seq = seq } else { k.asks.push(Ask { id: move id, seq: seq }) }
+            k.asked_at = now
+        }
+    } else if kind == "control_cancel_request" {
+        if text_of(c, "request_id") is .Some(id) { drop_ask(mut k, id) }
+    } else if kind == "system" {
+        let .Some(task) = text_of(c, "task_id") else { return }
+        let subtype: str = text_of(c, "subtype") ?? ""
+        if subtype == "task_started" {
+            add(mut k.tasks, task)
+            let _ = drop(mut k.polling_tasks, task)
+            let tool: str = text_of(c, "tool_use_id") ?? ""
+            if index_of(k.polling_tools, tool) is .Some(_) { add(mut k.polling_tasks, task) }
+            k.record_stale = true
+        } else if subtype == "task_notification" && drop(mut k.tasks, task) {
+            let _ = drop(mut k.polling_tasks, task)
+            k.record_stale = true
+        }
+    }
+}
+
+/// What a server writes to the CLI: an answer closes its ask, a user's message starts a turn the CLI then answers.
+priv fn count_input(mut k: Keeper, text: str) {
+    for line in text.split("\n") {
+        if line.is_empty() { continue }
+        let text: std.bytes.Bytes = mended(line)
+        let bytes: [u8] = text.view_of()
+        if !is_whole_json(bytes) { continue }
+        let c: std.json.Cursor = std.json.Cursor.new(bytes)
+        let kind: str = text_of(c, "type") ?? ""
+        if kind == "control_response" {
+            if !k.open_tools.is_empty() { k.look = true }
+            let id: Option<str> = try { text_of(c.field("response")?, "request_id") } catch { std.json.Bad { .. } => .None }
+            if id is .Some(ask) { drop_ask(mut k, ask) }
+        } else if kind == "user" && !k.answering {
+            k.answering = true
+            k.record_stale = true
+        }
+    }
+}
+
+// ---- the CLI
+
+priv fn child_pid(k: Keeper) -> Option<i64> {
+    if k.cli > 0 { .Some(k.cli.to_i64()) } else { .None }
+}
+
+/// Starts `argv` with the three descriptors as its own, in its own process group, with the signals a new process expects.
+priv fn start(program: str, argv: Vec<str>, env: Vec<str>, cwd: Option<str>, stdin: Option<i32>, stdout: i32, stderr: Option<i32>, mut pid: std.sys.SpawnPid) -> i32 needs { Sys, std.sys.ProcSys } {
+    let actions: std.sys.SpawnActions = std.sys.SpawnActions { words: [0; 12] }
+    let attrs: std.sys.SpawnAttrs = std.sys.SpawnAttrs { words: [0; 48] }
+    let none: std.sys.SigSet = std.sys.SigSet { words: [0; 16] }
+    let pipes: std.sys.SigSet = std.sys.SigSet { words: [0; 16] }
+    pipes.words[0] = 1u64 << (SIGPIPE - 1).to_u64()
+    let _ = Sys.actions_init(mut actions)
+    let _ = Sys.attrs_init(mut attrs)
+    if cwd is .Some(folder) { let _ = Sys.actions_dir(mut actions, c_path(folder)) }
+    if stdin is .Some(fd) { let _ = Sys.actions_dup(mut actions, fd, 0) } else { let _ = Sys.actions_open(mut actions, 0, b"/dev/null\0", 0, 0) }
+    let _ = Sys.actions_dup(mut actions, stdout, 1)
+    if stderr is .Some(fd) { let _ = Sys.actions_dup(mut actions, fd, 2) } else { let _ = Sys.actions_open(mut actions, 2, b"/dev/null\0", 1, 0) }
+    let _ = Sys.attrs_flags(mut attrs, std.sys.SPAWN_SETPGROUP | std.sys.SPAWN_SETSIGMASK | std.sys.SPAWN_SETSIGDEF)
+    let _ = Sys.attrs_pgroup(mut attrs, 0)
+    let _ = Sys.attrs_sigmask(mut attrs, mut none)
+    let _ = Sys.attrs_sigdefault(mut attrs, mut pipes)
+    let rc: i32 = try { std.sys.ProcSys.spawn_attrs(mut pid, program, .Some(actions), .Some(attrs), argv, env)? } catch { std.os.Errno { code } => code }
+    let _ = Sys.actions_destroy(mut actions)
+    let _ = Sys.attrs_destroy(mut attrs)
+    rc
+}
+
+/// A pipe whose two ends stay out of every child, so a child gets only the end it is handed as 0, 1 or 2.
+priv fn make_pipe() -> std.sys.PipePair needs { Sys } {
+    let pair: std.sys.PipePair = std.sys.PipePair { read: -1, write: -1 }
+    try { let _ = Sys.pipe(mut pair)? } catch { std.os.Errno { .. } => {} }
+    if pair.read >= 0 {
+        let _ = Sys.fcntl(pair.read, std.os.F_SETFD, std.os.FD_CLOEXEC)
+        let _ = Sys.fcntl(pair.write, std.os.F_SETFD, std.os.FD_CLOEXEC)
+    }
+    pair
+}
+
+priv fn failed_start(mut k: Keeper, why: str) {
+    k.exit_signal = .Some("the CLI could not start: $why")
+    k.phase = .Ended
+}
+
+priv fn spawn_cli(mut k: Keeper) needs { Sys, std.sys.ProcSys } {
+    let .Some(found) = find_program(k.spec.binary, k.spec.path) else {
+        failed_start(mut k, "it is not installed, or not on this PATH")
+        return
+    }
+    let argv: Vec<str> = []
+    let program: str = found.clone()
+    if k.spec.niceness is .Some(niceness) {
+        program = find_program("nice", k.spec.path) ?? "/usr/bin/nice"
+        argv.push("nice")
+        argv.push("-n")
+        argv.push("$niceness")
+        argv.push(move found)
+    } else {
+        argv.push(k.spec.binary.clone())
+    }
+    for i in 0..k.spec.args.len() { argv.push(k.spec.args[i].clone()) }
+    let into: std.sys.PipePair = make_pipe()
+    let from: std.sys.PipePair = make_pipe()
+    let errors: std.sys.PipePair = make_pipe()
+    let pid: std.sys.SpawnPid = std.sys.SpawnPid { value: 0 }
+    let rc: i32 = start(program, argv, k.spec.env, .Some(k.spec.cwd.clone()), .Some(into.read), from.write, .Some(errors.write), mut pid)
+    close_fd(mut into.read)
+    close_fd(mut from.write)
+    close_fd(mut errors.write)
+    // The credentials are the CLI's from here on.
+    k.spec.env = []
+    if rc != 0 {
+        close_fd(mut into.write)
+        close_fd(mut from.read)
+        close_fd(mut errors.read)
+        failed_start(mut k, "the system refused it (error $rc)")
+        return
+    }
+    prepare_fd(into.write)
+    prepare_fd(from.read)
+    prepare_fd(errors.read)
+    k.cli = pid.value
+    k.cli_in = into.write
+    k.cli_out = from.read
+    k.cli_err = errors.read
+    k.phase = .Running
+}
+
+/// SIGTERM to the CLI's whole group, and SIGKILL after a grace (`step_kill`).
+priv fn stop_cli(mut k: Keeper, now: u64) needs { Sys } {
+    if k.cli == 0 || k.group_gone || k.stopped { return }
+    k.stopped = true
+    k.kill_at = now + KILL_GRACE_MS
+    let _ = Sys.kill(-k.cli, SIGTERM)
+}
+
+priv fn step_kill(mut k: Keeper, now: u64) needs { Sys } {
+    if k.cli_reaped && !k.group_gone && !group_alive(k.cli) { k.group_gone = true }
+    if k.group_gone { k.kill_at = 0 }
+    if k.kill_at > 0 && now >= k.kill_at {
+        k.kill_at = 0
+        let _ = Sys.kill(-k.cli, SIGKILL)
+    }
+}
+
+priv fn signal_name(signal: i32) -> str {
+    match signal {
+        1 => "SIGHUP",
+        2 => "SIGINT",
+        3 => "SIGQUIT",
+        4 => "SIGILL",
+        6 => "SIGABRT",
+        8 => "SIGFPE",
+        9 => "SIGKILL",
+        11 => "SIGSEGV",
+        13 => "SIGPIPE",
+        14 => "SIGALRM",
+        15 => "SIGTERM",
+        _ => "signal $signal",
+    }
+}
+
+priv fn asked(k: Keeper) -> bool {
+    k.killed || k.end_input_by.is_some() || !(k.timer is .None)
+}
+
+priv fn reap_cli(mut k: Keeper, now: u64) needs { Sys, std.sys.ProcSys } {
+    if k.cli == 0 || k.cli_reaped { return }
+    let status: std.sys.SpawnStatus = std.sys.SpawnStatus { value: 0 }
+    if Sys.wait(k.cli, mut status, 1) != k.cli { return }
+    k.cli_reaped = true
+    let signal: i32 = status.value & 127
+    if signal == 0 {
+        let code: i64 = ((status.value >> 8) & 255).to_i64()
+        k.exit_code = .Some(code)
+        // A CLI that failed takes what it started with it.
+        if code != 0 { let _ = Sys.kill(-k.cli, SIGTERM) }
+    } else {
+        k.exit_signal = .Some("Process interrupted due to receipt of signal: '${signal_name(signal)}'")
+    }
+    close_fd(mut k.cli_in)
+    if k.spec.session.is_some() && !asked(k) {
+        k.phase = .Clearing
+        forget_ps(mut k)
+        k.clearing = [k.cli]
+        if k.noted.is_empty() { stop_groups(mut k, now) } else { start_ps(mut k, now) }
+    } else {
+        begin_drain(mut k, now)
+    }
+}
+
+priv fn begin_drain(mut k: Keeper, now: u64) {
+    k.phase = .Draining
+    k.drain_by = now + DRAIN_MS
+    k.drain_limit = now + DRAIN_LIMIT_MS
+}
+
+priv fn step_drain(mut k: Keeper, now: u64) needs { Sys } {
+    if !(k.phase is .Draining) { return }
+    if (k.cli_out >= 0 || k.cli_err >= 0) && now < k.drain_by { return }
+    finish_output(mut k)
+    finish_errors(mut k)
+    reset(mut k.scratch)
+    k.scratch.push_bytes(b"{\"_tag\":\"Exit\",")
+    let entry: std.bytes.Bytes = std.bytes.Bytes.new()
+    push_exit(mut entry, k)
+    k.scratch.push_bytes(entry.view_of())
+    k.scratch.push_bytes(b"}\n")
+    let _ = append_spool(mut k)
+    k.phase = .Ended
+}
+
+priv fn write_input(mut k: Keeper) needs { Sys } {
+    if k.cli_in < 0 {
+        // A CLI that ended or closed its stdin takes no further line: its own end says what happened.
+        if k.cli > 0 { reset(mut k.input) }
+        return
+    }
+    while k.input_sent < k.input.len() {
+        match write_some(k.cli_in, k.input.view_of()[k.input_sent..]) {
+            .Some(count) => { k.input_sent += count },
+            .Later => return,
+            .End => {
+                close_fd(mut k.cli_in)
+                k.input_sent = k.input.len()
+            },
+        }
+    }
+    reset(mut k.input)
+    k.input_sent = 0
+    if k.input_ended { close_fd(mut k.cli_in) }
+}
+
+priv fn keep_line(mut k: Keeper, line: Range, now: u64) needs { Sys } {
+    let text: std.bytes.Bytes = std.bytes.Bytes.with_capacity(line.to - line.from)
+    push_text(mut text, k.out.pending.view_of()[line.from..line.to])
+    if k.spec.session.is_some() { count_line(mut k, text.view_of(), k.lines.len() + 1, now) }
+    reset(mut k.scratch)
+    k.scratch.push_bytes(b"{\"_tag\":\"Line\",\"seq\":")
+    k.scratch.push_u64(k.lines.len() + 1)
+    k.scratch.push_bytes(b",\"text\":")
+    push_json(mut k.scratch, text.view_of())
+    k.scratch.push_bytes(b"}\n")
+    let len: u64 = k.scratch.len()
+    match append_spool(mut k) {
+        .Some(at) => k.lines.push(Kept { at: at, len: len, held: .None }),
+        .None => {
+            k.held.push(k.scratch.view_of().to_vec())
+            k.lines.push(Kept { at: 0, len: len, held: .Some(k.held.len() - 1) })
+        },
+    }
+    k.last_seen = now
+}
+
+priv fn read_output(mut k: Keeper, now: u64) needs { Sys } {
+    match read_some(k.cli_out, mut k.chunk) {
+        .Some(count) => {
+            k.drain_by = std.num.min(now + DRAIN_MS, k.drain_limit)
+            k.out.feed(k.chunk.view_of()[0..count])
+            while k.out.next() is .Some(line) { keep_line(mut k, line, now) }
+        },
+        .Later => {},
+        .End => finish_output(mut k),
+    }
+}
+
+priv fn finish_output(mut k: Keeper) needs { Sys } {
+    if k.cli_out < 0 { return }
+    close_fd(mut k.cli_out)
+    let now: u64 = now_ms()
+    if k.out.rest() is .Some(line) { keep_line(mut k, line, now) }
+}
+
+priv fn keep_error(mut k: Keeper, line: Range) {
+    let text: std.bytes.Bytes = std.bytes.Bytes.new()
+    push_text(mut text, k.err.pending.view_of()[line.from..line.to])
+    if k.errors.len() == STDERR_LINES { forget(mut k.errors, 0) }
+    k.errors.push(text.to_str() ?? "")
+}
+
+priv fn read_errors(mut k: Keeper) needs { Sys } {
+    match read_some(k.cli_err, mut k.chunk) {
+        .Some(count) => {
+            k.err.feed(k.chunk.view_of()[0..count])
+            while k.err.next() is .Some(line) { keep_error(mut k, line) }
+        },
+        .Later => {},
+        .End => finish_errors(mut k),
+    }
+}
+
+priv fn finish_errors(mut k: Keeper) needs { Sys } {
+    if k.cli_err < 0 { return }
+    close_fd(mut k.cli_err)
+    if k.err.rest() is .Some(line) { keep_error(mut k, line) }
+}
+
+// ---- the process groups of the CLI's tools
+
+priv fn groups_of(noted: Vec<Process>) -> Vec<i32> {
+    let out: Vec<i32> = []
+    for i in 0..noted.len() {
+        if !out.contains(noted[i].group) { out.push(noted[i].group) }
+    }
+    out
+}
+
+priv fn forget_ps(mut k: Keeper) needs { Sys } {
+    if k.ps == 0 { return }
+    let status: std.sys.SpawnStatus = std.sys.SpawnStatus { value: 0 }
+    let _ = Sys.kill(k.ps, SIGKILL)
+    let _ = Sys.wait(k.ps, mut status, 0)
+    k.ps = 0
+    close_fd(mut k.ps_out)
+}
+
+priv fn start_ps(mut k: Keeper, now: u64) needs { Sys, std.sys.ProcSys } {
+    let from: std.sys.PipePair = make_pipe()
+    let pid: std.sys.SpawnPid = std.sys.SpawnPid { value: 0 }
+    let argv: Vec<str> = ["ps", "-A", "-o", "pid=,ppid=,pgid=,lstart="]
+    let program: str = find_program("ps", "/bin:/usr/bin:${k.spec.path}") ?? "/bin/ps"
+    let rc: i32 = start(program, argv, ["LC_ALL=C"], .None, .None, from.write, .None, mut pid)
+    close_fd(mut from.write)
+    if rc != 0 {
+        close_fd(mut from.read)
+        if k.phase is .Clearing { stop_groups(mut k, now) }
+        return
+    }
+    prepare_fd(from.read)
+    k.ps = pid.value
+    k.ps_out = from.read
+    k.ps_by = now + PS_LIMIT_MS
+    k.ps_text.clear()
+}
+
+priv fn month_of(name: [u8]) -> i64 {
+    let at: u64 = std.bytes.find(b"JanFebMarAprMayJunJulAugSepOctNovDec", 0, 36, name)
+    if at == 36 { 0 } else { (at / 3).to_i64() + 1 }
+}
+
+/// Seconds since 1970 of a local date: two looks at one process only compare them.
+priv fn seconds_of(year: i64, month: i64, day: i64, clock: i64) -> i64 {
+    let y: i64 = if month <= 2 { year - 1 } else { year }
+    let m: i64 = if month > 2 { month - 3 } else { month + 9 }
+    let days: i64 = 365 * y + y / 4 - y / 100 + y / 400 + (153 * m + 2) / 5 + day - 719469
+    days * 86400 + clock
+}
+
+priv fn number_at(d: [u8], word: Range) -> i64 {
+    let value: i64 = 0
+    for byte in d[word.from..word.to] {
+        if byte >= '0' && byte <= '9' && value < 100000000000 { value = value * 10 + (byte - '0').to_i64() }
+    }
+    value
+}
+
+/// The rows of `ps -A -o pid=,ppid=,pgid=,lstart=`: `12 1 12 Thu Dec 24 00:06:13 2026`.
+priv fn read_ps(d: [u8]) -> Vec<Process> {
+    let rows: Vec<Process> = []
+    let words: Vec<Range> = []
+    let from: u64 = 0
+    for i in 0..d.len() {
+        if !is_space(d[i]) { continue }
+        if i > from { words.push(Range { from: from, to: i }) }
+        from = i + 1
+        if d[i] != '\n' { continue }
+        if words.len() == 8 {
+            let time: Range = words[6]
+            let month: i64 = month_of(d[words[4].from..words[4].to])
+            if month > 0 && time.to - time.from == 8 {
+                let hours: i64 = number_at(d, Range { from: time.from, to: time.from + 2 })
+                let minutes: i64 = number_at(d, Range { from: time.from + 3, to: time.from + 5 })
+                let seconds: i64 = number_at(d, Range { from: time.from + 6, to: time.to })
+                rows.push(Process {
+                    pid: number_at(d, words[0]).to_i32(),
+                    parent: number_at(d, words[1]).to_i32(),
+                    group: number_at(d, words[2]).to_i32(),
+                    started: seconds_of(number_at(d, words[7]), month, number_at(d, words[5]), hours * 3600 + minutes * 60 + seconds),
+                })
+            }
+        }
+        words.clear()
+    }
+    rows
+}
+
+/// Every process of the groups, other than the CLI's own, that hold a descendant of the CLI.
+priv fn tools_of(rows: Vec<Process>, cli: i32) -> Vec<Process> {
+    let seen: Vec<i32> = [cli]
+    let groups: Vec<i32> = []
+    let at: u64 = 0
+    while at < seen.len() {
+        let parent: i32 = seen[at]
+        at += 1
+        for i in 0..rows.len() {
+            let row: Process = rows[i]
+            if row.parent != parent || seen.contains(row.pid) { continue }
+            seen.push(row.pid)
+            if row.group != cli && !groups.contains(row.group) { groups.push(row.group) }
+        }
+    }
+    let out: Vec<Process> = []
+    for i in 0..rows.len() {
+        if groups.contains(rows[i].group) { out.push(rows[i]) }
+    }
+    out
+}
+
+priv fn holds(rows: Vec<Process>, pid: i32) -> bool {
+    for i in 0..rows.len() {
+        if rows[i].pid == pid { return true }
+    }
+    false
+}
+
+/// Whether a process noted earlier still runs: a pid used again by another process does not count.
+priv fn still_runs(rows: Vec<Process>, noted: Process) -> bool {
+    for i in 0..rows.len() {
+        let row: Process = rows[i]
+        if row.pid != noted.pid { continue }
+        let apart: i64 = row.started - noted.started
+        return row.group == noted.group && apart <= START_SLACK_S && apart >= -START_SLACK_S
+    }
+    false
+}
+
+priv fn same_groups(a: Vec<i32>, b: Vec<i32>) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() {
+        if a[i] != b[i] { return false }
+    }
+    true
+}
+
+priv fn step_ps(mut k: Keeper, readable: bool, now: u64) needs { Sys } {
+    if k.ps == 0 { return }
+    let complete: bool = false
+    if readable {
+        match read_some(k.ps_out, mut k.chunk) {
+            .Some(count) => k.ps_text.push_bytes(k.chunk.view_of()[0..count]),
+            .Later => {},
+            .End => { complete = true },
+        }
+    }
+    if !complete && now < k.ps_by { return }
+    let rows: Vec<Process> = if complete { read_ps(k.ps_text.view_of()) } else { [] }
+    forget_ps(mut k)
+    k.ps_text = std.bytes.Bytes.new()
+    if k.phase is .Clearing {
+        for i in 0..k.noted.len() {
+            let row: Process = k.noted[i]
+            if !k.clearing.contains(row.group) && still_runs(rows, row) { k.clearing.push(row.group) }
+        }
+        stop_groups(mut k, now)
+        return
+    }
+    // Without the CLI among them its tools have no parent left to be found by: what was noted before stands.
+    if !(k.phase is .Running) || !holds(rows, k.cli) { return }
+    let next: Vec<Process> = tools_of(rows, k.cli)
+    if !same_groups(groups_of(next), groups_of(k.noted)) { k.record_stale = true }
+    k.noted = move next
+}
+
+priv fn stop_groups(mut k: Keeper, now: u64) needs { Sys } {
+    k.clear_by = now + KILL_GRACE_MS
+    for i in 0..k.clearing.len() {
+        if group_alive(k.clearing[i]) { let _ = Sys.kill(-k.clearing[i], SIGTERM) }
+    }
+}
+
+priv fn step_clear(mut k: Keeper, now: u64) needs { Sys } {
+    if !(k.phase is .Clearing) || k.ps > 0 { return }
+    let alive: bool = false
+    for i in 0..k.clearing.len() {
+        if !group_alive(k.clearing[i]) { continue }
+        alive = true
+        if now >= k.clear_by { let _ = Sys.kill(-k.clearing[i], SIGKILL) }
+    }
+    if !alive || now >= k.clear_by { begin_drain(mut k, now) }
+}
+
+/// Looks at the tools' groups once, a second after a tool may have started or ended.
+priv fn step_look(mut k: Keeper, now: u64) needs { Sys, std.sys.ProcSys } {
+    if !(k.phase is .Running) || k.spec.session.is_none() || k.ps > 0 { return }
+    if k.look_at == 0 {
+        if !k.look { return }
+        k.look = false
+        k.look_at = now + SETTLE_MS
+        return
+    }
+    if now < k.look_at { return }
+    k.look_at = 0
+    if !k.open_tools.is_empty() || !k.noted.is_empty() { start_ps(mut k, now) }
+}
+
+// ---- the servers
+
+priv fn attached(k: Keeper) -> u64 {
+    let count: u64 = 0
+    for i in 0..k.conns.len() {
+        if k.conns[i].attached && !k.conns[i].reaps { count += 1 }
+    }
+    count
+}
+
+priv fn controlled(k: Keeper) -> bool {
+    for i in 0..k.conns.len() {
+        if k.conns[i].attached && k.conns[i].control > 0 { return true }
+    }
+    false
+}
+
+priv fn accept_all(mut k: Keeper, now: u64) needs { Sys } {
+    while k.conns.len() < SLOTS - FIRST_CONN {
+        let addr: std.os.SockAddrIn = std.os.SockAddrIn { len: 0, family: 0, port: 0, addr: 0, zero: [0; 120] }
+        let len: std.os.SockLen = std.os.SockLen { len: 16 }
+        let fd: i32 = Sys.accept(k.listener, mut addr, mut len)
+        if fd < 0 { return }
+        prepare_fd(fd)
+        // TCP_NODELAY: a line waits for no other.
+        let _ = Sys.setsockopt(fd, 6, 1, std.os.SockOpt { value: 1 }, 4)
+        k.conns.push(Conn {
+            fd: fd,
+            inbox: Splitter.new(),
+            outbox: std.bytes.Bytes.new(),
+            sent: 0,
+            hello_by: now + HELLO_MS,
+            attached: false,
+            control: 0,
+            reaps: false,
+            bye: false,
+            pid: .None,
+            next_line: 0,
+            part: 0,
+            told_launch: false,
+            told_exit: false,
+            mute: false,
+            gone: false,
+        })
+    }
+}
+
+priv fn to_cli(mut k: Keeper, text: str) {
+    if k.input_ended { return }
+    if k.spec.session.is_some() { count_input(mut k, text) }
+    k.input.push_str(text)
+}
+
+/// One open request, `{"seq":…,"text":…}`: the line's own spool entry without its tag.
+priv fn push_ask(mut out: std.bytes.Bytes, mut k: Keeper, seq: u64) needs { Sys } {
+    let line: Kept = k.lines[seq - 1]
+    out.push_byte('{')
+    if line.held is .Some(index) {
+        out.push_bytes(k.held[index][LINE_TAG..line.len - 1])
+        return
+    }
+    let at: u64 = LINE_TAG
+    while at < line.len - 1 {
+        let size: u64 = std.num.min(line.len - 1 - at, CHUNK)
+        let count: i64 = try { Sys.pread(k.spool, mut k.chunk.slice_mut(0, size), (line.at + at).to_i64())? } catch { std.os.Errno { .. } => 0 }
+        if count <= 0 { return }
+        out.push_bytes(k.chunk.view_of()[0..count.to_u64()])
+        at += count.to_u64()
+    }
+}
+
+priv fn greet(mut k: Keeper, i: u64, c: std.json.Cursor) needs { Sys } fails { std.json.Bad } {
+    if !((text_of(c, "_tag") ?? "") == "Hello") || !((text_of(c, "token") ?? "") == k.token) {
+        k.conns[i].gone = true
+        return
+    }
+    let after: std.json.Cursor = c.field("after")?
+    let next: u64 = if after.kind()? is .Null { k.lines.len() } else { after.as_u64()? }
+    k.conns[i].next_line = next + 1
+    k.conns[i].pid = c.opt_i64("pid")?
+    k.conns[i].reaps = (c.opt_bool("reap")? ?? false) && k.spec.session.is_some()
+    if (c.opt_bool("control")? ?? true) && !k.conns[i].reaps {
+        k.controls += 1
+        k.conns[i].control = k.controls
+        k.controllers.push(k.controls)
+    }
+    k.conns[i].attached = true
+    k.conns[i].told_launch = k.spawned
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    out.push_str("{\"_tag\":\"Welcome\",\"acked\":${k.acked},\"childPid\":")
+    push_number_or_null(mut out, if k.spawned { child_pid(k) } else { .None })
+    out.push_str(",\"printed\":${k.lines.len()}")
+    if k.closing { out.push_bytes(b",\"leaving\":true") }
+    out.push_bytes(b",\"asks\":[")
+    for ask in 0..k.asks.len() {
+        if ask > 0 { out.push_byte(',') }
+        push_ask(mut out, mut k, k.asks[ask].seq)
+    }
+    out.push_bytes(b"]}\n")
+    k.conns[i].outbox.push_bytes(out.view_of())
+}
+
+/// What still uses a warm session a server wants to close for room, or nothing: it then takes no further turn. `others` are
+/// the turns attached beside the asker. A CLI whose stdin closed under a working task reads nothing more.
+priv fn close_for_room(mut k: Keeper, others: u64) -> Option<str> {
+    if !k.closing {
+        if others > 0 || k.answering { return .Some("turn") }
+        if !k.asks.is_empty() { return .Some("ask") }
+        if !k.tasks.is_empty() && k.polling_tasks.len() < k.tasks.len() { return .Some("task") }
+    }
+    k.closing = true
+    .None
+}
+
+/// Whether a turn other than the sender's uses the warm session a `Kill` names.
+priv fn used_by_another(k: Keeper, me: u64, reader: bool) -> bool {
+    if k.spec.session.is_none() || k.closing { return false }
+    let newest: u64 = 0
+    let pid: Option<i64> = .None
+    for i in 0..k.conns.len() {
+        if i == me || !k.conns[i].attached || k.conns[i].bye || k.conns[i].control <= newest { continue }
+        newest = k.conns[i].control
+        pid = k.conns[i].pid
+    }
+    if reader && (newest > 0 || k.answering) { return true }
+    let .Some(theirs) = pid else { return false }
+    let .Some(mine) = k.conns[me].pid else { return false }
+    theirs != mine
+}
+
+/// The connection gives stdin back to the turn it took it from, and ends.
+priv fn dismiss(mut k: Keeper, i: u64) {
+    let control: u64 = k.conns[i].control
+    for at in 0..k.controllers.len() {
+        if k.controllers[at] == control {
+            forget(mut k.controllers, at)
+            break
+        }
+    }
+    k.conns[i].bye = true
+}
+
+priv fn take_frame(mut k: Keeper, i: u64, line: [u8], now: u64) needs { Sys } fails { std.json.Bad } {
+    if !is_whole_json(line) { return }
+    let c: std.json.Cursor = std.json.Cursor.new(line)
+    if !k.conns[i].attached {
+        greet(mut k, i, c)?
+        return
+    }
+    let tag: str = text_of(c, "_tag") ?? ""
+    let control: u64 = k.conns[i].control
+    let newest: bool = control > 0 && !k.controllers.is_empty() && control == k.controllers[k.controllers.len() - 1]
+    let reaps: bool = k.conns[i].reaps
+    let by: Option<i64> = k.conns[i].pid
+    if tag == "Ack" {
+        let seq: u64 = whole(c, "seq")?
+        if seq <= k.acked { return }
+        k.acked = seq
+        reset(mut k.scratch)
+        k.scratch.push_str("{\"_tag\":\"Ack\",\"seq\":$seq}\n")
+        let _ = append_spool(mut k)
+    } else if tag == "Launch" {
+        let input: std.json.Cursor = c.field("input")?
+        let end: bool = c.field("end")?.as_bool()?
+        if !newest || k.launch { return }
+        if !(input.kind()? is .Null) { to_cli(mut k, input.as_str()?) }
+        if end { k.input_ended = true }
+        k.launch = true
+    } else if tag == "Write" {
+        let text: str = c.field("text")?.as_str()?
+        // A reader's answer is taken while no live turn is attached.
+        if newest || (control == 0 && !controlled(k)) { to_cli(mut k, text) }
+    } else if tag == "EndInput" {
+        if !newest && !reaps { return }
+        let first: bool = !k.closing
+        let warm: bool = k.spec.session.is_some()
+        if warm {
+            let others: u64 = if reaps { attached(k) } else { attached(k) - 1 }
+            if close_for_room(mut k, others) is .Some(use) {
+                log_end(k, "kept", by, .Some(use))
+                // A turn from before `Kept` waits for its connection's end instead.
+                if reaps { k.conns[i].outbox.push_bytes(b"{\"_tag\":\"Kept\"}\n") } else { dismiss(mut k, i) }
+                return
+            }
+        }
+        if k.end_input_by.is_none() { k.end_input_by = by }
+        k.input_ended = true
+        if warm && first { k.room_by = now + CLOSE_GRACE_MS }
+    } else if tag == "Kill" {
+        if used_by_another(k, i, c.opt_bool("reader")? ?? false) {
+            log_end(k, "kept", by, .Some("turn"))
+            k.conns[i].outbox.push_bytes(b"{\"_tag\":\"Kept\"}\n")
+            if control > 0 { dismiss(mut k, i) }
+            return
+        }
+        if k.kill_by.is_none() { k.kill_by = by }
+        if k.spec.session.is_some() { k.closing = true }
+        k.killed = true
+        stop_cli(mut k, now)
+    } else if tag == "Done" {
+        if k.done_by.is_none() { k.done_by = by }
+        k.done = true
+    }
+}
+
+priv fn take_line(mut k: Keeper, i: u64, line: Range, now: u64) needs { Sys } {
+    let text: std.bytes.Bytes = mended(k.conns[i].inbox.pending.view_of()[line.from..line.to])
+    // A frame nobody can read is skipped; a first one that is no Hello ends the connection.
+    try { take_frame(mut k, i, text.view_of(), now)? } catch { std.json.Bad { .. } => {} }
+    if !k.conns[i].attached { k.conns[i].gone = true }
+}
+
+priv fn read_conn(mut k: Keeper, i: u64, now: u64) needs { Sys } {
+    match read_some(k.conns[i].fd, mut k.chunk) {
+        .Some(count) => k.conns[i].inbox.feed(k.chunk.view_of()[0..count]),
+        .Later => return,
+        .End => {
+            if k.conns[i].inbox.rest() is .Some(line) { take_line(mut k, i, line, now) }
+            k.conns[i].gone = true
+            return
+        },
+    }
+    while !k.conns[i].gone && !k.conns[i].bye {
+        let .Some(line) = k.conns[i].inbox.next() else { return }
+        take_line(mut k, i, line, now)
+    }
+}
+
+/// Moves what connection `i` has not been told yet into its outbox, up to `OUTBOX`.
+priv fn fill(mut k: Keeper, i: u64) needs { Sys } {
+    if !k.conns[i].attached || !k.spawned || k.conns[i].bye { return }
+    if !k.conns[i].told_launch {
+        k.conns[i].told_launch = true
+        let out: std.bytes.Bytes = std.bytes.Bytes.new()
+        out.push_bytes(b"{\"_tag\":\"Launched\",\"childPid\":")
+        push_number_or_null(mut out, child_pid(k))
+        out.push_bytes(b"}\n")
+        k.conns[i].outbox.push_bytes(out.view_of())
+    }
+    while k.conns[i].next_line <= k.lines.len() {
+        let room: u64 = k.conns[i].outbox.len()
+        if room >= OUTBOX { return }
+        let line: Kept = k.lines[k.conns[i].next_line - 1]
+        if line.held is .Some(index) {
+            k.conns[i].outbox.push_bytes(k.held[index])
+            k.conns[i].next_line += 1
+            continue
+        }
+        let part: u64 = k.conns[i].part
+        let size: u64 = std.num.min(line.len - part, CHUNK)
+        let count: i64 = try { Sys.pread(k.spool, mut k.chunk.slice_mut(0, size), (line.at + part).to_i64())? } catch { std.os.Errno { .. } => 0 }
+        if count <= 0 {
+            k.conns[i].gone = true
+            return
+        }
+        k.conns[i].outbox.push_bytes(k.chunk.view_of()[0..count.to_u64()])
+        k.conns[i].part += count.to_u64()
+        if k.conns[i].part == line.len {
+            k.conns[i].part = 0
+            k.conns[i].next_line += 1
+        }
+    }
+    if k.phase is .Ended && !k.conns[i].told_exit {
+        k.conns[i].told_exit = true
+        let out: std.bytes.Bytes = std.bytes.Bytes.new()
+        out.push_str("{\"_tag\":\"Exit\",\"lines\":${k.lines.len()},")
+        push_exit(mut out, k)
+        out.push_str(",\"asked\":${asked(k)}}\n")
+        k.conns[i].outbox.push_bytes(out.view_of())
+    }
+}
+
+/// Sends until the socket takes no more or there is nothing left; says whether something waits.
+priv fn send(mut k: Keeper, i: u64) -> bool needs { Sys } {
+    while !k.conns[i].gone && !k.conns[i].mute {
+        fill(mut k, i)
+        let len: u64 = k.conns[i].outbox.len()
+        if len == 0 {
+            if k.conns[i].bye { k.conns[i].gone = true }
+            return false
+        }
+        while k.conns[i].sent < len {
+            match write_some(k.conns[i].fd, k.conns[i].outbox.view_of()[k.conns[i].sent..]) {
+                .Some(count) => { k.conns[i].sent += count },
+                .Later => return true,
+                // What it sent before it went is still read.
+                .End => {
+                    k.conns[i].mute = true
+                    return false
+                },
+            }
+        }
+        reset(mut k.conns[i].outbox)
+        k.conns[i].sent = 0
+    }
+    false
+}
+
+priv fn drop_gone(mut k: Keeper, now: u64) needs { Sys } {
+    let i: u64 = 0
+    while i < k.conns.len() {
+        if !k.conns[i].attached && now >= k.conns[i].hello_by { k.conns[i].gone = true }
+        if !k.conns[i].gone {
+            i += 1
+            continue
+        }
+        if k.conns[i].attached && !k.conns[i].reaps {
+            k.last_seen = now
+            k.left_at = now
+        }
+        let _ = Sys.close(k.conns[i].fd)
+        forget(mut k.conns, i)
+    }
+}
+
+// ---- the loop
+
+priv fn wait_ms(k: Keeper, now: u64) -> u64 {
+    let wait: u64 = TICK_MS
+    // The CLI closed its output and is not reaped yet: its end is moments away.
+    if k.cli > 0 && !k.cli_reaped && k.cli_out < 0 { wait = 10 }
+    if k.phase is .Clearing && k.ps == 0 { wait = 50 }
+    if k.kill_at > 0 { wait = 50 }
+    if k.phase is .Draining && k.drain_by > now { wait = std.num.min(wait, k.drain_by - now) }
+    wait
+}
+
+/// One round: waits for something to happen, then moves everything that can move.
+priv fn turn(mut k: Keeper) needs { Sys, std.sys.ProcSys } {
+    let set: PollSet = PollSet { items: [std.os.PollFd { fd: -1, events: 0, revents: 0 }; 257] }
+    if k.conns.len() < SLOTS - FIRST_CONN { set.items[SLOT_LISTENER].fd = k.listener }
+    if k.input_sent < k.input.len() { set.items[SLOT_STDIN].fd = k.cli_in }
+    set.items[SLOT_STDOUT].fd = k.cli_out
+    set.items[SLOT_STDERR].fd = k.cli_err
+    set.items[SLOT_PS].fd = k.ps_out
+    for i in 0..FIRST_CONN { set.items[i].events = if i == SLOT_STDIN { std.os.POLLOUT } else { std.os.POLLIN } }
+    let count: u64 = k.conns.len()
+    for i in 0..count {
+        let waits: bool = k.conns[i].outbox.len() > 0 && !k.conns[i].mute
+        set.items[FIRST_CONN + i].fd = k.conns[i].fd
+        set.items[FIRST_CONN + i].events = if waits { std.os.POLLIN | std.os.POLLOUT } else { std.os.POLLIN }
+    }
+    let webs: u64 = k.gate.webs.len()
+    let used: u64 = FIRST_CONN + count
+    if k.gate.listener >= 0 {
+        if webs < WEBS { set.items[SLOT_GATE].fd = k.gate.listener }
+        set.items[SLOT_GATE].events = std.os.POLLIN
+        for i in 0..webs {
+            set.items[FIRST_WEB + i * 2] = poll_client(k.gate, i)
+            set.items[FIRST_WEB + i * 2 + 1] = poll_server(k.gate, i)
+        }
+        used = FIRST_WEB + webs * 2
+    }
+    let asleep: u64 = now_ms()
+    let _ = Sys.poll(mut set, std.ffi.CNfds.from_u64(used), gate_wait(k.gate, wait_ms(k, asleep), asleep).to_i32())
+    let now: u64 = now_ms()
+
+    for i in 0..webs {
+        let server: std.os.PollFd = set.items[FIRST_WEB + i * 2 + 1]
+        let client: bool = (set.items[FIRST_WEB + i * 2].revents & ~std.os.POLLOUT) != 0
+        gate_step(mut k.gate, i, client, (server.revents & ~std.os.POLLOUT) != 0, server.revents != 0, mut k.chunk, now)
+    }
+    if k.gate.listener >= 0 {
+        if set.items[SLOT_GATE].revents != 0 { accept_webs(mut k.gate, now) }
+        drop_webs(mut k.gate, now)
+    }
+
+    for i in 0..count {
+        if (set.items[FIRST_CONN + i].revents & ~std.os.POLLOUT) != 0 { read_conn(mut k, i, now) }
+    }
+    if set.items[SLOT_LISTENER].revents != 0 { accept_all(mut k, now) }
+    if k.launch && !k.spawned && !(k.phase is .Ended) {
+        spawn_cli(mut k)
+        // Before `Launched` goes out: the turn that hears it lets the thread's next turn read the record.
+        let _ = write_record(mut k)
+        k.spawned = true
+        k.last_seen = now
+        if k.killed { stop_cli(mut k, now) }
+    }
+    if k.launch { write_input(mut k) }
+    if set.items[SLOT_STDOUT].revents != 0 { read_output(mut k, now) }
+    if set.items[SLOT_STDERR].revents != 0 { read_errors(mut k) }
+    reap_cli(mut k, now)
+    step_kill(mut k, now)
+    step_ps(mut k, set.items[SLOT_PS].revents != 0, now)
+    step_clear(mut k, now)
+    step_drain(mut k, now)
+    step_look(mut k, now)
+    if k.record_stale {
+        k.record_stale = false
+        if k.spec.session.is_some() && k.cli > 0 { let _ = write_record(mut k) }
+    }
+    for i in 0..k.conns.len() { let _ = send(mut k, i) }
+    drop_gone(mut k, now)
+}
+
+/// A warm session's timers, once nobody is attached. True when the helper has nothing left to keep.
+priv fn session_over(mut k: Keeper, session: Session, now: u64) -> bool needs { Sys } {
+    let ended: bool = k.phase is .Ended
+    if k.room_by > 0 && now >= k.room_by {
+        k.room_by = 0
+        // A CLI held by a poll runs on after its stdin closed. One whose poll ended meanwhile writes its report and ends.
+        if !ended && !k.tasks.is_empty() { stop_cli(mut k, now) }
+    }
+    if !(k.timer is .None) {
+        if !ended && k.close_by > 0 && now >= k.close_by { stop_cli(mut k, now) }
+        return ended
+    }
+    if ended && k.done { return true }
+    if attached(k) > 0 { return false }
+    if ended { return true }
+    if !k.asks.is_empty() {
+        // Its only limit, however short the idle one is, and it counts from a request made after the last server left.
+        if now - std.num.max(k.left_at, k.asked_at) <= session.unanswered_ms { return false }
+        k.closing = true
+        // Not by closing its stdin: a CLI could take that for a refusal and work on with nobody there.
+        k.timer = .Unanswered
+        stop_cli(mut k, now)
+        return false
+    }
+    let quiet: u64 = now - k.last_seen
+    let busy: bool = !k.tasks.is_empty() || k.answering
+    let pinned: bool = quiet > session.background_pin_ms
+    if quiet <= session.idle_ms || (busy && !pinned) { return false }
+    k.timer = if pinned && busy { .BackgroundPin } else { .Idle }
+    k.closing = true
+    k.input_ended = true
+    k.close_by = now + CLOSE_GRACE_MS
+    write_input(mut k)
+    false
+}
+
+priv fn leave(mut k: Keeper) needs { Sys, std.sys.Fs } {
+    let until: u64 = now_ms() + LEAVE_GRACE_MS
+    let waits: bool = true
+    while waits && now_ms() < until {
+        waits = false
+        for i in 0..k.conns.len() {
+            if send(mut k, i) { waits = true }
+        }
+        if waits { pause(5) }
+    }
+    k.leaving = true
+    let _ = Sys.unlink(c_path(k.spec.record))
+    for i in 0..k.spec.cleanup.len() {
+        try { std.sys.Fs.remove_tree(k.spec.cleanup[i])? } catch { std.sys.IoError { .. } => {} }
+    }
+}
+
+priv fn pause(ms: i32) needs { Sys } {
+    let set: PollSet = PollSet { items: [std.os.PollFd { fd: -1, events: 0, revents: 0 }; 257] }
+    let _ = Sys.poll(mut set, std.ffi.CNfds.from_u64(1), ms)
+}
+
+/// Nothing outlives the helper: what is left of the CLI's group gets SIGTERM, then SIGKILL after a second.
+priv fn stop_rest(mut k: Keeper) needs { Sys } {
+    forget_ps(mut k)
+    if k.cli == 0 || k.group_gone { return }
+    let status: std.sys.SpawnStatus = std.sys.SpawnStatus { value: 0 }
+    let until: u64 = now_ms() + LEAVE_GRACE_MS
+    let _ = Sys.kill(-k.cli, SIGTERM)
+    while now_ms() < until {
+        if !k.cli_reaped { k.cli_reaped = Sys.wait(k.cli, mut status, 1) == k.cli }
+        if k.cli_reaped && !group_alive(k.cli) { return }
+        pause(10)
+    }
+    let _ = Sys.kill(-k.cli, SIGKILL)
+}
+
+priv fn told_to_stop() -> bool needs { Sys } {
+    let set: std.sys.SigSet = std.sys.SigSet { words: [0; 16] }
+    let _ = Sys.sigpending(mut set)
+    (set.words[0] & stop_signals()) != 0
+}
+
+priv fn stop_signals() -> u64 {
+    (1u64 << (SIGHUP - 1).to_u64()) | (1u64 << (SIGINT - 1).to_u64()) | (1u64 << (SIGTERM - 1).to_u64())
+}
+
+/// Why the helper ends now, for its end log, or nothing while it goes on.
+priv fn over(mut k: Keeper, now: u64) -> Option<str> needs { Sys } {
+    let ended: bool = k.phase is .Ended
+    if !k.launch {
+        if k.killed { return .Some("kill") }
+        return if now - k.started_at > k.spec.attach_ms { .Some("never-launched") } else { .None }
+    }
+    let warm: bool = k.spec.session.is_some()
+    if !warm && k.done { return .Some(if k.end_input_by.is_some() { "end-input" } else { "done" }) }
+    if k.killed && ended { return .Some("kill") }
+    if k.spec.session is .Some(session) {
+        let settings: Session = Session { idle_ms: session.idle_ms, background_pin_ms: session.background_pin_ms, unanswered_ms: session.unanswered_ms, thread: .None }
+        if !session_over(mut k, settings, now) { return .None }
+        return .Some(match k.timer {
+            .Idle => "idle",
+            .BackgroundPin => "background-pin",
+            .Unanswered => "unanswered",
+            .None => if k.end_input_by.is_some() { "end-input" } else { "cli-exit" },
+        })
+    }
+    if attached(k) > 0 || now - k.last_seen <= k.spec.attach_ms { return .None }
+    if ended { return .Some("abandoned") }
+    stop_cli(mut k, now)
+    .None
+}
+
+priv fn keep(mut k: Keeper) needs { Sys, std.sys.ProcSys, std.sys.Fs } {
+    while true {
+        turn(mut k)
+        if told_to_stop() {
+            stop_rest(mut k)
+            return
+        }
+        let .Some(cause) = over(mut k, now_ms()) else { continue }
+        let by: Option<i64> = match cause {
+            "kill" => k.kill_by,
+            "end-input" => k.end_input_by,
+            "done" => k.done_by,
+            _ => .None,
+        }
+        log_end(k, cause, by, .None)
+        let warm: bool = k.spec.session.is_some()
+        let settled: bool = if warm { cause == "kill" || (cause != "unanswered" && k.acked >= k.lines.len()) } else { cause == "done" || cause == "end-input" }
+        leave(mut k)
+        if k.launch && settled { let _ = Sys.unlink(c_path(k.spec.spool)) }
+        stop_rest(mut k)
+        return
+    }
+}
+
+/// A random UUID, from the system.
+priv fn random_token() -> str needs { Sys } {
+    let fd: i32 = open_file("/dev/urandom", std.os.O_RDONLY)
+    let raw: [u8; 16] = [0; 16]
+    let count: i64 = try { Sys.read(fd, mut raw)? } catch { std.os.Errno { .. } => 0 }
+    close_fd(mut fd)
+    if count != 16 { return "" }
+    raw[6] = (raw[6] & 15) | 64
+    raw[8] = (raw[8] & 63) | 128
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    for i in 0u64..16 {
+        if i == 4 || i == 6 || i == 8 || i == 10 { out.push_byte('-') }
+        out.push_byte(hex(raw[i] >> 4))
+        out.push_byte(hex(raw[i] & 15))
+    }
+    out.to_str() ?? ""
+}
+
+/// Listens on 127.0.0.1, on a port the system picks.
+priv fn listen_here(mut port: u64) -> i32 needs { Sys } fails { std.os.Errno } {
+    let fd: i32 = Sys.socket(2, 1, 0)?
+    let linux: bool = std.os.linux()
+    let addr: std.os.SockAddrIn = std.os.SockAddrIn { len: if linux { 2 } else { 16 }, family: if linux { 0 } else { 2 }, port: 0, addr: 0x0100007f, zero: [0; 120] }
+    let len: std.os.SockLen = std.os.SockLen { len: 16 }
+    // Without it Linux keeps the port from every other program for a minute after this one ended.
+    let _ = Sys.setsockopt(fd, if linux { 1 } else { 65535 }, if linux { 2 } else { 4 }, std.os.SockOpt { value: 1 }, 4)
+    let _ = Sys.bind(fd, addr, 16)?
+    let _ = Sys.listen(fd, 128)?
+    let _ = Sys.getsockname(fd, mut addr, mut len)?
+    port = ((addr.port & 255).to_u64() << 8) | (addr.port >> 8).to_u64()
+    prepare_fd(fd)
+    fd
+}
+
+/// Gives a CLI that is handed the server's tools address, in an argument or a setting, one of its own in its place.
+/// Without one it is started with the server's.
+priv fn open_gate(mut gate: Gate, mut spec: Spec) needs { Sys } {
+    let .Some(theirs) = spec.mcp else { return }
+    let handed: bool = false
+    for arg in spec.args { if arg.contains(theirs) { handed = true } }
+    for pair in spec.env { if pair.contains(theirs) { handed = true } }
+    if !handed { return }
+    let pass: str = random_token()
+    let port: u64 = 0
+    let listener: i32 = try { listen_here(mut port)? } catch { std.os.Errno { .. } => return }
+    if pass.is_empty() {
+        close_fd(mut listener)
+        return
+    }
+    let ours: str = "http://127.0.0.1:$port/mcp"
+    for i in 0..spec.args.len() { spec.args[i] = spec.args[i].replace(theirs, ours) }
+    for i in 0..spec.env.len() { spec.env[i] = spec.env[i].replace(theirs, ours) }
+    spec.env.push("$PASS_VARIABLE=$pass")
+    gate = Gate { listener: listener, pass: move pass, home: spec.home.clone(), webs: [], read_only: [], learned: false }
+}
+
+priv fn read_first_line(mut chunk: std.bytes.Bytes) -> std.bytes.Bytes needs { Sys } {
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    while true {
+        match read_some(0, mut chunk) {
+            .Some(count) => {
+                let newline: u64 = std.bytes.find_byte(chunk.view_of(), 0, count, '\n')
+                out.push_bytes(chunk.view_of()[0..newline])
+                if newline < count { break }
+            },
+            .Later => {},
+            .End => break,
+        }
+    }
+    out
+}
+
+priv fn run() -> u8 needs { Sys, std.sys.ProcSys, std.sys.Fs } {
+    let chunk: std.bytes.Bytes = std.bytes.Bytes.with_capacity(CHUNK)
+    while chunk.len() < CHUNK { chunk.push_byte(0) }
+    let first: std.bytes.Bytes = read_first_line(mut chunk)
+    let line: std.bytes.Bytes = mended(first.view_of())
+    // Never what was wrong with it: the spec holds the CLI's credentials.
+    let spec: Spec = try { read_spec(line.view_of())? } catch { std.json.Bad { .. } => return EXIT_SPEC }
+    let _ = Sys.signal(SIGPIPE, 1)
+    let blocked: std.sys.SigSet = std.sys.SigSet { words: [0; 16] }
+    let old: std.sys.SigSet = std.sys.SigSet { words: [0; 16] }
+    blocked.words[0] = stop_signals()
+    let _ = Sys.sigmask(std.sys.SIG_BLOCK, mut blocked, mut old)
+
+    let port: u64 = 0
+    let listener: i32 = try { listen_here(mut port)? } catch { std.os.Errno { .. } => return EXIT_LISTEN }
+    let token: str = random_token()
+    if token.is_empty() { return EXIT_LISTEN }
+    let gate: Gate = no_gate()
+    open_gate(mut gate, mut spec)
+    let now: u64 = now_ms()
+    let k: Keeper = Keeper {
+        spec: move spec,
+        pid: Sys.getpid(),
+        token: move token,
+        listener: listener,
+        port: port,
+        chunk: move chunk,
+        scratch: std.bytes.Bytes.new(),
+        phase: .Waiting,
+        started_at: now,
+        cli: 0,
+        cli_reaped: false,
+        group_gone: false,
+        spawned: false,
+        exit_code: .None,
+        exit_signal: .None,
+        kill_at: 0,
+        stopped: false,
+        cli_in: -1,
+        cli_out: -1,
+        cli_err: -1,
+        input: std.bytes.Bytes.new(),
+        input_sent: 0,
+        input_ended: false,
+        out: Splitter.new(),
+        err: Splitter.new(),
+        errors: [],
+        drain_by: 0,
+        drain_limit: 0,
+        lines: [],
+        held: [],
+        spool: -1,
+        spool_size: 0,
+        spool_torn: false,
+        acked: 0,
+        conns: [],
+        controls: 0,
+        controllers: [],
+        last_seen: now,
+        left_at: now,
+        launch: false,
+        killed: false,
+        done: false,
+        kill_by: .None,
+        end_input_by: .None,
+        done_by: .None,
+        timer: .None,
+        close_by: 0,
+        room_by: 0,
+        closing: false,
+        leaving: false,
+        answering: false,
+        asks: [],
+        asked_at: 0,
+        tasks: [],
+        polling_tasks: [],
+        polling_tools: [],
+        open_tools: [],
+        noted: [],
+        look: false,
+        look_at: 0,
+        ps: 0,
+        ps_out: -1,
+        ps_by: 0,
+        ps_text: std.bytes.Bytes.new(),
+        clearing: [],
+        clear_by: 0,
+        record_stale: false,
+        gate: move gate,
+    }
+    make_folders(parent_of(k.spec.record))
+    if !write_record(mut k) { return EXIT_RECORD }
+    keep(mut k)
+    0
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } { provide { Sys, std.sys.ProcSys } { run() } }
+}

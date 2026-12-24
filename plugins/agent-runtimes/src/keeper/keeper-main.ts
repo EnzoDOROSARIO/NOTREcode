@@ -16,6 +16,7 @@ import {
   Path,
   PlatformError,
   Queue,
+  Record,
   Ref,
   Runtime,
   Schedule,
@@ -208,10 +209,19 @@ const program = Effect.gen(function* () {
 
   const spawnCli = Effect.gen(function* () {
     const pass = globalThis.crypto.randomUUID()
-    const ownAddress = spec.mcp === undefined ? Option.none<string>() : yield* serveMcpAddress({ home: spec.owner.home, pass })
+    // Only for a CLI that is handed the address: one that reaches the tools another way needs none held open for it.
+    const theirs = spec.mcp !== undefined && [...spec.args, ...Object.values(spec.env)].some(text => text.includes(spec.mcp ?? text)) ? spec.mcp : undefined
+    const ownAddress = theirs === undefined ? Option.none<string>() : yield* serveMcpAddress({ home: spec.owner.home, pass })
+    const own = (text: string) =>
+      theirs === undefined
+        ? text
+        : text.replaceAll(
+            theirs,
+            Option.getOrElse(ownAddress, () => theirs),
+          )
     // Never one inherited from the server: a server started inside a session would hand on that session's password.
     const { [mcpPassVariable]: _inherited, ...inherited } = spec.env
-    const env: Readonly<Record<string, string>> = Option.isSome(ownAddress) ? { ...inherited, [mcpPassVariable]: pass } : inherited
+    const env = { ...Record.map(inherited, own), ...(Option.isSome(ownAddress) ? { [mcpPassVariable]: pass } : {}) }
     const steered = spec.steerServer
     const bridge =
       steered === undefined
@@ -224,9 +234,10 @@ const program = Effect.gen(function* () {
             print,
           })
     if (bridge !== undefined) yield* Stream.fromQueue(steers).pipe(Stream.runForEach(bridge.write), Effect.forkScoped)
-    const own = Option.match(ownAddress, { onNone: () => spec.args, onSome: url => spec.args.map(arg => arg.replaceAll(spec.mcp ?? url, url)) })
+    const addressed = spec.args.map(own)
     const beside = bridge?.server
-    const args = beside == null || steered === undefined ? own : own.flatMap(arg => (arg === steered.standalone ? [steered.connect, beside.url] : [arg]))
+    const args =
+      beside == null || steered === undefined ? addressed : addressed.flatMap(arg => (arg === steered.standalone ? [steered.connect, beside.url] : [arg]))
 
     const start = Effect.fnUntraced(function* (cli: { readonly args: ReadonlyArray<string>; readonly input: Stream.Stream<string> }) {
       const child = yield* spawner.spawn(
