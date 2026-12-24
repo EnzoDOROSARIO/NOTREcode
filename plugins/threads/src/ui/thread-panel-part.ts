@@ -647,10 +647,11 @@ const update = (current: ThreadPanelModel, message: ThreadPanelMessage): ThreadP
       const next = {
         ...model,
         reading: message.place,
+        threadView: { ...model.threadView, following: isFollowing(message.place) },
         leftSeq: isFollowing(model.reading) ? newestSeq(model.threadView.messages) : model.leftSeq,
       }
       return isFollowing(message.place) && !isFollowing(model.reading)
-        ? threadViewStepped(next, ThreadViewPart.update(model.threadView, ThreadViewMessage.ReachedNewest()))
+        ? threadViewStepped(next, ThreadViewPart.update(next.threadView, ThreadViewMessage.ReachedNewest()))
         : { model: next, commands: [] }
     },
     OpenedPanel: (message): ThreadPanelStep => ({
