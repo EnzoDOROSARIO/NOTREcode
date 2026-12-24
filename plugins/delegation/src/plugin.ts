@@ -1425,30 +1425,34 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           const drawn = new Map<string, TurnChild>(own.map(row => [row.id, row] as const))
           const nested: Array<TurnChild> = []
           const opened = new Set(input.expand ?? [])
-          const waiting = [...opened]
+          // A row's id is the run its child works on now, and a woken or resumed child moves it to the next run: the id a
+          // view opened a moment ago still names that child, through the thread of the run it was.
+          const moved = [...opened].filter(id => !drawn.has(id))
+          const openedThreads = new Set(moved.length === 0 ? [] : [...(yield* summariesOf(moved)).values()].map(run => run.threadId))
+          const isOpened = (row: TurnChild) => opened.has(row.id) || (row.threadId !== null && openedThreads.has(row.threadId))
+          const waiting = own.filter(isOpened)
           while (waiting.length > 0) {
-            const id = waiting.shift()
-            if (id === undefined || !opened.has(id)) continue
-            opened.delete(id)
-            const parent = drawn.get(id)
+            const parent = waiting.shift()
             if (parent === undefined || parent.threadId === null) continue
-            const readable = yield* kernel.invoke(threadsGet, { thread: parent.threadId }).pipe(
+            const parentThread = parent.threadId
+            const readable = yield* kernel.invoke(threadsGet, { thread: parentThread }).pipe(
               Effect.as(true),
               Effect.orElseSucceed(() => false),
             )
             if (!readable) continue
-            const childRows = yield* rowsOfTurn({ threadId: parent.threadId, runId: parent.id, started: parent.startedAt, until: null })
+            // All its thread delegated, whichever of its turns did: the row's run is only its latest.
+            const childRows = yield* byParent(parentThread)
             const placements = yield* placementsOf(childRows.map(row => row.child_thread))
             const children = yield* Effect.forEach(
               childRows,
-              row => childRow({ row, parent: id, depth: Math.min(parent.depth + 1, maxTurnChildDepth), views, placements }),
+              row => childRow({ row, parent: parent.id, depth: Math.min(parent.depth + 1, maxTurnChildDepth), views, placements }),
               { concurrency: 4 },
-            ).pipe(Effect.flatMap(rows => withRedos(parent.threadId ?? '', rows)))
+            ).pipe(Effect.flatMap(rows => withRedos(parentThread, rows)))
             for (const child of children) {
               if (drawn.has(child.id)) continue
               drawn.set(child.id, child)
               nested.push(child)
-              if (opened.has(child.id)) waiting.push(child.id)
+              if (isOpened(child)) waiting.push(child)
             }
           }
           const cli = cliTurnChildren({
@@ -1463,7 +1467,12 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           const account = cli.length === 0 ? null : yield* accountOfTurn(turn)
 
           const named = account === null ? cli : cli.map(child => ({ ...child, account }))
-          return [...own, ...nested, ...named].map(child => ({ ...child, turnRunId: input.runId })).toSorted((a, b) => a.startedAt - b.startedAt)
+          // An opened row's delegations stand right under it: its start is its latest run's, which can be after theirs.
+          const under = Map.groupBy(nested, child => child.parent)
+          const branch = (child: TurnChild): ReadonlyArray<TurnChild> => [child, ...inOrder(under.get(child.id) ?? [])]
+          const inOrder = (rows: ReadonlyArray<TurnChild>) => rows.toSorted((a, b) => a.startedAt - b.startedAt).flatMap(branch)
+
+          return inOrder([...own, ...named]).map(child => ({ ...child, turnRunId: input.runId }))
         }).pipe(Effect.withSpan('turn subagents list', { attributes: { thread: input.threadId, run: input.runId } }))
       /**
        * Several turns of one thread, each with its subagents, from one transcript read back to the oldest turn: read per

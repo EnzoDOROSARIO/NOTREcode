@@ -1758,15 +1758,13 @@ describe.concurrent("a subagent's own delegations", () => {
               [['outer', 0, null]],
               "the turn's own row, not what that subagent delegated",
             )
+            const expanded = yield* kernel.invoke(delegationTurnChildren, { threadId: thread.id, runId: turn.runId, expand: [outer.id] })
             assert.deepStrictEqual(
-              (yield* kernel.invoke(delegationTurnChildren, { threadId: thread.id, runId: turn.runId, expand: [outer.id] })).map(row => [
-                row.name,
-                row.depth,
-                row.parent,
-              ]),
+              expanded.map(row => [row.name, row.depth, row.parent]),
               [
                 ['outer', 0, null],
-                ['inner', 1, outer.id],
+                // Under the id the row has now: a wake of A may have moved it since it was opened.
+                ['inner', 1, expanded[0]?.id],
               ],
               "the opened row lists A's own delegation right under it, one level in",
             )
@@ -1782,6 +1780,82 @@ describe.concurrent("a subagent's own delegations", () => {
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // Boots the local runtime (SQLite, four built-ins) and runs the coordinator, A and B turns plus two wakes.
+    25_000,
+  )
+
+  // Red on m1 (2026-12-24): the coordinator's report of A found A's wake turn at work and moved A's row to that run, so
+  // the id opened before it matched no row, and B, delegated by A's first run, was listed nowhere.
+  it.live(
+    'an opened row keeps its own delegations when its subagent is woken and the row moves to that turn',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-delegation-moved-' })
+        const lead = yield* Deferred.make<string>()
+        const opened = yield* Deferred.make<void>()
+        const woken = yield* Deferred.make<void>()
+        const moved = yield* Deferred.make<void>()
+        const read = yield* Deferred.make<void>()
+        const held = definePlugin({
+          id: 'fixture.report-while-woken',
+          version: '1.0.0',
+          setup: Effect.succeed([
+            // A's wake turn stays at its model call until the rows were read.
+            contribute(modelsInvoke).around({
+              name: 'held-wake',
+              wrap: next => request =>
+                request.system?.includes('NESTED') === true && contentOf(request).includes('Subagent result')
+                  ? Stream.unwrap(Deferred.succeed(woken, undefined).pipe(Effect.andThen(Deferred.await(read)), Effect.as(next(request))))
+                  : next(request),
+            }),
+            // The lead hears of A only while that wake turn runs.
+            contribute(delegationReport).around({
+              name: 'held-report',
+              wrap: next => input =>
+                Effect.gen(function* () {
+                  if (input.parentThreadId !== (yield* Deferred.await(lead))) return yield* next(input)
+                  yield* Effect.andThen(Deferred.await(opened), Deferred.await(woken))
+                  return yield* Effect.ensuring(next(input), Deferred.succeed(moved, undefined))
+                }),
+            }),
+          ]),
+        })
+        yield* session(
+          home,
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const thread = yield* kernel.invoke(threadsCreate, { title: 'moved row' })
+            yield* Deferred.succeed(lead, thread.id)
+            yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'Nest one level.' }] })
+            yield* Effect.forkScoped(Stream.runForEach(kernel.stream(triggersRun, {}), () => Effect.void))
+            const turn = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'coordinator', wait: true })
+            const asked = { threadId: thread.id, runId: turn.runId }
+            const [before] = yield* kernel.invoke(delegationTurnChildren, asked)
+            if (before === undefined) return yield* Effect.die('the coordinator started no child')
+            yield* Deferred.succeed(opened, undefined)
+            yield* Deferred.await(moved)
+            const rows = yield* kernel.invoke(delegationTurnChildren, { ...asked, expand: [before.id] })
+            const [after] = rows
+            assert.notStrictEqual(after?.id, before.id, 'the row moved to the wake turn')
+            const listed = [
+              ['outer', null],
+              ['inner', after?.id],
+            ]
+            assert.deepStrictEqual(
+              rows.map(row => [row.name, row.parent]),
+              listed,
+              'opened by the id it had',
+            )
+            assert.deepStrictEqual(
+              (yield* kernel.invoke(delegationTurnChildren, { ...asked, expand: [after?.id ?? ''] })).map(row => [row.name, row.parent]),
+              listed,
+              'opened by the id it has now',
+            )
+          }).pipe(Effect.ensuring(Deferred.succeed(read, undefined)), Effect.provideService(CurrentInvocation, alice)),
+          [held],
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // The same turns as the case above.
     25_000,
   )
 })
