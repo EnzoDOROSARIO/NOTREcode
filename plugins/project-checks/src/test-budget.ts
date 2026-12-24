@@ -22,9 +22,11 @@ import { treeGuardsIn } from './tree-guards.ts'
  * 8. the rest;
  * 9. test files no written import connects to the change (`far`, `related.ts`): they boot every plugin.
  *
- * With a wall, tier 5 has the whole wall and spends nothing of `budgetSeconds`, which stays the limit of every weaker
- * link. Before (2026-12-24), a gate that predicted 126 s of its 600 left out 567 direct tests for a budget the changed
- * package's own tests had spent. What still does not fit is named in `direct.left`, so no verdict passes for all of them.
+ * With a wall, tier 5 always runs and spends nothing of `budgetSeconds`, which stays the limit of every weaker link.
+ * Before (2026-12-24), a gate that predicted 126 s of its 600 left out 567 direct tests for a budget the changed package's
+ * own tests had spent. The predicted wall does not cut them either: it knows no stored passes, so landing 3644 predicted
+ * 599 s, left 27 direct tests out and ran for 172 s, with 180 of its 284 files served. The gate's clock stops them
+ * (`LAND_DIRECT_DEADLINE`) and names the unfinished ones; `direct.left` names those over `maxFileSeconds`.
  *
  * Tiers 4 and 6 are in this order because of 54 refused gates of 2026-12 replayed against 191 files that were really red
  * (2026-12-24, calculated on one record): in a batch the readers of a widely shared path are 507 files and 2,681 s, three
@@ -57,7 +59,7 @@ interface BudgetInput {
   readonly budgetSeconds: number
   /**
    * A wall-time bound over these hosts instead (owner, 2026-12-13: a gate's tests take at most 10 minutes): the whole
-   * run, every tier, is split over the hosts by duration, and what the wall cannot hold is deferred. `budgetSeconds` then
+   * run, every tier, is split over the hosts by duration, and what the wall cannot hold is deferred, the direct tests aside. `budgetSeconds` then
    * caps tiers 3–9 on top of it, the direct tests aside.
    */
   readonly wall?: { readonly seconds: number; readonly hosts: ReadonlyArray<TestHost> } | undefined
@@ -255,7 +257,7 @@ export const budgeted = Effect.fn('test-select budget')(function* (input: Budget
   if (input.deferOthers === true) deferred.push(...last)
   const fill = [cutBefore, redBefore, narrow, ...direct, near, wide, importers, packageImporters, ...(input.deferOthers === true ? [] : [others, far])]
   const free = new Set(walled ? direct.flat() : [])
-  const fits = (file: string) => (free.has(file) || spent + costOf(file) <= input.budgetSeconds) && total + costOf(file) <= wallSeconds
+  const fits = (file: string) => free.has(file) || (spent + costOf(file) <= input.budgetSeconds && total + costOf(file) <= wallSeconds)
   // In a bounded answer, a file the record connects to the change comes before one that is only part of the sample.
   const sampled = (file: string) =>
     !cutBefore.includes(file) && !redBefore.includes(file) && selection.why?.[file]?.every(reason => reason.startsWith(boundedReason)) === true

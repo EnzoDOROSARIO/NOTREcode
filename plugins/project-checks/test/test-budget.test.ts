@@ -154,7 +154,7 @@ describe('a budgeted landing run', () => {
     }),
   )
 
-  it.effect('runs the direct tests first, nearest first, up to the wall and past the budget, and names the ones left out', () =>
+  it.effect('runs the direct tests first, nearest first, past the budget and the predicted wall, and names the ones left out', () =>
     Effect.gen(function* () {
       const [one, two, late] = ['apps/web/test/one.test.ts', 'apps/web/test/two.test.ts', 'apps/web/test/late.test.ts'] as const
       const times = new Map([...seconds, [one, 20], [two, 10], [late, 30]])
@@ -169,13 +169,16 @@ describe('a budgeted landing run', () => {
           fileOverheadSeconds: 0,
           text: () => Effect.succeed(''),
         })
-      // 50 recorded s: the guard (11), then 20 and 10 of the direct ones; the budget still holds the package's own 2.
-      const walled = yield* run({ wall: 50 })
-      expect(walled.files).toEqual(['apps/cli/test/command-table.test.ts', one, two, 'plugins/a/test/a.test.ts'].sort())
-      expect(walled.direct).toEqual({ count: 3, seconds: 60, left: [late], untimed: [] })
+      // 75 recorded s: the guard (11), the direct ones (60), and the budget still holds the package's own 2.
+      const walled = yield* run({ wall: 75 })
+      expect(walled.files).toEqual(['apps/cli/test/command-table.test.ts', one, two, late, 'plugins/a/test/a.test.ts'].sort())
+      expect(walled.direct).toEqual({ count: 3, seconds: 60, left: [], untimed: [] })
+      // A prediction that holds the guard and one of them cuts none of them, only what is weaker.
       const tight = yield* run({ wall: 32 })
-      expect(tight.files).toContain(one)
-      expect(tight.direct?.left).toEqual([two, late])
+      expect(tight.files).toEqual(['apps/cli/test/command-table.test.ts', one, two, late].sort())
+      expect(tight.direct?.left).toEqual([])
+      const slow = yield* run({ wall: 100, times: new Map([...times, [late, 91]]) })
+      expect(slow.direct?.left).toEqual([late])
       // Without a wall nothing else bounds them, so the budget does.
       expect((yield* run({})).direct?.left).toEqual([one, two, late])
       const unknown = yield* run({ wall: 100, times: new Map([...times].filter(([file]) => file !== one)) })
