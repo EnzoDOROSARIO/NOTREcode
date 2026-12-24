@@ -4,12 +4,13 @@
 # the cached run and green in the rerun passed the step without a word; and a red main already had excused a step whose
 # other files never finished. Runs the real gates(), unit_tests and triage against a fake checkout, cache and vitest.
 # Pass a path to check an older lander: the first version of unit_run fails cases 1 to 3. The parts share nothing, so
-# unit-cut.test.ts runs them side by side; without one all run.
+# unit-cut.test.ts runs them side by side; without one all run. One process answers a stub's lander calls (warm-lander.sh).
 set -u
 PARTS=" ${*:2} "; want() { [ "$PARTS" = "  " ] || case "$PARTS" in *" $1 "*) ;; *) return 1 ;; esac; }
 LG=${1:--}; [ "$LG" = - ] && LG=$(cd "$(dirname "$0")/.." && pwd)/land-git.sh
 SETUPDIR=$(cd "$(dirname "$0")/.." && pwd)
-REAL_NODE=$(command -v node)
+export REAL_NODE; REAL_NODE=$(command -v node)
+. "$SETUPDIR/test/warm-lander.sh"
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 pass=0 fail=0
 check() { if eval "$2"; then echo "ok   $1"; pass=$((pass + 1)); else echo "FAIL $1"; fail=$((fail + 1)); fi; }
@@ -21,9 +22,10 @@ mkdir -p tooling/land-queue tooling/land-shard tooling/land-line
 for f in tooling/land-queue/gates-main.ts tooling/land-shard/shard-unit.ts tooling/land-shard/rerun-alone.ts tooling/land-line/set-budgets.ts tooling/land-queue/gates.ts; do echo '#' >"$f"; done
 for f in guard.test.ts changed.test.ts extra1.test.ts extra2.test.ts; do echo "// $f" >"$f"; done
 git add -A && git commit -qm base && git remote add origin "$T/origin.git" && git push -q origin main
-node "$SETUPDIR/setup-lander.ts" --config "$T/conf/lander.conf" --clone "$W" --wt "$T/x/wt" --main-wt "$T/x/main" \
+warm_lander_start "$T/lander" || exit 1
+(warm_lander "$SETUPDIR/setup-lander.ts" --config "$T/conf/lander.conf" --clone "$W" --wt "$T/x/wt" --main-wt "$T/x/main" \
   --gates "$G" --gate-logs "$T/x/logs" --test-map "$T/x/map" --known-reds "$T/x/known-reds.txt" --flakes "$T/x/flakes.txt" \
-  --gates-file "$T/x/gates.jsonl" --shard-hosts "$T/x/hosts.tsv" >/dev/null
+  --gates-file "$T/x/gates.jsonl" --shard-hosts "$T/x/hosts.tsv") >/dev/null
 export LANDER_CONFIG=$T/conf/lander.conf
 mkdir -p "$G" "$T/x/map" "$T/bin"
 printf 'guard.test.ts\n' >"$T/x/map/tree-guards.txt"
@@ -61,9 +63,9 @@ run_gate() { # run_gate <budget seconds> <plain seconds> <cached script> [<red f
   printf 'main %s 2026-12-19 08:47:00\nchecked *\nred guard.test.ts > suite > holds\n' "$MAIN" >"$T/x/known-reds.txt"
   t0=$(date +%s)
   PATH="$T/bin:$PATH" LAND_SOURCE_ONLY=1 LAND_W=$W LAND_G=$G LAND_GATE_DEADLINE=0 bash -c '
-    . "$1"
+    . "$1"; . "$3"; lander_quick
     MEMBERS=(one); TESTS=" changed.test.ts"; REGEN=0; BUDGETS=0; BTOUCH=0; NO_SHARD=1; MAX_WORKERS=2; RUNTO=$2
-    gates; r=$?; echo "RC=$r FAILGATE=${FAILGATE:-}" >"'"$T"'/rc"; echo "$SELECTNOTE" >"'"$T"'/note"; echo "$GATETIME" >"'"$T"'/gatetime"' _ "$LG" "$budget" >"$T/out" 2>&1
+    gates; r=$?; echo "RC=$r FAILGATE=${FAILGATE:-}" >"'"$T"'/rc"; echo "$SELECTNOTE" >"'"$T"'/note"; echo "$GATETIME" >"'"$T"'/gatetime"' _ "$LG" "$budget" "$WARM_LANDER_TEST/warm-lander.sh" >"$T/out" 2>&1 9>&-
   ELAPSED=$(( $(date +%s) - t0 ))
   GATERV=$(sed -n 's/^RC=\([0-9]*\).*/\1/p' "$T/rc"); GATEFAIL=$(sed -n 's/^RC=[0-9]* FAILGATE=//p' "$T/rc")
   [ "${STUB_DEBUG:-0}" = 1 ] && { echo "--- out ${ELAPSED}s"; cat "$T/out" "$G/tests.log" "$T/note"; echo "--- runs"; cat "$T/vitest-runs"; }
@@ -119,8 +121,8 @@ printf '#!/usr/bin/env bash\necho "$*" >>"%s"\nexec sleep 60\n' "$T/reran" >"$T/
 for n in tests system; do printf '⎯⎯⎯ Failed Tests 1 ⎯⎯⎯\n FAIL  |%s| changed.test.ts > suite > holds\n Test Files  1 failed\n' "$n" >"$G/$n.log"; echo 1 >"$G/$n.rc"; done
 echo "tests: cut off: planted" >"$G/unit.cut"
 PATH="$T/bin:$PATH" LAND_SOURCE_ONLY=1 LAND_W=$W LAND_G=$G LAND_TRIAGE_MAX=1 bash -c '
-  . "$1"; MEMBERS=(one); TESTS=""; TESTNOTE=""; RERUN_ALONE=$2
-  triage tests; echo "$TRIAGE_SPENT" >"$G/spent"; triage system; echo "$TESTNOTE" >"$G/note"' _ "$LG" "$T/bin/rr.sh" >"$T/out" 2>&1
+  . "$1"; . "$3"; lander_quick; MEMBERS=(one); TESTS=""; TESTNOTE=""; RERUN_ALONE=$2
+  triage tests; echo "$TRIAGE_SPENT" >"$G/spent"; triage system; echo "$TESTNOTE" >"$G/note"' _ "$LG" "$T/bin/rr.sh" "$WARM_LANDER_TEST/warm-lander.sh" >"$T/out" 2>&1 9>&-
 [ "${STUB_DEBUG:-0}" = 1 ] && { cat "$T/out" "$G/note" "$G/spent" "$T/reran"; }
 check "a cut-off step's triage ends at the cap and names both" 'grep -q "tests: .*cap on triage (LAND_TRIAGE_MAX).*changed.test.ts.*tests: cut off" "$G/note" && grep -q "tests: cut off: planted" "$G/note"'
 check "it books the seconds it took" '[ "$(cat "$G/spent")" -ge 1 ] && [ "$(cat "$G/spent")" = "$(cat "$G/tests.triage.secs")" ]'
