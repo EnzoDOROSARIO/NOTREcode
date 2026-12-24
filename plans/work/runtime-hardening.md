@@ -238,7 +238,7 @@ decided in [09-decisions.md](../09-decisions.md); how others do it is in
 - [x] OpenCode through its own server, so a person's message reaches a running turn and moves the command at once instead of after 2 minutes (part of `4j6j3qc0`) ^c5r8km4d
 - [ ] One real OpenCode turn with a message sent during its command, and one with "Send now": only the stand-in program was used (left out of `c5r8km4d`) ^h6tq3wzn
 - [ ] One real Antigravity (`agy`) turn that leaves a command running, and its row seen in a browser on desktop and phone: only the stand-in program was used (left out of `a6g3tn9x`) ^k7p3wd9z
-- [ ] One real turn each with Copilot and Vibe, a command of 6 minutes: does the turn wait, is the command killed, is its end told (part of `4j6j3qc0`) ^v2s9yb6j
+- [ ] One real Copilot turn with a command of 6 minutes: does the turn wait, is the command killed, is its end told (part of `4j6j3qc0`). Tried on 2026-12-24: Copilot refused the command, since nobody could approve it, so it needs a turn where a person approves it. Vibe is answered: it stops the command at 300 s and tells the agent ^v2s9yb6j
 - [ ] A run of `claude-live.system.test.ts` leaves two or three keepers with their stand-in CLI working, ended only by the test-leaks guard: 6 processes on plain main (2026-12-24, run `ca60975f7420bda8`), though every test but one calls `reapedAtEnd`. Name the tests and end what they start ^r7hx3nqc
 - [ ] Say for Antigravity, Copilot, OpenCode, Pi and Vibe whether a long command holds the turn, and cover the ones where it does ^4j6j3qc0
 - [ ] A plan step that waits for a named event after its declared work was cut off says so where the event is awaited; today only an approval does (left out of t4wc8rk3) ^cw7he4rn

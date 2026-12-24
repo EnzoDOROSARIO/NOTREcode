@@ -1181,14 +1181,14 @@ The imports rule of `tooling/tree-rules` reads a type's `import('x')` since 2026
 
 Each row is an item of [runtime hardening](work/runtime-hardening.md), named by its id.
 
-| Item                                                                                                                                | Status   | Why                                                                                              | Date       |
-| ----------------------------------------------------------------------------------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------ | ---------- |
-| The page names the running command and its duration beside a waiting message (`1a2kkdm9`)                                           | DEFERRED | Needs screenshots and the visual council                                                         | 2026-12-23 |
-| A command job survives a server restart (`nesm15m2`)                                                                                | DEFERRED | Jobs live in the server's memory                                                                 | 2026-12-23 |
-| A moved Claude Code command outlives 30 minutes, shows in the thread's background commands, and a too old CLI is named (`wepda1cs`) | DEFERRED | One real turn proved the move and the message; the 30-minute run and an old CLI were not tried   | 2026-12-24 |
-| The other CLIs (`4j6j3qc0`: `v2s9yb6j`)                                                                                             | OPEN     | Read in their code, no turn run                                                                  | 2026-12-24 |
-| A real OpenCode turn that takes a message, and one stopped by "Send now" (`h6tq3wzn`)                                               | OPEN     | The stand-in program follows the source of 2.4.5; how 2.6.6 ends after an interrupt was not seen | 2026-12-24 |
-| A real `agy` turn that leaves a command running, and its row in a browser (`k7p3wd9z`)                                              | OPEN     | Only the stand-in program was used                                                               | 2026-12-24 |
+| Item                                                                                                                                | Status   | Why                                                                                                        | Date       |
+| ----------------------------------------------------------------------------------------------------------------------------------- | -------- | ---------------------------------------------------------------------------------------------------------- | ---------- |
+| The page names the running command and its duration beside a waiting message (`1a2kkdm9`)                                           | DEFERRED | Needs screenshots and the visual council                                                                   | 2026-12-23 |
+| A command job survives a server restart (`nesm15m2`)                                                                                | DEFERRED | Jobs live in the server's memory                                                                           | 2026-12-23 |
+| A moved Claude Code command outlives 30 minutes, shows in the thread's background commands, and a too old CLI is named (`wepda1cs`) | DEFERRED | One real turn proved the move and the message; the 30-minute run and an old CLI were not tried             | 2026-12-24 |
+| Copilot and a long command (`4j6j3qc0`: `v2s9yb6j`)                                                                                 | OPEN     | Copilot refused the command in a real turn, as nobody could approve it; Vibe was seen stopping it at 300 s | 2026-12-24 |
+| A real OpenCode turn that takes a message, and one stopped by "Send now" (`h6tq3wzn`)                                               | OPEN     | The stand-in program follows the source of 2.4.5; how 2.6.6 ends after an interrupt was not seen           | 2026-12-24 |
+| A real `agy` turn that leaves a command running, and its row in a browser (`k7p3wd9z`)                                              | OPEN     | Only the stand-in program was used                                                                         | 2026-12-24 |
 
 ## Native cores and BloodDB's branches (2026-12-23)
 
