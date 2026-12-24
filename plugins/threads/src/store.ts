@@ -1,7 +1,7 @@
 import { minIdPrefix, resolveIdPrefix } from '@notrecode/kernel/id-prefix'
 import { Effect, Match, Schema, type Types } from 'effect'
 import { SqlClient } from 'effect/sql'
-import type { Migration } from '@notrecode/storage'
+import { type Migration, rewriteInBatches } from '@notrecode/storage'
 import { modelChangePartKind } from './model-changes.ts'
 import type { SqlError } from 'effect/sql/SqlError'
 import {
@@ -25,6 +25,12 @@ import { maxSearchEntries, type SearchRow, ThreadSearch } from './search.ts'
 
 /** The title of a thread lives in its own search entry, so renaming updates one row and the fork keeps the title. */
 const titleEntryId = (thread: string): string => `title:${thread}`
+
+/** The part kinds `message_marks` finds without reading a thread: a CLI's session and what it spent (`@notrecode/agent-runtime-contracts/ids`). */
+const markKinds = ['agent.external.session', 'agent.external.spent']
+const isMarked = (kind: string | undefined) => kind !== undefined && markKinds.includes(kind)
+const markKindList = markKinds.map(kind => `'${kind}'`).join(', ')
+const isMark = `json_extract(part.value, '$._tag') = 'Extension' AND json_extract(part.value, '$.kind') IN (${markKindList})`
 
 export const migrations: ReadonlyArray<Migration> = [
   {
@@ -209,6 +215,39 @@ export const migrations: ReadonlyArray<Migration> = [
     id: '018-threads-one-update-index',
     run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => Effect.asVoid(sql`DROP INDEX threads_by_update`)),
   },
+  // The few messages a CLI turn left its session or its spending in: a turn's start and a steer ask for the newest, and a
+  // thread holding fewer than one page of them was read whole (2026-12-24: 16 s cold, 69,942 messages). A table of its own,
+  // filled in batches: an index over `messages` holds the write lock while it reads all of them. The triggers keep it for
+  // every writer, a serve of the version before included.
+  rewriteInBatches({
+    id: '021-message-marks',
+    table: 'messages',
+    prepare: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.gen(function* () {
+        yield* sql`CREATE TABLE message_marks (
+          thread_id TEXT NOT NULL,
+          kind TEXT NOT NULL,
+          seq INTEGER NOT NULL,
+          PRIMARY KEY (thread_id, kind, seq)
+        ) WITHOUT ROWID`
+        yield* sql`CREATE TRIGGER message_marks_added AFTER INSERT ON messages WHEN NEW.parts LIKE '%"agent.external.s%' BEGIN
+          INSERT OR IGNORE INTO message_marks (thread_id, kind, seq)
+          SELECT NEW.thread_id, json_extract(part.value, '$.kind'), NEW.seq FROM json_each(NEW.parts) part WHERE ${sql.literal(isMark)};
+        END`
+        yield* sql`CREATE TRIGGER message_marks_removed AFTER DELETE ON messages WHEN OLD.parts LIKE '%"agent.external.s%' BEGIN
+          DELETE FROM message_marks WHERE thread_id = OLD.thread_id AND kind IN (${sql.literal(markKindList)}) AND seq = OLD.seq;
+        END`
+      }),
+    ),
+    rewrite: ({ after, upTo }) =>
+      Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+        Effect.asVoid(
+          sql`INSERT OR IGNORE INTO message_marks (thread_id, kind, seq)
+            SELECT m.thread_id, json_extract(part.value, '$.kind'), m.seq FROM messages m, json_each(m.parts) part
+            WHERE m.rowid > ${after} AND m.rowid <= ${upTo} AND m.parts LIKE '%"agent.external.s%' AND ${sql.literal(isMark)}`,
+        ),
+      ),
+  }),
 ]
 
 /**
@@ -432,12 +471,16 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
   const correlationKey = (correlationId: string | undefined) => (correlationId === undefined ? sql.literal('') : sql`AND correlation_id = ${correlationId}`)
   // `+seq` keeps SQLite from walking the whole thread by `seq` to find one correlation id: it takes `messages_by_correlation`
   // and sorts the few messages under that id (2026-12-24: 92.7 ms to 0.015 ms in a thread of 69,942 messages, no match).
-  const seqKey = (correlationId: string | undefined) => sql.literal(correlationId === undefined ? 'seq' : '+seq')
+  // The same for the kinds `message_marks` keeps: their few messages are looked up one by one, then sorted.
+  const seqKey = (input: { readonly correlationId?: string | undefined; readonly extension?: string | undefined }) =>
+    sql.literal(input.correlationId === undefined && !isMarked(input.extension) ? 'seq' : '+seq')
   // The LIKE skips parsing the JSON of every message without the kind's name in it; the EXISTS is the exact check.
-  const extensionKey = (kind: string | undefined) =>
+  const extensionKey = (kind: string | undefined, thread: string) =>
     kind === undefined
       ? sql.literal('')
-      : sql`AND ${plainKind.test(kind) ? sql.literal(`parts LIKE '%"${kind}"%'`) : sql`parts LIKE ${`%${JSON.stringify(kind)}%`}`} AND EXISTS (SELECT 1 FROM json_each(parts) part
+      : isMarked(kind)
+        ? sql`AND seq IN (SELECT seq FROM message_marks WHERE thread_id = ${thread} AND kind = ${kind})`
+        : sql`AND ${plainKind.test(kind) ? sql.literal(`parts LIKE '%"${kind}"%'`) : sql`parts LIKE ${`%${JSON.stringify(kind)}%`}`} AND EXISTS (SELECT 1 FROM json_each(parts) part
           WHERE json_extract(part.value, '$._tag') = 'Extension' AND json_extract(part.value, '$.kind') = ${kind})`
   /** The messages that hold `<!--name`; the contract keeps the name to letters, digits and dashes, so it holds no wildcard. */
   const commentKey = (name: string | undefined) => (name === undefined ? sql.literal('') : sql`AND parts LIKE ${`%<!--${name}%`}`)
@@ -1126,8 +1169,8 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
     }) =>
       messages(
         input.order === 'asc'
-          ? sql`SELECT ${messageFields} FROM messages WHERE thread_id = ${input.thread} AND ${seqKey(input.correlationId)} > ${input.cursor ?? 0} ${correlationKey(input.correlationId)} ${extensionKey(input.extension)} ${commentKey(input.comment)} ${authorKey(input.author)} ${withinKey(input)} ORDER BY ${seqKey(input.correlationId)} ASC LIMIT ${input.limit}`
-          : sql`SELECT ${messageFields} FROM messages WHERE thread_id = ${input.thread} AND ${seqKey(input.correlationId)} < ${input.cursor ?? Number.MAX_SAFE_INTEGER} ${correlationKey(input.correlationId)} ${extensionKey(input.extension)} ${commentKey(input.comment)} ${authorKey(input.author)} ${withinKey(input)} ORDER BY ${seqKey(input.correlationId)} DESC LIMIT ${input.limit}`,
+          ? sql`SELECT ${messageFields} FROM messages WHERE thread_id = ${input.thread} AND ${seqKey(input)} > ${input.cursor ?? 0} ${correlationKey(input.correlationId)} ${extensionKey(input.extension, input.thread)} ${commentKey(input.comment)} ${authorKey(input.author)} ${withinKey(input)} ORDER BY ${seqKey(input)} ASC LIMIT ${input.limit}`
+          : sql`SELECT ${messageFields} FROM messages WHERE thread_id = ${input.thread} AND ${seqKey(input)} < ${input.cursor ?? Number.MAX_SAFE_INTEGER} ${correlationKey(input.correlationId)} ${extensionKey(input.extension, input.thread)} ${commentKey(input.comment)} ${authorKey(input.author)} ${withinKey(input)} ORDER BY ${seqKey(input)} DESC LIMIT ${input.limit}`,
       ),
 
     /**

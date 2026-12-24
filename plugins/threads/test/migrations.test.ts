@@ -78,6 +78,7 @@ describe('threads migrations', () => {
           '016-threads-by-creator',
           '017-message-once',
           '018-threads-one-update-index',
+          '021-message-marks',
         ],
       )
     }).pipe(Effect.provide(database)),
