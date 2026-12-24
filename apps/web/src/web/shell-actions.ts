@@ -651,9 +651,14 @@ const panelShowingFocusedThread = (model: ShellModel, kind: PanelOpening, params
   return there.find(panel => panel.id === model.currentPanel) ?? there.find(panel => panel.params['threadId'] === threadId) ?? there[0]
 }
 
+interface AskedBeside {
+  readonly beside?: true
+  readonly besideSameKind?: string
+}
+
 /** An open panel shown again with `params`, named by id (a panel keyed by nothing has no other name); it keeps its title. */
-const reopened = (panel: Panel, params: JsonObject): LayoutMessage => {
-  const opened = { kind: panel.kind, params, panel: panel.id }
+const reopened = (panel: Panel, params: JsonObject, asked: AskedBeside = {}): LayoutMessage => {
+  const opened = { kind: panel.kind, params, panel: panel.id, ...asked }
   return LayoutMessage.OpenedPanel(panel.title === undefined ? opened : { ...opened, title: panel.title })
 }
 
@@ -668,7 +673,7 @@ const openPanel = (
   kind: PanelOpening,
   given: JsonObject,
   chosen?: PanelPlacement,
-  extra: { readonly background?: boolean | undefined; readonly beside?: boolean | undefined } = {},
+  extra: { readonly background?: boolean | undefined; readonly beside?: boolean | undefined; readonly besideSameKind?: boolean | undefined } = {},
 ): ReadonlyArray<ShellMessage> | string => {
   const missing = (kind.needs ?? []).find(param => typeof given[param] !== 'string' || given[param] === '')
   if (missing !== undefined) return `${kind.title} opens on one ${missing}: pass params.${missing}, or open it from a row that names one.`
@@ -676,6 +681,8 @@ const openPanel = (
   const threadId = focusedThreadId(call.model)
   if (fill && threadId === '') return `${kind.title} shows one thread: focus a thread tab first (page.thread.open), or pass params.threadId.`
   const params = fill ? { ...given, threadId } : given
+  const asked: AskedBeside =
+    extra.besideSameKind === true && chosen === undefined ? { beside: true, besideSameKind: Layouts.activePanel(call.model.panels.layout)?.id ?? '' } : {}
   // The instance already open keeps its own params (the file it shows) and takes the opener's over them, so the layout
   // focuses that tab and its body mounts on what the opener added.
   const reused = instanceToReuse(call.model, kind, params)
@@ -689,6 +696,7 @@ const openPanel = (
           // By id: an explorer without a path has no instance key for the layout to match, and two may show one file.
           panel: reused.id,
           params: { ...own, ...params },
+          ...asked,
           ...(extra.background === true ? { background: true } : {}),
         }),
       }),
@@ -701,10 +709,13 @@ const openPanel = (
     if (chosen !== undefined) PanelPlacesStore.remember({ kind: kind.id, place: chosen })
     return [
       call.m.GotPanelsMessage({
-        message: reopened(showing, { ...showing.params, ...(FollowsFocus.panel(showing) ? named : params) }),
+        message: reopened(showing, { ...showing.params, ...(FollowsFocus.panel(showing) ? named : params) }, asked),
       }),
     ]
   }
+  const background = extra.background === true ? { background: true } : {}
+  if (asked.besideSameKind !== undefined)
+    return [call.m.GotPanelsMessage({ message: LayoutMessage.OpenedPanel({ kind: kind.id, params, ...background, ...asked }) })]
   // Where the kind's last active tab stood, even closed since (the shell records it as tabs take the focus, owner
   // 2026-12-21): the place the person picked wins, then that one, then what the view declares. Another tab of the kind
   // left open elsewhere never decides. A wide view that declares the main area leaves a sidebar's rail wherever it sits
@@ -720,7 +731,7 @@ const openPanel = (
   const landed = chosen ?? enforced
   if (landed !== undefined && landed !== remembered) PanelPlacesStore.remember({ kind: kind.id, place: landed })
   const flags = {
-    ...(extra.background === true ? { background: true } : {}),
+    ...background,
     ...(extra.beside === true ? { beside: true } : {}),
   }
   const to = placement(place, call.model)
@@ -798,11 +809,19 @@ export const panelOpenAction = action({
     beside: Schema.optionalKey(Schema.Boolean).annotate({
       description: 'Open in a split right of the focused group (Shift-click on a link).',
     }),
+    besideSameKind: Schema.optionalKey(Schema.Boolean).annotate({
+      description:
+        'Open as a tab of the group that already holds a panel of this kind, wherever it is; with none, in a split right of the focused group. The focused group never counts unless its shown panel is of this kind, so that panel stays in view. `to` wins over it.',
+    }),
   }),
   run: call => {
     const kind = registry.kind(call.input.kind)
     if (kind === undefined) return 'This panel is no longer available. Reopen the palette to choose an installed view.'
-    return openPanel(call, kind, call.input.params ?? {}, call.input.to, { background: call.input.background, beside: call.input.beside })
+    return openPanel(call, kind, call.input.params ?? {}, call.input.to, {
+      background: call.input.background,
+      beside: call.input.beside,
+      besideSameKind: call.input.besideSameKind,
+    })
   },
   palette: query => {
     const claimed = claimedRows()

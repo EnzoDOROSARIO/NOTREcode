@@ -5,7 +5,7 @@ import { WebMcpBridge } from '@notrecode/webmcp/bridge'
 import { pagePanels } from '@notrecode/web-plugin/page-panels'
 import { Effect } from 'effect'
 import { LayoutMessage } from '@notrecode/docklayout/ui/model'
-import { emptyLayout, Layouts } from '@notrecode/runtime-contracts/layout'
+import { type DockSide, type DropTarget, emptyLayout, Layouts } from '@notrecode/runtime-contracts/layout'
 import { pageRegistry as registry } from '../src/web/shell/page-registry.ts'
 import { PanelActions } from '../src/web/shell/panel-actions.ts'
 import { PanelPlacesStore } from '../src/web/shell/panel-places.ts'
@@ -281,6 +281,64 @@ describe('shell actions: one list for the palette and WebMCP', () => {
         ShellMessage.GotPanelsMessage({ message: { _tag: 'OpenedPanel', kind: 'test.work', panel: open, params: { project: '/app' } } }),
       ])
     } finally {
+      remove()
+    }
+  })
+
+  it('`besideSameKind` tells the layout which panel asks, and a picked place wins over it', async () => {
+    const actions = (await Effect.runPromise(loadShellActions))()
+    const remove = registry.registerKind({ id: 'test.pull', title: 'Pull', plugin: 'test', params: ['number'], instanceKey: 'number', opensIn: 'main' })
+    try {
+      const opener = actions.find(action => action.name === 'panel.open')
+      const shell = withThread('')
+      interface AskedFields {
+        readonly to?: DockSide
+        readonly besideSameKind?: boolean
+      }
+      interface OpenedFields {
+        readonly to?: DropTarget
+        readonly beside?: boolean
+        readonly besideSameKind?: string
+        readonly move?: boolean
+      }
+      const open = (layout: typeof shell.panels.layout, extra: AskedFields) =>
+        opener?.run({
+          m: ShellMessage,
+          model: { ...shell, panels: { ...shell.panels, layout } },
+          input: { kind: 'test.pull', params: { number: '2' }, ...extra },
+          correlationId: '',
+        })
+      const opened = (extra: OpenedFields) => [
+        ShellMessage.GotPanelsMessage({ message: { _tag: 'OpenedPanel', kind: 'test.pull', params: { number: '2' }, ...extra } }),
+      ]
+      const list = Layouts.openPanel(emptyLayout, { kind: 'test.list' })
+      const asking = Layouts.activePanel(list)?.id ?? ''
+      assert.deepStrictEqual(open(list, { besideSameKind: true }), opened({ beside: true, besideSameKind: asking }))
+      const main = Layouts.mainGroups(list)[0] ?? ''
+      assert.deepStrictEqual(open(list, {}), opened({ to: { _tag: 'Center', group: main } }), 'left out, it opens where the kind declares')
+      const railed = Layouts.openPanel(list, { kind: 'test.pull', params: { number: '1' }, to: { _tag: 'Dock', side: 'right', index: 0 } })
+      const focused = Layouts.activatePanel(railed, { panel: asking })
+      assert.deepStrictEqual(open(focused, { besideSameKind: true }), opened({ beside: true, besideSameKind: asking }), 'one in a sidebar is not a place')
+      const keyless = opener?.run({
+        m: ShellMessage,
+        model: { ...shell, panels: { ...shell.panels, layout: focused } },
+        input: { kind: 'test.pull', besideSameKind: true },
+        correlationId: '',
+      })
+      const shown = Object.values(focused.panels).find(panel => panel.kind === 'test.pull')?.id ?? ''
+      assert.deepStrictEqual(
+        keyless,
+        [
+          ShellMessage.GotPanelsMessage({
+            message: { _tag: 'OpenedPanel', kind: 'test.pull', params: { number: '1' }, panel: shown, beside: true, besideSameKind: asking },
+          }),
+        ],
+        'the one shown again also says who asks',
+      )
+      const picked = open(list, { besideSameKind: true, to: 'right' })
+      assert.deepStrictEqual(picked, opened({ to: { _tag: 'Dock', side: 'right', index: 0 }, move: true }), 'a picked place wins')
+    } finally {
+      PanelPlacesStore.forget('test.pull')
       remove()
     }
   })

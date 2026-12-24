@@ -30,6 +30,8 @@ export interface PanelRequest {
   readonly params: Params
   /** In a split beside the group the body is drawn in, instead of a tab of it. */
   readonly beside?: boolean
+  /** As a tab of the group already holding a panel of this kind, else in a split as `beside`. */
+  readonly besideSameKind?: boolean
   /** In place of the panel the body is drawn in, which closes. */
   readonly replace?: boolean
   /** In a new background tab, keeping the panel that asked active (Cmd/Ctrl-click). */
@@ -50,9 +52,12 @@ const panelRequestOf = <R>(body: Body<R>, event: Schema.Json): PanelRequest | un
   if (body.panelRequest !== undefined) return body.panelRequest(event)
   const decoded = Option.getOrUndefined(decodeIslandEvent(event))
   if (decoded?._tag !== 'OpenPanel') return undefined
-  if (decoded.replace === true) return { kind: decoded.kind, params: decoded.params, replace: true }
-  if (decoded.background === true) return { kind: decoded.kind, params: decoded.params, background: true }
-  return decoded.beside === true ? { kind: decoded.kind, params: decoded.params, beside: true } : { kind: decoded.kind, params: decoded.params }
+  const { kind, params } = decoded
+  if (decoded.replace === true) return { kind, params, replace: true }
+  if (decoded.background === true)
+    return decoded.besideSameKind === true ? { kind, params, background: true, besideSameKind: true } : { kind, params, background: true }
+  if (decoded.besideSameKind === true) return { kind, params, besideSameKind: true }
+  return decoded.beside === true ? { kind, params, beside: true } : { kind, params }
 }
 
 /** A body naming its own panel (`TitleChanged`), keeping its params (`ParamsChanged`) or saying it moved (`PanelMoved`); else `undefined`. */
