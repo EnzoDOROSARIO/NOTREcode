@@ -455,11 +455,18 @@ server's recovery as its first drive, so it spends no redrive. A command with no
 A process that says nothing (an embedded kernel, the REPL, the TUI, a turn `placement` kept here) drives the runs it
 created, and only those, while a server is live: its timer wakes, times out and settles no other run, and an approval, a
 wake or a stop for another run goes to the server that drives it. A run whose project has settings no live server applies
-(see below) is answered where the person is. A person's explicit `runs.resume` or `runs.retry` still runs where they
+(see below), or that needs a plugin none of them loads, is answered where the person is. A person's explicit `runs.resume` or `runs.retry` still runs where they
 asked. When such a command ends in the middle of its run, the run's lease is released, or lapses if the process was
 killed, and the server continues it from the journal, or holds it when its project has settings of its own.
 
 A short command looks for the live server once, when it boots; the others look again each time.
+
+An answer (`runs.approve`, `runs.reject`, `runs.decideMany`) is used up once it is recorded, so it is recorded only where
+somebody can act on it. Each generation of a server writes the plugins it runs on in its `run_takers` row, and `answer`
+compares them with the ones the run pinned, by the rule a drive follows (`driftDecision`). When no live server can continue
+the run, the answer is refused, names the missing plugins and records nothing. A server that is still booting has not
+written its plugins yet: the command waits for them, 3 seconds at most, then leaves the answer to it. The command's own plugins do not matter for a
+run it leaves to a server. A wake or an event is recorded all the same: it is kept until a server can apply it.
 
 ### A run waits for the settings of its own project
 

@@ -26,6 +26,7 @@ describe('process terminal notifications', () => {
       const handle: KernelHandleShape = {
         current: Effect.succeed(yield* makeKernelWithBus([])),
         ready: Effect.succeed(yield* makeKernelWithBus([])),
+        own: Effect.never,
         retired: Effect.never,
       }
       const kept = path.join(home, 'kept.log')
@@ -76,7 +77,7 @@ const twoLoops = (home: string) =>
     const path = yield* Path.Path
     const kernel = yield* makeKernelWithBus([threadsPlugin, runsPlugin(), inboxPlugin])
     const alice = human('alice', { correlationId: 'corr' })
-    const handle: KernelHandleShape = { current: Effect.succeed(kernel), ready: Effect.succeed(kernel), retired: Effect.never }
+    const handle: KernelHandleShape = { current: Effect.succeed(kernel), ready: Effect.succeed(kernel), own: Effect.never, retired: Effect.never }
     const bodies = kernel.invoke(inboxList, {}).pipe(
       withInvocation(alice),
       Effect.map(inbox => inbox.items.map(item => item.body).sort()),
@@ -116,7 +117,7 @@ const body = (home: string) =>
     const person = human('alice', { correlationId: 'corr' })
     const thread = yield* kernel.invoke(threadsCreate, { title: 'Dev server' }).pipe(withInvocation(person))
     const alice = { ...person, scope: { thread: thread.id } }
-    const handle: KernelHandleShape = { current: Effect.succeed(kernel), ready: Effect.succeed(kernel), retired: Effect.never }
+    const handle: KernelHandleShape = { current: Effect.succeed(kernel), ready: Effect.succeed(kernel), own: Effect.never, retired: Effect.never }
     const log = path.join(home, 'web.log')
     yield* fs.writeFileString(log, `old ${esc}]9;before start${bel}\n`)
     const attention = yield* makeAttention({ home })

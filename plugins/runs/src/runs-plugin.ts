@@ -137,6 +137,8 @@ const removedDependencies = (row: RunRow, removed: ReadonlyArray<string>) => {
   return removed.filter(key => dependsOn.includes(pluginIdOf(key)))
 }
 
+const missingFrom = (row: RunRow, pin: PinRef) => row.pin_plugins.filter(key => !pin.plugins.includes(key))
+
 type DriftDecision = { readonly _tag: 'Continue' | 'Repin' | 'Stop'; readonly removed: ReadonlyArray<string> }
 
 /** What a new run of `kind` depends on before it drives: the plugins its body's plan runs on. Null when unknown. */
@@ -461,8 +463,12 @@ interface HeldBack {
   readonly again: boolean
 }
 type SettingsDifference = Effect.Success<ReturnType<typeof DrivingSettings.Service.differs>>
-/** A live server, as what it says of a project: why it would not drive its runs, or nothing when it does. */
-type LiveServer = (project: string) => Effect.Effect<SettingsDifference>
+/** One generation of a live server: `differs` says why it would not drive a project's runs, or nothing when it does. */
+interface LiveServer {
+  readonly differs: (project: string) => Effect.Effect<SettingsDifference>
+  /** The plugins it runs on; null while it boots, and for a server of a build that does not say. */
+  readonly pin: PinRef | null
+}
 const heldFor = (run: { readonly runId: string; readonly project: string | null; readonly difference: NonNullable<SettingsDifference> }): HeldBack => {
   const { why, unread } = run.difference
   const whose = run.project ?? 'its project'
@@ -494,6 +500,9 @@ const heldAgainPatienceMillis = 15_000
 /** How often a server says it still takes left runs, and how old its last word may be: a killed server's pid can be reused. */
 const takerSeenEvery = '1 minute'
 const takerSeenWithinMillis = 5 * 60_000
+/** How long an answer waits for a booting server to say which plugins it runs on, and how often it looks. */
+const takerPinPatienceMillis = 3_000
+const takerPinPoll = '20 millis'
 
 /** Who a wake from the timer fiber is recorded as. */
 const timerParticipant = { id: 'runs:timer', kind: 'service' } as const
@@ -542,14 +551,14 @@ const makeEngine = (options: {
   readonly notTaken: { readonly project: string; readonly difference: NonNullable<SettingsDifference> } | undefined
   /** Why a run of this project would run here under other settings than its own (`DrivingSettings.differs`); `undefined` when it would not. */
   readonly differs: (project: string) => Effect.Effect<SettingsDifference>
+  /** The servers live on this home now, one entry per generation that still runs. */
+  readonly servers: Effect.Effect<ReadonlyArray<LiveServer>, JournalError>
   /**
    * Set in a process that drives its own runs and is no server (`HostLifetime.takesRuns` absent: a REPL, a TUI, a turn a
    * person waits for). While a server is live it leaves every run it did not create to it: it wakes none, times none out
    * and settles none. Asked each time, because a server can start or end while the person works.
    */
-  readonly guest:
-    | { readonly servers: Effect.Effect<ReadonlyArray<LiveServer>, JournalError>; readonly leave: (run: LeftToServer) => Effect.Effect<void> }
-    | undefined
+  readonly guest: { readonly leave: (run: LeftToServer) => Effect.Effect<void> } | undefined
   /**
    * Why the calling environment may not start a kind, or `undefined` when it may: checked again when a run is created
    * outside `runs.start` (`runs.fork`) and when a body starts a child, so neither is a way around the gate.
@@ -575,7 +584,7 @@ const makeEngine = (options: {
     hungCallAfterMillis,
   } = options
   const { locks, owner } = options.drivers
-  const { guest, leave } = options
+  const { guest, leave, servers } = options
   /** No such thread, or no threads plugin to ask: the thread names no project. Any other failure leaves it unknown. */
   const isAbsentThread = (failure: WireError) =>
     failureTagOf(failure) === 'ThreadNotFound' || (failure._tag === 'ResolutionError' && failure.kind === 'UnknownOperation')
@@ -628,17 +637,42 @@ const makeEngine = (options: {
     })
   const refusedHere = (row: RunRow, held: HeldBack) =>
     new RunStateConflict({ runId: row.run_id, state: RunLifecycle.read(row.snapshot).state, message: held.message, hint: held.hint })
+  /** Whether a live server can continue a run on its plugins, by the rule its own drive follows (`driftDecision`). */
+  const continuesOn = (row: RunRow, there: LiveServer) =>
+    Effect.gen(function* () {
+      const { pin } = there
+      if (pin === null || pin.identity === row.pin_identity) return true
+
+      return (yield* driftDecision(row, missingFrom(row, pin)))._tag !== 'Stop'
+    })
+  /**
+   * The live servers, once one that can continue `row` or every one of them said its plugins: a server that boots is
+   * listed before it knows them. One that stays silent past the patience counts as able, so its runs can be answered.
+   */
+  const serversFor = (row: RunRow) =>
+    Effect.gen(function* () {
+      const until = (yield* Clock.currentTimeMillis) + takerPinPatienceMillis
+      while (true) {
+        const live = yield* servers
+        const silent = live.some(there => there.pin === null)
+        if (!silent || (yield* Clock.currentTimeMillis) >= until) return live
+        const said = yield* Effect.filter(live, there => (there.pin === null ? Effect.succeed(false) : continuesOn(row, there)))
+        if (said.length > 0) return live
+        yield* Effect.sleep(takerPinPoll)
+      }
+    })
   /**
    * How this process hands `runId` to the server, or `undefined` when the run is its own to drive. A run no live server
-   * drives, because its project has settings none of them applies, is not left to them: they would only hold it.
+   * drives, because its project has settings none of them applies or it needs a plugin none of them has, is not left to
+   * them: they would only hold it.
    */
   const leaverOf = (runId: string) =>
     Effect.gen(function* () {
       if (leave !== undefined || guest === undefined || options.drivers.created.has(runId)) return leave
-      const servers = yield* guest.servers
-      if (servers.length === 0) return undefined
+      if ((yield* servers).length === 0) return undefined
       const row = yield* load(runId)
-      for (const differsThere of servers) if ((yield* heldBack(row, differsThere)) === undefined) return guest.leave
+      const live = yield* serversFor(row)
+      for (const there of live) if ((yield* continuesOn(row, there)) && (yield* heldBack(row, there.differs)) === undefined) return guest.leave
 
       return undefined
     })
@@ -1338,9 +1372,9 @@ const makeEngine = (options: {
    * plugins it never depended on are ignored (`Continue`); a removed dependency stops it (`Stop`: recovery fails it, an
    * explicit call refuses with PlanDrift), unless its kind declares `repinOnDrift` (`Repin`).
    */
-  const driftDecision = (row: RunRow, drift: PlanDrift) =>
+  const driftDecision = (row: RunRow, gone: ReadonlyArray<string>) =>
     Effect.gen(function* () {
-      const removed = removedDependencies(row, drift.removed)
+      const removed = removedDependencies(row, gone)
       if (removed.length === 0) return { _tag: 'Continue', removed } satisfies DriftDecision
       const repins = yield* repinsOnDrift(row.kind)
 
@@ -1429,7 +1463,7 @@ const makeEngine = (options: {
               Effect.catchTag('PlanDrift', drifted => Effect.succeed(Option.some(drifted))),
             )
           : Option.none<PlanDrift>()
-      const decision = Option.isSome(drift) ? Option.some(yield* driftDecision(row, drift.value)) : Option.none<DriftDecision>()
+      const decision = Option.isSome(drift) ? Option.some(yield* driftDecision(row, drift.value.removed)) : Option.none<DriftDecision>()
       const lostDependencies = Option.isSome(decision) && decision.value._tag === 'Stop' ? decision.value.removed : []
       if (lostDependencies.length > 0 && request.redrive !== true && Option.isSome(drift)) return yield* Effect.fail(drift.value)
       const rePin = request.rePin || neverDriven || Option.isSome(drift)
@@ -2030,16 +2064,30 @@ const makeEngine = (options: {
           `run ${input.runId} is not waiting for approval ${key ?? '(none)'}; read the pending approval with runs.get`,
         )
       }
-      // An approval resumes the run on its pinned plugins. A terminal whose plugin files differ (another shell, another
-      // env) would record the signal and then fail mid-drive, leaving a live-looking run nobody drives: check first, so a
-      // refusal changes nothing and names where to approve it. A run left to the server resumes on the server's plugins.
-      const drivenHere = (yield* leaverOf(input.runId)) === undefined
-      const pinned = yield* Effect.result(drivenHere ? kernel.invoke(runsKinds, {}, { pin: pinOf(row) }) : Effect.void)
+      // An answer resumes the run on its pinned plugins, here or on the server it is left to. Recorded where nobody can
+      // resume it, it is used up and the run waits for good: check first, so a refusal changes nothing. A drive that is
+      // still waiting reads the answer itself, whatever the plugins here or on a server.
+      const read = view.pendingApproval?.live === true && row.lease_until !== null && row.lease_until > (yield* Clock.currentTimeMillis)
+      const left = (yield* leaverOf(input.runId)) !== undefined
+      if (left && !read) {
+        const live = yield* serversFor(row)
+        const able = yield* Effect.filter(live, there => continuesOn(row, there))
+        if (live.length > 0 && able.length === 0) {
+          const lacks = [...new Set(live.flatMap(there => (there.pin === null ? [] : removedDependencies(row, missingFrom(row, there.pin)))))]
+          return yield* new RunStateConflict({
+            runId: input.runId,
+            state: view.state,
+            message: `run ${input.runId} needs ${lacks.join(', ')}, which the server running on this home does not load, so it cannot continue the run`,
+            hint: 'Start the server with those plugins and answer again, answer it in a terminal that loads them (its /approve), or cancel it with `notre runs cancel <id>`; nothing was changed.',
+          })
+        }
+      }
+      const pinned = yield* Effect.result(left || read ? Effect.void : kernel.invoke(runsKinds, {}, { pin: pinOf(row) }))
       if (pinned._tag === 'Failure' && pinned.failure._tag === 'PlanDrift')
         return yield* new RunStateConflict({
           runId: input.runId,
           state: view.state,
-          message: `run ${input.runId} was started on different plugins in another process, so this one cannot resume it (expected ${pinned.failure.expected}, found ${pinned.failure.actual})`,
+          message: `run ${input.runId} was started on different plugins in another process, so this one cannot resume it (${pinned.failure.removed.length > 0 ? `not loaded here: ${pinned.failure.removed.join(', ')}` : `expected ${pinned.failure.expected}, found ${pinned.failure.actual}`})`,
           hint: 'Approve it in the terminal that started it (its /approve, or a shell with the same environment and plugin files), or cancel it there with `notre runs cancel <id>`; nothing was changed here.',
         })
       if (pinned._tag === 'Failure') return yield* pinned.failure
@@ -2837,7 +2885,7 @@ const makeEngine = (options: {
       yield* recoverTerminalDrifts
       const now = yield* Clock.currentTimeMillis
       const waitsOn = () => [...stuckWaits].flatMap(([runId, until]) => (until > now ? [runId] : []))
-      const among = guest !== undefined && (yield* guest.servers).length > 0 ? [...options.drivers.created] : undefined
+      const among = guest !== undefined && (yield* servers).length > 0 ? [...options.drivers.created] : undefined
       const next = yield* journal.nextDue({ except: waitsOn(), holds: heldRunsToCheck(among), among })
       // One read per tick: the earliest open deadline decides whether anything is due, when to sleep, and nothing else.
       const overdue = Option.match(next, { onNone: () => false, onSome: at => at <= now })
@@ -3279,19 +3327,18 @@ export const runsPlugin = (options: RunsOptions = {}) => {
         const seen = yield* journal.takers((yield* Clock.currentTimeMillis) - takerSeenWithinMillis)
         const live = yield* Effect.filter(seen, taker => host.isAlive(taker.pid))
 
-        return live.map(
-          (taker): LiveServer =>
-            project =>
-              driving === undefined ? Effect.succeed(undefined) : driving.differs({ project, applied: taker.settings }),
-        )
+        return live.map((taker): LiveServer => ({
+          differs: project => (driving === undefined ? Effect.succeed(undefined) : driving.differs({ project, applied: taker.settings })),
+          pin: taker.pin,
+        }))
       })
       const toServer = bus === undefined ? undefined : (run: LeftToServer) => bus.publish(leftToServer, run)
       // Asked once: a process that leaves its runs lives for a call or for the turn that started it.
       // What each live server says to a run of this command's project: nothing when it takes it, else why it does not.
       const refusals =
         lifetime.takesRuns === false && toServer !== undefined
-          ? yield* Effect.forEach(yield* servers, differsThere =>
-              driving === undefined || driving.project === null ? Effect.succeed(undefined) : differsThere(driving.project),
+          ? yield* Effect.forEach(yield* servers, there =>
+              driving === undefined || driving.project === null ? Effect.succeed(undefined) : there.differs(driving.project),
             )
           : []
       const besideServer = refusals.includes(undefined)
@@ -3299,7 +3346,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
       const project = driving?.project ?? null
       const notTaken = difference === undefined || project === null ? undefined : { project, difference }
       const leave = besideServer ? toServer : undefined
-      const guest = lifetime.takesRuns === undefined && toServer !== undefined ? { servers, leave: toServer } : undefined
+      const guest = lifetime.takesRuns === undefined && toServer !== undefined ? { leave: toServer } : undefined
       /**
        * Why this caller may not start `kind`, or `undefined` when it may. A caller that reached this kernel through a
        * server starts a kind only when its grant covers that kind's declared start operation: `runs.start` (and
@@ -3456,6 +3503,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
         records: options.records ?? true,
         recoversRuns,
         leave,
+        servers,
         notTaken,
         differs,
         guest,
@@ -3488,13 +3536,21 @@ export const runsPlugin = (options: RunsOptions = {}) => {
         )
         // Said once the notices are read, so no command leaves a run to a server that does not listen yet.
         const taker = `${host.pid}:${WallClock.randomId()}`
+        // A generation a parked run keeps open goes on saying which plugins it holds, beside the one that replaced it.
+        let pin: PinRef | null = null
         const seen = Effect.gen(function* () {
           const settings = driving === undefined ? null : yield* driving.applied
-          yield* journal.seenTaking({ taker, pid: host.pid, at: yield* Clock.currentTimeMillis, settings })
+          yield* journal.seenTaking({ taker, pid: host.pid, at: yield* Clock.currentTimeMillis, settings, pin })
         })
         yield* journal.forgetTakers((yield* Clock.currentTimeMillis) - takerSeenWithinMillis)
         yield* Effect.acquireRelease(seen, () => Effect.ignore(journal.stopTaking(taker)))
-        yield* Effect.forkScoped(Effect.ignore(seen).pipe(Effect.delay(takerSeenEvery), Effect.forever))
+        yield* Effect.forkScoped(
+          Effect.gen(function* () {
+            pin = yield* handle.own
+            yield* Effect.ignore(seen)
+            yield* Effect.ignore(seen).pipe(Effect.delay(takerSeenEvery), Effect.forever)
+          }),
+        )
       }
       const housekeeping = [
         ...(options.retention === undefined ? [] : [Housekeeping.retentionLoop(options.retention, handle)]),

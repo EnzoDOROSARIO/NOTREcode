@@ -204,6 +204,11 @@ export interface KernelHandleShape {
   /** Waits until the setup's generation is live. Use only from a fiber the setup forks, not the setup itself. */
   readonly ready: Effect.Effect<KernelShape>
   /**
+   * Waits like `ready`, then names the setup's own generation. `Kernel.pin` names the current one, which is already
+   * another when a reload came before the fiber that asks.
+   */
+  readonly own: Effect.Effect<PinRef>
+  /**
    * Waits until a newer generation replaced the setup's. A pinned run keeps the replaced one open for hours, and its
    * forked fibers with it, so a loop that must run once per server ends here: see `repeatWhileCurrent`.
    */
@@ -224,6 +229,7 @@ export const KernelHandle = Context.Reference<KernelHandleShape>('notrecode/Kern
       }),
     ),
     ready: Effect.never,
+    own: Effect.never,
     retired: Effect.never,
   }),
 })

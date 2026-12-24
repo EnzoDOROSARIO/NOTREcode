@@ -489,6 +489,7 @@ export const makeKernel = Effect.fn('kernel make')(function* <const P extends Re
     const id = nextId++
     const opened: Array<Scope.Closeable> = []
     const replaced = Deferred.makeUnsafe<void>()
+    const named = Deferred.makeUnsafe<PinRef>()
     return buildGeneration(
       id,
       next,
@@ -497,13 +498,21 @@ export const makeKernel = Effect.fn('kernel make')(function* <const P extends Re
         ...settings,
         replaced,
         services: Context.add(
-          Context.add(settings.services, KernelHandle, { ...handle, ready: Deferred.await(activated), retired: Deferred.await(replaced) }),
+          Context.add(settings.services, KernelHandle, {
+            ...handle,
+            ready: Deferred.await(activated),
+            own: Effect.andThen(Deferred.await(activated), Deferred.await(named)),
+            retired: Deferred.await(replaced),
+          }),
           SetupGeneration,
           id,
         ),
       },
       opened,
-    ).pipe(Effect.onExit(exit => (Exit.isSuccess(exit) ? Effect.void : Effect.forEach(opened, scope => Scope.close(scope, Exit.void), { discard: true }))))
+    ).pipe(
+      Effect.tap(({ generation }) => Deferred.succeed(named, { identity: generation.info.identity, plugins: generation.pluginKeys })),
+      Effect.onExit(exit => (Exit.isSuccess(exit) ? Effect.void : Effect.forEach(opened, scope => Scope.close(scope, Exit.void), { discard: true }))),
+    )
   }
   const closeTimeout = Duration.fromInputUnsafe(options?.generationCloseTimeout ?? defaultCloseTimeout)
   const first = yield* build(plugins, undefined, ready)

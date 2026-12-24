@@ -249,6 +249,11 @@ export const migrations: ReadonlyArray<Migration> = [
     id: '022-runs-thread-kind',
     run: statements('CREATE INDEX runs_thread_kind ON runs (thread_id, kind, updated_at)'),
   },
+  {
+    // The plugins each server runs on, so a command never records an answer for a run none of them can continue.
+    id: '023-run-taker-plugins',
+    run: statements('ALTER TABLE run_takers ADD COLUMN pin TEXT'),
+  },
 ]
 
 const RunRow = Schema.Struct({
@@ -436,7 +441,11 @@ const decodeDue = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ due: S
 const HungCallRow = Schema.Struct({ run_id: Schema.String, key: Schema.String, label: Schema.NullOr(Schema.String) })
 const decodeHungCalls = Schema.decodeUnknownEffect(Schema.Array(HungCallRow))
 const decodeRunIds = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ run_id: Schema.String })))
-const decodeTakers = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ pid: Schema.Number, settings: Schema.NullOr(Schema.String) })))
+const TakerPin = Schema.fromJsonString(Schema.Struct({ identity: Schema.String, plugins: Schema.Array(Schema.String) }))
+const encodeTakerPin = Schema.encodeEffect(TakerPin)
+const decodeTakers = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ pid: Schema.Number, settings: Schema.NullOr(Schema.String), pin: Schema.NullOr(TakerPin) })),
+)
 const LegacyRunRow = Schema.Struct({ run_id: Schema.String, thread_id: Schema.NullOr(Schema.String), state: RunState })
 const decodeLegacyRuns = Schema.decodeUnknownEffect(Schema.Array(LegacyRunRow))
 const decodeDeadlines = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ run_id: Schema.String, timeout_millis: Schema.NullOr(Schema.Number) })))
@@ -1015,16 +1024,28 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
         }),
       ),
 
-    /** Says that this server takes the runs short commands leave, and under which settings, now and at each call. */
-    seenTaking: (options: { readonly taker: string; readonly pid: number; readonly at: number; readonly settings: string | null }) =>
+    /**
+     * Says that this server takes the runs short commands leave, under which settings and on which plugins, now and at
+     * each call. `pin` is null until the server's kernel is up.
+     */
+    seenTaking: (options: {
+      readonly taker: string
+      readonly pid: number
+      readonly at: number
+      readonly settings: string | null
+      readonly pin: PinRef | null
+    }) =>
       query('seenTaking')(
-        Effect.asVoid(sql`INSERT INTO run_takers (taker, pid, seen_at, settings) VALUES (${options.taker}, ${options.pid}, ${options.at}, ${options.settings})
-          ON CONFLICT (taker) DO UPDATE SET seen_at = excluded.seen_at, settings = excluded.settings`),
+        Effect.gen(function* () {
+          const pin = options.pin === null ? null : yield* encodeTakerPin(options.pin)
+          yield* sql`INSERT INTO run_takers (taker, pid, seen_at, settings, pin) VALUES (${options.taker}, ${options.pid}, ${options.at}, ${options.settings}, ${pin})
+            ON CONFLICT (taker) DO UPDATE SET seen_at = excluded.seen_at, settings = excluded.settings, pin = excluded.pin`
+        }),
       ),
     stopTaking: (taker: string) => query('stopTaking')(Effect.asVoid(sql`DELETE FROM run_takers WHERE taker = ${taker}`)),
     forgetTakers: (before: number) => query('forgetTakers')(Effect.asVoid(sql`DELETE FROM run_takers WHERE seen_at < ${before}`)),
     /** The processes that said since `after` that they take left runs; one that was killed is still listed. */
-    takers: (after: number) => query('takers')(Effect.flatMap(sql`SELECT DISTINCT pid, settings FROM run_takers WHERE seen_at >= ${after}`, decodeTakers)),
+    takers: (after: number) => query('takers')(Effect.flatMap(sql`SELECT DISTINCT pid, settings, pin FROM run_takers WHERE seen_at >= ${after}`, decodeTakers)),
     /**
      * Runs whose driver is gone: its lease lapsed in `(since, at]`, or it released its lease without settling (a process
      * that stopped while running). A `queued` run no drive ever claimed has no lease, so it counts from its last write:

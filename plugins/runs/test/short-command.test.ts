@@ -12,7 +12,19 @@ import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { Clock, Context, Deferred, Effect, Fiber, FileSystem, Layer, Ref, Schedule, Schema, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { awaitTimer, runKind } from '../src/authoring.ts'
-import { runsApprove, runsCancel, runsGet, runsPlugin, runsRecover, runsResume, runsStart, runsWatch, type RunsOptions } from '../src/index.ts'
+import {
+  runsApprove,
+  runsCancel,
+  runsDecideMany,
+  runsGet,
+  runsPlugin,
+  runsRecover,
+  runsReject,
+  runsResume,
+  runsStart,
+  runsWatch,
+  type RunsOptions,
+} from '../src/index.ts'
 import { fileLines, fixtureAppend, linesPlugin, platform, scratch, type Services } from './fixtures.ts'
 
 /** Holds the drive before line `B` until the test opens it, in whichever process drives the run. */
@@ -74,6 +86,8 @@ const process = (options: {
   readonly db: string
   readonly lifetime: Lifetime
   readonly plugins?: ReadonlyArray<Plugin<Services>>
+  /** The version of the plugin that holds the `fixture.lines` body: a run pinned on another one cannot run here. */
+  readonly lines?: string
   /** The project this process booted in: its settings are the ones it applies. */
   readonly project?: string
   readonly driving?: typeof DrivingSettings.Service
@@ -86,7 +100,11 @@ const process = (options: {
     const storage =
       options.statements === undefined ? opened : Context.add(opened, SqlClient.SqlClient, options.statements(Context.get(opened, SqlClient.SqlClient)))
     const bus = yield* Layer.build(Layer.provide(layerSqlite({ probeIntervalMs: 5 }), Layer.succeedContext(storage)))
-    const plugins: ReadonlyArray<Plugin<Services>> = [runsPlugin({ pollInterval: '10 millis', ...options.runs }), linesPlugin(), ...(options.plugins ?? [])]
+    const plugins: ReadonlyArray<Plugin<Services>> = [
+      runsPlugin({ pollInterval: '10 millis', ...options.runs }),
+      linesPlugin(options.lines === undefined ? {} : { version: options.lines }),
+      ...(options.plugins ?? []),
+    ]
     const kernel = yield* makeKernel(plugins).pipe(
       Effect.provideService(HostLifetime, options.lifetime),
       Effect.provideService(DrivingSettings, options.driving ?? drivingIn(options.project ?? plainProject)),
@@ -124,6 +142,19 @@ const reaches = (kernel: KernelShape, state: string) =>
     Stream.runHead,
     Effect.timeout('8 seconds'),
   )
+
+/** A run that waits for an approval, started on `lines` by a terminal that has ended. */
+const parkedOn = (options: { readonly db: string; readonly file: string; readonly lines: string }) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const ended = yield* process({ db: options.db, lifetime: foreground, lines: options.lines })
+      const start = { kind: 'fixture.lines', input: { path: options.file, lines: ['deploy'] }, runId: 'run-1' }
+      assert.strictEqual((yield* ended.kernel.invoke(runsStart, start)).state, 'waitingApproval')
+    }),
+  )
+
+const signalsOf = (sql: Effect.Effect<SqlClient.SqlClient>) =>
+  Effect.flatMap(sql, client => client`SELECT kind, consumed_at IS NOT NULL AS applied FROM run_signals WHERE run_id = 'run-1'`)
 
 /** How often the run was claimed, and how many of those claims were a recovery. */
 const claimsOf = (sql: Effect.Effect<SqlClient.SqlClient>) =>
@@ -584,6 +615,81 @@ describe('a command a person watches, beside a live server', () => {
       yield* reaches(live.kernel, 'completed')
       assert.strictEqual((yield* fileLines(file)).length, 1)
       assert.strictEqual(yield* Ref.get(inCommand), 0, 'the server drove it on, not the command')
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+
+  for (const [caller, lifetime] of [
+    ['a short command', shortCommand],
+    ['a terminal', foreground],
+  ] as const) {
+    it.live(`${caller} may not answer a run no live server can continue, and the answer stays open`, () =>
+      Effect.gen(function* () {
+        const { db, file } = yield* scratch
+        yield* parkedOn({ db, file, lines: '2.0.0' })
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            yield* process({ db, lifetime: server })
+            const command = yield* process({ db, lifetime })
+            const approved = yield* Effect.result(command.kernel.invoke(runsApprove, { runId: 'run-1' }))
+            const rejected = yield* Effect.result(command.kernel.invoke(runsReject, { runId: 'run-1' }))
+            const { outcomes } = yield* command.kernel.invoke(runsDecideMany, { decisions: [{ runId: 'run-1', kind: 'reject' }] })
+            assert.deepStrictEqual(yield* signalsOf(command.sql), [], 'nothing was recorded')
+            for (const refused of [approved, rejected]) {
+              if (refused._tag !== 'Failure' || refused.failure._tag !== 'RunStateConflict') return assert.fail('expected RunStateConflict')
+              assert.include(refused.failure.message, 'fixture-lines@2.0.0', 'the refusal names the missing plugin')
+              assert.include(refused.failure.hint, 'nothing was changed')
+            }
+            assert.deepStrictEqual(
+              outcomes.map(outcome => outcome._tag),
+              ['Refused'],
+            )
+            assert.strictEqual((yield* command.kernel.invoke(runsGet, { runId: 'run-1' })).state, 'waitingApproval')
+          }),
+        )
+        // The decision is still open: a server with the plugin takes it.
+        const live = yield* process({ db, lifetime: server, lines: '2.0.0' })
+        const command = yield* process({ db, lifetime })
+        yield* command.kernel.invoke(runsApprove, { runId: 'run-1' })
+        yield* reaches(live.kernel, 'completed')
+        assert.strictEqual((yield* fileLines(file)).length, 1)
+      }).pipe(Effect.scoped, Effect.provide(platform)),
+    )
+  }
+
+  it.live('an answer from a command with other plugins goes through when one of two servers can continue the run', () =>
+    Effect.gen(function* () {
+      const { db, file } = yield* scratch
+      yield* parkedOn({ db, file, lines: '2.0.0' })
+      yield* process({ db, lifetime: server })
+      const able = yield* process({ db, lifetime: server, lines: '2.0.0' })
+      const command = yield* process({ db, lifetime: shortCommand, lines: '3.0.0' })
+      assert.isTrue((yield* command.kernel.invoke(runsApprove, { runId: 'run-1' })).recorded)
+      yield* reaches(able.kernel, 'completed')
+      assert.strictEqual((yield* fileLines(file)).length, 1)
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+
+  it.live('a server that reloaded onto other plugins still continues a run it parked before', () =>
+    Effect.gen(function* () {
+      const { db, file } = yield* scratch
+      const live = yield* process({ db, lifetime: server })
+      yield* live.kernel.invoke(runsStart, { kind: 'fixture.lines', input: { path: file, lines: ['deploy'] }, runId: 'run-1' })
+      yield* live.kernel.reload([runsPlugin({ pollInterval: '10 millis' }), linesPlugin({ version: '2.0.0' })])
+      const command = yield* process({ db, lifetime: shortCommand, lines: '3.0.0' })
+      yield* command.kernel.invoke(runsApprove, { runId: 'run-1' })
+      yield* reaches(live.kernel, 'completed')
+      assert.strictEqual((yield* fileLines(file)).length, 1)
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+
+  it.live('a terminal with the plugins of a run no live server can continue answers and drives it itself', () =>
+    Effect.gen(function* () {
+      const { db, file } = yield* scratch
+      yield* parkedOn({ db, file, lines: '2.0.0' })
+      yield* process({ db, lifetime: server })
+      const terminal = yield* process({ db, lifetime: foreground, lines: '2.0.0' })
+      assert.strictEqual((yield* terminal.kernel.invoke(runsApprove, { runId: 'run-1' })).run.state, 'completed')
+      assert.strictEqual((yield* fileLines(file)).length, 1)
     }).pipe(Effect.scoped, Effect.provide(platform)),
   )
 

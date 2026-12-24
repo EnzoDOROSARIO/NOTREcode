@@ -3,7 +3,7 @@ import { Deferred, Effect, Fiber, Schema, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
 import { contribute } from '../src/contribution.ts'
 import { makeKernel } from '../src/kernel.ts'
-import { KernelHandle, type KernelShape } from '../src/kernel-service.ts'
+import { KernelHandle, type KernelShape, type PinRef } from '../src/kernel-service.ts'
 import { type AnyOperation, defineOperation } from '../src/operation.ts'
 import { definePlugin, type Plugin } from '../src/plugin.ts'
 import { repeatWhileCurrent } from '../src/repeat-while-current.ts'
@@ -191,6 +191,41 @@ describe('KernelHandle', () => {
         yield* kernel.reload([source, follower(2)])
         const retiredClosed = yield* Effect.all([Deferred.await(closed[0]!), Deferred.await(closed[1]!)]).pipe(Effect.timeoutOption('1 second'))
         assert.strictEqual(retiredClosed._tag, 'Some')
+      }),
+    ),
+  )
+
+  it.live('a fiber that asks only after a reload still learns the plugins of its own generation', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const ask = yield* Deferred.make<void>()
+        const answers = [yield* Deferred.make<PinRef>(), yield* Deferred.make<PinRef>()] as const
+        const asking = (version: string, answer: Deferred.Deferred<PinRef>) => {
+          const operation = toolOperation('asking')
+          return definePlugin({
+            id: 'asking',
+            version,
+            operations: [operation],
+            setup: Effect.gen(function* () {
+              const handle = yield* KernelHandle
+              yield* Effect.forkScoped(
+                Effect.andThen(
+                  Deferred.await(ask),
+                  Effect.flatMap(handle.own, own => Deferred.succeed(answer, own)),
+                ),
+              )
+
+              return [contribute(operation).impl({ name: 'remote', run: () => Effect.succeed(version) })]
+            }),
+          })
+        }
+        const kernel = yield* makeKernel([asking('1.0.0', answers[0])])
+        const first = yield* kernel.pin
+        yield* kernel.reload([asking('2.0.0', answers[1])])
+        yield* Deferred.succeed(ask, undefined)
+        assert.deepStrictEqual(yield* Deferred.await(answers[0]), { identity: first.identity, plugins: ['asking@1.0.0'] })
+        assert.deepStrictEqual((yield* Deferred.await(answers[1])).plugins, ['asking@2.0.0'])
+        yield* first.release
       }),
     ),
   )

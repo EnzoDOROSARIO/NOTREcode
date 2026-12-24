@@ -1,10 +1,10 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { agentRun } from '@notrecode/agent-loop'
-import { runsGet } from '@notrecode/runs/contracts'
+import { runsWatch } from '@notrecode/runs/contracts'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { connect } from '@notrecode/transport/client'
-import { Effect, FileSystem, Path, type Scope } from 'effect'
+import { Effect, FileSystem, Path, type Scope, Stream } from 'effect'
 import * as Socket from 'effect/socket/Socket'
 import { runCliIn, startCli } from '@notrecode/cli-testing'
 import { scratch } from '@notrecode/cli-testing/scratch'
@@ -50,7 +50,7 @@ describe('a run started in `notre serve`, answered from a one-shot command', () 
   )
 
   live(
-    'a terminal whose plugin files differ is refused before it changes the run, and the run stays parked',
+    'a terminal whose plugin files differ answers it too: the server that parked the run goes on with it, on its own plugins',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -75,28 +75,23 @@ describe('a run started in `notre serve`, answered from a one-shot command', () 
         const parked = yield* client.invoke(agentRun, { threadId: thread.id, wait: true })
         assert.strictEqual(parked.state, 'waitingApproval')
 
-        // Another terminal without NOTRECODE_SCRIPTED_MODEL loads a different plugin set: it cannot drive this run's pin.
+        // Another terminal without NOTRECODE_SCRIPTED_MODEL loads a different plugin set: it could not drive this run, and
+        // need not. A run no live server can continue is refused instead (plugins/runs/test/short-command.test.ts).
         const foreign = yield* runCliIn({
           home: dirs.home,
           project: dirs.project,
           args: ['runs', 'approve', parked.runId, '--yes'],
           env: { NOTRECODE_SECRET_ME: 'me-token' },
         })
-        assert.isFalse(foreign.success, 'the approval is refused')
-        assert.include(foreign.failure?.message ?? '', 'different plugins in another process', 'the refusal says why')
-        assert.include(foreign.failure?.hint ?? '', 'terminal that started it', 'the hint names where to approve it')
-        assert.notInclude(foreign.failure?.message ?? '', '    at ', 'never a stack')
-        const unchanged = yield* client.invoke(runsGet, { runId: parked.runId })
-        assert.strictEqual(unchanged.state, 'waitingApproval', 'nothing was changed: the run still waits')
-        assert.isFalse(yield* fs.exists(path.join(dirs.project, 'out.txt')), 'the refused approval ran nothing')
-
-        // The terminal that owns it (same plugin files) still answers it: the parked run is not stuck.
-        const approved = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['runs', 'approve', parked.runId, '--yes'], env })
-        assert.isTrue(approved.success, approved.failure === undefined ? approved.stderr : `${approved.failure.message}\nhint: ${approved.failure.hint}`)
+        assert.isTrue(foreign.success, foreign.output)
+        yield* client.stream(runsWatch, { runId: parked.runId }).pipe(
+          Stream.filter(entry => entry.event._tag === 'Lifecycle' && entry.event.state === 'completed'),
+          Stream.runHead,
+        )
         assert.strictEqual(yield* fs.readFileString(path.join(dirs.project, 'out.txt')), 'hi\n')
         yield* server.stop
       }),
-    // `notre serve` and two one-shot CLI runtimes in this process (SQLite, every capability, the plugin host).
+    // `notre serve` and one more CLI runtime in this process (SQLite, every capability, the plugin host).
     30_000,
   )
 })
