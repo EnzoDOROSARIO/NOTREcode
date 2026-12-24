@@ -7,6 +7,7 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import type { Selection } from '@notrecode/project-checks/contracts'
 import { budgeted, TestShards } from '@notrecode/project-checks/test-budget'
 import { type FileTrace, select, TestSelectCore, traceOf } from '@notrecode/project-checks/test-select'
+import { Tree } from '../composition/tree.ts'
 import { FanInGraph, type ImportGraph } from '../fan-in/graph.ts'
 import { configuredWorkers } from '../test-remote/configured.ts'
 import { detached } from '../test-remote/detached-main.ts'
@@ -223,11 +224,11 @@ const planNamed = Effect.fn('t named files')(function* (input: { readonly root: 
       found.add(relative)
       continue
     }
-    const inside = yield* fs.readDirectory(absolute, { recursive: true })
-    const tests = inside.filter(file => file.endsWith('.test.ts') && !file.split('/').includes('node_modules'))
+    // Not a recursive read: a test folder can hold `node_modules`, whose workspace links lead back to each other without end.
+    const tests = yield* Tree.files({ root: input.root, directory: relative, keep: file => file.endsWith('.test.ts') })
     if (Array.isReadonlyArrayEmpty(tests))
       return yield* new UsageError({ message: `t: no test file under ${name}`, hint: 'Name a test file, or a folder that holds one.' })
-    for (const file of tests) found.add(path.join(relative, file))
+    for (const file of tests) found.add(file)
   }
   const files = [...found].toSorted()
 
@@ -388,6 +389,7 @@ export class AffectedTests {
   static readonly gateFilesIn = gateFilesIn
   static readonly verdictOf = verdictOf
   static readonly ranOn = ranOn
+  static readonly planNamed = planNamed
 }
 
 const program = Effect.gen(function* () {
