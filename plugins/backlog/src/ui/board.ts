@@ -3241,8 +3241,8 @@ export const BacklogNoDeps = BacklogDef.make({
       captureAsk: 'none',
       suggestions: [],
     }).run(
-      LoadBoard.make(),
       boardUrl.load(values => BacklogMessage.UrlViewOpened({ view: viewFromUrl(values) })),
+      LoadBoard.make(),
     ),
   update: {
     Refresh: $ => ($.model.busy ? $ : $.run(LoadBoard.make(), ...($.model.selected === '' ? [] : [LoadItem.make({ id: $.model.selected })]))),

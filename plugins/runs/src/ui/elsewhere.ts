@@ -280,8 +280,8 @@ export const ElsewhereNoDeps = ElsewhereDef.make({
   // One local read at mount, no network: the probe is the only thing that dials a peer, and only a person asks for it.
   init: $ =>
     $.set({ rows: [], probed: false, answered: false, checked: false, query: '', state: '', error: '', busy: true }).run(
-      LoadElsewhere.make({ probe: false }),
       elsewhereUrl.load(values => ElsewhereMessage.ReadUrl(values)),
+      LoadElsewhere.make({ probe: false }),
     ),
   update: {
     Loaded: ($, { answer }) => $.evolve({ rows: answer.rows, probed: answer.probed, answered: true, busy: false, error: '' }),

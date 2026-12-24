@@ -838,8 +838,8 @@ const body = ToolkitDef.fragment((h, model: ToolkitModel) => {
 export const ToolkitNoDeps = ToolkitDef.make({
   init: $ =>
     $.set({ threads: [], threadsLoaded: false, threadId: '', report: null, tab: 'all', query: '', offer: 'all', busy: true, error: '', collapsed: [] }).run(
-      LoadThreads.make({}),
       toolkitUrl.load(values => ToolkitMessage.ReadUrl(values)),
+      LoadThreads.make({}),
     ),
   update: {
     LoadedThreads: ($, { threads, pick }) =>

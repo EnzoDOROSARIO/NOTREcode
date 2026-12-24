@@ -761,9 +761,9 @@ export const QuestionsNoDeps = QuestionsDef.make({
       seen: {},
       tabTitle: '',
     }).run(
+      questionsUrl.load(values => QuestionsMessage.ReadUrl(values)),
       ReadOpening.make(),
       LoadBoard.make({ thread: '' }),
-      questionsUrl.load(values => QuestionsMessage.ReadUrl(values)),
     ),
   update: {
     // A tab, a direction and a search all read the board that is already here: one read per thread, no refetch per filter.

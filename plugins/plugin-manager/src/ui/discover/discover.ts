@@ -2224,9 +2224,9 @@ export const DiscoverNoDeps = DiscoverDef.make({
       toast: null,
       toastSeq: 0,
     }).run(
+      discoverUrl.load(values => DiscoverMessage.ReadUrl(values)),
       LoadCatalog.make({ refresh: false }),
       LoadSteps.make(),
-      discoverUrl.load(values => DiscoverMessage.ReadUrl(values)),
     ),
   update: {
     CatalogLoaded: ($, { entries, sources, select }) => {

@@ -135,8 +135,8 @@ const matches = (view: AccountView, query: string) => {
 export const AiAccountsPanelNoDeps = PanelDef.make({
   init: $ =>
     $.set(initial).run(
-      LoadAccounts.make(),
       accountsUrl.load(values => PanelMessage.ReadUrl(values)),
+      LoadAccounts.make(),
     ),
   update: {
     Loaded: ($, { accounts, recovery, now, focus }) => {

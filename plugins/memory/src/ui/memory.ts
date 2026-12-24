@@ -776,9 +776,9 @@ export const MemoryNoDeps = MemoryDef.make({
       error: '',
       busy: false,
     }).run(
+      memoryUrl.load(values => MemoryMessage.ReadUrl({ q: values.q, view: values.view })),
       LoadNotes.make(),
       LoadProposals.make(),
-      memoryUrl.load(values => MemoryMessage.ReadUrl({ q: values.q, view: values.view })),
     ),
   update: {
     Loaded: ($, { notes }) => $.evolve({ notes, busy: false, error: '' }),

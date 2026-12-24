@@ -126,7 +126,8 @@ export class PanelUrl<Fields extends PanelUrlFields> {
   /**
    * The Command a view's `init` runs (and a Back or Forward, through `changes`) to read this panel's values into its
    * Model: `$.set(model).run(url.load(values => Message.ReadUrl(values)))`. A view's `init` cannot see which panel it is
-   * drawn in; a Command can.
+   * drawn in; a Command can. List it first, before the reads the panel shows: Commands start in the order they are
+   * listed, and this one answers in its own turn, so nothing a person can press is drawn before the address is read.
    */
   load<Message>(toMessage: (values: PanelUrlValues<Fields>) => Message) {
     return Command.map(this.reading.make({}), toMessage)

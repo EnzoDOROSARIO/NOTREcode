@@ -5,12 +5,15 @@ import { lineReader, parseOnce } from '../tree-rules/parse.ts'
 /**
  * A view's shareable filter, sort and search belong in the address bar (`apps/web/src/web/url-state.ts`), so a link
  * carries them and a reload, Back and Forward land on the same view. This check reads every view module of the web app
- * and fails on the two ways that rule gets broken without anyone noticing:
+ * and fails on the three ways that rule gets broken without anyone noticing:
  *
  * 1. A module whose Model declares a filter, sort or search field keeps it to itself: it never reads or writes `PageUrl`.
  *    A field that must stay out of the URL (a popover's own search) is listed in `outsideTheUrl` with its reason.
  * 2. A module writes or reads a parameter name `url-state.ts` does not declare, so the link it writes opens
  *    nothing anywhere else.
+ * 3. A panel asks for its list before it reads its address (`PanelUrl.load` after another Command in one `run`). Commands
+ *    start in the order they are listed, so an answer that is already there would be drawn first, and what a person
+ *    presses on it would be undone by the address read that follows.
  *
  * `node --run tree:check` runs it over the tree as the rule `url-state` (`tooling/tree-rules`).
  */
@@ -25,7 +28,7 @@ export interface ViewFile {
 interface Finding {
   readonly path: string
   readonly line: number
-  readonly rule: 'unshared-choice' | 'unknown-parameter'
+  readonly rule: 'unshared-choice' | 'unknown-parameter' | 'late-address-read'
   /** The Model field or the URL parameter the finding names. */
   readonly name: string
   /** What to do about it, in the words of a person reading the check's output. */
@@ -108,6 +111,9 @@ const unsharedHint =
 /** The hint a module naming a parameter `url-state.ts` does not declare gets. */
 const unknownHint = 'declare the parameter in `apps/web/src/web/url-state.ts`: `PageUrlState`, the decode and the initial state are its one home'
 
+/** The hint a panel that reads its address after another Command gets. */
+const lateHint = 'list the address read first: `$.set(model).run(url.load(…), LoadList.make())`; Commands start in the order they are listed'
+
 /** The last name of a member chain's property, `write` in `PageUrl.write`, or nothing for a computed access. */
 const memberName = (node: Node): string | undefined =>
   node.type === 'MemberExpression' && !node.computed && node.property.type === 'Identifier' ? node.property.name : undefined
@@ -137,6 +143,16 @@ const pageUrlMethod = (node: CallExpression): string | undefined =>
       : undefined
     : undefined
 
+/** The `PanelUrl` a Command reads the address of, `kitUrl` in `kitUrl.load(…)`. */
+const addressRead = (node: Node | undefined): string | undefined =>
+  node?.type === 'CallExpression' &&
+  memberName(node.callee) === 'load' &&
+  node.callee.type === 'MemberExpression' &&
+  node.callee.object.type === 'Identifier' &&
+  /url$/iu.test(node.callee.object.name)
+    ? node.callee.object.name
+    : undefined
+
 /** Whether a module declares a plugin panel's URL state (`PanelUrl.make`, or `api.urlState.make` in a module). */
 const declaresPanelUrl = (text: string): boolean => /\b(?:PanelUrl|urlState)\s*\.\s*make\s*\(/u.test(text)
 
@@ -162,6 +178,8 @@ interface ViewFacts {
   readonly choices: ReadonlyArray<Named>
   /** The page parameters it reads or writes. */
   readonly parameters: ReadonlyArray<Named>
+  /** The address reads it lists after another Command. */
+  readonly late: ReadonlyArray<Named>
 }
 
 interface Named {
@@ -171,10 +189,11 @@ interface Named {
 
 const scan = (file: ViewFile): ViewFacts => {
   const seam = declaresPanelUrl(file.text)
-  if (!file.text.includes('Schema') && !file.text.includes('PageUrl')) return { seam, writesUrl: false, imports: [], choices: [], parameters: [] }
+  if (!file.text.includes('Schema') && !file.text.includes('PageUrl')) return { seam, writesUrl: false, imports: [], choices: [], parameters: [], late: [] }
   const at = lineReader(file.text)
   const models: Array<ObjectExpression> = []
   const parameters: Array<Named> = []
+  const late: Array<Named> = []
 
   new Visitor({
     VariableDeclarator(node) {
@@ -187,6 +206,11 @@ const scan = (file: ViewFile): ViewFacts => {
       if (isStructCall(node.value)) models.push(...(objectArgument(node.value) === undefined ? [] : [objectArgument(node.value)!]))
     },
     CallExpression(node) {
+      if (memberName(node.callee) === 'run')
+        for (const command of node.arguments.slice(1)) {
+          const name = addressRead(command)
+          if (name !== undefined) late.push({ name, line: at(command.start) })
+        }
       const method = pageUrlMethod(node)
       if (method !== 'write' && method !== 'patch') return
       for (const property of objectArgument(node)?.properties ?? []) {
@@ -207,7 +231,7 @@ const scan = (file: ViewFile): ViewFacts => {
       return name === undefined || !shareable.has(name) ? [] : [{ name, line: at(property.start) }]
     }),
   )
-  return { seam, writesUrl: /\bPageUrl\s*\.\s*(?:read|write)\b/u.test(file.text), imports: relativeImports(file), choices, parameters }
+  return { seam, writesUrl: /\bPageUrl\s*\.\s*(?:read|write)\b/u.test(file.text), imports: relativeImports(file), choices, parameters, late }
 }
 
 /** The findings over every view module: the choices one keeps to itself, and the parameters the page does not know. */
@@ -220,7 +244,8 @@ const judge = (options: { readonly views: ReadonlyMap<string, ViewFacts>; readon
       .map((named): Finding => ({ path, rule: 'unknown-parameter', ...named, hint: unknownHint }))
     const shared = facts.writesUrl || facts.seam || outsideTheUrl.has(path) || facts.imports.some(imported => seams.has(imported))
     const unshared = shared ? [] : facts.choices.map((named): Finding => ({ path, rule: 'unshared-choice', ...named, hint: unsharedHint }))
-    return [...unknown, ...unshared].toSorted((left, right) => left.line - right.line)
+    const late = facts.late.map((named): Finding => ({ path, rule: 'late-address-read', ...named, hint: lateHint }))
+    return [...unknown, ...unshared, ...late].toSorted((left, right) => left.line - right.line)
   })
 }
 

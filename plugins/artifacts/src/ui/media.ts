@@ -745,8 +745,8 @@ const partnerOf = (model: Model, item: MediaItem) =>
 export const MediaNoDeps = Def.make({
   init: $ =>
     $.set(initial).run(
-      LoadMedia.make(),
       mediaUrl.load(values => MediaMessage.ReadUrl({ values })),
+      LoadMedia.make(),
     ),
   update: {
     Loaded: ($, { instance, scope, items }) => {

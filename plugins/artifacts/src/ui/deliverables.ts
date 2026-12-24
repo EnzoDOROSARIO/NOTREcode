@@ -957,8 +957,8 @@ const sourceEvents = (model: Model, row: Artifact, newTab: boolean) => {
 export const DeliverablesNoDeps = DeliverablesDef.make({
   init: $ =>
     $.set(initial).run(
-      LoadDeliverables.make(),
       deliverablesUrl.load(values => DeliverablesMessage.ReadUrl({ values })),
+      LoadDeliverables.make(),
     ),
   update: {
     Loaded: ($, { instance, thread, artifacts, sources, next, totalBytes }) => {

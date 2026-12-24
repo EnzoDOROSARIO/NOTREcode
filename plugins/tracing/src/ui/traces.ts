@@ -847,8 +847,8 @@ export const TracesNoDeps = TracesDef.make({
       group: 'traces',
       folded: [],
     }).run(
-      LoadTraces.make(),
       tracesUrl.load(values => TracesMessage.OpenedByUrl(values)),
+      LoadTraces.make(),
     ),
   update: {
     Refresh: $ => $.run(LoadTraces.make()),

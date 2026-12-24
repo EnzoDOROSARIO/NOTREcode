@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { Command, UiSchema } from '@effect/ui'
+import { BrowserHost, Html } from '@effect/ui/html'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Schema } from 'effect'
 import { IslandInstance } from '../src/island.ts'
@@ -12,6 +14,32 @@ import { PanelUrl } from '../src/url-state.ts'
 
 const Level = Schema.Literals(['all', 'warn', 'error'])
 const url = PanelUrl.make({ plugin: 'activity', fields: { q: Schema.String, level: Level }, defaults: { q: '', level: 'all' } })
+
+const Heard = UiSchema.TaggedEnum({ ReadUrl: { q: Schema.String }, Loaded: {} })
+
+/** A list whose answer is already there: the fastest one a panel can get. */
+const LoadList = Command.make('activity/LoadList', { args: {} }, () => Effect.succeed(Heard.Loaded()))
+
+const HeardDef = Html.component({ name: 'Heard', model: Schema.Struct({ heard: Schema.Array(Schema.String) }), message: Heard })
+
+/** What a mounted panel hears, in order, for the two orders its `init` can list its Commands in. */
+const heardBy = Effect.fn('panel hears')(function* (order: 'address first' | 'list first') {
+  const address = url.load(values => Heard.ReadUrl({ q: values.q }))
+  const list = LoadList.make({})
+  const panel = HeardDef.make({
+    init: $ => (order === 'address first' ? $.set({ heard: [] }).run(address, list) : $.set({ heard: [] }).run(list, address)),
+    update: {
+      ReadUrl: ($, { q }) => $.evolve({ heard: [...$.model.heard, `address ${q}`] }),
+      Loaded: $ => $.evolve({ heard: [...$.model.heard, 'list'] }),
+    },
+    view: (h, model) => h.ol.children(model.heard.map(each => h.li.key(each).children(each))),
+  })
+  const element = globalThis.document.createElement('div')
+  yield* BrowserHost.mountEffect(panel, {}, element, { head: false })
+  const heard = Effect.sync(() => [...element.querySelectorAll('li')].map(item => item.textContent))
+
+  return yield* heard.pipe(Effect.tap(Effect.yieldNow), Effect.repeat({ until: items => items.length === 2 }))
+}, Effect.scoped)
 
 describe('PanelUrl', () => {
   it('names a panel parameter under its plugin and instance, and a panel-less one under its plugin', () => {
@@ -98,6 +126,15 @@ describe('PanelUrl', () => {
       // p5 is alive: a second panel opening beside it starts on its own defaults and takes nothing.
       assert.deepStrictEqual(yield* url.open.pipe(asPanel('p9', ['p5', 'p9'])), { q: '', level: 'all' })
       assert.strictEqual(globalThis.location.search, '?p.activity.p5.q=x&p.activity.p5.level=warn')
+    }),
+  )
+
+  it.effect('a panel that lists its address read first has its values before any list is there, however fast it answers', () =>
+    Effect.gen(function* () {
+      globalThis.history.replaceState(null, '', '/?p.activity.q=deploy')
+      assert.deepStrictEqual(yield* heardBy('address first'), ['address deploy', 'list'])
+      // The order the tree rule `url-state` refuses: the list is drawn, and pressable, before the address is read.
+      assert.deepStrictEqual(yield* heardBy('list first'), ['list', 'address deploy'])
     }),
   )
 })

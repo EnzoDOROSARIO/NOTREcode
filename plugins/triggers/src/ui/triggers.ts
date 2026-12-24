@@ -488,8 +488,8 @@ export const TriggersNoDeps = TriggersDef.make({
       busy: true,
       focused: '',
     }).run(
-      LoadTriggers.make({}),
       triggersUrl.load(values => TriggersMessage.ReadUrl(values)),
+      LoadTriggers.make({}),
     ),
   update: {
     Loaded: ($, { triggers, now, focus, failed }) => {

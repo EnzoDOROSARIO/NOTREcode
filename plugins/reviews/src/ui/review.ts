@@ -1737,8 +1737,8 @@ export const ReviewNoDeps = ReviewDef.make({
       highlightMax: defaultHighlightMax,
       markViewedOnScroll: false,
     }).run(
-      LoadThreadDiff.make(),
       reviewUrl.load(values => ReviewMessage.ReadUrl(values)),
+      LoadThreadDiff.make(),
     ),
   update: {
     Loaded: ($, { diff, comments, rights, markViewedOnScroll, pinned, highlightMax, discussions }) => {

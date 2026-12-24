@@ -1350,9 +1350,9 @@ export const CodeViewerNoDeps = ViewerDef.make({
       highlightMax: defaultHighlightMax,
       comment: null,
     }).run(
+      viewerUrl.load(values => ViewerMessage.ReadUrl(values)),
       ReadParams.make(),
       LoadHighlightMax.make(),
-      viewerUrl.load(values => ViewerMessage.ReadUrl(values)),
     ),
   update: {
     Located: ($, { sourceText, path, side, line }) =>

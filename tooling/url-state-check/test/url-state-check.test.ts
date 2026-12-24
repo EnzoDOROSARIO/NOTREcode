@@ -116,4 +116,15 @@ describe('a view keeps its shareable choices in the URL', () => {
       ['filter'],
     )
   })
+
+  it('a panel that lists its address read after another Command is a finding, and first it is clean', () => {
+    const panel = (commands: string) =>
+      view('plugins/kit/src/ui/kit.ts', `const kitUrl = PanelUrl.make({})\nconst KitModel = Schema.Struct({})\nconst init = $ => $.set({}).run(${commands})`)
+    assert.deepStrictEqual(
+      findingsOf([panel('LoadCatalog.make(), kitUrl.load(values => KitMessage.ReadUrl(values))')]).map(finding => [finding.rule, finding.name, finding.line]),
+      [['late-address-read', 'kitUrl', 3]],
+    )
+    assert.deepStrictEqual(findingsOf([panel('kitUrl.load(values => KitMessage.ReadUrl(values)), LoadCatalog.make()')]), [])
+    assert.deepStrictEqual(findingsOf([panel('kitUrl.load(values => KitMessage.ReadUrl(values)), KitCatalogs.load()')]), [])
+  })
 })

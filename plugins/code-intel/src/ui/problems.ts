@@ -470,8 +470,8 @@ export const ProblemsNoDeps = ProblemsDef.make({
       hidden: [],
       collapsed: [],
     }).run(
-      ListFiles.make({ threadId: '', follow: false }),
       problemsUrl.load(values => ProblemsMessage.ReadUrl(values)),
+      ListFiles.make({ threadId: '', follow: false }),
     ),
   update: {
     // A fresh list replaces what the panel showed, and asks `code.diagnostics` about it at once: one press, one read.

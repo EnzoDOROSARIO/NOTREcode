@@ -751,7 +751,7 @@ export const SkillsNoDeps = SkillsDef.make({
       notice: '',
       error: '',
       busy: false,
-    }).run(LoadSkills.make(), skillsUrl.load(openedByUrl)),
+    }).run(skillsUrl.load(openedByUrl), LoadSkills.make()),
   update: {
     Loaded: ($, { skills }) => $.evolve({ skills, busy: false, error: '' }),
     // `skills.get` answers one skill at a time: only the skill asked for last is drawn, so Back, a clear or a newer

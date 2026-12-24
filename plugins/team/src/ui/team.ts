@@ -876,8 +876,8 @@ export const TeamNoDeps = TeamDef.make({
       busy: false,
       faces: {},
     }).run(
-      LoadTeam.make(),
       teamUrl.load(values => TeamMessage.FilteredByUrl(values)),
+      LoadTeam.make(),
     ),
   update: {
     // A reload never clears the error: a hint shown while it was in flight (Join pressed meanwhile) stays until an action.

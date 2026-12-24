@@ -354,8 +354,8 @@ const saveForm = PromptsDef.fragment((h, model: PromptsModel) =>
 export const PromptsNoDeps = PromptsDef.make({
   init: $ =>
     $.set({ prompts: [], query: '', openId: '', title: '', text: '', confirmId: '', notice: '', error: '', busy: false }).run(
-      LoadPrompts.make({ search: '' }),
       promptsUrl.load(values => PromptsMessage.ReadUrl(values)),
+      LoadPrompts.make({ search: '' }),
     ),
   update: {
     Loaded: ($, { prompts }) => $.evolve({ prompts: [...prompts], busy: false, error: '' }),

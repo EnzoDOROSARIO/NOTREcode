@@ -671,10 +671,10 @@ export const DiskNoDeps = DiskDef.make({
       showEmpty: false,
       showErrors: false,
     }).run(
+      diskUrl.load(values => DiskMessage.ReadUrl({ sort: values.sort, breakdown: values.breakdown })),
       ReadPanel.make(),
       LoadUsage.make(),
       LoadSafeCopies.make(),
-      diskUrl.load(values => DiskMessage.ReadUrl({ sort: values.sort, breakdown: values.breakdown })),
     ),
   subscriptions: () => [actionHeard],
   update: {

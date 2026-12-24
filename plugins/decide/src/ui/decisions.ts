@@ -208,8 +208,8 @@ const DecisionsDef = Html.component({ name: 'DecisionsSettings', model: Decision
 export const DecisionsNoDeps = DecisionsDef.make({
   init: $ =>
     $.set({ callers: [], models: [], recommended: null, judge: null, jev: false, query: '', error: '', loaded: false }).run(
-      LoadDecisions.make(),
       decisionsUrl.load(values => DecisionsMessage.ReadUrl(values)),
+      LoadDecisions.make(),
     ),
   update: {
     Loaded: ($, loaded) =>

@@ -349,8 +349,8 @@ const rowView = RunsDef.fragment((h, model: RunsModel, row: RunRow) => {
 export const RunsNoDeps = RunsDef.make({
   init: $ =>
     $.set({ rows: [], query: '', show: 'all', titles: [], now: 0, notice: '', error: '', step: '', opening: '', busy: false, focus: '' }).run(
-      LoadRuns.make({ show: 'all' }),
       runsUrl.load(values => RunsMessage.ReadUrl(values)),
+      LoadRuns.make({ show: 'all' }),
     ),
   update: {
     Loaded: ($, { rows, titles, now, focus }) => {
