@@ -2,12 +2,12 @@ import { assert, describe, it } from '@effect/vitest'
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { withInvocation } from '@notrecode/kernel/invocation'
-import { awaitApproval, awaitEvent, awaitTimer, RunScope, runKind, runsPlugin, runsRecover, runsSignal } from '@notrecode/runs'
+import { awaitApproval, awaitEvent, awaitTimer, RunScope, runKind, runsPlugin, runsRecover, runsSignal, runsWatch } from '@notrecode/runs'
 import { DrivingSettings } from '@notrecode/runtime-contracts/services'
 import { threadsPlugin } from '@notrecode/threads'
-import { Deferred, Duration, Effect, Fiber, Queue, Ref, Schema } from 'effect'
+import { Deferred, Duration, Effect, Fiber, Queue, Ref, Schema, Stream } from 'effect'
 import { inboxPlugin } from '../src/index.ts'
-import { alice, aliceRef, bob, createThread, database, listInbox, startRun, takeUntil, upsertedByKind, watchInbox } from './harness.ts'
+import { alice, aliceRef, approve, bob, createThread, database, listInbox, startRun, takeUntil, upsertedByKind, watchInbox } from './harness.ts'
 
 /** A run that asks for approval only after `first`, so the ask comes when no caller waits for the run any more. */
 const asksLater = <E>(first: Effect.Effect<unknown, E, RunScope>) =>
@@ -130,5 +130,74 @@ describe('a run that continues on its own', () => {
       assert.strictEqual((yield* listInbox(kernel, {}, alice)).items.length, 1)
       assert.deepStrictEqual((yield* listInbox(kernel, {}, bob)).items, [])
     }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+
+  it.live('keeps one row through two takeovers, and answering the run clears it', () =>
+    Effect.gen(function* () {
+      const asking = definePlugin({
+        id: 'fixture-asks-live',
+        version: '1.0.0',
+        setup: Effect.succeed([
+          ...runKind({
+            kind: 'fixture.asking',
+            description: 'Asks as an agent CLI does, and asks again when another process takes the run back.',
+            input: Schema.Struct({}),
+            output: Schema.Struct({}),
+            run: () =>
+              Effect.as(
+                awaitApproval('ship it', { key: 'call-1', live: true, request: { tool: 'Bash', input: { command: 'ship' }, cwd: null, agent: null } }),
+                {},
+              ),
+          }),
+        ]),
+      })
+      /** One server process on the same database: it ends with its scope, whatever its runs still wait for. */
+      const process = makeKernelWithBus([threadsPlugin, runsPlugin({}), inboxPlugin, asking])
+      const approvals = (kernel: Effect.Success<typeof process>) =>
+        Effect.map(listInbox(kernel), page => page.items.filter(item => item.kind === 'needsApproval').map(item => [item.id, item.runId]))
+
+      const first = yield* Effect.gen(function* () {
+        const kernel = yield* process
+        const thread = yield* createThread(kernel)
+        const inbox = yield* watchInbox(kernel)
+        const drive = yield* Effect.forkChild(startRun(kernel, { kind: 'fixture.asking', input: {}, threadId: thread.id, runId: 'run-1' }))
+        yield* takeUntil(inbox.next, upsertedByKind('needsApproval'))
+        yield* Fiber.interrupt(drive)
+        return yield* approvals(kernel)
+      }).pipe(Effect.scoped)
+      assert.deepStrictEqual(
+        first.map(([, runId]) => runId),
+        ['run-1'],
+      )
+
+      /** The next process takes the run back; `asks` is how often the run has asked by then, over every process. */
+      const takeover = (kernel: Effect.Success<typeof process>, asks: number) =>
+        Effect.gen(function* () {
+          const recovering = yield* Effect.forkChild(kernel.invoke(runsRecover, {}).pipe(withInvocation(alice)))
+          yield* kernel.stream(runsWatch, { runId: 'run-1' }).pipe(
+            Stream.filter(entry => entry.event._tag === 'Lifecycle' && entry.event.state === 'waitingApproval'),
+            Stream.take(asks),
+            Stream.runDrain,
+            withInvocation(alice),
+          )
+          assert.deepStrictEqual(yield* approvals(kernel), first)
+          return recovering
+        })
+
+      yield* Effect.gen(function* () {
+        const kernel = yield* process
+        yield* Fiber.interrupt(yield* takeover(kernel, 2))
+      }).pipe(Effect.scoped)
+
+      yield* Effect.gen(function* () {
+        const kernel = yield* process
+        const inbox = yield* watchInbox(kernel)
+        const recovering = yield* takeover(kernel, 3)
+        yield* approve(kernel, 'run-1')
+        yield* Fiber.join(recovering)
+        yield* takeUntil(inbox.next, event => event._tag === 'Removed' || (event._tag === 'Upserted' && event.item.kind !== 'needsApproval'))
+        assert.deepStrictEqual(yield* approvals(kernel), [])
+      }).pipe(Effect.scoped)
+    }).pipe(Effect.provide(database)),
   )
 })
