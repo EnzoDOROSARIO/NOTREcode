@@ -6,7 +6,7 @@ import { type KindReport, type Leftover, leftoversList, leftoversRemove } from '
 import { Effect, Fiber, FileSystem, Path, Ref, Schema, type Scope } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { runTui } from '../src/runtime.ts'
-import { bootedConnection } from './booted-connection.ts'
+import { bootedConnection, loadedBuiltins, threadScreenBuiltins } from './booted-connection.ts'
 import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.ts'
 import { callsUntil, frameMatching } from './screen-frames.ts'
 
@@ -15,6 +15,9 @@ import { callsUntil, frameMatching } from './screen-frames.ts'
  * first, beside the one item it did list. The diagnostic names no id, so `x` on it removes nothing at all; the healthy
  * row under it keeps its id and its two-press removal.
  */
+
+/** The thread screen; this file's fixture answers for the leftovers. */
+const builtins = await loadedBuiltins(threadScreenBuiltins)
 
 interface Call {
   readonly operation: string
@@ -111,6 +114,7 @@ const open = (columns: number, rows: number) =>
       capabilities: ['models', 'agent-loop'],
       scripted: [{ text: ['Ready.'] }],
       plugins: [fixture(calls, items)],
+      onlyBuiltins: builtins,
     })
     yield* Effect.addFinalizer(() => connection.close)
 

@@ -7,7 +7,7 @@ import { threadsMute, threadsSubscriptions, threadsUnsubscribe } from '@notrecod
 import { Effect, Fiber, Ref, Schema, type Scope } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { runTui } from '../src/runtime.ts'
-import { bootedConnection } from './booted-connection.ts'
+import { bootedConnection, loadedBuiltins, threadScreenBuiltins } from './booted-connection.ts'
 import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.ts'
 import { callsUntil, frameMatching } from './screen-frames.ts'
 
@@ -21,6 +21,9 @@ import { callsUntil, frameMatching } from './screen-frames.ts'
  * screen is driven by the real contracts answered by a small table that the three operations read and write — the same
  * shape `screen-leftovers` uses, with every call the screen sends still recorded and asserted.
  */
+
+/** The thread screen; this file's fixture answers for the subscriptions. */
+const builtins = await loadedBuiltins(threadScreenBuiltins)
 
 interface Call {
   readonly operation: string
@@ -155,6 +158,7 @@ describe('the subscriptions screen', () => {
           capabilities: ['models', 'agent-loop'],
           scripted: [{ text: ['Ready.'] }],
           plugins: [fixture(rows)],
+          onlyBuiltins: builtins,
         })
         const watched = recorded(connection, calls)
         yield* Effect.addFinalizer(() => connection.close)

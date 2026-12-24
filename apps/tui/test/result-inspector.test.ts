@@ -16,7 +16,7 @@ import { darkTheme, monoTheme } from '../src/app/theme.ts'
 import { type Frame, view } from '../src/app/view.ts'
 import { Canvas } from '../src/render/screen.ts'
 import { runTui } from '../src/runtime.ts'
-import { bootedConnection } from './booted-connection.ts'
+import { bootedConnection, loadedBuiltins, threadScreenBuiltins } from './booted-connection.ts'
 import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.ts'
 import { callsUntil, frameMatching } from './screen-frames.ts'
 
@@ -26,6 +26,9 @@ import { callsUntil, frameMatching } from './screen-frames.ts'
  * TUI loop over the real contracts; the colors come from the view of a model, which is pure, so a patch can be checked
  * without a terminal.
  */
+
+/** The thread screen: the workspaces, processes and doctor answers come from this file’s own fixture. */
+const builtins = await loadedBuiltins([...threadScreenBuiltins, 'doctor'])
 
 interface Call {
   readonly operation: string
@@ -234,6 +237,7 @@ describe('the result inspector', () => {
           home,
           project: null,
           capabilities: ['models', 'agent-loop'],
+          onlyBuiltins: builtins,
           scripted: [{ text: ['Ready.'] }],
           plugins: [fixture(calls, logs)],
         })
@@ -356,6 +360,7 @@ describe('the result inspector', () => {
           home,
           project: null,
           capabilities: ['models', 'agent-loop'],
+          onlyBuiltins: builtins,
           scripted: [{ text: ['Ready.'] }],
           plugins: [fixture(calls, logs)],
         })

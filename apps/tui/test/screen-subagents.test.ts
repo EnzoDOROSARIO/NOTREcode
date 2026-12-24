@@ -4,7 +4,7 @@ import type { Connection } from '@notrecode/sdk/client'
 import { Effect, Fiber, Schema, type Scope, Stream } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { runTui } from '../src/runtime.ts'
-import { bootedConnection } from './booted-connection.ts'
+import { bootedConnection, loadedBuiltins, threadScreenBuiltins } from './booted-connection.ts'
 import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.ts'
 import { frameMatching } from './screen-frames.ts'
 import { RunStates } from '@notrecode/runs/contracts'
@@ -19,6 +19,9 @@ import { RunStates } from '@notrecode/runs/contracts'
  * scripted model, and `delegation.report` — the operation the wake trigger invokes — posts the child's answer back to
  * the coordinator, which is what a settled child's row shows.
  */
+
+/** The thread screen, the delegation it lists and the judge that reads a child's answer. */
+const builtins = await loadedBuiltins([...threadScreenBuiltins, 'delegation', 'decide'])
 
 /** Thread ids are minted per run: the snapshots keep the frame's shape, with ids folded to `<id>`. */
 const clean = (text: string) =>
@@ -116,6 +119,7 @@ describe('the subagents screen', () => {
           // The coordinator's turn, the child's answer, the judge's pass on that answer (delegation.handbackAdvice
           // defaults to decide), then the turn the report wakes.
           scripted: [{ text: ['Ready.'] }, { text: ['apples: 3'] }, { text: ['{"verdict":"pass"}'] }, { text: ['Both answered.'] }],
+          onlyBuiltins: builtins,
         })
         yield* Effect.addFinalizer(() => connection.close)
 
@@ -174,10 +178,10 @@ describe('the subagents screen', () => {
         yield* term.type('/subagents')
         yield* frameMatching(frames, seen => seen.text.includes('/subagents') && seen.model.focus === 'composer', 'the slash row again')
         yield* term.press('return')
-        // The report wakes the coordinator for one more turn: the frame waits for it to settle, so the thread behind the screen is stable.
+        // The report wakes the coordinator for one more turn: the frame waits for its answer, because no run is active before that turn starts either.
         const listed = yield* frameMatching(
           frames,
-          seen => inScreen(seen) && seen.model.run === null && rowCount(seen) === 1 && cardsLanded(seen) && seen.text.includes('apples'),
+          seen => inScreen(seen) && seen.model.run === null && rowCount(seen) === 1 && cardsLanded(seen) && seen.text.includes('Both answered.'),
           'the child row',
         )
         assert.include(listed.text, 'apples', 'the row names the child’s task title')

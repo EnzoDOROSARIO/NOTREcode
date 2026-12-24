@@ -3,7 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Effect, Fiber, Schema, type Scope } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { runTui } from '../src/runtime.ts'
-import { bootedConnection } from './booted-connection.ts'
+import { bootedConnection, loadedBuiltins, threadScreenBuiltins } from './booted-connection.ts'
 import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.ts'
 import { frameMatching } from './screen-frames.ts'
 
@@ -13,6 +13,9 @@ import { frameMatching } from './screen-frames.ts'
  * (all three). The stamps are UTC to the millisecond with an explicit `Z`, so a person or an agent comparing two
  * installations reads the same instant.
  */
+
+/** The thread screen and the mail whose states it shows. */
+const builtins = await loadedBuiltins([...threadScreenBuiltins, 'agent-mail'])
 
 /** The one instant the frame must name: `Date#toISOString` is UTC, and its trailing `Z` is the explicit marker. */
 const stamp = (at: number): string => new Date(at).toISOString()
@@ -45,6 +48,7 @@ describe('the times a mail passed through its life', () => {
           project: null,
           capabilities: ['models', 'agent-loop'],
           scripted: [{ text: ['noted'] }, { text: ['done'] }, { text: ['done'] }],
+          onlyBuiltins: builtins,
         })
         yield* Effect.addFinalizer(() => connection.close)
 

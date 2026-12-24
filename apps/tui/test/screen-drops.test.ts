@@ -6,7 +6,7 @@ import { KeyAgreement, SecureRandom } from 'effect/crypto'
 import { Base64, Base64Url } from 'effect/encoding'
 import * as Terminal from 'effect/Terminal'
 import { runTui } from '../src/runtime.ts'
-import { bootedConnection } from './booted-connection.ts'
+import { bootedConnection, loadedBuiltins, threadScreenBuiltins } from './booted-connection.ts'
 import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.ts'
 import { frameMatching } from './screen-frames.ts'
 
@@ -19,6 +19,9 @@ import { frameMatching } from './screen-frames.ts'
  * nowhere on the screen — before `a`, after `a`, in any snapshot. Only its alias shows, and `a` runs once: a second
  * attempt on the accepted row is refused, which is how the test counts the invocation without a spy.
  */
+
+/** The thread screen, the drops it opens, and the stores a drop key and a sealed value are written to. */
+const builtins = await loadedBuiltins([...threadScreenBuiltins, 'drop', 'artifacts', 'members', 'secret-stores'])
 
 /** Ids are minted per run, so the snapshots keep the frame's shape with them folded; drop ids this test picks are stable. */
 const clean = (text: string) => text.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gu, '<id>')
@@ -105,7 +108,13 @@ const boot = (options: { readonly drop: boolean; readonly columns: number; reado
         },
       },
     })
-    const connection = yield* bootedConnection({ home, project: null, capabilities: ['models', 'agent-loop'], scripted: [{ text: ['Ready.'] }] })
+    const connection = yield* bootedConnection({
+      home,
+      project: null,
+      capabilities: ['models', 'agent-loop'],
+      onlyBuiltins: builtins,
+      scripted: [{ text: ['Ready.'] }],
+    })
     yield* Effect.addFinalizer(() => connection.close)
     const term = yield* makeTestTerminal({ columns: options.columns, rows: options.rows })
     const frames = yield* makeFrames

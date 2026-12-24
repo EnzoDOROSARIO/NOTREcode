@@ -6,7 +6,7 @@ import { ShellJobs, Workspace, toolsCorePlugin } from '@notrecode/tools-core'
 import { Effect, Fiber, FileSystem, Layer, Path, type Scope } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { runTui } from '../src/runtime.ts'
-import { bootedConnection } from './booted-connection.ts'
+import { bootedConnection, loadedBuiltins, threadScreenBuiltins } from './booted-connection.ts'
 import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.ts'
 import { frameMatching, settledFrame } from './screen-frames.ts'
 
@@ -18,6 +18,9 @@ import { frameMatching, settledFrame } from './screen-frames.ts'
  * language server is code-intel's own fixture, and the reads go through the `messages.list` and `code.diagnostics` the
  * CLI and the web panel call.
  */
+
+/** The thread screen with its Where card: the file tools and the language server are this file’s own plugins. */
+const builtins = await loadedBuiltins([...threadScreenBuiltins, 'host-open'])
 
 /** Thread ids and temporary paths are minted per run: the snapshots keep the frame's shape. */
 const clean = (text: string) =>
@@ -91,6 +94,7 @@ describe('the problems screen', () => {
           home,
           project: null,
           capabilities: ['models', 'agent-loop'],
+          onlyBuiltins: builtins,
           plugins: [toolsIn(root), codeIntel],
           scripted: writing,
         })
@@ -180,6 +184,7 @@ describe('the problems screen', () => {
           home,
           project: null,
           capabilities: ['models', 'agent-loop'],
+          onlyBuiltins: builtins,
           plugins: [toolsIn(root), codeIntel],
           scripted: [{ toolCalls: [{ name: 'fs_write', params: { path: 'src/clean.ts', content: 'export const ok = 1\n' } }] }, { text: ['Clean.'] }],
         })

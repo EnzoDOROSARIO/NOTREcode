@@ -3,7 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Effect, Fiber, FileSystem, Path, Schema, type Scope } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { runTui } from '../src/runtime.ts'
-import { bootedConnection } from './booted-connection.ts'
+import { bootedConnection, loadedBuiltins, threadScreenBuiltins } from './booted-connection.ts'
 import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.ts'
 import { frameMatching } from './screen-frames.ts'
 
@@ -14,6 +14,9 @@ import { frameMatching } from './screen-frames.ts'
  * does not load — keeps its key, and the refusal names that source instead of blaming the environment for all of them.
  * Nothing is mocked: `config.diff`, `config.search` and `config.unset` are the real built-in config plugin's.
  */
+
+/** The thread screen and the settings it lists. */
+const builtins = await loadedBuiltins([...threadScreenBuiltins, 'config'])
 
 const artifacts = process.env['NOTRECODE_SCREENSHOTS'] === '1'
 
@@ -77,6 +80,7 @@ const start = (fixture: Fixture) =>
       home,
       project,
       capabilities: ['models', 'agent-loop'],
+      onlyBuiltins: builtins,
       scripted: [{ text: ['Ready.'] }],
       config: true,
       ...(fixture.env === undefined ? {} : { env: fixture.env }),

@@ -2,7 +2,17 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, expect, it } from '@effect/vitest'
 import { Effect, type Scope } from 'effect'
 import * as Terminal from 'effect/Terminal'
-import { runTui, makeFrames, makeTestTerminal, scratchHome, type Seen, frameMatching, bootedConnection } from '@notrecode/cli-plugin/testing/tui'
+import {
+  runTui,
+  makeFrames,
+  makeTestTerminal,
+  scratchHome,
+  type Seen,
+  frameMatching,
+  bootedConnection,
+  loadedBuiltins,
+  threadScreenBuiltins,
+} from '@notrecode/cli-plugin/testing/tui'
 
 /**
  * The `/sharing` screen (`plugins/plugin-manager/src/tui/sharing.ts`) over the real plugin manager on a scratch home that
@@ -10,6 +20,9 @@ import { runTui, makeFrames, makeTestTerminal, scratchHome, type Seen, frameMatc
  * reload reads Team and offers Back to solo, and `o` twice reads Solo again. Under the offers it lists the two sets
  * (M55), what solo leaves off and what team turns on, as Settings › Sharing does.
  */
+
+/** The thread screen and the people plugins the two sets name. */
+const builtins = await loadedBuiltins([...threadScreenBuiltins, 'members', 'share-links', 'team', 'presence', 'multiplayer'])
 
 /** The rows the offers come before: the sets, which follow them on every home. */
 const offersOf = (seen: Seen) => keysOf(seen).filter(key => !key.startsWith('set:'))
@@ -30,7 +43,13 @@ const live = (name: string, test: () => Effect.Effect<void, unknown, NodeService
 const drive = (size: { readonly columns: number; readonly rows: number }) =>
   Effect.gen(function* () {
     const home = yield* scratchHome({})
-    const connection = yield* bootedConnection({ home, project: null, capabilities: ['models', 'agent-loop'], scripted: [{ text: ['Ready.'] }] })
+    const connection = yield* bootedConnection({
+      home,
+      project: null,
+      capabilities: ['models', 'agent-loop'],
+      onlyBuiltins: builtins,
+      scripted: [{ text: ['Ready.'] }],
+    })
     yield* Effect.addFinalizer(() => connection.close)
     const term = yield* makeTestTerminal(size)
     const frames = yield* makeFrames

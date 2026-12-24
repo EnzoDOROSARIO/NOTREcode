@@ -3,7 +3,7 @@ import { assert, describe, expect, it } from '@effect/vitest'
 import { Effect, Fiber, FileSystem, Path, type Scope } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { runTui } from '../src/runtime.ts'
-import { bootedConnection } from './booted-connection.ts'
+import { bootedConnection, loadedBuiltins, threadScreenBuiltins } from './booted-connection.ts'
 import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.ts'
 import { frameMatching } from './screen-frames.ts'
 
@@ -18,6 +18,9 @@ import { frameMatching } from './screen-frames.ts'
  * test script, a lockfile, one TODO and one test file. The three tasks it yields are the three the ranking promises, so
  * the frame is stable and the snapshots hold on any machine.
  */
+
+/** The thread screen and the starters it lists. */
+const builtins = await loadedBuiltins([...threadScreenBuiltins, 'starters'])
 
 /** A project with a README, a manifest with a test script, a lockfile, one TODO and one test file. */
 const scratchProject = (root: string) =>
@@ -68,7 +71,7 @@ describe('the starters screen', () => {
         const path = yield* Path.Path
         const home = yield* scratchHome(config)
         const project = yield* scratchProject(path.join(path.dirname(home), 'widget'))
-        const connection = yield* bootedConnection({ home, project, capabilities: ['models'] })
+        const connection = yield* bootedConnection({ home, project, capabilities: ['models'], onlyBuiltins: builtins })
         yield* Effect.addFinalizer(() => connection.close)
 
         const term = yield* makeTestTerminal({ columns: 80, rows: 24 })
@@ -117,7 +120,7 @@ describe('the starters screen', () => {
     () =>
       Effect.gen(function* () {
         const home = yield* scratchHome(config)
-        const connection = yield* bootedConnection({ home, project: null, capabilities: ['models'] })
+        const connection = yield* bootedConnection({ home, project: null, capabilities: ['models'], onlyBuiltins: builtins })
         yield* Effect.addFinalizer(() => connection.close)
 
         const term = yield* makeTestTerminal({ columns: 80, rows: 24 })

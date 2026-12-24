@@ -6,7 +6,7 @@ import * as Terminal from 'effect/Terminal'
 import { sideChatAskExtension } from '../../../plugins/side-chat/src/contracts.ts'
 import sideChatScreen from '../../../plugins/side-chat/src/tui/side-chat.ts'
 import { runTui } from '../src/runtime.ts'
-import { bootedConnection } from './booted-connection.ts'
+import { bootedConnection, loadedBuiltins, threadScreenBuiltins } from './booted-connection.ts'
 import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.ts'
 import { frameMatching } from './screen-frames.ts'
 
@@ -18,6 +18,9 @@ import { frameMatching } from './screen-frames.ts'
  * answer still takes the confirmation and then one note in the parent thread.
  * The frames at 80×24 and 120×40 are the evidence, under `artifacts/g2-side-promotion/`.
  */
+
+/** The thread screen and the side chat it promotes. */
+const builtins = await loadedBuiltins([...threadScreenBuiltins, 'side-chat'])
 
 const artifacts = process.env['NOTRECODE_SCREENSHOTS'] === '1'
 
@@ -181,6 +184,7 @@ describe('the side chat screen copies only an answer', () => {
             project: null,
             capabilities: ['models', 'agent-loop'],
             scripted: [{ text: ['noted'] }, { text: [answerText] }],
+            onlyBuiltins: builtins,
           }),
           calls,
         )

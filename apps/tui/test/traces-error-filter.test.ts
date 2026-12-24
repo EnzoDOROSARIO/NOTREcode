@@ -9,7 +9,7 @@ import { Paint } from '../src/render/paint.ts'
 import { view } from '../src/app/view.ts'
 import { darkTheme } from '../src/app/theme.ts'
 import { runTui } from '../src/runtime.ts'
-import { bootedConnection } from './booted-connection.ts'
+import { bootedConnection, loadedBuiltins, threadScreenBuiltins } from './booted-connection.ts'
 import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.ts'
 import { callsUntil, frameMatching } from './screen-frames.ts'
 
@@ -19,6 +19,9 @@ import { callsUntil, frameMatching } from './screen-frames.ts'
  * screen does not know names the one that works instead of listing every trace as if it matched. The frames here are the
  * filter's rendering proof; the calls are what proves the narrowing happened in the store, before the limit.
  */
+
+/** The thread screen; this file's fixture answers for the traces. */
+const builtins = await loadedBuiltins(threadScreenBuiltins)
 
 interface Call {
   readonly operation: string
@@ -179,6 +182,7 @@ describe('the traces screen’s error filter', () => {
           capabilities: ['models', 'agent-loop'],
           scripted: [{ text: ['Ready.'] }],
           plugins: [storeFixture(calls)],
+          onlyBuiltins: builtins,
         })
         yield* Effect.addFinalizer(() => connection.close)
 
@@ -282,6 +286,7 @@ describe('the traces screen’s error filter', () => {
           capabilities: ['models', 'agent-loop'],
           scripted: [{ text: ['Ready.'] }],
           plugins: [storeFixture(calls, healthy)],
+          onlyBuiltins: builtins,
         })
         yield* Effect.addFinalizer(() => connection.close)
 

@@ -11,7 +11,7 @@ import { SqlitePlatform } from '../../../packages/storage/src/platform-sqlite.ts
 import type { Commit } from '../../../plugins/watchtower/src/contracts.ts'
 import { type Snapshot, makeStore, migrations } from '../../../plugins/watchtower/src/store.ts'
 import { runTui } from '../src/runtime.ts'
-import { bootedConnection } from './booted-connection.ts'
+import { bootedConnection, loadedBuiltins, threadScreenBuiltins } from './booted-connection.ts'
 import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.ts'
 import { frameMatching } from './screen-frames.ts'
 
@@ -21,6 +21,9 @@ import { frameMatching } from './screen-frames.ts'
  * when it was last read — and says the count is unavailable, because “0 new commits, no report yet” is a claim about a
  * project nothing looked at. The frames at 80×24 and 120×40 are the evidence, under `artifacts/e2-watchtower-diff/`.
  */
+
+/** The thread screen; this file adds its own watchtower. */
+const builtins = await loadedBuiltins(threadScreenBuiltins)
 
 const hours = 3_600_000
 const day = 24 * hours
@@ -149,7 +152,13 @@ const open = (options: { readonly seed: boolean; readonly changes?: boolean; rea
     if (options.seed) yield* seed(home, yield* Clock.currentTimeMillis)
     const calls = yield* Ref.make<ReadonlyArray<string>>([])
     const connection = recorded(
-      yield* bootedConnection({ home, project: null, capabilities: ['models', 'agent-loop'], plugins: [watchtowerPlugin({ sources })] }),
+      yield* bootedConnection({
+        home,
+        project: null,
+        capabilities: ['models', 'agent-loop'],
+        plugins: [watchtowerPlugin({ sources })],
+        onlyBuiltins: builtins,
+      }),
       calls,
     )
     yield* Effect.addFinalizer(() => connection.close)

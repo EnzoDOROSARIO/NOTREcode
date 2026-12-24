@@ -3,7 +3,7 @@ import { assert, describe, expect, it } from '@effect/vitest'
 import { Effect, Fiber, type Scope } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { runTui } from '../src/runtime.ts'
-import { bootedConnection } from './booted-connection.ts'
+import { bootedConnection, loadedBuiltins, threadScreenBuiltins } from './booted-connection.ts'
 import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.ts'
 import { frameMatching } from './screen-frames.ts'
 
@@ -13,6 +13,9 @@ import { frameMatching } from './screen-frames.ts'
  * promotes the selected answer into the thread. Nothing is mocked: the real side-chat plugin answers and the real threads
  * plugin holds both threads.
  */
+
+/** The thread screen and the side chat it opens. */
+const builtins = await loadedBuiltins([...threadScreenBuiltins, 'side-chat'])
 
 /** Thread ids are minted per run: the snapshots keep the frame's shape, with ids folded to `<id>`. */
 const clean = (text: string) =>
@@ -51,6 +54,7 @@ describe('the side chat screen', () => {
           project: null,
           capabilities: ['models', 'agent-loop'],
           scripted: [{ text: ['noted'] }, { text: [answerText] }],
+          onlyBuiltins: builtins,
         })
         yield* Effect.addFinalizer(() => connection.close)
 
