@@ -61,7 +61,6 @@ describe('accounts.watch announces only what changed', () => {
       yield* kernel.invoke(accountsAdd, { id: 'first', kind: 'claude', priority: 0 })
       yield* kernel.invoke(accountsAdd, { id: 'probe', kind: 'claude', priority: 1 })
       yield* kernel.invoke(accountsSelect, { kind: 'claude', thread: 'a' })
-      yield* kernel.invoke(accountsSelect, { kind: 'claude', thread: 'p', exclude: ['first'] })
       const working = yield* Queue.unbounded<string>()
       yield* Effect.forkScoped(
         kernel.stream(accountsWatch, {}).pipe(
@@ -69,15 +68,19 @@ describe('accounts.watch announces only what changed', () => {
           Stream.runForEach(change => Queue.offer(working, change.account)),
         ),
       )
-      // The watch follows runs some scheduler turns after it starts: probe runs on another account's thread start until
-      // one is announced, spaced so each lands in its own read.
+      // The watch follows runs some scheduler turns after it starts: probe runs on the other account start until one is
+      // announced. Each has its own thread and stays at work, so its start changes the count however late it is read.
       let probe = 0
       yield* Effect.raceFirst(
         Queue.take(working),
-        Effect.suspend(() => kernel.invoke(runsStart, { kind: 'fixture.turn', input: {}, threadId: 'p', runId: `probe-${(probe += 1)}` })).pipe(
-          Effect.andThen(Effect.suspend(() => kernel.invoke(runsSignal, { event: 'done', runId: `probe-${probe}` }))),
-          Effect.repeat(Schedule.spaced('250 millis')),
-        ),
+        Effect.suspend(() => {
+          const thread = `probe-${(probe += 1)}`
+
+          return Effect.andThen(
+            kernel.invoke(accountsSelect, { kind: 'claude', thread, exclude: ['first'] }),
+            kernel.invoke(runsStart, { kind: 'fixture.turn', input: {}, threadId: thread, runId: thread }),
+          )
+        }).pipe(Effect.repeat(Schedule.spaced('250 millis'))),
       )
       yield* kernel.invoke(runsStart, { kind: 'fixture.turn', input: {}, threadId: 'unrouted', runId: 'turn-unrouted' })
       yield* kernel.invoke(runsStart, { kind: 'fixture.turn', input: {}, threadId: 'a', runId: 'turn-a' })
