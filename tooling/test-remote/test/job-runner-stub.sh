@@ -5,6 +5,7 @@ set -u
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 T=$(cd "$(mktemp -d)" && pwd -P) || exit 1
 S=$T/h/fleet/scratch
+bash "$HERE/test/ends-with-stub.sh" "$T" $$ & disown $!
 # A job has a process group of its own, so the end of a stub that is cut does not reach it, and it would wait for ever.
 leave() { local d p; for d in "$S"/fj/*-*; do [ -f "$d/pid" ] && [ ! -f "$d/rc" ] || continue
   p=$(cat "$d/pid"); case "$(ps -o command= -p "$p")" in *"$d"*) kill -TERM -- "-$p";; esac; done

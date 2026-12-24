@@ -11,6 +11,9 @@ PART=${1:-}
 want() { [ "$PART" = "$1" ]; }
 HERE=$(cd "$(dirname "$0")/../../.." && pwd)
 T=$(cd "$(mktemp -d)" && pwd -P) || exit 1
+ENDS=$HERE/tooling/test-remote/test/ends-with-stub.sh
+trap 'bash "$ENDS" "$T"' EXIT
+bash "$ENDS" "$T" $$ & disown $!
 pass=0 fail=0
 check() { if eval "$2"; then echo "ok   $1"; pass=$((pass + 1)); else echo "FAIL $1"; [ ! -s "$T/err" ] || sed 's/^/     said: /' "$T/err"; fail=$((fail + 1)); fi; }
 until_file() { for _ in $(seq 1 200); do [ -e "$1" ] && return 0; sleep 0.05; done; return 1; }
@@ -18,12 +21,6 @@ until_file() { for _ in $(seq 1 200); do [ -e "$1" ] && return 0; sleep 0.05; do
 drained() { for _ in $(seq 1 100); do [ -d "$T/$1/d" ] || break; (exec 9>"$T/$1/d/drain.lock"; flock -n 9) && break; sleep 0.1; done; }
 # The newest host script on a, asked as the client asks it.
 on_a() { local v; for v in "$T"/a/d/host-*.sh; do :; done; HOME=$T/a NOTRECODE_TEST_DETACHED_ROOT=$T/a/d bash "$v" "$@"; }
-finish() {
-  touch "$T/go"; [ -z "${gate:-}" ] || kill "$gate"
-  drained a; drained b
-  rm -rf "$T"
-}
-trap finish EXIT
 # This test may itself run inside a detached run, whose switches would reach the queue under test.
 unset ${!NOTRECODE_TEST_DETACHED_@}
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t STUB=$T NOTRECODE_HOME=$T/none XDG_CACHE_HOME=$T/cache
@@ -207,7 +204,9 @@ check "and so does a wait, while one that names its seconds ends after them" '[ 
 fi
 
 # The stand-in gate lives until a line reaches its pipe.
-gate_starts() { mkfifo "$T/gate-ends"; (read -r _ <>"$T/gate-ends") & gate=$!; mkdir -p "$T/gate" "$T/a/d"; echo $gate >"$T/gate/pid"; echo 100 >"$T/a/d/idle"; }
+# A process that names the stub's folder, so it ends with a stub that is killed.
+gate_until() { exec bash -c 'read -r _ <>"$1"' gate "$1"; }
+gate_starts() { mkfifo "$T/gate-ends"; gate_until "$T/gate-ends" & gate=$!; mkdir -p "$T/gate" "$T/a/d"; echo $gate >"$T/gate/pid"; echo 100 >"$T/a/d/idle"; }
 gate_ends() { echo >"$T/gate-ends"; wait $gate; gate=; rm -r "$T/gate" "$T/gate-ends"; }
 if want gate; then
 hosts a=a; gate_starts
@@ -215,7 +214,7 @@ id=$(remote submit unit t/one.test.ts); remote wait "$id" 1 >/dev/null; rc=$?; c
 check "beside a landing gate that is not in its slice nothing starts, and the wait says why it stays" '[ $rc = 75 ] && [ ! -e "$T/a/d/runs/$id/pid" ] && grep -q "waits for a landing gate there.*the only host it may use" "$T/said-wait"'
 other=$(remote submit unit t/two.test.ts)
 # The gate ends while two runs wait, and the next one is there before the queue looks again: one run starts, not both.
-echo '// HOLD owed' >t/hold.test.ts; mkfifo "$T/gate-ends-2"; (read -r _ <>"$T/gate-ends-2") & next=$!
+echo '// HOLD owed' >t/hold.test.ts; mkfifo "$T/gate-ends-2"; gate_until "$T/gate-ends-2" & next=$!
 echo $next >"$T/gate/pid"; echo >"$T/gate-ends"; wait $gate; gate=$next; mv "$T/gate-ends-2" "$T/gate-ends"
 remote wait "$id" 20 >/dev/null; rc=$?; remote wait "$other" 1 >/dev/null; held=$?
 echo "the first wait ended $rc, the second $held; runs with a process: $(cd "$T/a/d/runs" && ls -d */pid | tr '\n' ' ')"
@@ -808,5 +807,19 @@ touch "$T/speak"; out=$(remote system --nightly-main --report "$T/report.json");
 check "the same command goes on with that file alone" '[ $rc = 1 ] && [ "$(ran good.system)" = 1 ] && [ "$(ran bad.system)" = 1 ] && [ "$(ran mute.system)" = 2 ] && echo "$out" | grep -q "2 passed, 1 red, 0 need splitting, 0 not finished"'
 echo '// plain now' >t/bad.system.test.ts; git add t/bad.system.test.ts && git commit -qm fixed; remote system --nightly-main --report "$T/report.json" >/dev/null; rc=$?
 check "the next commit starts over, and exits 0 once every file passed" '[ $rc = 0 ] && [ "$(ran good.system)" = 2 ] && [ "$(said | cut -d" " -f1-3)" = "t/bad.system.test.ts=passed t/good.system.test.ts=passed t/mute.system.test.ts=passed" ]'
+fi
+# The stub of the next part: its queue has a run that waits for a gate, and then it stands still until it is killed.
+if want stands; then
+hosts a=a; gate_starts; remote submit unit t/one.test.ts >/dev/null; mkfifo "$T/never"; echo "$T"; read -r _ <>"$T/never"
+fi
+
+if want killed; then
+mkfifo "$T/says"; bash "$0" stands >"$T/says" & stub=$!; read -r left <"$T/says"
+for _ in $(seq 1 100); do pgrep -f "bash $left/a/d/host-[^ ]* drain$" >/dev/null && break; sleep 0.1; done
+check "a stub with a waiting run has a queue" 'pgrep -f "bash $left/a/d/host-[^ ]* drain$" >/dev/null'
+kill -9 $stub; wait $stub 2>/dev/null
+for _ in $(seq 1 100); do [ -d "$left" ] || break; sleep 0.1; done
+check "a stub that is killed leaves no process and no folder" '[ -n "$left" ] && [ ! -d "$left" ] && ! pgrep -f "$left/" >/dev/null'
+[ -z "$left" ] || pkill -9 -f "$left/"
 fi
 echo "pass=$pass fail=$fail"; [ "$fail" = 0 ]
