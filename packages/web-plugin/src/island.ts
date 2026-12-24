@@ -29,24 +29,6 @@ export class IslandInstance extends Context.Service<
   }
 >()('notrecode/web/IslandInstance') {}
 
-/** A row an item draws in its host's list, as the host's hover card shows it: what runs, at what, on which model. */
-export const HoveredRow = Schema.Struct({
-  /** The row's own id: its thread's, or the item's for work with no thread of its own. */
-  id: Schema.String,
-  thread: Schema.NullOr(Schema.String),
-  title: Schema.String,
-  /** What it was asked, `''` when the title says it already. */
-  task: Schema.String,
-  /** What it does now, `''` when unknown. */
-  doing: Schema.String,
-  /** What it waits for (`2 runs to finish`), `''` while it works. */
-  waitsFor: Schema.String,
-  model: Schema.String,
-  account: Schema.String,
-  startedAt: Schema.Number,
-})
-export type HoveredRow = typeof HoveredRow.Type
-
 /**
  * What an island asks of the page that hosts it: open a panel (`OpenPanel`), or name its own tab (`TitleChanged`: the
  * panel's title, kept with the layout and shown on its tab and its rail entry; `''` gives the kind's title back).
@@ -138,9 +120,11 @@ export const IslandEvents = UiSchema.TaggedEnum({
   /**
    * The pointer or keyboard focus came onto a row such an item draws (`on`), its words moved while it stayed there
    * (`changed`), or it left (`off`): the host opens its own hover card for it, so every row of a list has the one card.
+   * `row` is a `HoveredRow` (`@notrecode/web-plugin/hovered-row`), which the host decodes: the page loads every event at
+   * boot and draws no card itself.
    * The item gives the row the elements the card is placed by: `row-<id>`, its button `select-<id>`, `data-row-hover`.
    */
-  RowHovered: { phase: Schema.Literals(['on', 'changed', 'off']), row: HoveredRow },
+  RowHovered: { phase: Schema.Literals(['on', 'changed', 'off']), row: Schema.Record(Schema.String, Schema.Json) },
   /** A right click, the menu key or a phone's long press on such a row: the host opens its own row menu for that thread. */
   RowMenuAsked: { id: Schema.String, x: Schema.Number, y: Schema.Number },
   /**

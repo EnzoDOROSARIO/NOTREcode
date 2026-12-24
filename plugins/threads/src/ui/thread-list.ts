@@ -35,12 +35,13 @@ import { pageRegistry } from '@notrecode/web-plugin/page-registry'
 import { ReachEdge } from '@notrecode/web-plugin/reach-edge'
 import { PanelParts } from '@notrecode/web-plugin/panel'
 import { describeError } from '@notrecode/web-plugin/errors'
-import { HoveredRow, IslandEvents, type IslandModule } from '@notrecode/web-plugin'
+import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
 import { iconMasks, isMask } from '@notrecode/web-plugin/icons'
 import { Ui } from '@notrecode/web-plugin/parts'
 import { providerIcon, routeIcons } from '@notrecode/web-plugin/provider-icon'
 import { hoverCard } from '@notrecode/web-plugin/hover-card'
 import { HoverIntent, hoverIntent } from '@notrecode/web-plugin/hover-intent'
+import { HoveredRow } from '@notrecode/web-plugin/hovered-row'
 import { pageMenuItems } from '@notrecode/web-plugin/menu-items'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
@@ -4668,7 +4669,10 @@ const makeThreadList = (compact: boolean) =>
           // A child row opens its subagent's tab (owner 2026-12-13: a press did nothing, the event was dropped here).
           onEmit: event => {
             if (event._tag === 'RowsDrawn') return ThreadListMessage.ChildrenDrawn({ parent: threadId, ids: event.ids })
-            if (event._tag === 'RowHovered') return ThreadListMessage.HoveredChild(event)
+            if (event._tag === 'RowHovered')
+              return Option.getOrUndefined(
+                Option.map(Schema.decodeUnknownOption(HoveredRow)(event.row), row => ThreadListMessage.HoveredChild({ phase: event.phase, row })),
+              )
             if (event._tag === 'RowMenuAsked')
               return knownThreads(model).some(each => each.id === event.id)
                 ? ThreadListMessage.ToggledRowMenu({ threadId: event.id, at: { x: event.x, y: event.y } })

@@ -1,5 +1,5 @@
 import { TextKit } from '@notrecode/runtime-contracts/text'
-import type { HoveredRow } from '@notrecode/web-plugin'
+import type { HoveredRow } from '@notrecode/web-plugin/hovered-row'
 import { Schema } from 'effect'
 import type { Thread } from '../contracts.ts'
 import type { ThreadFacts } from '../facts-contracts.ts'

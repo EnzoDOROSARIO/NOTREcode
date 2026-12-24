@@ -1635,6 +1635,15 @@ describe('one hover card for every thread row (owner 2026-12-23)', () => {
     }).pipe(Effect.scoped),
   )
 
+  it.effect('a row whose words the card cannot read opens none', () =>
+    Effect.gen(function* () {
+      const { s, said } = yield* ledScene({ hover: true })
+      said(IslandEvents.RowHovered({ phase: 'on', row: { id: 'lined' } }))
+      assert.isUndefined(s.subscriptions.find(key => key.startsWith('row-rest')))
+      s.expect(Locator.attr('data-row-card')).toBeAbsent()
+    }).pipe(Effect.scoped),
+  )
+
   it.effect('work with no thread of its own has a card too, and reads no usage', () =>
     Effect.gen(function* () {
       const { s, said } = yield* ledScene({ hover: true })

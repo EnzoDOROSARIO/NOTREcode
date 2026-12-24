@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import type { Thread } from '../src/contracts.ts'
-import type { HoveredRow } from '@notrecode/web-plugin'
+import type { HoveredRow } from '@notrecode/web-plugin/hovered-row'
 import type { ThreadFacts } from '../src/facts-contracts.ts'
 import { rowCardLines, type RowUsage } from '../src/ui/thread-row-card.ts'
 
