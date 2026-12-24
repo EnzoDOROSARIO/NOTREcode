@@ -1854,7 +1854,7 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                             .on('keydown', ({ key, editable }) => (key === 'Escape' && !editable ? inputs.wrap(ThreadPanelMessage.ClosedStatus()) : undefined))
                             .children(
                               StatusHead(h, {
-                                key: 'status-head',
+                                key: `status-head:${inputs.panel}`,
                                 props: {},
                                 onEmit: { Closed: () => inputs.wrap(ThreadPanelMessage.ClosedStatus()) },
                               }),
