@@ -1,6 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { Host } from '@notrecode/host'
 import { Effect, FileSystem, Path } from 'effect'
+import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { publishDist } from '../dist-swap.ts'
 import { BuildLease } from '../src/build-lease.ts'
 
@@ -139,6 +141,42 @@ describe('publishing a CLI build over the ones running processes loaded', () => 
       assert.deepStrictEqual(yield* listChunks(fs, path.join(dist, 'chunks')), ['src-B.mjs', 'src-C.mjs'])
       assert.deepStrictEqual(yield* fs.readDirectory(BuildLease.leasesOf(dist)), [])
     }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  // 2026-12-24: 12 older builds, 274 MB, were written again at every build. A Mac clones them through one `cp` for all.
+  it.effect('hands the older builds to one system copy instead of one copy a chunk', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+      const dist = path.join(yield* fs.makeTempDirectoryScoped(), 'dist')
+      const chunks = Array.from({ length: 40 }, (_, at) => `src-${at}.mjs`)
+      const copies: Array<ReadonlyArray<string>> = []
+      const counted = ChildProcessSpawner.ChildProcessSpawner.of({
+        ...spawner,
+        exitCode: command => {
+          if (ChildProcess.isStandardCommand(command)) copies.push([command.command, ...command.args])
+
+          return spawner.exitCode(command)
+        },
+      })
+      const host = yield* Host
+      yield* publish(fs, path, dist, 'a', chunks)
+      yield* publish(fs, path, dist, 'b', ['src-B.mjs']).pipe(
+        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, counted),
+        Effect.provideService(Host, { ...host, platform: 'darwin' }),
+      )
+      assert.deepStrictEqual(yield* listChunks(fs, path.join(dist, 'chunks')), [...chunks, 'src-B.mjs'].sort())
+      assert.deepStrictEqual(
+        copies.map(copy => copy.slice(0, 2)),
+        [
+          ['/bin/cp', '-c'],
+          ['/bin/cp', '-c'],
+          ['/bin/cp', '-c'],
+        ],
+        'the chunks, the build records and the entries',
+      )
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
   it.effect('finds the dist a bundled chunk was loaded from, and none for a source run or a compiled binary', () =>

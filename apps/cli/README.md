@@ -900,7 +900,8 @@ The web Update panel and a core edit under hot
 reload run the same handoff from inside the
 server through the `serve.restart` operation, with the server's own entry. A build swapped in place by `notre-update`
 (`dist-swap.ts`) keeps the old server's lazy chunks and its own entry (`dist/notre-<build>.mjs`) until it exits, so the
-keepers, the process supervisor and the backup children it starts are always its own build.
+keepers, the process supervisor and the backup children it starts are always its own build. On a Mac the kept
+builds are clones, so they take no disk again at each build.
 
 A server `notre serve install` runs stays under its service across a takeover (`src/serve-unit.ts`): the unit names
 itself in `NOTRECODE_SERVE_UNIT`, which the server records. The server takes that label and the unit's notification

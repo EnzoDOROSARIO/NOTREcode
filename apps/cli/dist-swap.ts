@@ -1,5 +1,7 @@
 import { Host, OwnEntry } from '@notrecode/host'
+import { ClonedCopy } from '@notrecode/host/cloned-copy'
 import { Effect, FileSystem, Path } from 'effect'
+import { ChildProcessSpawner } from 'effect/process'
 import { BuildLease } from './src/build-lease.ts'
 
 /** One file per build beside the chunks, named by its build id, listing that build's own chunks one per line. */
@@ -42,6 +44,7 @@ const leasedBuilds = Effect.fn('cli dist leases')(function* (dist: string) {
  * build carries the chunks of the build it replaces and of every build a live process leases, then two renames swap the
  * directories and the previous one is removed. Carrying one generation only broke every MCP child that outlived two
  * rebuilds ("Cannot find module …/dist/chunks/dist-BECTI0IQ.mjs", 2026-12-17); a build nobody runs any more is dropped.
+ * What it carries it clones where the file system can: 12 older builds took 274 MB again at every build (2026-12-24).
  * Each build's entry goes with its chunks, under its own name (`OwnEntry`), so a server starts its keepers from its build.
  */
 export const publishDist = Effect.fn('cli dist publish')(function* (options: { readonly stage: string; readonly dist: string; readonly build: string }) {
@@ -63,10 +66,11 @@ export const publishDist = Effect.fn('cli dist publish')(function* (options: { r
     const wanted = new Set([...legacy, ...(yield* Effect.forEach(kept, build => readLines(fs, path.join(previousChunks, buildsDir, build)))).flat()])
     const freshSet = new Set(fresh)
     const carry = yield* Effect.filter([...wanted], name => (freshSet.has(name) ? Effect.succeed(false) : fs.exists(path.join(previousChunks, name))))
-    yield* Effect.forEach(carry, name => fs.copyFile(path.join(previousChunks, name), path.join(stageChunks, name)), { discard: true })
-    yield* Effect.forEach(kept, build => fs.copyFile(path.join(previousChunks, buildsDir, build), path.join(stageChunks, buildsDir, build)), { discard: true })
+    const clone = { fs, spawner: yield* ChildProcessSpawner.ChildProcessSpawner, platform: (yield* Host).platform }
+    yield* ClonedCopy.files(clone, carry, previousChunks, stageChunks)
+    yield* ClonedCopy.files(clone, kept, path.join(previousChunks, buildsDir), path.join(stageChunks, buildsDir))
     const entries = yield* Effect.filter(kept.map(OwnEntry.fileName), name => fs.exists(path.join(options.dist, name)))
-    yield* Effect.forEach(entries, name => fs.copyFile(path.join(options.dist, name), path.join(options.stage, name)), { discard: true })
+    yield* ClonedCopy.files(clone, entries, options.dist, options.stage)
   }
   if (!(yield* fs.exists(options.dist))) return yield* fs.rename(options.stage, options.dist)
   const previous = `${options.dist}.prev`
