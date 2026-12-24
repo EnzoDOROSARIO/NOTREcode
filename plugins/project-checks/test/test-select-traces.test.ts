@@ -9,21 +9,26 @@ import { lockfile, moduleFile, testFile, useTestSelectFixture } from './test-sel
  * (`experimental.recordDependencies`), and refuses that answer when the record cannot carry it: a toolchain file, a file
  * added or deleted, or no record at all.
  *
- * Real processes, because that is the tool's contract: `jj diff` names what changed, and the record in the fixture's own
- * `node_modules/.vitest` is what the change is matched against. The scratch repository, the one recording run and the
- * `selection` helper are in `test-select-fixture.ts`; this file is the read traces concern.
+ * `jj` is real, because that is the tool's contract: `jj diff` names what changed. The record in the fixture's own
+ * `node_modules/.vitest` is what the change is matched against; the cases write it in Vitest's format, which
+ * `test-select-recording.test.ts` holds to a real run. The scratch repository, the record and the `selection` helper are in `test-select-fixture.ts`; this file is the read traces concern.
  */
 
-/** The scratch repository this file shares: `write` one fixture file, `next` a jj change, `record` the runtime map. */
+/** The scratch repository this file shares: `write` one fixture file, `next` a jj change, `recorded` the runtime map. */
 const { fixture, selection, explained } = useTestSelectFixture()
 
-/** One whole `unit` run recorded from a cache this file emptied first, so a case reads the record it just made. */
+/** The record of one whole `unit` run in a cache this file emptied first, so a case reads the record it just made. */
 const freshRecord = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   yield* fixture.next
   yield* fs.remove(path.join(fixture.root, 'node_modules/.vitest'), { recursive: true, force: true })
-  yield* fixture.record
+  yield* fixture.recorded({
+    'e.test.ts': ['b.ts'],
+    'lib.test.ts': ['lib/one.ts'],
+    'pkg/p.test.ts': ['pkg/p.ts'],
+    'uses-pkg.test.ts': ['pkg/p.ts'],
+  })
 })
 
 /** A lockfile whose importers are the root and the workspace package `pkg`, so a path under `pkg/` has its own owner. */

@@ -1,14 +1,17 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { afterAll, beforeAll } from '@effect/vitest'
-import { Duration, Effect, FileSystem, Option, Path, Stream } from 'effect'
+import { Duration, Effect, FileSystem, Option, Path, Record, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { expect } from 'vitest'
 import { select } from '../src/test-select.ts'
+import { VitestRecord } from '../src/vitest-record.ts'
 
 /**
  * One scratch jj repository and the runtime map a unit run writes into it, shared by the five `test-select` concern
- * files (`test-select.test.ts`, `-traces`, `-record`, `-checks`, `-web-build`): the recording run is a Vitest child each
- * file pays once, and every case opens a new jj change, so its diff is only its own edit. Split from one 905-line file
+ * files (`test-select.test.ts`, `-traces`, `-record`, `-checks`, `-recording`): every case opens a new jj change, so its diff
+ * is only its own edit. A case writes the record it needs (`recorded`), through the Schema of Vitest's own file; a real
+ * Vitest run costs over a second, so only the cases about a run start one, and `test-select-recording.test.ts` holds the
+ * written record to what a real run leaves. Split from one 905-line file
  * (2026-12-08) so a change selects the concern it touches instead of all 27 cases: measured case shares 50.9 % selection,
  * 24.5 % read traces, 17.1 % record integrity, 7.5 % `checks.select`.
  */
@@ -116,6 +119,44 @@ export const testFile = (name: string) =>
  */
 const dataTestFile = `import * as NodeServices from '@effect/platform-node/NodeServices'\nimport { Effect, FileSystem } from 'effect'\nimport { expect, it } from 'vitest'\n\nit('reads the fixture data', async () => {\n  const contents = await Effect.runPromise(\n    Effect.gen(function* () {\n      const fs = yield* FileSystem.FileSystem\n      return yield* fs.readFileString(new URL('./data.txt', import.meta.url).pathname)\n    }).pipe(Effect.provide(NodeServices.layer)),\n  )\n  expect(contents.length).toBeGreaterThan(0)\n})\n`
 
+/**
+ * Where Vitest keeps the fixture's record: the folder is the hash of the root project's name, which the fixture leaves
+ * empty. A real run after a written record reads and extends that file, as it does its own.
+ */
+export const recordPath = 'node_modules/.vitest/vitest/da39a3ee5e6b4b0d3255bfef95601890afd80709/dependencies.json'
+
+/** Per test file, the modules it loads beside itself. */
+type Loads = Readonly<Record<string, ReadonlyArray<string>>>
+
+const VitestRecordText = Schema.fromJsonString(VitestRecord)
+const configModules = ['vitest.config.ts', 'fixture-include.ts']
+const setupModules = ['global-setup.ts', 'setup-helper.ts']
+const baseLoads = { 'a.test.ts': ['a.ts'], 'b.test.ts': ['b.ts'], 'data.test.ts': [] } satisfies Loads
+
+/** The record a run of `loads` leaves over `previous`: a file that did not run keeps the row it had. */
+const recordOver = (previous: VitestRecord | undefined, loads: Loads): VitestRecord => {
+  const at = 1_760_000_000_000
+  const known = previous?.projects['unit']
+  const modules = [...(known?.modules ?? [])]
+  const row = (files: ReadonlyArray<string>) => ({
+    at,
+    deps: files.map(file => {
+      const index = modules.indexOf(file)
+      return index === -1 ? modules.push(file) - 1 : index
+    }),
+  })
+  const config = row(configModules)
+  const globalSetup = row(setupModules)
+  const files = { ...known?.files, ...Record.map(loads, (loaded, file) => row([file, ...loaded])) }
+  return {
+    version: 2,
+    projects: {
+      '': { modules: ['vitest.config.ts', 'fixture-include.ts'], config: { at, deps: [0, 1] }, files: {} },
+      unit: { modules, config, globalSetup, files },
+    },
+  }
+}
+
 const build = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
@@ -163,7 +204,7 @@ const build = Effect.gen(function* () {
   const next = jj(['new'])
   // The `unit` project, all of it or only the files named: any run refreshes the record, and one file's run is what a
   // reader does between two selections of the same change.
-  const runUnit = (files: ReadonlyArray<string> = []) =>
+  const runUnit = (files: ReadonlyArray<string> = [], code = 0) =>
     Effect.gen(function* () {
       const result = yield* run({
         command: 'node',
@@ -172,12 +213,19 @@ const build = Effect.gen(function* () {
         env: { ...env, CI: '1', NO_COLOR: '1' },
         timeout: '120 seconds',
       })
-      expect(result.code, `the recording run: ${result.stdout}${result.stderr}`).toBe(0)
+      expect(result.code, `the recording run: ${result.stdout}${result.stderr}`).toBe(code)
     })
-  return { root, write, next, run: runUnit, record: runUnit() }
+  // The record a run of the base test files and of `loads` would leave, without the run.
+  const recorded = (loads: Loads = {}) =>
+    Effect.gen(function* () {
+      const text = yield* Effect.option(fs.readFileString(path.join(root, recordPath)))
+      const previous = Option.isSome(text) ? yield* Schema.decodeEffect(VitestRecordText)(text.value) : undefined
+      yield* write(recordPath, yield* Schema.encodeEffect(VitestRecordText)(recordOver(previous, { ...baseLoads, ...loads })))
+    })
+  return { root, write, next, run: runUnit, recorded }
 })
 
-/** The scratch repository one concern file shares: `write` one fixture file, `next` a jj change, `record` the runtime map. */
+/** The scratch repository one concern file shares: `write` one fixture file, `next` a jj change, `recorded` the runtime map. */
 type Fixture = Effect.Success<typeof build>
 
 interface FixtureHandle {
@@ -185,7 +233,7 @@ interface FixtureHandle {
   readonly write: Fixture['write']
   readonly next: Fixture['next']
   readonly run: Fixture['run']
-  readonly record: Fixture['record']
+  readonly recorded: Fixture['recorded']
 }
 
 /**
@@ -227,8 +275,8 @@ export const useTestSelectFixture = () => {
     get run() {
       return need().run
     },
-    get record() {
-      return need().record
+    get recorded() {
+      return need().recorded
     },
   }
   /** The tool's own answer, in this file's scratch repository: the selection with each file's reasons (`why`). */

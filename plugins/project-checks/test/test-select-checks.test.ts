@@ -18,9 +18,9 @@ import { moduleFile, useTestSelectFixture } from './test-select-fixture.ts'
  * (`experimental.recordDependencies`), and refuses that answer when the record cannot carry it: a toolchain file, a file
  * added or deleted, or no record at all.
  *
- * Real processes, because that is the tool's contract: `jj diff` names what changed, and the record in the fixture's own
- * `node_modules/.vitest` is what the change is matched against. The scratch repository, the one recording run and the
- * `selection` helper are in `test-select-fixture.ts`; this file is the `checks.select` operation concern.
+ * `jj` is real, because that is the tool's contract: `jj diff` names what changed. The record in the fixture's own
+ * `node_modules/.vitest` is what the change is matched against; the cases write it in Vitest's format, which
+ * `test-select-recording.test.ts` holds to a real run. The scratch repository, the record and the `selection` helper are in `test-select-fixture.ts`; this file is the `checks.select` operation concern.
  */
 
 const { fixture } = useTestSelectFixture()
@@ -68,7 +68,7 @@ describe('checks.select', () => {
         // Record the base fixture, then change one module: the answer names the checkout, the base and the change it read.
         yield* fixture.write('sub/.keep', '')
         yield* fixture.next
-        yield* fixture.record
+        yield* fixture.recorded()
         yield* fixture.next
         // `a` is the module exactly one recorded file loads, so one file is the whole answer.
         yield* fixture.write('a.ts', moduleFile('a', 21))

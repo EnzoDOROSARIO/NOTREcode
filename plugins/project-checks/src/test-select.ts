@@ -10,6 +10,7 @@ import { ProgramReaders } from './program-readers.ts'
 import { type Links, TrackedLinks } from './tracked-links.ts'
 import { segmentPattern, treeGuardsIn } from './tree-guards.ts'
 import { TsconfigScope } from './tsconfig-scope.ts'
+import { type ProjectRecord, Records } from './vitest-record.ts'
 
 export { type Selection, TestSelectFailed, type TestSelection }
 
@@ -59,24 +60,6 @@ const vitestBin = 'node_modules/vitest/vitest.mjs'
 
 /** The only project the record can answer for: a `system` file spawns processes, and no record sees what a child loaded. */
 const projectName = 'unit'
-
-/**
- * One project's record, as much as this tool reads: the modules its last run loaded (`modules`, as paths relative to the
- * checkout), the indices of the ones that decide which files run or what they load (`config`, `globalSetup`), and, per
- * test file, the indices into that list it loaded (`files.<test>.deps`).
- */
-const ProjectRecord = Schema.Struct({
-  modules: Schema.optionalKey(Schema.Array(Schema.String)),
-  /** The config files the project read (`vitest.config.ts` and every module it imports), by module index. */
-  config: Schema.optionalKey(Schema.Struct({ deps: Schema.Array(Schema.Number) })),
-  /** The global setup files (`tooling/test-leaks/global.ts` and every module it imports), by module index. */
-  globalSetup: Schema.optionalKey(Schema.Struct({ deps: Schema.Array(Schema.Number) })),
-  files: Schema.optionalKey(Schema.Record(Schema.String, Schema.Struct({ deps: Schema.Array(Schema.Number) }))),
-})
-type ProjectRecord = typeof ProjectRecord.Type
-
-/** The record file itself: every project its last run recorded, keyed by project name. */
-const Records = Schema.Struct({ projects: Schema.Record(Schema.String, ProjectRecord) })
 
 /** What the record knows about the `unit` project: per test file, the absolute paths of every module its last run loaded. */
 type Recorded = ReadonlyMap<string, ReadonlySet<string>>

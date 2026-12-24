@@ -9,12 +9,12 @@ import { editedManifest, lockfile, moduleFile, namingTestFile, scriptsManifest, 
  * (`experimental.recordDependencies`), and refuses that answer when the record cannot carry it: a toolchain file, a file
  * added or deleted, or no record at all.
  *
- * Real processes, because that is the tool's contract: `jj diff` names what changed, and the record in the fixture's own
- * `node_modules/.vitest` is what the change is matched against. The scratch repository, the one recording run and the
- * `selection` helper are in `test-select-fixture.ts`; this file is the test selection concern.
+ * `jj` is real, because that is the tool's contract: `jj diff` names what changed. The record in the fixture's own
+ * `node_modules/.vitest` is what the change is matched against; the cases write it in Vitest's format, which
+ * `test-select-recording.test.ts` holds to a real run. The scratch repository, the record and the `selection` helper are in `test-select-fixture.ts`; this file is the test selection concern.
  */
 
-/** The scratch repository this file shares: `write` one fixture file, `next` a jj change, `record` the runtime map. */
+/** The scratch repository this file shares: `write` one fixture file, `next` a jj change, `recorded` the runtime map. */
 const { fixture, selection } = useTestSelectFixture()
 
 describe('test selection', () => {
@@ -33,7 +33,7 @@ describe('test selection', () => {
     () =>
       Effect.gen(function* () {
         yield* fixture.next
-        yield* fixture.record
+        yield* fixture.recorded()
         yield* fixture.next
         yield* fixture.write('b.ts', moduleFile('b', 3))
         expect(yield* selection()).toStrictEqual({ _tag: 'Selected', files: ['b.test.ts'], recorded: 1, unrecorded: [] })
@@ -46,7 +46,7 @@ describe('test selection', () => {
     () =>
       Effect.gen(function* () {
         yield* fixture.next
-        yield* fixture.record
+        yield* fixture.recorded()
         yield* fixture.next
         yield* fixture.write('a.ts', moduleFile('a', 11))
         expect(yield* selection(), 'the first selection').toStrictEqual({ _tag: 'Selected', files: ['a.test.ts'], recorded: 1, unrecorded: [] })
@@ -78,7 +78,7 @@ describe('test selection', () => {
           unrecorded: ['d.test.ts'],
         })
         // Recorded here, so the cases below are decided by their own edit and not by this file's missing record.
-        yield* fixture.run(['d.test.ts'])
+        yield* fixture.recorded({ 'd.test.ts': ['d.ts'] })
       }).pipe(Effect.provide(NodeServices.layer)),
     60_000,
   )
@@ -92,7 +92,7 @@ describe('test selection', () => {
         yield* fixture.next
         yield* fixture.write('gone.ts', moduleFile('gone', 1))
         yield* fixture.write('gone.test.ts', testFile('gone'))
-        yield* fixture.run(['gone.test.ts'])
+        yield* fixture.recorded({ 'gone.test.ts': ['gone.ts'] })
         yield* fs.remove(path.join(fixture.root, 'gone.test.ts'))
         yield* fixture.next
         yield* fixture.write('gone.ts', moduleFile('gone', 2))
@@ -171,7 +171,7 @@ describe('test selection', () => {
         yield* fixture.next
         yield* fixture.write('manifest-reader.test.ts', namingTestFile('package.json', 'scripts'))
         yield* fixture.next
-        yield* fixture.record
+        yield* fixture.recorded({ 'e.test.ts': ['b.ts'], 'manifest-reader.test.ts': [] })
         yield* fixture.next
         yield* fixture.write('package.json', scriptsManifest)
         expect(yield* selection()).toStrictEqual({
@@ -209,7 +209,7 @@ describe('test selection', () => {
         yield* fixture.write('notes.test.ts', namingTestFile('plans/notes.md'))
         yield* fixture.write('plans/notes.md', '# Notes\n')
         yield* fixture.next
-        yield* fixture.record
+        yield* fixture.recorded({ 'shots.test.ts': [], 'notes.test.ts': [] })
         yield* fixture.next
         yield* fixture.write('shots/home.png', 'png')
         yield* fixture.write('plans/notes.md', '# Notes, edited\n')
@@ -235,7 +235,7 @@ describe('test selection', () => {
           `import { expect, it } from 'vitest'\n\nit('loads the lib folder', async () => {\n  const module = await import('./lib/one.ts')\n  expect(module.one()).toBe(1)\n})\n`,
         )
         yield* fixture.next
-        yield* fixture.record
+        yield* fixture.recorded({ 'lib.test.ts': ['lib/one.ts'] })
         yield* fixture.next
         // Nothing imports `lib/two.ts` yet: the file that loaded its folder is the one a folder-finding loader would be.
         yield* fixture.write('lib/two.ts', moduleFile('two', 2))
@@ -255,7 +255,7 @@ describe('test selection', () => {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         yield* fixture.next
-        yield* fixture.record
+        yield* fixture.recorded()
         yield* fixture.next
         // Only the data file moves: it is tracked, it is not a unit test file, and no record lists it as a module,
         // because the test file that reads it imports nothing from it. A runtime read is not an import, so an empty
