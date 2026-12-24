@@ -31,13 +31,19 @@ interface Captured {
 
 const lastLine = (text: string): string => text.trimEnd().split('\n').at(-1) ?? ''
 
-const run = Effect.fn('delete-landed command')(function* (input: { readonly command: string; readonly args: ReadonlyArray<string>; readonly cwd: string }) {
+const run = Effect.fn('delete-landed command')(function* (input: {
+  readonly command: string
+  readonly args: ReadonlyArray<string>
+  readonly cwd: string
+  readonly writes?: boolean
+}) {
   const captured = yield* captureProcess({
     command: input.command,
     args: input.args,
     cwd: input.cwd,
     timeout: Duration.seconds(60),
     maxBytes: 1024 * 1024,
+    writes: input.writes,
   }).pipe(Effect.option)
   if (Option.isNone(captured)) return { ok: false, stdout: '', stderr: '' } satisfies Captured
 
@@ -52,12 +58,45 @@ const remoteBranches = (text: string): ReadonlySet<string> =>
     }),
   )
 
+/** Runs these `git update-ref --stdin` lines as one transaction. */
+const updateRefs = Effect.fn('delete-landed update refs')(function* (input: { readonly gitDir: string; readonly cwd: string }, lines: ReadonlyArray<string>) {
+  if (lines.length === 0) return
+  yield* run({
+    command: 'sh',
+    args: ['-c', 'git=$1; shift; printf "%s\\n" "$@" | git "$git" update-ref --stdin', 'sh', `--git-dir=${input.gitDir}`, ...lines],
+    cwd: input.cwd,
+    writes: true,
+  })
+})
+
+/**
+ * Deletes these refs in one transaction, so git rewrites `packed-refs` once. A push that deletes branches, and jj when it
+ * exports forgotten bookmarks, both rewrite the whole file for every ref: 4 s each in a repository with 167,000 of them,
+ * under the lock every jj command waits for (2026-12-23). Each ref goes only while it still holds the value just read;
+ * when one moved, nothing is deleted here and the push or jj does it the slow way. Answers the lines it ran.
+ */
+const dropRefs = Effect.fn('delete-landed drop refs')(function* (input: {
+  readonly gitDir: string
+  readonly refs: ReadonlyArray<string>
+  readonly cwd: string
+}) {
+  const git = `--git-dir=${input.gitDir}`
+  const listed = yield* run({ command: 'git', args: [git, 'for-each-ref', '--format=delete %(refname) %(objectname)', ...input.refs], cwd: input.cwd })
+  const wanted = new Set(input.refs)
+  // A pattern also matches everything below it (`refs/heads/a` lists `refs/heads/a/b`): only the exact names go.
+  const deletions = listed.stdout.split('\n').filter(line => wanted.has(line.split(' ')[1] ?? ''))
+  yield* updateRefs(input, deletions)
+
+  return deletions
+})
+
 /** Branches judged in one git run: small enough that the sweep's deadline is checked often. */
 const sweepChunk = 5
 
 const sweep = Effect.fn('delete-landed sweep')(function* (input: { readonly remote: string; readonly cwd: string }) {
   const { remote, cwd } = input
   const git = (args: ReadonlyArray<string>) => run({ command: 'git', args, cwd })
+  const gitWrites = (args: ReadonlyArray<string>) => run({ command: 'git', args, cwd, writes: true })
   const seconds = yield* Config.Int('DELETE_LANDED_SWEEP_SECONDS').pipe(Config.withDefault(30))
   const budget = yield* Config.Int('DELETE_LANDED_BRANCH_BUDGET').pipe(Config.withDefault(20))
   const open = new Set((yield* Config.String('DELETE_LANDED_KEEP').pipe(Config.withDefault(''))).split(' '))
@@ -79,7 +118,7 @@ const sweep = Effect.fn('delete-landed sweep')(function* (input: { readonly remo
     const started = yield* Clock.currentTimeMillis
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
     const gitDir = yield* git(['rev-parse', '--absolute-git-dir'])
-    const fetched = yield* git(['fetch', '-q', '--no-tags', remote, `+refs/heads/*:refs/remotes/${remote}/*`])
+    const fetched = yield* gitWrites(['fetch', '-q', '--no-tags', remote, `+refs/heads/*:refs/remotes/${remote}/*`])
     if (!gitDir.ok || !fetched.ok) {
       yield* Console.log(`DELETE_FAILED sweep: ${lastLine(fetched.stderr)}`)
       return
@@ -102,13 +141,16 @@ const sweep = Effect.fn('delete-landed sweep')(function* (input: { readonly remo
             // The fetch may have read a newer push than the listing: only the commit that was judged may go.
             const judged = yield* git(['rev-parse', `refs/remotes/${remote}/${name}`])
 
-            return judged.stdout.trim() === sha && (yield* git(['update-ref', `refs/landed/${name}`, sha])).ok
+            return judged.stdout.trim() === sha && (yield* gitWrites(['update-ref', `refs/landed/${name}`, sha])).ok
           }),
       )
       landed.push(...kept)
     }
     if (landed.length > 0) {
-      const pushed = yield* git([
+      // Like the named branches: before the push, which deletes the tracking refs it finds one by one.
+      const here = { gitDir: gitDir.stdout.trim(), cwd }
+      const dropped = yield* dropRefs({ ...here, refs: landed.map(({ name }) => `refs/remotes/${remote}/${name}`) })
+      const pushed = yield* gitWrites([
         'push',
         '--porcelain',
         ...landed.map(({ name, sha }) => `--force-with-lease=refs/heads/${name}:${sha}`),
@@ -120,6 +162,11 @@ const sweep = Effect.fn('delete-landed sweep')(function* (input: { readonly remo
       for (const { name } of gone) left.delete(name)
       if (gone.length > 0) yield* Console.log(`SWEPT ${gone.map(({ name, sha }) => `${name}@${sha.slice(0, 12)}`).join(' ')}`)
       const refused = landed.filter(({ name }) => left.has(name))
+      const back = new Set(refused.map(({ name }) => `refs/remotes/${remote}/${name}`))
+      yield* updateRefs(
+        here,
+        dropped.filter(line => back.has(line.split(' ')[1] ?? '')).map(line => line.replace(/^delete /u, 'create ')),
+      )
       if (refused.length > 0) yield* Console.log(`SWEEP_KEPT ${refused.map(({ name }) => name).join(' ')}: ${lastLine(pushed.stderr)}`)
     }
   }
@@ -150,9 +197,19 @@ const deleteNamed = Effect.fn('delete-landed named')(function* (input: {
       if (have.has(branch)) gone.push(branch)
     }
   }
+  const tracking = names.map(name => `refs/remotes/${remote}/${name}`)
+  const checkout = yield* run({ command: 'git', args: ['rev-parse', '--absolute-git-dir'], cwd })
+  const here = { gitDir: checkout.stdout.trim(), cwd }
+  // Before the push, which deletes the tracking refs it finds one by one, also when it is given an address.
+  const dropped = checkout.ok ? yield* dropRefs({ ...here, refs: tracking }) : []
   if (gone.length > 0) {
-    const pushed = yield* run({ command: 'git', args: ['push', '-q', remote, '--delete', ...gone], cwd })
+    const pushed = yield* run({ command: 'git', args: ['push', '-q', remote, '--delete', ...gone], cwd, writes: true })
     if (!pushed.ok) {
+      // The branches are still there, so the refs that track them come back.
+      yield* updateRefs(
+        here,
+        dropped.map(line => line.replace(/^delete /u, 'create ')),
+      )
       yield* Console.log(`DELETE_FAILED ${gone.join(' ')}: ${lastLine(pushed.stderr)}`)
       return
     }
@@ -172,6 +229,9 @@ const deleteNamed = Effect.fn('delete-landed named')(function* (input: {
   }
   const localNames = new Set(listedLocal.stdout.split('\n').filter(name => name !== ''))
   const local = names.filter(name => localNames.has(name))
+  // Before jj forgets them: its export then finds the refs gone and has nothing left to delete one by one.
+  const jjGitDir = yield* run({ command: 'jj', args: ['--no-pager', '--color=never', '-R', jjRepo, '--ignore-working-copy', 'git', 'root'], cwd })
+  if (jjGitDir.ok) yield* dropRefs({ gitDir: jjGitDir.stdout.trim(), refs: [...tracking, ...local.map(name => `refs/heads/${name}`)], cwd })
   if (local.length === 0) return
   const forgotten = yield* run({
     command: 'jj',
@@ -187,6 +247,7 @@ const deleteNamed = Effect.fn('delete-landed named')(function* (input: {
       ...local.map(name => `exact:${name}`),
     ],
     cwd,
+    writes: true,
   })
   if (forgotten.ok) {
     yield* Console.log(`FORGOT ${local.join(' ')}`)

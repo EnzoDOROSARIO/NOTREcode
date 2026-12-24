@@ -96,7 +96,30 @@ const fixture = Effect.gen(function* () {
       return (yield* git(seed, ['rev-parse', input.branch])).stdout.trim()
     })
 
-  return { fs, path, root, seed, origin, git, jj, run, heads, push, pushWork }
+  /**
+   * Records every rewrite of the refs in `checkout` from now on; the effect it answers reads those that touched a ref
+   * ending in `suffix`. git runs this hook once per rewrite, with one line per ref; jj's own export runs none, so a ref
+   * missing here is one jj was left to delete by itself.
+   */
+  const rewrites = (checkout: string, suffix: string) =>
+    Effect.gen(function* () {
+      const log = path.join(root, `${path.basename(checkout)}.log`)
+      const hook = path.join(checkout, '.git', 'hooks', 'reference-transaction')
+      yield* fs.makeDirectory(path.dirname(hook), { recursive: true })
+      yield* fs.writeFileString(hook, `#!/bin/sh\n[ "$1" = committed ] || exit 0\n{ echo rewrite; cat; } >> '${log}'\n`)
+      yield* fs.chmod(hook, 0o755)
+
+      return Effect.map(fs.readFileString(log).pipe(Effect.orElseSucceed(() => '')), text =>
+        text
+          .split('rewrite\n')
+          // A line with no old value is git preparing the packed file, or a ref it created: not one it deleted.
+          .map(block => block.split('\n').flatMap(line => (/^0+ /u.test(line) ? [] : (line.split(' ')[2] ?? []))))
+          .filter(refs => refs.some(ref => ref.endsWith(suffix)))
+          .map(refs => refs.toSorted()),
+      )
+    })
+
+  return { fs, path, root, seed, origin, git, jj, run, heads, push, pushWork, rewrites }
 })
 
 describe('delete-landed', () => {
@@ -186,6 +209,71 @@ describe('delete-landed', () => {
 
         const over = yield* run(['origin', 'l-merged'], { env: { DELETE_LANDED_KEEP: 'l-open', DELETE_LANDED_BRANCH_BUDGET: '4' } })
         assert.strictEqual(over.stdout.trim(), 'OVER_BUDGET origin holds 5 branches, over 4: keep/mine l-open l-pull l-real main')
+      }),
+    ),
+  )
+
+  it.live('every ref of a landed line goes in one rewrite, in the checkout and in the jj repository', () =>
+    live(
+      Effect.gen(function* () {
+        const { fs, path, root, seed, git, jj, run, push, pushWork, rewrites } = yield* fixture
+        yield* push(['l-a', 'autofix-l-a'])
+        yield* pushWork({ branch: 'l-other', title: 'feat: other', file: 'other', text: 'other\n' })
+        const local = path.join(root, 'local')
+        yield* fs.makeDirectory(local)
+        yield* jj(local, ['git', 'init', '--colocate'])
+        yield* jj(local, ['git', 'remote', 'add', 'origin', path.join(root, 'origin.git')])
+        const fetched = yield* jj(local, ['git', 'fetch', '--remote', 'origin'])
+        assert.strictEqual(fetched.exitCode, 0, fetched.stderr)
+        for (const bookmark of ['l-a', 'autofix-l-a', 'l-other']) yield* jj(local, ['bookmark', 'create', bookmark, '-r', '@'])
+
+        const inSeed = yield* rewrites(seed, 'l-a')
+        const inLocal = yield* rewrites(local, 'l-a')
+
+        const outcome = yield* run(['origin', 'l-a'], { env: { DELETE_LANDED_JJ_REPO: local } })
+        assert.deepStrictEqual(outcome.stdout.trim().split('\n'), ['DELETED l-a autofix-l-a', 'FORGOT l-a autofix-l-a'])
+        const tracking = ['refs/remotes/origin/autofix-l-a', 'refs/remotes/origin/l-a']
+        assert.deepStrictEqual(yield* inSeed, [tracking])
+        assert.deepStrictEqual(yield* inLocal, [['refs/heads/autofix-l-a', 'refs/heads/l-a', ...tracking]])
+        const left = yield* git(local, ['for-each-ref', '--format=%(refname)', 'refs/heads', 'refs/remotes'])
+        assert.deepStrictEqual(left.stdout.trim().split('\n'), ['refs/heads/l-other', 'refs/remotes/origin/l-other', 'refs/remotes/origin/main'])
+        const known = yield* jj(local, ['bookmark', 'list', '--all-remotes', '-T', 'name ++ "\\n"'])
+        assert.notInclude(known.stdout, 'l-a\n', 'and jj agrees')
+      }),
+    ),
+  )
+
+  it.live('the refs of every swept branch go in one rewrite', () =>
+    live(
+      Effect.gen(function* () {
+        const { git, run, push, seed, heads, rewrites } = yield* fixture
+        yield* push(['l-piece-one', 'l-piece-two'])
+        const inSeed = yield* rewrites(seed, 'l-piece-one')
+        assert.match((yield* run(['origin', 'l-gone'])).stdout, /^SWEPT /u)
+        assert.deepStrictEqual(yield* heads(), ['main'])
+        assert.deepStrictEqual(yield* inSeed, [['refs/remotes/origin/l-piece-one', 'refs/remotes/origin/l-piece-two']])
+        const left = yield* git(seed, ['for-each-ref', '--format=%(refname)', 'refs/remotes'])
+        assert.strictEqual(left.stdout.trim(), 'refs/remotes/origin/main')
+      }),
+    ),
+  )
+
+  it.live('a refused push leaves the branches and the refs that track them', () =>
+    live(
+      Effect.gen(function* () {
+        const { fs, path, root, seed, git, run, heads, push } = yield* fixture
+        yield* push(['l-a', 'autofix-l-a'])
+        const tracked = git(seed, ['for-each-ref', '--format=%(refname) %(objectname)', 'refs/remotes'])
+        const before = (yield* tracked).stdout
+        assert.include(before, 'refs/remotes/origin/l-a ')
+        const hook = path.join(root, 'origin.git', 'hooks', 'pre-receive')
+        yield* fs.makeDirectory(path.dirname(hook), { recursive: true })
+        yield* fs.writeFileString(hook, '#!/bin/sh\nexit 1\n')
+        yield* fs.chmod(hook, 0o755)
+        // The sweep then tries the same two, whose work main holds, and is refused as well.
+        assert.match((yield* run(['origin', 'l-a'])).stdout, /^DELETE_FAILED l-a autofix-l-a: .*\nSWEEP_KEPT /u)
+        assert.deepStrictEqual(yield* heads(), ['autofix-l-a', 'l-a', 'main'])
+        assert.strictEqual((yield* tracked).stdout, before)
       }),
     ),
   )
