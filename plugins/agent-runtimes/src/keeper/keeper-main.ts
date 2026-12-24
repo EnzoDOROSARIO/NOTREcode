@@ -306,7 +306,19 @@ const program = Effect.gen(function* () {
     )
   /** Which connection controls stdin now: each controlling Hello takes the next number, and a reader-only does not. */
   const current = yield* SubscriptionRef.make(0)
-  const attached = yield* Ref.make(0)
+  let attached = 0
+  /**
+   * A warm session that closes takes no further turn. Set in the same step that found nobody attached, and read in the
+   * step that counts a connection: a turn is either seen by the close, or told of it (`Welcome.leaving`). Two turns
+   * lost their message to a session closed under them (2026-12-24, plans/work/claude-runtime.md D1).
+   */
+  let leaving = false
+  /** Whether a server making room may close the session: no turn is attached or unanswered. */
+  const closeForRoom = () => {
+    if (!leaving && (attached > 0 || answering)) return false
+    leaving = true
+    return true
+  }
   /** How many controlling connections are attached: while there is none, a reader may answer what the CLI asks. */
   const controlling = yield* Ref.make(0)
   const lastSeen = yield* Ref.make(yield* Clock.currentTimeMillis)
@@ -329,13 +341,19 @@ const program = Effect.gen(function* () {
         if (Option.isNone(hello) || hello.value._tag !== 'Hello' || hello.value.token !== token) return
         const helloFrame = hello.value
         const caller = helloFrame.pid
-        const controls = helloFrame.control !== false
+        const reaps = helloFrame.reap === true && spec.session !== null
+        const controls = helloFrame.control !== false && !reaps
         const me = controls ? yield* SubscriptionRef.updateAndGet(current, at => at + 1) : -1
-        yield* Ref.update(attached, count => count + 1)
+        const late = yield* Effect.sync(() => {
+          if (!reaps) attached += 1
+          return leaving
+        })
         if (controls) yield* Ref.update(controlling, count => count + 1)
         yield* Effect.addFinalizer(() =>
           Effect.gen(function* () {
-            yield* Ref.update(attached, count => count - 1)
+            // A server that only asked for room leaves no trace: the session's quiet time goes on.
+            if (reaps) return
+            attached -= 1
             if (controls) yield* Ref.update(controlling, count => count - 1)
             const now = yield* Clock.currentTimeMillis
             yield* Ref.set(lastSeen, now)
@@ -349,6 +367,7 @@ const program = Effect.gen(function* () {
           acked: yield* Ref.get(acked),
           childPid: Option.isSome(before) ? ((yield* before.value)?.pid ?? null) : null,
           printed: lines.length,
+          ...(late ? { leaving: true } : {}),
         })
         const listen = Effect.gen(function* () {
           while (true) {
@@ -367,12 +386,14 @@ const program = Effect.gen(function* () {
             }
             // A wake turn only reads, yet the turn the CLI started may ask: with no live turn attached, its answer is taken.
             if (frame._tag === 'Write' && (newest || (!controls && (yield* Ref.get(controlling)) === 0))) yield* toCli(frame.text)
-            if (frame._tag === 'EndInput' && newest) {
+            if (frame._tag === 'EndInput' && reaps && !closeForRoom()) yield* send({ _tag: 'Kept' })
+            else if (frame._tag === 'EndInput' && (newest || reaps)) {
               if (endInputBy === undefined) endInputBy = caller
               yield* Queue.end(input)
             }
             if (frame._tag === 'Kill') {
               if (killBy === undefined) killBy = caller
+              if (spec.session !== null) leaving = true
               yield* Deferred.succeed(killed, undefined)
               const child = yield* Deferred.poll(spawned)
               if (Option.isSome(child)) {
@@ -516,19 +537,28 @@ const program = Effect.gen(function* () {
   if (spec.session !== null) {
     const session = spec.session
     const idle = Effect.gen(function* () {
-      if ((yield* Ref.get(attached)) > 0) return false
-      if (yield* Deferred.isDone(ended)) return true
+      const over = yield* Deferred.isDone(ended)
       const now = yield* Clock.currentTimeMillis
-      if (asks.waiting() && now - (yield* Ref.get(leftAt)) > session.unansweredMs) {
-        idleCause = 'unanswered'
-        return true
-      }
-      const quiet = now - (yield* Ref.get(lastSeen))
-      const pinned = quiet > session.backgroundPinMs
-      const reap = quiet > session.idleMs && ((background.summary().tasks === 0 && !answering) || pinned)
-      if (reap) idleCause = pinned && (background.summary().tasks > 0 || answering) ? 'background-pin' : 'idle'
+      const left = yield* Ref.get(leftAt)
+      const seen = yield* Ref.get(lastSeen)
 
-      return reap
+      // One step from the look at `attached` to `leaving`: a turn that attaches in between would write to a closed CLI.
+      return yield* Effect.sync(() => {
+        if (attached > 0) return false
+        if (over) {
+          leaving = true
+          return true
+        }
+        const quiet = now - seen
+        const pinned = quiet > session.backgroundPinMs
+        if (asks.waiting() && now - left > session.unansweredMs) idleCause = 'unanswered'
+        else if (quiet > session.idleMs && ((background.summary().tasks === 0 && !answering) || pinned))
+          idleCause = pinned && (background.summary().tasks > 0 || answering) ? 'background-pin' : 'idle'
+        else return false
+        leaving = true
+
+        return true
+      })
     }).pipe(Effect.repeat({ schedule: Schedule.spaced('250 millis'), until: reap => reap }))
     const how = yield* Effect.raceAllFirst([
       Effect.as(idle, 'idle' as const),
@@ -536,6 +566,7 @@ const program = Effect.gen(function* () {
       Effect.as(Effect.andThen(Deferred.await(finished), Deferred.await(ended)), 'idle' as const),
       Effect.as(Effect.andThen(Deferred.await(killed), Deferred.await(ended)), 'killed' as const),
     ])
+    leaving = true
     if (how === 'idle' && child !== null && !(yield* Deferred.isDone(ended))) {
       if (idleCause === 'unanswered') {
         // Not by closing its stdin: a CLI could take that for a refusal and work on with nobody there.
@@ -559,7 +590,7 @@ const program = Effect.gen(function* () {
   const abandoned = Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis
 
-    return (yield* Ref.get(attached)) === 0 && now - (yield* Ref.get(lastSeen)) > spec.attachTimeoutMs
+    return attached === 0 && now - (yield* Ref.get(lastSeen)) > spec.attachTimeoutMs
   }).pipe(Effect.repeat({ schedule: Schedule.spaced('250 millis'), until: gone => gone }))
 
   const outcome = yield* Effect.raceAll([

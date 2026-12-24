@@ -113,6 +113,8 @@ const ClientFrame = Schema.Union([
     control: Schema.optionalKey(Schema.Boolean),
     /** The calling server's pid: the keeper's end log names who sent `Kill`, `EndInput` or `Done`. Optional: an old server sends none and an old keeper ignores it. */
     pid: Schema.optionalKey(Schema.Int),
+    /** A server making room, not a turn: it takes no control, and its `EndInput` closes a session only while no turn uses it. */
+    reap: Schema.optionalKey(Schema.Boolean),
   }),
   Schema.TaggedStruct('Launch', { input: Schema.NullOr(Schema.String), end: Schema.Boolean }),
   Schema.TaggedStruct('Write', { text: Schema.String }),
@@ -128,7 +130,15 @@ const ClientFrame = Schema.Union([
  * ended.
  */
 export const KeeperFrame = Schema.Union([
-  Schema.TaggedStruct('Welcome', { acked: Schema.Int, childPid: Schema.NullOr(Schema.Int), printed: Schema.Int }),
+  Schema.TaggedStruct('Welcome', {
+    acked: Schema.Int,
+    childPid: Schema.NullOr(Schema.Int),
+    printed: Schema.Int,
+    /** The session is closing: a turn that arrives now would write to a CLI that reads no more, so it starts another. */
+    leaving: Schema.optionalKey(Schema.Boolean),
+  }),
+  /** The answer to a `reap` whose session a turn uses: it stays open. */
+  Schema.TaggedStruct('Kept', {}),
   Schema.TaggedStruct('Launched', { childPid: Schema.NullOr(Schema.Int) }),
   Schema.TaggedStruct('Line', { seq: Schema.Int, text: Schema.String }),
   Schema.TaggedStruct('Exit', {

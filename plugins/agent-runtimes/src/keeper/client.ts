@@ -239,7 +239,13 @@ const attach = Effect.fn('keeper attach')(function* <E, F>(options: {
   readonly control?: boolean | undefined
   /** The longest a closed connection's keeper goes unlooked at, so how soon its death ends this attach. Default 5 s. */
   readonly lostMs?: number | undefined
+  /**
+   * The keeper is a warm session's that already ran: one that is closing, or gone since its record was read, returns
+   * `left` before anything was recorded or written, and the turn goes to another keeper.
+   */
+  readonly mayLeave?: boolean | undefined
 }) {
+  const leftBefore = { _tag: 'done' as const, result: { exitCode: null, signal: 'the warm session is closing', stderr: '', endedItself: false, left: true } }
   const { dialKeeper } = yield* Effect.promise(() => import('./node.ts'))
   const host = yield* Host
   const closed = keeperFailure('the keeper of this turn closed the connection before the CLI ended')
@@ -261,8 +267,8 @@ const attach = Effect.fn('keeper attach')(function* <E, F>(options: {
         const socket = yield* dialKeeper(options.record.port)
         // A killed keeper refuses the reconnect a moment before its pid is gone: that is a closed connection too, so the
         // look at its pid below decides, and stops the CLI it left.
-        const opened = yield* socketLines(socket).pipe(started ? Effect.option : Effect.map(Option.some))
-        if (Option.isNone(opened)) return { _tag: 'closed' as const }
+        const opened = yield* socketLines(socket).pipe(started || options.mayLeave === true ? Effect.option : Effect.map(Option.some))
+        if (Option.isNone(opened)) return started ? { _tag: 'closed' as const } : leftBefore
         const conn = opened.value
         const frames = yield* Queue.unbounded<string, Cause.Done>()
         const closed = yield* Deferred.make<void>()
@@ -306,8 +312,10 @@ const attach = Effect.fn('keeper attach')(function* <E, F>(options: {
         )
         const welcome = yield* next
         if (Option.isNone(welcome) && started) return { _tag: 'closed' as const }
+        if (Option.isNone(welcome) && options.mayLeave === true) return leftBefore
         if (Option.isNone(welcome) || welcome.value._tag !== 'Welcome') return yield* keeperFailure('the keeper of this turn did not answer as a keeper')
         const w = welcome.value
+        if (w.leaving === true && !started && options.mayLeave === true) return leftBefore
         if (cursor === null) cursor = w.printed
         // Kill on a fresh connection: an interrupted drive's own connection may close before its finalizer sends this.
         const kill = Effect.suspend(() =>
@@ -375,14 +383,14 @@ const attach = Effect.fn('keeper attach')(function* <E, F>(options: {
               ),
             )
             if (options.until !== undefined && (yield* options.until(frame.text)))
-              return { _tag: 'done' as const, result: { exitCode: 0, signal: null, stderr: '', endedItself: false } }
+              return { _tag: 'done' as const, result: { exitCode: 0, signal: null, stderr: '', endedItself: false, left: false } }
             continue
           }
           if (frame._tag === 'Exit') {
             yield* Deferred.succeed(done, undefined)
             return {
               _tag: 'done' as const,
-              result: { exitCode: frame.exitCode, signal: frame.signal, stderr: frame.stderr.join('\n'), endedItself: frame.asked === false },
+              result: { exitCode: frame.exitCode, signal: frame.signal, stderr: frame.stderr.join('\n'), endedItself: frame.asked === false, left: false },
             }
           }
         }
@@ -482,11 +490,28 @@ const finish = Effect.fn('keeper finish')(function* (options: { readonly home: s
   if (Option.isNone(yield* find(options))) yield* fs.remove(recordOf({ path, home: options.home, runId: options.runId })).pipe(Effect.ignore)
 })
 
+/** Waits, at most `within`, until this very keeper left: its record is gone, or names another one. */
+const awaitGone = (record: KeeperRecord, within: Duration.Input) =>
+  find({ home: record.owner.home, runId: record.runId }).pipe(
+    Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: found => !Option.exists(found, each => each.token === record.token) }),
+    Effect.timeoutOption(within),
+    Effect.map(Option.isSome),
+  )
+
+/** Waits for a closing warm session to leave, so the next keeper can take its name; one that does not in time is stopped. */
+const waitLeft = Effect.fn('keeper left')(function* (record: KeeperRecord) {
+  if (yield* awaitGone(record, '15 seconds')) return
+  yield* stop(record).pipe(Effect.timeout('15 seconds'), Effect.ignore)
+  yield* awaitGone(record, '5 seconds')
+})
+
 /**
  * Stops a warm session's idle CLI the way it expects: closes its stdin, then waits until the CLI ended and the keeper
- * left, bounded. The keeper leaves once its CLI ended and nobody is attached.
+ * left, bounded. The keeper leaves once its CLI ended and nobody is attached. It alone knows whether a turn attached
+ * since its record was read, so it may answer that the session stays (`kept`).
  */
 const reap = Effect.fn('keeper reap')(function* (record: KeeperRecord) {
+  let kept = false
   const { dialKeeper } = yield* Effect.promise(() => import('./node.ts'))
   yield* Effect.scoped(
     Effect.gen(function* () {
@@ -494,22 +519,24 @@ const reap = Effect.fn('keeper reap')(function* (record: KeeperRecord) {
       const conn = yield* socketLines(socket)
       const ended = yield* conn.lines.pipe(
         Stream.map(line => decodeKeeperFrame(line)),
-        Stream.takeUntil(frame => Option.exists(frame, each => each._tag === 'Exit')),
-        Stream.runDrain,
+        Stream.takeUntil(frame => Option.exists(frame, each => each._tag === 'Exit' || each._tag === 'Kept')),
+        Stream.runForEach(frame =>
+          Effect.sync(() => {
+            if (Option.exists(frame, each => each._tag === 'Kept')) kept = true
+          }),
+        ),
         Effect.forkScoped,
       )
-      yield* conn.write(encodeClientFrame({ _tag: 'Hello', token: record.token, after: null, pid: process.pid }))
+      yield* conn.write(encodeClientFrame({ _tag: 'Hello', token: record.token, after: null, pid: process.pid, reap: true }))
       yield* conn.write(encodeClientFrame({ _tag: 'EndInput' }))
       yield* Fiber.join(ended)
     }),
   ).pipe(Effect.timeout('15 seconds'), Effect.ignore)
   // After the Exit frame the keeper still writes its spool and record until it removes the record and leaves: a caller
   // finishing the session or deleting the home must not race those writes.
-  yield* find({ home: record.owner.home, runId: record.runId }).pipe(
-    Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: Option.isNone }),
-    Effect.timeout('5 seconds'),
-    Effect.ignore,
-  )
+  if (!kept) yield* awaitGone(record, '5 seconds')
+
+  return kept ? ('kept' as const) : ('closed' as const)
 })
 
 export const KeeperClient = {
@@ -519,6 +546,7 @@ export const KeeperClient = {
   attach,
   stop,
   finish,
+  waitLeft,
   reap,
   readSpool,
   readSpoolFile,

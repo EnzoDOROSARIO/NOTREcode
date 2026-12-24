@@ -13,6 +13,7 @@
 // FAKE_WARM_SUBAGENT_GATE=<file> a message containing SUBAGENT launches a background subagent (`Agent` call, then its
 //                         `task_started`) before its result; the subagent prints a line of its own once this file exists,
 //                         while no turn of the CLI runs, and keeps running
+// FAKE_WARM_EXIT_GATE=<file> once its stdin closed, the CLI writes `<file>.closing` and ends only when this file exists
 // FAKE_WARM_INTERRUPTS=<file> one line per interrupt `control_request` read: the request id, so a test proves no press
 //                         cut a command it had nothing to do with
 // FAKE_WARM_WITHDRAW_GATE=<file> holds the answer to a `cancel_async_message` request until this file exists
@@ -332,5 +333,7 @@ process.stdin.on('data', chunk => {
 })
 process.stdin.on('end', () => {
   stdinEnded = true
-  if (running === null && queue.length === 0) process.exit(0)
+  const exitGate = process.env.FAKE_WARM_EXIT_GATE
+  if (exitGate !== undefined) writeFileSync(`${exitGate}.closing`, '')
+  if (running === null && queue.length === 0) void gated(exitGate).then(() => process.exit(0))
 })

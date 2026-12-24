@@ -67,6 +67,10 @@ process lifetime is not turn lifetime.
 5. **Idle reap**: `agentRuntimes.claude.idleMs` default 10 min (dshfiles 30, t3code 2, opencode 5: 10 is the middle;
    config). Deferred while a background task is outstanding, capped by `backgroundPinMs` default 4 h (t3code). Reap =
    close stdin, wait for exit (opencode drain), keeper exits.
+   DECIDED 2026-12-24: the keeper alone decides whether a session closes, because only it sees a turn attach. A server
+   making room asks (`Hello.reap`) and is told `Kept` when a turn is attached; a turn that reaches a session already
+   closing is told so (`Welcome.leaving`) before its message is written, waits for the CLI to leave and starts a fresh
+   one. Before, the server closed from a list it had read earlier, and runs 88179076 and e6560a00 failed that way.
 6. **Warm-idle cap (owner, 2026-12-11)**: `maxWarmIdleSessions` is a setting per installation and per account. Its
    default comes from the host: free memory ÷ the measured per-process size, at most 16. It bounds only **idle**
    processes kept warm for steering. A running turn is never refused or queued by it. When a turn starts over the cap,

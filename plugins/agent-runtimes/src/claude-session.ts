@@ -78,17 +78,24 @@ const keeperIdFor = Effect.fn('claude session keeper id')(function* (input: { re
   const siblings = others.flatMap(each => (Option.isSome(each) && each.value.threadId === input.threadId ? [each.value] : []))
   const busy = siblings.find(record => record.answering === true || (record.background?.tasks ?? 0) > 0)
   if (busy !== undefined) return busy.runId
-  yield* Effect.forEach(siblings, record => Effect.andThen(KeeperClient.reap(record), KeeperClient.finish({ home: input.home, runId: record.runId })), {
-    discard: true,
-  })
+  const kept = yield* Effect.forEach(siblings, record =>
+    Effect.gen(function* () {
+      // Another server's turn joined it since its record was read: this turn joins it too.
+      if ((yield* KeeperClient.reap(record)) === 'kept') return [record.runId]
+      yield* KeeperClient.finish({ home: input.home, runId: record.runId })
 
-  return input.own
+      return []
+    }),
+  )
+
+  return kept.flat()[0] ?? input.own
 })
 
 /**
  * Makes room for a new warm session: while `cap` or more idle ones run under this home, stop one, by `reapRank` and
  * then least recently used. A session answering a turn is never stopped, whichever server drives it; an idle one this
- * process never used (a previous server's) counts as the oldest.
+ * process never used (a previous server's) counts as the oldest. A session a turn joined since it was listed stays open:
+ * its keeper refuses (`KeeperClient.reap`).
  */
 const makeRoom = Effect.fn('claude session make room')(function* (input: { readonly home: string; readonly cap: number }) {
   const ids = yield* sessionIds(input.home)
@@ -105,10 +112,9 @@ const makeRoom = Effect.fn('claude session make room')(function* (input: { reado
   yield* Effect.forEach(
     oldestFirst.slice(0, over),
     session =>
-      Effect.andThen(
-        KeeperClient.reap(session.record),
-        Effect.sync(() => lastUsed.delete(session.id)),
-      ),
+      Effect.map(KeeperClient.reap(session.record), outcome => {
+        if (outcome === 'closed') lastUsed.delete(session.id)
+      }),
     {
       discard: true,
     },

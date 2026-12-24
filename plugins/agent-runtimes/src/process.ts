@@ -826,6 +826,8 @@ export const runExternalProcess = <E>(
 
           return { exitCode: spool.exit.exitCode, signal: spool.exit.signal }
         })
+      /** The warm session this turn found closing, before it wrote or recorded anything there. */
+      let leavingKeeper: KeeperRecord | undefined
       const kept = (keeper: KeeperOptions) =>
         Effect.gen(function* () {
           if (keeper.spooled !== undefined) return yield* spooled(keeper.spooled)
@@ -1072,6 +1074,7 @@ export const runExternalProcess = <E>(
             // A wake turn only reads the session; it never takes write control from a live turn on the same keeper.
             control: wake === undefined,
             until: tracker?.observe,
+            mayLeave: session !== undefined && keeper.existing === undefined && Option.isSome(warm),
             onConnected: controls =>
               Effect.gen(function* () {
                 yield* Ref.set(kill, controls.kill)
@@ -1178,7 +1181,7 @@ export const runExternalProcess = <E>(
             yield* Ref.set(sawResult, true)
             yield* Ref.set(answered, true)
 
-            return { exitCode: 0, signal: null, stderr: '', endedItself: false }
+            return { exitCode: 0, signal: null, stderr: '', endedItself: false, left: false }
           })
           const folded = Effect.gen(function* () {
             if (fold === undefined) return yield* Effect.never
@@ -1187,9 +1190,13 @@ export const runExternalProcess = <E>(
             yield* Ref.set(sawResult, true)
             yield* Ref.set(answered, true)
 
-            return { exitCode: 0, signal: null, stderr: '', endedItself: false }
+            return { exitCode: 0, signal: null, stderr: '', endedItself: false, left: false }
           })
           const result = yield* wake === undefined ? attached : Effect.raceFirst(attached, Effect.raceFirst(idleWake, folded))
+          if (result.left) {
+            leavingKeeper = record
+            return { exitCode: null, signal: result.signal }
+          }
           yield* Ref.update(stderr, lines => [...lines, ...result.stderr.split('\n').filter(each => each !== '')].slice(-stderrLines))
           if (session !== undefined && tracker !== undefined && wake !== undefined && session.onTasks !== undefined) yield* session.onTasks(tracker.ended())
           // A CLI nobody stopped ended in the middle of the turn: its session holds the work, so the caller resumes it once.
@@ -1213,6 +1220,19 @@ export const runExternalProcess = <E>(
 
           return answeredOr({ exitCode: result.exitCode, signal: result.signal })
         })
+      /**
+       * A turn that found its warm session closing goes on in a fresh one, once the old keeper left. Each look has its own
+       * scope: what it held (the thread's start lock, the session) is let go before the next.
+       */
+      const keptUntilRead = (keeper: KeeperOptions) =>
+        Effect.gen(function* () {
+          while (true) {
+            leavingKeeper = undefined
+            const exit = yield* Effect.scoped(kept(keeper))
+            if (leavingKeeper === undefined) return exit
+            yield* KeeperClient.waitLeft(leavingKeeper)
+          }
+        })
       if (request.protocol.prepareLaunch !== undefined && request.keeper?.spooled === undefined)
         yield* request.protocol.prepareLaunch({
           spawner,
@@ -1224,7 +1244,7 @@ export const runExternalProcess = <E>(
           extendEnv: false,
           ownsHome: request.ownsHome === true,
         })
-      const exit = request.keeper === undefined ? yield* direct : yield* kept(request.keeper)
+      const exit = request.keeper === undefined ? yield* direct : yield* keptUntilRead(request.keeper)
       const unhandledLines = yield* Ref.get(unhandled)
       const events = yield* Ref.get(seen)
       // A CLI that reports its whole turn on one final line produces no answer when that line never arrives: a run that
