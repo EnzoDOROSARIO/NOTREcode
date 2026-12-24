@@ -355,7 +355,8 @@ describe('notre serve --hot: a plugin edit is live in the running server', () =>
           assert.notInclude(yield* served.serve.stderr, 'hot: reloaded @notrecode/integration-queue')
 
           yield* contracts.write(`${contracts.original}\n// saved by a test\n`)
-          yield* says(/delegation\/src\/contracts\.ts: .*@notrecode\/workflows still run the earlier copy; notre serve --restart/u, 'the copy others keep')
+          // The line names three packages and counts the others, so a new importer may push any one name out of it.
+          yield* says(/delegation\/src\/contracts\.ts: @notrecode\/.+ still run the earlier copy; notre serve --restart/u, 'the copy others keep')
           yield* eventually(
             Effect.map(served.call('runtime.info', {}), body => body.includes('"restart-needed"')),
             '30 seconds',
