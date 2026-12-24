@@ -237,10 +237,7 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
 
       /** A peer sees a message only when it sent or received it; others do not learn it exists. */
       const visibleTo = (participant: Participant) =>
-        Effect.map(
-          isForeign(participant),
-          foreign => (mail: Mail) => !foreign || mail.from.id === participant.id || mail.to === `human:${participant.id}`,
-        )
+        Effect.map(isForeign(participant), foreign => (mail: Mail) => !foreign || mail.from.id === participant.id || mail.to === `human:${participant.id}`)
 
       /** What a mail id that names no row stands for, among the mails this participant may see: a list shows ids shortened. */
       const mailNamed = (raw: string, participant: Participant) =>
@@ -922,6 +919,7 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
               }
               return { thread: Option.some(target.ref), agent: undefined }
             }
+
             return { thread: Option.none<string>(), agent: undefined }
           })
 
