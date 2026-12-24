@@ -150,6 +150,50 @@ describe('threads.tree', () => {
     }).pipe(Effect.provide(database)),
   )
 
+  // 2026-12-24: counting walked every message of every thread in the tree, 3.0 s at worst on the server's one thread.
+  it.live('counts the messages of each thread without walking them', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
+      const root = yield* createThread(kernel, { title: 'Root' })
+      for (const text of ['one', 'two', 'three']) yield* send(kernel, root.id, text)
+      const fork = yield* kernel.invoke(threadsFork, { threadId: root.id })
+      yield* send(kernel, fork.id, 'four')
+      const empty = yield* createThread(kernel, { title: 'Empty' })
+      yield* kernel.invoke(threadsLink, { threadId: empty.id, parentId: root.id, kind: 'subagent' })
+      const statements: Array<string> = []
+      const recording = Tracer.make({
+        span: options => {
+          const span = new Tracer.NativeSpan(options)
+          const attribute = span.attribute.bind(span)
+          span.attribute = (key, value) => {
+            if (key === 'db.query.text' && typeof value === 'string' && value.includes('last_seq')) statements.push(value)
+            attribute(key, value)
+          }
+          return span
+        },
+      })
+      const tree = yield* kernel.invoke(threadsTree, { threadId: root.id }).pipe(Effect.provideService(Tracer.Tracer, recording))
+      const counts = new Map(tree.nodes.map(node => [node.thread.id, [node.messages, node.lastSeq]]))
+      assert.deepStrictEqual(counts.get(root.id), [3, 3])
+      assert.deepStrictEqual(counts.get(fork.id), [4, 4])
+      assert.deepStrictEqual(counts.get(empty.id), [0, 0])
+
+      const [statement] = statements
+      assert.isString(statement)
+      const sql = yield* SqlClient.SqlClient
+      const steps = yield* sql.unsafe<{ readonly p4: string | null }>(
+        `EXPLAIN ${statement ?? ''}`,
+        Array.from({ length: (statement ?? '').split('?').length - 1 }, () => '[]'),
+      )
+      assert.isNotEmpty(steps)
+      assert.deepStrictEqual(
+        steps.filter(step => step.p4?.startsWith('count(')),
+        [],
+        'no step that counts messages one by one',
+      )
+    }).pipe(Effect.provide(database)),
+  )
+
   // Owner 2026-12-17: a root with 297 sub-threads listed none of the running ones: the limit cut the newest children and
   // the thread being read, and kept the 199 oldest.
   it.live('a cut keeps the newest children and the thread it was asked from', () =>

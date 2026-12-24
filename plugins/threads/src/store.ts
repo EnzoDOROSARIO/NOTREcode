@@ -328,7 +328,7 @@ const LinkedRowDb = Schema.Struct({
   link_kind: Schema.NullOr(Schema.String),
   link_seq: Schema.NullOr(Schema.Number),
 })
-const CountRow = Schema.Struct({ thread_id: Schema.String, messages: Schema.Number, last_seq: Schema.Number })
+const CountRow = Schema.Struct({ thread_id: Schema.String, first_seq: Schema.NullOr(Schema.Number), last_seq: Schema.NullOr(Schema.Number) })
 
 const decodeThreads = Schema.decodeUnknownEffect(Schema.Array(ThreadRow))
 const decodeThreadIds = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ id: Schema.String })))
@@ -1041,14 +1041,30 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
         Effect.map(rows => rows.map(toLinked)),
       ),
 
-    /** Message count and last seq per thread; a thread without messages is absent from the map. */
+    /**
+     * Message count and last seq per thread; a thread without messages is absent from the map. A stored message takes the
+     * next seq and only the oldest ones ever move away, so the first and the last seq give the count: two index lookups
+     * per thread instead of a walk over all its entries. Only an imported document with a seq left out counts too high.
+     */
     messageCounts: (threads: ReadonlyArray<string>) =>
       threads.length === 0
         ? Effect.succeed(new Map<string, { readonly messages: number; readonly lastSeq: number }>())
-        : sql`SELECT thread_id, COUNT(*) AS messages, MAX(seq) AS last_seq FROM messages WHERE ${sql.in('thread_id', threads)} GROUP BY thread_id`.pipe(
+        : sql`SELECT named.value AS thread_id,
+              (SELECT MIN(seq) FROM messages WHERE thread_id = named.value) AS first_seq,
+              (SELECT MAX(seq) FROM messages WHERE thread_id = named.value) AS last_seq
+            FROM json_each(${JSON.stringify(threads)}) AS named`.pipe(
             Effect.flatMap(decodeCountRows),
             Effect.mapError(storageFailure),
-            Effect.map(rows => new Map(rows.map(row => [row.thread_id, { messages: row.messages, lastSeq: row.last_seq }] as const))),
+            Effect.map(
+              rows =>
+                new Map(
+                  rows.flatMap(row =>
+                    row.first_seq === null || row.last_seq === null
+                      ? []
+                      : [[row.thread_id, { messages: row.last_seq - row.first_seq + 1, lastSeq: row.last_seq }] as const],
+                  ),
+                ),
+            ),
           ),
 
     /** Of these threads, the ones with at least one message: the first is looked for, none is counted. */
