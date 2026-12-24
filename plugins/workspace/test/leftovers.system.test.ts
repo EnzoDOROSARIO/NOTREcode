@@ -27,7 +27,7 @@ import { ChildProcess } from 'effect/process'
 import { SqlClient } from 'effect/sql'
 import { workspacesCreate, workspacesGet } from '../src/contracts.ts'
 import { workspacePlugin } from '../src/index.ts'
-import { asThread, initGitRepo, initRepo, publishOrigin, services } from './harness.ts'
+import { asThread, initGitRepo, initRepo, overLimitJj, publishOrigin, services } from './harness.ts'
 
 /** The absolute path of an installed binary, found on `PATH` without spawning a shell (`test/harness.ts` does the same). */
 const executable = (name: string) =>
@@ -859,6 +859,38 @@ describe.concurrent('leftovers kind jj-workspace fails closed', () => {
           ],
         )
       }).pipe(Effect.provide(services)),
+    30_000,
+  )
+
+  it.live(
+    'a content check longer than a read keeps proves nothing landed, so the workspace keeps its commits',
+    () =>
+      Effect.gen(function* () {
+        const { root, jj } = yield* initRepo
+        const long = yield* overLimitJj
+        const kernel = yield* kernelWith({ jj: long.command })
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        yield* jj.text(['config', 'set', '--repo', 'revset-aliases."trunk()"', 'main'], { cwd: root })
+        yield* kernel.invoke(workspacesCreate, { thread: 't-known', project: root })
+        // `a-only-here.txt` is listed first, so a list that lost its start names only the file main already has.
+        const half = yield* addAgentWorkspace(jj, root, 'agent-half-landed')
+        yield* fs.writeFileString(path.join(half, 'a-only-here.txt'), 'not on main\n')
+        yield* fs.writeFileString(path.join(half, 'work.txt'), 'landed\n')
+        yield* jj.text(['describe', '-m', 'half landed work'], { cwd: half })
+        yield* jj.text(['new', 'main'], { cwd: root })
+        yield* fs.writeFileString(path.join(root, 'work.txt'), 'landed\n')
+        yield* jj.text(['describe', '-m', 'feat: half of it (#1)'], { cwd: root })
+        yield* jj.text(['bookmark', 'set', 'main', '-r', '@'], { cwd: root })
+        yield* jj.text(['new'], { cwd: root })
+
+        yield* long.arm('diff --summary --from fork_point(')
+        const listed = yield* kernel.invoke(leftoversList, { kinds: ['jj-workspace'], olderThanDays: 0 })
+        assert.deepStrictEqual(
+          listed.items.map(entry => [entry.title, entry.removable]),
+          [['agent-half-landed', false]],
+        )
+      }).pipe(Effect.scoped, Effect.provide(services)),
     30_000,
   )
 

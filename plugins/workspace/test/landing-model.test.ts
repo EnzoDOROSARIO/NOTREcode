@@ -33,6 +33,13 @@ describe('LandingModel.classify', () => {
     assert.deepStrictEqual(classify({ pending: 0, behind: 3 }), { state: 'clean', reason: '' })
   })
 
+  it('revisions nobody could read are unknown, never "nothing to land", and only the person’s answer comes first', () => {
+    const unread = classify({ pending: null, behind: null })
+    assert.strictEqual(unread.state, 'blocked')
+    assert.include(unread.reason, 'could not be read, so what it holds is unknown')
+    assert.strictEqual(classify({ pending: null, waiting: 'question' }).reason, 'Waiting for your answer')
+  })
+
   it('a question or an approval waiting on the person outranks every blocker', () => {
     assert.deepStrictEqual(classify({ waiting: 'question', conflicted: 1, working: true }), { state: 'needs-you', reason: 'Waiting for your answer' })
     assert.deepStrictEqual(classify({ waiting: 'approval' }), { state: 'needs-you', reason: 'Waiting for your approval' })
@@ -41,7 +48,7 @@ describe('LandingModel.classify', () => {
   it('a conflict, a working agent or a missing folder blocks, each named', () => {
     assert.deepStrictEqual(classify({ conflicted: 2 }), { state: 'blocked', reason: '2 conflicted revisions against main' })
     assert.deepStrictEqual(classify({ working: true }), { state: 'blocked', reason: 'The agent is still working' })
-    assert.deepStrictEqual(classify({ missing: true, pending: 0 }), { state: 'blocked', reason: 'The workspace folder is gone' })
+    assert.deepStrictEqual(classify({ missing: true, pending: null }), { state: 'blocked', reason: 'The workspace folder is gone' })
   })
 
   it('a revision with no description needs the person to describe it', () => {

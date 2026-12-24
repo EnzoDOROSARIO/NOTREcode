@@ -33,7 +33,8 @@ const readConcurrency = 4
 const pendingTemplate = String.raw`if(conflict, "c", "-") ++ "\t" ++ if(empty, "e", "-") ++ "\t" ++ committer.timestamp().utc().format("%s") ++ "\t" ++ description.first_line() ++ "\n"`
 
 interface RepoFacts {
-  readonly pending: number
+  /** null when the repository could not be read. */
+  readonly pending: number | null
   readonly conflicted: number
   readonly undescribed: number
   readonly behind: number | null
@@ -134,7 +135,7 @@ export const landingContributions = (deps: {
         )
 
       return { ...pending, behind }
-    }).pipe(Effect.orElseSucceed((): RepoFacts => ({ pending: 0, conflicted: 0, undescribed: 0, behind: null, changedAt: null })))
+    }).pipe(Effect.orElseSucceed((): RepoFacts => ({ pending: null, conflicted: 0, undescribed: 0, behind: null, changedAt: null })))
 
   const withRepos = (workspace: Workspace) =>
     workspace.vcs === 'multi' ? Effect.map(store.repos(workspace.thread), repos => ({ ...workspace, repos })) : Effect.succeed(workspace)
@@ -167,9 +168,10 @@ export const landingContributions = (deps: {
       const missing = !(yield* fs.exists(workspace.path).pipe(Effect.orElseSucceed(() => false)))
       const perRepo = missing ? [] : yield* Effect.forEach(workspaceRepos(workspace), repoFacts, { concurrency: 1 })
       const behinds = perRepo.map(each => each.behind)
+      const pendings = perRepo.map(each => each.pending)
       const times = perRepo.flatMap(each => (each.changedAt === null ? [] : [each.changedAt]))
       const facts: LandingFacts = {
-        pending: perRepo.reduce((sum, each) => sum + each.pending, 0),
+        pending: missing || pendings.includes(null) ? null : pendings.reduce<number>((sum, each) => sum + (each ?? 0), 0),
         conflicted: perRepo.reduce((sum, each) => sum + each.conflicted, 0),
         undescribed: perRepo.reduce((sum, each) => sum + each.undescribed, 0),
         behind: behinds.length === 0 || behinds.includes(null) ? null : behinds.reduce<number>((sum, each) => sum + (each ?? 0), 0),
@@ -285,7 +287,7 @@ export const landingContributions = (deps: {
                 thread: row.thread,
                 title: row.title,
                 outcome: 'planned',
-                note: `Lands ${row.pending} onto ${row.base}`,
+                note: `Lands ${row.pending ?? 'its revisions'} onto ${row.base}`,
               })),
             }
           // One after the other, oldest change first: the queue lands them in the order they were queued, each rebased onto

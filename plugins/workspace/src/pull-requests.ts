@@ -160,28 +160,44 @@ const templatePaths = {
   gitlab: ['.gitlab/merge_request_templates/Default.md'],
 } satisfies Record<ForgeTarget['forge'], ReadonlyArray<string>>
 
-/** The first template the published revision carries, or `''`: a missing file is the common case, not a failure. */
-const templateOf = Effect.fn('pull request template read')(function* (input: {
-  readonly deps: ForgeInspectionDependencies
-  readonly workspace: Workspace
-  readonly head: string
-  readonly forge: ForgeTarget['forge']
-}) {
-  const cwd = input.workspace.path
-  const revision = `"${input.head.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`
-  for (const path of templatePaths[input.forge]) {
-    const content =
-      input.workspace.vcs === 'jj'
-        ? yield* input.deps.jj.raw(['file', 'show', '-r', revision, path], { cwd, ignoreWorkingCopy: true }).pipe(Effect.orElseSucceed(() => ''))
-        : yield* input.deps.git.raw(['show', `${input.head}:${path}`], { cwd, untrimmed: true }).pipe(
-            Effect.map(result => (result.exitCode === 0 ? result.stdout : '')),
-            Effect.orElseSucceed(() => ''),
-          )
-    if (content.trim().length > 0) return content
-  }
+/**
+ * The first template the published revision carries, or `''` when it carries none. The paths it holds are listed first,
+ * so "no template" is what the revision says and never what a failed read looks like: a template that cannot be read
+ * whole refuses the pull request instead of publishing it without one.
+ */
+const templateOf = Effect.fn('pull request template read')(
+  function* (input: {
+    readonly deps: ForgeInspectionDependencies
+    readonly workspace: Workspace
+    readonly head: string
+    readonly forge: ForgeTarget['forge']
+  }) {
+    const cwd = input.workspace.path
+    const { jj, git } = input.deps
+    const paths = templatePaths[input.forge]
+    const revision = `"${input.head.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`
+    const isJj = input.workspace.vcs === 'jj'
+    const listed = isJj
+      ? yield* jj.text(['file', 'list', '-r', revision, ...paths.map(path => `root-file:"${path}"`)], { cwd, ignoreWorkingCopy: true })
+      : yield* git.text(['ls-tree', '--name-only', '--full-tree', input.head, '--', ...paths], { cwd })
+    const held = new Set(listed.split('\n'))
+    for (const path of paths) {
+      if (!held.has(path)) continue
+      const content = isJj
+        ? yield* jj.raw(['file', 'show', '-r', revision, `root-file:"${path}"`], { cwd, ignoreWorkingCopy: true })
+        : yield* git.text(['show', `${input.head}:${path}`], { cwd, untrimmed: true })
+      if (content.trim().length > 0) return content
+    }
 
-  return ''
-})
+    return ''
+  },
+  Effect.mapError((error: JjCommandFailed | GitCommandFailed) =>
+    refused(
+      'The pull request template could not be read, so nothing was published.',
+      `Pass the description yourself (\`--body <text>\`), then retry. ${error.hint}`,
+    ),
+  ),
+)
 
 export interface PullRequestDependencies extends ForgeInspectionDependencies {
   /** The installation `secret:ALIAS` reference; `undefined` keeps publishing off. */

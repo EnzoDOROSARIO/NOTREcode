@@ -45,6 +45,7 @@ const projects: ReadonlyArray<LandingProject> = [
   project('/home/dev/dshfiles', [
     row('rdy3', 'Port the Usage page', 'ready'),
     row('wrk1', 'Bundle size report', 'blocked', { reason: 'The agent is still working' }),
+    row('unk1', 'Import the old themes', 'blocked', { reason: LandingModel.unread, pending: null, behind: null, changedAt: null }),
   ]),
 ]
 

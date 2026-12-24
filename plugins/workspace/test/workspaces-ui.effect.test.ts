@@ -196,6 +196,20 @@ describe('Workspaces landing board on Effect UI', () => {
     }),
   )
 
+  it.effect('scene: a row whose revisions could not be read says unknown, and offers nothing to land or review', () =>
+    Effect.gen(function* () {
+      const s = yield* fresh()
+      const unknown = { ...notrecode, rows: notrecode.rows.map(each => (each.thread === 'conflict' ? { ...each, pending: null } : each)) }
+      s.resolve(LoadBoard, loaded([unknown]))
+        .expect(inRow('conflict', Locator.attr('data-pending')))
+        .toHaveText('Pending revisions: unknown')
+        .expect(inRow('conflict', Locator.attr('data-action', 'land')))
+        .toBeAbsent()
+        .expect(inRow('conflict', Locator.attr('data-action', 'review')))
+        .toBeAbsent()
+    }),
+  )
+
   it.effect('scene: a project folds and unfolds from its header, and the panel writes it to its own URL state', () =>
     Effect.gen(function* () {
       const s = yield* fresh()

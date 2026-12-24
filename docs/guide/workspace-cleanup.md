@@ -40,6 +40,7 @@ It does **not** delete bookmarks or abandon revisions. `jj workspace forget` lea
 
    `landing` gives each workspace one state: `clean` (nothing left to land) is the safe target; `stale` means the base
    moved past work nobody touched for the given days; `ready`, `blocked` and `needs-you` still hold work.
+   A workspace whose revisions could not be read is `blocked` with `pending: null`: unknown, not empty, so keep it.
 
 2. Preview one candidate:
 

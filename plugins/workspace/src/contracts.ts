@@ -968,8 +968,8 @@ export const LandingRow = Schema.Struct({
   workspace: Schema.String,
   path: Schema.String,
   base: Schema.String,
-  /** Revisions above the base that are not the empty working copy. */
-  pending: Count,
+  /** Revisions above the base that are not the empty working copy; null when they could not be read, which is not "none". */
+  pending: Schema.NullOr(Count),
   /** Revisions the base has that the workspace lacks; null when it could not be counted. */
   behind: Schema.NullOr(Count),
   state: LandingState,
@@ -1000,7 +1000,7 @@ export const workspacesLanding = defineOperation({
   kind: 'query',
   exposure: ['default'],
   description:
-    'Every thread workspace, grouped by project, with what landing it needs: pending revisions, how far its base moved ahead, and one state (needs-you, ready, blocked, stale, clean) with the reason, plus each project’s counts. Projects that wait on the person come first. `activity` is `unknown` when no runs or questions plugin answered, so a working thread may read as ready. Read-only.',
+    'Every thread workspace, grouped by project, with what landing it needs: pending revisions (null when they could not be read), how far its base moved ahead, and one state (needs-you, ready, blocked, stale, clean) with the reason, plus each project’s counts. Projects that wait on the person come first. `activity` is `unknown` when no runs or questions plugin answered, so a working thread may read as ready. Read-only.',
   input: Schema.Struct({
     project: Schema.optionalKey(Schema.String).annotate({ description: 'Only this project (its absolute path, as `notre workspaces list` prints it).' }),
     staleAfterDays: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 365 }))).annotate({

@@ -11,8 +11,8 @@ export const queueOff = 'The landing queue is off. Turn on integration-queue in 
 
 /** What one workspace's repositories and its thread's runs say, before it is classified. */
 export interface LandingFacts {
-  /** Revisions above the base that are not the empty working copy. */
-  readonly pending: number
+  /** Revisions above the base that are not the empty working copy; null when a repository could not be read. */
+  readonly pending: number | null
   readonly conflicted: number
   /** Pending revisions with no description, or a placeholder one (`wip`). */
   readonly undescribed: number
@@ -26,6 +26,9 @@ export interface LandingFacts {
   /** What the thread waits on the person for, if anything. */
   readonly waiting: 'question' | 'approval' | null
 }
+
+/** What a row says when its revisions could not be read: unknown, never "nothing to land". */
+const unread = 'Its revisions could not be read, so what it holds is unknown. Run `notre workspaces status` in the thread to see why'
 
 /** One workspace's state and the one sentence that explains it (`''` when ready or clean). */
 interface LandingVerdict {
@@ -44,7 +47,7 @@ const stateRank = { 'needs-you': 0, ready: 1, blocked: 2, stale: 3, clean: 4 } s
  * One answer to "what does landing this workspace need", which the row, the project's counts, its Land all and the
  * filters all read, so they cannot drift (DSH's `ThreadIntegrationModel.assess`). It classifies; it never authorizes:
  * `workspaces.integrate` still reports a conflict instead of forcing one. Precedence: a missing folder, nothing to land,
- * the person's answer, a conflict, a working agent, a missing description, then stale or ready.
+ * the person's answer, revisions nobody could read, a conflict, a working agent, a missing description, then stale or ready.
  */
 const classify = (input: {
   readonly facts: LandingFacts
@@ -58,6 +61,7 @@ const classify = (input: {
   if (facts.pending === 0) return { state: 'clean', reason: '' }
   if (facts.waiting === 'question') return { state: 'needs-you', reason: 'Waiting for your answer' }
   if (facts.waiting === 'approval') return { state: 'needs-you', reason: 'Waiting for your approval' }
+  if (facts.pending === null) return { state: 'blocked', reason: unread }
   if (facts.conflicted > 0)
     return { state: 'blocked', reason: `${TextKit.plural({ count: facts.conflicted, one: 'conflicted revision' })} against ${input.base}` }
   if (facts.working) return { state: 'blocked', reason: 'The agent is still working' }
@@ -93,6 +97,7 @@ const orderProjects = <Project extends { readonly name: string; readonly counts:
 
 export class LandingModel {
   static readonly isPlaceholder = isPlaceholder
+  static readonly unread = unread
   static readonly classify = classify
   static readonly counts = counts
   static readonly order = order

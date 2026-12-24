@@ -5,8 +5,7 @@ import type { HttpClient } from 'effect/http'
 import { workspacesCreate } from '../src/contracts.ts'
 import { threadPullRequestList, threadPullRequestOpen } from '../src/pull-request-contracts.ts'
 import { decodeGitHubPulls, replayGitHub } from './github-replay.ts'
-import { initRepo, services } from './harness.ts'
-import { workspaceKernel } from './harness.ts'
+import { initRepo, overLimitJj, services, workspaceKernel } from './harness.ts'
 
 const fixture = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
@@ -27,7 +26,13 @@ const withSecrets = (secrets: SecretsShape) => Layer.merge(services, Layer.succe
  * the state a thread is in just before its pull request is opened.
  */
 const publishable = (
-  options: { readonly secret?: string; readonly http?: HttpClient.HttpClient; readonly withRemote?: boolean; readonly template?: string } = {},
+  options: {
+    readonly secret?: string
+    readonly http?: HttpClient.HttpClient
+    readonly withRemote?: boolean
+    readonly template?: string
+    readonly command?: string
+  } = {},
 ) =>
   Effect.gen(function* () {
     const { root, jj } = yield* initRepo
@@ -35,7 +40,9 @@ const publishable = (
     const path = yield* Path.Path
     if (options.withRemote !== false) yield* jj.text(['git', 'remote', 'add', 'origin', 'git@github.com:example/project.git'], { cwd: root })
     const kernelOptions: Parameters<typeof workspaceKernel>[0] =
-      options.secret === undefined ? {} : { pullRequests: { secret: options.secret, apiBase: 'https://api.github.com', http: options.http } }
+      options.secret === undefined
+        ? {}
+        : { command: options.command, pullRequests: { secret: options.secret, apiBase: 'https://api.github.com', http: options.http } }
     const kernel = yield* workspaceKernel(kernelOptions)
     const workspace = yield* kernel.invoke(workspacesCreate, { thread: 'pr', project: root })
     yield* fs.writeFileString(path.join(workspace.path, 'work.txt'), 'thread work\n')
@@ -88,6 +95,29 @@ describe.concurrent('thread pull requests', () => {
         yield* kernel.invoke(threadPullRequestOpen, { thread: 'pr', title: 'Publish the thread change', confirm: true })
         assert.deepStrictEqual(recording.posted, [{ title: 'Publish the thread change', body: template, head: 'topic', base: 'main' }])
       }).pipe(Effect.provide(withSecrets(token))),
+    30_000,
+  )
+
+  it.live(
+    'publishes nothing when the template cannot be read whole, and a given body still goes out',
+    () =>
+      Effect.gen(function* () {
+        const long = yield* overLimitJj
+        const recording = replayGitHub(yield* fixture)
+        const { kernel } = yield* publishable({ secret: 'secret:GITHUB', http: recording.client, template: '## TL;DR\n', command: long.command })
+        // The list of templates and the template itself: neither failure reads as "this repository has none".
+        for (const part of [' file show ', ' file list ']) {
+          yield* long.arm(part)
+          const refused = yield* Effect.flip(kernel.invoke(threadPullRequestOpen, { thread: 'pr', title: 'Publish', confirm: true }))
+          assert.strictEqual(refused.message, 'The pull request template could not be read, so nothing was published.')
+          assert.include(refused.hint, '--body')
+          assert.include(refused.hint, 'printed more than')
+        }
+        assert.deepStrictEqual(recording.posted, [])
+
+        yield* kernel.invoke(threadPullRequestOpen, { thread: 'pr', title: 'Publish', body: 'Written by hand.', confirm: true })
+        assert.lengthOf(recording.posted, 1)
+      }).pipe(Effect.scoped, Effect.provide(withSecrets(token))),
     30_000,
   )
 

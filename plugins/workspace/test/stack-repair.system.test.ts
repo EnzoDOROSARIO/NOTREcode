@@ -9,7 +9,7 @@ import { toolsCorePlugin } from '@notrecode/tools-core'
 import { ConfigProvider, Effect, FileSystem, Path, Schema } from 'effect'
 import { workspacesCreate, workspacesSnapshot, workspacesStack } from '../src/contracts.ts'
 import { workspacePlugin } from '../src/index.ts'
-import { initRepo, services } from './harness.ts'
+import { initRepo, overLimitJj, services } from './harness.ts'
 
 /** JJ has no identity on a fresh machine: the children get one explicitly instead of touching the user's config. */
 const environment = {
@@ -171,9 +171,9 @@ const trustPeer = (status: (typeof TrustReport.Type)['status'] | undefined) =>
   })
 
 /** A kernel with thread workspaces and whatever trust verdict the scenario needs. */
-const stackKernel = (status: (typeof TrustReport.Type)['status'] | undefined) =>
+const stackKernel = (status: (typeof TrustReport.Type)['status'] | undefined, command?: string) =>
   Effect.gen(function* () {
-    const jj = yield* executable('jj')
+    const jj = command ?? (yield* executable('jj'))
     const git = yield* executable('git')
     return yield* makeKernel([
       workspacePlugin({ command: jj, git: { command: git }, environment }),
@@ -274,6 +274,8 @@ describe.concurrent('workspaces.stack conflict repair', () => {
           readonly lead: Readonly<Record<string, string>>
           /** The unit whose repair must be refused. */
           readonly second: Readonly<Record<string, string>>
+          /** The jj command whose answer comes back longer than a read keeps. */
+          readonly overLimit?: string
         }> = [
           {
             name: 'a conflict the repair does not own',
@@ -305,14 +307,23 @@ describe.concurrent('workspaces.stack conflict repair', () => {
             lead: { 'src/a.ts': "export const a = 'one'\n", [generatedOutput]: greetingOf('one', 'base') },
             second: { 'src/b.ts': "export const b = 'SMUGGLE'\n", [generatedOutput]: greetingOf('base', 'SMUGGLE') },
           },
+          {
+            name: 'a file too long to be read whole',
+            trust: 'trusted',
+            lead: { 'plans/work/README.md': `${workTable}${alphaRow}\n` },
+            second: { 'plans/work/README.md': `${workTable}${betaRow}\n` },
+            overLimit: ' file show ',
+          },
         ]
         for (const [index, scenario] of cases.entries()) {
           const slug = `case-${index}`
           const { root, jj } = yield* fixtureProject
-          const kernel = yield* stackKernel(scenario.trust)
+          const long = yield* overLimitJj
+          const kernel = yield* stackKernel(scenario.trust, long.command)
           const base = yield* jj.text(['log', '--no-graph', '-r', 'main', '-T', 'commit_id'], { cwd: root })
           yield* unitsOf(kernel, root, [{ thread: `${slug}-lead`, files: scenario.lead }])
           yield* unitsOf(kernel, root, [{ thread: `${slug}-second`, files: scenario.second }])
+          yield* long.arm(scenario.overLimit ?? '')
           const stacked = yield* kernel
             .invoke(workspacesStack, {
               bookmark: 'stack/rr7-refused',

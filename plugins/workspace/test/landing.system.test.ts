@@ -6,13 +6,14 @@ import { integrationQueuePlugin } from '../../integration-queue/src/index.ts'
 import {
   workspacesAutoLand,
   workspacesCreate,
+  workspacesIntegrate,
   workspacesLandAll,
   workspacesLanding,
   workspacesLandReady,
   workspacesRevision,
   workspacesSnapshot,
 } from '../src/contracts.ts'
-import { initRepo, services, workspaceKernel } from './harness.ts'
+import { initRepo, overLimitJj, services, workspaceKernel } from './harness.ts'
 
 /**
  * The landing board on real jj workspaces (owner round 50, after DSH's Workspaces page): one project section with its
@@ -78,6 +79,58 @@ describe('workspaces.landing and workspaces.landAll', () => {
         assert.deepStrictEqual(after?.counts, { needsYou: 1, ready: 2, blocked: 0, stale: 0, clean: 1 }, 'nothing landed')
         assert.strictEqual(after?.rows.find(row => row.thread === 'bravo')?.behind, 0, 'main stayed where it was')
       }).pipe(Effect.provide(services)),
+    60_000,
+  )
+
+  it.live(
+    'an answer longer than a read keeps never lands work, hides a conflict, or reads as nothing to land',
+    () =>
+      Effect.gen(function* () {
+        const { root, jj } = yield* initRepo
+        const long = yield* overLimitJj
+        const kernel = yield* workspaceKernel({ command: long.command })
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const main = jj.text(['log', '--no-graph', '-r', 'main', '-T', 'commit_id'], { cwd: root, ignoreWorkingCopy: true })
+        const alpha = yield* kernel.invoke(workspacesCreate, { thread: 'alpha', project: root })
+        yield* fs.writeFileString(path.join(alpha.path, 'alpha.txt'), 'alpha\n')
+        yield* kernel.invoke(workspacesSnapshot, { thread: 'alpha', message: 'feat: alpha' })
+        const clash = yield* kernel.invoke(workspacesCreate, { thread: 'clash', project: root })
+        yield* fs.writeFileString(path.join(clash.path, 'README.md'), 'their side\n')
+        yield* kernel.invoke(workspacesSnapshot, { thread: 'clash', message: 'feat: clash' })
+
+        // The board: unknown, with the way on, and Land all leaves it out.
+        yield* long.arm('committer.timestamp()')
+        const [unread] = (yield* kernel.invoke(workspacesLanding, {})).projects
+        assert.deepStrictEqual(unread?.rows.map(row => [row.thread, row.state, row.pending]).toSorted(), [
+          ['alpha', 'blocked', null],
+          ['clash', 'blocked', null],
+        ])
+        assert.include(unread?.rows[0]?.reason, 'could not be read, so what it holds is unknown')
+        assert.deepStrictEqual((yield* kernel.invoke(workspacesLandAll, { project: root })).outcomes, [])
+
+        // The revisions to land.
+        const base = yield* main
+        yield* long.arm(' log --no-graph -r (main)..(')
+        const refused = yield* Effect.flip(kernel.invoke(workspacesIntegrate, { thread: 'alpha' }))
+        assert.include(JSON.stringify(refused), 'printed more than')
+        assert.strictEqual(yield* main, base, 'a cut revision list lands nothing')
+
+        // The conflicts the rebase left: the one conflict is the line a cut answer would lose.
+        yield* jj.text(['new', 'main'], { cwd: root })
+        yield* fs.writeFileString(path.join(root, 'README.md'), 'our side\n')
+        yield* jj.text(['describe', '-m', 'feat: ours'], { cwd: root })
+        yield* jj.text(['bookmark', 'set', 'main', '-r', '@'], { cwd: root })
+        yield* jj.text(['new'], { cwd: root })
+        const moved = yield* main
+        yield* long.arm('conflicts() & (')
+        assert.include(JSON.stringify(yield* Effect.flip(kernel.invoke(workspacesIntegrate, { thread: 'clash' }))), 'printed more than')
+        assert.strictEqual(yield* main, moved, 'a cut conflict list lands nothing')
+
+        // Read whole again, the other thread's work lands.
+        yield* long.arm('')
+        assert.isTrue((yield* kernel.invoke(workspacesIntegrate, { thread: 'alpha' })).baseAdvanced)
+      }).pipe(Effect.scoped, Effect.provide(services)),
     60_000,
   )
 

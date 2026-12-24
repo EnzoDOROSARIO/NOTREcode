@@ -56,6 +56,36 @@ export const executable = (name: string) =>
   }).pipe(Effect.provide(NodeServices.layer))
 
 /** The workspace plugin plus the tools-core default `workspace.root` implementation it falls back to. */
+/**
+ * The real jj behind a script that makes one answer longer than a read keeps: once `arm(part)` is called, a command whose
+ * arguments hold `part` prints its first line, 4 MiB of blank lines, then the rest. A reader that keeps only the end of a
+ * long answer misses that first line and takes the rest for all of it. `arm('')` turns it off.
+ */
+export const overLimitJj = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const jj = yield* executable('jj')
+  const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-over-limit-' })
+  const command = path.join(directory, 'jj')
+  const armed = path.join(directory, 'armed')
+  const arm = (part: string) => fs.writeFileString(armed, part)
+  yield* arm('')
+  yield* fs.writeFileString(
+    command,
+    String.raw`#!/bin/sh
+part=$(cat "${armed}")
+[ -z "$part" ] && exec "${jj}" "$@"
+case " $* " in
+  *"$part"*) "${jj}" "$@" | { IFS= read -r first; printf '%s\n' "$first"; head -c 4194304 /dev/zero | tr '\0' '\n'; cat; } ;;
+  *) exec "${jj}" "$@" ;;
+esac
+`,
+  )
+  yield* fs.chmod(command, 0o755)
+
+  return { command, arm }
+})
+
 export const workspaceKernel = (
   options: {
     readonly environment?: Readonly<Record<string, string | undefined>>

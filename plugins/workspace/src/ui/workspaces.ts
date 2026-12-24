@@ -55,7 +55,7 @@ export const WorkspacesMessage = UiSchema.TaggedEnum({
   PickedFilter: { state: Schema.String },
   ToggledProject: { project: Schema.String },
   ClickedRefresh: {},
-  ClickedLand: { thread: Schema.String, base: Schema.String, pending: Schema.Int },
+  ClickedLand: { thread: Schema.String, base: Schema.String, pending: Schema.NullOr(Schema.Int) },
   ClickedLandAll: { project: Schema.String },
   /** The project header's Auto: each ready thread lands by itself once its checks passed. */
   ToggledAutoLand: { project: Schema.String, enabled: Schema.Boolean },
@@ -601,10 +601,16 @@ const workView = WorkspacesDef.fragment((h, row: LandingRow) => {
   const behind = row.behind === null ? `behind ${base}: unknown` : row.behind === 0 ? `on ${base}` : `${row.behind} behind ${base}`
   return h.div.class(styles.work).children(
     h.span
-      .attr('data-pending', String(row.pending))
+      .attr('data-pending', row.pending === null ? 'unknown' : String(row.pending))
       .attr('data-none', row.pending === 0 ? '' : undefined)
       .class(styles.pending)
-      .children(row.pending === 0 ? 'No pending revision' : `${TextKit.plural({ count: row.pending, one: 'pending revision' })}`),
+      .children(
+        row.pending === null
+          ? 'Pending revisions: unknown'
+          : row.pending === 0
+            ? 'No pending revision'
+            : TextKit.plural({ count: row.pending, one: 'pending revision' }),
+      ),
     h.span
       .attr('data-behind', row.behind !== null && row.behind > 0 ? String(row.behind) : undefined)
       .class(styles.behind)
@@ -661,7 +667,7 @@ const rowView = WorkspacesDef.fragment((h, model: WorkspacesModel, row: LandingR
               .class(classes(row.state === 'ready' ? buttonClasses.secondarySm : buttonClasses.ghostSm, phoneTargets))
               .children(row.state === 'ready' ? 'Land' : 'Land anyway')
           : [],
-        row.pending === 0
+        row.pending === 0 || row.pending === null
           ? []
           : Button(h, { props: { type: 'button' }, onPress: WorkspacesMessage.ClickedReview({ thread }) })
               .attr('data-action', 'review')
@@ -787,9 +793,9 @@ const boardView = WorkspacesDef.fragment((h, model: WorkspacesModel) => {
     )
 })
 
-const confirmLand = (row: LandingRow | undefined, base: string, pending: number) =>
+const confirmLand = (row: LandingRow | undefined, base: string, pending: number | null) =>
   AskConfirm.make({
-    title: `Land ${TextKit.plural({ count: pending, one: 'revision' })} on ${baseName(base)}?`,
+    title: `Land ${pending === null ? 'the work' : TextKit.plural({ count: pending, one: 'revision' })} on ${baseName(base)}?`,
     body: `${row === undefined ? '' : `“${nameOf(row)}”: `}it is queued for ${baseName(base)}: rebased, checked, then landed.`,
     confirmLabel: row?.state === 'stale' ? 'Land anyway' : 'Land',
     danger: false,
