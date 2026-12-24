@@ -1,4 +1,5 @@
 import { type AgentEvent, agentEvents, agentRun, agentsGet, agentSteer, isAgentProgress } from '@notrecode/agent-loop/contracts'
+import { agentQueueAdd } from '@notrecode/agent-loop/queue'
 import { agentChildren } from '@notrecode/delegation/contracts'
 import {
   agentsRemoteDescribe,
@@ -42,6 +43,7 @@ import {
 import { mailReceivedKind, publishReceivedMail } from './notification.ts'
 import { makeStore, type MailFilter, type NewMail, type Store, type Unread } from './store.ts'
 import { mailCallCards, mailMentionSource, mailToolViews, messagesPanel } from './ui-metadata.ts'
+import { drainGateContribution } from '@notrecode/runtime-contracts/serve-restart'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { DecisionCallers } from '@notrecode/runtime-contracts/decision-advice'
 import { WakeAdvice, type WakeAdviceMode } from './wake-advice.ts'
@@ -93,16 +95,33 @@ const parseAddress = (address: string): Target => {
 const refused = (reason: MailRefused['reason'], message: string, hint: string, mailId: string | null = null) =>
   new MailRefused({ reason, message, hint, mailId })
 
-/** A dependency's error, named; a guard's refusal (members, approvals) is the sender's to fix, so it is a `notAllowed` refusal. */
+/** A dependency's error as this plugin reads it: a refusal says in `by` which guard decided, and may bring its own `hint`. */
+interface Dependency {
+  readonly _tag: string
+  readonly message?: unknown
+  readonly reason?: unknown
+  readonly by?: unknown
+  readonly hint?: unknown
+}
+
+/** The first of these that says something: a tagged error without a message has an empty one beside its `reason`. */
+const firstText = (...values: ReadonlyArray<unknown>) => values.find((value): value is string => typeof value === 'string' && value !== '') ?? ''
+
+/**
+ * A dependency's error, named. A guard's refusal (members, approvals) is the sender's to fix, so it is a `notAllowed`
+ * refusal; a server that handed its port over refuses nobody, so that one says to send again.
+ */
 const failure =
   (what: string, hint: string) =>
-  (error: { readonly _tag: string; readonly message?: unknown; readonly reason?: unknown }): MailFailure | MailRefused => {
-    const detail = typeof error.message === 'string' ? error.message : typeof error.reason === 'string' ? error.reason : ''
+  (error: Dependency): MailFailure | MailRefused => {
+    const detail = firstText(error.message, error.reason)
+    if (error._tag === 'OperationDenied' && error.by === drainGateContribution)
+      return new MailFailure({ message: `${what} started no turn: the server is restarting`, hint: 'Nobody refused you: send it again in a minute.' })
     if (error._tag === 'OperationDenied')
       return refused(
         'notAllowed',
         `${what} was refused${detail === '' ? '' : `: ${detail}`}`,
-        'Ask a person who manages the recipient to give you access (members.add or threads.share), then send again.',
+        firstText(error.hint, 'Ask a person who manages the recipient to give you access (members.add or threads.share), then send again.'),
       )
     return new MailFailure({ message: `${what} failed: ${error._tag}${detail === '' ? '' : `: ${detail}`}`, hint })
   }
@@ -468,11 +487,44 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
           // Subscribed before anything is posted, so the event naming the mail cannot be missed.
           if (input.wake)
             yield* Effect.forkIn(follow({ mailId: input.mail.id, threadId: input.threadId, wake: signal }), pluginScope, { startImmediately: true })
+          /**
+           * This server handed its port over and starts no turn (orchestrator, 2026-12-24: such a send came back as missing
+           * permission). The mail is in the thread by then, so the thread's queue takes over the turn that reads it: the
+           * next server starts it, and nothing is posted twice.
+           */
+          const afterRestart = (message: { readonly id: string; readonly seq: number }, named: string | undefined) =>
+            kernel
+              .invoke(agentQueueAdd, {
+                threadId: input.threadId,
+                text,
+                clientId: input.mail.id,
+                posted: named === undefined ? { seq: message.seq } : { seq: message.seq, agent: named },
+              })
+              .pipe(
+                as,
+                Effect.mapError(failure('agent.queue.add', 'The message is in the thread, unread: send a short one again in a minute.')),
+                Effect.as({
+                  messageId: message.id,
+                  messageSeq: message.seq,
+                  runId: null,
+                  wake: { _tag: 'Posted', messageId: message.id } satisfies Wake,
+                }),
+              )
           const outcome = yield* Effect.gen(function* () {
             if (input.wake && Option.isSome(previous) && (input.agent === undefined || input.agent === previous.value.agent)) {
-              const steered = yield* kernel
-                .invoke(agentSteer, { runId: previous.value.runId, text, mode: 'next-step' })
-                .pipe(as, Effect.mapError(failure('agent.steer', 'Check the agent loop, then send again.')))
+              const steered = yield* kernel.invoke(agentSteer, { runId: previous.value.runId, text, mode: 'next-step', once: input.mail.id }).pipe(
+                as,
+                Effect.catchTag('OperationDenied', denied => (denied.by === drainGateContribution ? Effect.succeed(null) : Effect.fail(denied))),
+                Effect.mapError(failure('agent.steer', 'Check the agent loop, then send again.')),
+              )
+              if (steered === null) {
+                // The steer posted it before its turn was refused: the same `once` answers that message.
+                const message = yield* kernel
+                  .invoke(messagesSend, { thread: input.threadId, parts: [{ _tag: 'Text', text }], once: input.mail.id })
+                  .pipe(as, Effect.mapError(failure('messages.send', 'Check that the recipient thread exists and is not archived.')))
+
+                return yield* afterRestart(message, undefined)
+              }
               // A runtime that cannot read mid-turn queues the mail for the next turn: nothing is posted yet.
               if (steered.queuedId !== undefined) return { queuedId: steered.queuedId }
               const messageId = steered.messageId ?? ''
@@ -497,9 +549,12 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
               return { messageId: message.id, messageSeq: message.seq, runId: null, wake: { _tag: 'Posted', messageId: message.id } satisfies Wake }
             const runId = WallClock.randomId()
             const turn = agent === undefined ? { threadId: input.threadId, runId } : { threadId: input.threadId, runId, agent }
-            const started = yield* kernel
-              .invoke(agentRun, turn)
-              .pipe(as, Effect.mapError(failure('agent.run', 'Check agents.list and the agent loop, then send again.')))
+            const started = yield* kernel.invoke(agentRun, turn).pipe(
+              as,
+              Effect.catchTag('OperationDenied', denied => (denied.by === drainGateContribution ? Effect.succeed(null) : Effect.fail(denied))),
+              Effect.mapError(failure('agent.run', 'Check agents.list and the agent loop, then send again.')),
+            )
+            if (started === null) return yield* afterRestart(message, agent)
 
             return {
               messageId: message.id,

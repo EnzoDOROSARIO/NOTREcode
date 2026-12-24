@@ -129,6 +129,11 @@ const migrations: ReadonlyArray<Migration> = [
       Effect.all([sql`ALTER TABLE message_queue ADD COLUMN steers TEXT`, sql`ALTER TABLE message_queue ADD COLUMN steer_mode TEXT`], { discard: true }),
     ),
   },
+  {
+    // The agent a message somebody else already posted (`posted_seq`) was for, when it is not the thread's own.
+    id: '010-posted-for',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => Effect.asVoid(sql`ALTER TABLE message_queue ADD COLUMN posted_for TEXT`)),
+  },
 ]
 
 /** The prompt a turn's message read (its `agent.step` stamp): an answer covers the input up to it, not past it. */
@@ -192,10 +197,12 @@ interface Row {
   /** The running turn it is for, which another server drove when it was queued; null for an ordinary row. */
   readonly steers?: string | null
   readonly steer_mode?: string | null
+  /** The agent whose turn reads a message queued as already posted; null for the thread's own. */
+  readonly posted_for?: string | null
 }
 
 const rowColumns =
-  'id, thread_id, text, created_at, state, error, attachments, sender, held_by, retry_at, sending_until, attempts, posted_seq, steers, steer_mode'
+  'id, thread_id, text, created_at, state, error, attachments, sender, held_by, retry_at, sending_until, attempts, posted_seq, steers, steer_mode, posted_for'
 
 /** The person a queued message is posted as: their own drafts (annotations) join it, and the thread names them. */
 const decodeSender = Schema.decodeUnknownOption(Schema.fromJsonString(ParticipantSchema))
@@ -467,7 +474,8 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
       const kernel = yield* Kernel
       const [message] = (yield* kernel.invoke(messagesList, { thread: row.thread_id, cursor: seq - 1, limit: 1 })).messages
       if (Option.isSome(last) && message !== undefined && last.value.createdAt >= message.at) return { runId: last.value.runId }
-      const agent = Option.isSome(last) && last.value.kind.startsWith(externalPrefix) ? last.value.kind.slice(externalPrefix.length) : undefined
+      const own = Option.isSome(last) && last.value.kind.startsWith(externalPrefix) ? last.value.kind.slice(externalPrefix.length) : undefined
+      const agent = row.posted_for ?? own
       const turn: typeof agentRun.input.Type = agent === undefined ? { threadId: row.thread_id } : { threadId: row.thread_id, agent }
 
       return yield* kernel.invoke(agentRun, turn).pipe(
@@ -485,7 +493,8 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
     Effect.gen(function* () {
       const kernel = yield* Kernel
       const [message] = (yield* kernel.invoke(messagesList, { thread: row.thread_id, correlationId: row.id, limit: 1 })).messages
-      const seq = message?.seq ?? null
+      // A row queued as already posted was posted by its sender, under another correlation id.
+      const seq = message?.seq ?? row.posted_seq ?? null
       if (seq !== null) yield* awaitAnswer(row.thread_id, seq)
       const attempts = row.attempts ?? 0
       const wait = temporary(error) ? retryMillis[attempts] : undefined
@@ -1094,6 +1103,15 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
                   hint: 'Queue the message without a turn, or on the thread that turn runs on.',
                 })
             }
+            if (input.posted !== undefined) {
+              const { seq } = input.posted
+              const [message] = (yield* (yield* Kernel).invoke(messagesList, { thread: input.threadId, cursor: seq - 1, limit: 1 })).messages
+              if (message?.seq !== seq)
+                return yield* new QueueFailure({
+                  message: `this thread has no message ${seq}`,
+                  hint: 'Queue the message without `posted`: the queue then posts it itself.',
+                })
+            }
             const attachmentsJson = Array.isReadonlyArrayEmpty(attachments) ? null : encodeAttachments(attachments)
             const caller = (yield* CurrentInvocation).participant
             const senderJson = encodeSender(caller)
@@ -1104,7 +1122,7 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
                   clientId === null ? [] : yield* sql<Row>`SELECT ${columns} FROM message_queue WHERE thread_id = ${input.threadId} AND client_id = ${clientId}`
                 if (existing !== undefined) return { row: existing, fresh: false }
                 const id = WallClock.randomId()
-                yield* sql`INSERT INTO message_queue (id, thread_id, text, created_at, seq, client_id, state, attachments, sender, steers, steer_mode) VALUES (${id}, ${input.threadId}, ${input.text}, ${now}, (SELECT COALESCE(MAX(seq), 0) + 1 FROM message_queue), ${clientId}, 'queued', ${attachmentsJson}, ${senderJson}, ${input.steers?.runId ?? null}, ${input.steers?.mode ?? null})`
+                yield* sql`INSERT INTO message_queue (id, thread_id, text, created_at, seq, client_id, state, attachments, sender, steers, steer_mode, posted_seq, posted_for) VALUES (${id}, ${input.threadId}, ${input.text}, ${now}, (SELECT COALESCE(MAX(seq), 0) + 1 FROM message_queue), ${clientId}, 'queued', ${attachmentsJson}, ${senderJson}, ${input.steers?.runId ?? null}, ${input.steers?.mode ?? null}, ${input.posted?.seq ?? null}, ${input.posted?.agent ?? null})`
 
                 const row: Row = {
                   id,

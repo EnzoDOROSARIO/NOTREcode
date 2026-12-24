@@ -42,6 +42,10 @@ A running turn that cannot take the message (a CLI turn another server drives) l
 The mail then stays `queued`, with no message id, until the queue posts it; `agents.mail` and `agents.read` look for the
 post and report `delivered` with the time it was posted.
 
+A server that handed its port over starts no new turn. A mail it takes then is posted to the thread (`delivered`) and the
+thread's message queue holds only the turn that reads it, which the next server starts. A guard's refusal is `notAllowed`
+with that guard's own reason and hint.
+
 The post is authored by `mail:<sender>` (kind `automation`, on behalf of the sender), so an agent messaging its own
 agent id still gives the recipient input (a turn never reads its own messages). The text names the message id and how
 to answer (`agents_send { replyTo }`); an `Extension` part `agent-mail` carries `{ mailId, from, replyTo }` when the

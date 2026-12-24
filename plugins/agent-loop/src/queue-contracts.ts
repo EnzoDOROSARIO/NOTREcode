@@ -106,6 +106,15 @@ export const agentQueueAdd = defineOperation({
           'The running turn this message is for, when another server drives it: that server steers the message in within seconds, ahead of the ordinary queued ones. If the turn ends first, the message goes into the turn the thread runs by then, or is sent as the next turn.',
       }),
     ),
+    posted: Schema.optionalKey(
+      Schema.Struct({
+        seq: Schema.Int.annotate({ description: 'The seq of the message in the thread.' }),
+        agent: Schema.optionalKey(Schema.String.annotate({ description: "The agent whose turn reads it; the thread's own when left out." })),
+      }).annotate({
+        description:
+          'The message is already in the thread and only its turn is missing, as when the server was restarting: the row starts that turn and posts nothing. `text` is what the queue shows meanwhile.',
+      }),
+    ),
   }),
   output: Schema.Struct({ queued: QueuedMessage }),
   error: QueueFailure,

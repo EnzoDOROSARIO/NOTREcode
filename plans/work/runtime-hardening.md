@@ -327,3 +327,7 @@ every line is applied again as before, each message still posted once.
 - [ ] The project list shows at once, its pictures when they are found; a new project, or one whose folder changed, is searched again in the background ^r2vn6xkt
 - [ ] A turn that starts right after a stopping server handed over its last turn is not cut: today that server stops without handing it over, and the turn goes on by itself once, on the next server ^g4vr9dkt
 - [ ] It is known why a second test server needed over 30 s to start twice on cachyos (2026-12-25 03:36, fleet run `6be70788595d54d7`): starts around them took 22 s and 16 s, others about 4 s. A crowded host is likely, not proven; the test now allows 60 s. Look again when a start takes that long once more: compare the host's load and what else ran in that minute ^x7hq3nwd
+
+## A message sent while the server restarts (2026-12-24)
+
+- [x] An agent's message sent while the server hands over is posted once and its turn starts on the next server; before, the sender was told it lacked permission (orchestrator, mail 0fe45ee4) ^d8wk3rzn

@@ -5,7 +5,7 @@ import { agentQueueAdd, agentQueueList, agentQueuePause, agentQueueResume } from
 import { agentEvents, agentSteer, isAgentProgress } from '@notrecode/agent-loop/contracts'
 import { withConfigBuiltin } from '@notrecode/config/builtin'
 import { agentChildren, type ChildStatus } from '@notrecode/delegation/contracts'
-import { contribute } from '@notrecode/kernel/contribution'
+import { contribute, Verdict } from '@notrecode/kernel/contribution'
 import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { defineOperation } from '@notrecode/kernel/operation'
@@ -16,6 +16,8 @@ import type { ModelRequest } from '@notrecode/models/contracts'
 import { builtin, local } from '@notrecode/runtime'
 import { onlyBuiltins } from '@notrecode/runtime/testing'
 import { inboxList, inboxMarkAllRead, inboxMarkRead, inboxReadCommitted, inboxSnooze } from '@notrecode/inbox/contracts'
+import { runsList, runsStart } from '@notrecode/runs/contracts'
+import { drainGateContribution } from '@notrecode/runtime-contracts/serve-restart'
 import { notifyPublish, type PublishReceipt } from '@notrecode/runtime-contracts/notifications'
 import { type Message, messagesList, messagesSend, messagesWatch, threadsCreate } from '@notrecode/threads/contracts'
 import { Clock, ConfigProvider, Deferred, Effect, Fiber, FileSystem, Layer, Option, Ref, Schedule, Schema, type Scope, Stream } from 'effect'
@@ -132,6 +134,24 @@ const busyOnce = (steers: Steers) =>
     ]),
   })
 
+/** Refuses every new run while `on`, in the name of the guard `by` (`<plugin>/<name>`), as a real guard does. */
+interface Gate {
+  on: boolean
+  readonly by: string
+  readonly reason: string
+}
+
+const gated = (gate: Gate) => {
+  const [id = '', name = ''] = gate.by.split('/')
+
+  return definePlugin({
+    id,
+    version: '0.0.0',
+    operations: [],
+    setup: Effect.succeed([contribute(runsStart).admit({ name, guard: () => Effect.sync(() => (gate.on ? Verdict.deny(gate.reason) : Verdict.allow)) })]),
+  })
+}
+
 /** A rules judge standing in for `decide.ask`: one deterministic verdict, and every question it read. */
 const RulesAsk = defineOperation({
   id: 'decide.ask',
@@ -232,6 +252,7 @@ const session = <A, E>(
     readonly steers?: Steers
     readonly children?: Ref.Ref<ReadonlyArray<string>>
     readonly silent?: { readonly opened: Deferred.Deferred<void>; readonly ended: Deferred.Deferred<void> }
+    readonly gate?: Gate
   },
   use: Effect.Effect<A, E, Kernel | SqlClient.SqlClient | Scope.Scope>,
 ) =>
@@ -268,6 +289,8 @@ const session = <A, E>(
         plugins: () => [
           agentLoopPlugin({
             defaultModel: 'scripted/default',
+            // A turn refused by a server that handed over is tried again within the test, then rarely.
+            queue: { retryMillis: [30, 60, 5000, 5000] },
             agents: [
               { id: 'alpha', model: 'scripted/default', systemPrompt: 'ALPHA: ask beta, report its answer.', tools: ['agents.send', 'agents.read'] },
               { id: 'beta', model: 'scripted/default', systemPrompt: 'BETA: answer every message.', tools: ['agents.send'] },
@@ -291,6 +314,7 @@ const session = <A, E>(
         ...(options.steers === undefined ? [] : [busyOnce(options.steers)]),
         ...(options.children === undefined ? [] : [childrenOf(options.children)]),
         ...(options.silent === undefined ? [] : [silentRecipient(options.silent)]),
+        ...(options.gate === undefined ? [] : [gated(options.gate)]),
       ],
     })
     const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: home } })))
@@ -778,6 +802,69 @@ describe('agent mail', () => {
     15_000,
   )
   // Replays the week's refused calls: ids copied from a list that shows their first 8 characters.
+  for (const ran of [true, false])
+    it.live(
+      `a message sent while the server hands over is read once the next server starts turns, and is posted once (${ran ? 'the agent worked before' : 'its first message'})`,
+      () => {
+        const gate: Gate = { on: false, by: drainGateContribution, reason: 'this server handed its port over' }
+
+        return session(
+          { pingPong: false, gate },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            if (ran) {
+              const first = yield* kernel.invoke(agentsSend, { to: 'agent:beta', body: 'What is 1+1?' })
+              yield* reaches(first.id, 'answered')
+              // Its turn is over, so the next message needs a new one: that is the turn the server refuses.
+              yield* kernel
+                .invoke(runsList, { threadId: first.thread ?? '', limit: 20 })
+                .pipe(Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: runs => runs.length > 0 && runs.every(run => run.state === 'completed') }))
+            }
+            gate.on = true
+            const sent = yield* kernel.invoke(agentsSend, { to: 'agent:beta', body: 'What is 2+2?' })
+            assert.strictEqual(sent.state, 'delivered', 'the message is in the thread, and the sender is told so')
+            const thread = sent.thread ?? ''
+            const [row] = yield* kernel.invoke(agentQueueList, { threadId: thread }).pipe(
+              Effect.map(found => found.messages),
+              Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: rows => rows.some(entry => entry.retryAt !== null) }),
+            )
+            assert.isTrue(row?.posted, 'the queue holds only the turn')
+            assert.include(row?.error ?? '', 'restarting')
+
+            gate.on = false
+            yield* reaches(sent.id, 'answered')
+            const { messages } = yield* kernel.invoke(messagesList, { thread, limit: 100 })
+            assert.lengthOf(
+              messages.filter(message => textOf(message).startsWith(`Message ${sent.id} from`)),
+              1,
+              'posted once',
+            )
+          }),
+        )
+      },
+      // Boots the local runtime and runs up to two scripted turns.
+      15_000,
+    )
+
+  it.live(
+    'a message a guard refused names that guard’s reason and its own next step',
+    () => {
+      const gate: Gate = { on: true, by: 'agent-mail-test-guard/closed', reason: 'no new turns after 18:00' }
+
+      return session(
+        { pingPong: false, gate },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const error = yield* Effect.flip(kernel.invoke(agentsSend, { to: 'agent:beta', body: 'What is 2+2?' }))
+          assert.deepInclude(error, { _tag: 'MailRefused', reason: 'notAllowed' })
+          assert.include(error._tag === 'MailRefused' ? error.message : '', 'no new turns after 18:00')
+        }),
+      )
+    },
+    // Boots the local runtime; nothing scripted runs.
+    15_000,
+  )
+
   it.live(
     'a shortened id: reading takes it, while a reply or a thread address is refused with the whole id to use',
     () =>
