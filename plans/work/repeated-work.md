@@ -34,6 +34,8 @@ Owner's ask em3p4h8g. Counts are the live server's own totals for the clock hour
 - [ ] The newest turn of a thread is read with one `runs.list` per turn kind in `agent-loop/src/queue.ts` and `triggers/src/plugin.ts`; one call with `kinds` answers it, once `perf/latest-turns-one-list` is on main (ask em3p4h8g) ^r3knd6hq
 - [ ] `delegation.report` and its stalled-child sweep read one `runs.list` per child where one read for all exists (`TurnRuns.recentOf`); the cost is not measured (ask em3p4h8g) ^r3chd7rs
 - [ ] `analytics.operations` does not say which hours it answered for: `last: "1h"` at 11:57 covers 10:00 to 11:57, which doubled some figures here before they were corrected (ask em3p4h8g) ^r3wnd8hv
+- [ ] `packages/ui-scenes/test/discovery.test.ts` can time out on a cold, loaded host: its first scan of every scene passed the 10 s limit on m1 on 2026-12-24 (run `2b551cd55dd78e50`), a later scan in the same file took 0.6 s, and the file passed alone (`70c1272fb497b962`). The cold first import is the likely cause, not checked. Warm it once for the file or scan fewer scenes (ask em3p4h8g) ^r3scn7dt
+- [ ] A process started on a worker can drop off the list until the next read: `readTable` (`plugins/fleet/src/remote-processes.ts`) clears the records when a list answers, also one asked before the start. Read from the code, not reproduced. One read per machine at a time, and keep records newer than the read's start; the responsive plan's item rspfct3a changes the same function (ask em3p4h8g) ^r3wpd7rc
 
 Rules: prefer removing the caller over adding a cache; a cache needs its invalidation tested; a reused test pass needs
 identical inputs. Other threads own git and jj polling, the page's network, database statements and test selection.
