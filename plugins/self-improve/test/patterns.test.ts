@@ -70,15 +70,13 @@ it.effect('keeps redacted patterns after their friction events are pruned, and f
     yield* TestClock.adjust(1)
     yield* kernel.invoke(improveRecord, report).pipe(withInvocation(inThread('b')))
     yield* Effect.forEach(
-      Array.from({ length: 11 }),
-      () => Effect.andThen(TestClock.adjust(1), kernel.invoke(improveRecord, { kind: 'reported', key: 'noise', excerpt: 'unrelated' })),
+      Array.from({ length: 11 }, (_, index) => `noise-${index}`),
+      key => Effect.andThen(TestClock.adjust(1), kernel.invoke(improveRecord, { kind: 'reported', key, excerpt: 'unrelated' })),
       { discard: true },
     )
-    assert.deepStrictEqual(
-      (yield* kernel.invoke(improveSignals, {})).signals.map(signal => signal.key),
-      ['noise'],
-      'events prune at maxEvents',
-    )
+    const kept = (yield* kernel.invoke(improveSignals, {})).signals.map(signal => signal.key)
+    assert.lengthOf(kept, 10, 'events prune at maxEvents')
+    assert.notInclude(kept, 'session-vcs', 'the oldest signal goes first when every signal has one event')
 
     const result = yield* kernel.invoke(improvePatterns, { kind: 'git-head-move', limit: 1 })
     assert.deepStrictEqual(result.patterns, [
