@@ -323,7 +323,10 @@ const pureCalls = [
 // so neither it nor its button style can load later. 41 969 → 42 889 B gz measured on emi (Linux), nearly all of it
 // `button-classes.ts`, which the bundler keeps whole; the hints' Schemas were cut out first (`retry-button.ts`). m1
 // (macOS) measures 42 999 B for the same button; ~100 B over that for the lander's next host.
-export const layoutBudgets = { eagerGzipBytes: 43_100 } as const
+// 43 100 → 43 900 on 2026-12-25 for the layout's own lazy code loading through the page's retries (`pageCode`): a press on a
+// tab while the server was away emptied the page. What says that a file could not load cannot itself load later. On the M4
+// main is 43 088 B gz and this 43 777, m1 reads 43 785; ~100 B over that for the lander's next host.
+export const layoutBudgets = { eagerGzipBytes: 43_900 } as const
 
 const gzipBytes = (text: string) =>
   Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(

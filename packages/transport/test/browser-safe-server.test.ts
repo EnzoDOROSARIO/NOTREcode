@@ -63,6 +63,9 @@ describe('transport server entry', () => {
           '.': './src/index.ts',
           // How a command names the agent it runs for: the CLI writes the claim, the server reads it. No Node binding.
           './caller-claim': './src/caller-claim.ts',
+          // What a page passes as `ConnectOptions.loadCode`; kept out of `./client` so servers and the SDK bundle do not carry it.
+          './chunk-tries': './src/chunk-tries.ts',
+          './cut-off': './src/cut-off.ts',
           './client': './src/client.ts',
           // The page's socket wrapper that revalidates reads; kept out of `./client` so the SDK bundle does not carry it.
           './conditional-reads': './src/conditional-reads.ts',

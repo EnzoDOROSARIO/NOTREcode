@@ -6,6 +6,7 @@ import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { classes } from '@notrecode/web-plugin/design'
 import type { MarkOwner } from '@notrecode/web-plugin/find-marks'
 import { iconMasks } from '@notrecode/web-plugin/icons'
+import { pageCode } from '@notrecode/web-plugin/page-part'
 import { Duration, Effect, Schema } from 'effect'
 
 /**
@@ -149,7 +150,7 @@ const FindMarks = Mount.make(
   { args: { root: Schema.String, query: Schema.String, messageId: Schema.String, occurrence: Schema.Int } },
   (_node: Element, args) =>
     Effect.gen(function* () {
-      const { FindMarks: marks } = yield* Effect.promise(() => import('@notrecode/web-plugin/find-marks'))
+      const { FindMarks: marks } = yield* pageCode(() => import('@notrecode/web-plugin/find-marks'))
       const root = document.getElementById(args.root)
       if (root === null) return Component.noop
       const owner = findOwnerOf(args.root)
@@ -165,7 +166,7 @@ const FindMarks = Mount.make(
 /** Closed: drops this tab's marks. */
 const FindCleared = Mount.make('ThreadFindCleared', { args: { root: Schema.String } }, (_node: Element, args) =>
   Effect.gen(function* () {
-    const { FindMarks: marks } = yield* Effect.promise(() => import('@notrecode/web-plugin/find-marks'))
+    const { FindMarks: marks } = yield* pageCode(() => import('@notrecode/web-plugin/find-marks'))
     yield* Effect.sync(() => marks.clear(findOwnerOf(args.root)))
 
     return Component.noop

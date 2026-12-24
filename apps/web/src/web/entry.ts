@@ -1,6 +1,8 @@
 import 'yumcss:css'
 import './base.css'
 import * as BrowserSocket from '@effect/platform-browser/BrowserSocket'
+import { chunkTries } from '@notrecode/transport/chunk-tries'
+import { wasCutOff } from '@notrecode/transport/cut-off'
 import type { PageRoute, ServedShellOptions } from '@notrecode/web-plugin/page-route'
 import { Effect, Layer, Option } from 'effect'
 import { BuildSkew } from './build-skew.ts'
@@ -56,7 +58,7 @@ const reloadPage = Effect.sync(() => {
 
 /** Through the relay with this browser's device credentials; a refused device reads that its access ended (`relay-kernel.ts`). */
 const relayConnection = async () => {
-  const { Pairing } = await import('@notrecode/relay/pairing')
+  const { Pairing } = await Effect.runPromise(chunkTries(() => import('@notrecode/relay/pairing')))
   const pageThread = new URLSearchParams(globalThis.location.search).get('thread') ?? undefined
   return Option.map(Pairing.transport(), relay =>
     relayKernel({
@@ -114,12 +116,24 @@ const servedConnection = () => {
 const pageAddress = () => ({ search: globalThis.location.search, hash: globalThis.location.hash })
 
 /**
+ * Code the start needs did not arrive: `theme-boot.js`, which needs nothing more from the server, says so and starts the
+ * page again once the server answers. Without it, one plain line.
+ */
+const startCut = (error: unknown): void => {
+  const untaken = globalThis.dispatchEvent(new CustomEvent('notrecode:start-cut', { cancelable: true, detail: String(error) }))
+  if (untaken) container.textContent = `This page could not start: ${String(error)}. Reload it once the server is back.`
+}
+
+/**
  * A blank tab is the worst failure mode: what a boot throws becomes a readable screen with the next step (over plain HTTP,
  * that step is an HTTPS origin or an SSH tunnel: there is no `crypto.subtle` on this one). The screen's wording is a chunk
  * of its own, fetched by a page that failed to boot and never by one that boots.
  */
 const bootFailed = async (error: unknown): Promise<void> => {
-  const { bootFailureView, showBootFailure } = await import('./boot-failure.ts')
+  if (wasCutOff(error)) return startCut(error)
+  const screen = await Effect.runPromise(Effect.option(chunkTries(() => import('./boot-failure.ts'))))
+  if (Option.isNone(screen)) return startCut(error)
+  const { bootFailureView, showBootFailure } = screen.value
   showBootFailure(container, bootFailureView({ error, secureContext: globalThis.isSecureContext, origin: globalThis.location.origin }))
 }
 

@@ -40,17 +40,28 @@ const jsonObject = Schema.decodeUnknownSync(Schema.JsonObject)
  */
 type Compiler = typeof import('./contract-documents.ts')
 let loadedCompiler: Compiler | undefined
-const compiler: Effect.Effect<Compiler> = Effect.suspend(() =>
-  loadedCompiler === undefined
-    ? Effect.tap(
-        Effect.promise(() => import('./contract-documents.ts')),
-        loaded =>
-          Effect.sync(() => {
-            loadedCompiler = loaded
-          }),
-      )
-    : Effect.succeed(loadedCompiler),
-)
+
+/** How code imported on first use is loaded. A page passes `chunkTries`: its server may be away at that moment. */
+export type LoadCode = <A>(load: () => Promise<A>) => Effect.Effect<A, unknown>
+
+/** The code that reads a contract, imported on first use. */
+export class ContractCompiler {
+  /**
+   * A page whose server went away cannot fetch it: its client asks here first, so the call fails and the page lives. One
+   * try by default: the code of a server or a command is on its own disk.
+   */
+  static readonly load = (loadCode: LoadCode = Effect.tryPromise): Effect.Effect<Compiler, unknown> =>
+    Effect.suspend(() =>
+      loadedCompiler === undefined
+        ? Effect.map(
+            loadCode(() => import('./contract-documents.ts')),
+            loaded => (loadedCompiler = loaded),
+          )
+        : Effect.succeed(loadedCompiler),
+    )
+}
+
+const compiler = Effect.orDie(ContractCompiler.load())
 
 /** A client sends such a write again on its own (`client.ts`), so the server's promise is part of the contract. */
 const repeatsOf = (operation: AnyOperation): OperationContract['repeats'] => {

@@ -88,3 +88,104 @@
     // An old WebKit without these APIs keeps the default behaviour.
   }
 })()
+
+// Code of the page that could not be fetched (the server went away between the page and its code). Two jobs, one question
+// to the server. The count: each load that was cut off (`notrecode:code-missed`, `chunk-tries.ts`) is told to the server
+// once it answers, which writes it in its log. The start: when the first module, or code the start needs
+// (`notrecode:start-cut`, `entry.ts`), did not arrive, the page says so and loads again once the server answers, which
+// also takes a newer build when the old file is gone. Never over a field the person may have typed in, and three times
+// in ten minutes at most for one file, waiting longer each time: then it stops and leaves the link.
+;(() => {
+  const key = 'notrecode.start-reloads'
+  const tenMinutes = 10 * 60_000
+  const waits = [0, 2000, 8000]
+  let missed = 0
+  let asking = false
+  /** The file that stopped the start, once one did. */
+  let cut
+  /** How long to wait before the next reload for this file, noted as done; nothing once its reloads are spent. */
+  const nextReload = () => {
+    // oxlint-disable-next-line no-restricted-properties -- a plain script that runs because no module could load, so WallClock is out of reach
+    const now = Date.now()
+    try {
+      const recent = JSON.parse(sessionStorage.getItem(key) ?? '[]').filter(each => now - each.at < tenMinutes)
+      const wait = waits[recent.filter(each => each.file === cut).length]
+      if (wait !== undefined) sessionStorage.setItem(key, JSON.stringify([...recent, { at: now, file: cut }]))
+      return wait
+    } catch {
+      // Without storage nothing counts the reloads, so none happens by itself.
+      return undefined
+    }
+  }
+  const holdsFields = app => app.querySelector('input, textarea, [contenteditable]') !== null
+  const say = words => {
+    const app = document.getElementById('app')
+    // The offline copy of the page already says what to do (`sw.js`).
+    if (app === null || app.querySelector('[data-offline-shell]') !== null) return
+    const line = document.createElement('p')
+    line.setAttribute('role', 'status')
+    line.dataset.startFailed = ''
+    line.style.cssText = 'font:15px/1.6 system-ui,sans-serif;max-width:28rem;margin:20vh auto;padding:0 24px'
+    const reload = document.createElement('a')
+    reload.href = location.pathname + location.search
+    reload.style.cssText = 'display:inline-block;padding:10px 0;color:inherit'
+    reload.textContent = 'Reload the page'
+    line.append(`${words} `, reload)
+    app.querySelector('[data-start-failed]')?.remove()
+    if (holdsFields(app)) app.prepend(line)
+    else app.replaceChildren(line)
+  }
+  const startAgain = () => {
+    const app = document.getElementById('app')
+    if (app !== null && holdsFields(app)) return say('The server answers again. Reload the page once you have kept what you typed.')
+    const wait = nextReload()
+    if (wait === undefined) return say('The page could not start: a part of its code is missing. Run `notre serve` again on the server, then reload the page.')
+    setTimeout(() => location.reload(), wait)
+  }
+  const ask = pause =>
+    setTimeout(async () => {
+      // oxlint-disable-next-line antislop/no-passthrough-variable -- a snapshot: more loads can be cut off while the server is asked
+      const told = missed
+      const answers = await fetch(`/?code-missed=${told}`, { method: 'HEAD', cache: 'no-store' }).then(
+        response => response.ok,
+        () => false,
+      )
+      if (!answers) return ask(Math.min(pause * 2, 10_000))
+      missed -= told
+      asking = false
+      if (cut !== undefined) return startAgain()
+      if (missed > 0) askSoon()
+    }, pause)
+  const askSoon = () => {
+    if (asking) return
+    asking = true
+    ask(500)
+  }
+  const startCut = file => {
+    if (cut !== undefined) return
+    cut = file
+    say('A part of the page could not be fetched. The page starts by itself once the server answers.')
+    askSoon()
+  }
+  addEventListener('notrecode:code-missed', () => {
+    missed += 1
+    // The tries take seconds: a page that shows nothing yet says why. What the app draws takes the line's place.
+    if (document.getElementById('app')?.childElementCount === 0) say('A part of the page could not be fetched. Trying again…')
+    askSoon()
+  })
+  addEventListener('notrecode:start-cut', event => {
+    // Taken: the page needs no words of its own.
+    event.preventDefault()
+    // Chromium and Firefox name the file in the error; Safari does not, and its cut starts then share one count.
+    startCut(/\/assets\/[\w.-]+/.exec(event.detail)?.[0] ?? '')
+  })
+  addEventListener(
+    'error',
+    event => {
+      if (!(event.target instanceof HTMLScriptElement) || event.target.type !== 'module') return
+      missed += 1
+      startCut(event.target.src)
+    },
+    true,
+  )
+})()

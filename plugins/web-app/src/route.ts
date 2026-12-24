@@ -1,5 +1,5 @@
 import { PageFrame } from '@notrecode/runtime-contracts/page-frame'
-import { Effect, Option, type PlatformError, Schema } from 'effect'
+import { DateTime, Effect, Option, type PlatformError, Schema } from 'effect'
 import { type HttpServerError, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { corruptAsset, type WebAsset, type WebAssets, type WebAssetsFailure } from './assets-source.ts'
 
@@ -221,6 +221,16 @@ const serveAsset = Effect.fn('asset serve')(function* (request: HttpServerReques
   return respond(request, { status: 200, body, contentType: contentTypeOf(path), headers })
 })
 
+/** How many loads of its code a page says were cut off (`/?code-missed=<n>`, `theme-boot.js`); a page counts, never names. */
+const missedOf = (request: HttpServerRequest.HttpServerRequest): number => {
+  const count = /[?&]code-missed=(\d{1,4})(?:&|$)/u.exec(request.url)?.[1]
+  return count === undefined ? 0 : Number(count)
+}
+
+/** One line per page that says so: it tells a server's owner whether an empty or late page came from code that did not arrive. */
+const noteMissed = (missed: number) =>
+  Effect.flatMap(DateTime.now, now => Effect.logWarning(`page code did not arrive: ${String(missed)} load(s) of one page, told at ${DateTime.formatIso(now)}`))
+
 const serve = Effect.fn('web-app serve')(function* (
   options: WebAppRouteOptions,
 ): Effect.fn.Return<
@@ -249,6 +259,8 @@ const serve = Effect.fn('web-app serve')(function* (
   if (Option.isNone(assets)) return missingBuild()
   // `/join` is the page too: an outsider types the in-person code a sharer shows there (web-auth's join screen).
   const page = path === '/' || path === '/join'
+  const missed = page ? missedOf(request) : 0
+  if (missed > 0) yield* noteMissed(missed)
   const file = assets.value.get(page ? '/index.html' : path)
   if (file !== undefined) {
     const found = yield* file

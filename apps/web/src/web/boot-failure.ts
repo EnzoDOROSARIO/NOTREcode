@@ -64,6 +64,10 @@ export const showBootFailure = (container: HTMLElement, view: BootFailureView): 
   }
   const hint = document.createElement('p')
   hint.textContent = view.hint
-  section.append(title, message, list, hint)
+  // A home-screen app has no reload button of its own; an empty address is this page's.
+  const reload = document.createElement('a')
+  reload.setAttribute('href', '')
+  reload.textContent = 'Reload the page'
+  section.append(title, message, list, hint, reload)
   container.replaceChildren(section)
 }

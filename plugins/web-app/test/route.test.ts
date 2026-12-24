@@ -2,7 +2,7 @@ import * as NodeHttpClient from '@effect/platform-node/NodeHttpClient'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { makeNodeHttpServer } from '@notrecode/transport'
-import { Effect, FileSystem, Option, Path } from 'effect'
+import { Effect, FileSystem, Logger, Option, Path } from 'effect'
 import { HttpClient, HttpClientRequest, HttpServer } from 'effect/http'
 import { loadAssetsFrom, type WebAssets } from '../src/assets-source.ts'
 import { PageFrame } from '@notrecode/runtime-contracts/page-frame'
@@ -253,4 +253,18 @@ describe('web app route', () => {
       assert.strictEqual(page.headers['cache-control'], 'no-store')
     }),
   )
+
+  it.effect('a page that says its code did not arrive leaves one line with the count, and any other request leaves none', () => {
+    const lines: Array<string> = []
+    const logger = Logger.make<unknown, void>(options => void lines.push([options.message].flat().map(String).join(' ')))
+    return Effect.gen(function* () {
+      const { client, url } = yield* serving({ dist: yield* builtDist })
+      for (const path of ['/', '/?code-missed=0', '/?code-missed=many', '/assets/index-abc123.js?code-missed=2'])
+        yield* answer(client, HttpClientRequest.get(`${url}${path}`))
+      assert.deepStrictEqual(lines, [])
+      const told = yield* answer(client, HttpClientRequest.head(`${url}/?code-missed=3`))
+      assert.strictEqual(told.status, 200)
+      assert.deepStrictEqual(lines, ['page code did not arrive: 3 load(s) of one page, told at 1970-01-01T00:00:00.000Z'])
+    }).pipe(Effect.scoped, Effect.provide([NodeServices.layer, NodeHttpClient.layerNodeHttp, Logger.layer([logger], { mergeWithExisting: false })]))
+  })
 })

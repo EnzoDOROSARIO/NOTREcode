@@ -1,3 +1,4 @@
+import { chunkTries } from '@notrecode/transport/chunk-tries'
 import { connect, Disconnected, ProtocolError, type TransportClient, Unauthenticated } from '@notrecode/transport/client'
 import { makeReadLine } from '@notrecode/transport/read-line'
 import { syncProbe } from '@notrecode/transport/sync-probe'
@@ -135,6 +136,7 @@ export const kernelClientLayer = (options: {
         joinReads: { line: makeReadLine, exceptReads: parts.flatMap(part => part.readsAtOnce ?? []) },
         // The sync inspector and `notre sync status` read it (plans/work/web-sync-engine.md, S7).
         probe,
+        loadCode: chunkTries,
       }).pipe(
         Effect.tapErrorTag('Unauthenticated', () =>
           Effect.andThen(

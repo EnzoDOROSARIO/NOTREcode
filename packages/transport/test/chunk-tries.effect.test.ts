@@ -64,4 +64,27 @@ describe('chunkTries', () => {
       assert.strictEqual(chunk.asked(), 1)
     }),
   )
+
+  it.effect('says once that code did not arrive, however many tries it takes, and nothing for code that is wrong', () =>
+    Effect.gen(function* () {
+      const heard: Array<string> = []
+      const hear = (event: Event) => {
+        heard.push(event.type)
+        return true
+      }
+      yield* Effect.acquireRelease(
+        Effect.sync(() => Object.assign(globalThis, { dispatchEvent: hear })),
+        () => Effect.sync(() => Reflect.deleteProperty(globalThis, 'dispatchEvent')),
+      )
+      yield* Effect.exit(chunkTries(never(() => new Error('it is wrong')).load))
+      assert.deepStrictEqual(heard, [])
+      const loading = yield* Effect.forkChild(Effect.exit(chunkTries(never(cutOff).load)), { startImmediately: true })
+      for (const millis of [0, 250, 500, 1_000, 2_000, 4_000]) {
+        yield* TestClock.adjust(millis)
+        yield* settled
+      }
+      yield* Fiber.join(loading)
+      assert.deepStrictEqual(heard, ['notrecode:code-missed'])
+    }).pipe(Effect.scoped),
+  )
 })
