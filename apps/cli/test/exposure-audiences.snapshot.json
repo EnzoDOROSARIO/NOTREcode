@@ -7,6 +7,7 @@
     "agents.read",
     "agents.send",
     "analytics.operations",
+    "analytics.repeats",
     "analytics.skills",
     "annotations.add",
     "annotations.discuss",
