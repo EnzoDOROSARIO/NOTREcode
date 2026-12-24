@@ -2,8 +2,8 @@ import { assert, describe, it } from '@effect/vitest'
 import { contribute } from '@notrecode/kernel/contribution'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { type Process, processesList, processesStart } from '@notrecode/processes/contracts'
-import { Duration, Effect, Exit, FileSystem, Option, Schedule, Schema, Scope } from 'effect'
+import { type Process, processesList, processesStart, processesWatch } from '@notrecode/processes/contracts'
+import { Deferred, Duration, Effect, Exit, Fiber, FileSystem, Option, Schedule, Schema, Scope, Stream } from 'effect'
 import { Socket } from 'effect/socket'
 import type { Coordinator } from '../src/coordinator.ts'
 import { fleetPlugin } from '../src/index.ts'
@@ -79,10 +79,11 @@ const connected = (coordinator: Coordinator, workerId: string, expected: boolean
 const hostProcesses = definePlugin({
   id: 'host-processes',
   version: '1.0.0',
-  operations: [processesList, processesStart],
+  operations: [processesList, processesStart, processesWatch],
   setup: Effect.succeed([
     contribute(processesList).impl({ name: 'host', strength: 'default', run: () => Effect.succeed([]) }),
     contribute(processesStart).impl({ name: 'host', strength: 'default', run: input => Effect.succeed(record(input.name, input.thread ?? '')) }),
+    contribute(processesWatch).impl({ name: 'host', strength: 'default', run: () => Stream.concat(Stream.succeed({ at: 0 }), Stream.never) }),
   ]),
 })
 
@@ -181,6 +182,25 @@ describe('processes.list over the fleet', () => {
         assert.deepStrictEqual(yield* list('a'), ['web unknown'])
         yield* coordinator.forget('box')
         assert.deepStrictEqual(yield* list('a'), [])
+      }),
+    ),
+  )
+
+  it.live('a process started on another machine is a change processes.watch tells', () =>
+    live(
+      Effect.gen(function* () {
+        const { coordinator, kernel } = yield* setup
+        yield* joinWorker(coordinator, 'box', [])
+        const following = yield* Deferred.make<void>()
+        const heard = yield* kernel.stream(processesWatch, {}).pipe(
+          Stream.tap(() => Deferred.succeed(following, undefined)),
+          Stream.take(2),
+          Stream.runCollect,
+          Effect.forkScoped,
+        )
+        yield* Deferred.await(following)
+        yield* kernel.invoke(processesStart, { name: 'api', command: 'node api.mjs', thread: 'b', placement: { workerId: 'box' } })
+        assert.strictEqual((yield* Fiber.join(heard)).length, 2)
       }),
     ),
   )

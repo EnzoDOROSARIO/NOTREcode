@@ -31,7 +31,7 @@ const loaded = Effect.gen(function* () {
 
   s.expectHas(LoadProcessRows.make()).resolve(
     LoadProcessRows,
-    ProcessRowsMessage.Loaded({ threadId: 't1', rows: [{ name: 'plan-edit', command, startedAt: 1_000 }], now: 61_000 }),
+    ProcessRowsMessage.Loaded({ threadId: 't1', rows: [{ name: 'plan-edit', command, startedAt: 1_000, elsewhere: false }], now: 61_000 }),
   )
   return s
 })
@@ -64,16 +64,20 @@ describe('the process rows of the composer stack', () => {
       s.expect(part('plan-edit', 'command')).toHaveAttribute('tabindex', '0')
       s.expect(row('plan-edit')).toHaveText(/^Process/u)
       s.expect(part('plan-edit', 'duration')).toHaveText('1m 00s')
-      assert.includeMembers([...s.subscriptions], [Subscription.keyOf('thread', 't1'), 'tick', 'poll'])
+      // Neither a message of the thread nor a timer reads the list: a turn writes a message per step, a process starts now and then.
+      assert.sameMembers([...s.subscriptions], ['changes', 'tick'])
       s.subscription('tick', ProcessRowsMessage.Ticked({ now: 66_000 }))
       s.expect(part('plan-edit', 'duration')).toHaveText('1m 05s')
       s.expect(part('plan-edit', 'output')).toBeAbsent()
       // Open in Processes opens the panel on this process.
       s.click(action('plan-edit', 'open')).emitted(IslandEvents.OpenPanel({ kind: 'processes', params: { process: 'plan-edit' } }))
-      // The poll reads the list again.
-      s.subscription('poll', ProcessRowsMessage.Refresh())
+      // A process that started, stopped or exited reads the list again.
+      s.subscription('changes', ProcessRowsMessage.Refresh())
         .expectHas(LoadProcessRows.make())
-        .resolve(LoadProcessRows, ProcessRowsMessage.Loaded({ threadId: 't1', rows: [{ name: 'plan-edit', command, startedAt: 1_000 }], now: 67_000 }))
+        .resolve(
+          LoadProcessRows,
+          ProcessRowsMessage.Loaded({ threadId: 't1', rows: [{ name: 'plan-edit', command, startedAt: 1_000, elsewhere: false }], now: 67_000 }),
+        )
       s.expect(part('plan-edit', 'duration')).toHaveText('1m 06s')
     }),
   )
@@ -104,8 +108,8 @@ describe('the process rows of the composer stack', () => {
         .resolve(LoadProcessRows, ProcessRowsMessage.Loaded({ threadId: 't1', rows: [], now: 70_000 }))
       s.expect(row('plan-edit')).toBeAbsent()
       s.expect(Locator.attr('data-process-rows', '0')).toHaveAttribute('data-empty', 'true')
-      // Nothing running: no clock and no poll, only the thread's own messages to wake it.
-      assert.deepStrictEqual([...s.subscriptions], [Subscription.keyOf('thread', 't1')])
+      // Nothing running: no clock, only the next change to wake it.
+      assert.deepStrictEqual([...s.subscriptions], ['changes'])
     }),
   )
 
@@ -171,6 +175,17 @@ describe('the process rows of the composer stack', () => {
         .resolve(LoadProcessRows, ProcessRowsMessage.Loaded({ threadId: 't1', rows: [], now: 0 }))
       s.expect(restart).toBeAbsent()
       s.expect(Locator.attr('data-process-rows-error', '')).toBeAbsent()
+    }),
+  )
+
+  it.effect('a row that runs on another machine is read on a timer too: that machine tells nobody here when it ends', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(ProcessRowsNoDeps, {})
+      s.expectHas(LoadProcessRows.make()).resolve(
+        LoadProcessRows,
+        ProcessRowsMessage.Loaded({ threadId: 't1', rows: [{ name: 'far', command, startedAt: 1_000, elsewhere: true }], now: 61_000 }),
+      )
+      assert.sameMembers([...s.subscriptions], ['changes', 'tick', 'poll'])
     }),
   )
 })

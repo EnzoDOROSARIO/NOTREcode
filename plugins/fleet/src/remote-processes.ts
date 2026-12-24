@@ -16,8 +16,9 @@ import {
   processesRestart,
   processesStart,
   processesStop,
+  processesWatch,
 } from '@notrecode/processes/contracts'
-import { Duration, Effect, Option, Schema, Scope, Semaphore, Stream } from 'effect'
+import { Clock, Duration, Effect, Option, PubSub, Schema, Scope, Semaphore, Stream } from 'effect'
 import { Socket } from 'effect/socket'
 import { FleetFailure, fleetTunnel } from './contracts.ts'
 import type { Coordinator, LeaseExpired, WorkerUnavailable } from './coordinator.ts'
@@ -68,6 +69,9 @@ export const remoteProcesses = Effect.fn('remote processes make')(function* (coo
   /** Which worker runs a placed name, as this generation last saw it. */
   const placedOn = new Map<string, string>()
   const tables = new Map<string, WorkerTable>()
+  /** A start, stop or restart this host ran on a worker: the local supervisor's mark, which the watch follows, never moves for it. */
+  const moved = yield* PubSub.sliding<{ readonly at: number }>(1)
+  const tellMoved = Effect.flatMap(Clock.currentTimeMillis, at => PubSub.publish(moved, { at }))
   const tableOf = (workerId: string) => {
     const known = tables.get(workerId)
     if (known !== undefined) return known
@@ -354,7 +358,10 @@ export const remoteProcesses = Effect.fn('remote processes make')(function* (coo
                 // Before the call: a start whose answer is lost may still have started, and a list must ask for it.
                 if (request.thread !== null) tableOf(workerId).threads.add(request.thread)
 
-                return yield* Effect.flatMap(call({ workerId, op: 'start', input: request, output: Process }), answer => remember(workerId, answer))
+                return yield* call({ workerId, op: 'start', input: request, output: Process }).pipe(
+                  Effect.flatMap(answer => remember(workerId, answer)),
+                  Effect.ensuring(tellMoved),
+                )
               }),
       }),
       contribute(processesLogs).around({
@@ -374,7 +381,7 @@ export const remoteProcesses = Effect.fn('remote processes make')(function* (coo
             Effect.flatMap(
               call({ workerId, op: 'stop', input: { name: input.name, timeoutMs: input.timeoutMs ?? defaultStopGraceMs }, output: Process }),
               record => remember(workerId, record),
-            ),
+            ).pipe(Effect.ensuring(tellMoved)),
           ),
       }),
       contribute(processesRestart).around({
@@ -384,7 +391,7 @@ export const remoteProcesses = Effect.fn('remote processes make')(function* (coo
             Effect.flatMap(
               call({ workerId, op: 'restart', input: { name: input.name, timeoutMs: input.timeoutMs ?? defaultStopGraceMs }, output: Process }),
               record => remember(workerId, record),
-            ),
+            ).pipe(Effect.ensuring(tellMoved)),
           ),
       }),
       contribute(processesFollow).around({
@@ -401,6 +408,10 @@ export const remoteProcesses = Effect.fn('remote processes make')(function* (coo
             ),
           )
         },
+      }),
+      contribute(processesWatch).around({
+        name: 'fleet-placement',
+        wrap: next => input => Stream.unwrap(Effect.map(PubSub.subscribe(moved), placed => Stream.merge(next(input), Stream.fromSubscription(placed)))),
       }),
       contribute(processesList).around({
         name: 'fleet-placement',

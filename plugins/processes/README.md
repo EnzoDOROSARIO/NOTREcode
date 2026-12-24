@@ -212,7 +212,9 @@ why they ended, with Restart and Logs and no Stop. CPU and memory graphs belong 
    own supervisor (`plugins/fleet/src/remote-processes.ts`), but `processes.input`/`resize` do not reach it, the spawn
    limits are not applied to it, `processes.follow` polls the worker every 250 ms and does not strip escapes, and which
    worker runs a name is remembered per generation only: a restarted host asks every connected worker for it,
-   and one started before the restart on a machine that is away is not listed until that machine is back.
+   and one started before the restart on a machine that is away is listed as `unknown` until that machine answers.
+   `processes.watch` tells a start, stop or restart made from here at once, but one that ends on its own within 30 s;
+   a thread's process rows read the list every 2 s while one of theirs is placed.
 10. **Any caller may stop any process.** Operations are not scoped per thread or participant: an agent in one workspace
     can stop another workspace's server. `processes.start` names are installation-wide, which is what makes restart
     recovery and idempotency simple, and the approval plugin can be pointed at these operation ids if a stricter policy

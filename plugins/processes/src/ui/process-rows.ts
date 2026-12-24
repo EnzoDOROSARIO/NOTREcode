@@ -1,16 +1,15 @@
-import { threadChanged } from '@notrecode/threads/latest-messages'
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
-import { KernelClient } from '@notrecode/web-plugin/client'
+import { Connection, KernelClient } from '@notrecode/web-plugin/client'
 import { classes, inlineError, phoneTargets } from '@notrecode/web-plugin/design'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { Link } from '@notrecode/web-plugin/link'
 import { linkNodes } from '@notrecode/web-plugin/link-nodes'
 import { stackCard, stackIcons, stackReadable, stackRow, stackText } from '@notrecode/web-plugin/stack-card'
-import { Clock, Effect, Record, Schema, Stream } from 'effect'
-import { processesFollow, processesList, processesShutdown, processesStop } from '../contracts.ts'
+import { Clock, Effect, Record, Schedule, Schema, Stream } from 'effect'
+import { processesFollow, processesList, processesShutdown, processesStop, processesWatch } from '../contracts.ts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 
 /**
@@ -20,12 +19,12 @@ import { TextKit } from '@notrecode/runtime-contracts/text'
  * thread", Open in Processes and Stop. A slot item of `thread.composer.dock`, under the turn's Working row.
  *
  * Every value is an operation's answer: the rows are `processes.list` for the slot's thread, read when the row mounts,
- * whenever the thread gains a message (a tool call that started a process ends in one) and every 2 s while a row runs;
- * an open row follows its output (`processes.follow`). Stop is `processes.stop`; a thread with nothing running draws
+ * whenever the installation's processes changed (`processes.watch`), and every 2 s only while a row runs on another
+ * machine, whose supervisor tells nobody here that a process ended; an open row follows its output (`processes.follow`). Stop is `processes.stop`; a thread with nothing running draws
  * nothing.
  */
 
-const Row = Schema.Struct({ name: Schema.String, command: Schema.String, startedAt: Schema.Number })
+const Row = Schema.Struct({ name: Schema.String, command: Schema.String, startedAt: Schema.Number, elsewhere: Schema.Boolean })
 type Row = typeof Row.Type
 
 /** The output lines an open row keeps: DSH shows a few, the Processes panel has the whole log. */
@@ -65,7 +64,7 @@ export class LoadProcessRows extends Command.Service<LoadProcessRows>()('process
                     threadId,
                     rows: processes
                       .filter(process => process.status === 'running' && !process.terminal)
-                      .map(process => ({ name: process.name, command: process.command, startedAt: process.startedAt }))
+                      .map(process => ({ name: process.name, command: process.command, startedAt: process.startedAt, elsewhere: process.worker !== undefined }))
                       .toSorted((left, right) => left.startedAt - right.startedAt),
                     now,
                   }),
@@ -118,12 +117,22 @@ export class StopProcessRow extends Command.Service<StopProcessRow>()('process-r
   )
 }
 
-/** The thread's own messages: a tool call that started or stopped a process ends in one, so the rows read again. */
-const watchThread = (threadId: string) =>
-  threadChanged({ thread: threadId, changes: () => true }).pipe(
-    Stream.map(() => ProcessRowsMessage.Refresh()),
-    Stream.catchCause(() => Stream.empty),
-  )
+/** Changes this close together (a restart: a stop, then a start) are one read. */
+const settle = '150 millis'
+/** A watch that failed (the supervisor did not answer) is followed again after this wait. */
+const retryAfter = Schedule.spaced('30 seconds')
+
+/**
+ * What reads the rows again: a process that started, stopped or exited (`processes.watch`, one stream however many views
+ * of the page follow it), and a connection that is back after a drop.
+ */
+const changes = Stream.unwrap(
+  KernelClient.use(client => Effect.succeed(Stream.merge(client.stream(processesWatch, {}).pipe(Stream.retry(retryAfter)), Connection.returns(client)))),
+).pipe(
+  Stream.debounce(settle),
+  Stream.map(() => ProcessRowsMessage.Refresh()),
+  Stream.catchCause(() => Stream.empty),
+)
 
 /** An open row's output: the last lines, then what the process writes next, until it stops. */
 const followOutput = (name: string) =>
@@ -136,8 +145,8 @@ const followOutput = (name: string) =>
     Stream.catchCause(() => Stream.empty),
   )
 
-const ticks = Stream.tick('1 second').pipe(Stream.mapEffect(() => Effect.map(Clock.currentTimeMillis, now => ProcessRowsMessage.Ticked({ now }))))
 const polls = Stream.tick('2 seconds').pipe(Stream.map(() => ProcessRowsMessage.Refresh()))
+const ticks = Stream.tick('1 second').pipe(Stream.mapEffect(() => Effect.map(Clock.currentTimeMillis, now => ProcessRowsMessage.Ticked({ now }))))
 
 /** The last `tailLines` lines of what a row has, a partial last line included. */
 const lastLines = (text: string) =>
@@ -268,9 +277,9 @@ export const ProcessRowsNoDeps = Def.make({
   subscriptions: ({ model }) => {
     const running = model.rows.length > 0
     return [
-      model.threadId === '' ? false : Subscription.make('thread', model.threadId, watchThread),
+      model.threadId === '' ? false : Subscription.make('changes', changes),
       running ? Subscription.make('tick', ticks) : false,
-      running ? Subscription.make('poll', polls) : false,
+      model.rows.some(row => row.elsewhere) ? Subscription.make('poll', polls) : false,
       ...model.open.map(name => Subscription.make('output', name, followOutput)),
     ]
   },
