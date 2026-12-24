@@ -586,6 +586,8 @@ export const ThreadViewModel = Schema.Struct({
        * before it, read once its page is loaded. `messageId` is `''` until then.
        */
       seq: Schema.optionalKey(Schema.Number),
+      /** The place a reader left: the pane puts it back at its own offset (`FollowTail`), so the row is drawn, not revealed. */
+      restore: Schema.optionalKey(Schema.Boolean),
       /** Its page was asked for (`LoadAround`): no second read while the answer is on its way. */
       asked: Schema.Boolean,
     }),
@@ -953,6 +955,8 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   RevealedTool: { callId: Schema.String, root: Schema.String },
   /** `page.timeline.message.reveal` (the Media viewer's Jump to message): the message scrolled into view and washed. */
   RevealedMessage: { messageId: Schema.String, root: Schema.String, seq: Schema.optionalKey(Schema.Number) },
+  /** The pane puts a reader back at this message, or (null) the reader moved on before it was there. */
+  RestoredPlace: { messageId: Schema.NullOr(Schema.String) },
   /** `page.timeline.turn.reveal` (the composer stack's subagent link): what plugins draw under a turn, scrolled into view. */
   RevealedTurn: { runId: Schema.String, root: Schema.String },
   /** Find in thread: open it over this thread, searching its whole history (`query` and `tools` as the bar would start). */
@@ -3140,7 +3144,7 @@ const seekMessage = (step: ThreadViewStep): ThreadViewStep => {
     ...step,
     // The reader went somewhere: an unread line read later must not pull the window away from it.
     model: { ...model, seek: null, trimmed: true, shown: Math.max(model.shown, below) },
-    commands: [...step.commands, RevealMessage.make({ root: seek.root, messageId, wash: seek.wash })],
+    commands: seek.restore === true ? step.commands : [...step.commands, RevealMessage.make({ root: seek.root, messageId, wash: seek.wash })],
   }
 }
 
@@ -3794,6 +3798,8 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       // A second jump pressed meanwhile still waits for its own page.
       const answered = model.seek !== null && model.seek.messageId === message.messageId && (model.seek.seq ?? 0) === message.seq
       if (message.messages.length === 0) return only(answered ? { ...model, seek: null } : model)
+      // The reader went somewhere else while this page was read: it must not replace the messages in front of them.
+      if (!answered && model.trimmed) return only(model)
       const newest = Math.max(model.latest, newestIn(model.messages))
       const oldest = message.messages[0]?.seq ?? 0
       // The page replaces the window: the messages after it are not loaded any more, so the watch stops appending (`later`)
@@ -4044,6 +4050,12 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
               : { messageId: '', root: message.root, wash: true, seq: message.seq, asked: false },
         }),
       ),
+    RestoredPlace: (message): ThreadViewStep => {
+      if (message.messageId === null) return only(model.seek?.restore === true ? { ...model, seek: null } : model)
+      if (model.replay || model.find.open || (model.seek !== null && model.seek.restore !== true)) return only(model)
+      const seek = { messageId: message.messageId, root: scopedId('thread-scroll'), wash: false, restore: true, asked: false }
+      return seekMessage(only({ ...model, trimmed: true, seek }))
+    },
     FindOpened: (message): ThreadViewStep => {
       // A query or scope given with the open is a new search; a bare open keeps the bar's last query and its match.
       const starting = {

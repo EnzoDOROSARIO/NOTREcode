@@ -6,7 +6,7 @@ import { type TurnRef, turnList } from '@notrecode/web-plugin/turn-list'
 import { railCountsOf, railMarksOf, type RailMark } from './rail-marks.ts'
 import type { TurnSummary } from '@notrecode/threads/contracts'
 import { RailTurns } from './rail-buckets.ts'
-import { Clock, Effect, Layer, Match, Option, Record, Schema, Stream } from 'effect'
+import { Clock, Effect, Layer, Match, Option, Queue, Record, Schema, Stream } from 'effect'
 import { ContextShown, FitHeader } from '@notrecode/threads/header-measures'
 import { classes, phoneTargets, srOnly, truncate } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
@@ -218,6 +218,8 @@ export const ThreadPanelMessage = UiSchema.TaggedEnum({
   ScrolledToTurn: {},
   /** Where a scroll in this panel's current thread rested, or that it left the newest message or came back (`FollowTail`). */
   Scrolled: { threadId: Schema.String, place: ReadingPlace },
+  /** The pane opens where its reader left it: that message is loaded when the newest page lacks it. Null: the reader moved on first. */
+  Restoring: { threadId: Schema.String, messageId: Schema.NullOr(Schema.String) },
   /** The back-to-bottom button: scroll to the newest message. */
   PressedBottom: {},
   /** The "Jump to composer" skip link at the top of a thread with messages: the focus goes to the draft. */
@@ -408,7 +410,7 @@ const seenAttribute = 'data-seen'
  * there while later rows draw or grow (older pages, a plugin's row at the foot). The reader scrolling, tapping or
  * pressing a key ends both the wait and the hold; no line by then, the pane stays at its newest message.
  */
-const landOnSince = (scroller: Element, saved: ReadingPlace | null) =>
+const landOnSince = (scroller: Element, saved: ReadingPlace | null, movedOn: () => void) =>
   Effect.acquireRelease(
     Effect.sync(() => {
       const document = scroller.ownerDocument
@@ -444,6 +446,7 @@ const landOnSince = (scroller: Element, saved: ReadingPlace | null) =>
         held = true
       }
       const release = () => {
+        if (restoring) movedOn()
         restoring = false
         held = false
         if (scroller.getAttribute(seenAttribute) === 'read') landed = true
@@ -472,6 +475,9 @@ const landOnSince = (scroller: Element, saved: ReadingPlace | null) =>
     setup => Effect.sync(setup.stop),
   )
 
+/** What `FollowTail` tells: where the reader is, or the message it is putting them back at (null: they moved on first). */
+type Followed = { readonly _tag: 'At'; readonly place: ReadingPlace } | { readonly _tag: 'Restoring'; readonly messageId: string | null }
+
 const FollowTail = Mount.makeStream(
   'FollowTail',
   { args: { scroller: Schema.String, threadId: Schema.String, reading: Schema.NullOr(ReadingPlace) } },
@@ -490,7 +496,10 @@ const FollowTail = Mount.makeStream(
         if (reloaded !== null) rememberReading(threadId, reloaded)
         const saved = reloaded ?? (!read.has(element) && element.scrollTop !== 0 ? readingPlace(element) : (reading ?? leftAt.get(threadId) ?? null))
         if (saved === null) element.scrollTop = 0
-        return yield* landOnSince(element, saved).pipe(
+        const restores = yield* Queue.unbounded<Followed>()
+        if (saved !== null && saved.messageId !== null && !isFollowing(saved)) Queue.offerUnsafe(restores, { _tag: 'Restoring', messageId: saved.messageId })
+        const movedOn = () => void Queue.offerUnsafe(restores, { _tag: 'Restoring', messageId: null })
+        return yield* landOnSince(element, saved, movedOn).pipe(
           Effect.map(setup =>
             // A scroll made before this mount listened is read once at the start; the listener attaches at once, not after it.
             Stream.merge(Stream.make(undefined), Stream.fromEventListener<Event>(element, 'scroll', { passive: true })).pipe(
@@ -505,6 +514,8 @@ const FollowTail = Mount.makeStream(
                 }),
               ),
               tellPlaces,
+              Stream.map((place): Followed => ({ _tag: 'At', place })),
+              Stream.merge(Stream.fromQueue(restores)),
             ),
           ),
         )
@@ -655,6 +666,10 @@ const update = (current: ThreadPanelModel, message: ThreadPanelMessage): ThreadP
         ? threadViewStepped(next, ThreadViewPart.update(next.threadView, ThreadViewMessage.ReachedNewest()))
         : { model: next, commands: [] }
     },
+    Restoring: (message): ThreadPanelStep =>
+      message.threadId === model.threadView.threadId
+        ? threadViewStepped(model, ThreadViewPart.update(model.threadView, ThreadViewMessage.RestoredPlace({ messageId: message.messageId })))
+        : { model, commands: [] },
     OpenedPanel: (message): ThreadPanelStep => ({
       model: { ...model, outbox: { _tag: 'OpenPanel', kind: message.kind, params: message.params } },
       commands: [],
@@ -2124,7 +2139,13 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                         .style({ display: 'contents' })
                         .onMount(
                           FollowTail({ scroller: scopedId('thread-scroll'), threadId: model.threadView.threadId, reading: model.reading }).pipe(
-                            Mount.map(place => inputs.wrap(ThreadPanelMessage.Scrolled({ threadId: model.threadView.threadId, place }))),
+                            Mount.map(told =>
+                              inputs.wrap(
+                                told._tag === 'At'
+                                  ? ThreadPanelMessage.Scrolled({ threadId: model.threadView.threadId, place: told.place })
+                                  : ThreadPanelMessage.Restoring({ threadId: model.threadView.threadId, messageId: told.messageId }),
+                              ),
+                            ),
                           ),
                         ),
                       h.div

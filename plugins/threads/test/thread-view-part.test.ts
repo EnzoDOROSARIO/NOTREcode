@@ -1309,6 +1309,25 @@ describe('thread view "Since you left" line', () => {
     assert.deepInclude(argsOf(landed.commands.find(command => command.name === 'RevealMessage')), { messageId: second })
   })
 
+  it('a place the reader left far back is read around once, drawn, and left to the pane to scroll to', () => {
+    const target = fromAgent(300).id
+    const empty = send({ ...threadViewInitial('t1', 'Fix login'), me: 'alice' }, ThreadViewMessage.RestoredPlace({ messageId: target }))
+    assert.deepStrictEqual(reads(empty), [], 'nothing before the newest page is there')
+    const seen = send(empty.model, ThreadViewMessage.ReceivedSeen({ thread: 't1', seq: 4_000, at: null })).model
+    const asked = tailOf(seen, 4_921, 5_000)
+    assert.deepStrictEqual(reads(asked), ['LoadAround'], 'the unread line does not pull the window elsewhere')
+    assert.deepInclude(argsOf(asked.commands.find(command => command.name === 'LoadAround')), { messageId: target })
+    const landed = around(asked.model, { messageId: target, seq: 0 }, range(281, 360), 360)
+    assert.isFalse(landed.commands.some(command => command.name === 'RevealMessage'))
+    assert.deepInclude(landed.model, { seek: null, earlier: 281, later: 360, latest: 5_000 })
+
+    // The reader scrolled or pressed something first: the page that comes late does not take their messages away.
+    const moved = send(asked.model, ThreadViewMessage.RestoredPlace({ messageId: null })).model
+    assert.strictEqual(moved.seek, null)
+    const late = around(moved, { messageId: target, seq: 0 }, range(281, 360), 360)
+    assert.strictEqual(late.model.messages, moved.messages)
+  })
+
   it('a night away that let the last read message go still says where it is, and the jump there is one read', () => {
     const read = tailOf({ ...threadViewInitial('t1', 'Fix login'), me: 'alice' }, 4_921, 5_000).model
     // The window kept only the newest pages while the tab was hidden; the place stands at 1 000.

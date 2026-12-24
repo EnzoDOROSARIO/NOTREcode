@@ -183,6 +183,36 @@ const Watch = Schema.Struct({ frames: Schema.Number, bare: Schema.Number })
 /** How many frames were drawn since `watched`, and how many of them lacked a row the reader was reading. */
 const looked = (page: Page) => Effect.promise(() => page.evaluate('globalThis.readingWatch')).pipe(Effect.map(Schema.decodeUnknownSync(Watch)))
 
+/** Scrolls further up than the newest page (80 messages), where a reader has something to lose, and says what they read. */
+const readingFarUp = (page: Page) =>
+  Effect.gen(function* () {
+    yield* scrollTo(page, -45_000)
+    // The pages up to there are read one after the other: the reader is among messages once no grey is left in the pane.
+    yield* Effect.promise(() =>
+      page.waitForFunction(() => {
+        const pane = document.querySelector('[id^="thread-scroll"]')?.getBoundingClientRect()
+        const space = document.querySelector('[data-part="timeline-history-reserve"]')?.getBoundingClientRect()
+        return pane !== undefined && space !== undefined && space.bottom < pane.top
+      }),
+    )
+    yield* frames(page, 20)
+    const read = yield* seen(page)
+    const highest = Number(/\d+/u.exec(read.rows[0] ?? '')?.[0] ?? Number.POSITIVE_INFINITY)
+    assert.isBelow(highest, messages - 80, `the reader is further up than the newest page: ${read.rows.join()}`)
+
+    return read
+  })
+
+/** How far below the pane's top a message starts, in px; null while it is not drawn. */
+const offsetOf = (page: Page, row: string) =>
+  Effect.promise(() =>
+    page.evaluate(row => {
+      const pane = document.querySelector('[id^="thread-scroll"]')?.getBoundingClientRect()
+      const drawn = [...document.querySelectorAll('#messages [data-message-id]')].find(each => each.textContent?.includes(`${row}.`))
+      return pane === undefined || drawn === undefined ? null : Math.round(drawn.getBoundingClientRect().top - pane.top)
+    }, row),
+  )
+
 describe('web: reading older messages', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
@@ -223,20 +253,7 @@ describe('web: reading older messages', () => {
       () =>
         Effect.gen(function* () {
           const { page, link, pageErrors } = yield* opened
-          // Further up than the newest page (80 messages): a reader inside it loses nothing.
-          yield* scrollTo(page, -45_000)
-          // The pages up to there are read one after the other: the reader is among messages once no grey is left in the pane.
-          yield* Effect.promise(() =>
-            page.waitForFunction(() => {
-              const pane = document.querySelector('[id^="thread-scroll"]')?.getBoundingClientRect()
-              const space = document.querySelector('[data-part="timeline-history-reserve"]')?.getBoundingClientRect()
-              return pane !== undefined && space !== undefined && space.bottom < pane.top
-            }),
-          )
-          yield* frames(page, 20)
-          const before = yield* seen(page)
-          const highest = Number(/\d+/u.exec(before.rows[0] ?? '')?.[0] ?? Number.POSITIVE_INFINITY)
-          assert.isBelow(highest, messages - 80, `the reader is further up than the newest page: ${before.rows.join()}`)
+          const before = yield* readingFarUp(page)
           yield* watched(page, before.rows)
           link.restarted = true
           yield* reconnected(page, link, Effect.void)
@@ -248,6 +265,34 @@ describe('web: reading older messages', () => {
           assert.isAbove(watch.frames, 20)
           assert.strictEqual(watch.bare, 0, 'every row the reader saw was there in every frame')
           assert.isFalse(after.grey, 'no grey row')
+          assert.deepStrictEqual(pageErrors, [], 'no page errors')
+        }).pipe(Effect.scoped),
+      240_000,
+    )
+
+    it.effect(
+      'opens on the same message when the page reloads itself onto a newer build',
+      () =>
+        Effect.gen(function* () {
+          const { page, pageErrors } = yield* opened
+          const before = yield* readingFarUp(page)
+          const first = before.rows[0] ?? ''
+          const offset = yield* offsetOf(page, first)
+          // What every reload the page decides on runs first (`saveBeforeReload`).
+          yield* Effect.promise(() => page.evaluate('globalThis.__notrecodeReloadSave()'))
+          yield* Effect.promise(() => page.reload())
+          yield* seeVisible(page, '#messages [data-message-id] >> nth=0', 60_000)
+          yield* seeVisible(page, `#messages [data-message-id]:has-text("${first}.")`, 20_000)
+          yield* frames(page, 60)
+          const after = yield* seen(page)
+          const landed = yield* offsetOf(page, first)
+          yield* Console.log(`reload: ${JSON.stringify({ before, offset, after, landed })}`)
+          assert.deepStrictEqual(after.rows, before.rows, 'the same messages are in the pane')
+          assert.isAtMost(Math.abs((landed ?? Number.POSITIVE_INFINITY) - (offset ?? 0)), 2, 'at the same height')
+          assert.isFalse(after.grey, 'no grey row')
+
+          yield* Effect.promise(() => page.locator('[id^="to-bottom"]').click())
+          yield* seeVisible(page, `#messages [data-message-id]:has-text("Row ${messages}.")`, 20_000)
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }).pipe(Effect.scoped),
       240_000,
