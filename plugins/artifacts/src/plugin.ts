@@ -39,6 +39,9 @@ import {
   artifactsPut,
   artifactsPutPart,
   artifactsRelease,
+  artifactsHold,
+  ArtifactUnderReview,
+  openReviewPrefix,
   artifactsRemove,
   artifactsReveal,
   ArtifactRevealRefused,
@@ -298,6 +301,11 @@ const exposures = exposeTools({
       render: { _tag: 'Text', lines: [{ status: 'shown {path}' }] },
     },
     { _tag: 'Internal', operation: artifactsPutPart.id, reason: 'one part of a file the web page uploads; other callers use artifacts.put with a path' },
+    {
+      _tag: 'Internal',
+      operation: artifactsHold.id,
+      reason: 'a plugin keeps files already stored while it shows them, as a visual review does; callers name a holder in artifacts.put',
+    },
     { _tag: 'Internal', operation: artifactsOpen.id, reason: 'redeems a read handle for the HTTP route; callers use artifacts.get with include' },
     { _tag: 'Internal', operation: artifactsMaterialize.id, reason: 'materializes an upload into the thread workspace for shell and file tools' },
   ],
@@ -864,6 +872,15 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
           run: input =>
             Effect.gen(function* () {
               const artifact = yield* lookup(yield* resolveId(input.id))
+              const reviews = yield* entries.holdersOf(artifact.id, openReviewPrefix)
+              const [review] = reviews
+              if (review !== undefined)
+                return yield* new ArtifactUnderReview({
+                  id: artifact.id,
+                  reviews,
+                  message: `visual review ${review} still waits for an answer and shows ${artifact.name ?? artifact.id}, so it was not deleted`,
+                  hint: `Read it with \`notre questions get ${review}\`; once a person answers it, the file can be deleted.`,
+                })
               yield* entries.remove(artifact.id)
               yield* store.remove(artifact.id).pipe(Effect.mapError(blobFailure))
 
@@ -930,6 +947,18 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
           name: 'store',
           strength: 'default',
           run: input => Effect.map(release(input.holder), counts => ({ holder: input.holder, ...counts })),
+        }),
+        contribute(artifactsHold).impl({
+          name: 'store',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              const found = yield* Effect.forEach(input.ids, raw => Effect.flatMap(resolveId(raw), lookup))
+              const ids = [...new Set(found.map(artifact => artifact.id))]
+              yield* Effect.forEach(ids, id => entries.hold(id, input.holder), { discard: true })
+
+              return { holder: input.holder, ids }
+            }).pipe(Effect.withSpan('artifacts hold', { attributes: { holder: input.holder } })),
         }),
         contribute(artifactsMedia).impl({ name: 'index', strength: 'default', run: media }),
         contribute(artifactsOpen).impl({

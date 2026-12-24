@@ -15,6 +15,7 @@ import { TestClock } from 'effect/testing'
 import { HttpServerResponse } from 'effect/http'
 import {
   artifactsGet,
+  artifactsHold,
   artifactsList,
   artifactsMedia,
   artifactsOpen,
@@ -362,6 +363,18 @@ describe('artifacts store', () => {
         removed: 0,
         freedBytes: 0,
       })
+    }).pipe(withInvocation(alice), Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('a file an open visual review holds is not deleted, and the refusal names the review', () =>
+    Effect.gen(function* () {
+      const kernel = yield* artifactsKernel({ scratch: yield* scratch })
+      const { id } = yield* kernel.invoke(artifactsPut, { text: 'a page waiting for its answer' })
+      assert.deepStrictEqual(yield* kernel.invoke(artifactsHold, { holder: 'review:q1', ids: [id] }), { holder: 'review:q1', ids: [id] })
+      const refused = failureOf(yield* Effect.exit(kernel.invoke(artifactsRemove, { id, confirm: true })))
+      assert(refused._tag === 'ArtifactUnderReview')
+      assert.deepStrictEqual(refused.reviews, ['q1'])
+      assert.strictEqual((yield* kernel.invoke(artifactsGet, { id })).artifact.id, id)
     }).pipe(withInvocation(alice), Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 })

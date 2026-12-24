@@ -435,6 +435,40 @@
       ]
     },
     {
+      "id": "visual-review",
+      "title": "Visual review: pictures wait until a person looked at them",
+      "summary": "questions.ask with `review` attaches a stored page of before and after pictures. The person answers Good, Change this (with what to change) or Later, which keeps it open. No timeout answers it, archiving its thread does not withdraw it, and nothing deletes its files while it is open. questions.reviewed says which stored files a person has looked at.",
+      "surfaces": ["agent", "mcp"],
+      "operations": ["questions.ask", "questions.reviewed"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/visual-review.test.ts",
+          "test": "keeps its page and pictures from being deleted while it is open, and names itself"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/visual-review.test.ts",
+          "test": "stays open when its thread is archived"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/visual-review.test.ts",
+          "test": "is never answered by a timeout"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/visual-review.test.ts",
+          "test": "withdrawn, its files count as not looked at and no clean-up takes them, but deleting one by its id works"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/visual-review.test.ts",
+          "test": "whose record cannot be read counts as not looked at, and does not hide another one"
+        }
+      ]
+    },
+    {
       "id": "turn-summary",
       "title": "One line per turn, and how long each tool call took",
       "summary": "turns.summary folds a turn's tool calls into one line (ran 3 commands (1 failed) · edited 2 files · read 4 files · 41s) and turns.timing gives each tool call's start, end and duration from the run journal, so a restart or a replay still answers. A cheap summary model can write the line instead, falling back to the counts; the web timeline draws both under the turn and next to each tool row.",

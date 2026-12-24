@@ -133,7 +133,37 @@ the product's behavior.
 - [x] Try the put-off rule on five tasks, with and without the text (orchestrator, 24 Dec: "Try it on five real tasks with and without the text"). Done 2026-12-24 on modelled tasks with stand-in Work tools. Work the agent found and left was saved 8 of 8 with the text, 0 of 8 without; what the person put off, 2 of 2 on both sides; no duplicates. Output grew about 45% (15.0k against 10.3k tokens). Five tasks show only a large difference ^qv7tm3xe
 - [ ] On 2027-01-01 (one week after 2026-12-24; later if the put-off text lands later), count read-only from real threads: work items saved by agents, how many were duplicates or closed as unneeded, and the output tokens of those calls (orchestrator, 24 Dec: "One week after it is live, count read-only from real threads"); waits for a week of real use; the wake of that day starts it ^wq5t8n3c
 - [ ] Put-off work that is never saved (owner, 24 Dec: "if not followed then ensure this is fixed"): count again once the text with the reason is live, reading a sample by hand, and find a signal for a reminder that is reliable on those turns; the words alone are not (WH40); waits for the put-off text to land and be used; its landing starts it ^pf7rmnd3
-- [ ] Review pages as the default (owner, 24 Dec: "i dont want to miss stuff to review and we have to be careful so we dont delete screenshots before i have reviewed them"): one page per thing to judge by eye, before and after on desktop and phone, one list of open reviews, pictures no clean-up may delete before the answer. Design to the orchestrator first, on what decisions, artifacts and questions offer; waits for this line to be with the lead; that mail starts it ^rv4pgs8e
+- [ ] Visual reviews as the default (owner, 24 Dec: "i dont want to miss stuff to review and we have to be careful so we dont delete screenshots before i have reviewed them"), in the three slices of "Visual reviews" below; slice 1 is built; slice 2 (page and list) starts once slice 1 is with the landing lead, slice 3 (the rule) after it ^rv4pgs8e
+
+## Visual reviews
+
+`DECIDED` (orchestrator, 2026-12-24; the owner can veto). A visual review is a question with a page attached: before and
+after pictures, what changed, what to decide. No new system: questions hold the answer, artifacts hold the files.
+
+1. **Protection, its own change.** `artifacts.remove` refuses while an open visual review holds the file and names the
+   review; archiving the thread does not withdraw one; a timeout never answers one. A test each, red on today's code.
+   Built: the store holds the files as `review:<questionId>`, in the table its own clean-ups already read, so they are
+   safe before any other plugin loads. A review that ends unseen passes them to `unreviewed:<questionId>`.
+   `questions.reviewed` says which stored files a person looked at. An id is the digest of the bytes, so a picture that
+   only lies in a folder can be looked up the same way. No clean-up takes a reviewed picture yet: that is `pctrs3wn`.
+2. **Page and list.** One template; open reviews are a filter of the questions panel. Answers: "Good", "Change this" with
+   a text, "Later" (stays open, pictures stay safe). Works at 390 px; before and after at the same size, switched in
+   place. Look at Chromatic, Percy and GitHub's image comparison, then one scoring round.
+3. **The rule in `AGENTS.md`.** A visible change ends with a visual review. A plain fix that brings back what the owner
+   asked for only keeps its pictures. Several small changes of one day go into one review.
+
+One rule says "not reviewed yet": `Pictures` of the disk/44 change, where every picture counts as not reviewed. Agreed with
+that thread: a visual review answered "Good" or "Change this" becomes the record it lacks (item `pctrs3wn`, built
+here). "Later", a timeout, an archived thread or a record that cannot be read is "not reviewed".
+The workspace check stays as it is: it asks whether a file is committed, not whether it was reviewed.
+
+Pictures nobody attached, read in the code of `029f23c69446` on 2026-12-24, its tests not run here: stored pictures and
+scratch folders that hold one are kept by every clean-up. A thread workspace's own `.tmp/` is kept because the folder
+holds ignored files, also in a folder it named `build` or `coverage` (`pctrd7st`), for the sweep and for
+`workspaces.remove`; `force: true` still deletes it. One hole is left, with that thread: the clean-up after moving a
+thread to another machine does not look for pictures (`pctrm2vw`). All of this is on
+main since 2026-12-25 (`81ab5cb6e8b3`). The automatic sweep is off on the
+owner's installation.
 
 ## Open questions
 

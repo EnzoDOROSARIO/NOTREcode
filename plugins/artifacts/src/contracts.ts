@@ -223,14 +223,26 @@ export const artifactsList = defineOperation({
   error: ArtifactStorageFailure,
 })
 
+/** The holder of a visual review still waiting for its person: `review:<questionId>`. While it holds a file, nothing deletes it. */
+export const openReviewPrefix = 'review:'
+
+/** A visual review nobody has answered yet shows the file, so deleting it would leave the person nothing to look at. */
+export class ArtifactUnderReview extends Schema.TaggedError<ArtifactUnderReview>()('ArtifactUnderReview', {
+  id: ArtifactId,
+  /** The question ids of the open reviews that hold it. */
+  reviews: Schema.Array(Schema.String),
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
 export const artifactsRemove = defineOperation({
   id: 'artifacts.remove',
   kind: 'mutation',
   description:
-    'Delete one artifact and its bytes; messages that point at it then show it as missing. Cannot be undone: requires `confirm: true` and runs only when the user asked.',
+    'Delete one artifact and its bytes; messages that point at it then show it as missing. Refused while a visual review waiting for an answer shows it. Cannot be undone: requires `confirm: true` and runs only when the user asked.',
   input: Schema.Struct({ id: ArtifactAddress, confirm: Schema.Literal(true) }),
   output: Schema.Struct({ removed: Artifact }),
-  error: Schema.Union([ArtifactNotFound, ArtifactIdInvalid, ArtifactStorageFailure]),
+  error: Schema.Union([ArtifactNotFound, ArtifactIdInvalid, ArtifactUnderReview, ArtifactStorageFailure]),
 })
 
 export const artifactsPrune = defineOperation({
@@ -257,6 +269,19 @@ export const artifactsRelease = defineOperation({
   }),
   output: Schema.Struct({ holder: Schema.String, removed: Schema.Int, freedBytes: Bytes }),
   error: ArtifactStorageFailure,
+})
+
+export const artifactsHold = defineOperation({
+  id: 'artifacts.hold',
+  kind: 'mutation',
+  description:
+    'Keep files already stored for one more holder, until `artifacts.release` drops it: no clean-up deletes them meanwhile. A `review:<questionId>` holder also refuses `artifacts.remove`. Holds all of them or, when one is not stored, none. Runs only when a plugin or the user asked.',
+  input: Schema.Struct({
+    holder: Holder.annotate({ description: 'Who keeps them: `review:<questionId>` for a visual review.' }),
+    ids: Schema.Array(ArtifactAddress).check(Schema.isMinLength(1), Schema.isMaxLength(200)),
+  }),
+  output: Schema.Struct({ holder: Schema.String, ids: Schema.Array(ArtifactId) }),
+  error: Schema.Union([ArtifactNotFound, ArtifactIdInvalid, ArtifactStorageFailure]),
 })
 
 export const artifactsReveal = defineOperation({
@@ -378,6 +403,7 @@ export const operations = [
   artifactsRemove,
   artifactsPrune,
   artifactsRelease,
+  artifactsHold,
   artifactsReveal,
   artifactsOpen,
   artifactsMedia,

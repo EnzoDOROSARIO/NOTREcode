@@ -91,6 +91,8 @@ const toArtifacts = (rows: ReadonlyArray<Row>) => Effect.forEach(rows, toArtifac
 
 const columns = 'id, media_type, size, name, created_at, created_by, thread, pinned, expires_at'
 
+const decodeHolders = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ holder: Schema.String })))
+
 /** The artifact metadata in this plugin's SQLite tables; bytes live in the `ArtifactStore`. */
 export const makeCatalog = (sql: SqlClient.SqlClient) => ({
   get: (id: string) =>
@@ -217,6 +219,14 @@ export const makeCatalog = (sql: SqlClient.SqlClient) => ({
 
   remove: (id: string) =>
     Effect.asVoid(Effect.andThen(sql`DELETE FROM artifact_holders WHERE artifact_id = ${id}`, sql`DELETE FROM artifacts WHERE id = ${id}`)).pipe(
+      Effect.mapError(storageFailure),
+    ),
+
+  /** The holders of one artifact whose name starts with `prefix`, without it: the open reviews that show a file. */
+  holdersOf: (id: string, prefix: string) =>
+    sql`SELECT holder FROM artifact_holders WHERE artifact_id = ${id} AND holder >= ${prefix} AND holder < ${`${prefix}\uffff`} ORDER BY holder`.pipe(
+      Effect.flatMap(decodeHolders),
+      Effect.map(found => found.map(row => row.holder.slice(prefix.length))),
       Effect.mapError(storageFailure),
     ),
 

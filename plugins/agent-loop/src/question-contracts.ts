@@ -26,6 +26,22 @@ type QuestionOption = typeof QuestionOption.Type
 export const recommendedLabels = (question: { readonly options: ReadonlyArray<QuestionOption> }): ReadonlyArray<string> =>
   question.options.flatMap(option => (option.recommended === true ? [option.label] : []))
 
+/**
+ * What a visual review shows: a stored page of before and after pictures, and the stored pictures it is made of. Both are
+ * artifact ids or `artifact:` URIs. Until a person answers, nothing deletes them.
+ */
+const VisualReview = Schema.Struct({
+  page: Schema.NonEmptyString.annotate({ description: 'The stored page (`artifacts.put` of one self-contained HTML file): its id or uri.' }),
+  pictures: Schema.optionalKey(
+    Schema.Array(Schema.NonEmptyString)
+      .check(Schema.isMaxLength(199))
+      .annotate({ description: 'The stored pictures the page shows, by id or uri: they count as looked at once a person answers.' }),
+  ),
+})
+
+/** The answers of every visual review. "Later" keeps it open; the other two are a person having looked. */
+export const reviewAnswers = { good: 'Good', change: 'Change this', later: 'Later' } as const
+
 /** One question of a `questions.ask` call: its prompt, optional header, choices and answer mode. */
 const AskQuestion = Schema.Struct({
   question: Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(4_000)),
@@ -35,7 +51,14 @@ const AskQuestion = Schema.Struct({
   multiSelect: Schema.optionalKey(Schema.Boolean),
   allowCustom: Schema.optionalKey(Schema.Boolean),
   preview: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(maxPreviewChars))),
+  /** Makes it a visual review: its answers are fixed (`reviewAnswers`), only a person gives one, and no timeout does. */
+  review: Schema.optionalKey(VisualReview),
 }).check(
+  Schema.makeFilter(question =>
+    question.review !== undefined && (question.options !== undefined || question.multiSelect !== undefined || question.allowCustom !== undefined)
+      ? 'a visual review has its own answers (Good, Change this, Later): leave options, multiSelect and allowCustom out'
+      : undefined,
+  ),
   Schema.makeFilter(question =>
     question.multiSelect !== true && recommendedLabels({ options: question.options ?? [] }).length > 1
       ? 'a single-choice question recommends at most one option'
@@ -187,6 +210,11 @@ export const Question = Schema.Struct({
    * before questions timed out on the server.
    */
   waitsForPerson: Schema.optionalKey(Schema.Boolean),
+  /**
+   * A visual review: the ids of the stored page and pictures it shows, held in the store while it is open. `released`
+   * once it is settled and the store was told.
+   */
+  review: Schema.optionalKey(Schema.Struct({ page: Schema.String, pictures: Schema.Array(Schema.String), released: Schema.optionalKey(Schema.Boolean) })),
   /** Asked by a CLI turn that parks its run on it: the run's approval card answers it, so the timeline card only says it waits. */
   onRunCard: Schema.optionalKey(Schema.Boolean),
   createdAt: Schema.Int,
@@ -252,7 +280,7 @@ export const questionsAsk = defineOperation({
   // The stored question is found again by the asking run, thread and text (`callKey` in questions.ts).
   reattaches: true,
   description:
-    'Ask the user one or several questions in one form and wait for the answers. Each question is brief and self-contained, with `options` to pick from (`recommended: true` marks the one you recommend: the form shows it, and it is applied as the answer when the question times out), `multiSelect` for several, and `allowCustom` (default true) for a typed answer; `header` is an optional short label (e.g. `Database`). The question text and each option `description` are Markdown; a ```html preview fence in them, like `preview`, is self-contained HTML (a mockup, a chart, a table) shown in a sandboxed frame with no network, and an option can carry its own `preview` shown under its choice. Ask several in one call when they belong together: they render as one form the user submits once, and the call returns every answer; questions still waiting in the same thread join that form in the order they were asked. Asked from a subagent thread, the question goes to the agent that delegated it first, which answers from its own context or passes it one level up; only the top agent passes it to the user, in the top thread’s form. Use it only for information or a decision inspection cannot settle; keep working on what the answer does not block. An empty answer means the user skipped that question: continue without it and do not ask it again. Runs only when the work needs the user’s decision.',
+    'Ask the user one or several questions in one form and wait for the answers. Each question is brief and self-contained, with `options` to pick from (`recommended: true` marks the one you recommend: the form shows it, and it is applied as the answer when the question times out), `multiSelect` for several, and `allowCustom` (default true) for a typed answer; `header` is an optional short label (e.g. `Database`). The question text and each option `description` are Markdown; a ```html preview fence in them, like `preview`, is self-contained HTML (a mockup, a chart, a table) shown in a sandboxed frame with no network, and an option can carry its own `preview` shown under its choice. Ask several in one call when they belong together: they render as one form the user submits once, and the call returns every answer; questions still waiting in the same thread join that form in the order they were asked. Asked from a subagent thread, the question goes to the agent that delegated it first, which answers from its own context or passes it one level up; only the top agent passes it to the user, in the top thread’s form. With `review` (a stored page of before and after pictures, asked on its own) it is a visual review: the user answers Good, Change this or Later, no timeout answers it, and nothing deletes its files while it is open; the call returns at once. Use it only for information or a decision inspection cannot settle; keep working on what the answer does not block. An empty answer means the user skipped that question: continue without it and do not ask it again. Runs only when the work needs the user’s decision.',
   input: Schema.Struct({
     questions: Schema.Array(AskQuestion).check(Schema.isMinLength(1), Schema.isMaxLength(maxQuestions)),
     threadId: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256))),
@@ -655,6 +683,18 @@ export const questionsBoard = defineOperation({
   error: QuestionError,
 })
 
+export const questionsReviewed = defineOperation({
+  id: 'questions.reviewed',
+  kind: 'query',
+  description:
+    'Which of these stored files a person has looked at: a visual review that shows it was answered "Good" or "Change this". A file in no review, or in one that is open, put off, withdrawn or unreadable, is not in the list. Read-only.',
+  input: Schema.Struct({
+    ids: Schema.Array(Schema.String).annotate({ description: 'Full artifact ids (`sha256:<hex>`, the digest of the bytes).' }),
+  }),
+  output: Schema.Struct({ reviewed: Schema.Array(Schema.String) }),
+  error: QuestionStorageFailure,
+})
+
 export const questionOperations = [
   questionsAsk,
   questionsAnswer,
@@ -671,6 +711,7 @@ export const questionOperations = [
   questionsWatch,
   questionsList,
   questionsBoard,
+  questionsReviewed,
 ] as const
 
 /** `plugins.builtin.agent-loop.config.questions`. */

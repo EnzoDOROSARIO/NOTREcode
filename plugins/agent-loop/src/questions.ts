@@ -1,5 +1,6 @@
 import { contribute } from '@notrecode/kernel/contribution'
 import { minIdPrefix, resolveIdPrefix } from '@notrecode/kernel/id-prefix'
+import type { WireError } from '@notrecode/kernel/errors'
 import { CurrentInvocation, type Participant, withInvocation } from '@notrecode/kernel/invocation'
 import { isLoaded, Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
 import { repeatWhileCurrent } from '@notrecode/kernel/repeat-while-current'
@@ -50,6 +51,8 @@ import {
   questionsBoard,
   questionsGet,
   questionsLink,
+  questionsReviewed,
+  reviewAnswers,
   questionsList,
   questionsProposeAnswer,
   QuestionStored,
@@ -170,6 +173,15 @@ const migrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  {
+    id: '008-questions-reviews',
+    // Visual reviews are few among the questions: the sweep and `questions.reviewed` read only them. Both repeat this
+    // condition word for word, or SQLite does not use the index.
+    // migration-guard-allow: building it over the 79 questions of a busy installation takes 0.2 ms in memory (2026-12-25), once
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(sql`CREATE INDEX inbox_questions_reviews ON inbox_questions (status) WHERE instr(question, '"review":') > 0`),
+    ),
+  },
 ]
 
 /** How long an answer waits to be heard before the sweep tells it again, and for how long it keeps trying. */
@@ -229,12 +241,16 @@ const decodeStepStamp = Schema.decodeUnknownOption(Schema.Struct({ runId: Schema
 
 const fnv1a = (text: string) => ContentHash.of(text).toString(16)
 
+/** What tells one ask from another: its words, and for a visual review the page it shows. */
+type AskedText = { readonly question: string; readonly review?: { readonly page: string } }
+const decodeHeld = Schema.decodeUnknownEffect(Schema.Struct({ ids: Schema.NonEmptyArray(Schema.String) }))
+
 /**
  * The same tool call asked again (a turn resumed after a restart re-runs its unfinished call) finds its question by this
  * key instead of asking twice: the call's run, its thread and the question text.
  */
-const callKey = (input: { readonly runId: string; readonly threadId: string | null; readonly questions: ReadonlyArray<{ readonly question: string }> }) =>
-  `${input.runId}:${input.threadId ?? '-'}:${fnv1a(JSON.stringify(input.questions.map(question => question.question.trim())))}`
+const callKey = (input: { readonly runId: string; readonly threadId: string | null; readonly questions: ReadonlyArray<AskedText> }) =>
+  `${input.runId}:${input.threadId ?? '-'}:${fnv1a(JSON.stringify(input.questions.map(({ question, review }) => (review === undefined ? question.trim() : [question.trim(), review.page]))))}`
 /** The key of the questions a CLI asked for its own tool call (`AskedForCall`): that call's row reads them by its id. */
 const cliCallKey = (threadId: string, callId: string) => `call:${threadId}:${callId}`
 /** The key older single-question rows were stored under, so a resumed call still finds its question after the change. */
@@ -388,6 +404,11 @@ const exposures = exposeTools({
       operation: questionsWatch.id,
       reason: 'subscription: an open question form follows it to read its thread again; questions.pending is the exposed read',
     },
+    {
+      _tag: 'Internal',
+      operation: questionsReviewed.id,
+      reason: 'a clean-up asks it before it deletes pictures; questions.get is the exposed read of one review and its answer',
+    },
   ],
 })
 
@@ -453,17 +474,15 @@ export const questionContributions = Effect.fn('question contributions')(functio
     )
   const batchIdOf = (question: Question) => question.batch?.id ?? question.id
   /** The rows of one call key, falling back to the legacy single-question key for rows stored before the batch shape. */
-  const questionsForKey = (input: {
-    readonly runId: string
-    readonly threadId: string | null
-    readonly questions: ReadonlyArray<{ readonly question: string }>
-  }) =>
+  const questionsForKey = (input: { readonly runId: string; readonly threadId: string | null; readonly questions: ReadonlyArray<AskedText> }) =>
     Effect.gen(function* () {
       const found = yield* byKey(callKey(input))
       if (found.length > 0 || input.questions.length !== 1) return found
       const first = input.questions[0]
 
-      return first === undefined ? found : yield* byKey(legacyCallKey({ runId: input.runId, threadId: input.threadId, question: first.question }))
+      return first === undefined || first.review !== undefined
+        ? found
+        : yield* byKey(legacyCallKey({ runId: input.runId, threadId: input.threadId, question: first.question }))
     })
   /** The rows of one batch in ask order, as they are now; a single question is its own batch of one. */
   const siblingsOf = (question: Question) =>
@@ -1109,10 +1128,112 @@ export const questionContributions = Effect.fn('question contributions')(functio
     note: 'Stored for the user: their answer arrives in this thread as a message. Continue with what it does not block.',
   })
 
+  const isFileGone = (error: WireError) => error._tag === 'OperationFailed' && JSON.stringify(error.error).includes('"ArtifactNotFound"')
+  const reviewHolder = (id: string) => `review:${id}`
+  /** The store is asked as the question plugin itself: the person's or agent's own rights say nothing about these holds. */
+  const inStore = withInvocation({ participant: { id: 'automation:visual-reviews', kind: 'automation' }, scope: {}, correlationId: 'visual-reviews' })
+
+  /** Holds a new review's page and pictures in the store; refused when one is not stored, since nobody could look at it. */
+  const holdReview = (id: string, review: { readonly page: string; readonly pictures?: ReadonlyArray<string> }) =>
+    Effect.gen(function* () {
+      const kernel = yield* Kernel
+      if (!(yield* isLoaded(kernel, 'artifacts.hold')))
+        return yield* new QuestionRefused({
+          message: 'a visual review needs the artifacts plugin, which keeps its page and pictures',
+          hint: 'Turn it on with `notre plugins enable artifacts`, or ask a plain question.',
+        })
+      const ids = [review.page, ...(review.pictures ?? [])].map(each => each.replace(/^artifact:/u, ''))
+      const held = yield* kernel.invokeEncoded('artifacts.hold', { holder: reviewHolder(id), ids }).pipe(
+        inStore,
+        Effect.mapError(error =>
+          isFileGone(error)
+            ? new QuestionRefused({
+                message: 'the page of this visual review, or one of its pictures, is not in the store',
+                hint: 'Store each with artifacts.put first, then pass the ids it returns.',
+              })
+            : new QuestionRefused({
+                message: `the store could not hold the files of this visual review (${error._tag === 'OperationFailed' ? JSON.stringify(error.error) : error.message})`,
+                hint: 'Pass the ids artifacts.put returned; if they are right, ask again.',
+              }),
+        ),
+        Effect.flatMap(held => Effect.mapError(decodeHeld(held), storageFailure)),
+      )
+      const [page, ...pictures] = held.ids
+
+      return { page, pictures }
+    })
+
+  /** A person looked at what a visual review shows: they answered it themselves, with "Good" or "Change this". */
+  const lookedAt = (question: Question) => question.review !== undefined && question.status === 'answered' && question.answer?.via === undefined
+
+  /**
+   * Lets go of a settled review's files. Without an answer nobody looked at them, and a page can carry pictures inside
+   * it, so another holder keeps them from every clean-up; deleting one by its id works again. The sweep retries a release
+   * that failed, so a store that was away never keeps a file for good.
+   */
+  const releaseReview = (question: Question) =>
+    Effect.gen(function* () {
+      const { review } = question
+      if (review === undefined || question.status === 'open') return
+      const kernel = yield* Kernel
+      if (!(yield* isLoaded(kernel, 'artifacts.release'))) return
+      if (!lookedAt(question))
+        // One at a time: a file somebody deleted meanwhile must not leave the others without a holder.
+        yield* Effect.forEach(
+          [review.page, ...review.pictures],
+          file =>
+            kernel.invokeEncoded('artifacts.hold', { holder: `unreviewed:${question.id}`, ids: [file] }).pipe(
+              inStore,
+              Effect.catchIf(isFileGone, () => Effect.void),
+            ),
+          { discard: true },
+        )
+      yield* kernel.invokeEncoded('artifacts.release', { holder: reviewHolder(question.id), confirm: true }).pipe(inStore)
+      yield* sql`UPDATE inbox_questions SET question = json_set(question, '$.review.released', json('true')) WHERE id = ${question.id}`
+    }).pipe(
+      Effect.catchCause(cause =>
+        Effect.logWarning(`question ${question.id}: the store still holds the files of this settled visual review; the next sweep retries`, cause),
+      ),
+    )
+
+  /** Stored visual reviews, without the ones that cannot be read: such a record proves nobody looked, and hides no other. */
+  const readableReviews = (query: Effect.Effect<ReadonlyArray<{ readonly question: string }>, { readonly message: string }>) =>
+    query.pipe(
+      Effect.mapError(storageFailure),
+      Effect.flatMap(found =>
+        Effect.forEach(found, row =>
+          decodeQuestion(row.question).pipe(
+            Effect.tapError(cause => Effect.logWarning('questions: a stored visual review cannot be read; its files count as not looked at', cause)),
+            Effect.option,
+          ),
+        ),
+      ),
+      Effect.map(read => read.flatMap(Option.toArray)),
+    )
+
+  const reviewed = (input: typeof questionsReviewed.input.Type) =>
+    Effect.gen(function* () {
+      const answered = yield* readableReviews(
+        sql<{ readonly question: string }>`SELECT question FROM inbox_questions WHERE status = 'answered' AND instr(question, '"review":') > 0`,
+      )
+      const files = new Set(
+        answered.flatMap(question => (question.review !== undefined && lookedAt(question) ? [question.review.page, ...question.review.pictures] : [])),
+      )
+
+      return { reviewed: input.ids.filter(id => files.has(id)) }
+    }).pipe(Effect.withSpan('questions reviewed', { attributes: { files: input.ids.length } }))
+
   const ask = (input: typeof questionsAsk.input.Type) =>
     Effect.gen(function* () {
       const invocation = yield* CurrentInvocation
-      const detached = input.wait === false
+      const shown = input.questions.find(question => question.review !== undefined)?.review
+      if (shown !== undefined && input.questions.length > 1)
+        return yield* new QuestionRefused({
+          message: 'a visual review is asked on its own: it can stay open for days, and the other questions would wait with it',
+          hint: 'Ask it in a questions.ask call of its own.',
+        })
+      // A review waits as long as its person needs, so no call waits on it.
+      const detached = input.wait === false || shown !== undefined
       const threadId = input.threadId ?? invocation.scope.thread ?? null
       if (input.threadId !== undefined && (yield* threadPresence(input.threadId)) === 'missing') {
         const bare = input.threadId.replace(/^thread-/u, '')
@@ -1156,7 +1277,10 @@ export const questionContributions = Effect.fn('question contributions')(functio
       const timeout = (input.timeoutSeconds ?? defaultTimeout) * 1_000
       const onRunCard = yield* AskedOnRunCard
       const heldBy =
-        parent === null ? undefined : { threadId: parent, until: Math.min(now + parentWindow * 1_000, climbEnds({ createdAt: now, expiresAt: now + timeout })) }
+        parent === null || shown !== undefined
+          ? undefined
+          : { threadId: parent, until: Math.min(now + parentWindow * 1_000, climbEnds({ createdAt: now, expiresAt: now + timeout })) }
+      const review = shown === undefined ? undefined : yield* holdReview(batchId, shown)
       const questions: ReadonlyArray<Question> = input.questions.map((asked, index) => ({
         id: index === 0 ? batchId : WallClock.randomId(),
         askedBy: invocation.participant.id,
@@ -1168,7 +1292,7 @@ export const questionContributions = Effect.fn('question contributions')(functio
         ...(heldBy === undefined ? {} : { heldBy }),
         question: asked.question,
         ...(asked.header === undefined ? {} : { header: asked.header }),
-        options: recommendedFirst(asked.options ?? []),
+        options: review === undefined ? recommendedFirst(asked.options ?? []) : Object.values(reviewAnswers).map(label => ({ label })),
         multiSelect: asked.multiSelect ?? false,
         allowCustom: asked.allowCustom ?? true,
         preview: asked.preview ?? null,
@@ -1177,6 +1301,7 @@ export const questionContributions = Effect.fn('question contributions')(functio
         answer: null,
         links: [],
         ...(detached ? { detached: true } : {}),
+        ...(review === undefined ? {} : { review, waitsForPerson: true }),
         ...(onRunCard ? { onRunCard: true } : {}),
         createdAt: now,
         expiresAt: now + timeout,
@@ -1201,6 +1326,14 @@ export const questionContributions = Effect.fn('question contributions')(functio
         Effect.provideService(SqlClient.SqlClient, sql),
         Effect.mapError(storageFailure),
         Effect.onError(() => Effect.sync(() => questions.forEach(question => pending.delete(question.id)))),
+        Effect.onError(() =>
+          review === undefined
+            ? Effect.void
+            : Effect.flatMap(Kernel, kernel => kernel.invokeEncoded('artifacts.release', { holder: reviewHolder(batchId), confirm: true })).pipe(
+                inStore,
+                Effect.ignore,
+              ),
+        ),
       )
       yield* announce(questions)
       for (const question of questions) yield* (yield* QuestionStored)(question)
@@ -1513,14 +1646,17 @@ export const questionContributions = Effect.fn('question contributions')(functio
         Effect.map(threadPresence(thread), state => [thread, state] as const),
       ),
     )
-    const abandoned = open.filter(question => question.threadId !== null && ['archived', 'missing'].includes(presence.get(question.threadId) ?? 'unknown'))
+    // A visual review outlives its thread: the person has still not looked, and its pictures are what they would look at.
+    const abandoned = open.filter(
+      question => question.review === undefined && question.threadId !== null && ['archived', 'missing'].includes(presence.get(question.threadId) ?? 'unknown'),
+    )
     yield* Effect.forEach(
       abandoned,
       question => withdrawOpen(question, presence.get(question.threadId ?? '') === 'archived' ? 'the asking thread was archived' : 'the asking thread is gone'),
       { discard: true },
     )
     const moot = yield* Effect.forEach(
-      open.filter(question => !abandoned.includes(question) && now < question.expiresAt),
+      open.filter(question => question.review === undefined && !abandoned.includes(question) && now < question.expiresAt),
       question => Effect.map(mootReason(question, now), reason => Option.map(reason, why => ({ question, why }))),
     )
     yield* Effect.forEach(
@@ -1553,6 +1689,11 @@ export const questionContributions = Effect.fn('question contributions')(functio
     yield* Effect.forEach(overdue.values(), held => passUp(held, { by: 'agent-loop', reason: 'the agent holding it did not answer in time' }), {
       discard: true,
     })
+    const unreleased = yield* readableReviews(
+      sql<{ readonly question: string }>`SELECT question FROM inbox_questions
+          WHERE status IN ('answered', 'skipped', 'withdrawn', 'expired') AND instr(question, '"review":') > 0 AND instr(question, '"released":true') = 0`,
+    )
+    yield* Effect.forEach(unreleased, releaseReview, { discard: true })
   }).pipe(Effect.withSpan('questions sweep'))
   const handle = yield* KernelHandle
   yield* Effect.forkIn(
@@ -1697,6 +1838,7 @@ export const questionContributions = Effect.fn('question contributions')(functio
     Effect.gen(function* () {
       const withdrawn: Question = reason === undefined ? { ...question, status: 'withdrawn' } : { ...question, status: 'withdrawn', withdrawnReason: reason }
       if (!(yield* settle(withdrawn, 'open'))) return null
+      yield* releaseReview(withdrawn)
       if (withdrawn.batch === undefined) yield* closeRelay([withdrawn], outcomeOf([withdrawn]))
       const waiter = pending.get(question.id)
       if (waiter !== undefined) yield* Deferred.succeed(waiter, undefined)
@@ -1731,6 +1873,8 @@ export const questionContributions = Effect.fn('question contributions')(functio
             found.filter(
               each =>
                 each.question === question.question &&
+                // The same words about another page are another review.
+                each.review === undefined &&
                 each.createdAt <= question.createdAt &&
                 // Two questions of one batch may share a prompt: they are one ask, not a repeat of each other.
                 (question.batch === undefined || each.batch?.id !== question.batch.id),
@@ -1798,14 +1942,20 @@ export const questionContributions = Effect.fn('question contributions')(functio
         yield* replyOfPerson(question, input.fromMessageId)
       }
       // Confirming a proposed reply answers with what the agent read in it, unless the person changed the choice.
-      const selected = input.selected ?? (proposal === undefined || input.custom !== undefined ? [] : proposal.selected)
+      const picked = input.selected ?? (proposal === undefined || input.custom !== undefined ? [] : proposal.selected)
       const custom =
         input.custom === undefined || input.custom === ''
           ? input.selected === undefined && input.custom === undefined && proposal !== undefined
             ? proposal.custom
             : null
           : input.custom
-      yield* checkChoice(question, selected, custom)
+      yield* checkChoice(question, picked, custom)
+      // "Later" is not an answer: the review stays open and its pictures stay safe.
+      if (question.review !== undefined && picked.includes(reviewAnswers.later)) return { question, tell: false }
+      // Words alone on a review say what to change.
+      const selected = question.review !== undefined && picked.length === 0 && custom !== null ? [reviewAnswers.change] : picked
+      if (question.review !== undefined && selected.includes(reviewAnswers.change) && custom === null)
+        return yield* new QuestionRefused({ message: 'nothing says what to change', hint: 'Write what should change, then send it.' })
       const recorded = {
         selected,
         custom,
@@ -1822,6 +1972,7 @@ export const questionContributions = Effect.fn('question contributions')(functio
           message: `question ${question.id} was answered or expired meanwhile`,
           hint: 'Read it with `notre questions get`.',
         })
+      yield* releaseReview(answered)
       if (late) return { question: answered, tell: true }
       const { state: turn } = yield* askingTurn(answered)
       const tell = turn === 'stopped' || turn === 'ended'
@@ -2245,6 +2396,7 @@ export const questionContributions = Effect.fn('question contributions')(functio
     contribute(questionsWatch).impl({ name: 'pubsub', run: watch }),
     contribute(questionsList).impl({ name: 'sqlite', strength: 'default', run: list }),
     contribute(questionsBoard).impl({ name: 'sqlite', strength: 'default', run: board }),
+    contribute(questionsReviewed).impl({ name: 'sqlite', strength: 'default', run: reviewed }),
     whenLoaded(pendingHold),
     DecisionCallers.declare({
       plugin: 'agent-loop',

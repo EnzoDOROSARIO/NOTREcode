@@ -71,6 +71,7 @@ describe('the registrations of agent-loop, unchanged by the split of plugin.ts i
         'questions.watch impl pubsub',
         'questions.list impl sqlite strength=default',
         'questions.board impl sqlite strength=default',
+        'questions.reviewed impl sqlite strength=default',
         '(when loaded) finalize questions-pending',
         '(when loaded) finalize decision-callers-agent-loop',
         '(when loaded) finalize ui-agent-loop-questions',

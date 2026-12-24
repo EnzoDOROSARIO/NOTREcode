@@ -110,6 +110,7 @@ first label ships; `tooling/tree-rules/test/tree-rules.test.ts` fails on any wor
 | What a thread said, in order                            | messages      | `conversation`                                |
 | What a thread changed in its workspace, file by file    | changes       | `diffs`, `change set`, `change sets`          |
 | A run held for a person to accept or send back          | review        | changes (that is what a review looks at)      |
+| Pictures of a visible change a person judges by eye     | visual review | review alone (that is a held run)             |
 | What an agent asks a person and waits on                | question      | ask, asks (as nouns)                          |
 | What a person asked for, tracked until it is done       | ask           | question (that is the agent's side)           |
 | An ask or item whose work is finished, not on main yet  | built         | landed (on main), closed (by the person)      |

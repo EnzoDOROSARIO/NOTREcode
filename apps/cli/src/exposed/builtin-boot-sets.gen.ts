@@ -190,6 +190,7 @@ export const builtinContributors: Contributors = {
   "approvals.setMode": ["mcp","self-improve"],
   "artifacts.copyNamed": ["mcp","self-improve"],
   "artifacts.get": ["members"],
+  "artifacts.hold": ["mcp","self-improve"],
   "artifacts.materialize": ["mcp","self-improve"],
   "artifacts.prune": ["mcp","self-improve"],
   "artifacts.put": ["mcp","self-improve"],
