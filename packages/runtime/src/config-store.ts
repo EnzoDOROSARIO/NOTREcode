@@ -1,4 +1,5 @@
-import { Deferred, Effect, FileSystem, Layer, Option, Path, PubSub, Ref, Schema, Semaphore, Stream } from 'effect'
+import { type FileChangeStamp, FileStamp, isRacyStamp, sameFileStamp } from '@notrecode/host'
+import { Clock, Deferred, Effect, FileSystem, Layer, Option, Path, PubSub, Ref, Schema, Semaphore, Stream } from 'effect'
 import {
   ConfigStore,
   ConfigStoreFailure,
@@ -10,6 +11,15 @@ import {
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 const JsonObjectFromString = Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json))
+
+/** A document read this close to its file's last change is read again: a second write in one clock tick keeps the stamp. */
+const racyWindowNanos = 2_000_000_000n
+
+/** A parsed document and the stamp its file had just before it was read. */
+interface KeptDocument {
+  readonly stamp: FileChangeStamp
+  readonly document: JsonObject
+}
 
 const encode = (document: JsonObject) => `${JSON.stringify(document, null, 2)}\n`
 
@@ -95,6 +105,9 @@ const makeFileConfigStore = Effect.fn('file config store make')(function* (optio
   const editing = yield* Semaphore.make(1)
   /** The directories whose watcher could not install, with why: read at `armed`, reported by the runtime. */
   const unwatched = yield* Ref.make<ReadonlyArray<ConfigUnwatched>>([])
+  const stamps = yield* FileStamp
+  /** The documents read so far, by file. One is answered only while its file's stamp, taken at that very read, is the same. */
+  const kept = new Map<string, KeptDocument>()
   const dataDir = options.dataDir ?? path.join(options.home, 'data')
   const profileDirectory = (project: string | null) => (project === null ? path.join(options.home, 'profiles') : path.join(project, '.notrecode', 'profiles'))
   const location = (target: ConfigTarget) => {
@@ -214,10 +227,16 @@ const makeFileConfigStore = Effect.fn('file config store make')(function* (optio
 
   const store: ConfigStoreShape = {
     location,
+    // Asked before every tool call of an agent (its thread's approval mode), so the usual answers, no document and an
+    // unchanged one, never queue behind other file work for one of Node's four file threads.
     read: target =>
       Effect.gen(function* () {
         const file = location(target)
-        if (!(yield* fs.exists(file))) return Option.none<JsonObject>()
+        const now = stamps.stampNow(file)
+        const known = kept.get(file)
+        if (now._tag === 'Present' && known !== undefined && sameFileStamp(known.stamp, now.stamp)) return Option.some(known.document)
+        kept.delete(file)
+        if (now._tag === 'Absent' || !(yield* fs.exists(file))) return Option.none<JsonObject>()
         const text = yield* fs.readFileString(file)
 
         if (text.trim() === '') return Option.some({})
@@ -232,6 +251,9 @@ const makeFileConfigStore = Effect.fn('file config store make')(function* (optio
               }),
           ),
         )
+        // A link's own stamp says nothing about the file behind it, so a linked document is read every time.
+        if (now._tag === 'Present' && now.stamp.kind === 'File' && !isRacyStamp(now.stamp, yield* Clock.currentTimeNanos, racyWindowNanos))
+          kept.set(file, { stamp: now.stamp, document })
 
         return Option.some(document)
       }).pipe(Effect.catchTag('PlatformError', failure(location(target), 'read'))),

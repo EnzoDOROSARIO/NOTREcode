@@ -1,4 +1,6 @@
 // oxlint-disable-next-line no-restricted-imports -- Effect's `FileSystem.Info` has no ctime and keeps mtime in milliseconds; only a bigint `lstat` gives the change stamp a content memo can trust.
+import { type BigIntStats, lstatSync } from 'node:fs'
+// oxlint-disable-next-line no-restricted-imports -- the same bigint `lstat`, off the main thread
 import { lstat } from 'node:fs/promises'
 import { Context, Effect, Layer, Option } from 'effect'
 
@@ -19,7 +21,15 @@ export interface FileChangeStamp {
 export interface FileStampShape {
   /** The entry's own stamp, never following a link; none where the host cannot tell (a browser, a worker) or it is gone. */
   readonly stamp: (path: string) => Effect.Effect<Option.Option<FileChangeStamp>>
+  /**
+   * The same stamp at once, without Node's four file threads: for one small file read on a path callers wait on, where
+   * the call takes microseconds and a queue behind other file work takes milliseconds. `Absent` is only answered when the
+   * host knows there is no such entry; a host that cannot tell, or may not look, answers `Unknown`.
+   */
+  readonly stampNow: (path: string) => FileStampNow
 }
+
+export type FileStampNow = { readonly _tag: 'Present'; readonly stamp: FileChangeStamp } | { readonly _tag: 'Absent' } | { readonly _tag: 'Unknown' }
 
 const kindOf = (info: { isFile: () => boolean; isDirectory: () => boolean; isSymbolicLink: () => boolean }): FileChangeStamp['kind'] => {
   if (info.isFile()) return 'File'
@@ -28,24 +38,32 @@ const kindOf = (info: { isFile: () => boolean; isDirectory: () => boolean; isSym
   return 'Other'
 }
 
+const stampOf = (info: BigIntStats): FileChangeStamp => ({
+  kind: kindOf(info),
+  dev: info.dev,
+  ino: info.ino,
+  size: info.size,
+  mtimeNs: info.mtimeNs,
+  ctimeNs: info.ctimeNs,
+})
+
 const nodeFileStamp: FileStampShape = {
   stamp: path =>
     Effect.tryPromise(() => lstat(path, { bigint: true })).pipe(
-      Effect.map(info =>
-        Option.some({
-          kind: kindOf(info),
-          dev: info.dev,
-          ino: info.ino,
-          size: info.size,
-          mtimeNs: info.mtimeNs,
-          ctimeNs: info.ctimeNs,
-        } satisfies FileChangeStamp),
-      ),
+      Effect.map(info => Option.some(stampOf(info))),
       Effect.orElseSucceed(() => Option.none<FileChangeStamp>()),
     ),
+  stampNow: path => {
+    try {
+      const info = lstatSync(path, { bigint: true, throwIfNoEntry: false })
+      return info === undefined ? { _tag: 'Absent' } : { _tag: 'Present', stamp: stampOf(info) }
+    } catch {
+      return { _tag: 'Unknown' }
+    }
+  },
 }
 
-const noFileStamp: FileStampShape = { stamp: () => Effect.succeedNone }
+const noFileStamp: FileStampShape = { stamp: () => Effect.succeedNone, stampNow: () => ({ _tag: 'Unknown' }) }
 
 /** File change stamps. Defaults to the Node adapter like `Host`; a browser or worker entry provides `layerNone`. */
 export const FileStamp = Context.Reference<FileStampShape>('@notrecode/host/FileStamp', { defaultValue: () => nodeFileStamp })

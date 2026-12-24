@@ -22,6 +22,7 @@ export const adapters: ReadonlyArray<string> = [
   // service runs that early in a CLI start.
   "packages/host/src/compile-cache.ts: from 'node:fs",
   // `FileStamp`: Effect's `FileSystem.Info` has no ctime and keeps mtime in milliseconds; a content memo needs both in nanoseconds.
+  "packages/host/src/file-stamp.ts: from 'node:fs",
   "packages/host/src/file-stamp.ts: from 'node:fs/promises",
   // `capHeapGrowth`: V8's heap flags of a running process; no Effect service reaches the engine's heap policy.
   "packages/host/src/heap-growth.ts: from 'node:v8",

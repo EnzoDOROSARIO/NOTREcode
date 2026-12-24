@@ -177,6 +177,7 @@ describe('project trust fingerprint', () => {
         // The wall clock the racy window is measured against is read to the millisecond, stamps are not, and Linux
         // stamps from a coarse clock that runs up to a tick ahead of it: a file written a moment ago can look 50 ms old.
         const ahead = Layer.succeed(FileStamp, {
+          ...real,
           stamp: file => real.stamp(file).pipe(Effect.map(Option.map(stamp => ({ ...stamp, ctimeNs: stamp.ctimeNs + 50_000_000n })))),
         })
         const { trust, dirs, names, reads } = yield* counted({ racyWindowMillis: 0, stamps: ahead })
@@ -272,6 +273,7 @@ describe('project trust fingerprint', () => {
           },
         })
         const countingStamps = {
+          ...real,
           stamp: (file: string) => {
             counted(file)
             return real.stamp(file)
