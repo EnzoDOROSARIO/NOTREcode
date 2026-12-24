@@ -432,7 +432,7 @@ is removed before the lead has seen the result. The numbers are judgements of th
    them, from click to drawn.
 2. Correctness: change a participant's permissions 100 times without touching a plugin. Checked once on 2026-12-24: the two
    page catalogs are kept after a removal, and equal what the server still answers that person. The plugin and tool lists
-   were only read in the code.
+   pass the same check on a served installation (`packages/runtime/test/kept-lists-access.test.ts`, bookmark `l-page-use`).
 3. **Keep** when the median is at least 50 ms faster and no catalog is outdated after 1 s.
 4. **Remove** when it is less than 50 ms faster, or when a permission change leaves an old catalog and cannot be made to
    drop it.
@@ -443,15 +443,18 @@ is removed before the lead has seen the result. The numbers are judgements of th
    count (bookmark `l-page-use`) stays in each browser under the `localStorage` key `notrecode.stored-pages.use`, holds
    counts and times only, and stops 14 days after its first read. The time includes the access question. The share is
    `device` over `device + server + refused + unanswered`; `again` is a page the tab already had and does not count.
-   **End date: 2027-01-11.** On that day read it, decide, and remove `plugins/members/src/page-use.ts` with its calls.
+   **Start:** 2026-12-24 05:11:42 CET, when the live server began to run the access fix (`l-kept-access`) and the count
+   (server build f2ef3399). **End:** 2027-01-07 05:11:42 CET. On that day read it, decide, and remove
+   `plugins/members/src/page-use.ts` with its calls.
 2. Speed: read three older pages, reload, scroll up again, at 150 ms and 5 Mbps, 30 runs each way.
 3. Correctness: between the read and the reload, delete the thread, archive its oldest part, make it private, and add a
    guard that hides part of a message.
 4. **Keep** when at least 20 % of those reads come from the device (GPT's floor was 10 %), the 95th percentile is at least
    200 ms faster, and no page is drawn that the server would not give now.
 5. **Remove** when any of the three fails. A test on 2026-12-24 showed that a stored page was drawn for a person who had lost
-   access. The fix (bookmark `l-kept-access`) asks the server before drawing; that wait counts in the speed. The guard
-   case is still open.
+   access. The fix (bookmark `l-kept-access`) asks the server before drawing each stored page, for at most 2 s; that
+   wait counts in the speed, and if the stored pages then save nothing they go. Asking once per thread and connection would
+   be cheaper, but a tab that has the thread closed hears nothing of a removal. The guard case is still open.
 
 **Followed reads**
 
@@ -463,5 +466,5 @@ is removed before the lead has seen the result. The numbers are judgements of th
    first.
 
 - [ ] Page catalogs: run the speed and permission cases above; keep at 50 ms faster with none outdated, else remove (ask n31anv3z) ^w5tcatgs
-- [ ] Stored pages: count their use until 2027-01-11, remove the count that day, then run the speed and correctness cases above; keep at 20 % use, 200 ms faster and no wrong page, else remove (ask n31anv3z) ^w5tpages
+- [ ] Stored pages: count their use from 2026-12-24 05:11:42 CET (the access fix is live, server build f2ef3399) to 2027-01-07 05:11:42 CET with the access question in the time, remove the count that day, then run the speed and correctness cases above; keep at 20 % use, 200 ms faster and no wrong page; if they save nothing, remove them (ask n31anv3z) ^w5tpages
 - [ ] Followed reads: run the second-device and replay cases above; keep when they prevent an old view or save 20 % of the reads, else remove (ask n31anv3z) ^w5tfresh
