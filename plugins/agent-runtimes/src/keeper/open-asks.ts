@@ -21,14 +21,18 @@ const decodeFrame = Schema.decodeUnknownOption(Schema.fromJsonString(Frame))
 
 export const makeOpenAsks = () => {
   const open = new Map<string, OpenAsk>()
+  let askedAt = 0
 
   return {
-    /** A line the CLI printed: it asks, takes an ask back, or ended the turn it asked in. */
-    printed: (line: string, seq: number) => {
+    /** A line the CLI printed at `at`: it asks, takes an ask back, or ended the turn it asked in. */
+    printed: (line: string, seq: number, at: number) => {
       const frame = Option.getOrUndefined(decodeFrame(line))
       if (frame?.type === 'result') open.clear()
       if (frame?.request_id === undefined) return
-      if (frame.type === 'control_request') open.set(frame.request_id, { seq, text: line })
+      if (frame.type === 'control_request') {
+        open.set(frame.request_id, { seq, text: line })
+        askedAt = at
+      }
       if (frame.type === 'control_cancel_request') open.delete(frame.request_id)
     },
     /** What a server wrote to the CLI's stdin, one or more lines: an answer closes its ask. */
@@ -40,6 +44,8 @@ export const makeOpenAsks = () => {
       }
     },
     waiting: () => open.size > 0,
+    /** When the CLI last asked something; 0 before its first request. */
+    askedAt: () => askedAt,
     /** Every request still open, oldest first. */
     list: (): ReadonlyArray<OpenAsk> => [...open.values()],
   }

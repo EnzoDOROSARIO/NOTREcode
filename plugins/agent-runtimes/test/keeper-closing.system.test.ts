@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Host } from '@notrecode/host'
-import { Deferred, Effect, Fiber, FileSystem, Option, Path, Schedule, type Scope, Stream } from 'effect'
+import { Clock, Deferred, Effect, Fiber, FileSystem, Option, Path, Schedule, type Scope, Stream } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { claudeCodeProtocol } from '../src/index.ts'
 import { KeeperClient } from '../src/keeper/client.ts'
@@ -126,14 +126,17 @@ const olderReap = (record: KeeperRecord) =>
     }),
   ).pipe(Effect.timeoutOption('3 seconds'))
 
-/** The causes in a session's end log, each with the server that asked. */
-const endsOf = (home: string, runId: string) =>
+/** A session's end log. */
+const endLog = (home: string, runId: string) =>
   Effect.gen(function* () {
     const path = yield* Path.Path
     const lines = yield* linesOf(KeeperClient.endLogOf({ path, home, runId }))
 
-    return lines.flatMap(line => Option.toArray(Option.map(decodeKeeperEnd(line), end => ({ cause: end.cause, by: end.by, usedBy: end.usedBy }))))
+    return lines.flatMap(line => Option.toArray(decodeKeeperEnd(line)))
   })
+
+/** The causes in a session's end log, each with the server that asked. */
+const endsOf = (home: string, runId: string) => Effect.map(endLog(home, runId), ends => ends.map(end => ({ cause: end.cause, by: end.by, usedBy: end.usedBy })))
 
 /** Asks for room until the turn before has left: its connection closes a moment after its result, and until then the session is in use by it. */
 const askOnceLeft = <A, E, R>(home: string, record: KeeperRecord, ask: Effect.Effect<A, E, R>) =>
@@ -214,8 +217,8 @@ describe('a session whose background task works', () => {
 
 /** A CLI that asks in a turn of its own waits for a person, with no server attached: closing its stdin would lose the request. */
 describe('a session that waits for a permission with nobody attached', () => {
-  /** One turn starts a background task and leaves; the task ends, and the CLI asks in a turn of its own. */
-  const asking = (options: { readonly idleMs: number; readonly unansweredMs?: number }) =>
+  /** One turn starts a background task and leaves; the task ends (`aloneMs` later), and the CLI asks in a turn of its own. */
+  const asking = (options: { readonly idleMs: number; readonly unansweredMs?: number; readonly aloneMs?: number }) =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const dirs = yield* scratch
@@ -226,6 +229,9 @@ describe('a session that waits for a permission with nobody attached', () => {
         KeeperClient.readSpool({ home: dirs.workspace, runId: record.runId }).pipe(
           Effect.map(spool => Option.isSome(spool) && spool.value.lines.some(line => line.text.includes(text))),
         )
+      const leftBefore = yield* Clock.currentTimeMillis
+      yield* Clock.currentTimeMillis.pipe(Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: now => now - leftBefore >= (options.aloneMs ?? 0) }))
+      const askedAfter = yield* Clock.currentTimeMillis
       yield* fs.writeFileString(thread.files.task, '')
       yield* printed('can_use_tool').pipe(Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: asked => asked }), Effect.timeout('10 seconds'))
       const ends = endsOf(dirs.workspace, record.runId)
@@ -237,7 +243,7 @@ describe('a session that waits for a permission with nobody attached', () => {
         assert.lengthOf(yield* linesOf(thread.files.spawns), 1, 'one CLI did it all')
       })
 
-      return { dirs, record, ends, nextTurnAnswers }
+      return { dirs, record, ends, askedAfter, nextTurnAnswers }
     })
 
   for (const asker of askers)
@@ -274,6 +280,23 @@ describe('a session that waits for a permission with nobody attached', () => {
         ended.map(end => end.cause),
         ['unanswered'],
       )
+    }),
+  )
+
+  // The session is alone for longer than the limit before it asks: that takes the limit twice, so the limit is short here.
+  live('that asked long after the last server left is kept for the whole limit from its request', () =>
+    Effect.gen(function* () {
+      const session = yield* asking({ idleMs: 600_000, unansweredMs: 2_000, aloneMs: 2_500 })
+      const ended = yield* endLog(session.dirs.workspace, session.record.runId).pipe(
+        Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: ends => ends.length > 0 }),
+        Effect.timeout('20 seconds'),
+      )
+      assert.deepStrictEqual(
+        ended.map(end => end.cause),
+        ['unanswered'],
+      )
+      const kept = (ended[0]?.at ?? 0) - session.askedAfter
+      assert.isAbove(kept, 2_000, 'stopped before its request had the whole limit')
     }),
   )
 })

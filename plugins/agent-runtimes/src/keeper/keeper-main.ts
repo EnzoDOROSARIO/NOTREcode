@@ -201,10 +201,10 @@ const program = Effect.gen(function* () {
       // One append for all the lines that arrived together: one each took milliseconds on a loaded host, and a CLI that
       // printed a lot just before it exited lost its last lines to the drain below.
       Stream.runForEachArray(arrived =>
-        Effect.suspend(() => {
+        Effect.flatMap(Clock.currentTimeMillis, now => {
           const before = lines.length
           for (const line of arrived) lines.push(line)
-          return (spec.session === null ? Effect.void : Effect.forEach(arrived, (line, i) => countTurn(line, before + i + 1), { discard: true })).pipe(
+          return (spec.session === null ? Effect.void : Effect.forEach(arrived, (line, i) => countTurn(line, before + i + 1, now), { discard: true })).pipe(
             Effect.andThen(appendSpool(...arrived.map((text, i): SpoolEntry => ({ _tag: 'Line', seq: before + i + 1, text })))),
             Effect.andThen(SubscriptionRef.set(printed, lines.length)),
             Effect.andThen(Effect.flatMap(Clock.currentTimeMillis, at => Ref.set(lastSeen, at))),
@@ -269,8 +269,8 @@ const program = Effect.gen(function* () {
   let answering = false
   const asks = makeOpenAsks()
   const tools = yield* makeToolGroups
-  const countTurn = (line: string, seq: number) => {
-    asks.printed(line, seq)
+  const countTurn = (line: string, seq: number, at: number) => {
+    asks.printed(line, seq, at)
     tools.printed(line)
     // A resumed CLI completes a message its session already held with no result (resume-same-uuid.ndjson, claude 2.1.332).
     const answered =
@@ -581,9 +581,10 @@ const program = Effect.gen(function* () {
    * acknowledged leaves the spool: the turn that resumes the session settles from it.
    *
    * A CLI that waits for an answer is the exception: only a server can give it, and none may come back (the runtime's
-   * plugin is off). `unansweredMs` with nobody attached is its only limit, however short `idleMs` is: it is then stopped,
-   * whatever else it runs, and its spool stays,
-   * so a server that does come back resumes the CLI's session. A wake turn's reader counts as attached: it may answer.
+   * plugin is off). `unansweredMs` with nobody attached is its only limit, however short `idleMs` is, and it
+   * counts from the request when the CLI asked after the last server left. It is then stopped, whatever else it runs, and
+   * its spool stays, so a server that does come back resumes the CLI's session. A wake turn's reader counts as attached:
+   * it may answer.
    */
   if (spec.session !== null) {
     const session = spec.session
@@ -603,7 +604,7 @@ const program = Effect.gen(function* () {
         const quiet = now - seen
         const pinned = quiet > session.backgroundPinMs
         if (asks.waiting()) {
-          if (now - left <= session.unansweredMs) return false
+          if (now - Math.max(left, asks.askedAt()) <= session.unansweredMs) return false
           idleCause = 'unanswered'
         } else if (quiet > session.idleMs && ((background.summary().tasks === 0 && !answering) || pinned))
           idleCause = pinned && (background.summary().tasks > 0 || answering) ? 'background-pin' : 'idle'
