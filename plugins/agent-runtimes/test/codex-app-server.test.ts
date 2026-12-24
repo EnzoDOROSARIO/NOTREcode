@@ -37,6 +37,8 @@ const fixtureOf = (path: Path.Path) => path.fromFileUrl(new URL('./fixtures/code
 const serverOf = (
   options: {
     readonly mode?: ReadonlyArray<string>
+    /** A shell script that stands in for the server. */
+    readonly script?: string
     readonly threadId?: string | null
     readonly fullAccess?: boolean
     readonly permissions?: CodexAppServerOptions['permissions']
@@ -52,8 +54,8 @@ const serverOf = (
     const cwd = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-codex-app-server-' })
     return yield* codexAppServerThread({
       spawner,
-      binary: process.execPath,
-      extraArgs: [yield* fixtureOf(path), ...(options.mode ?? [])],
+      binary: options.script === undefined ? process.execPath : 'sh',
+      extraArgs: options.script === undefined ? [yield* fixtureOf(path), ...(options.mode ?? [])] : ['-c', options.script],
       cwd,
       threadId: options.threadId ?? null,
       fullAccess: options.fullAccess ?? false,
@@ -442,6 +444,16 @@ describe.concurrent('codex app-server: one process per thread', () => {
       // The recovery path names the run and the server, never a dead end.
       assert.match(failure.hint, /agent\.run/)
       assert.match(failure.hint, /app-server/)
+    }),
+  )
+
+  live('says why the server stopped when its reason is read after its exit', () =>
+    Effect.gen(function* () {
+      // What prints the reason waits until the server was reaped, so the exit always comes first; the trap outlives the
+      // SIGTERM the spawner sends the group of a server that failed.
+      const script = 'trap "" TERM; (while kill -0 $$; do sleep 0.01; done 2>/dev/null; echo "Error: the late reason" >&2) >/dev/null & exit 1'
+      const failure = yield* Effect.flip(serverOf({ script }))
+      assert.match(failure.message, /stopped before it answered initialize \(exit 1\): .*the late reason/)
     }),
   )
 

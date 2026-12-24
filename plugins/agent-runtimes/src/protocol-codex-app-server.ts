@@ -6,7 +6,7 @@ import { ExternalAgentFailure } from '@notrecode/agent-runtime-contracts/turn'
 import { ApprovalModes } from '@notrecode/runtime-contracts/approvals'
 import { LaunchPriority } from '@notrecode/host'
 import { ChildProcessSpawner } from 'effect/process'
-import { Cause, Deferred, Effect, FileSystem, Option, Path, Queue, Record, Ref, Schema, type Scope, Stream } from 'effect'
+import { Cause, Deferred, Effect, Fiber, FileSystem, Option, Path, Queue, Record, Ref, Schema, type Scope, Stream } from 'effect'
 import type { CliAnswer, CliQuestion, PermissionRequest, ProcessRequest, StartedCli } from './process.ts'
 import { answerServerRequest } from './codex-server-requests.ts'
 import { codexConfigArgs } from './codex-config.ts'
@@ -43,6 +43,8 @@ const clientInfo = { name: 'notrecode', title: 'NOTREcode', version: '0.1.0' } a
 
 /** stderr kept for a failure's reason: enough for the server's own error, never the whole transcript. */
 const stderrLines = 20
+/** How long a stopped server's stderr is still read for its reason. */
+const stderrWait = '2 seconds'
 
 /**
  * The policy a thread opens with when nobody can answer: Codex's own default (`on-request`) asks before a command runs,
@@ -568,7 +570,7 @@ export const codexAppServerThread = (
           Effect.catchCause(logUnlessNormalEnd('the codex app-server reader stopped; the turn waits on it no longer')),
         ),
       )
-      yield* Effect.forkScoped(
+      const stderrRead = yield* Effect.forkScoped(
         handle.stderr.pipe(
           Stream.decodeText(),
           Stream.splitLines,
@@ -588,7 +590,8 @@ export const codexAppServerThread = (
           ),
           Effect.flatMap(code =>
             Effect.andThen(
-              Ref.set(exitCode, code),
+              // Its last words can still be in the pipe; a process it started may hold that open, so the wait has an end.
+              Effect.andThen(Ref.set(exitCode, code), Effect.timeoutOption(Fiber.await(stderrRead), stderrWait)),
               Effect.flatMap(failure('stopped before it completed the turn'), error => Queue.fail(messages, error)),
             ),
           ),
