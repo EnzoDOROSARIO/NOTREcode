@@ -336,6 +336,28 @@ looks=$(env HOME="$T/a" NOTRECODE_TEST_DETACHED_ROOT="$T/a/d" bash -x "$v" statu
 check "one question about the host looks at an ended run once, not once per answer ($looks)" '[ "$looks" = 1 ]'
 fi
 
+if want turns; then
+# Whose turn it is with the host's own bounds, asked of the functions themselves over run folders written here: nothing is started.
+{ cat "$HERE/tooling/test-remote/disk.sh"; sed '/^verb=/,$d' "$HERE/tooling/test-remote/host.sh"; } >"$T/functions.sh"
+now=$(date +%s)
+waits() { # ID SECONDS OWNER MINUTES IT HAS WAITED
+  local dir=$T/turns/runs/$1; mkdir -p "$dir"; echo waiting >"$dir/state"; echo unit >"$dir/project"; echo "$2" >"$dir/seconds"; echo "$3" >"$dir/owner"; echo $(((now - $4 * 60) * 1000)) >"$dir/order"
+}
+served() { mkdir -p "$T/turns/served"; echo $(((now - $2 * 60) * 1000)) >"$T/turns/served/$1"; } # OWNER MINUTES AGO
+asked() { HOME=$T/a NOTRECODE_TEST_DETACHED_ROOT=$T/turns bash -c '. "$1"; gate_runs() { return 1; }; spare_mb() { echo 99999; }; shift; "$@"' _ "$T/functions.sh" "$@"; }
+next() { [ "$(asked next_run)" = "$1" ]; rc=$?; rm -rf "$T/turns"; return $rc; }
+waits longer 90 one 50; waits short 60 two 1
+check "a run of a minute goes before one of 90 s that has waited 50 minutes" 'next short'
+waits longer 90 one 61; waits short 60 two 1
+check "and after it once that one has waited an hour" 'next longer'
+waits short 30 one 108; waits longer 90 two 61; served one 1; served two 50
+check "a short run that has waited an hour gains by it too: the oldest goes first, though its owner was served last" 'next short'
+waits nightly 90 nightly-main 200; waits short 60 two 1
+check "the nightly run gives way however long it waited" 'next short'
+waits few 200 one 1; waits many 300 one 1
+check "the place beside long runs on a full host is open to a unit run of up to four minutes" 'asked short_seat few && ! asked short_seat many'
+fi
+
 if want limit; then
 # Nothing serves the queue, so every run waits.
 hosts a=a; first=$(queue unit t/one.test.ts); second=$(queue unit t/two.test.ts); queue unit t/three.test.ts >/dev/null; rc=$?

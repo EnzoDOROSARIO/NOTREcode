@@ -156,7 +156,7 @@ export interface Part {
 }
 
 /** host.sh's `short_seconds`: a run of at most this many recorded seconds goes before longer ones. */
-const shortSeconds = 240
+const shortSeconds = 60
 /** So long a run waits behind a landing gate before it takes any host without one, however long the queue there. */
 export const behindGateSeconds = 600
 /** A run that waits moves only when it would start at least this much sooner elsewhere. */

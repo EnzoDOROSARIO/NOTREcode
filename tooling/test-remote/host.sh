@@ -29,9 +29,11 @@ heavy_mb=${NOTRECODE_TEST_DETACHED_HEAVY_MB:-3000}
 grow_seconds=${NOTRECODE_TEST_DETACHED_GROW_SECONDS:-60}
 sample_seconds=${NOTRECODE_TEST_DETACHED_SAMPLE_SECONDS:-1}
 starve_seconds=${NOTRECODE_TEST_DETACHED_STARVE_SECONDS:-20}
-# A run of at most this many recorded seconds is short: it goes before longer ones, until one of those waited for the second.
-short_seconds=${NOTRECODE_TEST_DETACHED_SHORT_SECONDS:-240}
-overtake_seconds=${NOTRECODE_TEST_DETACHED_OVERTAKE_SECONDS:-300}
+# A run of at most this many recorded seconds is short: it goes before longer ones. Any run that waited for the second goes before both.
+short_seconds=${NOTRECODE_TEST_DETACHED_SHORT_SECONDS:-60}
+overtake_seconds=${NOTRECODE_TEST_DETACHED_OVERTAKE_SECONDS:-3600}
+# A unit run of at most this many recorded seconds may start beside the long ones of a host with no room (`short_seat`).
+seat_seconds=${NOTRECODE_TEST_DETACHED_SEAT_SECONDS:-240}
 # So many commands of one owner may wait here; the next one is refused. A long queue of one workspace is runs it could have sent as one.
 waiting_limit=2
 # A lane is one checkout with its packages. Below the first, no further lane is made; below the second, nothing starts.
@@ -274,14 +276,14 @@ seconds_of() {
   fi
   line_of "$dir/seconds" "$unknown"
 }
-is_short() { local got; seconds_of "$1"; [[ $got -le $short_seconds ]]; }
-# A short unit run may start beside the long ones of a host with no room, so nobody waits ten minutes for a one-minute
+is_short() { local got; seconds_of "$1"; [[ $got -le ${2:-$short_seconds} ]]; }
+# A unit run of a few minutes may start beside the long ones of a host with no room, so nobody waits ten minutes for a one-minute
 # answer. One at a time, and only in memory that is free.
-short_seat() { local got; line_of "$runs/$1/project"; [[ $got = unit ]] && is_short "$1" && seat_free; }
+short_seat() { local got; line_of "$runs/$1/project"; [[ $got = unit ]] && is_short "$1" "$seat_seconds" && seat_free; }
 seat_free() {
   local r
   gate_runs && return 1
-  for r in $(ids running); do is_short "$r" && return 1; done
+  for r in $(ids running); do is_short "$r" "$seat_seconds" && return 1; done
   [[ $(spare_mb) -gt $worker_mb ]]
 }
 is_landing() { [[ -e $runs/$1/landing ]]; }
@@ -351,8 +353,9 @@ ahead() { # short|any ROOM ID RANK (landing, urgent or -) PROJECT
   echo "$total"
 }
 # The next run: a landing run, in the order they were sent, because a line on main ends the runs other lines still need. Then
-# one named urgent, in that order too. Then a long one that waited past the bound (the nightly run never does: it gives way), then the short ones, then the
-# rest. Among equals the fair one: fewest running workers for its owner, then the owner served longest ago, then submit order.
+# one named urgent, in that order too. Then one that waited past the bound, short or long, the oldest first: by turns alone an
+# owner whose other runs start goes to the back each time (the nightly run has no bound: it gives way). Then the short ones,
+# then the rest. Among those the fair one: fewest running workers for its owner, then the owner served longest ago, then submit order.
 # An owner never served here takes its place from when its run was sent: a new name is not a way to the front.
 # A heavy run that has to wait is passed over when waiting for this queue's own runs cannot help it, or while as many
 # heavy runs of its kind as the host takes are running; else it keeps its turn, so small runs do not take its memory for ever.
@@ -370,7 +373,7 @@ next_run() {
     busy=0; set -- $taken; while [[ $# -gt 0 ]]; do [[ $1 = "$owner" ]] && busy=$((busy + $2)); shift 2; done
     last=$order; { read -r last <"$root/served/$owner"; } 2>/dev/null
     class=4; rank_of "$id"; rank=$got
-    if [[ $rank != 2 ]]; then class=$rank busy=0 last=0; elif is_short "$id"; then class=3; elif [[ $owner != nightly-main && $((now - order / 1000)) -ge $overtake_seconds ]]; then class=2; fi
+    if [[ $rank != 2 ]]; then class=$rank busy=0 last=0; elif [[ $owner != nightly-main && $((now - order / 1000)) -ge $overtake_seconds ]]; then class=2 busy=0 last=0; elif is_short "$id"; then class=3; fi
     printf '%s\t%s\t%s\t%s\t%s\n' "$class" "$busy" "$last" "$order" "$id"
   done | sort -t"$(printf '\t')" -k1,1n -k2,2n -k3,3n -k4,4n | head -1 | cut -f5
 }

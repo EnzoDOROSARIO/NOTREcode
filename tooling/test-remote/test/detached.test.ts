@@ -87,7 +87,7 @@ describe('the plan of a detached run', () => {
       return planParts({ files: ['a.test.ts'], hosts: [status('long-line', 0, [...waits(0, 900), time]), status('even', 0, [...waits(60, 60), time])] })[0]
         ?.workerId
     }
-    assert.deepStrictEqual([placed(10_000), placed(600_000)], ['long-line', 'even'])
+    assert.deepStrictEqual([placed(10_000), placed(90_000), placed(600_000)], ['long-line', 'even', 'even'])
   })
 
   it('reads a host under its free-disk floor as full', () => {
@@ -308,6 +308,7 @@ const parts = {
   restart: 2,
   modules: 6,
   order: 7,
+  turns: 5,
   limit: 5,
   newer: 9,
   edited: 1,
