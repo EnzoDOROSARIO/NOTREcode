@@ -10670,6 +10670,9 @@ importers:
       '@notrecode/design':
         specifier: workspace:*
         version: link:../../packages/design
+      '@notrecode/host':
+        specifier: workspace:*
+        version: link:../../packages/host
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
@@ -10706,6 +10709,9 @@ importers:
       '@notrecode/decisions':
         specifier: workspace:*
         version: link:../../decisions
+      '@notrecode/host':
+        specifier: workspace:*
+        version: link:../../../packages/host
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../../packages/kernel

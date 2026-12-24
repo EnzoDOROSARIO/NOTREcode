@@ -26,6 +26,7 @@ const summary = (traceId: string, operationId: string | null, errors: number): t
   thread: null,
   runId: null,
   planIdentity: null,
+  pid: null,
 })
 
 const span = (spanId: string, name: string, depth: number, durationMs: number): typeof TraceSpan.Type => ({

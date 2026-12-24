@@ -18,6 +18,8 @@ export const TraceSummary = Schema.Struct({
   thread: Schema.NullOr(Schema.String),
   runId: Schema.NullOr(Schema.String),
   planIdentity: Schema.NullOr(Schema.String),
+  /** The process that recorded the root span: two servers can share one database. `null` from an earlier build or a worker. */
+  pid: Schema.NullOr(Schema.Int),
 })
 export type TraceSummary = typeof TraceSummary.Type
 

@@ -18,6 +18,7 @@ export const entries: ReadonlyArray<Exposure> = [
         { label: 'ERR', value: '{errors|unless:0}' },
         { label: 'ROOT', value: '{name}' },
         { label: 'RUN', value: '{runId|default:-}' },
+        { label: 'PID', value: '{pid|default:-}' },
         { label: 'TRACE', value: '{traceId}' },
       ],
       empty: 'no stored traces; turn tracing on with `notre plugins enable tracing`, then run something.',
@@ -32,7 +33,7 @@ export const entries: ReadonlyArray<Exposure> = [
     render: {
       _tag: 'Text',
       lines: [
-        'trace {traceId} · {name} · {durationMs|fixed:1} ms · {spans} span(s)[[ · {errors|unless:0} failed]][[ · run {runId}]][[ · plan {planIdentity}]]',
+        'trace {traceId} · {name} · {durationMs|fixed:1} ms · {spans} span(s)[[ · {errors|unless:0} failed]][[ · run {runId}]][[ · plan {planIdentity}]][[ · pid {pid}]]',
         { each: 'tree', lines: ['{offsetMs|fixed:1|padStart:9} {durationMs|fixed:1|padStart:9} ms  {indent}{name}{status|map:error= ✗,*=}'] },
       ],
     },

@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { SqliteClient } from '@effect/sql-sqlite-node'
 import { assert, describe, it } from '@effect/vitest'
+import { Host } from '@notrecode/host'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { Effect, FileSystem, Layer, Path, Tracer } from 'effect'
@@ -53,6 +54,26 @@ describe('local trace store', () => {
         'output.bytes': '31',
       })
       assert.notInclude(JSON.stringify(detail), 'secret prompt text')
+    }).pipe(Effect.provide(services())),
+  )
+
+  it.effect('names the process that recorded each trace, and none for a span an earlier build stored', () =>
+    Effect.gen(function* () {
+      const host = yield* Host
+      const recordedBy = (pid: number) =>
+        traced({}, kernel => Effect.asVoid(kernel.invoke(chatInvoke, { prompt: 'hi', costMicros: 1 }))).pipe(Effect.provideService(Host, { ...host, pid }))
+      yield* recordedBy(101)
+      yield* recordedBy(202)
+      const sql = yield* SqlClient.SqlClient
+      yield* sql`INSERT INTO trace_spans (span_id, trace_id, name, status, start_us, end_us, attributes) VALUES ('s-old', 't-old', 'op old', 'ok', 0, 1, '{}')`
+      const kernel = yield* reader()
+      const { traces } = yield* kernel.invoke(tracesList, {})
+      assert.sameMembers(
+        traces.map(trace => `${trace.name} ${trace.pid}`),
+        ['op chat.invoke 101', 'op chat.invoke 202', 'op old null'],
+      )
+      const second = traces.find(trace => trace.pid === 202)
+      assert.strictEqual((yield* kernel.invoke(tracesGet, { traceId: second?.traceId ?? '' })).pid, 202)
     }).pipe(Effect.provide(services())),
   )
 

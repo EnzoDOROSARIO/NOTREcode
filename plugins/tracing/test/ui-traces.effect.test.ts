@@ -19,6 +19,7 @@ const summary = {
   thread: null,
   runId: 'run-1',
   planIdentity: null,
+  pid: null,
 } satisfies typeof TraceSummary.Type
 
 const span = (spanId: string, name: string, depth: number, offsetMs: number): typeof TraceSpan.Type => ({

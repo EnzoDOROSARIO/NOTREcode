@@ -74,6 +74,7 @@ const trace = {
   thread: null,
   runId: null,
   planIdentity: null,
+  pid: null,
   tree: [],
 }
 

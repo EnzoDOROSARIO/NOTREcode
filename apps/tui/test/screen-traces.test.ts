@@ -37,6 +37,7 @@ const traces: ReadonlyArray<TraceSummary> = [
     thread: 'th-1',
     runId: 'run-1',
     planIdentity: null,
+    pid: null,
   },
   {
     traceId: 'tr-1',
@@ -50,6 +51,7 @@ const traces: ReadonlyArray<TraceSummary> = [
     thread: null,
     runId: null,
     planIdentity: null,
+    pid: null,
   },
 ]
 

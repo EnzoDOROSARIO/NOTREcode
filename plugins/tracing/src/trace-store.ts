@@ -1,3 +1,4 @@
+import { Host } from '@notrecode/host'
 import { type Migration, migrate } from '@notrecode/storage'
 import { Clock, Duration, Effect, Latch, Queue, Schema } from 'effect'
 import { SqlClient, SqlSchema } from 'effect/sql'
@@ -165,6 +166,14 @@ const migrations: ReadonlyArray<Migration> = [
         slowest_thread TEXT,
         PRIMARY KEY (hour, operation_id, participant, via)
       ) WITHOUT ROWID`
+    }),
+  },
+  {
+    id: '008_trace_spans_pid',
+    run: Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      // Empty for the spans an earlier build stores, also one still running on this database after the migration.
+      yield* sql`ALTER TABLE trace_spans ADD COLUMN pid INTEGER`
     }),
   },
 ]
@@ -390,6 +399,7 @@ const SummaryRow = Schema.Struct({
   thread: Schema.NullOr(Schema.String),
   runId: Schema.NullOr(Schema.String),
   planIdentity: Schema.NullOr(Schema.String),
+  pid: Schema.NullOr(Schema.Int),
 })
 type SummaryRow = typeof SummaryRow.Type
 
@@ -432,6 +442,7 @@ const summaryOf = (row: SummaryRow): TraceSummary => ({
   thread: row.thread,
   runId: row.runId,
   planIdentity: row.planIdentity,
+  pid: row.pid,
 })
 
 /** Depth-first, children by start time; a span whose parent was not stored (retention, another tracer) is a root. */
@@ -476,6 +487,9 @@ const toStoreError = (error: { readonly message: string }) => new TraceStoreErro
 export const makeTraceStore = Effect.fn('trace store make')(function* (options: TraceStoreOptions = {}) {
   const sql = yield* SqlClient.SqlClient
   yield* migrate({ plugin: 'observability-traces', migrations })
+  const host = yield* Host
+  // A runtime without processes (a worker) reports 0.
+  const pid = host.pid === 0 ? null : host.pid
   const maxSpans = Math.max(1, options.maxSpans ?? 100_000)
   const minSpans = Math.min(maxSpans, Math.max(0, options.minSpans ?? 5_000))
   const maxAgeMillis = Math.max(1, options.maxAgeMillis ?? 3_600_000)
@@ -491,10 +505,10 @@ export const makeTraceStore = Effect.fn('trace store make')(function* (options: 
   let dropped = 0
 
   const insert = (span: FinishedSpan) =>
-    sql`INSERT INTO trace_spans (span_id, trace_id, parent_span_id, name, status, start_us, end_us, attributes, operation_id, correlation_id, thread, run_id, plan_identity)
+    sql`INSERT INTO trace_spans (span_id, trace_id, parent_span_id, name, status, start_us, end_us, attributes, operation_id, correlation_id, thread, run_id, plan_identity, pid)
         VALUES (${span.spanId}, ${span.traceId}, ${span.parentSpanId ?? null}, ${span.name}, ${span.status}, ${Number(span.startTimeNanos / 1_000n)}, ${Number(span.endTimeNanos / 1_000n)},
           ${JSON.stringify(boundedAttributes(span.attributes))}, ${attributeOf(span.attributes, 'operation.id')}, ${attributeOf(span.attributes, 'correlation.id')},
-          ${attributeOf(span.attributes, 'scope.thread')}, ${attributeOf(span.attributes, 'run.id')}, ${attributeOf(span.attributes, 'plan.identity')})`
+          ${attributeOf(span.attributes, 'scope.thread')}, ${attributeOf(span.attributes, 'run.id')}, ${attributeOf(span.attributes, 'plan.identity')}, ${pid})`
 
   const total = (row: HourlyTotal) =>
     sql`INSERT INTO trace_hourly (hour, operation_id, caller, subject, error_tag, calls, failures, last_us)
@@ -627,12 +641,12 @@ export const makeTraceStore = Effect.fn('trace store make')(function* (options: 
           ORDER BY start_us DESC LIMIT ${query.limit}
         ),
         heads AS (
-          SELECT trace_id, name, operation_id, correlation_id, plan_identity,
+          SELECT trace_id, name, operation_id, correlation_id, plan_identity, pid,
             ROW_NUMBER() OVER (PARTITION BY trace_id ORDER BY parent_span_id IS NOT NULL, start_us) AS position
           FROM trace_spans WHERE trace_id IN (SELECT trace_id FROM totals)
         )
         SELECT totals.trace_id AS "traceId", heads.name, heads.operation_id AS "operationId", totals.start_us AS "startUs", totals.end_us AS "endUs",
-          totals.spans, totals.errors, heads.correlation_id AS "correlationId", totals.thread, totals.run_id AS "runId", heads.plan_identity AS "planIdentity"
+          totals.spans, totals.errors, heads.correlation_id AS "correlationId", totals.thread, totals.run_id AS "runId", heads.plan_identity AS "planIdentity", heads.pid
         FROM totals JOIN heads ON heads.trace_id = totals.trace_id AND heads.position = 1
         ORDER BY totals.start_us DESC`,
   })
@@ -643,7 +657,7 @@ export const makeTraceStore = Effect.fn('trace store make')(function* (options: 
     execute:
       traceId => sql`SELECT trace_id AS "traceId", name, operation_id AS "operationId", MIN(start_us) OVER () AS "startUs", MAX(end_us) OVER () AS "endUs",
           COUNT(*) OVER () AS spans, SUM(CASE WHEN status = 'error' THEN 1 ELSE 0 END) OVER () AS errors, correlation_id AS "correlationId",
-          MAX(thread) OVER () AS thread, MAX(run_id) OVER () AS "runId", plan_identity AS "planIdentity"
+          MAX(thread) OVER () AS thread, MAX(run_id) OVER () AS "runId", plan_identity AS "planIdentity", pid
         FROM trace_spans WHERE trace_id = ${traceId} ORDER BY parent_span_id IS NOT NULL, start_us LIMIT 1`,
   })
 

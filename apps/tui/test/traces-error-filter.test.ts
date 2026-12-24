@@ -38,6 +38,7 @@ const cleanRead = (index: number): TraceSummary => ({
   thread: null,
   runId: null,
   planIdentity: null,
+  pid: null,
 })
 
 const failedTurn: TraceSummary = {
@@ -52,6 +53,7 @@ const failedTurn: TraceSummary = {
   thread: 'th-1',
   runId: 'run-1',
   planIdentity: null,
+  pid: null,
 }
 
 const traces: ReadonlyArray<TraceSummary> = [failedTurn, ...Array.from({ length: 50 }, (_, index) => cleanRead(index))]
