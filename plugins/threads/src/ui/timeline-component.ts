@@ -36,7 +36,7 @@ import { chipStyles } from '@notrecode/web-plugin/reference-chip'
 import { MentionLabelReads } from '@notrecode/threads/web/mention-labels'
 import { AnchorRead, AnchoredPaths } from './anchored-paths.ts'
 import { type MailText, MailTexts } from './mail-text.ts'
-import { MessageWindow } from './message-window.ts'
+import { laterPart, MessageWindow } from './message-window.ts'
 import { type MarkdownRefs, markdownNodes, refNodes } from '@notrecode/web-plugin/markdown'
 import { type Embed, InlineRefs } from '@notrecode/web-plugin/inline-refs'
 import { PageEdge, TimelineFacts, timelineChannels } from './timeline-facts.ts'
@@ -83,6 +83,7 @@ export const TimelineMessage = UiSchema.TaggedEnum({
   ShowedEarlier: {},
   /** The reader nears the last row loaded, with newer messages after it. */
   ShowedLater: {},
+  LeftLater: {},
   /** Retry pressed on a page of messages that did not come. */
   RetriedPage: { edge: PageEdge },
   /** The reader went straight to the end of the space the newer messages keep. */
@@ -190,6 +191,7 @@ export const TimelineEvents = UiSchema.TaggedEnum({
   ShowedEarlier: {},
   /** The reader nears the last row loaded, with newer messages after it. */
   ShowedLater: {},
+  LeftLater: {},
   /** Retry pressed on a page of messages that did not come. */
   RetriedPage: { edge: PageEdge },
   /** The reader went straight to the end of the space the newer messages keep. */
@@ -219,8 +221,12 @@ const reachTop = ReachEdge({ edge: 'start' }).pipe(Mount.map(() => TimelineMessa
 /** The same read-ahead at the other end, for a window that stops before the newest message. */
 const reachEnd = ReachEdge({ edge: 'end' }).pipe(Mount.map(() => TimelineMessage.ShowedLater()))
 
-/** The block that keeps the space of newer messages let go (`LaterReserve`). */
-const laterPart = 'timeline-later-reserve'
+/** What the grey rows wait for, in the reader's words; each of these pages is asked for again without a press. */
+const lateLine = (late: NonNullable<TimelineFacts['late']>) => {
+  if (late.waitsFor === 'connection') return 'Waiting for the connection to the server. These messages load once it is back.'
+  if (late.reason !== '') return `These messages did not load: ${late.reason} Trying again by itself.`
+  return 'Waiting for the server to answer. These messages are asked for again by themselves.'
+}
 
 /** A frame with the page's rows laid out, then the work: a mount runs before its node's column has the rows it holds. */
 const measuredFrame = (node: HTMLElement, work: () => void) =>
@@ -417,6 +423,7 @@ export const LaterReserve = Mount.makeStream('TimelineLaterReserve', { args: { s
               const pane = box.getBoundingClientRect()
               const reserved = node.getBoundingClientRect()
               if (space === 0 || reserved.top >= pane.bottom || reserved.bottom <= pane.top) {
+                if (asked !== '' && space > 0) Queue.offerUnsafe(queue, TimelineMessage.LeftLater())
                 asked = ''
                 return
               }
@@ -1871,6 +1878,7 @@ export const Timeline = TimelineDef.make({
     DeliverSteer: ($, { messageId }) => $.emit(TimelineEvents.DeliverSteer({ messageId })),
     ShowedEarlier: $ => $.emit(TimelineEvents.ShowedEarlier()),
     ShowedLater: $ => $.emit(TimelineEvents.ShowedLater()),
+    LeftLater: $ => $.emit(TimelineEvents.LeftLater()),
     RetriedPage: ($, { edge }) => $.emit(TimelineEvents.RetriedPage({ edge })),
     ReturnedToNewest: $ => $.emit(TimelineEvents.ReturnedToNewest()),
     OpenedImage: ($, { uri }) => $.evolve({ preview: { ...$.model.preview, open: false } }).emit(TimelineEvents.OpenedImage({ uri })),
@@ -3276,7 +3284,16 @@ export const Timeline = TimelineDef.make({
         // Over the grey rows, for a page that failed or takes long: grey that says nothing reads as a page that broke.
         const pageLate = (edge: typeof PageEdge.Type) =>
           facts.late?.edge !== edge
-            ? []
+            ? edge === 'later' && facts.newestAsked
+              ? [
+                  h.div
+                    .key('page-late')
+                    .class(styles.pageLate)
+                    .attr('data-part', 'timeline-newest-asked')
+                    .attr('role', 'status')
+                    .children('The newest messages are on their way.'),
+                ]
+              : []
             : [
                 h.div
                   .key('page-late')
@@ -3284,7 +3301,7 @@ export const Timeline = TimelineDef.make({
                   .attr('data-part', 'timeline-page-late')
                   .attr('role', 'status')
                   .children(
-                    h.span.children(facts.late.reason === '' ? 'These messages are still on their way.' : `These messages did not load: ${facts.late.reason}`),
+                    h.span.children(lateLine(facts.late)),
                     h.button.attr('type', 'button').class(styles.pageRetry).on('click', TimelineMessage.RetriedPage({ edge })).children('Retry'),
                   ),
               ]

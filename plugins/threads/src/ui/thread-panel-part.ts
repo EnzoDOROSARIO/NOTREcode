@@ -26,6 +26,7 @@ import { pageThreadViews } from '@notrecode/web-plugin/thread-views'
 import { threadHeaderChannels } from '@notrecode/web-plugin/thread-header-channels'
 import { ComposerBar } from '@notrecode/threads/web/composer-bar'
 import { ComposerHeight } from '@notrecode/threads/web/composer-height'
+import { MessageWindow } from './message-window.ts'
 import { SlotWords } from '@notrecode/runs/slot-place'
 import { RunControlMessage, RunControlModel, RunControlPart } from '@notrecode/runs/web/run-control-part'
 import { ThreadRegions, type ThreadRegionName } from '@notrecode/threads/web/thread-regions'
@@ -226,7 +227,7 @@ export const ThreadPanelMessage = UiSchema.TaggedEnum({
   Scrolled: { threadId: Schema.String, place: ReadingPlace },
   /** The pane opens where its reader left it: that message is loaded when the newest page lacks it. Null: the reader moved on first. */
   Restoring: { threadId: Schema.String, messageId: Schema.NullOr(Schema.String) },
-  /** The back-to-bottom button: scroll to the newest message. */
+  /** The back-to-bottom button: to the newest message, at once. */
   PressedBottom: {},
   /** The "Jump to composer" skip link at the top of a thread with messages: the focus goes to the draft. */
   JumpedToComposer: {},
@@ -330,13 +331,11 @@ class PauseQueue extends Command.Service<PauseQueue>()('PauseQueue', {
   )
 }
 
-/**
- * Back to the newest message, smoothly: the column is reversed, so its bottom is scroll offset 0. The button stays until
- * the column arrives (`FollowTail` says so), so a glide the reader interrupts keeps its way back.
- */
+/** Back to the newest message the page holds (`MessageWindow.showNewest`). The button stays until the newest of all is there (`FollowTail`). */
 const ScrollToBottom = Command.make('ScrollToBottom', { args: { elementId: Schema.String } }, ({ elementId }) =>
   Effect.sync(() => {
-    document.getElementById(elementId)?.scrollTo({ top: 0, behavior: 'smooth' })
+    const box = document.getElementById(elementId)
+    if (box !== null) MessageWindow.showNewest(box)
     return ThreadPanelMessage.ScrolledToTurn()
   }),
 )
@@ -722,12 +721,12 @@ const update = (current: ThreadPanelModel, message: ThreadPanelMessage): ThreadP
       return { model: { ...model, columnWidth: width }, commands: [RememberColumn.make({ width })] }
     },
     RememberedColumn: (): ThreadPanelStep => ({ model, commands: [] }),
-    // Back to the newest message: after a jump back, that page is not loaded any more, so it is read again (`LoadTail`)
-    // and the box, reversed, opens on it; otherwise the column glides to its bottom.
-    PressedBottom: (): ThreadPanelStep =>
-      model.threadView.later === null
-        ? { model, commands: [ScrollToBottom.make({ elementId: scopedId('thread-scroll') })] }
-        : threadViewStepped(model, ThreadViewPart.update(model.threadView, ThreadViewMessage.ReturnedToNewest())),
+    // Back to the newest message: the press moves the reader at once, whatever the server does. After a jump back the
+    // newest page is not loaded any more, so it is read again (`LoadTail`) and the box opens on it when it lands.
+    PressedBottom: (): ThreadPanelStep => {
+      const step = threadViewStepped(model, ThreadViewPart.update(model.threadView, ThreadViewMessage.ReturnedToNewest()))
+      return { ...step, commands: [ScrollToBottom.make({ elementId: scopedId('thread-scroll') }), ...step.commands] }
+    },
     JumpedToComposer: (): ThreadPanelStep => ({ model, commands: [FocusDraft.make({ elementId: scopedId('message-draft') })] }),
     GotThreadViewMessage: (message): ThreadPanelStep => threadViewStepped(model, ThreadViewPart.update(model.threadView, message.message)),
     DragEntered: (): ThreadPanelStep => ({ model: model.dropping ? model : { ...model, dropping: true }, commands: [] }),

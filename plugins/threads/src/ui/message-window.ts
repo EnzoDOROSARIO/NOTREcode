@@ -21,10 +21,16 @@ export interface WindowEdges {
   readonly until: string | null
 }
 
+/** The block that keeps the space of the newer messages not loaded. */
+export const laterPart = 'timeline-later-reserve'
+
+/** What is seen of that block when the reader is sent to its start: its line, two lines of it on a phone. */
+const newestLineRoom = 72
+
 const uncut: WindowEdges = { from: null, until: null }
 
 /** What stands between or around the rows: a day, the space of messages not loaded, and the thread's one line, which stays whatever is loaded. */
-const notRows = new Set(['divider', 'timeline-history-reserve', 'timeline-later-reserve', 'thread-lane'])
+const notRows = new Set(['divider', 'timeline-history-reserve', laterPart, 'thread-lane'])
 
 /** A row that stays while its message is loaded. A day's divider does not: it moves up when an older page of its day lands. */
 const isRow = (row: Element) => row.getAttribute('aria-hidden') !== 'true' && !notRows.has(row.getAttribute('data-part') ?? '')
@@ -80,6 +86,17 @@ export class MessageWindow {
   static readonly firstRow = (parent: Element): Element | undefined => {
     const row = [...parent.children].find(isRow)
     return row !== undefined && isRowBox(row) ? (MessageWindow.firstRow(row) ?? row) : row
+  }
+
+  /**
+   * Back to the newest message, at once: a glide ends at the first scroll the page writes itself, which a busy thread does
+   * all the time. The column is reversed, so its end is scroll offset 0. While the newest messages are not loaded, the end
+   * is only grey: the last message the page holds is shown instead, with the line that says the newest are on their way.
+   */
+  static readonly showNewest = (scroller: HTMLElement): void => {
+    const space = scroller.querySelector(`[data-part="${laterPart}"]`)?.getBoundingClientRect()
+    if (space === undefined || space.height === 0) scroller.scrollTop = 0
+    else scroller.scrollTop += space.top + newestLineRoom - scroller.getBoundingClientRect().bottom
   }
 
   /**

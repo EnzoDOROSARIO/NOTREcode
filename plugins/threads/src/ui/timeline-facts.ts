@@ -35,8 +35,13 @@ export const TimelineFacts = Schema.Struct({
   landing: Schema.Boolean,
   /** Which open of the thread this is: a page asked for by the one before is asked for again. */
   opened: Schema.Number,
-  /** Why the page the grey rows stand for is not there: it failed (`reason`), or takes long (`reason` empty). Null: neither. */
-  late: Schema.NullOr(Schema.Struct({ edge: PageEdge, reason: Schema.String })),
+  /**
+   * Why the page the grey rows stand for is not there: it failed (`reason`), or takes long (`reason` empty) and waits for
+   * the server or for the connection to it. It is asked for again by itself meanwhile. Null: neither.
+   */
+  late: Schema.NullOr(Schema.Struct({ edge: PageEdge, reason: Schema.String, waitsFor: Schema.Literals(['server', 'connection']) })),
+  /** The reader went back to the newest message, which the window does not hold: it is on its way. */
+  newestAsked: Schema.Boolean,
   /** Tool rows the reader opened. */
   expanded: Schema.Array(Schema.String),
   /**
@@ -60,6 +65,7 @@ const emptyFacts: TimelineFacts = {
   landing: false,
   opened: 0,
   late: null,
+  newestAsked: false,
   expanded: [],
   thumbs: {},
   unreadable: {},
@@ -76,6 +82,8 @@ const sameFacts = (left: TimelineFacts, right: TimelineFacts): boolean =>
   left.opened === right.opened &&
   left.late?.edge === right.late?.edge &&
   left.late?.reason === right.late?.reason &&
+  left.late?.waitsFor === right.late?.waitsFor &&
+  left.newestAsked === right.newestAsked &&
   left.expanded === right.expanded &&
   left.thumbs === right.thumbs &&
   left.unreadable === right.unreadable

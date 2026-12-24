@@ -1,6 +1,6 @@
 import { assert, describe, it, vi } from '@effect/vitest'
 import type { Page, WebSocketRoute } from '@playwright/test'
-import { Config, Console, Deferred, Effect, Schema } from 'effect'
+import { Config, Console, Deferred, Effect, Fiber, Schema } from 'effect'
 import { openSession, platform, seeAttached, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
@@ -56,8 +56,12 @@ interface Link {
   down: boolean
   /** The next `agent.events` watch resumes past the end of the log, as every watch does after the server restarted. */
   restarted: boolean
-  /** Pages of older messages: passed on, never answered, or asked of a thread that is not there. */
-  pages: 'pass' | 'hold' | 'refuse'
+  /** Pages of messages: passed on, never answered, asked of a thread that is not there, or only the next one never answered. */
+  pages: 'pass' | 'hold' | 'refuse' | 'lose one'
+  /** The newest page is asked for without a cursor: a test that loses it names it. */
+  tail: boolean
+  /** The page asks taken off the wire by `lose one`. */
+  lost: number
   /** The watches changed that way: none means the restart was never played. */
   hits: number
   /** The snapshots the server sent, those that hold no message included: one opens every message stream it starts again. */
@@ -88,7 +92,11 @@ const proxied = (page: Page, link: Link) =>
             link.hits += 1
             return
           }
-          if (link.pages !== 'pass' && text.includes('"messages.list"') && text.includes('"cursor"')) {
+          if (link.pages !== 'pass' && text.includes('"messages.list"') && (link.tail || text.includes('"cursor"'))) {
+            if (link.pages === 'lose one') {
+              link.pages = 'pass'
+              link.lost += 1
+            }
             if (link.pages === 'refuse') server.send(text.replace(/"thread":"[^"]+"/u, '"thread":"gone"'))
             return
           }
@@ -142,7 +150,17 @@ const openedOn = Effect.fn('thread opened')(function* (viewport: Viewport) {
   const session = yield* openSession('[]', { artifacts: new URL('../artifacts', import.meta.url).pathname })
   const { id } = Schema.decodeUnknownSync(WithId)(yield* session.invoke('threads.import', { document: exported(Date.UTC(2026, 11, 24, 6)), asNew: true }))
   const page = yield* session.openAt(viewport, `/?panel=p1&view=thread&thread=${encodeURIComponent(id)}`)
-  const link: Link = { down: false, restarted: false, pages: 'pass', hits: 0, snapshots: 0, client: undefined, onSnapshot: () => undefined }
+  const link: Link = {
+    down: false,
+    restarted: false,
+    pages: 'pass',
+    tail: false,
+    lost: 0,
+    hits: 0,
+    snapshots: 0,
+    client: undefined,
+    onSnapshot: () => undefined,
+  }
   yield* proxied(page, link)
   yield* Effect.promise(() => page.reload())
   yield* seeVisible(page, `#messages [data-message-id]:has-text("Row ${messages}.")`, 60_000)
@@ -241,6 +259,53 @@ const greyGone = (page: Page) =>
       undefined,
       { timeout: 20_000 },
     ),
+  )
+
+/** Scrolls into the space of the newer messages not loaded, short of its end: the end asks for the newest message instead. */
+const intoGreyBelow = (page: Page) =>
+  Effect.promise(() =>
+    page.evaluate(() => {
+      const scroller = document.querySelector<HTMLElement>('[id^="thread-scroll"]')
+      const space = document.querySelector('[data-part="timeline-later-reserve"]')?.getBoundingClientRect()
+      const pane = scroller?.getBoundingClientRect()
+      if (scroller === null || space === undefined || pane === undefined || space.height === 0) throw new Error('no newer messages are left to load')
+      scroller.scrollTop += space.top - pane.bottom + 300
+    }),
+  )
+
+const greyGoneBelow = (page: Page) =>
+  Effect.promise(() =>
+    page.waitForFunction(
+      () => {
+        const pane = document.querySelector('[id^="thread-scroll"]')?.getBoundingClientRect()
+        const space = document.querySelector('[data-part="timeline-later-reserve"]')?.getBoundingClientRect()
+        return pane !== undefined && space !== undefined && (space.height === 0 || space.top >= pane.bottom)
+      },
+      undefined,
+      { timeout: 20_000 },
+    ),
+  )
+
+/** Presses "Back to the newest message" and says after how many frames `there` held; null when it did not within 300. */
+const pressedNewest = (page: Page, there: 'at the end' | 'at the last message held') =>
+  Effect.promise(() =>
+    page.evaluate(async there => {
+      const scroller = document.querySelector<HTMLElement>('[id^="thread-scroll"]')
+      const button = document.querySelector<HTMLElement>('[id^="to-bottom"]')
+      if (scroller === null || button === null) throw new Error('no way back to the newest message is drawn')
+      const arrived = () => {
+        if (there === 'at the end') return scroller.scrollTop > -2
+        const pane = scroller.getBoundingClientRect()
+        const last = [...document.querySelectorAll('#messages [data-message-id]')].at(-1)?.getBoundingClientRect()
+        return last !== undefined && last.bottom > pane.top && last.bottom < pane.bottom
+      }
+      button.click()
+      for (let frame = 1; frame <= 300; frame += 1) {
+        await new Promise(resolve => requestAnimationFrame(resolve))
+        if (arrived()) return frame
+      }
+      return null
+    }, there),
   )
 
 /** How far below the pane's top a message starts, in px; null while it is not drawn. */
@@ -420,18 +485,109 @@ describe('web: reading older messages', () => {
     )
 
     it.effect(
-      'says that older messages do not come, and reads them on Retry',
+      'asks again by itself for a page whose answer was lost, up, down and at the newest message',
       () =>
         Effect.gen(function* () {
           const { page, link, pageErrors } = yield* opened
           const line = page.locator('[data-part="timeline-page-late"]')
-          for (const trouble of ['refuse', 'hold'] as const) {
+          link.pages = 'lose one'
+          yield* intoGrey(page)
+          yield* Effect.promise(() => vi.waitFor(() => assert.strictEqual(link.lost, 1), { timeout: 5000 }))
+          yield* greyGone(page)
+
+          // The first turn's page is far from the newest one: the messages below it are read on the way down.
+          link.pages = 'lose one'
+          yield* Effect.promise(() => page.locator('[data-turn-mark]').first().dispatchEvent('click'))
+          yield* Effect.promise(() => page.locator('#messages [data-message-id]').filter({ hasText: 'Row 1.' }).waitFor({ state: 'visible', timeout: 20_000 }))
+          // The page below is asked for as soon as the jump is over, before the reader reaches its space.
+          yield* Effect.promise(() => vi.waitFor(() => assert.strictEqual(link.lost, 2), { timeout: 5000 }))
+          yield* frames(page, 20)
+          yield* intoGreyBelow(page)
+          yield* greyGoneBelow(page)
+
+          link.tail = true
+          link.pages = 'lose one'
+          yield* Effect.promise(() => page.locator('[id^="to-bottom"]').click())
+          yield* Effect.promise(() => vi.waitFor(() => assert.strictEqual(link.lost, 3), { timeout: 5000 }))
+          yield* seeVisible(page, `#messages [data-message-id]:has-text("Row ${messages}.")`, 30_000)
+          yield* Effect.promise(() => line.waitFor({ state: 'detached', timeout: 20_000 }))
+          assert.deepStrictEqual(pageErrors, [], 'no page errors')
+        }).pipe(Effect.scoped),
+      240_000,
+    )
+
+    it.effect(
+      'goes back to the newest message it holds at once while the server gives no answer, and on to the newest when it does',
+      () =>
+        Effect.gen(function* () {
+          const { page, link, pageErrors } = yield* opened
+          yield* Effect.promise(() => page.locator('[data-turn-mark]').first().dispatchEvent('click'))
+          yield* Effect.promise(() => page.locator('#messages [data-message-id]').filter({ hasText: 'Row 1.' }).waitFor({ state: 'visible', timeout: 20_000 }))
+          yield* frames(page, 60)
+          link.tail = true
+          link.pages = 'hold'
+          const count = yield* pressedNewest(page, 'at the last message held')
+          const held = yield* seen(page)
+          yield* Console.log(`no answer: ${JSON.stringify({ frames: count, held })}`)
+          assert.isAtMost(count ?? Number.POSITIVE_INFINITY, 10, 'the press moved the reader before any answer')
+          assert.isNotEmpty(held.rows, 'to messages, not to grey rows')
+          yield* seeVisible(page, '#messages :text("The newest messages are on their way.")', 5000)
+          link.pages = 'pass'
+          yield* seeVisible(page, `#messages [data-message-id]:has-text("Row ${messages}.")`, 30_000)
+          assert.isFalse((yield* seen(page)).grey, 'no grey row')
+          assert.deepStrictEqual(pageErrors, [], 'no page errors')
+        }).pipe(Effect.scoped),
+      240_000,
+    )
+
+    it.effect(
+      'goes back to the newest message at once while the page is busy with live messages',
+      () =>
+        Effect.gen(function* () {
+          const { id, page, invoke, pageErrors } = yield* opened
+          yield* scrollTo(page, -4000)
+          yield* frames(page, 20)
+          // The page's own thread works four fifths of the time, as on a machine with many agents.
+          yield* Effect.promise(() =>
+            page.evaluate(() => {
+              setInterval(() => {
+                const until = performance.now() + 40
+                while (performance.now() < until);
+              }, 50)
+            }),
+          )
+          const sending = yield* Effect.forkScoped(
+            Effect.forEach(Array.from({ length: 60 }), (_, index) =>
+              invoke('messages.send', { thread: id, parts: [{ _tag: 'Text', text: `Live ${index + 1}.` }] }),
+            ),
+          )
+          yield* seeAttached(page, '#messages :text("Live 3.")')
+          const count = yield* pressedNewest(page, 'at the end')
+          yield* Console.log(`busy: ${JSON.stringify({ frames: count })}`)
+          assert.isAtMost(count ?? Number.POSITIVE_INFINITY, 10, 'the press moved the reader, whatever arrives meanwhile')
+          yield* Fiber.join(sending)
+          yield* seeVisible(page, '#messages :text("Live 60.")', 20_000)
+          assert.deepStrictEqual(pageErrors, [], 'no page errors')
+        }).pipe(Effect.scoped),
+      240_000,
+    )
+
+    it.effect(
+      'says why older messages do not come, and reads them once they can be read, pressed or not',
+      () =>
+        Effect.gen(function* () {
+          const { page, link, pageErrors } = yield* opened
+          const line = page.locator('[data-part="timeline-page-late"]')
+          for (const { trouble, press } of [
+            { trouble: 'refuse', press: false },
+            { trouble: 'hold', press: true },
+          ] as const) {
             link.pages = trouble
             yield* intoGrey(page)
             yield* Effect.promise(() => line.waitFor({ state: 'visible', timeout: 30_000 }))
             yield* Console.log(`${trouble}: ${yield* Effect.promise(() => line.innerText())}`)
             link.pages = 'pass'
-            yield* Effect.promise(() => line.getByRole('button', { name: 'Retry' }).click())
+            if (press) yield* Effect.promise(() => line.getByRole('button', { name: 'Retry' }).click())
             yield* greyGone(page)
             yield* Effect.promise(() => line.waitFor({ state: 'detached', timeout: 20_000 }))
           }

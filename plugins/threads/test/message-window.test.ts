@@ -216,7 +216,7 @@ describe('the pages a thread tab holds', () => {
     const reader = new Reader(1_000)
     reader.toTop()
     const top = reader.model
-    assert.deepStrictEqual(names(ThreadViewPart.update(top, ThreadViewMessage.ReturnedToNewest()).commands), ['LoadTail'])
+    assert.deepStrictEqual(names(ThreadViewPart.update(top, ThreadViewMessage.ReturnedToNewest()).commands), ['LoadTail', 'WatchPage'])
     const sent = ThreadViewPart.update({ ...top, draft: 'And the tests?' }, ThreadViewMessage.Submitted({}))
     assert.include(names(sent.commands), 'LoadTail', 'the message shows where it lands')
     assert.strictEqual(sent.model.ownSend?.after, 1_000, 'and is told apart from every message before it')
@@ -228,7 +228,7 @@ describe('the pages a thread tab holds', () => {
     for (const target of [700, 5]) {
       const run = reader.send(ThreadViewMessage.RevealedMessage({ messageId: `m${target}`, root: 'thread-scroll' }))
       assert.include(seqs(reader.model), target)
-      assert.deepStrictEqual(run, ['LoadAround', 'RevealMessage'], 'one read, however far it is')
+      assert.deepStrictEqual(run, ['LoadAround', 'RevealMessage', 'LoadLater', 'WatchPage'], 'one read, however far it is, and the page after it')
       reader.at = target
     }
   })
