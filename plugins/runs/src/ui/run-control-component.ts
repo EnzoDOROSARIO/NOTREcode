@@ -949,13 +949,16 @@ export const RunControl = RunControlDef.make({
               : actionButtons.length === 0
                 ? []
                 : [
+                    // Keyed, with the field under it: the call's preview may come in above them while a thumb is on an answer.
                     h.div
+                      .key('answers')
                       .class(declared === null ? styles.actions : styles.declaredActions)
                       .attr('id', id('approval-actions'))
                       .children(...actionButtons),
                     // Orca's deny with words: what the agent should do instead goes with Reject, so a no is not a dead end.
                     declared === null &&
                       h.input
+                        .key('reject-reason')
                         .class(styles.rejectReason)
                         .attr('id', id('reject-reason'))
                         .attr('type', 'text')

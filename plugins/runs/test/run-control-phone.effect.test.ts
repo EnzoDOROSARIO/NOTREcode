@@ -276,6 +276,22 @@ describe('the approval card on a phone', () => {
     }).pipe(Effect.scoped),
   )
 
+  // The run says it waits before the thread has read the call: the preview then comes in above answers a thumb may be on.
+  it.effect('the preview that arrives after the card leaves the answers and the reason field in place', () =>
+    Effect.gen(function* () {
+      const facts = parked('notes.txt')
+      const host = yield* mounted('rc-phone-late-call', { ...facts, call: null })
+      const reject = element(host, '#reject')
+      const reason = element(host, '#reject-reason')
+      assert.isNull(host.querySelector('#approval-preview'), 'the call is not read yet')
+
+      runControlChannels.of('rc-phone-late-call').publish(facts)
+      yield* appeared(host, '#approval-preview')
+      assert.strictEqual(element(host, '#reject'), reject, 'a press that began on Reject ends on the same button')
+      assert.strictEqual(element(host, '#reject-reason'), reason, 'and the words being typed keep their field')
+    }).pipe(Effect.scoped),
+  )
+
   it.effect('never puts focus on Approve: a person asks for it, the card does not', () =>
     Effect.gen(function* () {
       const host = yield* mounted('rc-phone-focus', parked('notes.txt'))
