@@ -1,100 +1,264 @@
 $ notre runs inspect <run>
-run <id> · agent.turn · completed · 84ms · thread <id> · plan <span>
+run <id> · agent.turn · completed · 0ms · thread <id> · plan <span>
 
 timeline
-      +1ms  state        queued  queued · 2ms
-      +3ms  state        running  running · 81ms
-      +5ms  activity     step:1:model  committed · 34ms
-     +39ms  activity     step:1:tool:0  committed · 3ms
-     +43ms  activity     step:1:results  committed · 2ms
-     +45ms  activity     step:2:model  committed · 35ms
-     +80ms  activity     step:2:pending  committed · 1ms
-     +82ms  activity     step:2:review  committed · 1ms
-     +84ms  state        completed  completed
+      +0ms  state        queued  queued · 0ms
+      +0ms  state        running  running · 0ms
+      +0ms  activity     step:1:model  committed · 0ms
+      +0ms  activity     step:1:tool:0:fs.read  committed · 0ms
+      +0ms  activity     step:1:results  committed · 0ms
+      +0ms  activity     step:2:model  committed · 0ms
+      +0ms  activity     step:2:pending  committed · 0ms
+      +0ms  activity     step:2:review  committed · 0ms
+      +0ms  activity     step:2:stop-check  committed · 0ms
+      +0ms  activity     step:2:close  committed · 0ms
+      +0ms  state        completed  completed
 
 spans
-         n.n      2.2 ms  op agent.run
-         n.n      1.1 ms    agent thread settings
-         n.n      1.0 ms      op config.resolve
-         n.n      1.0 ms      op config.resolve
-         n.n      1.0 ms      op config.resolve
-         n.n      0.9 ms      op config.resolve
-         n.n      0.9 ms      op config.resolve
-         n.n      0.1 ms    op threads.get
-         n.n      0.1 ms    op runs.list
-         n.n      0.1 ms    op messages.list
-         n.n      0.1 ms    op messages.list
-         n.n     91.4 ms    op runs.start
-         n.n      0.1 ms      op messages.list
-         n.n      0.1 ms      op messages.list
-         n.n      0.1 ms      op workspaces.get ✗
-         n.n      0.0 ms      op workspace.root
-         n.n     88.5 ms      run start
+         n.n      0.0 ms  op agent.run
+         n.n      0.0 ms    op config.resolve
+         n.n      0.0 ms    agent thread settings
+         n.n      0.0 ms      op config.resolve
+         n.n      0.0 ms      op config.resolve
+         n.n      0.0 ms      op config.resolve
+         n.n      0.0 ms      op config.resolve
+         n.n      0.0 ms      op config.resolve
+         n.n      0.0 ms      op config.resolve
+         n.n      0.0 ms    op config.resolve
+         n.n      0.0 ms    op agents.list
+         n.n      0.0 ms      tools for
+         n.n      0.0 ms      tools for
+         n.n      0.0 ms      tools for
+         n.n      0.0 ms      tools for
+         n.n      0.0 ms      tools for
+         n.n      0.0 ms      tools for
+         n.n      0.0 ms      tools for
+         n.n      0.0 ms      tools for
+         n.n      0.0 ms      tools for
+         n.n      0.0 ms    agent thread settings
+         n.n      0.0 ms      op config.resolve
+         n.n      0.0 ms      op config.resolve
+         n.n      0.0 ms      op config.resolve
+         n.n      0.0 ms      op config.resolve
+         n.n      0.0 ms      op config.resolve
+         n.n      0.0 ms      op config.resolve
+         n.n      0.0 ms    agent preset resolve
+         n.n      0.0 ms      agent-loop registered
+         n.n      0.0 ms      op agentPresets.resolve
+         n.n      0.0 ms        agent preset resolve
+         n.n      0.0 ms          op config.resolve
+         n.n      0.0 ms    op models.unserved
+         n.n      0.0 ms      unserved model
+         n.n      0.0 ms        op models.list
+         n.n      0.0 ms        op accounts.list
+         n.n      0.0 ms          accounts list
+         n.n      0.0 ms        stored rows
+         n.n      0.0 ms    op threads.get
+         n.n      0.0 ms    op runs.list
+         n.n      0.0 ms    agent-loop last own seq
+         n.n      0.0 ms      op messages.list
+         n.n      0.0 ms    has pending
+         n.n      0.0 ms      op messages.list
+         n.n      0.0 ms    op config.set
+         n.n      0.0 ms      config history file
+         n.n      0.0 ms      config service make
+         n.n      0.0 ms      config change
+         n.n      0.0 ms        human ensure
+         n.n      0.0 ms        config rows keep
+         n.n      0.0 ms        config rows keep
+         n.n      0.0 ms        config validate
+         n.n      0.0 ms        config read layers
+         n.n      0.0 ms          runtime project is home
+         n.n      0.0 ms          store read
+         n.n      0.0 ms          profile layer read
+         n.n      0.0 ms            runtime profile load
+         n.n      0.0 ms    op runs.start
+         n.n      0.0 ms      op messages.list
+         n.n      0.0 ms      checkpoint capture
+         n.n      0.0 ms        op messages.list
+         n.n      0.0 ms        op workspaces.get ✗
+         n.n      0.0 ms        op workspace.root
+         n.n      0.0 ms          op threads.get
+         n.n      0.0 ms        capture tree
+         n.n      0.0 ms          checkpoints walk
+         n.n      0.0 ms          file read
+         n.n      0.0 ms          file read
+         n.n      0.0 ms      run start
          n.n      0.0 ms        op runs.kinds
-         n.n     82.3 ms        op runs.drive
-         n.n     82.3 ms          run drive
-         n.n     79.7 ms            op runs.body
-         n.n      0.7 ms              agent thread settings
-         n.n      0.6 ms                op config.resolve
-         n.n      0.5 ms                op config.resolve
-         n.n      0.5 ms                op config.resolve
-         n.n      0.5 ms                op config.resolve
-         n.n      0.5 ms                op config.resolve
-         n.n     34.2 ms              run activity
-         n.n      0.1 ms                op messages.list
-         n.n      0.0 ms                op workspace.root
-         n.n      2.8 ms                op instructions.resolve
-         n.n      2.7 ms                  instructions discover
-         n.n      0.2 ms                op memory.digest
-         n.n      0.2 ms                op goals.get
-         n.n     14.6 ms                op tools.list
-         n.n      0.0 ms                  op tools.exposed
-         n.n      0.1 ms                artifacts resolve
-         n.n      5.1 ms                op models.invoke
-         n.n      5.1 ms                  model call
-         n.n      4.6 ms                    LanguageModel.streamText
-         n.n      0.2 ms                  op usage.record
-         n.n      0.2 ms                op messages.list
-         n.n      0.0 ms                artifacts attach
-         n.n      1.0 ms                op messages.send
-         n.n      0.1 ms                  op config.resolve
-         n.n      3.6 ms              run activity
-         n.n      2.2 ms                op fs.read
-         n.n      1.5 ms                  workspace resolve
+         n.n      0.0 ms    op runs.list
+         n.n      0.0 ms      op runs.kinds
+         n.n      0.0 ms    op runs.start
+         n.n      0.0 ms      op messages.list
+         n.n      0.0 ms      run start
+         n.n      0.0 ms        op runs.kinds
+         n.n      0.0 ms        op threads.get
+         n.n      0.0 ms        held child
+         n.n      0.0 ms        op runs.drive
+         n.n      0.0 ms          run drive
+         n.n      0.0 ms            op runs.body
+         n.n      0.0 ms              agent thread settings
+         n.n      0.0 ms                op config.resolve
+         n.n      0.0 ms                op config.resolve
+         n.n      0.0 ms                op config.resolve
+         n.n      0.0 ms                op config.resolve
+         n.n      0.0 ms                op config.resolve
+         n.n      0.0 ms                op config.resolve
+         n.n      0.0 ms              op config.resolve
+         n.n      0.0 ms              run activity
+         n.n      0.0 ms                assemble prompt
+         n.n      0.0 ms                  thread messages
+         n.n      0.0 ms                    messages after
+         n.n      0.0 ms                      op messages.list
+         n.n      0.0 ms                  instructions for
+         n.n      0.0 ms                    agent-loop registered
+         n.n      0.0 ms                    agent-loop registered
          n.n      0.0 ms                    op workspace.root
-         n.n      2.0 ms              run activity
-         n.n      0.1 ms                op messages.list
-         n.n      0.0 ms                artifacts attach
-         n.n      1.0 ms                op messages.send
-         n.n      0.3 ms                  op config.resolve
-         n.n     35.1 ms              run activity
-         n.n      0.1 ms                op messages.list
-         n.n      0.0 ms                op workspace.root
-         n.n      1.6 ms                op instructions.resolve
-         n.n      1.6 ms                  instructions discover
-         n.n      0.1 ms                op goals.get
-         n.n     16.6 ms                op tools.list
-         n.n      0.0 ms                  op tools.exposed
-         n.n      0.1 ms                artifacts resolve
-         n.n      2.5 ms                op models.invoke
-         n.n      2.4 ms                  model call
-         n.n      2.3 ms                    LanguageModel.streamText
-         n.n      0.1 ms                  op usage.record
-         n.n      0.2 ms                op messages.list
-         n.n      0.0 ms                artifacts attach
-         n.n      7.5 ms                op messages.send
-         n.n      6.4 ms                  op config.resolve
-         n.n      1.0 ms              run activity
-         n.n      0.1 ms                op messages.list
-         n.n      1.6 ms              run activity
-         n.n      0.7 ms                op reviews.open
-         n.n      0.7 ms                  review open
-         n.n      0.5 ms                    op reviews.mode
-         n.n      0.4 ms                      op config.resolve
-         n.n      0.1 ms    op runs.get
-         n.n      0.1 ms    op messages.list
+         n.n      0.0 ms                      op threads.get
+         n.n      0.0 ms                    op instructions.resolve
+         n.n      0.0 ms                      instructions discover
+         n.n      0.0 ms                  memory for prompt
+         n.n      0.0 ms                    agent-loop registered
+         n.n      0.0 ms                    op memory.digest
+         n.n      0.0 ms                  agent-loop registered
+         n.n      0.0 ms                  op goals.get
+         n.n      0.0 ms                  toolset resolve
+         n.n      0.0 ms                    tools for
+         n.n      0.0 ms                    catalog of
+         n.n      0.0 ms                      agent-loop registered
+         n.n      0.0 ms                      op tools.ids
+         n.n      0.0 ms                        tool ids list
+         n.n      0.0 ms                          tools select
+         n.n      0.0 ms                            op tools.exposed
+         n.n      0.0 ms                          op tools.exposed
+         n.n      0.0 ms                    agent-loop registered
+         n.n      0.0 ms                    toolset for
+         n.n      0.0 ms                  ancestors of
+         n.n      0.0 ms                    op threads.tree
+         n.n      0.0 ms                      threads tree
+         n.n      0.0 ms                        threads lineage ancestry within
+         n.n      0.0 ms                  prompt prefix system
+         n.n      0.0 ms                  with mentions
+         n.n      0.0 ms                op models.limits
+         n.n      0.0 ms                post context injection
+         n.n      0.0 ms                  op agent.context.inject
+         n.n      0.0 ms                  op messages.list
+         n.n      0.0 ms                call model
+         n.n      0.0 ms                  artifacts resolve
+         n.n      0.0 ms                  op models.invoke
+         n.n      0.0 ms                    models account route
+         n.n      0.0 ms                      op accounts.list
+         n.n      0.0 ms                        accounts list
+         n.n      0.0 ms                      op usage.record
+         n.n      0.0 ms                      model call
+         n.n      0.0 ms                        LanguageModel.streamText
+         n.n      0.0 ms                agent-loop latest
+         n.n      0.0 ms                  op messages.list
+         n.n      0.0 ms                post once
+         n.n      0.0 ms                  op messages.list
+         n.n      0.0 ms                  annotations attach
+         n.n      0.0 ms                  artifacts attach
+         n.n      0.0 ms                  op messages.send
+         n.n      0.0 ms                  annotations sent
+         n.n      0.0 ms                agent-loop registered
+         n.n      0.0 ms                agent-loop registered
+         n.n      0.0 ms                op workspaces.revision ✗
+         n.n      0.0 ms                op artifacts.put
+         n.n      0.0 ms                  artifacts put
+         n.n      0.0 ms                    source load
+         n.n      0.0 ms                    artifacts keep
+         n.n      0.0 ms              schedule tools
+         n.n      0.0 ms                run activity
+         n.n      0.0 ms                  tool run
+         n.n      0.0 ms                    op fs.read
+         n.n      0.0 ms                      workspace resolve
+         n.n      0.0 ms                        op workspace.root
+         n.n      0.0 ms                          op threads.get
+         n.n      0.0 ms              run activity
+         n.n      0.0 ms                post once
+         n.n      0.0 ms                  op messages.list
+         n.n      0.0 ms                  annotations attach
+         n.n      0.0 ms                  artifacts attach
+         n.n      0.0 ms                  op messages.send
+         n.n      0.0 ms                  annotations sent
+         n.n      0.0 ms              run activity
+         n.n      0.0 ms                assemble prompt
+         n.n      0.0 ms                  thread messages
+         n.n      0.0 ms                    messages after
+         n.n      0.0 ms                      op messages.list
+         n.n      0.0 ms                  instructions for
+         n.n      0.0 ms                    agent-loop registered
+         n.n      0.0 ms                    agent-loop registered
+         n.n      0.0 ms                    op workspace.root
+         n.n      0.0 ms                      op threads.get
+         n.n      0.0 ms                    op instructions.resolve
+         n.n      0.0 ms                      instructions discover
+         n.n      0.0 ms                  memory for prompt
+         n.n      0.0 ms                    agent-loop registered
+         n.n      0.0 ms                    op memory.digest
+         n.n      0.0 ms                  agent-loop registered
+         n.n      0.0 ms                  op goals.get
+         n.n      0.0 ms                  toolset resolve
+         n.n      0.0 ms                    tools for
+         n.n      0.0 ms                    catalog of
+         n.n      0.0 ms                      agent-loop registered
+         n.n      0.0 ms                      op tools.ids
+         n.n      0.0 ms                        tool ids list
+         n.n      0.0 ms                          tools select
+         n.n      0.0 ms                            op tools.exposed
+         n.n      0.0 ms                          op tools.exposed
+         n.n      0.0 ms                    agent-loop registered
+         n.n      0.0 ms                    toolset for
+         n.n      0.0 ms                  ancestors of
+         n.n      0.0 ms                    op threads.tree
+         n.n      0.0 ms                      threads tree
+         n.n      0.0 ms                        threads lineage ancestry within
+         n.n      0.0 ms                  prompt prefix system
+         n.n      0.0 ms                  with mentions
+         n.n      0.0 ms                op models.limits
+         n.n      0.0 ms                post context injection
+         n.n      0.0 ms                  op agent.context.inject
+         n.n      0.0 ms                  op messages.list
+         n.n      0.0 ms                call model
+         n.n      0.0 ms                  artifacts resolve
+         n.n      0.0 ms                  op models.invoke
+         n.n      0.0 ms                    models account route
+         n.n      0.0 ms                      op accounts.list
+         n.n      0.0 ms                        accounts list
+         n.n      0.0 ms                      op usage.record
+         n.n      0.0 ms                      model call
+         n.n      0.0 ms                        LanguageModel.streamText
+         n.n      0.0 ms                post once
+         n.n      0.0 ms                  op messages.list
+         n.n      0.0 ms                  annotations attach
+         n.n      0.0 ms                  artifacts attach
+         n.n      0.0 ms                  op messages.send
+         n.n      0.0 ms                  annotations sent
+         n.n      0.0 ms                agent-loop registered
+         n.n      0.0 ms                op workspaces.revision ✗
+         n.n      0.0 ms              run activity
+         n.n      0.0 ms                has pending
+         n.n      0.0 ms                  op messages.list
+         n.n      0.0 ms              run activity
+         n.n      0.0 ms                op reviews.open
+         n.n      0.0 ms                  review open
+         n.n      0.0 ms                    op reviews.mode
+         n.n      0.0 ms                      op config.resolve
+         n.n      0.0 ms              run activity
+         n.n      0.0 ms                op agent.stopCheck
+         n.n      0.0 ms              run activity
+         n.n      0.0 ms                has pending
+         n.n      0.0 ms                  op messages.list
+         n.n      0.0 ms    op runs.get
+         n.n      0.0 ms    has pending
+         n.n      0.0 ms      op messages.list
+         n.n      0.0 ms    op runs.list
          n.n      0.0 ms    op threads.get
          n.n      0.0 ms    op presence.get
+         n.n      0.0 ms    route notification
+         n.n      0.0 ms      op notify.route
+         n.n      0.0 ms        notification routing route
+         n.n      0.0 ms          notification routing read rules
+         n.n      0.0 ms          notification routing read quiet hours
          n.n      0.0 ms    op notifications.deliver
 
 decisions

@@ -4,8 +4,9 @@ import { repeatWhileCurrent } from '@notrecode/kernel/repeat-while-current'
 import { type Migration, migrate } from '@notrecode/storage'
 import { Clock, Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
-import type { ServerStop, StopsAnswer, StopsQuery } from './stops-contracts.ts'
-import { StopWork } from './stops-contracts.ts'
+import type { ServerStop, StopCause, StopsAnswer, StopsQuery } from './stops-contracts.ts'
+import { StopUsed, StopWork } from './stops-contracts.ts'
+import { causeOf, collectedWithin, type Collection, useBetween } from './stop-causes.ts'
 import { makeRunningWork } from './running-work.ts'
 import { TraceStoreError } from './traces-contracts.ts'
 
@@ -22,6 +23,13 @@ const migrations: ReadonlyArray<Migration> = [
         pid INTEGER,
         work TEXT NOT NULL
       )`
+    }),
+  },
+  {
+    id: '002_what_the_process_did',
+    run: Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      yield* sql`ALTER TABLE server_stops ADD COLUMN used TEXT`
     }),
   },
 ]
@@ -45,6 +53,9 @@ const maxWork = 5
 const Work = Schema.fromJsonString(Schema.Array(StopWork))
 const encodeWork = Schema.encodeEffect(Work)
 const decodeWork = Schema.decodeUnknownEffect(Work)
+const Use = Schema.fromJsonString(StopUsed)
+const encodeUse = Schema.encodeEffect(Use)
+const decodeUse = Schema.decodeUnknownEffect(Use)
 
 const toStoreError = (error: { readonly message: string }) => new TraceStoreError({ reason: `server stops query failed: ${error.message}` })
 
@@ -54,6 +65,21 @@ interface StopRow {
   readonly load: number | null
   readonly pid: number | null
   readonly work: string
+  readonly used: string | null
+}
+
+/** A stop not yet written: collections of memory are heard of only after it, so theirs is added when it is written. */
+interface PendingStop extends Omit<ServerStop, 'cause'> {
+  readonly from: number
+  readonly to: number
+}
+
+const withCollections = (stop: PendingStop, collections: ReadonlyArray<Collection>): PendingStop => {
+  if (stop.used === null) return stop
+  // A stop put back after a failed write keeps what was added the first time.
+  const collectMs = Math.max(stop.used.collectMs, Math.round(collectedWithin(collections, stop.from, stop.to)))
+
+  return { ...stop, used: { ...stop.used, collectMs } }
 }
 
 /** The time of each piece of work over all stops, longest first. */
@@ -65,6 +91,15 @@ const totalsOf = (stops: ReadonlyArray<ServerStop>) => {
     totals.set(key, { ...total, totalMs: total.totalMs + work.ms, stops: total.stops + 1 })
   }
   return [...totals.values()].toSorted((left, right) => right.totalMs - left.totalMs)
+}
+
+const causesOf = (stops: ReadonlyArray<ServerStop>) => {
+  const causes = new Map<StopCause | null, { cause: StopCause | null; totalMs: number; stops: number }>()
+  for (const { cause, ms } of stops) {
+    const total = causes.get(cause) ?? { cause, totalMs: 0, stops: 0 }
+    causes.set(cause, { cause, totalMs: total.totalMs + ms, stops: total.stops + 1 })
+  }
+  return [...causes.values()].toSorted((left, right) => right.totalMs - left.totalMs)
 }
 
 /**
@@ -82,28 +117,44 @@ export const makeStops = Effect.fn('server stops make')(function* (options: Stop
   const running = makeRunningWork(now)
   // The recorder's own waits are real time, also in a test that moves its clock.
   const realTime = Effect.provideService(Clock.Clock, Clock.Clock.defaultValue())
-  const pending: Array<ServerStop> = []
-  let last = now()
+  const pending: Array<PendingStop> = []
+  const collections: Array<Collection> = []
+  yield* host.onCollection(collection => void collections.push(collection))
+  let last = { at: now(), used: yield* host.processUse }
 
   const look = Effect.gen(function* () {
     const at = now()
-    const ms = Math.round(at - last - tickMillis)
-    last = at
+    const { at: from, used: before } = last
+    const ms = Math.round(at - from - tickMillis)
+    // Read at every look, so that what ordinary work used is not counted for the next stop.
+    const after = yield* host.processUse
+    last = { at, used: after }
     if (ms < minMillis) return running.clear()
     const work = running.take().flatMap(piece => (piece.ms < 1 ? [] : [{ ...piece, ms: Math.round(piece.ms) }]))
     const load = yield* host.loadAverage
     const ended = yield* Clock.currentTimeMillis
-    const stop = { at: Math.max(0, ended - ms), ms, load: load?.[0] ?? null, pid: host.pid === 0 ? null : host.pid, work: work.slice(0, maxWork) }
-    pending.push(stop)
+    pending.push({
+      at: Math.max(0, ended - ms),
+      ms,
+      load: load?.[0] ?? null,
+      pid: host.pid === 0 ? null : host.pid,
+      work: work.slice(0, maxWork),
+      from,
+      to: at,
+      used: before === undefined || after === undefined ? null : useBetween(before, after),
+    })
   })
 
   const write = Effect.gen(function* () {
+    const heard = collections.splice(0)
+    // One that ended after the last look may belong to a stop nobody has seen yet.
+    collections.push(...heard.filter(({ startMs, ms }) => startMs + ms > last.at))
     if (pending.length === 0) return
     // Taken here, because a stop may arrive while these are written.
-    const stops = pending.splice(0)
+    const stops = pending.splice(0).map(stop => withCollections(stop, heard))
     yield* Effect.gen(function* () {
       for (const stop of stops)
-        yield* sql`INSERT INTO server_stops (at_ms, ms, load, pid, work) VALUES (${stop.at}, ${stop.ms}, ${stop.load}, ${stop.pid}, ${yield* encodeWork(stop.work)})`
+        yield* sql`INSERT INTO server_stops (at_ms, ms, load, pid, work, used) VALUES (${stop.at}, ${stop.ms}, ${stop.load}, ${stop.pid}, ${yield* encodeWork(stop.work)}, ${stop.used === null ? null : yield* encodeUse(stop.used)})`
       yield* sql`DELETE FROM server_stops WHERE id <= (SELECT MAX(id) FROM server_stops) - ${maxStops}`
     }).pipe(
       sql.withTransaction,
@@ -116,9 +167,15 @@ export const makeStops = Effect.fn('server stops make')(function* (options: Stop
     yield* write
     const until = yield* Clock.currentTimeMillis
     const since = input.since ?? Math.max(0, until - 3_600_000)
-    const rows = yield* sql<StopRow>`SELECT at_ms, ms, load, pid, work FROM server_stops WHERE at_ms >= ${since} ORDER BY id DESC`
+    const rows = yield* sql<StopRow>`SELECT at_ms, ms, load, pid, work, used FROM server_stops WHERE at_ms >= ${since} ORDER BY id DESC`
     const stops = yield* Effect.forEach(rows, row =>
-      Effect.map(decodeWork(row.work), (work): ServerStop => ({ at: row.at_ms, ms: row.ms, load: row.load, pid: row.pid, work })),
+      Effect.gen(function* () {
+        const work = yield* decodeWork(row.work)
+        const did = row.used === null ? null : yield* decodeUse(row.used)
+        const stop: ServerStop = { at: row.at_ms, ms: row.ms, load: row.load, pid: row.pid, cause: causeOf({ ms: row.ms, used: did }), used: did, work }
+
+        return stop
+      }),
     )
     const totalMs = stops.reduce((sum, stop) => sum + stop.ms, 0)
     const answer: StopsAnswer = {
@@ -129,6 +186,7 @@ export const makeStops = Effect.fn('server stops make')(function* (options: Stop
       longestMs: stops.reduce((longest, stop) => Math.max(longest, stop.ms), 0),
       msPerMinute: until > since ? Math.round((totalMs * 60_000) / (until - since)) : 0,
       unnamedMs: Math.max(0, totalMs - stops.flatMap(stop => stop.work).reduce((sum, work) => sum + work.ms, 0)),
+      causes: causesOf(stops),
       work: totalsOf(stops).slice(0, 10),
       stops: (input.sort === 'newest' ? stops : stops.toSorted((left, right) => right.ms - left.ms)).slice(0, input.limit ?? 20),
     }

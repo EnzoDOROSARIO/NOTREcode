@@ -1,7 +1,11 @@
 $ notre traces stops   # after two stops of the server
-BEGAN                        MS  LOAD  WORK MS  LONGEST WORK
-<time>                     2600  21.4  2300     SELECT body FROM messages WHERE …
-<time>                      400   6.5  -        no name
+BEGAN                        MS  LOAD  CAUSE    WORK MS  LONGEST WORK
+<time>                     2600  21.4  disk     2300     SELECT body FROM messag…
+<time>                      400   6.5  waiting  -        no name
+
+why
+       2600 ms  1 stop(s)  disk
+        400 ms  1 stop(s)  waiting: no core given or blocked
 
 what held the server
        2300 ms  1 stop(s)  SELECT body FROM messages WHERE thread = ? · from op threads.turns

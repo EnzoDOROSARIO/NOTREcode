@@ -1,4 +1,4 @@
 $ notre traces list --run-id <run>
-STARTED                   MS    SPANS  ERR  ROOT          RUN                                   TRACE
-<time>    n.n 83     1    op agent.run  <id>  <trace>
+STARTED                   MS   SPANS  ERR  ROOT          RUN                                   PID    TRACE
+<time>   n.n 245    3    op agent.run  <id>  39645  <trace>
 1 trace(s); open one with `notre traces get <trace>`

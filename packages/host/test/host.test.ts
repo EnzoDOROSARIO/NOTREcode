@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, Layer } from 'effect'
+import { Deferred, Effect, Layer } from 'effect'
 import { Host, type HostShape, layerNode } from '../src/index.ts'
 import { nodeHost } from '../src/node.ts'
 
@@ -46,6 +46,30 @@ describe('Host', () => {
       assert.isAbove(memory.rss, 0)
       assert.isAbove(memory.heapUsed, 0)
     }),
+  )
+
+  it.effect('tells the processor time this thread used between two readings', () =>
+    Effect.gen(function* () {
+      const before = yield* nodeHost.processUse
+      const until = performance.now() + 30
+      while (performance.now() < until);
+      const after = yield* nodeHost.processUse
+      assert.isAbove(after?.cpuMs ?? 0, before?.cpuMs ?? Number.POSITIVE_INFINITY)
+      assert.isAtLeast(after?.waits ?? -1, before?.waits ?? 0)
+    }),
+  )
+
+  it.live('hears of a collection of memory while its scope is open', () =>
+    Effect.gen(function* () {
+      const heard = yield* Deferred.make<{ readonly startMs: number; readonly ms: number }>()
+      yield* nodeHost.onCollection(collection => void Deferred.doneUnsafe(heard, Effect.succeed(collection)))
+      const began = performance.now()
+      // Allocates in turns until the runtime collects on its own.
+      const allocate = Effect.sync(() => Array.from({ length: 200_000 }, (_, index) => ({ index }))).pipe(Effect.andThen(Effect.yieldNow), Effect.forever)
+      const collection = yield* Effect.raceFirst(Deferred.await(heard), allocate)
+      assert.isAtLeast(collection.startMs, began - 1_000)
+      assert.isAbove(collection.ms, 0)
+    }).pipe(Effect.scoped),
   )
 
   it.effect('sees this process alive', () =>

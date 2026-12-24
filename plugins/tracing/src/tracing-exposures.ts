@@ -50,11 +50,20 @@ export const entries: ReadonlyArray<Exposure> = [
         { label: 'BEGAN', value: '{at|time}' },
         { label: 'MS', value: '{ms}' },
         { label: 'LOAD', value: '{load|fixed:1|default:-}' },
+        { label: 'CAUSE', value: '{cause|default:-}' },
         { label: 'WORK MS', value: '{work|first|pick:ms|default:-}' },
         { label: 'LONGEST WORK', value: '{work|first|pick:name|default:no name}[[ · from {work|first|pick:caller}]]' },
       ],
       empty: 'no stop of the server in this window',
       after: [
+        {
+          when: '{causes|count|unless:0}',
+          lines: [
+            '',
+            'why',
+            { each: 'causes', lines: ['  {totalMs|padStart:9} ms  {stops} stop(s)  {cause|map:waiting=waiting: no core given or blocked|default:not known}'] },
+          ],
+        },
         {
           when: '{work|count|unless:0}',
           lines: ['', 'what held the server', { each: 'work', lines: ['  {totalMs|padStart:9} ms  {stops} stop(s)  {name}[[ · from {caller}]]'] }],

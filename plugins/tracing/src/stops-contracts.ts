@@ -13,6 +13,32 @@ export const StopWork = Schema.Struct({
   ms: Count,
 })
 
+/** What the process did in one stop, with the tenth of a second before it. */
+export const StopUsed = Schema.Struct({
+  /** Processor time of the server's one thread. */
+  cpuMs: Count,
+  /** The part of `cpuMs` spent in the operating system. */
+  systemMs: Count,
+  /** Time spent collecting memory. */
+  collectMs: Count,
+  /** Times the process gave up its processor to wait, all its threads together. */
+  waits: Count,
+  /** Times the system took the processor away, all its threads together. */
+  takenOff: Count,
+  /** Reads that went to the disk; macOS leaves it at 0. */
+  diskReads: Count,
+  /** Memory pages that came from the disk; macOS leaves it at 0 for ordinary file reads. */
+  pageFaults: Count,
+})
+export type StopUse = typeof StopUsed.Type
+
+/**
+ * `computing`: the server's own work took half of the stop or more. `memory`: collecting memory did. `disk`: it hardly
+ * computed and waited often. `waiting`: it hardly computed and seldom waited, so it was given no processor or one thing blocked it.
+ */
+const Cause = Schema.Literals(['computing', 'memory', 'disk', 'waiting'])
+export type StopCause = typeof Cause.Type
+
 const Stop = Schema.Struct({
   /** Epoch milliseconds it began, to about 0.1 s. */
   at: Count,
@@ -20,6 +46,9 @@ const Stop = Schema.Struct({
   /** How many programs wanted a processor on this machine, over the last minute. `null` where the system does not say. */
   load: Schema.NullOr(Schema.Number),
   pid: Schema.NullOr(Schema.Int),
+  /** What `used` points to. `null` where nothing was read. */
+  cause: Schema.NullOr(Cause),
+  used: Schema.NullOr(StopUsed),
   /** What ran, longest first, five at most. What is missing up to `ms` had no name. */
   work: Schema.Array(StopWork),
 })
@@ -44,6 +73,8 @@ const Answer = Schema.Struct({
   msPerMinute: Count,
   /** Time of these stops no work was named for. */
   unnamedMs: Count,
+  /** The stops by cause, the most time first. */
+  causes: Schema.Array(Schema.Struct({ cause: Schema.NullOr(Cause), totalMs: Count, stops: Count })),
   /** The work that took most of these stops, ten at most. */
   work: Schema.Array(Schema.Struct({ name: Schema.String, caller: Schema.NullOr(Schema.String), totalMs: Count, stops: Count })),
   stops: Schema.Array(Stop),
@@ -55,7 +86,7 @@ export const tracesStops = defineOperation({
   kind: 'query',
   exposure: ['admin'],
   description:
-    'When the server answered nobody, and what it was running then: each stretch of 250 ms or more in which its one thread was held, with the operations and database statements that held it, their own time without waiting, and the load of the machine. Use it first when pages are slow or empty. Kept for days, unlike traces. A stop with little named work means the machine gave the server no time, or work outside any operation. Needs the tracing plugin with its store.',
+    'When the server answered nobody, and what it was running then: each stretch of 250 ms or more in which its one thread was held, with the operations and database statements that held it, their own time without waiting, the load of the machine, and the likely cause: `computing`, `memory` (collecting it), `disk`, or `waiting` (no processor given, or blocked by one thing). Use it first when pages are slow or empty. Kept for days, unlike traces. Needs the tracing plugin with its store.',
   input: Query,
   output: Answer,
   error: TraceStoreError,

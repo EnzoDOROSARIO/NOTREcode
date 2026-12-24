@@ -1,4 +1,4 @@
-import { Effect, Schema, type Stream } from 'effect'
+import { Effect, Schema, type Scope, type Stream } from 'effect'
 
 /** The signals notrecode sends or listens to. */
 export type HostSignal = 'SIGINT' | 'SIGTERM' | 'SIGKILL' | 'SIGHUP' | 'SIGUSR2'
@@ -21,6 +21,22 @@ export class HostSignalFailed extends Schema.TaggedError<HostSignalFailed>()('Ho
     Schema.withConstructorDefault(Effect.succeed('Check that the process still runs (it may have exited already) and that this user may signal it.')),
   ),
 }) {}
+
+/** What this process used since it started; two readings give what happened between them. */
+export interface ProcessUse {
+  /** Processor time of the thread that asks, in milliseconds; other threads of the process are not in it. */
+  readonly cpuMs: number
+  /** The part of `cpuMs` spent in the operating system. */
+  readonly systemMs: number
+  /** Times a thread of this process gave up its processor to wait for something, such as a read of the disk. */
+  readonly waits: number
+  /** Times the system took the processor from a thread of this process. */
+  readonly takenOff: number
+  /** Reads that went to the disk. macOS leaves it at 0 for ordinary file reads. */
+  readonly diskReads: number
+  /** Memory pages that had to come from the disk. macOS leaves it at 0 for ordinary file reads. */
+  readonly pageFaults: number
+}
 
 /**
  * What the running host offers that Effect has no service for. Command-line arguments and terminal checks are
@@ -50,6 +66,10 @@ export interface HostShape {
   readonly cpuTimes: Effect.Effect<{ readonly cores: number; readonly busyMs: number; readonly totalMs: number }>
   /** The load averages over 1, 5 and 15 minutes; `undefined` where the OS keeps none (off Node, Windows). */
   readonly loadAverage: Effect.Effect<readonly [number, number, number] | undefined>
+  /** What this process used so far, in about a microsecond; `undefined` where the runtime does not say (off Node). */
+  readonly processUse: Effect.Effect<ProcessUse | undefined>
+  /** Calls `heard` after each collection of memory, with its start on the clock of `performance.now`, until the scope closes. Silent off Node. */
+  readonly onCollection: (heard: (collection: { readonly startMs: number; readonly ms: number }) => void) => Effect.Effect<void, never, Scope.Scope>
   /**
    * What is open in this process and can keep it alive, by the runtime's own name for each kind, one entry per resource
    * (`['Timeout', 'Timeout', 'TCPSocketWrap']`): kinds only, never an address or a path. Unreferenced timers are not

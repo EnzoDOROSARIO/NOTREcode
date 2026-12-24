@@ -101,6 +101,40 @@ export const nodeHost: HostShape = {
       return undefined
     }
   }),
+  processUse: Effect.sync(() => {
+    try {
+      const host = current()
+      if (host === undefined) return undefined
+      const thread = host.threadCpuUsage()
+      const whole = host.resourceUsage()
+      return {
+        cpuMs: (thread.user + thread.system) / 1_000,
+        systemMs: thread.system / 1_000,
+        waits: whole.voluntaryContextSwitches,
+        takenOff: whole.involuntaryContextSwitches,
+        diskReads: whole.fsRead,
+        pageFaults: whole.majorPageFault,
+      }
+    } catch {
+      // Bun and workerd have no `threadCpuUsage`.
+      return undefined
+    }
+  }),
+  onCollection: heard =>
+    Effect.acquireRelease(
+      Effect.sync(() => {
+        try {
+          const observer = new PerformanceObserver(list => {
+            for (const { startTime, duration } of list.getEntries()) heard({ startMs: startTime, ms: duration })
+          })
+          observer.observe({ entryTypes: ['gc'] })
+          return observer
+        } catch {
+          return undefined
+        }
+      }),
+      observer => Effect.sync(() => observer?.disconnect()),
+    ).pipe(Effect.asVoid),
   networkAddresses: Effect.sync(addresses),
   hostname: Effect.sync(() => {
     try {

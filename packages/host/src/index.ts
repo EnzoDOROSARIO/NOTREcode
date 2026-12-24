@@ -1,4 +1,4 @@
-export { type HostAddress, type HostShape } from './contracts.ts'
+export { type HostAddress, type HostShape, type ProcessUse } from './contracts.ts'
 export { type FileChangeStamp, FileStamp, FileStamps, isRacyStamp, sameFileStamp } from './file-stamp.ts'
 export { Host, layerNode } from './host.ts'
 export { HeavyRuns } from './heavy-runs.ts'
