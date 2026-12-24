@@ -982,9 +982,7 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
   const { id, moves } = yield* send(yield* snapshotCommit(undefined), rest)
   if (verb === 'submit') {
     if (!person)
-      yield* Console.error(
-        `[remote] node --run test:remote -- wait ${id} ends with the run: start it as a background command and go on, its end wakes you`,
-      )
+      yield* Console.error(`[remote] node --run test:remote -- wait ${id} ends with the run: start it as a background command and go on, its end wakes you`)
     return 0
   }
 
