@@ -41,7 +41,7 @@ import type { ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-eff
 import { KeeperClient, type Spooled } from './keeper/client.ts'
 import { LeftoverWork } from './leftover-work.ts'
 import { SessionLines } from './session-lines.ts'
-import { ClaudeSessions } from './claude-session.ts'
+import { ClaudeSessions, type CommandMovement, unknownRequest } from './claude-session.ts'
 import { KeeperTurns } from './keeper/turns.ts'
 import type { KeeperRecord } from './keeper/wire.ts'
 import type { OpenAsk } from './keeper/open-asks.ts'
@@ -246,7 +246,7 @@ export const makeTracker = Effect.fn('claude session tracker')(function* (uuids:
   /** The withdrawals the CLI has not answered yet, by request: true once it gave the message back. */
   const withdrawals = new Map<string, Deferred.Deferred<'withdrawn' | 'read' | 'unsupported'>>()
   /** The asks to move the running command the CLI has not answered yet, by request, and whether one moved since. */
-  const moves = new Map<string, { moved: boolean; readonly answer: Deferred.Deferred<boolean> }>()
+  const moves = new Map<string, { moved: boolean; readonly answer: Deferred.Deferred<CommandMovement> }>()
   /** Whether a wake turn read the result of the CLI's own turn. */
   let woken = false
   /** Whether the CLI is in a turn: it started one, or printed an answer of its own, and its result did not come yet. */
@@ -312,10 +312,14 @@ export const makeTracker = Effect.fn('claude session tracker')(function* (uuids:
         return false
       }
       if (line.value.type === 'control_response') {
-        const { request_id, subtype, response } = line.value.response
+        const { request_id, subtype, response, error } = line.value.response
         const move = moves.get(request_id)
         moves.delete(request_id)
-        if (move !== undefined) yield* Deferred.succeed(move.answer, subtype === 'success' && move.moved)
+        if (move !== undefined)
+          yield* Deferred.succeed(
+            move.answer,
+            subtype === 'success' && move.moved ? 'moved' : error?.startsWith(unknownRequest) === true ? 'unsupported' : 'nothing',
+          )
         const asked = withdrawals.get(request_id)
         withdrawals.delete(request_id)
         if (asked !== undefined) yield* Deferred.succeed(asked, subtype !== 'success' ? 'unsupported' : response?.cancelled === true ? 'withdrawn' : 'read')
@@ -402,10 +406,10 @@ export const makeTracker = Effect.fn('claude session tracker')(function* (uuids:
         withdrawals.set(requestId, asked)
         return asked
       }),
-    /** Whether the ask `requestId` moved a command, once the CLI answers it; registered before it is written. */
+    /** What the ask `requestId` to move a command did, once the CLI answers it; registered before it is written. */
     movement: (requestId: string) =>
       Effect.sync(() => {
-        const answer = Deferred.makeUnsafe<boolean>()
+        const answer = Deferred.makeUnsafe<CommandMovement>()
         moves.set(requestId, { moved: false, answer })
         return answer
       }),

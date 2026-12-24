@@ -14,6 +14,7 @@ const decodeLine = Schema.decodeUnknownOption(
         response: Schema.Struct({
           subtype: Schema.String,
           request_id: Schema.String,
+          error: Schema.optionalKey(Schema.String),
           response: Schema.optionalKey(Schema.Struct({ cancelled: Schema.optionalKey(Schema.Boolean), message_uuid: Schema.optionalKey(Schema.String) })),
         }),
       }),

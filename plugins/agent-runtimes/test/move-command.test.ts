@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Effect } from 'effect'
+import { Deferred, Effect } from 'effect'
 import { TestClock } from 'effect/testing'
 import { ClaudeSessions } from '../src/claude-session.ts'
 import { makeTracker } from '../src/process.ts'
@@ -14,7 +14,8 @@ const started = JSON.stringify({ type: 'command_lifecycle', command_uuid: presse
 const moved = JSON.stringify({ type: 'system', subtype: 'task_updated', task_id: 'b9jd8f0sm', patch: { is_backgrounded: true } })
 const ended = JSON.stringify({ type: 'system', subtype: 'task_updated', task_id: 'bmvpz7kwh', patch: { status: 'completed', end_time: 1 } })
 const success = (id: string) => JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: id, response: {} } })
-const unknown = (id: string) => JSON.stringify({ type: 'control_response', response: { subtype: 'error', request_id: id, error: 'Unsupported' } })
+const unknown = (id: string) =>
+  JSON.stringify({ type: 'control_response', response: { subtype: 'error', request_id: id, error: 'Unsupported control request subtype: background_tasks' } })
 
 /** A press on a turn whose CLI prints `replies` to the ask; `waitsAfter` lets time pass and says whether it still waits. */
 const press = Effect.fnUntraced(function* (replies: (requestId: string) => ReadonlyArray<string>) {
@@ -47,6 +48,23 @@ describe('Send now and the command it waits behind', () => {
       assert.isTrue(yield* waitsAfter('800 millis'))
       yield* tracker.observe(started)
       assert.isFalse(yield* waitsAfter(0))
+    }),
+  )
+
+  // A command that cannot move now may move later; a CLI too old for the request never moves one, and the thread says so.
+  it.effect('a CLI too old for the request is told apart from one with nothing to move', () =>
+    Effect.gen(function* () {
+      const refused = (id: string) => JSON.stringify({ type: 'control_response', response: { subtype: 'error', request_id: id } })
+      const tracker = yield* makeTracker([pressed], false)
+      const did = Effect.fnUntraced(function* (id: string, lines: ReadonlyArray<string>) {
+        const answer = yield* tracker.movement(id)
+        yield* Effect.forEach(lines, tracker.observe, { discard: true })
+        return yield* Deferred.await(answer)
+      })
+      assert.strictEqual(yield* did('old', [unknown('old')]), 'unsupported')
+      assert.strictEqual(yield* did('refused', [refused('refused')]), 'nothing')
+      assert.strictEqual(yield* did('idle', [success('idle')]), 'nothing')
+      assert.strictEqual(yield* did('busy', [moved, success('busy')]), 'moved')
     }),
   )
 

@@ -213,6 +213,18 @@ const makesWayAfter = '2 seconds'
 const askAgain = Schedule.min([Schedule.exponential('2 seconds'), Schedule.spaced('30 seconds')])
 
 /**
+ * What an ask to move the running command did: it `moved`, there was `nothing` to move, or the CLI is too old to know the
+ * request (`unsupported`).
+ */
+export type CommandMovement = 'moved' | 'nothing' | 'unsupported'
+
+/** How Claude Code's error answer to a control request it does not know starts (claude 2.1.354). */
+export const unknownRequest = 'Unsupported control request subtype'
+
+/** The CLI answers an ask to move its command in about 10 ms: one that says nothing this long is not waited for. */
+const answersWithin = '500 millis'
+
+/**
  * A warm-session turn this process follows now, by run: how to write to its CLI's stdin while it runs (a steer, plans
  * S9), and where each written message is. The turn waits for the result of every message a reservation `expect`s.
  */
@@ -247,8 +259,8 @@ export interface WarmTurn {
    * not answer in time; the message still goes once it does.
    */
   readonly take: (uuid: string, line: string) => Effect.Effect<'taken' | 'waiting'>
-  /** Whether the `backgroundInput` ask `requestId` moved a command, once the CLI answers; registered before it is written. */
-  readonly movement: (requestId: string) => Effect.Effect<Deferred.Deferred<boolean>>
+  /** What the `backgroundInput` ask `requestId` did, once the CLI answers; registered before it is written. */
+  readonly movement: (requestId: string) => Effect.Effect<Deferred.Deferred<CommandMovement>>
   /** Waits until the CLI reads the message `uuid`; at once for one this turn does not know. */
   readonly taken: (uuid: string) => Effect.Effect<void>
 }
@@ -256,23 +268,28 @@ const turns = processState({ key: '@notrecode/agent-runtimes/claude-session#turn
 
 /**
  * Has the command a person's message waits behind make way for it, for as long as the CLI holds that message and the turn
- * is followed. The command is moved, never cut.
+ * is followed. The command is moved, never cut. A CLI too old to move one is asked once: true, so the caller can say why
+ * the message goes on waiting.
  */
 const makeWay = Effect.fn('command makes way')(function* (input: { readonly warm: WarmTurn; readonly messageId: string }) {
   const ask = Effect.gen(function* () {
     const waits = [...turns.values()].includes(input.warm) && (yield* input.warm.holds(input.messageId))
-    if (waits) yield* input.warm.write(backgroundInput(newRequestId()))
+    if (!waits) return 'over' as const
+    const requestId = newRequestId()
+    const answer = yield* input.warm.movement(requestId)
+    yield* input.warm.write(backgroundInput(requestId))
+    const did = yield* Effect.timeoutOption(Deferred.await(answer), answersWithin)
 
-    return waits
+    return Option.contains(did, 'unsupported') ? ('too-old' as const) : ('waits' as const)
   })
-  yield* Effect.sleep(makesWayAfter).pipe(
-    Effect.andThen(Effect.repeat(ask, { schedule: askAgain, while: waits => waits })),
-    Effect.raceFirst(input.warm.taken(input.messageId)),
+  const end = yield* Effect.sleep(makesWayAfter).pipe(
+    Effect.andThen(Effect.repeat(ask, { schedule: askAgain, until: state => state !== 'waits' })),
+    Effect.raceFirst(Effect.as(input.warm.taken(input.messageId), 'over' as const)),
   )
+
+  return end === 'too-old'
 })
 
-/** The CLI answers an ask to move its command in about 10 ms: one that says nothing this long is not waited for. */
-const answersWithin = '500 millis'
 /** How long the CLI has to read a message once its command moved; the recorded one took 0.8 s. */
 const readsWithin = '2 seconds'
 
@@ -289,8 +306,8 @@ const moveCommand = Effect.fn('command moves for a press')(function* (input: {
   const answer = yield* input.warm.movement(requestId)
   yield* input.warm.write(backgroundInput(requestId))
   const read = input.warm.taken(input.messageId)
-  const moved = yield* Effect.timeoutOption(Effect.raceFirst(Deferred.await(answer), Effect.as(read, false)), answersWithin)
-  if (Option.getOrElse(moved, () => false)) yield* Effect.timeoutOption(read, readsWithin)
+  const moved = yield* Effect.timeoutOption(Effect.raceFirst(Deferred.await(answer), Effect.as(read, 'nothing' as const)), answersWithin)
+  if (Option.contains(moved, 'moved')) yield* Effect.timeoutOption(read, readsWithin)
 })
 
 /**

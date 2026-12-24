@@ -804,6 +804,41 @@ describe('a message sent to a run that reads nothing now', () => {
     }),
   )
 
+  live("a Claude Code too old to move a command: the thread says once why a person's message waits", () =>
+    Effect.gen(function* () {
+      const { outcome } = yield* besideWaitingWake('the same thread', input =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const told = 'too old to move a command to the background'
+          const send = (text: string) => kernel.invoke(agentSteer, { runId: input.liveRunId, text, mode: 'next-step' })
+          const textWith = (expected: string) =>
+            messagesOf(input.threadId).pipe(
+              Effect.map(messages => textOf(messages)),
+              Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: found => found.includes(expected) }),
+              Effect.timeout('20 seconds'),
+            )
+          yield* send('FIRST one')
+          const waiting = yield* textWith(told)
+          yield* send('SECOND one')
+          yield* input.letGo
+          yield* textWith('echo: SECOND one')
+          const settled = yield* kernel
+            .invoke(runsGet, { runId: input.liveRunId })
+            .pipe(
+              Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: run => run.state === 'completed' || run.state === 'failed' }),
+              Effect.timeout('20 seconds'),
+            )
+
+          return { told, waiting, settled, text: textOf(yield* messagesOf(input.threadId)) }
+        }),
+      )
+      assert.notInclude(outcome.waiting, 'echo: FIRST one', 'the notice comes while the message still waits')
+      assert.strictEqual(outcome.settled.state, 'completed', outcome.settled.reason ?? '')
+      assert.strictEqual(outcome.text.split(outcome.told).length - 1, 1)
+      assert.strictEqual(outcome.text.split('echo: FIRST one').length - 1, 1)
+    }),
+  )
+
   live('Send now pressed on the run waiting in line stops the command of the turn that holds the message', () =>
     Effect.gen(function* () {
       const { outcome, interrupts } = yield* besideWaitingWake('the same thread', input =>

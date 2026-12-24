@@ -434,7 +434,12 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
               state,
             })
           yield* event('queued')
-          if (input.makesWay === 'after-a-while') yield* Effect.forkIn(ClaudeSessions.makeWay({ warm: input.warm, messageId: message.id }), forkScope)
+          if (input.makesWay === 'after-a-while')
+            yield* ClaudeSessions.makeWay({ warm: input.warm, messageId: message.id }).pipe(
+              Effect.flatMap(tooOld => (tooOld ? UnreadNotice.tooOldToMove({ threadId: input.warm.threadId, agent: definition.id }) : Effect.void)),
+              Effect.catchCause(cause => Effect.logWarning('the notice of an old CLI could not be posted', cause)),
+              Effect.forkIn(forkScope),
+            )
           if (input.makesWay === 'at-once') yield* Effect.forkIn(ClaudeSessions.readNow({ warm: input.warm, messageId: message.id, line }), forkScope)
           yield* Deferred.await(progress.delivered).pipe(
             Effect.andThen(event('delivered')),

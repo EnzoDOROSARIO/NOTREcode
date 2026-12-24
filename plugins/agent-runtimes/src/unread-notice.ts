@@ -1,7 +1,7 @@
 import { turnRunKind } from '@notrecode/agent-loop/contracts'
 import { externalTurnKind, unreadNoticeKind } from '@notrecode/agent-runtime-contracts/ids'
 import type { ExternalTurnInput } from '@notrecode/agent-runtime-contracts/turn'
-import { withInvocation } from '@notrecode/kernel/invocation'
+import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { runsList, RunStates } from '@notrecode/runs/contracts'
 import { type Message, messagesList, messagesSend } from '@notrecode/threads/contracts'
@@ -61,6 +61,34 @@ export class UnreadNotice {
       threadId: thread,
       agent: input.agent,
       model: input.model,
+    })
+  })
+
+  /**
+   * Says, once per thread, that a person's message waits for the command to end because the installed CLI is too old to
+   * move one to the background (`ClaudeSessions.makeWay`). Called as the person who sent it.
+   */
+  static readonly tooOldToMove = Effect.fn('old cli notice')(function* (input: { readonly threadId: string; readonly agent: string }) {
+    const kernel = yield* Kernel
+    const { participant } = yield* CurrentInvocation
+    const thread = input.threadId
+    const key = `too-old-to-move:${input.agent}:${thread}`
+    const said = yield* kernel.invoke(messagesList, { thread, correlationId: key, order: 'desc', limit: 1 })
+    if (said.messages.length > 0) return
+    const text =
+      'Your message waits until the running command ends: the installed Claude Code is too old to move a command to the background. Press Send now to stop the command and have the message read at once. To let commands go on beside your messages, run `notre harness update`.'
+    yield* kernel
+      .invoke(messagesSend, {
+        thread,
+        parts: [
+          { _tag: 'Text', text },
+          { _tag: 'Extension', kind: unreadNoticeKind, data: { reason: 'cli-too-old' } },
+        ],
+      })
+      .pipe(withInvocation({ participant: { id: `agent:${input.agent}`, kind: 'agent', onBehalfOf: participant }, scope: { thread }, correlationId: key }))
+    yield* Effect.logWarning('a message waits behind a command: the installed CLI is too old to move one to the background', {
+      threadId: thread,
+      agent: input.agent,
     })
   })
 }

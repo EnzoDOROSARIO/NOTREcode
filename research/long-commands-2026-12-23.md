@@ -59,7 +59,8 @@ and then 60 s, and one message from a person during the second.
 | 01:18:52.823 | The second command ends with exit code 0, one notice                                   |
 
 - The CLI answers `background_tasks` with `success`, yet `system/init` does not list `background_tasks_moves_bash_v1`: that
-  capability cannot be used to tell whether a CLI knows the request.
+  capability cannot be used to tell whether a CLI knows the request. What tells it is the error a CLI gives to a request it
+  does not know, `Unsupported control request subtype: …`; the thread then says that the CLI is too old.
 - The moved call's result says "manually backgrounded by user".
 - Not seen: the thread's message for the second end (the check stopped as it arrived), and a command past 30 minutes.
 

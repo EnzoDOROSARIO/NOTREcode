@@ -253,7 +253,7 @@ commands of its own subagents, and one could then hold for hours. `notre config 
 leaves both to the CLI: a command then holds the turn until its own timeout (2 min by default, 10 min at most).
 
 A person's message does not wait the 30 s: once it has waited 2 s behind a command of a warm session, the CLI is asked to
-move that command (its `background_tasks` control request, the same as Ctrl+B), and again while it still holds the message.
+move that command (its `background_tasks` control request, the same as Ctrl+B), and again while it still holds the message. A CLI too old for that request is asked once per message, and the thread says once why the message waits and how to update.
 "Send now", and a message a person steers in with `now` (Alt+Enter or ⌘/Ctrl+Enter in the composer), ask at once. With no
 command to move the turn is interrupted as soon as the CLI says so; after a move only when the message still waits 2 s later. A message from another agent
 or an automation waits for the command. With the setting at 0 nothing is moved, and "Send now" interrupts.
