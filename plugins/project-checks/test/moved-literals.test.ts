@@ -26,6 +26,14 @@ describe('the strings a change moved', () => {
     }),
   )
 
+  it.effect('a word typeof answers tells nothing', () =>
+    Effect.gen(function* () {
+      const text = () => Effect.succeed("expect(typeof one).toBe('undefined'); expect(typeof two).toBe('function')")
+      const literals = MovedLiterals.of([{ before: '', after: "typeof one === 'undefined' || typeof two === 'function'" }])
+      assert.deepStrictEqual([...(yield* MovedLiterals.spelledBy({ literals, files: ['a/test/own.test.ts'], text })).keys()], [])
+    }),
+  )
+
   it.effect('a string that only moved to another file, a module path and a short word tell nothing', () =>
     Effect.gen(function* () {
       assert.strictEqual(
