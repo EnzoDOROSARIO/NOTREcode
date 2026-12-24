@@ -49,7 +49,7 @@ const isUnitTest = (path: string): boolean => unitInclude.some(pattern => patter
  * is left out: it imports a module of types and one empty object, and storage only in a file that boots a runtime, which
  * loads storage anyway.
  */
-const setupFiles: ReadonlyArray<string> = ['tooling/vitest/reset-url.ts']
+const setupFiles: ReadonlyArray<string> = ['tooling/vitest/reset-url.ts', 'tooling/vitest/settle-imports.ts']
 
 const isModule = (path: string): boolean => /\.tsx?$/u.test(path) && !path.endsWith('.d.ts')
 

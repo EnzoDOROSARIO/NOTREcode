@@ -43,6 +43,7 @@ const meanDrift = 0.02
  */
 const excluded: ReadonlyMap<string, string> = new Map([
   ['tooling/vitest/reset-url.ts', '`vitest.config.ts` lists it in `setupFiles`: Vitest loads it before every unit file, and it imports only `@effect/vitest`'],
+  ['tooling/vitest/settle-imports.ts', '`vitest.config.ts` lists it in `setupFiles`: Vitest loads it before every unit file, and it imports only `vitest`'],
 ])
 
 /** One frozen list: module path or meta key → number. */
