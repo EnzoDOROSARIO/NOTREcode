@@ -19,6 +19,7 @@ import { SqlClient } from 'effect/sql'
 import { WorkstreamCheck } from './check.ts'
 import {
   operations,
+  workstreamAsksBuilt,
   workstreamAsksCapture,
   workstreamAsksExport,
   workstreamAsksClose,
@@ -297,6 +298,11 @@ const exposures = exposeTools({
           { each: 'ask.questions', lines: [{ when: 'decision', lines: ['  decided: {decision.option} on {decision.date} by {decision.by}'] }] },
         ],
       },
+    },
+    {
+      _tag: 'Tool',
+      operation: workstreamAsksBuilt.id,
+      render: { _tag: 'Text', lines: ['{ask.state} {ask.title}[[ (preview: --apply writes it){applied|no:x|guard}]]'] },
     },
     {
       _tag: 'Tool',
@@ -999,6 +1005,19 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
           return { files, ...found }
         }).pipe(Effect.provideContext(services))
 
+      /** Writes `ask` over the lines `locateAsk` found it on; every other line of the file stays. */
+      const rewriteAsk = (input: { readonly root: string; readonly found: { readonly ask: AskLine; readonly path: string }; readonly ask: AskLine }) =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const fullPath = path.resolve(input.root, input.found.path)
+          const current = yield* fs.readFileString(fullPath).pipe(Effect.mapError(asksFileFailure))
+          const lines = current.split('\n')
+          const { line, lineEnd } = input.found.ask
+          lines.splice(line - 1, lineEnd - line + 1, ...WorkstreamMarkdown.renderAsk(input.ask).split('\n'))
+          yield* writeAskFile(fullPath, lines.join('\n'))
+        })
+
       /** One ask as every channel reads it: evidence, commits, canonical ask and threads. */
       const viewOfAsk = (input: {
         readonly root: string
@@ -1561,13 +1580,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
                 })
               const next: AskLine = { ...found.ask, state: input.state, answer: input.answer ?? found.ask.answer, reason: input.words, claimed: false }
               if (input.apply !== true) return { applied: false, ask: yield* viewOfAsk({ root, files: found.files, ask: next, path: found.path }) }
-              const fs = yield* FileSystem.FileSystem
-              const path = yield* Path.Path
-              const fullPath = path.resolve(root, found.path)
-              const current = yield* fs.readFileString(fullPath).pipe(Effect.mapError(asksFileFailure))
-              const lines = current.split('\n')
-              lines.splice(found.ask.line - 1, found.ask.lineEnd - found.ask.line + 1, ...WorkstreamMarkdown.renderAsk(next).split('\n'))
-              yield* writeAskFile(fullPath, lines.join('\n'))
+              yield* rewriteAsk({ root, found, ask: next })
 
               return { applied: true, ask: yield* viewOfAsk({ root, files: found.files, ask: next, path: found.path }) }
             }).pipe(askWriting, Effect.provideContext(services), Effect.withSpan('workstream asks close')),
@@ -1662,16 +1675,41 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
               })
               const settled: AskLine = { ...next, claimed: claimedOf(next) }
               if (input.apply !== true) return { applied: false, ask: yield* viewOfAsk({ root, files: found.files, ask: settled, path: found.path }) }
-              const fs = yield* FileSystem.FileSystem
-              const path = yield* Path.Path
-              const fullPath = path.resolve(root, found.path)
-              const current = yield* fs.readFileString(fullPath).pipe(Effect.mapError(asksFileFailure))
-              const lines = current.split('\n')
-              lines.splice(found.ask.line - 1, found.ask.lineEnd - found.ask.line + 1, ...WorkstreamMarkdown.renderAsk(settled).split('\n'))
-              yield* writeAskFile(fullPath, lines.join('\n'))
+              yield* rewriteAsk({ root, found, ask: settled })
 
               return { applied: true, ask: yield* viewOfAsk({ root, files: found.files, ask: settled, path: found.path }) }
             }).pipe(askWriting, Effect.provideContext(services), Effect.withSpan('workstream asks decide')),
+        }),
+        contribute(workstreamAsksBuilt).impl({
+          name: 'jj',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              const root = yield* rootOf(input.root)
+              const found = yield* locateAsk(root, input.id)
+              const { ask } = found
+              if (ask.dupe !== null)
+                return yield* new WorkstreamFailure({
+                  message: `ask ^${input.id} is a duplicate of ^${ask.dupe}`,
+                  hint: `Mark ^${ask.dupe} instead: the board shows the canonical ask, not its duplicates.`,
+                })
+              if (ask.state === 'landed' || ask.state === 'closed-by-owner' || ask.state === 'declined')
+                return yield* new WorkstreamFailure({
+                  message: `ask ^${input.id} is already ${ask.state}`,
+                  hint: 'It is past built and does not move back; capture a new ask for new work (`notre workstream asks capture`).',
+                })
+              if (ask.questions.some(question => question.decision === null))
+                return yield* new WorkstreamFailure({
+                  message: `ask ^${input.id} still carries a question the person has not decided`,
+                  hint: 'Ask the owner to decide it first (`notre workstream asks decide <id> --option A --by owner`).',
+                })
+              const built: AskLine = { ...ask, state: 'built' }
+              const next: AskLine = { ...built, claimed: claimedOf(built) }
+              const apply = input.apply === true
+              if (apply && ask.state !== 'built') yield* rewriteAsk({ root, found, ask: next })
+
+              return { applied: apply, ask: yield* viewOfAsk({ root, files: found.files, ask: next, path: found.path }) }
+            }).pipe(askWriting, Effect.provideContext(services), Effect.withSpan('workstream asks built')),
         }),
         contribute(workstreamAsksMerge).impl({
           name: 'jj',
@@ -1874,6 +1912,22 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
                 yield* history.record({
                   root: before.value.root,
                   operation: workstreamAsksDecide.id,
+                  changes: WorkstreamHistory.fieldChanges({ item: input.id, before: before.value.fields, after: WorkstreamHistory.askFields(output.ask) }),
+                })
+
+              return output
+            }),
+        }),
+        contribute(workstreamAsksBuilt).around({
+          name: 'history',
+          wrap: next => input =>
+            Effect.gen(function* () {
+              const before = yield* askBefore(input.root, input.id)
+              const output = yield* next(input)
+              if (output.applied && Option.isSome(before))
+                yield* history.record({
+                  root: before.value.root,
+                  operation: workstreamAsksBuilt.id,
                   changes: WorkstreamHistory.fieldChanges({ item: input.id, before: before.value.fields, after: WorkstreamHistory.askFields(output.ask) }),
                 })
 

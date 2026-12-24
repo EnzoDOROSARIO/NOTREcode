@@ -47,14 +47,15 @@ const resolved = (options: WorkstreamOptions) =>
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
 
 describe('the workstream instructions', () => {
-  it.effect('tell every agent to record the work it puts off, in the same turn, and name the operations that do it', () =>
+  it.effect('tell every agent to record the work it puts off and mark the work it finished, and name the operations that do it', () =>
     Effect.gen(function* () {
       const documents = yield* resolved({})
       assert.deepStrictEqual(
         documents.map(document => [document.path, document.scope, document.content, document.reason]),
         [['notrecode:workstream', 'global', putOffInstructions, { _tag: 'Contributed', plugin: 'workstream' }]],
       )
-      for (const said of ['in the same turn', 'workstream.asks.capture', 'workstream.link', 'workstream.board']) assert.include(putOffInstructions, said)
+      for (const said of ['in the same turn', 'workstream.asks.capture', 'workstream.link', 'workstream.board', 'workstream.asks.built'])
+        assert.include(putOffInstructions, said)
     }),
   )
 

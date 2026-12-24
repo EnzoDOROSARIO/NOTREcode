@@ -1,9 +1,18 @@
 // @vitest-environment happy-dom
+import { Subscription } from '@effect/ui'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
+import { type AgentEvent, agentEvents } from '@notrecode/agent-loop/contracts'
+import { contribute } from '@notrecode/kernel/contribution'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { human } from '@notrecode/kernel-test/invocation'
 import { IslandEvents } from '@notrecode/web-plugin'
-import { Effect } from 'effect'
+import { KernelClient } from '@notrecode/web-plugin/client'
+import { Deferred, Effect, Ref, Stream } from 'effect'
+import { TestClock } from 'effect/testing'
 import { threadWorkBanner, threadWorkEntries, workCard } from '../src/ui-metadata.ts'
 import threadWorkBannerIsland, {
   DeclineAsk,
@@ -12,6 +21,7 @@ import threadWorkBannerIsland, {
   ThreadWorkBanner,
   ThreadWorkBannerMessage,
   ThreadWorkBannerNoDeps,
+  threadWorkChanges,
 } from '../src/ui/thread-work-banner.ts'
 
 const part = Locator.attr('data-part', 'thread-work')
@@ -25,6 +35,53 @@ const started = (threadId: string) =>
     s.expectHas(LoadThreadWork.make({ threadId }))
     return s
   })
+
+/** How many times the banner is told to read again once `agent.events` delivered `events` and stayed open. */
+const refreshesAfter = (events: ReadonlyArray<AgentEvent>) =>
+  Effect.gen(function* () {
+    const alice = human('alice')
+    const sent = yield* Deferred.make<void>()
+    const kernel = yield* makeKernel([
+      definePlugin({
+        id: 'agent-events-fixture',
+        version: '1.0.0',
+        operations: [agentEvents],
+        setup: Effect.succeed([
+          contribute(agentEvents).impl({
+            name: 'impl',
+            run: () =>
+              Stream.fromIterable(events.map((event, cursor) => ({ _tag: 'Delivery' as const, cursor, event }))).pipe(
+                Stream.concat(Stream.fromEffect(Deferred.succeed(sent, undefined)).pipe(Stream.drain)),
+                Stream.concat(Stream.never),
+              ),
+          }),
+        ]),
+      }),
+    ])
+    const client = KernelClient.of({
+      participant: alice.participant,
+      invoke: (operation, input) => kernel.invoke(operation, input).pipe(Effect.provideService(CurrentInvocation, alice)),
+      invokeById: (operation, input) => kernel.invokeEncoded(operation, input).pipe(Effect.provideService(CurrentInvocation, alice)),
+      stream: (operation, input) => kernel.stream(operation, input).pipe(Stream.provideService(CurrentInvocation, alice)),
+      generations: Stream.empty,
+      status: Stream.empty,
+      nextAttempt: Stream.empty,
+      retryNow: Effect.void,
+      protocol: Effect.succeed(2),
+      backlog: Effect.succeed({ streams: 0, queued: 0 }),
+    })
+    const refreshes = yield* Ref.make(0)
+    yield* threadWorkChanges('t1').pipe(
+      Stream.runForEach(() => Ref.update(refreshes, count => count + 1)),
+      Effect.provideService(KernelClient, client),
+      Effect.forkChild,
+    )
+    yield* Deferred.await(sent)
+    // The deliveries cross several fibers before they reach the debounce: let them arrive, then move time.
+    yield* Effect.forEach(Array.from({ length: 50 }), () => Effect.yieldNow, { discard: true })
+    yield* TestClock.adjust('1 second')
+    return yield* Ref.get(refreshes)
+  }).pipe(Effect.scoped)
 
 describe('the thread work dock item', () => {
   it.effect('sits in the composer dock after the automations, and the threadWork setting picks the line, the card, both or neither', () =>
@@ -100,6 +157,40 @@ describe('the thread work dock item', () => {
         ThreadWorkBannerMessage.Loaded({ rows: [{ ...row('ak000005'), title: 'Workstream banner', stage: 'in-progress', stageText: 'In progress' }] }),
       )
       s.expect(Locator.attr('data-thread-work-row', 'p:ak000004')).toBeAbsent()
+    }),
+  )
+
+  it.effect('reads again when the thread changes, so a row that landed is counted without reopening the thread', () =>
+    Effect.gen(function* () {
+      const s = yield* started('t1')
+      const changes = Subscription.keyOf('changes', ['t1'])
+      const banner = { ...row('ak000003'), title: 'Workstream banner' }
+      s.resolve(LoadThreadWork, ThreadWorkBannerMessage.Loaded({ rows: [{ ...banner, stage: 'in-progress', stageText: 'In progress' }] }))
+      s.expect(Locator.attr('data-part', 'thread-work-count')).toHaveText('0/1')
+      assert.deepStrictEqual([...s.subscriptions], [changes, 'tick'])
+      s.subscription(changes, ThreadWorkBannerMessage.Refresh())
+      s.expectHas(LoadThreadWork.make({ threadId: 't1' })).resolve(
+        LoadThreadWork,
+        ThreadWorkBannerMessage.Loaded({ rows: [{ ...banner, stage: 'landed', stageText: 'Landed' }] }),
+      )
+      s.expect(Locator.attr('data-part', 'thread-work-count')).toHaveText('1/1')
+      // Nothing is left to land: only the thread's own changes are followed.
+      assert.deepStrictEqual([...s.subscriptions], [changes])
+    }),
+  )
+
+  it.effect('a burst of ended tool calls and the end of the turn ask for one read, streamed text for none', () =>
+    Effect.gen(function* () {
+      const base = { runId: 'r1', threadId: 't1', step: 0 }
+      assert.strictEqual(
+        yield* refreshesAfter([
+          { _tag: 'ToolFinished', ...base, callId: 'c1', isError: false },
+          { _tag: 'ToolFinished', ...base, callId: 'c2', isError: false },
+          { _tag: 'TurnFinished', ...base, stopReason: 'stop' },
+        ]),
+        1,
+      )
+      assert.strictEqual(yield* refreshesAfter([{ _tag: 'TextDelta', ...base, delta: 'Done' }]), 0)
     }),
   )
 

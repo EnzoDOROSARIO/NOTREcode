@@ -1,4 +1,5 @@
-import { Command, Component, UiSchema } from '@effect/ui'
+import { Command, Component, Subscription, UiSchema } from '@effect/ui'
+import { agentEvents, isAgentProgress } from '@notrecode/agent-loop/contracts'
 import { InlineMarkdown } from '@notrecode/web-plugin/markdown'
 import { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
@@ -7,7 +8,7 @@ import { isNotExposed, KernelClient } from '@notrecode/web-plugin/client'
 import { classes, inlineError, phoneTargets } from '@notrecode/web-plugin/design'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { stackBanner, stackCard, stackIcons, stackReadable, stackRow, stackText } from '@notrecode/web-plugin/stack-card'
-import { Effect, Schema } from 'effect'
+import { Effect, Schema, Stream } from 'effect'
 import { type BoardRow, workstreamAsksClose, workstreamBoard } from '../contracts.ts'
 
 /**
@@ -16,6 +17,9 @@ import { type BoardRow, workstreamAsksClose, workstreamBoard } from '../contract
  * many landed of how many, and the first one still open with its stage; a press unfolds every row, and a row opens the
  * Workstreams panel on it. An ask still open beside it carries a Decline: the relay captures each bullet of an owner
  * message, and the owner turns down a wrong capture in one press. A thread with no linked work draws nothing.
+ *
+ * It reads again after each tool call and turn of the thread, as the context column does, and every 30 s while a row is
+ * still open: a landing happens outside the thread and announces nothing here.
  */
 
 const Row = Schema.Struct({
@@ -33,6 +37,7 @@ export const ThreadWorkBannerMessage = UiSchema.TaggedEnum({
   Started: { threadId: Schema.String },
   Loaded: { rows: Schema.Array(Row) },
   Failed: { message: Schema.String },
+  Refresh: {},
   ToggledOpen: {},
   Opened: { key: Schema.String },
   Declined: { project: Schema.String, id: Schema.String },
@@ -90,6 +95,21 @@ export class LoadThreadWork extends Command.Service<LoadThreadWork>()('thread-wo
   )
 }
 
+/** A tool call that ended (a link, a capture, a commit) or a turn that finished: read again, at most every half second. */
+export const threadWorkChanges = (threadId: string) =>
+  Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(agentEvents, { threadId })))).pipe(
+    Stream.filter(delivery => isAgentProgress(delivery) && (delivery.event._tag === 'ToolFinished' || delivery.event._tag === 'TurnFinished')),
+    Stream.debounce('500 millis'),
+    Stream.map(() => ThreadWorkBannerMessage.Refresh()),
+    Stream.catch(() => Stream.empty),
+  )
+
+const every30s = Stream.tick('30 seconds').pipe(
+  Stream.drop(1),
+  Stream.filter(() => globalThis.document?.visibilityState !== 'hidden'),
+  Stream.map(() => ThreadWorkBannerMessage.Refresh()),
+)
+
 /** The owner's one-click decline of an ask captured by mistake, then the thread's rows again. */
 export class DeclineAsk extends Command.Service<DeclineAsk>()('thread-work-banner/Decline', {
   args: { threadId: Schema.String, project: Schema.String, id: Schema.String },
@@ -133,10 +153,15 @@ const Def = Html.component({ name: 'ThreadWorkBanner', model: Model, message: Th
 
 export const ThreadWorkBannerNoDeps = Def.make({
   init: $ => $.set({ threadId: '', rows: [], error: '', open: false }).run(StartThreadWork.make()),
+  subscriptions: ({ model }) => [
+    model.threadId === '' ? false : Subscription.make('changes', model.threadId, threadWorkChanges),
+    model.rows.some(row => !finished.has(row.stage)) ? Subscription.make('tick', every30s) : false,
+  ],
   update: {
     Started: ($, { threadId }) => (threadId === '' ? $.evolve({ threadId }) : $.evolve({ threadId }).run(LoadThreadWork.make({ threadId }))),
     Loaded: ($, { rows }) => $.evolve({ rows, error: '' }),
     Failed: ($, { message }) => $.evolve({ error: message }),
+    Refresh: $ => $.run(LoadThreadWork.make({ threadId: $.model.threadId })),
     ToggledOpen: $ => $.evolve({ open: !$.model.open }),
     Opened: ($, { key }) => $.emit(IslandEvents.OpenPanel({ kind: 'workstream.work', params: { thread: $.model.threadId, item: key } })),
     Declined: ($, { project, id }) => $.run(DeclineAsk.make({ threadId: $.model.threadId, project, id })),
