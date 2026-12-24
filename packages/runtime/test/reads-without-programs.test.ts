@@ -100,8 +100,7 @@ const programs = (silent: { now: boolean }) =>
     ),
   ).pipe(Layer.provide(NodeServices.layer))
 
-const areFields = (value: unknown): value is Record<string, Schema.Codec<unknown>> =>
-  Predicate.isObject(value) && Object.values(value).every(Schema.isSchema)
+const areFields = (value: unknown): value is Record<string, Schema.Codec<unknown>> => Predicate.isObject(value) && Object.values(value).every(Schema.isSchema)
 
 /** The smallest input a read accepts, made from its own field names: the thread, the project folder, or a plain value. */
 const inputFor = (read: AnyOperation, thread: string, project: string) => {
