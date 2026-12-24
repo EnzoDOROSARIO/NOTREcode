@@ -304,7 +304,9 @@ stale; a lockfile change. Each must turn red or force a run.
 
 - [ ] One real split run over m1 and cachyos after the lost-helper commits land; so far only simulated hosts proved them. ^h7spk2rn
 - [ ] Land the new gate estimate (`e9e20474`) and the rule that a host under 10 GB free gets no share (`f434982b`) once one real gate had a helper finish files ^h7est4mt
-- [x] Install `job-runner.sh` and `disk.sh` from landed main on cachyos, then m1, with no gate or shard running; keep a `.bak` (done 2026-12-24 16:30) ^h7jrn6sd
+- [ ] Install `job-runner.sh` and `disk.sh` from landed main on cachyos, then m1, with no gate or shard running; keep a `.bak` ^h7jrn6sd
+- [ ] Typed `ssh` to cachyos and m1 shares open connections (nixfiles a864e289: `assets/ssh/share.pl`, `modules/ssh.nix`; on nixfiles main, the owner said yes to applying it): apply it on the Mac, then cachyos, then m1, and compare `test:remote` and a landing gate before and after. From the owner's request of 2026-12-24 to fix the waits, not captured as an ask yet ^h7sshk4a
+- [ ] emi-wsl has `fjbin` only as an old copy under `~/fleet/scratch/speed/poc-idea-fleet/`: install the landed `job-runner.sh` at `~/fleet/scratch/fjbin`, as on cachyos and m1 (same request) ^h7fjem2d
 - [ ] `fleet.run`: a warm short command within 100 ms of local plus one round trip; measure first (ask m8tzce7y) ^h7frn8qd
 - [ ] Once typechecks are counted apart on emi, compare the p90 wait of a few real hours there with the replay (340 s before, 119 to 153 s expected) and write it in the table ^t4pk7wrd
 - [ ] A run whose host got another worker name since it was sent (`cachyos` and `cachyos-x8664-alex` are both in use) is never moved and says nothing: find the host by its address, or say so (`settle`, `detached-main.ts`) ^k8nm3hst

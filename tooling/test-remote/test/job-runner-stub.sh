@@ -40,6 +40,20 @@ floor)
   room 20000; exec 5>"$S/fj/turn"; flock 5; id=$(fj run late -- echo never); room 9999; flock -u 5; exec 5>&-; fj wait "$id" 20 >"$T/out"
   check "a job that waited while the disk filled does not start either" 'grep -q "refused: the disk is nearly full" "$T/out" && ! grep -q "^never" "$T/out" && [ "$(cat "$S/fj/$id/rc")" = 75 ]'
   ;;
+wait)
+  room 20000; id=$(fj run held -- sh -c "until [ -e $T/go ]; do sleep 0.1; done; echo over; exit 3")
+  check "a started job names the one command that ends with it" 'grep -q "fjbin wait $id, over ssh, ends with the job" "$T/err"'
+  fj wait "$id" 0 >"$T/out"; rc=$?
+  check "a wait that ends first says so: 75" '[ $rc = 75 ] && grep -q "Still going" "$T/err"'
+  fj wait "$id" 5 | true; rc=${PIPESTATUS[0]}
+  check "one whose caller is gone ends at once, not at its limit" '[ $rc = 3 ]'
+  touch "$T/go"; fj wait "$id" >"$T/out"; rc=$?
+  check "one without a limit ends with the job, and gives its exit code in words" '[ $rc = 0 ] && grep -q "done rc=3" "$T/out" && grep -q "^over" "$T/out"'
+  fj wait 000000-none-1 >"$T/out"; rc=$?
+  check "a job nobody knows is not waited for" '[ $rc = 2 ] && grep -q "no job 000000-none-1" "$T/err"'
+  mkdir "$S/fj/000000-lost-1"; sh -c 'echo $$' >"$S/fj/000000-lost-1/pid"; echo running >"$S/fj/000000-lost-1/state"; fj wait 000000-lost-1 >"$T/out"; rc=$?
+  check "nor one whose process is gone" '[ $rc = 1 ] && grep -q "process is gone" "$T/err"'
+  ;;
 shard)
   room 20000; mkdir "$T/shards"; : >"$T/shards/999999999"
   # This shell's number, on a file from before it started: a dead shard's number that came round.

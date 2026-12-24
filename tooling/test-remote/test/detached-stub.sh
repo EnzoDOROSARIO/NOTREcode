@@ -36,6 +36,7 @@ while [ "$1" != -- ]; do case $1 in ConnectTimeout=*) limit=$1;; esac; shift; do
 [ -e "$STUB/off-$2" ] && { echo "$2 $limit" >>"$STUB/refused"; echo "ssh: connect to host $2 port 22: Operation timed out" >&2; exit 255; }
 # Every system folder of a Linux host has a flock, so the host without one is told so by the shell itself.
 if [ -e "$STUB/no-flock-$2" ]; then command() { [ "$*" = "-v flock" ] && return 1; builtin command "$@"; }; export -f command; fi
+case $3 in *'.sh" wait '*) echo "$2" >>"$STUB/waits";; esac
 # One host's own switches, where the two must differ.
 [ -e "$STUB/env-$2" ] && . "$STUB/env-$2"
 export HOME=$STUB/$2; unset XDG_CACHE_HOME; exec bash -c "$3"
@@ -186,6 +187,23 @@ NOTRECODE_TEST_DETACHED_WAIT_SECONDS=0 client unit t/hold.test.ts >"$T/held" & h
 for _ in $(seq 1 200); do [ "$(grep -c "Still running" "$T/err")" -ge 2 ] && break; sleep 0.05; done
 kill -0 $held; alive=$?; touch "$T/go"; wait $held; rc=$?; rm "$T/go"
 check "it holds through every wait that ends first, and answers once" '[ $alive = 0 ] && [ $rc = 0 ] && grep -q "^Green: 1 files" "$T/held"'
+fi
+
+if want whole; then
+# One look lasts a second here, and the run ends only after three.
+hosts a=a; export NOTRECODE_TEST_DETACHED_WAIT_SECONDS=1
+(remote run unit t/hold.test.ts >"$T/ran-whole"; echo $? >"$T/ran-whole.rc") & whole=$!
+until_file "$T/waits"; id=$(ls "$T/a/d/runs")
+for _ in $(seq 1 200); do [ "$(wc -l <"$T/waits")" -ge 3 ] && break; sleep 0.05; done; looks=$(wc -l <"$T/waits"); touch "$T/go"; wait $whole; rm "$T/go"
+check "a run is followed until it has ended, however many looks that takes" '[ "$looks" -ge 3 ] && [ "$(cat "$T/ran-whole.rc")" = 0 ] && grep -q "^Green: 1 files" "$T/ran-whole"'
+echo '// HOLD again' >t/hold.test.ts; : >"$T/waits"; id=$(remote submit unit t/hold.test.ts)
+check "a submitted run names the one command that ends with it" 'grep -q -- "-- wait $id ends with the run" "$T/err.submit"'
+(remote wait "$id" >"$T/waited"; echo $? >"$T/waited.rc") & whole=$!
+for _ in $(seq 1 200); do [ "$(wc -l <"$T/waits")" -ge 3 ] && break; sleep 0.05; done; looks=$(wc -l <"$T/waits")
+gone() { HOME=$T/a NOTRECODE_TEST_DETACHED_ROOT=$T/a/d bash "$(ls "$T"/a/d/host-*.sh | head -1)" wait "$id" 10 "$@" | true; echo "${PIPESTATUS[0]}"; }
+check "a wait on the host ends at once when its caller is gone, with the output of the run or without" '[ "$(gone) $(gone live 0)" = "3 3" ]'
+remote wait "$id" 0 >/dev/null; bounded=$?; touch "$T/go"; wait $whole; rm "$T/go"
+check "and so does a wait, while one that names its seconds ends after them" '[ "$looks" -ge 3 ] && [ $bounded = 75 ] && [ "$(cat "$T/waited.rc")" = 0 ] && grep -q "^Green: 1 files" "$T/waited"'
 fi
 
 # The stand-in gate lives until a line reaches its pipe.

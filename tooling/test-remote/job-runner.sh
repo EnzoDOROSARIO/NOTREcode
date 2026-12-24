@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # fj: detached fleet jobs that wait their turn and are never cut by the caller's own time limit.
 #   fj run [--alone|--first] [--max SECONDS] NAME -- COMMAND...   prints the job id at once
-#   fj wait ID [SECONDS]    wait up to SECONDS (default 230), print state and the log's end
+#   fj wait ID [SECONDS]    wait until it has ended, SECONDS at most (default 3600: a dropped connection is not noticed by every
+#                           client), print state and the log's end: 0 ended, 75 still going, 1 its process is gone, 2 no such job
 #   fj log ID | fj ls | fj stop ID
 #   fj checkout [--more] THREAD REVISION [FOLDER]   a free checkout of the thread on this host, moved to REVISION; made when it has none.
 #                           --more adds another one. FOLDER is a name under ~/fleet/scratch/speed (default: the thread's first 8 characters).
@@ -63,6 +64,8 @@ run) shift; alone=0; max=600; unset FJ_PG # a job that starts another one does n
   room >&2 || exit 75
   id=$(date +%H%M%S)-$name-$RANDOM; d=$J/$id; mkdir -p "$d"; pwd > "$d/cwd"; printf '%s\n' "$*" > "$d/cmd"; echo waiting > "$d/state"
   perl -MPOSIX -e 'fork and exit; POSIX::setsid(); open STDIN,"</dev/null"; open STDOUT,">>",$ARGV[0]; open STDERR,">&STDOUT"; shift; exec @ARGV' "$d/log" "$0" _job "$d" "$alone" "$max" "$@"
+  # Before the id, which callers read as the last line.
+  say "$0 wait $id, over ssh, ends with the job: start it as a background command and go on, its end wakes you"
   echo "$id";;
 _job) d=$2; alone=$3; max=$4; shift 4; echo $$ > "$d/pid"
   exec 8>"$J/rw"
@@ -76,17 +79,28 @@ _job) d=$2; alone=$3; max=$4; shift 4; echo $$ > "$d/pid"
     until [ -n "$got" ]; do may_start 0 && for n in $(slots); do exec 9>"$J/slot-$n"; flock -n 9 && { got=$n; break; }; done; [ -n "$got" ] || sleep 1; done; fi
   flock -u 7; exec 7>&-; fi
   # The disk may have filled while this job waited.
-  room || { echo 75 > "$d/rc"; echo "refused: the disk is nearly full" > "$d/state"; exit 75; }
+  room || { echo "refused: the disk is nearly full" > "$d/state"; echo 75 > "$d/rc"; exit 75; }
   echo running > "$d/state"; date +%s > "$d/start"; uptime > "$d/load"
   f=; [ ${#box[@]} -gt 0 ] && { fence 8>&- 9>&- & f=$!; }
   export FJ_PG=$d/pgid
   if [ "$(uname)" = Darwin ]; then ( until [ -s "$FJ_PG" ]; do [ -f "$d/rc" ] && exit; sleep 1; done; macfence $$ "$(cat "$FJ_PG")" ) 8>&- 9>&- & f=$!; fi
   nice -n 19 ${box[@]+"${box[@]}"} ${limit[@]+"${limit[@]}"} perl -e '$m=shift; $p=fork; if(!$p){setpgrp(0,0); exec @ARGV; exit 127} if($^O eq "darwin"){open(G,">",$ENV{FJ_PG});print G $p;close G} $SIG{TERM}=$SIG{INT}=sub{kill "TERM",-$p; sleep 3; kill "KILL",-$p; exit 143}; $SIG{ALRM}=sub{kill "TERM",-$p; sleep 5; kill "KILL",-$p; exit 124}; alarm $m; waitpid $p,0; exit($? & 127 ? 128+($? & 127) : $?>>8)' "$max" "$@" 8>&- 9>&-; rc=$?; [ -n "$f" ] && { kill "$f"; wait "$f" 2>/dev/null; [ ${#box[@]} -eq 0 ] || cpus 0-11; }
   unset FJ_PG; case $rc in 124|137|143) end_marked "FJ_PG=$d/pgid";; esac
-  date +%s > "$d/end"; uptime >> "$d/load"; echo "$rc" > "$d/rc"; echo "done rc=$rc $(( $(cat "$d/end") - $(cat "$d/start") ))s" > "$d/state";;
-wait) d=$J/$2; end=$(( $(date +%s) + ${3:-230} ))
-  while [ ! -f "$d/rc" ] && [ "$(date +%s)" -lt "$end" ]; do sleep 1; done
-  echo "$2: $(cat "$d/state")"; tail -n 40 "$d/log" 2>/dev/null; [ -f "$d/rc" ];;
+  date +%s > "$d/end"; uptime >> "$d/load"; echo "done rc=$rc $(( $(cat "$d/end") - $(cat "$d/start") ))s" > "$d/state"; echo "$rc" > "$d/rc";; # `rc` last: a wait reads the state once it is there
+wait) d=$J/${2:-}; [ -n "${2:-}" ] && [ -d "$d" ] || { say "no job ${2:-} here; $0 ls names them"; exit 2; }
+  # One process that looks, not two new ones a second. A job whose process ended without an exit code will never have one.
+  # It ends when nobody reads its output any more: ssh leaves a command without a terminal running after the caller is gone.
+  # Linux reports that on a pipe as an error, macOS as something to read.
+  perl -MIO::Poll=POLLIN,POLLERR,POLLHUP -e 'my ($d, $s) = @ARGV; my $end = time + $s; my $reader = IO::Poll->new;
+    my $gone = POLLERR | POLLHUP; $gone |= POLLIN if -p STDOUT; $reader->mask(*STDOUT => $gone);
+    while (!-e "$d/rc") { my $pid = ""; if (open my $f, "<", "$d/pid") { $pid = <$f> // ""; chomp $pid }
+      exit 1 if $pid ne "" && !kill(0, $pid) && !-e "$d/rc"; exit 75 if time >= $end;
+      exit 3 if $reader->poll(0) > 0 && $reader->events(*STDOUT) & $gone; select undef, undef, undef, 0.2 }' "$d" "${3:-3600}"; ended=$?
+  [ $ended != 3 ] || exit 3
+  echo "$2: $(cat "$d/state")"; tail -n 40 "$d/log" 2>/dev/null
+  [ $ended != 75 ] || say "Still going, not a failure: $0 wait $2 ends with it"
+  [ $ended != 1 ] || say "its process is gone and left no exit code: the host restarted, or it was killed. Start it again"
+  exit $ended;;
 checkout) shift; more=; [ "${1:-}" = --more ] && { more=1; shift; }
   owner=${1#thread:}; rev=${2:-}; name=${3:-${owner:0:8}}
   [[ $owner =~ ^[0-9a-f-]{36}$ && $rev =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ && $name =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || { say "usage: fj checkout [--more] THREAD REVISION [FOLDER]"; exit 2; }

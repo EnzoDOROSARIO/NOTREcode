@@ -48,8 +48,9 @@ export const detachedVerbs: ReadonlyArray<string> = ['submit', 'run', 'wait', 'l
 export const detachedUsage = [
   'Usage: node --run test:remote -- submit <unit|system|acceptance> [--fresh] <test files>   start a run, print its id',
   '       node --run test:remote -- submit typecheck [--fresh]   the whole repository',
-  '       node --run test:remote -- run <the same words>         submit, then wait up to 240 s',
-  '       node --run test:remote -- wait <id> [seconds]          0 green, 1 red, 75 still running',
+  '       node --run test:remote -- run <the same words>         submit, then wait until it has ended',
+  '       node --run test:remote -- wait <id> [seconds]          until it has ended, or that long: 0 green, 1 red, 75 not known yet',
+  'An agent starts `run` or `wait` as a background command and goes on: its end wakes the agent, and nothing asks in between.',
   '       node --run test:remote -- log <id> [lines] [--grep <regex>]   what it wrote so far, also while it runs or when green (40 lines)',
   '       node --run test:remote -- stop <id>',
   '       node --run test:remote -- ls [--all]                   per host: load, memory, disk, room, what runs, and your runs; --all names every run',
@@ -293,7 +294,7 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
     commandBudget: Config.String('NOTRE_COMMAND_BUDGET').pipe(Config.withDefault('')),
     cache: Config.String('XDG_CACHE_HOME').pipe(Config.withDefault('')),
     userHome: Config.String('HOME').pipe(Config.withDefault('')),
-    // Under the 290 s an agent's shell command lives, so the wait always answers before it is cut.
+    // One look. A wait takes as many as the run needs: a connection that broke is made again, and a part that still waits can move.
     waitSeconds: Config.Number('NOTRECODE_TEST_DETACHED_WAIT_SECONDS').pipe(Config.withDefault(240)),
   })
   const recording = [
@@ -408,7 +409,7 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
       })
   }
 
-  const collect = Effect.fn('detached collect')(function* (id: string, seconds: number, known?: string) {
+  const collect = Effect.fn('detached collect')(function* (id: string, seconds: number, known?: string, goesOn = false) {
     const answers = yield* Effect.forEach(
       parsed.workers,
       worker =>
@@ -468,7 +469,7 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
             }`,
           )
       yield* Console.error(
-        `Still running (${String(verdict.files)} files done, ${String(verdict.reds.length)} red so far), not a failure. Collect it with: node --run test:remote -- wait ${id}`,
+        `Still running (${String(verdict.files)} files done, ${String(verdict.reds.length)} red so far), not a failure. ${goesOn ? 'This command goes on until it has ended.' : `Collect it with: node --run test:remote -- wait ${id}`}`,
       )
       return { code: verdict.reds.length === 0 ? exitStillRunning : 1, state: 'waiting', reports } as const
     }
@@ -503,17 +504,6 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
 
     return { code: verdict._tag === 'Green' && !brought.includes(false) ? 0 : 1, state: 'ended', reports } as const
   })
-  /** Asks until the run has ended: an older verb's caller reads its exit code once. The run itself is safe if this is cut. */
-  const hold = Effect.fn('detached hold')(function* (id: string, note: string) {
-    for (let silent = 0; silent < silentRounds;) {
-      const answer = yield* collect(id, env.waitSeconds, note)
-      if (answer.state === 'ended') return { code: answer.code, reports: answer.reports }
-      silent = answer.state === 'silent' ? silent + 1 : 0
-    }
-
-    return { code: exitStillRunning, reports: [] }
-  })
-
   if (verb === 'log') {
     const [id = '', ...options] = rest
     const grepAt = options.indexOf('--grep')
@@ -862,6 +852,40 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
     // The verdict is read from the hosts afterwards, so a look that got no answer only ends the looking.
     yield* Effect.forEach(moves.parts, part => Effect.ignore(follow(part)), { concurrency: 'unbounded', discard: true })
   })
+  /** One look at a run: a part that still waits may move to a freer host, then every host is asked what it has. */
+  const look = Effect.fn('detached look')(function* (id: string, until: number, options: { readonly note?: string | undefined; readonly goesOn: boolean }) {
+    // Only the workspace that sent a run has its commit; another one waits where the run is.
+    const sent = /^[\da-f]{16}$/u.test(id)
+      ? yield* fs.readFileString(path.resolve(sentFolder, `${id}.json`)).pipe(
+          Effect.flatMap(decodeSent),
+          Effect.orElseSucceed(() => undefined),
+        )
+      : undefined
+    if (sent !== undefined && pauses.kept.length > 1)
+      yield* settle(
+        { id, attempt: sent.attempt, status: sent.status, landing: sent.rank === 'landing', parts: sent.parts, put: putter(sent, []) },
+        until,
+        false,
+      )
+    const left = Math.max(0, Math.ceil((until - (yield* Clock.currentTimeMillis)) / 1000))
+    const answer = yield* collect(id, left, options.note, options.goesOn)
+    // Every host answered and the run is over: nothing is left to send elsewhere.
+    if (answer.state === 'ended' && answer.reports.length === parsed.workers.length)
+      yield* Effect.forEach([id, `${id}.json`], name => fs.remove(path.resolve(sentFolder, name), { force: true }), { discard: true })
+
+    return answer
+  })
+  /** Looks until the run has ended, so its caller reads one exit code. The run itself is safe if this is cut. */
+  const hold = Effect.fn('detached hold')(function* (id: string, note?: string) {
+    for (let silent = 0; silent < silentRounds;) {
+      const until = (yield* Clock.currentTimeMillis) + env.waitSeconds * 1000
+      const answer = yield* look(id, until, { note, goesOn: true })
+      if (answer.state === 'ended') return { code: answer.code, reports: answer.reports }
+      silent = answer.state === 'silent' ? silent + 1 : 0
+    }
+
+    return { code: exitStillRunning, reports: [] }
+  })
   // Only a terminal has a width: a pipe, which is what an agent's command writes to, has none.
   const person = yield* Effect.serviceOption(Terminal.Terminal).pipe(
     Effect.flatMap(Option.match({ onNone: () => Effect.succeed(0), onSome: terminal => terminal.columns })),
@@ -877,28 +901,10 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
           ),
     )
   if (verb === 'wait') {
-    const id = rest[0] ?? ''
-    const seconds = Number(rest[1] ?? env.waitSeconds)
-    const until = (yield* Clock.currentTimeMillis) + seconds * 1000
-    // Only the workspace that sent a run has its commit; another one waits where the run is.
-    const sent = /^[\da-f]{16}$/u.test(id)
-      ? yield* fs.readFileString(path.resolve(sentFolder, `${id}.json`)).pipe(
-          Effect.flatMap(decodeSent),
-          Effect.orElseSucceed(() => undefined),
-        )
-      : undefined
-    if (sent !== undefined && pauses.kept.length > 1)
-      yield* settle(
-        { id, attempt: sent.attempt, status: sent.status, landing: sent.rank === 'landing', parts: sent.parts, put: putter(sent, []) },
-        until,
-        false,
-      )
-    const answer = yield* collect(id, Math.max(0, Math.ceil((until - (yield* Clock.currentTimeMillis)) / 1000)))
-    // Every host answered and the run is over: nothing is left to send elsewhere.
-    if (answer.state === 'ended' && answer.reports.length === parsed.workers.length)
-      yield* Effect.forEach([id, `${id}.json`], name => fs.remove(path.resolve(sentFolder, name), { force: true }), { discard: true })
+    const [id = '', seconds] = rest
+    if (seconds === undefined) return (yield* hold(id)).code
 
-    return answer.code
+    return (yield* look(id, (yield* Clock.currentTimeMillis) + Number(seconds) * 1000, { goesOn: false })).code
   }
   if ('runs' in asked) {
     const snapshot = yield* snapshotCommit(asked.merged)
@@ -974,14 +980,17 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
   }
 
   const { id, moves } = yield* send(yield* snapshotCommit(undefined), rest)
-  if (verb === 'submit') return 0
+  if (verb === 'submit') {
+    if (!person)
+      yield* Console.error(
+        `[remote] node --run test:remote -- wait ${id} ends with the run: start it as a background command and go on, its end wakes you`,
+      )
+    return 0
+  }
 
   return yield* Effect.gen(function* () {
-    const until = (yield* Clock.currentTimeMillis) + env.waitSeconds * 1000
-    if (moves !== undefined) yield* settle(moves, until)
-    // One bound for both, so this answers before an agent's shell command is cut.
-    const left = Math.max(0, Math.ceil((until - (yield* Clock.currentTimeMillis)) / 1000))
+    if (moves !== undefined) yield* settle(moves, (yield* Clock.currentTimeMillis) + env.waitSeconds * 1000)
 
-    return (yield* collect(id, left, '')).code
+    return (yield* hold(id, '')).code
   }).pipe(stopWhenAsked([id]))
 })

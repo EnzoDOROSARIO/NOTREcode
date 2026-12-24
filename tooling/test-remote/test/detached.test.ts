@@ -298,6 +298,7 @@ const parts = {
   verdict: 8,
   log: 6,
   files: 5,
+  whole: 4,
   gate: 5,
   fenced: 4,
   slowed: 2,

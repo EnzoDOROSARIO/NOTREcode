@@ -82,23 +82,23 @@ mark() { printf '%s\t%s\n' "$2" "$(now_ms)" >>"$runs/$1/events"; }
 # run with its own script, which took a `preflight` for a vitest project. It does not see these; this one serves both.
 # Between `take` and the next word a run has no state file: `taken` says that this host is starting it.
 state_of() { local s; s=$(cat -- "$runs/$1/state" 2>/dev/null || { [[ -e $runs/$1/taken ]] && echo running || echo unknown; }); [[ $s = queued ]] && s=waiting; echo "$s"; }
+# Perl for a process that waits for a caller: `gone` is true once nobody reads its output any more. ssh leaves a command without
+# a terminal running after its caller is gone. Linux reports that on a pipe as an error, macOS as something to read.
+reader='use IO::Poll qw(POLLIN POLLERR POLLHUP); my $reader = IO::Poll->new; my $gone = POLLERR | POLLHUP; $gone |= POLLIN if -p STDOUT;
+  $reader->mask(*STDOUT => $gone); sub gone { $reader->poll(0) > 0 && $reader->events(*STDOUT) & $gone }'
 # Looks at a run's state ten times a second until it no longer matches STAYS (a Perl pattern) or END has come. One process for
 # the whole wait: a shell loop starts six for each look, and fifteen waiting calls kept a Mac at 960 starts a second.
-# It ends with its caller, so a call that is killed leaves nothing behind.
+# It ends with its caller, so a call that is killed leaves nothing behind. While the run waits it looks every 5 s whether the
+# queue that serves it still lives, and starts one when none does.
 watch_state() { # ID END STAYS
-  perl -MTime::HiRes=sleep -e 'my ($dir, $end, $stays) = @ARGV; my $caller = getppid;
-    while (time < $end && getppid == $caller) { my $state = -e "$dir/taken" ? "running" : "unknown";
-      if (open(my $file, "<", "$dir/state")) { $state = <$file> // ""; chomp $state }
-      $state = "waiting" if $state eq "queued"; last if $state !~ /$stays/; sleep 0.1 }' "$runs/$1" "$2" "$3"
-}
-# The same, and every 5 s while the run waits a look whether the queue that serves it still lives.
-await_state() { # ID END STAYS
-  local now part
-  while now=$(date +%s); [[ $now -lt $2 ]]; do
-    part=$((now + 5)); [[ $part -lt $2 ]] || part=$2
-    watch_state "$1" "$part" "$3"
-    [[ $(date +%s) -ge $part ]] || return 0
-    [[ $(state_of "$1") != waiting ]] || start_drain
+  while :; do
+    perl -MTime::HiRes=sleep -MFcntl=:flock -e "$reader"' my ($dir, $end, $stays, $lock) = @ARGV; my $caller = getppid; my $look = time + 5;
+      while (time < $end && getppid == $caller) { my $state = -e "$dir/taken" ? "running" : "unknown";
+        if (open(my $file, "<", "$dir/state")) { $state = <$file> // ""; chomp $state }
+        $state = "waiting" if $state eq "queued"; last if $state !~ /$stays/; exit 3 if gone();
+        if ($state eq "waiting" && time >= $look) { $look = time + 5; my $held; exit 4 if open($held, ">>", $lock) && flock($held, LOCK_EX | LOCK_NB) }
+        sleep 0.1 }' "$runs/$1" "$2" "$3" "$root/drain.lock"
+    case $? in 3) exit 3;; 4) start_drain;; *) return 0;; esac
   done
 }
 set_state() { printf '%s\n' "$2" >"$runs/$1/state.next" && mv -- "$runs/$1/state.next" "$runs/$1/state"; }
@@ -827,14 +827,15 @@ case $verb in
     # A run still waiting may have been submitted to a process that has ended since, or that is of an older version.
     before=$(state_of "$1")
     if [[ ${3:-} = live && $before != done && $(cat "$runs/$1/project") != typecheck && $(cat "$runs/$1/project") != preflight ]]; then
-      [[ $(state_of "$1") != waiting ]] || await_state "$1" "$end" '^waiting$'
+      [[ $(state_of "$1") != waiting ]] || watch_state "$1" "$end" '^waiting$'
       # Whole lines only. `rc` is looked at before the read, so the lines written up to it are never missed.
-      perl -MTime::HiRes=sleep -e '$| = 1; my ($dir, $end, $shown) = @ARGV; open(my $log, "<", "$dir/log") or exit; my $rest = "";
+      perl -MTime::HiRes=sleep -e "$reader"' $| = 1; my ($dir, $end, $shown) = @ARGV; open(my $log, "<", "$dir/log") or exit; my $rest = "";
         while (1) { my $ended = -e "$dir/rc"; while (sysread($log, my $part, 65536)) { $rest .= $part }
           while ($rest =~ s/^([^\n]*)\n//) { my $line = $1; next if $line =~ /^\@\@notre-file / || $shown-- > 0; print "\@\@live $line\n" }
-          last if $ended || time >= $end; sleep 0.1 }' "$runs/$1" "$end" "${4:-0}"
+          last if $ended || time >= $end; exit 3 if gone(); sleep 0.1 }' "$runs/$1" "$end" "${4:-0}"
+      [[ $? != 3 ]] || exit 3
     fi
-    [[ $(state_of "$1") = done ]] || await_state "$1" "$end" '^(?!done$)'
+    [[ $(state_of "$1") = done ]] || watch_state "$1" "$end" '^(?!done$)'
     report "$1";;
   stop)
     # Written first: a run still fetching its tree has nothing to signal, and looks here before it starts a test.

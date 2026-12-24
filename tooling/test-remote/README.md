@@ -43,8 +43,9 @@ the time limit; a file with no recorded time counts 8 s. A shorter batch stays o
 system file that needs over 10 minutes ends `Incomplete`.
 
 `submit unit <files>` answers with an id in seconds and the run stays on the hosts; `wait <id>` collects it, now or
-later, from any workspace: exit 0 green, 1 red, 75 still running. `run` does both. An agent whose command is cut, or
-whose session ends, loses nothing. `submit typecheck` does the same for the whole repository's typecheck.
+later, from any workspace, and ends with the run: exit 0 green, 1 red, 75 when a host stayed silent. `run` does both. An agent starts
+either as a background command and goes on, because its end wakes the agent; `wait <id> <seconds>` answers after that time, 75 while it
+still runs. An agent whose command is cut, or whose session ends, loses nothing. `submit typecheck` does the same for the whole repository's typecheck.
 
 Two reads answer what an agent otherwise opens an ssh session for:
 
@@ -161,7 +162,7 @@ Two reads answer what an agent otherwise opens an ssh session for:
   written. A line `No verdict from <host>: …` says which.
   A change that needs no test sends nothing and says `nothing to run`.
 - A run ends after 10 minutes (`NOTRECODE_TEST_DETACHED_CAP_SECONDS`), results go after 3 days
-  (`NOTRECODE_TEST_DETACHED_KEEP_DAYS`), one wait lasts 240 s (`NOTRECODE_TEST_DETACHED_WAIT_SECONDS`), and nothing starts under 10 GB of free disk
+  (`NOTRECODE_TEST_DETACHED_KEEP_DAYS`), a wait looks again every 240 s (`NOTRECODE_TEST_DETACHED_WAIT_SECONDS`), and nothing starts under 10 GB of free disk
   (`NOTRECODE_TEST_DETACHED_MIN_DISK_MB`). A refused submit, and `ls`, name the largest folders under `~/fleet/scratch` with the thread
   in each one's `.owner` file. Runs that already wait stay in the queue until there is room.
 
@@ -175,6 +176,8 @@ scp tooling/test-remote/disk.sh <host>:fleet/scratch/disk.sh
 scp tooling/test-remote/job-runner.sh <host>:fleet/scratch/fjbin.next && ssh <host> 'cd fleet/scratch && chmod 755 fjbin.next && mv fjbin.next fjbin'
 ```
 
+- **`fjbin wait <id>` ends with the job**, when its caller is gone, or after an hour at most: exit 0 ended (the job's own exit code is in its first line), 75 still going,
+  1 its process is gone, 2 no such job. Start it as a background command and go on, as above.
 - **Under 10 GB of free disk no job starts** (`FJ_MIN_DISK_MB`): `run` ends with 75 and the same list of folders, and a job that waited
   while the disk filled ends the same way.
 - **Beside a landing gate no job starts**, with two exceptions: one that waited while a gate ended, and on Linux one job, with at most
