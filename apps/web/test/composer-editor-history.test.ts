@@ -55,6 +55,41 @@ describe('the composer keeps its own Undo and Redo', () => {
     assert.isNull(chip(field))
   })
 
+  it('Cmd+Z brings back the image the tray’s × removed, then the words typed before it; Cmd+Shift+Z removes it again', () => {
+    const field = editor('see @Image1 now')
+    typeAtEnd(field, '!')
+    field.setSelectionRange(16, 16)
+    // What a draw after the × writes, in its order: the files left, the edit, the draft.
+    field.imageTokens = []
+    field.draftEdit = { from: 'see @Image1 now!', value: 'see now!' }
+    field.value = 'see now!'
+    assert.deepStrictEqual([field.value, field.selectionStart], ['see now!', 8], 'the caret stays behind the same words')
+    press(field, { key: 'z', metaKey: true })
+    field.imageTokens = ['@Image1']
+    assert.deepStrictEqual([field.value, field.selectionStart], ['see @Image1 now!', 16])
+    assert.isNotNull(chip(field), 'the name comes back drawn as a chip')
+    press(field, { key: 'z', metaKey: true, shiftKey: true })
+    assert.strictEqual(field.value, 'see now!')
+    press(field, { key: 'z', metaKey: true })
+    press(field, { key: 'z', metaKey: true })
+    assert.strictEqual(field.value, 'see @Image1 now', 'the words typed before the × are still there to take back')
+  })
+
+  it('a composer drawn again takes the draft as it is: the last × is no Undo step of a new field', () => {
+    const field = editor('')
+    field.draftEdit = { from: 'see @Image1 now', value: 'see now' }
+    field.value = 'see now'
+    press(field, { key: 'z', metaKey: true })
+    assert.strictEqual(field.value, 'see now')
+  })
+
+  it('the × gives the focus back to the field, so Cmd+Z reaches it', () => {
+    const field = editor('see @Image1 now')
+    field.blur()
+    field.draftEdit = { from: 'see @Image1 now', value: 'see now' }
+    assert.strictEqual(document.activeElement, field)
+  })
+
   it('a sent draft leaves the front of the field alone: the caret and Undo of the words typed after it stay', () => {
     const field = editor('')
     field.textContent = 'Hello'

@@ -66,7 +66,7 @@ import type { ComposerTrayEvents } from '@notrecode/threads/web/composer-tray-co
 import { drawComposerFacts } from '@notrecode/threads/web/composer-facts'
 import { composerAnswers } from '@notrecode/web-plugin/composer-answers'
 import { composerFieldIn } from '@notrecode/threads/web/composer-field'
-import { DraftCaret, DraftSelection, ImageDraft } from '@notrecode/threads/web/image-draft'
+import { DraftCaret, DraftEdit, DraftSelection, ImageDraft, RemovedImage } from '@notrecode/threads/web/image-draft'
 import { ComposerRecall, PromptRecall, RecallStep } from '@notrecode/threads/web/composer-recall'
 import { Drafts } from '@notrecode/threads/web/draft-store'
 import { readStart, writeStart } from '@notrecode/threads/web/start-memory'
@@ -571,6 +571,10 @@ export const ThreadViewModel = Schema.Struct({
   /** The press a file read held back: `''` when none waits, else what the person asked for. */
   held: Schema.Literals(['', 'send', 'queue', 'now']),
   draftCaret: Schema.optionalKey(Schema.NullOr(DraftCaret)),
+  /** The tray's × rewrote the draft: the field takes that as an edit Undo steps back over, not as a new draft. */
+  draftEdit: Schema.optionalKey(Schema.NullOr(DraftEdit)),
+  /** Pictures taken out of this unsent draft: Undo brings back a name, and its picture returns from here. */
+  removedImages: Schema.Array(RemovedImage),
   /**
    * What the attachment row's plugin items hold that a message carries without words (the annotations' drafts), by
    * thread and item (`IslandEvents.SendableChanged`): while this thread holds any, Send works on an empty draft, and a send
@@ -3728,6 +3732,17 @@ const askReplayNames = (step: ThreadViewStep, markers: ReadonlyArray<{ readonly 
     : { ...step, model: { ...step.model, askedNames: [...step.model.askedNames, ...ids] }, commands: [...step.commands, ResolveNames.make({ ids })] }
 }
 
+/** The files a draft that now reads `draft` holds, and the ones waiting for its Undo. */
+const typedInto = (model: ThreadViewModel, draft: string) => {
+  const { pending, removed } = ImageDraft.follow({ pending: model.pending, removed: model.removedImages, draft })
+  return { pending, removedImages: removed }
+}
+
+const removedAt = (model: ThreadViewModel, index: number) => {
+  const { removed, ...left } = ImageDraft.drop({ draft: model.draft, pending: model.pending, removed: model.removedImages, index })
+  return { ...left, removedImages: removed }
+}
+
 const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewStep => {
   return Match.valueTags(message, {
     // The `@` stays the character the person typed, at the caret they typed it in: the completion reads this draft from
@@ -3742,7 +3757,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
         draft: message.value,
         composerTyped: false,
         draftCaret: null,
-        pending: ImageDraft.retain({ pending: model.pending, draft: message.value }),
+        ...typedInto(model, message.value),
         // Another page's send clears the shared field too: only a new draft ends the "sent by" line.
         sentBy: message.value === '' ? model.sentBy : null,
         guard: message.value.trim() === '' ? null : model.guard,
@@ -3753,7 +3768,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
         draft: message.value,
         composerTyped: true,
         draftCaret: null,
-        pending: ImageDraft.retain({ pending: model.pending, draft: message.value }),
+        ...typedInto(model, message.value),
         sentBy: message.value === '' ? model.sentBy : null,
         guard: message.value.trim() === '' ? null : model.guard,
       }),
@@ -3970,9 +3985,8 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
     RemovedFile: (message): ThreadViewStep =>
       only({
         ...withoutImageFailure(model),
-        draft: ImageDraft.remove({ draft: model.draft, imageRef: model.pending[message.index]?.imageRef }),
         draftCaret: null,
-        pending: model.pending.filter((_, at) => at !== message.index),
+        ...removedAt(model, message.index),
       }),
     RemovedArriving: (message): ThreadViewStep => {
       const entry = model.arriving.find(({ file }) => file === message.file)
@@ -4642,11 +4656,15 @@ const updateKeepingTag = (model: ThreadViewModel, message: ThreadViewMessage): T
   const updated = sentFromAbove(model, update(model, message))
   const replaced = updated.model.threadId === model.threadId && updated.model.draft !== model.draft && message._tag !== 'ComposerTyped'
   const sends = updated.model.draft === '' && (updated.model.sending !== model.sending || updated.model.queuing !== model.queuing)
-  const edited = replaced ? { ...updated.model, draftReplaces: updated.model.draftReplaces + 1, taken: sends ? model.draft : null } : updated.model
+  const counted = replaced ? { ...updated.model, draftReplaces: updated.model.draftReplaces + 1, taken: sends ? model.draft : null } : updated.model
+  // The tray's edit is over once the draft moves on, and a sent draft's removed pictures belong to nothing any more.
+  const over = counted.draft !== model.draft && message._tag !== 'RemovedFile' && (counted.draftEdit ?? null) !== null
+  const forgets = sends && counted.removedImages.length > 0
+  const edited = over || forgets ? { ...counted, ...(over ? { draftEdit: null } : {}), ...(forgets ? { removedImages: [] } : {}) } : counted
   if (edited.threadId === model.threadId && (edited.draft !== model.draft || edited.pending !== model.pending))
     Drafts.save({ threadId: edited.threadId, draft: edited.draft, pending: edited.pending })
   if (edited.pending !== model.pending) dropRemoved(model, edited)
-  const drawn = replaced ? { ...updated, model: edited } : updated
+  const drawn = edited === updated.model ? updated : { ...updated, model: edited }
   // Only a composer keystroke's draw is skipped back to the composer; every other update draws facts again.
   const next = message._tag !== 'ComposerTyped' && drawn.model.composerTyped ? { ...drawn, model: { ...drawn.model, composerTyped: false } } : drawn
   return next.model.error === model.error || message._tag === 'Failed' || message._tag === 'SendFailed'
@@ -5116,6 +5134,7 @@ const emptyModel: ThreadViewModel = {
   askedNames: [],
   pictures: {},
   pending: [],
+  removedImages: [],
   preparing: 0,
   arriving: [],
   dropped: [],
@@ -5734,6 +5753,7 @@ const composerView = <M>(h: Html.H<M>, model: ThreadViewModel, inputs: ThreadVie
     draftReplaces: model.draftReplaces,
     taken: model.taken,
     draftCaret: model.draftCaret ?? null,
+    draftEdit: model.draftEdit ?? null,
     recalling: PromptRecall.showing(model.recall, model.draft),
     busy: model.busy,
     subagentWorking: MirroredWorks.workingSince(model) !== undefined,

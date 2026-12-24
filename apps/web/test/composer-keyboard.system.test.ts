@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
-import { Effect } from 'effect'
-import { composerValue, fill, openSession, platform, pressKey, seeAttached, seeText, type Viewport } from '@notrecode/web-testing'
+import { Effect, type FileSystem, type Path } from 'effect'
+import { composerValue, fill, openSession, platform, pressKey, seeAttached, seeGone, seeText, type Viewport } from '@notrecode/web-testing'
 
 const viewports: ReadonlyArray<Viewport> = [
   { name: 'desktop', width: 1280, height: 800 },
@@ -48,10 +48,82 @@ const caretInView = (page: Page) =>
     }),
   )
 
+/** Pastes a plain picture of one colour into the composer, as a screenshot pasted from the clipboard would be. */
+const pastePicture = (page: Page, picture: { readonly name: string; readonly colour: string }) =>
+  Effect.promise(() =>
+    page.evaluate(async ({ name, colour }) => {
+      const canvas = document.createElement('canvas')
+      canvas.width = 120
+      canvas.height = 120
+      const context = canvas.getContext('2d')
+      if (context === null) throw new Error('no 2d canvas')
+      context.fillStyle = colour
+      context.fillRect(0, 0, 120, 120)
+      const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/png'))
+      if (blob === null) throw new Error('no png')
+      const transfer = new DataTransfer()
+      transfer.items.add(new File([blob], name, { type: 'image/png' }))
+      document.querySelector<HTMLElement>('#message-draft')?.focus()
+      document.dispatchEvent(new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true }))
+    }, picture),
+  )
+
+const removes = (page: Page) =>
+  Effect.promise(() =>
+    page.locator('#attachment-tray [data-part="tray-remove"]').evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label') ?? '')),
+  )
+
+/** Owner 2026-12-19: a picture removed by mistake had no way back. */
+const undoRemovedImage = (input: {
+  readonly page: Page
+  readonly phone: boolean
+  readonly shoot: (name: string) => Effect.Effect<unknown, unknown, FileSystem.FileSystem | Path.Path>
+}) =>
+  Effect.gen(function* () {
+    const { page, shoot } = input
+    // A picture still being read has a tile already, and its name enters the draft where the caret is once it is read.
+    const named = (name: string) => seeAttached(page, `#message-draft [data-image-reference="${name}"]`)
+    yield* seeAttached(page, '#message-draft')
+    yield* Effect.promise(() => page.locator('#message-draft').click())
+    yield* Effect.promise(() => page.keyboard.type('Compare '))
+    yield* pastePicture(page, { name: 'before.png', colour: '#3b6fe0' })
+    yield* named('@Image1')
+    yield* Effect.promise(() => page.keyboard.type('with '))
+    yield* pastePicture(page, { name: 'after.png', colour: '#d9663f' })
+    yield* named('@Image2')
+    yield* Effect.promise(() => page.keyboard.type('please'))
+    const whole = yield* draft(page)
+    assert.strictEqual(whole, 'Compare @Image1 with @Image2 please')
+
+    yield* Effect.promise(() => page.locator('[aria-label="Remove before.png"]').click())
+    yield* seeGone(page, '[aria-label="Remove before.png"]')
+    assert.strictEqual(yield* draft(page), 'Compare with @Image2 please')
+    yield* shoot('01-removed')
+
+    // With a mouse the × gives the focus back. A finger's press leaves the keyboard closed until the field is tapped.
+    if (input.phone) yield* Effect.promise(() => page.locator('#message-draft').focus())
+    yield* pressKey(page, 'ControlOrMeta+z')
+    yield* seeAttached(page, '[aria-label="Remove before.png"]')
+    assert.strictEqual(yield* draft(page), whole)
+    assert.deepStrictEqual(yield* removes(page), ['Remove before.png', 'Remove after.png'], 'the picture is back at its place')
+    yield* named('@Image1')
+    yield* shoot('02-undone')
+
+    yield* pressKey(page, 'ControlOrMeta+Shift+z')
+    yield* seeGone(page, '[aria-label="Remove before.png"]')
+    assert.strictEqual(yield* draft(page), 'Compare with @Image2 please')
+    yield* pressKey(page, 'ControlOrMeta+z')
+    yield* seeAttached(page, '[aria-label="Remove before.png"]')
+
+    // The words typed before the × are still Undo's own.
+    yield* pressKey(page, 'ControlOrMeta+z')
+    assert.strictEqual(yield* draft(page), 'Compare @Image1 with @Image2 ')
+  })
+
 describe('web: the composer is an Effect UI body the thread view hosts', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'Shift+Enter keeps typing, Enter sends and clears the field, `/` on an empty field opens the commands',
+      'Shift+Enter keeps typing, Enter sends and clears the field, `/` on an empty field opens the commands, Cmd+Z brings back a picture its × removed',
       () =>
         Effect.gen(function* () {
           const { paths, open, pageErrors } = yield* openSession(script)
@@ -93,6 +165,8 @@ describe('web: the composer is an Effect UI body the thread view hosts', () => {
             yield* seeText(page, '[role="listbox"][aria-label="Mentions and commands"]', '/file')
             assert.strictEqual(yield* draft(page), '/', 'the slash is a character the field keeps')
             yield* pressKey(page, 'Escape')
+            yield* fill(page, '#message-draft', '')
+            yield* undoRemovedImage({ page, phone: viewport.name === 'phone', shoot: name => shoot(`undo-image-${name}`) })
             yield* Effect.promise(() => page.close())
           }
           assert.deepStrictEqual(pageErrors, [])

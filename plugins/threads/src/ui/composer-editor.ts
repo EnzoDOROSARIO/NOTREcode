@@ -25,7 +25,7 @@ import { Mentions, type MentionSpan } from '@notrecode/runtime-contracts/mention
 import { CopiedMessages } from '@notrecode/web-plugin/copied-message'
 import { Attachments } from '@notrecode/threads/web/attachments'
 import { composerDrafted, composerEditorTag, composerRecalled, mentionClose, mentionOpen } from '@notrecode/threads/web/composer-field'
-import { type DraftCaret, ImageDraft } from '@notrecode/threads/web/image-draft'
+import { type DraftCaret, type DraftEdit, ImageDraft } from '@notrecode/threads/web/image-draft'
 import { type ListEdit, MarkdownLists } from './markdown-lists.ts'
 
 /** How one token reads: its face's nodes, or `null` when its kind stays text. */
@@ -118,6 +118,14 @@ interface DraftState {
 }
 
 const historyLimit = 200
+
+/** How many characters two drafts share at their end. */
+const commonEnd = (left: string, right: string): number => {
+  const most = Math.min(left.length, right.length)
+  let shared = 0
+  while (shared < most && left[left.length - 1 - shared] === right[right.length - 1 - shared]) shared++
+  return shared
+}
 
 /** The history step a key asks for: Cmd/Ctrl+Z, Cmd/Ctrl+Shift+Z, and Ctrl+Y as Windows has it. */
 const historyKey = (event: KeyboardEvent): 'undo' | 'redo' | null => {
@@ -263,6 +271,30 @@ export class ComposerEditor extends HTMLElement {
     this.#redo = []
     this.#current = { value: next, selection: [after(start), after(end)] }
     this.setSelectionRange(after(start), after(end))
+  }
+
+  /**
+   * The page changed the draft for the person (the tray's × took a picture and its name out): one Undo step, so Cmd+Z
+   * brings the name back (owner 2026-12-19). Set before `value`, which then finds the field as it wants it. A field that
+   * holds another draft (just mounted, or typed into since) leaves it to `value`. The press took the focus to a button
+   * that is gone now, so with a mouse the field takes it back, or Cmd+Z would reach nothing; a finger's press must not
+   * open the keyboard.
+   */
+  set draftEdit(edit: typeof DraftEdit.Type | null) {
+    if (edit === null || edit.from !== this.value || edit.value === edit.from) return
+    const kept = commonEnd(edit.from, edit.value)
+    const moved = (at: number) => (edit.from.length - at <= kept ? at - edit.from.length + edit.value.length : Math.min(at, edit.value.length))
+    const [start, end] = this.#readSelection()
+    this.#remember({ value: edit.from, selection: [start, end] })
+    this.#redo = []
+    this.#typingWord = false
+    this.#before = null
+    this.#current = { value: edit.value, selection: [moved(start), moved(end)] }
+    this.#render(edit.value)
+    this.setSelectionRange(moved(start), moved(end))
+    const focused = globalThis.document.activeElement
+    const free = focused === null || focused === globalThis.document.body || focused.matches('[data-part="tray-remove"]')
+    if (free && globalThis.matchMedia('(hover: hover) and (pointer: fine)').matches) this.focus({ preventScroll: true })
   }
 
   /**
@@ -823,6 +855,11 @@ export class ComposerEditor extends HTMLElement {
     this.dispatchEvent(new CustomEvent(ComposerEditor.drafted, { detail: { value: this.value, gone: this.#gone } }))
   }
 
+  #remember(state: DraftState) {
+    this.#undo.push(state)
+    if (this.#undo.length > historyLimit) this.#undo.shift()
+  }
+
   /** Records the draft an edit left as one Undo step; a letter typed right after another joins the word's step. */
   #record(event: InputEvent | null) {
     const value = this.value
@@ -835,8 +872,7 @@ export class ComposerEditor extends HTMLElement {
     }
     const word = event?.inputType === 'insertText' && event.data !== null && !/\s/u.test(event.data)
     if (!(word && this.#typingWord)) {
-      this.#undo.push({ value: this.#current.value, selection: before })
-      if (this.#undo.length > historyLimit) this.#undo.shift()
+      this.#remember({ value: this.#current.value, selection: before })
     }
     this.#redo = []
     this.#typingWord = word

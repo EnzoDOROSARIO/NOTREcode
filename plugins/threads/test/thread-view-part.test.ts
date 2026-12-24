@@ -1010,6 +1010,43 @@ describe('thread view attachments', () => {
     assert.deepStrictEqual(dropped, ['up-1', 'up-2'])
     earlyDrops.clear()
   })
+
+  it('an image the × or a deletion took out returns to its place when Undo brings its name back, and a send forgets it', () => {
+    const image = (number: number) => ({ ...dot, name: `${number}.png`, imageRef: `@Image${number}` })
+    const names = (model: ThreadViewModel) => model.pending.map(file => file.name)
+    const words = 'a @Image1 b @Image2 c @Image3 '
+    const start = { ...threadViewInitial('t1', 'x'), draft: words, pending: [image(1), image(2), image(3)] }
+    const removed = send(start, { _tag: 'RemovedFile', index: 1 }).model
+    assert.deepStrictEqual([removed.draft, names(removed)], ['a @Image1 b c @Image3 ', ['1.png', '3.png']])
+    assert.deepStrictEqual(removed.draftEdit, { from: words, value: removed.draft }, 'the field takes it as one Undo step')
+    const undone = send(removed, { _tag: 'ComposerTyped', value: words }).model
+    assert.deepStrictEqual(undone.pending, start.pending)
+    assert.isNull(undone.draftEdit)
+    const redone = send(undone, { _tag: 'ComposerTyped', value: removed.draft }).model
+    assert.deepStrictEqual(names(redone), ['1.png', '3.png'])
+    const emptied = send(redone, { _tag: 'ComposerTyped', value: '' }).model
+    assert.deepStrictEqual(names(emptied), [])
+    assert.deepStrictEqual(names(send(emptied, { _tag: 'ComposerTyped', value: removed.draft }).model), ['1.png', '3.png'])
+    const sent = send(redone, { _tag: 'Submitted' }).model
+    assert.deepStrictEqual(sent.removedImages, [])
+    assert.deepStrictEqual(names(send(sent, { _tag: 'ComposerTyped', value: 'like @Image2 ' }).model), [])
+  })
+
+  it('a removed picture whose bytes went ahead is let go once, and Undo then a send still brings the file itself', () => {
+    const dropped: Array<string> = []
+    earlyDrops.set('up-1', () => dropped.push('up-1'))
+    const picture = { ...dot, name: '1.png', imageRef: '@Image1', upload: 'up-1' }
+    const start = { ...threadViewInitial('t1', 'x'), draft: 'look @Image1 ', pending: [picture] }
+    const removed = send(start, { _tag: 'RemovedFile', index: 0 }).model
+    assert.deepStrictEqual([removed.pending, dropped], [[], ['up-1']])
+    const undone = send(removed, { _tag: 'ComposerTyped', value: start.draft }).model
+    assert.deepStrictEqual(undone.pending, [picture])
+    const sent = send(undone, { _tag: 'Submitted' }).model
+    // The send finds nothing held under `up-1` and uploads the file (`early-uploads.test.ts`), so its bytes must be there.
+    assert.deepStrictEqual(sent.sending?.files, [picture])
+    assert.deepStrictEqual([sent.pending, dropped], [[], ['up-1']], 'the send lets go of nothing more')
+    earlyDrops.clear()
+  })
 })
 
 const withMessages = (threadId: string, seqs: ReadonlyArray<number>) => ({ ...threadViewInitial(threadId, threadId), messages: seqs.map(message) })
