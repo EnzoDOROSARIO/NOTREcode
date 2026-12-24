@@ -16,7 +16,7 @@ check() { if eval "$2"; then echo "ok   $1"; pass=$((pass + 1)); else echo "FAIL
 export HOME=$T/h XDG_RUNTIME_DIR=$T FJ_PROC=$T/proc FJ_QUEUE=$T/queue FJ_GATE_LOCK=$T/gate FJ_GATE_SHARDS=$T/shards GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 unset XDG_CACHE_HOME LANDER_CLONE FJ_MIN_DISK_MB
 bin=$HOME/.nix-profile/bin
-mkdir -p "$bin" "$S"
+mkdir -p "$bin" "$S" "$T/proc/self"; echo "MemAvailable: 9000000 kB" >"$T/proc/meminfo"
 printf '#!/bin/sh\necho head; echo "x x x $(cat "%s/free") x x"\n' "$T" >"$bin/df"
 printf '#!/bin/sh\necho "pnpm $*"\n' >"$bin/pnpm"
 printf '#!/bin/sh\necho "$*" >>"%s/boxed"\nwhile [ "${1#-}" != "$1" ]; do shift; done\nexec "$@"\n' "$T" >"$bin/systemd-run"
@@ -81,6 +81,17 @@ shard)
   check "beside one in gate.slice one job runs, under a memory limit, and none on a Mac" '[ "$(running)" = $beside ] && [ "$(cat "$T/boxed" 2>/dev/null | grep -c MemoryMax=3000M)" = $beside ]'
   kill "$shard"; wait "$shard" 2>/dev/null
   touch "$T/go"; fj wait "$first_job" 20 >/dev/null; fj wait "$second_job" 20 >/dev/null
+  ;;
+memory)
+  # A Mac swaps and has no groups, so there a job starts and only the last check says something.
+  room 20000; linux=1; [ "$(uname)" = Darwin ] && linux=0
+  echo "MemAvailable: 2000000 kB" >"$T/proc/meminfo"; id=$(fj run low -- true)
+  for _ in $(seq 1 100); do flock -n "$S/fj/turn" true || break; sleep 0.1; done; [ $linux = 0 ] || sleep 2
+  check "with 2 GB of memory free no job starts, also when no gate runs" '[ $linux = 0 ] || [ ! -e "$S/fj/$id/start" ]'
+  echo "MemAvailable: 9000000 kB" >"$T/proc/meminfo"; fj wait "$id" 20 >"$T/out"
+  check "it starts once there is room, in a group that ends as a whole and before the programs of the user" 'grep -q "done rc=0" "$T/out" && { [ $linux = 0 ] || { grep -q "OOMPolicy=kill" "$T/boxed" && [ "$(cat "$T/proc/self/oom_score_adj")" = 800 ]; }; }'
+  id=$(fj run killed -- sh -c 'kill -KILL $$'); fj wait "$id" 20 >"$T/out"
+  check "a killed job says that this was no error of its own" 'grep -q "done rc=137 .*memory was short" "$T/out"'
   ;;
 outlives)
   # A process in a session of its own, as a typecheck has: the end of the job's process group does not reach it.

@@ -6,7 +6,7 @@ import { GuardRules, makeLandingGuard } from '../src/landing-guard.ts'
 import { tellHostReds } from '../src/landing-host-reds.ts'
 import { makeLandingLedger } from '../src/landing-ledger.ts'
 import { RowNotes } from '../src/landing-row-notes.ts'
-import { makeLandingVerdicts, TimeoutRules, VerdictRules } from '../src/landing-verdicts.ts'
+import { makeLandingVerdicts, outOfMemory, TimeoutRules, VerdictRules } from '../src/landing-verdicts.ts'
 
 /**
  * Verdict recording in TypeScript makes `landq.sh record_verdicts`' decisions (integration-queue-step2 S6a), on a
@@ -218,6 +218,22 @@ describe('fleet verdicts', () => {
           'queued requeued after a host failure',
           'refused host failed three times: ssh 255',
         ])
+      }),
+    ),
+  )
+
+  it.effect('a gate killed for lack of memory requeues its lines once, then stops them without calling it a red, and counts toward no other limit', () =>
+    run(
+      Effect.gen(function* () {
+        const { verdicts, events } = yield* fixture(false)
+        const killed = verdicts.hostFailed(1, 'l-a', outOfMemory, 1)
+        yield* killed
+        assert.deepStrictEqual(yield* events(1), [`host-failed ${outOfMemory}`, 'queued requeued after its host was short of memory'])
+        yield* verdicts.hostFailed(1, 'l-a', 'ssh 255', 1)
+        yield* verdicts.hostFailed(1, 'l-a', 'ssh 255', 1)
+        assert.deepStrictEqual((yield* events(1)).at(-1), 'queued requeued after a host failure')
+        yield* killed
+        assert.match((yield* events(1)).at(-1) ?? '', /^refused stopped, and not for a red: .* for the second time\. The line may be fine: enqueue it again/u)
       }),
     ),
   )

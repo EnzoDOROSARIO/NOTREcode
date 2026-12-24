@@ -2016,15 +2016,20 @@ gate_killed() {
 
 # A Linux lander's gate goes before the fleet jobs on it: a slice of the user's own systemd beside theirs, which has the
 # idle CPU weight (land-shard/host-slice.ts does the same for a shard). No busctl, or a refusal: the gate runs where it is.
+# Short of memory, the kernel ends the highest score first: a fleet job (800, test-remote/disk.sh), then a gate (500), and
+# only then the user's desktop and services (200). The group ends as one, this shell with it: the queue reads the 137 and
+# sends the lines back, and the lock of a pid that is gone holds nobody back.
 enter_gate_slice() {
-  local look
+  local look unit
   [ "${NOTRECODE_HOST_SLICES:-}" != off ] && command -v busctl >/dev/null || return 0
   export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+  { echo 500 >/proc/self/oom_score_adj; } 2>/dev/null
+  unit="notrecode-gate-$$-$(date +%s).scope"
   busctl --user call org.freedesktop.systemd1 /org/freedesktop/systemd1 org.freedesktop.systemd1.Manager StartTransientUnit 'ssa(sv)a(sa(sv))' \
-    "notrecode-gate-$$-$(date +%s).scope" fail 3 PIDs au 1 $$ Slice s gate.slice CollectMode s inactive-or-failed 0 >/dev/null 2>&1 ||
+    "$unit" fail 4 PIDs au 1 $$ Slice s gate.slice CollectMode s inactive-or-failed OOMPolicy s kill 0 >/dev/null 2>&1 ||
     { echo "gate: not in gate.slice, fleet jobs here have the same CPU weight"; return 0; }
   # systemd answers before it has moved the shell, and a child started in between would stay behind.
-  for look in $(seq 40); do grep -q /gate.slice/ "/proc/$$/cgroup" && break; sleep 0.05; done
+  for look in $(seq 40); do grep -qF "/gate.slice/$unit" "/proc/$$/cgroup" && break; sleep 0.05; done
   export NOTRECODE_HOST_SLICES=off
 }
 

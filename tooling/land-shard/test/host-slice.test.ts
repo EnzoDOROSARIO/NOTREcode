@@ -31,7 +31,7 @@ describe('the slice of a remote shell', () => {
       Effect.gen(function* () {
         const gate = yield* calls(HostSlice.gate)
         assert.strictEqual(gate.said, 'ran off')
-        assert.match(gate.calls, /StartTransientUnit .* PIDs au 1 \d+ Slice s gate\.slice /u)
+        assert.match(gate.calls, /StartTransientUnit .* PIDs au 1 \d+ Slice s gate\.slice .*OOMPolicy s kill/u)
         assert.notInclude(gate.calls, 'renice')
       }),
     )
@@ -40,7 +40,7 @@ describe('the slice of a remote shell', () => {
       Effect.gen(function* () {
         const helper = yield* calls(HostSlice.background)
         assert.strictEqual(helper.said, 'ran off')
-        assert.match(helper.calls, /Slice s fj\.slice /u)
+        assert.match(helper.calls, /Slice s fj\.slice .*OOMPolicy s kill/u)
         assert.include(helper.calls, 'set-property --runtime fj.slice CPUWeight=idle')
         assert.match(helper.calls, /renice -n 19 -g \d+/u)
       }),

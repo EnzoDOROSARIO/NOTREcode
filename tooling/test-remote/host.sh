@@ -72,6 +72,8 @@ beside_typecheck_mb=${NOTRECODE_TEST_DETACHED_BESIDE_TYPECHECK_MB:-4000}
 crawl_pages=${NOTRECODE_TEST_DETACHED_CRAWL_PAGES:-10000}
 crawl_seconds=${NOTRECODE_TEST_DETACHED_CRAWL_SECONDS:-30}
 groups=${NOTRECODE_TEST_DETACHED_GROUPS:-/sys/fs/cgroup}
+# A run its limit ended waits this long for a moment without a gate. Then it ends and says so, rather than wait all evening.
+alone_seconds=${NOTRECODE_TEST_DETACHED_ALONE_SECONDS:-1800}
 gate_grows_mb=${NOTRECODE_TEST_DETACHED_GATE_GROWS_MB:-1500}
 gate_seconds=300
 # Another value after every start of the machine.
@@ -145,16 +147,21 @@ beside_gate() {
 }
 # Whether a run that starts beside a gate gets a memory limit: only Linux has the slices for one.
 limits_memory() { [[ -n $run_slice && -d $proc/self ]]; }
-# Moves a process, and what it starts from then on, into the runs' slice; with MEMORY_MB it ends as a whole at that limit.
-enter_slice() { # PID [MEMORY_MB]
-  local looks=0 count=3 slice group; local -a limit; limit=()
-  [[ -n $run_slice ]] && command -v busctl >/dev/null || return 0
+# Moves a process, and what it starts from then on, into a group of its own in the runs' slice. A `whole` group ends as one
+# when the kernel ends any of it, so no half of a run is left to report a red; with MEMORY_MB it also ends at that limit.
+enter_slice() { # PID [whole [MEMORY_MB]]
+  local looks=0 count=3 unit slice group; local -a more; more=()
+  # A host without slices has nothing to enter, but a limit that cannot be set is a refusal.
+  [[ -n $run_slice ]] && command -v busctl >/dev/null || { [[ -z ${3:-} ]]; return; }
   export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
-  [[ -n ${2:-} ]] && { count=6; limit=(MemoryMax t $(($2 * 1048576)) MemorySwapMax t 0 OOMPolicy s kill); }
+  [[ -n ${2:-} ]] && { count=4; more=(OOMPolicy s kill); }
+  [[ -n ${3:-} ]] && { count=6; more+=(MemoryMax t $(($3 * 1048576)) MemorySwapMax t 0); }
+  unit=notrecode-run-$1-$RANDOM.scope
   busctl --user call org.freedesktop.systemd1 /org/freedesktop/systemd1 org.freedesktop.systemd1.Manager StartTransientUnit 'ssa(sv)a(sa(sv))' \
-    "notrecode-run-$1-$RANDOM.scope" fail "$count" PIDs au 1 "$1" Slice s "$run_slice" CollectMode s inactive-or-failed ${limit[@]+"${limit[@]}"} 0 >/dev/null || return 1
-  # The answer comes before the move, and a child started in between would stay behind.
-  while ! grep -q "/$run_slice/" "$proc/$1/cgroup" 2>/dev/null; do looks=$((looks + 1)); [[ $looks -lt 100 ]] || return 1; sleep 0.02; done
+    "$unit" fail "$count" PIDs au 1 "$1" Slice s "$run_slice" CollectMode s inactive-or-failed ${more[@]+"${more[@]}"} 0 >/dev/null || return 1
+  # The answer comes before the move, and a child started in between would stay behind. It waits for this very group: a run's
+  # command starts inside the slice already, and three of twelve got away from their limit that way (2026-12-24).
+  while ! grep -qF "/$run_slice/$unit" "$proc/$1/cgroup" 2>/dev/null; do looks=$((looks + 1)); [[ $looks -lt 100 ]] || return 1; sleep 0.02; done
   group=$(cut -d: -f3- "$proc/$1/cgroup"); slice=${group%"/$run_slice/"*}/$run_slice
   [[ $(cat "/sys/fs/cgroup$slice/cpu.idle" 2>/dev/null) = 1 ]] || systemctl --user set-property --runtime "$run_slice" CPUWeight=idle
 }
@@ -185,12 +192,8 @@ joinable() {
   esac
 }
 cores() { nproc 2>/dev/null || sysctl -n hw.ncpu; }
-# Megabytes the kernel can hand out without swapping. A test names them: those of a busy host change while it looks.
-free_mb() {
-  if [[ -n ${NOTRECODE_TEST_DETACHED_FREE_MB:-} ]]; then echo "$NOTRECODE_TEST_DETACHED_FREE_MB"
-  elif [[ -r /proc/meminfo ]]; then awk '/^MemAvailable/{print int($2/1024)}' /proc/meminfo
-  else vm_stat | awk '/page size/{p=$8} /Pages (free|inactive|speculative|purgeable)/{gsub("\\.","",$NF); s+=$NF} END{print int(s*p/1048576)}'; fi
-}
+# A test names the free memory: that of a busy host changes while it looks.
+free_mb() { if [[ -n ${NOTRECODE_TEST_DETACHED_FREE_MB:-} ]]; then echo "$NOTRECODE_TEST_DETACHED_FREE_MB"; else free_memory_mb; fi; }
 disk_mb() { free_disk_mb "$root"; }
 # The last five idle percentages in `idle`, one a second, so a start never waits for a measurement and one busy second does
 # not decide how many workers a run keeps to its end. A second not measured yet, the queue just woke, counts as 30.
@@ -414,6 +417,8 @@ next_run() {
   ids waiting | while read -r id; do
     # Its client may take it back this moment.
     { read -r project <"$runs/$id/project" && read -r owner <"$runs/$id/owner" && read -r order <"$runs/$id/order"; } 2>/dev/null || continue
+    # Under the same limit it would end the same way.
+    [[ -n ${gate:-} && -e $runs/$id/alone ]] && continue
     heavy_kind "$project"; [[ $pass = *" $got "* ]] && continue
     busy=0; set -- $taken; while [[ $# -gt 0 ]]; do [[ $1 = "$owner" ]] && busy=$((busy + $2)); shift 2; done
     last=$order; { read -r last <"$root/served/$owner"; } 2>/dev/null
@@ -466,6 +471,10 @@ module_cache() { # LANE
   echo "$folder"
 }
 
+# A try that the host ended says nothing about the change, also not the reds it wrote before. Its words about files get another
+# name of the same length: the process that writes the log has it open, and a client counts the lines it has shown.
+forget_results() { perl -e 'open my $log, "+<", $ARGV[0] or exit 1; my $at = 0; while (<$log>) { my $next = tell $log;
+  if (/^\@\@notre-file /) { seek $log, $at, 0; print $log "\@\@ended-file "; seek $log, $next, 0 } $at = $next }' "$1"; }
 run_one() { # ID LANE WORKERS, in its own session
   local id=$1 lane=$root/lanes/$2 workers=$3 dir=$runs/$1 sha print rc=0 project
   # The end of a run whose result finds no room on the disk, written while there is some: a rename needs none.
@@ -506,7 +515,7 @@ run_one() { # ID LANE WORKERS, in its own session
     fi
     [[ $project = preflight ]] && command=(node tooling/preflight/main.ts --at-once "$workers")
     local -a limited; limited=()
-    [[ -s $dir/limit ]] && limited=(bash "$0" _limited "$(cat "$dir/limit")")
+    limits_memory && limited=(bash "$0" _limited "$(cat "$dir/limit" 2>/dev/null || echo 0)")
     local began; began=$(now_ms)
     local held_up=$dir/held-up; rm -f -- "$held_up"
     # The run is one process group, and what leaves that group still has the mark: the cap, a stop and a normal end all
@@ -524,7 +533,19 @@ run_one() { # ID LANE WORKERS, in its own session
     rc=$?; end_marked "$mark_of_run"
     [[ $rc = 124 && -e $held_up ]] && echo "[queue] ended: it waited $lock_wait_seconds s for the typecheck of $(head -n 1 "$held_up"). Nothing was checked: run it again"
     rm -f -- "$held_up"
-    [[ $rc = 137 && -s $dir/limit ]] && echo "[queue] ended: this run needs more than $(cat "$dir/limit") MB, all it may take beside a landing gate. Not a red test: send it to a host without a gate"
+    # Killed (137) or never let in (74): the queue takes it as a run whose process died, so it goes back once by itself. What
+    # ended under the limit beside a gate starts again only when no gate runs, so without that limit (`alone`).
+    if [[ $rc = 137 || $rc = 74 ]] && [[ ! -e $dir/stop ]]; then
+      forget_results "$dir/log"
+      [[ -s $dir/limit ]] && date +%s >"$dir/alone"
+      if [[ $rc = 137 && -s $dir/limit ]]; then echo "[queue] ended: this run needs more than $(cat "$dir/limit") MB, all it may take beside a landing gate. Not a red test"
+      elif [[ $rc = 137 ]]; then echo "[queue] killed from outside, most likely because this host was short of memory: not a red test"; fi
+      local what=killed; [[ $rc = 137 ]] || what='not started'
+      if [[ -e $dir/requeued ]]; then echo "[queue] $what again after it was repeated once, so it stops here without a result"
+      else echo "[queue] $what, repeated once: it goes back in the queue by itself$([[ ! -e $dir/alone ]] || echo ", and starts when no landing gate runs here")"; fi
+      mark "$id" ended; echo "$rc" >"$dir/lost"; wake
+      return
+    fi
     # These have no reporter: the exit code is the one result. Any other code than 0 and 1 says it did not finish.
     if [[ $project = typecheck || $project = precheck || $project = preflight ]] && [[ $rc = [01] ]]; then
       printf '\n@@notre-file {"file":"%s","state":"%s","at":%s,"ms":%s}\n' "$project" "$([[ $rc = 0 ]] && echo passed || echo failed)" "$began" "$(($(now_ms) - began))" || rc=73
@@ -625,7 +646,7 @@ drain() {
   trap stop_sampling EXIT
   # Asked to end, it ends between two looks at the queue, never between a run's start and the note of its pid.
   local ending=; trap 'ending=yes' TERM
-  local id lane l r used free want waited oldest disk gate last_gate='' holder held room_is spare_is noted noted_at clock cores_is note_lines
+  local id lane l r used free want waited oldest disk gate last_gate='' holder got held room_is spare_is noted noted_at clock cores_is note_lines
   prune; lanes_after_restart 8>&- 9>&- >>"$root/drain.log" 2>&1; let_lanes_go 8>&- 9>&- >>"$root/drain.log" 2>&1
   # Only this process takes runs, so one that is taken and has no state was left by a queue killed in between. An empty state
   # is the same: a machine that went down with the write not on its disk (emi, 2026-12-24).
@@ -636,11 +657,13 @@ drain() {
     [[ -z $ending ]] || exit 0
     # A run that ends, or is taken back, during a look is seen by the next one, a second later at most: `take` still decides.
     walked=$(walk -v 'done')
-    # A run whose process died with the host (a reboot) goes back to the queue once.
+    # A run whose process died with the host (a reboot) or that ended for lack of memory (`lost`) goes back to the queue once.
     for id in $(ids running); do
       if ! alive "$(cat "$runs/$id/pid" 2>/dev/null)" && [[ $(state_of "$id") = running ]]; then
-        if [[ -f $runs/$id/requeued ]]; then echo 72 >"$runs/$id/rc"; set_state "$id" done
-        else : >"$runs/$id/requeued"; rm -f -- "$runs/$id/taken"; set_state "$id" waiting; fi
+        # What its client stopped is over, whatever ended its process.
+        if [[ -e $runs/$id/stop ]]; then echo 143 >"$runs/$id/rc"; set_state "$id" done; wake
+        elif [[ -f $runs/$id/requeued ]]; then line_of "$runs/$id/lost" 72; echo "$got" >"$runs/$id/rc"; set_state "$id" done
+        else line_of "$runs/$id/lost" 72; echo "$got" >"$runs/$id/requeued"; rm -f -- "$runs/$id/taken"; set_state "$id" waiting; fi
         walked=$(walk -v 'done')
       fi
     done
@@ -648,6 +671,11 @@ drain() {
     # Another gate, or none: the last one ended. Shards of one from elsewhere are not known apart.
     if [[ -n $last_gate && $gate != "$last_gate" && ( $last_gate != shards || -z $gate ) && -n $(ids waiting) ]]; then : >"$root/owed"; fi
     last_gate=$gate
+    for id in $([[ -z $gate ]] || ids waiting); do
+      { read -r oldest <"$runs/$id/alone"; } 2>/dev/null && [[ $(( $(date +%s) - oldest )) -ge $alone_seconds ]] && take "$id" taken || continue
+      echo "[queue] landing gates left no moment here in $((alone_seconds / 60)) minutes to repeat it without the limit, so it ends: not a red test, send it again" >>"$runs/$id/log"
+      echo 76 >"$runs/$id/rc"; set_state "$id" 'done'; wake
+    done
     id=$(next_run); spare_is=
     if [[ -z $id && -z $(ids running) && -z $(ids waiting) ]]; then rm -f -- "$root/owed"; break; fi
     if [[ -n $id ]]; then
@@ -671,8 +699,11 @@ drain() {
       held=; heavy_waits "$(cat "$runs/$id/project")" && free=0 held=heavy
       if [[ -n $lane && $free -ge 1 ]]; then
         [[ $free -gt $want ]] && free=$want
+        # The gate may have ended since this look began, and the room is then that of a free machine. The limit holds one
+        # worker: of 116 runs under it, 2 of the 12 with more were ended by it, and none of the 104 with one (2026-12-24).
+        [[ -n $gate ]] && limits_memory && free=1
         take "$id" taken || continue # its client took it back this moment
-        rm -f -- "$root/owed" "$runs/$id/limit"
+        rm -f -- "$root/owed" "$runs/$id"/{limit,lost}
         # A gate that ended since this look at the queue owes its start to this run, not to a second one.
         last_gate=
         if [[ -n $gate ]] && limits_memory; then
@@ -695,7 +726,10 @@ drain() {
       elif [[ -z $held && $spare_is -lt $worker_mb ]]; then held=memory
       fi
       note_wait "${held:-cpu}" "$id"
-    elif [[ $walked = *waiting* ]]; then note_wait heavy
+    elif [[ $walked = *waiting* ]]; then
+      # Passed over: a heavy run, or one that waits for a moment without a gate to be repeated.
+      held=heavy; [[ -z $gate ]] || while read -r r _ id; do [[ $r != waiting || ! -e $runs/$id/alone ]] || held=gate; done <<<"$walked"
+      note_wait "$held"
     fi
     read -r -t 1 -u 8 _ || true
   done
@@ -766,7 +800,7 @@ start_drain() {
 # Seconds a run has waited on this host, asked while a gate holds it. Not from `order`, which counts the host it moved from.
 behind_gate() { echo $(( ($(now_ms) - $(awk '$1 == "submitted" {print $2; exit}' "$runs/$1/events")) / 1000 )); }
 report() { # ID
-  local id=$1 dir=$runs/$1
+  local id=$1 dir=$runs/$1 since
   echo "state $(state_of "$id")"
   [[ -f $dir/rc ]] && echo "rc $(cat "$dir/rc")"
   [[ -f $dir/workers ]] && echo "workers $(cat "$dir/workers")"
@@ -774,7 +808,11 @@ report() { # ID
   echo "whole $(cat "$dir/whole")"; echo "attempt $(cat "$dir/attempt")"; echo "project $(cat "$dir/project")"; echo "note $(cat "$dir/note" 2>/dev/null || echo -)"
   [[ -f $dir/replaced ]] && echo "replaced $(cat "$dir/replaced")"
   [[ -e $dir/gate ]] && echo 'gate yes'
-  [[ $(state_of "$id") = waiting ]] && gate_runs && ! beside_gate && echo "behind-gate $(behind_gate "$id")"
+  [[ -e $dir/requeued ]] && echo "repeated $(cat "$dir/requeued")"
+  if [[ $(state_of "$id") = waiting ]] && gate_runs; then
+    if { read -r since <"$dir/alone"; } 2>/dev/null; then since=$((since + alone_seconds - $(date +%s))); echo "ends-in $((since > 0 ? since : 0))"
+    elif ! beside_gate; then echo "behind-gate $(behind_gate "$id")"; fi
+  fi
   sed 's/^/event /' "$dir/events"
   echo "queued-before $(ids waiting | grep -n -x "$id" | cut -d: -f1)"
   sed 's/^/want /' "$dir/files"
@@ -784,7 +822,7 @@ report() { # ID
   local tail=120
   [[ $(cat "$dir/project") = pre* ]] && tail=400
   if [[ -f $dir/rc && $(cat "$dir/rc") = 0 ]]; then if [[ $tail = 400 ]]; then tail=10; else tail=0; fi; fi
-  if [[ -f $dir/rc && $tail != 0 ]]; then echo '@@log'; grep -a -v '@@notre-file' "$dir/log" | tail -n "$tail" | cut -c1-400; fi
+  if [[ -f $dir/rc && $tail != 0 ]]; then echo '@@log'; grep -a -v -E '@@(notre|ended)-file' "$dir/log" | tail -n "$tail" | cut -c1-400; fi
   # An empty log is an answer too, not a failed command.
   return 0
 }
@@ -876,7 +914,8 @@ case $verb in
     state_of "$1";;
   release)
     valid_id "$1"; dir=$runs/$1
-    if [[ $(cat "$dir/attempt" 2>/dev/null) = "${2:-}" && $(state_of "$1") = waiting ]] && take "$1" released; then
+    # One that waits for its repeat stays: elsewhere nothing would know that it was repeated, and it could go round for ever.
+    if [[ ! -e $dir/alone && $(cat "$dir/attempt" 2>/dev/null) = "${2:-}" && $(state_of "$1") = waiting ]] && take "$1" released; then
       # Stopped between the look and the rename: it has an answer, which stays.
       # Its rank is the one it has here: `raise` may have given it one after it was sent.
       case $(cat "$dir/released") in waiting | queued)
@@ -897,7 +936,7 @@ case $verb in
       # Whole lines only. `rc` is looked at before the read, so the lines written up to it are never missed.
       perl -MTime::HiRes=sleep -e "$reader"' $| = 1; my ($dir, $end, $shown) = @ARGV; open(my $log, "<", "$dir/log") or exit; my $rest = "";
         while (1) { my $ended = -e "$dir/rc"; while (sysread($log, my $part, 65536)) { $rest .= $part }
-          while ($rest =~ s/^([^\n]*)\n//) { my $line = $1; next if $line =~ /^\@\@notre-file / || $shown-- > 0; print "\@\@live $line\n" }
+          while ($rest =~ s/^([^\n]*)\n//) { my $line = $1; next if $line =~ /^\@\@(?:notre|ended)-file / || $shown-- > 0; print "\@\@live $line\n" }
           last if $ended || time >= $end; exit 3 if gone(); sleep 0.1 }' "$runs/$1" "$end" "${4:-0}"
       [[ $? != 3 ]] || exit 3
     fi
@@ -916,7 +955,7 @@ case $verb in
     grep -E -e "$pattern" </dev/null >/dev/null 2>&1; [[ $? = 2 ]] && { echo 'state bad-pattern'; exit 0; }
     echo "state $(state_of "$1")"; echo '@@log'
     # Colours go first, so a pattern matches what a reader sees.
-    grep -a -v '@@notre-file' "$dir/log" | perl -pe 's/\e\[[0-9;]*[A-Za-z]//g' | grep -a -E -e "$pattern" | tail -n "$2" | cut -c1-400
+    grep -a -v -E '@@(notre|ended)-file' "$dir/log" | perl -pe 's/\e\[[0-9;]*[A-Za-z]//g' | grep -a -E -e "$pattern" | tail -n "$2" | cut -c1-400
     exit 0;;
   raise)
     # A run asked for again with a rank is the one that waits here already: it moves up instead of being sent twice.
@@ -946,9 +985,13 @@ case $verb in
   disk) start_drain; disk_short;; # a queue start is what lets idle lanes go
   drain) drain;;
   _run) run_one "$@";;
-  _limited) # MEMORY_MB COMMAND...: a process of its own, so the limit ends the command and not the shell that notes the result
-    end_crawl $$ </dev/null >/dev/null 2>&1 &
-    enter_slice $$ "$1" || echo "[queue] this run has no memory limit beside the gate"
+  _limited) # MEMORY_MB COMMAND...: a process of its own, so a shortage ends the command and not the shell that notes the result. 0: no limit
+    { echo "$run_kill_score" >"$proc/self/oom_score_adj"; } 2>/dev/null
+    [[ $1 = 0 ]] || end_crawl $$ </dev/null >/dev/null 2>&1 &
+    if ! enter_slice $$ whole "${1#0}"; then
+      [[ $1 = 0 ]] || { echo "[queue] not started: its limit of $1 MB beside a landing gate could not be set (is the user's systemd answering?)"; exit 74; }
+      echo "[queue] this run has no group of its own, so a shortage of memory may end only a part of it"
+    fi
     shift; exec "$@";;
   *) echo "unknown verb $verb" >&2; exit 2;;
 esac

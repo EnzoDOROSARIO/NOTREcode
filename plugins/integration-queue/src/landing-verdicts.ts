@@ -9,7 +9,7 @@ import { RowNotes } from './landing-row-notes.ts'
  * decision as `landq.sh record_verdicts`, `host_failed` and `timed_out`. The last `VERDICT agent-imp-<branch>` line of
  * the output decides: PUSHED is pushed, NO_TIP is already on main, READY is requeued when the push failed (the reason is
  * known) and an infrastructure refusal through the guard when it did not, HOST_FAILED and a missing verdict after a
- * budget kill are host failures (requeued twice, then refused), a missing verdict otherwise is infrastructure, and any
+ * budget kill are host failures (requeued twice, then refused; once after a host short of memory), a missing verdict otherwise is infrastructure, and any
  * other kind is a refusal unless the guard excuses it as main's red. A gate past its budget is slow, not red (plan item
  * 51, after bors-ng and Zuul's window halving): every line of a batch requeues with half the batch as its next cap and
  * the same selection, and a lone line is refused on its first timeout with the step it timed out at (owner, 2026-12-17:
@@ -26,6 +26,8 @@ const capPattern = /the next batch takes at most (\d+)$/u
 const peerRequeue = 'requeued after a conflict with its batch peer'
 /** land-git.sh's FAILLINE when a static step red only on main's record stopped the tests: main's red, never the line's or the host's. */
 const mainRed = 'main red: '
+/** Why a gate that its host killed for lack of memory has no verdict. It says nothing about the lines. */
+export const outOfMemory = 'the gate was killed on its host, most likely because memory was short there'
 
 export class TimeoutRules {
   /** The cap the last timeout left on a line: half the batch it timed out in, none when it never timed out in one. */
@@ -112,6 +114,18 @@ export const makeLandingVerdicts = (input: {
       }
       return yield* ledger.append(seq, branch, 'queued', TimeoutRules.requeue(batchSize))
     }
+    // The same lines would fill the same memory again and again, so they go back by themselves once.
+    if (why.startsWith(outOfMemory)) {
+      const before = Array.some(rows, row => row.seq === seq && row.state === 'host-failed' && row.detail.startsWith(outOfMemory))
+      yield* ledger.append(seq, branch, 'host-failed', why)
+      if (!before) return yield* ledger.append(seq, branch, 'queued', 'requeued after its host was short of memory')
+      return yield* ledger.append(
+        seq,
+        branch,
+        'refused',
+        `stopped, and not for a red: ${why}, for the second time. The line may be fine: enqueue it again when fewer runs use that host`,
+      )
+    }
     const hostFailures = Array.filter(
       rows,
       row =>
@@ -119,7 +133,8 @@ export const makeLandingVerdicts = (input: {
         row.state === 'host-failed' &&
         !row.detail.startsWith('gate over its') &&
         !row.detail.startsWith('spare lander: ') &&
-        !row.detail.startsWith(mainRed),
+        !row.detail.startsWith(mainRed) &&
+        !row.detail.startsWith(outOfMemory),
     )
     if (hostFailures.length < 2) {
       yield* ledger.append(seq, branch, 'host-failed', why)
@@ -161,7 +176,7 @@ export const makeLandingVerdicts = (input: {
     readonly lines: ReadonlyArray<BatchLine>
     /** Why the verified commit was not pushed (`PUSH_WHY`), empty when nothing failed. */
     readonly pushWhy: string
-    /** The budget kill (`OVER`), empty when the gate ended on its own. */
+    /** Why the gate was ended before it could answer: the budget kill (`OVER`) or `outOfMemory`. Empty when it ended on its own. */
     readonly over: string
     readonly lander: string
   }) {

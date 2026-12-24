@@ -8,7 +8,7 @@ import { LandingQueueFiles } from './landing-fleet.ts'
 import type { WithdrawWord } from './contracts.ts'
 import type { HostLedger, LedgerRow } from './landing-ledger.ts'
 import { LandedOutput, type makeLandingPush } from './landing-push.ts'
-import { type makeLandingVerdicts, VerdictRules } from './landing-verdicts.ts'
+import { type makeLandingVerdicts, outOfMemory, VerdictRules } from './landing-verdicts.ts'
 import type { NextPush } from './next-push.ts'
 import { WorkStamp } from './work-stamp.ts'
 
@@ -411,6 +411,8 @@ export class LaneGate {
   /** The exit `launch` gives when no gate started on the lander: its folder cannot be written, or the gate died at once. */
   static readonly neverStarted = 253
 
+  /** The exit of a gate that got a KILL. Its lander's kernel gives one to the whole gate when memory is short (`enter_gate_slice`). */
+  static readonly killed = 137
   /** The exit `watch` gives for a gate the lander no longer runs and left no exit code for. */
   static readonly gone = 254
 
@@ -941,6 +943,9 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
           return Option.none<string>()
         }
         const output = yield* fs.readFileString(out).pipe(Effect.orElseSucceed(() => ''))
+        // Its lander is there and answers, so it is not marked as down either.
+        const killed = ran.over === '' && ran.code === LaneGate.killed
+        const over = killed ? outOfMemory : ran.over
         // Recorded exactly once: a re-attached gate whose lines a previous consumer already recorded records nothing again.
         if (Option.isSome(attached)) {
           attached = Option.none()
@@ -969,10 +974,10 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
         // A lander that answered nothing failed as a host, not as the line; our own budget kill is not a dead host.
         if (!output.split('\n').some(line => line.startsWith('VERDICT ')) && (ran.code !== 0 || output === '')) {
           const why =
-            ran.over === ''
+            over === ''
               ? `lander ${host.name} answered nothing (${ran.code === LaneGate.neverStarted ? 'its gate never started' : `ssh ${String(ran.code)}`})`
-              : `${ran.over}${LaneGate.notCleared(ran.reds)}`
-          if (ran.over === '') {
+              : `${over}${LaneGate.notCleared(ran.reds)}`
+          if (over === '') {
             yield* forget
             yield* fs.makeDirectory(path.join(input.directory, 'down'), { recursive: true }).pipe(Effect.ignore)
             yield* fs.writeFileString(path.join(input.directory, 'down', host.name), `${String(yield* seconds)} ssh ${String(ran.code)}\n`).pipe(Effect.ignore)
@@ -1003,7 +1008,7 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
           yield* remove(verifyFails)
           // The lines are on main: they read `pushed` now, not after GitHub deleted their branches and the lander took its records.
           const [, , recorded] = yield* Effect.all(
-            [appendRecords(output, true), deleteLandedBranches(verified.output, lines), record(verified.output, lines, '', ran.over, trailer)],
+            [appendRecords(output, true), deleteLandedBranches(verified.output, lines), record(verified.output, lines, '', over, trailer)],
             { concurrency: 'unbounded' },
           )
           result = recorded
@@ -1011,7 +1016,7 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
         }
         if (verified.code === 2) {
           yield* appendRecords(output, false)
-          result = yield* record(output, lines, '', ran.over, trailer)
+          result = yield* record(output, lines, '', over, trailer)
           break
         }
         yield* appendRecords(output, false)
@@ -1046,7 +1051,7 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
             break
           }
         }
-        result = yield* record(verified.output, lines, said, ran.over, trailer)
+        result = yield* record(verified.output, lines, said, over, trailer)
         break
       }
       yield* input.pusher.end(token)

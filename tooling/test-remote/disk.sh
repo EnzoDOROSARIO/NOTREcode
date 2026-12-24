@@ -1,5 +1,5 @@
-# What both queues of a fleet host ask alike: the free-disk floor, who holds the space when it is reached, and whether the
-# gate that left a file still runs. Two programs read this file: the test queue (detached-main.ts sends it in front of
+# What both queues of a fleet host ask alike: the free-disk floor, who holds the space when it is reached, the free memory, and
+# whether the gate that left a file still runs. Two programs read this file: the test queue (detached-main.ts sends it in front of
 # host.sh) and the job runner (job-runner.sh, which finds it next to itself). Bash 3.2 (macOS) reads it. A folder names its
 # thread in the first line of its `.owner` file.
 
@@ -27,6 +27,15 @@ end_marked() { # NAME=VALUE
   kill -KILL $left 2>/dev/null; return 0
 }
 free_disk_mb() { df -Pm "$1" | awk 'NR==2{print $4}'; }
+# Megabytes the kernel can hand out without swapping.
+free_memory_mb() { # [PROC]
+  if [ -r "${1:-/proc}/meminfo" ]; then awk '/^MemAvailable/{print int($2/1024)}' "${1:-/proc}/meminfo"
+  else vm_stat | awk '/page size/{p=$8} /Pages (free|inactive|speculative|purgeable)/{gsub("\\.","",$NF); s+=$NF} END{print int(s*p/1048576)}'; fi
+}
+# Short of memory, the kernel ends the program with the highest score. A user's desktop and services have 200 and what ssh
+# starts has 0, so on 2026-12-24 a gate and three runs took cachyos' memory and the kernel ended the desktop. A run and a job
+# say this score of themselves, a landing gate 500 (land-git.sh, land-shard/host-slice.ts): runs go first, then a gate.
+run_kill_score=800
 
 # What deleting each folder would give back, the largest first: a file with a second name elsewhere (a package from the pnpm
 # store) gives nothing. It counts for at most 8 s, the newest folder first, and one answer serves two minutes of refusals.

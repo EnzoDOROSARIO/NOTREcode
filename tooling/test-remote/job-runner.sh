@@ -13,7 +13,7 @@
 # only for a gate and an --alone run. Default cap 600 s once started.
 # No job starts beside a landing gate (its own, or files a gate elsewhere sent here), with two exceptions: a gate that ended
 # while the job waited lets it start though the next gate is there, and a gate in gate.slice (Linux) has one job beside it,
-# under a memory limit.
+# under a memory limit. On Linux none starts under 3000 MB of free memory, and a shortage ends a job as a whole.
 set -uo pipefail
 export PATH=$HOME/.nix-profile/bin:/run/current-system/sw/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:$PATH
 S=$HOME/fleet/scratch; J=$S/fj; mkdir -p "$J"
@@ -31,7 +31,7 @@ firstalive() { local f; for f in "$J"/lead-*; do [ -f "$f" ] && kill -0 "$(cat "
 # Jobs live in one slice with the idle CPU weight. That counts only against another slice of the user's systemd, so while a
 # gate outside gate.slice runs, the slice also keeps to 4 of 12 CPUs.
 slice=${FJ_SLICE:-fj.slice}
-box=(); if [ "$(uname)" = Linux ]; then export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}; box=(systemd-run --user --scope -q --expand-environment=no --slice=$slice); fi
+box=(); if [ "$(uname)" = Linux ]; then export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}; box=(systemd-run --user --scope -q --expand-environment=no --slice=$slice --property=OOMPolicy=kill); fi
 # The gates that run here: the lander's shell, and the shell of a shard for a gate on another host, but not main-check's.
 gates() { local p f
   if [ -d "$gate" ]; then p=$(cat "$gate/pid" 2>/dev/null); if [ -z "$p" ]; then echo starting; elif writer_lives "$gate/pid" "$p"; then echo "$p"; fi; fi
@@ -46,12 +46,14 @@ fence() { local want; systemctl --user set-property --runtime "$slice" CPUWeight
   cpus "$want"; sleep 2; done; }
 # May a job start now? `seen` is what ran when this job began to wait, `limit` what it gets beside a gate.
 seen=; limit=()
-may_start() { local now g; now=$(gates); limit=(); [ -n "$now" ] || return 0
-  [ ${#box[@]} -gt 0 ] && limit=(--property=MemoryMax=3000M --property=MemorySwapMax=0 --property=OOMPolicy=kill)
+# Between two gates as well: what starts then is still there when the next one grows. A Mac swaps instead, and has no groups.
+memory_for() { [ ${#box[@]} -eq 0 ] || [ "$(free_memory_mb "$proc")" -ge "$1" ]; }
+may_start() { local now g; now=$(gates); limit=(); [ -n "$now" ] || { memory_for 3000; return; }
+  [ ${#box[@]} -gt 0 ] && limit=(--property=MemoryMax=3000M --property=MemorySwapMax=0)
   [ -n "$seen" ] || seen=$now
-  for g in $seen; do [ "$g" = starting ] || grep -qx "$g" <<<"$now" || return 0; done
+  for g in $seen; do [ "$g" = starting ] || grep -qx "$g" <<<"$now" || { memory_for 3000; return; }; done
   [ "$seen" != starting ] || seen=$now
-  [ "$1" != 1 ] && [ ${#box[@]} -gt 0 ] && fenced && [ "$(awk '/^MemAvailable/ {print int($2 / 1024)}' "$proc/meminfo")" -ge 4500 ] &&
+  [ "$1" != 1 ] && [ ${#box[@]} -gt 0 ] && fenced && memory_for 4500 &&
     ! grep -qlx running "$queue"/*/state 2>/dev/null; }
 # A Mac has no slices: while a gate runs, a job's processes move to the efficiency cores.
 macfence() { local want have=; while kill -0 "$1" 2>/dev/null; do want=-B; [ -z "$(gates)" ] || want=-b
@@ -84,9 +86,10 @@ _job) d=$2; alone=$3; max=$4; shift 4; echo $$ > "$d/pid"
   f=; [ ${#box[@]} -gt 0 ] && { fence 8>&- 9>&- & f=$!; }
   export FJ_PG=$d/pgid
   if [ "$(uname)" = Darwin ]; then ( until [ -s "$FJ_PG" ]; do [ -f "$d/rc" ] && exit; sleep 1; done; macfence $$ "$(cat "$FJ_PG")" ) 8>&- 9>&- & f=$!; fi
-  nice -n 19 ${box[@]+"${box[@]}"} ${limit[@]+"${limit[@]}"} perl -e '$m=shift; $p=fork; if(!$p){setpgrp(0,0); exec @ARGV; exit 127} if($^O eq "darwin"){open(G,">",$ENV{FJ_PG});print G $p;close G} $SIG{TERM}=$SIG{INT}=sub{kill "TERM",-$p; sleep 3; kill "KILL",-$p; exit 143}; $SIG{ALRM}=sub{kill "TERM",-$p; sleep 5; kill "KILL",-$p; exit 124}; alarm $m; waitpid $p,0; exit($? & 127 ? 128+($? & 127) : $?>>8)' "$max" "$@" 8>&- 9>&-; rc=$?; [ -n "$f" ] && { kill "$f"; wait "$f" 2>/dev/null; [ ${#box[@]} -eq 0 ] || cpus 0-11; }
+  nice -n 19 ${box[@]+"${box[@]}"} ${limit[@]+"${limit[@]}"} perl -e 'if(open(S,">",($ENV{FJ_PROC}||"/proc")."/self/oom_score_adj")){print S shift; close S}else{shift} $m=shift; $p=fork; if(!$p){setpgrp(0,0); exec @ARGV; exit 127} if($^O eq "darwin"){open(G,">",$ENV{FJ_PG});print G $p;close G} $SIG{TERM}=$SIG{INT}=sub{kill "TERM",-$p; sleep 3; kill "KILL",-$p; exit 143}; $SIG{ALRM}=sub{kill "TERM",-$p; sleep 5; kill "KILL",-$p; exit 124}; alarm $m; waitpid $p,0; exit($? & 127 ? 128+($? & 127) : $?>>8)' "$run_kill_score" "$max" "$@" 8>&- 9>&-; rc=$?; [ -n "$f" ] && { kill "$f"; wait "$f" 2>/dev/null; [ ${#box[@]} -eq 0 ] || cpus 0-11; }
   unset FJ_PG; case $rc in 124|137|143) end_marked "FJ_PG=$d/pgid";; esac
-  date +%s > "$d/end"; uptime >> "$d/load"; echo "done rc=$rc $(( $(cat "$d/end") - $(cat "$d/start") ))s" > "$d/state"; echo "$rc" > "$d/rc";; # `rc` last: a wait reads the state once it is there
+  date +%s > "$d/end"; uptime >> "$d/load"; why=; [ "$rc" != 137 ] || why=" (killed from outside, most likely because memory was short; it is not repeated by itself)"
+  echo "done rc=$rc $(( $(cat "$d/end") - $(cat "$d/start") ))s$why" > "$d/state"; echo "$rc" > "$d/rc";; # `rc` last: a wait reads the state once it is there
 wait) d=$J/${2:-}; [ -n "${2:-}" ] && [ -d "$d" ] || { say "no job ${2:-} here; $0 ls names them"; exit 2; }
   # One process that looks, not two new ones a second. A job whose process ended without an exit code will never have one.
   # It ends when nobody reads its output any more: ssh leaves a command without a terminal running after the caller is gone.

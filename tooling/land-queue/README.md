@@ -615,6 +615,10 @@ red or a skipped file. `ask` runs such a command a second time, and when it dies
 command and the host named; the queue requeues the line twice, then refuses it as any host failure. Use `ask` for a new
 command whose empty answer could push or refuse a line. `test/lander-crash-stub.sh` kills each of them.
 
+A gate the kernel ended for lack of memory (exit 137) ends with everything it started, and the next gate takes over its lock.
+Its lines are requeued once. At the second time they are refused with words that say it was no red: enqueue them again when
+fewer runs use that host. It counts toward no other limit.
+
 ## A line is landed only when its commits are in the tip
 
 `stage` notes each line's commits (author, time, subject: what a replay, a change id and a work stamp all keep) and those git

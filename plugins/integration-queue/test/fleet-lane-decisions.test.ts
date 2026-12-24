@@ -106,6 +106,20 @@ describe('fleet lane decisions', () => {
     ),
   )
 
+  it.live('a gate killed on its lander is no red and no dead host: the lines go back, the host stays', () =>
+    live(
+      Effect.gen(function* () {
+        const { fs, path, queue, lane, gate, events } = yield* fixture
+        yield* gate(() => Effect.succeed(137))
+        yield* (yield* lane()).land('selected', [{ seq: 2, branch: 'l-b' }])
+        const [failed, queued] = yield* events(2)
+        assert.match(failed ?? '', /^host-failed the gate was killed on its host, most likely because memory was short there/u)
+        assert.strictEqual(queued, 'queued requeued after its host was short of memory')
+        assert.isFalse(yield* fs.exists(path.join(queue, 'down', 'host-a')))
+      }),
+    ),
+  )
+
   it.live('a spare lander that answers nothing records its failure and requeues the line, never toward a refusal', () =>
     live(
       Effect.gen(function* () {

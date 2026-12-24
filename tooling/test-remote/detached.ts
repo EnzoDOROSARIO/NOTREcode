@@ -326,13 +326,23 @@ export interface PartReport {
   readonly replacedBy: string
   /** A landing gate ran on the host during some of this run. */
   readonly besideGate: boolean
+  /** Why the host ran it a second time by itself, in words; empty for a run that was not repeated. */
+  readonly repeated: string
   /** Seconds it has waited on a host that a landing gate holds now; `undefined` when none keeps it. */
   readonly behindGate: number | undefined
+  /** Its memory limit beside a gate ended it, and its repeat waits there for a moment without one: the seconds until it gives up. */
+  readonly endsIn: number | undefined
   readonly results: ReadonlyArray<FileReport>
   readonly log: ReadonlyArray<string>
 }
 
 const marker = '@@notre-file '
+
+/** The exit code of the first try of a run its host repeated. */
+const repeats: ReadonlyMap<string | undefined, string> = new Map([
+  ['137', 'killed for lack of memory, repeated once'],
+  ['74', 'not started because its memory limit could not be set, repeated once'],
+])
 
 export const parseReport = (workerId: string, text: string): PartReport => {
   const fields = new Map<string, string>()
@@ -375,7 +385,9 @@ export const parseReport = (workerId: string, text: string): PartReport => {
     recorded: Number(fields.get('recorded') ?? 0),
     replacedBy: fields.get('replaced') ?? '',
     besideGate: fields.get('gate') === 'yes',
+    repeated: fields.has('repeated') ? (repeats.get(fields.get('repeated')) ?? 'ended without a result, repeated once') : '',
     behindGate: fields.has('behind-gate') ? Number(fields.get('behind-gate')) : undefined,
+    endsIn: fields.has('ends-in') ? Number(fields.get('ends-in')) : undefined,
     results,
     log: logAt === -1 ? [] : lines.slice(logAt + 1),
   }
@@ -414,6 +426,11 @@ const lostResults: ReadonlyMap<number | undefined, string> = new Map([
   [71, 'the install of the packages failed'],
   [72, 'its process ended twice without a result, as after a restart of the host'],
   [73, 'its disk was full, so the result could not be written down'],
+  [137, 'it was killed for lack of memory, also when it was repeated: that is not a red test'],
+  [
+    76,
+    'its memory limit beside a landing gate stopped it, and in 30 minutes no moment without a gate came to repeat it: that is not a red test, send it again',
+  ],
 ])
 
 /** Why an ended part says nothing about the change, or `undefined` when its exit code is that of the tests. */

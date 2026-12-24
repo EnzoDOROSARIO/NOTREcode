@@ -508,7 +508,7 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
       const first = Math.min(...part.results.map(result => result.at))
       const span = (from: number, to: number) => (from > 0 && to > 0 && Number.isFinite(to) ? `${((to - from) / 1000).toFixed(1)}s` : '-')
       yield* Console.error(
-        `[${part.workerId}] ${part.state} rc=${String(part.exitCode ?? '-')} ${String(part.wanted.length)} files, ${String(part.workers)} workers; queued ${span(at('submitted'), at('picked'))}, sync ${span(at('picked'), at('synced'))}, first file ${span(at('synced'), first)}, tests ${span(first, at('ended'))}; load ${part.load}`,
+        `[${part.workerId}] ${part.state} rc=${String(part.exitCode ?? '-')} ${String(part.wanted.length)} files, ${String(part.workers)} workers; queued ${span(at('submitted'), at('picked'))}, sync ${span(at('picked'), at('synced'))}, first file ${span(at('synced'), first)}, tests ${span(first, at('ended'))}; load ${part.load}${part.repeated === '' ? '' : `; ${part.repeated}`}`,
       )
       // A green preflight still says which steps the lander will regenerate.
       if (verdict._tag === 'Red' || verdict._tag === 'Incomplete' || (verdict._tag === 'Green' && preflightWords.has(part.project)))
@@ -528,7 +528,11 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
       return { code: 2, state: 'ended', reports } as const
     }
     if (verdict._tag === 'Waiting') {
-      for (const part of newestParts(reports))
+      for (const part of newestParts(reports)) {
+        if (part.endsIn !== undefined)
+          yield* Console.error(
+            `[${part.workerId}] this run stays there: its memory limit beside a landing gate ended it, and its repeat waits for a moment without a gate. If none comes in ${String(Math.ceil(part.endsIn / 60))} minutes it ends and says so.`,
+          )
         if (part.behindGate !== undefined)
           yield* Console.error(
             `[${part.workerId}] this run waits for a landing gate there, ${String(Math.round(part.behindGate / 60))} minutes so far. ${
@@ -537,6 +541,7 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
                 : 'It stays: that is the only host it may use.'
             }`,
           )
+      }
       yield* Console.error(
         `Still running (${String(verdict.files)} files done, ${String(verdict.reds.length)} red so far), not a failure. ${goesOn ? 'This command goes on until it has ended.' : `Collect it with: node --run test:remote -- wait ${id}`}`,
       )

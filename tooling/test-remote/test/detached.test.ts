@@ -288,6 +288,19 @@ describe('the verdict of a detached run', () => {
     assert.strictEqual(green.note, '')
   })
 
+  it('says why its host ran it a second time, and nothing for a run that was not repeated', () => {
+    assert.deepStrictEqual(
+      [['repeated 137'], ['repeated 74'], ['repeated 72'], ['repeated '], []].map(lines => report('one', ['state done', ...lines]).repeated),
+      [
+        'killed for lack of memory, repeated once',
+        'not started because its memory limit could not be set, repeated once',
+        'ended without a result, repeated once',
+        'ended without a result, repeated once',
+        '',
+      ],
+    )
+  })
+
   it('has no verdict, not a red, when the host has no result to give', () => {
     const lost = ['rc 70', 'rc 71', 'rc 72', 'rc 73', 'rc ', ''].map(rc => report('one', ['state done', rc, 'whole 1', 'want a.test.ts', done('a.test.ts')]))
     assert.deepStrictEqual(
@@ -333,7 +346,11 @@ const parts = {
   whole: 4,
   lockwait: 2,
   gate: 5,
-  fenced: 8,
+  fenced: 5,
+  crawls: 2,
+  alone: 6,
+  short: 3,
+  once: 5,
   slowed: 2,
   leaves: 2,
   restart: 2,
@@ -387,6 +404,10 @@ const slow = new Set([
   'verdict',
   'gate',
   'fenced',
+  'crawls',
+  'alone',
+  'short',
+  'once',
   'slowed',
   'leaves',
   'restart',

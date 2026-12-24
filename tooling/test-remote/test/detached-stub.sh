@@ -72,6 +72,13 @@ for (const file of process.argv.slice(2).filter(arg => arg.endsWith('.test.ts'))
     fs.writeFileSync('shots/added.txt', 'added\n')
     fs.writeFileSync('shots/budget.txt', 'budget 2\n')
   }
+  // As the kernel does when memory is short: a red written first, then the end of the whole run.
+  const short = `${process.env.STUB}/short`
+  if (text.includes('SHORT') && fs.existsSync(short) && Number(fs.readFileSync(short, 'utf8')) > 0) {
+    fs.writeFileSync(short, String(Number(fs.readFileSync(short, 'utf8')) - 1))
+    console.log(`\n@@notre-file ${JSON.stringify({ file, state: 'failed', at, ms: 5, passed: 0, failed: 1, skipped: 0, reds: ['is starved'] })}`)
+    process.kill(process.pid, 'SIGKILL')
+  }
   if (red) rc = 1
   console.log(`\n@@notre-file ${JSON.stringify({ file, state: red ? 'failed' : 'passed', at, ms: 5, passed: red ? 0 : 1, failed: red ? 1 : 0, skipped: 0, reds: red ? ['is red'] : [], slow: text.includes('LATE') ? 1 : 0 })}`)
 }
@@ -278,23 +285,34 @@ touch -t 202001010000 "$T/shards/$gate"; reused=$(remote ls); mv "$T/was-gate" "
 check "a shard of a gate on another host counts as a gate, and a dead one's file does not, also when a later process has its number" '! echo "$free$reused" | grep -q "gate runs here" && echo "$busy" | grep -q "gate runs here" && ! remote ls | grep -q "gate runs here"'
 fi
 
-if want fenced; then
+# A host whose gate and runs have groups of their own, with a gate that runs.
+fence() {
 # A stand-in systemd: it notes each move in a /proc of the test's own, where the host script looks.
 hosts a=a; mkdir -p "$T/proc/self"
 fake_command "$T/bin" busctl <<'E'
-all="$*"; set -- ${all#*PIDs au 1 }
-mkdir -p "$STUB/proc/$1"; echo "0::/none/$4/x.scope" >"$STUB/proc/$1/cgroup"; echo "$all" >>"$STUB/moves"
+all="$*"; unit=${all%% fail *}; unit=${unit##* }; set -- ${all#*PIDs au 1 }
+# `stay`: systemd says yes to a memory limit and moves nothing; the process is in the slice already, in the run's own scope.
+case $all in *MemoryMax*) [ ! -e "$STUB/stay" ] || unit=old.scope;; esac
+mkdir -p "$STUB/proc/$1"; echo "0::/none/$4/$unit" >"$STUB/proc/$1/cgroup"; echo "$all" >>"$STUB/moves"
+# Every group shows the numbers of the one the test wrote.
+[ ! -d "$STUB/groups/none/$4" ] || ln -s x.scope "$STUB/groups/none/$4/$unit"
 E
 fake_command "$T/bin" systemctl <<<'echo "$*" >>"$STUB/weights"'
 # The host script puts the system's folders before the test's.
 for tool in busctl systemctl; do ln -s "$T/bin/$tool" "$T/a/.nix-profile/bin/$tool"; cp "$T/bin/$tool.fake" "$T/a/.nix-profile/bin/"; done
 export NOTRECODE_TEST_DETACHED_SLICE=fj.slice NOTRECODE_TEST_DETACHED_PROC=$T/proc NOTRECODE_TEST_DETACHED_BESIDE_MB=7 NOTRECODE_TEST_DETACHED_GATE_GROWS_MB=1
-gate_starts; mkdir -p "$T/proc/$gate"; echo '0::/none/gate.slice/x.scope' >"$T/proc/$gate/cgroup"; echo '// HOLD fenced' >t/hold.test.ts
+fenced_gate
+}
+fenced_gate() { gate_starts; mkdir -p "$T/proc/$gate"; echo '0::/none/gate.slice/x.scope' >"$T/proc/$gate/cgroup"; }
+
+if want fenced; then
+fence; echo '// HOLD fenced' >t/hold.test.ts
 id=$(remote submit unit t/hold.test.ts); until_file "$T/a/d/runs/$id/pid"; other=$(remote submit unit t/three.test.ts); remote wait "$other" 1 >/dev/null; rc=$?
 check "beside a gate in its slice one run starts, and a second one waits" '[ $rc = 75 ] && [ "$(state "$id")" = running ] && [ "$(cat "$T/a/d/runs/$id/workers")" = 1 ] && [ ! -e "$T/a/d/runs/$other/pid" ]'
 touch "$T/go"; remote wait "$id" 20 >/dev/null; rc=$?; remote wait "$other" 20 >/dev/null; rm "$T/go"
 check "it runs in the slice of the idle weight, its tests under the memory limit without swap" '[ $rc = 0 ] && grep -q "Slice s fj.slice" "$T/moves" && grep -q "MemoryMax t 7340032 MemorySwapMax t 0" "$T/moves" && grep -q "fj.slice CPUWeight=idle" "$T/weights"'
-drained a; echo '// low' >t/three.test.ts; id=$(NOTRECODE_TEST_DETACHED_BESIDE_MB=99999999 remote submit unit t/three.test.ts); remote wait "$id" 1 >/dev/null; rc=$?
+# The wait gets the same switch as the submit: on a busy machine it may be the one that starts the queue.
+drained a; echo '// low' >t/three.test.ts; id=$(NOTRECODE_TEST_DETACHED_BESIDE_MB=99999999 remote submit unit t/three.test.ts); NOTRECODE_TEST_DETACHED_BESIDE_MB=99999999 remote wait "$id" 1 >/dev/null; rc=$?
 check "and none when its limit and room for the gate are not free" '[ $rc = 75 ] && [ ! -e "$T/a/d/runs/$id/pid" ]'
 remote stop "$id" >/dev/null; drained a; : >"$T/moves"
 id=$(NOTRECODE_TEST_DETACHED_BESIDE_TYPECHECK_MB=9 remote submit typecheck); remote wait "$id" 20 >/dev/null; rc=$?
@@ -302,18 +320,61 @@ check "a typecheck beside a gate has a memory limit of its own" '[ $rc = 0 ] && 
 drained a; echo '// quick' >t/three.test.ts; export NOTRECODE_TEST_DETACHED_BESIDE_TYPECHECK_MB=99999999
 id=$(remote submit typecheck); other=$(remote submit unit t/three.test.ts); remote wait "$other" 20 >/dev/null; rc=$?
 check "and waits for that much free memory, while the run behind it goes on" '[ $rc = 0 ] && [ "$(state "$id")" = waiting ]'
-unset NOTRECODE_TEST_DETACHED_BESIDE_TYPECHECK_MB; remote stop "$id" >/dev/null; drained a
+unset NOTRECODE_TEST_DETACHED_BESIDE_TYPECHECK_MB; remote stop "$id" >/dev/null
+fi
+
+if want crawls; then
+fence
 # The group of the fake systemd, as the kernel shows one that reads its own file pages again and again.
 group=$T/groups/none/fj.slice/x.scope; mkdir -p "$group"; echo 7340032 >"$group/memory.max"; echo 'workingset_refault_file 5000000' >"$group/memory.stat"
 export NOTRECODE_TEST_DETACHED_GROUPS=$T/groups NOTRECODE_TEST_DETACHED_CRAWL_SECONDS=2
 echo '// HOLD crawl' >t/hold.test.ts; id=$(remote submit unit t/hold.test.ts); until_file "$T/a/d/runs/$id/pid"; remote wait "$id" 4 >/dev/null; rc=$?
 check "pages a run read back long ago do not end it" '[ $rc = 75 ] && [ "$(state "$id")" = running ]'
-perl -e 'my $n = 5000000; while (!-e $ARGV[0]) { $n += 5000; open my $f, ">", "$ARGV[1].new"; print $f "workingset_refault_file $n\n"; close $f; rename "$ARGV[1].new", $ARGV[1]; select undef, undef, undef, 0.1 }' "$T/a/d/runs/$id/rc" "$group/memory.stat" &
-out=$(remote wait "$id" 20); unset NOTRECODE_TEST_DETACHED_GROUPS NOTRECODE_TEST_DETACHED_CRAWL_SECONDS
-check "a run that crawls at its memory limit is ended, and says how much was too little" '[ "$(cat "$T/a/d/runs/$id/rc")" = 137 ] && echo "$out" | grep -q "needs more than 7 MB"'
-remote stop "$id" >/dev/null; drained a; gate_ends; : >"$T/moves"
-id=$(remote submit unit t/two.test.ts); remote wait "$id" 20 >/dev/null; rc=$?
+perl -e 'my $n = 5000000; while (!-e $ARGV[0]) { $n += 5000; open my $f, ">", "$ARGV[1].new"; print $f "workingset_refault_file $n\n"; close $f; rename "$ARGV[1].new", $ARGV[1]; select undef, undef, undef, 0.1 }' "$T/a/d/runs/$id/requeued" "$group/memory.stat" &
+until_file "$T/a/d/runs/$id/requeued"; log=$(cat "$T/a/d/runs/$id/log"); unset NOTRECODE_TEST_DETACHED_GROUPS NOTRECODE_TEST_DETACHED_CRAWL_SECONDS; remote wait "$id" 1 >/dev/null
+check "a run that crawls at its memory limit is ended, says how much was too little, and waits for the end of the gate" '[ -e "$T/a/d/runs/$id/alone" ] && [ "$(state "$id")" = waiting ] && echo "$log" | grep -q "needs more than 7 MB"'
+remote stop "$id" >/dev/null
+fi
+
+if want alone; then
+fence; touch "$T/stay"; echo '// stays' >t/three.test.ts; before=$(ran three.test)
+id=$(remote submit unit t/three.test.ts); until_file "$T/a/d/runs/$id/requeued"; remote wait "$id" 1 >/dev/null; rc=$?; log=$(cat "$T/a/d/runs/$id/log")
+check "a run that is not in its limited group after a short wait does not start, says why, and waits for the end of the gate" '[ $rc = 75 ] && [ "$(ran three.test)" = "$before" ] && echo "$log" | grep -q "not started: its limit of 7 MB" && [ "$(state "$id")" = waiting ]'
+check "wait says that it stays there and when it gives up" 'grep -q "this run stays there: .* in 30 minutes it ends" "$T/err" && ! grep -q "sends it to a host" "$T/err"'
+other=$(remote submit unit t/one.test.ts); rm "$T/stay"; remote wait "$other" 20 >/dev/null; rc=$?
+check "another run passes it beside the gate" '[ $rc = 0 ] && [ "$(state "$id")" = waiting ]'
+: >"$T/moves"; gate_ends; remote wait "$id" 20 >/dev/null; rc=$?
 check "without a gate a run has the idle weight and no memory limit" '[ $rc = 0 ] && grep -q "Slice s fj.slice" "$T/moves" && ! grep -q MemoryMax "$T/moves"'
+check "a shortage ends it as a whole, and before the programs of the user" 'grep -q "OOMPolicy s kill" "$T/moves" && [ "$(cat "$T/proc/self/oom_score_adj")" = 800 ]'
+drained a; fenced_gate; touch "$T/stay"; echo '// gates all evening' >t/three.test.ts
+id=$(NOTRECODE_TEST_DETACHED_ALONE_SECONDS=1 remote submit unit t/three.test.ts); out=$(NOTRECODE_TEST_DETACHED_ALONE_SECONDS=1 remote wait "$id" 20); rc=$?; rm "$T/stay"; gate_ends
+check "when no moment without a gate comes it does not wait for ever: it ends and says so" '[ $rc = 1 ] && echo "$out" | grep -q "^Incomplete: .* 0 red" && echo "$out" | grep -q "no moment without a gate"'
+fi
+
+if want short; then
+hosts a=a; echo '// SHORT once' >t/one.test.ts; echo 1 >"$T/short"
+id=$(remote submit unit t/one.test.ts); out=$(remote wait "$id" 20); rc=$?
+check "a run ended by a shortage of memory runs once more by itself, and its first try shows no red" '[ $rc = 0 ] && [ "$(ran one.test)" = 2 ] && echo "$out" | grep -q "^Green: 1 files, 1 tests" && ! echo "$out" | grep -q starved'
+check "the log and the line of the run say that it was killed and repeated once" 'grep -q "^\[queue\] killed, repeated once" "$T/a/d/runs/$id/log" && grep -q "^\[a\] done rc=0 .*; killed for lack of memory, repeated once$" "$T/err"'
+drained a; echo '// SHORT twice' >t/one.test.ts; echo 9 >"$T/short"; id=$(remote submit unit t/one.test.ts); out=$(remote wait "$id" 20); rc=$?
+check "ended a second time it stops, and says memory and not a red" '[ $rc = 1 ] && [ "$(ran one.test)" = 4 ] && echo "$out" | grep -q "^Incomplete: .* 0 red" && echo "$out" | grep -q "for lack of memory, also when it was repeated" && ! echo "$out" | grep -q "is starved" && echo "$out" | grep -q "killed again after it was repeated once"'
+fi
+
+# Only a kill is repeated.
+if want once; then
+hosts a=a; once() { [ "$(cat "$T/a/d/runs/$1/rc")" = "$2" ] && [ ! -e "$T/a/d/runs/$1/requeued" ] && [ "$(ran "$3")" = 1 ]; }
+echo '// RED once' >t/three.test.ts; id=$(remote submit unit t/three.test.ts); remote wait "$id" 20 >/dev/null; rc=$?; drained a
+check "a run that is red by its own tests is not repeated" '[ $rc = 1 ] && once "$id" 1 three.test'
+echo '// HOLD cut once' >t/hold.test.ts; id=$(NOTRECODE_TEST_DETACHED_CAP_SECONDS=1 remote submit unit t/hold.test.ts); remote wait "$id" 20 >/dev/null; rc=$?; drained a
+check "a run cut at its time limit is not repeated" '[ $rc = 1 ] && once "$id" 124 hold.test'
+: >"$T/ran"; rm -f "$T/holding"; echo '// HOLD stopped once' >t/hold.test.ts; id=$(remote submit unit t/hold.test.ts); until_file "$T/holding"; remote stop "$id" >/dev/null; remote wait "$id" 20 >/dev/null; rc=$?; drained a
+check "a run its client stopped is not repeated" '[ $rc = 1 ] && once "$id" 143 hold.test'
+# The kill reaches the process of the run before the stop does.
+: >"$T/ran"; rm -f "$T/holding"; echo '// HOLD stopped and killed' >t/hold.test.ts; id=$(remote submit unit t/hold.test.ts); until_file "$T/holding"
+: >"$T/a/d/runs/$id/stop"; kill -9 "$(cat "$T/a/d/runs/$id/pid")"; touch "$T/go"; remote wait "$id" 20 >/dev/null; rc=$?; rm "$T/go"; drained a
+check "nor is one that was killed after its client stopped it" '[ $rc = 1 ] && once "$id" 143 hold.test'
+: >"$T/ran"; fake_command "$T/bin" jj <<<'cat "$STUB/change"'; echo aaaa >"$T/change"; echo '// v1' >t/one.test.ts; old=$(queue unit t/one.test.ts); echo '// v2' >t/one.test.ts; new=$(queue unit t/one.test.ts); serve; remote wait "$new" 20 >/dev/null; rc=$?
+check "a run replaced by a newer commit is not repeated: only the newer one runs" '[ $rc = 0 ] && [ "$old" != "$new" ] && once "$old" 143 one.test && once "$new" 0 one.test'
 fi
 
 if want slowed; then
@@ -718,7 +779,9 @@ older() { HOME=$T/a NOTRECODE_TEST_DETACHED_ROOT=$T/a/d bash "$T/a/d/host-older.
 served_by() { for pid in $(serving); do ps -o args= -p "$pid"; done | awk '{print $2}' | sort -u; }
 # A submit does not wait for the queue process it starts, so on a loaded host that one shows up a moment later.
 serves() { for _ in $(seq 1 100); do [ "$(served_by)" = "$1" ] && return 0; sleep 0.1; done; return 1; }
-held=$(queue unit t/hold.test.ts); this=$(cat "$T/a/d/runs/$held/script")
+held=$(queue unit t/hold.test.ts); this=$(cat "$T/a/d/runs/$held/script"); waits=$(queue unit t/two.test.ts)
+# Both were sent by a checkout with the older script.
+for id in "$held" "$waits"; do echo host-older.sh >"$T/a/d/runs/$id/script"; done
 check "a version that is not on main names itself on no host" '[ ! -e "$T/a/d/newest" ]'
 { cat "$HERE/tooling/test-remote/disk.sh" "$HERE/tooling/test-remote/host.sh"; echo '# older'; } >"$T/a/d/host-older.sh"
 older started "$held" 10 >/dev/null; until_file "$T/a/d/runs/$held/pid"; first=$(cat "$T/a/d/runs/$held/pid"); before=$(served_by)
@@ -726,9 +789,9 @@ cp "$HERE/tooling/test-remote/disk.sh" "$HERE/tooling/test-remote/host.sh" tooli
 # A loaded host: the new queue process gets its own group a second late, and the submit that started it ends with its group.
 mkdir "$T/late"; echo 'package Late; use POSIX (); no warnings; my $own = \&POSIX::setsid; *POSIX::setsid = sub { sleep 1; $own->() }; 1' >"$T/late/Late.pm"
 next=$(PERL5OPT="-I$T/late -MLate" remote submit unit t/one.test.ts)
-check "main's version takes a queue over from an older one, and no run is lost or started twice" '[ "$before" = "$T/a/d/host-older.sh" ] && serves "$T/a/d/$this" && [ "$(state "$held")" = running ] && [ "$(cat "$T/a/d/runs/$held/pid")" = "$first" ] && kill -0 "$first" && [ "$(state "$next")" = waiting ]'
-touch "$T/go"; remote wait "$held" 20 >/dev/null; one=$?; remote wait "$next" 20 >/dev/null; two=$?; rm "$T/go"; drained a
-check "both runs end green" '[ $one = 0 ] && [ $two = 0 ]'
+check "main's version takes a queue over from an older one, and no run is lost or started twice" '[ "$before" = "$T/a/d/host-older.sh" ] && serves "$T/a/d/$this" && [ "$(state "$held")" = running ] && [ "$(cat "$T/a/d/runs/$held/pid")" = "$first" ] && kill -0 "$first" && ps -o args= -p "$first" | grep -q "host-older.sh _run" && [ "$(state "$waits")" = waiting ] && [ "$(state "$next")" = waiting ]'
+touch "$T/go"; remote wait "$held" 20 >/dev/null; one=$?; remote wait "$next" 20 >/dev/null; two=$?; remote wait "$waits" 20 >/dev/null; three=$?; rm "$T/go"; drained a
+check "the run it found running, the one it found waiting and the new one end green, each started once" '[ $one = 0 ] && [ $two = 0 ] && [ $three = 0 ] && [ "$(sort "$T/ran" | uniq -c | awk "{print \$1}" | tr "\n" " ")" = "1 1 1 " ]'
 echo '// HOLD again' >t/hold.test.ts; held=$(queue unit t/hold.test.ts); older started "$held" 10 >/dev/null; until_file "$T/a/d/runs/$held/pid"
 check "an older workspace that submits to an empty queue starts main's version, not its own" 'serves "$T/a/d/$this"'
 older started "$held" 0 >/dev/null

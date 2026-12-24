@@ -160,11 +160,23 @@ Two reads answer what an agent otherwise opens an ssh session for:
     `gate.slice`: one run with one worker beside it, ended as a whole at 3 GB without swap (`NOTRECODE_TEST_DETACHED_BESIDE_MB`),
     a typecheck at 4 GB (`NOTRECODE_TEST_DETACHED_BESIDE_TYPECHECK_MB`), and only while 1.5 GB more are free for the gate. A run
     at that limit that reads its own dropped file pages again, 10,000 a second for 30 s (`NOTRECODE_TEST_DETACHED_CRAWL_PAGES`,
-    `NOTRECODE_TEST_DETACHED_CRAWL_SECONDS`), is ended and says that it needs more. The other: after each gate that ended while runs waited, one of them
+    `NOTRECODE_TEST_DETACHED_CRAWL_SECONDS`), is ended and says that it needs more. A run
+    that cannot be put under its limit does not start. The other: after each gate that ended while runs waited, one of them
     starts, also when the next gate is already there, so gates back to back do not hold a run for ever.
   - A run a gate has kept waiting for 10 minutes goes to another allowed host without one, and says so. `run` and `wait` move
     it, `wait` only from the workspace that sent it. With one allowed host it stays, and `wait` says why.
   - A red run whose every red is a time limit, beside a gate, says so in one line. It stays red: run it again.
+- **A shortage of memory is never a red test.** On Linux each run is one group that the kernel ends as a whole, and before the
+  desktop, the server or a gate (`run_kill_score` in `disk.sh`). A run that is killed goes back in the queue once, by itself, and
+  shows no red of its first try; its log and the line `wait` prints say `repeated once`. Killed again it ends `Incomplete` and
+  says why. A run that is red by its own tests, cut at its time limit, stopped by its client or replaced by a newer commit is
+  never repeated.
+  - Also repeated once, with the reason in the log: a run that never started because its memory limit could not be set, and one
+    whose process vanished, as after a restart of the host.
+  - Outside its memory limit the queue sees that something killed a run, not who: one killed by hand is repeated once too. End a
+    run with `test:remote -- stop <id>` instead.
+  - One that its limit beside a gate ended is repeated only when no gate runs, so without that limit. It stays on its host. If the
+    gates leave no moment for it in 30 minutes, it ends and says so: send it again.
 - **The host stays awake** while its queue has work (`systemd-inhibit` or `caffeinate`; without either it runs anyway).
 - **The sent commits are packed again** once there are more than 20 packs (`NOTRECODE_TEST_DETACHED_MAX_PACKS`) and nothing
   runs. `test:remote -- ls` says how big they are. Only the stub test has exercised this so far: it has not yet run on a real host.
@@ -203,6 +215,9 @@ scp tooling/test-remote/job-runner.sh <host>:fleet/scratch/fjbin.next && ssh <ho
   while the disk filled ends the same way.
 - **Beside a landing gate no job starts**, with two exceptions: one that waited while a gate ended, and on Linux one job, with at most
   3000 MB of memory, beside a gate in `gate.slice`. Jobs there have the idle CPU weight; beside a gate outside that slice they keep to 4 of 12 CPUs.
+- **Under 3000 MB of free memory no job starts on Linux**, also between two gates (`free_memory_mb` in `disk.sh`, 4500 MB beside a gate).
+  A shortage ends a job as a whole, before the desktop, the server or a gate. Its state then says that it was killed from outside. It
+  is not repeated by itself, because a job is any command and may have changed something.
 - **A job that is stopped or cut at its limit leaves nothing running**, also not what it started in a session of its own. A job that ends by
   itself keeps what it left running, such as a server for the next jobs: stop that yourself.
 - **`fjbin checkout <thread> <revision>` instead of a copy.** It moves a free checkout the thread already has on that host (a third argument names which one), or makes its first: a
