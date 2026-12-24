@@ -73,6 +73,7 @@ Two reads answer what an agent otherwise opens an ssh session for:
 - **At most N heavy runs at a time**, on a host that cannot carry more: `echo 2 > ~/.cache/notrecode/test-remote/detached/heavy-limit`
   there. Heavy is a preflight, a system or an acceptance run. Typechecks are counted apart, up to N of them beside those, and unit files
   still run beside both. Without the file only the memory and the lanes decide. The queue reads it each time it picks a run, so no restart is needed, and `rm` ends it.
+  The wait a host reports leaves out runs this limit holds back, so unit files are still sent to it.
   A file that holds no whole number from 1 counts as 1. On `emi` (20 GB, shared with Windows) it is 1 since 2026-12-24.
 - **A host that stops answering keeps what it was given**, because it may have started it. New runs leave it out. `run` asks it
   again every 5 s, and moves its part only when the host says that the part still waits. The same files sent again are not started

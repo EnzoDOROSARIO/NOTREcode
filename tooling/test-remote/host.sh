@@ -302,13 +302,17 @@ older_of() { # ID OWNER PROJECT LINE REQUEST
 }
 # Seconds before a run sent now would start here: the work that waits before it, each at the workers it asked for, and with
 # no room the running one that ends first. A run waits for every one of a higher rank and for none of a lower; among the
-# unranked a short one waits for short ones only. A run that is here already (ID) counts what came before it.
-ahead() { # short|any ROOM ID RANK (landing, urgent or -)
-  local id now order total=0 first= left rank own=2
+# unranked a short one waits for short ones only. A run that is here already (ID) counts what came before it. One that
+# `next_run` passes over, because the host has as many of its kind as it takes, is before runs of its own kind only.
+ahead() { # short|any ROOM ID RANK (landing, urgent or -) PROJECT
+  local id now order total=0 first= left rank own=2 mine kind over=" "
+  mine=$(heavy_kind "${5:-unit}")
+  for kind in typecheck tests; do [[ $kind != "$mine" ]] && heavy_full "$kind" && over="$over$kind "; done
   case ${4:--} in landing) own=0;; urgent) own=1;; esac
   now=$(date +%s); order=$(cat "$runs/${3:-none}/order" 2>/dev/null || echo 0)
   for id in $(ids waiting); do
     [[ $id = "${3:-}" ]] && continue
+    [[ $over = *" $(heavy_kind "$(cat "$runs/$id/project")") "* ]] && continue
     rank=$(rank_of "$id")
     [[ $rank -gt $own ]] && continue
     if [[ $rank = "$own" ]]; then
@@ -664,7 +668,7 @@ case $verb in
   status)
     walked=$(walk -v 'done')
     space=$(room); landing=${7:--}; heavy_waits "${5:-unit}" && space=0
-    echo "cores $(cores)"; echo "room $space"; echo "ahead-short $(ahead short "$space" "${1:-}" "$landing")"; echo "ahead-any $(ahead any "$space" "${1:-}" "$landing")"; echo "free-disk-mb $(disk_mb)"; echo "min-disk-mb $min_disk_mb"; echo "free-mb $(free_mb)"; echo "queued $(ids waiting | wc -l | tr -d ' ')"
+    echo "cores $(cores)"; echo "room $space"; echo "ahead-short $(ahead short "$space" "${1:-}" "$landing" "${5:-unit}")"; echo "ahead-any $(ahead any "$space" "${1:-}" "$landing" "${5:-unit}")"; echo "free-disk-mb $(disk_mb)"; echo "min-disk-mb $min_disk_mb"; echo "free-mb $(free_mb)"; echo "queued $(ids waiting | wc -l | tr -d ' ')"
     echo "running-workers $(for r in $(ids running); do cat "$runs/$r/workers"; done | awk '{s+=$1} END{print s+0}')"
     command -v flock >/dev/null || echo "lacks flock"
     if [[ -f $runs/${1:-none}/state ]]; then

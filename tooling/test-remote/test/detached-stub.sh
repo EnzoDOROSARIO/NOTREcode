@@ -449,6 +449,8 @@ check "the memory a run has not taken yet is not given to the next one" '[ "$now
 rm "$T/go"; drained a; export NOTRECODE_TEST_DETACHED_WORKER_MB=1; echo 1 >"$T/a/d/heavy-limit"; echo '// HOLD' >t/page.system.test.ts; echo '// other' >t/other.system.test.ts
 idle; id=$(remote submit system t/page.system.test.ts); until_file "$T/a/d/runs/$id/pid"; heavy=$(remote submit system --keep-older t/other.system.test.ts); other=$(remote submit unit t/three.test.ts); remote wait "$other" 20 >/dev/null; rc=$?
 check "a host with a heavy-limit of 1 starts no second browser test beside the first, and unit files still run" '[ $rc = 0 ] && [ "$(state "$id")" = running ] && [ "$(state "$heavy")" = waiting ]'
+before() { HOME=$T/a NOTRECODE_TEST_DETACHED_ROOT=$T/a/d bash "$(ls "$T"/a/d/host-*.sh | head -1)" status none-none "" me req "$1" - - | awk '$1 == "ahead-short" {print $2}'; }
+idle; check "a run that the heavy-limit holds back is before the next browser test, not before unit files or a typecheck" '[ "$(before unit)" = 0 ] && [ "$(before typecheck)" = 0 ] && [ "$(before system)" -gt 0 ]'
 idle; types=$(remote submit typecheck); remote wait "$types" 20 >/dev/null; rc=$?
 check "a typecheck does not wait for the browser test that runs, nor for the one that waits" '[ $rc = 0 ] && [ "$(state "$id")" = running ] && [ "$(state "$heavy")" = waiting ]'
 touch "$T/go"; remote wait "$heavy" 20 >/dev/null; rc=$?
