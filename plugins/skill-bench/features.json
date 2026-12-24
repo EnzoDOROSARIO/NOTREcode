@@ -9,7 +9,12 @@
       "evidence": {
         "web": {
           "scenes": ["skill-bench-populated", "skill-bench-phone"],
-          "screenshots": ["plugins/skill-bench/artifacts/desktop-arena-01-match.png", "plugins/skill-bench/artifacts/phone-arena-01-match.png"],
+          "screenshots": [
+            "plugins/skill-bench/artifacts/desktop-arena-01-match.webp",
+            "plugins/skill-bench/artifacts/phone-arena-01-match.webp",
+            "plugins/skill-bench/artifacts/desktop-arena-03-new-match.webp",
+            "plugins/skill-bench/artifacts/phone-arena-03-new-match.webp"
+          ],
           "recordings": []
         },
         "cli": {
@@ -59,8 +64,13 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "plugins/skill-bench/artifacts/desktop-arena-01-match.png",
-          "phone": "plugins/skill-bench/artifacts/phone-arena-01-match.png"
+          "desktop": "plugins/skill-bench/artifacts/desktop-arena-01-match.webp",
+          "phone": "plugins/skill-bench/artifacts/phone-arena-01-match.webp"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/skill-bench/artifacts/desktop-arena-03-new-match.webp",
+          "phone": "plugins/skill-bench/artifacts/phone-arena-03-new-match.webp"
         },
         {
           "kind": "cli",
@@ -76,7 +86,7 @@
       "evidence": {
         "web": {
           "scenes": ["skill-bench-contest", "skill-bench-contest-phone"],
-          "screenshots": ["plugins/skill-bench/artifacts/desktop-arena-02-contest.png", "plugins/skill-bench/artifacts/phone-arena-02-contest.png"],
+          "screenshots": ["plugins/skill-bench/artifacts/desktop-arena-02-contest.webp", "plugins/skill-bench/artifacts/phone-arena-02-contest.webp"],
           "recordings": []
         },
         "cli": {
@@ -106,8 +116,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "plugins/skill-bench/artifacts/desktop-arena-02-contest.png",
-          "phone": "plugins/skill-bench/artifacts/phone-arena-02-contest.png"
+          "desktop": "plugins/skill-bench/artifacts/desktop-arena-02-contest.webp",
+          "phone": "plugins/skill-bench/artifacts/phone-arena-02-contest.webp"
         },
         {
           "kind": "cli",

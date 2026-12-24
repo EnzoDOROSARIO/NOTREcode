@@ -407,7 +407,14 @@ const styles = {
   }),
   // The picker's chip is capped for the composer's crowded row; a lineup row gives it the whole column.
   seatPicker: css.class({ flex: '1', minWidth: 0, '& [aria-haspopup="dialog"]': { maxWidth: '100%' } }),
-  seatVia: css.class({ color: 'fg-subtle', fontSize: 'xs', whiteSpace: 'nowrap' }),
+  seatVia: css.class({
+    color: 'fg-subtle',
+    fontSize: 'xs',
+    whiteSpace: 'nowrap',
+    phone: { maxWidth: '45%', whiteSpace: 'normal', overflowWrap: 'anywhere', textAlign: 'end' },
+  }),
+  // The picker's chip drops the account on a phone, so two agents on two accounts would read the same there.
+  seatAccount: css.class({ display: 'none', phone: { display: 'inline' } }),
   boardHead: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1 }),
   // Many agents' tabs scroll sideways inside the board instead of running past its edge.
   boardTabs: css.class({ flexBasis: '100%', minWidth: 0, overflowX: 'auto' }),
@@ -2217,7 +2224,12 @@ const routePicker = ArenaDef.fragment((h, model: ArenaModel, role: Role) => {
                 },
               }),
         ),
-        h.span.class(styles.seatVia).children(each.via === 'api' ? 'API' : 'subscription'),
+        h.span
+          .class(styles.seatVia)
+          .children(
+            ...(each.account === '' ? [] : [h.span.class(styles.seatAccount).attr('data-arena-seat-account', '').children(`${each.account} · `)]),
+            each.via === 'api' ? 'API' : 'subscription',
+          ),
         several
           ? h.button
               .attr('type', 'button')

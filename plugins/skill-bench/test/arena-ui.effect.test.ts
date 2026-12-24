@@ -443,6 +443,8 @@ describe('Skill arena on Effect UI', () => {
         .resolve(ReadRoutes, ArenaMessage.RoutesRead({ routes, kept: null }))
         .expect(Locator.attr('data-arena-seat', 'judge-1'))
         .toHaveAttribute('data-arena-seat-route', 'claude-sonnet-5-5 · claude-main')
+        .expect(Locator.inside(Locator.attr('data-arena-seat', 'judge-1'), Locator.attr('data-arena-seat-account')))
+        .toHaveText(/^claude-main ·/)
         .expect(Locator.attr('data-arena-route', 'judge'))
         .toHaveText(/^(?!.*go-plan)/)
         .expect(Locator.attr('data-arena-same-family', ''))
