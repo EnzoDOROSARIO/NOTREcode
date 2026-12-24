@@ -3,7 +3,6 @@ import { assert, describe, it } from '@effect/vitest'
 import { findOnPath, run } from '@notrecode/secret-stores'
 import { Effect, FileSystem, Option, Path } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
-import { NoVaults } from '../../../tooling/vitest/no-vaults.ts'
 import { vaults } from '../src/vaults.ts'
 
 /** Every program the vault rows start, for a read or for the readiness check. */
@@ -16,6 +15,8 @@ describe.skipIf(globalThis.process.env['NOTRECODE_PASS_LIVE'] === '1')("the mach
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+      // The folder `tooling/vitest/no-vaults.ts` puts first on PATH; a plugin's test may not import across the root.
+      const standIns = path.resolve(import.meta.dirname ?? '.', '../../../tooling/vitest/no-vaults')
       const searchPath = globalThis.process.env['PATH'] ?? ''
       const found = yield* Effect.forEach(binaries, binary =>
         findOnPath({ fs, path }, { binary, searchPath }).pipe(Effect.map(at => [binary, Option.getOrElse(at, () => 'not on PATH')] as const)),
@@ -23,7 +24,7 @@ describe.skipIf(globalThis.process.env['NOTRECODE_PASS_LIVE'] === '1')("the mach
       // Compared before anything is started: on a red run the program found here is the owner's real one.
       assert.deepStrictEqual(
         found,
-        binaries.map(binary => [binary, path.join(NoVaults.folder, binary)] as const),
+        binaries.map(binary => [binary, path.join(standIns, binary)] as const),
       )
       const answers = yield* Effect.forEach(
         found,
@@ -37,13 +38,4 @@ describe.skipIf(globalThis.process.env['NOTRECODE_PASS_LIVE'] === '1')("the mach
       }
     }).pipe(Effect.provide(NodeServices.layer)),
   )
-
-  it('stay out of reach of a vitest a test starts, and answer only a run that asks for them by name', () => {
-    const { folder, pathFor } = NoVaults
-    assert.strictEqual(pathFor({ PATH: '/usr/bin' }), `${folder}:/usr/bin`)
-    assert.strictEqual(pathFor({ PATH: `${folder}:/usr/bin` }), `${folder}:/usr/bin`)
-    assert.strictEqual(pathFor({ PATH: `/fake:${folder}:/usr/bin` }), `${folder}:/fake:${folder}:/usr/bin`)
-    assert.strictEqual(pathFor({}), folder)
-    assert.strictEqual(pathFor({ PATH: '/usr/bin', NOTRECODE_PASS_LIVE: '1' }), '/usr/bin')
-  })
 })
