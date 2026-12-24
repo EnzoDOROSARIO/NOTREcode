@@ -2088,7 +2088,7 @@ const makeEngine = (options: {
           runId: input.runId,
           state: view.state,
           message: `run ${input.runId} was started on different plugins in another process, so this one cannot resume it (${pinned.failure.removed.length > 0 ? `not loaded here: ${pinned.failure.removed.join(', ')}` : `expected ${pinned.failure.expected}, found ${pinned.failure.actual}`})`,
-          hint: 'Approve it in the terminal that started it (its /approve, or a shell with the same environment and plugin files), or cancel it there with `notre runs cancel <id>`; nothing was changed here.',
+          hint: 'Start the server with those plugins (`notre serve`, from a shell with the environment and plugin files the run was started with) and answer again, answer it in the terminal that started it (its /approve), or cancel it there with `notre runs cancel <id>`; nothing was changed here.',
         })
       if (pinned._tag === 'Failure') return yield* pinned.failure
       const by = yield* caller

@@ -94,4 +94,43 @@ describe('a run started in `notre serve`, answered from a one-shot command', () 
     // `notre serve` and one more CLI runtime in this process (SQLite, every capability, the plugin host).
     30_000,
   )
+
+  live(
+    'once the server is stopped, `notre runs approve` runs the turn to its end itself',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const script = path.join(dirs.root, 'turns.json')
+        yield* fs.writeFileString(
+          script,
+          JSON.stringify([{ toolCalls: [{ name: 'fs_write', params: { path: 'out.txt', content: 'hi\n' } }] }, { text: ['Wrote it.'] }]),
+        )
+        yield* fs.writeFileString(
+          path.join(dirs.home, 'config.json'),
+          JSON.stringify({ server: { tokens: [{ token: 'secret:ME', participant: { id: 'me', kind: 'human' } }], expose: ['@default', 'agent.run'] } }),
+        )
+        const env = { NOTRECODE_SECRET_ME: 'me-token', NOTRECODE_SCRIPTED_MODEL: script }
+        const server = yield* startCli({ home: dirs.home, project: dirs.project, args: ['serve', '--port', '0'], env })
+        let wsUrl = ''
+        while (!wsUrl.startsWith('ws://')) wsUrl = yield* server.nextLine
+        const client = yield* connect(wsUrl, { token: 'me-token' }).pipe(Effect.provide(Socket.layerWebSocketConstructorGlobal))
+        const thread = yield* client.invoke(threadsCreate, { title: 'parked in serve' })
+        yield* client.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'Write out.txt' }] })
+        const parked = yield* client.invoke(agentRun, { threadId: thread.id, wait: true })
+        assert.strictEqual(parked.state, 'waitingApproval')
+
+        yield* server.stop
+        // The scripted model counts its turns in memory: a new process starts the script over, so it gets the turn that is left.
+        yield* fs.writeFileString(script, JSON.stringify([{ text: ['Wrote it.'] }]))
+        const approved = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['runs', 'approve', parked.runId, '--yes'], env })
+        assert.isTrue(approved.success, approved.output)
+        assert.strictEqual(yield* fs.readFileString(path.join(dirs.project, 'out.txt')), 'hi\n')
+        const shown = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['runs', 'show', parked.runId], env })
+        assert.include(shown.output, 'completed')
+      }),
+    // `notre serve` and one more CLI runtime in this process (SQLite, every capability, the plugin host).
+    30_000,
+  )
 })

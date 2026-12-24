@@ -329,6 +329,47 @@ describe('a short command beside a live server', () => {
     }).pipe(Effect.scoped, Effect.provide(platform)),
   )
 
+  for (const [kind, answer, state, lines] of [
+    ['approve', (kernel: KernelShape) => kernel.invoke(runsApprove, { runId: 'run-1' }), 'completed', 1],
+    ['reject', (kernel: KernelShape) => kernel.invoke(runsReject, { runId: 'run-1' }), 'failed', 0],
+  ] as const) {
+    it.live(`with no server running, its ${kind} is recorded and it drives the run on itself`, () =>
+      Effect.gen(function* () {
+        const { db, file } = yield* scratch
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const live = yield* process({ db, lifetime: server })
+            yield* live.kernel.invoke(runsStart, { kind: 'fixture.lines', input: { path: file, lines: ['deploy'] }, runId: 'run-1' })
+          }),
+        )
+        const command = yield* process({ db, lifetime: shortCommand })
+        const answered = yield* answer(command.kernel)
+        assert.isTrue(answered.recorded)
+        assert.strictEqual(answered.run.state, state)
+        assert.deepStrictEqual(yield* signalsOf(command.sql), [{ kind, applied: 1 }])
+        assert.strictEqual((yield* fileExists(file)) ? (yield* fileLines(file)).length : 0, lines)
+      }).pipe(Effect.scoped, Effect.provide(platform)),
+    )
+
+    it.live(`with no server running and other plugins, its ${kind} is refused, says to start the server, and stays open`, () =>
+      Effect.gen(function* () {
+        const { db, file } = yield* scratch
+        yield* parkedOn({ db, file, lines: '2.0.0' })
+        const command = yield* process({ db, lifetime: shortCommand })
+        const refused = yield* Effect.result(answer(command.kernel))
+        if (refused._tag !== 'Failure' || refused.failure._tag !== 'RunStateConflict') return assert.fail('expected RunStateConflict')
+        assert.include(refused.failure.message, 'fixture-lines@2.0.0', 'the refusal names the missing plugin')
+        assert.include(refused.failure.hint, '`notre serve`', 'and the command to run next')
+        assert.deepStrictEqual(yield* signalsOf(command.sql), [], 'nothing was recorded')
+        // Following the hint works: a server with the plugin is started, and the same command answers again.
+        const live = yield* process({ db, lifetime: server, lines: '2.0.0' })
+        const again = yield* process({ db, lifetime: shortCommand })
+        assert.isTrue((yield* answer(again.kernel)).recorded)
+        yield* reaches(live.kernel, state)
+      }).pipe(Effect.scoped, Effect.provide(platform)),
+    )
+  }
+
   it.live('drives a run of a stricter project itself: the server would run it under looser settings', () =>
     Effect.gen(function* () {
       const { db, file } = yield* scratch
