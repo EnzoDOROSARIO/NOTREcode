@@ -91,6 +91,34 @@ export const entries: ReadonlyArray<Exposure> = [
 
   {
     _tag: 'Tool',
+    operation: 'analytics.repeats',
+    // The counts are in the memory of the process that made the calls: a command's own process has none.
+    cli: { server: {} },
+    render: {
+      _tag: 'Table',
+      rows: 'repeats',
+      columns: [
+        { label: 'OPERATION', value: '{operationId}' },
+        { label: 'CALLS', value: '{calls}' },
+        { label: 'SAME 1S', value: '{within1s|pick:calls}' },
+        { label: 'SAME 10S', value: '{within10s|pick:calls}' },
+        { label: 'SAME 60S', value: '{within60s|pick:calls}' },
+        { label: 'MS', value: '{within60s|pick:ms|fixed:0}' },
+        { label: 'BYTES', value: '{within60s|pick:bytes}' },
+        { label: 'CALLER', value: '{caller}[[ via {via}]]' },
+      ],
+      empty: 'no repeated read counted.',
+      after: [
+        // A command that found no server answers from its own short life: the count of reads and the start say so.
+        '[[{counting|yes:counted} {compared} read(s) since {since|time}, in the memory of the running `notre serve`; with none running, a command counts only itself]]',
+        '[[{counting|no:not counting}: turn it on with `notre config set tracing.repeats true`]]',
+        { status: '[[{forgotten|unless:0} earlier answer(s) dropped early]][[ {uncompared|unless:0} call(s) could not be compared]]' },
+      ],
+    },
+  },
+
+  {
+    _tag: 'Tool',
     operation: 'runs.inspect',
     cli: { capabilities: [], positional: [runArgument] },
     render: {

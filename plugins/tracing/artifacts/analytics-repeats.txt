@@ -1,0 +1,7 @@
+$ notre analytics repeats   # a real `notre serve` on a scratch home, after three equal `notre threads list --remote`
+OPERATION      CALLS  SAME 1S  SAME 10S  SAME 60S  MS  BYTES  CALLER
+health.list    2      1        1         1         1   14     local
+threads.list   3      2        2         2         0   116    local
+tools.exposed  2      1        1         1         0   3237   mcp:server via to…
+counted 16 read(s) since 2026-12-24T10:06:44.419Z, in the memory of the running `notre serve`; with none running, a command counts only itself
+[exit 0]

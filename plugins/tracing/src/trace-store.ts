@@ -339,7 +339,8 @@ const maxCallerName = 80
 /** An id inside a caller's name (a UUID, a hash, a long number): each would be its own row, and none says who called. */
 const idInName = /[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|[0-9a-f]{12,}|\d{5,}/gi
 
-const callerName = (text: string) => text.replace(idInName, '*').slice(0, maxCallerName)
+/** A caller's name with the ids in it replaced, so the rows per caller stay few. */
+export const callerName = (text: string) => text.replace(idInName, '*').slice(0, maxCallerName)
 
 /**
  * Each operation's calls of a batch per named caller: the participant, and the work the call was made from (`via`, `''`

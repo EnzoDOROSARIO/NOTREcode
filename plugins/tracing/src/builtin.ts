@@ -64,6 +64,7 @@ export const tracingBuiltin = {
             },
           }),
       ...(config.includeDatabase === undefined ? {} : { includeDatabase: config.includeDatabase }),
+      ...(config.repeats === undefined ? {} : { repeats: config.repeats }),
     })
     const declared = makeTracingPlugin(options({}))
     return [

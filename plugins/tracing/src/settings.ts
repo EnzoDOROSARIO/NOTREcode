@@ -62,5 +62,10 @@ export const TracingSettings = Schema.Struct({
   ).annotate({ description: 'Export spans to an OpenTelemetry collector over OTLP/HTTP (JSON). Off unless an endpoint is set.' }),
   /** Also keep `effect/sql` query spans (dozens per run). Default false. */
   includeDatabase: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Also keep `effect/sql` query spans (dozens per run). Default false.' }),
+  /** Count reads made again with the same input and answer, for `analytics.repeats`. Default false. */
+  repeats: Schema.optionalKey(Schema.Boolean).annotate({
+    description:
+      'Count reads made again with the same input and the same answer, for `analytics.repeats`. Each answer is written to JSON once more to compare it, so turn it on while you look for repeated work. Default false.',
+  }),
 })
 export type TracingSettings = typeof TracingSettings.Type

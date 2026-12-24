@@ -9,6 +9,7 @@ import { analyticsOperations, analyticsSkills, operationAnalytics, skillAnalytic
 import { healthReport, reportHealth } from '@notrecode/runtime-contracts/health'
 import { inspectRun } from './inspector.ts'
 import { makeOtlpExporter, type OtlpExporterOptions, type OtlpOutcome } from './otlp.ts'
+import { analyticsRepeats, makeRepeatCounter, notCounting } from './repeats.ts'
 import { makeTraceStore, type TraceStoreOptions, type TraceStoreOutcome } from './trace-store.ts'
 import { exportingTracer, type FinishedSpan, type SpanExporter } from './tracer-exporter.ts'
 import { runsInspect, tracesGet, tracesList } from './traces-contracts.ts'
@@ -24,6 +25,8 @@ export interface TracingOptions {
   readonly http?: OtlpExporterOptions['http']
   /** Also keep `effect/sql` query and transaction spans (dozens per run). Default false: operation and work spans only. */
   readonly includeDatabase?: boolean
+  /** Count reads made again with the same input and answer (`analytics.repeats`). Default false: each answer is written to JSON once more. */
+  readonly repeats?: boolean
 }
 
 /** A failure the exporters see outside any call reaches `health.report` once the kernel is live. */
@@ -64,7 +67,7 @@ const isDatabaseSpan = (span: FinishedSpan) =>
   span.attributes.has('db.query.text') || span.attributes.has('db.operation.name') || span.attributes.has('db.system.name') || span.name === 'sql.transaction'
 
 /** The reads this plugin serves, and the failure reports its own exporters raise: never traced into the store. */
-const storeReads: ReadonlyArray<string> = [tracesList.id, tracesGet.id, analyticsOperations.id, analyticsSkills.id, healthReport.id]
+const storeReads: ReadonlyArray<string> = [tracesList.id, tracesGet.id, analyticsOperations.id, analyticsSkills.id, analyticsRepeats.id, healthReport.id]
 
 const fanOut = (exporters: ReadonlyArray<SpanExporter>, includeDatabase: boolean): SpanExporter => ({
   export: span => {
@@ -87,7 +90,7 @@ export const makeTracingPlugin = (options: TracingOptions = {}) => {
   return definePlugin({
     id: 'tracing',
     version: '1.1.0',
-    operations: store === undefined ? [] : [tracesList, tracesGet, runsInspect, analyticsOperations, analyticsSkills],
+    operations: [analyticsRepeats, ...(store === undefined ? [] : [tracesList, tracesGet, runsInspect, analyticsOperations, analyticsSkills])],
     setup: Effect.gen(function* () {
       const report = healthFrom(yield* KernelHandle)
       const exporters: Array<SpanExporter> = []
@@ -108,6 +111,10 @@ export const makeTracingPlugin = (options: TracingOptions = {}) => {
           ...tracesActivity,
         )
       }
+      // Off, the counter is not there at all: no read pays for it, and its report says that nothing is counted.
+      const counter = options.repeats === true ? yield* makeRepeatCounter({ skip: storeReads }) : undefined
+      if (counter !== undefined) contributions.push(counter.contribution)
+      contributions.push(contribute(analyticsRepeats).impl({ name: 'memory', run: input => Effect.sync(() => counter?.report(input) ?? notCounting) }))
       if (options.otlp !== undefined) {
         const otlp = options.otlp
         const settings = { ...otlp, onOutcome: otlpHealth(report, otlp.endpoint) }

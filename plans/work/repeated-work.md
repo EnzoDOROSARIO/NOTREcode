@@ -11,8 +11,9 @@ audience: internal
 Owner's ask em3p4h8g. Counts are one hour of the live server's own totals; times are summed waiting, not CPU.
 
 - [x] Ask lookups that arrive together share their reads of the work files (WH39) ^r3ask5hr
-- [ ] A counter anyone can read: the same operation, input and caller with the same answer within 1, 10 and 60 s, with the time and bytes it cost; off by default (ask em3p4h8g) ^r3pct7wn
-- [ ] `processes.watch` lists every process each 2 s for each watcher: about 1,700 of 2,800 `processes.list` calls an hour (ask em3p4h8g) ^r3prw2dk
+- [x] A counter anyone can read (`analytics.repeats`): the same operation, input and caller with the same answer within 1, 10 and 60 s, with the time and bytes it cost; off by default (ask em3p4h8g) ^r3pct7wn
+- [ ] The counter sees operation calls only: the same git or jj command, file read, test file or typecheck done twice on two machines is not counted yet (ask em3p4h8g) ^r3cmd5sx
+- [ ] `processes.watch` reads the whole process table every 2 s to see whether it changed: about 1,700 of 2,800 `processes.list` calls an hour, which is what one watcher makes (1,800), so sharing the read between watchers saves nothing. The supervisor writes that table and could say when it changes (ask em3p4h8g) ^r3prw2dk
 - [ ] An `^id` of a plan item in a message is looked up as an ask and refused: 487 of 504 lookups in an hour failed; that these were plan items is likely, not checked. Answer the item instead (ask em3p4h8g) ^r3tem9qa
 - [ ] A CLI start asks the disk the same thing again: 2,640 of 3,850 file calls in `doctor --json`, 718 of 1,703 in `threads list --json`; the time it costs is not measured (ask em3p4h8g) ^r3cfs6vb
 - [ ] The context cards read `workstream.board` twice for one answer: 856 calls, 562 s an hour (ask em3p4h8g) ^r3brd4xz
@@ -22,4 +23,4 @@ Owner's ask em3p4h8g. Counts are one hour of the live server's own totals; times
 Rules: prefer removing the caller over adding a cache; a cache needs its invalidation tested; a reused test pass needs
 identical inputs. Other threads own git and jj polling, the page's network, database statements and test selection.
 
-Resume here: the counter (`r3pct7wn`), then the rows below it by cost, each with its own before and after.
+Resume here: turn `tracing.repeats` on for an hour on the live server (the orchestrator's call), then the rows by cost, each with its own before and after.
