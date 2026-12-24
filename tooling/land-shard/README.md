@@ -44,6 +44,8 @@ line at load 30–60, OOM-killed twice in a row on main-check, so two or three l
    A host whose run leaves no Vitest summary (OOM, ssh drop) stops claiming and its files go back to the queue; when every
    host dropped, each one that can start tries the rest once more. One Vitest per small chunk was the first design:
    11m19s against 9m06s for the static split, because Vitest's startup was paid per chunk.
+   Every other host lost this way, or while installing, gets a line in `lost.note` at once, and the gate's verdict leads
+   with it, landed or refused: `helper lost: emi after 0 files (InputsFailed: git log … exited 128)`.
 3. **Trees.** The lander runs its shard in `<tree>`. A remote host gets the tree by `rsync` (no `node_modules`, no
    `.git`) into `<SHARD_REMOTE_ROOT>/shard-<tag>`, the queue beside it in
    `<SHARD_REMOTE_ROOT>/shard-<tag>.queue`, and installs from the lockfile against its own pnpm store

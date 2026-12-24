@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
-# unit-cut-stub.sh [<land-git.sh>]: the cached unit run and its plain rerun share one budget, and hide nothing (2026-12-23).
+# unit-cut-stub.sh [<land-git.sh>|-] [<part>...]: the cached unit run and its plain rerun share one budget, and hide nothing (2026-12-23).
 # A cached run cut off by its budget left no answer, so every file ran again plainly for up to 1800 s more; a file red in
 # the cached run and green in the rerun passed the step without a word; and a red main already had excused a step whose
 # other files never finished. Runs the real gates(), unit_tests and triage against a fake checkout, cache and vitest.
-# Pass a path to check an older lander: the first version of unit_run fails cases 1 to 3.
+# Pass a path to check an older lander: the first version of unit_run fails cases 1 to 3. The parts share nothing, so
+# unit-cut.test.ts runs them side by side; without one all run.
 set -u
-LG=${1:-$(cd "$(dirname "$0")/.." && pwd)/land-git.sh}
+PARTS=" ${*:2} "; want() { [ "$PARTS" = "  " ] || case "$PARTS" in *" $1 "*) ;; *) return 1 ;; esac; }
+LG=${1:--}; [ "$LG" = - ] && LG=$(cd "$(dirname "$0")/.." && pwd)/land-git.sh
 SETUPDIR=$(cd "$(dirname "$0")/.." && pwd)
 REAL_NODE=$(command -v node)
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
@@ -61,7 +63,7 @@ run_gate() { # run_gate <budget seconds> <plain seconds> <cached script> [<red f
   PATH="$T/bin:$PATH" LAND_SOURCE_ONLY=1 LAND_W=$W LAND_G=$G LAND_GATE_DEADLINE=0 bash -c '
     . "$1"
     MEMBERS=(one); TESTS=" changed.test.ts"; REGEN=0; BUDGETS=0; BTOUCH=0; NO_SHARD=1; MAX_WORKERS=2; RUNTO=$2
-    gates; r=$?; echo "RC=$r FAILGATE=${FAILGATE:-}" >"'"$T"'/rc"; echo "$SELECTNOTE" >"'"$T"'/note"' _ "$LG" "$budget" >"$T/out" 2>&1
+    gates; r=$?; echo "RC=$r FAILGATE=${FAILGATE:-}" >"'"$T"'/rc"; echo "$SELECTNOTE" >"'"$T"'/note"; echo "$GATETIME" >"'"$T"'/gatetime"' _ "$LG" "$budget" >"$T/out" 2>&1
   ELAPSED=$(( $(date +%s) - t0 ))
   GATERV=$(sed -n 's/^RC=\([0-9]*\).*/\1/p' "$T/rc"); GATEFAIL=$(sed -n 's/^RC=[0-9]* FAILGATE=//p' "$T/rc")
   [ "${STUB_DEBUG:-0}" = 1 ] && { echo "--- out ${ELAPSED}s"; cat "$T/out" "$G/tests.log" "$T/note"; echo "--- runs"; cat "$T/vitest-runs"; }
@@ -69,6 +71,7 @@ run_gate() { # run_gate <budget seconds> <plain seconds> <cached script> [<red f
 }
 red() { printf 'echo %s; exit 1' "'{\"hits\":0,\"failed\":[\"$1\"]}'"; }
 
+if want budget; then
 # 1. The cached run outlives its budget after naming a red main already has: nothing runs again, and that red does not excuse the rest.
 run_gate 2 0 'echo " FAIL  |unit| guard.test.ts > suite > holds" >&2; sleep 12'
 check "a cached run cut off by its budget runs nothing again" '[ ! -s "$T/vitest-runs" ]'
@@ -81,6 +84,8 @@ run_gate 5 3 "sleep 3; $(red changed.test.ts)" changed.test.ts
 check "both runs share one budget" '[ -s "$T/vitest-runs" ] && [ ! -e "$T/plain-ended" ]'
 check "a rerun cut off refuses at tests" '[ "$GATERV" != 0 ] && [ "$GATEFAIL" = tests ] && grep -q "cut off" "$G/tests.log"'
 
+fi
+if want flaky; then
 # 3. Red in the cached run, green in the plain one: the gate passes and names the file.
 run_gate 60 0 "$(red changed.test.ts)"
 check "a red the rerun does not repeat passes" '[ "$GATERV" = 0 ]'
@@ -91,6 +96,21 @@ run_gate 60 0 "$(red changed.test.ts)" changed.test.ts
 check "a red in both runs refuses at tests" '[ "$GATERV" != 0 ] && [ "$GATEFAIL" = tests ]'
 check "it is not named flaky" '! grep -q "red then green" "$T/note"'
 
+fi
+if want lost; then
+# 4b. A shard helper that stopped leads the verdict of a gate that lands and of one that is refused, and only of its own
+# gate. Two gates of 2026-12-24 lost every helper before its first test and read like any other.
+LOST='mkdir -p "$G/shards"; printf "helper lost: emi after 0 files (git log exited 128)\nhelper lost: cachyos after 3 files (Killed)\n" >"$G/shards/lost.note"'
+SAYS='(helper lost: emi after 0 files (git log exited 128); helper lost: cachyos after 3 files (Killed); install'
+run_gate 60 0 "$(red changed.test.ts)"
+check "no helper lost: the verdict names none" '[ -s "$T/gatetime" ] && ! grep -q "helper lost" "$T/gatetime"'
+run_gate 60 0 "$LOST; $(red changed.test.ts)"
+check "a gate that passes leads with the helpers it lost" '[ "$GATERV" = 0 ] && grep -qF "$SAYS" "$T/gatetime"'
+run_gate 60 0 "$LOST; $(red changed.test.ts)" changed.test.ts
+check "a refused gate leads with them too" '[ "$GATERV" != 0 ] && grep -qF "$SAYS" "$T/gatetime"'
+
+fi
+if want triage; then
 # 5. The triage of a cut-off step keeps LAND_TRIAGE_MAX and books its seconds: no rerun alone outlives the cap, and the
 # system triage after it finds the cap used and starts no rerun. A triage that returned at the cut-off booked nothing.
 rm -rf "$G"/*; : >"$T/reran"; : >"$T/vitest-runs"; echo 0 >"$T/plain-seconds"
@@ -107,6 +127,7 @@ check "it books the seconds it took" '[ "$(cat "$G/spent")" -ge 1 ] && [ "$(cat 
 check "the next step's triage has none left and reruns nothing" '[ "$(grep -c . "$T/reran")" -le 1 ] && [ ! -s "$T/vitest-runs" ] && [ -e "$G/system.untriaged" ]'
 check "neither step is excused" '[ "$(cat "$G/tests.rc")" = 1 ] && [ "$(cat "$G/system.rc")" = 1 ]'
 
+fi
 [ "$fail" -gt 0 ] && { echo "--- out"; tail -40 "$T/out"; echo "--- runs"; cat "$T/vitest-runs"; }
-echo "unit-cut-stub: $pass passed, $fail failed"
+echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ]

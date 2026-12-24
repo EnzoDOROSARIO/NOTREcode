@@ -16,6 +16,8 @@ import { ShardSkips } from './shard-skips.ts'
  *   tests.log      every shard's output, one `=== shard <host>` header each
  *   shards.note    one line: per host, workers, files, install and run seconds, the end times and their spread, and the
  *                  files with skipped tests (shard-skips.ts) and the commands a host lacks (host-commands.ts)
+ *   lost.note      one line per other host that stopped before the end, written as it is lost: a gate refused meanwhile
+ *                  never gets to shards.note, and its verdict names the host all the same
  *   rc             0 green, 1 a test failed (every file ran), 75 a file never completed (host failure)
  *                  69 (--record) not started: a host's share at its workers and speed overruns SHARD_TIMEOUT
  *                  77 (--record) ended at SHARD_TOTAL_TIMEOUT: tests.log holds what ran, not-run.txt names the other files
@@ -98,6 +100,19 @@ const lastLine = (text: string) => {
 }
 
 const collapseNote = (text: string) => text.replace(/;+/gu, ';').replace(/ *;*$/u, '')
+
+/** Why a host was lost: its log's first error line, without the brackets and semicolons the verdict line is built with. */
+const lostReason = (input: { readonly log: string; readonly rc: string }) => {
+  const line = ShardPlan.stripAnsi(input.log)
+    .split('\n')
+    .find(text => /error|failed|killed|not found|timed out/iu.test(text) && !/^\s+at /u.test(text))
+  const words = line
+    ?.replace(/^\[[0-9:.]+\] ERROR \(#[0-9]+\): /u, '')
+    .replace(/[;()\s]+/gu, ' ')
+    .trim()
+
+  return (words ?? `exit ${input.rc}`).slice(0, 160)
+}
 
 const compilePattern = (pattern: string) => {
   if (pattern === '') return undefined
@@ -719,6 +734,11 @@ const program = Effect.gen(function* () {
     return state
   }
 
+  const sayLost = (input: { readonly host: string; readonly files: number; readonly reason: string }) =>
+    targets[input.host] === 'local'
+      ? Effect.void
+      : writeText(path.join(out, 'lost.note'), `helper lost: ${input.host} after ${String(input.files)} files (${input.reason})\n`, true)
+
   const runHostQueue = (h: string, log: string) =>
     Effect.gen(function* () {
       const state = queueHost(h)
@@ -729,6 +749,7 @@ const program = Effect.gen(function* () {
         yield* writeText(log, `shard-unit: shipping the tree to ${h} or installing there failed\n`, true)
         yield* writeText(path.join(out, `${h}.failed`), `${h}\n`)
         state.gone = true
+        yield* sayLost({ host: h, files: 0, reason: 'shipping the tree or installing there failed' })
         return
       }
       const installed = yield* nowSeconds
@@ -768,6 +789,7 @@ const program = Effect.gen(function* () {
         if (!completed) {
           for (const entry of taken) left.set(entry.file, entry)
           state.gone = true
+          yield* sayLost({ host: h, files: state.files, reason: lostReason({ log: batchContent, rc }) })
           break
         }
         if (rc !== '0') red = true

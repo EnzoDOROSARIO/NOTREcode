@@ -103,6 +103,7 @@ if part green; then
 # 1. Green fleet: every file once, each where the plan puts it, one log section per host.
 out=$S/run1; run "$out"
 check "green: exit 0" '[ "$(cat "$out.rc")" = 0 ]'
+check "no host lost: no note of one" '[ ! -e "$out/lost.note" ]'
 check "every file ran exactly once" '[ "$(runs | sort | uniq -c | awk "\$1 != 1" | wc -l)" -eq 0 ]'
 check "all seven files ran" '[ "$(runs | sort -u | wc -l)" -eq 7 ]'
 check "a host ten times slower leaves the long file to the fast one, though it asks first" 'grep -q "^local .*a.test.ts" "$S/calls"'
@@ -130,6 +131,7 @@ if part dead; then
 # other host waits for emi's first batch, so the host that dies is the one that claimed first instead of whoever won a race.
 rm -f "$S/ran-emi"; touch "$S/dies-emi" "$S/emi-first"; out=$S/run3; run "$out"; rm -f "$S/dies-emi" "$S/emi-first" "$S/ran-emi"
 check "dead run: exit 0 once another host ran the files" '[ "$(cat "$out.rc")" = 0 ]'
+check "the lost host is named with what it finished and why, and only that one" '[ "$(cat "$out/lost.note")" = "helper lost: emi after 0 files (Killed)" ]'
 check "the killed batch is named in the log" 'grep -q "=== batch 1 emi (did not complete)" "$out/emi.log"'
 check "a file the killed host ran went once more, on another host" '[ "$(sort "$S/calls" | awk "{print \$2}" | sort | uniq -d | wc -l)" -ge 1 ]'
 check "every file finished on a host that lived" '[ "$(grep -v "^emi " "$S/calls" | awk "{ for (i = 2; i <= NF; i++) print \$i }" | sort -u | wc -l)" -eq 7 ] && ! grep -q retried "$out/shards.note"'
@@ -137,6 +139,7 @@ check "every file finished on a host that lived" '[ "$(grep -v "^emi " "$S/calls
 # 3a. The fast host dies: the plan forgets it, or its long file would wait for a host that never asks again.
 touch "$S/dies-local"; out=$S/run3a; : >"$S/calls"; "$TIMEOUT" 30 node "$SU" "$S/tree" "$out" >/dev/null 2>&1; rc3a=$?; rm -f "$S/dies-local"
 check "the fast host died: the slow ones run its long file too, exit 0" '[ "$rc3a" = 0 ] && grep -v "^local " "$S/calls" | grep -q "a.test.ts"'
+check "the queue host is no helper: its own end is not a lost one" '[ ! -e "$out/lost.note" ]'
 
 fi
 

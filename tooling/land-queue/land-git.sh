@@ -224,6 +224,9 @@ verdict_notes() { # → NOTESNOTE (`; untested …; test lock: …`), or empty
   line=$( cd "$W" && timeout 60 node "$h" ${common[@]+"${common[@]}"} --line 2>/dev/null ) || line=""
   [ -n "$line" ] && NOTESNOTE="; $line"
 }
+# lost_note → `; helper lost: emi after 0 files (<why>)` per shard host this gate lost, or nothing. 2026-12-24: every
+# helper of two gates ended before its first test and the verdicts read like any other's.
+lost_note() { [ ! -s "$G/shards/lost.note" ] || printf '; %s' "$(paste -sd'|' - <"$G/shards/lost.note" | sed 's/|helper lost/; helper lost/g')"; }
 # complete <log>: vitest printed its summary, so its FAIL lines are the whole answer.
 complete() { lander complete "$1"; }
 # ran_files <log>...: the test files a vitest log ran (a ✓, ❯ or × file line, any project, its badge with or without pipes).
@@ -1734,7 +1737,9 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
   verdict_notes
   # How many checks this gate took from an earlier pass and how many it had to run, per step (LanderReuse).
   REUSE=$(lander reuse "$G" 2>/dev/null | tail -1); [ -n "$REUSE" ] || REUSE="reuse not counted"
-  # The untested note leads the detail: the ledger row cuts a long detail short, and 2871's lost it (bd84b1eb).
+  # The untested note and the lost helpers lead the detail: the ledger row cuts a long detail short, and 2871's lost it
+  # (bd84b1eb).
+  UNTESTEDNOTE="$UNTESTEDNOTE$(lost_note)"
   GATETIME="gate $(secs $(($(date +%s) - GATESTART))) (${UNTESTEDNOTE#; }${UNTESTEDNOTE:+; }install $(cat "$G/install.secs") $(for n in typecheck lint fmt regen map features tests system; do printf '%s %s ' $n "$(cat "$G/$n.secs" 2>/dev/null)"; done)s; $REUSE$(cache_note); unit $SELECTNOTE$BUDGETNOTE$LOADNOTE$FMTNOTE$DERIVEDNOTE$STOPNOTE$MAPNOTE${REGATENOTE:-}${STEPSNOTE:-}$(cat "$G/system.plan-note" 2>/dev/null)${excused:+; static red already on main: $excused})"
   # Every red step is named in one refusal (2026-12-13, land-10x): naming the first one only cost l-comp-w2 eight queue
   # rounds in an hour, each for one cheap step this same gate had already seen red. FAILGATE stays the first red step
@@ -1809,7 +1814,7 @@ keep_gate_logs() {
   gate_steps
   cp "$G"/*.log "$a"/ 2>/dev/null
   for f in $GATE_KEEP_FILES; do [ -f "$G/$f" ] && cp "$G/$f" "$a/"; done
-  [ -d "$G/shards" ] && mkdir -p "$a/shards" && cp "$G"/shards/shards.note "$G"/shards/rc "$G"/shards/*.log "$a/shards/" 2>/dev/null
+  [ -d "$G/shards" ] && mkdir -p "$a/shards" && cp "$G"/shards/shards.note "$G"/shards/lost.note "$G"/shards/rc "$G"/shards/*.log "$a/shards/" 2>/dev/null
   printf '%s\n' "${MEMBERS[@]}" >"$a/members"
   [ -f "$KR" ] && cp "$KR" "$a/known-reds.txt"
   find "$LANDER_GATE_LOGS" -mindepth 1 -maxdepth 1 -mtime +7 -exec rm -rf {} + 2>/dev/null
