@@ -834,15 +834,9 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
             .filter(entry => entry.startOperation === 'agent.run')
             .map(entry => entry.kind)
           const kinds = turnKinds.length === 0 ? ['agent.turn'] : turnKinds
-          const candidates = yield* Effect.forEach(
-            kinds,
-            kind => kernel.invoke(runsList, { kind, threadId: parentThreadId, limit: 8 }).pipe(Effect.orElseSucceed(() => [])),
-            { concurrency: 'unbounded' },
-          )
-          const [latest] = candidates
-            .flat()
-            .filter(run => !run.runId.startsWith('wake-'))
-            .toSorted((left, right) => right.updatedAt - left.updatedAt)
+          // Its latest wakes come first in this list, so it reaches past them.
+          const recent = yield* kernel.invoke(runsList, { kinds, threadId: parentThreadId, limit: 50 }).pipe(Effect.orElseSucceed(() => []))
+          const latest = recent.find(run => !run.runId.startsWith('wake-'))
           // A coordinator parked on a person (an approval card, a pause) is never woken: the results message already sits
           // in its thread for when the wait resolves, and starting or joining a turn beside the decision it owes steals it.
           if (latest !== undefined && (latest.state === 'waitingApproval' || latest.state === 'paused')) return null
@@ -1543,12 +1537,8 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const kinds = (yield* kernel.invoke(runsKinds, {})).filter(kind => kind.startOperation === 'agent.run').map(kind => kind.kind)
-          const turns = yield* Effect.forEach(kinds, kind => kernel.invoke(runsList, { kind, threadId, limit: recentTurns }), { concurrency: 'unbounded' })
 
-          return turns
-            .flat()
-            .toSorted((a, b) => b.updatedAt - a.updatedAt)
-            .slice(0, recentTurns)
+          return yield* kernel.invoke(runsList, { kinds, threadId, limit: recentTurns })
         })
       /** The CLI subagents a thread's recent turns started, running and settled, each with the thread it is mirrored into. */
       // The page's facts poll reads this for every mirrored row: one transcript read back to the oldest recent turn serves

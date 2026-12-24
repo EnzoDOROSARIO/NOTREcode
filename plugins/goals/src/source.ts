@@ -34,13 +34,14 @@ const turnKinds = Effect.flatMap(Effect.service(Kernel), kernel => kernel.invoke
 /** The thread's most recently updated turn of any runtime, in one of `states` when given. */
 export const latestTurn = Effect.fn('goal latest turn')(function* (input: { readonly threadId: string; readonly states?: ReadonlyArray<RunState> }) {
   const kernel = yield* Kernel
-  const latest = yield* Effect.forEach(
-    yield* turnKinds,
-    kind => kernel.invoke(runsList, { kind, threadId: input.threadId, limit: 1, ...(input.states === undefined ? {} : { states: [...input.states] }) }),
-    { concurrency: 'unbounded' },
-  )
+  const [latest] = yield* kernel.invoke(runsList, {
+    kinds: yield* turnKinds,
+    threadId: input.threadId,
+    limit: 1,
+    ...(input.states === undefined ? {} : { states: [...input.states] }),
+  })
 
-  return Option.fromUndefinedOr(latest.flat().toSorted((left, right) => right.updatedAt - left.updatedAt)[0])
+  return Option.fromUndefinedOr(latest)
 })
 
 /**

@@ -8,6 +8,7 @@ import { runKind, runsList, runsStart, runsWatch, RunStates } from '@notrecode/r
 import { threadsCreate } from '@notrecode/threads/contracts'
 import { Deferred, Effect, Exit, Fiber, FileSystem, Option, Ref, Schema, type Scope, Stream } from 'effect'
 import { type Goal, goalsComplete, goalsContinue, goalsCreate, goalsGet } from '../src/index.ts'
+import { latestTurn } from '../src/source.ts'
 import { goalWhere, session, supervise } from './harness.ts'
 
 /**
@@ -160,6 +161,43 @@ describe('a CLI runtime’s turn is a goal turn', () => {
 
               yield* Deferred.succeed(gate, undefined)
               assert.isTrue(Exit.isSuccess(yield* Fiber.await(started)), 'the held turn completes once it is released')
+            }),
+          })
+        }),
+      ),
+    30_000,
+  )
+
+  it.live(
+    'the newest turn of a thread is read in one list, however many runtimes are loaded',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const home = yield* tempHome
+          const lists = yield* Ref.make(0)
+          yield* session({
+            home,
+            script: () => ({ text: ['worked'] }),
+            plugins: [
+              externalRuntime(),
+              definePlugin({
+                id: 'goals-test-list-count',
+                version: '0.0.0',
+                setup: Effect.succeed([
+                  contribute(runsList).around({ name: 'count-lists', wrap: next => input => Effect.andThen(Ref.update(lists, count => count + 1), next(input)) }),
+                ]),
+              }),
+            ],
+            use: Effect.gen(function* () {
+              const kernel = yield* Kernel
+              const thread = yield* kernel.invoke(threadsCreate, { title: 'two runtimes' })
+              const cli = yield* cliTurn(kernel, thread.id)
+              yield* cliTurn(kernel, thread.id, 'agent.external.test.background')
+              yield* Ref.set(lists, 0)
+
+              const latest = yield* latestTurn({ threadId: thread.id })
+              assert.strictEqual(Option.getOrThrow(latest).runId, cli.runId, 'the newest turn of any runtime, never background work')
+              assert.strictEqual(yield* Ref.get(lists), 1)
             }),
           })
         }),

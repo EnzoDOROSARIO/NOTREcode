@@ -702,6 +702,14 @@ describe.concurrent('runs operations', () => {
               'a batch of known runs reads in one call; an unknown id is left out',
             )
             assert.deepStrictEqual(yield* session.kernel.invoke(runsList, { runIds: [] }), [])
+            const everyRun = yield* session.kernel.invoke(runsList, {})
+            assert.deepStrictEqual(
+              yield* session.kernel.invoke(runsList, { kinds: ['fixture.none', 'fixture.lines'], limit: 2 }),
+              everyRun.filter(run => run.kind === 'fixture.lines').slice(0, 2),
+              'several kinds read as one list, newest first',
+            )
+            assert.deepStrictEqual(yield* session.kernel.invoke(runsList, { kinds: ['fixture.none'] }), [])
+            assert.deepStrictEqual(yield* session.kernel.invoke(runsList, { kinds: [] }), [])
             const missing = yield* Effect.flip(session.kernel.invoke(runsGet, { runId: 'missing' }))
             assert.strictEqual(missing._tag, 'RunNotFound')
           }),
