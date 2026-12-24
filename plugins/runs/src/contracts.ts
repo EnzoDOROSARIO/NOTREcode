@@ -499,9 +499,7 @@ export const runsList = defineOperation({
     /** Repeatable; `parked` selects the runs waiting for approval or paused, the two states nothing drives on its own. */
     states: Schema.optionalKey(Schema.Array(RunStateFilter).annotate({ description: 'The states to include; `parked` means waitingApproval or paused.' })),
     kind: Schema.optionalKey(Schema.String),
-    kinds: Schema.optionalKey(
-      Schema.Array(Schema.String).check(Schema.isMaxLength(100)).annotate({ description: 'Only runs of these kinds.' }),
-    ),
+    kinds: Schema.optionalKey(Schema.Array(Schema.String).check(Schema.isMaxLength(100)).annotate({ description: 'Only runs of these kinds.' })),
     threadId: Schema.optionalKey(Schema.String),
     threadIds: Schema.optionalKey(
       Schema.Array(Schema.String).check(Schema.isMaxLength(1000)).annotate({ description: 'Only the runs of these threads, by full thread id.' }),
