@@ -54,3 +54,70 @@ describe('readTree with a tracked ignored file', () => {
     }).pipe(Effect.scoped, Effect.provide(layer)),
   )
 })
+
+describe('readTree with staged files', () => {
+  it.effect('takes the id the index holds, adds no such file again, and still reads an edit made after staging', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const root = yield* fs.makeTempDirectoryScoped()
+      const at = (file: string) => path.join(root, file)
+      yield* fs.writeFileString(at('staged.txt'), 'staged\n')
+      yield* fs.writeFileString(at('edited.txt'), 'before\n')
+      yield* fs.writeFileString(at('run.sh'), 'true\n')
+      yield* fs.writeFileString(at('gone.txt'), 'gone\n')
+      yield* git(root, ['init', '-q'])
+      yield* git(root, ['add', '-A'])
+      // `git add` would write this object back, so its absence after the read says the file was not added again.
+      const blob = yield* git(root, ['hash-object', 'staged.txt'])
+      const object = at(`.git/objects/${blob.slice(0, 2)}/${blob.slice(2)}`)
+      yield* fs.remove(object)
+      yield* fs.writeFileString(at('edited.txt'), 'after\n')
+      yield* fs.writeFileString(at('new.txt'), 'new\n')
+      yield* fs.chmod(at('run.sh'), 0o755)
+      yield* fs.remove(at('gone.txt'))
+      const tree = yield* readTree(root)
+
+      assert.deepStrictEqual([...tree].sort(), [
+        ['edited.txt', `100644 ${yield* git(root, ['hash-object', 'edited.txt'])}`],
+        ['new.txt', `100644 ${yield* git(root, ['hash-object', 'new.txt'])}`],
+        ['run.sh', `100755 ${yield* git(root, ['hash-object', 'run.sh'])}`],
+        ['staged.txt', `100644 ${blob}`],
+      ])
+      assert.isFalse(yield* fs.exists(object))
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+  )
+
+  it.effect('reads what is on disk when the index changes between its two git commands', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+      const root = yield* fs.makeTempDirectoryScoped()
+      const at = (file: string) => path.join(root, file)
+      yield* fs.writeFileString(at('edited.txt'), 'before\n')
+      yield* fs.writeFileString(at('unstaged.txt'), 'unstaged\n')
+      yield* git(root, ['init', '-q'])
+      yield* git(root, ['add', '-A'])
+
+      let spawned = 0
+      const between = ChildProcessSpawner.make(command =>
+        Effect.gen(function* () {
+          spawned += 1
+          if (spawned === 2) {
+            yield* fs.writeFileString(at('edited.txt'), 'after\n').pipe(Effect.orDie)
+            yield* git(root, ['add', 'edited.txt']).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner))
+            yield* git(root, ['rm', '-q', '--cached', 'unstaged.txt']).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner))
+          }
+          return yield* spawner.spawn(command)
+        }),
+      )
+      const tree = yield* readTree(root).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, between))
+
+      assert.deepStrictEqual([...tree].sort(), [
+        ['edited.txt', `100644 ${yield* git(root, ['hash-object', 'edited.txt'])}`],
+        ['unstaged.txt', `100644 ${yield* git(root, ['hash-object', 'unstaged.txt'])}`],
+      ])
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+  )
+})

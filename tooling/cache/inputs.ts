@@ -4,7 +4,7 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
 /**
  * The working tree as content ids, read from git once per run: `git ls-files -s` gives the mode and the blob id of every
- * tracked file at the index, `git status` names the ones the working tree changed or added, and only those are added to a
+ * tracked file at the index, `git status` names the ones whose working copy differs from the index, and only those are added to a
  * scratch index outside the repository (`git add`), so git records what it would store for them. A key built from these
  * ids is indifferent to mtimes, checkouts and machines: the same bytes and the same mode give the same key on CI, a laptop
  * or a worker. The mode is in the id because a gate executes tracked scripts: a chmod-only change leaves every byte
@@ -86,13 +86,18 @@ export const readTree = Effect.fn('cache inputs read')((cwd: string) =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
+      // The status first: a file staged between the two commands then has the id it was staged with, never an older one.
+      const status = yield* git({ cwd, args: ['status', '--porcelain=v1', '-z', '--untracked-files=all', '--no-renames'] })
       const tree = staged(yield* git({ cwd, args: ['ls-files', '-s', '-z'] }))
       const changed: Array<string> = []
-      for (const entry of fields(yield* git({ cwd, args: ['status', '--porcelain=v1', '-z', '--untracked-files=all', '--no-renames'] }))) {
-        const status = entry.slice(0, 2)
+      for (const entry of fields(status)) {
+        const state = entry.slice(0, 2)
         const file = entry.slice(3)
-        if (status.includes('D')) tree.delete(file)
-        else changed.push(file)
+        if (state.includes('D')) tree.delete(file)
+        // A blank second column: the working copy is what the index holds, so its id is read already. A gate's helper has no
+        // commit, and there every file of the repository is such an entry. A path the index gave no id is added, never left
+        // out. Git reports no edit to a file marked `assume-unchanged` or `skip-worktree`, so neither does this reader.
+        else if (!state.endsWith(' ') || !tree.has(file)) changed.push(file)
       }
       if (changed.length > 0) {
         const scratch = yield* fs.makeTempDirectoryScoped()
