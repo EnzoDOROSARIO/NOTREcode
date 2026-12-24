@@ -214,7 +214,7 @@ commit reached trunk is `landed` with that commit (`ask00001`, `ask00002`: `954d
 - [ ] idea: Request-log plugin to inspect page-to-Host calls ^ask00111 state:open owner:agent
 - [ ] idea: Use webpro-nl/unbash to display bash commands and drive jev with it ^ask00112 state:open owner:agent
 - [ ] idea: Animate the steps of a running job, like a release pipeline ^ask00113 state:open owner:agent
-- [ ] need a work recap + changelog ^wn92q17h state:open seen:#74949 reason:"owner, 2026-12-24 18:23, thread ae2be877; the one for 24 Dec evening; same words on earlier days: 1fynkwf5, d23knrgm"
+- [ ] need a work recap + changelog ^wn92q17h state:built seen:#74949 reason:"owner, 2026-12-24 18:23, thread ae2be877; the one for 24 Dec evening; same words on earlier days: 1fynkwf5, d23knrgm"
 - [ ] at some point u suggested having this [link: .tmp/turn-rail/2026-12-24/before-after/index.html of thread 843ac0ad] but i much prefer this @Image1 so either we get both or we keep mine idk; validate with council or make it configurable idk ^ara1s2fa state:open seen:#74949 reason:"owner, 2026-12-24 18:23, thread ae2be877; about the marks rail beside a turn"
 - [ ] i should have a way to open this in a browser tab @Image2 ^pa1ew888 state:open seen:#74949 reason:"owner, 2026-12-24 18:23, thread ae2be877; see picture 2 of the message"
 - [ ] i couldnt see the "one-line.html" again u need to open it for me otherwise i cant copy the link currently ^j0v8z8ed state:open seen:#74949 reason:"owner, 2026-12-24 18:23, thread ae2be877; an html file named in an answer cannot be opened or its link copied"
