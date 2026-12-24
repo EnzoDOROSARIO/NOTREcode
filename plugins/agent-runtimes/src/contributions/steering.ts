@@ -159,9 +159,8 @@ const steering = (sources: RuntimeSources): ReadonlyArray<Contribution> => [
         const line =
           kept ??
           // Posted by the server before this one: the thread still has its words.
-          (yield* ExternalThreadHistory.messages(warm.threadId).pipe(
-            Effect.map(messages => messages.find(message => message.id === input.messageId)),
-            Effect.map(message =>
+          (yield* ExternalThreadHistory.named({ threadId: warm.threadId, ids: [input.messageId] }).pipe(
+            Effect.map(([message]) =>
               message === undefined
                 ? undefined
                 : ClaudeSessions.takenInput({ uuid: message.id, text: ExternalThreadHistory.steerLine(message, false), images: [] }),

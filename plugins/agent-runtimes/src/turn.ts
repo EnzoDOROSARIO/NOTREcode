@@ -1808,9 +1808,8 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     const onUnread = (uuids: ReadonlyArray<string>) =>
       Effect.gen(function* () {
         if (uuids.length === 0) return
-        const messages = yield* ExternalThreadHistory.messages(input.threadId).pipe(withInvocation(as))
         yield* Effect.forEach(
-          messages.filter(message => uuids.includes(message.id)),
+          yield* ExternalThreadHistory.named({ threadId: input.threadId, ids: uuids }).pipe(withInvocation(as)),
           message => {
             const attachments = message.parts.filter(part => part._tag === 'AttachmentRef')
             const { installation, ...author } = message.author
@@ -2162,11 +2161,9 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
       let cut = ended
       /** What the resumed session is sent: the messages left unanswered, or to go on when the thread has none of them. */
       const cutLines = (turn: CutTurn) =>
-        Effect.map(ExternalThreadHistory.messages(input.threadId), messages => {
-          const lines = ExternalThreadHistory.linesNamed(messages, turn.uuids)
-
-          return lines.length > 0 ? lines : [{ uuid: `${globalThis.crypto.randomUUID()}`, text: heldContinuation, pictures: [] }]
-        })
+        Effect.map(ExternalThreadHistory.linesNamed({ threadId: input.threadId, ids: turn.uuids }), lines =>
+          lines.length > 0 ? lines : [{ uuid: `${globalThis.crypto.randomUUID()}`, text: heldContinuation, pictures: [] }],
+        )
       const failed: Array<string> = []
       /**
        * A bound turn is one attempt: another account would be a different plan on a different worker than the one the

@@ -1194,14 +1194,13 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
               const posted = input.message === undefined || (joins && input.message.postWhenJoined === false) ? {} : yield* post(input.message)
               if (joins) return { _tag: 'Joined' as const, ...running, posted }
               const resumes = definition.resume !== false
-              // A fresh session with nothing pending resends the latest input, which may sit anywhere back: that rare ask
-              // reads the whole thread. Otherwise the newest messages settle the frontier; the session and its spend are
-              // found by their markers, which on a long thread can sit thousands of messages back or not at all.
-              const read =
+              // A fresh session or a retry with nothing pending resends the latest input, so it reads back to where that one
+              // begins. Otherwise the newest messages settle the frontier; the session and its spend are found by their
+              // markers, which on a long thread can sit thousands of messages back or not at all.
+              const messages =
                 input.freshSession === true || input.retry === true
-                  ? yield* ExternalThreadHistory.messages(thread.id)
-                  : yield* ExternalThreadHistory.toFrontier({ threadId: thread.id, agent: definition.id })
-              const messages = yield* liveGoalRounds(read)
+                  ? yield* ExternalThreadHistory.toLastInput({ threadId: thread.id, agent: definition.id, live: liveGoalRounds })
+                  : yield* liveGoalRounds(yield* ExternalThreadHistory.toFrontier({ threadId: thread.id, agent: definition.id }))
               const frontier = ExternalThreadHistory.lastOwnSeq(messages, definition.id)
               const pendingThrough = ExternalThreadHistory.pendingThrough(messages, { after: frontier, agent: definition.id })
               // A fresh session or a retry asked for with nothing pending sends the latest input again: the reviewed way out

@@ -310,6 +310,37 @@ export class ExternalThreadHistory {
       return messages.toReversed()
     })
 
+  /** The messages with these ids, read back from the thread's end until each is found: the ones asked for sit near it. */
+  static readonly named = (input: { readonly threadId: string; readonly ids: ReadonlyArray<string> }) =>
+    ExternalThreadHistory.newest({
+      threadId: input.threadId,
+      enough: read => {
+        const seen = new Set(read.map(message => message.id))
+        return input.ids.every(id => seen.has(id))
+      },
+    }).pipe(Effect.map(read => read.filter(message => input.ids.includes(message.id))))
+
+  /**
+   * The thread's newest messages back to where its latest input begins (`lastInput`), for a retry or a fresh session that
+   * sends it again. `live` drops input that no longer counts (a goal round of a goal that moved on): when it dropped the
+   * input the read ended on, an older one is the latest, and the whole thread is read for that rare case.
+   */
+  static readonly toLastInput = <E, R>(input: {
+    readonly threadId: string
+    readonly agent: string
+    readonly live: (messages: ReadonlyArray<Message>) => Effect.Effect<ReadonlyArray<Message>, E, R>
+  }) =>
+    Effect.gen(function* () {
+      const holds = (messages: ReadonlyArray<Message>, oldest: number | undefined) => {
+        const range = ExternalThreadHistory.lastInput(messages, input.agent)
+        return oldest !== undefined && range !== null && oldest <= range.after
+      }
+      const read = yield* ExternalThreadHistory.newest({ threadId: input.threadId, enough: messages => holds(messages, messages[0]?.seq) })
+      const messages = yield* input.live(read)
+      if (messages.length === read.length || holds(messages, read[0]?.seq)) return messages
+      return yield* input.live(yield* ExternalThreadHistory.messages(input.threadId))
+    })
+
   /**
    * The first thing `pick` finds in the thread's messages carrying an extension of `kind`, read newest first through that
    * kind alone: the messages between are never loaded. Looks among the newest messages first (`MarkerReaches`), then in
@@ -596,8 +627,8 @@ export class ExternalThreadHistory {
     lineEach(ExternalThreadHistory.pending(messages, input))
 
   /** The lines of the messages named, steers included: what a turn whose CLI ended by itself still has to answer. */
-  static readonly linesNamed = (messages: ReadonlyArray<Message>, uuids: ReadonlyArray<string>) =>
-    lineEach(messages.filter(message => uuids.includes(message.id)))
+  static readonly linesNamed = (input: { readonly threadId: string; readonly ids: ReadonlyArray<string> }) =>
+    Effect.map(ExternalThreadHistory.named(input), lineEach)
 
   /** The steers one running turn read (`steeredFor`): the messages a drive resumed from its keeper also waits to answer. */
   static readonly steeredFor = steeredFor
