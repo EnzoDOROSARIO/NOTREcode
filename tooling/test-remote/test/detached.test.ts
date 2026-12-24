@@ -217,6 +217,7 @@ const parts = {
   memory: 4,
   live: 4,
   workers: 5,
+  takeover: 2,
   limits: 4,
   verbs: 7,
   changed: 1,

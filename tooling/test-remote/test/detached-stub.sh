@@ -97,6 +97,15 @@ queue() { NOTRECODE_TEST_DETACHED_LAUNCHER=: remote submit "$@"; }
 serve() { local v; for v in "$T"/a/d/host-*.sh; do :; done; env HOME="$T/a" NOTRECODE_TEST_DETACHED_ROOT="$T/a/d" NOTRECODE_TEST_DETACHED_LANES=1 "$@" bash "$v" drain; }
 state() { cat "$T/a/d/runs/$1/state"; }
 at() { awk -v name="$2" '$1 == name {print $2}' "$T/a/d/runs/$1/events"; }
+serving() { pgrep -f "^[^ ]*bash $T/a/d/host-[^ ]* drain$"; }
+end_queue() { # SIGNAL, for host a
+  local all pid parent
+  all=" $(serving | tr '\n' ' ')"
+  # The queue is the one whose parent is another program; a subshell that ended meanwhile has no parent to show.
+  queue=; for pid in $all; do parent=$(ps -o ppid= -p "$pid" | tr -d ' '); [[ -z $parent || $all = *" $parent "* ]] || queue=$pid; done
+  kill "$1" "$queue"
+  for _ in $(seq 1 60); do serving >/dev/null || break; sleep 0.1; done
+}
 
 if want verdict; then
 hosts a=a
@@ -398,14 +407,19 @@ id=$(NOTRECODE_TEST_DETACHED_STARVE_SECONDS=600 remote submit unit t/one.test.ts
 check "the first second after the queue woke does not decide alone" '[ $rc = 0 ] && [ "$(cat "$T/a/d/runs/$id/workers")" = 2 ]'
 unset NOTRECODE_TEST_DETACHED_SAMPLE_SECONDS; drained a
 echo '// HOLD killed' >t/hold.test.ts; id=$(remote submit unit t/hold.test.ts); until_file "$T/a/d/runs/$id/pid"
-serving() { pgrep -f "^[^ ]*bash $T/a/d/host-[^ ]* drain$"; }
-all=" $(serving | tr '\n' ' ')"
-# The queue is the one whose parent is another program; a subshell that ended meanwhile has no parent to show.
-queue=; for pid in $all; do parent=$(ps -o ppid= -p "$pid" | tr -d ' '); [[ -z $parent || $all = *" $parent "* ]] || queue=$pid; done
-kill -9 "$queue"
-for _ in $(seq 1 60); do serving >/dev/null || break; sleep 0.1; done
+end_queue -9
 check "a killed queue leaves nothing that measures on" '[ -n "$queue" ] && ! serving'
 touch "$T/go"; until_file "$T/a/d/runs/$id/rc"; rm "$T/go"
+fi
+
+if want takeover; then
+hosts a=a; export NOTRECODE_TEST_DETACHED_LANES=1; echo '// HOLD takeover' >t/hold.test.ts; echo '// takeover' >t/one.test.ts
+going=$(remote submit unit t/hold.test.ts); until_file "$T/a/d/runs/$going/pid"; next=$(remote submit unit t/one.test.ts)
+end_queue -TERM
+check "a run goes on without its queue, and the next one still waits" '[ -n "$queue" ] && ! serving && kill -0 "$(cat "$T/a/d/runs/$going/pid")" && [ "$(state "$going")" = running ] && [ "$(state "$next")" = waiting ]'
+serve & served=$!; touch "$T/go"; one=$(remote wait "$going" 20); two=$(remote wait "$next" 20); wait $served; rm "$T/go"
+check "the next queue ends the one, starts the other, and runs neither twice" 'echo "$one" | grep -q "^Green: 1 files" && echo "$two" | grep -q "^Green: 1 files" && [ "$(sort "$T/ran" | uniq -c | awk "{print \$1}" | sort -u)" = 1 ] && [ ! -e "$T/a/d/runs/$going/requeued" ]'
+unset NOTRECODE_TEST_DETACHED_LANES
 fi
 
 if want limits; then
