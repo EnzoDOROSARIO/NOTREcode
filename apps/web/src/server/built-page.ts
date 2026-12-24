@@ -1,6 +1,8 @@
+import { Host } from '@notrecode/host/host'
 import { makeNodeHttpServer } from '@notrecode/transport'
 import { Effect, FileSystem, Option, Path } from 'effect'
 import { HttpClient, HttpClientRequest, FetchHttpClient, HttpServer, HttpServerRequest, HttpServerResponse, Mime } from 'effect/http'
+import { PageStore } from '../page-store.ts'
 
 /** One tag the dev entry adds to the page's head: the transport's address and the token the page signs in with. */
 export interface PageMeta {
@@ -14,7 +16,8 @@ const withMeta = (html: string, metas: ReadonlyArray<PageMeta>) =>
 /**
  * The page from a finished build (`page-build.ts`), answered as the Vite dev server answers it: the same meta tags, the
  * app's index for a path that names no file (the pairing page's), and a plugin frame from the transport. Nothing is
- * compiled, and the directory is only read, so any number of sessions share it.
+ * compiled, and any number of sessions share the directory: each server only notes there that it reads it, so the store
+ * keeps the build while the server, and any browser on it, still runs.
  */
 export const serveBuiltPage = Effect.fn('built page serve')(function* (options: {
   readonly directory: string
@@ -26,6 +29,7 @@ export const serveBuiltPage = Effect.fn('built page serve')(function* (options: 
 }) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
+  yield* PageStore.hold({ directory: options.directory, pid: (yield* Host).pid })
   const index = yield* fs.readFileString(path.join(options.directory, 'index.html'))
   const listed = yield* fs.readDirectory(options.directory, { recursive: true })
   const files = new Set(listed.map(file => `/${file.split(path.sep).join('/')}`))
