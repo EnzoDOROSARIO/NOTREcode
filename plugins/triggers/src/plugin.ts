@@ -300,14 +300,10 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const turnKinds = (yield* kernel.invoke(runsKinds, {})).filter(kind => kind.startOperation === 'agent.run').map(kind => kind.kind)
-          const latest = yield* Effect.forEach(turnKinds, kind => kernel.invoke(runsList, { kind, threadId, limit: 8 }), { concurrency: 'unbounded' })
-          const last = latest
-            // `wake-` runs are a CLI's own background work: a turn someone started says more, but eight of them in a row hide it.
-            .flatMap(runs => runs.find(run => !run.runId.startsWith('wake-')) ?? runs.slice(0, 1))
-            .reduce<(typeof latest)[number][number] | undefined>(
-              (found, run) => (found !== undefined && found.updatedAt >= run.updatedAt ? found : run),
-              undefined,
-            )
+          // One list over every kind, newest first: a read per kind asked nine times for a thread that runs one CLI.
+          const latest = yield* kernel.invoke(runsList, { kinds: turnKinds, threadId, limit: 20 })
+          // `wake-` runs are a CLI's own background work: a turn someone started says more, unless there is none among them.
+          const last = latest.find(run => !run.runId.startsWith('wake-')) ?? latest[0]
 
           const runtimeOf = (kind: string) => (kind.startsWith('agent.external.') ? kind.slice('agent.external.'.length) : undefined)
           const runtimes = new Set(turnKinds.flatMap(kind => runtimeOf(kind) ?? []))

@@ -350,8 +350,23 @@ describe('the message queue', () => {
     Effect.gen(function* () {
       const dirs = yield* scratch
       const hold = yield* Deferred.make<void>()
+      const kinds: Array<string | undefined> = []
+      const lists = definePlugin({
+        id: 'fixture-run-lists',
+        version: '1.0.0',
+        setup: Effect.succeed([
+          contribute(runsList).around({
+            name: 'lists',
+            wrap: next => input =>
+              Effect.andThen(
+                Effect.sync(() => kinds.push(input.kind)),
+                next(input),
+              ),
+          }),
+        ]),
+      })
       yield* session(
-        { home: dirs.home, workspace: dirs.workspace, agentLoop: { agents: [{ id: 'default', model }] }, plugins: [stuckWakeRuntime(hold)], turns: [] },
+        { home: dirs.home, workspace: dirs.workspace, agentLoop: { agents: [{ id: 'default', model }] }, plugins: [stuckWakeRuntime(hold), lists], turns: [] },
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const thread = yield* kernel.invoke(threadsCreate, { title: 'stuck wake' })
@@ -370,12 +385,15 @@ describe('the message queue', () => {
           yield* kernel
             .invoke(runsList, { kind: 'fixture.stuckwake.turn', threadId: thread.id, states: ['running'] })
             .pipe(Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: runs => runs.length > 0 }), Effect.timeout('5 seconds'))
+          kinds.length = 0
           yield* kernel.invoke(agentQueueAdd, { threadId: thread.id, text: 'second' })
           yield* messagesOf(thread.id).pipe(
             Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: texts => texts.includes('human:second') }),
             Effect.timeout('5 seconds'),
           )
           assert.deepStrictEqual((yield* kernel.invoke(agentQueueList, { threadId: thread.id })).messages, [], 'nothing waits behind the wake run')
+          // Each installed runtime adds a turn kind: the thread's last turn is one list, not one per runtime.
+          assert.notInclude(kinds, 'fixture.stuckwake.turn')
           yield* Deferred.succeed(hold, undefined)
         }),
       )

@@ -4,13 +4,13 @@ import { agentLoopPlugin, AgentLoopSettings, agentRun, ThreadSettings } from '@n
 import { withConfigBuiltin } from '@notrecode/config/builtin'
 import { CurrentInvocation, type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
-import { contributeEach } from '@notrecode/kernel/contribution'
+import { contribute, contributeEach } from '@notrecode/kernel/contribution'
 import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { modelProviderPlugins, modelsPlugin, scriptedModels } from '@notrecode/models'
 import type { ModelRequest } from '@notrecode/models/contracts'
 import { builtin, local } from '@notrecode/runtime'
 import { onlyBuiltins } from '@notrecode/runtime/testing'
-import { runsGet, runsStart } from '@notrecode/runs'
+import { runsGet, runsList, runsStart } from '@notrecode/runs'
 import { runKind } from '@notrecode/runs/authoring'
 import { type Message, messagesList, messagesSend, messagesWatch, threadsCreate, threadsLink } from '@notrecode/threads/contracts'
 import { threadsCounts, threadsFacts, threadsPlacementFacts } from '@notrecode/threads/facts'
@@ -702,6 +702,21 @@ describe('wake', () => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-wake-' })
+      const kinds: Array<string | undefined> = []
+      const lists = definePlugin({
+        id: 'fixture-run-lists',
+        version: '1.0.0',
+        setup: Effect.succeed([
+          contribute(runsList).around({
+            name: 'lists',
+            wrap: next => input =>
+              Effect.andThen(
+                Effect.sync(() => kinds.push(input.kind)),
+                next(input),
+              ),
+          }),
+        ]),
+      })
       yield* session(
         home,
         Effect.gen(function* () {
@@ -715,7 +730,12 @@ describe('wake', () => {
             .pipe(withInvocation(cli))
           assert.deepInclude(woken.trigger.action, { _tag: 'Wake', agent: 'fixture' })
           assert.notProperty(woken.trigger.action, 'model')
+          // Each installed runtime adds a turn kind: the thread's last turn is one list, not one per runtime.
+          // The message queue lists the thread's turns too when the first run ends, so the number of lists is not the claim.
+          assert.include(kinds, undefined)
+          assert.notInclude(kinds, 'agent.external.fixture')
         }),
+        [lists],
       )
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )

@@ -419,12 +419,10 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
   const lastTurn = (threadId: string) =>
     Effect.gen(function* () {
       const kernel = yield* Kernel
-      const latest = yield* Effect.forEach(yield* turnKinds, kind => kernel.invoke(runsList, { kind, threadId, limit: 8 }), { concurrency: 'unbounded' })
-      const turns = latest.map(runs => runs.filter(run => !run.runId.startsWith(wakeRunPrefix)).slice(0, 1))
+      // One list over every kind, newest first: a read per kind asked nine times for a thread that runs one CLI.
+      const latest = yield* kernel.invoke(runsList, { kinds: yield* turnKinds, threadId, limit: 20 })
 
-      return Array.reduce(turns.flat(), Option.none<(typeof latest)[number][number]>(), (last, run) =>
-        Option.isSome(last) && last.value.updatedAt >= run.updatedAt ? last : Option.some(run),
-      )
+      return Array.findFirst(latest, run => !run.runId.startsWith(wakeRunPrefix))
     })
 
   /** Notes that the queue's last post on `threadId` is `seq`: the next row waits until a turn answered it. */
