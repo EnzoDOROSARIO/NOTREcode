@@ -264,4 +264,27 @@ describe('the turn cap of an installation', () => {
       yield* Fiber.join(one)
     }).pipe(Effect.scoped, Effect.provide(platform)),
   )
+
+  it.live('a queued turn whose starter died waits for a slot and is driven by the running server', () =>
+    Effect.gen(function* () {
+      const { db } = yield* scratch
+      const gates = yield* makeGates('turn-1', 'left')
+      const kernel = yield* bootKernel({
+        db,
+        runs: { pollInterval: '20 millis', timerPollInterval: '20 millis', lease: 300, heartbeat: 50, maxRunningTurns: 1 },
+        plugins: [gates.plugin],
+      })
+      const one = yield* startTurn(kernel, 'turn-1')
+      yield* gates.reached('turn-1')
+      // Written down and never driven: what a command killed between the two leaves.
+      yield* kernel.invoke(runsStart, { kind: turnKind, input: agent, runId: 'left', deferDrive: true })
+      assert.strictEqual((yield* until(kernel, 'left', waitsOrRuns)).state, 'queued', 'the only slot is taken')
+
+      yield* gates.release('turn-1')
+      yield* Fiber.join(one)
+      yield* gates.reached('left')
+      yield* gates.release('left')
+      yield* until(kernel, 'left', run => run.state === 'completed')
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
 })

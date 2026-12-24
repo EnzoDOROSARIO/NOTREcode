@@ -1560,7 +1560,8 @@ const makeEngine = (options: {
   }) =>
     Effect.gen(function* () {
       const line = options.drivers.slots
-      if (line.limit === undefined || input.person) return yield* input.use
+      // A command that leaves its runs to the server drives none, so it takes no slot either: `use` refuses at its claim.
+      if (line.limit === undefined || input.person || leave !== undefined) return yield* input.use
       const kinds = yield* turnKinds
       if (!kinds.includes(input.row.kind)) return yield* input.use
       const runId = input.row.run_id
@@ -2622,20 +2623,6 @@ const makeEngine = (options: {
     })
   }
 
-  /** Resumes a stranded run; a turn that never started takes one of this process's slots first, as a started one does (`maxRunningTurns`). */
-  const resumeInSlot = (row: RunRow) =>
-    Effect.gen(function* () {
-      if (row.state !== 'queued' || options.drivers.slots.limit === undefined || !(yield* isTurnKind(row.kind)))
-        return yield* Effect.asVoid(resumeStranded(row))
-      yield* RunSlots.withSlot({
-        pool: options.drivers.slots,
-        runId: row.run_id,
-        createdAt: row.created_at,
-        use: Effect.asVoid(resumeStranded(row)),
-        onGone: Effect.void,
-      })
-    })
-
   /**
    * A run whose driving process ended while this one runs: its lease lapsed after this process booted, or its drive
    * released the lease without settling it, so no boot recovery saw it. A `queued` run whose starter ended before it drove
@@ -2663,11 +2650,11 @@ const makeEngine = (options: {
           row =>
             !options.drivers.recovering.has(row.run_id) &&
             !leftToRecovery(row.run_id) &&
-            !RunSlots.isWaiting({ pool: options.drivers.slots, runId: row.run_id }),
+            !RunSlots.isWaiting({ line: options.drivers.slots, runId: row.run_id }),
         ),
         row =>
           Effect.forkScoped(
-            resumeInSlot(row).pipe(
+            resumeStranded(row).pipe(
               Effect.catchCause(cause =>
                 Effect.logWarning(`run ${row.run_id} lost its driver and could not be resumed; run it again with \`notre runs resume ${row.run_id}\``, cause),
               ),
