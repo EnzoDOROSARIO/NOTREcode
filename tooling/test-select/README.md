@@ -107,7 +107,8 @@ the record, `added`, `deleted` and `unrecorded-input` no longer refuse:
 
 8. **A tsconfig edit that moves only `include`, `exclude` or `files`** selects the files that read it and the files that are,
    or load, a path under a moved entry (`added: tsconfig-scope`): Vite compiles a file its tsconfig does not cover without
-   that config's options, so the entry can change what a test runs. Any other field, a pattern with no fixed start, or no
+   that config's options, so the entry can change what a test runs. The whole pattern counts: `plugins/*/sandbox` reaches no
+   `plugins/x/src`. Any other field, a pattern with no fixed start, or no
    trace runs the whole project.
 
 `tooling/vitest/test/config-inputs.test.ts` lists the modules the unit project's config and global setup load: an edit to

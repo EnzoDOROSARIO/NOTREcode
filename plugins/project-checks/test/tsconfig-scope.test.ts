@@ -7,16 +7,19 @@ import { TestSelectCore } from '../src/test-select.ts'
 /** A tsconfig edit that moves only which files it covers selects those files' tests; every other one runs everything. */
 
 const root = '/checkout'
-const files = ['a/test/a.test.ts', 'b/test/b.test.ts', 'c/test/c.test.ts', 'd/test/d.test.ts']
+const plugins = ['plugins/x/test/x.test.ts', 'plugins/y/test/y.test.ts']
+const files = ['a/test/a.test.ts', 'b/test/b.test.ts', 'c/test/c.test.ts', 'd/test/d.test.ts', ...plugins]
 const record = JSON.stringify({
   projects: {
     unit: {
-      modules: ['a/src/a.ts', 'b/src/b.ts', ...files],
+      modules: ['a/src/a.ts', 'b/src/b.ts', ...files, 'plugins/x/src/x.ts', 'plugins/y/src/deep/y.ts'],
       files: {
         'a/test/a.test.ts': { deps: [2, 0] },
         'b/test/b.test.ts': { deps: [3, 1] },
         'c/test/c.test.ts': { deps: [4] },
         'd/test/d.test.ts': { deps: [5] },
+        'plugins/x/test/x.test.ts': { deps: [6, 8] },
+        'plugins/y/test/y.test.ts': { deps: [7, 9] },
       },
       config: { deps: [] },
     },
@@ -62,6 +65,25 @@ describe('a tsconfig edit', () => {
   it.effect('that covers a file no test loads selects only its readers', () =>
     Effect.gen(function* () {
       expect(yield* select({ after: { ...base, include: [...base.include, 'z/run.ts'] } })).toStrictEqual(['c/test/c.test.ts'])
+    }),
+  )
+
+  it.effect('with a wildcard folder selects who loads a file the whole pattern names, not everything beside it', () =>
+    Effect.gen(function* () {
+      expect(yield* select({ after: { ...base, include: [...base.include, 'plugins/*/sandbox/**/*.ts'] } })).toStrictEqual(['c/test/c.test.ts'])
+      expect(yield* select({ after: { ...base, include: [...base.include, 'plugins/x*/src/**/*.ts'] } })).toStrictEqual([
+        'c/test/c.test.ts',
+        'plugins/x/test/x.test.ts',
+      ])
+    }),
+  )
+
+  it.effect('that takes a wildcard folder out selects every file that loaded one it covered, at any depth', () =>
+    Effect.gen(function* () {
+      const before = { ...base, include: [...base.include, 'plugins/*/src'] }
+      expect(yield* select({ before, after: base })).toStrictEqual(['c/test/c.test.ts', ...plugins])
+      const deep = { ...base, include: [...base.include, 'plugins/**/*.ts'] }
+      expect(yield* select({ before: deep, after: base })).toStrictEqual(['c/test/c.test.ts', ...plugins])
     }),
   )
 

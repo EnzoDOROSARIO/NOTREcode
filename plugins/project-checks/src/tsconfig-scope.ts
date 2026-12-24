@@ -6,19 +6,20 @@ const scopeFields = ['include', 'exclude', 'files'] as const
 const Tsconfig = Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown))
 const Patterns = Schema.Array(Schema.String)
 
-/** What a pattern may cover: the folder or file it names, or everything after the text before its first wildcard. */
-interface Reach {
-  readonly path: string
-  readonly open: boolean
-}
+const literal = (text: string) => text.replace(/[\\^$.|+()[\]{}]/gu, String.raw`\$&`)
+const segment = (text: string) => literal(text).replaceAll('*', '[^/]*').replaceAll('?', '[^/]')
 
-const reachOf = (directory: string, pattern: string): Option.Option<Reach> => {
+/** The paths a pattern may cover: what it names and everything under it. `**` spans folders, `*` and `?` stay in one. */
+const reachOf = (directory: string, pattern: string): Option.Option<RegExp> => {
   const text = pattern.replace(/^\.\//u, '').replace(/\/+$/u, '')
-  const wildcard = text.search(/[*?]/u)
-  const fixed = wildcard === -1 ? text : text.slice(0, wildcard)
   // A pattern with no fixed start, or one that leaves the folder, may cover anything.
-  if (fixed === '' || fixed === '.' || /^\/|\$\{|(^|\/)\.\.(\/|$)/u.test(text)) return Option.none()
-  return Option.some({ path: directory === '.' ? fixed : `${directory}/${fixed}`, open: wildcard !== -1 })
+  if (/^(\.?$|[/*?])|\$\{|(^|\/)\.\.(\/|$)/u.test(text)) return Option.none()
+  const path = directory === '.' ? text : `${directory}/${text}`
+
+  const parts = path.split('/')
+  const source = parts.map((part, at) => (part !== '**' ? `${segment(part)}${at === parts.length - 1 ? '(/|$)' : '/'}` : '(.*/)?')).join('')
+
+  return Option.some(new RegExp(`^${source}`, 'u'))
 }
 
 /**
@@ -41,7 +42,7 @@ const covers = (input: {
   const [was, is] = [before.value, after.value]
   const moved = [...new Set([...Object.keys(was), ...Object.keys(is)])].filter(key => JSON.stringify(was[key]) !== JSON.stringify(is[key]))
   const directory = input.path.includes('/') ? input.path.slice(0, input.path.lastIndexOf('/')) : '.'
-  const reaches: Array<Reach> = []
+  const reaches: Array<RegExp> = []
   for (const key of moved) {
     if (!scopeFields.some(field => field === key)) return Option.none()
     const [left, right] = [Schema.decodeUnknownOption(Patterns)(was[key]), Schema.decodeUnknownOption(Patterns)(is[key])]
@@ -54,7 +55,7 @@ const covers = (input: {
     }
   }
 
-  return Option.some(file => reaches.some(({ path, open }) => (open ? file.startsWith(path) : file === path || file.startsWith(`${path}/`))))
+  return Option.some(file => reaches.some(reach => reach.test(file)))
 }
 
 /** Which files a tsconfig edit may compile differently, when it moved nothing but the lists that say what it covers. */
