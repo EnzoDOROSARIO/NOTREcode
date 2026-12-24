@@ -96,7 +96,7 @@
     "apps/web/test/sandbox-filter.system.test.ts": 2,
     "apps/web/test/sandbox-plugin-page.system.test.ts": 2,
     "apps/web/test/sandbox.system.test.ts": 3,
-    "apps/web/test/scene-captures.system.test.ts": 2,
+    "apps/web/test/scene-captures.system.test.ts": 1,
     "apps/web/test/scene-matched-matrix.system.test.ts": 1,
     "apps/web/test/secret-control.system.test.ts": 1,
     "apps/web/test/served-boot.system.test.ts": 2,

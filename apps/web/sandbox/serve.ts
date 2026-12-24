@@ -80,6 +80,12 @@ const contentType = (fileName: string): string => {
   return 'text/javascript; charset=utf-8'
 }
 
+/**
+ * A file under `assets/` carries the hash of its content in its name, so a browser may keep it: a run that opens every
+ * scene loads and compiles the viewer once, not once per scene. The page itself is asked for again each time.
+ */
+const cacheControl = (fileName: string): string => (fileName.startsWith('assets/') ? 'public, max-age=31536000, immutable' : 'no-store')
+
 /** Builds the viewer and serves it on a free loopback port; closing the scope stops the server. */
 export const serveSandbox = Effect.fn('sandbox serve')(function* () {
   const { makeNodeHttpServer } = yield* Effect.tryPromise({ try: () => import('@notrecode/transport'), catch: buildFailed })
@@ -93,7 +99,9 @@ export const serveSandbox = Effect.fn('sandbox serve')(function* () {
     Effect.flatMap(HttpServerRequest.HttpServerRequest, request => {
       const found = fileFor(files, request.url)
       if (found === undefined) return Effect.succeed(HttpServerResponse.text('the viewer built no index.html', { status: 500 }))
-      return Effect.succeed(HttpServerResponse.text(found.text, { headers: { 'content-type': contentType(found.fileName), 'cache-control': 'no-store' } }))
+      return Effect.succeed(
+        HttpServerResponse.text(found.text, { headers: { 'content-type': contentType(found.fileName), 'cache-control': cacheControl(found.fileName) } }),
+      )
     }),
   )
 
