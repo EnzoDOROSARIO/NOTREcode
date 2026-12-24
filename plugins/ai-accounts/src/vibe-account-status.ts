@@ -33,6 +33,11 @@ export const noLocalProfileReading: Reading = {
   detail:
     'No Vibe profile for this account on this machine: adopt this machine’s Vibe login (accounts.adopt with kinds: [vibe]), or add the account again with its profileDir.',
 }
+/** What one check learned; `timedOut`: Vibe was still starting when the bound ran out, so nothing about the sign-in. */
+export interface VibeReading extends Reading {
+  readonly timedOut?: true
+}
+
 const noAnswer = unknown(
   'vibe-app-server did not answer setup/status: check Vibe 3.1.5 or newer is installed on the account host, then run accounts.status again.',
 )
@@ -74,7 +79,13 @@ export const readVibeAccountStatus = (input: {
       timeout: input.timeout,
     })
     .pipe(
-      Effect.map(output => readingOf(output.stdout)),
-      Effect.orElseSucceed(() => noAnswer),
+      Effect.map((output): VibeReading => readingOf(output.stdout)),
+      Effect.catch(error =>
+        Effect.succeed<VibeReading>(
+          error.timedOut === true
+            ? { ...unknown(`${error.message}. Check again with accounts.status when this machine is less busy.`), timedOut: true }
+            : noAnswer,
+        ),
+      ),
       Effect.withSpan('vibe account probe'),
     )

@@ -686,13 +686,17 @@ export const makeAccounts = (deps: AccountsDeps) => {
       const profileDir = account.profileDir
       const present = profileDir !== null && (account.host !== localHost || (yield* deps.fs.exists(profileDir).pipe(Effect.orElseSucceed(() => false))))
       if (!present) return yield* recorded(noLocalProfileReading)
-      const reading = yield* readVibeAccountStatus({
+      const { timedOut, ...reading } = yield* readVibeAccountStatus({
         runner: runnerFor(account),
         binary: deps.settings.vibeAppServer?.binary ?? 'vibe-app-server',
         args: deps.settings.vibeAppServer?.args ?? [],
         profileDir,
         timeout: deps.settings.probeTimeout,
       })
+      // Vibe takes seconds to start on a busy machine. A check that ran out of time says nothing about the sign-in, so
+      // the last proven one stands with its own older time; the next check decides.
+      const previous = timedOut === true ? (yield* deps.store.state(account.id)).auth : null
+      if (previous?.state === 'authenticated') return previous
       return yield* recorded(reading)
     }
     // The server is the host: the Copilot CLI's own sign-in record in the profile answers without a status command. A

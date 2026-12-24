@@ -384,6 +384,10 @@ enrolled) and then refuses `transport`, so nothing leaves the machine and the ap
     Run the printed `vibe --setup` command and choose browser sign-in. An adopted profile can be signed in the same way;
     to keep it separate from an existing API-key profile, add a new account without `--profile-dir`.
 
+    A sign-in check Vibe does not answer in time (a busy machine takes seconds to start it) proves nothing: an account
+    whose sign-in was proven before keeps that proof, with its older time, and stays in the choice. One never proven
+    stays `unknown` and is skipped, because Vibe could be running on this machine's own key instead.
+
 11. **The provisioning policy is data and denies by default.** The credential policy is a Schema-checked table, one row per provider and credential kind with the reason in the user’s words; a pair it does not name is refused, never defaulted to a copy, and a new provider arrives with a refusal until someone writes the row. Rows for subscription CLIs say `relay`: their terms forbid copying the login, and golden rule 7 keeps notrecode from ever reading it.
 12. **Fleet logins: one grant per machine, never a copied rotating login.** Ranked designs: a long-lived token minted
     per machine with the CLI's own command (Claude `setup-token`), sealed to that machine's drop key; a device-code

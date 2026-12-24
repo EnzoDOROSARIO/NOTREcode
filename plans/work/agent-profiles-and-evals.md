@@ -567,3 +567,6 @@ copied, moved or linked.
    folder where each CLI reads its skills would lift that.
 2. One real match has run (2026-12-21, `replicate-best` against `none`, three pairs, inline). No real match has used
    trigger cases. One real contest has run (2026-12-22, four players, inline): no skill beat every other beyond chance.
+
+- [ ] An agent whose last API account runs out in the middle of a turn waits for that account's reset, though a CLI fallback has room: `limitResumeOf` (plugins/delegation) starts the child again at the stated reset. It should start again at once when the agent has another route with room (from ask sfp94rvk) ^v7k3h8mq
+- [ ] A Vibe turn that Mistral's gateway answers with a passing 404 ("no Route matched", 17 log lines in two windows of two minutes or less on 2026-12-22) ends there, also after hours of work. Tell it apart from an unknown model, say the provider was away, and continue the same session once it answers (from ask sfp94rvk) ^g5t9m2xw

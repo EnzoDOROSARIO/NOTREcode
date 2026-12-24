@@ -1,6 +1,7 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { agentExternalAccount } from '@notrecode/agent-runtime-contracts/accounts'
-import { Clock, Effect } from 'effect'
+import { Clock, Effect, FileSystem, Path } from 'effect'
 import { accountsAdd, accountsMarkRefused, accountsQuota, accountsStatus } from '../src/contracts.ts'
 import { accountsKernel } from './harness.ts'
 
@@ -68,5 +69,34 @@ describe("Vibe's own status and strict quota admission", () => {
       assert(failure._tag === 'ExternalAccountUnavailable')
       assert.strictEqual(failure.resetAt, until)
     }),
+  )
+
+  it.live(
+    'a check that runs out of time keeps the proven sign-in, and one with nothing proven stays unknown',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const server = path.join(yield* fs.makeTempDirectoryScoped(), 'vibe-app-server.mjs')
+        const answering = yield* fs.readFileString(new URL('./fixtures/fake-vibe-app-server.mjs', import.meta.url).pathname)
+        yield* fs.writeFileString(server, answering)
+        const { kernel } = yield* accountsKernel({ accounts: { vibeAppServer: { binary: process.execPath, args: [server] } } })
+        yield* kernel.invoke(accountsAdd, { id: 'oidc', kind: 'vibe' })
+        yield* kernel.invoke(accountsAdd, { id: 'keyed', kind: 'vibe' })
+        const proven = yield* kernel.invoke(accountsStatus, { account: 'oidc' })
+        assert.deepInclude(proven, { state: 'authenticated', method: 'vibe-oidc' })
+
+        // From here on Vibe never gets as far as answering, as on a machine too busy to start it in time.
+        yield* fs.writeFileString(server, 'process.stdin.resume()')
+        const [kept, unread] = yield* Effect.all([kernel.invoke(accountsStatus, { account: 'oidc' }), kernel.invoke(accountsStatus, { account: 'keyed' })], {
+          concurrency: 'unbounded',
+        })
+        assert.deepStrictEqual(kept, proven, 'the proven sign-in stands, with the time it was proven')
+        assert.strictEqual((yield* kernel.invoke(agentExternalAccount, ask('oidc'))).account, 'oidc')
+        assert.strictEqual(unread.state, 'unknown')
+        assert.match(unread.detail, /did not answer within/)
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // The silent checks run out the real 5 s bound.
+    20_000,
   )
 })
