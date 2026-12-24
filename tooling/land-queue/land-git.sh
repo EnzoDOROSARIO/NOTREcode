@@ -1930,6 +1930,19 @@ await_pushed() {
   echo "=== $sha not on main after ${LAND_PUSH_WAIT:-0}s; the next half is gated without it"
 }
 
+# The row of a red batch, written before its halves are gated: a split takes up to an hour, and the queue host appends the
+# printed records only when all of it ended (2026-12-24: 24 minutes of a red batch with no row at all). This gate pushes
+# nothing, so its row need not wait for a push; it is not printed, because the queue counts one finished gate per
+# BATCH_FAILED or GATE_RECORD line. A precheck leaves no row, as before.
+record_split() {
+  [ "${LAND_PRECHECK:-0}" != 1 ] && [ -n "${GATETIME:-}" ] && [ -n "${LANDER_GATES_FILE:-}" ] || return 0
+  log_tail "${FAILGATE:-gates}" >"$G/batch.tail"
+  rm -f "$G/gates.record.jsonl"
+  gate_record "VERDICT agent-imp-${MEMBERS[0]} BATCH_FAILED gate=${FAILGATE:-gates}${REDS:+ reds=$REDS} first=${FAILLINE:-} $GATETIME" --tail-file "$G/batch.tail" >/dev/null
+  [ -s "$G/gates.record.jsonl" ] && cat "$G/gates.record.jsonl" >>"$LANDER_GATES_FILE"
+  return 0
+}
+
 # This host never pushes main: it leaves the verified commit in this clone and prints `LANDED <token> <sha>`. The queue
 # host fetches that sha over ssh and pushes main fast-forward only (lead, 2026-12-07), so a sleeping or stale lander has
 # nothing to push with.
@@ -1996,6 +2009,7 @@ land() { # land <branch>...
   # The outermost batch's size: the line bisection isolates says it sank it, early enough to survive the ledger's 300-character cut.
   BISECT_FROM=${BISECT_FROM:-${#MEMBERS[@]}}
   keep_gate_logs batch >/dev/null
+  record_split
   echo "BATCH_FAILED gate=${FAILGATE:-gates} ${FAILLINE:-}; bisecting ${#MEMBERS[@]} into ${half}+$(( ${#MEMBERS[@]} - half ))"
   LANDED_SHA=""
   land "${ms[@]:0:$half}"

@@ -73,6 +73,25 @@ describe('LanderRedLine', () => {
     )
   })
 
+  it('names the oxlint finding with its file, and the knip one beside it when both steps are red (2026-12-24)', () => {
+    const oxlint = [
+      '',
+      '  x notrecode(no-effect-gen-arrow): `inTime` is a named effect written as an arrow returning Effect.gen, so a trace cannot name it',
+      '    ,-[plugins/catch-up/src/check.ts:54:7]',
+      ' 53 |  */',
+      '    `----',
+      '',
+      'Found 0 warnings and 1 error.',
+    ]
+    const knip = ['over cap: plugins/workspace exports 1 > 0', '  plugins/workspace/src/git.ts:103 unused exports gitReadsOnly']
+    const line = (log: ReadonlyArray<string>) => LanderRedLine.of({ ...empty, gate: 'lint', log: log.join('\n') })
+    assert.match(line(oxlint), /^plugins\/catch-up\/src\/check\.ts:54 notrecode\(no-effect-gen-arrow\): `inTime` is a named effect/u)
+    const both = line([...oxlint, ...knip])
+    assert.match(both, /^plugins\/catch-up\/src\/check\.ts:54 notrecode\(no-effect-gen-arrow\): /u)
+    assert.match(both, /; over cap: plugins\/workspace exports 1 > 0; plugins\/workspace\/src\/git\.ts:103 unused/u)
+    assert.isAtMost(both.length, 200)
+  })
+
   it('skips the green oxlint summary for a lint red in another step', () => {
     const log = 'Found 0 warnings and 0 errors.\n[16:28:50.763] ERROR (#1): UnusedWorkspaceDependencies: 1 workspace dependency no source references.\n'
     assert.strictEqual(

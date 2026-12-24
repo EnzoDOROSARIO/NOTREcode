@@ -28,6 +28,31 @@ const knipCap = (lines: ReadonlyArray<string>) => {
 }
 
 /**
+ * The first oxlint finding: `x <rule>: <what>` and, on a line below it, `,-[<file>:<line>:<column>]`. Without it the red
+ * read `Found 0 warnings and 1 error.`, or named the knip cap alone when both steps were red (2026-12-24).
+ */
+const oxlintFinding = (lines: ReadonlyArray<string>) => {
+  const at = lines.findIndex(text => /^ +[x×] \S+\(\S+\): /u.test(text))
+  if (at === -1) return undefined
+  const what = (lines[at] ?? '').replace(/^ +[x×] /u, '')
+  const where = lines
+    .slice(at + 1, at + 8)
+    .map(text => /^ +(?:,-|╭─)\[([^\]]+?)(?::\d+)?\]/u.exec(text)?.[1])
+    .find(found => found !== undefined)
+
+  return where === undefined ? what : `${where} ${what}`
+}
+
+/** Both findings when both lint steps are red, each cut so that the other still fits the line. */
+const lintLine = (lines: ReadonlyArray<string>) => {
+  const oxlint = oxlintFinding(lines)
+  const knip = knipCap(lines)
+  if (oxlint === undefined || knip === undefined) return oxlint ?? knip
+
+  return `${oxlint.slice(0, lineColumns / 2 - 1)}; ${knip}`
+}
+
+/**
  * The first type error, from its file name on. The cached typecheck prints its output inside one JSON line, and 125
  * columns of that line came before the file (2026-12-23, 3195's TS2322): a longer path lost the error itself.
  */
@@ -58,7 +83,7 @@ const stepLine = (input: { readonly log: string; readonly m3: string }) => {
   const lines = stripColors(input.log).split('\n')
   const line = (
     lines.find(text => text.startsWith(' FAIL ')) ??
-    knipCap(lines) ??
+    lintLine(lines) ??
     typeError(lines.join('\n')) ??
     lines.find(text => errorLine.test(text) && !notAnError.test(text)) ??
     lines.findLast(text => text.trim() !== '') ??

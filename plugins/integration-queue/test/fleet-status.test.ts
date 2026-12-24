@@ -3,7 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
 import { TestClock } from 'effect/testing'
 import { LedgerFormat } from '../src/landing-ledger.ts'
-import { makeLandingStatus } from '../src/landing-status.ts'
+import { LandingStatusView, makeLandingStatus } from '../src/landing-status.ts'
 
 /**
  * `landq.sh status` and `unlock` from TypeScript (integration-queue-step2 S3b): the shell stub's consumer-lock checks
@@ -83,11 +83,26 @@ describe('fleet status', () => {
         )
         const text = yield* status.text(false)
         assert.match(text, /^consumer: busy \(pid 42 on queue, heartbeat 59s old, a batch running 1300s, 0 lines pending\)$/mu)
-        assert.match(text, /^lane 1: m1 \(1300s\) 1:a 2:b — red 2x, bisecting \(new reds 7, then 6\), gate 3$/mu)
+        assert.match(text, /^lane 1: m1 \(1300s\) 1:a 2:b — red 2x, bisecting \(tests: new reds 7, x, then tests: new reds 6, y\), gate 3$/mu)
         assert.isTrue(yield* status.alive(yield* status.owner))
         assert.strictEqual((yield* status.unlock())._tag, 'Alive')
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
+
+  it('names every red step of a split batch and its first finding, never a question mark (2026-12-24: two lint findings read as `new reds ?`)', () => {
+    const split = (line: string) => LandingStatusView.splits(`${line}\n`)
+    assert.deepStrictEqual(
+      split('BATCH_FAILED gate=lint over cap: a exports 1 > 0; a/git.ts:103 unused; static-diff lint: unknown — no record; bisecting 4 into 2+2'),
+      ['lint: over cap: a exports 1 > 0; a/git.ts:103 unused'],
+    )
+    assert.deepStrictEqual(
+      split(
+        'BATCH_FAILED gate=typecheck a.ts(1,2): error TS1: no | also red tests: reds new=2 already-red-on-main=0 flaky=0; first new: b.test.ts > c; reran alone on m1; bisecting 3 into 1+2',
+      ),
+      ['typecheck: a.ts(1,2): error TS1: no | tests: new reds 2, b.test.ts > c'],
+    )
+    assert.deepStrictEqual(split('BATCH_FAILED gate=gates ; bisecting 2 into 1+1'), ['gates'])
+  })
 
   it.effect('counts how often a line lost its push, in text and JSON, and says nothing of a line that lost none', () =>
     Effect.gen(function* () {

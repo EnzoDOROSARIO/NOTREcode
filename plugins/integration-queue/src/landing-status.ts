@@ -50,7 +50,7 @@ const epochOf = (time: string) => {
 }
 
 /** The shell's text and JSON renderings of one status read, as data. */
-class LandingStatusView {
+export class LandingStatusView {
   /** The entries `status` shows: every queued or running one, the last ten, or all with `--all`. */
   static shown(latest: ReadonlyArray<LedgerRow>, all: boolean) {
     return Array.filter(latest, (row, index) => all || row.state === 'queued' || row.state === 'running' || index >= latest.length - 10)
@@ -110,12 +110,29 @@ class LandingStatusView {
     return { lander, start, seqs, idle: lander === '' || lander === 'idle' }
   }
 
-  /** How far a batch split: each `BATCH_FAILED` line the gate printed, with the new reds it named. */
+  /**
+   * How far a batch split: for each `BATCH_FAILED` line the gate printed, every red step with its first finding, or with
+   * its count of new reds and the first of them.
+   */
   static splits(output: string) {
     return output
       .split('\n')
       .filter(line => line.startsWith('BATCH_FAILED'))
-      .map(line => /\bnew=(\d+)/u.exec(line)?.[1] ?? '?')
+      .map(line => {
+        const reds = line.replace(/^BATCH_FAILED gate=/u, '').replace(/; bisecting \d+ into \d+\+\d+$/u, '')
+
+        return reds
+          .split(' | also red ')
+          .map(red => {
+            const [, step = red, found = ''] = /^(\w+):? (.*)$/u.exec(red) ?? []
+            const count = /\breds new=(\d+)/u.exec(found)?.[1]
+            const first = count === undefined ? found.split('; static-diff ')[0] : /; first new: ([^;]+)/u.exec(found)?.[1]
+            const named = [count === undefined ? '' : `new reds ${count}`, first ?? ''].filter(text => text !== '').join(', ')
+
+            return named === '' ? step : `${step}: ${named.slice(0, 160)}`
+          })
+          .join(' | ')
+      })
   }
 
   /** `lane <n>: idle` or `lane <n>: <lander> (<elapsed>s) <seq:branch…>`, and the splits when its batch went red. */
@@ -124,7 +141,7 @@ class LandingStatusView {
     if (lane.idle) return `lane ${String(input.n)}: idle`
     const elapsed = /^\d+$/u.test(lane.start) ? input.now - Number(lane.start) : 0
     const reds = LandingStatusView.splits(input.output)
-    const split = reds.length === 0 ? '' : ` — red ${String(reds.length)}x, bisecting (new reds ${reds.join(', then ')}), gate ${String(reds.length + 1)}`
+    const split = reds.length === 0 ? '' : ` — red ${String(reds.length)}x, bisecting (${reds.join(', then ')}), gate ${String(reds.length + 1)}`
 
     return `lane ${String(input.n)}: ${lane.lander} (${String(elapsed)}s) ${lane.seqs}${split}`
   }

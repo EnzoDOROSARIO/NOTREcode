@@ -34,6 +34,29 @@ check "the green half is never bisected" '! echo "$out" | grep -q "^STAGE a$"'
 check "c is refused" 'echo "$out" | grep -q "^VERDICT agent-imp-c NOT_PUSHED"'
 check "c's refusal names it the culprit of the batch of 4, before the 300-character cut" 'echo "$out" | grep -q "^VERDICT agent-imp-c NOT_PUSHED agent-imp-c culprit-of-batch=4 gate=tests"'
 check "a line refused alone, never bisected, is no culprit" '! (LAND_SOURCE_ONLY=1 bash -c ". '"'"'$LG'"'"'; stage() { MEMBERS=(\"\$@\"); }; lines_in_tip() { :; }; gates() { GATETIME=gate; FRAMESNOTE=; FAILGATE=tests; return 1; }; keep_gate_logs() { :; }; gate_record() { :; }; regate_on() { false; }; log_tail() { :; }; repro_command() { :; }; land c" 2>&1 | grep -q culprit)'
+# The row of the split batch, by the real gate_record: there before the first half is staged, once, and not printed (the
+# queue counts a finished gate per BATCH_FAILED or GATE_RECORD line). ROWS=<rows in gates.jsonl as each batch is staged>.
+split() { # split <LAND_PRECHECK>
+  rm -f "$S/gates.jsonl"
+  LAND_PRECHECK=$1 LAND_SOURCE_ONLY=1 bash -c "
+    . '$LG'
+    W='$(cd "$(dirname "$LG")/../.." && pwd)'
+    stage() { MEMBERS=(\"\$@\"); echo \"ROWS=\$(cat \"\$LANDER_GATES_FILE\" 2>/dev/null | grep -c .) \$*\"; }; lines_in_tip() { :; }
+    gates() { TESTNOTE=; FRAMESNOTE=; GATETIME='gate 3m56s (install 0 lint 9 s; cache hits 0; unit selected 4 (record))'
+      case \" \${MEMBERS[*]} \" in *' a b '*) FAILGATE=lint FAILLINE='a.ts:1 a finding'; REDS=lint; return 1 ;; esac; FAILGATE=host FAILLINE=stub; return 1; }
+    keep_gate_logs() { echo \"\$G\"; }
+    log_tail() { echo 'the kept output'; }
+    git() { echo deadbeef; }
+    land a b
+  " 2>&1
+}
+row=$(split 0); kept=$(cat "$S/gates.jsonl" 2>/dev/null)
+check "the row is written before the first half is staged" 'echo "$row" | grep -q "^ROWS=0 a b$" && echo "$row" | grep -q "^ROWS=1 a$"'
+check "one row for the split batch" '[ "$(echo "$kept" | grep -c "\"verdict\":\"BATCH_FAILED\"")" = 1 ]'
+check "the row names every line, the red step and the kept output" 'echo "$kept" | grep "\"lines\":\[\"a\",\"b\"\]" | grep "\"failGate\":\"lint\"" | grep -q "the kept output"'
+check "the row is not printed" '! echo "$row" | grep -q "^GATE_RECORD "'
+split 1 >/dev/null
+check "a precheck leaves no row" '[ ! -s "$S/gates.jsonl" ]'
 [ "${STUB_DEBUG:-0}" = 1 ] && echo "$out"
 echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ]
