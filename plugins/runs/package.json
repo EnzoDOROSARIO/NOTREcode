@@ -49,6 +49,7 @@
   "notrecode": {
     "id": "runs",
     "extends": [
+      "./continued-elsewhere",
       "./run-states",
       "./web/run-control-part"
     ],
