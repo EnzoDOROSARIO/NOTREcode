@@ -722,10 +722,11 @@ const serveConnection = (options: {
       const gate = !flow || credit === undefined ? undefined : makeCreditGate(credit)
       if (gate !== undefined) gates.set(frame.id, gate)
       return Effect.gen(function* () {
-        // A legacy client cannot resume a dropped stream, so it keeps its own source and its own backpressure.
+        // A legacy client cannot resume a dropped stream, so it keeps its own source. It sends no credit and a socket write
+        // never waits, so the stream yields after every element: its `Cancel` is read before a fast source runs far ahead.
         if (gate === undefined)
           return yield* stream(dispatch, request, frame.cursor).pipe(
-            Stream.runForEach(element(frame.id)),
+            Stream.runForEach(outgoing => Effect.andThen(element(frame.id)(outgoing), Effect.yieldNow)),
             Effect.as<ServerFrame>({ _tag: 'Complete', id: frame.id }),
           )
         const source = sourceOf({ dispatch, request, cursor: frame.cursor, hub: options.hub, credentialRecheck: options.credentialRecheck })
