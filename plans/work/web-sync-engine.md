@@ -439,7 +439,11 @@ is removed before the lead has seen the result. The numbers are judgements of th
 
 **Stored pages**
 
-1. Use: over two weeks of ordinary use, count (numbers only) the older-page reads and those answered from the device.
+1. Use: over two weeks of ordinary use, count (numbers only) the older-page reads and those answered from the device. The
+   count (bookmark `l-page-use`) stays in each browser under the `localStorage` key `notrecode.stored-pages.use`, holds
+   counts and times only, and stops 14 days after its first read. The time includes the access question. The share is
+   `device` over `device + server + refused + unanswered`; `again` is a page the tab already had and does not count.
+   **End date: 2027-01-11.** On that day read it, decide, and remove `plugins/members/src/page-use.ts` with its calls.
 2. Speed: read three older pages, reload, scroll up again, at 150 ms and 5 Mbps, 30 runs each way.
 3. Correctness: between the read and the reload, delete the thread, archive its oldest part, make it private, and add a
    guard that hides part of a message.
@@ -459,5 +463,5 @@ is removed before the lead has seen the result. The numbers are judgements of th
    first.
 
 - [ ] Page catalogs: run the speed and permission cases above; keep at 50 ms faster with none outdated, else remove (ask n31anv3z) ^w5tcatgs
-- [ ] Stored pages: count their use for two weeks, then run the speed and correctness cases above; keep at 20 % use, 200 ms faster and no wrong page, else remove (ask n31anv3z) ^w5tpages
+- [ ] Stored pages: count their use until 2027-01-11, remove the count that day, then run the speed and correctness cases above; keep at 20 % use, 200 ms faster and no wrong page, else remove (ask n31anv3z) ^w5tpages
 - [ ] Followed reads: run the second-device and replay cases above; keep when they prevent an old view or save 20 % of the reads, else remove (ask n31anv3z) ^w5tfresh

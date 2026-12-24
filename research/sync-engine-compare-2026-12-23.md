@@ -163,7 +163,7 @@ What the code says about their arguments:
 1. **"Not modified" does not cover a thread's older pages.** It covers the four catalogs and the agent list, so a stored
    page saves the whole trip. A fast result there is close to arithmetic; how often it happens is the real question.
 2. **A stored page was drawn before the access check, and that is a real fault.** A test on main (2026-12-24) removed a
-   person from the organization: their reloaded tab still drew the stored page of their thread. The fix, on its own
+   person from the organization: their reloaded tab still drew the stored page of their thread. A page kept only in an open tab's memory was shown too. The fix, on its own
    line, asks the server first, so a stored page now waits for one small answer and is no longer drawn offline.
    A guard added later that hides part of a message would still not reach a stored page (read in the code, not tested).
 3. **Messages are only added or deleted, never edited**, which removes most of the staleness Opus feared.
