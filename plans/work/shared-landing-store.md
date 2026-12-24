@@ -113,6 +113,4 @@ Adapters:
 | S4 | `landing.claim/renew/pushTurn/settle` on `leases: "local"` or `{url, token: "secret:LANDING_STORE_TOKEN"}` (off by default): `test/landing-leases.test.ts` |
 | S5 | code, tests and the written switch-over: 2026-12-23, not switched on |
 
-- [ ] Withdraw a line whose gate runs on a shared queue (`hold` or `replaced`, as ask `^b7t3nw9r` has it for one host): the store needs a word on the line that every host reads before its push, and the deployed worker an update. Until then `cancel` refuses a running line there and says so ^shrdwdrw
-
 Resume here: the owner's switch (§5.1), then S6 and delete this file.

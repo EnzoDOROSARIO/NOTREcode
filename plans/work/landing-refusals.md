@@ -143,5 +143,3 @@ delete the hold), and the rate over a week. After both, this file goes: its livi
       gates the halves without `gate_record`. Also: a line marked withdrawn while it runs (its corrected version is queued) is left
       out of the next split and of every new gate of that batch; the gate that is running is not stopped. Planted case: a batch
       of four with one withdrawn is gated again as three. Owner: the landing-plan thread, after its clean-links line. ^b7t3nw9r
-- [ ] A batch that ends in HOST_FAILED leaves a row in gates.jsonl on its lander: today `land-git.sh` sends that row to /dev/null, so the failed host's minutes are missing from every count (found with `^b7t3nw9r`, asked in mail a877ebe9) ^hstfrxw4
-- [ ] The queue's status says "gated again" when a whole batch runs again without a withdrawn line, not "bisecting", and a withdrawn line's row says "withdrawn" with its word, `hold` or `replaced` (found with `^b7t3nw9r`, asked in mail f74f1962) ^bsctsay5
