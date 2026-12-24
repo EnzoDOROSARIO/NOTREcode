@@ -91,48 +91,46 @@ describe('the Ongoing Goal row of the composer stack', () => {
   it.effect('shows the objective on one line, readable in full without editing: focusable, its tip the whole text while cut', () =>
     Effect.gen(function* () {
       const s = yield* withGoal()
-      s.expect(row).toHaveText(/Ongoing Goal.*Ship the queue.*2\/5/u)
+      s.expect(row).toHaveText(/Goal.*ongoing.*Ship the queue.*2\/5/u)
       s.expect(part('objective')).toHaveAttribute('tabindex', '0')
       s.expect(part('objective')).toHaveAttribute('data-tip', 'Ship the queue')
       s.expect(part('objective')).toHaveAttribute('data-tip-when', 'cut')
     }),
   )
 
-  it.effect(
-    'keeps the shared banner frame, marks its phase with the status dot, and expands into rows with a clamped objective, its round and its last judge verdict',
-    () =>
-      Effect.gen(function* () {
-        const long =
-          'Ship the unified composer banner stack: Working, Goal, Automations and Since you left share one border, radius, padding and row geometry, modelled on the Automations banner'
-        const s = yield* withGoal({
-          phase: 'paused',
-          rounds: 4,
-          objective: long,
-          verdict: { status: 'unmet', residual: 'judge: tests still failing in the queue', receiptId: null, flaky: [], at: 1_000 },
-        })
-        const rowClass = s.get(row)?.attrs?.['class'] ?? ''
-        assert.include(rowClass, stackCard)
-        assert.include(rowClass, stackBanner.card)
-        s.expect(Locator.attr('data-goal-dot', '')).toHaveAttribute('class', statusDot.warning)
-        s.click(action('fold')).expectHas(ReadGoalHistory.make({ id: 'g1' }))
-        s.resolve(ReadGoalHistory, GoalRowMessage.ReadHistory({ last: null, evidence: null }))
-        s.expect(part('whole')).toHaveText(long)
-        s.expect(part('whole')).toHaveAttribute('data-clamped', '')
-        s.expect(part('more')).toHaveText('more')
-        s.expect(part('rounds')).toHaveText('4/5')
-        s.expect(part('round')).toBeAbsent()
-        s.expect(part('judge')).toHaveText(/Judge.*tests still failing in the queue.*unmet/u)
-        const judgeText = Locator.textOf(s.get(part('judge'))) ?? ''
-        assert.notInclude(judgeText, 'judge:', 'the judge prefix is stripped')
-        s.expect(part('judge')).toHaveAttribute('class', stackBanner.row)
-        s.expect(part('actions')).toExist()
-        s.expect(action('edit')).toExist()
-        s.expect(action('stop')).toExist()
-        s.expect(action('resume')).toExist()
-        s.click(part('more'))
-        s.expect(part('more')).toHaveText('less')
-        s.expect(part('whole')).toHaveAttribute('data-clamped', false)
-      }),
+  it.effect('keeps the shared banner frame and expands into rows with a clamped objective, its round and its last judge verdict', () =>
+    Effect.gen(function* () {
+      const long =
+        'Ship the unified composer banner stack: Working, Goal, Automations and Since you left share one border, radius, padding and row geometry, modelled on the Automations banner'
+      const s = yield* withGoal({
+        phase: 'paused',
+        rounds: 4,
+        objective: long,
+        verdict: { status: 'unmet', residual: 'judge: tests still failing in the queue', receiptId: null, flaky: [], at: 1_000 },
+      })
+      const rowClass = s.get(row)?.attrs?.['class'] ?? ''
+      assert.include(rowClass, stackCard)
+      assert.include(rowClass, stackBanner.card)
+      s.expect(Locator.attr('data-goal-dot', '')).toBeAbsent()
+      s.click(action('fold')).expectHas(ReadGoalHistory.make({ id: 'g1' }))
+      s.resolve(ReadGoalHistory, GoalRowMessage.ReadHistory({ last: null, evidence: null }))
+      s.expect(part('whole')).toHaveText(long)
+      s.expect(part('whole')).toHaveAttribute('data-clamped', '')
+      s.expect(part('more')).toHaveText('more')
+      s.expect(part('rounds')).toHaveText('4/5')
+      s.expect(part('round')).toBeAbsent()
+      s.expect(part('judge')).toHaveText(/Judge.*tests still failing in the queue.*unmet/u)
+      const judgeText = Locator.textOf(s.get(part('judge'))) ?? ''
+      assert.notInclude(judgeText, 'judge:', 'the judge prefix is stripped')
+      s.expect(part('judge')).toHaveAttribute('class', stackBanner.row)
+      s.expect(part('actions')).toExist()
+      s.expect(action('edit')).toExist()
+      s.expect(action('stop')).toExist()
+      s.expect(action('resume')).toExist()
+      s.click(part('more'))
+      s.expect(part('more')).toHaveText('less')
+      s.expect(part('whole')).toHaveAttribute('data-clamped', false)
+    }),
   )
 
   it.effect('edits the objective in place with goals.update, and Escape keeps it', () =>
@@ -242,6 +240,23 @@ describe('the Ongoing Goal row of the composer stack', () => {
     }),
   )
 
+  it.effect('a goal that stopped by itself says why in amber; one the person paused says so, with Resume on the row', () =>
+    Effect.gen(function* () {
+      const dot = Locator.attr('data-goal-dot', '')
+      const spent = yield* withGoal({ phase: 'paused', reason: { code: 'budget', message: 'out of budget' } })
+      spent.expect(part('state')).toHaveText('out of budget')
+      spent.expect(dot).toExist()
+      assert.include(spent.get(dot)?.attrs?.['class'] ?? '', statusDot.warning)
+      const mine = yield* withGoal({ phase: 'paused', reason: { code: 'user', message: 'paused from the thread' } })
+      mine.expect(part('state')).toHaveText('paused by you')
+      mine.expect(dot).toBeAbsent()
+      mine.click(action('resume')).expectHas(ToggleGoal.make({ id: 'g1', pause: false }))
+      // The goal's agent paused it: nobody is named.
+      const agents = yield* withGoal({ phase: 'paused', reason: { code: 'user', message: 'waiting for the review' } })
+      agents.expect(part('state')).toHaveText('paused')
+    }),
+  )
+
   it.effect('a run id in what it says is cut to the eight characters a chip shows', () =>
     Effect.gen(function* () {
       const full = 'a23a92d1-deb2-484d-bd8c-d94f741e51d3'
@@ -259,7 +274,7 @@ describe('the Ongoing Goal row of the composer stack', () => {
   it.effect('a paused goal resumes; an active one pauses; a failure keeps the goal and says why', () =>
     Effect.gen(function* () {
       const s = yield* withGoal({ phase: 'paused', rounds: 4 })
-      s.expect(row).toHaveText(/Goal paused.*4\/5/u)
+      s.expect(row).toHaveText(/Goal.*paused.*4\/5/u)
       s.click(action('fold'))
         .expectHas(ReadGoalHistory.make({ id: 'g1' }))
         .resolve(ReadGoalHistory, GoalRowMessage.ReadHistory({ last: null, evidence: null }))
@@ -274,7 +289,7 @@ describe('the Ongoing Goal row of the composer stack', () => {
       s.subscription(watched, GoalRowMessage.Watched({ goal: goal({ phase: 'complete', rounds: 5 }) }))
         .expectHas(ReadGoalHistory.make({ id: 'g1' }))
         .resolve(ReadGoalHistory, GoalRowMessage.ReadHistory({ last: null, evidence: null }))
-      s.expect(row).toHaveText(/Goal done.*5\/5/u)
+      s.expect(row).toHaveText(/Goal.*done.*5\/5/u)
       s.expect(action('edit')).toBeAbsent()
       s.expect(action('pause')).toBeAbsent()
     }),

@@ -5,10 +5,10 @@ import { Effect, FileSystem, Path, Schema } from 'effect'
 import { openStatus, seeAttached, seeVisible, type Viewport } from '@notrecode/web-testing'
 
 /**
- * The four folded banners above the composer — Working (it reads "Waiting for"), Goal paused, Automations and Since you
- * left — share one left column and one geometry: their titles start on the same x, the Goal status dot is 8 px and never intersects its
- * chevron (same x and vertical centre open and collapsed), and no banner row is covered by the context strip or the
- * composer, at 1280 and 390 px (owner 2026-12-21, follow-ups).
+ * The four folded bands above the composer — Working, Goal, Automations and Since you left — share one left column and one
+ * geometry: their titles start on the same x, only Working wears a dot (a goal wears one when it needs a person, and a
+ * goal paused by a person does not), and no row is covered by the context strip or the composer, at 1280 and 390 px
+ * (owner 2026-12-21, and the mock-up of 2026-12-24).
  *
  * These cases run inside the stack-banners session: one dev server and browser for both tests.
  */
@@ -64,12 +64,9 @@ const intersects = (left: Box, right: Box) => left.x < right.right && right.x < 
 
 interface BannerGeometry {
   readonly titles: ReadonlyArray<{ readonly text: string; readonly x: number }>
-  readonly dot: Box | null
-  readonly dotStyle: { readonly width: string; readonly height: string } | null
-  readonly chevron: Box | null
-  readonly goalRow: Box | null
-  readonly goalLine: Box | null
-  readonly judgeDot: Box | null
+  /** The dots drawn on the goal's row. */
+  readonly dots: number
+  readonly fold: boolean
   readonly banners: ReadonlyArray<{ readonly name: string; readonly box: Box }>
   readonly strip: Box | null
   readonly stripText: string
@@ -93,11 +90,8 @@ const geometry = (page: Page, panel: string) =>
       const titles = [...root.querySelectorAll('[data-banner-title]')]
         .filter(visible)
         .map(element => ({ text: (element instanceof HTMLElement ? element.innerText : '').trim(), x: Math.round(element.getBoundingClientRect().x) }))
-      const dot = root.querySelector('[data-goal-dot]')
-      const chevron = root.querySelector('[data-goal-action="fold"] span')
-      const goalRow = root.querySelector('[data-goal-row]')
-      const goalLine = root.querySelector('[data-goal-action="fold"]')?.parentElement ?? null
-      const judgeDot = root.querySelector('[data-goal-part="judge"] > span')
+      const dots = [...root.querySelectorAll('[data-goal-dot]')].filter(visible).length
+      const fold = root.querySelector('[data-goal-action="fold"] span')
       const banner = (name: string, selector: string) => {
         const element = root.querySelector(selector)
         return element !== null && visible(element) ? [{ name, box: box(element) }] : []
@@ -112,12 +106,8 @@ const geometry = (page: Page, panel: string) =>
       const composer = root.querySelector('[data-part="composer-card"]')
       return {
         titles,
-        dot: dot === null ? null : box(dot),
-        dotStyle: dot === null ? null : { width: getComputedStyle(dot).width, height: getComputedStyle(dot).height },
-        chevron: chevron === null ? null : box(chevron),
-        goalRow: goalRow === null ? null : box(goalRow),
-        goalLine: goalLine === null ? null : box(goalLine),
-        judgeDot: judgeDot === null || !visible(judgeDot) ? null : box(judgeDot),
+        dots,
+        fold: fold !== null && visible(fold),
         banners,
         strip: strip !== null && visible(strip) ? box(strip) : null,
         stripText: strip !== null && visible(strip) ? (strip.textContent ?? '') : '',
@@ -134,25 +124,12 @@ const assertGeometry = (label: string, measured: BannerGeometry | null, sheet: b
   const titles = measured.titles
   assert.includeMembers(
     titles.map(entry => entry.text),
-    ['Waiting for', 'Goal paused', 'Automations', 'Since you left'],
+    ['Working', 'Goal', 'Automations', 'Since you left'],
   )
   const xs = [...new Set(titles.map(entry => entry.x))]
   assert.deepStrictEqual(xs.length, 1, `${label}: every banner title starts on the same x: ${JSON.stringify(titles)}`)
-  assert.isNotNull(measured.dot, `${label}: the goal has a status dot`)
-  assert.isNotNull(measured.chevron, `${label}: the goal has a fold chevron`)
-  assert.isNotNull(measured.goalRow, `${label}: the goal row is drawn`)
-  assert.isNotNull(measured.goalLine, `${label}: the goal fold line is drawn`)
-  if (measured.dot === null || measured.chevron === null || measured.goalRow === null || measured.goalLine === null) return
-  assert.strictEqual(measured.dotStyle?.width, '8px', `${label}: the goal dot is 8 px wide`)
-  assert.strictEqual(measured.dotStyle?.height, '8px', `${label}: the goal dot is 8 px tall`)
-  if (measured.judgeDot !== null) {
-    assert.strictEqual(Math.round(measured.dot.w), Math.round(measured.judgeDot.w), `${label}: the goal dot matches the Judge dot's width`)
-    assert.strictEqual(Math.round(measured.dot.h), Math.round(measured.judgeDot.h), `${label}: the goal dot matches the Judge dot's height`)
-  }
-  assert.isFalse(intersects(measured.dot, measured.chevron), `${label}: the goal dot does not intersect its chevron`)
-  const dotCentre = measured.dot.y + measured.dot.h / 2
-  const rowCentre = measured.goalLine.y + measured.goalLine.h / 2
-  assert.isAtMost(Math.abs(dotCentre - rowCentre), 1, `${label}: the goal dot is centred on its row`)
+  assert.strictEqual(measured.dots, 0, `${label}: a goal a person paused needs nobody, so it wears no dot`)
+  assert.isTrue(measured.fold, `${label}: the goal has a fold chevron`)
   for (const banner of measured.banners) {
     if (measured.strip !== null) assert.isFalse(intersects(banner.box, measured.strip), `${label}: ${banner.name} is not covered by the context strip`)
     if (composer !== null) assert.isFalse(intersects(banner.box, composer), `${label}: ${banner.name} is not covered by the composer`)
@@ -221,21 +198,12 @@ export const runBannerAlignment = (input: {
         assert.strictEqual(collapsed?.stripText.includes('paused') ?? false, false, `${viewport.name}: no paused Goal strip repeats the row`)
       yield* input.paths.shoot(page, `banner-align/${viewport.name}-collapsed.png`)
 
-      // The dot keeps its x and vertical centre when the goal opens.
+      // Opened, the goal's title keeps the column the other titles start on.
       yield* Effect.promise(() => page.locator(`${panel} [data-goal-action="fold"]`).click())
       yield* seeVisible(page, `${panel} [data-goal-part="body"]`, 10_000)
       const opened = yield* geometry(page, panel)
       assertGeometry(`${viewport.name} open`, opened, viewport.touch === true)
       yield* input.paths.shoot(page, `banner-align/${viewport.name}-open.png`)
-      if (collapsed?.dot !== null && collapsed?.dot !== undefined && opened?.dot !== null && opened?.dot !== undefined) {
-        assert.strictEqual(Math.round(opened.dot.x), Math.round(collapsed.dot.x), `${viewport.name}: the dot keeps its x open and collapsed`)
-        assert.isNotNull(opened.goalLine, `${viewport.name}: the open goal fold line is drawn`)
-        assert.isNotNull(collapsed.goalLine, `${viewport.name}: the collapsed goal fold line is drawn`)
-        if (opened.goalLine === null || collapsed.goalLine === null) return
-        const openOffset = opened.dot.y + opened.dot.h / 2 - (opened.goalLine.y + opened.goalLine.h / 2)
-        const collapsedOffset = collapsed.dot.y + collapsed.dot.h / 2 - (collapsed.goalLine.y + collapsed.goalLine.h / 2)
-        assert.isAtMost(Math.abs(openOffset - collapsedOffset), 1, `${viewport.name}: the dot keeps its vertical centre open and collapsed`)
-      }
       yield* Effect.promise(() => page.close())
       yield* fs.remove(ready).pipe(Effect.ignore)
     }

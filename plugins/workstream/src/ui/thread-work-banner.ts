@@ -134,7 +134,13 @@ export class DeclineAsk extends Command.Service<DeclineAsk>()('thread-work-banne
 }
 
 const styles = {
-  row: css.class({ display: 'flex', alignItems: 'center', paddingInline: 1.5 }),
+  row: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    paddingInline: 1.5,
+    // In the thread's open list every row starts on one edge, past the mark's column.
+    '[data-part="thread-status"][data-open]:not(:has([data-dock-approval])) &': { paddingInlineStart: '28px' },
+  }),
   open: css.class({
     display: 'flex',
     flex: 1,

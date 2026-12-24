@@ -13,6 +13,7 @@ import { RunControlMessage as PartMessage, RunControlPart } from '../src/ui/run-
 import { RunControl, RunControlEvents, RunControlMessage } from '../src/ui/run-control-component.ts'
 import { type RunControlFacts, runControlChannels } from '@notrecode/web-plugin/run-control'
 import { compactAge } from '@notrecode/web-plugin/compact-age'
+import { askCard, AskNumbers } from '@notrecode/web-plugin/ask-card'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { registerCoreToolViews } from './core-tool-views.ts'
 import { readWaitingQuestion } from '../src/ui/waiting-question.ts'
@@ -53,7 +54,10 @@ const opened = (panel: string, facts: RunControlFacts, views: ReadonlyArray<Appr
     pageApprovalViews.provide({ views: () => views, subscribe: () => () => undefined })
     onTestFinished(() => pageApprovalViews.provide({ views: () => [], subscribe: () => () => undefined }))
     runControlChannels.of(panel).publish(facts)
-    return yield* HtmlScene.make(RunControl, { panel })
+    const scene = yield* HtmlScene.make(RunControl, { panel })
+    // The choices of a question answered in place listen for its number keys: a scene acknowledges that running.
+    const choices = facts.asksQuestion && facts.mayDecide && facts.question?.batch === undefined ? (facts.question?.options.length ?? 0) : 0
+    return choices > 0 ? scene.expectMount(AskNumbers({})) : scene
   })
 
 describe('the run control card draws the run the thread panel publishes', () => {
@@ -471,45 +475,40 @@ describe('a wait whose tool declares its answers draws them instead of the appro
     text: 'Which style should the docs use?',
     asker: 'codex',
     options: [
-      { label: 'Concise', description: 'short pages' },
+      { label: 'Concise', description: 'short pages', recommended: true },
       { label: 'Detailed', description: '' },
     ],
     multiSelect: false,
     allowCustom: false,
   }
 
-  it.effect('a question wait names who asked with their mark, shows its choices, and one choice answers it in place', () =>
+  it.effect('a question wait shows the question and its numbered choices, and one choice answers it in place', () =>
     Effect.gen(function* () {
       const s = yield* opened('rc-question-form', { ...asked, asksQuestion: true, question }, [askedView])
-      // Council round 7 (codex-ask16): the sidebar group and the tab dot say it waits; the card says who asked, once.
-      s.expect(Locator.attr('id', 'approval-asking')).toHaveText('codex asked you')
-      s.expect(Locator.inside(Locator.attr('id', 'approval-asking'), Locator.attr('data-part', 'asker-mark'))).toExist()
+      // The owner's picture of 2026-12-24: the question on the amber card, numbered choices, then one quiet row.
+      s.expect(Locator.attr('id', 'approval-title')).toHaveText('Which style should the docs use?')
       s.expect(Locator.attr('id', 'approval')).toHaveAttribute('data-waiting-on', 'answer')
+      s.expect(Locator.attr('id', 'approval')).toHaveAttribute('class', askCard.card)
+      s.expect(Locator.attr('id', 'approval-asking')).toBeAbsent()
       s.expect(Locator.attr('id', 'approval-where')).toBeAbsent()
-      // Council rounds 8 to 11 (codex-ask17 to ask21): Skip then See all questions follow the last choice as in the inbox;
-      // Skip's consequence is a muted line of its own under the row on every screen, not a tooltip only a pointer finds.
-      s.expect(Locator.attr('id', 'approval-choices')).toHaveText('Conciseshort pagesDetailedSkipSee all questions')
-      s.expect(Locator.inside(Locator.attr('id', 'approval-choices'), Locator.attr('id', 'approval-skip-hint-1'))).toBeAbsent()
-      s.expect(Locator.attr('id', 'approval-typed')).toBeAbsent()
-      // One press answers: the choices say it themselves, with no helper line above them.
-      s.expect(Locator.attr('id', 'approval-how')).toBeAbsent()
-      s.expect(Locator.attr('id', 'approval-actions')).toBeAbsent()
-      s.expect(Locator.attr('id', 'approval-declared-0')).toHaveAttribute('class', new RegExp(`^${buttonClasses.ghost} `, 'u'))
-      s.expect(Locator.attr('id', 'approval-declared-1')).toHaveAttribute('class', new RegExp(`^${buttonClasses.ghost} `, 'u'))
-      s.expect(Locator.attr('data-tip', 'The agent continues without an answer')).toBeAbsent()
-      s.expect(Locator.attr('id', 'approval-declared-1')).toHaveAttribute('aria-describedby', 'approval-skip-hint-1')
-      s.expect(Locator.attr('id', 'approval-skip-hint-1')).toHaveText('The agent continues without an answer')
-      s.expect(Locator.attr('id', 'approval-send')).toBeAbsent()
-      // Council round 7 (codex-ask16): every choice is the inbox's strong secondary, its hint in the muted ink.
+      s.expect(Locator.attr('id', 'approval-choices')).toHaveText('1Concise · recommendedshort pages2Detailed')
+      s.expect(Locator.attr('id', 'approval-choice-0')).toHaveAttribute('aria-keyshortcuts', '1')
       s.expect(Locator.attr('id', 'approval-choice-0')).toHaveAttribute('data-answers', 'true')
-      s.expect(Locator.attr('id', 'approval-choice-0')).toHaveAttribute('class', buttonClasses.choice)
+      s.expect(Locator.attr('id', 'approval-typed')).toBeAbsent()
+      s.expect(Locator.attr('id', 'approval-how')).toBeAbsent()
+      s.expect(Locator.attr('id', 'approval-send')).toBeAbsent()
+      s.expect(Locator.attr('id', 'approval-actions')).toBeAbsent()
+      s.expect(Locator.attr('id', 'approval-declared-0')).toHaveText('See all questions')
+      s.expect(Locator.attr('id', 'approval-declared-1')).toHaveText('Skip')
+      s.expect(Locator.attr('id', 'approval-declared-1')).toHaveAttribute('aria-describedby', 'approval-hint-1')
+      s.expect(Locator.attr('id', 'approval-hint-1')).toHaveText('The agent continues without an answer')
       s.click(Locator.attr('id', 'approval-declared-0')).emitted(answerPressed)
       // One click answers: the choice stays pressed, the others stop answering, and the card says what it sent.
       s.click(Locator.attr('id', 'approval-choice-0')).emitted(RunControlEvents.AnsweredQuestion({ selected: ['Concise'], custom: '' }))
       s.expect(Locator.attr('id', 'approval-choice-0')).toHaveAttribute('aria-pressed', 'true')
       s.expect(Locator.attr('id', 'approval-choice-1')).toHaveAttribute('aria-pressed', 'false')
       s.expect(Locator.attr('id', 'approval-choice-1')).toHaveAttribute('disabled', '')
-      // Council round 4: once answered, the header says so in place of "Needs your answer", and Skip has nothing left to skip.
+      // Once answered, the quiet row says so where Skip was: nothing is left to skip.
       s.expect(Locator.attr('id', 'approval-asking')).toHaveText('Answered · Concise')
       s.expect(Locator.attr('id', 'approval-declared-1')).toBeAbsent()
       s.expect(Locator.attr('id', 'approval-declared-0')).toHaveText('See all questions')
@@ -525,7 +524,6 @@ describe('a wait whose tool declares its answers draws them instead of the appro
       s.expect(Locator.attr('id', 'approval-send')).toBeDisabled()
       // Council round 9 (codex-ask18): one text input while a question waits, the composer; the card has no field.
       s.expect(Locator.attr('id', 'approval-typed')).toBeAbsent()
-      s.expect(Locator.attr('id', 'approval-choice-1')).toHaveAttribute('class', buttonClasses.choice)
       s.click(Locator.attr('id', 'approval-choice-1'))
       s.expect(Locator.attr('id', 'approval-choice-1')).toHaveAttribute('aria-pressed', 'true')
       s.expect(Locator.attr('id', 'approval-send')).toBeDisabled(false)
@@ -568,10 +566,19 @@ describe('a wait whose tool declares its answers draws them instead of the appro
     }),
   )
 
-  it.effect('a question wait whose question is not read yet still names who asked and keeps its declared answers', () =>
+  it.effect('a number key presses the choice in that place, once, and one past the last does nothing', () =>
+    Effect.gen(function* () {
+      const s = yield* opened('rc-question-keys', { ...asked, asksQuestion: true, question }, [askedView])
+      s.mounted(AskNumbers, 5).expect(Locator.attr('id', 'approval-asking')).toBeAbsent()
+      s.mounted(AskNumbers, 1).emitted(RunControlEvents.AnsweredQuestion({ selected: ['Detailed'], custom: '' }))
+      s.expect(Locator.attr('id', 'approval-asking')).toHaveText('Answered · Detailed')
+    }),
+  )
+
+  it.effect('a question wait whose question is not read yet keeps its sentence and its declared answers', () =>
     Effect.gen(function* () {
       const s = yield* opened('rc-question-unread', { ...asked, asksQuestion: true, question: null }, [askedView])
-      s.expect(Locator.attr('id', 'approval-asking')).toHaveText('codex asked you')
+      s.expect(Locator.attr('id', 'approval-title')).toHaveText('Which style should the docs use?')
       s.expect(Locator.attr('id', 'approval-choices')).toBeAbsent()
       s.expect(Locator.attr('id', 'approval-actions')).toHaveText('AnswerSkip')
     }),

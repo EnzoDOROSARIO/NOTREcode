@@ -3,9 +3,10 @@ import { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
 import { IslandEvents, IslandParams, type IslandModule } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
-import { classes, phoneTargets } from '@notrecode/web-plugin/design'
+import { classes } from '@notrecode/web-plugin/design'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { iconMasks } from '@notrecode/web-plugin/icons'
+import { sinceFactsChannels } from '@notrecode/web-plugin/since-facts'
 import { stackBanner, stackCard } from '@notrecode/web-plugin/stack-card'
 import { Effect, Match, Schema } from 'effect'
 import { catchUpRecap, Recap } from '../contracts.ts'
@@ -24,6 +25,7 @@ export const BarMessage = UiSchema.TaggedEnum({
   Reported: { report: LandingReport },
   GotRecap: { recap: Recap },
   RecapFailed: { message: Schema.String },
+  ToldLine: {},
   PressedShow: {},
 })
 type BarMessage = typeof BarMessage.Type
@@ -88,6 +90,30 @@ export const recapFacts = (recap: Recap) =>
     recap.changedFiles.length === 0 ? '' : plural(recap.changedFiles.length, 'file'),
   ].filter(fact => fact !== '')
 
+/** What the line in the messages says after "Since you left": the two facts that fit beside it on a phone. */
+const lineFacts = (recap: Recap) =>
+  [
+    recap.turns === 0 ? plural(recap.messages, 'message', !recap.complete) : plural(recap.turns, 'turn', !recap.complete),
+    recap.changedFiles.length === 0 ? '' : plural(recap.changedFiles.length, 'file'),
+  ]
+    .filter(fact => fact !== '')
+    .join(' · ')
+
+/** Tells this panel's timeline what its "Since you left" line stands for (`since-facts.ts`). */
+export class TellLine extends Command.Service<TellLine>()('catch-up/TellLine', { args: { text: Schema.String }, success: BarMessage }) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const params = yield* IslandParams
+
+      return ({ text }) =>
+        Effect.sync(() => {
+          sinceFactsChannels.of(params['panel'] ?? '').publish({ threadId: params['threadId'] ?? '', text })
+          return BarMessage.ToldLine()
+        })
+    }),
+  )
+}
+
 // Two lines at most: a phone keeps the status and the answer's start instead of cutting after the counts.
 const clampTwo = {
   flex: '1',
@@ -102,12 +128,11 @@ const clampTwo = {
 const styles = {
   host: css.class({ display: 'contents' }),
   text: css.class(clampTwo),
-  label: css.class({ color: 'accent-ink', fontWeight: 'medium' }),
+  label: css.class({ color: 'fg', fontWeight: 'semibold' }),
   done: css.class({ color: 'success-ink' }),
   failed: css.class({ color: 'danger-ink' }),
   needs: css.class({ color: 'warning-ink' }),
   answer: css.class({ color: 'fg' }),
-  key: css.class({ fontFamily: 'mono', fontSize: '2xs', color: 'fg-subtle' }),
 }
 
 const statusClass = { done: styles.done, failed: styles.failed, 'needs-you': styles.needs, running: '', unknown: '' } satisfies Record<Recap['status'], string>
@@ -129,9 +154,10 @@ export const CatchUpBarNoDeps = BarDef.make({
         PressedJump: () => ($.model.phase === 'landed' ? $.evolve({ jump: nextJump($.model) }) : $.evolve({})),
       })
     },
-    GotRecap: ($, { recap }) => $.evolve({ recap }),
+    GotRecap: ($, { recap }) => $.evolve({ recap }).run(TellLine.make({ text: hasNews(recap) ? lineFacts(recap) : '' })),
     // A recap that cannot be read (the server restarting) keeps the one drawn; with none, the row stays away.
     RecapFailed: $ => $.evolve({}),
+    ToldLine: $ => $,
     // The line is in the messages Status lies over: it closes, so the reader sees where they are taken.
     PressedShow: $ => $.evolve({ jump: nextJump($.model) }).emit(IslandEvents.RunCommand({ command: 'thread.status', input: { open: false } })),
   },
@@ -154,7 +180,7 @@ export const CatchUpBarNoDeps = BarDef.make({
                 .attr('data-catch-up', 'recap')
                 .children(
                   h.span.class(styles.label).attr('data-banner-title', '').children('Since you left'),
-                  ` · ${recapFacts(recap).join(' · ')}`,
+                  ` ${recapFacts(recap).join(' · ')}`,
                   status !== '' && h.span.children(' · ', h.span.class(statusClass[recap.status]).children(status)),
                   running !== '' && h.span.attr('data-catch-up', 'still-running').children(` · ${running}`),
                   recap.lastAnswer !== '' && h.span.children(' — ', h.span.class(styles.answer).children(recap.lastAnswer)),
@@ -167,9 +193,9 @@ export const CatchUpBarNoDeps = BarDef.make({
                   .attr('aria-keyshortcuts', 'J')
                   .attr('aria-label', 'Show the first new message')
                   .attr('data-tip', 'Back to the first new message (J)')
-                  .class(classes(stackBanner.action, phoneTargets))
+                  .class(stackBanner.button)
                   .on('click', BarMessage.PressedShow())
-                  .children('Show ', h.span.class(styles.key).attr('aria-hidden', 'true').children('J')),
+                  .children('Show'),
             )
     return h.div
       .class(styles.host)
@@ -180,6 +206,6 @@ export const CatchUpBarNoDeps = BarDef.make({
   },
 })
 
-export const CatchUpBar = CatchUpBarNoDeps.pipe(Component.provide([ReadRecap.layer], { local: true }))
+export const CatchUpBar = CatchUpBarNoDeps.pipe(Component.provide([ReadRecap.layer, TellLine.layer], { local: true }))
 
 export default { component: CatchUpBar, events: IslandEvents } satisfies IslandModule

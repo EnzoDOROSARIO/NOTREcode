@@ -4203,14 +4203,10 @@ const subscriptions = <M>(
   return [
     Subscription.make(`${prefix}preferences`, preferences.pipe(Stream.map(wrap))),
     // The composer decides whether a send answers the waiting question; the seat follows (`ComposerBar.send`).
-    ...(model.answerWait
-      ? [
-          Subscription.make(
-            `${prefix}answering`,
-            composerAnswers.of(panel).changes.pipe(Stream.map(answer => wrap(ThreadViewMessage.GotAnswering({ as: answer.as })))),
-          ),
-        ]
-      : []),
+    Subscription.make(
+      `${prefix}answering`,
+      composerAnswers.of(panel).changes.pipe(Stream.map(answer => wrap(ThreadViewMessage.GotAnswering({ as: answer.as })))),
+    ),
     ...(model.threadId === ''
       ? [
           // The seat publishes where this browser's new threads start on as it mounts; a new thread with nothing picked of

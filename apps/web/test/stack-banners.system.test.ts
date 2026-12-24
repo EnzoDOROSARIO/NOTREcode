@@ -13,7 +13,7 @@ import { bannerFixture, runBannerAlignment, withBannerTurns } from './banner-ali
  * `fixtures/g2-held-tool.ts` until the test opens its gate, so the child keeps working for as long as the test looks.
  * Each row is its owning plugin's slot item of `thread.composer.dock`:
  *
- * 1. processes' row: Working, the command line, a duration that grows; unfolded, the output as it is written, Started by
+ * 1. processes' row: its title, the command line, a duration that grows; unfolded, the output as it is written, Started by
  *    this thread, and Stop, which stops the process;
  * 2. no delegation line while the child runs (owner 2026-12-17: one place per running thing; the child is its turn's
  *    subagent list and the Subagents card).

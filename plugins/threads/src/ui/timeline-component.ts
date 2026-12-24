@@ -43,6 +43,7 @@ import { ThreadLine } from './thread-line.ts'
 import { TextKit, wallSeconds } from '@notrecode/runtime-contracts/text'
 import { type MessageAnchor, Quotes } from '@notrecode/threads/contracts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
+import { sinceFactsChannels } from '@notrecode/web-plugin/since-facts'
 
 /**
  * A thread tab's timeline as an Effect UI component (`plans/30-effect-ui.md`, phase 3): user bubbles, answers drawn as
@@ -56,8 +57,12 @@ const TimelineProps = Schema.Struct({
   /** The layout's panel id: the channel the thread view publishes this tab's rows on. */
   panel: Schema.String,
   /** The thread's one line at the end of the rows (`thread-line.ts`); a page with no composer (a replay) draws none. */
-  line: Schema.optionalKey(Schema.Struct({ open: Schema.Boolean, version: Schema.String, id: Schema.String, controls: Schema.String })),
+  line: Schema.optionalKey(
+    Schema.Struct({ open: Schema.Boolean, asks: Schema.optionalKey(Schema.Boolean), version: Schema.String, id: Schema.String, controls: Schema.String }),
+  ),
 })
+
+const SinceRead = Schema.Struct({ threadId: Schema.String, text: Schema.String })
 
 export const TimelineMessage = UiSchema.TaggedEnum({
   Received: { facts: TimelineFacts },
@@ -78,6 +83,8 @@ export const TimelineMessage = UiSchema.TaggedEnum({
   OpenedImageMenu: { uri: Schema.String, x: Schema.Number, y: Schema.Number },
   /** A second passed while the turn works: the "Working for 12s" clock reads it. */
   Ticked: { now: Schema.Number },
+  /** What happened since the reader left, for the line where they stopped (`since-facts.ts`). */
+  SinceRead: { since: SinceRead },
   /** The page's plugin UI changed (a tool view or a card arrived): the rows read the registry again. */
   RegistryChanged: { version: Schema.Number },
   /**
@@ -1131,8 +1138,8 @@ const styles = {
     // The row scrolls away with the text (owner 2026-12-22, RM-2). Only the running subagents' list holds it in view.
     '&:has([data-slot-item="delegation.turn.live"])': { ...pinnedAboveComposer },
   }),
-  /** The thread's one line in the Working row: what the row's own words leave, and its height at least the line's. */
-  workingLine: css.class({ flex: '1 1 14rem', minWidth: 0 }),
+  /** The thread's one line, last in the Working row: right above the composer, under what the turn's live view lists. */
+  workingLine: css.class({ flex: '1 1 100%', order: 1, minWidth: 0 }),
   // The line's place under the last message, held whether it has something to say or not: opencode's lane, so a line
   // that comes or goes never moves the text.
   lane: css.class({ height: '32px', phone: { height: '44px' } }),
@@ -1374,6 +1381,7 @@ const TimelineModel = Schema.Struct({
   threadStates: Schema.Record(Schema.String, Schema.String),
   /** Each anchored answer's files at its revision, by message id (`vcs.paths`). */
   anchors: Schema.Record(Schema.String, AnchorRead),
+  since: SinceRead,
 })
 
 /** The posted answers stamped with a revision whose files nobody has read yet, each with its whole text. */
@@ -1631,6 +1639,7 @@ export const Timeline = TimelineDef.make({
       mentionLabels: {},
       threadStates: {},
       anchors: {},
+      since: sinceFactsChannels.of($.props.panel).current(),
     }),
   subscriptions: $ => {
     const unread = unlabelled($.model)
@@ -1639,6 +1648,7 @@ export const Timeline = TimelineDef.make({
     return [
       Subscription.make('registry', registryChanges),
       Subscription.make('facts', timelineChannels.of($.props.panel).changes.pipe(Stream.map(facts => TimelineMessage.Received({ facts })))),
+      Subscription.make('since', sinceFactsChannels.of($.props.panel).changes.pipe(Stream.map(since => TimelineMessage.SinceRead({ since })))),
       // The clock runs only while a turn works, or while a queued steer says what it waits for: an idle thread costs no
       // timer.
       clockRuns($.model.facts.items)
@@ -1686,6 +1696,7 @@ export const Timeline = TimelineDef.make({
             anchors: {},
           }),
     Ticked: ($, { now }) => $.evolve({ now }),
+    SinceRead: ($, { since }) => $.evolve({ since }),
     RegistryChanged: ($, { version }) => $.evolve({ registry: version }),
     Copied: ($, { key, text, image, message }) => $.run(CopyMessage.make({ key, text, image, message })),
     CopyAnswered: ($, { key, copied }) => $.evolve({ copied: copied ? key : '' }),
@@ -2881,7 +2892,7 @@ export const Timeline = TimelineDef.make({
             .attr('data-part', 'since')
             .attr('data-seq', String(item.seq))
             .attr('role', 'separator')
-            .children('Since you left'),
+            .children(model.since.threadId === facts.threadId && model.since.text !== '' ? `Since you left · ${model.since.text}` : 'Since you left'),
         ],
         Working: item => {
           const liveKey = `live:${item.runId === '' ? `since:${String(item.since)}` : item.runId}`
@@ -2894,6 +2905,13 @@ export const Timeline = TimelineDef.make({
             key: liveKey,
             onEmit: openedPanel,
           })
+          const clock = item.since === 0 ? '' : TextKit.elapsed({ since: item.since, now: model.now })
+          // A command that has run a minute is the turn's work: the line names it instead of only timing the turn
+          // (owner 2026-12-22: "not even sure what" it waits on).
+          const running = item.tool !== undefined && item.tool !== null && item.tool.state === 'running' ? item.tool : null
+          const tool = running !== null && running.since > 0 && model.now - running.since >= 60_000 ? CommandNames.title(running) : ''
+          // The thread's one line says the turn too, beside what needs the person (owner 2026-12-24).
+          const line = threadLine({ clock, tool, thought: item.thought })
           return [
             h.div
               .key(item.key)
@@ -2902,23 +2920,23 @@ export const Timeline = TimelineDef.make({
               .attr('data-part', 'working')
               .attr('role', 'status')
               .children(
-                h.span.class(styles.workingLabel).children(h.span.class(textShimmer).attr('data-shimmer', '').children('Working')),
-                h.span.class(styles.workingClock).children(item.since === 0 ? '' : `for ${TextKit.elapsed({ since: item.since, now: model.now })}`),
-                // A command that has run a minute is the turn's work: the line names it instead of only timing the turn
-                // (owner 2026-12-22: "not even sure what" it waits on).
-                ...(item.tool === undefined ||
-                item.tool === null ||
-                item.tool.state !== 'running' ||
-                item.tool.since <= 0 ||
-                model.now - item.tool.since < 60_000
-                  ? []
+                ...(line.length === 0
+                  ? [
+                      h.span.class(styles.workingLabel).children(h.span.class(textShimmer).attr('data-shimmer', '').children('Working')),
+                      h.span.class(styles.workingClock).children(clock === '' ? '' : `for ${clock}`),
+                      ...(tool === ''
+                        ? []
+                        : [
+                            h.span.class(styles.processSep).attr('aria-hidden', 'true'),
+                            h.span.class(classes(styles.workingTool, truncate)).attr('data-part', 'working-tool').children(tool),
+                          ]),
+                      ...(item.thought === '' ? [] : [h.span.class(classes(styles.workingThought, truncate)).children(item.thought)]),
+                    ]
                   : [
-                      h.span.class(styles.processSep).attr('aria-hidden', 'true'),
-                      h.span.class(classes(styles.workingTool, truncate)).attr('data-part', 'working-tool').children(CommandNames.title(item.tool)),
+                      h.span.key('said').class(srOnly).children('Working'),
+                      // Not announced: the row says "Working" once, a count that moves is read when the person asks for it.
+                      ...line.map(each => h.div.key('line').class(styles.workingLine).attr('aria-live', 'off').children(each)),
                     ]),
-                ...(item.thought === '' ? [] : [h.span.class(classes(styles.workingThought, truncate)).children(item.thought)]),
-                // Not announced: the row says "Working" once, a count that moves is read when the person asks for it.
-                ...threadLine().map(line => h.div.key('line').class(styles.workingLine).attr('aria-live', 'off').children(line)),
                 ...(live.length === 0
                   ? []
                   : [
@@ -3027,13 +3045,13 @@ export const Timeline = TimelineDef.make({
     }
 
     const lineProps = h.props.line
-    const threadLine = () =>
+    const threadLine = (working?: { readonly clock: string; readonly tool: string; readonly thought: string }) =>
       lineProps === undefined || facts.threadId === ''
         ? []
         : [
             ThreadLine(h, {
               key: `line:${facts.threadId}`,
-              props: { threadId: facts.threadId, ...lineProps },
+              props: { threadId: facts.threadId, panel: h.props.panel, ...lineProps, ...(working === undefined ? {} : { working }) },
               onEmit: event => TimelineMessage.PressedLine({ close: event._tag === 'Left' }),
             }),
           ]

@@ -3,7 +3,7 @@ import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import type { Recap } from '@notrecode/catch-up/contracts'
-import { BarMessage, CatchUpBarNoDeps, ReadRecap, Recaps, recapFacts, stillRunning } from '@notrecode/catch-up/ui/bar'
+import { BarMessage, CatchUpBarNoDeps, ReadRecap, Recaps, recapFacts, stillRunning, TellLine } from '@notrecode/catch-up/ui/bar'
 import { Landing } from '../src/ui/landing.ts'
 import { sinceYouLeftRow } from '../src/ui-metadata.ts'
 import { IslandEvents } from '@notrecode/web-plugin'
@@ -38,6 +38,7 @@ describe('the catch-up row', () => {
       const s = yield* Story.make(CatchUpBarNoDeps, {})
       s.send(landed(3)).expectExact(ReadRecap.make({ after: 3 }))
       s.resolve(ReadRecap, BarMessage.GotRecap({ recap: recap() }))
+      s.expectExact(TellLine.make({ text: '2 turns' })).resolve(TellLine, BarMessage.ToldLine())
       s.send(BarMessage.Reported({ report: { _tag: 'Grew' } })).expectExact(ReadRecap.make({ after: 3 }))
       s.resolve(ReadRecap, BarMessage.RecapFailed({ message: 'TransportError: socket closed' }))
       assert.strictEqual(s.model.recap?.lastAnswer, 'All done.')
@@ -53,7 +54,8 @@ describe('the catch-up row', () => {
       s.mounted(Landing, { _tag: 'Landed', seq: 3 })
         .expectHas(ReadRecap.make({ after: 3 }))
         .resolve(ReadRecap, BarMessage.GotRecap({ recap: recap() }))
-      s.expect(Locator.attr('data-catch-up', 'recap')).toHaveText('Since you left · 2 turns · 1 tool call · done — All done.')
+        .resolve(TellLine, BarMessage.ToldLine())
+      s.expect(Locator.attr('data-catch-up', 'recap')).toHaveText('Since you left 2 turns · 1 tool call · done — All done.')
       s.expect(show).toBeAbsent()
       s.mounted(Landing, { _tag: 'Scrolled', dividerAbove: true })
       s.click(show).emitted(IslandEvents.RunCommand({ command: 'thread.status', input: { open: false } }))
@@ -64,13 +66,16 @@ describe('the catch-up row', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(CatchUpBarNoDeps, {})
       const row = Locator.attr('data-catch-up', 'recap')
-      s.mounted(Landing, { _tag: 'Landed', seq: 3 }).resolve(ReadRecap, BarMessage.GotRecap({ recap: recap() }))
+      s.mounted(Landing, { _tag: 'Landed', seq: 3 })
+        .resolve(ReadRecap, BarMessage.GotRecap({ recap: recap() }))
+        .resolve(TellLine, BarMessage.ToldLine())
       s.expect(row).toExist()
       s.mounted(Landing, { _tag: 'ReadToEnd' })
       s.expect(row).toBeAbsent()
       s.mounted(Landing, { _tag: 'Landed', seq: 9 })
         .expectHas(ReadRecap.make({ after: 9 }))
         .resolve(ReadRecap, BarMessage.GotRecap({ recap: recap({ after: 9 }) }))
+        .resolve(TellLine, BarMessage.ToldLine())
       s.expect(row).toExist()
     }),
   )

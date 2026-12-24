@@ -756,6 +756,7 @@ const lineOf = <M>(model: ThreadPanelModel, wrap: (message: ThreadPanelMessage) 
   const id = scopedId('thread-line')
   return {
     open: model.status.open,
+    asks: requestOnComposer(model),
     // What this page sees move: the queue, the turn, and each tool that ended (it may have armed an automation).
     version: `${String(view.queued)}:${String(model.queue)}:${view.busy ? view.runId : 'idle'}:${String(settled)}`,
     id,
@@ -1474,6 +1475,7 @@ const styles = {
       borderColor: 'border',
       borderRadius: 'lg',
       backgroundColor: 'bg',
+      boxShadow: 'raised',
     },
     '@container (inline-size < 768px)': { '&[data-open]:not(:has([data-dock-approval]))': { insetInline: '16px' } },
     // A phone gets a sheet over the message box: the overlay's few lines above it left no room for a row's actions.

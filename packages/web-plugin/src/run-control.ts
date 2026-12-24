@@ -87,7 +87,7 @@ export const WaitingQuestion = Schema.Struct({
   text: Schema.String,
   /** The agent that asked; empty when the wait names none. */
   asker: Schema.String,
-  options: Schema.Array(Schema.Struct({ label: Schema.String, description: Schema.String })),
+  options: Schema.Array(Schema.Struct({ label: Schema.String, description: Schema.String, recommended: Schema.optionalKey(Schema.Boolean) })),
   multiSelect: Schema.Boolean,
   allowCustom: Schema.Boolean,
   /** The ask asked several questions in one form: its count, never a single question's choices. */

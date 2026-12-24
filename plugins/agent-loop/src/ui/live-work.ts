@@ -17,7 +17,7 @@ import { statusDot } from '@notrecode/web-plugin/status-dot'
 import { threadStarts } from '@notrecode/web-plugin/thread-starts'
 import { textShimmer } from '@notrecode/web-plugin/text-shimmer'
 import { Clock, Duration, Effect, Option, Schema, Stream } from 'effect'
-import { agentEvents, isAgentProgress } from '../contracts.ts'
+import { agentEvents, agentInterrupt, isAgentProgress } from '../contracts.ts'
 import { RunningWork } from './running-work.ts'
 
 /**
@@ -90,6 +90,9 @@ export const LiveWorkMessage = UiSchema.TaggedEnum({
   /** What the thread waits on, read again on the poll: names and starts stay, the clocks read the page's tick. */
   WorkLoaded: { items: Schema.Array(RunningWork.Item), now: Schema.Number },
   ToggledWorking: {},
+  PressedStop: {},
+  /** The kernel's answer to Stop: `ok` ends the turn at its next step, else the row takes the press again and says so. */
+  StopAnswered: { runId: Schema.String, ok: Schema.Boolean },
   PressedRuns: {},
   PressedPanel: { kind: Schema.String, params: Schema.Record(Schema.String, Schema.String) },
   PressedCommand: { command: Schema.String, input: Schema.Record(Schema.String, Schema.String) },
@@ -113,6 +116,8 @@ const LiveWorkModel = Schema.Struct({
   work: Schema.Array(RunningWork.Item),
   /** The Working row is unfolded into its steps. */
   working: Schema.Boolean,
+  /** The turn a person pressed Stop for, and whether the kernel took it. */
+  stop: Schema.NullOr(Schema.Struct({ runId: Schema.String, failed: Schema.Boolean })),
 })
 type LiveWorkModel = typeof LiveWorkModel.Type
 
@@ -132,6 +137,24 @@ export class ReadPlace extends Command.Service<ReadPlace>()('agent-loop/live-wor
             mode: params['turn'] === 'running' ? 'live' : 'composer',
             workingSince: Number.isFinite(workingSince) ? workingSince : 0,
           }),
+        )
+    }),
+  )
+}
+
+/** Stops the turn as the composer's Stop does (`agent.interrupt`): it ends at its next step boundary. */
+export class StopTurn extends Command.Service<StopTurn>()('agent-loop/live-work/StopTurn', {
+  args: { runId: Schema.String },
+  success: LiveWorkMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ runId }) =>
+        client.invoke(agentInterrupt, { runId }).pipe(
+          Effect.as(LiveWorkMessage.StopAnswered({ runId, ok: true })),
+          Effect.catch(() => Effect.succeed(LiveWorkMessage.StopAnswered({ runId, ok: false }))),
         )
     }),
   )
@@ -372,19 +395,18 @@ interface Wait {
   /** The running or parked call; none while the model works. */
   readonly step: Step | undefined
   readonly others: number
-  readonly since: number
 }
 
 /**
  * What the turn waits for now (owner 2026-12-23: "what am i waiting for?"): the call parked on a person, else the
- * running call that started first, with how many run beside it; the model when no call runs. `since` is that wait's own
- * start. A call that ended is never the answer.
+ * running call that started first, with how many run beside it; the model when no call runs. A call that ended is never
+ * the answer.
  */
 const waitOf = (turn: LiveWorkModel['turn']): Wait => {
   const open = turn.steps.filter(isOpen).toSorted((left, right) => left.startedAt - right.startedAt)
   const step = open.find(each => each.status === 'approval') ?? open[0]
-  if (step !== undefined) return { step, others: open.length - 1, since: step.startedAt }
-  return { step: undefined, others: 0, since: Math.max(turn.startedAt, ...turn.steps.map(each => each.endedAt ?? 0)) }
+  if (step !== undefined) return { step, others: open.length - 1 }
+  return { step: undefined, others: 0 }
 }
 
 /** What the agent called its command when it said so ("Run the queue tests"): a script's first line names nothing. */
@@ -404,10 +426,12 @@ const styles = {
    * its 44 px to the name of what the turn waits for: the call in the thread, opened, has the same button.
    */
   copy: css.class({ display: 'inline-flex', flex: 'none', alignSelf: 'center', phone: { display: 'none' } }),
-  /** The thread panel marks the card while a Send now ends the wait for its command: one word gives way to the other. */
-  waiting: css.class({ '[data-leaving] &': { display: 'none' } }),
-  leaving: css.class({ display: 'none', '[data-leaving] &': { display: 'inline' } }),
-  /** The two words are close, so what the turn leaves also goes quiet: no shimmer on the word, and a quieter command. */
+  /** The thread panel marks the card while a Send now ends the wait for its command: the row then says so before it. */
+  leaving: css.class({ display: 'none', flex: 'none', color: 'fg-muted', fontSize: 'xs', '[data-leaving] &': { display: 'inline' } }),
+  /** On a phone the words "not waiting for" take the clock's room: beside both, the command's name was cut to a few letters. */
+  clock: css.class({ '[data-phone] [data-leaving] &': { display: 'none' } }),
+  failed: css.class({ flex: 'none', color: 'danger-ink', fontSize: 'xs', whiteSpace: 'nowrap' }),
+  /** What the turn leaves goes quiet too. */
   left: css.class({ '[data-leaving] &': { color: 'fg-subtle', '& *': { color: 'fg-subtle' } } }),
   finished: css.class({ paddingInline: 1.5, paddingBlock: 0.5, color: 'fg-subtle', fontSize: 'xs' }),
   over: css.class({ color: 'fg-muted' }),
@@ -418,9 +442,6 @@ const styles = {
 /** One running thing: its sweeping name, its clock and the arrow to where it opens; no spinner. */
 const workStyles = {
   row: css.class({ display: 'inline-flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 1, rowGap: 0.25, minWidth: 0 }),
-  inline: css.class({
-    '&::before': { content: '"·"', marginRight: 0.5, color: 'fg-subtle' },
-  }),
   item: css.class({
     display: 'inline-flex',
     alignItems: 'center',
@@ -476,6 +497,7 @@ export const LiveWorkNoDeps = LiveWorkDef.make({
       turn: { runId: '', startedAt: 0, steps: [], ended: [] },
       work: [],
       working: false,
+      stop: null,
     }).run(ReadPlace.make()),
   subscriptions: $ => {
     const composer = $.model.mode === 'composer'
@@ -551,6 +573,12 @@ export const LiveWorkNoDeps = LiveWorkDef.make({
       StripFold.press('working', [{ panel: $.model.panel, thread: $.model.threadId }], !$.model.working)
       return $.evolve({ working: !$.model.working })
     },
+    PressedStop: $ => {
+      const { runId, stop } = $.model
+      if (runId === '' || (stop?.runId === runId && !stop.failed)) return $
+      return $.evolve({ stop: { runId, failed: false } }).run(StopTurn.make({ runId }))
+    },
+    StopAnswered: ($, { runId, ok }) => (ok || $.model.stop?.runId !== runId ? $ : $.evolve({ stop: { runId, failed: true } })),
     PressedRuns: $ => $.emit(IslandEvents.OpenPanel({ kind: 'runs', params: {} })),
     PressedPanel: ($, { kind, params }) => $.emit(IslandEvents.OpenPanel({ kind, params })),
     PressedCommand: ($, { command, input }) => $.emit(IslandEvents.RunCommand({ command, input })),
@@ -570,7 +598,7 @@ export const LiveWorkNoDeps = LiveWorkDef.make({
 const workRow = (h: Html.H<typeof LiveWorkMessage.Type>, model: LiveWorkModel) => {
   if (model.work.length === 0) return h.span.attr('data-part', 'turn-work').attr('hidden', '')
   return h.span
-    .class(classes(workStyles.row, workStyles.inline))
+    .class(workStyles.row)
     .attr('data-part', 'turn-work')
     .children(
       ...model.work.map(item =>
@@ -598,17 +626,19 @@ const workRow = (h: Html.H<typeof LiveWorkMessage.Type>, model: LiveWorkModel) =
 }
 
 /**
- * DSH's Working row: the fold, what the turn waits for (a command in the code face, cut to one line, whole on hover), how
- * long that wait has lasted, and Open in Runs. The turn's own time stands on the thread's Working line, so this line has
- * one clock. Unfolded: the calls that run, oldest first, then the finished ones, newest first, each saying it is over.
+ * The Working row, first in Status: how long the turn runs, what it waits for now (a command in the code face, cut to one
+ * line, whole on hover), Stop, and the fold. Unfolded: the calls that run, oldest first, then the finished ones, newest first, each saying it is over.
  */
 const workingView = (h: Html.H<typeof LiveWorkMessage.Type>, model: LiveWorkModel) => {
   const steps = model.turn.steps
-  const { step: current, others, since } = waitOf(model.turn)
+  const { step: current, others } = waitOf(model.turn)
   const described = describedOf(current)
-  const line = current === undefined ? 'the model' : (described ?? lineOf(current.tool, summaryOf(current)))
+  const line = current === undefined ? 'waiting for the model' : (described ?? lineOf(current.tool, summaryOf(current)))
   const tip = current?.command ?? line
+  const since = model.workingSince > 0 ? model.workingSince : model.turn.startedAt
   const duration = since > 0 && model.now > 0 ? TextKit.elapsed({ since, now: model.now }) : ''
+  const stop = model.stop?.runId === model.runId ? model.stop : null
+  const stopping = stop !== null && !stop.failed
   const running = steps.filter(isOpen).toSorted((left, right) => left.startedAt - right.startedAt)
   const finished = steps.filter(step => !isOpen(step)).toSorted((left, right) => (right.endedAt ?? 0) - (left.endedAt ?? 0))
   const stepRow = (step: Step) => {
@@ -645,7 +675,7 @@ const workingView = (h: Html.H<typeof LiveWorkMessage.Type>, model: LiveWorkMode
     .attr('data-run', model.runId)
     .attr('data-dock-approval', current?.status === 'approval' ? '' : undefined)
     .children(
-      h.div.class(classes(stackRow.line, phoneTargets)).children(
+      h.div.class(stackRow.line).children(
         h.button
           .attr('type', 'button')
           .class(stackRow.toggle)
@@ -656,17 +686,22 @@ const workingView = (h: Html.H<typeof LiveWorkMessage.Type>, model: LiveWorkMode
           .on('click', LiveWorkMessage.ToggledWorking())
           .children(h.span.class(stackIcons.chevron).attr('aria-hidden', 'true')),
         h.span
+          .class(classes(stackBanner.mark, current?.status === 'approval' ? statusDot.warning : statusDot.accent))
+          .attr('data-part', 'working-mark')
+          .attr('aria-hidden', 'true'),
+        h.span
           .class(stackRow.word)
           .attr('role', 'status')
           .attr('data-banner-title', '')
           .children(
             h.span
-              .class(current?.status === 'running' ? classes(textShimmer, styles.waiting) : textShimmer)
+              .class(textShimmer)
               .attr('data-shimmer', '')
               .attr('data-part', 'working-word')
-              .children(current?.status === 'approval' ? 'Waiting for your approval' : 'Waiting for'),
-            current?.status === 'running' && h.span.class(styles.leaving).attr('data-part', 'working-leaving').children('Not waiting for'),
+              .children(current?.status === 'approval' ? 'Waiting for your approval' : 'Working'),
           ),
+        h.span.class(classes(stackRow.duration, styles.clock)).attr('data-part', 'working-duration').children(duration),
+        current?.status === 'running' && h.span.class(styles.leaving).attr('data-part', 'working-leaving').children('not waiting for'),
         h.span
           .class(classes(stackRow.detail, stackText, styles.left))
           .attr('data-part', 'working-detail')
@@ -675,14 +710,16 @@ const workingView = (h: Html.H<typeof LiveWorkMessage.Type>, model: LiveWorkMode
           .children(current?.command === undefined || described !== undefined ? line : CommandLines.inline(h, current.command)),
         current?.command !== undefined && h.span.class(styles.copy).children(CommandLines.copyButton(h, current.command)),
         others > 0 && h.span.class(styles.more).attr('data-part', 'working-more').children(`+${others} running`),
-        h.span.class(stackRow.duration).attr('data-part', 'working-duration').children(duration),
+        stop?.failed === true &&
+          h.span.class(styles.failed).attr('role', 'alert').attr('data-part', 'working-stop-failed').children('Not stopped. Press Stop again.'),
         h.button
           .attr('type', 'button')
-          .class(stackRow.open)
-          .attr('data-live-action', 'runs')
-          .attr('aria-label', 'Open in Runs')
-          .on('click', LiveWorkMessage.PressedRuns())
-          .children(h.span.class(stackRow.openWords).children('Open in Runs'), h.span.class(stackIcons.external).attr('aria-hidden', 'true')),
+          .class(stackBanner.button)
+          .attr('data-live-action', 'stop')
+          .attr('data-tip', 'Stop the turn at its next step')
+          .attr('disabled', stopping ? '' : undefined)
+          .on('click', LiveWorkMessage.PressedStop())
+          .children(stopping ? 'Stopping…' : 'Stop'),
       ),
       model.working &&
         h.div
@@ -696,6 +733,6 @@ const workingView = (h: Html.H<typeof LiveWorkMessage.Type>, model: LiveWorkMode
     )
 }
 
-export const LiveWork = LiveWorkNoDeps.pipe(Component.provide([ReadPlace.layer], { local: true }))
+export const LiveWork = LiveWorkNoDeps.pipe(Component.provide([ReadPlace.layer, StopTurn.layer], { local: true }))
 
 export default { component: LiveWork, events: IslandEvents } satisfies IslandModule

@@ -650,11 +650,21 @@ describe('web: the boxes of menus checked in process', () => {
 
           yield* openGoal(small, phone, thread)
           yield* clickOn(small, '[data-goal-action="fold"]')
-          for (const action of ['edit', 'stop', 'resume']) {
+          for (const action of ['edit', 'stop']) {
             const target = yield* boxOf(small, `[data-goal-action="${action}"]`)
             assert.isAtLeast(target.width, 44, `${action} is a 44 px target on a phone`)
             assert.isAtLeast(target.height, 44, `${action} is a 44 px target on a phone`)
           }
+          // The row's own button is drawn lower than a thumb needs: what answers a press is 44 px high.
+          const reach = yield* Effect.promise(() =>
+            small.locator('[data-goal-action="resume"]').evaluate(node => {
+              const box = node.getBoundingClientRect()
+              const middle = box.top + box.height / 2
+
+              return [-21, 21].every(off => node.contains(document.elementFromPoint(box.left + box.width / 2, middle + off)))
+            }),
+          )
+          assert.isTrue(reach, 'resume is a 44 px target on a phone')
           // A phone has a finger, not a mouse: a tap focuses the objective, which unfolds it in place and reads it whole.
           const folded = yield* drawnObjective(small)
           yield* clickOn(small, objective)

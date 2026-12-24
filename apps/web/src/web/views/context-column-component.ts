@@ -1024,18 +1024,28 @@ const styles = {
       borderBottomWidth: 0,
       borderRadius: 0,
       backgroundColor: 'bg',
-      paddingInlineStart: '4px',
+      position: 'relative',
+      minHeight: '36px',
+      paddingInlineStart: '28px',
+      paddingInlineEnd: '14px',
     },
-    '[data-phone] [data-part="thread-status"][data-open]:not(:has([data-dock-approval])) &': { gap: 0.75, backgroundColor: 'transparent' },
+    '[data-phone] [data-part="thread-status"][data-open]:not(:has([data-dock-approval])) &': {
+      gap: 0.75,
+      minHeight: '44px',
+      paddingInlineEnd: '22px',
+      backgroundColor: 'transparent',
+    },
   }),
-  /** The mark; in the open Status box it stands in the rows' fold column, so every title starts on one x (`stackBanner.lead`). */
+  /** The mark; in the open Status box it stands in the rows' column of marks, so every title starts on one x (`stackBanner.mark`). */
   stripLead: css.class({
     display: 'inline-flex',
     flex: 'none',
     alignItems: 'center',
     justifyContent: 'center',
-    '[data-part="thread-status"][data-open]:not(:has([data-dock-approval])) &': { width: '28px', touch: { width: '44px' }, phone: { width: '44px' } },
+    '[data-part="thread-status"][data-open]:not(:has([data-dock-approval])) &': { position: 'absolute', insetInlineStart: 0, top: 0, bottom: 0, width: '28px' },
   }),
+  /** The card's name before what it says, bold as the titles of the rows beside it. */
+  stripTitle: css.class({ '[data-part="thread-status"][data-open]:not(:has([data-dock-approval])) &': { fontWeight: 'semibold' } }),
   stripLine: css.class({ display: 'flex', flex: 1, minWidth: 0, whiteSpace: 'nowrap' }),
   stripText: css.class({ flex: '0 1 auto', minWidth: 0 }),
   stripAnchor: css.class({ flex: '0 1000 auto', minWidth: 0, color: 'fg-muted' }),
@@ -2201,6 +2211,7 @@ const stripView = (h: H, model: ContextColumnModel, props: Props) => {
   const anchor = cards.find(card => card.needs !== null && card.deltaTip !== null)?.deltaTip ?? null
   const named = anchor === null ? text : `${text}, ${anchor}`
   const pinned = cards[0]
+  const title = /^\d/u.test(strip.text) ? '' : (strip.text.split(' · ')[0] ?? '')
   const mark = needs ? 'waiting' : strip.settled ? 'done' : 'idle'
   return h.div
     .class(styles.stripRow)
@@ -2223,14 +2234,15 @@ const stripView = (h: H, model: ContextColumnModel, props: Props) => {
             .class(styles.stripLead)
             .children(h.span.class(marks[mark]).attr('data-part', 'context-strip-mark').attr('data-mark', mark).attr('aria-hidden', 'true')),
           // One line: the short anchor gives way first ("since S…"), then what follows it, the count last.
-          h.span
-            .class(styles.stripLine)
-            .children(
-              h.span.class(classes(styles.stripText, truncate)).attr('data-part', 'context-strip-text').children(strip.text),
-              strip.anchor !== null &&
-                h.span.class(classes(styles.stripAnchor, truncate)).attr('data-part', 'context-strip-anchor').children(`\u00a0${strip.anchor}`),
-              strip.rest !== '' && h.span.class(classes(styles.stripRest, truncate)).children(`\u00a0· ${strip.rest}`),
-            ),
+          h.span.class(styles.stripLine).children(
+            h.span
+              .class(classes(styles.stripText, truncate))
+              .attr('data-part', 'context-strip-text')
+              .children(title !== '' && h.span.class(styles.stripTitle).children(title), strip.text.slice(title.length)),
+            strip.anchor !== null &&
+              h.span.class(classes(styles.stripAnchor, truncate)).attr('data-part', 'context-strip-anchor').children(`\u00a0${strip.anchor}`),
+            strip.rest !== '' && h.span.class(classes(styles.stripRest, truncate)).children(`\u00a0· ${strip.rest}`),
+          ),
           // It opens a sheet: an arrow to elsewhere, not the up or down of a row that unfolds in place.
           h.span.class(classes(styles.icon, iconMasks.chevronDown)).style({ transform: 'rotate(-90deg)' }).attr('aria-hidden', 'true'),
         ),

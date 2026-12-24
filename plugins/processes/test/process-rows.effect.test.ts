@@ -54,7 +54,7 @@ describe('the process rows of the composer stack', () => {
     }),
   )
 
-  it.effect('folded: Working, the command line and a duration that grows each tick', () =>
+  it.effect('folded: its title, the command line and a duration that grows each tick', () =>
     Effect.gen(function* () {
       const s = yield* loaded
       s.expect(part('plan-edit', 'command')).toHaveText(command)
@@ -62,7 +62,7 @@ describe('the process rows of the composer stack', () => {
       s.expect(part('plan-edit', 'command')).toHaveAttribute('data-tip', command)
       s.expect(part('plan-edit', 'command')).toHaveAttribute('data-tip-when', 'cut')
       s.expect(part('plan-edit', 'command')).toHaveAttribute('tabindex', '0')
-      s.expect(row('plan-edit')).toHaveText(/Working/u)
+      s.expect(row('plan-edit')).toHaveText(/^Process/u)
       s.expect(part('plan-edit', 'duration')).toHaveText('1m 00s')
       assert.includeMembers([...s.subscriptions], [Subscription.keyOf('thread', 't1'), 'tick', 'poll'])
       s.subscription('tick', ProcessRowsMessage.Ticked({ now: 66_000 }))

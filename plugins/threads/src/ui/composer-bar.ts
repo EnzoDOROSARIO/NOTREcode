@@ -150,12 +150,13 @@ const send = <M>(h: Html.H<M>, model: ThreadViewModel, wrap: (message: ThreadVie
     return [
       seat({
         id: 'send',
-        label: spoken('Send'),
+        label: spoken(model.answering === '' ? 'Send' : `Answer ${model.answering}`),
         busy: preparing,
         icon: iconMasks.send,
         tone: styles.send,
         disabled: empty && model.pending.length === 0 && !ThreadViewPart.sendsAlone(model),
-        message: ThreadViewMessage.Submitted({}),
+        // The form's own submit: the composer decides whether it answers.
+        message: model.answering === '' ? ThreadViewMessage.Submitted({}) : null,
       }),
     ]
   // The seat does what Enter does (`web.busyEnter`): DSH's queue icon by default, the steer arrow when Enter steers.
@@ -170,11 +171,13 @@ const send = <M>(h: Html.H<M>, model: ThreadViewModel, wrap: (message: ThreadVie
     message: ThreadViewMessage.SubmittedQueue(),
   }
   // A turn parked on its own question does no work: nothing to stop or steer, so the seat keeps the send arrow. Under the
-  // Answering chip it answers and says "Answer" beside the arrow (Slack's reply-in-place); with the chip closed a
-  // message waits for after the answer, still behind the send arrow, since nothing runs to queue behind.
-  if (model.answerWait) {
-    const answers = model.answering === '' ? { ...queue, label: 'Send after the answer' } : { ...queue, label: `Answer ${model.answering}`, words: 'Answer' }
+  // Answering chip it answers (Slack's reply-in-place); with the chip closed a message waits for after the answer, still
+  // behind the send arrow, since nothing runs to queue behind. A turn that works while a docked question waits (a
+  // subagent's) keeps its Stop beside that seat.
+  if (model.answerWait || model.answering !== '') {
+    const answers = { ...queue, label: model.answering === '' ? 'Send after the answer' : `Answer ${model.answering}` }
     return [
+      ...(model.answerWait ? [] : [iconButton(h, forced ? stop : { ...stop, tone: styles.alternative }, wrap)]),
       seat({
         ...answers,
         id: 'send',

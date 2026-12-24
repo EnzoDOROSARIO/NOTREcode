@@ -8,8 +8,9 @@ import { css } from '@notrecode/design/css'
  * rows of the stack with the same parts, so the stack reads as one.
  *
  * Every folded row draws the subagents block's quiet frame (owner 2026-12-19): one border, the medium radius, no fill,
- * no inset, and the `>` fold on the left. In the thread's open Status box the box is the one frame: a row there keeps
- * only a hairline over it, and the first one's falls under the box's edge.
+ * no inset, and the `>` fold on the left. In the thread's open Status box the box is the one frame and the bands are one
+ * list (owner 2026-12-24): a row keeps only a hairline over it (the first one's falls under the box's edge), every title
+ * starts on the same x after a narrow column for its mark, and a row's button and its fold sit at the right end.
  */
 export const stackCard = css.class({
   boxSizing: 'border-box',
@@ -24,6 +25,15 @@ export const stackCard = css.class({
     borderRadius: 0,
   },
 })
+
+/**
+ * The one column of marks at the left of the Status box's rows, and the height of a row: its inset plus the words' 28 px
+ * line fill it, so a text that unfolds further lines keeps its first one where it was. A phone's 44 px line fills it alone.
+ */
+const listed = { position: 'relative', minHeight: '36px', paddingBlock: 0.5, paddingInlineStart: '28px', touch: { paddingBlock: 0 } } as const
+const listedPhone = { minHeight: '44px', paddingBlock: 0 } as const
+/** A row's fold in the Status box: last on the line, whatever comes after it in the DOM. */
+const foldLast = { order: 9, marginInlineStart: 'auto' } as const
 
 /** The same hairline for a row of the Status box that draws no card of its own (the plan's step). */
 export const stackDivided = css.class({
@@ -179,6 +189,8 @@ export const stackRow = {
     whiteSpace: 'nowrap',
     touch: { lineHeight: 3.385, paddingBlock: 0 },
     phone: { minHeight: '44px', gap: 0.75, lineHeight: 3.385, paddingBlock: 0 },
+    '[data-part="thread-status"][data-open]:not(:has([data-dock-approval])) &': listed,
+    '[data-phone] [data-part="thread-status"][data-open]:not(:has([data-dock-approval])) &': listedPhone,
   }),
   /** The fold: a small quiet `>` that turns down when the row is open, held at the line's top so a text unfolding beside it leaves it there. */
   toggle: css.class({
@@ -200,9 +212,10 @@ export const stackRow = {
     '&[aria-expanded="true"] > span': { transform: 'rotate(90deg)' },
     touch: { width: '44px', height: '44px' },
     phone: { width: '44px', height: '44px' },
+    '[data-part="thread-status"][data-open]:not(:has([data-dock-approval])) &': foldLast,
   }),
   /** The word that says what the row is: Working. */
-  word: css.class({ flex: 'none', fontWeight: 'medium' }),
+  word: css.class({ flex: 'none', fontWeight: 'semibold' }),
   /** What it does, in the code face (join `truncate` to cut it to one line): a command line, a tool call. */
   detail: css.class({ minWidth: 0, flex: 1, fontFamily: 'mono', fontSize: 'xs', color: 'fg-muted' }),
   /** What it is, in the text face (join `truncate`): a subagent's task. */
@@ -225,6 +238,7 @@ export const stackRow = {
     borderTopColor: 'border',
     fontSize: 'xs',
     color: 'fg-muted',
+    '[data-part="thread-status"][data-open]:not(:has([data-dock-approval])) &': { paddingInlineStart: '28px' },
   }),
   /** An output tail: a few lines in the code face, the newest last. */
   tail: css.class({
@@ -285,10 +299,24 @@ export const stackBanner = {
     phone: { gap: 0.75 },
     '&[aria-expanded="true"] [data-banner-chevron]': { transform: 'rotate(90deg)' },
   }),
-  chevron: css.class({ color: 'fg-muted' }),
+  /** The mark of a fold that is the whole line: in the Status box it stands under the others', which are buttons of their own. */
+  chevron: css.class({
+    color: 'fg-muted',
+    '[data-part="thread-status"][data-open]:not(:has([data-dock-approval])) &': { ...foldLast, marginInlineEnd: '7px' },
+    '[data-phone] [data-part="thread-status"][data-open]:not(:has([data-dock-approval])) &': { marginInlineEnd: '15px' },
+  }),
   count: css.class({ flex: 'none', color: 'fg-muted', fontVariantNumeric: 'tabular-nums' }),
   rows: css.class({ display: 'flex', flexDirection: 'column', paddingBottom: 0.5 }),
-  row: css.class({ display: 'flex', alignItems: 'center', gap: 1, minHeight: '32px', paddingInline: 1.5, color: 'fg-muted', fontSize: 'sm' }),
+  row: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 1,
+    minHeight: '32px',
+    paddingInline: 1.5,
+    color: 'fg-muted',
+    fontSize: 'sm',
+    '[data-part="thread-status"][data-open]:not(:has([data-dock-approval])) &': { paddingInlineStart: '28px' },
+  }),
   /** A row's title: one line, cut to an ellipsis by `stackText` or `truncate`. */
   title: css.class({ minWidth: 0, flex: 1, color: 'fg' }),
   /** A row's right-aligned fact: a time, a count, a state word. */
@@ -308,6 +336,38 @@ export const stackBanner = {
     cursor: 'pointer',
     _hover: { backgroundColor: 'bg-hover', color: 'fg' },
   }),
+  /** The one thing a person does with a row, on its line: Stop, Resume, Show. A finger gets 44 px around the drawn box. */
+  button: css.class({
+    position: 'relative',
+    display: 'inline-flex',
+    flex: 'none',
+    alignItems: 'center',
+    alignSelf: 'center',
+    height: '26px',
+    paddingInline: 1.25,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border-strong',
+    borderRadius: 'md',
+    backgroundColor: 'bg',
+    color: 'fg',
+    font: 'inherit',
+    fontSize: 'xs',
+    lineHeight: 'none',
+    whiteSpace: 'nowrap',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover' },
+    _disabled: { opacity: 0.4, cursor: 'default' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus' },
+    touch: { '&::after': { content: '""', position: 'absolute', inset: 'min(0px, calc((100% - 44px) / 2))' } },
+    phone: { height: '30px', '&::after': { content: '""', position: 'absolute', inset: 'min(0px, calc((100% - 44px) / 2))' } },
+  }),
+  /** A row's mark (a dot of `status-dot.ts`), in the Status box's column of marks. */
+  mark: css.class({
+    alignSelf: 'center',
+    '[data-part="thread-status"][data-open]:not(:has([data-dock-approval])) &': { position: 'absolute', insetInlineStart: '10px', top: '14px' },
+    '[data-phone] [data-part="thread-status"][data-open]:not(:has([data-dock-approval])) &': { top: '18px' },
+  }),
   /** A banner that is not folded (Since you left): the same padding, height and gap as a folded line. */
   bar: css.class({
     display: 'flex',
@@ -322,6 +382,8 @@ export const stackBanner = {
     fontSize: 'sm',
     color: 'fg-muted',
     phone: { minHeight: '46px', gap: 0.75 },
+    '[data-part="thread-status"][data-open]:not(:has([data-dock-approval])) &': listed,
+    '[data-phone] [data-part="thread-status"][data-open]:not(:has([data-dock-approval])) &': listedPhone,
   }),
   /** A banner without a fold keeps the fold's column for its glyph, so its text starts on the same x as the others. */
   lead: css.class({
@@ -334,5 +396,7 @@ export const stackBanner = {
     '& > span': { width: '14px', height: '14px' },
     touch: { width: '44px' },
     phone: { width: '44px' },
+    // The rows' own inset is that column in the Status box.
+    '[data-part="thread-status"][data-open]:not(:has([data-dock-approval])) &': { display: 'none' },
   }),
 }

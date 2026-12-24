@@ -1552,7 +1552,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
       if (typeof thread === 'string') return thread
       const channel = composerAnswers.of(call.model.currentPanel)
       if (channel.current().as === '') return "The focused thread's message box answers no question."
-      channel.publish({ ...channel.current(), dismissed: thread.runControl.question?.id ?? '' })
+      channel.publish({ ...channel.current(), dismissed: channel.current().question })
       return []
     },
   }),

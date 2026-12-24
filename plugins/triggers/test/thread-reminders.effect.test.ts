@@ -105,7 +105,7 @@ describe('the thread automations dock item', () => {
         }),
       )
       // Folded, it is one line: how many, and the one that fires next; a press unfolds each row with its actions.
-      s.expect(Locator.attr('data-reminders-action', 'toggle')).toHaveText('Automations3Check the deployin 30m')
+      s.expect(Locator.attr('data-reminders-action', 'toggle')).toHaveText('Automations3Check the deploynext in 30m')
       s.expect(part).toHaveAttribute('class', `${stackCard} ${stackBanner.card}`)
       s.expect(Locator.attr('data-reminder', 'w2')).toBeAbsent()
       // Its chevron sits in the Working row's 28 px fold box, so the stacked rows' chevrons and words share columns.
@@ -164,7 +164,7 @@ describe('the thread automations dock item', () => {
           reminders: [{ id: 'w1', title: 'Check the deploy', nextAt: 1_800_000, nextText: 'in 30m', summary: 'after 30 minutes', fires: 0 }],
         }),
       )
-      s.expect(Locator.attr('data-reminders-action', 'toggle')).toHaveText('Automations1Check the deployin 30m')
+      s.expect(Locator.attr('data-reminders-action', 'toggle')).toHaveText('Automations1Check the deploynext in 30m')
     }),
   )
 

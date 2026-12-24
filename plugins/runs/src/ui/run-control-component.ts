@@ -1,12 +1,13 @@
-import { Subscription, UiSchema } from '@effect/ui'
+import { Mount, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { RunWaits } from '../contracts.ts'
 import { RunReason } from '../run-control.ts'
 import { Clock, Schedule, Schema, Stream } from 'effect'
-import { classes, inlineError } from '@notrecode/web-plugin/design'
+import { classes, inlineError, srOnly } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { providerIcon } from '@notrecode/web-plugin/provider-icon'
+import { askCard, askChoice, AskNumbers } from '@notrecode/web-plugin/ask-card'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { compactAge } from '@notrecode/web-plugin/compact-age'
 import { ApprovalQuestions, approvalButtons } from '@notrecode/runtime-contracts/approval-buttons'
@@ -53,6 +54,8 @@ export const RunControlMessage = UiSchema.TaggedEnum({
   ClickedDeclared: { index: Schema.Int },
   /** A choice of the question the run waits on: a single choice answers at once, a multi-select one toggles. */
   ClickedChoice: { label: Schema.String },
+  /** A number key: the choice in that place, from 0. */
+  PressedNumber: { index: Schema.Number },
   /** Send: the picked choices answer the question. */
   ClickedSend: {},
   /** A second passed while a wait counts down: the line says the new time left. */
@@ -190,17 +193,6 @@ const answerSeat = { phone: { minHeight: '44px', minWidth: '44px', width: '100%'
  */
 const declaredRow = { display: 'flex', justifyContent: 'flex-end', flexWrap: 'wrap', gap: 1, marginTop: 0.5 } as const
 const declaredSeat = { phone: { flex: '1 1 0', minHeight: '44px', minWidth: '44px' } } as const
-/**
- * Skip's and See all questions' seat: its bounds a quiet border on every screen (one look for a mouse and a finger), and
- * 44 px on a phone, since a finger cannot find invisible padding.
- */
-const quietSeat = {
-  color: 'fg-muted',
-  // Over the ghost recipe's transparent border, whichever atom the stylesheet writes last: `:is()` adds the weight.
-  '&:is(:enabled, :disabled)': { borderColor: 'border' },
-  phone: { minHeight: '44px', minWidth: '44px' },
-} as const
-
 const styles = {
   // A failed run's line is the last thing above the composer: it keeps its own row and its own space under it, so it
   // cannot read as colliding with the composer's plan-mode bar (QA 2026-11-28 item 4).
@@ -304,19 +296,6 @@ const styles = {
   declaredAnswer: css.class(declaredSeat),
   // Who asked, with the agent's mark: the sidebar group and the tab dot already say it waits on the person.
   asking: css.class({ display: 'flex', alignItems: 'center', gap: 0.75, margin: 0, color: 'fg-muted', fontSize: 'xs' }),
-  // "Answered · Concise" in the header's place: the wait is over for the person, so the amber mark goes with it.
-  answeredHead: css.class({ margin: 0, color: 'fg-muted', fontSize: 'xs', fontWeight: 'medium' }),
-  choices: css.class({ display: 'flex', flexWrap: 'wrap', gap: 1, phone: { flexDirection: 'column', alignItems: 'stretch' } }),
-  how: css.class({ margin: 0, color: 'fg-muted', fontSize: 'xs' }),
-  typedRow: css.class({ display: 'flex', justifyContent: 'flex-end', gap: 1 }),
-  answerIcon: css.class({ width: '14px', height: '14px' }),
-  // Skip and See all questions follow the last choice, as in the inbox: two quiet outlined buttons on one row, lighter
-  // than any choice. Skip's consequence is a short muted line of its own under the row, on every screen.
-  skipSeat: css.class({ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1, alignSelf: 'center', phone: { alignSelf: 'stretch' } }),
-  skip: css.class(quietSeat),
-  skipHint: css.class({ margin: 0, color: 'fg-muted', fontSize: 'xs' }),
-  // While the composer's field holds an answer, the choices step back (a send answers with those words); the composer says so.
-  choicesBehind: css.class({ opacity: 0.5, transitionProperty: 'opacity', transitionDuration: 'fast' }),
   // The answer a lost race leaves where the buttons were (Slack replaces approval buttons with "Approved by @x"): the
   // action row's height and alignment, the muted tone, no new colour.
   // A question's record reads as a line of the transcript, left-aligned like the messages around it.
@@ -388,7 +367,6 @@ interface DeclaredLook {
   readonly label: string
   readonly style: string
   readonly tip: string | undefined
-  readonly icon?: string
 }
 
 /** The row's order: the primary answer first, so a phone's row reads Answer then Skip, and the keyboard walks the same. */
@@ -405,6 +383,18 @@ const RunControlDef = Html.component({
   message: RunControlMessage,
   events: RunControlEvents,
 })
+
+/** One choice is the answer (Slack's and Linear's one-tap replies); several are picked, then sent. */
+const choose = <S extends { emit(event: typeof RunControlEvents.Type): S }>(
+  $: { readonly model: typeof RunControlModel.Type; set(model: typeof RunControlModel.Type): S },
+  label: string,
+): S => {
+  const { question, picked } = $.model
+  if (question === null || !$.model.mayDecide || $.model.answering || $.model.sent !== '' || !question.options.some(option => option.label === label))
+    return $.set($.model)
+  if (!question.multiSelect) return $.set({ ...$.model, sent: label }).emit(RunControlEvents.AnsweredQuestion({ selected: [label], custom: '' }))
+  return $.set({ ...$.model, picked: picked.includes(label) ? picked.filter(each => each !== label) : [...picked, label] })
+}
 
 export const RunControl = RunControlDef.make({
   init: $ => {
@@ -466,14 +456,8 @@ export const RunControl = RunControlDef.make({
         ? $
         : $.emit(RunControlEvents.Declared({ command: pressed.command, input: pressed.input }))
     },
-    ClickedChoice: ($, { label }) => {
-      const question = $.model.question
-      if (question === null || $.model.answering || $.model.sent !== '' || !question.options.some(option => option.label === label)) return $
-      // One choice is the answer (Slack's and Linear's one-tap replies); several are picked, then sent.
-      if (!question.multiSelect) return $.set({ ...$.model, sent: label }).emit(RunControlEvents.AnsweredQuestion({ selected: [label], custom: '' }))
-      const picked = $.model.picked.includes(label) ? $.model.picked.filter(each => each !== label) : [...$.model.picked, label]
-      return $.set({ ...$.model, picked })
-    },
+    ClickedChoice: ($, { label }) => choose($, label),
+    PressedNumber: ($, { index }) => choose($, $.model.question?.options[index]?.label ?? ''),
     // One text input while a question waits: a send under the composer's Answering chip is the own words of this answer.
     ComposerAnswered: ($, { custom, sent, typing }) => {
       if (sent === $.model.answerSent) return typing === $.model.composerTyping ? $ : $.set({ ...$.model, composerTyping: typing })
@@ -714,15 +698,7 @@ export const RunControl = RunControlDef.make({
       return primaryIndex === -1 || question !== null ? undefined : RunControlMessage.ClickedDeclared({ index: primaryIndex })
     }
     const primaryAnswer = primaryOf()
-    const answer = (
-      label: string,
-      style: string,
-      buttonId: string,
-      message: typeof RunControlMessage.Type,
-      title?: string,
-      seat = styles.answer,
-      icon?: string,
-    ) =>
+    const answer = (label: string, style: string, buttonId: string, message: typeof RunControlMessage.Type, title?: string, seat = styles.answer) =>
       h.button
         .attr('type', 'button')
         .attr('id', id(buttonId))
@@ -732,7 +708,7 @@ export const RunControl = RunControlDef.make({
         .attr('aria-busy', facts.answering ? 'true' : undefined)
         .class(`${style} ${seat}`)
         .on('click', message)
-        .children(...(icon === undefined ? [] : [h.span.attr('aria-hidden', 'true').class(`${icon} ${styles.answerIcon}`)]), label)
+        .children(label)
     // Send keeps its seat under the toggles and wakes once a choice is picked.
     const hasDraft = facts.picked.length > 0
     const sendButton = () =>
@@ -746,113 +722,101 @@ export const RunControl = RunControlDef.make({
         .class(buttonClasses.secondarySm)
         .on('click', RunControlMessage.ClickedSend())
         .children('Send')
-    // Above the choices of a question that takes several: one press answers any other, so its choices say it themselves.
-    const questionLine = (asked: WaitingQuestion) =>
-      facts.sent !== '' || asked.options.length === 0 || !asked.multiSelect
-        ? []
-        : [h.p.attr('id', id('approval-how')).class(styles.how).children('Pick any, then Send')]
-    // Send sits under the picked choices of a question that takes several; own words are the composer's (one text input).
-    const sendRow = (asked: WaitingQuestion) => (facts.sent === '' && asked.multiSelect ? [h.div.class(styles.typedRow).children(sendButton())] : [])
-    // Skip, then See all questions, after the last choice: the inbox's chip row. Skip's consequence is a short muted line
-    // of its own under the row. Skip goes once this card answered.
-    const quietDoor = (each: DeclaredAnswer) => (question !== null && each.formLabel !== '') || each.quiet
-    const quietAfterChoices = (asked: WaitingQuestion) =>
-      declared === null || asked.options.length === 0
+    // Skip and See all questions: the quiet row under the choices. Skip goes once this card answered.
+    const quietDoor = (each: DeclaredAnswer) => question !== null && (each.formLabel !== '' || each.quiet)
+    const quietDoors =
+      question === null || declared === null
         ? []
         : declaredOrder(declared)
             .filter(({ answer: each }) => quietDoor(each) && !(each.quiet && facts.sent !== ''))
             .toSorted((left, right) => Number(right.answer.quiet) - Number(left.answer.quiet))
-    const skipHints = (asked: WaitingQuestion) =>
-      quietAfterChoices(asked)
-        .filter(({ answer: each }) => each.quiet && each.hint !== '')
-        .map(({ answer: each, index }) =>
-          h.p
-            .key(`skip-hint:${index}`)
-            .attr('id', id(`approval-skip-hint-${index}`))
-            .class(styles.skipHint)
-            .children(each.hint),
-        )
-    const skipAfterChoices = (asked: WaitingQuestion) => {
-      const quiet = quietAfterChoices(asked)
-      if (quiet.length === 0) return []
-      return [
-        h.span
-          .key('quiet-doors')
-          .class(styles.skipSeat)
-          .children(
-            ...quiet.flatMap(({ answer: each, index }) =>
-              each.quiet
-                ? [
-                    h.button
-                      .attr('type', 'button')
-                      .attr('id', id(`approval-declared-${index}`))
-                      .attr('aria-describedby', each.hint === '' ? undefined : id(`approval-skip-hint-${index}`))
-                      .disabled(facts.answering)
-                      .attr('aria-busy', facts.answering ? 'true' : undefined)
-                      .class(`${buttonClasses.ghost} ${styles.skip}`)
-                      .on('click', RunControlMessage.ClickedDeclared({ index }))
-                      .children(each.label),
-                  ]
-                : answer(
-                    each.formLabel,
-                    buttonClasses.ghost,
-                    `approval-declared-${index}`,
-                    RunControlMessage.ClickedDeclared({ index }),
-                    each.hint === '' ? undefined : each.hint,
-                    styles.skip,
-                    iconMasks.list,
-                  ),
-            ),
+    const quietButton = ({ answer: each, index }: (typeof quietDoors)[number]) =>
+      h.button
+        .key(`door:${index}`)
+        .attr('type', 'button')
+        .attr('id', id(`approval-declared-${index}`))
+        .attr('data-tip', each.hint === '' ? undefined : each.hint)
+        .attr('aria-describedby', each.hint === '' ? undefined : id(`approval-hint-${index}`))
+        .disabled(facts.answering)
+        .attr('aria-busy', facts.answering ? 'true' : undefined)
+        .class(askCard.quiet)
+        .on('click', RunControlMessage.ClickedDeclared({ index }))
+        .children(each.quiet ? each.label : each.formLabel)
+    // One row, whatever it says: what the card sent takes Skip's place, so answering moves nothing.
+    const foot = (asked: WaitingQuestion) =>
+      h.div
+        .key('foot')
+        .attr('id', id('approval-foot'))
+        .class(askCard.foot)
+        .children(
+          facts.sent !== '' &&
+            h.span
+              .key('sent')
+              .attr('id', id('approval-asking'))
+              .attr('role', 'status')
+              .children(facts.answering ? `Answering · ${facts.sent}…` : `Answered · ${facts.sent}`),
+          ...quietDoors.map(quietButton),
+          ...quietDoors.flatMap(({ answer: each, index }) =>
+            each.hint === ''
+              ? []
+              : [
+                  h.span
+                    .key(`hint:${index}`)
+                    .attr('id', id(`approval-hint-${index}`))
+                    .class(srOnly)
+                    .children(each.hint),
+                ],
           ),
-      ]
-    }
-    // The question the run waits on, answered here: how to answer it, its choices as labelled buttons, then its own-answer
-    // field with Send beside it. Once answered, the pressed choice stays and the card says what it sent.
+          facts.sent === '' &&
+            asked.multiSelect &&
+            h.span
+              .key('send')
+              .class(askCard.footEnd)
+              .children(h.span.attr('id', id('approval-how')).children('Pick any, then'), sendButton()),
+        )
+    // The question the run waits on, answered here: its choices, then the quiet row. Once answered, the pressed choice stays.
     // The composer's field holds an answer: a send answers with those words, so the one-press choices step back.
     const typedAnswers = facts.composerTyping && facts.sent === '' && question !== null && question.allowCustom
     const questionForm =
       question === null || !facts.mayDecide
         ? []
         : [
-            ...questionLine(question),
-            h.div
-              .attr('id', id('approval-choices'))
-              .attr('role', 'group')
-              .attr('aria-label', 'Choices')
-              .class(styles.choices)
-              .children(
-                ...question.options.map((option, index) =>
-                  h.button
-                    .key(`choice:${option.label}`)
-                    .attr('type', 'button')
-                    .attr('id', id(`approval-choice-${index}`))
-                    .attr('data-choice', option.label)
-                    .attr('aria-pressed', facts.picked.includes(option.label) || facts.sent === option.label ? 'true' : 'false')
-                    .disabled(facts.answering || facts.sent !== '')
-                    // One look for every choice, the inbox's too: a strong secondary, the label over its hint.
-                    .attr('data-answers', question.multiSelect ? undefined : 'true')
-                    // Only the one-press choices step back: Skip and See all questions still do what they say.
-                    .attr('data-behind', typedAnswers ? 'true' : undefined)
-                    .class(classes(buttonClasses.choice, typedAnswers && styles.choicesBehind))
-                    .on('click', RunControlMessage.ClickedChoice({ label: option.label }))
+            ...(question.options.length === 0
+              ? []
+              : [
+                  h.div
+                    .key(`choices:${question.id}`)
+                    .attr('id', id('approval-choices'))
+                    .attr('data-ask-choices', '')
+                    .attr('role', 'group')
+                    .attr('aria-label', 'Choices')
+                    .class(askCard.choices)
+                    .onMount(AskNumbers({}).pipe(Mount.map(index => RunControlMessage.PressedNumber({ index }))))
                     .children(
-                      h.span.children(option.label),
-                      ...(option.description === '' ? [] : [h.span.class(buttonClasses.choiceHint).children(option.description)]),
+                      ...question.options.map((option, index) =>
+                        askChoice(h, {
+                          index,
+                          label: option.label,
+                          hint: option.description === '' ? [] : [option.description],
+                          recommended: option.recommended === true,
+                          pressed: facts.picked.includes(option.label) || facts.sent === option.label,
+                          disabled: facts.answering || facts.sent !== '',
+                          behind: typedAnswers,
+                        })
+                          .key(`choice:${option.label}`)
+                          .attr('id', id(`approval-choice-${index}`))
+                          .attr('data-answers', question.multiSelect ? undefined : 'true')
+                          .on('click', RunControlMessage.ClickedChoice({ label: option.label })),
+                      ),
                     ),
-                ),
-                ...skipAfterChoices(question),
-              ),
-            ...skipHints(question),
-            ...sendRow(question),
+                ]),
+            foot(question),
           ]
     /**
-     * One declared answer as drawn: beside the choices the panel's door and the way out (Skip) are quiet bordered
-     * buttons, the door with its icon, each a 44 px seat on a phone; the main answer of a plain wait is filled.
+     * One declared answer as drawn: the main answer of a plain wait is filled, the way out (Skip) stays quiet.
      */
     const declaredLook = (each: DeclaredAnswer): DeclaredLook => {
       const main = each.primary && question === null
-      if (question !== null && each.formLabel !== '')
-        return { label: each.formLabel, style: buttonClasses.ghost, tip: each.hint === '' ? undefined : each.hint, icon: iconMasks.list }
       if (facts.asksQuestion && each.quiet)
         return {
           label: facts.question?.batch !== undefined && each.label === 'Skip' ? 'Skip all' : each.label,
@@ -865,22 +829,13 @@ export const RunControl = RunControlDef.make({
     // Once this card answered the question, the way out (Skip) has nothing left to skip.
     const shownDeclared = (list: ReadonlyArray<DeclaredAnswer>) =>
       declaredOrder(list).filter(({ answer: each }) => !(facts.asksQuestion && facts.sent !== '' && each.quiet))
-    // A question with choices puts Skip and See all questions after the last one; the actions row keeps the rest.
-    const skipsInChoices = question !== null && question.options.length > 0
+    // A question answered in place has Skip and See all questions under its choices; the actions row keeps the rest.
     const declaredAnswers = (list: ReadonlyArray<DeclaredAnswer>) =>
       shownDeclared(list)
-        .filter(({ answer: each }) => !(skipsInChoices && quietDoor(each)))
+        .filter(({ answer: each }) => !quietDoor(each))
         .map(({ answer: each, index }) => {
           const look = declaredLook(each)
-          return answer(
-            look.label,
-            look.style,
-            `approval-declared-${index}`,
-            RunControlMessage.ClickedDeclared({ index }),
-            look.tip,
-            styles.declaredAnswer,
-            look.icon,
-          )
+          return answer(look.label, look.style, `approval-declared-${index}`, RunControlMessage.ClickedDeclared({ index }), look.tip, styles.declaredAnswer)
         })
     const actionButtons =
       declared === null
@@ -890,39 +845,34 @@ export const RunControl = RunControlDef.make({
             answer('Allow once', buttonClasses.primarySm, 'approve', RunControlMessage.ClickedApprove(), 'Allow once (⌘/Ctrl+Enter)'),
           ]
         : declaredAnswers(declared)
+    // A batch's count and an approval keep the quiet card; a single question has the one amber edge.
+    const asks = facts.asksQuestion && facts.question?.batch === undefined
     return h.div
       .attr('id', id('run-control'))
       .class(styles.runControl)
       .children(
         h.div
           .attr('id', id('approval'))
-          .class(styles.approval)
+          .class(asks ? askCard.card : styles.approval)
           .attr('role', 'group')
           .attr('aria-labelledby', id('approval-title'))
           // ⌘/Ctrl+Enter allows once from anywhere in the card (Cursor's Run ⌘⏎); outside it the composer keeps the key.
           .on('keydown', event => (event.key === 'Enter' && (event.meta || event.ctrl) && facts.mayDecide ? primaryAnswer : undefined))
           .attr('data-waiting-on', facts.asksQuestion ? 'answer' : undefined)
           .children(
-            ...(facts.asksQuestion && facts.sent !== ''
+            ...(facts.asksQuestion && !asks && agent !== null && agent !== ''
               ? [
                   h.p
                     .attr('id', id('approval-asking'))
-                    .attr('role', 'status')
-                    .class(styles.answeredHead)
-                    .children(facts.answering ? `Answering · ${facts.sent}…` : `Answered · ${facts.sent}`),
+                    .class(styles.asking)
+                    .children(providerIcon(h, { agent, provider: '', model: '' }).attr('data-part', 'asker-mark'), h.span.children(`${agent} asked you`)),
                 ]
-              : facts.asksQuestion && agent !== null && agent !== ''
-                ? [
-                    h.p
-                      .attr('id', id('approval-asking'))
-                      .class(styles.asking)
-                      .children(providerIcon(h, { agent, provider: '', model: '' }).attr('data-part', 'asker-mark'), h.span.children(`${agent} asked you`)),
-                  ]
-                : []),
-            h.div.class(styles.head).children(
+              : []),
+            h.div.class(asks ? askCard.head : styles.head).children(
+              asks && h.span.class(askCard.mark).attr('aria-hidden', 'true'),
               h.p
                 .attr('id', id('approval-title'))
-                .class(styles.title)
+                .class(asks ? askCard.question : styles.title)
                 .children(
                   ...(declared !== null
                     ? [question?.text ?? facts.question?.text ?? ApprovalQuestions.text({ text: pending.reason, agent })]

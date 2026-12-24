@@ -94,6 +94,42 @@ describe("the thread's one line", () => {
     }),
   )
 
+  // The owner's picture of 2026-12-24: one line says the turn, and what needs the person leads it.
+  it.effect('says the turn at work after what needs the person, and alone with its whole time', () =>
+    Effect.gen(function* () {
+      const working = { clock: '4m 12s', tool: '', thought: 'Reading the tests' }
+      const s = yield* answered('t-working', views)
+      s.props(current => ({ ...current, working }))
+
+      s.expect(wide).toHaveText('Checks failedWorking4m 12sReading the tests1 process running')
+      // One need and the turn fill a phone's line: what else runs is a press away.
+      s.expect(narrow).toHaveText('Checks failedWorking4m 12s')
+      s.expect(line).toHaveAttribute('aria-label', 'Status, Checks failed, Working for 4m 12s, 1 process running, 1 goal paused, 2 automations, 3 queued')
+
+      const alone = yield* answered('t-alone', [])
+      alone.props(current => ({ ...current, working }))
+      alone.expect(narrow).toHaveText('Workingfor 4m 12s')
+    }),
+  )
+
+  it.effect('over a question on the message box, what runs steps aside: the run’s own by its prop, a docked one by its tab', () =>
+    Effect.gen(function* () {
+      const working = { clock: '4m 12s', tool: '', thought: '' }
+      const calm = views.filter(view => view.state !== 'needs')
+      const s = yield* answered('t-asks', calm)
+      s.props(current => ({ ...current, working, asks: true }))
+      s.expect(wide).toHaveText('')
+      s.expect(Locator.attr('data-part', 'line-counts')).toHaveText('3 queued2 automations1 goal paused')
+      s.props(current => ({ ...current, asks: false }))
+      s.expect(Locator.attr('data-part', 'line-working')).toExist()
+      s.subscription(Subscription.keyOf('docked', ''), ThreadLineMessage.Docked({ docked: true }))
+      s.expect(Locator.attr('data-part', 'line-working')).toBeAbsent()
+      // Opened, the line says everything again.
+      s.props(current => ({ ...current, open: true }))
+      s.expect(Locator.attr('data-part', 'line-working')).toExist()
+    }),
+  )
+
   it.effect('draws what it last said at once when its thread is opened again', () =>
     Effect.gen(function* () {
       yield* answered('t-again', views)

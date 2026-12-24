@@ -14,7 +14,7 @@ import { mountIsland, SceneKernel } from '@notrecode/web-testing/scene'
 import { Effect, type Schema, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
 import { compactToolView, liveWorkItem, turnWorkItem } from '../src/ui-metadata.ts'
-import liveWorkIsland, { LiveWork, LiveWorkMessage, LiveWorkNoDeps, ReadPlace, workWatch } from '../src/ui/live-work.ts'
+import liveWorkIsland, { LiveWork, LiveWorkMessage, LiveWorkNoDeps, ReadPlace, StopTurn, workWatch } from '../src/ui/live-work.ts'
 
 /** Resolves once `element` holds a node matching `selector` showing `text`: the island's reads answer on their own fiber. */
 const appeared = (element: Element, selector: string, text: string) =>
@@ -91,7 +91,7 @@ describe('the Working row', () => {
     }),
   )
 
-  it.effect('names the running call with its own duration, unfolds into the steps, and opens Runs', () =>
+  it.effect('names the running call beside the turn’s own time, unfolds into the steps, opens Runs and stops the turn', () =>
     Effect.gen(function* () {
       const s = yield* placed('r1')
       assert.includeMembers([...s.subscriptions], [Subscription.keyOf('calls', ['t1']), Subscription.keyOf('turn', ['r1']), 'tick'])
@@ -115,11 +115,11 @@ describe('the Working row', () => {
         }),
       )
       s.expect(Locator.attr('data-part', 'working-detail')).toHaveText('pnpm exec vitest run')
-      // The line's time is the running call's own: the turn's stands on the thread's Working line.
+      // The row's time is the turn's, as on the thread's line (owner 2026-12-24); a step has its own.
       s.subscription('tick', LiveWorkMessage.Ticked({ now: 6_000 }))
-      s.expect(Locator.attr('data-part', 'working-duration')).toHaveText('2s')
+      s.expect(Locator.attr('data-part', 'working-duration')).toHaveText('5s')
       s.subscription('tick', LiveWorkMessage.Ticked({ now: 58_000 }))
-      s.expect(Locator.attr('data-part', 'working-duration')).toHaveText('54s')
+      s.expect(Locator.attr('data-part', 'working-duration')).toHaveText('57s')
       s.click(Locator.attr('data-part', 'working-toggle'))
       s.expect(Locator.attr('data-step', 'c0')).toHaveAttribute('data-status', 'done')
       s.expect(Locator.attr('data-step', 'c1')).toHaveAttribute('data-status', 'done')
@@ -127,7 +127,16 @@ describe('the Working row', () => {
       s.expect(Locator.attr('data-step', 'c2')).toHaveAttribute('data-status', 'running')
       s.subscription(turn, LiveWorkMessage.Finished({ runId: 'r1', callId: 'c2', failed: true, at: 58_000 }))
       s.expect(Locator.attr('data-step', 'c2')).toHaveAttribute('data-status', 'failed')
-      s.click(Locator.attr('data-live-action', 'runs')).emitted(IslandEvents.OpenPanel({ kind: 'runs', params: {} }))
+      s.click(Locator.inside(Locator.attr('data-step', 'c2'), Locator.attr('data-step-action', 'runs'))).emitted(
+        IslandEvents.OpenPanel({ kind: 'runs', params: {} }),
+      )
+      const stop = Locator.attr('data-live-action', 'stop')
+      s.click(stop).expectHas(StopTurn.make({ runId: 'r1' }))
+      s.expect(stop).toBeDisabled()
+      s.expect(stop).toHaveText('Stopping…')
+      s.resolve(StopTurn, LiveWorkMessage.StopAnswered({ runId: 'r1', ok: false }))
+      s.expect(Locator.attr('data-part', 'working-stop-failed')).toHaveText('Not stopped. Press Stop again.')
+      s.expect(stop).toBeDisabled(false)
     }),
   )
 
@@ -135,7 +144,7 @@ describe('the Working row', () => {
    * Owner 2026-12-23, over a card unfolded on nine finished mails: "what am i waiting for?". A finished call looked like a
    * running one ("2m 13s", no word), and the line's one clock was the turn's.
    */
-  it.effect('says what the turn waits for with that call’s own time, and counts the others that run', () =>
+  it.effect('says what the turn waits for beside the turn’s own time, and counts the others that run', () =>
     Effect.gen(function* () {
       const s = yield* placed('r1')
       const calls = Subscription.keyOf('calls', ['t1'])
@@ -155,10 +164,10 @@ describe('the Working row', () => {
       s.subscription(calls, call('log', 'git log', 60_000))
       s.subscription(calls, LiveWorkMessage.Finished({ runId: 'r1', callId: 'mail', failed: false, at: 132_000 }))
       s.subscription('tick', LiveWorkMessage.Ticked({ now: 140_000 }))
-      s.expect(Locator.attr('data-part', 'working-word')).toHaveText('Waiting for')
+      s.expect(Locator.attr('data-part', 'working-word')).toHaveText('Working')
       s.expect(Locator.attr('data-part', 'working-detail')).toHaveText('Run the queue tests')
       s.expect(Locator.attr('data-part', 'working-more')).toHaveText('+1 running')
-      s.expect(Locator.attr('data-part', 'working-duration')).toHaveText('2m 10s')
+      s.expect(Locator.attr('data-part', 'working-duration')).toHaveText('2m 19s')
 
       s.click(Locator.attr('data-part', 'working-toggle'))
       const steps = Locator.textOf(s.get(Locator.attr('data-part', 'working-steps'))) ?? ''
@@ -177,13 +186,13 @@ describe('the Working row', () => {
       s.subscription(calls, LiveWorkMessage.Called({ runId: 'r1', callId: 'c0', tool: 'shell.run', detail: 'ls -la', at: 1_500 }))
       s.subscription(calls, LiveWorkMessage.Finished({ runId: 'r1', callId: 'c0', failed: false, at: 4_000 }))
       s.subscription('tick', LiveWorkMessage.Ticked({ now: 12_000 }))
-      s.expect(Locator.attr('data-part', 'working-detail')).toHaveText('the model')
-      s.expect(Locator.attr('data-part', 'working-duration')).toHaveText('8s')
+      s.expect(Locator.attr('data-part', 'working-detail')).toHaveText('waiting for the model')
+      s.expect(Locator.attr('data-part', 'working-duration')).toHaveText('10s')
       s.expect(Locator.attr('data-part', 'working-more')).toBeAbsent()
     }),
   )
 
-  it.effect('a compaction is named as what the turn waits for, with its own time', () =>
+  it.effect('a compaction is named as what the turn waits for', () =>
     Effect.gen(function* () {
       const before = pageRegistry.of()
       yield* Effect.addFinalizer(() => Effect.sync(() => pageRegistry.provide(before)))
@@ -194,7 +203,7 @@ describe('the Working row', () => {
         LiveWorkMessage.Called({ runId: 'r1', callId: 'context.compact:1', tool: 'context.compact', detail: compactToolView.label, at: 5_000 }),
       )
       s.subscription('tick', LiveWorkMessage.Ticked({ now: 77_000 }))
-      s.expect(Locator.attr('data-part', 'working-word')).toHaveText('Waiting for')
+      s.expect(Locator.attr('data-part', 'working-word')).toHaveText('Working')
       s.expect(Locator.attr('data-part', 'working-detail')).toHaveText('Shortening this thread')
       s.expect(Locator.attr('data-part', 'working-duration')).toHaveText('1m 12s')
     }).pipe(Effect.scoped),
@@ -444,7 +453,7 @@ describe('the Working row', () => {
       s.subscription(Subscription.keyOf('turn', ['r1']), LiveWorkMessage.TurnStarted({ runId: 'r1', startedAt: 1_000 }))
       s.subscription(calls, LiveWorkMessage.Finished({ runId: 'r1', callId: 'c0', failed: false, at: 3_000 }))
       s.subscription(stored, LiveWorkMessage.Called({ runId: 'r1', callId: 'c0', tool: 'shell.run', detail: 'Shell run', input: { command: 'ls' }, at: 2_000 }))
-      s.expect(Locator.attr('data-part', 'working-detail')).toHaveText('the model')
+      s.expect(Locator.attr('data-part', 'working-detail')).toHaveText('waiting for the model')
     }),
   )
 
