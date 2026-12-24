@@ -221,6 +221,13 @@ Three rounds, three providers (GPT Astra, Claude Opus, DeepSeek Flash). Round 1 
 - `serve-takeover` was red once at a gate while main was not (refusal 2953); whether the line was at fault is unknown, so T8 moves it last.
 - SubmitQueue's results: only a search summary was read, not the paper.
 
+## Open work
+
+Both come from the owner's question of 2026-12-23, "why are our tests slow? how can we improve it further?".
+
+- [ ] Make the four landing-gate tests faster (`tooling/land-queue/test`: triage-beside, early-triage, floor-early, derived-preflight), 446 of 9,367 recorded unit seconds on 2026-12-23. Start once the `l-speed-*` landing lines are on main; measure first, change no landing script, keep a real run for every path a landing takes, and show one planted fault per path that stays red ^mpfyxse7
+- [ ] Close the review points left on running a tool in the test's own process (`tooling/vitest/run-program.ts`): `runCoded` ignores `process.exitCode`, one program runs at a time per worker, served commands drop their timeout, and the stand-in services have gaps ^b03q72tm
+
 ## Resume here
 
 Nothing is built. Start T1, T3, T5 and T4's shadow; run T2's replay on the next week of batches before switching it on.
