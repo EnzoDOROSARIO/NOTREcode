@@ -158,6 +158,7 @@ export interface WebBoot {
   readonly openThreads: (page: Page, viewport: Viewport) => WebEffect<void>
   readonly openMenu: (page: Page, viewport: Viewport) => WebEffect<void>
   readonly openRowMenu: (page: Page, row: Locator) => WebEffect<void>
+  readonly listOption: (page: Page, value: string) => WebEffect<void>
   readonly settingsTab: (page: Page, name: string) => WebEffect<void>
   readonly pickOption: (page: Page, id: string, value: string) => WebEffect<void>
   readonly fill: (page: Page, selector: string, value: string) => WebEffect<void>
