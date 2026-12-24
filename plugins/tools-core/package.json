@@ -46,6 +46,7 @@
       "grep": "./grep-main"
     },
     "extends": [
+      "./secret-files",
       "./spawn-guard"
     ]
   }
