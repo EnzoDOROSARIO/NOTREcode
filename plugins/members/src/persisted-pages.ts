@@ -2,7 +2,8 @@ import { Codecs } from '@notrecode/kernel/codecs'
 import type { Participant } from '@notrecode/kernel/invocation'
 import { Policy } from './policy.ts'
 import { type InvalidateWhere, Invalidation, type RequestOptions, type TransportClient } from '@notrecode/transport/client'
-import { Clock, Duration, Effect, Option, Predicate, Schema, type Scope } from 'effect'
+import { Clock, Duration, Effect, Option, Predicate, Schema, type Scope, Stream } from 'effect'
+import { MembersFailure } from './contracts.ts'
 
 /** One answer on the device: `bytes` is its JSON length, `at` when it was written. */
 export interface DeviceRow {
@@ -28,15 +29,31 @@ export interface PageAccess {
   readonly enforced: boolean
 }
 
+/** The server's word on a thread, or that it gave none: a restart or a dropped connection says nothing about access. */
+export type AccessAnswer = PageAccess | 'refused' | 'unanswered'
+
+const refuses = (error: unknown) =>
+  Predicate.isTagged(error, 'OperationDenied') ||
+  Predicate.isTagged(error, 'Unauthenticated') ||
+  (error instanceof MembersFailure && (error.reason === 'forbidden' || error.reason === 'not-found'))
+
+/** `threads.access`, asked for the pages: only a refusal or a missing thread is `refused`, any other failure `unanswered`. */
+export const accessAnswer = <E>(asked: Effect.Effect<PageAccess, E>): Effect.Effect<AccessAnswer> =>
+  Effect.catch(asked, error => Effect.succeed<AccessAnswer>(refuses(error) ? 'refused' : 'unanswered'))
+
 // t3code's bounds for a client cache: enough for the threads a person reopens, never the whole history.
 const caps = { rows: 256, bytes: 32 * 1024 * 1024, rowBytes: 4 * 1024 * 1024, age: Duration.days(30) }
 const firstWriteAfter = Duration.millis(500)
 const writeEvery = Duration.seconds(10)
-// A thread made private stops being kept within a minute, without asking the server on every page.
+// Keeping a page the server just answered asks at most once a minute; drawing one always asks (`fresh`).
 const verdictFor = Duration.minutes(1)
 // A browser under load can leave a read of its store unanswered: the page then comes from the server.
 const readFor = Duration.seconds(1)
+// The access question has no limit of its own: on a connection gone silent the page would wait for it without end.
+const accessWithin = Duration.seconds(2)
 const pages = 'messages.list'
+const liveThread = 'messages.watch'
+const decodeThread = Schema.decodeUnknownOption(Schema.Struct({ thread: Schema.String }))
 
 const OlderPage = Schema.Struct({ thread: Schema.String, order: Schema.Literal('desc'), cursor: Schema.Number })
 type OlderPage = typeof OlderPage.Type
@@ -44,10 +61,10 @@ type OlderPage = typeof OlderPage.Type
 /**
  * Only a thread's page below a cursor is kept: a new message lands above it, so nothing but deleting the thread changes
  * it. Only a thread the participant started and shares, or any thread while no organization exists: a private thread and
- * one shared with them never reach the device. An unreadable access keeps nothing.
+ * one shared with them never reach the device.
  */
-export const keepsPage = (options: { readonly participant: string; readonly access: PageAccess | undefined }) =>
-  options.access !== undefined && (!options.access.enforced || (options.access.visibility === 'shared' && options.access.createdBy === options.participant))
+export const keepsPage = (options: { readonly participant: string; readonly access: PageAccess }) =>
+  !options.access.enforced || (options.access.visibility === 'shared' && options.access.createdBy === options.participant)
 
 /**
  * A thread's older pages on the device: the first write lands 500 ms after an answer, the next ones at most every 10 s;
@@ -55,7 +72,9 @@ export const keepsPage = (options: { readonly participant: string; readonly acce
  */
 export const pageStore = Effect.fn('page store')(function* (options: {
   readonly rows: DeviceRows
-  readonly access: (thread: string) => Effect.Effect<PageAccess | undefined>
+  readonly access: (thread: string) => Effect.Effect<AccessAnswer>
+  /** How long the access question may take before it counts as unanswered; two seconds unless a test shortens it. */
+  readonly accessWithin?: Duration.Input
 }) {
   const scope: Scope.Scope = yield* Effect.scope
   const pending = new Map<string, DeviceRow>()
@@ -92,18 +111,24 @@ export const pageStore = Effect.fn('page store')(function* (options: {
   })
 
   return {
-    /** Whether `participant` keeps the thread's pages, asked of the server at most once a minute per thread. */
-    admits: (read: { readonly participant: Participant; readonly thread: string }) =>
+    /**
+     * Whether `participant` keeps the thread's pages: the last minute's answer, or with `fresh` the server's own now. No
+     * answer is neither, and is asked again the next time.
+     */
+    admits: (read: { readonly participant: Participant; readonly thread: string; readonly fresh?: boolean }) =>
       Effect.gen(function* () {
         const now = yield* Clock.currentTimeMillis
         const participant = Policy.subjectOf(read.participant).id
         const verdictKey = `${participant}\u0000${read.thread}`
         const known = verdicts.get(verdictKey)
-        if (known !== undefined && now - known.at < Duration.toMillis(verdictFor)) return known.keeps
-        const keeps = keepsPage({ participant, access: yield* options.access(read.thread) })
+        if (read.fresh !== true && known !== undefined && now - known.at < Duration.toMillis(verdictFor)) return known.keeps ? 'keeps' : 'drops'
+        const answer = yield* Effect.timeoutOption(options.access(read.thread), options.accessWithin ?? accessWithin)
+        const access = Option.getOrElse(answer, () => 'unanswered' as const)
+        if (access === 'unanswered') return 'unanswered'
+        const keeps = access !== 'refused' && keepsPage({ participant, access })
         verdicts.set(verdictKey, { keeps, at: now })
 
-        return keeps
+        return keeps ? 'keeps' : 'drops'
       }),
     get: (key: string) =>
       Effect.gen(function* () {
@@ -125,6 +150,14 @@ export const pageStore = Effect.fn('page store')(function* (options: {
         for (const key of keys) pending.delete(key)
         return keys.length === 0 ? Effect.void : options.rows.write({ put: [], remove: keys })
       }),
+    /** Every row whose key starts with `prefix`, whichever tab wrote it, and the thread's verdict with them. */
+    removeThread: (options_: { readonly prefix: string; readonly participant: Participant; readonly thread: string }) =>
+      Effect.gen(function* () {
+        verdicts.delete(`${Policy.subjectOf(options_.participant).id}\u0000${options_.thread}`)
+        for (const key of pending.keys()) if (key.startsWith(options_.prefix)) pending.delete(key)
+        const keys = (yield* options.rows.sizes).flatMap(row => (row.key.startsWith(options_.prefix) ? [row.key] : []))
+        if (keys.length > 0) yield* options.rows.write({ put: [], remove: keys })
+      }),
     clear: Effect.suspend(() => {
       pending.clear()
       verdicts.clear()
@@ -139,7 +172,8 @@ type PageStore = Effect.Success<ReturnType<typeof pageStore>>
 
 /**
  * `client` with each kept read of a thread's older page drawn from `store` when it holds it, and kept there after: a
- * reloaded tab draws a page it already read without asking a busy server. A refused token empties the store.
+ * reloaded tab draws a page it already read without asking a busy server for it, once the server says the thread is still
+ * the participant's to keep. A thread it no longer grants leaves the device and the tab; a refused token empties the store.
  */
 export const persistingPages = Effect.fn('persisting pages')(function* (options: { readonly client: TransportClient; readonly store: PageStore }) {
   const scope: Scope.Scope = yield* Effect.scope
@@ -165,7 +199,17 @@ export const persistingPages = Effect.fn('persisting pages')(function* (options:
       return remove(Array.from(held).flatMap(([key, page]) => (Invalidation.holds(page, named.where) ? [key] : [])))
     })
   // A device row is the participant's alone: another account signed in on the same browser never draws it.
-  const keyOf = (page: OlderPage) => `${client.participant.installation ?? ''}\u0000${client.participant.id}\u0000${page.thread}\u0000${page.cursor}`
+  const threadKey = (thread: string) => `${client.participant.installation ?? ''}\u0000${client.participant.id}\u0000${thread}\u0000`
+  const keyOf = (page: OlderPage) => `${threadKey(page.thread)}${page.cursor}`
+  // The thread is no longer the participant's to keep: its pages leave the device and this tab's memory, so the next read
+  // of one is the server's answer, a refusal included.
+  const dropThread = (thread: string) => {
+    const named = { operations: [pages], where: { thread } }
+    return stale(named).pipe(
+      Effect.andThen(client.invalidate?.(named) ?? Effect.void),
+      Effect.andThen(store.removeThread({ prefix: threadKey(thread), participant: client.participant, thread })),
+    )
+  }
   // Only a kept read of a thread's page below a cursor, answered by the server alone (no pin, no correlation).
   const pageOf = (read: { readonly operation: string; readonly input: unknown; readonly options: RequestOptions | undefined }) =>
     read.operation === pages && read.options?.keep === true && read.options.correlationId === undefined && read.options.pin === undefined
@@ -185,22 +229,23 @@ export const persistingPages = Effect.fn('persisting pages')(function* (options:
   }) =>
     Effect.gen(function* () {
       const key = keyOf(read.page)
-      const admitted = store.admits({ participant: client.participant, thread: read.page.thread })
+      const asked = { participant: client.participant, thread: read.page.thread }
       const onDevice = yield* Effect.flatMap(store.get(key), Option.match({ onNone: () => Effect.succeedNone, onSome: read.decode }))
       if (Option.isSome(onDevice)) {
-        held.set(key, read.page)
-        // Drawn at once: a page of a thread the participant stopped keeping (made private) leaves the device after.
-        yield* Effect.forkIn(
-          Effect.flatMap(admitted, keeps => (keeps ? Effect.void : remove([key]))),
-          scope,
-        )
-        return onDevice.value
+        // Asked of the server before every draw: access taken away a second ago must not show the page once more.
+        const verdict = yield* store.admits({ ...asked, fresh: true })
+        if (verdict === 'keeps') {
+          held.set(key, read.page)
+          return onDevice.value
+        }
+        // No answer: the page is not drawn, and stays for the next time the server says it may be.
+        if (verdict === 'drops') yield* dropThread(read.page.thread)
       }
       const flight = { page: read.page, lost: false }
       reading.add(flight)
       const answer = yield* Effect.onError(read.server, () => Effect.sync(() => reading.delete(flight)))
       const keepIt = Effect.gen(function* () {
-        if (!(yield* admitted)) return
+        if ((yield* store.admits(asked)) !== 'keeps') return
         const value = yield* read.encode(answer)
         // A write naming the page while it was read, or while `admits` ran, made the answer stale.
         if (flight.lost || Option.isNone(value)) return
@@ -244,6 +289,17 @@ export const persistingPages = Effect.fn('persisting pages')(function* (options:
 
         return yield* throughDevice({ page: page.value, decode: Effect.succeedSome, encode: Effect.succeedSome, server })
       }).pipe(Effect.tapError(clearRefused)),
+    // The live thread is refused, or cut when a share or a membership changes: what this participant kept of it goes too.
+    stream: (operation, input, streamOptions) =>
+      client
+        .stream(operation, input, streamOptions)
+        .pipe(
+          Stream.tapError(error =>
+            operation.id === liveThread && Predicate.isTagged(error, 'OperationDenied')
+              ? Option.match(decodeThread(input), { onNone: () => Effect.void, onSome: ({ thread }) => dropThread(thread) })
+              : Effect.void,
+          ),
+        ),
     invalidate: named => Effect.andThen(stale(named), client.invalidate?.(named) ?? Effect.void),
     forget,
   }

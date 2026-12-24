@@ -34,7 +34,6 @@ describe('a thread page on the device', () => {
     assert.isTrue(keepsPage({ participant: 'alice', access: { visibility: 'private', createdBy: 'bob', enforced: false } }))
     assert.isFalse(keepsPage({ participant: 'alice', access: { ...mine, visibility: 'private' } }), 'private')
     assert.isFalse(keepsPage({ participant: 'alice', access: { ...mine, createdBy: 'bob' } }), 'shared with me')
-    assert.isFalse(keepsPage({ participant: 'alice', access: undefined }), 'access unreadable')
   })
 
   it.effect('a kept thread is admitted for its participant, and the access is asked once a minute per thread', () =>
@@ -49,13 +48,13 @@ describe('a thread page on the device', () => {
             thread === 'private' ? { ...mine, visibility: 'private' as const } : mine,
           ),
       })
-      assert.isTrue(yield* pages.admits({ participant: alice, thread: 't1' }))
-      assert.isTrue(yield* pages.admits({ participant: alice, thread: 't1' }))
+      assert.strictEqual(yield* pages.admits({ participant: alice, thread: 't1' }), 'keeps')
+      assert.strictEqual(yield* pages.admits({ participant: alice, thread: 't1' }), 'keeps')
       assert.strictEqual(yield* Ref.get(asked), 1)
-      assert.isFalse(yield* pages.admits({ participant: alice, thread: 'private' }))
+      assert.strictEqual(yield* pages.admits({ participant: alice, thread: 'private' }), 'drops')
       const agentForAlice: Participant = { id: 'agent-1', kind: 'agent', onBehalfOf: alice }
-      assert.isTrue(yield* pages.admits({ participant: agentForAlice, thread: 't2' }), 'an agent acting for Alice keeps her thread')
-      assert.isFalse(yield* pages.admits({ participant: { id: 'bob', kind: 'human' }, thread: 't3' }), "Bob doesn't keep Alice's thread")
+      assert.strictEqual(yield* pages.admits({ participant: agentForAlice, thread: 't2' }), 'keeps', 'an agent acting for Alice keeps her thread')
+      assert.strictEqual(yield* pages.admits({ participant: { id: 'bob', kind: 'human' }, thread: 't3' }), 'drops', "Bob doesn't keep Alice's thread")
       yield* TestClock.adjust('61 seconds')
       yield* pages.admits({ participant: alice, thread: 't1' })
       assert.strictEqual(yield* Ref.get(asked), 5, 'asked again after a minute')
@@ -119,6 +118,21 @@ describe('a thread page on the device', () => {
       assert.isUndefined(read.pollUnsafe(), 'a slow device still has its chance')
       yield* TestClock.adjust('1 millis')
       assert.deepStrictEqual(yield* Fiber.join(read), Option.none())
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect('an access question the server leaves open counts as no answer after two seconds, and is asked again the next time', () =>
+    Effect.gen(function* () {
+      const { device } = yield* memoryRows
+      const silent = yield* Ref.make(true)
+      const pages = yield* pageStore({ rows: device, access: () => Effect.flatMap(Ref.get(silent), quiet => (quiet ? Effect.never : Effect.succeed(mine))) })
+      const asked = yield* Effect.forkChild(pages.admits({ participant: alice, thread: 't1' }))
+      yield* TestClock.adjust('1999 millis')
+      assert.isUndefined(asked.pollUnsafe(), 'a slow server still has its chance')
+      yield* TestClock.adjust('1 millis')
+      assert.strictEqual(yield* Fiber.join(asked), 'unanswered')
+      yield* Ref.set(silent, false)
+      assert.strictEqual(yield* pages.admits({ participant: alice, thread: 't1' }), 'keeps', 'not remembered as a verdict')
     }).pipe(Effect.scoped),
   )
 

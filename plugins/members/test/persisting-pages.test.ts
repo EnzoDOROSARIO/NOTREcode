@@ -5,10 +5,10 @@ import { makeKernel } from '@notrecode/kernel/kernel'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { connect } from '@notrecode/transport/client'
+import { connect, Disconnected } from '@notrecode/transport/client'
 import { type Authenticated, layerStaticTokens, serve } from '@notrecode/transport'
 import { Deferred, Effect, Fiber, Option, Queue, Ref, Schema } from 'effect'
-import { type DeviceRow, type DeviceRows, type PageAccess, pageStore, persistingPages } from '../src/persisted-pages.ts'
+import { accessAnswer, type DeviceRow, type DeviceRows, type PageAccess, pageStore, persistingPages } from '../src/persisted-pages.ts'
 
 const list = defineOperation({
   id: 'messages.list',
@@ -47,12 +47,24 @@ const memoryDevice = (rows = new Map<string, DeviceRow>()) =>
     }
     // Every thread is Alice's and shared, but the ones the test makes private.
     const privateThreads = new Set<string>()
+    // What the next access question meets instead of an answer.
+    const fault = yield* Ref.make<'dropped' | 'silent' | undefined>(undefined)
     const store = yield* pageStore({
       rows: device,
-      access: thread => Effect.succeed<PageAccess>({ visibility: privateThreads.has(thread) ? 'private' : 'shared', createdBy: 'alice', enforced: true }),
+      accessWithin: '20 millis',
+      access: thread =>
+        accessAnswer(
+          Effect.gen(function* () {
+            const met = yield* Ref.getAndSet(fault, undefined)
+            if (met === 'dropped') return yield* new Disconnected({ message: 'the server restarts' })
+            if (met === 'silent') return yield* Effect.never
+
+            return { visibility: privateThreads.has(thread) ? 'private' : 'shared', createdBy: 'alice', enforced: true } satisfies PageAccess
+          }),
+        ),
     })
 
-    return { rows, written, store, privateThreads }
+    return { rows, written, store, privateThreads, fault }
   })
 
 const start = Effect.gen(function* () {
@@ -139,7 +151,7 @@ describe("a thread's older page outlives the tab", () => {
       }),
     )
 
-    it.effect("a page of a thread made private leaves the device once drawn, and another participant never draws Alice's", () =>
+    it.effect("a page of a thread made private is read again and leaves the device, and another participant never draws Alice's", () =>
       Effect.gen(function* () {
         const t = yield* start
         const device = yield* memoryDevice()
@@ -154,9 +166,31 @@ describe("a thread's older page outlives the tab", () => {
         const later = yield* memoryDevice(device.rows)
         const reloaded = yield* t.client({ token: 'alice-token', store: later.store })
         later.privateThreads.add('t')
-        assert.strictEqual(yield* reloaded.invoke(list, older('t', 5), kept), 'page t 5', 'drawn at once')
-        yield* Queue.take(later.written)
-        assert.strictEqual(later.rows.size, 0, 'then removed: the thread is private now')
+        assert.strictEqual(yield* reloaded.invoke(list, older('t', 5), kept), 'page t 5')
+        assert.strictEqual(yield* Ref.get(t.reads), 3, "the server's answer, not the device's")
+        assert.strictEqual(later.rows.size, 0, 'removed: the thread is private now')
+      }),
+    )
+
+    // A restart says nothing about access: deleting on it emptied a thread's pages each time the server came back.
+    it.effect.each(['dropped', 'silent'] as const)('a page whose access question is %s is not drawn, stays on the device and is drawn the next time', fault =>
+      Effect.gen(function* () {
+        const t = yield* start
+        const device = yield* memoryDevice()
+        const first = yield* t.client({ token: 'alice-token', store: device.store })
+        yield* first.invoke(list, older('t', 5), kept)
+        yield* Queue.take(device.written)
+
+        const later = yield* memoryDevice(device.rows)
+        yield* Ref.set(later.fault, fault)
+        const reloaded = yield* t.client({ token: 'alice-token', store: later.store })
+        assert.strictEqual(yield* reloaded.invoke(list, older('t', 5), kept), 'page t 5')
+        assert.strictEqual(yield* Ref.get(t.reads), 2, "the server's answer, not the device's")
+        assert.strictEqual(later.rows.size, 1, 'the page is still on the device')
+
+        const again = yield* t.client({ token: 'alice-token', store: later.store })
+        assert.strictEqual(yield* again.invoke(list, older('t', 5), kept), 'page t 5')
+        assert.strictEqual(yield* Ref.get(t.reads), 2, 'drawn from the device')
       }),
     )
 
