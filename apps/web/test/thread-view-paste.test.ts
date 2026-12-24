@@ -21,6 +21,28 @@ const copied = (over: Partial<{ readonly files: ReadonlyArray<{ uri: string; nam
   quotes: [],
 })
 
+describe('files pasted into the composer', () => {
+  const shot = new File(['a'], 'shot.png', { type: 'image/png' })
+  const log = new File(['b'], 'log.txt', { type: 'text/plain' })
+  const names = (model: ReturnType<typeof thread>) => model.arriving.map(entry => entry.file.name)
+
+  it('show from the paste until their own read ends, whichever read ends first', () => {
+    const first = ThreadViewPart.update(thread(), ThreadViewMessage.GotFiles({ files: [shot] })).model
+    const both = ThreadViewPart.update(first, ThreadViewMessage.GotFiles({ files: [log] })).model
+    assert.deepStrictEqual(names(both), ['shot.png', 'log.txt'])
+    const item = { name: 'log.txt', mediaType: 'text/plain', size: 1, dataUrl: 'data:text/plain;base64,Yg==' }
+    const landed = ThreadViewPart.update(both, ThreadViewMessage.AddedFiles({ read: 2, items: [item], tooLarge: [], unreadable: [] })).model
+    assert.deepStrictEqual(names(landed), ['shot.png'])
+    assert.deepStrictEqual(
+      landed.pending.map(file => file.name),
+      ['log.txt'],
+    )
+    const failed = ThreadViewPart.update(landed, ThreadViewMessage.FilesFailed({ read: 1, message: 'could not read the file' })).model
+    assert.deepStrictEqual(names(failed), [])
+    assert.strictEqual(failed.preparing, 0)
+  })
+})
+
 describe('a message copied from this app and pasted into the composer', () => {
   it('reads its files back as pending attachments, and holds a Send pressed meanwhile like a paste of the files', () => {
     const stepped = ThreadViewPart.update(thread(), ThreadViewMessage.PastedCopy({ message: copied() }))

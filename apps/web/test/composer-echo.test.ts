@@ -53,6 +53,7 @@ describe('composer keystroke facts', () => {
         runId: '',
         pending: [],
         preparing: 0,
+        arriving: [],
         busyEnter: 'queue',
       }
       const channel = composerChannels.of('p-echo')

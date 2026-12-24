@@ -59,7 +59,7 @@ import {
 } from '@notrecode/threads/timeline'
 import type { MarkOwner } from '@notrecode/web-plugin/find-marks'
 import { FindInThread, FindKind, FindMatch } from '@notrecode/threads/find-in-thread'
-import { Attachments, maxBytes, maxPending, Pending, PickedFile } from '@notrecode/threads/web/attachments'
+import { Arriving, Attachments, maxBytes, maxPending, Pending, PickedFile } from '@notrecode/threads/web/attachments'
 import type { ComposerEvents } from '@notrecode/threads/web/composer-component'
 import type { ComposerTrayEvents } from '@notrecode/threads/web/composer-tray-component'
 import { drawComposerFacts } from '@notrecode/threads/web/composer-facts'
@@ -531,6 +531,10 @@ export const ThreadViewModel = Schema.Struct({
    * next draft).
    */
   preparing: Schema.Number,
+  /** The files those reads were given, by read: the tray draws them from the paste on, before their bytes are read. */
+  arriving: Schema.Array(Arriving),
+  /** How many reads of files this tab started: each names its own files in `arriving`. */
+  reads: Schema.Number,
   /** The press a file read held back: `''` when none waits, else what the person asked for. */
   held: Schema.Literals(['', 'send', 'queue', 'now']),
   draftCaret: Schema.optionalKey(Schema.NullOr(DraftCaret)),
@@ -1008,6 +1012,8 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
    */
   PastedCopy: { message: CopiedMessage },
   AddedFiles: {
+    /** The read these files came from (`arriving`); absent for files a copied message brought back. */
+    read: Schema.optionalKey(Schema.Number),
     items: Schema.Array(Pending),
     tooLarge: Schema.Array(Schema.String),
     /** The limit those files are over, as this installation sets it (`artifacts.maxBytes`). */
@@ -1018,7 +1024,7 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
     restored: Schema.optionalKey(Schema.Boolean),
   },
   /** The read of picked, dropped or pasted files failed outright: the composer says why and stops waiting for it. */
-  FilesFailed: { message: Schema.String },
+  FilesFailed: { message: Schema.String, read: Schema.optionalKey(Schema.Number) },
   RemovedFile: { index: Schema.Number },
   OpenedImageRef: { imageRef: Schema.String },
   LoadedThumb: { uri: Schema.String, dataUrl: Schema.String },
@@ -1503,21 +1509,21 @@ class RestoreCopied extends Command.Service<RestoreCopied>()('RestoreCopied', {
 }
 
 class ReadFiles extends Command.Service<ReadFiles>()('ReadFiles', {
-  args: { files: Schema.Array(PickedFile), threadId: Schema.String },
+  args: { files: Schema.Array(PickedFile), threadId: Schema.String, read: Schema.Number },
   success: ThreadViewMessage,
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      return ({ files, threadId }) =>
+      return ({ files, threadId, read: id }) =>
         Effect.gen(function* () {
           const selection = composerSelection(threadId)
           const io = yield* attachmentIo
-          const read = yield* io.readFiles(client, files)
+          const read = { ...(yield* io.readFiles(client, files)), read: id }
 
           return selection === undefined ? ThreadViewMessage.AddedFiles(read) : ThreadViewMessage.AddedFiles({ ...read, selection })
-        }).pipe(Effect.catch(error => Effect.succeed(ThreadViewMessage.FilesFailed({ message: `could not read the file: ${describeError(error)}` }))))
+        }).pipe(Effect.catch(error => Effect.succeed(ThreadViewMessage.FilesFailed({ message: `could not read the file: ${describeError(error)}`, read: id }))))
     }),
   )
 }
@@ -3567,13 +3573,15 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       }
     },
     PickFiles: (): ThreadViewStep => ({ model, commands: [HtmlFiles.pick(picked => ThreadViewMessage.GotFiles({ files: picked.files }), { multiple: true })] }),
-    GotFiles: (message): ThreadViewStep =>
-      message.files.length === 0 || (model.busy && model.threadId === '')
-        ? only(model)
-        : {
-            model: { ...model, preparing: model.preparing + 1 },
-            commands: [ReadFiles.make({ files: message.files.slice(0, maxPending - model.pending.length), threadId: model.threadId })],
-          },
+    GotFiles: (message): ThreadViewStep => {
+      if (message.files.length === 0 || (model.busy && model.threadId === '')) return only(model)
+      const files = message.files.slice(0, maxPending - model.pending.length)
+      const read = model.reads + 1
+      return {
+        model: { ...model, preparing: model.preparing + 1, reads: read, arriving: [...model.arriving, ...files.map(file => ({ read, file }))] },
+        commands: [ReadFiles.make({ files, threadId: model.threadId, read })],
+      }
+    },
     // A copied message's files come back as attachments, as a paste of the files themselves would bring them (its words
     // are already in the draft, and its quotes are the annotations' to restore). It waits like a read, so Send holds.
     PastedCopy: (message): ThreadViewStep => {
@@ -3594,11 +3602,20 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
         }),
         error: addedFilesNotice(message) ?? cleared.error,
         preparing: Math.max(0, model.preparing - 1),
+        arriving: model.arriving.filter(entry => entry.read !== message.read),
       }
       // A press that waited for this read goes now, with everything it read (`held`).
       return read.held === '' || read.preparing > 0 ? only(read) : update({ ...read, held: '' }, pressHeld(read.held))
     },
-    FilesFailed: (message): ThreadViewStep => only({ ...model, preparing: Math.max(0, model.preparing - 1), held: '', error: message.message, errorTag: '' }),
+    FilesFailed: (message): ThreadViewStep =>
+      only({
+        ...model,
+        preparing: Math.max(0, model.preparing - 1),
+        arriving: model.arriving.filter(entry => entry.read !== message.read),
+        held: '',
+        error: message.message,
+        errorTag: '',
+      }),
     OpenedImageRef: (message): ThreadViewStep => {
       const index = model.pending.findIndex(file => file.imageRef === message.imageRef)
       return index < 0 ? only(model) : update(model, ThreadViewMessage.OpenedImage({ uri: pendingUri(index) }))
@@ -4654,6 +4671,8 @@ const emptyModel: ThreadViewModel = {
   pictures: {},
   pending: [],
   preparing: 0,
+  arriving: [],
+  reads: 0,
   held: '',
   sendable: [],
   drafted: {},
@@ -5240,6 +5259,7 @@ const composerView = <M>(h: Html.H<M>, model: ThreadViewModel, inputs: ThreadVie
     runId: model.runId,
     pending: model.pending,
     preparing: model.preparing,
+    arriving: model.arriving,
     busyEnter: model.busyEnter,
   }
   drawComposerFacts({ panel: inputs.panel, facts, typed: model.composerTyped })

@@ -1,10 +1,11 @@
-import { Subscription, UiSchema } from '@effect/ui'
+import { Component, Mount, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
-import { Schema, Stream } from 'effect'
+import { Effect, Schema, Stream } from 'effect'
 import { css } from '@notrecode/design/css'
 import { iconMasks } from '@notrecode/web-plugin/icons'
-import { Attachments, type Pending } from '@notrecode/threads/web/attachments'
+import { type Arriving, Attachments, PickedFile, type Pending } from '@notrecode/threads/web/attachments'
 import { ComposerFacts, composerChannels } from '@notrecode/threads/web/composer-facts'
+import { ImageDraft } from '@notrecode/threads/web/image-draft'
 
 /**
  * The composer's files as DSH's attachment gallery (`@dshfiles/attachment-gallery`, MIT: `ComposerAttachments` and its
@@ -171,6 +172,39 @@ const styles = {
   }),
 }
 
+/**
+ * Draws a picture from the file itself while its bytes are read: nothing is encoded and no server is asked, so it shows
+ * with the paste. The read's data URL takes the same element over, and the file's address is given back then.
+ */
+export const DrawFile = Mount.make('ComposerTrayDrawFile', { args: { file: PickedFile } }, (image: HTMLImageElement, { file }) =>
+  Effect.acquireRelease(
+    Effect.sync(() => {
+      const address = URL.createObjectURL(file)
+      image.src = address
+      return address
+    }),
+    address => Effect.sync(() => URL.revokeObjectURL(address)),
+  ).pipe(Effect.as(Component.noop)),
+)
+
+/**
+ * The files still being read, as the pending ones they become: a picture has the name its read gives it, so its tile
+ * keeps its element, its number and its place when the bytes land.
+ */
+const arrivingFiles = (facts: ComposerFacts): ReadonlyArray<{ readonly entry: Arriving; readonly file: Pending }> => {
+  const items = facts.arriving.map(({ file }) => ({
+    name: file.name === '' ? 'pasted' : file.name,
+    mediaType: file.type === '' ? 'application/octet-stream' : file.type,
+    size: file.size,
+    dataUrl: '',
+  }))
+  const named = ImageDraft.add({ draft: facts.draft, pending: facts.pending, items }).pending.slice(facts.pending.length)
+  return facts.arriving.flatMap((entry, at) => {
+    const file = named[at]
+    return file === undefined ? [] : [{ entry, file }]
+  })
+}
+
 const TrayModel = Schema.Struct({ facts: ComposerFacts })
 
 const TrayDef = Html.component({ name: 'ComposerTray', props: TrayProps, model: TrayModel, message: ComposerTrayMessage, events: ComposerTrayEvents })
@@ -188,7 +222,7 @@ export const ComposerTray = TrayDef.make({
   view: (h, model) => {
     const facts = model.facts
     const id = (base: string) => (facts.scope === '' ? base : `${base}--${facts.scope}`)
-    const card = (file: Pending, index: number) => {
+    const card = (file: Pending, index: number, arriving?: Arriving) => {
       // The image a file holds keeps the number its `@Image` token names, so a chip and its token always agree.
       const number =
         file.imageRef === undefined
@@ -197,7 +231,9 @@ export const ComposerTray = TrayDef.make({
             : 0
           : Number(file.imageRef.slice('@Image'.length))
       const size = Attachments.sizeLabel(file.size)
+      // A file still being read has nothing to remove or open yet: both act on the pending one it becomes.
       const remove = (style: string) =>
+        arriving === undefined &&
         h.button
           .attr('type', 'button')
           .class(style)
@@ -211,6 +247,7 @@ export const ComposerTray = TrayDef.make({
           .key(file.imageRef ?? `${index}:${file.name}`)
           .class(styles.imageItem)
           .attr('data-part', 'pending-file')
+          .attr('aria-busy', arriving === undefined ? undefined : 'true')
           .attr('data-tip', [`Image ${String(number)}`, named, size].filter(part => part !== '').join(' · '))
           .attr('data-image-number', String(number))
           .children(
@@ -218,8 +255,16 @@ export const ComposerTray = TrayDef.make({
               .attr('type', 'button')
               .class(styles.thumbnail)
               .attr('aria-label', named === '' ? `Open Image ${number}` : `Open Image ${number}, ${named}`)
+              .attr('disabled', arriving === undefined ? undefined : '')
               .on('click', ComposerTrayMessage.OpenedPending({ index }))
-              .children(h.img.class(styles.image).attr('src', file.dataUrl).attr('alt', '')),
+              .children(
+                arriving === undefined
+                  ? h.img.class(styles.image).attr('src', file.dataUrl).attr('alt', '')
+                  : h.img
+                      .class(styles.image)
+                      .attr('alt', '')
+                      .onMount(DrawFile({ file: arriving.file })),
+              ),
             h.span.class(styles.imageNumber).attr('data-part', 'image-number').attr('aria-hidden', 'true').children(String(number)),
             remove(styles.imageRemove),
           )
@@ -228,6 +273,7 @@ export const ComposerTray = TrayDef.make({
         .key(`${index}:${file.name}`)
         .class(styles.card)
         .attr('data-part', 'pending-file')
+        .attr('aria-busy', arriving === undefined ? undefined : 'true')
         .attr('data-tip', `${file.name} · ${size}`)
         .children(
           h.span.class(styles.preview).attr('aria-hidden', 'true').children(h.span.class(iconMasks.attach)),
@@ -240,7 +286,8 @@ export const ComposerTray = TrayDef.make({
           remove(styles.remove),
         )
     }
-    if (facts.pending.length === 0) return h.div.attr('id', id('attachment-tray')).attr('hidden', '')
+    const arriving = arrivingFiles(facts)
+    if (facts.pending.length + arriving.length === 0) return h.div.attr('id', id('attachment-tray')).attr('hidden', '')
     return h.div
       .attr('id', id('attachment-tray'))
       .class(styles.tray)
@@ -248,7 +295,10 @@ export const ComposerTray = TrayDef.make({
         h.ul
           .class(styles.list)
           .attr('aria-label', 'Attachments')
-          .children(...facts.pending.map(card)),
+          .children(
+            ...facts.pending.map((file, index) => card(file, index)),
+            ...arriving.map(({ entry, file }, at) => card(file, facts.pending.length + at, entry)),
+          ),
       )
   },
 })

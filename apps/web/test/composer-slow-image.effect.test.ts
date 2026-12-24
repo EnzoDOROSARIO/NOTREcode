@@ -198,6 +198,8 @@ describe('a picture pasted while its read is slow', () => {
         // could settle.
         yield* waited(element, 'the seat saying it is preparing the picture', '[data-part="composer-seat"] #send[aria-label="Preparing the image…"]')
         yield* waited(element, 'the field saying it is preparing the picture it reads', '#message-draft[aria-busy="true"]')
+        // Owner 2026-12-24: a paste felt slow on a busy machine. The picture shows from the paste on, not once it is read.
+        yield* waited(element, 'the pasted picture, before its read ends', '[data-part="pending-file"][aria-busy="true"] img[src^="blob:"]')
         yield* click(element, '#send')
         assert.lengthOf(
           scene.refusedCalls().filter(call => call.operation === 'agent.queue.add'),

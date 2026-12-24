@@ -17,6 +17,10 @@ export const PickedFile = Schema.declare(
   (value: unknown): value is globalThis.File => typeof globalThis.File !== 'undefined' && value instanceof globalThis.File,
 )
 
+/** A file whose bytes the composer still reads, and the read that brings it: the tray draws it before it is `Pending`. */
+export const Arriving = Schema.Struct({ read: Schema.Number, file: PickedFile })
+export type Arriving = typeof Arriving.Type
+
 /** The artifact store's default limit; the composer reads the configured one (`attachment-limit.ts`) and the server enforces it. */
 export const maxBytes = 200 * 1024 * 1024
 export const maxPending = maxAttachmentsPerMessage

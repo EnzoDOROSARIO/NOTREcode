@@ -1,7 +1,7 @@
 # What a frame of the built web page costs
 
 ```sh
-node verification/bench/web-frame/frame.ts [--messages 2000] [--rounds 3] [--profile <dir>] [--minify] [--paste-only]
+node verification/bench/web-frame/frame.ts [--messages 2000] [--rounds 3] [--profile <dir>] [--minify] [--paste-only] [--live]
 ```
 
 Builds the page in production mode (unminified unless `--minify`, so a profile names its functions), seeds a scratch home
@@ -20,10 +20,12 @@ measures the everyday interactions on the page people get.
 | `type-in-palette`    | 5       | type `runs ` 40 ms apart into the palette                                     |
 | `switch-thread`      | 2       | the short thread's row, then the long thread's, each until its rows are drawn |
 
-`paste-text` (64 KB) and `paste-image` (3 MB) print `chipMs` instead: from the paste event until its chip is on screen,
-once with the server answering (`"server":"idle"`) and once with its process stopped (`"frozen"`), which is a server too
-busy to answer. The page reloads before each pair: the `"first"` paste asks the server for the size limit, the next one
-finds the answer kept, if one came. `--paste-only` runs just these.
+`paste-text` (a 64 KB file), `paste-image` (a 3 MB PNG) and `paste-inline` (25 KB of text, which stays in the box) print
+`visibleMs`, from the paste event until the file's tile or the text's last line is on screen, and `readyMs`, until the file
+is read and can be sent. Each runs once with the server answering (`"server":"idle"`) and once with its process stopped
+(`"frozen"`), which is a server too busy to answer. The page reloads before each pair: the `"first"` paste asks the server
+for the size limit, the next one finds the answer kept, if one came. `--paste-only` runs just these, with the long thread
+open; `--live` also sends that thread a message every 250 ms, as while an agent works in it.
 
 | field                                          | what it is                                                                                                     |
 | ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |

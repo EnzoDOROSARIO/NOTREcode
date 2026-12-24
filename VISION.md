@@ -503,6 +503,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 142. ◐ Idle threads settle into Done after the configured delay (threads.settleAfterHours, 6 h by default), computed by the server so every surface agrees, and a working thread is clearly distinct from idle ones in the list. missing: a screenshot of a working row and of a settled thread, and the owner's call on a mark of its own for settled threads.
 143. ◐ Subagents read like dshfiles' Live work: one compact row each with its model and an open-in-new-tab arrow, opening into the detail view; while they work the thread's one line counts them and the list it opens has one row for them, and only a press opens or folds that row, over turns, reloads and restarts. missing: subagents a CLI agent spawns itself under their parent in the thread list and in floating cards above the composer (needs a running-subagents query), and screenshots while they run.
 144. ◐ The thread timeline is as dense as dshfiles': tool lines, agent messages and turn markers sit close together. missing: the spacing change and its screenshots.
+145. ◐ What I paste shows at once: a picture, a file or a long text has its tile above the message box with the paste, before the page has read it and whatever the server does. missing: a measurement by hand on a phone.
 
 145. ◐ The thread's turn rail filters by scope (user messages only, questions, errors or file edits) and shows each turn's time. missing: visual council and landing.
 

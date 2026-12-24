@@ -1,6 +1,6 @@
 import { Schema } from 'effect'
 import { makePanelChannels } from '@notrecode/web-plugin/panel-channel'
-import { Pending } from '@notrecode/threads/web/attachments'
+import { Arriving, Pending } from '@notrecode/threads/web/attachments'
 import { DraftCaret } from '@notrecode/threads/web/image-draft'
 
 /**
@@ -31,6 +31,8 @@ export const ComposerFacts = Schema.Struct({
   pending: Schema.Array(Pending),
   /** Files still being read into the composer: a Send or Queue pressed now waits for them (`thread-view-part.ts` `held`). */
   preparing: Schema.Number,
+  /** The files those reads were given: the tray draws them at once, however long the reads take. */
+  arriving: Schema.Array(Arriving),
   /** What Enter does while a turn runs (`web.busyEnter`): queue the draft, or steer the turn. */
   busyEnter: Schema.Literals(['queue', 'steer']),
 })
@@ -50,6 +52,7 @@ const emptyFacts: ComposerFacts = {
   runId: '',
   pending: [],
   preparing: 0,
+  arriving: [],
   busyEnter: 'queue',
 }
 
@@ -67,6 +70,7 @@ const sameOtherFacts = (left: ComposerFacts, right: ComposerFacts): boolean =>
   left.runId === right.runId &&
   left.pending === right.pending &&
   left.preparing === right.preparing &&
+  left.arriving === right.arriving &&
   left.busyEnter === right.busyEnter
 
 const sameFacts = (left: ComposerFacts, right: ComposerFacts): boolean => left.draft === right.draft && sameOtherFacts(left, right)

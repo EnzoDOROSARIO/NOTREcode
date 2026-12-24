@@ -5,7 +5,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
 import { Composer, ComposerEvents, Editor, ComposerMessage, Mentions, receive, reported } from '@notrecode/threads/web/composer-component'
 import { ComposerScroll } from '@notrecode/threads/web/composer-scroll'
-import { ComposerTray, ComposerTrayEvents, ComposerTrayMessage } from '@notrecode/threads/web/composer-tray-component'
+import { ComposerTray, ComposerTrayEvents, ComposerTrayMessage, DrawFile } from '@notrecode/threads/web/composer-tray-component'
 import { type ComposerFacts, composerChannels, drawComposerFacts } from '@notrecode/threads/web/composer-facts'
 import { composerAnswers } from '@notrecode/web-plugin/composer-answers'
 import { runControlChannels } from '@notrecode/web-plugin/run-control'
@@ -31,6 +31,7 @@ const facts = (seed: Partial<ComposerFacts> = {}): ComposerFacts => ({
   runId: '',
   pending: [],
   preparing: 0,
+  arriving: [],
   ...seed,
 })
 
@@ -255,6 +256,28 @@ describe('the composer reports what the person does', () => {
       // An image's tile opens the gallery on it; a file's has none to open.
       s.click(HtmlLocator.role('button', { name: 'Open Image 1, chart.png' })).emitted(ComposerTrayEvents.OpenedPending({ index: 1 }))
       s.click(HtmlLocator.role('button', { name: 'Remove notes.txt' })).emitted(ComposerTrayEvents.RemovedFile({ index: 0 }))
+    }),
+  )
+
+  it.effect('a file still being read shows at once, with the number and the place it keeps when its bytes land', () =>
+    Effect.gen(function* () {
+      composerChannels.of('p-arriving').publish(facts())
+      const s = yield* HtmlScene.make(ComposerTray, { panel: 'p-arriving' })
+      const chart = { name: 'chart.png', mediaType: 'image/png', size: 4096, dataUrl: 'data:image/png;base64,AA==', imageRef: '@Image1' }
+      const shot = new File([new Uint8Array(2048)], 'shot.png', { type: 'image/png' })
+      const log = new File(['x'.repeat(1024)], 'pasted-20261224-120000.txt', { type: 'text/plain' })
+      const arriving = [
+        { read: 1, file: shot },
+        { read: 2, file: log },
+      ]
+      s.subscription('facts', ComposerTrayMessage.Received({ facts: facts({ draft: '@Image1 ', pending: [chart], preparing: 2, arriving }) }))
+      s.expectMount(DrawFile({ file: shot }))
+      const reading = Locator.attr('aria-busy', 'true')
+      s.expect(reading).toHaveCount(2)
+      s.expect(Locator.attr('data-image-number', '2')).toHaveAttribute('data-tip', 'Image 2 · shot.png · 2 KB')
+      s.expect(Locator.attr('data-tip', 'pasted-20261224-120000.txt · 1 KB')).toExist()
+      // Removing or opening acts on the file a read brings, so only the one already read offers it.
+      s.expect(Locator.attr('data-part', 'tray-remove')).toHaveCount(1)
     }),
   )
 

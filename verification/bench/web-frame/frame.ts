@@ -2,7 +2,7 @@
  * What a frame of the built web page costs during the everyday interactions: typing in the composer, scrolling a long
  * thread, opening the palette and switching threads.
  *
- *   node verification/bench/web-frame/frame.ts [--messages 2000] [--rounds 3] [--profile <dir>] [--minify] [--paste-only]
+ *   node verification/bench/web-frame/frame.ts [--messages 2000] [--rounds 3] [--profile <dir>] [--minify] [--paste-only] [--live]
  *
  * Builds the page (production mode, unminified unless `--minify`, so a CPU profile names its functions), seeds a scratch
  * home in `/tmp` over the SDK with one long thread and one short one, starts `notre serve` from source on that home with
@@ -342,12 +342,17 @@ const program = Effect.gen(function* () {
     })
 
   const visible = (selector: string) => Effect.promise(() => page.waitForSelector(selector, { state: 'visible', timeout: 30_000 }))
+  /** The long thread's end is drawn: its last seeded message, or one that arrived since (`--live`). */
   const longRows = () =>
     Effect.promise(() =>
       page.evaluate(
         (marker: string) =>
           new Promise<void>(resolve => {
-            const check = () => (document.querySelector('#messages')?.textContent?.includes(marker) === true ? resolve() : requestAnimationFrame(check))
+            const drawn = () => {
+              const text = document.querySelector('#messages')?.textContent ?? ''
+              return text.includes(marker) || text.includes('A step of the turn that runs')
+            }
+            const check = () => (drawn() ? resolve() : requestAnimationFrame(check))
             check()
           }),
         `Message ${messages - (messages % 3 === 0 ? 1 : 0)} of the frame bench.`,
@@ -366,54 +371,103 @@ const program = Effect.gen(function* () {
       ),
     )
 
+  /** With `--live`, a message lands in the open thread every 250 ms, as while an agent works in it. */
+  const live = { on: false }
+  const arrivals = Effect.promise(async () => {
+    if (!live.on) return
+    await fetch(`${url}/invoke/messages.send`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        thread: seeded.long,
+        parts: [{ _tag: 'Text', text: 'A step of the turn that runs, `with code` and a [link](https://example.com).' }],
+      }),
+    }).catch(() => undefined)
+  }).pipe(Effect.andThen(Effect.sleep('250 millis')), Effect.forever)
+
   /**
-   * From a paste event to its chip on screen, for a long text and a picture of `kilobytes`, and the tray emptied again.
-   * `frozen` stops the server's process meanwhile, which is a server too busy to answer. A paste that never shows ends
-   * after 10 s, so the server always goes on.
+   * From a paste event until what was pasted is on screen: a long text's file tile, a picture's drawn pixels, or the last
+   * line of a text short enough to stay in the box. `readyMs` is when a file is read and can be sent. `frozen` stops the
+   * server's process meanwhile, which is a server too busy to answer. A paste that never shows ends after 10 s, so the
+   * server always goes on.
    */
-  const paste = (name: string, kind: 'text' | 'image', kilobytes: number, frozen: boolean, first: boolean) =>
+  const paste = (name: string, kind: 'text' | 'image' | 'inline', frozen: boolean, first: boolean) =>
     Effect.gen(function* () {
       const signal = (value: 'SIGSTOP' | 'SIGCONT') => Effect.sync(() => globalThis.process.kill(server.pid, value))
       if (frozen) yield* signal('SIGSTOP')
-      const chipMs = yield* Effect.promise(() =>
-        page.evaluate(
-          ({ kind, kilobytes }) =>
+      const shown = yield* Effect.promise(() =>
+        page.evaluate(async kind => {
+          const transfer = new DataTransfer()
+          if (kind === 'text') transfer.setData('text/plain', 'a line of a pasted log, 32 bytes\n'.repeat(2048))
+          else if (kind === 'inline')
+            transfer.setData('text/plain', `${'a long line of a pasted text, `code` and @names in it. '.repeat(5)}\n`.repeat(90) + 'the last line')
+          else {
+            // Noise, which PNG cannot shrink: about 3 MB, as a screenshot of a large screen.
+            const canvas = new OffscreenCanvas(1000, 1000)
+            const context = canvas.getContext('2d')
+            const pixels = new ImageData(1000, 1000)
+            for (let at = 0; at < pixels.data.length; at += 65_536) crypto.getRandomValues(pixels.data.subarray(at, at + 65_536))
+            for (let at = 3; at < pixels.data.length; at += 4) pixels.data[at] = 255
+            context?.putImageData(pixels, 0, 0)
+            transfer.items.add(new File([await canvas.convertToBlob({ type: 'image/png' })], 'shot.png', { type: 'image/png' }))
+          }
+          const draft = document.querySelector<HTMLElement>('#message-draft')
+          draft?.focus()
+          const visible = () => {
+            if (kind === 'inline') return draft?.textContent?.includes('the last line') === true
+            const tile = document.querySelector('[data-part="pending-file"]')
+            const image = tile?.querySelector('img')
+            return kind === 'text' ? tile !== null : image?.complete === true && image.naturalWidth > 0
+          }
+          const ready = () => (kind === 'inline' ? visible() : document.querySelector('[data-part="tray-remove"]') !== null)
+          const from = performance.now()
+          const until = (done: () => boolean) =>
             new Promise<number>(resolve => {
-              const transfer = new DataTransfer()
-              if (kind === 'text') transfer.setData('text/plain', 'a line of a pasted log, 32 bytes\n'.repeat(kilobytes * 32))
-              else transfer.items.add(new File([new Uint8Array(kilobytes * 1024)], 'shot.png', { type: 'image/png' }))
-              const draft = document.querySelector<HTMLElement>('#message-draft')
-              draft?.focus()
-              const from = performance.now()
-              const check = () =>
-                document.querySelector('[data-part="tray-remove"]') === null && performance.now() - from < 10_000
-                  ? requestAnimationFrame(check)
-                  : resolve(performance.now() - from)
-              draft?.dispatchEvent(new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true, cancelable: true }))
-              check()
-            }),
-          { kind, kilobytes },
-        ),
+              const check = () => (!done() && performance.now() - from < 10_000 ? requestAnimationFrame(check) : resolve(performance.now() - from))
+              requestAnimationFrame(check)
+            })
+          draft?.dispatchEvent(new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true, cancelable: true }))
+          const [visibleMs, readyMs] = await Promise.all([until(visible), until(ready)])
+          return { visibleMs, readyMs }
+        }, kind),
       ).pipe(Effect.ensuring(frozen ? signal('SIGCONT') : Effect.void))
-      yield* Console.log(JSON.stringify({ interaction: name, messages, server: frozen ? 'frozen' : 'idle', first, chipMs: Math.round(chipMs) }))
-      yield* Effect.promise(() => page.click('[data-part="tray-remove"]'))
+      yield* Console.log(
+        JSON.stringify({
+          interaction: name,
+          messages,
+          live: live.on,
+          server: frozen ? 'frozen' : 'idle',
+          first,
+          visibleMs: Math.round(shown.visibleMs),
+          readyMs: Math.round(shown.readyMs),
+        }),
+      )
+      if (kind === 'inline') {
+        yield* Effect.promise(() => page.click('#message-draft'))
+        yield* Effect.promise(() => page.keyboard.press('ControlOrMeta+a'))
+        yield* Effect.promise(() => page.keyboard.press('Backspace'))
+      } else yield* Effect.promise(() => page.click('[data-part="tray-remove"]'))
       yield* settle()
     })
 
   yield* measure('open-long-thread', 1, Effect.promise(() => page.click(`#select-${seeded.long}`)).pipe(Effect.andThen(longRows())))
+  yield* Effect.forkScoped(arrivals)
   for (let round = 0; round < rounds; round++) {
     for (const frozen of [false, true]) {
-      for (const [name, kind, kilobytes] of [
-        ['paste-text', 'text', 64],
-        ['paste-image', 'image', 3 * 1024],
+      for (const [name, kind] of [
+        ['paste-text', 'text'],
+        ['paste-image', 'image'],
+        ['paste-inline', 'inline'],
       ] as const) {
         // The page keeps the server's answers until it reloads, so only the paste after a reload asks for the limit.
         yield* Effect.promise(() => page.reload())
         yield* longRows()
         yield* visible('#message-draft')
         yield* settle()
-        yield* paste(name, kind, kilobytes, frozen, true)
-        yield* paste(name, kind, kilobytes, frozen, false)
+        live.on = has('live')
+        yield* paste(name, kind, frozen, true)
+        yield* paste(name, kind, frozen, false)
+        live.on = false
       }
     }
     if (has('paste-only')) continue
