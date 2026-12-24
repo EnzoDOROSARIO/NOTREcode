@@ -370,8 +370,7 @@ const program = Effect.gen(function* () {
     /** What each request on the socket asked for, and what its answers cost: a frame names its request by id. */
     const asked = new Map<string, string>()
     let answers = new Map<string, { frames: number; bytes: number }>()
-    const framesIn = (payload: string) =>
-      Option.toArray(Option.map(decodeFrame(payload), frame => ({ ...frame, bytes: payload.length })))
+    const framesIn = (payload: string) => Option.toArray(Option.map(decodeFrame(payload), frame => ({ ...frame, bytes: payload.length })))
     cdp.on('Network.webSocketFrameSent', ({ response }) => {
       for (const { id, operation } of framesIn(response.payloadData)) if (id !== undefined && operation !== undefined) asked.set(id, operation)
     })
