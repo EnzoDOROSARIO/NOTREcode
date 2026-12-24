@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# job-runner-stub.sh <part>: the real job-runner.sh in a home of its own, with a real git repository. `df` answers what the
+# part wrote, `pnpm` only says it ran, and the programs that would touch this machine's own jobs do nothing.
+set -u
+HERE=$(cd "$(dirname "$0")/.." && pwd)
+T=$(cd "$(mktemp -d)" && pwd -P) || exit 1
+trap 'rm -rf "$T"' EXIT
+pass=0 fail=0
+check() { if eval "$2"; then echo "ok   $1"; pass=$((pass + 1)); else echo "FAIL $1"; fail=$((fail + 1)); fi; }
+export HOME=$T/h FJ_GATE_LOCK=$T/gate GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
+unset XDG_CACHE_HOME LANDER_CLONE FJ_MIN_DISK_MB
+S=$HOME/fleet/scratch bin=$HOME/.nix-profile/bin
+mkdir -p "$bin" "$S"
+printf '#!/bin/sh\necho head; echo "x x x $(cat "%s/free") x x"\n' "$T" >"$bin/df"
+printf '#!/bin/sh\necho "pnpm $*"\n' >"$bin/pnpm"
+printf '#!/bin/sh\nwhile [ "${1#-}" != "$1" ]; do shift; done\nexec "$@"\n' >"$bin/systemd-run"
+printf '#!/bin/sh\n' | tee "$bin/systemctl" >"$bin/taskpolicy"
+chmod +x "$bin"/*
+command -v flock >/dev/null && ln -s "$(command -v flock)" "$bin/flock"
+cp "$HERE/job-runner.sh" "$S/fjbin"; cp "$HERE/disk.sh" "$S/disk.sh"
+fj() { "$S/fjbin" "$@" 2>"$T/err"; }
+room() { echo "$1" >"$T/free"; }
+one=11111111-1111-4111-8111-111111111111 two=22222222-2222-4222-8222-222222222222
+
+case ${1:-} in
+floor)
+  mkdir -p "$S/speed/big"; echo "thread:$one" >"$S/speed/big/.owner"; dd if=/dev/zero of="$S/speed/big/data" bs=1048576 count=5 2>/dev/null
+  mkdir -p "$S/linked"; ln "$S/speed/big/data" "$S/linked/data"; dd if=/dev/zero of="$S/speed/big/own" bs=1048576 count=3 2>/dev/null
+  room 20000; id=$(fj run ok -- echo hello); fj wait "$id" 20 >"$T/out"
+  check "with room a job runs" 'grep -q "done rc=0" "$T/out" && grep -q hello "$T/out"'
+  room 9999; out=$(fj run no -- echo never); rc=$?
+  check "under 10 GB no job starts, and the answer is 75" '[ $rc = 75 ] && [ -z "$out" ] && grep -q "9999 MB of disk free, and nothing starts under 10000 MB" "$T/err"'
+  check "it names the largest folder first, with its thread" 'grep " MB  /" "$T/err" | head -1 | grep -q "  3 MB  $S/speed/big  (thread:$one)"'
+  check "a file with a second name counts for nobody" 'grep -q "  0 MB  $S/linked  (owner not recorded)" "$T/err"'
+  room 20000; exec 5>"$S/fj/turn"; flock 5; id=$(fj run late -- echo never); room 9999; flock -u 5; exec 5>&-; fj wait "$id" 20 >"$T/out"
+  check "a job that waited while the disk filled does not start either" 'grep -q "refused: the disk is nearly full" "$T/out" && ! grep -q "^never" "$T/out" && [ "$(cat "$S/fj/$id/rc")" = 75 ]'
+  ;;
+checkout)
+  room 20000
+  git init -q -b main "$T/origin"; cd "$T/origin" || exit 1; echo one >file; git add file; git commit -qm one; first=$(git rev-parse HEAD)
+  git clone -q "$T/origin" "$HOME/clone"; echo two >file; git commit -qam two
+  fj checkout $one main >/dev/null; rc=$?
+  check "a host without a clone to share says which setting names one" '[ $rc = 78 ] && grep -q "LANDER_CLONE" "$T/err"'
+  mkdir -p "$HOME/.config/notrecode"; echo "LANDER_CLONE=$HOME/clone" >"$HOME/.config/notrecode/lander.conf"
+  out=$(fj checkout thread:$one main); dir=$(echo "$out" | head -1); fj wait "$(echo "$out" | tail -1)" 20 >"$T/out"
+  check "the first checkout has the asked revision and its owner, and is clean" '[ "$(cat "$dir/file")" = two ] && [ "$(cat "$dir/.owner")" = "thread:$one" ] && [ -z "$(git -C "$dir" status --porcelain)" ]'
+  check "its packages are second names of the store" 'grep -q "pnpm install .*--package-import-method=hardlink" "$T/out"'
+  again=$(fj checkout $one "$first" | head -1)
+  check "the thread's next checkout is the same folder at the other revision" '[ "$again" = "$dir" ] && [ "$(cat "$dir/file")" = one ]'
+  fj wait "$(ls -t "$S/fj" | grep install | head -1)" 20 >/dev/null
+  echo edit >"$dir/file"; fj checkout $one main >/dev/null; rc=$?
+  check "unsaved edits stay" '[ $rc = 1 ] && [ "$(cat "$dir/file")" = edit ] && grep -q "unsaved edits.*--more" "$T/err"'
+  more=$(fj checkout --more $one main | head -1); other=$(fj checkout $two main | head -1)
+  check "another checkout, of this thread or the next, shares every commit" '[ "$more" != "$dir" ] && [ "$other" != "$more" ] && [ -f "$more/.git" ] && [ -f "$other/.git" ] && [ "$(cat "$more/file" "$other/file")" = "two
+two" ]'
+  id=$(cd "$more" && fj run write -- sh -c "echo planted >>file"); fj wait "$id" 20 >/dev/null
+  check "a run that writes into a tracked file in place changes its own checkout only" '[ "$(cat "$more/file")" = "two
+planted" ] && [ "$(cat "$other/file")" = two ] && [ "$(cat "$dir/file")" = edit ] && [ "$(cat "$HOME/clone/file")" = one ]'
+  git -C "$more" checkout -q file
+  git -C "$dir" checkout -q file; ids=$(cd "$dir" && fj run hold -- sh -c "while [ ! -e $T/go ]; do sleep 0.1; done")
+  for _ in $(seq 1 100); do [ "$(cat "$S/fj/$ids/state")" = running ] && break; sleep 0.1; done
+  fj checkout $one main "$(basename "$dir")" >/dev/null; rc=$?
+  check "a checkout a job uses is not moved" '[ $rc = 1 ] && grep -q "job $ids uses $dir" "$T/err" && [ "$(cat "$dir/file")" = one ]'
+  free=$(fj checkout $one "$first" | head -1); touch "$T/go"
+  check "of two checkouts the free one is moved" '[ "$free" = "$more" ] && [ "$(cat "$more/file")" = one ]'
+  room 9999; fj checkout --more $two main >/dev/null; rc=$?
+  check "under 10 GB no checkout is made" '[ $rc = 75 ] && [ ! -e "$S/speed/22222222-2" ]'
+  for id in $(ls "$S/fj" | grep '^[0-9]*-'); do fj wait "$id" 20 >/dev/null; done
+  ;;
+esac
+echo "pass=$pass fail=$fail"; [ $fail = 0 ]

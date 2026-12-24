@@ -1,0 +1,102 @@
+#!/usr/bin/env bash
+# fj: detached fleet jobs that wait their turn and are never cut by the caller's own time limit.
+#   fj run [--alone|--first] [--max SECONDS] NAME -- COMMAND...   prints the job id at once
+#   fj wait ID [SECONDS]    wait up to SECONDS (default 230), print state and the log's end
+#   fj log ID | fj ls | fj stop ID
+#   fj checkout [--more] THREAD REVISION [FOLDER]   a free checkout of the thread on this host, moved to REVISION; made when it has none.
+#                           --more adds another one. FOLDER is a name under ~/fleet/scratch/speed (default: the thread's first 8 characters).
+# Installed as ~/fleet/scratch/fjbin with disk.sh next to it (README.md has the command). Under 10 GB of free disk no job
+# starts and no checkout is made: `run` ends with 75 and says who holds the space.
+# Three jobs run together (two on a Mac), a --first job counted among them, one beside a landing gate; --alone runs with no
+# other fj job (for timings), once no ordinary job waits. --first is the landing lead's lane: it passes every waiting job, one at a time, and waits
+# only for a gate and an --alone run. Default cap 600 s once started.
+set -uo pipefail
+export PATH=$HOME/.nix-profile/bin:/run/current-system/sw/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:$PATH
+S=$HOME/fleet/scratch; J=$S/fj; mkdir -p "$J"
+here=$(cd "$(dirname "$0")" && pwd); gate=${FJ_GATE_LOCK:-/tmp/land-git.lock}; floor=${FJ_MIN_DISK_MB:-10000}
+[ -f "$here/disk.sh" ] || { echo "fj: $here/disk.sh is missing; copy tooling/test-remote/disk.sh of a checkout there" >&2; exit 78; }
+. "$here/disk.sh"
+room() { local free; free=$(free_disk_mb "$S"); [ "$free" -ge "$floor" ] || { disk_refusal "$free" "$floor"; return 1; }; }
+say() { echo "fj: $*" >&2; }
+# Why a checkout must stay as it is; nothing when it is free.
+in_use() { local d; for d in "$J"/*/; do d=${d%/}; [ ! -f "$d/rc" ] || continue; case "$(cat "$d/cwd" 2>/dev/null)/" in "$1"/*) kill -0 "$(cat "$d/pid" 2>/dev/null)" 2>/dev/null && { echo "job $(basename "$d") uses $1; wait for it"; return; };; esac; done
+  [ -z "$(git -C "$1" status --porcelain)" ] || echo "$1 has unsaved edits; save them"; }
+many=3; [ "$(uname)" = Darwin ] && many=2
+firstalive() { local f; for f in "$J"/lead-*; do [ -f "$f" ] && kill -0 "$(cat "$f")" 2>/dev/null && return 0; done; return 1; }
+# nice does not count between login sessions on Linux, so jobs live in one slice that keeps to 4 of 12 CPUs while a gate runs.
+box=(); if [ "$(uname)" = Linux ]; then export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}; box=(systemd-run --user --scope -q --expand-environment=no --slice=fj.slice); fi
+fence() { local have= want; while :; do want=0-11; [ -d "$gate" ] && want=4-5,10-11
+  [ "$want" = "$have" ] || { systemctl --user set-property --runtime fj.slice AllowedCPUs=$want && have=$want; }; sleep 2; done; }
+# A Mac has no slices: while a gate runs, a job's processes move to the efficiency cores, and no new job starts.
+macfence() { local want have=; while kill -0 "$1" 2>/dev/null; do want=-B; [ -d "$gate" ] && want=-b
+  if [ "$want" = -b ] || [ "$want" != "$have" ]; then ps -Ao pid=,pgid= | awk -v g="$2" '$2==g{print $1}' | while read -r p; do taskpolicy $want -p "$p" 2>/dev/null; done; have=$want; fi; sleep 3; done; }
+slots() { if [ -d "$gate" ]; then [ "$(uname)" = Darwin ] || echo 1; elif firstalive; then seq 1 $((many-1)); else seq 1 $many; fi; }
+case "${1:-ls}" in
+run) shift; alone=0; max=600
+  while :; do case "$1" in --alone) alone=1; shift;; --first) alone=first; shift;; --max) max=$2; shift 2;; *) break;; esac; done
+  name=$1; shift; [ "${1:-}" = -- ] && shift
+  room >&2 || exit 75
+  id=$(date +%H%M%S)-$name-$RANDOM; d=$J/$id; mkdir -p "$d"; pwd > "$d/cwd"; printf '%s\n' "$*" > "$d/cmd"; echo waiting > "$d/state"
+  perl -MPOSIX -e 'fork and exit; POSIX::setsid(); open STDIN,"</dev/null"; open STDOUT,">>",$ARGV[0]; open STDERR,">&STDOUT"; shift; exec @ARGV' "$d/log" "$0" _job "$d" "$alone" "$max" "$@"
+  echo "$id";;
+_job) d=$2; alone=$3; max=$4; shift 4; echo $$ > "$d/pid"
+  exec 8>"$J/rw"
+  if [ "$alone" = first ]; then echo $$ > "$J/lead-$$"; trap 'rm -f "$J/lead-$$"' EXIT; trap 'exit 143' TERM
+    exec 9>"$J/lane-first"; flock 9; while [ -d "$gate" ]; do sleep 1; done; flock -s 8
+  else
+  # A job that runs alone blocks the whole host, so it lets every ordinary waiting job go first.
+  if [ "$alone" = 1 ]; then echo "waiting alone" > "$d/state"; while grep -lx waiting "$J"/*/state >/dev/null 2>&1; do sleep 5; done; fi
+  exec 7>"$J/turn"; flock 7
+  if [ "$alone" = 1 ]; then flock -x 8; else flock -s 8; got=
+    until [ -n "$got" ]; do for n in $(slots); do exec 9>"$J/slot-$n"; flock -n 9 && { got=$n; break; }; done; [ -n "$got" ] || sleep 1; done; fi
+  flock -u 7; exec 7>&-; fi
+  # The disk may have filled while this job waited.
+  room || { echo 75 > "$d/rc"; echo "refused: the disk is nearly full" > "$d/state"; exit 75; }
+  echo running > "$d/state"; date +%s > "$d/start"; uptime > "$d/load"
+  f=; [ ${#box[@]} -gt 0 ] && { fence 8>&- 9>&- & f=$!; }
+  export FJ_PG=$d/pgid
+  if [ "$(uname)" = Darwin ]; then ( until [ -s "$FJ_PG" ]; do [ -f "$d/rc" ] && exit; sleep 1; done; macfence $$ "$(cat "$FJ_PG")" ) 8>&- 9>&- & f=$!; fi
+  nice -n 15 ${box[@]+"${box[@]}"} perl -e '$m=shift; $p=fork; if(!$p){setpgrp(0,0); exec @ARGV; exit 127} if($^O eq "darwin"){open(G,">",$ENV{FJ_PG});print G $p;close G} $SIG{TERM}=$SIG{INT}=sub{kill "TERM",-$p; sleep 3; kill "KILL",-$p; exit 143}; $SIG{ALRM}=sub{kill "TERM",-$p; sleep 5; kill "KILL",-$p; exit 124}; alarm $m; waitpid $p,0; exit($? & 127 ? 128+($? & 127) : $?>>8)' "$max" "$@" 8>&- 9>&-; rc=$?; [ -n "$f" ] && kill "$f"
+  date +%s > "$d/end"; uptime >> "$d/load"; echo "$rc" > "$d/rc"; echo "done rc=$rc $(( $(cat "$d/end") - $(cat "$d/start") ))s" > "$d/state";;
+wait) d=$J/$2; end=$(( $(date +%s) + ${3:-230} ))
+  while [ ! -f "$d/rc" ] && [ "$(date +%s)" -lt "$end" ]; do sleep 1; done
+  echo "$2: $(cat "$d/state")"; tail -n 40 "$d/log" 2>/dev/null; [ -f "$d/rc" ];;
+checkout) shift; more=; [ "${1:-}" = --more ] && { more=1; shift; }
+  owner=${1#thread:}; rev=${2:-}; name=${3:-${owner:0:8}}
+  [[ $owner =~ ^[0-9a-f-]{36}$ && $rev =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ && $name =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || { say "usage: fj checkout [--more] THREAD REVISION [FOLDER]"; exit 2; }
+  room >&2 || exit 75
+  exec 9>"$J/checkout"; flock 9
+  # Of several checkouts the first free one is moved; a FOLDER that is one of them is the only one asked.
+  mine=()
+  [ -n "$more" ] || for f in "$S"/*/.owner "$S"/speed/*/.owner; do
+    [ -f "$f" ] && [ "$(sed 's/^thread://;q' "$f")" = "$owner" ] || continue
+    for d in "${f%/.owner}" "${f%/.owner}/repo"; do [ -e "$d/.git" ] || continue; [ -n "${3:-}" ] && [ "${f%/.owner}" = "$S/speed/$name" ] && { mine=("$d"); break 2; }; mine+=("$d"); break; done
+  done
+  dir=; busy=
+  for c in ${mine[@]+"${mine[@]}"}; do why=$(in_use "$c"); [ -z "$why" ] && { dir=$c; break; }; busy=${busy:-$why}; done
+  [ -n "$dir" ] || [ -z "$busy" ] || { say "$busy, or add a checkout with --more"; exit 1; }
+  # Every checkout made here is a worktree of one repository. That one hard-links the objects of the host's own clone.
+  shared=$S/repo.git
+  if [ -z "$dir" ]; then
+    dir=$S/speed/$name; n=1; while [ -e "$dir" ]; do n=$((n+1)); dir=$S/speed/$name-$n; done
+    if [ ! -d "$shared" ]; then
+      clone=${LANDER_CLONE:-$(sed -n 's/^LANDER_CLONE=//p' "$HOME/.config/notrecode/lander.conf" 2>/dev/null)}
+      [ -e "$clone/.git" ] || { say "no clone to share: name one in LANDER_CLONE, or in ~/.config/notrecode/lander.conf"; exit 78; }
+      git clone -q --bare "$clone" "$shared.new" && git -C "$shared.new" remote set-url origin "$(git -C "$clone" remote get-url origin)" &&
+        echo /.owner >> "$shared.new/info/exclude" && mv "$shared.new" "$shared" || exit 1
+    fi
+    git -C "$shared" worktree prune
+  fi
+  from=$dir; [ -e "$from" ] || from=$shared
+  if [[ $rev =~ ^[0-9a-f]{40}$ ]] && git -C "$from" cat-file -e "$rev^{commit}" 2>/dev/null; then sha=$rev
+  else git -C "$from" fetch -q origin "$rev" && sha=$(git -C "$from" rev-parse FETCH_HEAD) || exit 1; fi
+  if [ "$from" = "$shared" ]; then mkdir -p "$S/speed"; git -C "$shared" worktree add -q --detach "$dir" "$sha" && echo "thread:$owner" > "$dir/.owner" || exit 1
+  else git -C "$dir" checkout -q --detach "$sha" || exit 1; fi
+  flock -u 9; exec 9>&-
+  echo "$dir"
+  # Packages are second names of the store's files: a further checkout costs its own files only.
+  cd "$dir" && "$here/$(basename "$0")" run install -- pnpm install --frozen-lockfile --prefer-offline --package-import-method=hardlink;;
+log) cat "$J/$2/log";;
+stop) d=$J/$2; [ -f "$d/rc" ] && exit 0; p=$(cat "$d/pid"); s=$(ps -o command= -p "$p"); case "$s" in *"$2"*) kill -TERM -- "-$p"; echo stopped > "$d/state"; echo 143 > "$d/rc";; esac;;
+ls) for d in $(ls -1t "$J" | grep -E '^[0-9]{6}-' | head -20); do echo "$d: $(cat "$J/$d/state")"; done;;
+esac

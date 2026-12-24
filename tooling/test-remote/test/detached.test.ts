@@ -254,7 +254,7 @@ const parts = {
   live: 4,
   workers: 5,
   takeover: 2,
-  limits: 4,
+  limits: 6,
   verbs: 7,
   changed: 1,
   preflight: 4,

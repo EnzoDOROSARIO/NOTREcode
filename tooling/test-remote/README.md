@@ -131,7 +131,27 @@ Two reads answer what an agent otherwise opens an ssh session for:
   answer makes the verdict `Incomplete`, and so does one that lost the exit code or the file list, or a run in which no test ran.
   A change that needs no test sends nothing and says `nothing to run`.
 - A run ends after 10 minutes (`NOTRECODE_TEST_DETACHED_CAP_SECONDS`), results go after 3 days
-  (`NOTRECODE_TEST_DETACHED_KEEP_DAYS`), one wait lasts 240 s (`NOTRECODE_TEST_DETACHED_WAIT_SECONDS`), and nothing starts under 3 GB of free disk (`NOTRECODE_TEST_DETACHED_MIN_DISK_MB`).
+  (`NOTRECODE_TEST_DETACHED_KEEP_DAYS`), one wait lasts 240 s (`NOTRECODE_TEST_DETACHED_WAIT_SECONDS`), and nothing starts under 10 GB of free disk
+  (`NOTRECODE_TEST_DETACHED_MIN_DISK_MB`). A refused submit, and `ls`, name the largest folders under `~/fleet/scratch` with the thread
+  in each one's `.owner` file. Runs that already wait stay in the queue until there is room.
+
+### The job runner of a host
+
+`job-runner.sh` is `~/fleet/scratch/fjbin` on each host: jobs that wait their turn and outlive the shell that started them. It reads
+`disk.sh` next to itself, so install both (a job that runs keeps the old file, which `mv` leaves alone):
+
+```sh
+scp tooling/test-remote/disk.sh <host>:fleet/scratch/disk.sh
+scp tooling/test-remote/job-runner.sh <host>:fleet/scratch/fjbin.next && ssh <host> 'cd fleet/scratch && chmod 755 fjbin.next && mv fjbin.next fjbin'
+```
+
+- **Under 10 GB of free disk no job starts** (`FJ_MIN_DISK_MB`): `run` ends with 75 and the same list of folders, and a job that waited
+  while the disk filled ends the same way.
+- **`fjbin checkout <thread> <revision>` instead of a copy.** It moves a free checkout the thread already has on that host (a third argument names which one), or makes its first: a
+  git worktree of one shared repository, with packages that are second names of the pnpm store's files. `--more` adds another. It refuses to
+  move a checkout with unsaved edits, or one a job uses. An older folder joins with `echo thread:<id> > <folder>/.owner`.
+- These are hard links because cachyos runs ext4, which cannot clone files. A tool that writes into `node_modules` in place would change
+  the store for every checkout, so nothing there is edited by hand.
 
 ### A narrowed run
 

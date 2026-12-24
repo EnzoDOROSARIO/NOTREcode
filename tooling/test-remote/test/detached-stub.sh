@@ -12,7 +12,7 @@ want() { [ "$PART" = "$1" ]; }
 HERE=$(cd "$(dirname "$0")/../../.." && pwd)
 T=$(cd "$(mktemp -d)" && pwd -P) || exit 1
 pass=0 fail=0
-check() { if eval "$2"; then echo "ok   $1"; pass=$((pass + 1)); else echo "FAIL $1"; fail=$((fail + 1)); fi; }
+check() { if eval "$2"; then echo "ok   $1"; pass=$((pass + 1)); else echo "FAIL $1"; [ ! -s "$T/err" ] || sed 's/^/     said: /' "$T/err"; fail=$((fail + 1)); fi; }
 until_file() { for _ in $(seq 1 200); do [ -e "$1" ] && return 0; sleep 0.05; done; return 1; }
 # The process that serves a host's queue has ended: the next submit starts one with its own switches.
 drained() { for _ in $(seq 1 100); do [ -d "$T/$1/d" ] || break; (exec 9>"$T/$1/d/drain.lock"; flock -n 9) && break; sleep 0.1; done; }
@@ -385,7 +385,7 @@ fi
 if want versions; then
 # A checkout of another version serves the queue: its own `_run` knows nothing.
 hosts a=a; id=$(NOTRECODE_TEST_DETACHED_LAUNCHER=: remote submit unit t/one.test.ts); first=$(cat "$T/a/d/runs/$id/state")
-sed 's/^  _run) .*/  _run) exit 1;;/' "$HERE/tooling/test-remote/host.sh" >"$T/a/d/host-other.sh"
+cat "$HERE"/tooling/test-remote/{disk,host}.sh | sed 's/^  _run) .*/  _run) exit 1;;/' >"$T/a/d/host-other.sh"
 HOME=$T/a NOTRECODE_TEST_DETACHED_ROOT=$T/a/d bash "$T/a/d/host-other.sh" drain; out=$(remote wait "$id" 0); rc=$?
 check "a run is run by the script it came with, whoever serves the queue" '[ $rc = 0 ] && echo "$out" | grep -q "^Green: 1 files"'
 id=$(NOTRECODE_TEST_DETACHED_LAUNCHER=: remote submit unit t/two.test.ts); echo queued >"$T/a/d/runs/$id/state"; rm "$T/a/d/runs/$id/script"; out=$(remote wait "$id" 20); rc=$?
@@ -446,9 +446,13 @@ unset NOTRECODE_TEST_DETACHED_LANES
 fi
 
 if want limits; then
+mkdir -p "$T"/a/fleet/scratch/{small,speed/big}; echo thread:one >"$T/a/fleet/scratch/speed/big/.owner"; dd if=/dev/zero of="$T/a/fleet/scratch/speed/big/data" bs=1048576 count=3 2>/dev/null
 hosts a=a; export NOTRECODE_TEST_DETACHED_MIN_DISK_MB=999999999; echo '// disk' >t/one.test.ts; remote submit unit t/one.test.ts >/dev/null; rc=$?
-check "no host with disk space left: refused with what to do" '[ $rc != 0 ] && grep -q "Make room there" "$T/err"'
-export NOTRECODE_TEST_DETACHED_MIN_DISK_MB=1; touch "$T/no-flock-a"; remote submit unit t/one.test.ts >/dev/null; rc=$?; rm "$T/no-flock-a"
+check "no host with disk space left: refused with what to do" '[ $rc != 0 ] && grep -q "a: [0-9]* MB of disk free, and nothing starts under 999999999 MB" "$T/err"'
+check "with the largest folders and their threads" 'grep -q " 3 MB  $T/a/fleet/scratch/speed/big  (thread:one)" "$T/err" && grep -q "/small  (owner not recorded)" "$T/err"'
+hosts a=a,b=b; echo 'export NOTRECODE_TEST_DETACHED_MIN_DISK_MB=1' >"$T/env-b"; remote run unit t/one.test.ts >/dev/null; rc=$?; hosts a=a
+check "a host with room takes the run, and the full one is named" '[ $rc = 0 ] && grep -q "a takes nothing new: its disk is nearly full" "$T/err"'
+export NOTRECODE_TEST_DETACHED_MIN_DISK_MB=1; touch "$T/no-flock-a"; echo '// flock' >t/one.test.ts; remote submit unit t/one.test.ts >/dev/null; rc=$?; rm "$T/no-flock-a"
 check "a host without flock is refused at submit, with what to install" '[ $rc != 0 ] && grep -q "has no flock.*install" "$T/err"'
 export NOTRECODE_TEST_DETACHED_MAX_PACKS=1; remote submit unit t/two.test.ts >/dev/null; echo '// pack' >t/one.test.ts; remote run unit t/one.test.ts >/dev/null
 for _ in $(seq 1 200); do grep -q repacked "$T/a/d/drain.log" 2>/dev/null && break; sleep 0.05; done

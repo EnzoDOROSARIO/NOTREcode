@@ -268,7 +268,7 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
   const now = yield* Clock.currentTimeMillis
   const roster = home === undefined ? '' : ((yield* readList(path.join(home, 'data', 'fleet', 'hosts.json'))) ?? '')
   const pauses = withoutPaused({ workers: parsed.workers, paused: HostRoster.pausedIn({ text: roster, now }), now })
-  const script = yield* fs.readFile(path.join(import.meta.dirname, 'host.sh'))
+  const script = concat(yield* fs.readFile(path.join(import.meta.dirname, 'disk.sh')), yield* fs.readFile(path.join(import.meta.dirname, 'host.sh')))
   const scriptName = `host-${(yield* digest.digestHex(Digest.sha256, script)).slice(0, 12)}.sh`
   // Only the version on main may serve a host's queue for everyone (host.sh, `newest`), and main's newest commit dates it.
   const askGit = (...args: ReadonlyArray<string>) => execText({ binary: 'git', args }).pipe(Effect.orElseSucceed(() => ''))
@@ -611,12 +611,24 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
         })
       yield* drop(workerId => held.find(part => part.workerId === workerId)?.attempt)
       const usable = free.filter(host => !host.diskFull)
-      if (usable.length === 0)
+      const full = free.filter(host => host.diskFull).map(host => host.workerId)
+      if (usable.length === 0) {
+        const fullWorkers = pauses.kept.filter(worker => full.includes(worker.workerId))
+        const holders = yield* everyWorker(fullWorkers, worker => call(worker, ['disk']))
         return yield* new NoHostTakesIt({
           message: 'every host with a place left is under its free-disk floor',
-          hint: 'Make room there (`df -h ~/.cache`), then run it again.',
-          tried: free.map(host => host.workerId),
+          hint: [
+            ...full.map((workerId, at) => {
+              const answer = holders[at]
+              return `${workerId}: ${answer?._tag === 'Success' ? answer.success.trim() : 'it did not say in time who holds its space'}`
+            }),
+            'Then run it again.',
+          ].join('\n'),
+          tried: full,
         })
+      }
+      for (const workerId of full)
+        yield* Console.error(`[remote] ${workerId} takes nothing new: its disk is nearly full. \`node --run test:remote -- ls\` says who holds the space`)
       // Two hosts that record would each send their own version of a file both rewrite (the command budgets).
       const roomiest = [...usable].sort((left, right) => right.room - left.room || left.queued - right.queued).slice(0, 1)
       const parts = planParts({ files, hosts: recording === '' ? usable : roomiest }).map(part => {

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The host half of a detached test run: `ssh <host> bash -s -- <verb> …` with this file on stdin (detached.ts sends it).
+# The host half of a detached test run: `ssh <host> bash -s -- <verb> …` with disk.sh and this file on stdin (detached.ts sends them).
 #   status ID BASE OWNER REQUEST PROJECT LINE LANDING  what this host has: room, queue, whether ID exists, the newest commit
 #                                     it can diff from, which runs of OWNER wait, and which of them ID is a newer version of
 #   submit ID SHA BASE OWNER PROJECT WANT BYTES WHOLE ATTEMPT …  a run; the file list and the git pack follow on fd 0
@@ -11,6 +11,7 @@
 #                                     less the SHOWN lines an earlier wait printed
 #   log ID LINES PATTERN              the last lines the run wrote so far, only those matching PATTERN (base64url, or -)
 #   recorded ID                       what a recording run rewrote in its checkout, as a git patch
+#   disk                              why this host starts nothing and who holds its space; nothing when there is room
 #   stop ID | drop ID ATTEMPT | ls | drain   ATTEMPT names one submission of ID, so a drop never hits a newer one
 # A run is a folder; nothing here is a service. `drain` is the one process that starts runs: every submit tries to start
 # it, a lock lets one live, and it ends when nothing is queued or running. Bash 3.2 (macOS) reads this file.
@@ -34,11 +35,11 @@ overtake_seconds=${NOTRECODE_TEST_DETACHED_OVERTAKE_SECONDS:-300}
 # So many commands of one owner may wait here; the next one is refused. A long queue of one workspace is runs it could have sent as one.
 waiting_limit=2
 # A lane is one checkout with its packages. Below the first, no further lane is made; below the second, nothing starts.
-lane_disk_mb=${NOTRECODE_TEST_DETACHED_LANE_DISK_MB:-12000}
+lane_disk_mb=${NOTRECODE_TEST_DETACHED_LANE_DISK_MB:-13000}
 # Below this, a lane nobody used for this many minutes goes; the first one stays, the next run takes it.
 spare_disk_mb=${NOTRECODE_TEST_DETACHED_SPARE_DISK_MB:-15000}
 lane_idle_minutes=${NOTRECODE_TEST_DETACHED_LANE_IDLE_MINUTES:-240}
-min_disk_mb=${NOTRECODE_TEST_DETACHED_MIN_DISK_MB:-3000}
+min_disk_mb=${NOTRECODE_TEST_DETACHED_MIN_DISK_MB:-10000}
 keep_days=${NOTRECODE_TEST_DETACHED_KEEP_DAYS:-3}
 # The landing gate's lock (land-git.sh): a folder with the gate's pid in it.
 gate_lock=${NOTRECODE_TEST_DETACHED_GATE_LOCK:-/tmp/land-git.lock}
@@ -73,6 +74,7 @@ gate_runs() {
   for marker in "$gate_shards"/*; do alive "${marker##*/}" && return 0; done
   return 1
 }
+disk_short() { local free; free=$(disk_mb); [[ $free -ge $min_disk_mb ]] || disk_refusal "$free" "$min_disk_mb"; }
 packs() { git -C "$root/repo.git" count-objects -v 2>/dev/null | awk '/^packs:/{p=$2} /^size-pack:/{s=int($2/1024)} END{print p+0, s+0}'; }
 # Whether a second identical request may take this run's answer: it is on its way, or it ended 0 or 1 with a word about
 # every file it was asked for. A stopped, cut, lost or never installed run answers nothing.
@@ -94,7 +96,7 @@ free_mb() {
   elif [[ -r /proc/meminfo ]]; then awk '/^MemAvailable/{print int($2/1024)}' /proc/meminfo
   else vm_stat | awk '/page size/{p=$8} /Pages (free|inactive|speculative|purgeable)/{gsub("\\.","",$NF); s+=$NF} END{print int(s*p/1048576)}'; fi
 }
-disk_mb() { df -Pm "$root" | awk 'NR==2{print $4}'; }
+disk_mb() { free_disk_mb "$root"; }
 # The last five idle percentages in `idle`, one a second, so a start never waits for a measurement and one busy second does
 # not decide how many workers a run keeps to its end. A second not measured yet, the queue just woke, counts as 30.
 keep_idle() { { tail -4 "$root/idle" 2>/dev/null; echo "$1"; } >"$root/idle.next"; mv -- "$root/idle.next" "$root/idle"; }
@@ -642,7 +644,9 @@ case $verb in
   ls)
     read -r count size < <(packs); echo "repo.git: $size MB in $count packs; $(disk_mb) MB of disk free$(gate_runs && echo '; a landing gate runs here')"
     echo "machine: load$(uptime | sed 's/.*average[s]*://'), $(cores) cores, $(free_mb) MB of memory free, room for $(room) workers"
+    disk_short
     for id in $(ids running) $(ids waiting) $(ids 'done' | tail -n 10); do summary "$id"; done;;
+  disk) start_drain; disk_short;; # a queue start is what lets idle lanes go
   drain) drain;;
   _run) run_one "$@";;
   *) echo "unknown verb $verb" >&2; exit 2;;
