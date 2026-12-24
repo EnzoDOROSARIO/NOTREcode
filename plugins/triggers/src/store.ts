@@ -103,6 +103,14 @@ export const migrations: ReadonlyArray<Migration> = [
     id: '005-trigger-names-trimmed',
     run: statements(`UPDATE triggers SET name = trim(name, ' ' || char(9, 10, 13)) WHERE name <> trim(name, ' ' || char(9, 10, 13))`),
   },
+  {
+    // Each fire with a dedup key looks for an attempt that did not go through; without this it read every fire of its trigger.
+    // migration-guard-allow: building it over the 8,578 fires of a busy installation takes 3 to 5 ms in memory (2026-12-24), once
+    id: '006-trigger-fires-retry',
+    run: statements(
+      `CREATE INDEX trigger_fires_retry ON trigger_fires (trigger_id, dedup_key) WHERE dedup_key IS NOT NULL AND outcome IN ('failed', 'skipped')`,
+    ),
+  },
 ]
 
 const json = <A, I>(schema: Schema.Codec<A, I>) => Schema.fromJsonString(Schema.toCodecJson(schema))
