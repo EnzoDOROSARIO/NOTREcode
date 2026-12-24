@@ -99,7 +99,7 @@ export const agentQueueAdd = defineOperation({
         ),
       }).annotate({
         description:
-          'The running turn this message is for, when another server drives it: that server steers the message in within seconds, ahead of the ordinary queued ones. If the turn ends first, the message is sent as the next turn.',
+          'The running turn this message is for, when another server drives it: that server steers the message in within seconds, ahead of the ordinary queued ones. If the turn ends first, the message goes into the turn the thread runs by then, or is sent as the next turn.',
       }),
     ),
   }),

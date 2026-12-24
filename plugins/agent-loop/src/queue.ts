@@ -45,7 +45,8 @@ import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
  *
  * Only the server that drives a turn can write into it. A message for a running turn that reached another server waits
  * here naming that turn (`steers`); the driver looks for such rows, takes them in their order, ahead of the ordinary
- * ones, and steers them in. When the turn ends first, the row is an ordinary one: it goes out as the next turn.
+ * ones, and steers them in. When the turn ends first, the row goes out as the next turn, or, when the thread's next turn
+ * already runs, into that one.
  *
  * A turn refused for now (`temporary`: the server handing its port over) leaves the row `queued`, first in line, with
  * the time it tries again (`retry_at`); whichever server holds the home then sends it. Its message may already be in
@@ -717,6 +718,29 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
   })
 
   /**
+   * Names the thread's running turn on a row whose own turn ended: a busy thread starts its next turn at once, so the
+   * row would wait for an idle moment that never comes. It is read at that turn's next step, never as an interruption:
+   * the sender asked to cut another turn short, not this one.
+   */
+  const follows = Effect.fnUntraced(
+    function* (row: Row) {
+      const last = yield* lastTurn(row.thread_id)
+      if (Option.isNone(last) || last.value.runId === row.steers || !activeStates.includes(last.value.state)) return row
+      const kernel = yield* Kernel
+      const named = yield* kernel.invoke(runsGet, { runId: row.steers ?? '' })
+      if (activeStates.includes(named.state)) return row
+      const [moved] =
+        yield* sql<Row>`UPDATE message_queue SET steers = ${last.value.runId}, steer_mode = NULL WHERE id = ${row.id} AND state = 'queued' AND steers = ${row.steers ?? null} RETURNING ${columns}`
+
+      return moved ?? row
+    },
+    (effect, row) =>
+      Effect.catchCause(effect, cause =>
+        Effect.as(Effect.logWarning(`a message whose turn ended could not follow its thread's next turn: ${Cause.pretty(cause)}`), row),
+      ),
+  )
+
+  /**
    * Steers the rows that name a turn this server drives into it. The runs plugin is asked again after the claim: a turn
    * that ended or moved to another server in between gets its row back, for its next driver or as the next turn.
    */
@@ -738,8 +762,9 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
         // The turn may have ended while the row was held, and its end then sent nothing.
         Effect.andThen(sendAfter(row.thread_id, undefined)),
       )
+    const aimed = yield* Effect.forEach(waiting, row => (mine.has(row.steers ?? '') ? Effect.succeed(row) : follows(row)))
     yield* Effect.forEach(
-      waiting.filter(row => mine.has(row.steers ?? '')),
+      aimed.filter(row => mine.has(row.steers ?? '')),
       take,
       { discard: true },
     )

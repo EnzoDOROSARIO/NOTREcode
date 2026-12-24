@@ -384,6 +384,31 @@ describe('a message for a turn another server drives', () => {
     }),
   )
 
+  live('a row whose turn ended while the thread went on is steered into the turn that runs now, once', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const held = yield* gate
+      yield* session(
+        { ...dirs, agentLoop: quick, plugins: [fixtureTools(held)], turns: [{ text: ['first done'] }, ...turns] },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const threadId = yield* ranOnce
+          const [ended] = yield* kernel.invoke(runsList, { threadId, limit: 1 })
+          yield* kernel.invoke(messagesSend, { thread: threadId, parts: [{ _tag: 'Text', text: 'second' }] })
+          const { runId } = yield* kernel.invoke(agentRun, { threadId })
+          yield* Deferred.await(held.reached)
+          yield* kernel.invoke(agentQueueAdd, { threadId, text: 'ordinary' })
+          yield* kernel.invoke(agentQueueAdd, { threadId, text: 'mail', steers: { runId: ended?.runId ?? '' } })
+          yield* until(queueOf(threadId), found => found.length === 1)
+          assert.deepStrictEqual(yield* queueOf(threadId), ['ordinary:queued'])
+          assert.deepStrictEqual(people(yield* messagesOf(threadId)), ['human:first', 'human:second', 'human:mail'], 'posted while the turn runs')
+          yield* Deferred.succeed(held.release, undefined)
+          yield* settled(runId)
+        }),
+      )
+    }),
+  )
+
   live('a turn that moves to another server between the claim and the post: the row goes back, and its new driver posts it once', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch
