@@ -1,6 +1,6 @@
 import { cliErrors } from './errors.ts'
 import { secretVariable } from '@notrecode/runtime-contracts/secrets'
-import { Effect, Schema, Stdio, Stream } from 'effect'
+import { Effect, Record, Schema, Stdio, Stream } from 'effect'
 
 /** What stdin holds: `{"<ALIAS>":"<value>"}`, one entry per secret. */
 const Handed = Schema.fromJsonString(Schema.Record(Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_]+$/u)), Schema.NonEmptyString))
@@ -23,7 +23,7 @@ export const secretsFromStdin = Effect.gen(function* () {
   // Strict, or a secret under a name no reference can spell is dropped and the command runs without it.
   const secrets = yield* Schema.decodeEffect(Handed, { onExcessProperty: 'error' })(text).pipe(Effect.mapError(() => unreadable))
 
-  return Object.fromEntries(Object.entries(secrets).map(([alias, value]) => [secretVariable(alias, {}), value]))
+  return Record.mapEntries(secrets, (value, alias) => [secretVariable(alias, {}), value])
 })
 
 /** Stdin was read for the secrets, so a command that reads its input there finds it empty instead of waiting for more. */

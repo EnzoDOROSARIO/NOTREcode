@@ -6,7 +6,7 @@ import { fallbackProviders, modelsList } from '@notrecode/models/contracts'
 import { ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-effort'
 import type { SecretsShape } from '@notrecode/runtime-contracts/secrets'
 import { keptUnderIsolation } from '@notrecode/runtime-contracts/turn-isolation'
-import { Clock, Data, type Duration, Effect, Fiber, FileSystem, Option, Path, Random, Redacted, Schema, Stream, SubscriptionRef } from 'effect'
+import { Clock, Data, type Duration, Effect, Fiber, FileSystem, Option, Path, Random, Record, Redacted, Schema, Stream, SubscriptionRef } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { accountTurn, agentOfKind, type CliSeat, isCliKind, throwawayFolder } from './account-turn.ts'
@@ -51,7 +51,7 @@ interface Payer {
   readonly api: ApiSeat | null
 }
 /** Secrets by alias for one `notre` process, which reads them on its stdin (`notre --secrets-stdin`). */
-type HandedSecrets = Readonly<Record<string, Redacted.Redacted<string>>>
+type HandedSecrets = Readonly<globalThis.Record<string, Redacted.Redacted<string>>>
 const nobody: Payer = { cli: null, api: null }
 
 const decodeEffort = Schema.decodeUnknownOption(ReasoningEffort)
@@ -190,7 +190,7 @@ interface RunCell {
 interface ResolvedSkill {
   readonly name: string
   readonly instructions: string
-  readonly files: Readonly<Record<string, string>>
+  readonly files: Readonly<globalThis.Record<string, string>>
   /** Of every file, so an edited reference file shows as a changed skill too. */
   readonly hash: string
   readonly mode: 'inline' | 'installed'
@@ -406,7 +406,7 @@ export const makeRunner = (services: RunnerServices) => {
     for (const name of installedNames)
       if (!installed.has(name)) refusals.push(`no skill is called ${name}: \`notre skills list\` lists them (the skills plugin must be on)`)
     // Sorted by path, so the same folder always hashes the same.
-    const hashOfFiles = (files: Readonly<Record<string, string>>) =>
+    const hashOfFiles = (files: Readonly<globalThis.Record<string, string>>) =>
       sha256(
         encodeJson(
           Object.keys(files)
@@ -632,7 +632,7 @@ export const makeRunner = (services: RunnerServices) => {
     readonly secrets?: HandedSecrets | undefined
   }) {
     const { place, secrets } = options
-    const handed = secrets === undefined ? undefined : Object.fromEntries(Object.entries(secrets).map(([alias, value]) => [alias, Redacted.value(value)]))
+    const handed = secrets === undefined ? undefined : Record.map(secrets, value => Redacted.value(value))
 
     return yield* services.spawner.spawn(
       ChildProcess.make(cli.command, [...cli.args, ...(handed === undefined ? [] : ['--secrets-stdin']), ...options.args], {
@@ -721,9 +721,8 @@ export const makeRunner = (services: RunnerServices) => {
     Effect.gen(function* () {
       if (Option.isNone(services.secrets)) return yield* new SetupRefused({ message: `the key of the account ${account.id} cannot be read here` })
       const value = yield* services.secrets.value.resolve(account.secret)
-      const handed: HandedSecrets = { [account.secret.replace(/^secret:/u, '')]: value }
 
-      return handed
+      return Record.singleton(account.secret.replace(/^secret:/u, ''), value)
     }).pipe(
       Effect.catchTag('SecretNotFound', error =>
         Effect.fail(new SetupRefused({ message: `the key of the account ${account.id} was not found: ${error.message}` })),
@@ -766,7 +765,7 @@ export const makeRunner = (services: RunnerServices) => {
     Effect.gen(function* () {
       const listed = yield* fs.readDirectory(workspace, { recursive: true })
       const names = listed.map(name => name.split(path.sep).join('/')).filter(name => !ignoredPrefixes.some(prefix => `${name}/`.startsWith(prefix)))
-      const files: Record<string, string | null> = {}
+      const files: globalThis.Record<string, string | null> = {}
       const read = yield* Effect.forEach(
         names.toSorted(),
         name =>
