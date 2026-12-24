@@ -8,7 +8,7 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { temporaryDatabase } from '@notrecode/kernel-test/database'
 import { human } from '@notrecode/kernel-test/invocation'
 import { modelsPlugin, scriptedModels } from '@notrecode/models'
-import { messagesSend, threadsCreate, threadsRename, ThreadTitles } from '@notrecode/threads/contracts'
+import { messagesList, messagesSend, threadsCreate, threadsRename, ThreadTitles } from '@notrecode/threads/contracts'
 import { threadsPlugin } from '@notrecode/threads'
 import { Effect, Schema } from 'effect'
 import { threadTitlesPlugin } from '../src/index.ts'
@@ -36,8 +36,25 @@ const seams = definePlugin({
   ]),
 })
 
+/** Notes how many messages each `messages.list` answered. */
+const countedPages = (pages: Array<number>) =>
+  definePlugin({
+    id: 'counted-pages',
+    version: '0.0.0',
+    setup: Effect.succeed([
+      contribute(messagesList).finalize({
+        name: 'count',
+        map: output =>
+          Effect.sync(() => {
+            pages.push(output.messages.length)
+            return output
+          }),
+      }),
+    ]),
+  })
+
 /** A kernel with threads, the seams and the plugin; `withModel` adds a model `threads.suggestTitle` could call. */
-const briefed = <A, E>(withModel: boolean, use: (kernel: KernelShape) => Effect.Effect<A, E>) =>
+const briefed = <A, E>(withModel: boolean, use: (kernel: KernelShape) => Effect.Effect<A, E>, pages: Array<number> = []) =>
   Effect.gen(function* () {
     const kernel = yield* makeKernelWithBus([
       threadsPlugin,
@@ -45,6 +62,7 @@ const briefed = <A, E>(withModel: boolean, use: (kernel: KernelShape) => Effect.
       ...(withModel ? [scriptedModels({ provider: 'scripted', models: ['titler'], turns: [] })] : []),
       threadTitlesPlugin(withModel ? { model: 'scripted/titler' } : {}),
       seams,
+      countedPages(pages),
     ])
     return yield* use(kernel)
   }).pipe(Effect.provide(temporaryDatabase('threads.db')))
@@ -104,6 +122,61 @@ describe('thread-titles without a title model', () => {
         const answered = yield* started(kernel, 'count the apples')
         yield* kernel.invoke(messagesSend, { thread: answered.id, parts: [{ _tag: 'Text', text: 'apples: 3' }] }).pipe(withInvocation(agent))
         assert.isUndefined(yield* cliInstructions(kernel, answered.id))
+      }),
+    ),
+  )
+
+  it.effect('reads one message of a renamed thread, then none, until its title changes', () => {
+    const pages: Array<number> = []
+    return briefed(
+      false,
+      kernel =>
+        Effect.gen(function* () {
+          const thread = yield* started(kernel, 'look at the flaky checkout test')
+          for (let count = 0; count < 5; count++)
+            yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: `more ${count}` }] }).pipe(withInvocation(alice))
+          yield* kernel.invoke(threadsRename, { thread: thread.id, title: 'Checkout flake' }).pipe(withInvocation(agent))
+          pages.length = 0
+          assert.isUndefined(yield* cliInstructions(kernel, thread.id))
+          assert.deepStrictEqual(pages, [1])
+          assert.isUndefined(yield* cliInstructions(kernel, thread.id))
+          assert.deepStrictEqual(yield* loopEntries(kernel, thread.id), [])
+          assert.deepStrictEqual(pages, [1])
+
+          yield* kernel
+            .invoke(threadsRename, { thread: thread.id, title: ThreadTitles.fromMessage('look at the flaky checkout test') })
+            .pipe(withInvocation(alice))
+          assertBrief(yield* cliInstructions(kernel, thread.id), thread.id)
+        }),
+      pages,
+    )
+  })
+
+  it.effect('reads an answered thread once', () => {
+    const pages: Array<number> = []
+    return briefed(
+      false,
+      kernel =>
+        Effect.gen(function* () {
+          const thread = yield* started(kernel, 'count the apples')
+          yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'apples: 3' }] }).pipe(withInvocation(agent))
+          assert.isUndefined(yield* cliInstructions(kernel, thread.id))
+          pages.length = 0
+          assert.isUndefined(yield* cliInstructions(kernel, thread.id))
+          assert.deepStrictEqual(pages, [])
+        }),
+      pages,
+    )
+  })
+
+  it.effect('names a thread whose first message is not from a person', () =>
+    briefed(false, kernel =>
+      Effect.gen(function* () {
+        const prompt = 'port the usage page'
+        const thread = yield* kernel.invoke(threadsCreate, { title: ThreadTitles.fromMessage(prompt) }).pipe(withInvocation(alice))
+        yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'the workspace is ready' }] }).pipe(withInvocation(agent))
+        yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: prompt }] }).pipe(withInvocation(alice))
+        assertBrief(yield* cliInstructions(kernel, thread.id), thread.id)
       }),
     ),
   )

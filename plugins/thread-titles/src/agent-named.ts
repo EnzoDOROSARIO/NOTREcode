@@ -1,7 +1,7 @@
 import { contributeEach, type EachContribution } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { modelsRecommend } from '@notrecode/models/contracts'
-import { messagesList, threadsGet, ThreadTitles } from '@notrecode/threads/contracts'
+import { type Message, messagesList, threadsGet, ThreadTitles } from '@notrecode/threads/contracts'
 import { Effect, Option, Schema } from 'effect'
 import type { ThreadTitlesConfig } from './config.ts'
 import { firstExchangeMessages, firstExchangeOf, textOf } from './exchange.ts'
@@ -41,20 +41,32 @@ const titleModelAvailable = (config: ThreadTitlesConfig) =>
         Effect.map(recommendation => recommendation.usable && recommendation.recommended !== null),
       )
 
+/** The title each thread carried when it was found named or answered: under that title it is not read again. */
+type Settled = Map<string, string>
+
 /**
  * Whether the agent should name `threadId` now: a thread a person started, no title model, still its first-message
- * title, and no answer yet. Any failure reads as no: a title is never worth failing a turn for.
+ * title, and no answer yet. Any failure reads as no: a title is never worth failing a turn for. Every turn asks, so the
+ * first message alone answers for a renamed thread, and nothing is read for one `settled` holds.
  */
-const needsAgentTitle = (config: ThreadTitlesConfig, threadId: string) =>
+const needsAgentTitle = (config: ThreadTitlesConfig, settled: Settled, threadId: string) =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
     const thread = yield* kernel.invoke(threadsGet, { thread: threadId })
     if (thread.forkedFrom !== null || thread.importedFrom !== null || thread.createdBy.kind !== 'human') return false
-    const page = yield* kernel.invoke(messagesList, { thread: thread.id, order: 'asc', limit: firstExchangeMessages })
+    if (settled.get(thread.id) === thread.title) return false
+    const [first] = (yield* kernel.invoke(messagesList, { thread: thread.id, order: 'asc', limit: 1 })).messages
+    if (first === undefined) return false
+    const titledBy = (prompt: Message) => thread.title === ThreadTitles.fromMessage(textOf(prompt)) || thread.title === ThreadTitles.fromParts(first.parts)
+    const settle = () => {
+      settled.set(thread.id, thread.title)
+      return false
+    }
+    if (first.author.kind === 'human' && textOf(first) !== '' && !titledBy(first)) return settle()
+    const page = yield* kernel.invoke(messagesList, { thread: thread.id, order: 'asc', limit: firstExchangeMessages, view: 'text' })
     const exchange = firstExchangeOf(page.messages)
-    if (exchange === undefined || exchange.answer !== undefined) return false
-    const unnamed = thread.title === ThreadTitles.fromMessage(textOf(exchange.prompt)) || thread.title === ThreadTitles.fromParts(page.messages[0]?.parts ?? [])
-    if (!unnamed) return false
+    if (exchange === undefined) return false
+    if (exchange.answer !== undefined || !titledBy(exchange.prompt)) return settle()
     const modelCanTitle = yield* titleModelAvailable(config)
 
     return !modelCanTitle
@@ -76,7 +88,7 @@ interface RunsStartInput {
 }
 
 /** A CLI turn of a thread that needs a title carries the brief after the profile's own instructions. */
-const briefCliTurn = (config: ThreadTitlesConfig): EachContribution =>
+const briefCliTurn = (config: ThreadTitlesConfig, settled: Settled): EachContribution =>
   contributeEach({
     select: operation => operation.id === 'runs.start',
     build: () => ({
@@ -87,7 +99,7 @@ const briefCliTurn = (config: ThreadTitlesConfig): EachContribution =>
           if (!start.kind.startsWith(externalTurnKindPrefix) || start.threadId === undefined) return start
           const turn = decodeCliTurn(start.input)
           if (Option.isNone(turn) || turn.value.threadId !== start.threadId) return start
-          const needed = yield* needsAgentTitle(config, start.threadId)
+          const needed = yield* needsAgentTitle(config, settled, start.threadId)
 
           if (!needed) return start
           const own = turn.value.instructions === undefined || turn.value.instructions === '' ? '' : `${turn.value.instructions}\n\n`
@@ -104,17 +116,21 @@ interface InjectedEntry {
 }
 
 /** A native loop step of a thread that needs a title hears the brief, until the thread is renamed or answered. */
-const briefLoopStep = (config: ThreadTitlesConfig): EachContribution =>
+const briefLoopStep = (config: ThreadTitlesConfig, settled: Settled): EachContribution =>
   contributeEach({
     select: operation => operation.id === 'agent.context.inject',
     build: () => ({
       phase: 'finalize',
       name: 'thread-title-brief',
       map: (output: ReadonlyArray<InjectedEntry>, input: { readonly threadId: string }) =>
-        Effect.map(needsAgentTitle(config, input.threadId), needed =>
+        Effect.map(needsAgentTitle(config, settled, input.threadId), needed =>
           needed ? [...output, { kind: 'notification', key: `thread-title:${input.threadId}`, text: titleBrief(input.threadId), source }] : output,
         ),
     }),
   })
 
-export const agentNamedTitles = (config: ThreadTitlesConfig): ReadonlyArray<EachContribution> => [briefCliTurn(config), briefLoopStep(config)]
+export const agentNamedTitles = (config: ThreadTitlesConfig): ReadonlyArray<EachContribution> => {
+  const settled: Settled = new Map()
+
+  return [briefCliTurn(config, settled), briefLoopStep(config, settled)]
+}
