@@ -24,8 +24,8 @@ const parts = [
   ['voids', 'ends the stored passes of a red file on every landing host'],
 ] as const
 
-// Side by side: each part mostly waits for the processes it starts. One part takes up to 20 s on an idle machine and
-// several times that beside a landing gate, hence the limit.
+// Side by side: each part keeps about one core busy with the programs it starts, 22 to 32 s of processor time. Beside a
+// landing gate, on 12 threads at load 23, parts ran past 120 s with nothing wrong in them (2026-12-24), hence the limit.
 describe.concurrent('main-check', () => {
   it.effect.each(parts)(
     '%s: %s',
@@ -57,6 +57,6 @@ describe.concurrent('main-check', () => {
         assert.include(result.stdout, 'pass=')
         assert.include(result.stdout, ' fail=0')
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    120_000,
+    240_000,
   )
 })

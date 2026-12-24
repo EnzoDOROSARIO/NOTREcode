@@ -21,6 +21,8 @@ finish() {
 }
 # A lander exports where its own store is: the default place here is under $T, or a check would write into the real one.
 unset NOTRECODE_CACHE_DIR LANDER_CACHE_ENV
+# A part starts the same few programs dozens of times: compiled once, they cost it a third less processor time.
+export NODE_COMPILE_CACHE=$T/compile-cache
 export HOME=$T GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 git init -q --bare "$T/origin.git"
 git init -q -b main "$T/src"
