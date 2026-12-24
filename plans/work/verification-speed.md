@@ -1,3 +1,11 @@
+---
+work: plan
+id: vrfspd01
+workstream: rcjhw814
+short: Checkspeed
+audience: internal
+---
+
 # Verification speed: who solved it, and a gate that takes three minutes
 
 Status: `CANDIDATE`, 2026-12-23. Research and calculation, but for §6, which is built and had one council round on its code.
@@ -300,7 +308,10 @@ stale; a lockfile change. Each must turn red or force a run.
 - [ ] `fleet.run`: a warm short command within 100 ms of local plus one round trip; measure first (ask m8tzce7y) ^h7frn8qd
 - [ ] Once typechecks are counted apart on emi, compare the p90 wait of a few real hours there with the replay (340 s before, 119 to 153 s expected) and write it in the table ^t4pk7wrd
 - [ ] A run whose host got another worker name since it was sent (`cachyos` and `cachyos-x8664-alex` are both in use) is never moved and says nothing: find the host by its address, or say so (`settle`, `detached-main.ts`) ^k8nm3hst
+- [x] A shard marker whose pid was reused by another process of the same user reads as a running gate and holds jobs back: compare the start time as well (`host.sh`, `job-runner.sh`) ^h7mrk5pd
 - [ ] `fj ls` shows a job whose process is gone as it was last written: on 2026-12-24 `014644-drain-static-31155` on cachyos had an empty `rc` and no process, and still counted as a job. Show such a job as ended (`job-runner.sh`, `ls`), with a check in `job-runner-stub.sh` ^d3adj8bs
+- [ ] One look of the fleet queue runs `ps -A` for each young run, two or three times (`spare_mb`, `host.sh`): about 0.1 s of processor time each on cachyos (measured 2026-12-24 by the thread that made a look read the kept runs once). Read the processes once a look, and measure `drain` before and after ^p5spare2
+- [ ] Short runs first in the fleet queue, agreed 2026-12-24 (`next_run`, `host.sh`): short means up to 60 s (240 today, which is 80 of 81 waiting runs), and a longer run that has waited 60 minutes (5 today) goes before them; landing gates and urgent runs stay first. After the waits note is on main. Take the queue snapshot before and after, and set it back if runs over 60 s wait more than 15 minutes longer on a host ^sh6rtf5t
 - [ ] A job that starts just before a landing gate goes on beside it: on 2026-12-24 four ran beside gate 3578 on cachyos for its first 2.5 minutes. Measure what that costs the gate first, then let the queue start nothing long while a gate is about to begin (`host.sh`, `job-runner.sh`) ^g8nst4rt
 
 [bz]: https://bazel.build/remote/caching
