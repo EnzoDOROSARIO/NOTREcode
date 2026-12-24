@@ -111,13 +111,13 @@ export const askToolView = {
   label: 'Ask',
 } satisfies UiContribution
 
-/** A compaction while it runs, as the Working card names it: "Waiting for · Shortening this conversation · 1m 12s". */
+/** A compaction while it runs, as the Working card names it: "Waiting for · Shortening this thread · 1m 12s". */
 export const compactToolView = {
   _tag: 'ToolView',
   plugin: 'agent-loop',
   id: 'agent-loop.view.context.compact',
   tool: 'context.compact',
-  label: 'Shortening this conversation',
+  label: 'Shortening this thread',
 } satisfies UiContribution
 
 /**

@@ -192,7 +192,7 @@ describe('the Working row', () => {
       )
       s.subscription('tick', LiveWorkMessage.Ticked({ now: 77_000 }))
       s.expect(Locator.attr('data-part', 'working-word')).toHaveText('Waiting for')
-      s.expect(Locator.attr('data-part', 'working-detail')).toHaveText('Shortening this conversation')
+      s.expect(Locator.attr('data-part', 'working-detail')).toHaveText('Shortening this thread')
       s.expect(Locator.attr('data-part', 'working-duration')).toHaveText('1m 12s')
     }).pipe(Effect.scoped),
   )
