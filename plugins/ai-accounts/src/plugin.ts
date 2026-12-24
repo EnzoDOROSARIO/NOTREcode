@@ -86,7 +86,7 @@ import {
   accountsWorking,
   accountsQuotaHistory,
   accountsThread,
-  AccountKind,
+  type AccountKind,
   accountsUseForThread,
   AccountNotFound,
   InvalidAccount,
@@ -112,7 +112,7 @@ import { carryClaudeTrust } from './claude-trust.ts'
 import { type CatalogReading, type CliKind, profileModelCacheOf, readCatalog, withAllowedModels } from './cli-catalog.ts'
 import { maintainedAliases, maintainedEffortsOf, maintainedModelIds } from './maintained-models.ts'
 import { CliRunners } from './cli-runner.ts'
-import { shareWorkingChanges, workingNow } from './working.ts'
+import { shareWorkingChanges, threadAccounts, workingNow } from './working.ts'
 import { Logins } from './detect.ts'
 import { drivers } from './drivers.ts'
 import { accountQuotaSource } from './quota-source.ts'
@@ -1959,14 +1959,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         threadFactsContribution,
         contribute(accountsThread).impl({
           name: 'sqlite',
-          run: input =>
-            store.routedFor(input.thread).pipe(
-              Effect.map(rows => ({
-                accounts: rows.flatMap(row =>
-                  Schema.is(AccountKind)(row.kind) ? [{ kind: row.kind, account: row.account_id, pinned: row.pinned === 1 }] : [],
-                ),
-              })),
-            ),
+          run: input => Effect.map(threadAccounts(store, agents, input.thread), found => ({ accounts: found })),
         }),
         contribute(accountsUseForThread).impl({
           name: 'sqlite',

@@ -134,7 +134,7 @@ export class Load extends Command.Service<Load>()('ai-accounts-route/Load', {
                     Effect.orElseSucceed(() => Message.Loaded({ thread, route: null })),
                   )
                 // CLI accounts identify their provider by kind. A previous provider cannot name this answer.
-                const views = routed.accounts.flatMap(entry => accounts.filter(view => view.account.id === entry.account))
+                const views = routed.accounts.flatMap(entry => accounts.filter(view => view.account.id === (entry.standIn ?? entry.account)))
                 const chosen = Load.accountFor(
                   current.provider,
                   views.map(view => view.account),

@@ -187,11 +187,11 @@ const Message = UiSchema.TaggedEnum({
   ClosedAddAccount: { added: Schema.String },
 })
 
-/** The thread's last route named the account, and the account is still on: one turned off since takes none of its next turns. */
+/** The thread's last route named the account, or it stood in for the one a person chose, and the account is still on: one turned off since takes none of its next turns. */
 export const inUseBy = (input: {
   readonly account: { readonly id: string; readonly enabled: boolean }
-  readonly routed: ReadonlyArray<{ readonly account: string }>
-}) => input.account.enabled && input.routed.some(entry => entry.account === input.account.id)
+  readonly routed: ReadonlyArray<{ readonly account: string; readonly standIn?: string }>
+}) => input.account.enabled && input.routed.some(entry => (entry.standIn ?? entry.account) === input.account.id)
 
 /** The accounts the focused thread's turns were last routed to. */
 type Routed = typeof accountsThread.output.Type & { readonly thread: string }

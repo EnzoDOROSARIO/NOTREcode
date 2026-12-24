@@ -219,6 +219,11 @@ export const migrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  {
+    // When a person chose the thread's account: a turn that ran since says which account really answers.
+    id: '018-ai-accounts-sticky-pinned-at',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => sql`ALTER TABLE ai_accounts_sticky ADD COLUMN pinned_at INTEGER NOT NULL DEFAULT 0`),
+  },
 ]
 
 /** One account's own model settings as stored; `inherit` pauses the rest without dropping it. */
@@ -663,8 +668,10 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
           readonly thread_id: string
           readonly kind: string
           readonly account_id: string
+          readonly pinned: number
+          readonly pinned_at: number
           readonly provider: string | null
-        }>`SELECT s.thread_id, s.kind, s.account_id, a.provider FROM ai_accounts_sticky s JOIN ai_accounts a ON a.id = s.account_id
+        }>`SELECT s.thread_id, s.kind, s.account_id, s.pinned, s.pinned_at, a.provider FROM ai_accounts_sticky s JOIN ai_accounts a ON a.id = s.account_id
           WHERE ${sql.in('s.thread_id', threads)} ORDER BY s.thread_id, s.kind`.pipe(Effect.mapError(storeFailure('read the thread accounts')))
 
   /** Every kind's account `thread` was last routed to, and whether a person chose it. */
@@ -673,7 +680,8 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
       readonly kind: string
       readonly account_id: string
       readonly pinned: number
-    }>`SELECT kind, account_id, pinned FROM ai_accounts_sticky WHERE thread_id = ${thread} ORDER BY kind`.pipe(
+      readonly pinned_at: number
+    }>`SELECT kind, account_id, pinned, pinned_at FROM ai_accounts_sticky WHERE thread_id = ${thread} ORDER BY kind`.pipe(
       Effect.mapError(storeFailure('read the thread accounts')),
     )
 
@@ -688,8 +696,11 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
   const pin = (thread: string, kind: string, account: string | null) =>
     (account === null
       ? sql`UPDATE ai_accounts_sticky SET pinned = 0 WHERE thread_id = ${thread} AND kind = ${kind}`
-      : sql`INSERT INTO ai_accounts_sticky (thread_id, kind, account_id, pinned) VALUES (${thread}, ${kind}, ${account}, 1)
-          ON CONFLICT (thread_id, kind) DO UPDATE SET account_id = excluded.account_id, pinned = 1`
+      : Effect.flatMap(
+          Clock.currentTimeMillis,
+          now => sql`INSERT INTO ai_accounts_sticky (thread_id, kind, account_id, pinned, pinned_at) VALUES (${thread}, ${kind}, ${account}, 1, ${now})
+          ON CONFLICT (thread_id, kind) DO UPDATE SET account_id = excluded.account_id, pinned = 1, pinned_at = excluded.pinned_at`,
+        )
     ).pipe(Effect.asVoid, Effect.mapError(storeFailure('record the thread account')), announce(account ?? '', 'state'))
 
   /** What the settings writer recorded for one Claude profile, or null when it never wrote there. */
