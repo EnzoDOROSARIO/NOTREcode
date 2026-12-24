@@ -8,7 +8,7 @@ import childProcess from 'node:child_process'
 import workerThreads from 'node:worker_threads'
 import { Predicate } from 'effect'
 import { afterAll, beforeAll } from 'vitest'
-import { fsCalls, fsPromiseCalls, type ReadKind } from '../gate-cache/fs-calls.ts'
+import { FsCalls, type CallKind, type ReadKind, type Target } from '../gate-cache/fs-calls.ts'
 
 /**
  * The inputs a unit test file reads without importing them, traced once on main's full run (owner, 2026-12-07: "an
@@ -17,6 +17,10 @@ import { fsCalls, fsPromiseCalls, type ReadKind } from '../gate-cache/fs-calls.t
  * do not exist yet), the three ways a data file, an added file or a deleted one reaches a test. The selector
  * (`plugins/project-checks/src/test-select.ts`) answers an added, deleted or unrecorded path with the files that read,
  * listed or probed it, where it used to run the whole unit project.
+ *
+ * A file the test copied, linked or moved counts as read, and so does everything below such a folder: what is read at the
+ * new path is this checkout's content. What cannot be followed (a huge folder, a link inside a copied one, a call
+ * `fs-calls.ts` has no row for) marks the file `spawned`, as a child over this checkout does.
  *
  * Loaded only when `NOTRECODE_TRACE_READS=1` (vitest.config.ts): main-check sets it for its recording run, and no other
  * run pays for it. Each worker wraps `node:fs` once; a call is charged to the test file the worker is running
@@ -33,6 +37,8 @@ declare global {
   var __notrecode_trace_reads__: Map<string, Trace> | undefined
   var __notrecode_trace_reads_wrapped__: boolean | undefined
   var __notrecode_trace_loads__: Loads | undefined
+  // Node's own functions, kept from before the wrap: this file is loaded once per test file, the wrap happens once.
+  var __notrecode_trace_fs__: typeof fs | undefined
   // Set while another recorder (tooling/vitest/trace-coverage.ts) reads the modules a file loaded: those reads are the
   // recorder's, not the test's.
   var __notrecode_trace_reads_paused__: boolean | undefined
@@ -44,6 +50,9 @@ interface Trace {
   readonly probed: Set<string>
   /** A child process or a worker thread that names this checkout, or a native addon that may read files: nothing here sees what it reads. */
   spawned: boolean
+  /** It started a child that does not name this checkout, and it handed this checkout's path on where a child could find it. */
+  started: boolean
+  told: boolean
 }
 
 /**
@@ -58,7 +67,8 @@ interface Loads extends Trace {
 // Vitest runs every worker in the checkout root, so the worker's cwd is the root and a relative path is read against it.
 // Not `import.meta.url`: a DOM environment (happy-dom, jsdom) serves this module as `file:///tooling/…`, and 227 web files
 // failed their traced run writing to `/node_modules/.vitest/reads` (2026-12-07).
-const root = fs.realpathSync.native('.')
+const native = (globalThis.__notrecode_trace_fs__ ??= { ...fs })
+const root = native.realpathSync.native('.')
 const ignored = [`${root}/node_modules/`, `${root}/.git/`, `${root}/.jj/`]
 
 /** `a/./b/../c` → `a/c`, for a path that is already absolute. */
@@ -72,12 +82,9 @@ const normalize = (path: string) => {
   return `/${parts.join('/')}`
 }
 
-/** What a traced call names first: a path, a `file:` URL, a descriptor or a buffer (the last two are not traced). */
-type Target = string | URL | number | Uint8Array | undefined
-
-/** The checkout-relative path a call named, or `undefined` for a descriptor, a buffer, or a path outside the checkout. */
+/** The checkout-relative path a call named, or `undefined` for a descriptor or a path outside the checkout. */
 const relative = (target: Target) => {
-  const text = Predicate.isString(target) ? target : target instanceof URL && target.protocol === 'file:' ? decodeURIComponent(target.pathname) : undefined
+  const text = FsCalls.spelled(target)
   if (text === undefined) return undefined
   const absolute = normalize(text.startsWith('/') ? text : `${root}/${text}`)
   if (absolute !== root && !absolute.startsWith(`${root}/`)) return undefined
@@ -85,7 +92,15 @@ const relative = (target: Target) => {
   return absolute === root ? '.' : absolute.slice(root.length + 1)
 }
 
-const loads = (globalThis.__notrecode_trace_loads__ ??= { read: new Set(), listed: new Set(), probed: new Set(), spawned: false, active: true })
+const loads = (globalThis.__notrecode_trace_loads__ ??= {
+  read: new Set(),
+  listed: new Set(),
+  probed: new Set(),
+  spawned: false,
+  started: false,
+  told: false,
+  active: true,
+})
 loads.active = true
 beforeAll(() => {
   loads.active = false
@@ -104,9 +119,20 @@ const traces = (globalThis.__notrecode_trace_reads__ ??= new Map<string, Trace>(
 const traceFor = (key: string) => {
   const known = traces.get(key)
   if (known !== undefined) return known
-  const trace: Trace = { read: new Set(loads.read), listed: new Set(loads.listed), probed: new Set(loads.probed), spawned: loads.spawned }
+  const { spawned, started, told } = loads
+  const trace: Trace = { read: new Set(loads.read), listed: new Set(loads.listed), probed: new Set(loads.probed), spawned, started, told }
   traces.set(key, trace)
   return trace
+}
+
+const keyOf = (file: string) => (file.startsWith(`${root}/`) ? file.slice(root.length + 1) : file)
+
+/** Marks the running test file, and every later one of the worker when a shared module did it while loading. */
+const mark = (flag: 'spawned' | 'started' | 'told') => {
+  const file = globalThis.__vitest_worker__?.filepath
+  if (file === undefined || globalThis.__notrecode_trace_reads_paused__ === true) return
+  traceFor(keyOf(file))[flag] = true
+  if (loads.active && fromSharedModule()) loads[flag] = true
 }
 
 const charge = (kind: ReadKind, target: Target) => {
@@ -114,15 +140,26 @@ const charge = (kind: ReadKind, target: Target) => {
   const file = globalThis.__vitest_worker__?.filepath
   const path = relative(target)
   if (file === undefined || path === undefined) return
-  const key = file.startsWith(`${root}/`) ? file.slice(root.length + 1) : file
-  traceFor(key)[kind].add(path)
+  traceFor(keyOf(file))[kind].add(path)
   if (loads.active && !loads[kind].has(path) && fromSharedModule()) loads[kind].add(path)
 }
 
-/** Whether any of these values holds this checkout's path; one JSON cannot write (a cycle, a stream) counts as holding it. */
+/** A relative path that climbs out of a folder and down into this checkout holds its name, not its path. */
+const climbs = new RegExp(`\\.\\./(?:[^"\\s]*/)?${RegExp.escape(root.slice(root.lastIndexOf('/') + 1))}(?![\\w-])`, 'u')
+const holdsRoot = (text: string) => text.includes(root) || climbs.test(text)
+
+const isBytes = (value: unknown): value is Uint8Array => value instanceof Uint8Array
+
+/**
+ * Whether any of these values holds this checkout's path, as text or as bytes (a child's `input` too); one JSON cannot
+ * write (a cycle, a stream) counts as holding it.
+ */
 const namesRoot = (values: ReadonlyArray<unknown>) => {
+  const inside = values.flatMap(value => (Predicate.isObject(value) && !isBytes(value) ? Object.values(value) : [value]))
   try {
-    return JSON.stringify(values).includes(root)
+    return (
+      holdsRoot(JSON.stringify(values.filter(value => !isBytes(value)))) || inside.filter(isBytes).some(bytes => holdsRoot(new TextDecoder().decode(bytes)))
+    )
   } catch {
     return true
   }
@@ -140,40 +177,156 @@ const overCheckout = (args: ReadonlyArray<unknown>) => {
     (arg): arg is { readonly cwd?: unknown; readonly env?: NodeJS.ProcessEnv } => Predicate.isObject(arg) && !Array.isArray(arg) && !(arg instanceof URL),
   )
   const cwd = options?.cwd instanceof URL ? options.cwd.pathname : options?.cwd
-  if (!Predicate.isString(cwd) || cwd === root || cwd.startsWith(`${root}/`)) return true
+  if (!Predicate.isString(cwd)) return true
+  const folder = normalize(cwd.startsWith('/') ? cwd : `${root}/${cwd}`)
+  // From a folder above, any relative path may lead back in; from `/`, only one that spells the whole way.
+  if (folder !== '/' && (`${folder}/`.startsWith(`${root}/`) || root.startsWith(`${folder}/`))) return true
+  if (folder === '/' && namesRoot(args.flat().map(arg => (Predicate.isString(arg) ? `/${arg}` : arg)))) return true
   return namesRoot(args.map(arg => (arg === options ? { ...options, env: ownVariables(options?.env) } : arg)))
 }
 
-/** The same function or class, marking the running test file when the child it starts can read this checkout. */
-const spawning = <F extends object>(original: F): F => {
-  const mark = (args: ReadonlyArray<unknown>) => {
-    const file = globalThis.__vitest_worker__?.filepath
-    if (file === undefined || !overCheckout(args)) return
-    traceFor(file.startsWith(`${root}/`) ? file.slice(root.length + 1) : file).spawned = true
-    if (loads.active && fromSharedModule()) loads.spawned = true
-  }
-  return new Proxy(original, {
-    apply: (target, self, args: Array<unknown>) => {
-      mark(args)
+const redefined = <F>(value: F) => ({ value, writable: true, configurable: true })
+
+/** The same function or class, calling `before` with its arguments first and `after` with what it returned. `shell` stands in for one a Proxy may not change. */
+const watched = <F extends object, R = never>(original: F, before: (args: ReadonlyArray<never>) => void, after?: (result: R) => void, shell?: () => void): F =>
+  // SAFETY: a shell is only ever called, and every call is answered by `original`.
+  new Proxy((shell ?? original) as F, {
+    apply: (_target, self, args: Array<never>) => {
+      before(args)
       // oxlint-disable-next-line antislop/no-reflect-apply -- a Proxy's apply trap forwards a call it cannot type
-      return Reflect.apply(target as never, self, args)
+      const result: R = Reflect.apply(original as never, self, args)
+      after?.(result)
+      return result
     },
-    construct: (target, args: Array<unknown>, self) => {
-      mark(args)
-      return Reflect.construct(target as never, args, self)
+    construct: (_target, args: Array<never>, self) => {
+      before(args)
+      return Reflect.construct(original as never, args, self)
     },
   })
+
+const tells = (args: ReadonlyArray<unknown>) => {
+  if (namesRoot(args.filter(arg => !Predicate.isFunction(arg)))) mark('told')
 }
 
-/** The same function, charging its first argument before every call; a Proxy keeps its properties (`.native`, …). */
-const traced = <F extends (...args: Array<never>) => void>(kind: ReadKind, original: F): F =>
-  new Proxy(original, {
-    apply: (target, self, args: Array<Target>) => {
-      charge(kind, args[0])
-      // oxlint-disable-next-line antislop/no-reflect-apply -- a Proxy's apply trap forwards a call it cannot type
-      return Reflect.apply(target, self, args)
-    },
-  })
+const hearing = <O extends object>(holder: O | null | undefined, names: ReadonlyArray<keyof O>) => {
+  for (const name of holder === null || holder === undefined ? [] : names) {
+    const original = holder?.[name]
+    if (holder && Predicate.isFunction(original)) Object.defineProperty(holder, name, redefined(watched(original, tells)))
+  }
+}
+
+/** What a child is told after it started: text on its input, or a message. A call that waits for its child returns none. */
+const listening = (child: childProcess.ChildProcess | childProcess.SpawnSyncReturns<string> | Uint8Array | string | undefined) => {
+  if (!(child instanceof childProcess.ChildProcess)) return
+  hearing(child.stdin, ['write', 'end'])
+  hearing(child, ['send'])
+}
+
+const starts = (args: ReadonlyArray<unknown>) => mark(overCheckout(args) ? 'spawned' : 'started')
+const promisified: unique symbol = Symbol.for('nodejs.util.promisify.custom')
+
+/**
+ * A `child_process` function that marks the running test file. `promisify` takes a version of its own from `exec` and
+ * `execFile`, which calls past the wrap and which a Proxy of them may not replace: hence the shell.
+ */
+const spawning = <F extends object>(original: F): F => {
+  const wrapped = watched(original, starts, listening, () => undefined)
+  if (Predicate.hasProperty(original, promisified) && Predicate.isFunction(original[promisified])) {
+    const promise = watched(original[promisified], starts, (result: Promise<string> & { readonly child?: childProcess.ChildProcess }) =>
+      listening(result.child),
+    )
+    Object.defineProperty(wrapped, promisified, { value: promise })
+  }
+  return wrapped
+}
+
+/** More files than this below one taken folder is no fixture: the whole tree is the honest input. */
+const mostTaken = 2000
+
+const realOf = (path: string) => {
+  try {
+    return native.realpathSync.native(path)
+  } catch {
+    return undefined
+  }
+}
+
+const installed = realOf(`${root}/node_modules/.pnpm`)
+
+/** Charges a copied, linked or moved path: its content, or that of every file below it, can be read elsewhere from now on. */
+const take = (name: string, args: ReadonlyArray<Target>) => {
+  const source = FsCalls.takenFrom({ name, args, cwd: root, realFolder: path => realOf(path) ?? path })
+  if (source === undefined || globalThis.__notrecode_trace_reads_paused__ === true) return
+  const real = realOf(source)
+  if (real === undefined) return charge('probed', source)
+  // An installed package never changes under one lockfile, which is in every key.
+  if (installed !== undefined && real.startsWith(`${installed}/`)) return
+  if (real === root || real === '/' || root.startsWith(`${real}/`)) return mark('spawned')
+  const path = [normalize(source), real].find(candidate => relative(candidate) !== undefined)
+  if (path === undefined) {
+    if (`${real}/`.startsWith(`${root}/`)) mark('spawned')
+    return
+  }
+  // A program started through a link finds its neighbours by their real path.
+  if (name.startsWith('symlink')) mark('told')
+  if (native.statSync(real).isFile()) return charge('read', path)
+  const folders = [path]
+  let files = 0
+  for (const folder of folders) {
+    charge('listed', folder)
+    for (const entry of native.readdirSync(folder, { withFileTypes: true })) {
+      const below = `${folder}/${entry.name}`
+      if (entry.isDirectory()) folders.push(below)
+      else if (entry.isFile()) charge('read', below)
+      else return mark('spawned')
+      files += 1
+      if (files > mostTaken) return mark('spawned')
+    }
+  }
+}
+
+const reads = (kind: string | number | undefined) =>
+  kind === undefined || kind === 'r' || kind === 'rs' || kind === 'sr' || (Predicate.isNumber(kind) && (kind & 3) === 0)
+
+/** What one call of `fs` (or of `fs.promises`, whose `open` hands out writes no wrap here sees) means for the running file. */
+const noting = (name: string, kind: CallKind, promised: boolean) => (args: ReadonlyArray<Target>) => {
+  const [first, second] = args
+  if (kind === 'quiet') return
+  if (kind === 'taken') return take(name, args)
+  if (kind === 'written') {
+    if (namesRoot([second].flat())) mark('told')
+    return
+  }
+  if (kind === 'unknown') {
+    if (relative(first) !== undefined || namesRoot(args)) mark('spawned')
+    return
+  }
+  if (kind === 'matched') {
+    const cwd = Predicate.hasProperty(second, 'cwd') && (Predicate.isString(second.cwd) || second.cwd instanceof URL) ? FsCalls.spelled(second.cwd) : undefined
+    for (const pattern of [first].flat()) {
+      const fixed = FsCalls.fixedPart(String(pattern))
+      charge('listed', fixed.startsWith('/') || cwd === undefined ? fixed : `${cwd}/${fixed}`)
+    }
+    return
+  }
+  if (promised && name === 'open' && !(second instanceof URL) && !(second instanceof Uint8Array) && !reads(second)) mark('told')
+  charge(kind, first)
+}
+
+/** Wraps every function of `fs` or `fs.promises` in place, and the `native` form two of them carry. */
+const wrap = <M extends object>(module: M, promised: boolean) => {
+  for (const { name, kind } of FsCalls.kindsOf(Object.keys(module))) {
+    // SAFETY: `name` is one of this object's own keys.
+    const original = module[name as keyof M]
+    if (!Predicate.isFunction(original)) continue
+    const before = noting(name, kind, promised)
+    const wrapped = watched(original, before)
+    const inner = Predicate.hasProperty(original, 'native') && Predicate.isFunction(original.native) ? watched(original.native, before) : undefined
+    // SAFETY: the trap is asked for keys of its target, and one it lacks reads as undefined.
+    const outer = inner === undefined ? wrapped : new Proxy(wrapped, { get: (target, key) => (key === 'native' ? inner : target[key as keyof typeof target]) })
+    Object.defineProperty(module, name, redefined(outer))
+  }
+}
 
 /** Given text its caller read through `node:fs`: it opens no file itself. */
 const parsesText = /\/@?oxc-parser\//u
@@ -187,34 +340,33 @@ const addons = () => {
 }
 const before = addons()
 
-const write = fs.writeFileSync
-const mkdir = fs.mkdirSync
 const directory = `${root}/node_modules/.vitest/reads`
 
 // A worker loads this file once per test file: the wrap happens the first time only.
 if (globalThis.__notrecode_trace_reads_wrapped__ !== true) {
   globalThis.__notrecode_trace_reads_wrapped__ = true
-  for (const [name, kind] of fsCalls) Object.defineProperty(fs, name, { value: traced(kind, fs[name]), writable: true, configurable: true })
-  for (const [name, kind] of fsPromiseCalls)
-    Object.defineProperty(fs.promises, name, { value: traced(kind, fs.promises[name]), writable: true, configurable: true })
+  wrap(fs, false)
+  wrap(fs.promises, true)
   for (const name of ['spawn', 'spawnSync', 'exec', 'execSync', 'execFile', 'execFileSync', 'fork'] as const)
-    Object.defineProperty(childProcess, name, { value: spawning(childProcess[name]), writable: true, configurable: true })
-  Object.defineProperty(workerThreads, 'Worker', { value: spawning(workerThreads.Worker), writable: true, configurable: true })
+    Object.defineProperty(childProcess, name, redefined(spawning(childProcess[name])))
+  Object.defineProperty(workerThreads, 'Worker', redefined(watched(workerThreads.Worker, starts)))
   syncBuiltinESMExports()
 }
 
 afterAll(() => {
   const file = globalThis.__vitest_worker__?.filepath
   if (file === undefined) return
-  const key = file.startsWith(`${root}/`) ? file.slice(root.length + 1) : file
+  const key = keyOf(file)
   const trace = traceFor(key)
   traces.delete(key)
   const held = addons()
   // Nobody checked what an unknown addon reads, so it counts for every file from here on, whichever loaded it.
   if (held.unknown > 0 || held.bundlers > before.bundlers) trace.spawned = true
+  // A child found by a path it was handed in a file, a link or its input reads what no call here names.
+  if (trace.told && trace.started) trace.spawned = true
   const sorted = (paths: Set<string>) => [...paths].sort()
-  mkdir(directory, { recursive: true })
-  write(
+  native.mkdirSync(directory, { recursive: true })
+  native.writeFileSync(
     `${directory}/${key.replaceAll('/', '__')}.json`,
     `${JSON.stringify({ file: key, read: sorted(trace.read), listed: sorted(trace.listed), probed: sorted(trace.probed), spawned: trace.spawned, addons: held.bundlers > 0 })}\n`,
   )

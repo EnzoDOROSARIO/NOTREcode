@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Host, layerNode } from '@notrecode/host'
 import { assert, describe, it } from '@effect/vitest'
-import { Clock, Console, Effect, FileSystem, Layer, Path, Schema, Stream } from 'effect'
+import { Clock, Console, Effect, FileSystem, Layer, Path, Schema, Stream, Struct } from 'effect'
 import { Digest, SecureRandom, Signature } from 'effect/crypto'
 import { FetchHttpClient } from 'effect/http'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
@@ -197,7 +197,141 @@ const missing = (context: CacheContext) => Effect.map(runVitest({ context, filte
 const unseen = ['bundles.test.ts', 'env.test.ts', 'spawns.test.ts']
 const all = Object.keys(lanes).sort()
 
+/**
+ * Every way a test takes what a tracked file holds. `from` is the row's own tracked file (`ways/<row>/one.txt`), `folder`
+ * the folder around it, `to` a path outside the checkout; each body ends on the text it got, so an edited file is a red.
+ */
+const ways = {
+  'node-copy-file': `await new Promise((done, fail) => fs.copyFile(from, to, error => (error ? fail(error) : done())))\nreturn text(to)`,
+  'node-copy-file-sync': `fs.copyFileSync(from, to)\nreturn text(to)`,
+  'node-copy-file-promise': `await promises.copyFile(from, to)\nreturn text(to)`,
+  'node-cp': `await new Promise((done, fail) => fs.cp(from, to, error => (error ? fail(error) : done())))\nreturn text(to)`,
+  'node-cp-sync-folder': `fs.cpSync(folder, to, { recursive: true })\nreturn text(to + '/one.txt')`,
+  'node-cp-promise-folder': `await promises.cp(pathToFileURL(folder), to, { recursive: true })\nreturn text(to + '/one.txt')`,
+  'node-link': `fs.linkSync(from, to)\nreturn text(to)`,
+  'node-link-promise': `await promises.link(from, to)\nreturn text(to)`,
+  'node-symlink': `fs.symlinkSync(from, to)\nreturn text(to)`,
+  'node-symlink-relative': `await promises.symlink(relative(fs.realpathSync(out), from), to)\nreturn text(to)`,
+  'node-symlink-folder': `fs.symlinkSync(folder, to)\nreturn text(to + '/one.txt')`,
+  'node-rename': `fs.renameSync(from, to)\nconst found = text(to)\nfs.renameSync(to, from)\nreturn found`,
+  'node-rename-folder': `await promises.rename(folder, to)\nconst found = text(to + '/one.txt')\nawait promises.rename(to, folder)\nreturn found`,
+  'node-open': `const file = fs.openSync(from)\nconst found = fs.readFileSync(file, 'utf8')\nfs.closeSync(file)\nreturn found`,
+  'node-open-promise': `const file = await promises.open(from)\nconst found = await file.readFile('utf8')\nawait file.close()\nreturn found`,
+  'node-stream': `return (await Array.fromAsync(fs.createReadStream(from, 'utf8'))).join('')`,
+  'node-stream-class': `return (await Array.fromAsync(new fs.ReadStream(from, { encoding: 'utf8' }))).join('')`,
+  'node-blob': `return (await fs.openAsBlob(from)).text()`,
+  'node-glob': `return fs.globSync(folder + '/*.txt').length === 1 ? 'one\\n' : 'more'`,
+  'node-glob-promise': `return (await Array.fromAsync(promises.glob(folder + '/*.txt'))).length === 1 ? 'one\\n' : 'more'`,
+  'effect-copy-file': `await run(fs => fs.copyFile(from, to))\nreturn text(to)`,
+  'effect-copy': `await run(fs => fs.copy(from, to))\nreturn text(to)`,
+  'effect-copy-folder': `await run(fs => fs.copy(folder, to))\nreturn text(to + '/one.txt')`,
+  'effect-link': `await run(fs => fs.link(from, to))\nreturn text(to)`,
+  'effect-symlink': `await run(fs => fs.symlink(from, to))\nreturn text(to)`,
+  'effect-symlink-folder': `await run(fs => fs.symlink(folder, to))\nreturn text(to + '/one.txt')`,
+  'effect-rename': `await run(fs => fs.rename(from, to))\nconst found = text(to)\nawait run(fs => fs.rename(to, from))\nreturn found`,
+  'effect-open': `return run(fs => Effect.scoped(Effect.flatMap(fs.open(from), file => Effect.map(file.readAlloc(4), Option.match({ onNone: () => '', onSome: bytes => new TextDecoder().decode(bytes) })))))`,
+  'effect-stream': `return run(fs => Stream.mkString(Stream.decodeText(fs.stream(from))))`,
+  'effect-glob': `return (await run(fs => fs.glob('*.txt', { root: folder }))).length === 1 ? 'one\\n' : 'more'`,
+  'child-copy': `childProcess.execFileSync('cp', ['ways/child-copy/one.txt', to])\nreturn text(to)`,
+  'child-elsewhere': `childProcess.execFileSync('cp', [from, to], { cwd: out })\nreturn text(to)`,
+  'child-script': `fs.writeFileSync(out + '/copy.sh', 'cp "' + from + '" copied')\nchildProcess.execFileSync('sh', ['copy.sh'], { cwd: out })\nreturn text(to)`,
+  'child-input': `return childProcess.execFileSync('sh', [], { cwd: out, input: 'cat "' + from + '"', encoding: 'utf8' })`,
+  'child-stdin': `const child = childProcess.spawn('sh', [], { cwd: out })\nchild.stdin.end('cat "' + from + '"')\nreturn (await Array.fromAsync(child.stdout.setEncoding('utf8'))).join('')`,
+  'child-link': `fs.symlinkSync(folder, to)\nreturn childProcess.execFileSync('cat', ['copied/one.txt'], { cwd: out, encoding: 'utf8' })`,
+  'node-copy-bytes': `fs.copyFileSync(Buffer.from(from), to)\nreturn text(to)`,
+  'child-relative-folder': `return childProcess.execFileSync('cat', ['one.txt'], { cwd: 'ways/child-relative-folder', encoding: 'utf8' })`,
+  'child-from-above': `return childProcess.execFileSync('cat', [relative(dirname(process.cwd()), from)], { cwd: dirname(process.cwd()), encoding: 'utf8' })`,
+  'child-climbing': `return childProcess.execFileSync('cat', [relative(fs.realpathSync(out), from)], { cwd: out, encoding: 'utf8' })`,
+  'child-promisified': `return (await promisify(childProcess.execFile)('cat', [from], { cwd: out })).stdout`,
+  'child-input-bytes': `return childProcess.execFileSync('sh', [], { cwd: out, input: Buffer.from('cat "' + from + '"'), encoding: 'utf8' })`,
+  'child-script-handle': `const file = await promises.open(out + '/copy.sh', 'w')\nawait file.writeFile('cat "' + from + '"')\nawait file.close()\nreturn childProcess.execFileSync('sh', ['copy.sh'], { cwd: out, encoding: 'utf8' })`,
+  'child-script-stream': `const file = fs.createWriteStream(out + '/copy.sh')\nawait new Promise(done => file.end('cat "' + from + '"', done))\nreturn childProcess.execFileSync('sh', ['copy.sh'], { cwd: out, encoding: 'utf8' })`,
+  'child-message': `fs.writeFileSync(out + '/child.mjs', 'import fs from "node:fs"\\nprocess.once("message", file => process.send(fs.readFileSync(file, "utf8"), () => process.disconnect()))')
+const child = childProcess.fork(out + '/child.mjs', [], { cwd: out, execArgv: [] })
+const answer = new Promise(done => child.once('message', done))
+child.send(from)
+return await answer`,
+  'child-worker': `const worker = new Worker('const { parentPort, workerData } = require("node:worker_threads"); parentPort.postMessage(require("node:fs").readFileSync(workerData, "utf8"))', { eval: true, workerData: from })\nreturn await new Promise(done => worker.once('message', done))`,
+  'effect-child-script': `await run(fs => fs.writeFileString(out + '/copy.sh', 'cp "' + from + '" copied'))
+await Effect.runPromise(Effect.flatMap(ChildProcessSpawner.ChildProcessSpawner, spawner => spawner.exitCode(ChildProcess.make('sh', ['copy.sh'], { cwd: out }))).pipe(Effect.provide(NodeServices.layer)))
+return text(to)`,
+} as const
+const wayTest = (name: string, body: string) => `import * as NodeServices from '@effect/platform-node/NodeServices'
+import { Effect, FileSystem, Option, Stream } from 'effect'
+import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import childProcess from 'node:child_process'
+import fs from 'node:fs'
+import promises from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { dirname, relative } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { promisify } from 'node:util'
+import { Worker } from 'node:worker_threads'
+import { expect, test } from 'vitest'
+const run = use => Effect.runPromise(Effect.flatMap(FileSystem.FileSystem, use).pipe(Effect.provide(NodeServices.layer)))
+const folder = process.cwd() + '/ways/${name}'
+const from = folder + '/one.txt'
+// Outside the checkout, so the recorder does not see what is read there.
+const text = file => fs.readFileSync(file, 'utf8')
+test('${name}', async () => {
+  const out = fs.mkdtempSync(tmpdir() + '/notrecode-way-')
+  const to = out + '/copied'
+  const take = async () => {
+${body}
+  }
+  expect(await take().finally(() => fs.rmSync(out, { recursive: true, force: true }))).toBe('one\\n')
+})
+`
+
 describe('unit verdicts', () => {
+  it.effect(
+    'depend on a tracked file however the test took it: copied, linked, moved, opened, streamed, listed or through a child',
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const names = Struct.keys(ways)
+          const repo = yield* fixture({
+            'ways/unrelated/one.txt': 'one\n',
+            ...Object.fromEntries(names.map(name => [`ways/${name}/one.txt`, 'one\n'])),
+            ...Object.fromEntries(names.map(name => [`${name}.test.ts`, wayTest(name, ways[name])])),
+          })
+          const first = yield* runVitest({ context: repo.context, filters: [] })
+          assert.deepStrictEqual([first.failed, first.stored], [[], names.length], first.notes.join(' | '))
+          const gate = yield* repo.another
+          const context = { ...repo.context, cwd: gate.root }
+          assert.deepStrictEqual(yield* missing(context), [], 'the clean passes are served')
+
+          // Only a child may have read any file of the tree: every other way names what it took.
+          yield* gate.write('ways/unrelated/one.txt', 'two\n')
+          assert.deepStrictEqual(
+            yield* missing(context),
+            names
+              .filter(name => name.includes('child-'))
+              .map(name => `${name}.test.ts`)
+              .sort(),
+            'an unrelated file',
+          )
+          yield* gate.write('ways/unrelated/one.txt', 'one\n')
+
+          const table = 'tooling/gate-cache/fs-calls.ts'
+          const recorder = yield* Effect.flatMap(FileSystem.FileSystem, fs => fs.readFileString(`${checkout}/${table}`))
+          yield* gate.write(table, `${recorder}\n// a fix\n`)
+          assert.deepStrictEqual(yield* missing(context), names.map(name => `${name}.test.ts`).sort(), 'a pass another recorder stored is refused')
+          yield* gate.write(table, recorder)
+
+          for (const name of names) yield* name.includes('glob') ? gate.write(`ways/${name}/two.txt`, 'two\n') : gate.write(`ways/${name}/one.txt`, 'two\n')
+          const again = yield* missing(context)
+          assert.deepStrictEqual(
+            names.filter(name => !again.includes(`${name}.test.ts`)),
+            [],
+            'served although the file they took has changed',
+          )
+        }),
+      ).pipe(Effect.provide(layer)),
+    // One real Vitest run over every row.
+    120_000,
+  )
+
   it.effect(
     'serve another checkout of the same bytes, and only the files an edit cannot reach',
     () =>

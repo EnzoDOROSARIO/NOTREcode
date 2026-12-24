@@ -125,6 +125,20 @@ export const adapters: ReadonlyArray<string> = [
   "poc/native-cores/bench.mjs: from 'node:module",
   "poc/native-cores/bench.mjs: from 'node:path",
   "poc/native-cores/bench.mjs: from 'node:url",
+  // The table of every way a test can take a tracked file (copied, linked, moved, opened, streamed, sent to a child or a
+  // worker) calls Node's own functions, because those are what the recorder wraps: the imports are those of the test file
+  // and the child scripts it writes in a scratch checkout, not this file's.
+  'tooling/cache/test/run-unit.system.test.ts: from "node:fs',
+  'tooling/cache/test/run-unit.system.test.ts: require("node:worker_threads',
+  'tooling/cache/test/run-unit.system.test.ts: require("node:fs',
+  "tooling/cache/test/run-unit.system.test.ts: from 'node:child_process",
+  "tooling/cache/test/run-unit.system.test.ts: from 'node:fs",
+  "tooling/cache/test/run-unit.system.test.ts: from 'node:fs/promises",
+  "tooling/cache/test/run-unit.system.test.ts: from 'node:os",
+  "tooling/cache/test/run-unit.system.test.ts: from 'node:path",
+  "tooling/cache/test/run-unit.system.test.ts: from 'node:url",
+  "tooling/cache/test/run-unit.system.test.ts: from 'node:util",
+  "tooling/cache/test/run-unit.system.test.ts: from 'node:worker_threads",
   // The boot-set probe registers Node's module load hook to list which bundle files one command loads: Node's own loader
   // API, which no Effect service observes, in a process `boot-set.system.test.ts` spawns.
   "tooling/composition/test/boot-set-probe.ts: from 'node:module",

@@ -7,7 +7,7 @@ import childProcess from 'node:child_process'
 // oxlint-disable-next-line no-restricted-imports -- wrapped: a worker thread has an fs module of its own
 import workerThreads from 'node:worker_threads'
 import { Predicate } from 'effect'
-import { fsCalls, fsPromiseCalls, type ReadKind } from './fs-calls.ts'
+import { FsCalls, type CallKind, type ReadKind, type Target } from './fs-calls.ts'
 
 /**
  * What one gate really reads of the checkout, so its cache key can be those files instead of every file it might read
@@ -32,12 +32,9 @@ const seen = { read: new Set<string>(), listed: new Set<string>(), probed: new S
 const unseen = new Set<string>()
 const children: Array<string> = []
 
-/** What a watched call names first: a path, a `file:` URL, or a descriptor or buffer whose file an earlier call named. */
-type Target = string | URL | number | Uint8Array | undefined
-
 const note = (kind: ReadKind, target: Target) => {
-  if (target instanceof URL && target.protocol === 'file:') seen[kind].add(decodeURIComponent(target.pathname))
-  if (Predicate.isString(target)) seen[kind].add(target.startsWith('/') ? target : `${process.cwd()}/${target}`)
+  const path = FsCalls.spelled(target)
+  if (path !== undefined) seen[kind].add(path.startsWith('/') ? path : `${process.cwd()}/${path}`)
 }
 
 /** The same function or class, calling `before` with its arguments first; a Proxy keeps its properties (`.native`, promisify). */
@@ -55,7 +52,6 @@ const watched = <F extends object, A>(original: F, before: (args: Array<A>) => v
   })
 
 const redefine = <F>(value: F) => ({ value, writable: true, configurable: true })
-const noting = (kind: ReadKind) => (args: Array<Target>) => note(kind, args[0])
 const hiding = (what: string) => () => void unseen.add(what)
 
 const isNode = (command: string) => command === process.execPath || /(?:^|\/)node$/u.test(command)
@@ -82,14 +78,42 @@ const spawned = (args: Array<string | ReadonlyArray<string> | SpawnOptions | und
 const write = fs.writeFileSync
 const realpath = fs.realpathSync.native
 const exists = fs.existsSync
+const stat = fs.statSync
 
-for (const [name, kind] of fsCalls) Object.defineProperty(fs, name, redefine(watched(fs[name], noting(kind))))
-for (const [name, kind] of fsPromiseCalls) Object.defineProperty(fs.promises, name, redefine(watched(fs.promises[name], noting(kind))))
-for (const name of ['copyFile', 'copyFileSync'] as const) Object.defineProperty(fs, name, redefine(watched(fs[name], noting('read'))))
-Object.defineProperty(fs.promises, 'copyFile', redefine(watched(fs.promises.copyFile, noting('read'))))
-for (const name of ['glob', 'globSync', 'cp', 'cpSync', 'openAsBlob'] as const)
-  Object.defineProperty(fs, name, redefine(watched(fs[name], hiding(`fs.${name}`))))
-for (const name of ['glob', 'cp'] as const) Object.defineProperty(fs.promises, name, redefine(watched(fs.promises[name], hiding(`fs.promises.${name}`))))
+const realFolder = (path: string) => {
+  try {
+    return realpath(path)
+  } catch {
+    return path
+  }
+}
+
+/** A copied, linked or moved file was read; what is below such a folder is read where nobody looks. */
+const take = (what: string, name: string, args: ReadonlyArray<Target>) => {
+  const source = FsCalls.takenFrom({ name, args, cwd: process.cwd(), realFolder })
+  if (source === undefined || relative(source) === undefined) return
+  const found = stat(source, { throwIfNoEntry: false })
+  if (found === undefined) note('probed', source)
+  else if (found.isFile()) note('read', source)
+  else unseen.add(what)
+}
+
+const noting = (what: string, name: string, kind: CallKind) => (args: Array<Target>) => {
+  if (kind === 'taken') take(what, name, args)
+  else if (kind === 'matched' || kind === 'unknown') unseen.add(what)
+  else if (kind !== 'written' && kind !== 'quiet') note(kind, args[0])
+}
+
+const wrap = <M extends object>(module: M, called: string) => {
+  for (const { name, kind } of FsCalls.kindsOf(Object.keys(module))) {
+    // SAFETY: `name` is one of this object's own keys.
+    const original = module[name as keyof M]
+    if (Predicate.isFunction(original)) Object.defineProperty(module, name, redefine(watched(original, noting(`${called}.${name}`, name, kind))))
+  }
+}
+
+wrap(fs, 'fs')
+wrap(fs.promises, 'fs.promises')
 Object.defineProperty(childProcess, 'spawn', redefine(watched(childProcess.spawn, spawned)))
 for (const name of ['spawnSync', 'exec', 'execSync', 'execFile', 'execFileSync', 'fork'] as const)
   Object.defineProperty(childProcess, name, redefine(watched(childProcess[name], hiding(`child_process.${name}`))))
