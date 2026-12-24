@@ -130,7 +130,7 @@ const load = Effect.fn('cli load')(function* (options: {
             Effect.gen(function* () {
               const written = yield* refresh(kernel)
               const context = yield* Effect.context<Kernel | Runtime | Secrets>()
-              yield* Deferred.succeed(ready, { shared: { services: { kernel, runtime, project }, context }, operations: written })
+              yield* Deferred.succeed(ready, { shared: { services: { kernel, runtime, project }, context, drivesRuns: false }, operations: written })
               // The runtime outlives the boot: it runs the command, and the command's scope closes it.
               return yield* Effect.never
             }),

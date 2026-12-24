@@ -245,3 +245,11 @@ turn. Before, a message after the turn's last answer, or any message to a turn a
 next message or a server start.
 
 - [x] A message that joins a turn after its last answer, or a turn a server took from a command, gets one turn of its own ^m7ta3rqe
+
+## A project's own settings on the shared server (2026-12-24)
+
+`DECIDED` (orchestrator, 2026-12-24): a process does not drive a run whose project has other approvals, trust, tools or
+sandbox than it applies; the run waits with the reason and the command that runs it there.
+
+- [x] A server never drives, takes back or sweeps a run of a project with settings it does not apply, and a command started in that project drives it itself ^n4gde8wk
+- [ ] The server's own mail, trigger and subagent turns run in a project with its own settings, under those settings; per path (mail, trigger, subagent, compensation, a server whose own folder is looser than the installation) what happens today is reproduced on a scratch home ^s7rct2pd

@@ -226,6 +226,11 @@ export const migrations: ReadonlyArray<Migration> = [
     id: '018-run-takers',
     run: statements('CREATE TABLE run_takers (taker TEXT PRIMARY KEY, pid INTEGER NOT NULL, seen_at INTEGER NOT NULL) WITHOUT ROWID'),
   },
+  {
+    // Why no process here may drive a run (its project's settings are others), and the settings each server applies.
+    id: '019-run-held-back',
+    run: statements('ALTER TABLE runs ADD COLUMN held_back TEXT', 'ALTER TABLE run_takers ADD COLUMN settings TEXT'),
+  },
 ]
 
 const RunRow = Schema.Struct({
@@ -266,6 +271,8 @@ const RunRow = Schema.Struct({
    * not recorded, so a removed plugin it pinned counts as one it depends on.
    */
   depends_on: Schema.NullOr(Schema.fromJsonString(Schema.Array(Schema.String))),
+  /** Why the process that last came for the run left it alone, with the command that runs it; null once one drives it. */
+  held_back: Schema.NullOr(Schema.String),
 })
 export type RunRow = typeof RunRow.Type
 
@@ -285,6 +292,7 @@ const summaryFields = {
   compensation: RunRow.fields.compensation,
   compensation_error: RunRow.fields.compensation_error,
   timeout_millis: RunRow.fields.timeout_millis,
+  held_back: RunRow.fields.held_back,
 }
 
 /** What a summary shows of a run's input, read in SQL: a turn's agent, model and account, and the fleet worker it is bound to. */
@@ -397,7 +405,7 @@ const decodeHungCalls = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct({ run_id: Schema.String, key: Schema.String, label: Schema.NullOr(Schema.String) })),
 )
 const decodeRunIds = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ run_id: Schema.String })))
-const decodeTakers = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ pid: Schema.Number })))
+const decodeTakers = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ pid: Schema.Number, settings: Schema.NullOr(Schema.String) })))
 const LegacyRunRow = Schema.Struct({ run_id: Schema.String, thread_id: Schema.NullOr(Schema.String), state: RunState })
 const decodeLegacyRuns = Schema.decodeUnknownEffect(Schema.Array(LegacyRunRow))
 const decodeDeadlines = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ run_id: Schema.String, timeout_millis: Schema.NullOr(Schema.Number) })))
@@ -597,12 +605,25 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
           const at = yield* now
           const free = options.respectLease ? sql`(lease_until IS NULL OR lease_until <= ${at} OR owner = ${options.owner})` : sql`1 = 1`
           const rows = yield* sql`UPDATE runs SET epoch = epoch + 1, updated_at = ${at}, owner = ${options.owner}, lease_until = ${at + options.leaseMillis},
-              handed_over = 0
+              handed_over = 0, held_back = NULL
               WHERE run_id = ${options.runId} AND ${free} RETURNING epoch`
 
           if (rows.length === 0) return Option.none<number>()
           return Option.some((yield* decodeEpoch(rows))[0].epoch)
         }),
+      ),
+
+    /** Writes down why a run that did not end waits, unless another process drives it now; true when that is news. */
+    holdBack: (options: { readonly runId: string; readonly owner: string; readonly reason: string }) =>
+      query('holdBack')(
+        Effect.flatMap(now, at =>
+          Effect.map(
+            sql`UPDATE runs SET held_back = ${options.reason} WHERE run_id = ${options.runId} AND held_back IS NOT ${options.reason}
+              AND state IN ${sql.in(['queued', 'running', 'waiting', 'waitingApproval', 'paused'])}
+              AND (owner IS NULL OR owner = ${options.owner} OR lease_until IS NULL OR lease_until <= ${at}) RETURNING run_id`,
+            rows => rows.length > 0,
+          ),
+        ),
       ),
 
     /** Extends the lease of the drive holding `epoch`; false once a newer claim superseded it. */
@@ -707,26 +728,26 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
         ),
       ),
 
-    /** Says that this server takes the runs short commands leave, now and at each call. */
-    seenTaking: (options: { readonly taker: string; readonly pid: number; readonly at: number }) =>
+    /** Says that this server takes the runs short commands leave, and under which settings, now and at each call. */
+    seenTaking: (options: { readonly taker: string; readonly pid: number; readonly at: number; readonly settings: string | null }) =>
       query('seenTaking')(
-        Effect.asVoid(sql`INSERT INTO run_takers (taker, pid, seen_at) VALUES (${options.taker}, ${options.pid}, ${options.at})
-          ON CONFLICT (taker) DO UPDATE SET seen_at = excluded.seen_at`),
+        Effect.asVoid(sql`INSERT INTO run_takers (taker, pid, seen_at, settings) VALUES (${options.taker}, ${options.pid}, ${options.at}, ${options.settings})
+          ON CONFLICT (taker) DO UPDATE SET seen_at = excluded.seen_at, settings = excluded.settings`),
       ),
     stopTaking: (taker: string) => query('stopTaking')(Effect.asVoid(sql`DELETE FROM run_takers WHERE taker = ${taker}`)),
     forgetTakers: (before: number) => query('forgetTakers')(Effect.asVoid(sql`DELETE FROM run_takers WHERE seen_at < ${before}`)),
     /** The processes that said since `after` that they take left runs; one that was killed is still listed. */
-    takers: (after: number) => query('takers')(Effect.flatMap(sql`SELECT DISTINCT pid FROM run_takers WHERE seen_at >= ${after}`, decodeTakers)),
+    takers: (after: number) => query('takers')(Effect.flatMap(sql`SELECT DISTINCT pid, settings FROM run_takers WHERE seen_at >= ${after}`, decodeTakers)),
     /**
      * Runs whose driver is gone: its lease lapsed in `(since, at]`, or it released its lease without settling (a process
      * that stopped while running). A `queued` run no drive ever claimed has no lease, so it counts from its last write:
      * its starter had `graceMillis` to drive it, and one a short command left to the server (`handed_over`) had no starter
-     * to wait for. A live lease is never listed.
+     * to wait for. A live lease is never listed, nor a run held back for its project's own settings: a person runs that one.
      */
     lapsedRuns: (options: { readonly since: number; readonly at: number; readonly graceMillis: number; readonly limit: number }) =>
       query('lapsedRuns')(
         Effect.flatMap(
-          sql`SELECT * FROM runs WHERE state IN ('queued', 'running')
+          sql`SELECT * FROM runs WHERE state IN ('queued', 'running') AND held_back IS NULL
               AND (((owner IS NULL OR lease_until IS NULL) AND (state = 'running' OR handed_over = 1 OR updated_at <= ${options.at - options.graceMillis}))
                 OR (lease_until > ${options.since} AND lease_until <= ${options.at}))
               ORDER BY run_id LIMIT ${options.limit}`,

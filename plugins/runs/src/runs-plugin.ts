@@ -1,5 +1,5 @@
 import { contribute, contributeEach, Verdict } from '@notrecode/kernel/contribution'
-import { type InvokeError, OperationDenied, type PlanDrift } from '@notrecode/kernel/errors'
+import { type InvokeError, OperationDenied, type PlanDrift, type WireError } from '@notrecode/kernel/errors'
 import type { PlanExplanation } from '@notrecode/kernel/explain'
 import { minIdPrefix, resolveIdPrefix } from '@notrecode/kernel/id-prefix'
 import { CallerGrant, callerRootedAtOwner, CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
@@ -97,7 +97,7 @@ import { statusLines } from './status-lines.ts'
 import { runsArchiveSteps, runsCompactDatabase, runsReclaimSpace } from './storage-contracts.ts'
 import { elsewherePanel, elsewhereStatusItem, runChip, runRowKind, runsPanel, runsStatusItem } from './ui-metadata.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
-import { HostLifetime } from '@notrecode/runtime-contracts/services'
+import { DrivingSettings, HostLifetime } from '@notrecode/runtime-contracts/services'
 
 /** A decision lives in the journal under its wait key. `{ value }` is the pre-decision envelope, kept so an older run can resume after rePin. */
 const StoredApproval = Schema.Union([Schema.Struct({ decision: ApprovalDecision }), Schema.Struct({ value: Schema.String })])
@@ -171,7 +171,7 @@ const summaryOf = (row: Omit<RunSummaryRow, 'snapshot'>, view: LifecycleView): R
     kind: row.kind,
     threadId: row.thread_id,
     state: view.state,
-    reason: view.reason,
+    reason: row.held_back ?? view.reason,
     pendingApproval: view.pendingApproval,
     pendingWait: view.pendingWait,
     createdAt: row.created_at,
@@ -207,6 +207,7 @@ const summary = (row: RunRow): RunSummary => {
       compensation: row.compensation,
       compensation_error: row.compensation_error,
       timeout_millis: row.timeout_millis,
+      held_back: row.held_back,
       agent_id: Option.isSome(turn) ? turn.value.agent : null,
       agent_model: Option.isSome(turn) ? (turn.value.model ?? turn.value.selectedModel ?? null) : null,
       agent_account: Option.isSome(turn) ? (turn.value.account ?? turn.value.sessionAccount ?? null) : null,
@@ -431,6 +432,23 @@ type Advanced =
   | { readonly _tag: 'Leased'; readonly owner: string; readonly until: number }
   /** Recovery failed the run instead of driving it: past its redrive cap, or a plugin it pinned is no longer loaded. */
   | { readonly _tag: 'Capped'; readonly run: RunSummary }
+  /** Not claimed: the run's project has settings of its own that this process does not apply. */
+  | { readonly _tag: 'Held'; readonly run: RunSummary; readonly held: HeldBack }
+
+/** Why a run waits for its own project, and the command that runs it there. */
+interface HeldBack {
+  readonly project: string | null
+  readonly message: string
+  readonly hint: string
+}
+const heldFor = (run: { readonly runId: string; readonly project: string | null; readonly why: string }): HeldBack => ({
+  project: run.project,
+  message: `run ${run.runId} waits: ${run.project ?? 'its project'} has settings of its own that the process about to run it does not apply (${run.why})`,
+  hint:
+    run.project === null
+      ? `Run it with its own settings: \`notre runs resume ${run.runId}\` in its project folder`
+      : `Run it with its own settings: \`cd '${run.project}' && notre runs resume ${run.runId}\``,
+})
 
 /** A run a short command wrote down, or recorded an answer or a stop for, and left to the server of its home. */
 const leftToServer = EventTopic.make({ name: 'runs.leftToServer', schema: Schema.Struct({ runId: Schema.String, force: Schema.Boolean }) })
@@ -439,6 +457,8 @@ type LeftToServer = typeof leftToServer.schema.Type
 const applyPatienceMillis = 5_000
 /** After this long without a server taking the run, a command that waits for it says so once. */
 const pickUpNoticeMillis = 45_000
+/** How long a run one server refused may still be taken by another server of the home, before a command reports it as waiting. */
+const heldPatienceMillis = 1_000
 
 /** How often a server says it still takes left runs, and how old its last word may be: a killed server's pid can be reused. */
 const takerSeenEvery = '1 minute'
@@ -485,6 +505,13 @@ const makeEngine = (options: {
    */
   readonly leave: ((run: LeftToServer) => Effect.Effect<void>) | undefined
   /**
+   * Set in a short command whose project no live server takes runs of: the project, and why. A run it only writes down says
+   * so from its first moment, so a command that ends before it drives the run leaves no silent one behind.
+   */
+  readonly notTaken: { readonly project: string; readonly why: string } | undefined
+  /** Why a run of this project would run here under other settings than its own (`DrivingSettings.differs`); `undefined` when it would not. */
+  readonly differs: (project: string) => Effect.Effect<string | undefined>
+  /**
    * Why the calling environment may not start a kind, or `undefined` when it may: checked again when a run is created
    * outside `runs.start` (`runs.fork`) and when a body starts a child, so neither is a way around the gate.
    */
@@ -510,7 +537,47 @@ const makeEngine = (options: {
   } = options
   const { locks, owner } = options.drivers
   const { leave } = options
-  /** Every drive, recovery and settle starts here, so this is where a process that leaves its runs to the server stops. */
+  /** No such thread, or no threads plugin to ask: the thread names no project. Any other failure leaves it unknown. */
+  const isAbsentThread = (failure: WireError) =>
+    failureTagOf(failure) === 'ThreadNotFound' || (failure._tag === 'ResolutionError' && failure.kind === 'UnknownOperation')
+  /**
+   * Whether the run's project, or its thread's, sets approvals, trust or a sandbox this process does not apply. Read by id,
+   * as `recoveryScope` does: `@notrecode/runs` may not import `@notrecode/threads`.
+   */
+  const heldBack = (row: RunRow): Effect.Effect<HeldBack | undefined, never, Kernel> =>
+    Effect.gen(function* () {
+      const hold = (project: string | null, why: string) => heldFor({ runId: row.run_id, project, why })
+      const projects = new Set(row.project === null ? [] : [row.project])
+      if (row.thread_id !== null) {
+        const thread = yield* Effect.result((yield* Kernel).invokeEncoded('threads.get', { thread: row.thread_id }))
+        if (thread._tag === 'Success') {
+          const project = threadProjectOf(thread.success)
+          if (project !== undefined && project !== null) projects.add(project)
+        } else if (!isAbsentThread(thread.failure)) return hold(row.project, `its thread could not be read: ${failureTagOf(thread.failure)}`)
+      }
+      for (const project of projects) {
+        const why = yield* options.differs(project)
+        if (why !== undefined) return hold(project, why)
+      }
+
+      return undefined
+    })
+  /** `claim` for a drive: a run whose project has other settings than this process applies is written down as waiting, never taken. */
+  const claimToDrive = (row: RunRow, request: Parameters<Journal['claim']>[0]) =>
+    Effect.gen(function* () {
+      const held = leave === undefined ? yield* heldBack(row) : undefined
+      if (held === undefined) return { _tag: 'Asked' as const, epoch: yield* claim(request) }
+      if (yield* journal.holdBack({ runId: row.run_id, owner, reason: `${held.message}. ${held.hint}` }))
+        yield* Effect.logWarning(`${held.message}. ${held.hint}`)
+
+      return { _tag: 'Held' as const, held }
+    })
+  const refusedHere = (row: RunRow, held: HeldBack) =>
+    new RunStateConflict({ runId: row.run_id, state: RunLifecycle.read(row.snapshot).state, message: held.message, hint: held.hint })
+  /**
+   * Every drive, recovery and settle starts here, so this is where a process that leaves its runs to the server stops. Only
+   * a claim that ends a run (a stop, a stall) calls it directly; one that runs its work goes through `claimToDrive`.
+   */
   const claim = (request: Parameters<Journal['claim']>[0]): Effect.Effect<Option.Option<number>, JournalError | RunNotFound | RunStateConflict> =>
     leave === undefined
       ? journal.claim(request)
@@ -1263,7 +1330,14 @@ const makeEngine = (options: {
       if (lostDependencies.length > 0 && request.redrive !== true && Option.isSome(drift)) return yield* Effect.fail(drift.value)
       const rePin = request.rePin || neverDriven || Option.isSome(drift)
       const respectLease = request.respectLease === true || (!request.steal && state === 'queued')
-      const claimed = yield* claim({ runId, owner, leaseMillis, respectLease })
+      const asked = yield* claimToDrive(row, { runId, owner, leaseMillis, respectLease })
+      if (asked._tag === 'Held') {
+        yield* settlePin(row)
+        // Someone who names the run hears why at once; a start, an answer and a recovery find it waiting with the reason.
+        if ((request.event === 'resume' || request.event === 'retry') && request.redrive !== true) return yield* refusedHere(row, asked.held)
+        return { _tag: 'Held', run: summary(yield* load(runId)), held: asked.held } satisfies Advanced
+      }
+      const claimed = asked.epoch
       if (Option.isNone(claimed)) {
         if (request.respectLease !== true) return advanced(summary(yield* load(runId)))
         return { _tag: 'Leased', owner: row.owner ?? 'unknown', until: row.lease_until ?? 0 } satisfies Advanced
@@ -1489,9 +1563,16 @@ const makeEngine = (options: {
       if (leave !== undefined) yield* leave({ runId, force: false })
       const since = yield* Clock.currentTimeMillis
       let told = false
+      let heldSince: number | undefined
       while (true) {
         const row = yield* load(runId)
         if (row.state !== 'queued' && row.state !== 'running') return summary(row)
+        // Refused by one server for its project's settings, and no other took it meanwhile: it waits with the reason.
+        if (row.held_back === null) heldSince = undefined
+        else {
+          heldSince ??= yield* Clock.currentTimeMillis
+          if ((yield* Clock.currentTimeMillis) - heldSince >= heldPatienceMillis) return summary(row)
+        }
         if (!told && row.epoch === 0 && (yield* Clock.currentTimeMillis) - since > pickUpNoticeMillis) {
           told = true
           yield* Effect.logWarning(`run ${runId} still waits for the server on this home to take it; follow it with \`notre runs show ${runId}\``)
@@ -1518,6 +1599,11 @@ const makeEngine = (options: {
       const view = RunLifecycle.read(row.snapshot)
       if (RunLifecycle.isFinal(view.state)) return summary(row)
       if (leave !== undefined) return yield* applyElsewhere({ runId, force: false })
+      // A run held back for its project's settings is never driven here, but it can be stopped here.
+      if (view.state === 'queued' && row.held_back !== null && (yield* journal.pendingSignals(runId)).some(signal => signal.kind === 'cancel')) {
+        const stopped = yield* settleDriverless(runId)
+        if (Option.isSome(stopped)) return stopped.value
+      }
       if (view.state === 'queued' && options.drivers.slots.limit !== undefined && (yield* isTurnKind(row.kind))) return yield* kickTurn(row)
       if (view.state === 'running') {
         // A live drive applies the signal at its next activity boundary; a run whose drive is gone has none, so the
@@ -1593,7 +1679,9 @@ const makeEngine = (options: {
         if (!RunStates.isTerminal(state)) return yield* conflict(runId, state, `run ${runId} is ${state}; cancel it with runs.cancel before compensating it`)
         if (row.compensation === 'done') return summary(row)
         if (!request.rePin) yield* kernel.invoke(runsKinds, {}, { pin: pinOf(row) })
-        const claimed = yield* claim({ runId, owner, leaseMillis, respectLease: request.respectLease === true })
+        const asked = yield* claimToDrive(row, { runId, owner, leaseMillis, respectLease: request.respectLease === true })
+        if (asked._tag === 'Held') return yield* refusedHere(row, asked.held)
+        const claimed = asked.epoch
         if (Option.isNone(claimed)) return summary(row)
         const epoch = claimed.value
         yield* Effect.addFinalizer(() => Effect.ignore(journal.releaseLease({ runId, epoch })))
@@ -1839,7 +1927,9 @@ const makeEngine = (options: {
           const kinds = yield* kernel.invoke(runsKinds, {}, { pin: pinOf(row) })
           const compensateOn = kinds.find(entry => entry.kind === row.kind)?.compensateOn ?? defaultCompensateOn
           if (!compensateOn.includes(state)) return Option.none<Advanced>()
-          const claimed = yield* claim({ runId, owner, leaseMillis, respectLease: true })
+          const asked = yield* claimToDrive(row, { runId, owner, leaseMillis, respectLease: true })
+          if (asked._tag === 'Held') return yield* refusedHere(row, asked.held)
+          const claimed = asked.epoch
           if (Option.isNone(claimed)) return Option.none<Advanced>()
           const epoch = claimed.value
           yield* Effect.addFinalizer(() => Effect.ignore(journal.releaseLease({ runId, epoch })))
@@ -1868,11 +1958,12 @@ const makeEngine = (options: {
     Option.match(listed, {
       onNone: () => ({ _tag: 'live' as const }),
       onSome: (result: Advanced) =>
-        result._tag === 'Advanced'
-          ? { _tag: 'resumed' as const, run: result.run }
-          : result._tag === 'Capped'
-            ? { _tag: 'failed' as const, failure: { runId, error: result.run.reason ?? 'redrive cap reached' } }
-            : { _tag: 'leased' as const, lease: { runId, owner: result.owner, until: result.until } },
+        Match.valueTags(result, {
+          Advanced: ({ run }) => ({ _tag: 'resumed' as const, run }),
+          Capped: ({ run }) => ({ _tag: 'failed' as const, failure: { runId, error: run.reason ?? 'redrive cap reached' } }),
+          Held: ({ held }) => ({ _tag: 'held' as const, held: { runId, project: held.project, hint: `${held.message}. ${held.hint}` } }),
+          Leased: ({ owner: holder, until }) => ({ _tag: 'leased' as const, lease: { runId, owner: holder, until } }),
+        }),
     })
 
   /** A recovery that failed: drift keeps its own tag (the caller can re-pin), anything else is a failure. */
@@ -2074,7 +2165,7 @@ const makeEngine = (options: {
         drifted: results.flatMap(result => (result._tag === 'drifted' ? [result.drift] : [])),
         failed: results.flatMap(result => (result._tag === 'failed' ? [result.failure] : [])),
         leased: results.flatMap(result => (result._tag === 'leased' ? [result.lease] : [])),
-        parked: [...parkedLegacy],
+        parked: [...parkedLegacy, ...results.flatMap(result => (result._tag === 'held' ? [result.held] : []))],
       }
       for (const run of [...report.resumed, ...report.drifted, ...report.failed]) options.drivers.awaitingRecovery.delete(run.runId)
       return report
@@ -2161,6 +2252,11 @@ const makeEngine = (options: {
           if (timeoutMillis !== undefined) yield* PubSub.publish(options.timers, undefined)
           // A deferred start journals the row and answers; the caller's fork drives it by starting the same id again
           // (that call finds the row, and `kick` advances it). Recovery drives one left queued by a crash.
+          if (input.deferDrive === true && options.notTaken !== undefined) {
+            const held = heldFor({ runId, ...options.notTaken })
+            // This command's own claim clears it again.
+            yield* journal.holdBack({ runId, owner, reason: `${held.message}. ${held.hint}` })
+          }
           if (input.deferDrive === true || waitsForSlot || leave !== undefined) return Option.some(summary(yield* load(runId)))
 
           parkedPins.set(runId, pin)
@@ -2713,6 +2809,8 @@ const makeEngine = (options: {
       const advanced = result.value
       if (advanced._tag === 'Advanced') return { _tag: 'resumed' as const, run: advanced.run }
       if (advanced._tag === 'Capped') return { _tag: 'capped' as const, run: advanced.run }
+      if (advanced._tag === 'Held') return yield* refusedHere(row, advanced.held)
+
       return { _tag: 'leased' as const, runId: row.run_id, owner: advanced.owner, until: advanced.until }
     }).pipe(Effect.withSpan('run reconcile', { attributes: { runId: input.runId } }))
 
@@ -2893,12 +2991,23 @@ export const runsPlugin = (options: RunsOptions = {}) => {
       const host = yield* Host
       const takes = lifetime.takesRuns === true && recoversRuns && bus !== undefined
       // Asked once: a process that leaves its runs lives for a call or for the turn that started it.
-      const besideServer =
+      const driving = Option.getOrUndefined(yield* Effect.serviceOption(DrivingSettings))
+      const differs = (project: string) => (driving === undefined ? Effect.succeed(undefined) : driving.differs({ project }))
+      // What each live server says to a run of this command's project: nothing when it takes it, else why it does not.
+      const refusals =
         lifetime.takesRuns === false && bus !== undefined
-          ? (yield* Effect.forEach(yield* journal.takers((yield* Clock.currentTimeMillis) - takerSeenWithinMillis), taker => host.isAlive(taker.pid))).some(
-              Boolean,
+          ? yield* Effect.forEach(
+              yield* Effect.filter(yield* journal.takers((yield* Clock.currentTimeMillis) - takerSeenWithinMillis), taker => host.isAlive(taker.pid)),
+              taker =>
+                driving === undefined || driving.project === null
+                  ? Effect.succeed(undefined)
+                  : driving.differs({ project: driving.project, applied: taker.settings }),
             )
-          : false
+          : []
+      const besideServer = refusals.includes(undefined)
+      const why = besideServer ? undefined : refusals[0]
+      const project = driving?.project ?? null
+      const notTaken = why === undefined || project === null ? undefined : { project, why }
       const leave = besideServer && bus !== undefined ? (run: LeftToServer) => bus.publish(leftToServer, run) : undefined
       /**
        * Why this caller may not start `kind`, or `undefined` when it may. A caller that reached this kernel through a
@@ -3056,6 +3165,8 @@ export const runsPlugin = (options: RunsOptions = {}) => {
         records: options.records ?? true,
         recoversRuns,
         leave,
+        notTaken,
+        differs,
         startRefusal,
         archive,
         requireBackup: options.requireBackup ?? false,
@@ -3085,7 +3196,10 @@ export const runsPlugin = (options: RunsOptions = {}) => {
         )
         // Said once the notices are read, so no command leaves a run to a server that does not listen yet.
         const taker = `${host.pid}:${WallClock.randomId()}`
-        const seen = Effect.flatMap(Clock.currentTimeMillis, at => journal.seenTaking({ taker, pid: host.pid, at }))
+        const seen = Effect.gen(function* () {
+          const settings = driving === undefined ? null : yield* driving.applied
+          yield* journal.seenTaking({ taker, pid: host.pid, at: yield* Clock.currentTimeMillis, settings })
+        })
         yield* journal.forgetTakers((yield* Clock.currentTimeMillis) - takerSeenWithinMillis)
         yield* Effect.acquireRelease(seen, () => Effect.ignore(journal.stopTaking(taker)))
         yield* Effect.forkScoped(Effect.ignore(seen).pipe(Effect.delay(takerSeenEvery), Effect.forever))

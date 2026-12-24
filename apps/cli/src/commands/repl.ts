@@ -135,7 +135,7 @@ export const inProcessRepl = Effect.gen(function* () {
               yield* Effect.forkScoped(superviseTriggers(kernel))
               const services = { kernel, runtime: bootedRuntime, project: bootedProject }
               yield* Deferred.succeed(booted, replCallsOf(kernel))
-              yield* Deferred.succeed(shared, { services, context })
+              yield* Deferred.succeed(shared, { services, context, drivesRuns: true })
               // The runtime outlives the prompt and lives exactly as long as the loop that reads it.
               yield* Deferred.await(leaving)
             }),

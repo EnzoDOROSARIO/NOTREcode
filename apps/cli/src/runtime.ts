@@ -361,8 +361,10 @@ export const withCliRuntime = Effect.fn('with cli runtime')(function* <A, E>(
   use: (services: CliServices) => Effect.Effect<A, E, CliEnvironment>,
   options: CliRuntimeOptions = {},
 ): Effect.fn.Return<A, import('./errors.ts').CliFailure | E, CliRequirements> {
-  // The runtime a manifest rewrite left open booted without autoWorkspace: its threads.create provisions no workspace.
-  const shared = options.autoWorkspace === true ? undefined : yield* onSharedRuntime(use)
+  // The runtime a manifest rewrite left open booted without autoWorkspace (its threads.create provisions no workspace) and
+  // leaves its runs to a live server, so neither a command that needs a workspace nor one that keeps its turn here reuses it.
+  const left = options.drivesRuns === true && (yield* SharedRuntime)?.drivesRuns === false
+  const shared = options.autoWorkspace === true || left ? undefined : yield* onSharedRuntime(use)
   if (shared !== undefined) return shared.value
   const project = yield* projectPath.pipe(Effect.mapError(cliErrors.renderError))
   // Imported here, not at the module top: a core-only command never evaluates the capability plugins.

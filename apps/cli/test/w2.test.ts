@@ -55,7 +55,7 @@ const onOneBoot = <A, E>(options: Omit<CliRunOptions, 'args'>, use: (run: (args:
     Effect.gen(function* () {
       // Only the runtime's services: the boot's own output and terminal must not replace each command's.
       const context = Context.pick(Kernel, Runtime, Secrets)(yield* Effect.context<Kernel | Runtime | Secrets>())
-      return yield* use(args => runCliIn({ ...options, args }).pipe(Effect.provideService(SharedRuntime, { services, context })))
+      return yield* use(args => runCliIn({ ...options, args }).pipe(Effect.provideService(SharedRuntime, { services, context, drivesRuns: false })))
     }),
   ).pipe(Effect.provide(environment(options, silent)))
 

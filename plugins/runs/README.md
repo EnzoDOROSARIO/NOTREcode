@@ -447,6 +447,24 @@ turn `placement` kept here) drives what it starts, and so does a command with no
 
 The live server is looked for once, when the process boots: a server that starts later is seen by the next command.
 
+### A run waits for the settings of its own project
+
+A process applies the approvals, trust, tools and sandbox of the project it booted for. Before a drive claims a run,
+`claimToDrive` compares them with those of the run's project, and of its thread's project, through the runtime's
+`DrivingSettings` service (`packages/runtime/src/driving-settings.ts`). The run is held, not claimed, when that project
+
+1. has a `.notrecode/config.json` that is not trusted, or changed since it was trusted,
+2. is trusted and brings plugins or hooks of its own,
+3. is trusted and its `approvals.mode` or any `plugins.builtin.<id>` (the sandbox is one of `tools`) comes out different, or
+4. could not be compared.
+
+A project that sets nothing of its own is driven like any other. A held run keeps its state and spends no redrive;
+`runs.get` answers the reason with the command that runs it (`cd '<project>' && notre runs resume <id>`), `runs.recover`
+lists it under `parked`, and stopping it works from anywhere. The lapse sweep passes it by. A command started in such a
+project finds no server that would take its runs, so it drives them itself. A turn it only writes down first (`deferDrive`)
+carries the reason from that moment until its own claim, so a command that ends in between leaves no silent run; one that
+ends mid-drive is held by the server's next lapse sweep. A kernel without a runtime compares nothing.
+
 ## Open
 
 1. **Leases bound recovery, not explicit takeovers.** After a crash someone must resume (`recoverRuns` at boot), at the earliest once the lease lapsed (Design 10). `runs.resume` still takes over a `running` run another live process drives; fencing stops the old driver from committing, not from performing its in-flight side effect.

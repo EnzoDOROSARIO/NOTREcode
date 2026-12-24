@@ -85,8 +85,9 @@ import { requiredPlugins } from './manifest.ts'
 import { installedNotificationKinds, KindDeclarations, notificationInstallationLayer } from './notification-installation.ts'
 import { makeFederationMount } from './federation-mount.ts'
 import { Contributions, makeContributions } from '@notrecode/runtime-contracts/contributions'
-import { HostLifetime, RuntimeDefaults, RuntimeServerAddress } from '@notrecode/runtime-contracts/services'
+import { DrivingSettings, HostLifetime, RuntimeDefaults, RuntimeServerAddress } from '@notrecode/runtime-contracts/services'
 import { makeWebAppMount } from './web-mount.ts'
+import { makeDrivingSettings } from './driving-settings.ts'
 import { LiveConfigRules, type LiveState } from './live-config.ts'
 import { withLocalParticipant } from './participant.ts'
 import { preparePluginApiSource } from './plugin-api.ts'
@@ -267,6 +268,7 @@ const withRuntimeServices = <R>(options: {
   readonly config: Effect.Effect<NotrecodeConfig>
   readonly profile: Effect.Effect<ResolvedProfile | null>
   readonly lifetime: typeof HostLifetime.Service
+  readonly driving: typeof DrivingSettings.Service
 }): Plugin<R> => ({
   get id() {
     return options.plugin.id
@@ -286,6 +288,7 @@ const withRuntimeServices = <R>(options: {
       Effect.provideService(RuntimeLocations, { home: config.home, dataDir: config.dataDir, project: config.project }),
       Effect.provideService(RuntimeServerAddress, { host: config.server.host, port: config.server.port }),
       Effect.provideService(HostLifetime, options.lifetime),
+      Effect.provideService(DrivingSettings, options.driving),
       Effect.provideService(RuntimeDefaults, { participant: config.participant, approvalMode: config.approvals.mode }),
     )
   }),
@@ -462,7 +465,15 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
       // The resolved user profile, for what a plugin cannot read from the merged configuration (the accounts it declares).
       const profileRef = yield* Ref.make<ResolvedProfile | null>(layers.profile)
       const currentProfile = Effect.flatMap(Ref.get(profileRef), resolved => Effect.succeed(resolved))
-      const servicesOf = <R>(plugin: Plugin<R>) => withRuntimeServices({ plugin, config: currentConfig, profile: currentProfile, lifetime })
+      const configFiles = yield* Effect.context<FileSystem.FileSystem | Path.Path>()
+      const driving = yield* makeDrivingSettings({
+        project: paths.project,
+        current: Effect.map(Ref.get(live), state => state.file),
+        trust: trust.status,
+        // Every file is read again: the comparison is with what the project says now.
+        load: project => Effect.map(ConfigLayers.load({ project, store, safe }), read => read.config).pipe(Effect.provideContext(configFiles)),
+      })
+      const servicesOf = <R>(plugin: Plugin<R>) => withRuntimeServices({ plugin, config: currentConfig, profile: currentProfile, lifetime, driving })
       // audit-justified unbounded-queue: one event per applied config change, at human speed
       const appliedHub = yield* PubSub.unbounded<ConfigApplied>()
       const applyRef = yield* Ref.make<Option.Option<(force: boolean) => Effect.Effect<ConfigApplied, PluginApplyFailed>>>(Option.none())

@@ -54,7 +54,7 @@ const program = Effect.gen(function* () {
       yield* fs.writeFileString(`${answersFolder}/contracts.json`, JSON.stringify(operations))
       // Recorded first: a command that lists the generated commands boots a runtime of its own when the manifest is stale.
       yield* exposedManifest.record(services.kernel)
-      yield* Effect.forEach(answerNames, answer, { discard: true }).pipe(Effect.provideService(SharedRuntime, { services, context }))
+      yield* Effect.forEach(answerNames, answer, { discard: true }).pipe(Effect.provideService(SharedRuntime, { services, context, drivesRuns: false }))
     }),
   ).pipe(Effect.provide(boot.layer))
 })

@@ -522,7 +522,7 @@ describe('narrowed one-shot query boot', () => {
             operations: ['threads.list'],
             contributors: {},
             use: kernel => Effect.orDie(builtinIds(kernel)),
-          }).pipe(Effect.provideService(SharedRuntime, { services, context }))
+          }).pipe(Effect.provideService(SharedRuntime, { services, context, drivesRuns: false }))
           assert.include(all, 'participants')
           assert.deepStrictEqual(seen, all)
         }),

@@ -5,9 +5,10 @@ import { makeKernel } from '@notrecode/kernel/kernel'
 import type { KernelShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { Host } from '@notrecode/host'
-import { HostLifetime } from '@notrecode/runtime-contracts/services'
+import { withInvocation } from '@notrecode/kernel/invocation'
+import { DrivingSettings, HostLifetime } from '@notrecode/runtime-contracts/services'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
-import { Clock, Deferred, Effect, Fiber, Layer, Stream } from 'effect'
+import { Clock, Deferred, Effect, Fiber, FileSystem, Layer, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { runsApprove, runsCancel, runsGet, runsPlugin, runsRecover, runsResume, runsStart, runsWatch } from '../src/index.ts'
 import { fileLines, fixtureAppend, linesPlugin, platform, scratch, type Services } from './fixtures.ts'
@@ -32,6 +33,8 @@ const gateAtB = Effect.gen(function* () {
   return { plugin, reached: Deferred.await(reached), open: Deferred.succeed(open, undefined) }
 })
 
+const fileExists = (file: string) => Effect.flatMap(FileSystem.FileSystem, fs => fs.exists(file))
+
 type Lifetime = typeof HostLifetime.Service
 
 /** What `notre serve` and the shared terminal server say of themselves. */
@@ -39,14 +42,44 @@ const server: Lifetime = { recoverRuns: true, takesRuns: true }
 /** What the CLI says of a one-shot command; whether a server is live is read from the home. */
 const shortCommand: Lifetime = { submitOnly: true, recoverRuns: false, takesRuns: false }
 
+const plainProject = '/work/plain'
+/** Sets `approvals.mode: ask` in its own `.notrecode/`; every other folder runs under the installation's `full-access`. */
+const strictProject = '/work/strict'
+/** Its settings cannot be read. */
+const brokenProject = '/work/broken'
+const approvalsIn = (project: string) => (project === strictProject ? 'ask' : 'full-access')
+
+const drivingIn = (booted: string): typeof DrivingSettings.Service => ({
+  project: booted,
+  applied: Effect.succeed(approvalsIn(booted)),
+  differs: ({ project, applied }) =>
+    Effect.succeed(
+      project === brokenProject
+        ? 'its settings could not be read'
+        : project === plainProject || approvalsIn(project) === (applied === undefined ? approvalsIn(booted) : applied)
+          ? undefined
+          : `its approvals are ${approvalsIn(project)} (approvals.mode)`,
+    ),
+})
+
+/** The caller works in `project`: a run it starts records that project. */
+const from = (project: string) => withInvocation({ participant: { id: 'bea', kind: 'human' }, scope: { project }, correlationId: 'command' })
+
 /** One process on the home: its own connection, and the event bus every process of the home shares. */
-const process = (options: { readonly db: string; readonly lifetime: Lifetime; readonly plugins?: ReadonlyArray<Plugin<Services>> }) =>
+const process = (options: {
+  readonly db: string
+  readonly lifetime: Lifetime
+  readonly plugins?: ReadonlyArray<Plugin<Services>>
+  /** The project this process booted in: its settings are the ones it applies. */
+  readonly project?: string
+}) =>
   Effect.gen(function* () {
     const storage = yield* Layer.build(SqlitePlatform.node({ filename: options.db }))
     const bus = yield* Layer.build(Layer.provide(layerSqlite({ probeIntervalMs: 5 }), Layer.succeedContext(storage)))
     const plugins: ReadonlyArray<Plugin<Services>> = [runsPlugin({ pollInterval: '10 millis' }), linesPlugin(), ...(options.plugins ?? [])]
     const kernel = yield* makeKernel(plugins).pipe(
       Effect.provideService(HostLifetime, options.lifetime),
+      Effect.provideService(DrivingSettings, drivingIn(options.project ?? plainProject)),
       Effect.provideContext(bus),
       Effect.provideContext(storage),
     )
@@ -184,4 +217,79 @@ describe('a short command beside a live server', () => {
       assert.deepInclude(yield* claimsOf(command.sql), { epoch: 1, redrives: 0 })
     }).pipe(Effect.scoped, Effect.provide(platform)),
   )
+
+  it.live('drives a run of a stricter project itself: the server would run it under looser settings', () =>
+    Effect.gen(function* () {
+      const { db, file } = yield* scratch
+      const gate = yield* gateAtB
+      const live = yield* process({ db, lifetime: server })
+      const command = yield* process({ db, lifetime: shortCommand, project: strictProject, plugins: [gate.plugin] })
+      const driving = yield* Effect.forkChild(
+        command.kernel.invoke(runsStart, { kind: 'fixture.lines', input: { path: file, lines: ['A', 'B'] }, runId: 'run-1' }).pipe(from(strictProject)),
+      )
+      // Only the command's kernel has the gate: the run reaching it is the command driving.
+      yield* gate.reached.pipe(Effect.timeout('8 seconds'))
+      assert.strictEqual((yield* live.kernel.invoke(runsRecover, {})).resumed.length, 0)
+      yield* gate.open
+      assert.strictEqual((yield* Fiber.join(driving)).state, 'completed')
+      assert.deepInclude(yield* claimsOf(live.sql), { epoch: 1, redrives: 0 })
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+
+  it.live('a run a command of a stricter project only wrote down says at once why no server takes it', () =>
+    Effect.gen(function* () {
+      const { db, file } = yield* scratch
+      const start = { kind: 'fixture.lines', input: { path: file, lines: ['A'] }, runId: 'run-1' }
+      const live = yield* process({ db, lifetime: server })
+      const command = yield* process({ db, lifetime: shortCommand, project: strictProject })
+      yield* command.kernel.invoke(runsStart, { ...start, deferDrive: true }).pipe(from(strictProject))
+      const written = yield* live.kernel.invoke(runsGet, { runId: 'run-1' })
+      assert.strictEqual(written.state, 'queued')
+      assert.include(written.reason ?? '', 'approvals.mode')
+      assert.include(written.reason ?? '', `cd '${strictProject}' && notre runs resume run-1`)
+      // The command lives on and drives it: the reason goes with its claim.
+      const done = yield* command.kernel.invoke(runsStart, start).pipe(from(strictProject))
+      assert.strictEqual(done.state, 'completed')
+      assert.notInclude(done.reason ?? '', 'waits')
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+
+  for (const [project, why] of [
+    [strictProject, 'approvals.mode'],
+    [brokenProject, 'could not be read'],
+  ] as const)
+    it.live(`leaves a run of ${project} waiting when it dies: a restarted server does not take it back, and says why`, () =>
+      Effect.gen(function* () {
+        const { db, file } = yield* scratch
+        const start = { kind: 'fixture.lines', input: { path: file, lines: ['A'] }, runId: 'run-1' }
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const command = yield* process({ db, lifetime: shortCommand, project })
+            yield* command.kernel.invoke(runsStart, { ...start, deferDrive: true }).pipe(from(project))
+          }),
+        )
+        const restarted = yield* process({ db, lifetime: server })
+        const report = yield* restarted.kernel.invoke(runsRecover, {})
+        assert.deepStrictEqual(
+          report.parked.map(parked => [parked.runId, parked.project]),
+          [['run-1', project]],
+        )
+        const waiting = yield* restarted.kernel.invoke(runsGet, { runId: 'run-1' })
+        assert.strictEqual(waiting.state, 'queued')
+        assert.include(waiting.reason ?? '', why)
+        assert.include(waiting.reason ?? '', `cd '${project}' && notre runs resume run-1`)
+        assert.deepInclude(yield* claimsOf(restarted.sql), { epoch: 0, redrives: 0 })
+        const refused = yield* Effect.flip(restarted.kernel.invoke(runsResume, { runId: 'run-1' }))
+        assert.strictEqual(refused._tag, 'RunStateConflict')
+        assert.isFalse(yield* fileExists(file), 'nothing of it ran')
+
+        // The one next step the reason names, in the project itself, beside the same server.
+        const own = yield* process({ db, lifetime: shortCommand, project })
+        if (project === strictProject) {
+          const done = yield* own.kernel.invoke(runsResume, { runId: 'run-1' }).pipe(from(project))
+          assert.strictEqual(done.state, 'completed')
+          assert.notInclude(done.reason ?? '', 'waits')
+        } else assert.strictEqual((yield* restarted.kernel.invoke(runsCancel, { runId: 'run-1' })).run.state, 'cancelled')
+      }).pipe(Effect.scoped, Effect.provide(platform)),
+    )
 })

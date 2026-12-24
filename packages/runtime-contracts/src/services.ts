@@ -364,6 +364,27 @@ export const HostLifetime = Context.Reference<{ readonly submitOnly?: boolean; r
 )
 
 /**
+ * Whether a run of another project may be driven here. A runtime applies the approvals, trust, tools and sandbox of the
+ * project it was booted for, so a project with settings of its own would run under somebody else's. Read it with
+ * `Effect.serviceOption`; a kernel without a runtime has none and compares nothing.
+ */
+export class DrivingSettings extends Context.Service<
+  DrivingSettings,
+  {
+    /** The project this runtime was booted for; null when it runs with no project. */
+    readonly project: string | null
+    /** What this runtime applies, as text another process of the home can hand to `differs`. */
+    readonly applied: Effect.Effect<string>
+    /**
+     * Why a run of `project` would run under other settings than its own, or `undefined` when it would not. `applied` is
+     * what a process of this home wrote down (null: it wrote nothing); absent, this runtime's own. It never fails: what
+     * cannot be compared is a difference.
+     */
+    readonly differs: (options: { readonly project: string; readonly applied?: string | null }) => Effect.Effect<string | undefined>
+  }
+>()('notrecode/runtime/DrivingSettings') {}
+
+/**
  * The installation-wide values a plugin's setup starts from: who local calls run as and the default approval mode. Like
  * `RuntimeLocations`, it reaches a plugin without importing `@notrecode/runtime`; read it with `Effect.serviceOption`.
  */

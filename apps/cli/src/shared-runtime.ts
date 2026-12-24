@@ -20,6 +20,11 @@ export interface CliServices {
 export interface SharedRuntimeShape {
   readonly services: CliServices
   readonly context: Context.Context<Kernel | Runtime | Secrets>
+  /**
+   * Whether it drives the runs it starts. The runtime a manifest rewrite left open does not: beside a live server it leaves
+   * them to that server, so a command that must keep its turn here boots its own.
+   */
+  readonly drivesRuns: boolean
 }
 
 export const SharedRuntime = Context.Reference<SharedRuntimeShape | undefined>('notrecode/cli/SharedRuntime', { defaultValue: () => undefined })
