@@ -3,7 +3,7 @@
  * and what a streaming turn then costs it.
  *
  *   node verification/bench/tab-memory/tab.ts [--messages 6000] [--width 1280] [--runs 1] [--dist <dir>]
- *     [--profile <dir>] [--snapshot <dir>] [--shots <dir>]
+ *     [--profile <dir>] [--snapshot <dir>] [--shots <dir>] [--reading 20] [--speed 2000]
  *
  * Builds the page (unminified, so a profile and a heap snapshot name their functions), imports a generated thread of agent
  * work into a scratch home (turns of 40 steps with prose, tool calls and a picture every 25 messages), starts `notre serve`
@@ -15,6 +15,14 @@
  * - `top`: after scrolling to the first message. `back`: after returning to the newest one.
  * - `back-streaming`: the same 5 s of streaming, after the whole thread was scrolled.
  *
+ * `--reading <agents>` measures a tab that is read, not filled, instead: that many other threads answer without a pause.
+ *
+ * - `idle`: 10 s nobody touches the page. `up`: 20 s scrolling up at `--speed` px a second (2,000; a fling is 8,000 and
+ *   more). `holeMs` is how long the pane showed any of the space kept for messages not read yet, `holeMaxMs` the longest
+ *   stretch of it, `scrolled` the distance made.
+ * - `frames` and `kb` are what the server sent meanwhile, `byOperation` the same per operation that asked for it,
+ *   `animations` what still moves, `causes` the processor time under each entry point (with `--profile`).
+ *
  * `heapMb`, `nodes` and `listeners` are read after a forced collection. `rssMb` is the renderer process's resident memory
  * (`ps`), which keeps freed pages for a while. `cpuPct` is the renderer's own processor time over the stage's wall time.
  * Only the counts are repeatable on a busy machine: `drawn` (messages in the document) and `heapMb`.
@@ -25,6 +33,7 @@ import { Console, Effect, FileSystem, Option, Path, Schema, Stdio, Stream } from
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { buildWeb } from '../../../apps/web/src/build.ts'
+import { framesOf } from '../../../packages/transport/src/frames.ts'
 import { localConnection } from '../../../packages/sdk/src/local.ts'
 import { startMockLlm } from '../memory/mock-llm.ts'
 
@@ -41,6 +50,7 @@ interface CpuProfile {
   readonly nodes: ReadonlyArray<{
     readonly id: number
     readonly callFrame: { readonly functionName: string; readonly url: string; readonly lineNumber: number }
+    readonly children?: ReadonlyArray<number>
   }>
   readonly samples: ReadonlyArray<number>
   readonly timeDeltas: ReadonlyArray<number>
@@ -52,6 +62,7 @@ interface CdpSession {
   send(
     method:
       | 'Performance.enable'
+      | 'Network.enable'
       | 'Profiler.enable'
       | 'Profiler.start'
       | 'HeapProfiler.enable'
@@ -59,6 +70,11 @@ interface CdpSession {
       | 'HeapProfiler.takeHeapSnapshot',
   ): Promise<void>
   on(event: 'HeapProfiler.addHeapSnapshotChunk', listener: (chunk: { readonly chunk: string }) => void): void
+  on(
+    event: 'Network.webSocketFrameReceived' | 'Network.webSocketFrameSent',
+    listener: (frame: { readonly response: { readonly payloadData: string } }) => void,
+  ): void
+  on(event: 'Network.dataReceived', listener: (data: { readonly dataLength: number }) => void): void
 }
 interface PageLike {
   readonly goto: (url: string) => Promise<void>
@@ -159,6 +175,10 @@ const partsOf = (index: number, uri: string | undefined) => {
 
 const Id = Schema.Struct({ id: Schema.String })
 const Uri = Schema.Struct({ uri: Schema.String })
+/** What the bench reads of a frame of the wire protocol, sent or received. */
+const decodeFrame = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Struct({ _tag: Schema.String, id: Schema.optionalKey(Schema.String), operation: Schema.optionalKey(Schema.String) })),
+)
 
 /** The top self-time functions of a CPU profile, as `ms function file:line`. */
 const topSelf = (profile: CpuProfile) => {
@@ -176,6 +196,27 @@ const topSelf = (profile: CpuProfile) => {
     .map(([key, ms]) => `${round(ms)} ${key}`)
 }
 
+/** Processor time under each function the browser itself called: what woke the page, with everything it led to. */
+const causesOf = (profile: CpuProfile) => {
+  const byId = new Map(profile.nodes.map(node => [node.id, node]))
+  const parent = new Map(profile.nodes.flatMap(node => (node.children ?? []).map(child => [child, node.id] as const)))
+  const total = new Map<string, number>()
+  for (const [index, id] of profile.samples.entries()) {
+    const path: Array<string> = []
+    for (let at: number | undefined = id; at !== undefined; at = parent.get(at)) {
+      const frame = byId.get(at)?.callFrame
+      if (frame !== undefined && frame.functionName !== '(root)') path.push(`${frame.functionName || '(anonymous)'}:${frame.lineNumber + 1}`)
+    }
+    const cause = path.toReversed().slice(0, 3).join(' > ')
+    if (cause === '(idle)') continue
+    total.set(cause, (total.get(cause) ?? 0) + (profile.timeDeltas[index] ?? 0) / 1000)
+  }
+  return [...total]
+    .toSorted((left, right) => right[1] - left[1])
+    .slice(0, 25)
+    .map(([key, ms]) => `${round(ms)} ${key}`)
+}
+
 const program = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
@@ -185,6 +226,8 @@ const program = Effect.gen(function* () {
   const messages = Number(flag('messages') ?? '6000')
   const width = Number(flag('width') ?? '1280')
   const runs = Number(flag('runs') ?? '1')
+  const writers = flag('reading')
+  const speed = Number(flag('speed') ?? '2000')
   const profileDir = flag('profile')
   const snapshotDir = flag('snapshot')
   const shotsDir = flag('shots')
@@ -313,11 +356,35 @@ const program = Effect.gen(function* () {
     const page = yield* Effect.promise(() => browser.newPage({ viewport: { width, height: 800 } }))
     const cdp = yield* Effect.promise(() => page.context().newCDPSession(page))
     const system = yield* Effect.promise(() => browser.newBrowserCDPSession())
-    for (const method of ['Performance.enable', 'Profiler.enable', 'HeapProfiler.enable'] as const) yield* Effect.promise(() => cdp.send(method))
+    for (const method of ['Performance.enable', 'Profiler.enable', 'HeapProfiler.enable', 'Network.enable'] as const)
+      yield* Effect.promise(() => cdp.send(method))
     yield* Effect.promise(() => page.goto(link))
     yield* Effect.promise(() => page.waitForSelector('#messages, [id^="select-"]', { state: 'attached', timeout: 60_000 }))
     yield* Effect.promise(() => page.goto(`${url}/?panel=p1&view=thread&thread=${encodeURIComponent(threadId)}`))
     yield* Effect.promise(() => page.waitForSelector('#messages [data-turn]', { state: 'visible', timeout: 60_000 }))
+
+    const sent = { frames: 0, bytes: 0 }
+    const received = (bytes: number) => {
+      sent.frames += 1
+      sent.bytes += bytes
+    }
+    /** What each request on the socket asked for, and what its answers cost: a frame names its request by id. */
+    const asked = new Map<string, string>()
+    let answers = new Map<string, { frames: number; bytes: number }>()
+    const framesIn = (payload: string) =>
+      framesOf(payload).flatMap(text => Option.toArray(Option.map(decodeFrame(text), frame => ({ ...frame, bytes: text.length }))))
+    cdp.on('Network.webSocketFrameSent', ({ response }) => {
+      for (const { id, operation } of framesIn(response.payloadData)) if (id !== undefined && operation !== undefined) asked.set(id, operation)
+    })
+    cdp.on('Network.webSocketFrameReceived', ({ response }) => {
+      received(response.payloadData.length)
+      for (const { id, _tag, bytes } of framesIn(response.payloadData)) {
+        const operation = asked.get(id ?? '') ?? _tag
+        const sum = answers.get(operation) ?? { frames: 0, bytes: 0 }
+        answers.set(operation, { frames: sum.frames + 1, bytes: sum.bytes + bytes })
+      }
+    })
+    cdp.on('Network.dataReceived', ({ dataLength }) => received(dataLength))
 
     /** The renderer holding the page: the one that spent the most processor time. */
     const renderer = Effect.promise(async () => {
@@ -332,16 +399,25 @@ const program = Effect.gen(function* () {
         return Number(kilobytes.trim()) / 1024
       }).pipe(Effect.scoped)
 
-    const measured = <A>(stage: string, act: Effect.Effect<A>) =>
+    const measured = (stage: string, act: Effect.Effect<Readonly<Record<string, number>> | void>) =>
       Effect.gen(function* () {
         const read = () => Effect.promise(async () => new Map((await cdp.send('Performance.getMetrics')).metrics.map(metric => [metric.name, metric.value])))
         const before = yield* read()
         const cpuBefore = (yield* renderer)?.cpuTime ?? 0
+        const sentBefore = { ...sent }
+        answers = new Map()
         const started = performance.now()
         if (profileDir !== undefined) yield* Effect.promise(() => cdp.send('Profiler.start'))
-        yield* act
+        const found = yield* act
         const profile = profileDir === undefined ? undefined : (yield* Effect.promise(() => cdp.send('Profiler.stop'))).profile
         const wallMs = performance.now() - started
+        const sentHere = { frames: sent.frames - sentBefore.frames, kb: Math.round((sent.bytes - sentBefore.bytes) / 1024) }
+        const byOperation = Object.fromEntries(
+          [...answers]
+            .toSorted(([, left], [, right]) => right.bytes - left.bytes)
+            .slice(0, 12)
+            .map(([operation, { frames, bytes }]) => [operation, { frames, kb: round(bytes / 1024) }]),
+        )
         const process = yield* renderer
         const after = yield* read()
         yield* Effect.promise(() => cdp.send('HeapProfiler.collectGarbage'))
@@ -355,6 +431,10 @@ const program = Effect.gen(function* () {
               images: document.querySelectorAll('#messages img').length,
               scrollTop: Math.round(scroller?.scrollTop ?? 0),
               scrollHeight: scroller?.scrollHeight ?? 0,
+              animations: document
+                .getAnimations()
+                .filter(animation => animation.playState === 'running')
+                .map(animation => (animation.effect instanceof KeyframeEffect ? (animation.effect.target?.outerHTML ?? '').slice(0, 90) : '')),
             }
           }, undefined),
         )
@@ -373,8 +453,13 @@ const program = Effect.gen(function* () {
             scriptPct: Math.round((((after.get('ScriptDuration') ?? 0) - (before.get('ScriptDuration') ?? 0)) * 100_000) / wallMs),
             stylePct: Math.round((((after.get('RecalcStyleDuration') ?? 0) - (before.get('RecalcStyleDuration') ?? 0)) * 100_000) / wallMs),
             layoutPct: Math.round((((after.get('LayoutDuration') ?? 0) - (before.get('LayoutDuration') ?? 0)) * 100_000) / wallMs),
+            styles: (after.get('RecalcStyleCount') ?? 0) - (before.get('RecalcStyleCount') ?? 0),
+            layouts: (after.get('LayoutCount') ?? 0) - (before.get('LayoutCount') ?? 0),
+            ...sentHere,
+            byOperation,
             ...drawn,
-            ...(profile === undefined ? {} : { topSelfMs: topSelf(profile) }),
+            ...found,
+            ...(profile === undefined ? {} : { causes: causesOf(profile), topSelfMs: topSelf(profile) }),
           }),
         )
         if (profile !== undefined && profileDir !== undefined) yield* fs.writeFileString(path.join(profileDir, `${stage}.cpuprofile`), JSON.stringify(profile))
@@ -438,6 +523,53 @@ const program = Effect.gen(function* () {
         yield* seen(`token${streamChunks - 1}`, turns)
       })
 
+    /** Scrolls up at a steady speed and says how much of the time the pane showed the space of messages not read yet. */
+    const up = Effect.promise(() =>
+      page.evaluate(
+        ({ speed, lasts }) =>
+          new Promise<Record<string, number>>(resolve => {
+            const scroller = document.querySelector<HTMLElement>('[id^="thread-scroll"]')
+            const from = performance.now()
+            let [last, holeMs, stretch, holeMaxMs, longestFrameMs, scrolled] = [from, 0, 0, 0, 0, 0]
+            const step = (now: number) => {
+              if (scroller === null || now - from > lasts) return resolve({ holeMs, holeMaxMs, longestFrameMs, scrolled })
+              const passed = Math.max(0, now - last)
+              last = now
+              const reserve = document.querySelector('[data-part="timeline-history-reserve"]')?.getBoundingClientRect()
+              const pane = scroller.getBoundingClientRect()
+              const hole = reserve !== undefined && reserve.height > 0 && reserve.bottom > pane.top + 1 && reserve.top < pane.bottom
+              stretch = hole ? stretch + passed : 0
+              holeMs = Math.round(holeMs + (hole ? passed : 0))
+              holeMaxMs = Math.round(Math.max(holeMaxMs, stretch))
+              longestFrameMs = Math.round(Math.max(longestFrameMs, passed))
+              const before = scroller.scrollTop
+              scroller.scrollTop = before - (speed * passed) / 1000
+              scrolled = Math.round(scrolled + before - scroller.scrollTop)
+              requestAnimationFrame(step)
+            }
+            requestAnimationFrame(step)
+          }),
+        { speed, lasts: 20_000 },
+      ),
+    )
+    if (writers !== undefined) {
+      yield* measured('idle-alone', Effect.sleep('10 seconds'))
+      yield* measured('up-alone', up)
+      yield* Effect.promise(() => page.goto(`${url}/?panel=p1&view=thread&thread=${encodeURIComponent(threadId)}`))
+      yield* Effect.promise(() => page.waitForSelector('#messages [data-turn]', { state: 'visible', timeout: 60_000 }))
+      for (let writer = 0; writer < Number(writers); writer++) {
+        const { id: thread } = Schema.decodeUnknownSync(Id)(yield* invoke('threads.create', { title: `Writer ${writer}` }))
+        const turn = Effect.gen(function* () {
+          yield* invoke('messages.send', { thread, parts: [{ _tag: 'Text', text: 'Say something long.' }] })
+          yield* invoke('agent.run', { threadId: thread, model: 'mock/mock', wait: true })
+        })
+        yield* Effect.forkScoped(Effect.forever(turn))
+      }
+      yield* Effect.sleep('5 seconds')
+      yield* measured('idle', Effect.sleep('10 seconds'))
+      yield* measured('up', up)
+      return
+    }
     yield* measured('open', Effect.sleep('2 seconds'))
     yield* streaming('open-streaming')
     yield* measured('top', wheel(-1))
