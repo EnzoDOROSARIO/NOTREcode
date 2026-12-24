@@ -112,7 +112,7 @@ Five points were built after round 13, on the orchestrator's decision, and **not
 phone; the small grey text one step larger; counts per kind instead of "4 to clean up", and no size under 1 KiB; an opened
 comparison that scrolls itself into view; and in a very low window both buttons in view, with one fixed line beside them that
 says what is deleted for good. That line answers both refusals: the list may scroll, but nobody confirms without having read what
-is final. The owner decides.
+is final. The owner saw the pictures the same day and said yes to landing it.
 
 Left open: the tab says "Leftovers" while the page says "Clean-up"; an archived thread hardly looks archived; the space under the card's
 header is tight. The tab name and that space belong to the shared shell and card, so changing them changes every panel and card.
