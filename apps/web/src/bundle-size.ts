@@ -32,7 +32,12 @@ import { type BuiltChunk, type BuiltFile, buildWeb } from './build.ts'
 // Entry 90 800 → 92 400, initial 418 900 → 422 000 on 2026-12-19 (bundle-budget test on this Linux host, after the rebase
 // onto origin/main 358ac890a): main alone measures entry 91 282, initial 420 237 B gz (already over its own 89 500 budget);
 // with the bubbles' shell side the rebased branch measures entry 92 340, initial 421 785 (+1 058 / +1 548 over main).
-export const webBudgets = { entryGzipBytes: 92_400, initialGzipBytes: 422_000 } as const
+// Initial 422 000 → 426 500 on 2026-12-24 (bundle-budget test on this Linux host, run 5e5068489fff4e08): the tab memory line
+// measures initial 426 288 B gz. A long thread's window of messages, the space that stands for the ones let go and the
+// place being read are in the thread view, which draws with the page. Not all of it is needed for the first paint: what
+// a late page, a far jump and a reload add is to load after it, and this number goes down again with that change
+// (plans/work/web-thread-ux.md, ^pg6sz2kb).
+export const webBudgets = { entryGzipBytes: 92_400, initialGzipBytes: 426_500 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>
