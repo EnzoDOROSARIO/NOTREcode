@@ -7,12 +7,17 @@ import { QueueConfRules } from './conf.ts'
 /**
  * `node tooling/land-queue/deploy-lander.ts [--dry-run] [--when-idle] [--drift]`: put main@origin's
  * `tooling/land-queue/land-git.sh` on every lander. The queue consumer runs `--drift` before it picks a lander and the
- * plain deploy when no candidate runs main's copy (`landing-host-steps.ts`); this file is the one place that knows the
+ * plain deploy for each lander whose copy is old (`landing-host-steps.ts`); this file is the one place that knows the
  * sha256 and where each lander's copy lives.
+ *
+ * `deployedFiles` is the whole list of files a host runs from a copy. A host whose command names any other file is left
+ * out: a helper such as `orphan-sweep.ts` runs from the gate's own checkout, and a copy beside land-git.sh would be taken
+ * instead of that one and fail, because its imports are not there.
  *
  * Source: `jj file show` at main@origin in LANDER_DEPLOY_REPO, else `git cat-file origin/main:` when that is a bare repo.
  * A source that fails `bash -n` refuses the whole deploy (exit 2) before any host is touched. Each lander keeps
- * `land-git.sh.bak-<stamp>` and gets the new file through a same-directory temp file and `mv`.
+ * `land-git.sh.bak-<stamp>` and gets the new file through a same-directory temp file, whose sha256 is compared before the
+ * `mv`: a copy that breaks off leaves the old file whole. A lander that already has main's file is not written to.
  *
  * A busy lander is skipped, never interrupted: a batch `running` on it (`<fleet>/landq.sh status`) or a live
  * `/tmp/land-git.lock/pid` on it. `--when-idle` waits for those to clear instead (poll LANDER_DEPLOY_POLL_MS, at most
@@ -26,9 +31,12 @@ import { QueueConfRules } from './conf.ts'
  *   LANDER_DEPLOY_FLEET    folder holding landq.sh, for the running-batch check (required)
  *   LANDER_DEPLOY_HOSTS    space separated `name[,ssh=<alias>][,dest=<path>|,cmd=bash <path>]`; else the `host` lines of
  *                          LANDQ_CONFIG minus its `never=` hosts
+ *   LANDER_DEPLOY_LOCK     the lock a running gate holds on its host (default /tmp/land-git.lock)
  */
 
 const sourcePath = 'tooling/land-queue/land-git.sh'
+/** The files a host runs from a deployed copy. Everything else a gate runs comes from the gated checkout. */
+const deployedFiles: ReadonlyArray<string> = ['land-git.sh']
 const sshOptions = ['-o', 'ConnectTimeout=6', '-o', 'BatchMode=yes', '-o', 'ServerAliveInterval=15']
 const usage = 'usage: deploy-lander.ts [--dry-run] [--when-idle] [--drift]'
 
@@ -41,7 +49,7 @@ export interface LanderHost {
 type Busy = { readonly kind: 'batch' | 'down'; readonly why: string }
 
 export class DeployLanderRules {
-  /** One host spec; undefined for a host with no destination or a placeholder name. */
+  /** One host spec; undefined for a placeholder name, or a destination that is not one of `deployedFiles`. */
   static spec = (spec: string): LanderHost | undefined => {
     const host = QueueConfRules.host(spec)
     const dest = spec
@@ -50,7 +58,7 @@ export class DeployLanderRules {
       .find(pair => pair.startsWith('dest='))
       ?.slice('dest='.length)
     const path = dest ?? host.command.replace(/^bash\s+/u, '').split(/\s+/u)[0] ?? ''
-    if (host.name === '' || host.name === 'local' || path === '') return undefined
+    if (host.name === '' || host.name === 'local' || !deployedFiles.includes(path.split('/').at(-1) ?? '')) return undefined
 
     return { name: host.name, ssh: host.ssh, dest: path }
   }
@@ -133,6 +141,7 @@ export const program = Effect.gen(function* () {
   }
   const pollMs = yield* Config.Number('LANDER_DEPLOY_POLL_MS').pipe(Config.withDefault(30_000))
   const maxWaitMs = yield* Config.Number('LANDER_DEPLOY_MAX_WAIT_MS').pipe(Config.withDefault(2 * 60 * 60 * 1000))
+  const lock = yield* Config.String('LANDER_DEPLOY_LOCK').pipe(Config.withDefault('/tmp/land-git.lock'))
   const specs = yield* Config.String('LANDER_DEPLOY_HOSTS').pipe(Config.withDefault(''))
   const confPath = yield* Config.String('LANDQ_CONFIG').pipe(Config.withDefault(''))
   const conf = confPath === '' ? '' : yield* fs.readFileString(confPath).pipe(Effect.orElseSucceed(() => ''))
@@ -150,11 +159,13 @@ export const program = Effect.gen(function* () {
   const mainSha = yield* DeployLanderRules.sha256(source)
 
   const reachable = (host: LanderHost) => Effect.map(ssh(host.ssh, 'true'), result => result.code === 0)
-  const remoteSha = (host: LanderHost) =>
+  const remoteSha = (host: LanderHost, file = host.dest) =>
     Effect.map(
-      ssh(host.ssh, `command -v sha256sum >/dev/null 2>&1 && sha256sum -- '${host.dest}' || shasum -a 256 -- '${host.dest}'`),
+      ssh(host.ssh, `command -v sha256sum >/dev/null 2>&1 && sha256sum -- '${file}' || shasum -a 256 -- '${file}'`),
       result => result.stdout.trim().split(/\s+/u)[0] ?? '',
     )
+  /** Succeeds on a host whose gate is running. */
+  const gateRuns = `p=$(cat '${lock}/pid' 2>/dev/null) && [ -n "$p" ] && kill -0 "$p" 2>/dev/null`
 
   if (drift) {
     yield* Console.log(`main ${mainSha}`)
@@ -206,9 +217,9 @@ export const program = Effect.gen(function* () {
     Effect.gen(function* () {
       if (running.includes(host.name)) return Option.some<Busy>({ kind: 'batch', why: 'a batch is running on it (landq.sh status)' })
       if (!(yield* reachable(host))) return Option.some<Busy>({ kind: 'down', why: `unreachable (${host.ssh})` })
-      const gate = yield* ssh(host.ssh, 'p=$(cat /tmp/land-git.lock/pid 2>/dev/null) && [ -n "$p" ] && kill -0 "$p" 2>/dev/null')
+      const gate = yield* ssh(host.ssh, gateRuns)
 
-      return gate.code === 0 ? Option.some<Busy>({ kind: 'batch', why: 'its land-git gate is running (/tmp/land-git.lock)' }) : Option.none<Busy>()
+      return gate.code === 0 ? Option.some<Busy>({ kind: 'batch', why: `its land-git gate is running (${lock})` }) : Option.none<Busy>()
     })
 
   /** Re-checks busy right before the write, so a gate that started since the poll keeps the host pending. */
@@ -219,19 +230,32 @@ export const program = Effect.gen(function* () {
         yield* Console.log(`skip ${host.name}: ${held.value.why}`)
         return held.value.kind === 'batch' ? 'busy' : 'skip'
       }
+      if ((yield* remoteSha(host)) === mainSha) {
+        yield* Console.log(`${host.name}: ${mainSha} OK (already current)`)
+        return 'ok'
+      }
       const tmp = `${host.dest}.tmp.${String(process.pid)}`
-      if ((yield* ssh(host.ssh, `mkdir -p '${path.dirname(host.dest)}'`)).code !== 0) {
-        yield* Console.log(`skip ${host.name}: cannot create ${path.dirname(host.dest)}`)
-        return 'fail'
+      const giveUp = (why: string) =>
+        Effect.gen(function* () {
+          yield* ssh(host.ssh, `rm -f '${tmp}'`)
+          yield* Console.log(`fail ${host.name}: ${why}; ${host.dest} is unchanged`)
+
+          return 'fail'
+        })
+      if ((yield* ssh(host.ssh, `mkdir -p '${path.dirname(host.dest)}'`)).code !== 0) return yield* giveUp(`cannot create ${path.dirname(host.dest)}`)
+      if ((yield* ssh(host.ssh, `cat > '${tmp}'`, source)).code !== 0) return yield* giveUp(`copying to ${tmp} failed`)
+      if ((yield* remoteSha(host, tmp)) !== mainSha) return yield* giveUp(`${tmp} did not arrive whole`)
+      // One command, so no gate starts between the last look at its lock and the rename.
+      const swap = yield* ssh(
+        host.ssh,
+        `if ${gateRuns}; then exit 75; fi; if [ -e '${host.dest}' ]; then cp -p '${host.dest}' '${host.dest}.bak-${stamp}' || exit 1; fi; mv -f '${tmp}' '${host.dest}'`,
+      )
+      if (swap.code === 75) {
+        yield* ssh(host.ssh, `rm -f '${tmp}'`)
+        yield* Console.log(`skip ${host.name}: a gate started on it during the copy (${lock})`)
+        return 'busy'
       }
-      if ((yield* ssh(host.ssh, `cat > '${tmp}'`, source)).code !== 0) {
-        yield* Console.log(`fail ${host.name}: copying to ${tmp} failed`)
-        return 'fail'
-      }
-      if ((yield* ssh(host.ssh, `cp -p '${host.dest}' '${host.dest}.bak-${stamp}' 2>/dev/null; mv -f '${tmp}' '${host.dest}'`)).code !== 0) {
-        yield* Console.log(`fail ${host.name}: mv over ${host.dest} failed`)
-        return 'fail'
-      }
+      if (swap.code !== 0) return yield* giveUp('keeping the old copy or the rename failed')
       const sha = yield* remoteSha(host)
       if (sha === '') {
         yield* Console.log(`fail ${host.name}: cannot read the sha256 of ${host.dest}`)

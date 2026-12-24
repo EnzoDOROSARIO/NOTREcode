@@ -371,9 +371,14 @@ describe('fleet launcher lane-2 auto-deploy', () => {
       const given = (env['LANDER_DEPLOY_HOSTS'] ?? '').trim()
       const hosts = given.split(' ').map(spec => spec.split(',')[0] ?? '')
       if (args[1] === '--drift') {
+        const gone = yield* Effect.filter(hosts, host => fs.exists(path.join(dir, `gone-${host}`)))
         const shas = yield* Effect.forEach(hosts, host => fs.readFileString(path.join(dir, `sha-${host}`)).pipe(Effect.orElseSucceed(() => 'b'.repeat(64))))
         const lines = hosts.map((host, at) =>
-          shas[at] === main ? `ok ${host}` : `skip ${host}: land-git.sh ${(shas[at] ?? '').slice(0, 12)} != main ${main.slice(0, 12)}`,
+          gone.includes(host)
+            ? `skip ${host}: unreachable`
+            : shas[at] === main
+              ? `ok ${host}`
+              : `skip ${host}: land-git.sh ${(shas[at] ?? '').slice(0, 12)} != main ${main.slice(0, 12)}`,
         )
 
         return { code: shas.includes(main) ? 0 : 3, stdout: `${[`main ${main}`, ...lines].join('\n')}\n` }
@@ -456,6 +461,62 @@ describe('fleet launcher lane-2 auto-deploy', () => {
           (yield* t.text('deploys')).split('\n').filter(line => line !== ''),
           ['m1,ssh=m1.invalid,dest=/m1/land-git.sh', 'cachy,ssh=cachy.invalid,dest=/c/land-git.sh'],
         )
+      }),
+    ),
+  )
+
+  // The planted fault: a lander updated only when none is current (the rule until 2026-12-24) keeps cachy on its old gate.
+  it.effect('updates an older lander before landing although another one is current, and copies nothing the next time', () =>
+    run(
+      Effect.gen(function* () {
+        const t = yield* lane(true)
+        yield* t.fs.writeFileString(t.path.join(t.fleet, 'sha-m1'), 'a'.repeat(64))
+        for (const seq of [9, 10])
+          assert.deepStrictEqual(yield* t.steps.ports.chooseFirst(seq, 'l-y', Option.none(), []), Option.some({ lander: 'm1', driftOk: true }))
+        assert.strictEqual(yield* t.text('deploys'), 'cachy,ssh=cachy.invalid,dest=/c/land-git.sh\n')
+        assert.strictEqual(yield* t.text('sha-cachy'), 'a'.repeat(64))
+      }),
+    ),
+  )
+
+  // The planted fault: without the lanes' own list the file changes on a host another lane is gating on.
+  it.effect('leaves the older lander another lane holds alone', () =>
+    run(
+      Effect.gen(function* () {
+        const t = yield* lane(true)
+        yield* t.fs.writeFileString(t.path.join(t.fleet, 'sha-m1'), 'a'.repeat(64))
+        yield* t.steps.ports.chooseFirst(9, 'l-y', Option.none(), ['cachy'])
+        assert.strictEqual(yield* t.text('deploys'), '')
+      }),
+    ),
+  )
+
+  it.effect('tries a failing update once, names the host in the log and lands on the current lander', () =>
+    run(
+      Effect.gen(function* () {
+        const t = yield* lane(true)
+        yield* t.fs.writeFileString(t.path.join(t.fleet, 'sha-m1'), 'a'.repeat(64))
+        yield* t.fs.writeFileString(t.path.join(t.fleet, 'fail-cachy'), '1\n')
+        for (const seq of [9, 10])
+          assert.deepStrictEqual(yield* t.steps.ports.chooseFirst(seq, 'l-y', Option.none(), []), Option.some({ lander: 'm1', driftOk: true }))
+        assert.strictEqual(yield* t.text('deploys'), 'cachy,ssh=cachy.invalid,dest=/c/land-git.sh\n')
+        assert.lengthOf(
+          (yield* t.text('land-queue.log')).split('\n').filter(line => line.startsWith('WARNING auto-deploy to cachy exited 1')),
+          1,
+        )
+      }),
+    ),
+  )
+
+  it.effect('sends nothing to a lander that does not answer, and names it in the log', () =>
+    run(
+      Effect.gen(function* () {
+        const t = yield* lane(true)
+        yield* t.fs.writeFileString(t.path.join(t.fleet, 'gone-cachy'), '')
+        yield* t.fs.writeFileString(t.path.join(t.fleet, 'sha-m1'), 'a'.repeat(64))
+        assert.deepStrictEqual(yield* t.steps.ports.chooseFirst(9, 'l-y', Option.none(), []), Option.some({ lander: 'm1', driftOk: true }))
+        assert.strictEqual(yield* t.text('deploys'), '')
+        assert.include(yield* t.text('land-queue.log'), 'skip cachy: unreachable')
       }),
     ),
   )

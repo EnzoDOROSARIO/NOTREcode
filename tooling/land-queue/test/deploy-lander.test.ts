@@ -64,12 +64,65 @@ const fixture = (input: { readonly source: string; readonly remote: string }) =>
     return { run, start, sshLog }
   })
 
+/** One lander on this machine: the stub ssh runs its command here, so the copy, the compare and the rename are real. */
+const lander = (input: { readonly file?: string; readonly text: string; readonly half?: boolean }) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-deploy-host-' })
+    const [bin, home, lock] = [path.join(dir, 'bin'), path.join(dir, 'home'), path.join(dir, 'land-git.lock')]
+    for (const folder of [bin, home, lock]) yield* fs.makeDirectory(folder)
+    const file = path.join(home, input.file ?? 'land-git.sh')
+    yield* fs.writeFileString(file, input.text)
+    yield* fs.writeFileString(path.join(dir, 'main.sh'), 'echo main\n')
+    yield* fs.writeFileString(path.join(bin, 'jj'), `#!/usr/bin/env bash\ncat '${path.join(dir, 'main.sh')}'\n`)
+    // `half`: the connection ends after 4 bytes of the file and still answers 0.
+    const copy = input.half === true ? 'case "$cmd" in "cat > "*) head -c 4 | bash -c "$cmd"; exit 0 ;; esac' : ''
+    yield* fs.writeFileString(
+      path.join(bin, 'ssh'),
+      ['#!/usr/bin/env bash', 'host=${@: -2:1}; cmd=${@: -1}', '[ "$host" = down ] && exit 255', copy, 'exec bash -c "$cmd"'].join('\n'),
+    )
+    for (const program of ['jj', 'ssh']) yield* fs.chmod(path.join(bin, program), 0o755)
+    const deploy = (hosts = `a,dest=${file}`) =>
+      runCoded(Effect.scoped(program), {
+        args: [],
+        cwd: dir,
+        env: {
+          PATH: `${bin}:${process.env.PATH ?? ''}`,
+          LANDER_DEPLOY_REPO: dir,
+          LANDER_DEPLOY_FLEET: dir,
+          LANDER_DEPLOY_HOSTS: hosts,
+          LANDER_DEPLOY_LOCK: lock,
+          LANDQ_CONFIG: '',
+        },
+      })
+    const files = Effect.map(fs.readDirectory(home), names => names.toSorted())
+
+    return { fs, path, home, file, lock, deploy, files, text: fs.readFileString(file) }
+  })
+
 describe('deploy-lander rules', () => {
+  // The planted fault: any file a spec names is copied, so a helper lands beside land-git.sh and wins over the checkout's.
+  it('leaves out a host whose file is not one the hosts run from a copy', () => {
+    const conf = 'host own,cmd=bash /p/our-land.sh\nhost git,cmd=bash /p/land-git.sh\n'
+    assert.deepStrictEqual(
+      DeployLanderRules.hosts({ specs: '', conf }).map(host => host.name),
+      ['git'],
+    )
+    assert.deepStrictEqual(DeployLanderRules.hosts({ specs: 'a,dest=/p/orphan-sweep.ts b,dest=/p/verdict-notes.ts c,dest=/p/land-git.sh.old', conf: '' }), [])
+  })
+
   it('reads hosts from the environment, else landq.conf minus never=', () => {
-    assert.deepStrictEqual(DeployLanderRules.hosts({ specs: ' a,ssh=x,dest=/d/land-git.sh b,dest=/e local,dest=/f a,dest=/g', conf: 'host z,cmd=bash /z' }), [
-      { name: 'a', ssh: 'a', dest: '/g' },
-      { name: 'b', ssh: 'b', dest: '/e' },
-    ])
+    assert.deepStrictEqual(
+      DeployLanderRules.hosts({
+        specs: ' a,ssh=x,dest=/d/land-git.sh b,dest=/e/land-git.sh local,dest=/f/land-git.sh a,dest=/g/land-git.sh',
+        conf: 'host z,cmd=bash /z',
+      }),
+      [
+        { name: 'a', ssh: 'a', dest: '/g/land-git.sh' },
+        { name: 'b', ssh: 'b', dest: '/e/land-git.sh' },
+      ],
+    )
     const conf = 'never=c\\ d\nhost a,ssh=s,config=/x,cmd=bash /a/land-git.sh --flag\nhost c,cmd=bash /c/land-git.sh\nhost e\n'
     assert.deepStrictEqual(DeployLanderRules.hosts({ specs: '', conf }), [{ name: 'a', ssh: 's', dest: '/a/land-git.sh' }])
   })
@@ -81,6 +134,69 @@ describe('deploy-lander rules', () => {
     assert.strictEqual(DeployLanderRules.driftCode({ matched: 0, answered: 2 }), 3)
     assert.strictEqual(DeployLanderRules.driftCode({ matched: 0, answered: 0 }), 4)
   })
+})
+
+describe('deploy-lander on a host', () => {
+  it.effect("replaces a changed file, keeps the old one beside it, and does not copy main's file again", () =>
+    live(
+      Effect.gen(function* () {
+        const t = yield* lander({ text: 'echo old\n' })
+        const first = yield* t.deploy()
+        assert.strictEqual(first.code, 0, first.stdout)
+        assert.strictEqual(yield* t.text, 'echo main\n')
+        const files = yield* t.files
+        assert.strictEqual(files.length, 2)
+        assert.match(files[1] ?? '', /^land-git\.sh\.bak-\d{8}-\d{6}$/u)
+        assert.strictEqual(yield* t.fs.readFileString(t.path.join(t.home, files[1] ?? '')), 'echo old\n')
+
+        // A second backup would show a second copy: remove the first, so one made in the same second counts too.
+        yield* t.fs.remove(t.path.join(t.home, files[1] ?? ''))
+        const again = yield* t.deploy()
+        assert.strictEqual(again.code, 0, again.stdout)
+        assert.match(again.stdout, /a: [0-9a-f]{64} OK \(already current\)/u)
+        assert.deepStrictEqual(yield* t.files, ['land-git.sh'])
+      }),
+    ),
+  )
+
+  // The planted fault: comparing only after the rename leaves four bytes of a script as the host's land command.
+  it.effect('leaves the old file whole when the copy breaks off half way, and names the host', () =>
+    live(
+      Effect.gen(function* () {
+        const t = yield* lander({ text: 'echo old\n', half: true })
+        const result = yield* t.deploy()
+        assert.strictEqual(result.code, 1)
+        assert.match(result.stdout, /fail a: .* did not arrive whole; .*land-git\.sh is unchanged/u)
+        assert.strictEqual(yield* t.text, 'echo old\n')
+        assert.deepStrictEqual(yield* t.files, ['land-git.sh'])
+      }),
+    ),
+  )
+
+  it.effect('leaves a host alone while its gate runs, and names a host that does not answer', () =>
+    live(
+      Effect.gen(function* () {
+        const t = yield* lander({ text: 'echo old\n' })
+        yield* t.fs.writeFileString(t.path.join(t.lock, 'pid'), String(process.pid))
+        const result = yield* t.deploy(`a,dest=${t.file} down,dest=${t.file}`)
+        assert.match(result.stdout, /skip a: its land-git gate is running/u)
+        assert.match(result.stdout, /skip down: unreachable/u)
+        assert.strictEqual(yield* t.text, 'echo old\n')
+        assert.deepStrictEqual(yield* t.files, ['land-git.sh'])
+      }),
+    ),
+  )
+
+  it.effect('never writes a file outside the list', () =>
+    live(
+      Effect.gen(function* () {
+        const t = yield* lander({ file: 'orphan-sweep.ts', text: 'old\n' })
+        assert.strictEqual((yield* t.deploy()).code, 0)
+        assert.strictEqual(yield* t.text, 'old\n')
+        assert.deepStrictEqual(yield* t.files, ['orphan-sweep.ts'])
+      }),
+    ),
+  )
 })
 
 describe('deploy-lander', () => {

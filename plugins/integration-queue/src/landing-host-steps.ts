@@ -175,6 +175,11 @@ class DriftRules {
 
     return { reasons, main, stale: code === 3, log, broken: code !== 0 && code !== 3 }
   }
+
+  /** Whether the reason is an older copy, which a deploy repairs; a host that does not answer or has no copy is not. */
+  static outdated(reason: string | undefined) {
+    return reason !== undefined && reason.startsWith('land-git.sh ')
+  }
 }
 
 /**
@@ -473,6 +478,22 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
     return { reasons: drifted.reasons, main: drifted.main, stale: drifted.stale }
   })
 
+  /** `<main sha> <host>` of each deploy that failed: one try each, so a failing copy is not retried every pass. */
+  const failedDeploys = new Set<string>()
+
+  /** Main's land-git.sh put on one lander; false when it did not get there. The old file stays whole then. */
+  const deployTo = Effect.fnUntraced(function* (host: string, main: string, why: string) {
+    yield* log(`=== ${LedgerFormat.time(yield* Clock.currentTimeMillis)} auto-deploy: ${host} ${why}`)
+    const deployed = yield* readWithReason({ what: `deploy-lander ${host}`, effect: local(capture('node', [config.deployLander], envOf(specsOf([host])))) })
+    if (Option.isSome(deployed) && deployed.value.output !== '') yield* log(deployed.value.output)
+    if (Option.exists(deployed, answer => answer.ok)) return true
+    failedDeploys.add(`${main} ${host}`)
+    const how = Option.match(deployed, { onNone: () => 'did not answer in time', onSome: answer => `exited ${String(answer.code)}` })
+    yield* log(`WARNING auto-deploy to ${host} ${how}; it keeps its old land-git.sh, and no other try until main's changes`)
+
+    return false
+  })
+
   /** The landers not on the notre the queue host's serve probated, as skip reasons (fleet-versions.tsv). */
   const behind = Effect.map(fs.readFileString(queueFile(FleetVersionRules.file)).pipe(Effect.orElseSucceed(() => '')), text =>
     FleetVersionRules.behind(text, config.landers),
@@ -524,26 +545,36 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
       yield* hosts.probe(landerOf(first.value), false)
     })
 
-  /** `choose_lander`: the first lane's lander (never one another lane holds), an auto-deploy when none runs main's land-git.sh, then the stale fallback. */
+  /**
+   * `choose_lander`: every lander on an older land-git.sh that no lane holds gets main's copy first, then the first lane's
+   * lander is picked, then the stale fallback. Until 2026-12-24 a lander was updated only when none was current, so a
+   * spare one stayed on an old gate for as long as another was fine.
+   */
   const chooseFirst: ConsumerPorts['chooseFirst'] = (seq, branch, affinity, exclude) =>
     local(
       Effect.gen(function* () {
         const base = { seq, branch, exclude, requireIdle: false, affinity }
-        let [seen] = yield* Effect.all([drift, probeAhead(affinity, exclude)], { concurrency: 2 })
+        const [first] = yield* Effect.all([drift, probeAhead(affinity, exclude)], { concurrency: 2 })
+        let seen = first
         const late = yield* behind
+        // With no current lander at all a failed deploy is tried again: the alternative is an old gate.
+        const old = config.autoDeploy
+          ? Array.filter(
+              config.landers,
+              host => DriftRules.outdated(first.reasons.get(host)) && !exclude.includes(host) && (first.stale || !failedDeploys.has(`${first.main} ${host}`)),
+            )
+          : []
+        const deployed = yield* Effect.forEach(
+          old,
+          host => deployTo(host, first.main, `runs an older land-git.sh; deploying main's copy to it before batch ${String(seq)}`),
+          { concurrency: 4 },
+        )
+        if (deployed.includes(true)) seen = yield* drift
         let chosen = yield* pass({ ...base, reasons: withBehind(seen.reasons, late), allowDrift: false, quiet: false })
-        if (Option.isNone(chosen.lander) && seen.stale && config.autoDeploy && (yield* exists(config.deployLander))) {
-          yield* log(
-            `=== ${LedgerFormat.time(yield* Clock.currentTimeMillis)} auto-deploy: no lander runs main@origin's land-git.sh; deploying before batch ${String(seq)}`,
-          )
-          const deployed = yield* readWithReason({ what: 'deploy-lander', effect: local(capture('node', [config.deployLander], deployEnv)) })
-          if (Option.isNone(deployed)) yield* log('WARNING deploy-lander did not answer inside the read window')
-          else if (deployed.value.output !== '') yield* log(deployed.value.output)
-          seen = yield* drift
-          chosen = yield* pass({ ...base, reasons: withBehind(seen.reasons, late), allowDrift: false, quiet: true })
-          if (Option.isSome(chosen.lander))
-            yield* ledger.append(seq, branch, 'queued', `auto-deployed main's land-git.sh; landing on ${chosen.lander.value}`).pipe(Effect.ignore)
-        }
+        if (Option.exists(chosen.lander, lander => old.includes(lander)))
+          yield* ledger
+            .append(seq, branch, 'queued', `auto-deployed main's land-git.sh; landing on ${Option.getOrElse(chosen.lander, () => '')}`)
+            .pipe(Effect.ignore)
         if (Option.isNone(chosen.lander) && seen.stale) {
           const skipped = chosen.skips.join(', ')
           yield* log(
@@ -569,13 +600,10 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
       }),
     )
 
-  /** `<main sha> <host>` pairs the second lane already deployed to: one try each, so a failing copy is not retried every pass. */
-  const laneDeployed = new Set<string>()
-
   /**
    * The first lane's auto-deploy never runs while it keeps gating, so a lane past the first refused every idle lander
    * on an older land-git.sh for as long as it gated (2026-12-22, from 04:56: 35 lines waited on lane 2). The first idle
-   * host held back only by that drift gets main's copy, never a host a lane holds, once per main sha.
+   * host held back only by that drift gets main's copy, never a host a lane holds.
    */
   const deployIdle = (input: {
     readonly seq: number
@@ -585,10 +613,10 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
     readonly late: ReadonlyMap<string, string>
   }) =>
     Effect.gen(function* () {
-      if (!config.autoDeploy || input.main === '' || !(yield* exists(config.deployLander))) return false
+      if (!config.autoDeploy || input.main === '') return false
       const drifted = Array.filter(
         config.landers,
-        host => (input.reasons.get(host) ?? '').startsWith('land-git.sh ') && !input.late.has(host) && !laneDeployed.has(`${input.main} ${host}`),
+        host => DriftRules.outdated(input.reasons.get(host)) && !input.late.has(host) && !failedDeploys.has(`${input.main} ${host}`),
       )
       const idle = yield* pass({
         landers: drifted,
@@ -602,20 +630,8 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
         quiet: true,
       })
       if (Option.isNone(idle.lander)) return false
-      const host = idle.lander.value
-      laneDeployed.add(`${input.main} ${host}`)
-      yield* log(
-        `=== ${LedgerFormat.time(yield* Clock.currentTimeMillis)} auto-deploy: ${host} is idle on an older land-git.sh; deploying main's copy to it before batch ${String(input.seq)}`,
-      )
-      const deployed = yield* readWithReason({ what: `deploy-lander ${host}`, effect: local(capture('node', [config.deployLander], envOf(specsOf([host])))) })
-      if (Option.isNone(deployed)) return false
-      if (deployed.value.output !== '') yield* log(deployed.value.output)
-      if (!deployed.value.ok) {
-        yield* log(`WARNING auto-deploy to ${host} exited ${String(deployed.value.code)}; no other try until main's land-git.sh changes`)
-        return false
-      }
 
-      return true
+      return yield* deployTo(idle.lander.value, input.main, `is idle on an older land-git.sh; deploying main's copy to it before batch ${String(input.seq)}`)
     })
 
   /** `choose_lane_lander`: a lander for a lane past the first, idle, on main's land-git.sh, never one a running lane holds. */
