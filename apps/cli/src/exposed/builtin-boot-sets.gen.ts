@@ -514,6 +514,7 @@ export const builtinContributors: Contributors = {
   "runs.recover": ["inbox","mcp"],
   "runs.reject": ["inbox","mcp","members"],
   "runs.release": ["mcp"],
+  "runs.rested": ["inbox","mcp"],
   "runs.resume": ["inbox","mcp","members"],
   "runs.retry": ["inbox","mcp","members"],
   "runs.signal": ["mcp","members"],
