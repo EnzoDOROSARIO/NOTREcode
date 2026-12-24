@@ -447,6 +447,53 @@ describe('wake', () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
+  it.effect('a CLI whose last turns all came from its own background work still arms a wake naming no agent or model', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-wake-' })
+      yield* session(
+        home,
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'claude code with background work' })
+          yield* kernel.invoke(runsStart, { kind: 'agent.external.fixture', input: {}, threadId: thread.id })
+          // The background runs are the newer ones: at the same instant the list would put the thread's own turn first.
+          yield* TestClock.adjust('1 second')
+          // Incident 2026-12-23: 29 wakes in 27 threads were refused once eight such runs hid the thread's own turn.
+          yield* Effect.forEach(
+            Array.from({ length: 9 }, (_, index) => `wake-session-${index}`),
+            runId => kernel.invoke(runsStart, { kind: 'agent.external.fixture', input: {}, threadId: thread.id, runId }),
+          )
+          const cli = agent('claude-code', { scope: { thread: thread.id } })
+          const woken = yield* kernel
+            .invoke(wakeMe, { threadId: thread.id, on: 'timer', target: '30m', message: 'Check the triage.' })
+            .pipe(withInvocation(cli))
+          assert.deepInclude(woken.trigger.action, { _tag: 'Wake', agent: 'fixture' })
+        }),
+      )
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('a wake on a run that does not exist is refused, and the start of a run id is stored as the whole id', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-wake-' })
+      yield* session(
+        home,
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'waits for a run' })
+          const run = yield* kernel.invoke(runsStart, { kind: 'agent.external.fixture', input: {}, threadId: thread.id })
+          const refused = yield* Effect.flip(kernel.invoke(wakeMe, { threadId: thread.id, on: 'run', target: `${run.runId},no-such-run-id` }))
+          assert.include(refused.message, 'no-such-run-id')
+          assert.lengthOf(yield* kernel.invoke(triggersList, {}), 0)
+          const woken = yield* kernel.invoke(wakeMe, { threadId: thread.id, on: 'run', target: run.runId.slice(0, 13) })
+          assert.deepInclude(woken.trigger.source.config, { runIds: [run.runId] })
+        }),
+      )
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
   it.effect('a wake armed while one CLI served the thread runs on the other runtime a person moved the thread to since', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem

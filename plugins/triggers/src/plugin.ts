@@ -11,7 +11,7 @@ import { TextKit } from '@notrecode/runtime-contracts/text'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { migrate } from '@notrecode/storage'
 import { modelsUnserved } from '@notrecode/models/contracts/serving'
-import { runsKinds, runsList } from '@notrecode/runs/contracts'
+import { runsGet, runsKinds, runsList } from '@notrecode/runs/contracts'
 import { threadsGet } from '@notrecode/threads/contracts'
 import { leftoverFailure, leftoversRelease, leftoversReleaseCheck, type OwnedRecord } from '@notrecode/leftovers/contracts'
 import { Array, Clock, Duration, Effect, Fiber, FileSystem, Option, Path, PubSub, Schema, type Scope, Semaphore, Stream } from 'effect'
@@ -301,7 +301,8 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
           const turnKinds = (yield* kernel.invoke(runsKinds, {})).filter(kind => kind.startOperation === 'agent.run').map(kind => kind.kind)
           const latest = yield* Effect.forEach(turnKinds, kind => kernel.invoke(runsList, { kind, threadId, limit: 8 }), { concurrency: 'unbounded' })
           const last = latest
-            .flatMap(runs => runs.filter(run => !run.runId.startsWith('wake-')).slice(0, 1))
+            // `wake-` runs are a CLI's own background work: a turn someone started says more, but eight of them in a row hide it.
+            .flatMap(runs => runs.find(run => !run.runId.startsWith('wake-')) ?? runs.slice(0, 1))
             .reduce<(typeof latest)[number][number] | undefined>(
               (found, run) => (found !== undefined && found.updatedAt >= run.updatedAt ? found : run),
               undefined,
@@ -386,6 +387,32 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
           if (spec.action._tag === 'Wake') return filled(spec.action)
           if (spec.action._tag === 'Steps') return { ...spec.action, steps: Array.map(spec.action.steps, step => (step._tag === 'Wake' ? filled(step) : step)) }
           return spec.action
+        })
+
+      /** The whole ids of the runs a wake names; one that names no run is refused, because it could never fire. */
+      const wholeRunIds = (target: string) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const ids = yield* Effect.forEach(
+            target.split(',').map(id => id.trim()),
+            runId =>
+              kernel.invoke(runsGet, { runId }).pipe(
+                Effect.map(run => run.runId),
+                // Runs that cannot be read right now say nothing about this one: the wake keeps the id as it was given.
+                Effect.catch(error =>
+                  error._tag === 'RunNotFound'
+                    ? Effect.fail(
+                        new InvalidTrigger({
+                          message: `run ${runId} does not exist, so this wake could never fire`,
+                          hint: 'Pass a run id from runs.list. For a fleet test run or a shell job, wake on `poll` with the command that prints its state.',
+                        }),
+                      )
+                    : Effect.succeed(runId),
+                ),
+              ),
+          )
+
+          return ids.join(',')
         })
 
       /** Refuses a template path this source's declared events cannot render, naming the paths that source sends. */
@@ -978,7 +1005,8 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
                   message: 'wake.me needs a thread',
                   hint: 'Pass threadId, or call it from an agent turn (its thread is the default).',
                 })
-              const expanded = expandWake(input, threadId)
+              const target = input.on === 'run' && input.target !== undefined && input.target.trim() !== '' ? yield* wholeRunIds(input.target) : input.target
+              const expanded = expandWake(target === undefined ? input : { ...input, target }, threadId)
               if (expanded._tag === 'Invalid') return yield* new InvalidTrigger({ message: expanded.message, hint: expanded.hint })
               const trigger = yield* save(expanded.spec, { origin: 'api', file: null })
 

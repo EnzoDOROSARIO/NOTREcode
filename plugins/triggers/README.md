@@ -111,6 +111,10 @@ notre triggers fire <id> [--data '{…}'] [--dry-run]               # test it th
 notre triggers run                                               # the supervisor in the foreground (notre serve runs it)
 ```
 
+A wake that names no agent or model runs on the CLI that serves the thread, also when the thread's last runs were all that
+CLI's own background work. A wake on a run is refused when no run has that id. A pattern (`match`, `where`) may start with
+`(?i)` to ignore case.
+
 An agent schedules its own wake with the `wake_me` tool (`{ on: 'timer', target: '30m' }`) and ends its turn. Recorded
 session: [plugins/triggers/artifacts/wake.txt](../../plugins/triggers/artifacts/wake.txt).
 

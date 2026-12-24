@@ -98,6 +98,13 @@ describe('clauses', () => {
     assert.strictEqual(trigger([{ each: 'absent', where: [{ path: 'state', equals: 'open' }] }]).status, 'fails')
   })
 
+  it('a pattern starting with (?i) ignores case, as other regular expression engines read it', () => {
+    assert.strictEqual(trigger([{ path: 'state', matches: '(?i)^OPEN$' }], { state: 'open' }).status, 'holds')
+    assert.strictEqual(trigger([{ path: 'state', matches: '^OPEN$' }], { state: 'open' }).status, 'fails')
+    assert.deepStrictEqual(Clauses.brokenPatterns([{ path: 'state', matches: '(?i)verdict|refused' }]), [])
+    assert.lengthOf(Clauses.brokenPatterns([{ path: 'state', matches: '(?i)(' }]), 1)
+  })
+
   it('decodes every shape a trigger stored before, and refuses a duration it cannot read', () => {
     const decode = Schema.decodeUnknownExit(Schema.Array(Clauses.Clause))
     assert.isTrue(decode([{ path: 'data.state', equals: 'failed' }, { any: [{ path: 'summary', matches: 'x' }] }])._tag === 'Success')

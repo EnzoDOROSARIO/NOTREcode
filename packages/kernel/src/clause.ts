@@ -106,9 +106,10 @@ const sameJson = (left: Json | undefined, right: Json | undefined): boolean => {
   return left === right
 }
 
+/** A pattern as people and agents write it: a leading `(?i)`, which JavaScript refuses, ignores case as in other engines. */
 const safeRegExp = (source: string): RegExp | null => {
   try {
-    return new RegExp(source, 'u')
+    return source.startsWith('(?i)') ? new RegExp(source.slice('(?i)'.length), 'iu') : new RegExp(source, 'u')
   } catch {
     return null
   }
