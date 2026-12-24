@@ -1,8 +1,5 @@
-import { Context, Effect } from 'effect'
-import { ChildProcessSpawner } from 'effect/process'
 import type { LandingAttention, LandingStatus } from './contracts.ts'
 import type { FleetEvent } from './landing-fleet.ts'
-import { gitDirOf, run } from './mergeability.ts'
 
 /**
  * When a refusal still asks for attention, decided once for every surface (owner, 2026-12-22, the second time: "i still
@@ -145,9 +142,9 @@ const reasonOf = (input: {
  */
 const refusalAttention = (input: {
   readonly events: ReadonlyArray<FleetEvent>
-  /** The refusals main@origin already holds under other commits (`landedElsewhere`). */
+  /** The refusals main@origin already holds under other commits (`makeRefusalFacts`). */
   readonly landed: ReadonlySet<string>
-  /** The refusals whose branch origin no longer has (`branchesGone`). */
+  /** The refusals whose branch origin no longer has (`makeRefusalFacts`). */
   readonly gone: ReadonlySet<string>
   readonly now: number
   /** `refusedStaysFor` in seconds; 0 keeps a refusal for good. */
@@ -164,32 +161,5 @@ const refusalAttention = (input: {
   return answer
 }
 
-/** One run over the whole batch: `git rev-parse` against the refs this checkout already has, never the network. */
-const goneScript = `export GIT_DIR="$1"; shift
-for l in "$@"; do
-  git rev-parse -q --verify "refs/remotes/origin/$l" >/dev/null || echo "$l"
-done
-exit 0`
-
-/**
- * Which of `bookmarks` origin no longer has a branch for, in one run over all of them. A repo git cannot answer for, and
- * a ref no fetch ever pruned, answer nothing: unknown is not gone.
- */
-const branchesGone = Effect.fn('fleet branches gone')(
-  function* (input: {
-    readonly spawner: Context.Service.Shape<typeof ChildProcessSpawner.ChildProcessSpawner>
-    readonly repo: string
-    readonly bookmarks: ReadonlyArray<string>
-  }) {
-    if (input.bookmarks.length === 0) return new Set<string>()
-    const gitDir = yield* gitDirOf({ spawner: input.spawner, repo: input.repo })
-
-    const ran = yield* run({ spawner: input.spawner, command: 'bash', args: ['-c', goneScript, 'bash', gitDir, ...input.bookmarks] })
-
-    return new Set(ran.stdout.split('\n').filter(line => input.bookmarks.includes(line)))
-  },
-  Effect.orElseSucceed((): ReadonlySet<string> => new Set<string>()),
-)
-
-/** The refusal rules, one seam: the two queue reads, the two git facts and the words a Recent row says. */
-export const Refusals = { stemOf, staysText, refusalBookmarks, refusalAttention, branchesGone }
+/** The refusal rules, one seam: the two queue reads and the words a Recent row says. */
+export const Refusals = { stemOf, staysText, refusalBookmarks, refusalAttention }

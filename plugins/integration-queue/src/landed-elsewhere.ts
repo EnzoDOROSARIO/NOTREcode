@@ -33,21 +33,56 @@ export const landedAmong = Effect.fn('fleet landed among')(function* (input: {
   return new Set(ran.stdout.split('\n').filter(line => input.bookmarks.includes(line)))
 })
 
-/**
- * Which of `bookmarks` main@origin already holds, in one run over all of them: the refused lines a landing elsewhere
- * moved. Empty when the repo or git cannot answer. The caller names the lines (`refusalBookmarks`), one answer per
- * ledger version, so a redraw never runs git again.
- */
-export const landedElsewhere = Effect.fn('fleet landed elsewhere')(
-  function* (input: {
-    readonly spawner: Context.Service.Shape<typeof ChildProcessSpawner.ChildProcessSpawner>
-    readonly repo: string
-    readonly bookmarks: ReadonlyArray<string>
-  }) {
-    if (input.bookmarks.length === 0) return new Set<string>()
-    const gitDir = yield* gitDirOf({ spawner: input.spawner, repo: input.repo })
+/** The two facts about refused lines only git can give. */
+export interface RefusalFacts {
+  /** The lines main@origin already holds under other commits. */
+  readonly landed: ReadonlySet<string>
+  /** The lines whose branch origin no longer has. */
+  readonly gone: ReadonlySet<string>
+}
 
-    return yield* landedAmong({ spawner: input.spawner, gitDir, bookmarks: input.bookmarks })
-  },
-  Effect.orElseSucceed((): ReadonlySet<string> => new Set<string>()),
-)
+const unknownFacts: RefusalFacts = { landed: new Set(), gone: new Set() }
+
+/**
+ * Both facts for every refused line, for one reader that keeps its last answer. One `git for-each-ref` names the
+ * branches this checkout still has, never the network, so a line whose branch is gone costs no process of its own:
+ * hundreds of refusals stay in the ledger and nearly all of them lost their branch (2026-12-24: 279 of 281, and one
+ * `git rev-parse` each, twice, at every ledger line was 40 % of the process starts on that Mac). The costlier question,
+ * whether main holds a line, is asked again only once main or one of those branches moved. A repo git cannot answer for,
+ * and a ref no fetch ever pruned, answer nothing: unknown is not gone.
+ */
+export const makeRefusalFacts = (spawner: Context.Service.Shape<typeof ChildProcessSpawner.ChildProcessSpawner>) => {
+  let store: { readonly repo: string; readonly gitDir: string } | undefined
+  let known: { readonly refs: string; readonly landed: ReadonlySet<string> } | undefined
+
+  return Effect.fn('fleet refusal git facts')(
+    function* (input: { readonly repo: string; readonly bookmarks: ReadonlyArray<string> }) {
+      if (input.bookmarks.length === 0) return unknownFacts
+      const gitDir = store?.repo === input.repo ? store.gitDir : yield* gitDirOf({ spawner, repo: input.repo })
+      const listed = yield* run({
+        spawner,
+        command: 'git',
+        args: [
+          '--git-dir',
+          gitDir,
+          'for-each-ref',
+          '--format=%(objectname) %(refname:strip=3)',
+          ...['main', ...input.bookmarks].map(name => `refs/remotes/origin/${name}`),
+        ],
+      })
+      // A cut or failed listing would call every line it lacks gone.
+      if (listed.exitCode !== 0 || listed.truncated) return unknownFacts
+      store = { repo: input.repo, gitDir }
+      const refs = `${gitDir}\n${listed.stdout}`
+      const branches = new Set(listed.stdout.split('\n').map(line => line.slice(line.indexOf(' ') + 1)))
+      const here = input.bookmarks.filter(name => branches.has(name))
+      const gone = new Set(input.bookmarks.filter(name => !branches.has(name)))
+      if (known?.refs === refs) return { landed: known.landed, gone }
+      const landed = here.length === 0 ? new Set<string>() : yield* landedAmong({ spawner, gitDir, bookmarks: here })
+      known = { refs, landed }
+
+      return { landed, gone }
+    },
+    Effect.orElseSucceed(() => unknownFacts),
+  )
+}

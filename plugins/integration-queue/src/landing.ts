@@ -50,7 +50,7 @@ import { detectFleetSetup, findConf } from './landing-setup.ts'
 import type { LandingStore, LandingStoreUnavailable } from './landing-store.ts'
 import { makeHttpLandingStore } from './landing-store-http.ts'
 import { makeLocalLandingStore } from './landing-store-local.ts'
-import { landedElsewhere } from './landed-elsewhere.ts'
+import { makeRefusalFacts, type RefusalFacts } from './landed-elsewhere.ts'
 import { Refusals } from './landing-refusals.ts'
 import { gitDirOf, requireMergeable, run } from './mergeability.ts'
 import { preflightIntake } from './landing-preflight.ts'
@@ -552,13 +552,14 @@ interface RefusalReading {
 
 /**
  * The refusal rule's answer for one ledger, cached until the ledger moves: the two facts only git can give (main already
- * holds the line, origin lost its branch) cost one run over every refused line, and the panel redraws every few seconds,
- * so a redraw pays no spawn at all. A ledger that cannot be stat'ed (a null version) is read again, never cached.
+ * holds the line, origin lost its branch) cost one listing of refs, and the panel redraws every few seconds, so a redraw
+ * pays no spawn at all. A ledger that cannot be stat'ed (a null version) is read again, never cached.
  */
 const makeRefusalReading = (deps: LandingDeps) => {
-  let current: { readonly version: string; readonly bookmarks: string; readonly landed: ReadonlySet<string>; readonly gone: ReadonlySet<string> } | undefined
+  let current: { readonly version: string; readonly bookmarks: string; readonly facts: RefusalFacts } | undefined
+  const askGit = makeRefusalFacts(deps.spawner)
 
-  /** Both git answers for every refused line at once: one run each, never one per row. */
+  /** Both git answers for every refused line at once, never one run per row. */
   const factsOf = Effect.fn('fleet refusal facts')(function* (input: {
     readonly version: string | null
     readonly bookmarks: ReadonlyArray<string>
@@ -566,18 +567,11 @@ const makeRefusalReading = (deps: LandingDeps) => {
   }) {
     if (input.repo === undefined || input.bookmarks.length === 0) return { landed: new Set<string>(), gone: new Set<string>() }
     const key = input.bookmarks.join('\t')
-    if (input.version !== null && current !== undefined && current.version === input.version && current.bookmarks === key)
-      return { landed: current.landed, gone: current.gone }
-    const [landed, gone] = yield* Effect.all(
-      [
-        landedElsewhere({ spawner: deps.spawner, repo: input.repo, bookmarks: input.bookmarks }),
-        Refusals.branchesGone({ spawner: deps.spawner, repo: input.repo, bookmarks: input.bookmarks }),
-      ],
-      { concurrency: 2 },
-    )
-    if (input.version !== null) current = { version: input.version, bookmarks: key, landed, gone }
+    if (input.version !== null && current !== undefined && current.version === input.version && current.bookmarks === key) return current.facts
+    const facts = yield* askGit({ repo: input.repo, bookmarks: input.bookmarks })
+    if (input.version !== null) current = { version: input.version, bookmarks: key, facts }
 
-    return { landed, gone }
+    return facts
   })
 
   return Effect.fn('fleet refusal reading')(function* (input: { readonly events: ReadonlyArray<FleetEvent>; readonly version: string | null }) {

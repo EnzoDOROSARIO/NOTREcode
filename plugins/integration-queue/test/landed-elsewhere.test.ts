@@ -3,7 +3,7 @@ import { captureProcess } from '@notrecode/kernel/bounded-output'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
-import { landedElsewhere } from '../src/landed-elsewhere.ts'
+import { makeRefusalFacts } from '../src/landed-elsewhere.ts'
 
 /** main@origin holds `one` and `two`; each line forks from base and is pushed under its own origin ref. */
 const scratch = Effect.gen(function* () {
@@ -48,20 +48,67 @@ const scratch = Effect.gen(function* () {
   ] as const
   yield* Effect.forEach(refs, ([name, commit]) => run('git', ['--git-dir', gitDir, 'update-ref', `refs/remotes/origin/${name}`, commit]))
 
-  return repo
+  const move = (name: string, commit: string) => run('git', ['--git-dir', gitDir, 'update-ref', `refs/remotes/origin/${name}`, commit])
+
+  return { repo, move, samePatch }
 })
 
-describe('landed elsewhere', () => {
+/** The real spawner, and the name of each program started through it. */
+const countedSpawner = Effect.gen(function* () {
+  const real = yield* ChildProcessSpawner.ChildProcessSpawner
+  const started: Array<string> = []
+  const spawner = ChildProcessSpawner.make(command => {
+    if (command._tag === 'StandardCommand') started.push(command.command)
+
+    return real.spawn(command)
+  })
+
+  return { spawner, startedSince: () => started.splice(0) }
+})
+
+describe('refusal facts', () => {
   it.live(
-    'a refused line is on main by patch-id or by its titles; a new commit, a missing ref and a settled line are not',
+    'a refused line is on main by patch-id or by its titles; a new commit and a missing ref are not, and git is asked again only when a ref moved',
     () =>
       Effect.gen(function* () {
-        const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-        const repo = yield* scratch
+        const { spawner, startedSince } = yield* countedSpawner
+        const { repo, move, samePatch } = yield* scratch
+        const factsOf = makeRefusalFacts(spawner)
         const bookmarks = ['l-same-patch', 'l-same-title', 'l-open', 'l-never-pushed']
-        const landed = yield* landedElsewhere({ spawner, repo, bookmarks })
-        assert.deepStrictEqual([...landed].toSorted(), ['l-same-patch', 'l-same-title'])
-        assert.deepStrictEqual(yield* landedElsewhere({ spawner, repo: '/', bookmarks }), new Set())
+
+        const first = yield* factsOf({ repo, bookmarks })
+        assert.deepStrictEqual([...first.landed].toSorted(), ['l-same-patch', 'l-same-title'])
+        assert.deepStrictEqual([...first.gone], ['l-never-pushed'])
+        assert.deepStrictEqual(startedSince(), ['jj', 'git', 'bash'])
+
+        // A new refusal with no branch changes the answer and costs the one listing.
+        const second = yield* factsOf({ repo, bookmarks: [...bookmarks, 'l-lost-its-branch'] })
+        assert.deepStrictEqual([...second.landed].toSorted(), ['l-same-patch', 'l-same-title'])
+        assert.deepStrictEqual([...second.gone], ['l-never-pushed', 'l-lost-its-branch'])
+        assert.deepStrictEqual(startedSince(), ['git'])
+
+        yield* move('l-open', samePatch)
+        const moved = yield* factsOf({ repo, bookmarks })
+        assert.deepStrictEqual([...moved.landed].toSorted(), ['l-open', 'l-same-patch', 'l-same-title'])
+        assert.deepStrictEqual(startedSince(), ['git', 'bash'])
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    30_000,
+  )
+
+  it.live(
+    'lines whose branches are all gone cost one listing, and a repo git cannot answer for says nothing',
+    () =>
+      Effect.gen(function* () {
+        const { spawner, startedSince } = yield* countedSpawner
+        const { repo } = yield* scratch
+        const bookmarks = Array.from({ length: 300 }, (_, index) => `l-gone-${String(index)}`)
+        const facts = yield* makeRefusalFacts(spawner)({ repo, bookmarks })
+        assert.strictEqual(facts.gone.size, 300)
+        assert.strictEqual(facts.landed.size, 0)
+        assert.deepStrictEqual(startedSince(), ['jj', 'git'])
+
+        const unknown = yield* makeRefusalFacts(spawner)({ repo: '/', bookmarks })
+        assert.deepStrictEqual([unknown.landed.size, unknown.gone.size], [0, 0])
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     30_000,
   )
