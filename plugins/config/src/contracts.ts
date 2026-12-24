@@ -263,8 +263,10 @@ export const HistoryEntry = Schema.Struct({
   /** The thread a thread-scoped change named. */
   thread: Schema.optional(Schema.String),
   at: Schema.Number,
-  /** Who made it: the principal's kind (`human`, `agent`…) and id. */
+  /** Who made it: the caller's own kind (`human`, `agent`, `mcp`, `automation`…) and id, never the person it acted for. */
   by: Schema.Struct({ kind: Schema.String, id: Schema.String }),
+  /** The person or service a caller that is not acting for itself made it for. */
+  onBehalfOf: Schema.optional(Schema.Struct({ kind: Schema.String, id: Schema.String })),
   via: ChangeVia,
   /** The change a revert or undo put back. */
   revertOf: Schema.optional(Schema.String),

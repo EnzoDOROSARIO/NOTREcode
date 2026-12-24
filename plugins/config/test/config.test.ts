@@ -754,6 +754,29 @@ describe('config plugin in a runtime', () => {
     }),
   )
 
+  live('a change an agent or an automation made for a person names the agent or the automation, not the person', () =>
+    Effect.gen(function* () {
+      const fixture = yield* setup({})
+      const owner = { id: 'mine', kind: 'human' } as const
+      const callers = [
+        { id: 'agent:tuner', kind: 'agent', onBehalfOf: owner },
+        { id: 'timer', kind: 'automation', onBehalfOf: { id: 'agent:tuner', kind: 'agent', onBehalfOf: owner } },
+        owner,
+      ] as const
+      for (const [index, participant] of callers.entries())
+        yield* fixture.service.set({ key: 'server.port', value: 8080 + index }).pipe(withInvocation({ participant, scope: {}, correlationId: 'history' }))
+
+      assert.deepStrictEqual(
+        (yield* fixture.service.history({})).map(entry => [entry.by, entry.onBehalfOf]),
+        [
+          [owner, undefined],
+          [{ id: 'timer', kind: 'automation' }, owner],
+          [{ id: 'agent:tuner', kind: 'agent' }, owner],
+        ],
+      )
+    }),
+  )
+
   live('config.history lists each change with who, where and before → after; a revert is a new change and the history stays', () =>
     Effect.gen(function* () {
       const fixture = yield* setup({ installation: { server: { host: '0.0.0.0' } } })

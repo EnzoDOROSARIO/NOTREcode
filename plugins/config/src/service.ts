@@ -76,10 +76,15 @@ export interface ConfigServiceOptions {
 const humanOnlyKeys = new Set(['approvals.mode', 'trust.default', 'trust.reaskOnChange'])
 
 /** Refuses a non-human caller: approval and trust settings (and profiles that carry them) change only for a person. */
-/** Who a remembered change names: the principal behind the call, a person or the agent that made it. */
-const changedBy = Effect.map(CurrentInvocation, invocation => {
-  const principal = principalOf(invocation.participant)
-  return { kind: principal.kind, id: principal.id }
+/**
+ * Who a remembered change names: the caller that made it, and whom it acted for. An agent's or an automation's write must
+ * not read as the person's own, though every one of them acts for a person in the end.
+ */
+const changedBy = Effect.map(CurrentInvocation, ({ participant }) => {
+  const principal = principalOf(participant)
+  const by = { kind: participant.kind, id: participant.id }
+
+  return principal === participant ? { by } : { by, onBehalfOf: { kind: principal.kind, id: principal.id } }
 })
 
 const ensureHuman = Effect.fn('human ensure')(function* (key: string, scope: ConfigScope | 'profile', force = false) {
@@ -660,7 +665,7 @@ export const makeConfigService = Effect.fn('config service make')(function* (opt
           after: value,
           thread: target.scope === 'thread' ? target.thread : undefined,
           at: yield* Clock.currentTimeMillis,
-          by: yield* changedBy,
+          ...(yield* changedBy),
           via: input.via ?? (value === undefined ? 'unset' : 'set'),
           revertOf: input.revertOf,
         }),
@@ -979,7 +984,7 @@ export const makeConfigService = Effect.fn('config service make')(function* (opt
     Effect.gen(function* () {
       if (options.history === undefined) return
       const at = yield* Clock.currentTimeMillis
-      const by = yield* changedBy
+      const author = yield* changedBy
       for (const item of input.items) {
         const location = input.locationOf(item.scope)
         if (location === undefined || item.action === 'unchanged') continue
@@ -991,7 +996,7 @@ export const makeConfigService = Effect.fn('config service make')(function* (opt
           before: item.from ?? undefined,
           after: item.action === 'unset' ? undefined : (item.to ?? undefined),
           at,
-          by,
+          ...author,
           via: input.via,
         })
       }
