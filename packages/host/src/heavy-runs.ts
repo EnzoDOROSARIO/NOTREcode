@@ -246,14 +246,8 @@ const liveWaiters = Effect.fn('heavy waiters read')(function* (input: {
     .map(record => ({ record, alive: alive(record) }))
 })
 
-/** The cores this machine has: `hw.ncpu` on macOS, the `processor` lines of `/proc/cpuinfo` on Linux, else one. */
-const coresOn = Effect.fn('heavy machine cores')(function* (input: {
-  readonly fs: FileSystemShape
-  readonly path: PathShape
-  readonly spawner: ChildProcessSpawner.ChildProcessSpawner['Service']
-  readonly platform: string
-}) {
-  if (input.platform === 'darwin') return Number(yield* textOf(input.spawner, 'sysctl', ['-n', 'hw.ncpu'])) || 1
+/** The cores a machine without `sysctl` has: the `processor` lines of `/proc/cpuinfo` on Linux, else one. */
+const coresOn = Effect.fn('heavy machine cores')(function* (input: { readonly fs: FileSystemShape; readonly platform: string }) {
   if (input.platform === 'linux') {
     const info = yield* textIn(input.fs, '/proc/cpuinfo')
     const counted = info.split('\n').filter(line => line.startsWith('processor')).length
@@ -289,6 +283,33 @@ const linuxPressure = (input: { readonly pressure: string; readonly meminfo: str
 }
 
 /**
+ * What a Mac says about itself: `sysctl` prints a `name: value` line for each name it knows. Read by name, so an unknown one
+ * leaves its own value unread and never moves another's into its place.
+ */
+const macMachine = (text: string) => {
+  const valueOf = (name: string) =>
+    text
+      .split('\n')
+      .find(line => line.startsWith(`${name}: `))
+      ?.slice(name.length + 2) ?? ''
+  // 1 normal, 2 warning, 4 critical.
+  const level = Number.parseInt(valueOf('kern.memorystatus_vm_pressure_level'), 10)
+  // `total = 4096.00M  used = 3072.00M  free = 1024.00M  (encrypted)`.
+  const swap = valueOf('vm.swapusage')
+  const used = shareOf(Number(/used = ([\d.]+)M/u.exec(swap)?.[1]), Number(/total = ([\d.]+)M/u.exec(swap)?.[1]))
+
+  return {
+    cores: Number(valueOf('hw.ncpu')) || 1,
+    pressure: level > 1 || (used ?? 0) > 0.75,
+    outcome: `memory pressure level ${Number.isFinite(level) ? level : 'unknown'}, swap used ${percentOf(used)}`,
+  }
+}
+
+/** One process for all three values: a waiting run reads them every half second. */
+const readMac = (spawner: ChildProcessSpawner.ChildProcessSpawner['Service']) =>
+  textOf(spawner, 'sysctl', ['hw.ncpu', 'kern.memorystatus_vm_pressure_level', 'vm.swapusage']).pipe(Effect.map(macMachine))
+
+/**
  * Whether the kernel is short of memory, and why. macOS reports a pressure level and its swap usage; Linux reports
  * how long programs stall for memory and how much is available (`linuxPressure`); anywhere else says so, and pressure reads false: holding the machine to one slot
  * on a guess is worse than not holding it.
@@ -298,18 +319,7 @@ const pressureOn = Effect.fn('heavy machine pressure')(function* (input: {
   readonly spawner: ChildProcessSpawner.ChildProcessSpawner['Service']
   readonly platform: string
 }) {
-  if (input.platform === 'darwin') {
-    // `kern.memorystatus_vm_pressure_level`: 1 normal, 2 warning, 4 critical.
-    const level = Number.parseInt(yield* textOf(input.spawner, 'sysctl', ['-n', 'kern.memorystatus_vm_pressure_level']), 10)
-    // `total = 4096.00M  used = 3072.00M  free = 1024.00M  (encrypted)`.
-    const swap = yield* textOf(input.spawner, 'sysctl', ['-n', 'vm.swapusage'])
-    const used = shareOf(Number(/used = ([\d.]+)M/u.exec(swap)?.[1]), Number(/total = ([\d.]+)M/u.exec(swap)?.[1]))
-
-    return {
-      pressure: level > 1 || (used ?? 0) > 0.75,
-      outcome: `memory pressure level ${Number.isFinite(level) ? level : 'unknown'}, swap used ${percentOf(used)}`,
-    }
-  }
+  if (input.platform === 'darwin') return yield* readMac(input.spawner)
   if (input.platform === 'linux') {
     const [pressure, meminfo] = yield* Effect.all([textIn(input.fs, '/proc/pressure/memory'), textIn(input.fs, '/proc/meminfo')])
 
@@ -322,14 +332,15 @@ const pressureOn = Effect.fn('heavy machine pressure')(function* (input: {
 /** The machine as the queue sees it: its cores, whether it is short of memory, and the slots that leaves. */
 const machine = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
-  const path = yield* Path.Path
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
   const host = yield* Host
-  const cores = yield* coresOn({ fs, path, spawner, platform: host.platform })
-  const read = yield* pressureOn({ fs, spawner, platform: host.platform })
+  const read =
+    host.platform === 'darwin'
+      ? yield* readMac(spawner)
+      : { cores: yield* coresOn({ fs, platform: host.platform }), ...(yield* pressureOn({ fs, spawner, platform: host.platform })) }
 
   return {
-    cores,
+    cores: read.cores,
     pressure: read.pressure,
     outcome: read.outcome,
     limit: read.pressure ? slotsUnderPressure : slotsFree,
@@ -564,6 +575,7 @@ export const HeavyRuns = {
   queuedLine,
   keyOf,
   linuxPressure,
+  macMachine,
   machine,
   admit,
   read,

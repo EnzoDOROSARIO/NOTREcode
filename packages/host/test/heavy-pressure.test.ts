@@ -47,3 +47,35 @@ describe('when a Linux machine is short of memory', () => {
     )
   })
 })
+
+describe('what a Mac says about its cores and memory', () => {
+  const lines = ['hw.ncpu: 10', 'kern.memorystatus_vm_pressure_level: 1', 'vm.swapusage: total = 2048.00M  used = 512.00M  free = 1536.00M  (encrypted)']
+  const [cores = '', level = '', swap = ''] = lines
+
+  it('reads the three values of one answer', () => {
+    assert.deepStrictEqual(HeavyRuns.macMachine(lines.join('\n')), {
+      cores: 10,
+      pressure: false,
+      outcome: 'memory pressure level 1, swap used 25%',
+    })
+  })
+
+  it('is short of memory at a warning level, or with most of its swap used', () => {
+    assert.isTrue(HeavyRuns.macMachine([cores, 'kern.memorystatus_vm_pressure_level: 2', swap].join('\n')).pressure)
+    assert.isTrue(HeavyRuns.macMachine([cores, level, 'vm.swapusage: total = 1000.00M  used = 760.00M  free = 240.00M'].join('\n')).pressure)
+  })
+
+  it('says which value is missing, and reads the others as they are', () => {
+    assert.deepStrictEqual(HeavyRuns.macMachine([cores, swap].join('\n')), {
+      cores: 10,
+      pressure: false,
+      outcome: 'memory pressure level unknown, swap used 25%',
+    })
+    assert.deepStrictEqual(HeavyRuns.macMachine([level, 'vm.swapusage: unreadable'].join('\n')), {
+      cores: 1,
+      pressure: false,
+      outcome: 'memory pressure level 1, swap used unknown',
+    })
+    assert.deepStrictEqual(HeavyRuns.macMachine(''), { cores: 1, pressure: false, outcome: 'memory pressure level unknown, swap used unknown' })
+  })
+})

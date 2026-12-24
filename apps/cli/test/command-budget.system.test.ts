@@ -4,7 +4,7 @@ import { SqliteClient } from '@effect/sql-sqlite-node'
 import { assert, describe, it } from '@effect/vitest'
 import { runChild } from '@notrecode/kernel-test/child'
 import type { StorageDriver } from '@notrecode/storage'
-import { ConfigProvider, Effect, FileSystem, Layer, Option, Path, Schema, Stdio, Stream, Terminal } from 'effect'
+import { ConfigProvider, Effect, FileSystem, Layer, Option, Path, Schema, Stdio, Stream, Terminal, type Tracer } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { stdioOutput } from '../src/output.ts'
 import {
@@ -46,6 +46,9 @@ interface Counts {
 
 const countOf = { spawns: 0, bytes: 0 }
 
+/** The programs the current command started, so a red row names them instead of leaving a number to guess from. */
+const programs: Array<string> = []
+
 /**
  * Sizes a budget from what a run measured. Processes are what a read costs in `jj`/`git` calls and do not drift; bytes
  * carry the slack a jj version's output may move, so a read that walks a history (thousands of bytes per commit) shows in
@@ -61,7 +64,24 @@ const budgetOf = (counts: Counts): BudgetRow => ({
 const reset = () => {
   countOf.spawns = 0
   countOf.bytes = 0
+  programs.length = 0
 }
+
+/**
+ * The span of the Host plugin's own 30 s look for a heavy `tsc`: it runs on a timer, inside whichever command's window is
+ * open, so its `ps` is no command's cost.
+ */
+const backgroundSpan = 'host heavy tsc pass'
+
+const inBackground = Effect.map(Effect.option(Effect.currentSpan), found => {
+  let span: Tracer.AnySpan | undefined = Option.getOrUndefined(found)
+  while (span !== undefined && span._tag === 'Span') {
+    if (span.name === backgroundSpan) return true
+    span = Option.getOrUndefined(span.parent)
+  }
+
+  return false
+})
 
 /** Counts every child process a command spawns and every byte it prints on stdout: a read that walks a history shows here. */
 const countedSpawner = Layer.effect(
@@ -69,8 +89,13 @@ const countedSpawner = Layer.effect(
   Effect.map(ChildProcessSpawner.ChildProcessSpawner, real => ({
     ...real,
     spawn: command =>
-      Effect.map(real.spawn(command), handle => {
+      Effect.gen(function* () {
+        const background = yield* inBackground
+        const handle = yield* real.spawn(command)
+        if (background) return handle
         countOf.spawns++
+        programs.push(command._tag === 'StandardCommand' ? command.command : command._tag)
+
         return { ...handle, stdout: handle.stdout.pipe(Stream.tap(chunk => Effect.sync(() => (countOf.bytes += chunk.length)))) }
       }),
   })),
@@ -230,6 +255,7 @@ const sweep = (dirs: { readonly home: string; readonly project: string }) =>
           ] as const)
             values.set(key, value)
           const commands: Record<string, BudgetRow> = {}
+          const started: Record<string, ReadonlyArray<string>> = {}
           const skipped: Record<string, string> = {}
           // A local action (help, the LKG store, a `completions` script) names no operation: this fixture counts operations,
           // so the file says which local commands are out of its reach, one line each, instead of leaving a silent gap.
@@ -273,9 +299,10 @@ const sweep = (dirs: { readonly home: string; readonly project: string }) =>
             reset()
             for (const [index, operation] of operations.entries()) yield* Effect.exit(kernel.invokeEncoded(operation, inputs[index] ?? {}))
             commands[entry.path] = budgetOf(countOf)
+            started[entry.path] = [...programs]
           }
 
-          return { commands, skipped }
+          return { commands, skipped, started }
         }),
       // A one-shot `notre` command records durably and forks no pump: the pump a long-lived boot starts would spend its
       // subprocesses and statements inside whichever command's window is open, and no budget could name that.
@@ -283,12 +310,31 @@ const sweep = (dirs: { readonly home: string; readonly project: string }) =>
     ).pipe(Effect.provide(environment(dirs)))
   })
 
+/**
+ * `notre host queue` reads the machine-wide heavy queue from the process's own environment, and one `ps` more for each
+ * kind of record it finds there: an empty queue of the fixture's own keeps this machine's running work out of the row.
+ */
+const ownHeavyQueue = (home: string) =>
+  Effect.acquireRelease(
+    Effect.sync(() => {
+      const before = process.env['NOTRECODE_HEAVY_QUEUE_DIR']
+      process.env['NOTRECODE_HEAVY_QUEUE_DIR'] = `${home}/heavy-runs`
+      return before
+    }),
+    before =>
+      Effect.sync(() => {
+        if (before === undefined) delete process.env['NOTRECODE_HEAVY_QUEUE_DIR']
+        else process.env['NOTRECODE_HEAVY_QUEUE_DIR'] = before
+      }),
+  )
+
 describe('the command budget', () => {
   it.live(
     'every read-only command spends no more than its recorded row',
     () =>
       Effect.gen(function* () {
         const dirs = yield* fixture
+        yield* ownHeavyQueue(dirs.home)
         const measured = yield* sweep({ home: dirs.home, project: dirs.project })
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
@@ -341,7 +387,8 @@ describe('the command budget', () => {
           for (const key of ['spawns', 'bytes'] as const) {
             if (tolerant?.dimensions.includes(key) === true) continue
             const slack = key === 'spawns' ? 1 : 8_192
-            if (row[key] > allowed[key] + slack) over.push(`${command}: ${key} ${row[key]} > ${allowed[key]}`)
+            if (row[key] > allowed[key] + slack)
+              over.push(`${command}: ${key} ${row[key]} > ${allowed[key]} (started: ${measured.started[command]?.join(', ') ?? 'nothing'})`)
           }
         }
         assert.deepStrictEqual(over, [], 'a read-only command reads more than its budget:\n  ' + over.join('\n  '))
