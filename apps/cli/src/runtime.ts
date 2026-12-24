@@ -123,7 +123,8 @@ const boot = Effect.fn('cli boot')(function* <A, E>(
   layer: ProfileLayer,
   project: string,
   use: (services: CliServices) => Effect.Effect<A, E, CliEnvironment>,
-  lifetime: { readonly submitOnly?: boolean } = {},
+  // A command ends sooner than a turn it starts, so beside a live server it leaves its runs to that server.
+  lifetime: typeof HostLifetime.Service = { takesRuns: false },
 ): Effect.fn.Return<A, import('./errors.ts').CliFailure | E, CliRequirements> {
   const program = Effect.gen(function* () {
     const kernel = yield* Kernel
@@ -200,21 +201,26 @@ const bootNarrowed = <A, E>(options: {
   readonly narrowed: Effect.Effect<ProfileLayer, never, CliRequirements>
   readonly full: Effect.Effect<ProfileLayer, never, CliRequirements>
   readonly project: string
+  readonly lifetime?: typeof HostLifetime.Service
   readonly use: (services: CliServices) => Effect.Effect<A, E, CliEnvironment>
 }): Effect.Effect<A, import('./errors.ts').CliFailure | E, CliRequirements> =>
   Effect.gen(function* () {
     const watch = yield* narrowWatch
     const exit = yield* Effect.exit(
       Effect.flatMap(options.narrowed, layer =>
-        boot(layer, options.project, services =>
-          onNarrowed({
-            kernel: services.kernel,
-            watch,
-            operations: options.boot.operations,
-            only: options.boot.only,
-            contributors: options.boot.contributors,
-            use: kernel => options.use({ ...services, kernel }),
-          }),
+        boot(
+          layer,
+          options.project,
+          services =>
+            onNarrowed({
+              kernel: services.kernel,
+              watch,
+              operations: options.boot.operations,
+              only: options.boot.only,
+              contributors: options.boot.contributors,
+              use: kernel => options.use({ ...services, kernel }),
+            }),
+          options.lifetime,
         ),
       ),
     )
@@ -223,7 +229,7 @@ const bootNarrowed = <A, E>(options: {
       watch,
       command: options.boot.command,
       operations: options.boot.operations,
-      full: Effect.flatMap(options.full, layer => boot(layer, options.project, options.use)),
+      full: Effect.flatMap(options.full, layer => boot(layer, options.project, options.use, options.lifetime)),
     })
   }).pipe(Effect.withSpan('cli command narrowed', { attributes: { builtins: options.boot.only.length } }))
 
@@ -295,6 +301,11 @@ export interface CliRuntimeOptions {
    * and starts no fiber. Omitted means long-lived, which is `notre serve`, the daemon, the TUI and an embedded kernel.
    */
   readonly submitOnly?: boolean
+  /**
+   * This process drives the runs it starts even beside a live server: a person watches them here (the TUI, the REPL, a
+   * turn `placement` kept). Omitted: beside a live server they are left to it (`HostLifetime.takesRuns`).
+   */
+  readonly drivesRuns?: boolean
   /** New threads get their JJ workspace in `threads.create` (`notre chat new --workspace`). */
   readonly autoWorkspace?: boolean
   /** `notre serve --hot`: a built-in plugin's source saved in this checkout reloads in this process. */
@@ -404,7 +415,10 @@ export const withCliRuntime = Effect.fn('with cli runtime')(function* <A, E>(
           : { ...baseOptions, onlyBuiltins: options.onlyBuiltins, recoverRuns: false },
     )
   const derived = pluginLoad === 'off' ? yield* requested : Option.none()
-  const lifetime = { submitOnly: options.submitOnly ?? false }
+  const lifetime = {
+    submitOnly: options.submitOnly ?? false,
+    takesRuns: takesOverServer ? true : options.drivesRuns === true ? undefined : false,
+  }
   if (Option.isNone(derived)) return yield* boot(yield* layerOf(undefined), project, use, lifetime)
-  return yield* bootNarrowed({ boot: derived.value, narrowed: layerOf(derived.value.only), full: layerOf(undefined), project, use })
+  return yield* bootNarrowed({ boot: derived.value, narrowed: layerOf(derived.value.only), full: layerOf(undefined), project, lifetime, use })
 })

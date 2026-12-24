@@ -41,7 +41,7 @@ class AcpUnavailable extends Schema.TaggedError<AcpUnavailable>()('AcpUnavailabl
 export const serve = defineCliCommand({
   args: Schema.Struct({}),
   flags,
-  prepare: () => Effect.succeed({ pluginLoad: 'config' as const, value: undefined }),
+  prepare: () => Effect.succeed({ pluginLoad: 'config' as const, drivesRuns: true as const, value: undefined }),
   run: ({ flags }) =>
     Effect.flatMap(cliKernel, services =>
       Effect.flatMap(

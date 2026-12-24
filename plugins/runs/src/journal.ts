@@ -221,6 +221,11 @@ export const migrations: ReadonlyArray<Migration> = [
     id: '017-runs-newest-and-driven',
     run: statements('CREATE INDEX runs_newest ON runs (updated_at DESC, run_id)', 'CREATE INDEX runs_driven ON runs (owner, run_id) WHERE owner IS NOT NULL'),
   },
+  {
+    // The servers of this home that take the runs a short command leaves, one row per live generation.
+    id: '018-run-takers',
+    run: statements('CREATE TABLE run_takers (taker TEXT PRIMARY KEY, pid INTEGER NOT NULL, seen_at INTEGER NOT NULL) WITHOUT ROWID'),
+  },
 ]
 
 const RunRow = Schema.Struct({
@@ -392,6 +397,7 @@ const decodeHungCalls = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct({ run_id: Schema.String, key: Schema.String, label: Schema.NullOr(Schema.String) })),
 )
 const decodeRunIds = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ run_id: Schema.String })))
+const decodeTakers = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ pid: Schema.Number })))
 const LegacyRunRow = Schema.Struct({ run_id: Schema.String, thread_id: Schema.NullOr(Schema.String), state: RunState })
 const decodeLegacyRuns = Schema.decodeUnknownEffect(Schema.Array(LegacyRunRow))
 const decodeDeadlines = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ run_id: Schema.String, timeout_millis: Schema.NullOr(Schema.Number) })))
@@ -412,6 +418,8 @@ export interface NewRun {
   readonly exclusiveKey?: string | undefined
   /** The plugin ids the run depends on from the start (its kind's body); null or absent when unknown. */
   readonly dependsOn?: ReadonlyArray<string> | null | undefined
+  /** Written down for the server of this home to drive: its first drive spends no redrive. */
+  readonly handedOver?: boolean | undefined
 }
 
 export interface Snapshot {
@@ -524,8 +532,8 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
           const deadlineAt = run.timeoutMillis === undefined ? null : at + run.timeoutMillis
           const dependsOn = run.dependsOn === undefined || run.dependsOn === null ? null : JSON.stringify(run.dependsOn)
           const rows =
-            yield* sql`INSERT OR IGNORE INTO runs (run_id, kind, thread_id, input, snapshot, state, pin_identity, pin_plugins, created_at, updated_at, last_activity_at, parent_run_id, timeout_millis, deadline_at, project, exclusive_key, depends_on)
-              VALUES (${run.runId}, ${run.kind}, ${run.threadId}, ${input}, ${run.snapshot}, 'queued', ${run.pin.identity}, ${JSON.stringify(run.pin.plugins)}, ${at}, ${at}, ${at}, ${run.parentRunId ?? null}, ${timeoutMillis}, ${deadlineAt}, ${run.project ?? null}, ${run.exclusiveKey ?? null}, ${dependsOn})
+            yield* sql`INSERT OR IGNORE INTO runs (run_id, kind, thread_id, input, snapshot, state, pin_identity, pin_plugins, created_at, updated_at, last_activity_at, parent_run_id, timeout_millis, deadline_at, project, exclusive_key, depends_on, handed_over)
+              VALUES (${run.runId}, ${run.kind}, ${run.threadId}, ${input}, ${run.snapshot}, 'queued', ${run.pin.identity}, ${JSON.stringify(run.pin.plugins)}, ${at}, ${at}, ${at}, ${run.parentRunId ?? null}, ${timeoutMillis}, ${deadlineAt}, ${run.project ?? null}, ${run.exclusiveKey ?? null}, ${dependsOn}, ${run.handedOver === true ? 1 : 0})
               RETURNING run_id`
 
           return rows.length > 0
@@ -688,16 +696,27 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
         ),
       ),
 
+    /** Says that this server takes the runs short commands leave, now and at each call. */
+    seenTaking: (options: { readonly taker: string; readonly pid: number; readonly at: number }) =>
+      query('seenTaking')(
+        Effect.asVoid(sql`INSERT INTO run_takers (taker, pid, seen_at) VALUES (${options.taker}, ${options.pid}, ${options.at})
+          ON CONFLICT (taker) DO UPDATE SET seen_at = excluded.seen_at`),
+      ),
+    stopTaking: (taker: string) => query('stopTaking')(Effect.asVoid(sql`DELETE FROM run_takers WHERE taker = ${taker}`)),
+    forgetTakers: (before: number) => query('forgetTakers')(Effect.asVoid(sql`DELETE FROM run_takers WHERE seen_at < ${before}`)),
+    /** The processes that said since `after` that they take left runs; one that was killed is still listed. */
+    takers: (after: number) => query('takers')(Effect.flatMap(sql`SELECT DISTINCT pid FROM run_takers WHERE seen_at >= ${after}`, decodeTakers)),
     /**
      * Runs whose driver is gone: its lease lapsed in `(since, at]`, or it released its lease without settling (a process
      * that stopped while running). A `queued` run no drive ever claimed has no lease, so it counts from its last write:
-     * its starter had `graceMillis` to drive it. A live lease is never listed.
+     * its starter had `graceMillis` to drive it, and one a short command left to the server (`handed_over`) had no starter
+     * to wait for. A live lease is never listed.
      */
     lapsedRuns: (options: { readonly since: number; readonly at: number; readonly graceMillis: number; readonly limit: number }) =>
       query('lapsedRuns')(
         Effect.flatMap(
           sql`SELECT * FROM runs WHERE state IN ('queued', 'running')
-              AND (((owner IS NULL OR lease_until IS NULL) AND (state = 'running' OR updated_at <= ${options.at - options.graceMillis}))
+              AND (((owner IS NULL OR lease_until IS NULL) AND (state = 'running' OR handed_over = 1 OR updated_at <= ${options.at - options.graceMillis}))
                 OR (lease_until > ${options.since} AND lease_until <= ${options.at}))
               ORDER BY run_id LIMIT ${options.limit}`,
           decodeRuns,

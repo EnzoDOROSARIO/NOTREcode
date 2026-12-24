@@ -188,11 +188,11 @@ export const entries: ReadonlyArray<Exposure> = [
     _tag: 'Tool',
     operation: 'runs.compensate',
     destructive: true,
-    cli: { positional: [runArgument] },
+    cli: { positional: [runArgument], server: {} },
     render: { _tag: 'Text', lines: ['{runId}\t{state}\tsaga {compensation.state|default:none}[[: {compensation.error}]]'] },
   },
 
-  { _tag: 'Tool', operation: 'runs.skip', cli: { positional: [runArgument] }, render: { _tag: 'Text', lines: ['{runId}\t{state}[[: {reason}]]'] } },
+  { _tag: 'Tool', operation: 'runs.skip', cli: { positional: [runArgument], server: {} }, render: { _tag: 'Text', lines: ['{runId}\t{state}[[: {reason}]]'] } },
 
   {
     _tag: 'Tool',

@@ -62,6 +62,7 @@ interface BootOptions {
   plugins?: ReadonlyArray<Plugin<RuntimeServices>>
   pluginLoad?: 'watch' | 'once' | 'off' | 'config'
   recoverRuns?: false
+  drivesRuns?: true
 }
 
 /**
@@ -371,6 +372,7 @@ export const runContribution = (options: {
       if (prepared?.plugins !== undefined) boot.plugins = bootedPlugins(prepared.plugins)
       if (prepared?.pluginLoad !== undefined) boot.pluginLoad = prepared.pluginLoad
       if (prepared?.recoverRuns !== undefined) boot.recoverRuns = prepared.recoverRuns
+      if (prepared?.drivesRuns !== undefined) boot.drivesRuns = prepared.drivesRuns
       const start: Effect.Effect<void, CliFailure, CliRequirements> = Effect.gen(function* () {
         // A command that owns its own process (a worker daemon) boots nothing: no kernel, no storage, no recovery.
         if (prepared?.boot === 'none') return yield* run({ caller: bootlessCaller, server: bootlessServer, kernel: undefined, installation: undefined })

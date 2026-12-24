@@ -434,6 +434,18 @@ milliseconds — a person can paste a seed into a report and an agent re-runs it
 
 `runs.replay` remains the other half: a real run, from its real journal, with every step answered from it.
 
+## Runs a short command leaves to the server
+
+A process says what it is with `HostLifetime.takesRuns`. A server (`true`: `notre serve`, the shared terminal server)
+registers itself in `run_takers` once a minute and listens on the `runs.leftToServer` topic. A command (`false`) that finds
+a live server at boot never claims a run: `claim` in `src/runs-plugin.ts` is the one place every drive, recovery and stop
+passes through, and it refuses there. The command writes the run down with `handed_over` set, or records the answer or the
+stop, tells the server, and follows the run if it waits for it. A run whose notice no server heard is taken by the next
+server's recovery as its first drive, so it spends no redrive. A process that says nothing (an embedded kernel, the TUI, a
+turn `placement` kept here) drives what it starts, and so does a command with no live server.
+
+The live server is looked for once, when the process boots: a server that starts later is seen by the next command.
+
 ## Open
 
 1. **Leases bound recovery, not explicit takeovers.** After a crash someone must resume (`recoverRuns` at boot), at the earliest once the lease lapsed (Design 10). `runs.resume` still takes over a `running` run another live process drives; fencing stops the old driver from committing, not from performing its in-flight side effect.

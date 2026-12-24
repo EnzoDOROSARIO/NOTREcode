@@ -261,7 +261,7 @@ export const chat = defineCliCommand({
   // full profile here, so `notre runs approve` resumes it on the same plugin set it pinned.
   prepare: ({ flags }) =>
     flags.follow === true
-      ? Effect.succeed({ ...placement.placed({ _tag: 'Here', why: 'alone' }), recoverRuns: false as const })
+      ? Effect.succeed({ value: { _tag: 'Here' as const, why: 'alone' as const }, recoverRuns: false as const })
       : placement.decide({ local: flags.local === true }),
   run: ({ args, flags, prepared }) =>
     Effect.gen(function* () {

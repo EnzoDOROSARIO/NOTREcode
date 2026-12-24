@@ -96,6 +96,11 @@ export interface CliPreparation<P> {
   readonly boot?: 'none'
   /** `false`: boot without run recovery, so a command that only watches a run (`notre chat --follow`) never takes it over. */
   readonly recoverRuns?: false
+  /**
+   * `true`: this process drives the runs it starts even beside a live server, because a person watches them here and they
+   * keep this folder's settings (a turn placed here, an editor's session). Omitted: beside a live server they are left to it.
+   */
+  readonly drivesRuns?: true
   /** Variables the boot reads ahead of the environment (`NOTRECODE_HOME` for a throwaway installation). */
   readonly environment?: Readonly<Record<string, string>>
   /** Handed back to `run`: the session the plugins guard, the queue they fill. */

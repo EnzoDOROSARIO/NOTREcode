@@ -26,11 +26,12 @@ import {
   ThreadTitles,
 } from '@notrecode/threads/contracts'
 import { threadsCounts, threadsFacts } from '@notrecode/threads/facts'
-import { awaitEvent, runKind, runsCancel, runsGet, runsList, runsSignal, runsStart, runsWatch, WaitOutcome } from '@notrecode/runs'
+import { awaitEvent, runKind, runsCancel, runsGet, runsLease, runsList, runsSignal, runsStart, runsWatch, WaitOutcome } from '@notrecode/runs'
 import { type Fire, triggersDisable, triggersHistory, triggersList, triggersPlugin, triggersRun, wakeMe } from '@notrecode/triggers'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { ConfigProvider, Context, Deferred, Effect, Fiber, FileSystem, Layer, Option, Queue, Ref, Schema, type Scope, Stream, Tracer } from 'effect'
 import { ContextCards } from '@notrecode/runtime-contracts/context-cards'
+import { HostLifetime } from '@notrecode/runtime-contracts/services'
 import { subagentsCard } from '../src/ui-metadata.ts'
 import {
   agentChildren,
@@ -143,6 +144,7 @@ const session = <A, E>(
   use: Effect.Effect<A, E, Kernel | Scope.Scope>,
   fixtures: ReadonlyArray<Plugin<never>> = [],
   delegation: Parameters<typeof delegationPlugin>[0] = {},
+  lifetime: typeof HostLifetime.Service = {},
 ) => {
   const extra = [
     builtin({
@@ -182,12 +184,17 @@ const session = <A, E>(
   const runtime = local({
     project: null,
     pluginLoad: 'off',
+    recoverRuns: lifetime.recoverRuns ?? true,
     // Only what these cases call: loading every built-in was nine tenths of the first case's time, and a fixture here
     // stands in for some of the others (the workspace root, the host's load).
     builtins: distribution => [...distribution.filter(entry => ['threads', 'runs', 'usage', 'catch-up'].includes(entry.id)), ...extra],
     plugins: [triggersPlugin({ reconcileInterval: '50 millis', restartDelay: '50 millis' }), delegationPlugin(delegation), ...fixtures],
   })
-  const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: home } })))
+  const environment = Layer.mergeAll(
+    NodeServices.layer,
+    ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: home } })),
+    Layer.succeed(HostLifetime, lifetime),
+  )
   return use.pipe(Effect.scoped, Effect.provide(runtime.pipe(Layer.provide(environment))))
 }
 
@@ -2207,6 +2214,14 @@ describe.concurrent('a child that ends badly wakes the thread that delegated it'
   // The coordinator answers "noted" to every turn: a second one is the turn a report woke.
   const woken = (thread: string) => said(thread, 'noted', 2)
 
+  /** One claim and no recovery: the process that took the turn first also finished it. */
+  const startedOnce = (runId: string) =>
+    Effect.gen(function* () {
+      const kernel = yield* Kernel
+      assert.strictEqual((yield* kernel.invoke(runsLease, { runId })).epoch, 1, 'claimed once')
+      assert.strictEqual((yield* kernel.invoke(runsGet, { runId })).redrives, 0, 'never recovered')
+    })
+
   it.live(
     'a child that fails on an error or a provider quota, or is interrupted, wakes its coordinator with its state and error',
     () =>
@@ -2315,6 +2330,98 @@ describe.concurrent('a child that ends badly wakes the thread that delegated it'
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     20_000,
+  )
+
+  // 2026-12-24, 02:03 and 02:17: `notre runs cancel --force` posted this notice, started the coordinator's turn in its own
+  // process, exited, and took the turn's CLI down with it.
+  it.live(
+    'a notice posted inside a short cancel command wakes the coordinator on the server, whose turn outlives the command',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-delegation-' })
+        const child = yield* session(
+          home,
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            yield* Effect.forkScoped(Stream.runDrain(kernel.stream(triggersRun, {})))
+            const parent = yield* watching('cancelled later')
+            const made = yield* delegateFrom(parent, [{ task: 'Task: crash', agent: 'breaker', title: 'later' }])
+            yield* reportOn(parent, '### later — failed')
+            yield* woken(parent)
+
+            return { parent, thread: made.children[0]?.threadId ?? '' }
+          }).pipe(Effect.provideService(CurrentInvocation, alice)),
+        )
+        const gates = yield* Effect.all({
+          childBusy: Deferred.make<void>(),
+          wakeReached: Deferred.make<void>(),
+          wakeOpen: Deferred.make<void>(),
+        })
+        // The same gates in both processes: whichever one drives a turn stops at them.
+        const held = definePlugin({
+          id: 'fixture.held-models',
+          version: '1.0.0',
+          setup: Effect.succeed([
+            contribute(modelsInvoke).around({
+              name: 'held',
+              wrap: next => request => {
+                const text = contentOf(request)
+                if (text.includes('Stay busy.')) return Stream.unwrap(Effect.as(Deferred.succeed(gates.childBusy, undefined), Stream.never))
+                if (text.includes('Subagent ended again'))
+                  return Stream.unwrap(
+                    Deferred.succeed(gates.wakeReached, undefined).pipe(Effect.andThen(Deferred.await(gates.wakeOpen)), Effect.as(next(request))),
+                  )
+                return next(request)
+              },
+            }),
+          ]),
+        })
+        // The server follows no child's end, so the command is always the one that posts the notice.
+        const leavesNoticesToOthers = definePlugin({
+          id: 'fixture.no-late-notices',
+          version: '1.0.0',
+          setup: Effect.succeed([
+            contribute(runsWatch).around({ name: 'one run only', wrap: next => input => (input.runId === undefined ? Stream.never : next(input)) }),
+          ]),
+        })
+        yield* session(
+          home,
+          Effect.gen(function* () {
+            const server = yield* Kernel
+            yield* server.invoke(messagesSend, { thread: child.thread, parts: [{ _tag: 'Text', text: 'Stay busy.' }] })
+            const busy = yield* server.invoke(agentRun, { threadId: child.thread, agent: 'breaker' })
+            yield* Deferred.await(gates.childBusy)
+            yield* session(
+              home,
+              Effect.gen(function* () {
+                const command = yield* Kernel
+                yield* command.invoke(runsCancel, { runId: busy.runId, force: true })
+                yield* Deferred.await(gates.wakeReached).pipe(Effect.timeout('10 seconds'))
+              }).pipe(Effect.provideService(CurrentInvocation, alice)),
+              [held],
+              {},
+              { submitOnly: true, recoverRuns: false, takesRuns: false },
+            )
+            const active = yield* server.invoke(runsList, { kind: 'agent.turn', threadId: child.parent, states: ['queued', 'running'] })
+            assert.lengthOf(active, 1, 'the coordinator is woken once')
+            const wake = active[0]?.runId ?? ''
+            assert.strictEqual(active[0]?.state, 'running', 'its turn is still running after the command ended')
+            yield* Deferred.succeed(gates.wakeOpen, undefined)
+            yield* server.stream(runsWatch, { runId: wake }).pipe(
+              Stream.filter(event => event.event._tag === 'Lifecycle' && event.event.state === 'completed'),
+              Stream.runHead,
+              Effect.timeout('10 seconds'),
+            )
+            yield* startedOnce(wake)
+          }).pipe(Effect.provideService(CurrentInvocation, alice)),
+          [held, leavesNoticesToOthers],
+          {},
+          { takesRuns: true },
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // Boots the local runtime three times on one home (SQLite, four built-ins).
+    30_000,
   )
 
   it.live(

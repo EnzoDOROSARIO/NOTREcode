@@ -350,12 +350,18 @@ export class RuntimeServerAddress extends Context.Service<RuntimeServerAddress, 
  * What the hosting process says about its own lifetime: a one-shot `notre` command lives for one call, so a boot inside it
  * records durably and pumps nothing (`submitOnly`); a server, daemon or embedded kernel pumps and recovers. `recoverRuns`
  * says whether this boot owns run recovery of the home: only the recovery owner resumes a run whose driver went away, so
- * another process never takes over or fails the runs of a live server. The CLI provides it around a boot; the runtime hands
+ * another process never takes over or fails the runs of a live server. `takesRuns` says who drives a run
+ * when several processes share the home. `true`: a server, which also takes the runs other processes leave. `false`: a
+ * process that ends sooner than a turn, so beside a live server it writes a run down and leaves it, because a drive here
+ * would end with the process (2026-12-24, three turns died so). Absent: it drives what it starts. The CLI provides it around a boot; the runtime hands
  * it to every built-in's setup, which reads it instead of being swapped.
  */
-export const HostLifetime = Context.Reference<{ readonly submitOnly?: boolean; readonly recoverRuns?: boolean }>('notrecode/runtime/HostLifetime', {
-  defaultValue: () => ({}),
-})
+export const HostLifetime = Context.Reference<{ readonly submitOnly?: boolean; readonly recoverRuns?: boolean; readonly takesRuns?: boolean | undefined }>(
+  'notrecode/runtime/HostLifetime',
+  {
+    defaultValue: () => ({}),
+  },
+)
 
 /**
  * The installation-wide values a plugin's setup starts from: who local calls run as and the default approval mode. Like

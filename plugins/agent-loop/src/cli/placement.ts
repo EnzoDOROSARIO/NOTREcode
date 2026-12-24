@@ -50,9 +50,12 @@ const detached = (url: string, threadId: string, runId: string | undefined): str
 const detachedRun = (url: string, runId: string): string =>
   `[detached: run ${runId} stays with notre serve at ${url}, which carries it on; follow it with \`notre runs follow ${runId}\`; \`notre runs stop ${runId}\` stops it]`
 
-/** What `prepare` hands the boot: where the turn runs when the user named no server, and the serve to hand it to, if any. */
+/**
+ * What `prepare` hands the boot: where the turn runs when the user named no server, and the serve to hand it to, if any. A
+ * turn placed here is driven here even beside a live serve: leaving it would run it under the settings that kept it.
+ */
 const placed = (here: Placement, serve?: string): CliPreparation<Placement> =>
-  serve === undefined ? { value: here } : { value: here, handOff: { url: serve, value: { _tag: 'Served', url: serve } } }
+  serve === undefined ? { value: here, drivesRuns: true } : { value: here, handOff: { url: serve, value: { _tag: 'Served', url: serve } } }
 
 /**
  * The decision itself: this home's live `notre serve` takes the turn when it answers, speaks for the owner, runs the

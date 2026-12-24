@@ -56,7 +56,7 @@ export const makeCliHost = (context: Context.Context<CliRequirements>): CliHostS
           })
         },
         // The installation's own `plugins.load`: this runtime stays open as long as the command does.
-        { pluginLoad: 'config' },
+        { pluginLoad: 'config', drivesRuns: true },
       )
     }).pipe(provided, Effect.mapError(cliErrors.renderError))
 

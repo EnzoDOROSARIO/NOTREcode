@@ -264,7 +264,7 @@ const withRuntimeServices = <R>(options: {
   readonly plugin: Plugin<R>
   readonly config: Effect.Effect<NotrecodeConfig>
   readonly profile: Effect.Effect<ResolvedProfile | null>
-  readonly lifetime: { readonly submitOnly?: boolean; readonly recoverRuns?: boolean }
+  readonly lifetime: typeof HostLifetime.Service
 }): Plugin<R> => ({
   get id() {
     return options.plugin.id
@@ -349,6 +349,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
       const lifetime = {
         submitOnly: (yield* HostLifetime).submitOnly ?? options.submitOnly ?? false,
         recoverRuns: options.recoverRuns !== false && profile !== 'worker',
+        takesRuns: (yield* HostLifetime).takesRuns,
       }
       // One entry per id: a host that lists the distribution's entries and then its own for an id replaces that entry.
       const distribution = yield* BootTrace.phase('distribution entries', distributionBuiltins({ home: paths.home }))

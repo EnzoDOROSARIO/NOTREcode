@@ -6,6 +6,7 @@ import type { CliRuntimeOptions } from './runtime.ts'
  * another shell, reaches the running process as a new generation instead of waiting for a restart.
  *
  * `notre mcp serve`, `notre serve` and the shared daemon already boot this way. A one-shot command keeps loading once
- * (`oneShotPluginLoad`), because it never lives long enough to apply anything.
+ * (`oneShotPluginLoad`), because it never lives long enough to apply anything. A person watches these surfaces, so they
+ * also drive the runs they start, where a one-shot command leaves them to a live server.
  */
-export const longLived: CliRuntimeOptions = { pluginLoad: 'config' }
+export const longLived: CliRuntimeOptions = { pluginLoad: 'config', drivesRuns: true }

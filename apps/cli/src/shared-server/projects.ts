@@ -24,6 +24,7 @@ import {
 } from 'effect'
 import { type PlatformServices, cliRuntimeLayer } from '../profile.ts'
 import { served } from '../served.ts'
+import { HostLifetime } from '@notrecode/runtime-contracts/services'
 import { loadScriptedModel } from '@notrecode/runtime/scripted'
 import { SharedServerEnvironment, type SessionRegistryShape } from './sessions.ts'
 import { type ProjectRuntimeInfo, type SharedServerHost, SharedServerRefused, sharedServerExposure, sharedServerPlugin } from './server-plugin.ts'
@@ -317,6 +318,8 @@ export const makeProjectRuntimes = Effect.fn('project runtimes make')(function* 
             projectEnv: options.sessions.projectEnv,
           }),
         ),
+        // A server: short commands on this home leave their runs to it.
+        Layer.provide(Layer.succeed(HostLifetime, { takesRuns: true })),
       )
       const context = yield* Layer.buildWithScope(layer, scope).pipe(Effect.onError(() => Scope.close(scope, Exit.void)))
       const kernel = Context.get(context, Kernel)
