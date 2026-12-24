@@ -50,5 +50,11 @@ export const FleetSettings = Schema.Struct({
     description: 'Workers keep the folder of a workspace ready between commands: only changes are sent, and node_modules stays.',
     default: true,
   }),
+  /** One slow machine must not hold back the thread list, which counts the processes of every machine. */
+  processListWaitMs: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 60_000 }))).annotate({
+    description:
+      'The longest a list of processes waits for the machines that run some, all together, in milliseconds; after it the last known ones are shown with their age.',
+    default: 250,
+  }),
 })
 export type FleetSettings = typeof FleetSettings.Type
