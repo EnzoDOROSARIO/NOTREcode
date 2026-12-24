@@ -81,18 +81,27 @@ const turn = (threadId: string, text: string) =>
 
 /**
  * Stops every warm session this home still has once the case ends (golden rule 13): a warm keeper otherwise waits out its
- * idle time, minutes after the test.
+ * idle time, minutes after the test. It stops them instead of reaping them: a keeper keeps its session from a reap while a
+ * background task works. One that stays fails the case, so the test that left it is named.
  */
 const reapedAtEnd = (home: string) =>
   Effect.addFinalizer(() =>
     Effect.gen(function* () {
       const names = yield* sessionsOf(home)
-      yield* Effect.forEach(
+      const left = yield* Effect.filter(
         names.map(name => name.slice(0, -'.json'.length)),
-        runId => Effect.flatMap(KeeperClient.find({ home, runId }), record => (Option.isSome(record) ? KeeperClient.reap(record.value) : Effect.void)),
-        { discard: true },
+        runId =>
+          Effect.gen(function* () {
+            const record = yield* KeeperClient.find({ home, runId })
+            if (Option.isNone(record)) return false
+            yield* KeeperClient.stop(record.value).pipe(Effect.timeout('15 seconds'), Effect.ignore)
+            yield* KeeperClient.waitLeft(record.value)
+
+            return Option.isSome(yield* KeeperClient.find({ home, runId }))
+          }),
       )
-    }).pipe(Effect.ignore),
+      assert.deepStrictEqual(left, [], 'every session this test started has ended')
+    }).pipe(Effect.orDie),
   )
 
 /** The keeper records of this home's warm sessions. */
