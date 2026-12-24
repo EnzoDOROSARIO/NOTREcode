@@ -236,6 +236,38 @@ describe('keeper', () => {
   )
 
   it.live(
+    'a turn that still reads a line when its keeper is gone ends, instead of waiting to acknowledge it',
+    () =>
+      Effect.gen(function* () {
+        const host = yield* Host
+        const turn = yield* fakeTurn({ attachTimeoutMs: 10_000, script: 'echo up; while :; do sleep 1; done' })
+        const gone = yield* Deferred.make<Effect.Effect<void>>()
+        const cli = yield* Deferred.make<number>()
+        // Detached: before the fix this drive could not even be interrupted, and would hold the test's own scope open.
+        const drive = yield* KeeperClient.attach({
+          record: turn.record,
+          authorize: Effect.void,
+          lostMs: 50,
+          launch: { input: null, end: true },
+          onConnected: controls => Deferred.succeed(gone, controls.ended).pipe(Effect.asVoid),
+          onAttached: handle => Deferred.succeed(cli, handle.childPid ?? 0).pipe(Effect.asVoid),
+          // The keeper leaves while this line is handled, as a spent plan's stop does to a turn that prints a lot.
+          onLine: () =>
+            Effect.gen(function* () {
+              const childPid = yield* Deferred.await(cli)
+              yield* host.signal({ pid: turn.record.pid, signal: 'SIGKILL' }).pipe(Effect.ignore)
+              yield* host.signalGroup({ pid: childPid, signal: 'SIGKILL' }).pipe(Effect.ignore)
+              yield* Effect.flatten(Deferred.await(gone))
+            }),
+        }).pipe(Effect.scoped, Effect.forkDetach)
+        const ended = yield* Fiber.await(drive).pipe(Effect.timeoutOption('20 seconds'))
+        assert.isTrue(Option.isSome(ended), 'the turn still waits on a connection nobody reads')
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // A keeper starts as a node process from source: seconds on a loaded machine.
+    40_000,
+  )
+
+  it.live(
     'a Kill stops a CLI that ignores SIGTERM, its whole process group, and the keeper leaves',
     () =>
       Effect.gen(function* () {

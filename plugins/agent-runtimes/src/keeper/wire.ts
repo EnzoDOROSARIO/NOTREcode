@@ -1,5 +1,5 @@
 import { ExternalAgentFailure } from '@notrecode/agent-runtime-contracts/turn'
-import { Effect, Schema, Stream } from 'effect'
+import { Deferred, Effect, Schema, Stream } from 'effect'
 import type { Socket } from 'effect/socket'
 
 /**
@@ -164,7 +164,10 @@ const encoder = new TextEncoder()
 
 /**
  * One connection as text lines: what arrives, split on newlines (a closed socket ends the stream), and a writer for one
- * line. Bound to the caller's scope, like the socket's own reader and writer.
+ * line. Bound to the caller's scope, like the socket's own reader and writer. A line written once the peer is gone is
+ * dropped: Node takes it, refuses it, and never says the socket drained, so the writer waited for ever. A turn that still
+ * had lines to acknowledge when its keeper left hung there until its server ended (runs 6ce651b5 and 368f2640,
+ * 2026-12-24: 13 minutes after their CLI was stopped).
  */
 export const socketLines = Effect.fn('keeper socket open')(function* (socket: Socket.Socket) {
   const reader = yield* socket.reader.pipe(
@@ -177,6 +180,7 @@ export const socketLines = Effect.fn('keeper socket open')(function* (socket: So
     ),
   )
   const writer = yield* socket.writer
+  const gone = yield* Deferred.make<void>()
 
   const lines = Stream.fromEffectRepeat(reader.pull).pipe(
     Stream.flattenIterable,
@@ -184,9 +188,12 @@ export const socketLines = Effect.fn('keeper socket open')(function* (socket: So
     Stream.decodeText(),
     Stream.splitLines,
     // A peer that closed, reset or went away ends the conversation; the keeper and the server each decide what that means.
-    Stream.catchCause(() => Stream.empty),
+    Stream.catchCause(() => Stream.fromEffectDrain(Deferred.succeed(gone, undefined))),
   )
-  return { lines, write: (line: string) => Effect.ignore(writer.write(encoder.encode(`${line}\n`))) }
+  return {
+    lines,
+    write: (line: string) => Effect.ignore(Effect.raceFirst(Deferred.await(gone), writer.write(encoder.encode(`${line}\n`)))),
+  }
 })
 
 /** One line of a keeper's spool: a CLI stdout line, the highest line a server acknowledged, or how the CLI ended. */
