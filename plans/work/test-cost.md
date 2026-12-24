@@ -264,6 +264,28 @@ Two of the 24 terminal files picked for a start with only the needed plugins kee
 `apps/tui/test/generations.test.ts` watches and loads plugin files, and `apps/tui/test/screen-decisions-marked.test.ts` covers
 every plugin's operations.
 
+## Browser files that could still share one session
+
+Put off on 2026-12-24 by the orchestrator: a place on the fleet costs more than these files give back.
+
+- [ ] Give the browser files in the table below one shared session each (`SessionLayer`, a project made once), when the fleet is calm or when the file is edited anyway. Every case and claim stays ^brw5ses7
+
+Since `dda45f77056b` a test worker keeps one dev server process, one built page and one browser, so another session in the same
+file costs about 0.4 s of server time (`apps/web/src/dev-sessions.ts`) plus its scratch repository. The savings are estimates
+from that, not measured.
+
+| File                                                    | Cases, sessions | Recorded on cachyos              | Expected saving |
+| ------------------------------------------------------- | --------------- | -------------------------------- | --------------- |
+| `plugins/reviews/test/review-panel.system.test.ts`      | 3, 3            | 258.7 s, under its old path      | 2 to 6 s        |
+| `apps/web/test/review-hunk-reveal.system.test.ts`       | 2, 2            | 176.2 s                          | 1 to 3 s        |
+| `apps/web/test/islands.system.test.ts`                  | 4, 4            | none                             | 2 to 6 s        |
+| `plugins/workstream/test/work-menus.system.test.ts`     | 2, 2            | none                             | 1 to 3 s        |
+
+The first case of `islands` needs its own Vite server and keeps it. Nothing is left to share in `top-bar-chips`, `chrome-radii`,
+`vcs-history-panel`, `thread-browser-panel`, `guest-join`, `remove-guest` and `viewer-invite` (one session each), nor in
+`scroll-columns` and `here-now` (shared already). `backlog-open`, `drop-send-sheet` and `workstream-width` start no dev server:
+each serves the scene viewer once. `prompt-range` took 17 s at most as a whole file.
+
 ## Resume here
 
 Nothing is built. Start T1, T3, T5 and T4's shadow; run T2's replay on the next week of batches before switching it on.
