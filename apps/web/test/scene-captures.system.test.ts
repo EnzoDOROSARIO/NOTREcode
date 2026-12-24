@@ -47,7 +47,10 @@ const pictureSize = (bytes: Uint8Array) => {
   return { width: header.getUint32(16), height: header.getUint32(20) }
 }
 
-/** The viewer both browser cases open, built and served once, with one Chromium. */
+/** The cases that share the desktop scenes: one page after the other, so no case holds more than a quarter of them. */
+const desktopShares = [0, 1, 2, 3]
+
+/** The viewer the browser cases open, built and served once, with one Chromium, and the scenes they opened so far. */
 class Viewer extends Context.Service<Viewer>()('test/scene-captures/Viewer', {
   make: Effect.gen(function* () {
     const pages = yield* serveSandbox()
@@ -56,12 +59,72 @@ class Viewer extends Context.Service<Viewer>()('test/scene-captures/Viewer', {
       Effect.promise(() => chromium.launch()),
       closed => Effect.promise(() => closed.close()),
     )
+    // A plugin with no web island (the TUI Config screen) declares terminal scenes: the web viewer cannot mount them.
+    const mounted = index.filter(entry => sceneIsland(entry.scenes.plugin) !== undefined && capturedPlugin(entry.scenes.plugin))
+    const opened: Array<string> = []
 
-    return { url: pages.url, index, browser }
+    return { url: pages.url, browser, mounted, drawn: mounted.flatMap(entry => entry.scenes.scenes), opened }
   }),
 }) {
   static readonly layer = Layer.effect(this, this.make)
 }
+
+/** One page at a viewport. A scene is a fresh navigation, so a page is reused while every scene starts from a clean document. */
+const scenePage = Effect.fn('scene page')(function* (viewport: '1280' | '390') {
+  const { browser } = yield* Viewer
+
+  return yield* Effect.acquireRelease(
+    Effect.promise(async () => {
+      const page = await browser.newPage({ viewport: captureViewport(viewport), reducedMotion: 'reduce', colorScheme: 'dark' })
+      await page.clock.setFixedTime(sceneClock)
+      return page
+    }),
+    page => Effect.promise(() => page.close()),
+  )
+})
+
+/** Opens a scene and waits until its own state is drawn. */
+const openScene = Effect.fn('scene open')(function* (page: Page, scene: { readonly id: string; readonly state: string }, viewport: '1280' | '390') {
+  const { url, opened } = yield* Viewer
+  yield* Effect.promise(() => page.goto(`${url}${captureLink(scene.id, viewport)}`))
+  yield* sceneReady(page, scene)
+  opened.push(scene.id)
+})
+
+/** Writes a picture where its scene's capture lives, and proves the file is there. */
+const writeCapture = Effect.fn('scene capture write')(function* (file: string, bytes: Uint8Array) {
+  const fs = yield* FileSystem.FileSystem
+  yield* writeScreenshot({ file, bytes })
+  assert.isTrue(yield* fs.exists(file), `${file} exists after writing it`)
+})
+
+/**
+ * The picture of a phone scene is the island, edge to edge: its top edge is the island's top as the page lays it out,
+ * and its other edges are the island's box. A 390 × 844 viewport capture got the top right and spent the rest of the
+ * picture on the empty page below a 295-px island — nine phone captures that framed a phone, only one of which was
+ * taller than its own content — and cut the one island taller than the screen.
+ */
+const assertIslandBox = Effect.fn('scene island box')(function* (page: Page, scene: string, bytes: Uint8Array) {
+  const picture = pictureSize(bytes)
+  // An island a phone hides on purpose has no box: its picture is the empty frame it leaves, edge to edge.
+  if (!(yield* Effect.promise(() => islandShows(page)))) {
+    const frame = yield* Effect.promise(() => page.locator('#scene-frame').boundingBox())
+    assert.isNotNull(frame, `${scene}: the page draws the frame a hidden island leaves`)
+    assert.isAtMost(Math.abs(picture.width - frame.width), 1, `${scene}: the picture is the frame's ${frame.width} px width`)
+    assert.isAtMost(Math.abs(picture.height - frame.height), 1, `${scene}: the picture is the frame's ${frame.height} px height`)
+    return
+  }
+  // The island the plugin mounted into the frame: its own box is what the picture has to be.
+  const box = yield* Effect.promise(() => page.locator('#scene-frame [data-scene-island]').boundingBox())
+  assert.isNotNull(box, `${scene}: the page marks the island whose box the picture has to be`)
+  assert.isAtMost(box.y, 1, `${scene}: the island starts at the picture's top edge, at ${box.y} px from it`)
+  assert.isAtMost(Math.abs(picture.width - box.width), 1, `${scene}: the picture is ${box.width} px wide, the island's own width`)
+  assert.isAtMost(
+    Math.abs(picture.height - box.height),
+    1,
+    `${scene}: the picture is the island's ${box.height} px box, not the ${captureViewport('390').height} px viewport around it`,
+  )
+})
 
 describe('the scene captures', () => {
   it.layer(NodeServices.layer)(it => {
@@ -132,63 +195,51 @@ describe('the scene captures', () => {
   })
 
   it.layer(Viewer.layer.pipe(Layer.provideMerge(NodeServices.layer)), { excludeTestServices: true, timeout: '60 seconds' })(it => {
+    for (const share of desktopShares) {
+      it.effect(
+        `opens every desktop scene until its state is drawn, and writes its WebP only under NOTRECODE_SCREENSHOTS=1: part ${share + 1} of ${desktopShares.length}`,
+        () =>
+          Effect.gen(function* () {
+            const { drawn } = yield* Viewer
+            const path = yield* Path.Path
+            const page = yield* scenePage('1280')
+            for (const scene of drawn.filter(each => each.viewport !== 'phone').filter((_, at) => at % desktopShares.length === share)) {
+              yield* openScene(page, scene, '1280')
+              // A normal run takes no picture: only a capture run needs it.
+              if (!capturing) continue
+              const file = yield* captureFile({ root: appRoot(path), scene: scene.id, viewport: '1280', scheme: captureScheme })
+              yield* writeCapture(file, yield* capturePicture(page, '1280'))
+            }
+          }),
+        120_000,
+      )
+    }
+
     it.effect(
-      'opens every scene at its own viewport until its state is drawn, proves each phone page is its own island, and writes its WebP only under NOTRECODE_SCREENSHOTS=1',
+      'opens every phone scene until its state is drawn, captures it as its island’s own box, not the 390 × 844 viewport around it, and no two alike',
       () =>
         Effect.gen(function* () {
-          const { url, index, browser } = yield* Viewer
+          const { drawn } = yield* Viewer
           const path = yield* Path.Path
           const fs = yield* FileSystem.FileSystem
-          const root = appRoot(path)
-          const scenePage = (viewport: '1280' | '390') =>
-            Effect.acquireRelease(
-              Effect.promise(async () => {
-                const opened = await browser.newPage({ viewport: captureViewport(viewport), reducedMotion: 'reduce', colorScheme: 'dark' })
-                await opened.clock.setFixedTime(sceneClock)
-                return opened
-              }),
-              (page: Page) => Effect.promise(() => page.close()),
-            )
-          // One page per viewport: a scene is a fresh navigation, so reusing the page saves 249 context creations while
-          // every scene still starts from a clean document.
-          const desktopPage = yield* scenePage('1280')
-          const phonePage = yield* scenePage('390')
-          const written: Array<{ readonly file: string; readonly report: string }> = []
+          const page = yield* scenePage('390')
           // The phone captures of this run: a phone page is its scene's island, so no two of them may be the same picture.
           const phone: Array<{ readonly scene: string; readonly file: string; readonly bytes: Uint8Array }> = []
-          // A plugin with no web island (the TUI Config screen) declares terminal scenes: the web viewer cannot mount them.
-          const mounted = index.filter(entry => sceneIsland(entry.scenes.plugin) !== undefined && capturedPlugin(entry.scenes.plugin))
-          const drawn = mounted.flatMap(entry => entry.scenes.scenes)
-          // The desktop page and the phone page each walk their own scenes, side by side: neither waits for the other.
-          const walk = Effect.fn('scene captures walk')(function* (viewport: '1280' | '390', page: Page) {
-            for (const found of drawn.filter(scene => (scene.viewport === 'phone' ? '390' : '1280') === viewport)) {
-              yield* Effect.promise(() => page.goto(`${url}${captureLink(found.id, viewport)}`))
-              yield* sceneReady(page, found)
-              const file = yield* captureFile({ root, scene: found.id, viewport, scheme: captureScheme })
-              // A normal run writes nothing: only a phone page compares pixels, and only a capture run needs every picture.
-              let report = 'not written'
-              if (viewport === '390' || capturing) {
-                const bytes = yield* capturePicture(page, viewport)
-                if (viewport === '390') {
-                  // The scene root is the frame the viewer draws the island into, and a phone page makes its box the island's.
-                  const top = yield* Effect.promise(() => page.locator('#scene-frame').evaluate(frame => frame.getBoundingClientRect().top))
-                  assert.isBelow(
-                    top,
-                    captureViewport(viewport).height,
-                    `${found.id}: the scene root starts inside the 390 × 844 viewport, not below a list that fills it`,
-                  )
-                  phone.push({ scene: found.id, file: capturing ? file : yield* committedFile(file), bytes })
-                }
-                if (capturing) report = yield* writeScreenshot({ file, bytes })
-              }
-              written.push({ file, report })
-            }
-          })
-          yield* Effect.all([walk('1280', desktopPage), walk('390', phonePage)], { concurrency: 'unbounded', discard: true })
-          assert.lengthOf(written, drawn.length)
-          if (capturing) for (const capture of written) assert.isTrue(yield* fs.exists(capture.file), `${capture.file} exists after writing it`)
-          // Every scene was just retaken from the UI on disk: the stamp `captures:check` compares the next change against.
-          if (capturing) yield* CaptureFreshness.stamp({ root: path.resolve(root, '../..'), kind: 'scene', plugins: mounted.map(entry => entry.scenes.plugin) })
+          for (const scene of drawn.filter(each => each.viewport === 'phone')) {
+            yield* openScene(page, scene, '390')
+            const bytes = yield* capturePicture(page, '390')
+            // The scene root is the frame the viewer draws the island into, and a phone page makes its box the island's.
+            const top = yield* Effect.promise(() => page.locator('#scene-frame').evaluate(frame => frame.getBoundingClientRect().top))
+            assert.isBelow(
+              top,
+              captureViewport('390').height,
+              `${scene.id}: the scene root starts inside the 390 × 844 viewport, not below a list that fills it`,
+            )
+            yield* assertIslandBox(page, scene.id, bytes)
+            const file = yield* captureFile({ root: appRoot(path), scene: scene.id, viewport: '390', scheme: captureScheme })
+            if (capturing) yield* writeCapture(file, bytes)
+            phone.push({ scene: scene.id, file: capturing ? file : yield* committedFile(file), bytes })
+          }
           // A run narrowed to a few plugins compares the phone pictures it took; the whole run needs two to compare at all.
           if (capturedPlugin('')) assert.isAtLeast(phone.length, 2, 'the index declares more than one phone scene to compare')
           // Every phone capture is its own picture, in this run and in the committed file: nine identical list screenshots
@@ -208,53 +259,20 @@ describe('the scene captures', () => {
       120_000,
     )
 
-    /**
-     * The picture of a phone scene is the island, edge to edge: its top edge is the island's top as the page lays it out,
-     * and its other edges are the island's box. A 390 × 844 viewport capture got the top right and spent the rest of the
-     * picture on the empty page below a 295-px island — nine phone captures that framed a phone, only one of which was
-     * taller than its own content — and cut the one island taller than the screen.
-     */
-    it.effect(
-      'captures each phone scene as its island’s own box, not the 390 × 844 viewport around it',
-      () =>
-        Effect.gen(function* () {
-          const { url, index, browser } = yield* Viewer
-          // Only a plugin the viewer mounts draws an island to measure: a terminal or unwired plugin's phone scene has none.
-          const phone = index
-            .filter(entry => sceneIsland(entry.scenes.plugin) !== undefined)
-            .flatMap(entry => entry.scenes.scenes)
-            .filter(scene => scene.viewport === 'phone')
-          assert.isAtLeast(phone.length, 2, 'the index declares more than one phone scene')
-          const page = yield* Effect.acquireRelease(
-            Effect.promise(() => browser.newPage({ viewport: captureViewport('390'), reducedMotion: 'reduce', colorScheme: 'dark' })),
-            (page: Page) => Effect.promise(() => page.close()),
-          )
-          for (const found of phone) {
-            yield* Effect.promise(() => page.goto(`${url}${captureLink(found.id, '390')}`))
-            yield* sceneReady(page, found)
-            // An island a phone hides on purpose has no box: its picture is the empty frame it leaves, edge to edge.
-            if (!(yield* Effect.promise(() => islandShows(page)))) {
-              const hidden = pictureSize(yield* capturePicture(page, '390'))
-              const frame = yield* Effect.promise(() => page.locator('#scene-frame').boundingBox())
-              assert.isNotNull(frame, `${found.id}: the page draws the frame a hidden island leaves`)
-              assert.isAtMost(Math.abs(hidden.width - frame.width), 1, `${found.id}: the picture is the frame's ${frame.width} px width`)
-              assert.isAtMost(Math.abs(hidden.height - frame.height), 1, `${found.id}: the picture is the frame's ${frame.height} px height`)
-              continue
-            }
-            // The island the plugin mounted into the frame: its own box is what the picture has to be.
-            const box = yield* Effect.promise(() => page.locator('#scene-frame [data-scene-island]').boundingBox())
-            assert.isNotNull(box, `${found.id}: the page marks the island whose box the picture has to be`)
-            const picture = pictureSize(yield* capturePicture(page, '390'))
-            assert.isAtMost(box.y, 1, `${found.id}: the island starts at the picture's top edge, at ${box.y} px from it`)
-            assert.isAtMost(Math.abs(picture.width - box.width), 1, `${found.id}: the picture is ${box.width} px wide, the island's own width`)
-            assert.isAtMost(
-              Math.abs(picture.height - box.height),
-              1,
-              `${found.id}: the picture is the island's ${box.height} px box, not the ${captureViewport('390').height} px viewport around it`,
-            )
-          }
-        }),
-      120_000,
+    it.effect('opened every web-mountable scene exactly once over the cases above', () =>
+      Effect.gen(function* () {
+        const { drawn, mounted, opened } = yield* Viewer
+        const path = yield* Path.Path
+        assert.deepStrictEqual(opened.toSorted(), drawn.map(scene => scene.id).toSorted(), 'run the whole file: this case reads what the others opened')
+        // Every scene was just retaken from the UI on disk: the stamp `captures:check` compares the next change against.
+        if (capturing) {
+          yield* CaptureFreshness.stamp({
+            root: path.resolve(import.meta.dirname, '../../..'),
+            kind: 'scene',
+            plugins: mounted.map(entry => entry.scenes.plugin),
+          })
+        }
+      }),
     )
   })
 })

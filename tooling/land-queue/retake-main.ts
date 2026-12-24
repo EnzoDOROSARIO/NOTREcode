@@ -90,7 +90,7 @@ const retakeCommand = (group: string) => {
   if (group.startsWith('scene:')) {
     return {
       command: 'pnpm',
-      args: ['exec', 'vitest', 'run', '--project', 'system', 'apps/web/test/scene-captures.system.test.ts', '-t', 'opens every scene'],
+      args: ['exec', 'vitest', 'run', '--project', 'system', 'apps/web/test/scene-captures.system.test.ts', '-t', 'opens every (desktop|phone) scene'],
       env: { NOTRECODE_SCREENSHOTS: '1', NOTRECODE_SCENE_PLUGINS: group.slice('scene:'.length) },
       timeoutSeconds: 900,
     } as const
