@@ -230,6 +230,8 @@ const Sent = Schema.Struct({
   line: Schema.String,
   rank: Schema.String,
   status: Schema.Array(Schema.String),
+  /** When it was first sent, by this machine's clock: a move keeps its place in the queue. */
+  sentAt: Schema.Number,
   parts: Schema.Array(Schema.Struct({ workerId: Schema.String, files: Schema.Array(Schema.String), workers: Schema.Number, expectedSeconds: Schema.Number })),
 })
 type Sent = typeof Sent.Type
@@ -622,6 +624,8 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
           sent.rank,
           // It had a place when it was sent, so a move never loses it one.
           moved ? 'any' : replaced.length === 0 ? '-' : replaced.join(','),
+          // How long, not since when: the hosts' clocks differ.
+          String(moved ? Math.max(0, (yield* Clock.currentTimeMillis) - sent.sentAt) : 0),
         ],
         concat(mine, pack),
       )
@@ -757,6 +761,7 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
         line,
         rank,
         status,
+        sentAt: yield* Clock.currentTimeMillis,
         parts,
       }
       const put = putter(sent, replaced)

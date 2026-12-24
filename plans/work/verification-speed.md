@@ -300,6 +300,7 @@ stale; a lockfile change. Each must turn red or force a run.
 - [ ] `fleet.run`: a warm short command within 100 ms of local plus one round trip; measure first (ask m8tzce7y) ^h7frn8qd
 - [ ] Once typechecks are counted apart on emi, compare the p90 wait of a few real hours there with the replay (340 s before, 119 to 153 s expected) and write it in the table ^t4pk7wrd
 - [ ] A run whose host got another worker name since it was sent (`cachyos` and `cachyos-x8664-alex` are both in use) is never moved and says nothing: find the host by its address, or say so (`settle`, `detached-main.ts`) ^k8nm3hst
+- [ ] `fj ls` shows a job whose process is gone as it was last written: on 2026-12-24 `014644-drain-static-31155` on cachyos had an empty `rc` and no process, and still counted as a job. Show such a job as ended (`job-runner.sh`, `ls`), with a check in `job-runner-stub.sh` ^d3adj8bs
 - [ ] A job that starts just before a landing gate goes on beside it: on 2026-12-24 four ran beside gate 3578 on cachyos for its first 2.5 minutes. Measure what that costs the gate first, then let the queue start nothing long while a gate is about to begin (`host.sh`, `job-runner.sh`) ^g8nst4rt
 
 [bz]: https://bazel.build/remote/caching

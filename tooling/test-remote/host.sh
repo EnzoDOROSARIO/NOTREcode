@@ -637,8 +637,8 @@ start_drain() {
   wake
 }
 
-# Seconds a run has waited, asked while a gate holds this host.
-behind_gate() { echo $(( ($(now_ms) - $(cat "$runs/$1/order")) / 1000 )); }
+# Seconds a run has waited on this host, asked while a gate holds it. Not from `order`, which counts the host it moved from.
+behind_gate() { echo $(( ($(now_ms) - $(awk '$1 == "submitted" {print $2; exit}' "$runs/$1/events")) / 1000 )); }
 report() { # ID
   local id=$1 dir=$runs/$1
   echo "state $(state_of "$id")"
@@ -701,6 +701,7 @@ case $verb in
   submit)
     # ID SHA BASE OWNER PROJECT WANT FILES_BYTES WHOLE (the files of every host's part together) ATTEMPT NOTE (base64url, or -) RECORDING (NAME=value,… or -)
     # REQUEST (the command it belongs to) LINE (the change it is a version of, or -) RANK (landing, urgent or -) FREES (the runs it will replace, with commas, or `any`: admit it whatever waits)
+    # WAITED (the milliseconds it waited on the host it moved from: its place in the queue counts them)
     # stdin: the file list, then the pack.
     # Without it the queue's lock reads as held: the run would wait for a process that is not there.
     command -v flock >/dev/null || { echo "this host has no flock, which the queue needs: install it (util-linux; on macOS \`brew install flock\`), then submit again" >&2; exit 69; }
@@ -708,6 +709,7 @@ case $verb in
     [[ $4 =~ ^[A-Za-z0-9._-]+$ ]] || { echo "bad owner" >&2; exit 2; }
     [[ ${11:--} =~ ^(-|[A-Z_]+=[A-Za-z0-9_.-]+(,[A-Z_]+=[A-Za-z0-9_.-]+)*)$ ]] || { echo "bad recording switch" >&2; exit 2; }
     [[ ${12:-$id}${13:--} =~ ^[A-Za-z0-9-]+$ ]] || { echo "bad request" >&2; exit 2; }
+    [[ ${16:-0} =~ ^[0-9]+$ ]] || { echo "bad waiting time" >&2; exit 2; }
     [[ -d $root/repo.git ]] || git init -q --bare "$root/repo.git"
     mkdir -p -- "$root/incoming"; part=$(mktemp -d "$root/incoming/XXXXXXXX"); trap 'rm -rf -- "$part"' EXIT
     perl -e 'binmode STDIN; my $n = shift; while ($n > 0) { my $r = sysread(STDIN, my $b, $n); exit 1 unless $r; syswrite(STDOUT, $b); $n -= $r }' "$7" >"$part/files" || exit 74
@@ -716,7 +718,7 @@ case $verb in
     git -C "$root/repo.git" merge-base --is-ancestor refs/heads/main "$3" 2>/dev/null || ! git -C "$root/repo.git" rev-parse -q --verify refs/heads/main >/dev/null && git -C "$root/repo.git" update-ref refs/heads/main "$3"
     printf '%s\n' "$2" >"$part/sha"; printf '%s\n' "$4" >"$part/owner"; printf '%s\n' "$5" >"$part/project"; printf '%s\n' "$6" >"$part/want"; printf '%s\n' "$8" >"$part/whole"; printf '%s\n' "$9" >"$part/attempt"; printf '%s\n' "${10:--}" >"$part/note"
     printf '%s\n' "${11:--}" | tr ',' '\n' | grep -v '^-$' >"$part/recording"
-    now_ms >"$part/order"; printf 'submitted\t%s\n' "$(cat "$part/order")" >"$part/events"; : >"$part/log"; echo waiting >"$part/state"; basename "$self" >"$part/script"
+    now=$(now_ms); echo $((now - ${16:-0})) >"$part/order"; printf 'submitted\t%s\n' "$now" >"$part/events"; : >"$part/log"; echo waiting >"$part/state"; basename "$self" >"$part/script"
     printf '%s\n' "${12:-$id}" >"$part/request"; printf '%s\n' "${13:--}" >"$part/line"; [[ ${14:--} = landing || ${14:--} = urgent ]] && : >"$part/${14}"
     # Counted again here, one submit at a time: two commands sent together each saw a free place.
     exec 6>"$root/admit.lock"; flock 6

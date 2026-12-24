@@ -245,7 +245,7 @@ if want leaves; then
 # Only a has a gate, and b is off at submit: the later wait finds b and takes the run there.
 hosts a=a,b=b; gate_starts; touch "$T/off-b"; echo 'export NOTRECODE_TEST_DETACHED_GATE_LOCK=$STUB/none' >"$T/env-b"
 id=$(remote submit unit t/one.test.ts); [ -e "$T/a/d/runs/$id/order" ]; there=$?; rm "$T/off-b"
-echo $(( ($(date +%s) - 700) * 1000 )) >"$T/a/d/runs/$id/order"
+printf 'submitted\t%s\n' $(( ($(date +%s) - 700) * 1000 )) >"$T/a/d/runs/$id/events"
 out=$(remote wait "$id" 20); rc=$?
 check "a run a gate kept waiting for ten minutes goes to another host when its wait is asked, and says so" '[ $there = 0 ] && [ $rc = 0 ] && [ -e "$T/b/d/runs/$id/pid" ] && grep -q "a landing gate has kept this run waiting on a for 1[12] minutes: it goes to b" "$T/err"'
 out=$(remote wait "$id" 5); check "and a later wait finds it there" '[ $? = 0 ] && echo "$out" | grep -q "^Green: 1 files"'
@@ -421,10 +421,14 @@ if want moves; then
 # Host b is off when the run is sent, and host a has no memory to start it: it waits there until b answers again.
 hosts a=a,b=b; echo 'export NOTRECODE_TEST_DETACHED_RESERVE_MB=99999999' >"$T/env-a"; touch "$T/off-b"
 sent() { for run in "$T"/a/d/runs/*/state; do [ -e "$run" ] && return 0; done; return 1; }
+began=$(perl -MTime::HiRes=time -e 'printf "%d", time * 1000')
 (remote run unit t/one.test.ts >"$T/moved"; echo $? >"$T/moved.rc") & moving=$!
 for _ in $(seq 1 400); do sent && break; sleep 0.05; done; sent; waited=$?
 rm "$T/off-b"; wait $moving
 check "a run that waits goes to a host that would start it sooner, once" '[ $waited = 0 ] && [ "$(cat "$T/moved.rc")" = 0 ] && grep -q "^Green: 1 files" "$T/moved" && [ "$(ran one.test)" = 1 ] && grep -q "a is still busy: this run goes to b" "$T/err"'
+moved=$(ls "$T/b/d/runs"); order=$(cat "$T/b/d/runs/$moved/order"); came=$(awk '$1 == "submitted" {print $2}' "$T/b/d/runs/$moved/events")
+# Both stub hosts read one clock, so its place is a time between the command and the move.
+check "it keeps the place its first host gave it" '[ "$began" -le "$order" ] && [ "$order" -lt "$came" ]'
 check "and the host it left keeps nothing of it" '! sent && [ "$(ls "$T/b/d/runs" | wc -l | tr -d " ")" = 1 ]'
 rm "$T/env-a"; hosts a=a; drained a
 on_a() { local v; for v in "$T"/a/d/host-*.sh; do :; done; HOME=$T/a NOTRECODE_TEST_DETACHED_ROOT=$T/a/d bash "$v" "$@"; }
