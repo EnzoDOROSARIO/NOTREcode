@@ -1274,7 +1274,10 @@ const bootTablesReach = Effect.fn('test-select boot tables')(function* <R>(input
       new Set(input.universe.flatMap(file => BootTables.packageOf(file) ?? [])),
       directory =>
         Effect.map(input.after(`${directory}/test/boot.gen.json`), text =>
-          Object.entries(Option.getOrElse(Option.flatMap(text, BootTables.rowsOf), () => ({}))).map(([file, row]): readonly [string, typeof row] => [`${directory}/${file}`, row]),
+          Object.entries(Option.getOrElse(Option.flatMap(text, BootTables.rowsOf), () => ({}))).map(([file, row]): readonly [string, typeof row] => [
+            `${directory}/${file}`,
+            row,
+          ]),
         ),
       { concurrency: 16 },
     )).flat(),
