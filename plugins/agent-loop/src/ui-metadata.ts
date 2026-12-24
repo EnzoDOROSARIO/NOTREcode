@@ -1,6 +1,7 @@
 import { PageCommands } from '@notrecode/runtime-contracts/page-commands'
 import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 import { Schema } from 'effect'
+import { QuestionAnswers } from './question-answers.ts'
 
 /**
  * The Questions panel (`plugins/agent-loop/README.md`): every question of a thread, or the
@@ -216,6 +217,21 @@ export const contextUpdatedRow = {
   id: 'agent-loop.context-updated',
   title: 'Context updated',
   source: { _tag: 'Island', module: '@notrecode/agent-loop/ui/context-row' },
+} satisfies UiContribution
+
+/**
+ * The answers a person gave, as one record in place of the text the agent reads: answers in a row are one record, and
+ * those sent before they had a part of their own are known by their text.
+ */
+export const answersRecordItem = {
+  _tag: 'SlotItem',
+  plugin: 'agent-loop',
+  slot: `timeline.part:${QuestionAnswers.partKind}`,
+  id: 'questions.answers',
+  title: 'Answers',
+  group: true,
+  fromText: QuestionAnswers.oldText,
+  source: { _tag: 'Island', module: '@notrecode/agent-loop/ui/answers-record' },
 } satisfies UiContribution
 
 /**

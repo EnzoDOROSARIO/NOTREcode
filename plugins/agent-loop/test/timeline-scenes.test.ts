@@ -1,6 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Schema } from 'effect'
+import { messagesList } from '@notrecode/threads/contracts'
+import { Option, Schema } from 'effect'
 import { SceneIndex } from '@notrecode/ui-scenes/discovery'
+import { QuestionAnswers } from '../src/question-answers.ts'
 import { Question } from '../src/question-contracts.ts'
 import { turnsSummary, turnsTiming } from '../src/turn-summary-contracts.ts'
 import scenes from '../ui/scenes.ts'
@@ -9,6 +11,7 @@ import scenes from '../ui/scenes.ts'
 describe('the agent loop timeline scenes', () => {
   it('declares the entry states plus a phone viewport, each named for the plugin', () => {
     assert.deepStrictEqual(SceneIndex.ids([{ file: 'plugins/agent-loop/ui/scenes.ts', scenes }]), [
+      'agent-loop-answers-record-populated',
       'agent-loop-question-card-answered',
       'agent-loop-question-card-error',
       'agent-loop-question-card-loading',
@@ -23,6 +26,7 @@ describe('the agent loop timeline scenes', () => {
     )
     const decoders = new Map(
       Object.entries({
+        'messages.list': Schema.decodeUnknownSync(messagesList.output),
         'questions.batch': Schema.decodeUnknownSync(Schema.Array(Question)),
         'turns.summary': Schema.decodeUnknownSync(turnsSummary.output),
         'turns.timing': Schema.decodeUnknownSync(turnsTiming.output),
@@ -34,5 +38,21 @@ describe('the agent loop timeline scenes', () => {
       assert.isDefined(decode, `no decoder for ${each.operation}`)
       decode?.(each.output)
     }
+  })
+
+  it('the answers scene holds a message the record reads, with each answer', () => {
+    const fixture = scenes.scenes.find(scene => scene.id === 'agent-loop-answers-record-populated')?.fixtures[0]
+    const page = Schema.decodeUnknownSync(messagesList.output)(fixture?.reply.ok === true ? fixture.reply.output : undefined)
+    const extension = page.messages[0]?.parts.find(part => part._tag === 'Extension')
+    assert.strictEqual(extension?.kind, QuestionAnswers.partKind)
+    const read = Option.getOrThrow(QuestionAnswers.decode(extension?.data))
+    assert.deepStrictEqual(
+      read.answers.map(answer => [answer.how, answer.selected.length]),
+      [
+        ['answered', 1],
+        ['late', 1],
+        ['answered', 0],
+      ],
+    )
   })
 })

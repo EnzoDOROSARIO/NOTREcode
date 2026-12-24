@@ -109,6 +109,7 @@ describe('the page seams a plugin view reads', () => {
         pageRegistry.provide({
           hasItems: slot => slot === 'timeline.card:agent',
           groups: () => false,
+          kindOfText: () => undefined,
           toolView: tool => {
             asked.push(tool)
             return undefined

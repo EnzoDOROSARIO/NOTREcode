@@ -184,7 +184,8 @@ export const TimelineItem = Schema.Union([
   /**
    * A message's `Extension` part a plugin draws (`timeline.part:<kind>`, a subagent's report): it stands for the
    * message, whose text is left out; `text` is that text, for a view that draws it. `data` is the part's own JSON. A kind whose slot item declares `group` merges
-   * consecutive parts into one row, each part in `parts`; `at` is then the last part's time.
+   * consecutive parts into one row, each part in `parts`; `at` is then the last part's time. `mine`: a person's own
+   * message, drawn on their side.
    */
   Schema.TaggedStruct('Part', {
     key: Schema.String,
@@ -193,7 +194,8 @@ export const TimelineItem = Schema.Union([
     data: Schema.Json,
     at: Schema.Number,
     text: Schema.String,
-    parts: Schema.optionalKey(Schema.Array(Schema.Struct({ messageId: Schema.String, at: Schema.Number, data: Schema.Json }))),
+    mine: Schema.optionalKey(Schema.Boolean),
+    parts: Schema.optionalKey(Schema.Array(Schema.Struct({ messageId: Schema.String, at: Schema.Number, data: Schema.Json, text: Schema.String }))),
   }),
   /** `receipt`: the line under a thread's first answer naming the machine, account and model that handled it. */
   Schema.TaggedStruct('Notice', { key: Schema.String, text: Schema.String, receipt: Schema.optionalKey(Schema.Boolean) }),
@@ -314,6 +316,8 @@ export interface TimelineInput {
   readonly partViews?: (kind: string) => boolean
   /** `Extension` part kinds whose slot item groups consecutive parts into one row (`SlotItem.group`). */
   readonly partGroups?: (kind: string) => boolean
+  /** The part kind that draws a message of only this text (`SlotItem.fromText`), stored before the kind had a part. */
+  readonly textKind?: (text: string) => string | undefined
   /**
    * This page's last fresh send, posted after the message of seq `after`: until the server's copy arrives it is drawn
    * as the last message, marked as sending, with no "Working" line (creating a thread with its own workspace takes
@@ -604,6 +608,18 @@ const postedRows = (input: PostedInput) => {
     }
     // Text meant only for the agent (`audience: 'agent'`) is left out of what the timeline draws.
     const text = message.parts.flatMap(part => (part._tag === 'Text' && part.audience === undefined ? [part.text] : [])).join('\n')
+    const drawsPart = (part: ThreadMessage['parts'][number]) => part._tag === 'Extension' && (input.partViews?.(part.kind) ?? false)
+    const viewed = message.parts.some(drawsPart)
+    const claimed = message.parts.every(part => part._tag === 'Text') ? input.textKind?.(text) : undefined
+    if (claimed !== undefined || (isHuman && viewed)) {
+      if (divided) items.push({ _tag: 'Divider', key: `divider:${message.id}`, at: message.at })
+      const drawn = claimed === undefined ? message.parts.filter(part => part._tag === 'Extension').filter(drawsPart) : [{ kind: claimed, data: null }]
+      drawn.forEach((part, index) => {
+        const key = `part:${message.id}:${index}`
+        items.push({ _tag: 'Part', key, kind: part.kind, messageId: message.id, data: part.data, at: message.at, text, ...(isHuman ? { mine: true } : {}) })
+      })
+      continue
+    }
     // Another agent's mail is posted by `mail:<sender>`, an automation, yet reads as a message to this thread: its card
     // (sender, the mail it answers, the body) is drawn on the person's side, not as this thread's own answer.
     if (isHuman || MailTexts.parse(text) !== null) {
@@ -632,8 +648,6 @@ const postedRows = (input: PostedInput) => {
       }
       continue
     }
-    const drawsPart = (part: ThreadMessage['parts'][number]) => part._tag === 'Extension' && (input.partViews?.(part.kind) ?? false)
-    const viewed = message.parts.some(drawsPart)
     const anchor = anchorOf(message)
     const mediaNamed = { ...namedMediaOf(message), ...(anchor === undefined ? {} : { anchor }) }
     message.parts.forEach((part, index) => {
@@ -836,10 +850,10 @@ const groupParts = (items: ReadonlyArray<Item>, groups: ((kind: string) => boole
   const out: Array<Item> = []
   for (const item of items) {
     const last = out.at(-1)
-    if (item._tag === 'Part' && groups(item.kind) && last?._tag === 'Part' && last.kind === item.kind) {
+    if (item._tag === 'Part' && groups(item.kind) && last?._tag === 'Part' && last.kind === item.kind && last.mine === item.mine) {
       const parts = [
-        ...(last.parts ?? [{ messageId: last.messageId, at: last.at, data: last.data }]),
-        { messageId: item.messageId, at: item.at, data: item.data },
+        ...(last.parts ?? [{ messageId: last.messageId, at: last.at, data: last.data, text: last.text }]),
+        { messageId: item.messageId, at: item.at, data: item.data, text: item.text },
       ]
       out[out.length - 1] = { ...last, at: item.at, parts }
     } else out.push(item)

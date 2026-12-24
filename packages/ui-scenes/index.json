@@ -501,6 +501,73 @@
             }
           }
         ]
+      },
+      {
+        "id": "agent-loop-answers-record-populated",
+        "label": "Three answers sent together: one with a note, one late, one skipped",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "messages.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "messages": [
+                  {
+                    "id": "m-43",
+                    "thread": "t-1",
+                    "seq": 7,
+                    "parts": [
+                      {
+                        "_tag": "Text",
+                        "text": "3 answers, sent together:\n\n[answer] Question q-1 (“Ship the composer behind a flag today, or wait for the review?”): Ship behind a flag, “off for everyone until Monday”.\n\n[late answer] Question q-3 (“Which database do we keep?”) expired before the user answered: Postgres.\n\n[answer] Question q-4 (“Should the old export stay?”): skipped it."
+                      },
+                      {
+                        "_tag": "Extension",
+                        "kind": "agent-loop.answers",
+                        "data": {
+                          "answers": [
+                            {
+                              "questionId": "q-1",
+                              "question": "Ship the composer behind a flag today, or wait for the review?",
+                              "selected": ["Ship behind a flag"],
+                              "custom": "off for everyone until Monday",
+                              "how": "answered"
+                            },
+                            {
+                              "questionId": "q-3",
+                              "question": "Which database do we keep?",
+                              "selected": ["Postgres"],
+                              "custom": null,
+                              "how": "late"
+                            },
+                            {
+                              "questionId": "q-4",
+                              "question": "Should the old export stay?",
+                              "selected": [],
+                              "custom": null,
+                              "how": "answered"
+                            }
+                          ]
+                        }
+                      }
+                    ],
+                    "author": {
+                      "id": "alice",
+                      "kind": "human",
+                      "installation": null
+                    },
+                    "onBehalfOf": null,
+                    "correlationId": "turn-7",
+                    "at": 1796490060000
+                  }
+                ],
+                "next": null
+              }
+            }
+          }
+        ]
       }
     ]
   },

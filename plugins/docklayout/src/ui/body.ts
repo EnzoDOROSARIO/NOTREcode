@@ -143,6 +143,8 @@ export interface Registry<R = never> {
    * something registers, unless an item in it stands in for a control (`unlessServed`).
    */
   readonly slotItems: (slot: string) => ReadonlyArray<SlotItem<R>>
+  /** The slot whose item claims a message of only this text (`SlotItem.fromText`). */
+  readonly slotOfText: (text: string) => string | undefined
   /** How the timeline draws a tool's row (`ToolView`), registered by the plugin that owns the tool. */
   readonly registerToolView: (view: ToolView) => () => void
   readonly toolView: (tool: string) => ToolView | undefined
@@ -249,9 +251,12 @@ export const createRegistry = <R = never>(options: { readonly servesAny?: (ids: 
   let version = 0
   /** Each slot's items until the next change: every row a list draws reads its slots, on every draw. */
   const heldBySlot = new Map<string, ReadonlyArray<SlotItem<R>>>()
+  /** The items that claim messages by their text (`fromText`), until the next change. */
+  let claims: ReadonlyArray<{ readonly slot: string; readonly pattern: RegExp }> | undefined
   const changed = () => {
     version++
     heldBySlot.clear()
+    claims = undefined
     for (const listener of listeners) listener()
   }
   const loaderOf = (key: string) => (key.startsWith('slot:') ? items.get(key)?.body : kinds.get(key)?.body)
@@ -322,6 +327,12 @@ export const createRegistry = <R = never>(options: { readonly servesAny?: (ids: 
       return held.some(item => item.unlessServed !== undefined)
         ? held.filter(item => item.unlessServed === undefined || options.servesAny?.(item.unlessServed) !== true)
         : held
+    },
+    slotOfText: text => {
+      claims ??= [...items.values()].flatMap(item =>
+        item.fromText === undefined || hidden.has(slotItemKey(item)) ? [] : [{ slot: item.slot, pattern: new RegExp(item.fromText, 'u') }],
+      )
+      return claims.find(claim => claim.pattern.test(text))?.slot
     },
     // A view has no body to load: registering it again replaces the data, and the rows draw it on their next pass.
     registerToolView: view => register(toolViews, view.tool, view),

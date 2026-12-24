@@ -4,6 +4,7 @@ import { ContextReminder } from '@notrecode/agent-loop/context-reminder'
 import { type ReplCalls, type ShownApproval, turns, type TurnOutcome } from '@notrecode/agent-loop/cli/turn'
 import { turnRender } from '@notrecode/agent-loop/cli/turn-render'
 import { agentMode, agentPlanApprove } from '@notrecode/agent-loop/modes'
+import { QuestionAnswers } from '@notrecode/agent-loop/question-answers'
 import { type CliFailure, failure, Output } from '@notrecode/cli-plugin'
 import { SlashArgv } from '@notrecode/cli-plugin/argv'
 import { type ContributedSlash, ComposerCommands } from '@notrecode/cli-plugin/composer-commands'
@@ -364,7 +365,7 @@ export const replLoop = <C extends ReplGenerated, R>(options: ReplLoopOptions<C,
               yield* out.status(reminder)
               continue
             }
-            const text = message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])).join(' ')
+            const text = QuestionAnswers.linesFor(message.parts) ?? message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])).join(' ')
             if (text.length > 0) yield* out.line(`${message.author.kind}: ${text}`)
           }
         })

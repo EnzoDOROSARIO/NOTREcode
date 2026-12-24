@@ -72,11 +72,18 @@ export const pageSlotSource = (registry: ShellRegistry): SlotSource => {
 
 pageSlots.provide(pageSlotSource(pageRegistry))
 
+/** What the slots of the parts a message carries start with (`timeline.part:<kind>`). */
+const partSlot = 'timeline.part:'
+
 // What a plugin's view reads of the same registry without importing the layout type (`@notrecode/web-plugin/page-registry`):
 // whether a slot holds an item it must draw, and how a tool's row draws. The thread panel reads it after 4f-panel.
 pluginPageRegistry.provide({
   hasItems: slot => pageRegistry.slotItems(slot).length > 0,
   groups: slot => pageRegistry.slotItems(slot).some(item => item.group === true),
+  kindOfText: text => {
+    const slot = pageRegistry.slotOfText(text)
+    return slot?.startsWith(partSlot) === true ? slot.slice(partSlot.length) : undefined
+  },
   toolView: pageRegistry.toolView,
   settingsSections: pageRegistry.settingsSections,
   kinds: pageRegistry.kinds,

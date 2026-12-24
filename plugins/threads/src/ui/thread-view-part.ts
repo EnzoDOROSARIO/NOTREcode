@@ -2917,7 +2917,7 @@ const postedOf = (model: ThreadViewModel, input: TimelineInput): PostedRows =>
       // `input.names` is built from these two on each call.
       model.names,
       model.pictures,
-      // The slots a plugin fills (`partViews`, `partGroups`).
+      // The slots a plugin fills (`partViews`, `partGroups`, `textKind`).
       pageRegistry.of(),
       pageRegistry.of().version(),
     ],
@@ -2966,6 +2966,7 @@ const inputOf = (model: ThreadViewModel): TimelineInput => {
     pinned: tool => pageRegistry.of().hasItems(`timeline.card:${TimelineRead.kernelTool(tool)}`),
     partViews: kind => pageRegistry.of().hasItems(`timeline.part:${kind}`),
     partGroups: kind => pageRegistry.of().groups(`timeline.part:${kind}`),
+    textKind: pageRegistry.of().kindOfText,
     foldsOpen: model.foldsOpen,
     seenThrough: seenThrough(model),
   }

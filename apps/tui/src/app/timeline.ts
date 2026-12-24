@@ -1,5 +1,6 @@
 // Ported from plugins/threads/src/ui/timeline.ts (this repository, MIT): the TUI and the web build the same rows from a thread.
 import { ContextReminder } from '@notrecode/agent-loop/context-reminder'
+import { QuestionAnswers } from '@notrecode/agent-loop/question-answers'
 import {
   Interrupts,
   interruptPartKind,
@@ -161,7 +162,7 @@ const postedItemsOf = (input: TimelineInput, results: Results): ReadonlyArray<It
   for (const message of input.messages) {
     if (message.author.kind === 'human') {
       settle()
-      const text = message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])).join('\n')
+      const text = QuestionAnswers.linesFor(message.parts) ?? message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])).join('\n')
       const files = message.parts.flatMap(part =>
         part._tag === 'AttachmentRef' ? [{ name: part.name ?? part.uri, mediaType: part.mediaType, size: part.size }] : [],
       )

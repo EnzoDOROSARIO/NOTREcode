@@ -34,6 +34,7 @@ describe('the settings-registry view of the page registry', () => {
       pageRegistry.provide({
         hasItems: () => false,
         groups: () => false,
+        kindOfText: () => undefined,
         toolView: () => undefined,
         version: () => 0,
         subscribe: () => () => undefined,

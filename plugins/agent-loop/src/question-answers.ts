@@ -1,4 +1,5 @@
-import { Schema } from 'effect'
+import type { MessagePart } from '@notrecode/threads/contracts'
+import { Option, Schema } from 'effect'
 import type { Question } from './question-contracts.ts'
 
 /**
@@ -45,10 +46,72 @@ const text = (answers: ReadonlyArray<GivenAnswer>) => {
   return lines.length === 1 ? (lines[0] ?? '') : [`${String(lines.length)} answers, sent together:`, ...lines].join('\n\n')
 }
 
+/** Starts every answer message stored before answers had a part of their own (`SlotItem.fromText`). */
+const oldText = String.raw`^\[(?:late )?answer\] Question \S+ \(“`
+
+const oldLine =
+  /^\[(?<late>late )?answer\] Question (?<id>\S+) \(“(?<question>[\s\S]*?)”\)(?<how>: | expired before the user answered: | timed out without an answer, so its recommended option applies: )(?<said>[\s\S]*)\.$/u
+
+/** The answer an old message's text says; none for a text it cannot read. Several choices stay the one phrase they were. */
+const fromText = (message: string): Option.Option<GivenAnswer> => {
+  const found = oldLine.exec(message.trim())?.groups
+  if (found === undefined) return Option.none()
+  const words = /^(?:(?<choice>[^“]*), )?“(?<custom>[\s\S]*)”$/u.exec(found['said'] ?? '')?.groups
+  const choice = words === undefined ? found['said'] : words['choice']
+  return Option.some({
+    questionId: found['id'] ?? '',
+    question: found['question'] ?? '',
+    selected: choice === undefined || choice === '' || choice === 'skipped it' ? [] : [choice],
+    custom: words?.['custom'] ?? null,
+    how: found['how']?.includes('recommended') === true ? 'recommended' : found['late'] === undefined ? 'answered' : 'late',
+  })
+}
+
+/** The most a question's asking sentence may take before its short name stands for it. */
+const shortQuestionMax = 90
+
+/** What a question asks, in one line: its last sentence that ends in "?", else its first; its short name when that is long. */
+const shortQuestion = (answer: Pick<GivenAnswer, 'question' | 'header'>): string => {
+  const sentences = answer.question
+    .replaceAll(/\*\*|__|`/gu, '')
+    .split(/(?<=[.?!])\s+|\n+/u)
+    .map(sentence =>
+      sentence
+        .replace(/^(?:#{1,6}|[-*])\s+/u, '')
+        .replaceAll(/\s+/gu, ' ')
+        .trim(),
+    )
+    .filter(sentence => sentence !== '')
+  const asking = sentences.findLast(sentence => sentence.endsWith('?')) ?? sentences[0] ?? answer.question
+  return asking.length > shortQuestionMax && answer.header !== undefined ? answer.header : asking
+}
+
+const decode = Schema.decodeUnknownOption(Data)
+
+/** The answers a message holds, from its part or, before answers had one, from its text; none for any other message. */
+const inMessage = (parts: ReadonlyArray<MessagePart>): Option.Option<ReadonlyArray<GivenAnswer>> => {
+  for (const part of parts) {
+    if (part._tag !== 'Extension' || part.kind !== partKind) continue
+    const data = decode(part.data)
+    if (Option.isSome(data)) return Option.some(data.value.answers)
+  }
+  const [only] = parts
+  return parts.length === 1 && only?._tag === 'Text' ? Option.map(fromText(only.text), answer => [answer]) : Option.none()
+}
+
+/** A terminal's lines for such a message, the question and what was said, with no id; undefined for any other message. */
+const linesFor = (parts: ReadonlyArray<MessagePart>): string | undefined =>
+  Option.getOrUndefined(Option.map(inMessage(parts), answers => answers.map(answer => `${shortQuestion(answer)} → ${said(answer)}`).join('\n')))
+
 export class QuestionAnswers {
   static readonly partKind = partKind
   static readonly Data = Data
-  static readonly decode = Schema.decodeUnknownOption(Data)
+  static readonly decode = decode
   static readonly of = of
   static readonly text = text
+  static readonly Given = GivenAnswer
+  static readonly oldText = oldText
+  static readonly fromText = fromText
+  static readonly shortQuestion = shortQuestion
+  static readonly linesFor = linesFor
 }

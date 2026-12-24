@@ -1,11 +1,13 @@
 import { defineScenes } from '@notrecode/ui-scenes/contracts'
+import { type GivenAnswer, QuestionAnswers } from '../src/question-answers.ts'
 import type { Question } from '../src/question-contracts.ts'
 import type { ToolTiming, TurnSummary } from '../src/turn-summary-contracts.ts'
 
 /**
  * The agent loop's timeline islands: the question card under a `questions.ask` row (`src/ui/question-card.ts`) still
  * reading, refused, waiting with choice previews and a proposed reply, and answered; the line under a finished turn
- * (`src/ui/turn-footer.ts`) and the timing beside a tool row (`src/ui/tool-meta.ts`), on a desktop and on a phone.
+ * (`src/ui/turn-footer.ts`) and the timing beside a tool row (`src/ui/tool-meta.ts`), on a desktop and on a phone; and
+ * the message of answers sent together, which the record (`src/ui/answers-record.ts`) draws.
  */
 
 const at = 1_796_490_000_000
@@ -61,6 +63,38 @@ const question = (output: Question) => ({ operation: 'questions.batch', reply: {
 const summary = (turns: ReadonlyArray<TurnSummary>) => ({ operation: 'turns.summary', reply: { ok: true as const, output: { turns } } })
 const timings = (calls: ReadonlyArray<ToolTiming>) => ({ operation: 'turns.timing', reply: { ok: true as const, output: { calls } } })
 
+const given: readonly [GivenAnswer, ...ReadonlyArray<GivenAnswer>] = [
+  { questionId: 'q-1', question: base.question, selected: ['Ship behind a flag'], custom: 'off for everyone until Monday', how: 'answered' },
+  { questionId: 'q-3', question: 'Which database do we keep?', selected: ['Postgres'], custom: null, how: 'late' },
+  { questionId: 'q-4', question: 'Should the old export stay?', selected: [], custom: null, how: 'answered' },
+]
+
+/** The thread's page holding the answers as they are stored: the text the agent reads, and the part the record draws. */
+const answers = {
+  operation: 'messages.list',
+  reply: {
+    ok: true as const,
+    output: {
+      messages: [
+        {
+          id: 'm-43',
+          thread: 't-1',
+          seq: 7,
+          parts: [
+            { _tag: 'Text', text: QuestionAnswers.text(given) },
+            { _tag: 'Extension', kind: QuestionAnswers.partKind, data: { answers: given } },
+          ],
+          author: { id: 'alice', kind: 'human', installation: null },
+          onBehalfOf: null,
+          correlationId: 'turn-7',
+          at: at + 60_000,
+        },
+      ],
+      next: null,
+    },
+  },
+}
+
 export default defineScenes({
   plugin: 'agent-loop',
   scenes: [
@@ -92,6 +126,13 @@ export default defineScenes({
       state: 'phone',
       viewport: 'phone',
       fixtures: [question(open), summary([turn]), timings([timing])],
+    },
+    {
+      id: 'agent-loop-answers-record-populated',
+      label: 'Three answers sent together: one with a note, one late, one skipped',
+      state: 'populated',
+      viewport: 'desktop',
+      fixtures: [answers],
     },
   ],
 })

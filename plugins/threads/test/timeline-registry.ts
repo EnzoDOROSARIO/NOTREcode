@@ -24,6 +24,7 @@ pageCodeBlockActions.provide(() => codeBlockActions)
 pluginPageRegistry.provide({
   hasItems: () => false,
   groups: () => false,
+  kindOfText: () => undefined,
   toolView: tool => toolViews.find(view => view.tool === tool),
   settingsSections: () => [],
   kinds: () => [],

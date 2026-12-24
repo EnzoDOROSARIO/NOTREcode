@@ -1027,8 +1027,13 @@ describe('timeline model changes', () => {
           at: 6,
           text: 'Subagent result (1 reported):\n\n### Parser — completed',
           parts: [
-            { messageId: 'm5', at: 5, data: { children: [], resumed: [] } },
-            { messageId: 'm6', at: 6, data: { children: [], resumed: [], next: true } },
+            { messageId: 'm5', at: 5, data: { children: [], resumed: [] }, text: 'Subagent result (1 reported):\n\n### Parser — completed' },
+            {
+              messageId: 'm6',
+              at: 6,
+              data: { children: [], resumed: [], next: true },
+              text: 'Subagent result (1 reported):\n\n### Lexer — failed',
+            },
           ],
         },
       ])
@@ -1049,6 +1054,43 @@ describe('timeline model changes', () => {
         ungrouped.map(item => item._tag),
         ['Part', 'Part'],
         'a kind whose item does not declare group stays one row per part',
+      )
+    })
+
+    // Owner 2026-12-24: the answers they gave read as raw text with ids, one bubble each, in the history too.
+    it("draws a person's part on their side, and a stored text its plugin claims the same way", () => {
+      const answers = (kind: string) => kind === 'test.answers'
+      const textKind = (text: string) => (text.startsWith('[answer] ') ? 'test.answers' : undefined)
+      const old = message(5, me, [{ _tag: 'Text', text: '[answer] A' }])
+      const sent = message(6, me, [
+        { _tag: 'Text', text: '[answer] B' },
+        { _tag: 'Extension', kind: 'test.answers', data: { b: 1 } },
+      ])
+      assert.deepStrictEqual(rows(input({ messages: [old, sent], partViews: answers, partGroups: answers, textKind })), [
+        {
+          _tag: 'Part',
+          key: 'part:m5:0',
+          kind: 'test.answers',
+          messageId: 'm5',
+          data: null,
+          at: 6,
+          text: '[answer] A',
+          mine: true,
+          parts: [
+            { messageId: 'm5', at: 5, data: null, text: '[answer] A' },
+            { messageId: 'm6', at: 6, data: { b: 1 }, text: '[answer] B' },
+          ],
+        },
+      ])
+      const tags = (messages: ReadonlyArray<ThreadMessage>) =>
+        rows(input({ messages, partViews: answers, partGroups: answers, textKind })).map(item => item._tag)
+      assert.deepStrictEqual(tags([message(7, me, [{ _tag: 'Text', text: 'Hello' }])]), ['User'], 'a text nobody claims stays a bubble')
+      const applied = message(8, { id: 'questions', kind: 'automation', installation: null }, [{ _tag: 'Text', text: '[answer] C' }])
+      assert.deepStrictEqual(tags([sent, applied]), ['Part', 'Part'], "an automation's answer is not drawn as the person's")
+      assert.deepStrictEqual(
+        rows(input({ messages: [sent] })).map(item => item._tag),
+        ['User'],
+        'with no plugin drawing it, the text shows',
       )
     })
   })

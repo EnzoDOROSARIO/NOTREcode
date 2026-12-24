@@ -145,6 +145,8 @@ it.live('with a web shell loaded, the same loop declares its timeline islands', 
         // The questions of finished runs, in Status, and what they say while folded into the thread's one line.
         'questions.status',
         'questions',
+        // The answers a person gave, drawn as one record.
+        'questions.answers',
         // The live work line and the running tool's row.
         'agent-loop.live-work',
         'agent-loop.running-tool',

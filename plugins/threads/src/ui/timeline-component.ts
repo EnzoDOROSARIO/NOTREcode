@@ -737,6 +737,8 @@ const styles = {
     backgroundColor: 'bg-muted',
     paneTight: { paddingInline: 1.25 },
   }),
+  // A person's message a plugin draws (the answers they gave) takes their side and measure, and no bubble of its own.
+  partMine: css.class({ alignSelf: 'flex-end', minWidth: 0, maxWidth: 'min(85%, 880px)', paneTight: { maxWidth: '100%' } }),
   // Another agent's mail steers the thread but is not the person's: the left side and a rule down its sender and body, the
   // way Slack and Telegram set off a forwarded message, keep the filled right-hand bubble for what the person wrote. The
   // rule is an edge, not a blockquote's hairline, so a quote inside an agent's answer never reads as a mail.
@@ -3128,7 +3130,11 @@ export const Timeline = TimelineDef.make({
               text: item.text,
               ...(item.parts === undefined
                 ? {}
-                : { parts: JSON.stringify(item.parts.map(part => ({ messageId: part.messageId, at: part.at, data: JSON.stringify(part.data) }))) }),
+                : {
+                    parts: JSON.stringify(
+                      item.parts.map(part => ({ messageId: part.messageId, at: part.at, data: JSON.stringify(part.data), text: part.text })),
+                    ),
+                  }),
             },
             key: item.key,
             onEmit: openedPanel,
@@ -3138,6 +3144,10 @@ export const Timeline = TimelineDef.make({
             : [
                 h.div
                   .key(item.key)
+                  .attr('id', item.mine === true ? id(`msg-${item.messageId}`) : undefined)
+                  .class(item.mine === true ? styles.partMine : undefined)
+                  .attr('data-turn', item.mine === true ? 'user' : undefined)
+                  .attr('data-message-id', item.mine === true ? item.messageId : undefined)
                   .attr('data-part', 'message-part')
                   .attr('data-kind', item.kind)
                   .children(...drawn),

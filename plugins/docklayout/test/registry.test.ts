@@ -53,6 +53,17 @@ describe('registry', () => {
     expect(registry.kinds().map(kind => kind.id)).toEqual(['integration-queue'])
   })
 
+  it('names the slot whose item claims a text, and none once that item is hidden', () => {
+    const registry = createRegistry<IslandParams>()
+    const item = { slot: 'timeline.part:test.answers', id: 'answers', fromText: '^\\[answer\\] ', body: () => Promise.resolve(labelBody('answers')) }
+    expect(registry.slotOfText('[answer] A')).toBeUndefined()
+    registry.registerSlotItem(item)
+    expect(registry.slotOfText('[answer] A')).toBe('timeline.part:test.answers')
+    expect(registry.slotOfText('My [answer] A')).toBeUndefined()
+    registry.hideSlotItem(slotItemKey(item))
+    expect(registry.slotOfText('[answer] A')).toBeUndefined()
+  })
+
   it('leaves a hidden slot item out of its slot until it is registered again', () => {
     const registry = createRegistry<IslandParams>()
     const body = () => Promise.resolve(labelBody('plan'))

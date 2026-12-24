@@ -179,6 +179,10 @@ implemented it, which is the part notrecode adds; it also answers in place from 
    Questions panel (`multiple: true`, filters and selection in the URL, works with `workstream` off), one inbox row per
    thread for what waits on the recipient, and "Questions (n)" links from Work rows into the panel instead of a second list. On a
    phone the card opens a full-width sheet.
+5. **What was answered.** Answers in a row draw as one record in the thread (`src/ui/answers-record.ts`, the slot
+   `timeline.part:agent-loop.answers`): the question in a short line, the answer, the person's own words, and a word when
+   it was skipped, late or applied on its own. A message from before the part existed is read from its text
+   (`QuestionAnswers.fromText`), and drawn as it is when it cannot be read. The terminals print one line per answer.
 
 ### Turn summary and tool timing (`turns.*`)
 

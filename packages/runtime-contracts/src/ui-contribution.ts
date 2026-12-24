@@ -826,6 +826,11 @@ export const UiContribution = Schema.Union([
      */
     group: Schema.optionalKey(Schema.Boolean),
     /**
+     * A `timeline.part:<kind>` item also draws the messages that hold only text matching this regular expression, with
+     * that text as the `text` param and `null` as `data`: messages stored before their kind had a part of its own.
+     */
+    fromText: Schema.optionalKey(RegexSource),
+    /**
      * Offered, not drawn, until a person adds it (the status bar's items menu writes `web.regions` › `shown`): for an item
      * that spends machine time while it draws, such as a host reading polled every few seconds. Default false.
      */

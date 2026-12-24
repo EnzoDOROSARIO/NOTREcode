@@ -161,7 +161,7 @@ export const slotCatalog: ReadonlyArray<SlotCatalogEntry> = [
   {
     name: 'timeline.part:<kind>',
     params: ['threadId', 'messageId', 'at', 'data', 'text'],
-    what: "A message's Extension part of that kind, in place of its text; `text` is that text.",
+    what: "A message's Extension part of that kind, in place of its text; `text` is that text, and `data` is `null` for a message the item claims by its text (`fromText`).",
   },
   {
     name: 'context.card:<card>',

@@ -39,6 +39,8 @@ export interface PageRegistry {
   readonly hasItems: (slot: string) => boolean
   /** Whether the item of `slot` draws once for a run of consecutive same-kind parts (`SlotItem.group`). */
   readonly groups: (slot: string) => boolean
+  /** The part kind whose item claims a message of only this text (`SlotItem.fromText`). */
+  readonly kindOfText: (text: string) => string | undefined
   /** How the timeline draws a tool's row (`ToolView`), by the tool the call names. */
   readonly toolView: (tool: string) => ToolView | undefined
   /** The Settings sections plugins registered, as data (`registry.settingsSections`). */
@@ -55,6 +57,7 @@ export interface PageRegistry {
 const empty: PageRegistry = {
   hasItems: () => false,
   groups: () => false,
+  kindOfText: () => undefined,
   toolView: () => undefined,
   settingsSections: () => [],
   kinds: () => [],

@@ -1,0 +1,7 @@
+$ notre repl --resume <id>  # then: '/exit'
+[thread <id>: Release plan]
+human: Which database do we keep? → Postgres, “already in production”
+Do we ship on Friday? → Wait for Monday
+Should the old export stay? → skipped it
+NOTREcode REPL · thread <id> · /help for commands · Ctrl-D to leave
+notre <id8> › bye — continue with `notre repl --resume <id>` or `notre -c -p "<prompt>"`.

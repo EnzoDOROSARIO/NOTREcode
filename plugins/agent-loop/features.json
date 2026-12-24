@@ -297,6 +297,66 @@
       ]
     },
     {
+      "id": "answers-record",
+      "title": "The answers you gave, as one record in the thread",
+      "summary": "Answers sent together draw as one record on the person's side: each question whole or by its last sentence, the answer, their own words in quotes, and a word when it was skipped, late or applied on its own, which the heading counts. The first five stand in the order asked and the rest open below them and fold again; a long question opens to its full text. Answers sent before the record existed are read from their text, and no id is shown.",
+      "surfaces": ["web", "tui", "cli"],
+      "operations": [],
+      "evidence": {
+        "web": {
+          "scenes": ["agent-loop-answers-record-populated"],
+          "screenshots": ["apps/web/artifacts/answers-record/desktop-light-nine.webp", "apps/web/artifacts/answers-record/phone-light-nine.webp"],
+          "recordings": []
+        },
+        "tui": {
+          "scenes": ["agent-loop-answers-record-populated"],
+          "screenshots": ["plugins/agent-loop/test/__screens__/timeline-answers-80x24.txt", "plugins/agent-loop/test/__screens__/timeline-answers-120x40.txt"],
+          "recordings": []
+        },
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": ["plugins/agent-loop/artifacts/answers-record-resume.txt"]
+        }
+      },
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/answers-record.effect.test.ts",
+          "test": "answers in a row, new or old, are one record that counts what was answered, skipped and applied"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/answers-record.effect.test.ts",
+          "test": "nine answers show the first five in their order; the rest come after them, and go, with one press"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/answers-record.effect.test.ts",
+          "test": "a terminal reads a message of answers as its questions and what was said, with no id"
+        },
+        {
+          "kind": "system",
+          "file": "apps/web/test/answers-record.system.test.ts",
+          "test": "draw as one record on the person’s side, at both widths, with no id, for answers sent together, alone and stored as text"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/answers-record-terminals.test.ts",
+          "test": "a resumed REPL prints each question and its answer"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/answers-record/desktop-light-nine.webp",
+          "phone": "apps/web/artifacts/answers-record/phone-light-nine.webp"
+        },
+        {
+          "kind": "cli",
+          "recording": "plugins/agent-loop/artifacts/answers-record-resume.txt"
+        }
+      ]
+    },
+    {
       "id": "questions-gather-and-route",
       "title": "Questions waiting together, a subagent's question to its parent agent first, and a recommended default",
       "summary": "Every question waiting on the person in one thread is one inbox row and one form in the order they were asked, the thread's own and those its subagents passed up (questions.pending, followed live through questions.watch). A subagent's question goes to the agent that delegated its thread first, woken with it in its own thread: it answers from its context (questions.answerSubagent) or passes it up (questions.escalate), and after its window the person is asked, the form naming the subagent thread it came from. An option marked recommended shows its mark and is applied as the answer when the question times out. Answers sent together, from one ask or several, reach each asking thread as one message and start one turn; a refused one waits again alone. Question text and option descriptions are Markdown, and a closed html preview fence draws in the sandboxed frame artifacts use.",
