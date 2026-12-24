@@ -1268,7 +1268,8 @@ const styles = {
   pathTab: css.class({ overflowWrap: 'anywhere' }),
   // The room Copy link takes at the end of a path. It is part of the line's text and the button is laid over it: a line
   // breaks on either side of a button, which left the icon, or the comma after it, alone on the next line.
-  pathCopySlot: css.class({ position: 'relative', paddingRight: 3 }),
+  // It ends where the icon does, so the punctuation follows the icon and not the button's own margin.
+  pathCopySlot: css.class({ position: 'relative', paddingRight: 2.5 }),
   pathCopy: css.class({
     position: 'absolute',
     top: '50%',
@@ -1276,7 +1277,8 @@ const styles = {
     transform: 'translateY(-50%)',
     display: 'inline-flex',
     alignItems: 'center',
-    justifyContent: 'center',
+    justifyContent: 'flex-end',
+    padding: 0,
     width: '24px',
     height: '24px',
     borderWidth: 0,
@@ -1284,10 +1286,10 @@ const styles = {
     backgroundColor: 'transparent',
     color: 'fg-subtle',
     cursor: 'pointer',
-    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
+    _hover: { color: 'fg' },
     _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '1px' },
-    // A finger's target reaches past the line without spreading it.
-    phone: { width: '44px', height: '44px', right: '-10px' },
+    // A finger's target reaches past the line without spreading it; the icon stays where the line leaves room for it.
+    phone: { width: '44px', height: '44px', right: '-10px', paddingRight: 1.25 },
   }),
   action: css.class({
     display: 'inline-flex',

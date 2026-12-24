@@ -165,7 +165,8 @@ Copy link beside it (GitHub Pages previews, Claude's published artifacts). Other
 press; a modified press opens the same address. The tab reads the file with `fs.readText` or `fs.readImage`, so only from
 the folders the thread's reads reach, on the real path. Anything else is one line, the whole path with Copy path, and the
 step that helps: Try again, Download for a file with no preview, or the `tools.readRoots` setting for a file outside the
-folders, which `fs.download` refuses as well.
+folders, which `fs.download` refuses as well. To the owner that last line names where the file really is and the folder to
+add, each with a copy button (`PathOutsideWorkspace.real`); a paired device or a guest reads only the path in the message.
 The page is untrusted: it is drawn in the frame document `/ui/frame/page`, whose own policy gives it an opaque origin,
 inline scripts and no network, so it reaches no session, no operation and not the window around it. A `srcdoc` frame
 would inherit the app's policy, which refuses inline scripts. Limits: files beside the page are not loaded (a page

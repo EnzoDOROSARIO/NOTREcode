@@ -1,3 +1,4 @@
+import { OwnerAuthorities } from '@notrecode/runtime-contracts/owner-authority'
 import { Cause, Deferred, Effect, FileSystem, Option, Path, Queue, Ref, Schema, Stream } from 'effect'
 import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
 import * as NodeSocketServer from '@effect/platform-node/NodeSocketServer'
@@ -220,6 +221,11 @@ export const servedSession = Effect.fn('served session open')(function* (
     readonly plugins?: Readonly<Record<string, { readonly enabled?: boolean; readonly config: object }>>
     readonly script?: string
     readonly browserArgs?: ReadonlyArray<string>
+    /**
+     * The owner signs in with the credential `notre serve` mints, so the server knows them as the installation's owner.
+     * Without it `owner` is a person with a token of their own, held to `server.expose` like a paired device.
+     */
+    readonly mintedOwner?: boolean
   } = {},
 ) {
   const fs = yield* FileSystem.FileSystem
@@ -230,7 +236,7 @@ export const servedSession = Effect.fn('served session open')(function* (
   for (const directory of [home, project]) yield* fs.makeDirectory(directory, { recursive: true })
   const people = ['owner', ...(options.guests ?? [])]
   const tokens: Readonly<Record<string, string>> = Object.fromEntries(people.map(id => [id, `${id}-${WallClock.randomId()}`]))
-  const secretOf = (id: string) => id.toUpperCase().replaceAll('-', '_')
+  const secretOf = (id: string) => (id === 'owner' && options.mintedOwner === true ? OwnerAuthorities.tokenAlias : id.toUpperCase().replaceAll('-', '_'))
   const port = yield* reservePort
   yield* fs.writeFileString(
     path.join(home, 'config.json'),

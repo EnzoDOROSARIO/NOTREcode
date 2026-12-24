@@ -62,10 +62,11 @@ export const makeResolver = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
 
-  const outside = (input: string, root: string, access: Access) =>
+  const outside = (input: string, root: string, access: Access, real?: string) =>
     new PathOutsideWorkspace({
       path: input,
       root,
+      ...(real === undefined ? {} : { real }),
       hint:
         access !== 'write'
           ? `Use a path inside ${root} or inside a folder \`notre config search tools.readRoots\` names (none by default); a hidden folder at its top and .env files stay closed.`
@@ -128,14 +129,21 @@ export const makeResolver = Effect.gen(function* () {
     return Option.isSome(home) && home.value !== '' ? home.value + input.slice(1) : input
   })
 
-  return Effect.fn('workspace resolve')(function* (input: string, access: Access = 'write') {
+  /**
+   * `locate` adds to a refusal where the path really leads, for the owner alone: a paired device or a guest learns no
+   * location outside the workspace. An agent's tools leave it out, as everyone in the thread reads their results.
+   */
+  return Effect.fn('workspace resolve')(function* (input: string, access: Access = 'write', locate = false) {
     const root = (yield* invoke(workspaceRoot, {})).root
     const expanded = yield* expandHome(input)
     const absolute = path.isAbsolute(expanded) ? path.normalize(expanded) : path.resolve(root, expanded)
     const relative = inside(root, absolute)
     const elsewhere = Effect.gen(function* () {
       const target = access === 'write' ? undefined : yield* inReadRoot(absolute, access)
-      if (target === undefined) return yield* outside(input, root, access)
+      if (target === undefined) {
+        const real = locate && (yield* callerRootedAtOwner) ? yield* realOfNearest(absolute).pipe(Effect.orElseSucceed(() => undefined)) : undefined
+        return yield* outside(input, root, access, real)
+      }
 
       return target
     })

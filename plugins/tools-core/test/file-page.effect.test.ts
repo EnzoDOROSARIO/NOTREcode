@@ -34,14 +34,14 @@ describe('a file in a browser tab of its own', () => {
   it.effect('says in one line why a file is not shown, with a button that helps', () =>
     Effect.gen(function* () {
       const notice = Locator.attr('data-file-page', 'refused')
-      const big = yield* opened('runs.bin', Shown.Refused({ reason: 'This file has no preview.', step: 'download' }))
+      const big = yield* opened('runs.bin', Shown.Refused({ reason: 'This file has no preview.', step: 'download', real: '' }))
       big
         .click(HtmlLocator.role('button', { name: 'Download' }))
         .expectExact(SaveFile.make({ path: 'runs.bin', thread: 't1' }))
         .resolve(SaveFile, FilePageMessage.Downloaded({ problem: 'The disk is full.' }))
         .expect(notice)
         .toHaveText(/The disk is full/u)
-      const gone = yield* opened('gone.html', Shown.Refused({ reason: 'This file does not exist on the server.', step: 'retry' }))
+      const gone = yield* opened('gone.html', Shown.Refused({ reason: 'This file does not exist on the server.', step: 'retry', real: '' }))
       gone
         .click(HtmlLocator.role('button', { name: 'Try again' }))
         .expectExact(ReadFile.make({ path: 'gone.html', thread: 't1' }))
@@ -54,17 +54,17 @@ describe('a file in a browser tab of its own', () => {
   it.effect('offers no Download for a file outside the folders: its path to copy, and the setting that opens its folder', () =>
     Effect.gen(function* () {
       const path = '/Users/someone/another-project/reports/numbers.html'
-      const s = yield* opened(path, Shown.Refused({ reason: 'This file is outside the folders this project shows.', step: 'folder' }))
+      const s = yield* opened(path, Shown.Refused({ reason: 'This file is outside the folders this project shows.', step: 'folder', real: '' }))
       s.expect(HtmlLocator.role('button', { name: 'Download' })).toBeAbsent()
       s.expect(Locator.attr('data-file-page', 'path')).toHaveText(path)
       s.expect(HtmlLocator.role('link', { name: 'Open Read roots' })).toHaveAttribute('href', '/?view=settings&settings=config:tools&configQ=tools.readRoots')
       s.click(HtmlLocator.role('button', { name: 'Copy path' }))
-        .expectExact(CopyPath.make({ path }))
-        .resolve(CopyPath, FilePageMessage.CopiedPath({ copied: true }))
+        .expectExact(CopyPath.make({ text: path, part: 'path' }))
+        .resolve(CopyPath, FilePageMessage.CopiedPath({ part: 'path', copied: true }))
         .expect(HtmlLocator.role('button', { name: 'Copied' }))
         .toExist()
       s.click(HtmlLocator.role('button', { name: 'Copied' }))
-        .resolve(CopyPath, FilePageMessage.CopiedPath({ copied: false }))
+        .resolve(CopyPath, FilePageMessage.CopiedPath({ part: 'path', copied: false }))
         .expect(Locator.attr('data-file-page', 'refused'))
         .toHaveText(/did not allow the copy/u)
     }),
@@ -74,12 +74,40 @@ describe('a file in a browser tab of its own', () => {
     Effect.gen(function* () {
       const outside = new PathOutsideWorkspace({ path: 'x', root: '/w', hint: '' })
       assert.deepStrictEqual(refusal(outside, 'reports/out.html'), {
-        ...Shown.Refused({ reason: 'This file is outside the folders this project shows.', step: 'folder' }),
+        ...Shown.Refused({ reason: 'This file is outside the folders this project shows.', step: 'folder', real: '' }),
       })
       assert.strictEqual(refusal(outside, '/w/.env').step, 'none')
       const s = yield* opened('/w/.env', refusal(outside, '/w/.env'))
       s.expect(HtmlLocator.role('link', { name: 'Open Read roots' })).toBeAbsent()
       s.expect(HtmlLocator.role('button', { name: 'Copy path' })).toExist()
+    }),
+  )
+
+  it.effect('shows where a refused file really is when the server says it, and copies that path and the folder to add', () =>
+    Effect.gen(function* () {
+      const real = '/Users/someone/another-project/reports/out.html'
+      const s = yield* opened(
+        'reports/out.html',
+        refusal(new PathOutsideWorkspace({ path: 'reports/out.html', root: '/w', hint: '', real }), 'reports/out.html'),
+      )
+      s.expect(Locator.attr('data-file-page', 'path')).toHaveText(real)
+      s.expect(Locator.attr('data-file-page', 'folder')).toHaveText('/Users/someone/another-project/reports')
+      s.click(HtmlLocator.role('button', { name: 'Copy path' }))
+        .expectExact(CopyPath.make({ text: real, part: 'path' }))
+        .resolve(CopyPath, FilePageMessage.CopiedPath({ part: 'path', copied: true }))
+      s.click(HtmlLocator.role('button', { name: 'Copy folder' }))
+        .expectExact(CopyPath.make({ text: '/Users/someone/another-project/reports', part: 'folder' }))
+        .resolve(CopyPath, FilePageMessage.CopiedPath({ part: 'folder', copied: true }))
+        .expect(HtmlLocator.role('button', { name: 'Copy path' }))
+        .toExist()
+    }),
+  )
+
+  it.effect('names no folder to add for a link that leads to a file that stays closed', () =>
+    Effect.sync(() => {
+      const closed = ['/other/.env', '/other/.tmp/qa/home/servers/served.json', '/other/.hidden.html']
+      for (const real of closed)
+        assert.strictEqual(refusal(new PathOutsideWorkspace({ path: 'a.html', root: '/w', hint: '', real }), 'a.html').step, 'none', real)
     }),
   )
 })

@@ -1,8 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
-import { CallerGrant, withInvocation } from '@notrecode/kernel/invocation'
+import { CallerGrant, CallerOwner, withInvocation } from '@notrecode/kernel/invocation'
 import { ConfigProvider, Effect, Fiber, Option } from 'effect'
-import { fsEdit, fsGlob, fsGrep, fsRead, fsWrite, workspaceReadRoots, workspaceRoot } from '../src/contracts.ts'
-import { agentIn, workspace } from './harness.ts'
+import { fsEdit, fsGlob, fsGrep, fsRead, fsReadImage, fsReadText, fsWrite, workspaceReadRoots, workspaceRoot } from '../src/contracts.ts'
+import { agentIn, alice, workspace } from './harness.ts'
 
 const threadA = agentIn('thread-a')
 const threadB = agentIn('thread-b')
@@ -112,6 +112,31 @@ describe('fs.read', () => {
       assert.strictEqual(yield* fs.readFileString(piece), 'piece')
     }),
   )
+  it.live('tells the owner where a refused file really is, and a paired device or an agent nothing more than before', () =>
+    Effect.gen(function* () {
+      const { kernel, fs, path, root } = yield* workspace()
+      const other = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'tools-core-elsewhere-' }))
+      yield* fs.writeFileString(path.join(other, 'out.html'), 'x')
+      yield* fs.writeFileString(path.join(other, 'out.png'), 'x')
+      yield* fs.symlink(path.join(other, 'out.html'), path.join(root, 'out.html'))
+      yield* fs.symlink(path.join(other, 'out.png'), path.join(root, 'out.png'))
+      const asDevice = Effect.provideService(CallerGrant, new Set([fsReadText.id, fsReadImage.id]))
+      const page = kernel.invoke(fsReadText, { path: 'out.html' }).pipe(withInvocation(alice))
+      const picture = kernel.invoke(fsReadImage, { path: 'out.png' }).pipe(withInvocation(alice))
+      const locationOf = (error: { readonly _tag: string; readonly real?: string | undefined }) => {
+        assert.strictEqual(error._tag, 'PathOutsideWorkspace')
+        return error.real
+      }
+      const owned = page.pipe(asDevice, Effect.provideService(CallerOwner, true))
+      assert.strictEqual(locationOf(yield* Effect.flip(owned)), path.join(other, 'out.html'))
+      assert.strictEqual(locationOf(yield* Effect.flip(picture)), path.join(other, 'out.png'))
+      assert.isUndefined(locationOf(yield* Effect.flip(page.pipe(asDevice))))
+      assert.isUndefined(locationOf(yield* Effect.flip(picture.pipe(asDevice))))
+      // An agent's tool result is shown to everyone who reads its thread.
+      assert.isUndefined(locationOf(yield* Effect.flip(kernel.invoke(fsRead, { path: 'out.html' }).pipe(withInvocation(agentIn('thread-a'))))))
+    }),
+  )
+
   it.live('reads `~/…` in the home folder, as a shell would', () =>
     Effect.gen(function* () {
       const { fs, path } = yield* workspace()

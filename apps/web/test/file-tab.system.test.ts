@@ -68,20 +68,30 @@ const pressed = (context: BrowserContext, page: Page, file: string) =>
     return tab
   })
 
-/** Where a named file's last line is, and the middle of its Copy link and of the character after it. */
+/** Where a named file's last line is, the middle of its Copy link and of the character after it, and the gap between those two. */
 const endOfPath = (page: Page, file: string) =>
   Effect.promise(() =>
     page.evaluate(name => {
       const open = document.querySelector(`[data-path-open="${name}"]`)
-      const icon = document.querySelector(`[data-path-copy="${name}"]`)?.getBoundingClientRect()
+      const button = document.querySelector(`[data-path-copy="${name}"]`)
+      const icon = button?.getBoundingClientRect()
+      const drawn = button?.firstElementChild?.getBoundingClientRect()
       const last = open === null ? undefined : [...open.getClientRects()].at(-1)
       const after = open?.parentElement?.nextSibling
-      if (icon === undefined || last === undefined || !(after instanceof Text)) throw new Error(`${name} has no Copy link or no text after it`)
+      if (icon === undefined || drawn === undefined || last === undefined || !(after instanceof Text))
+        throw new Error(`${name} has no Copy link or no text after it`)
       const range = document.createRange()
       range.setStart(after, 0)
       range.setEnd(after, 1)
       const mark = range.getBoundingClientRect()
-      return { top: last.top, bottom: last.bottom, icon: icon.top + icon.height / 2, right: icon.right, mark: mark.top + mark.height / 2 }
+      return {
+        top: last.top,
+        bottom: last.bottom,
+        icon: icon.top + icon.height / 2,
+        right: icon.right,
+        mark: mark.top + mark.height / 2,
+        gap: mark.left - drawn.right,
+      }
     }, file),
   )
 
@@ -110,12 +120,12 @@ describe('web: a named page in a browser tab', () => {
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const { call, loginLink, open, pageErrors, project, url } = yield* servedSession()
+          const { call, loginLink, open, pageErrors, project, url } = yield* servedSession({ mintedOwner: true })
           const owner = (operation: string, body: Schema.Json) => call('owner', operation, body)
           const reports = path.join(project, 'reports')
           yield* fs.makeDirectory(reports)
           yield* fs.writeFileString(path.join(reports, 'weekly.html'), report.replaceAll('ORIGIN', url))
-          const elsewhere = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-elsewhere-' }), 'private.html')
+          const elsewhere = path.join(yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-elsewhere-' })), 'private.html')
           yield* fs.writeFileString(elsewhere, '<p>not yours</p>')
           yield* fs.symlink(elsewhere, path.join(reports, 'out.html'))
           const raw = new Uint8Array([60, 112, 62, 0, 1, 2])
@@ -150,6 +160,7 @@ describe('web: a named page in a browser tab', () => {
               const line = yield* endOfPath(page, file)
               assert.isTrue(line.icon > line.top && line.icon < line.bottom, `Copy link is on the last line of ${file}`)
               assert.isTrue(line.mark > line.top && line.mark < line.bottom, `the punctuation after ${file} is on its last line`)
+              assert.isTrue(line.gap >= -1 && line.gap <= 2, `the punctuation after ${file} follows its icon, ${line.gap} px away`)
               assert.isAtMost(line.right, viewport.width, `Copy link of ${file} is on the screen`)
             }
             yield* Effect.promise(() => copy.scrollIntoViewIfNeeded())
@@ -181,14 +192,19 @@ describe('web: a named page in a browser tab', () => {
             const notice = refused.locator('[data-file-page="refused"]')
             yield* waitStep({ page: refused, step: 'the refusal', locator: notice, state: 'visible' })
             assert.include(yield* Effect.promise(() => notice.innerText()), 'outside the folders')
-            assert.strictEqual(yield* Effect.promise(() => notice.locator('[data-file-page="path"]').innerText()), 'reports/out.html')
+            assert.strictEqual(yield* Effect.promise(() => notice.locator('[data-file-page="path"]').innerText()), elsewhere)
+            assert.strictEqual(yield* Effect.promise(() => notice.locator('[data-file-page="folder"]').innerText()), path.dirname(elsewhere))
             assert.strictEqual(yield* Effect.promise(() => notice.getByRole('button', { name: 'Download' }).count()), 0, 'the server refuses it too')
             const copyPath = notice.getByRole('button', { name: 'Copy path' })
             if (viewport.touch === true) assert.isAtLeast((yield* Effect.promise(() => copyPath.boundingBox()))?.height ?? 0, 44, 'a 44 px button')
             yield* shoot(refused, `${name}-03-refused.png`)
             yield* Effect.promise(() => copyPath.click())
             yield* waitStep({ page: refused, step: 'the path is copied', locator: notice.getByRole('button', { name: 'Copied' }), state: 'visible' })
-            assert.strictEqual(yield* pastedIn(refused), 'reports/out.html')
+            assert.strictEqual(yield* pastedIn(refused), elsewhere, 'the whole path, where the file really is')
+            yield* Effect.promise(() => notice.getByRole('button', { name: 'Copy folder' }).click())
+            yield* waitStep({ page: refused, step: 'the folder is copied', locator: notice.getByRole('button', { name: 'Copied' }), state: 'visible' })
+            const folder = yield* pastedIn(refused)
+            assert.strictEqual(folder, path.dirname(elsewhere))
 
             // The step it names works: the link shows the setting, and with the folder added there the page opens.
             const address = refused.url()
@@ -199,7 +215,7 @@ describe('web: a named page in a browser tab', () => {
             const row = yield* Effect.promise(() => setting.boundingBox())
             assert.isTrue(row !== null && row.y >= 0 && row.y + 44 <= viewport.height, 'the link lands on the row, on the screen')
             yield* shoot(refused, `${name}-06-setting.png`)
-            yield* owner('config.set', { key: 'tools.readRoots', value: [path.dirname(elsewhere)] })
+            yield* owner('config.set', { key: 'tools.readRoots', value: [folder] })
             yield* Effect.promise(() => refused.goto(address))
             yield* waitStep({
               page: refused,

@@ -142,11 +142,11 @@ export const fsContributions = Effect.fn('fs contributions')(function* (options:
    * resolves in that thread's workspace; an agent's call keeps its own, so `thread` never widens what it reaches. Only
    * the resolution moves: receipts stay the caller's, so a page read never lets the thread's agent write blind.
    */
-  const resolveIn = (input: string, thread: string | undefined, access: Access = 'write') =>
+  const resolveIn = (input: string, thread: string | undefined, access: Access = 'write', locate = false) =>
     Effect.gen(function* () {
       const invocation = yield* CurrentInvocation
-      if (thread === undefined || invocation.scope.thread !== undefined) return yield* resolve(input, access)
-      return yield* resolve(input, access).pipe(withInvocation({ ...invocation, scope: { ...invocation.scope, thread } }))
+      if (thread === undefined || invocation.scope.thread !== undefined) return yield* resolve(input, access, locate)
+      return yield* resolve(input, access, locate).pipe(withInvocation({ ...invocation, scope: { ...invocation.scope, thread } }))
     })
 
   const statOf = (target: Resolved) =>
@@ -794,7 +794,7 @@ export const fsContributions = Effect.fn('fs contributions')(function* (options:
     strength: 'default',
     run: input =>
       Effect.gen(function* () {
-        const target = yield* resolveIn(input.path, input.thread, 'read')
+        const target = yield* resolveIn(input.path, input.thread, 'read', true)
         const mediaType = imageTypes.get(path.extname(target.relative).toLowerCase())
         if (mediaType === undefined)
           return yield* new NotAnImage({ path: target.relative, hint: 'Only PNG, JPEG, WebP and GIF files are drawn; open other files with fs.read.' })
@@ -874,7 +874,7 @@ export const fsContributions = Effect.fn('fs contributions')(function* (options:
     strength: 'default',
     run: input =>
       Effect.gen(function* () {
-        const target = yield* resolveIn(input.path, input.thread, 'read')
+        const target = yield* resolveIn(input.path, input.thread, 'read', true)
         const info = yield* existingFile(target, 'and open it')
         const { text, sha256 } = yield* readText(target)
         yield* ledger.record(target.absolute, info, sha256)

@@ -15,6 +15,8 @@ export class PathOutsideWorkspace extends Schema.TaggedError<PathOutsideWorkspac
   path: Schema.String,
   root: Schema.String,
   hint: Schema.String,
+  /** Where the path really leads, links followed: only for the owner, and only in what the page reads (`fs.readText`, `fs.readImage`). */
+  real: Schema.optionalKey(Schema.String),
 }) {}
 
 export class FileNotFound extends Schema.TaggedError<FileNotFound>()('FileNotFound', {
