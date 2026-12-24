@@ -607,10 +607,12 @@ describe('questions (ask the user)', () => {
     withQuestions({}, kernel =>
       Effect.gen(function* () {
         const seen = yield* Queue.unbounded<{ readonly questionId: string; readonly recipient: string }>()
+        // Real threads: the sweep that runs at the start withdraws a question whose thread is missing.
+        const thread = yield* createThread(kernel)
         // Open before the watch, so it is heard of once and the watch is known to follow from there.
         const asking = yield* kernel
           .invoke(questionsAsk, { questions: [{ question: 'Ship it?', options: [{ label: 'Yes' }] }], wait: false })
-          .pipe(withInvocation(agentIn('t-watch')))
+          .pipe(withInvocation(agentIn(thread.id)))
         const watching = yield* kernel.stream(questionsWatch, {}).pipe(
           Stream.provideService(CurrentInvocation, alice),
           Stream.runForEach(change => Queue.offer(seen, change)),
@@ -625,7 +627,7 @@ describe('questions (ask the user)', () => {
         yield* kernel.invoke(questionsAsk, { questions: [{ question: 'Bob only?', options: [{ label: 'Yes' }] }], wait: false }).pipe(withInvocation(bobAgent))
         const second = yield* kernel
           .invoke(questionsAsk, { questions: [{ question: 'Ship it now?', options: [{ label: 'Yes' }] }], wait: false })
-          .pipe(withInvocation(agentIn('t-watch')))
+          .pipe(withInvocation(agentIn(thread.id)))
         const next = yield* Queue.take(seen).pipe(Effect.timeout('5 seconds'))
         assert.strictEqual(next.questionId, second.questionId, 'bob’s question did not reach alice’s watch')
         assert.strictEqual(next.recipient, 'alice')
@@ -637,7 +639,8 @@ describe('questions (ask the user)', () => {
   it.live('questions.watch starts with the questions still open: one asked just before it is heard of', () =>
     withQuestions({}, kernel =>
       Effect.gen(function* () {
-        const ask = (question: string) => kernel.invoke(questionsAsk, { questions: [{ question }], wait: false }).pipe(withInvocation(agentIn('t-late')))
+        const thread = yield* createThread(kernel)
+        const ask = (question: string) => kernel.invoke(questionsAsk, { questions: [{ question }], wait: false }).pipe(withInvocation(agentIn(thread.id)))
         const settled = yield* ask('Already answered?')
         yield* kernel.invoke(questionsAnswer, { id: settled.questionId, custom: 'yes' }).pipe(withInvocation(alice))
         const open = yield* ask('Asked while the page opens?')

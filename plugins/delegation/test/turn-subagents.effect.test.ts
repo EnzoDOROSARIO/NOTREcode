@@ -227,19 +227,17 @@ describe('the subagents under a turn', () => {
   )
 
   // Owner 2026-12-21: "Still running after the turn" read as finished but stuck; a live turn is at work, whenever it runs.
-  it.effect('a running delegation says it works and the tool call it is on, during its turn and after it', () =>
+  it.effect('a running delegation says it works and the tool call it is on', () =>
     Effect.gen(function* () {
       const suite: TurnChild = { ...delegated, id: 'run-s', state: 'running', result: null, detail: null, finishedAt: null, current: 'Run sleep 30' }
-      const during = yield* loaded([suite])
-      during.expect(part('run-s', 'outcome')).toHaveText('Working · Run sleep 30')
-      const after = yield* loaded([suite], true)
-      after.expect(part('run-s', 'outcome')).toHaveText('Working · Run sleep 30')
+      const s = yield* loaded([suite])
+      s.expect(part('run-s', 'outcome')).toHaveText('Working · Run sleep 30')
     }),
   )
 
   it.effect('a child still at work after its turn ended says it works, muted', () =>
     Effect.gen(function* () {
-      const s = yield* loaded([cli, delegated], true)
+      const s = yield* loaded([cli, delegated])
       s.expect(part('toolu_1', 'outcome')).toHaveText('Working')
       s.expect(part('run-a', 'outcome')).toHaveText('apples: 3')
     }),
@@ -257,7 +255,7 @@ describe('the subagents under a turn', () => {
         current: 'Run the fleet check',
         waitingOn: 'A background task is still running',
       }
-      const s = yield* loaded([parked], true)
+      const s = yield* loaded([parked])
       s.expect(part('run-w', 'outcome')).toHaveText('Waiting · A background task is still running')
       s.expect(part('run-w', 'glyph')).toHaveAttribute('class', new RegExp(iconMasks.clock, 'u'))
       s.expect(row('run-w')).toHaveAttribute('data-state', 'waiting')
@@ -728,7 +726,8 @@ describe('the subagents under a turn', () => {
       const next = yield* drawn('p1', 'run-a2')
       next.s.expect(row('run-a2')).toHaveAttribute('aria-expanded', 'true')
       const beside = yield* drawn('p2', 'run-a2')
-      beside.s.click(head)
+      // Another tab starts with the list as the thread's last press left it, and with its own rows.
+      beside.s.expect(head).toHaveAttribute('aria-expanded', 'true')
       beside.s.expect(row('run-a2')).toHaveAttribute('aria-expanded', 'false')
     }),
   )
@@ -861,12 +860,12 @@ describe('the subagents under a turn', () => {
     }),
   )
 
-  it.effect('a turn that started none draws nothing and does not poll', () =>
+  it.effect('a finished turn that started none draws nothing, listens to nothing and does not poll', () =>
     Effect.gen(function* () {
       const s = yield* loaded([])
       s.expect(Locator.attr('data-turn-subagents', '0')).toHaveAttribute('hidden', '')
       s.expect(Locator.attr('data-part', 'summary')).toBeAbsent()
-      assert.deepStrictEqual([...s.subscriptions], [Subscription.keyOf('thread', 'parent')])
+      assert.deepStrictEqual([...s.subscriptions], [])
     }),
   )
 })

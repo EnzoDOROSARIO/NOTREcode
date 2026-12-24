@@ -136,9 +136,15 @@ const styles = {
     color: 'fg',
     overflow: 'hidden',
     fontVariantNumeric: 'tabular-nums',
-    $raw: { lineHeight: '20px' },
   }),
-  count: css.class({ flex: 'none', whiteSpace: 'nowrap', '&:not(:first-child)::after': { content: '"·"', marginInline: 0.75, color: 'fg-subtle' } }),
+  count: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    height: '20px',
+    flex: 'none',
+    whiteSpace: 'nowrap',
+    '&:not(:first-child)::after': { content: '"·"', marginInline: 0.75, color: 'fg-subtle' },
+  }),
   // Beside a turn at work a narrow line has room for one count: the queue.
   countWide: css.class({ paneNarrow: { display: 'none' }, phone: { display: 'none' } }),
   chevron: css.class({ flex: 'none', color: 'fg-subtle', '[aria-expanded="true"] > &': { transform: 'rotate(90deg)' } }),

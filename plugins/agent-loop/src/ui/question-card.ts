@@ -310,7 +310,6 @@ const styles = {
   skipped: css.class({ margin: 0, color: 'fg-muted', fontSize: 'xs' }),
   footer: css.class({ display: 'flex', alignItems: 'center', gap: 1, minHeight: '32px', phone: { minHeight: '44px' } }),
   /** The whole form's Submit stays in sight while its questions scroll under it on the composer. */
-  submit: css.class(stickyActions),
   alert: css.class({ margin: 0, color: 'danger', fontSize: 'sm' }),
   action: css.class({
     minHeight: '32px',
@@ -950,7 +949,7 @@ export const QuestionCardNoDeps = Def.make({
       .children(
         ...settledView(settled),
         ...open.map(batchItem),
-        h.div.class(classes(styles.footer, styles.submit)).children(
+        h.div.class(classes(styles.footer, stickyActions)).children(
           h.button
             .attr('type', 'button')
             .class(styles.primary)

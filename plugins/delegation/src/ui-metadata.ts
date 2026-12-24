@@ -104,6 +104,8 @@ export const subagentsCard = {
   title: 'Subagents',
   icon: 'users',
   rank: 250,
+  // The thread's line and its Subagents row say it above the composer already.
+  strip: false,
   query: { operation: 'delegation.threadSubagents', input: { threadId: '{threadId}' } },
   has: { field: 'rows' },
   summary: ['{runningText} · {finishedText}', '{runningText}', '{finishedText}', '{count|plural:subagent|subagents}'],

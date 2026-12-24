@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { BrowserHost, Html } from '@effect/ui/html'
 import { assert, describe, it } from '@effect/vitest'
+import { srOnly } from '@notrecode/web-plugin/design'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { Effect } from 'effect'
 import { SceneKernel } from '@notrecode/web-testing/scenes/kernel'
@@ -45,7 +46,8 @@ describe('the send seat while a question waits', () => {
       assert.strictEqual(seat.getAttribute('type'), 'submit', 'the composer form decides what the draft answers')
       assert.strictEqual(seat.firstElementChild?.getAttribute('class'), iconMasks.send, 'the send arrow, not the queue glyph')
       // The owner's picture of 2026-12-24: the arrow alone; the chip over the field says who it answers.
-      assert.strictEqual(seat.textContent, '')
+      assert.strictEqual(seat.textContent, 'Answer codex', "the label is the reader's only")
+      assert.include(seat.lastElementChild?.getAttribute('class') ?? '', srOnly)
 
       // The chip closed: nothing runs to queue behind, so the seat keeps the send arrow and no words.
       answers.publish({ ...answers.current(), as: '' })

@@ -57,6 +57,7 @@ const opened = (panel: string, facts: RunControlFacts, views: ReadonlyArray<Appr
     const scene = yield* HtmlScene.make(RunControl, { panel })
     // The choices of a question answered in place listen for its number keys: a scene acknowledges that running.
     const choices = facts.asksQuestion && facts.mayDecide && facts.question?.batch === undefined ? (facts.question?.options.length ?? 0) : 0
+
     return choices > 0 ? scene.expectMount(AskNumbers({})) : scene
   })
 
@@ -528,7 +529,7 @@ describe('a wait whose tool declares its answers draws them instead of the appro
       s.expect(Locator.attr('id', 'approval-choice-1')).toHaveAttribute('aria-pressed', 'true')
       s.expect(Locator.attr('id', 'approval-send')).toBeDisabled(false)
       s.expect(Locator.attr('id', 'approval-send')).toHaveAttribute('class', buttonClasses.secondarySm)
-      s.expect(Locator.attr('id', 'approval-how')).toHaveText('Pick any, then Send')
+      s.expect(Locator.attr('id', 'approval-how')).toHaveText('Pick any, then')
       s.expect(Locator.attr('id', 'approval-declared-0')).toHaveText('See all questions')
       s.click(Locator.attr('id', 'approval-send')).emitted(RunControlEvents.AnsweredQuestion({ selected: ['Detailed'], custom: '' }))
     }),
@@ -738,7 +739,7 @@ describe('a wait whose tool declares its answers draws them instead of the appro
         id: 'q-2',
         text: 'Which style?',
         asker: 'codex',
-        options: [{ label: 'Concise', description: '' }],
+        options: [{ label: 'Concise', description: '', recommended: false }],
         multiSelect: false,
         allowCustom: true,
       })

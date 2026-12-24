@@ -264,17 +264,17 @@ const pausedHere = 'paused from the thread'
 const phaseWords = { active: 'ongoing', paused: 'paused', blocked: 'blocked', complete: 'done' } satisfies Record<GoalPhase, string>
 
 /** Why a goal stopped, by its reason's code: the words before the objective. Any other reason reads as its phase. */
-const stopWords: Readonly<Record<string, string>> = {
-  'blocked:user': 'stopped by you',
-  budget: 'out of budget',
-  'round-limit': 'at its round limit',
-}
+const stopWords = new Map([
+  ['blocked:user', 'stopped by you'],
+  ['budget', 'out of budget'],
+  ['round-limit', 'at its round limit'],
+])
 
 const stateOf = (goal: GoalRowFields): string => {
   const code = goal.reason?.code ?? ''
   // The goal's own agent can pause it too, under the same code: only this row's Pause is known to be the person's.
   if (goal.phase === 'paused' && goal.reason?.message === pausedHere) return 'paused by you'
-  return stopWords[`${goal.phase}:${code}`] ?? stopWords[code] ?? phaseWords[goal.phase]
+  return stopWords.get(`${goal.phase}:${code}`) ?? stopWords.get(code) ?? phaseWords[goal.phase]
 }
 
 const needsPerson = (goal: GoalRowFields): boolean => goal.phase === 'blocked' || goal.reason?.code === 'budget' || goal.reason?.code === 'round-limit'

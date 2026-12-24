@@ -124,9 +124,9 @@ describe('ui.threadBands', () => {
 describe('ThreadBands.changes', () => {
   it.effect('opens a watch that takes a list of threads with the thread in it', () =>
     Effect.gen(function* () {
-      const inputs: Array<unknown> = []
+      const inputs: Array<Schema.Json> = []
       const watched = { ...goal, query: { operation: 'demo.goal', input: { threads: ['{threadId}'], limit: 1 }, watch: 'demo.watch' } }
-      const open = (_: string, input: unknown) => {
+      const open = (_: string, input: Schema.Json) => {
         inputs.push(input)
         return Stream.make('now')
       }

@@ -607,7 +607,20 @@ const styles = {
     '&:empty': { visibility: 'hidden' },
   }),
   modelName: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
-  preview: css.class({ display: 'flex', alignItems: 'center', gap: 2, minWidth: 0, marginLeft: 'auto', color: 'fg-muted', fontSize: 'xs' }),
+  preview: css.class({
+    display: 'flex',
+    alignSelf: 'center',
+    alignItems: 'center',
+    gap: 2,
+    minWidth: 0,
+    marginLeft: 'auto',
+    color: 'fg-muted',
+    fontSize: 'xs',
+    // The row's tall line would push the model's letter out of its square.
+    lineHeight: 1.5,
+    // A phone's row keeps to one line: its counts say it, a press lists who.
+    phoneLayout: { display: 'none' },
+  }),
   previewItem: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.5, minWidth: 0 }),
   // Its own ↗ beside the row (dshfiles' action column): the thread a delegation ran in, or the CLI's call in this thread.
   go: css.class({

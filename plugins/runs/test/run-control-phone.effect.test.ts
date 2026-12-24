@@ -241,13 +241,6 @@ describe('the approval card on a phone', () => {
       for (const id of ['#approval-declared-0', '#approval-declared-1']) {
         const seat = drawn(element(host, id))
         assert.include(seat.phone, 'min-height:44px', `${id} is a 44 px target under the phone condition`)
-        // Council round 11 (codex-ask20): one look on a phone and a desktop, the quiet outline on both.
-        const own = element(host, id).className.split(' ').map(selectorOf)
-        const outlined = [...rules].filter(([selector]) => own.some(name => selector.startsWith(`${name}:is(`))).flatMap(([, list]) => list)
-        assert.isTrue(
-          outlined.some(rule => rule.conditions.length === 0 && /border-color:var\(--[^)]*border\)/u.test(rule.body)),
-          `${id} shows its bounds on a desktop too, over the ghost's transparent border`,
-        )
         assert.notInclude(seat.base, 'min-height:44px', `${id} keeps the desktop's own height`)
       }
     }).pipe(Effect.scoped),

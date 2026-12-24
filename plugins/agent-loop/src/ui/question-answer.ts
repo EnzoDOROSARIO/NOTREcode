@@ -71,7 +71,7 @@ interface ActionsOptions<M> {
 }
 
 /** On the composer a tall form scrolls inside its box: the row that sends the answer stays at the box's foot. */
-export const stickyActions = {
+export const stickyActions = css.class({
   '[data-dock-approval] &': {
     position: 'sticky',
     // One pixel up, so the edge drawn under it (`boxShadow`) stays in the box while the card's own border is scrolled away;
@@ -91,7 +91,7 @@ export const stickyActions = {
     backgroundColor: 'bg',
     $raw: { boxShadow: '0 1px 0 var(--notre-color-border)' },
   },
-} as const
+})
 
 const styles = {
   area: css.class({ display: 'flex', flexDirection: 'column', gap: 1 }),
@@ -189,7 +189,6 @@ const styles = {
     gap: 1,
     minHeight: '32px',
     phone: { minHeight: '44px' },
-    ...stickyActions,
   }),
   action: css.class({
     minHeight: '32px',
@@ -490,7 +489,7 @@ export class QuestionAnswer {
 
   /** The Answer and Skip row of one question's form. */
   static readonly actions = <M>(h: Html.H<M>, options: ActionsOptions<M>) =>
-    h.div.class(styles.actions).children(
+    h.div.class(classes(styles.actions, stickyActions)).children(
       h.button
         .attr('type', 'button')
         .class(styles.primary)

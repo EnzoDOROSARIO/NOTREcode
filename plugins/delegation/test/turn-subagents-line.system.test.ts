@@ -107,7 +107,8 @@ describe("web: a thread's row of subagents", () => {
             yield* press(page, '#message-draft', 'Enter')
             const running = '3 subagents · 3 running'
             const done = '3 subagents · 3 succeeded'
-            yield* seeText(page, '[data-part="thread-line"] [data-band="delegation.subagents"]', '3 subagents running')
+            // Beside a turn at work a phone's line has room for one count, the queue: the row in the list says it there.
+            if (viewport.touch !== true) yield* seeText(page, '[data-part="thread-line"] [data-band="delegation.subagents"]', '3 subagents running')
             yield* openStatus(page, '', header(running, false))
             yield* press(page, header(running, false), 'Enter')
             yield* seeVisible(page, header(running, true))

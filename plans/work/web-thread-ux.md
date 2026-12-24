@@ -586,7 +586,7 @@ other panels and draws the thread panel unchanged, so every band stays; the thre
 Message area, measured in the mock-ups (not the app), today → after: 1440×900 457 → 661 px, 520 px pane 449 → 653, 390 px
 phone 391 → 622 (scrolled up 598, zen 694). Today's frames were checked against the committed captures
 `apps/web/artifacts/stack-banners/`, `plugins/goals/artifacts/phone-01-paused.png` and
-`plugins/catch-up/artifacts/phone-landed.png`; none of them holds all five bands at once.
+`plugins/catch-up/artifacts/phone-landed.webp`; none of them holds all five bands at once.
 
 References: opencode's `composer-lane.tsx` (every pill shares one row in a lane the timeline reserves at its tail, so coming
 and going never moves the text; a waiting request takes the composer's place, which we do not copy: a person may still
@@ -613,3 +613,4 @@ Set aside so they cannot hold the line up (orchestrator, 2026-12-24):
 
 - [ ] **NOT STARTED** The queue's row names the shortcut that sends every queued message at once (ask nsxx2t81), next to a visible "Send all" button for a phone. thread:bc896ec6-83f6-4559-8e3d-06e76b2b5929 builds it on top of the line. ^qs3nda77
 - [ ] **NOT STARTED** The subagents list's state titles show their count and stay in view while the list scrolls: written on the bookmark `keep/subagents-sticky-titles`, to be put on top of the line and checked. ^st7ck5bb
+- [ ] **NOT STARTED** The Subagents card in the context column keeps the count it was opened with ("3 running" after they ended) until something else reads it again: it declares no `watch`, and the band on the thread's line already uses `delegation.subagentsWatch`. ^1c1y8n1g

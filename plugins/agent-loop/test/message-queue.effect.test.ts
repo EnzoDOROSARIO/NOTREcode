@@ -121,10 +121,11 @@ describe('the queue in the composer stack', () => {
       otherTab.subscription(key, QueueMessage.Loaded({ messages: three, paused: false, held: null })).expectMount(DragQueued({}))
       otherTab.expect(header).toHaveAttribute('aria-expanded', 'true')
       const newTab = yield* HtmlScene.make(Queue, { panel: 'p3', threadId: 't1', version: 'v1', busy: true, paused: null, pending: [], ...unsent })
-      newTab.subscription(key, QueueMessage.Loaded({ messages: three, paused: false, held: null }))
-      newTab.expect(header).toHaveAttribute('aria-expanded', 'false')
+      // A tab that never pressed it starts from the thread's last press.
+      newTab.subscription(key, QueueMessage.Loaded({ messages: three, paused: false, held: null })).expectMount(DragQueued({}))
+      newTab.expect(header).toHaveAttribute('aria-expanded', 'true')
       again.click(header).expectMount(DragQueued({}))
-      again.expect(Locator.attr('data-queued')).toHaveCount(3)
+      again.expect(Locator.attr('data-queued')).toHaveCount(1)
     }),
   )
 

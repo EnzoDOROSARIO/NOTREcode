@@ -70,7 +70,8 @@ const styles = {
     // The open Status is a sheet over the message box on a phone: the buttons stand whole on its top edge (`FollowLine`).
     '[data-phone] [data-part="thread-status"][data-open]:not(:has([data-dock-approval])) ~ * &': {
       top: 'auto',
-      bottom: 'calc(var(--status-sheet, 70dvh) + 4px)',
+      // Never higher than the sheet may be: its measured height is a frame late when the window gets lower (a phone's keyboard).
+      bottom: 'calc(min(var(--status-sheet, 70dvh), 70dvh) + 4px)',
       zIndex: 39,
     },
     '&:not(:has(button))': { display: 'none' },

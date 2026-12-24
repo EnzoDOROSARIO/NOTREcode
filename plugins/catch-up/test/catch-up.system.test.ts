@@ -279,8 +279,8 @@ describe('web: what ran while you were away', () => {
           const phoneLanded = yield* place(onPhone)
           assert.isFalse(phoneLanded.atBottom, 'the phone opens on the line too')
           yield* rowsAreOneStack(onPhone)
-          const arrow = onPhone.getByRole('button', { name: 'back to the newest message' })
-          assert.isFalse(yield* Effect.promise(() => arrow.isVisible()), 'the open sheet does not cut the arrow on its edge')
+          // The arrow stands on the open sheet: a press would reach it (`thread-line-all` checks its whole face).
+          yield* Effect.promise(() => onPhone.getByRole('button', { name: 'back to the newest message' }).click({ trial: true, timeout: 10_000 }))
           yield* paths.shoot(onPhone, 'phone-status.png')
           yield* Effect.promise(() => onPhone.close())
           assert.deepStrictEqual(pageErrors, [])

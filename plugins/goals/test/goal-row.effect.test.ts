@@ -251,6 +251,7 @@ describe('the Ongoing Goal row of the composer stack', () => {
       mine.expect(part('state')).toHaveText('paused by you')
       mine.expect(dot).toBeAbsent()
       mine.click(action('resume')).expectHas(ToggleGoal.make({ id: 'g1', pause: false }))
+      mine.resolve(ToggleGoal, GoalRowMessage.Answered({ goal: goal() }))
       // The goal's agent paused it: nobody is named.
       const agents = yield* withGoal({ phase: 'paused', reason: { code: 'user', message: 'waiting for the review' } })
       agents.expect(part('state')).toHaveText('paused')
