@@ -23,6 +23,8 @@
 //                         gate then says its command moved and ends its wait, unless its message contains WRITES: the
 //                         model is writing, and the CLI answers with nothing moved (a CLI that does not know the request, as
 //                         without this variable, answers with an error and goes on)
+// FAKE_WARM_COMMAND=<line> every turn starts this command (a `Bash` call, nothing is run) and stays in it; a turn whose
+//                         command moved answers that call with its task id, as claude does
 // FAKE_WARM_IMAGES=<file> one line per user message read: its uuid and the base64 of each image block it carries
 // FAKE_WARM_TASK_GATE=<file> a message containing BACKGROUND starts a background task (`task_started`) before its result;
 //                         the task reports once this file exists: its output, `task_notification`, and the CLI's own
@@ -173,6 +175,10 @@ const next = async () => {
     const input = { command: 'sleep 300' }
     write({ type: 'assistant', session_id: session, message: { content: [{ type: 'tool_use', id: 'toolu-long', name: 'Bash', input }] } })
   }
+  const command = process.env.FAKE_WARM_COMMAND
+  const commandId = `toolu-command-${line.uuid}`
+  if (command !== undefined)
+    write({ type: 'assistant', session_id: session, message: { content: [{ type: 'tool_use', id: commandId, name: 'Bash', input: { command } }] } })
   if (text.includes('ASKS')) {
     const behavior = await permission(line.uuid)
     write({ type: 'assistant', session_id: session, message: { content: [{ type: 'text', text: `permission: ${behavior}` }] } })
@@ -196,6 +202,10 @@ const next = async () => {
   await Promise.race([opened(), new Promise(resolve => (turn.move = text.includes('WRITES') ? undefined : resolve))])
   if (text.includes('LATE')) await gated(process.env.FAKE_WARM_LATE_GATE)
   if (turn.aborted) return
+  if (command !== undefined) {
+    const content = [{ type: 'tool_result', tool_use_id: commandId, content: 'Command running in background with ID: task-moved.', is_error: false }]
+    write({ type: 'user', session_id: session, message: { content } })
+  }
   if (process.env.FAKE_WARM_LEDGER !== undefined) {
     ledger.inputTokens += 10
     ledger.outputTokens += 5
