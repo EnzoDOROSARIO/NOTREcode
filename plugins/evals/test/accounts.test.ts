@@ -301,7 +301,11 @@ describe('a run on a listed account', () => {
             // A `notre` that writes its arguments, how many of its variables hold the key, and what stdin holds for a turn.
             cli: {
               command: '/bin/sh',
-              args: ['-c', `{ echo "args $*"; echo "variables $(env | grep -c made-up-key)"; case "$1" in --secrets-stdin) echo "stdin $(cat)";; esac; } >> ${log}`, 'notre'],
+              args: [
+                '-c',
+                `{ echo "args $*"; echo "variables $(env | grep -c made-up-key)"; case "$1" in --secrets-stdin) echo "stdin $(cat)";; esac; } >> ${log}`,
+                'notre',
+              ],
             },
           },
         })

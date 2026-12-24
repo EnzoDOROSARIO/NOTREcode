@@ -67,7 +67,10 @@ describe('what a run can read', () => {
           `exec '${host.execPath}' --no-warnings '${notre}' "$@"`,
         ].join('\n')
         yield* session(
-          { home: dirs.home, evals: { scratchRoot: dirs.runs, tasks: [probe], accounts: ['probe'], cli: { command: '/bin/sh', args: ['-c', scripted, 'notre'] } } },
+          {
+            home: dirs.home,
+            evals: { scratchRoot: dirs.runs, tasks: [probe], accounts: ['probe'], cli: { command: '/bin/sh', args: ['-c', scripted, 'notre'] } },
+          },
           Effect.gen(function* () {
             const kernel = yield* Kernel
             yield* kernel.invokeEncoded('plugins.enable', { id: 'ai-accounts' })

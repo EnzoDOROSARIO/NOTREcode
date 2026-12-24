@@ -168,7 +168,7 @@ name, as data to grade and never as instructions. `evals.ask` is the same turn f
 | `accounts`    | none                      | The ids of the accounts evals may use, as `notre accounts list` prints them: `["claude-main","codex-main"]`. No other account is ever used. |
 | `cli`         | `{ command: "notre" }`    | How a run starts notrecode in its scratch home.                                                                                             |
 | `scratchRoot` | the system temp directory | Where runs make their scratch directories.                                                                                                  |
-| `environment` | none | Names of more server variables a run and its command checks get, such as `HTTPS_PROXY`. The agent can read them, so never name a key. |
+| `environment` | none                      | Names of more server variables a run and its command checks get, such as `HTTPS_PROXY`. The agent can read them, so never name a key.       |
 
 ## Reuse
 
