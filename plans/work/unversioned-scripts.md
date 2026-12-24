@@ -2,7 +2,7 @@
 work: plan
 id: vnscr1pt
 workstream: rcjhw814
-short: Unversioned scripts
+short: Scripts
 audience: internal
 ---
 

@@ -358,6 +358,7 @@ const confKeys = new Set([
   'origin',
   'base',
   'hold_on_red',
+  'land_scripts',
   'queue',
   'landing_store',
   'landing_store_token',
@@ -487,6 +488,11 @@ interface QueueConfigFiles {
 }
 
 export class QueueConfigRules {
+  /** `land_scripts=keep` in a landq.conf's text: every lander and the launcher keep the scripts they have. */
+  static keepsScripts(text: string) {
+    return readConf(text).keys.get('land_scripts') === 'keep'
+  }
+
   /** The paths the plugin setting, `landq.conf` and the environment resolve, without requiring host lines: what a setup form prefills. */
   static files(text: string, env: Env, settings?: QueueSettings): QueueConfigFiles {
     const { keys } = readConf(text)

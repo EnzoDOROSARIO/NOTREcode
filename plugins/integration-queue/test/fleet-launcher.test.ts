@@ -429,6 +429,7 @@ describe('fleet launcher lane-2 auto-deploy', () => {
       }
       const config: QueueConfig = {
         ...base,
+        conf: path.join(fleet, 'landq.conf'),
         landGitDrift: true,
         autoDeploy,
         never,
@@ -613,6 +614,23 @@ describe('fleet launcher lane-2 auto-deploy', () => {
         const t = yield* lane(false)
         assert.isTrue(Option.isNone(yield* t.steps.ports.chooseSecond(9, 'l-y', ['m1'])))
         assert.deepStrictEqual(yield* t.text('deploys'), '')
+      }),
+    ),
+  )
+
+  // Planted fault: reading the key only when the consumer starts installs the new script over the one a person put back.
+  it.effect('land_scripts=keep, written while the consumer runs, keeps every older script and both lanes landing', () =>
+    run(
+      Effect.gen(function* () {
+        const t = yield* lane(true)
+        const conf = t.path.join(t.fleet, 'landq.conf')
+        yield* t.fs.writeFileString(conf, 'land_scripts=keep\n')
+        assert.deepStrictEqual(yield* t.steps.ports.chooseFirst(9, 'l-y', Option.none(), []), Option.some({ lander: 'm1', driftOk: true }))
+        assert.deepStrictEqual(yield* t.steps.ports.chooseSecond(9, 'l-y', ['m1']), Option.some('cachy'))
+        assert.strictEqual(yield* t.text('deploys'), '')
+        yield* t.fs.writeFileString(conf, '')
+        yield* t.steps.ports.chooseSecond(9, 'l-y', ['m1'])
+        assert.strictEqual(yield* t.text('deploys'), 'cachy,ssh=cachy.invalid,dest=/c/land-git.sh\n')
       }),
     ),
   )

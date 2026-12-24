@@ -365,7 +365,8 @@ until the versioned script changes, unless no host is current; the landing goes 
   `own`. It changes nothing.
 - `notre landing install-scripts [--hosts <name>]` installs now and names each host it skipped with the reason.
 
-To go back to an older script, set `LANDQ_AUTO_DEPLOY=0` for the consumer, then move the `.bak-<stamp>` file back.
+To go back to an older script, write `land_scripts=keep` in landq.conf, then move the `.bak-<stamp>` file back. The consumer
+reads that line before each landing: no restart, nothing compared or installed, and every lander still lands. Remove it to update again.
 
 The consumer keeps itself on main the way the auto-deploy keeps the landers (`src/landing-checkout.ts`). Every
 `LANDQ_SELF_UPDATE_EVERY` seconds (60) it compares main@origin with the commit its checkout had when it started, also

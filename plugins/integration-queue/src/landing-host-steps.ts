@@ -4,7 +4,7 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { makeBaseHold, makeBaseStatusStore } from './base-status.ts'
 import { FleetVersionRules } from './fleet-versions.ts'
 import { ChooseRules, choosePass, DownRules, SpareRules } from './landing-choose.ts'
-import type { QueueConfig } from './landing-config.ts'
+import { type QueueConfig, QueueConfigRules } from './landing-config.ts'
 import type { ConsumerPorts } from './landing-consumer.ts'
 import { backgroundHook, HookRules, readWithin } from './landing-detach.ts'
 import { connectionEnv } from './landing-git-connection.ts'
@@ -434,10 +434,16 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
   /** The candidates whose land command runs a versioned script: another script is that host's own, never compared or replaced. */
   const scripted = config.landers.flatMap(name => (config.never.includes(name) || !LandingScripts.installs(hostOf(name).command) ? [] : [hostOf(name)]))
 
+  /** `land_scripts=keep`, read again for each landing: a person who put an older script back needs no consumer restart. */
+  const keepsScripts = local(fs.readFileString(config.conf)).pipe(
+    Effect.map(text => QueueConfigRules.keepsScripts(text)),
+    Effect.orElseSucceed(() => false),
+  )
+
   /** `land_git_read_drift`: which candidates run the versioned land script; an unreadable check leaves the gate open. */
   const drift = Effect.gen(function* () {
     const none: ScriptDrift = { reasons: new Map(), main: '', stale: false, log: [], broken: false }
-    if (!config.landGitDrift || scripted.length === 0) return none
+    if (!config.landGitDrift || scripted.length === 0 || (yield* keepsScripts)) return none
     const script = yield* local(deployScript(config))
     if (Option.isNone(script)) {
       yield* log(`WARNING land script drift gate off: ${noDeployScript}`)
@@ -558,7 +564,7 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
     local(
       Effect.gen(function* () {
         const base = { seq, branch, exclude, requireIdle: false, affinity }
-        if (config.autoDeploy) yield* refreshLauncher
+        if (config.autoDeploy && !(yield* keepsScripts)) yield* refreshLauncher
         const [first] = yield* Effect.all([drift, probeAhead(affinity, exclude)], { concurrency: 2 })
         let seen = first
         const late = yield* behind
