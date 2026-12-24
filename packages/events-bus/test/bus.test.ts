@@ -507,6 +507,95 @@ describe('events-bus', () => {
     }).pipe(Effect.scoped),
   )
 
+  describe('a resuming subscriber that reads slowly', () => {
+    const upTo = (count: number) => Array.from({ length: count }, (_, index) => index + 1)
+    /** A sqlite bus that reads two records at a time, with the offset each read started after. */
+    const pagedBus = (options: { readonly filename: string; readonly capacity?: number; readonly maxRows?: number }) =>
+      Effect.gen(function* () {
+        const reads: Array<number> = []
+        const rows: Array<number> = []
+        const transport = yield* sqliteTransport({ retention: { maxRows: options.maxRows ?? 1_000 } }).pipe(
+          Effect.provide(yield* Layer.build(SqlitePlatform.node({ filename: options.filename }))),
+        )
+        const counted: BusTransport = {
+          ...transport,
+          readAfter: (offset, limit) =>
+            Effect.andThen(
+              Effect.sync(() => reads.push(offset)),
+              Effect.tap(transport.readAfter(offset, limit), page => Effect.sync(() => rows.push(page.length))),
+            ),
+          wait: () => Effect.never,
+        }
+        const bus = yield* EventBuses.overTransport({ transport: counted, batchSize: 2, capacity: options.capacity })
+        yield* Effect.yieldNow
+        reads.length = 0
+        rows.length = 0
+
+        return { bus, reads, rows, transport }
+      })
+
+    // 2026-12-24: a page that fell behind was cut off and resumed every 64 events, and each resume read the log to its
+    // end before it delivered one: 142 MB in 25 seconds with nobody doing anything.
+    it.effect('sqlite: reads the log as far as it was asked for, not to its end', () =>
+      Effect.gen(function* () {
+        const filename = yield* temporaryFile
+        const writer = yield* sqliteBus({ filename, follow: false })
+        yield* Effect.forEach(upTo(40), n => writer.publish(ticks, { n }), { discard: true })
+        const { bus, reads } = yield* pagedBus({ filename })
+        const resumed = yield* bus.subscribe(ticks, { after: 0 })
+        assert.deepStrictEqual(values(yield* Stream.runCollect(Stream.take(resumed, 1))), [1])
+        assert.deepStrictEqual(reads, [0])
+      }).pipe(Effect.scoped),
+    )
+
+    it.effect('sqlite: a page cut off every 64 events gets each one once, and twice the backlog reads twice the rows', () =>
+      Effect.gen(function* () {
+        const rowsFor = Effect.fn(function* (backlog: number) {
+          const filename = yield* temporaryFile
+          const writer = yield* sqliteBus({ filename, follow: false })
+          yield* Effect.forEach(upTo(backlog), n => writer.publish(ticks, { n }), { discard: true })
+          const { bus, rows } = yield* pagedBus({ filename })
+          const seen: Array<number | string> = []
+          // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- each resume starts where the last one was cut off
+          while (seen.length < backlog) seen.push(...values(yield* Stream.runCollect(Stream.take(yield* bus.subscribe(ticks, { after: seen.length }), 64))))
+          assert.deepStrictEqual(seen, upTo(backlog))
+
+          return rows.reduce((sum, count) => sum + count, 0)
+        })
+        assert.deepStrictEqual([yield* rowsFor(256), yield* rowsFor(512)], [256, 512])
+      }).pipe(Effect.scoped),
+    )
+
+    it.effect('sqlite: events published between two pages arrive once each, also when the topic no longer keeps them in memory', () =>
+      Effect.gen(function* () {
+        const filename = yield* temporaryFile
+        const { bus } = yield* pagedBus({ filename, capacity: 3 })
+        yield* Effect.forEach(upTo(4), n => bus.publish(ticks, { n }), { discard: true })
+        const pull = yield* Stream.toPull(yield* bus.subscribe(ticks, { after: 0 }))
+        const seen = [...values(yield* pull)]
+        yield* Effect.forEach([5, 6, 7, 8, 9, 10], n => bus.publish(ticks, { n }), { discard: true })
+        // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- the next page starts where this one ended
+        while (seen.at(-1) !== 10) seen.push(...values(yield* pull))
+        yield* bus.publish(ticks, { n: 11 })
+        assert.deepStrictEqual([...seen, ...values(yield* pull)], upTo(11))
+      }).pipe(Effect.scoped),
+    )
+
+    it.effect('sqlite: what retention drops between two pages is said as one Lagged', () =>
+      Effect.gen(function* () {
+        const filename = yield* temporaryFile
+        const { bus, transport } = yield* pagedBus({ filename, maxRows: 2 })
+        yield* Effect.forEach(upTo(10), n => bus.publish(ticks, { n }), { discard: true })
+        const pull = yield* Stream.toPull(yield* bus.subscribe(ticks, { after: 0 }))
+        const seen = [...values(yield* pull)]
+        assert.strictEqual(yield* transport.prune, 8)
+        // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- the next page starts where this one ended
+        while (seen.at(-1) !== 10) seen.push(...values(yield* pull))
+        assert.deepStrictEqual(seen, [1, 2, 'lagged 3..8', 9, 10])
+      }).pipe(Effect.scoped),
+    )
+  })
+
   describe('batched publishes', () => {
     /** A sqlite bus whose follower is parked, and the size of every write it made. */
     const countedBus = (options: { readonly filename: string; readonly batchMs?: number }) =>

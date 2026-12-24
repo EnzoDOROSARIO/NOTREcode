@@ -1,4 +1,4 @@
-import { Context, Effect, Layer, Queue, Schedule, Schema, type Scope, Semaphore, Stream } from 'effect'
+import { Context, Effect, Layer, Option, Queue, Schedule, Schema, type Scope, Semaphore, Stream } from 'effect'
 import type { BusLagged } from './contracts.ts'
 
 /** A named, typed feed. The schema encodes values for transports that cross a process boundary. */
@@ -246,7 +246,7 @@ interface Waiting {
   readonly payload: string
 }
 
-/** The history read when the transport fails: the subscriber continues live instead of replaying. */
+/** What a history read answers when the transport fails or nothing is left: the subscriber continues live. */
 const noRecords: ReadonlyArray<BusRecord> = []
 
 const warnDropped = (topics: ReadonlyArray<string>) =>
@@ -319,71 +319,70 @@ const overTransport = Effect.fn('over transport')(function* (options: TransportO
   )
 
   /**
-   * What a subscriber that starts after `from` missed: the transport's own records for this topic, decoded and
-   * delivered with the offsets they were appended with, up to the head read when the subscription opened. Its range
-   * the transport already pruned arrives as one `Lagged`, so the subscriber re-reads its own store instead of waiting
+   * What a subscriber that starts after `from` missed, then the live events. The transport's own records for this topic
+   * arrive decoded, with the offsets they were appended with, one read at a time: the next read waits until the last one
+   * was taken, so a subscriber cut off early costs what it took and not the rest of the log. The reads go on until they
+   * reach both the head at the time of the subscription and everything the topic's log no longer holds. A range the
+   * transport already pruned arrives as one `Lagged`, so the subscriber re-reads its own store instead of waiting
    * for events it will never see. A `from` past the head counts another log's records: this one is read from its start.
    * Reads do not move `after`: only the follower and a publish do.
    */
-  const history = <A>(topic: EventTopic<A>, from: number): Effect.Effect<ReadonlyArray<Delivery<A>>> =>
+  const resumed = <A>(topic: EventTopic<A>, from: number) =>
     Effect.gen(function* () {
       const log = yield* logs.logFor(topic)
       const head = yield* transport.head.pipe(Effect.orElseSucceed(() => from))
       const restarted = from > head
-      const start = restarted ? 0 : from
-      const deliveries: Array<Delivery<A>> = []
-      let cursor = start
-      while (cursor < head) {
-        const rows = yield* transport
-          .readAfter(cursor, readBatch)
-          .pipe(
-            Effect.catch(error =>
-              Effect.andThen(
-                Effect.logWarning('events-bus: reading a subscriber’s history failed; it continues live', { error: error.message }),
-                Effect.succeed(noRecords),
-              ),
-            ),
-          )
-        const first = rows[0]
-        if (first === undefined) break
-        if (cursor === start && restarted) deliveries.push(restartedLog(first.offset - 1))
-        else if (cursor === start && first.offset > start + 1) deliveries.push({ _tag: 'Lagged', missedFrom: start + 1, resumeCursor: first.offset - 1 })
-        yield* Effect.forEach(
-          rows,
-          row =>
-            row.topic !== topic.name || row.offset > head
-              ? Effect.void
-              : log.decode(row.payload).pipe(
-                  Effect.map(value =>
-                    deliveries.push({
-                      _tag: 'Event' as const,
-                      offset: row.offset,
-                      // SAFETY: the record was appended by this topic's publisher, so it holds this topic's value.
-                      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- erased per-topic storage
-                      value: value as A,
-                    }),
-                  ),
-                  Effect.catch(error =>
-                    Effect.logWarning(`events-bus: skipped a ${topic.name} record that does not decode`, { offset: row.offset, error: error.message }),
-                  ),
-                ),
-          { discard: true },
+      /** The last record read, whatever its topic: offsets are shared, so only a gap after it is a pruned range. */
+      let cursor = restarted ? 0 : from
+      let told = !restarted
+      const eventOf = (row: BusRecord) =>
+        log.decode(row.payload).pipe(
+          Effect.map((value): ReadonlyArray<Delivery<A>> => [
+            {
+              _tag: 'Event',
+              offset: row.offset,
+              // SAFETY: the record was appended by this topic's publisher, so it holds this topic's value.
+              // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- erased per-topic storage
+              value: value as A,
+            },
+          ]),
+          Effect.catch(error =>
+            Effect.as(Effect.logWarning(`events-bus: skipped a ${topic.name} record that does not decode`, { offset: row.offset, error: error.message }), []),
+          ),
         )
-        cursor = rows.at(-1)?.offset ?? head
-      }
-      // Nothing left to read, in a new log or one whose records retention dropped: the subscriber still has to be told.
-      if (restarted && deliveries.length === 0) deliveries.push(restartedLog(head))
+      const page = Effect.gen(function* () {
+        const target = Math.max(head, log.evictedThrough)
+        const rows =
+          cursor < target
+            ? yield* transport
+                .readAfter(cursor, readBatch)
+                .pipe(
+                  Effect.catch(error =>
+                    Effect.as(Effect.logWarning('events-bus: reading a subscriber’s history failed; it continues live', { error: error.message }), noRecords),
+                  ),
+                )
+            : noRecords
+        // With nothing left to read, or a read that failed, the subscriber missed everything up to the target.
+        const goneThrough = (rows[0]?.offset ?? target + 1) - 1
+        const notice: ReadonlyArray<Delivery<A>> = !told
+          ? [restartedLog(goneThrough)]
+          : goneThrough > cursor
+            ? [{ _tag: 'Lagged', missedFrom: cursor + 1, resumeCursor: goneThrough }]
+            : []
+        told = true
+        const events = yield* Effect.forEach(
+          rows.filter(row => row.topic === topic.name),
+          eventOf,
+        )
+        cursor = Math.max(cursor, rows.at(-1)?.offset ?? target)
 
-      return deliveries
-    })
-  const resumed = <A>(topic: EventTopic<A>, from: number) =>
-    Effect.gen(function* () {
-      const deliveries = yield* history(topic, from)
+        return [[...notice, ...events.flat()], rows.length === 0 ? Option.none<void>() : Option.some<void>(undefined)] as const
+      })
 
-      const first = deliveries[0]
-      const start = first?._tag === 'Lagged' && first.restarted === true ? first.resumeCursor : from
-      const last = deliveries.flatMap(delivery => (delivery._tag === 'Event' ? [delivery.offset] : [])).at(-1) ?? start
-      return Stream.concat(Stream.fromIterable(deliveries), yield* logs.subscribe(topic, { after: last }))
+      return Stream.concat(
+        Stream.paginate<void, Delivery<A>>(undefined, () => page),
+        Stream.unwrap(Effect.suspend(() => logs.subscribe(topic, { after: cursor }))),
+      )
     })
   const subscribe = <A>(topic: EventTopic<A>, options?: SubscribeOptions) =>
     options?.after === undefined ? logs.subscribe(topic) : resumed(topic, options.after)
