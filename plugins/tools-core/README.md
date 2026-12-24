@@ -39,7 +39,9 @@ Every error is a `Schema.TaggedError` with a `hint` that says what to do next (`
   reach a manager. Off unless `mode` is `enforce`; with no mechanism — and on Windows, which has none yet — it refuses
   each call (naming the install command, or `mode: off`) instead of running unsandboxed. A mechanism that cannot keep a
   configured option refuses too: the caps and `tools.sandbox.bwrap` need `prlimit` / a cgroup / bubblewrap, so macOS
-  names the cap to drop rather than running it uncapped. Contract, follow-ups and measurements:
+  names the cap to drop rather than running it uncapped. On Linux a system-call filter (`sandbox-socket-filter.ts`) also
+  closes local sockets, network granted or not, because Docker, a bus or the Nix daemon would write outside the workspace
+  for the command; a machine that cannot load it, or where it was never run (arm64), refuses. Contract, follow-ups and measurements:
   [plans/work/os-sandbox.md](../../plans/work/os-sandbox.md).
 - `approvalsPlugin(options?)`: admit guards on the mutating tools. Options: `defaultMode` (`ask`), `projects` / `threads`
   (configured modes), `exempt` participant kinds (`['human']`), `edits` / `commands` (operation ids each mode covers;
@@ -205,7 +207,8 @@ history, links that outlive a restart or another browser.
   777 on stderr) stripped from the output and recorded through `notifications.terminal` with the command and thread.
 - `test/sandbox.test.ts`, `test/sandbox.system.test.ts`: the option defaults and the `bwrap`/`prlimit` argv, then real
   bubblewrap: the disk read-only outside the workspace, a granted path writable, a private network namespace, an
-  enforced `RLIMIT_FSIZE`, the refusal when the binary is missing (the command never runs), a missing `allowWrite` path,
+  enforced `RLIMIT_FSIZE`, Docker, both buses and the Nix daemon out of reach while git, Python, pipes and heredocs work,
+  a timeout that leaves no process, the refusal when the binary is missing or the kernel does not load the filter (the command never runs), a missing `allowWrite` path,
   and `mode: off` as the only unsandboxed run.
 - `test/sandbox-darwin.system.test.ts`: the Seatbelt profile and the `sandbox-exec` argv, then real `sandbox-exec` on
   macOS: a write outside the workspace refused with `Operation not permitted` and the `tools.sandbox.allowWrite` hint,

@@ -1,5 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { Host } from '@notrecode/host'
 import { Effect, FileSystem, Schema } from 'effect'
 import { shellRun } from '../src/contracts.ts'
 import { resolveSandbox, SandboxOptions, sandboxCommand } from '../src/sandbox-settings.ts'
@@ -10,6 +11,7 @@ const invocation = {
   root: '/ws',
   cwd: '/ws/sub',
   command: 'printf %s "hello world"',
+  filter: '\\040\\000',
   network: false,
   allowWrite: [],
   caps: {},
@@ -58,14 +60,14 @@ describe('sandbox command', () => {
   it('binds the disk read-only, the workspace read-write and denies the network', () => {
     assert.strictEqual(
       sandboxCommand(invocation),
-      '/usr/bin/bwrap --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp --bind /ws /ws --chdir /ws/sub --unshare-pid --unshare-ipc --unshare-uts --unshare-net --die-with-parent --new-session -- /bin/sh -c \'printf %s "hello world"\'',
+      "{ printf '\\040\\000' | /usr/bin/bwrap --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp --bind /ws /ws --chdir /ws/sub --unshare-pid --unshare-ipc --unshare-uts --unshare-net --die-with-parent --new-session --seccomp 9 -- /bin/sh -c 'printf %s \"hello world\"' 9<&0 0<&3 3<&-; } 3<&0",
     )
   })
 
   it('keeps the host network when it is granted, and caps only through prlimit', () => {
     const granted = sandboxCommand({ ...invocation, network: true, caps: { fileSizeBytes: 1_048_576 }, prlimit: '/usr/bin/prlimit' })
     assert.notInclude(granted, '--unshare-net')
-    assert.isTrue(granted.endsWith('-- /usr/bin/prlimit --fsize=1048576 -- /bin/sh -c \'printf %s "hello world"\''), granted)
+    assert.isTrue(granted.endsWith('-- /usr/bin/prlimit --fsize=1048576 -- /bin/sh -c \'printf %s "hello world"\' 9<&0 0<&3 3<&-; } 3<&0'), granted)
     const uncapped = sandboxCommand(invocation)
     assert.notInclude(uncapped, 'prlimit')
   })
@@ -77,7 +79,7 @@ describe('sandbox command', () => {
 
   it('quotes one shell word per argument, so a quote in the command cannot break out', () => {
     const quoted = sandboxCommand({ ...invocation, command: "echo 'hi'" })
-    assert.isTrue(quoted.endsWith("/bin/sh -c 'echo '\\''hi'\\'''"), quoted)
+    assert.isTrue(quoted.endsWith("/bin/sh -c 'echo '\\''hi'\\''' 9<&0 0<&3 3<&-; } 3<&0"), quoted)
     const spaced = sandboxCommand({ ...invocation, root: '/ws with space', command: 'true' })
     assert.include(spaced, "--bind '/ws with space' '/ws with space'")
   })
@@ -94,6 +96,23 @@ describe('sandbox refusal hint', () => {
       if (error._tag !== 'ShellFailure') return assert.fail(`expected ShellFailure, got ${error._tag}`)
       assert.include(error.hint, `notre config set tools.sandbox '{"mode":"off"}'`)
       assert.notInclude(error.hint, 'plugins.builtin.tools.config')
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('on a Linux machine its socket filter was never run on, refuses instead of running without it', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: 'sandbox-arch-' })
+      const host = yield* Host
+      // Any program that exists: a call that got as far as starting it would leave `ran.txt`.
+      const bound = yield* workspace({ root, tools: { sandbox: { mode: 'enforce', bwrap: '/bin/sh' } } }).pipe(
+        Effect.provideService(Host, { ...host, platform: 'linux', arch: 'arm64' }),
+      )
+      const error = yield* Effect.flip(bound.kernel.invoke(shellRun, { command: 'printf ran > ran.txt' }))
+      if (error._tag !== 'ShellFailure') return assert.fail(`expected ShellFailure, got ${error._tag}`)
+      assert.include(error.message, 'has not been tested on Linux arm64; the command did not run')
+      assert.include(error.hint, `notre config set tools.sandbox '{"mode":"off"}'`)
+      assert.isFalse(yield* fs.exists(`${root}/ran.txt`))
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 })

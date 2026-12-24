@@ -37,7 +37,8 @@ These cost almost nothing now and are expensive to retrofit:
    rewrites `shell.run` into `bwrap --ro-bind / / --bind <workspace> <workspace> --tmpfs /tmp --unshare-pid
    --unshare-net … -- /bin/sh -c <command>` through a `prepare` contribution, and appends the `allowWrite` hint to a
    command whose write the read-only view refused. No mechanism means a refusal naming the install command and
-   `mode: off`: there is no silent unsandboxed fallback. `plugins/tools-core/test/sandbox.system.test.ts` covers the
+   `mode: off`: there is no silent unsandboxed fallback. On Linux a system-call filter closes local sockets too, whose
+   services (Docker, the buses, the Nix daemon) would write outside the workspace for the command. `plugins/tools-core/test/sandbox.system.test.ts` covers the
    contract (read-only disk, granted path, private netns, `RLIMIT_FSIZE`, refusal when the binary is missing,
    `mode: off`), and the `sandbox` CI job is what proves it: it installs bubblewrap, enables unprivileged user
    namespaces on a Linux runner and fails when any case skipped. Everywhere else five of the seven cases skip with

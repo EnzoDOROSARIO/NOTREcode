@@ -4,6 +4,7 @@ import { Effect, FileSystem, Option } from 'effect'
 import { ShellFailure, type ShellRunResult, shellRun } from './contracts.ts'
 import { resolvedPaths, sandboxExecCandidates, sandboxExecCommand, seatbeltProfile } from './sandbox-darwin.ts'
 import { type ResolvedSandbox, sandboxCommand } from './sandbox-settings.ts'
+import { socketFilter } from './sandbox-socket-filter.ts'
 import type { Resolved, Resolver } from './workspace.ts'
 
 /** Absolute paths only, like the plugin host's network wrapper: a PATH lookup could pick a look-alike. */
@@ -20,6 +21,14 @@ const noSandbox = (command: string, reason: string) =>
     command,
     message: `shell.run is configured to run inside the OS sandbox (mode: enforce), but ${reason}; the command did not run.`,
     hint: linuxInstallHint,
+  })
+
+/** Without the filter a command could write anywhere through a local service, so it does not run without it. */
+const noSocketFilter = (command: string, reason: string) =>
+  new ShellFailure({
+    command,
+    message: `shell.run is configured to run inside the OS sandbox (mode: enforce), but ${reason}; the command did not run.`,
+    hint: 'The sandbox closes local sockets (Docker, the system and desktop bus, the Nix daemon) with a system-call filter. It needs Linux on x86-64 and a kernel with seccomp filters. Run the command on such a machine, or turn the sandbox off with `notre config set tools.sandbox \'{"mode":"off"}\'`.',
   })
 
 /** macOS always ships `sandbox-exec`; a Mac without it has no mechanism left, so the call is refused, not run bare. */
@@ -91,6 +100,15 @@ const readOnlyHint =
  */
 const readOnlyRefusal = /Read-only file system|EROFS/u
 
+/** What bubblewrap says when the kernel did not take the filter: it stops before it starts the command. */
+const filterRefusal = /^bwrap: .*(?:system call filtering|seccomp)/mu
+
+const socketHint =
+  'shell-sandbox: if this command needs Docker, `systemctl`, the desktop bus or the Nix daemon: the sandbox closes local sockets, so it cannot reach them. Use a command that does without, or ask the person to run it.'
+
+/** `EPERM` in a program's own words, and Docker's, which names no error. */
+const socketRefusal = /Operation not permitted|permission denied while trying to connect/iu
+
 const seatbeltHint =
   'shell-sandbox: the sandbox denied that, either a write outside the workspace and the granted paths, or a socket while the network is not granted. Grant a write with `tools.sandbox.allowWrite`: `notre config set tools.sandbox \'{"mode":"enforce","allowWrite":["<path>"]}\'`, or the network with `tools.sandbox.network`: `notre config set tools.sandbox \'{"mode":"enforce","network":true}\'`.'
 
@@ -151,9 +169,14 @@ interface SandboxMechanism {
  * Linux: bubblewrap for the filesystem and network view, `prlimit` for the caps and a `systemd-run` scope for the one cap
  * a limit cannot express.
  */
-const linuxMechanism = Effect.fn('linux mechanism')(function* (options: { readonly fs: FileSystem.FileSystem; readonly sandbox: ResolvedSandbox }) {
+const linuxMechanism = Effect.fn('linux mechanism')(function* (options: {
+  readonly fs: FileSystem.FileSystem
+  readonly sandbox: ResolvedSandbox
+  readonly arch: string
+}) {
   const fs = options.fs
   const sandbox = options.sandbox
+  const filter = socketFilter(options.arch)
   const bwrap = yield* findBinary({ fs, configured: sandbox.bwrap, candidates: bwrapCandidates })
   const capped = sandbox.capped
   const prlimit = capped ? yield* findBinary({ fs, configured: undefined, candidates: prlimitCandidates }) : undefined
@@ -164,9 +187,11 @@ const linuxMechanism = Effect.fn('linux mechanism')(function* (options: { readon
     sandbox.bwrap === undefined
       ? 'no bubblewrap binary was found (`/usr/bin/bwrap`, `/bin/bwrap` or a Nix profile)'
       : `the bubblewrap binary ${sandbox.bwrap} does not exist`
+  const noFilter = `its filter for local sockets has not been tested on Linux ${options.arch}`
   return {
     refuse: (command: string) => {
       if (bwrap === undefined) return Option.some(noSandbox(command, noBwrap))
+      if (filter === undefined) return Option.some(noSocketFilter(command, noFilter))
       if (capped && prlimit === undefined)
         return Option.some(noSandbox(command, 'a resource cap is configured but no `prlimit` binary was found, so the cap could not be enforced'))
       if (memoryCgroupMb !== undefined && systemdRun === undefined)
@@ -176,12 +201,14 @@ const linuxMechanism = Effect.fn('linux mechanism')(function* (options: { readon
     command: ({ command, resolved }) =>
       Effect.gen(function* () {
         if (bwrap === undefined) return yield* Effect.fail(noSandbox(command, noBwrap))
+        if (filter === undefined) return yield* Effect.fail(noSocketFilter(command, noFilter))
 
         return sandboxCommand({
           bwrap,
           root: resolved.root,
           cwd: resolved.absolute,
           command,
+          filter,
           network: sandbox.network,
           allowWrite: sandbox.allowWrite,
           caps: sandbox.caps,
@@ -192,8 +219,8 @@ const linuxMechanism = Effect.fn('linux mechanism')(function* (options: { readon
       }),
     /**
      * A `systemd-run` that could not reach the user manager becomes the refusal that names the `memoryMb` fallback (the
-     * command never ran, so nothing went uncapped), a command the cgroup cap stopped says which setting raises it, and a
-     * write the read-only view refused keeps the `allowWrite` hint.
+     * command never ran, so nothing went uncapped), and so does a filter the kernel did not take. A command the cgroup cap
+     * stopped says which setting raises it, and one the read-only view or the closed sockets stopped keeps its hint.
      */
     report: (output: ShellRunResult, command: string) =>
       Effect.gen(function* () {
@@ -203,9 +230,12 @@ const linuxMechanism = Effect.fn('linux mechanism')(function* (options: { readon
             noCgroup(command, '`systemd-run --user` could not reach a systemd user manager, so the scope that carries the cap could not be created'),
           )
 
+        if (output.exitCode !== 0 && filterRefusal.test(output.stderr))
+          return yield* Effect.fail(noSocketFilter(command, 'this kernel did not load the filter for local sockets'))
+
         // 137 is SIGKILL: inside a scope with no swap that is the OOM killer charging this command past its cap.
         if (memoryCgroupMb !== undefined && output.exitCode === 137) return appendLine(output, memoryCapHint(memoryCgroupMb))
-        return withHint(output, readOnlyRefusal, readOnlyHint)
+        return withHint(withHint(output, readOnlyRefusal, readOnlyHint), socketRefusal, socketHint)
       }),
   } satisfies SandboxMechanism
 })
@@ -249,7 +279,12 @@ const unsupportedMechanism = (platform: string): SandboxMechanism => ({
 })
 
 /** The mechanism this machine runs, or the refusal that names why it has none. */
-const sandboxMechanism = (options: { readonly fs: FileSystem.FileSystem; readonly sandbox: ResolvedSandbox; readonly platform: string }) =>
+const sandboxMechanism = (options: {
+  readonly fs: FileSystem.FileSystem
+  readonly sandbox: ResolvedSandbox
+  readonly platform: string
+  readonly arch: string
+}) =>
   options.platform === 'linux'
     ? linuxMechanism(options)
     : options.platform === 'darwin'
@@ -274,7 +309,8 @@ export const sandboxContributions = Effect.fn('sandbox contributions')(function*
   const sandbox = options.sandbox
   if (sandbox.mode === 'off') return []
   const fs = yield* FileSystem.FileSystem
-  const mechanism = yield* sandboxMechanism({ fs, sandbox, platform: (yield* Host).platform })
+  const { platform, arch } = yield* Host
+  const mechanism = yield* sandboxMechanism({ fs, sandbox, platform, arch })
 
   const prepare = contribute(shellRun).prepare({
     name: 'sandbox',

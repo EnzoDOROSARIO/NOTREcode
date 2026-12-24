@@ -17,7 +17,8 @@ const capMb = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))
  */
 export const SandboxOptions = Schema.Struct({
   mode: Schema.optionalKey(Schema.Literals(sandboxModes)).annotate({
-    description: '`off` (default) runs a command as before; `enforce` runs it in the OS sandbox and refuses, with the next step, when no sandbox is available.',
+    description:
+      '`off` (default) runs a command as before; `enforce` runs it in the OS sandbox and refuses, with the next step, when no sandbox is available. On Linux the command cannot use local sockets either (Docker, the system and desktop bus, the Nix daemon).',
   }),
   network: Schema.optionalKey(Schema.Boolean).annotate({
     description: 'Grant the command the network. Default false: a private network namespace with no route out.',
@@ -110,6 +111,8 @@ export interface SandboxInvocation {
   /** Absolute `cwd` of the command: already inside `root`. */
   readonly cwd: string
   readonly command: string
+  /** `socketFilter` of this machine. */
+  readonly filter: string
   readonly network: boolean
   readonly allowWrite: ReadonlyArray<string>
   readonly caps: SandboxCaps
@@ -133,11 +136,14 @@ const cgroupPrefix = (options: { readonly systemdRun?: string | undefined; reado
 
 /**
  * The command string `shell.run` receives, quoted for the `/bin/sh -c` that runs it: the whole disk read-only, the
- * workspace and each granted path read-write, a private `/tmp`, own PID/IPC/UTS namespaces, no network unless granted,
- * and the caps through `prlimit`. A cgroup memory cap wraps all of that in one `systemd-run --user` scope.
+ * workspace and each granted path read-write, a private `/tmp`, own PID/IPC/UTS namespaces, no local sockets, no network
+ * unless granted, and the caps through `prlimit`. A cgroup memory cap wraps all of that in one `systemd-run --user` scope.
+ *
+ * bubblewrap reads the socket filter from descriptor 9, a pipe `printf` fills; the command keeps the call's own input, which
+ * waits on 3. It loads the filter before it starts the command, and starts nothing when it cannot.
  */
-export const sandboxCommand = (options: SandboxInvocation & { readonly bwrap: string }) =>
-  [
+export const sandboxCommand = (options: SandboxInvocation & { readonly bwrap: string }) => {
+  const sandboxed = [
     ...cgroupPrefix(options),
     options.bwrap,
     '--ro-bind',
@@ -161,6 +167,8 @@ export const sandboxCommand = (options: SandboxInvocation & { readonly bwrap: st
     ...(options.network ? [] : ['--unshare-net']),
     '--die-with-parent',
     '--new-session',
+    '--seccomp',
+    '9',
     '--',
     ...(options.prlimit === undefined ? [] : [options.prlimit, ...capArguments(options.caps), '--']),
     '/bin/sh',
@@ -169,3 +177,6 @@ export const sandboxCommand = (options: SandboxInvocation & { readonly bwrap: st
   ]
     .map(quoteShell)
     .join(' ')
+
+  return `{ printf '${options.filter}' | ${sandboxed} 9<&0 0<&3 3<&-; } 3<&0`
+}

@@ -15,12 +15,14 @@ A sandboxed `shell.run` promises exactly this, and nothing it cannot keep is sil
    sandbox's own namespaces. A write outside those paths fails with `EROFS`, and the output carries the next step.
 2. **Network.** Denied by default: a private network namespace with a downed loopback and no route out.
    `network: true` keeps the host's network stack. This is all-or-nothing on purpose (a namespace has no host
-   allow list); per-host allow lists stay VISION 13.9.
+   allow list); per-host allow lists stay VISION 13.9. On Linux local (`AF_UNIX`) sockets are closed with and without
+   the network: a read-only disk does not stop a connection to a socket on it, and the service behind it (Docker, the
+   system and desktop bus, the Nix daemon) writes for whoever asks. A `socketpair`, a pipe and an internet socket stay.
 3. **Environment.** Unchanged. The shell still gets the environment `shell.environment` reports, minus secrets, so a
    sandboxed command behaves as the same command does in the user's terminal.
 4. **Processes and namespaces.** Own PID, IPC and UTS namespaces, `--die-with-parent`, `--new-session`. A command
    cannot signal or see a process outside the sandbox, and its process group still dies with the job (the existing
-   timeout and `shell.kill` keep working because `bwrap` is the group leader).
+   timeout and `shell.kill` keep working because `bwrap` is in the group of the shell they stop).
 5. **Resource caps.** `RLIMIT_AS` (`memoryMb`), `RLIMIT_FSIZE` (`fileSizeMb`), `RLIMIT_NOFILE` (`openFiles`) and
    `RLIMIT_NPROC` (`processes`) applied through `prlimit` inside the sandbox. No cap by default: `RLIMIT_AS` also
    bounds virtual address space, which Node and the JVM reserve far beyond their real use, and `RLIMIT_NPROC` counts
@@ -63,6 +65,10 @@ the only mode that can refuse: there is no fallback path back to an unsandboxed 
 3. **An `allowWrite` path that does not exist.** `bwrap` cannot bind a missing source, so the call is refused before
    the spawn with the path, the setting and "create it or drop it".
 4. **A write outside the tree.** The command runs, fails with `EROFS`, and `finalize` appends the `allowWrite` line.
+5. **No filter for local sockets.** A Linux machine the filter was never run on (anything but x86-64) refuses every
+   command with that reason. A kernel that does not load it makes `bwrap` stop before the command starts, and the call is
+   refused with that reason.
+6. **A local socket.** The command runs, its `socket` call fails with `EPERM`, and `finalize` appends a line that says so.
 
 A command the sandbox cannot represent therefore never runs unsandboxed: it either runs inside, or fails with one
 next step. The only unsandboxed run is an explicit `mode: off`.
@@ -82,6 +88,17 @@ cases that need one skip on a machine with no `bwrap`, the way `packages/languag
 `bwrap` is not guaranteed everywhere the tools run (Ubuntu 23.10+ and the GitHub runner restrict unprivileged user
 namespaces), which is why the probe decides enforcement instead of the platform name, the way
 `packages/host/src/network-sandbox.ts` already probes `unshare`.
+
+### The filter for local sockets
+
+`plugins/tools-core/src/sandbox-socket-filter.ts` builds 11 classic BPF instructions (88 bytes). `printf` writes them into
+the pipe `bwrap --seccomp 9` reads, so there is no file to leave behind. They refuse `socket(AF_UNIX, …)`, `io_uring_setup`
+(it makes sockets without that call) and the x32 call table, and kill a 32-bit program, which numbers its calls otherwise.
+"Only reads" (^sc3readh in [web-thread-ux.md](web-thread-ux.md)) uses the same filter.
+
+- [x] With `tools.sandbox` at `mode: enforce` on Linux, a command could connect to `/run/docker.sock`, `/run/dbus/system_bus_socket`, `/run/user/<uid>/bus` and `/nix/var/nix/daemon-socket/socket`, with the network denied too, and ask the service behind them to write outside the workspace. The connections were measured on cachyos on 2026-12-24; such a write was not tried. `enforce` is no default anywhere, only what a person or a project's file sets (found under ask a41krges) ^sckfktcs
+- [ ] The filter runs on Linux on arm64: the machine's own architecture and `socket` numbers in `machines`, and `plugins/tools-core/test/sandbox.system.test.ts` green on such a machine. Until then `enforce` refuses every command there (from ask a41krges) ^scarm64x
+- [ ] On macOS `enforce` with `network: true` closes local sockets too, Docker's first. Read in the profile (`(allow default)` with only the network rule denied), not tried (from ask a41krges) ^scmacskt
 
 ## Next: an agent shell cannot read secrets or logins
 
