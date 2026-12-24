@@ -6,7 +6,6 @@ import { makeLandingLane } from '../src/landing-lane.ts'
 import { heldIn, makeLandingLedger } from '../src/landing-ledger.ts'
 import { makeLandingPush } from '../src/landing-push.ts'
 import { makeLandingVerdicts } from '../src/landing-verdicts.ts'
-import { makeNextPush, type NextPush } from '../src/next-push.ts'
 import { type ProgramGate, programGates } from './program-gates.ts'
 import { readyFolder, withoutMaintenance } from './ready-folder.ts'
 import { gitRunner, makeRepositories } from './ready-repositories.ts'
@@ -88,11 +87,11 @@ export const fixture = Effect.gen(function* () {
       /** Runs where the lane copies its gate's records to the fleet: after its push, before the row that records it. */
       readonly records?: Effect.Effect<void>
       /** Its number and what it shares with the other lane; alone on lane 1 without it. */
-      readonly beside?: { readonly lane: number; readonly nextPush: NextPush; readonly stack?: { readonly candidates: LaneCandidates; readonly lines: number } }
+      readonly beside?: { readonly lane: number; readonly stack?: { readonly candidates: LaneCandidates; readonly lines: number } }
     } = {},
   ) =>
     Effect.gen(function* () {
-      const { lane, nextPush, stack } = options.beside ?? { lane: 1, nextPush: yield* makeNextPush(), stack: undefined }
+      const { lane, stack } = options.beside ?? { lane: 1, stack: undefined }
       const pusher = yield* makeLandingPush({
         directory: queue,
         repo: path.join(queue, 'git'),
@@ -107,7 +106,6 @@ export const fixture = Effect.gen(function* () {
         directory: queue,
         ledger,
         pusher,
-        nextPush,
         stack,
         verdicts: makeLandingVerdicts({ ledger, guard: Option.none(), main: '', spare: options.spareFailed !== undefined }),
         lane,

@@ -10,7 +10,6 @@ import type { WithdrawWord } from './contracts.ts'
 import { type HostLedger, LedgerFormat, type LedgerRow } from './landing-ledger.ts'
 import { LandedOutput, type makeLandingPush } from './landing-push.ts'
 import { type makeLandingVerdicts, outOfMemory, VerdictRules } from './landing-verdicts.ts'
-import type { NextPush } from './next-push.ts'
 import { WorkStamp } from './work-stamp.ts'
 
 /**
@@ -18,8 +17,8 @@ import { WorkStamp } from './work-stamp.ts'
  * token, the gate on the lander (ssh, or bash for a host that runs here) with its wake inhibitor and a heavy line's
  * sharding, one budget for every gate (owner, 2026-12-17: never a full-gate fallback), the deadline the lander lands what
  * it has on and the kill past the grace, naming the steps still running, a host that answered nothing (its probe forgotten, marked down, the batch requeued as a host failure), the push
- * mutex, verification and publication, gate records, the delete-landed hook, one re-gate when the other lane moved main
- * (which then has the next push, `next-push.ts`), a gate on top of the other lane's batch (`lane-candidates.ts`),
+ * mutex, verification and publication, gate records, the delete-landed hook, one re-gate when the other lane moved main,
+ * a gate on top of the other lane's batch (`lane-candidates.ts`),
  * two failed verifications refusing, and the verdicts recorded. Where the shell would run `record_verdicts`, the
  * output's copy is left in a trailer file for the shell's post-record steps (hooks, mirror) until S9 moves them.
  */
@@ -113,8 +112,6 @@ interface LaneInput {
   readonly directory: string
   readonly ledger: Ledger
   readonly pusher: Pusher
-  /** Which lane pushes next: one for every lane of the consumer. */
-  readonly nextPush: NextPush
   /**
    * The batches the lanes gate now, and the most lines one may have for the other lane to gate on top of it
    * (`LANDQ_STACK_LINES`); every gate stands on main without it, or with 0 lines.
@@ -678,16 +675,14 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
    * Each green half of a split batch is pushed when its verdict is printed, not when the whole batch ended
    * (`pusher.publish`). A try in progress ends before the gate's scope closes, so it never overlaps the final verify. A
    * re-attached gate is left to that verify: its lines may already be recorded. So is a gate that ended (`done`): the
-   * verify is next, and a push here would only run git twice for one answer. While the other lane has the next push
-   * (`behind`), it pushes nothing and spends no try.
+   * verify is next, and a push here would only run git twice for one answer.
    */
-  const publishReady = Effect.fnUntraced(function* (token: string, out: string, done: Ref.Ref<Option.Option<number>>, behind: Effect.Effect<boolean>) {
+  const publishReady = Effect.fnUntraced(function* (token: string, out: string, done: Ref.Ref<Option.Option<number>>) {
     const remote = input.remote(yield* henv('LANDER_CLONE'))
     const tries = new Map<string, number>()
     while (true) {
       yield* Effect.sleep(Duration.millis(limits.tickMillis ?? 1000))
       if (Option.isSome(yield* Ref.get(done))) return
-      if (yield* behind) continue
       const output = LandedOutput.whole(yield* fs.readFileString(out).pipe(Effect.orElseSucceed(() => '')))
       // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- main moves one fast-forward at a time, in LANDED order
       for (const sha of LandedOutput.ready(output)) {
@@ -792,7 +787,6 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
     lines: ReadonlyArray<BatchLine>,
     out: string,
     attachedAt: Option.Option<number>,
-    behind: Effect.Effect<boolean>,
     on: Ref.Ref<Option.Option<LaneCandidate>>,
   ) {
     const started = Option.isSome(attachedAt) ? attachedAt.value : yield* seconds
@@ -854,7 +848,7 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
       Effect.gen(function* () {
         const done = yield* Ref.make(Option.none<number>())
         const follower = yield* Effect.forkScoped(follow.pipe(Effect.flatMap(code => Ref.set(done, Option.some(code)))))
-        if (Option.isNone(attachedAt)) yield* Effect.forkScoped(publishReady(token, out, done, behind))
+        if (Option.isNone(attachedAt)) yield* Effect.forkScoped(publishReady(token, out, done))
         if (stack !== undefined) yield* Effect.forkScoped(watchStack(stack, lines, out, on))
         let polled = started
         let gateStarted = started
@@ -1010,7 +1004,8 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
       let token = ''
       let attached = attach
       const tokens: Array<string> = []
-      // A line someone moved ahead of its place in the queue is urgent (main is red): it never waits for the other lane.
+      // A line someone moved ahead of its place in the queue is urgent (main is red): it gates on main itself, never on
+      // the other lane's batch.
       const urgent = yield* Effect.cached(
         ledger.rows.pipe(
           Effect.map(rows => LandingQueueFiles.places(rows.map(row => ({ n: row.seq, detail: row.detail })))),
@@ -1018,7 +1013,6 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
           Effect.orElseSucceed(() => false),
         ),
       )
-      const behind = Effect.flatMap(input.nextPush.heldByOther(input.lane), held => (held ? Effect.map(urgent, first => !first) : Effect.succeed(false)))
       // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- one gate at a time: a re-gate starts only after the previous gate and its push ended
       while (true) {
         token = Option.isSome(attached)
@@ -1039,7 +1033,6 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
           lines,
           out,
           Option.map(attached, gate => gate.startedAt),
-          behind,
           on,
         ).pipe(Effect.onInterrupt(() => remove(out)))
         const told = yield* fs.readFileString(out).pipe(Effect.orElseSucceed(() => ''))
@@ -1052,23 +1045,6 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
             Option.isSome(base) &&
             !Array.isReadonlyArrayEmpty(landed) &&
             (yield* Effect.interruptible(settled(stack.candidates, yield* Ref.get(on), base.value))) === 'gone')
-        if (!gone && !Array.isReadonlyArrayEmpty(landed) && (yield* behind)) {
-          yield* ledger
-            .note({
-              seq: first.seq,
-              branch: first.branch,
-              detail: `push held: the other lane lost its push before and goes first (lane ${String(input.lane)})`,
-            })
-            .pipe(Effect.ignore)
-          const waited = yield* Effect.interruptible(input.nextPush.wait(input.lane))
-          if (Option.isSome(waited)) {
-            const { lane, seconds: held, over } = waited.value
-            const end = over ? `lane ${String(lane)} did not push in time` : `lane ${String(lane)} is done`
-            yield* ledger
-              .note({ seq: first.seq, branch: first.branch, detail: `push held ${String(held)}s: ${end} (lane ${String(input.lane)})` })
-              .pipe(Effect.ignore)
-          }
-        }
         // A consumer whose lease was taken while its gate ran leaves the gate, its lock and its lines to the new owner, which
         // re-attached them: it records, pushes and clears nothing.
         if (!(yield* input.pusher.owns())) {
@@ -1144,8 +1120,7 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
         }
         const verified = yield* input.pusher.verify(output, token, input.remote(yield* henv('LANDER_CLONE')))
         yield* input.pusher.release()
-        // Pushed: this lane has had its push, and the other lane goes on on top of it. Not pushed: nothing may stand on it.
-        if (!Array.isReadonlyArrayEmpty(verified.pushed)) yield* input.nextPush.free(input.lane)
+        // Pushed: the other lane goes on on top of it. Not pushed: nothing may stand on it.
         yield* closeCandidate(verified.pushed)
         if (ran.over !== '') yield* forget
         if (verified.code === 0) {
@@ -1176,7 +1151,6 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
           yield* each(lines, line =>
             ledger.append(line.seq, line.branch, 'running', `re-gating on new main (lane ${String(input.lane)}, the other lane pushed first)`),
           )
-          yield* input.nextPush.take(input.lane)
           yield* input.pusher.end(token)
           yield* remove(out)
           continue
@@ -1208,7 +1182,6 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
 
       return result
     },
-    Effect.ensuring(input.nextPush.free(input.lane)),
     // Not on an interrupt: a consumer that stops leaves its gates running, and the next one follows them.
     Effect.onExit(exit => (Exit.hasInterrupts(exit) ? Effect.void : closeCandidate([]))),
     // Only its waits can be interrupted, so a lane never stops between a green verdict and the row that records it.
