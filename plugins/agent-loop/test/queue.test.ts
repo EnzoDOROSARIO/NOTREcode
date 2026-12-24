@@ -274,6 +274,9 @@ const queueingRuntime = (gates: { readonly reached: Deferred.Deferred<void>; rea
   })
 }
 
+/** The caller is an automation, as an agent's mail (`mail:…`) and a trigger's reminder (`trigger:…`) are. */
+const byAutomation = (id: string) => withInvocation({ participant: { id, kind: 'automation' }, scope: {}, correlationId: `by-${id}` })
+
 const live = <A, E>(name: string, test: () => Effect.Effect<A, E, NodeServices.NodeServices | Scope.Scope>) =>
   it.live(name, () => Effect.scoped(Effect.provide(test(), NodeServices.layer)), 10_000)
 
@@ -854,6 +857,91 @@ describe('the message queue', () => {
         }),
       )
     }),
+  )
+
+  /** A thread whose turn was stopped while a person's message and two mails waited behind it. */
+  const stoppedWithMail = <E>(use: (threadId: string, stoppedRun: string) => Effect.Effect<void, E, Kernel>) =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const gates = { reached: yield* Deferred.make<void>(), release: yield* Deferred.make<void>() }
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          agentLoop: { agents: [{ id: 'default', model, tools: ['fixture.wait'] }] },
+          plugins: [fixtureTools(gates)],
+          turns: [{ toolCalls: [{ name: 'fixture_wait', params: {} }] }, { text: ['next turn'] }, { text: ['turn after'] }],
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'stopped with mail' })
+          yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'first' }] })
+          const run = yield* kernel.invoke(agentRun, { threadId: thread.id })
+          yield* Deferred.await(gates.reached)
+          yield* kernel.invoke(agentQueueAdd, { threadId: thread.id, text: 'mine' })
+          yield* kernel.invoke(agentQueueAdd, { threadId: thread.id, text: 'mail one' }).pipe(byAutomation('mail:local'))
+          yield* kernel.invoke(agentQueueAdd, { threadId: thread.id, text: 'mail two' }).pipe(byAutomation('mail:local'))
+          yield* kernel.invoke(agentInterrupt, { runId: run.runId, force: true })
+          yield* kernel.stream(runsWatch, { runId: run.runId }).pipe(
+            Stream.filter(entry => entry.event._tag === 'Lifecycle' && entry.event.state === 'cancelled'),
+            Stream.runHead,
+          )
+          assert.deepStrictEqual(yield* messagesOf(thread.id), ['human:first'], 'a stop starts nothing by itself')
+          yield* use(thread.id, run.runId)
+        }),
+      )
+    })
+
+  const answered = (threadId: string) =>
+    messagesOf(threadId).pipe(
+      Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: found => found.includes('agent:next turn') }),
+      Effect.timeout('5 seconds'),
+    )
+
+  // Work item p7hq4mxd: a mail sent to a parked turn stayed queued when that turn was ended, and a newer mail overtook it.
+  live('a mail that starts a turn after a stop brings the mails that waited before it, and leaves a person’s message queued', () =>
+    stoppedWithMail((threadId, runId) =>
+      Effect.gen(function* () {
+        const kernel = yield* Kernel
+        yield* kernel.invoke(agentSteer, { runId, text: 'mail three', mode: 'next-step' }).pipe(byAutomation('mail:local'))
+        yield* answered(threadId)
+        assert.deepStrictEqual((yield* messagesOf(threadId)).slice(0, 5), [
+          'human:first',
+          'automation:mail one',
+          'automation:mail two',
+          'automation:mail three',
+          'agent:next turn',
+        ])
+      }),
+    ),
+  )
+
+  live('a trigger that fires after a stop starts a turn that reads the mails before it, and leaves a person’s message queued', () =>
+    stoppedWithMail(threadId =>
+      Effect.gen(function* () {
+        const kernel = yield* Kernel
+        yield* kernel.invoke(agentQueueAdd, { threadId, text: 'reminder' }).pipe(byAutomation('trigger:a'))
+        yield* answered(threadId)
+        assert.deepStrictEqual((yield* messagesOf(threadId)).slice(0, 5), [
+          'human:first',
+          'automation:mail one',
+          'automation:mail two',
+          'automation:reminder',
+          'agent:next turn',
+        ])
+      }),
+    ),
+  )
+
+  live('a person’s own message after a stop has a turn of its own: the mails that waited go in the turn after', () =>
+    stoppedWithMail((threadId, runId) =>
+      Effect.gen(function* () {
+        const kernel = yield* Kernel
+        yield* kernel.invoke(agentSteer, { runId, text: 'go on', mode: 'next-step' })
+        yield* answered(threadId)
+        assert.deepStrictEqual((yield* messagesOf(threadId)).slice(0, 3), ['human:first', 'human:go on', 'agent:next turn'])
+      }),
+    ),
   )
 
   // A stopped turn is not a completed one: what waited behind it stays on hold, neither sent nor failed.

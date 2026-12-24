@@ -719,6 +719,31 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
       yield* sql`DELETE FROM message_queue WHERE id = ${row.id} AND (state != 'sending' OR sending_until = ${claimed.until})`
     })
 
+  /**
+   * Posts the automatic messages left waiting by a turn that was stopped or failed, oldest first, for the turn a newer
+   * automatic message is about to start: a stop sends nothing by itself, so that message overtook them (2026-12-24: a
+   * mail sent to a parked turn was read after a newer one, twenty minutes late). A person's messages keep waiting for
+   * Send now. What does not fit one turn (`combineChars`) stays queued and goes when that turn completes. While the queue
+   * itself sends a message of the thread its own order holds, so nothing is posted.
+   */
+  const postLeftBehind = Effect.fnUntraced(function* (threadId: string, before: string | undefined) {
+    if (yield* isPaused(threadId)) return
+    const rows = yield* sql<Row>`SELECT ${columns} FROM message_queue WHERE thread_id = ${threadId} AND state IN ('queued', 'sending') ORDER BY seq`
+    if (rows.some(row => row.state === 'sending')) return
+    const last = yield* lastTurn(threadId)
+    if (Option.isNone(last) || (last.value.state !== 'cancelled' && last.value.state !== 'failed')) return
+    const waiting = rows.filter(row => row.id !== before && shares(row))
+    const limit = combineChars === 0 ? defaultCombineChars : combineChars
+    let gathered = 0
+    for (const row of waiting) {
+      gathered += row.text.length
+      if (gathered > limit) return
+      const claimed = yield* claim(threadId, row.id)
+      if (Option.isNone(claimed)) return
+      yield* postAhead(claimed.value)
+    }
+  })
+
   /** Sends what the thread's next turn reads: one message of a person, or the automatic ones in line. `null` when nothing was sent. */
   const sendNext = (threadId: string) =>
     Effect.gen(function* () {
@@ -1024,6 +1049,22 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
   return {
     follow,
     contributions: [
+      // An agent's mail or a trigger that starts a turn on an idle thread: what waits there for longer is read first.
+      contribute(agentSteer).around({
+        name: 'agent-queue-left-behind',
+        band: 'outermost',
+        wrap: next => input =>
+          Effect.gen(function* () {
+            const caller = (yield* CurrentInvocation).participant
+            if (caller.kind !== 'human')
+              yield* Effect.gen(function* () {
+                const run = yield* (yield* Kernel).invoke(runsGet, { runId: input.runId })
+                if (run.threadId !== null && !activeStates.includes(run.state)) yield* postLeftBehind(run.threadId, undefined)
+              }).pipe(Effect.catchCause(cause => Effect.logWarning(`the messages a stopped turn left waiting were not posted: ${Cause.pretty(cause)}`)))
+
+            return yield* next(input)
+          }),
+      }),
       contribute(agentQueueList).impl({
         name: 'native',
         strength: 'default',
@@ -1091,12 +1132,17 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
             // `lastTurn` still reads the old completed turn) must wait for its own turn instead of going out with it.
             const [ahead] =
               yield* sql`SELECT 1 AS waiting FROM message_queue WHERE thread_id = ${input.threadId} AND id != ${stored.row.id} AND (state = 'sending' OR (state = 'queued' AND seq < (SELECT seq FROM message_queue WHERE id = ${stored.row.id}))) LIMIT 1`
-            if (ahead !== undefined) return queued
+            // Behind a stopped turn nothing sends the rows ahead: an automatic message starts the turn that reads the
+            // automatic ones too, and leaves a person's where they are.
+            const leftBehind =
+              automationOf(stored.row) !== undefined && Option.isSome(last) && (last.value.state === 'cancelled' || last.value.state === 'failed')
+            if (ahead !== undefined && !leftBehind) return queued
             // The person's press is answered once the row is stored: posting it and starting its turn can take as long as
             // the runtime does (owner 2026-12-15: an external turn's composer held the sent words until then). A send
             // that fails marks the row `failed` with the reason, as the follower's does.
             yield* Effect.forkIn(
-              claim(input.threadId, stored.row.id).pipe(
+              (leftBehind ? postLeftBehind(input.threadId, stored.row.id) : Effect.void).pipe(
+                Effect.andThen(claim(input.threadId, stored.row.id)),
                 Effect.flatMap(claimed => (Option.isNone(claimed) ? Effect.void : send(claimed.value))),
                 Effect.catchCause(cause => Effect.logWarning(`a message queued on an idle thread was not sent: ${Cause.pretty(cause)}`)),
               ),

@@ -282,12 +282,13 @@ sandbox than it applies; the run waits with the reason and the command that runs
 - [x] A turn parked on a spent plan names the account it is limited to and a command that works; a retry, or a route to another account, replaces the wait and starts the turn ^n7gr2kxm
   - Accounts moved with the thread's remembered route are the other half, in the account routing work.
 - [x] Every restart of the server records who asked (process, parent, thread), its reason and the build before and after; one the server makes itself never reads as a person ^c4vz8qhs
-- [ ] A message that waited for a turn which was then stopped goes to the next turn, before newer ones; today it stays queued and a newer mail overtakes it ^p7hq4mxd
+- [x] An agent's mail or a trigger that waited for a turn which was then stopped goes to the next turn, before newer ones ^p7hq4mxd
   - Seen on 2026-12-24 (mail 452ba027): mail 3ca1f047 came at 12:20:36 UTC while run 9afdea9e was parked on a spent plan, so it was queued. The run was cancelled at 12:31:37. A newer mail started the next turn at 12:31:45; the older one was read only at 12:41:17, when that turn had ended. It was late and out of order, not lost.
   - Cause, read in `plugins/agent-loop/src/queue.ts`: `sendAfter` sends the next waiting row only after a completed turn (or one whose delivery is uncertain). After a cancelled turn it returns, and a send on the now idle thread starts a turn without looking at older rows.
   - Ruled out: the retry of a parked turn (^n7gr2kxm) does not fix it, and the two tests that a parked turn's own message reaches the next turn pass without it; the next turn's range covered everything after message 1681. The session did not drop it either: it never received it before 12:41.
   - To keep: a person's own waiting message stays queued after they press Stop; that is what the composer says. Agent mails and triggers have nobody to press Send now.
-  - Next: a test with one parked turn, one mail, a stop and a second mail; the next turn must read both, oldest first.
+  - Built (orchestrator, mail 418a81e1; the owner may veto): the automatic message that starts a turn on a stopped or failed thread first posts the automatic ones that waited, oldest first, as many as fit one turn (`combineChars`). Stop starts nothing by itself. A person's next message keeps a turn of its own, and the mails go in the turn after it.
+  - While nothing newer arrives the mail stays visible: `agent.children` counts a queued one in `unreadMail`, with a check in `agent-mail.test.ts`.
 
 ## A turn left by a terminal that ended: what is left (2026-12-24)
 

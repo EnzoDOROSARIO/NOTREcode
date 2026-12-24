@@ -978,9 +978,10 @@ describe('agent mail', () => {
     'a mail that waits in the thread’s queue says queued until its message is posted, then delivered and read',
     () => {
       const steers: Steers = { thread: null }
+      const children = Ref.makeUnsafe<ReadonlyArray<string>>([])
 
       return session(
-        { pingPong: false, steers },
+        { pingPong: false, steers, children },
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const first = yield* kernel.invoke(agentsSend, { to: 'agent:beta', body: 'FYI: one' })
@@ -991,11 +992,15 @@ describe('agent mail', () => {
           // Paused, so the queue holds the message for as long as this test reads it.
           yield* kernel.invoke(agentQueuePause, { threadId: thread })
           steers.thread = thread
+          yield* Ref.set(children, [thread])
 
           const sent = yield* kernel.invoke(agentsSend, { to: 'agent:beta', body: 'FYI: two' })
           assert.lengthOf((yield* kernel.invoke(agentQueueList, { threadId: thread })).messages, 1, 'the message waits in the queue')
           assert.deepInclude(sent, { state: 'queued', thread, messageId: null, deliveredAt: null }, 'nothing is posted, so nothing is delivered')
           assert.strictEqual((yield* kernel.invoke(agentsMail, { id: sent.id })).state, 'queued', 'reading it again changes nothing')
+          // Work item p7hq4mxd: mail left in the queue by a stopped turn is seen by the coordinator that sent it.
+          const [child] = yield* kernel.invoke(agentChildren, {})
+          assert.strictEqual(child?.unreadMail, 1, 'a mail in the queue counts as not read')
 
           yield* kernel.invoke(agentQueueResume, { threadId: thread })
           // The queue posts after the resume returned; the test's own limit bounds the wait.
