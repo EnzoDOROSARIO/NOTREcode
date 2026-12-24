@@ -163,6 +163,9 @@ describe('shot --url against a real notre serve', () => {
             thread.title,
             '--phone-tap',
             'Threads',
+            // Nothing was sent in this thread, so the list keeps it in its folded group.
+            '--click',
+            'Empty drafts',
             '--evidence',
             evidence,
           ],

@@ -190,6 +190,9 @@ const smokeTurns = [
 /** The path a scripted tool call leaves in the scratch project, and its content: the tool path's one observable. */
 const smokeFile = { name: 'tool.txt', content: 'written by the scripted tool turn\n' } as const
 
+/** Nothing was sent in the thread a smoke looks for, and the thread list keeps such threads in this group, folded. */
+const openDrafts = [{ kind: 'text', text: 'Empty drafts' }] as const
+
 /** Installs the smoke's own script where the sealed model reads it, before any turn starts. */
 const writeSmokeTurns = Effect.fn('smoke turns write')(function* (state: Pick<ScratchState, 'scriptFile'>) {
   const fs = yield* FileSystem.FileSystem
@@ -262,7 +265,7 @@ const smoke = (parsed: Parsed) => {
       name: 'threads',
       at: '/',
       expect: title,
-      steps: [],
+      steps: openDrafts,
       viewports: ['desktop', 'phone'],
       phoneTap: 'Threads',
     })
@@ -613,7 +616,7 @@ const remoteSmoke = (parsed: Parsed) => {
         name: 'remote',
         at: '/',
         expect: title,
-        steps: [],
+        steps: openDrafts,
         viewports: ['desktop', 'phone'],
         phoneTap: 'Threads',
       })
