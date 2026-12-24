@@ -357,6 +357,8 @@ export const Selection = Schema.Union([
   Schema.TaggedStruct('Full', {
     reason: Schema.Literals(['toolchain', 'added', 'deleted', 'no-record', 'unrecorded-input']),
     paths: Schema.Array(Schema.String),
+    /** A toolchain path refuses the answer, not what is known: the reasons of the files the record connects to the change. */
+    why: Schema.optionalKey(Schema.Record(Schema.String, Schema.Array(Schema.String))),
   }),
 ])
 export type Selection = typeof Selection.Type

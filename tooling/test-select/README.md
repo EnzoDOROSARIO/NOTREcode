@@ -71,7 +71,9 @@ The owner's rules of 2026-12-07, in `plugins/project-checks/src/lockfile-impact.
    them or whose own entry moved; the selection is those importers' unit files plus every unit file that loaded one of
    their modules (`added: lockfile-consumers`). A bump of one dependency selects that dependency's consumers. The whole
    project runs only when the edit reaches the toolchain: Vitest, Vite, TypeScript, pnpm itself, or the lockfile's
-   settings, overrides and patches. An added or deleted lockfile is still the toolchain.
+   settings, overrides and patches. An added or deleted lockfile is still the toolchain. An importer whose only change is
+   new dependencies had nothing move under it: it selects the unit files that loaded one of its unedited modules spelling
+   a new name. An `exports` entry that left or points elsewhere selects the unit files that loaded the file it pointed at.
 2. **A picture or a capture stamp** selects only the capture-freshness check (`added: capture-readers`).
 3. **Markdown** other than plans, research notes and `VISION.md` (which keep their narrower marks) selects the unit files
    that spell `.md` and find the tree (63 files on 2026-12-07).
@@ -311,8 +313,8 @@ by wall time: the hosts' `max-workers × speed`, at the two thirds of it a gate 
 25.6 recorded s per second on 38.8 nominal), times the wall left after 40 s of startup, is what every tier may spend
 together. `Selected.estimate` is the split over the hosts by duration (longest file first onto the host that finishes it
 soonest) and the wall time it predicts. With `--budget` or `--hosts`, a refusal is never the whole project: every unit
-file is cut the same way, the touched files and the tree guards first, and `Selected.bounded` keeps the reason `Full`
-would have named. The lander passes both (`LAND_TEST_WALL`, `LANDER_SHARD_HOSTS`).
+file is cut the same way, the touched files and the tree guards first, then the files the record connects to the rest of
+the change (`Full.why`), and `Selected.bounded` keeps the reason `Full` would have named. The lander passes both (`LAND_TEST_WALL`, `LANDER_SHARD_HOSTS`).
 
 After each gate the lander folds the rows its run recorded for unit files the map lacks into the map
 (`node tooling/test-select/merge-record.ts --into <map> --from <record dir>`): a test file added since main-check's last
@@ -334,14 +336,15 @@ Selection =
   | { _tag: 'Selected'; files: string[]; recorded: number; unrecorded: string[]; added?: Addition[]; fallbacks?: string[]
       why?: Record<string, string[]>; inert?: Inert[]; deferred?: Deferred; estimate?: Estimate; bounded?: { reason; paths }
       unrelated?: { files; seconds }; far?: string[]; close?: string[] }
-  | { _tag: 'Full'; reason: 'toolchain' | 'added' | 'deleted' | 'no-record' | 'unrecorded-input'; paths: string[] }
+  | { _tag: 'Full'; reason: 'toolchain' | 'added' | 'deleted' | 'no-record' | 'unrecorded-input'; paths: string[]; why?: Record<string, string[]> }
 ```
 
 `recorded` counts the selected files the map knows, and `unrecorded` names the selected files that run only because they
 have no record. `added` (`Addition`, the literals in `plugins/project-checks/src/contracts.ts`) names what the answer
 carries beyond the record, from the shape of the change or a trace, and `fallbacks` the data paths no trace named
 ([the table readers](#what-the-shape-of-the-change-adds-the-table-readers)). `Full.paths` are the changed paths that
-decided the reason; `no-record` names none, because no path did.
+decided the reason; `no-record` names none, because no path did. A `toolchain` answer keeps in `why` the unit files the
+record connects to the change, so a run cut to a budget starts with them.
 
 `--run` starts nothing for `Selected` with no file: no Vitest process, exit `0`, and the summary says `nothing to run`.
 That answer and a full run read differently on purpose — one says the change decides nothing, the other says the record

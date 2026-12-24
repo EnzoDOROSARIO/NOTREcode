@@ -194,6 +194,9 @@ describe('the files a change reaches by name', () => {
         [],
         'a selection the record could not carry',
       )
+      const sample = yield* answered(edit(`${lib}/list.ts`, 'list.slice(1)', 'list.slice(2)'), { bounded: true })
+      assert.includeMembers(sample.far, ['add', 'version'], 'what no name reaches stays, and runs last')
+      assert.notInclude(sample.far, 'remove')
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 

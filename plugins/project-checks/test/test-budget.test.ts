@@ -270,6 +270,26 @@ describe('a budgeted landing run', () => {
     }),
   )
 
+  it.effect('a refusal runs what the record connects to the change before the rest of the project, whatever its package', () =>
+    Effect.gen(function* () {
+      const far = 'apps/web/test/far.test.ts'
+      const answer = yield* budgeted({
+        selection: boundedFrom({
+          refused: { _tag: 'Full', reason: 'toolchain', paths: ['vitest.config.ts'], why: { [far]: ['imports plugins/a/src/thing.ts'] } },
+          universe: [...seconds.keys()],
+        }),
+        changed: ['vitest.config.ts', 'plugins/a/src/thing.ts'],
+        durations: { seconds, unknownSeconds: 3 },
+        // Beside the guard, which the budget does not count, room for this file (6 s) or for both of the changed package (7 s).
+        budgetSeconds: 7,
+        maxFileSeconds: 90,
+        fileOverheadSeconds: 0,
+        text: () => Effect.succeed(''),
+      })
+      expect(answer.files).toEqual(['apps/cli/test/command-table.test.ts', far])
+    }),
+  )
+
   it.effect('leaves the files nothing connects to the change out when asked, however much budget is left', () =>
     Effect.gen(function* () {
       expect((yield* cut({ budgetSeconds: 10_000 })).files).toContain('apps/web/test/far.test.ts')

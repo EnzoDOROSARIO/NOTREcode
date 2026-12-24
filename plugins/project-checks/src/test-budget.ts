@@ -120,10 +120,14 @@ const planShards = (input: { readonly files: ReadonlyArray<string>; readonly cos
   }
 }
 
+/** How the reason of a file starts that a bounded answer holds only because it holds every file. */
+const boundedReason = 'bounded '
+
 /**
  * A refusal as a selection to cut (owner, 2026-12-13: nothing ever selects the whole project): every unit file, each
  * selected because the record could not carry the change, with the reason kept in `bounded`. `budgeted` then runs the
- * touched files and the tree guards first and defers the rest to main-check's run after the push.
+ * touched files and the tree guards first, then the files the record connects to the rest of the change (`refused.why`),
+ * and defers what is left to main-check's run after the push.
  */
 const boundedFrom = (input: {
   readonly refused: Extract<Selection, { _tag: 'Full' }>
@@ -133,7 +137,12 @@ const boundedFrom = (input: {
   files: [...input.universe].sort(),
   recorded: input.universe.length,
   unrecorded: [],
-  why: Object.fromEntries(input.universe.map(file => [file, [`bounded ${input.refused.reason} ${input.refused.paths.slice(0, 3).join(', ')}`.trim()]])),
+  why: Object.fromEntries(
+    input.universe.map(file => [
+      file,
+      input.refused.why?.[file] ?? [`${boundedReason}${input.refused.reason} ${input.refused.paths.slice(0, 3).join(', ')}`.trim()],
+    ]),
+  ),
   bounded: { reason: input.refused.reason, paths: input.refused.paths },
 })
 
@@ -227,7 +236,9 @@ export const budgeted = Effect.fn('test-select budget')(function* (input: Budget
   let spent = 0
   if (input.deferOthers === true) deferred.push(...last)
   const fill = [redBefore, narrow, near, wide, importers, packageImporters, ...(input.deferOthers === true ? [] : [others, far])]
-  for (const file of fill.flatMap(shortestFirst)) {
+  // In a bounded answer, a file the record connects to the change comes before one that is only part of the sample.
+  const sampled = (file: string) => !redBefore.includes(file) && selection.why?.[file]?.every(reason => reason.startsWith(boundedReason)) === true
+  for (const file of fill.flatMap(shortestFirst).sort((left, right) => Number(sampled(left)) - Number(sampled(right)))) {
     if (spent + costOf(file) <= input.budgetSeconds && total + costOf(file) <= wallSeconds) {
       run.push(file)
       spent += costOf(file)

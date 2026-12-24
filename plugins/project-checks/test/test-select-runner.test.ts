@@ -99,7 +99,13 @@ describe('an edit to an input that starts or ends a run', () => {
   it.effect('keeps the whole project for every other config or setup input, also beside one of these', () =>
     Effect.gen(function* () {
       for (const path of ['vitest.config.ts', 'tooling/vitest/trace-reads.ts', 'tooling/database-template/global.ts'])
-        expect(yield* answerFor({ paths: [admit, path] })).toStrictEqual({ _tag: 'Full', reason: 'toolchain', paths: [path] })
+        expect(yield* answerFor({ paths: [admit, path] })).toMatchObject({
+          _tag: 'Full',
+          reason: 'toolchain',
+          paths: [path],
+          // What the record knows about the other path is kept, so a cut run starts with it.
+          why: { 'packages/a/test/imports-admit.test.ts': [`imports ${admit}`] },
+        })
     }),
   )
 

@@ -2,8 +2,9 @@
  * What a `pnpm-lock.yaml` edit can reach, read from the lockfile itself rather than refused whole: the packages whose
  * resolution or dependencies changed, every package that depends on one of them, and the workspace importers whose own
  * entries changed or who resolve to one of those packages. `test-select` runs those importers' test files and the unit
- * files that loaded their modules; only a change that reaches the toolchain (Vitest, Vite, TypeScript, pnpm itself, the
- * lockfile's settings, overrides or patches) still runs the whole project.
+ * files that loaded their modules. An importer that only gained dependencies is `gained` instead: no entry it had moved, so
+ * only a module that spells a gained name can resolve anything new. Only a change that reaches the toolchain (Vitest,
+ * Vite, TypeScript, pnpm itself, the lockfile's settings, overrides or patches) still runs the whole project.
  *
  * pnpm writes its lockfile deterministically (lockfile v9: two-space indents, one key per line, `importers`, `packages`
  * and `snapshots` sections), so this reads it by line instead of pulling a YAML parser into the selector: every entry is
@@ -22,7 +23,13 @@ const toolchainNames = (name: string) =>
 
 type LockfileReach =
   | { readonly _tag: 'Toolchain'; readonly why: string }
-  | { readonly _tag: 'Importers'; readonly importers: ReadonlyArray<string>; readonly packages: ReadonlyArray<string> }
+  | {
+      readonly _tag: 'Importers'
+      readonly importers: ReadonlyArray<string>
+      readonly packages: ReadonlyArray<string>
+      /** Per importer whose only change is new dependencies, their names. */
+      readonly gained: ReadonlyMap<string, ReadonlyArray<string>>
+    }
 
 type Section = ReadonlyMap<string, string>
 interface Lockfile {
@@ -91,6 +98,39 @@ const importerEdges = (body: string) => {
   return keys
 }
 
+const dependencyGroups: ReadonlySet<string> = new Set(['dependencies', 'devDependencies', 'optionalDependencies'])
+
+/** An importer's dependencies by group and name, and every line outside those groups under the empty name. */
+const importerEntries = (body: string) => {
+  const entries = new Map<string, { readonly name: string; text: string }>()
+  let group = ''
+  let name = ''
+  for (const line of body.split('\n')) {
+    const grouped = /^ {4}(\S+):\s*$/u.exec(line)
+    if (grouped !== null) {
+      group = grouped[1] ?? ''
+      name = ''
+      if (dependencyGroups.has(group)) continue
+    }
+    const dependency = dependencyGroups.has(group) ? /^ {6}(\S.*?):\s*$/u.exec(line) : null
+    if (dependency !== null) name = unquote(dependency[1] ?? '')
+    const key = name === '' ? '' : `${group} ${name}`
+    entries.set(key, { name, text: `${entries.get(key)?.text ?? ''}${line}\n` })
+  }
+  return entries
+}
+
+/** The names an importer gained when nothing it had moved; `undefined` when an entry changed or left, or the importer is new. */
+const gainedNames = (before: string | undefined, after: string | undefined): ReadonlyArray<string> | undefined => {
+  if (before === undefined || after === undefined) return undefined
+  const [had, has] = [importerEntries(before), importerEntries(after)]
+  if (had.get('')?.text.trim() !== has.get('')?.text.trim()) return undefined
+  if ([...had].some(([key, entry]) => has.get(key)?.text !== entry.text)) return undefined
+  const known = new Set([...had.values()].map(entry => entry.name))
+  const names = [...has].filter(([key]) => !had.has(key)).map(([, entry]) => entry.name)
+  return names.some(name => known.has(name)) ? undefined : names
+}
+
 /** The lockfile edit's reach, or the toolchain when it touches what decides every run. */
 const impactOf = (input: { readonly before: string; readonly after: string }): LockfileReach => {
   const [before, after] = [read(input.before), read(input.after)]
@@ -120,10 +160,19 @@ const impactOf = (input: { readonly before: string; readonly after: string }): L
       }
   const toolchain = [...reached].map(packageName).find(toolchainNames)
   if (toolchain !== undefined) return { _tag: 'Toolchain', why: `${toolchain} or a package it depends on` }
-  const importers = new Set(changedKeys(before.sections.get('importers'), after.sections.get('importers')))
+  const importers = new Set<string>()
+  const gained = new Map<string, ReadonlyArray<string>>()
+  for (const importer of changedKeys(before.sections.get('importers'), after.sections.get('importers'))) {
+    const names = gainedNames(before.sections.get('importers')?.get(importer), after.sections.get('importers')?.get(importer))
+    if (names === undefined) importers.add(importer)
+    else gained.set(importer, names)
+  }
+  // What a gained dependency resolves to is new to the importer; only what it already had can move under it.
   for (const side of [before, after])
-    for (const [importer, body] of side.sections.get('importers') ?? []) if (importerEdges(body).some(key => reached.has(key))) importers.add(importer)
-  return { _tag: 'Importers', importers: [...importers].sort(), packages: [...new Set([...changed].map(packageName))].sort() }
+    for (const [importer, body] of side.sections.get('importers') ?? [])
+      if (importerEdges(body).some(key => reached.has(key) && gained.get(importer)?.includes(packageName(key)) !== true)) importers.add(importer)
+  for (const importer of importers) gained.delete(importer)
+  return { _tag: 'Importers', importers: [...importers].sort(), packages: [...new Set([...changed].map(packageName))].sort(), gained }
 }
 
 /** The importer that owns a repository path: the longest importer directory above it, or the root importer `.`. */

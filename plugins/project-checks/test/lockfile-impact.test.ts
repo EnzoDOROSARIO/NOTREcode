@@ -76,17 +76,30 @@ const lockfile = (input: { readonly left?: string; readonly ms?: string; readonl
 describe('lockfile impact', () => {
   it('a version bump selects the importers that depend on that package, never all of them', () => {
     const impact = LockfileImpact.of({ before: lockfile({}), after: lockfile({ left: '1.1.0' }) })
-    assert.deepStrictEqual(impact, { _tag: 'Importers', importers: ['plugins/a'], packages: ['left-pad'] })
+    assert.deepStrictEqual(impact, { _tag: 'Importers', importers: ['plugins/a'], packages: ['left-pad'], gained: new Map() })
   })
 
   it('a transitive bump reaches the importers whose dependencies depend on it', () => {
     const impact = LockfileImpact.of({ before: lockfile({}), after: lockfile({ ms: '2.1.0' }) })
-    assert.deepStrictEqual(impact, { _tag: 'Importers', importers: ['plugins/b'], packages: ['debug', 'ms'] })
+    assert.deepStrictEqual(impact, { _tag: 'Importers', importers: ['plugins/b'], packages: ['debug', 'ms'], gained: new Map() })
   })
 
   it('a new workspace link selects the importer whose entry changed', () => {
     const impact = LockfileImpact.of({ before: lockfile({}), after: lockfile({ kit: 'link:../kit2' }) })
-    assert.deepStrictEqual(impact, { _tag: 'Importers', importers: ['plugins/a'], packages: [] })
+    assert.deepStrictEqual(impact, { _tag: 'Importers', importers: ['plugins/a'], packages: [], gained: new Map() })
+  })
+
+  it('an importer that only gained a dependency is named with it, not with those that moved', () => {
+    const added = '      new-pad:\n        specifier: 1.0.0\n        version: 1.0.0\n      kit:\n'
+    const after = lockfile({}).replace('      kit:\n', added)
+    assert.deepStrictEqual(LockfileImpact.of({ before: lockfile({}), after }), {
+      _tag: 'Importers',
+      importers: [],
+      packages: [],
+      gained: new Map([['plugins/a', ['new-pad']]]),
+    })
+    const both = LockfileImpact.of({ before: lockfile({}), after: lockfile({ left: '1.1.0' }).replace('      kit:\n', added) })
+    assert.deepStrictEqual(both, { _tag: 'Importers', importers: ['plugins/a'], packages: ['left-pad'], gained: new Map() })
   })
 
   it('a package the test runner depends on, even transitively, is the toolchain', () => {
@@ -104,7 +117,12 @@ describe('lockfile impact', () => {
   })
 
   it('an unchanged lockfile reaches nothing', () => {
-    assert.deepStrictEqual(LockfileImpact.of({ before: lockfile({}), after: lockfile({}) }), { _tag: 'Importers', importers: [], packages: [] })
+    assert.deepStrictEqual(LockfileImpact.of({ before: lockfile({}), after: lockfile({}) }), {
+      _tag: 'Importers',
+      importers: [],
+      packages: [],
+      gained: new Map(),
+    })
   })
 
   it('names packages by scope and name, and owns paths by the deepest importer', () => {

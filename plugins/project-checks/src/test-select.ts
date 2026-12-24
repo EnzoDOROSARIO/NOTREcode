@@ -592,6 +592,25 @@ const additive = (manifests: { readonly before: Manifest; readonly after: Manife
 }
 
 /**
+ * The files a manifest's `exports` pointed at and no longer does, by path from the manifest's folder, when that is all it
+ * moved beside `inertFields`: a module that is not edited resolved such a specifier to that file, so only its loaders can
+ * tell. `none` when another field moved, or an entry is a pattern or a set of conditions.
+ */
+const retargeted = (before: Option.Option<string>, after: Option.Option<string>): Option.Option<ReadonlyArray<string>> => {
+  const decode = (text: Option.Option<string>) => Option.flatMap(text, Schema.decodeUnknownOption(ManifestJson))
+  const [left, right] = [decode(before), decode(after)]
+  if (Option.isNone(left) || Option.isNone(right)) return Option.none()
+  const keys = new Set([...Object.keys(left.value), ...Object.keys(right.value)])
+  if ([...keys].some(key => key !== 'exports' && !inertFields.has(key) && JSON.stringify(left.value[key]) !== JSON.stringify(right.value[key])))
+    return Option.none()
+  const [was, is] = [Schema.decodeUnknownOption(ExportMap)(left.value['exports']), Schema.decodeUnknownOption(ExportMap)(right.value['exports'])]
+  if (Option.isNone(was) || Option.isNone(is)) return Option.none()
+  const moved = Object.entries(was.value).filter(([key, target]) => JSON.stringify(is.value[key]) !== JSON.stringify(target))
+  const targets = moved.flatMap(([key, target]) => (typeof target === 'string' && !key.includes('*') ? [target.replace(/^\.\//u, '')] : []))
+  return targets.length === moved.length ? Option.some(targets) : Option.none()
+}
+
+/**
  * Where a module that reads the checkout's own files finds it: relative to itself or to the working directory. A module
  * that names an image or a folder without either reads a user's or a scratch home, never this tree — measured on
  * 2026-12-06's record, requiring it cut the files naming an image from 816 to 13 and a plan folder from 1 195 to 37.
@@ -1226,7 +1245,7 @@ const selectedBy = (input: {
  * answered, from the files the record knows plus the ones it does not, the readers the change's shape names (contribution
  * tables, tree guards, marked readers, an added module's folder loaders).
  */
-const answer = Effect.fn('test-select answer')(function* (input: {
+const ruled = Effect.fn('test-select rules')(function* (input: {
   readonly root: string
   readonly changes: ReadonlyArray<Change>
   readonly records: Option.Option<RecordedFiles>
@@ -1237,6 +1256,8 @@ const answer = Effect.fn('test-select answer')(function* (input: {
   readonly before: (file: string) => Effect.Effect<Option.Option<string>, never, Reads>
   /** What each unit file executed when recorded: a file only imports selected is dropped when its pass still holds. */
   readonly coverage?: Option.Option<ReadonlyMap<string, FileCoverage>> | undefined
+  /** Answers a toolchain path like any other path: what the record knows about the change beside what no record can. */
+  readonly pastToolchain?: boolean | undefined
 }) {
   const { root, records } = input
   // A source edit that only moved comments or whitespace changes nothing a test observes: it selects no importer and
@@ -1266,16 +1287,27 @@ const answer = Effect.fn('test-select answer')(function* (input: {
   // The workspace's importers: who owns a path, and which manifests belong to a workspace package.
   const lockAfter = lockSides?.[1] ?? (yield* input.after('pnpm-lock.yaml'))
   const lockImporters = LockfileImpact.importers(Option.getOrElse(lockAfter, () => ''))
-  if (impact?._tag === 'Toolchain') return selectionFull('toolchain', [`pnpm-lock.yaml (${impact.why})`])
+  if (impact?._tag === 'Toolchain' && input.pastToolchain !== true) return selectionFull('toolchain', [`pnpm-lock.yaml (${impact.why})`])
   // A manifest's dependency fields are inert either way: without the lockfile, `--frozen-lockfile` refuses the edit;
   // with it, the lockfile's importers carry it.
   const edited = changes.filter(change => change.status === 'M' && manifest(change.path)).map(change => change.path)
   const inertFieldsOf = new Map<string, ReadonlyArray<string>>()
+  const formerTargets = new Set<string>()
   yield* Effect.forEach(
     edited,
     file =>
       Effect.map(Effect.all([input.before(file), input.after(file)]), ([before, after]) =>
-        Option.map(inertManifest(before, after), fields => inertFieldsOf.set(file, fields)),
+        Option.match(inertManifest(before, after), {
+          onSome: fields => {
+            inertFieldsOf.set(file, fields)
+          },
+          onNone: () => {
+            const targets = retargeted(before, after)
+            if (Option.isNone(targets)) return
+            inertFieldsOf.set(file, ['exports'])
+            for (const target of targets.value) formerTargets.add(absolute(root, folderOf(file) === '.' ? target : `${folderOf(file)}/${target}`))
+          },
+        }),
       ),
     { discard: true },
   )
@@ -1333,7 +1365,7 @@ const answer = Effect.fn('test-select answer')(function* (input: {
     .filter(path => !(path === 'pnpm-workspace.yaml' && workspaceYaml))
     .filter(path => !scoped.has(path) || inputs.has(absolute(root, path)))
     .filter(path => toolchain(path) || rootToolchain.includes(path) || inputs.has(absolute(root, path)) || addedRootManifest(path, changes))
-  if (toolchainPaths.length > 0) return selectionFull('toolchain', toolchainPaths)
+  if (toolchainPaths.length > 0 && input.pastToolchain !== true) return selectionFull('toolchain', toolchainPaths)
   // A new test file is selected by the unrecorded rule below: it is on disk, so `vitest list` names it. A new module is
   // answered by its importers (modified files the record selects) and whoever listed its folder; a new data file by
   // whoever probed it or listed its folder. Without a trace, nothing can name those readers.
@@ -1446,20 +1478,39 @@ const answer = Effect.fn('test-select answer')(function* (input: {
   const reachedImporters = new Set([...(impact?._tag === 'Importers' ? impact.importers : []), ...packageDirs])
   // The files share most of their modules: each path's owner is looked up once, not once per test file that loaded it
   // (2026-12-23: 1,380,849 lookups over 281 importers for 9,724 modules).
-  const ownedPaths = new Map<string, boolean>()
-  const owned = (file: string) => {
-    const seen = ownedPaths.get(file)
+  const owners = new Map<string, string>()
+  const ownerOf = (file: string) => {
+    const seen = owners.get(file)
     if (seen !== undefined) return seen
-    const made = reachedImporters.has(LockfileImpact.owner(lockImporters, file))
-    ownedPaths.set(file, made)
+    const made = LockfileImpact.owner(lockImporters, file)
+    owners.set(file, made)
 
     return made
   }
+  const owned = (file: string) => reachedImporters.has(ownerOf(file))
   const relative = (module: string) => (module.startsWith(`${root}/`) ? module.slice(root.length + 1) : module)
-  const consumers =
-    reachedImporters.size === 0
+  // An importer that only gained dependencies resolves everything it had as before: what can differ is a module that
+  // already spelled a gained name. An edited module answers through its own importers.
+  const gained = new Map(impact?._tag === 'Importers' ? [...impact.gained].filter(([importer]) => !reachedImporters.has(importer)) : [])
+  const editedPaths = new Set(changes.map(change => change.path))
+  const beside =
+    gained.size === 0
       ? []
-      : universe.filter(file => owned(file) || [...(records.value.files.get(file) ?? [])].some(module => owned(relative(module))))
+      : [...new Set([...universe, ...[...records.value.files.values()].flatMap(modules => [...modules].map(relative))])].filter(
+          file => gained.has(ownerOf(file)) && moduleFile(file) && !editedPaths.has(file),
+        )
+  const spellsGained = new Set(
+    yield* Effect.filter(
+      beside,
+      file => Effect.map(input.text(absolute(root, file)), text => (gained.get(ownerOf(file)) ?? []).some(name => text.includes(name))),
+      { concurrency: 32 },
+    ),
+  )
+  const reachesPackage = (file: string) => owned(file) || spellsGained.has(file) || formerTargets.has(absolute(root, file))
+  const consumers =
+    reachedImporters.size === 0 && spellsGained.size === 0 && formerTargets.size === 0
+      ? []
+      : universe.filter(file => reachesPackage(file) || [...(records.value.files.get(file) ?? [])].some(module => reachesPackage(relative(module))))
   for (const [path, covers] of scoped)
     because(
       universe.filter(file => covers(file) || [...(records.value.files.get(file) ?? [])].some(module => covers(relative(module)))),
@@ -1530,6 +1581,26 @@ const answer = Effect.fn('test-select answer')(function* (input: {
   const withFallbacks = fallbacks.length === 0 ? answered : { ...answered, fallbacks }
   const inert = [...commentInert, ...docsInert.map(path => ({ path, why: 'docs-only' as const }))]
   return Array.isReadonlyArrayNonEmpty(inert) ? { ...withFallbacks, inert } : withFallbacks
+})
+
+/**
+ * `ruled`, with what it knows kept in a toolchain answer: a batch that edits one module `vitest.config.ts` imports is not a
+ * reason to forget which tests its other files reach (2026-12-24, landing 3287: 2 of 189 paths were such modules, every
+ * test got the same reason, and six files that failed on main were cut from the run as if nothing connected them to it).
+ */
+const answer = Effect.fn('test-select answer')(function* (input: Parameters<typeof ruled>[0]) {
+  const sides = new Map<string, Option.Option<string>>()
+  const kept = (side: string, read: typeof input.before) => (file: string) =>
+    Effect.suspend(() => {
+      const seen = sides.get(`${side} ${file}`)
+      return seen === undefined ? Effect.tap(read(file), text => Effect.sync(() => sides.set(`${side} ${file}`, text))) : Effect.succeed(seen)
+    })
+  const asked = { ...input, before: kept('before', input.before), after: kept('after', input.after) }
+  const first = yield* ruled(asked)
+  if (first._tag === 'Selected' || first.reason !== 'toolchain') return first
+  const rest = yield* ruled({ ...asked, pastToolchain: true })
+
+  return rest._tag === 'Full' || rest.why === undefined ? first : { ...first, why: rest.why }
 })
 
 /**

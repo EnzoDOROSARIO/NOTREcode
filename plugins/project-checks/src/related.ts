@@ -267,8 +267,8 @@ const releaseParsed = Effect.suspend(() => {
 
 /**
  * `selection` without the files no moved name reaches, which it lists as `unrelated`; `far` names those that stay and that no
- * written import connects to the change. A bounded selection, a host without the parser and a checkout without a record come
- * back as they were.
+ * written import connects to the change. A bounded selection keeps every file and counts the unrelated ones as `far`. A
+ * host without the parser and a checkout without a record come back as they were.
  */
 const withoutUnrelated = Effect.fn('test-select unrelated')(function* <R>(input: {
   readonly root: string
@@ -280,7 +280,6 @@ const withoutUnrelated = Effect.fn('test-select unrelated')(function* <R>(input:
   readonly secondsOf: (file: string) => number
 }) {
   const { selection } = input
-  if (selection.bounded !== undefined) return selection
   const candidates = new Map(
     selection.files.flatMap(file => {
       const reasons = selection.why?.[file] ?? []
@@ -354,6 +353,8 @@ const withoutUnrelated = Effect.fn('test-select unrelated')(function* <R>(input:
     ...(Array.isReadonlyArrayEmpty(close) ? {} : { close }),
   }
   if (Array.isReadonlyArrayEmpty(out)) return ranked
+  // A bounded selection is a sample of the whole project: nothing leaves it, what no name reaches only runs last.
+  if (selection.bounded !== undefined) return { ...ranked, far: [...far, ...out].toSorted() }
   const left = new Set(out)
 
   return {

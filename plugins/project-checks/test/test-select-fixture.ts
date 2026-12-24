@@ -236,7 +236,6 @@ export const useTestSelectFixture = () => {
   /** The selection without `why`: the cases that pin which files run, not the rule that named each. */
   const selection = (base = '@-') =>
     Effect.map(explained(base), answer => {
-      if (answer._tag !== 'Selected') return answer
       const { why: _why, ...rest } = answer
       return rest
     })
