@@ -6,7 +6,7 @@ import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { Context, Effect, Fiber, FileSystem, Layer, Option, Path, Ref, Schema, Stream } from 'effect'
-import { configResolve, local, type ProfileOptions, Runtime, runtimeInfo, runtimeSettings, sqliteConfigStore } from '../src/index.ts'
+import { builtin, configResolve, local, type ProfileOptions, Runtime, runtimeInfo, runtimeSettings, sqliteConfigStore, trustGrant } from '../src/index.ts'
 import { onlyBuiltins } from '../src/testing.ts'
 import { environment, platform, scratch } from './harness.ts'
 
@@ -62,6 +62,16 @@ const builtins: NonNullable<ProfileOptions['builtins']> = distribution => [
   ...booted.entries(distribution),
   ...distribution.filter(entry => entry.id === 'budgets'),
 ]
+
+/** A built-in whose one setting is read in each call, so a change to it alone takes the live-settings fast path. */
+const liveFixture = builtin({
+  id: 'fixture-live',
+  description: 'A built-in with a setting read in each call.',
+  enabledByDefault: true,
+  config: Schema.Struct({ limit: Schema.optionalKey(Schema.Int) }),
+  liveSettings: ['limit'],
+  plugins: () => [],
+})
 
 describe('live configuration', () => {
   it.effect('config.set-style writes apply without a restart: built-ins rebuilt, setups see the new config, restart keys held', () =>
@@ -243,6 +253,173 @@ describe('live configuration', () => {
         assert.strictEqual((yield* runtime.info).trust?.status, 'trusted')
         assert.isFalse(yield* hasOperation('inbox.list'), 'the project config applies without a restart')
       }).pipe(Effect.provide(local({ project: dirs.project, builtins, pluginLoad: 'off' }).pipe(Layer.provide(environment({ NOTRECODE_HOME: dirs.home })))))
+    }).pipe(Effect.provide(platform)),
+  )
+
+  it.effect('a forced apply after a refused trust.default puts trust back and drops the project plugin sources', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* dirs.writeText(`${dirs.project}/.notrecode/plugins/.keep`, '')
+      yield* Effect.gen(function* () {
+        const store = yield* ConfigStore
+        const live = yield* LiveConfig
+        const kernel = yield* Kernel
+        const runtime = yield* Runtime
+        assert.strictEqual((yield* runtime.info).trust?.status, 'untrusted')
+        assert.notInclude(
+          (yield* runtime.info).plugins.sources.map(source => source.name),
+          'project',
+        )
+        yield* store.write(
+          { scope: 'installation' },
+          { trust: { default: 'trusted' }, plugins: { builtin: { budgets: { enabled: true, config: { budgets: [{ id: 'daily' }] } } } } },
+        )
+        const refused = yield* Effect.flip(live.apply())
+        assert.strictEqual(refused._tag, 'PluginApplyFailed')
+        assert.isTrue(refused.refused)
+        assert.include(refused.message, 'plugins.builtin.budgets.config is invalid')
+        const afterRefusal = yield* runtime.info
+        assert.strictEqual(afterRefusal.trust?.status, 'trusted')
+        assert.include(
+          afterRefusal.plugins.sources.map(source => source.name),
+          'project',
+          'the refused apply trusted the project and loaded its source',
+        )
+        yield* store.write({ scope: 'installation' }, {})
+        yield* live.apply({ force: true })
+        const after = yield* kernel.invoke(runtimeInfo, {})
+        assert.strictEqual(after.trust?.status, 'untrusted')
+        assert.notInclude(
+          after.plugins.sources.map(source => source.name),
+          'project',
+        )
+      }).pipe(Effect.provide(local({ project: dirs.project, builtins, pluginLoad: 'once' }).pipe(Layer.provide(environment({ NOTRECODE_HOME: dirs.home })))))
+    }).pipe(Effect.provide(platform)),
+  )
+
+  it.effect('an apply after a refused trust policy change builds a generation, then live-only changes take the fast path again', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* dirs.writeJson(dirs.installationFile, { trust: { reaskOnChange: true }, plugins: { builtin: { 'fixture-live': { config: { limit: 1 } } } } })
+      yield* dirs.writeJson(dirs.projectFile, { plugins: { builtin: { inbox: { enabled: false } } } })
+      yield* Effect.gen(function* () {
+        const store = yield* ConfigStore
+        const live = yield* LiveConfig
+        const kernel = yield* Kernel
+        const runtime = yield* Runtime
+        assert.strictEqual((yield* runtime.info).trust?.status, 'untrusted')
+        yield* kernel.invoke(trustGrant, { confirm: true })
+        assert.strictEqual((yield* runtime.info).trust?.status, 'trusted')
+        assert.isFalse(yield* hasOperation('inbox.list'), 'the grant loaded the project config')
+        // Moving the trust policy and refusing the apply leaves the policy unsettled.
+        yield* store.write(
+          { scope: 'installation' },
+          { trust: { reaskOnChange: false }, plugins: { builtin: { budgets: { enabled: true, config: { budgets: [{ id: 'daily' }] } } } } },
+        )
+        const refused = yield* Effect.flip(live.apply())
+        assert.strictEqual(refused._tag, 'PluginApplyFailed')
+        assert.isTrue(refused.refused)
+        // Restoring the policy and changing only a live setting re-decides trust but does not take the fast path while unsettled.
+        yield* store.write({ scope: 'installation' }, { trust: { reaskOnChange: true }, plugins: { builtin: { 'fixture-live': { config: { limit: 7 } } } } })
+        const applied = yield* live.apply()
+        assert.isNotNull(applied.generation, 'the apply after the refused one built a generation')
+        assert.strictEqual((yield* runtime.info).trust?.status, 'trusted')
+        // The policy is settled now: another change of only the live setting takes the fast path.
+        yield* store.write({ scope: 'installation' }, { trust: { reaskOnChange: true }, plugins: { builtin: { 'fixture-live': { config: { limit: 8 } } } } })
+        const fast = yield* live.apply()
+        assert.isNull(fast.generation, 'a further live-setting-only change takes the fast path again')
+        // With trust settled, a force apply keeps the grant even after the project files changed.
+        yield* dirs.writeText(`${dirs.project}/.notrecode/note.txt`, 'changed since the grant')
+        yield* live.apply({ force: true })
+        const after = yield* kernel.invoke(runtimeInfo, {})
+        assert.strictEqual(after.trust?.status, 'trusted', 'the settled trust stays on the force apply')
+        assert.isFalse(yield* hasOperation('inbox.list'), 'the project config stays loaded')
+      }).pipe(
+        Effect.provide(
+          local({ project: dirs.project, builtins: distribution => [...builtins(distribution), liveFixture], pluginLoad: 'off' }).pipe(
+            Layer.provide(environment({ NOTRECODE_HOME: dirs.home })),
+          ),
+        ),
+      )
+    }).pipe(Effect.provide(platform)),
+  )
+
+  it.effect('a live-setting change after a refused trust policy change does not report success while a plugin file is broken', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* dirs.writeJson(dirs.projectFile, { plugins: { builtin: { inbox: { enabled: false } } } })
+      yield* dirs.writeJson(dirs.installationFile, {
+        trust: { default: 'ask', reaskOnChange: true },
+        plugins: { builtin: { 'fixture-live': { config: { limit: 1 } } } },
+      })
+      yield* Effect.gen(function* () {
+        const store = yield* ConfigStore
+        const live = yield* LiveConfig
+        // Moving the trust policy and refusing the apply leaves the policy unsettled.
+        yield* store.write(
+          { scope: 'installation' },
+          {
+            trust: { default: 'trusted' },
+            plugins: { builtin: { budgets: { enabled: true, config: { budgets: [{ id: 'daily' }] } } } },
+          },
+        )
+        const refused = yield* Effect.flip(live.apply())
+        assert.strictEqual(refused._tag, 'PluginApplyFailed')
+        assert.isTrue(refused.refused)
+        yield* dirs.writeText(`${dirs.home}/plugins/broken.plugin.ts`, 'export default 1\n')
+        // Restoring the policy and changing only a live setting still goes through the plugin host, which refuses the broken file.
+        yield* store.write(
+          { scope: 'installation' },
+          { trust: { default: 'ask', reaskOnChange: true }, plugins: { builtin: { 'fixture-live': { config: { limit: 7 } } } } },
+        )
+        const failed = yield* Effect.flip(live.apply())
+        assert.strictEqual(failed._tag, 'PluginApplyFailed')
+        assert.include(failed.message, 'broken.plugin.ts')
+      }).pipe(
+        Effect.provide(
+          local({ project: dirs.project, builtins: distribution => [...builtins(distribution), liveFixture], pluginLoad: 'once' }).pipe(
+            Layer.provide(environment({ NOTRECODE_HOME: dirs.home })),
+          ),
+        ),
+      )
+    }).pipe(Effect.provide(platform)),
+  )
+
+  it.effect('a forced apply keeps a project trusted by a grant when its files changed since', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* dirs.writeJson(dirs.projectFile, { plugins: { builtin: { inbox: { enabled: false } } } })
+      yield* Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const live = yield* LiveConfig
+        const runtime = yield* Runtime
+        assert.strictEqual((yield* runtime.info).trust?.status, 'untrusted')
+        assert.strictEqual((yield* kernel.invoke(trustGrant, { confirm: true })).status, 'trusted')
+        assert.isFalse(yield* hasOperation('inbox.list'), 'the grant loaded the project config')
+        yield* dirs.writeText(`${dirs.project}/.notrecode/note.txt`, 'changed since the grant')
+        yield* live.apply({ force: true })
+        assert.strictEqual((yield* runtime.info).trust?.status, 'trusted')
+        assert.isFalse(yield* hasOperation('inbox.list'), 'the project config stays loaded')
+      }).pipe(Effect.provide(local({ project: dirs.project, builtins, pluginLoad: 'off' }).pipe(Layer.provide(environment({ NOTRECODE_HOME: dirs.home })))))
+    }).pipe(Effect.provide(platform)),
+  )
+
+  it.effect('an unreadable config file is not a refused configuration; malformed JSON is', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* dirs.writeJson(dirs.installationFile, {})
+      yield* Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const live = yield* LiveConfig
+        yield* fs.chmod(dirs.installationFile, 0o000)
+        const unreadable = yield* Effect.ensuring(Effect.flip(live.apply()), fs.chmod(dirs.installationFile, 0o600).pipe(Effect.orDie))
+        assert.strictEqual(unreadable._tag, 'PluginApplyFailed')
+        assert.isFalse(unreadable.refused, 'a store that could not be read does not refuse the configuration')
+        yield* fs.writeFileString(dirs.installationFile, '{not json')
+        const malformed = yield* Effect.flip(live.apply())
+        assert.strictEqual(malformed._tag, 'PluginApplyFailed')
+        assert.isTrue(malformed.refused, 'a malformed document is a refused configuration')
+      }).pipe(Effect.provide(local({ project: null, builtins, pluginLoad: 'off' }).pipe(Layer.provide(environment({ NOTRECODE_HOME: dirs.home })))))
     }).pipe(Effect.provide(platform)),
   )
 

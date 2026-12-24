@@ -35,7 +35,7 @@ interface Fixture {
   readonly homeProfiles?: ReadonlyArray<UserProfileFile>
   readonly projectProfiles?: ReadonlyArray<UserProfileFile>
   /** The way back to solo `profiles.use minimal` takes first (M64); the plugin wires `sharing.stop` here. */
-  readonly backToSolo?: Effect.Effect<void, ProfileRefused>
+  readonly backToSolo?: Effect.Effect<boolean, ProfileRefused>
 }
 
 /** A home and a project on disk with their config files and profiles, and the config and profile services over them. */
@@ -557,7 +557,13 @@ describe('user profiles: operations', () => {
   live('use minimal goes back to solo first, then writes the solo set by name; a refused way back writes nothing', () =>
     Effect.gen(function* () {
       const calls: Array<string> = []
-      const solo = yield* setup({ installation: { sharing: true }, backToSolo: Effect.sync(() => void calls.push('sharing.stop')) })
+      const solo = yield* setup({
+        installation: { sharing: true },
+        backToSolo: Effect.sync(() => {
+          calls.push('sharing.stop')
+          return true
+        }),
+      })
       const used = yield* solo.profiles.use({ name: 'minimal' })
       assert.deepStrictEqual(calls, ['sharing.stop'])
       assert.deepInclude(used, { name: 'minimal', previous: null, key: 'profile.default' })

@@ -13,8 +13,7 @@ class FederationAddressUnfixed extends Schema.TaggedError<FederationAddressUnfix
   hint: Schema.String,
 }) {}
 
-const addressHint =
-  'Set server.port to the fixed port the transport binds, or plugins.builtin.federation.config.publicUrl to the URL peers reach this installation at.'
+const publicUrlHint = 'Set federation.publicUrl to the URL peers reach this installation at'
 
 /**
  * The URL peers reach this installation at: `publicUrl`, else the server's address. Peers reach a federated installation
@@ -24,12 +23,14 @@ export const federationPublicUrl = Effect.fn('federation public url')(function* 
   if (settings.publicUrl !== undefined) return settings.publicUrl
   const address = yield* Effect.serviceOption(RuntimeServerAddress)
   if (Option.isNone(address))
-    return yield* new FederationAddressUnfixed({ message: 'federation needs the URL peers reach this installation at', hint: addressHint })
+    return yield* new FederationAddressUnfixed({ message: 'federation needs the URL peers reach this installation at', hint: `${publicUrlHint}.` })
   const server = address.value
-  if (server.port === 0 || server.host === '0.0.0.0' || server.host === '::')
+  const everyAddress = server.host === '0.0.0.0' || server.host === '::'
+  if (server.port === 0 || everyAddress)
     return yield* new FederationAddressUnfixed({
       message: `federation needs a fixed, reachable address, but server is ${server.host}:${server.port}`,
-      hint: addressHint,
+      // A fixed port does not help a server that listens on every address: only the URL says which one peers use.
+      hint: server.port === 0 && !everyAddress ? `${publicUrlHint}, or server.port to a fixed port.` : `${publicUrlHint}.`,
     })
 
   return `http://${server.host}:${server.port}`

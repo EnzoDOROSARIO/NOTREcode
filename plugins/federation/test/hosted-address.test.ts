@@ -27,7 +27,7 @@ describe('the federation entry address', () => {
         // SAFETY: every run above fails with FederationAddressUnfixed, a tagged error carrying `hint`.
         assert.strictEqual((error as { _tag: string })._tag, 'FederationAddressUnfixed')
         // SAFETY: same error as the line above.
-        assert.include((error as { hint: string }).hint, 'plugins.builtin.federation.config.publicUrl')
+        assert.include((error as { hint: string }).hint, 'federation.publicUrl')
       }
     }),
   )

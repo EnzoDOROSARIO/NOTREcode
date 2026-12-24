@@ -303,11 +303,12 @@ const withRuntimeServices = <R>(options: {
 })
 
 const applyFailed = (error: InvalidConfig | { readonly _tag: string; readonly message: string }) =>
-  error._tag === 'InvalidConfig' && 'hint' in error && typeof error.hint === 'string'
-    ? new PluginApplyFailed({ message: error.message, hint: error.hint })
+  error._tag === 'InvalidConfig' && 'hint' in error && typeof error.hint === 'string' && 'unreadable' in error && typeof error.unreadable === 'boolean'
+    ? new PluginApplyFailed({ message: error.message, hint: error.hint, refused: !error.unreadable })
     : new PluginApplyFailed({
         message: `the configuration could not be read: ${error.message}`,
         hint: 'Check NOTRECODE_HOME and the configuration store, then apply again.',
+        refused: false,
       })
 
 /** The file store over this home, with thread documents under the configured data directory. */
@@ -493,7 +494,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
       // audit-justified unbounded-queue: one event per applied config change, at human speed
       const appliedHub = yield* PubSub.unbounded<ConfigApplied>()
       const applyRef = yield* Ref.make<Option.Option<(force: boolean) => Effect.Effect<ConfigApplied, PluginApplyFailed>>>(Option.none())
-      const notBooted = new PluginApplyFailed({ message: 'the runtime is still booting', hint: 'Retry once the runtime is up.' })
+      const notBooted = new PluginApplyFailed({ message: 'the runtime is still booting', hint: 'Retry once the runtime is up.', refused: false })
       const liveConfig: LiveConfigShape = {
         current: currentConfig,
         apply: applyOptions =>
@@ -832,15 +833,18 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
          * `restart` keys keep their running value and are listed in `runtime.info.pendingRestart`.
          */
         const applyLock = yield* Semaphore.make(1)
+        const trustUnsettled = yield* Ref.make(false)
         const applyConfig = (force: boolean) =>
           Effect.gen(function* () {
             const previous = yield* Ref.get(live)
             const freshInstallation = yield* loadInstallation({ home: paths.home, store }).pipe(Effect.provideContext(platform), Effect.mapError(applyFailed))
             const policy = { default: freshInstallation.value.trust?.default ?? 'ask', reaskOnChange: freshInstallation.value.trust?.reaskOnChange ?? true }
             const policyChanged = !sameJson(policy, { default: previous.config.trust.default, reaskOnChange: previous.config.trust.reaskOnChange })
+            if (policyChanged) yield* Ref.set(trustUnsettled, true)
             yield* trust.setPolicy(policy)
-            // Only a changed policy re-decides trust here; a grant or revoke already applies through `trust.*`.
-            if (policyChanged && paths.project !== null && canonicalProject !== null) {
+            // A changed policy re-decides trust here, and so does the apply after one that moved trust and was then
+            // refused or cancelled; a grant or revoke already applies through `trust.*`.
+            if ((policyChanged || (yield* Ref.get(trustUnsettled))) && paths.project !== null && canonicalProject !== null) {
               const before = Option.getOrNull(yield* Ref.get(trustReport))
               const report = yield* Effect.option(trust.status(paths.project))
               if (Option.isSome(report) && report.value.status !== before?.status)
@@ -855,7 +859,10 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
               sameJson(previous.profile, nextProfile) &&
               // The installation's default profile is a file of its own, and no other document shows it when this project uses another.
               sameJson(previous.installationOnly, read.freshInstallationOnly)
-            if (unchanged && !force) return { generation: null, changed: [], pendingRestart: (yield* Ref.get(info)).pendingRestart } satisfies ConfigApplied
+            if (unchanged && !force) {
+              yield* Ref.set(trustUnsettled, false)
+              return { generation: null, changed: [], pendingRestart: (yield* Ref.get(info)).pendingRestart } satisfies ConfigApplied
+            }
             const held = LiveConfigRules.holdRestartKeys({ running: previous.config, previous: bootState.file, next: read.fresh.config })
             const report = Option.getOrNull(yield* Ref.get(trustReport))
             const nextCandidates = PluginSources.candidates({
@@ -882,11 +889,13 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
               profile: nextProfile,
             }
             // Only settings read in each call changed (`liveSettings`): the plugins that run hold no copy of the old value, so
-            // the new one counts from the next read and no generation is built, which would restart every open stream.
+            // the new one counts from the next read and no generation is built, which would restart every open stream. A
+            // trust policy the refused apply left unsettled takes the generation path, where a refused plugin reload keeps it unsettled.
             const sameDocument = <A>(before: A, after: A) => LiveConfigRules.onlyLiveSettingsDiffer({ before, after, catalog })
             if (
               !force &&
               !policyChanged &&
+              !(yield* Ref.get(trustUnsettled)) &&
               sameJson(resolved.ids, servingIds) &&
               // The documents as written too: what the decoded config hides from a comparison (a secret) still differs there.
               sameDocument(previous.installation, freshInstallation.raw) &&
@@ -964,6 +973,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
                         new PluginApplyFailed({
                           message: `the new plugin set was not loaded: ${outcome.reason}`,
                           hint: 'The previous plugins keep serving; fix the reported plugin or config, then apply again.',
+                          refused: true,
                         }),
                       )
                     : Effect.void,
@@ -976,10 +986,12 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
                     new PluginApplyFailed({
                       message: `the new plugin set was rejected: ${error.errors.map(each => each.message).join('; ')}`,
                       hint: 'The previous plugins keep serving; fix the reported plugin or config, then apply again.',
+                      refused: true,
                     }),
                 ),
               )
             }
+            yield* Ref.set(trustUnsettled, false)
             const sources = Option.isSome(hosting) ? yield* hosting.value.sources : []
             yield* Ref.update(activeRef, current => ({ ...current, installed: PluginSources.installedIds(sources) }))
             const serving = yield* Ref.get(serverRef)
@@ -998,6 +1010,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
                           new PluginApplyFailed({
                             message: `the plugins applied, but the server kept its previous settings: ${error instanceof Error ? error.message : String(error)}`,
                             hint: 'Fix server.tokens (each secret must be set) or free server.port, then save the config again.',
+                            refused: false,
                           }),
                       ),
                     )).address,

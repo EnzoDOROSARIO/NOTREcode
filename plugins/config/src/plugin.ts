@@ -7,7 +7,7 @@ import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { type BuiltinPlugin, Secrets } from '@notrecode/runtime'
-import { Config, ConfigProvider, Context, Effect, FileSystem, Layer, Option, Path, PubSub, Schema, Stream } from 'effect'
+import { Config, ConfigProvider, Context, Effect, FileSystem, Layer, Option, Path, PubSub, Schema, Semaphore, Stream } from 'effect'
 import {
   configChanges,
   configDiff,
@@ -28,7 +28,7 @@ import {
 import { entries as catalogRows } from './exposures.ts'
 import { ConfigHistory } from './history.ts'
 import { fleetSwitchCommand, historyPanel, portableSettingsSection, profileSettingsSection } from './ui-metadata.ts'
-import type { Applied, ConfigChange } from './contracts.ts'
+import type { ConfigChange } from './contracts.ts'
 import {
   profileOperations,
   profilesCreate,
@@ -48,7 +48,7 @@ import { PersonalFields, type PersonalViewer } from './personal.ts'
 import { makeProfileService } from './profiles.ts'
 import { SettingsCatalog } from './registry.ts'
 import { PortableSections } from './sections.ts'
-import { ConfigAccess, makeConfigService } from './service.ts'
+import { ConfigAccess, type LiveOutcome, makeConfigService } from './service.ts'
 import { ConfigStores } from './store.ts'
 
 export interface ConfigPluginOptions {
@@ -94,10 +94,12 @@ const decodeRefusalHint = Schema.decodeUnknownOption(Schema.Struct({ hint: Schem
 const backToSoloThrough = (handle: KernelHandleShape) =>
   Effect.gen(function* () {
     const kernel = yield* handle.current
-    if (!(yield* isLoaded(kernel, 'sharing.stop'))) return
+    if (!(yield* isLoaded(kernel, 'sharing.stop'))) return false
     const status = decodeSharingMode(yield* kernel.invokeEncoded('sharing.status', {}))
-    if (Option.getOrUndefined(status)?.mode === 'solo') return
+    if (Option.getOrUndefined(status)?.mode === 'solo') return false
     yield* kernel.invokeEncoded('sharing.stop', {})
+
+    return true
   }).pipe(
     Effect.catch(error => {
       const body = error._tag === 'OperationFailed' ? error.error : error
@@ -126,6 +128,20 @@ const changeHubOf = (store: ConfigStoreShape) =>
     return Effect.map(PubSub.unbounded<ConfigChange>(), hub => {
       changeHubs.set(store, hub)
       return hub
+    })
+  })
+
+// One write lock per store: each live apply builds a new config service, while two writes through the same store must
+// still run one at a time from their store write through their live apply and any put-back.
+const writeLocks = processState({ key: '@notrecode/config/plugin#writeLocks', make: () => new WeakMap<ConfigStoreShape, Semaphore.Semaphore>() })
+
+const writeLockOf = (store: ConfigStoreShape) =>
+  Effect.suspend(() => {
+    const known = writeLocks.get(store)
+    if (known !== undefined) return Effect.succeed(known)
+    return Effect.map(Semaphore.make(1), lock => {
+      writeLocks.set(store, lock)
+      return lock
     })
   })
 
@@ -163,11 +179,21 @@ export const configPlugin = (options: ConfigPluginOptions) =>
             : yield* ConfigStores.file({ home: runtime.home, dataDir: runtime.dataDir })
       // Writes through the runtime's own store apply to the running generation; a separate store only saves.
       const live = options.store === undefined ? yield* Effect.serviceOption(LiveConfig) : Option.none()
-      const applyLive = Option.map(live, each =>
-        each.apply().pipe(
-          Effect.map((applied): Applied => ({ generation: applied.generation, pendingRestart: applied.pendingRestart, failed: null })),
-          Effect.catch(error => Effect.succeed<Applied>({ generation: null, pendingRestart: [], failed: { message: error.message, hint: error.hint } })),
-        ),
+      const applyLive = Option.map(
+        live,
+        each => (applyOptions?: { readonly force?: boolean }) =>
+          each.apply(applyOptions).pipe(
+            Effect.map((applied): LiveOutcome => ({
+              applied: { generation: applied.generation, pendingRestart: applied.pendingRestart, failed: null },
+              refused: false,
+            })),
+            Effect.catch(error =>
+              Effect.succeed<LiveOutcome>({
+                applied: { generation: null, pendingRestart: [], failed: { message: error.message, hint: error.hint } },
+                refused: error.refused,
+              }),
+            ),
+          ),
       )
       // A home on disk keeps the undo log beside its data; a store with no file system (a worker) keeps none.
       const files = Option.all({ fs: yield* Effect.serviceOption(FileSystem.FileSystem), path: yield* Effect.serviceOption(Path.Path) })
@@ -185,9 +211,11 @@ export const configPlugin = (options: ConfigPluginOptions) =>
               Effect.map(report => report.status === 'trusted'),
               Effect.orElseSucceed(() => false),
             )
+          const writeLock = yield* writeLockOf(store)
           const config = yield* makeConfigService({
             registry,
             store,
+            writeLock,
             project: runtime.project,
             projectActive,
             env: name => env.get(name),
@@ -214,6 +242,7 @@ export const configPlugin = (options: ConfigPluginOptions) =>
             config,
             registry,
             store,
+            writeLock,
             project: runtime.project,
             projectActive,
             env: name => env.get(name),

@@ -136,7 +136,7 @@ Built-ins, in load order: `threads`, `runs` (`{ pollIntervalMillis? }`), `inbox`
 1. `fleet` (`fleet.enabled`): the server profile owns a coordinator (a WebSocket listener under `fleet.listen`, short-lived enrollment tokens, leases) and the plugin's operations; `fleet.enroll`, `fleet.workers`, `tests.plan`, `tests.run` and `fleet.run` join `server.expose` so `notre fleet enroll|workers`, `notre tests run` and the transport client reach it. The module is imported only when enabled; `fleet.leaseTtlMs`/`fleet.heartbeatMs` tune recovery (a worker silent that long loses its lease and its shard is rescheduled).
 2. `federation` (`federation.enabled`): ensures the installation's Ed25519 key (created on first boot, stored in `data/notrecode.sqlite`), loads `federationPlugin` and, in the server profile, mounts `makeFederationApp` on the **same** address as the transport (`/federation/call|watch|import|revoke`). `federation.publicUrl` is the URL peers reach this installation at; without it the address is derived from `server.host:server.port`, which must then be fixed and reachable (a port `0` or a `0.0.0.0` bind without `publicUrl` is rejected at boot). `notre federation id`, `notre share`, `notre accept` and `notre threads remote list` use it.
 
-Errors are `InvalidConfig { file, message, hint }`; the message names the key and the hint the fix (move a key to the installation file, fix the JSON, disable a plugin…).
+Errors are `InvalidConfig { file, message, hint, unreadable }`; the message names the key and the hint the fix (move a key to the installation file, fix the JSON, disable a plugin…), and `unreadable` is true when the store could not be read, so the documents may be fine.
 
 ### Live configuration
 
