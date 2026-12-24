@@ -46,10 +46,11 @@ const counted = (transport: BusTransport, counters: Counters): BusTransport => (
         }),
       )
     }),
-  wait: Effect.suspend(() => {
-    counters.waits += 1
-    return transport.wait
-  }),
+  wait: after =>
+    Effect.suspend(() => {
+      counters.waits += 1
+      return transport.wait(after)
+    }),
 })
 
 const zero = (): Counters => ({ reads: 0, readMicros: 0, waits: 0 })

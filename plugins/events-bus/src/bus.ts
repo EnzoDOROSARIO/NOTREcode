@@ -42,8 +42,12 @@ export interface BusTransport {
   readonly append: (records: ReadonlyArray<Omit<BusRecord, 'offset'>>) => Effect.Effect<ReadonlyArray<number>, BusTransportFailure>
   /** Records after `offset`, oldest first, at most `limit`. */
   readonly readAfter: (offset: number, limit: number) => Effect.Effect<ReadonlyArray<BusRecord>, BusTransportFailure>
-  /** Returns when another process may have appended records: a server push or the poll interval. */
-  readonly wait: Effect.Effect<void>
+  /**
+   * Returns when the transport may hold a record past `after()`: a server push, a look at the newest offset or the poll
+   * interval. `after` is the follower's own cursor, read at each look. A transport must not judge by what it returned
+   * from `readAfter` instead: a resuming subscriber reads there too, ahead of the follower.
+   */
+  readonly wait: (after: () => number) => Effect.Effect<void>
   /** Applies the transport's retention; returns how many records it dropped. */
   readonly prune: Effect.Effect<number, BusTransportFailure>
 }
@@ -90,6 +94,8 @@ export class EventBus extends Context.Service<EventBus, EventBusShape>()('notrec
 
 const defaultCapacity = 1_024
 const defaultBatchSize = 256
+/** The pause after a failed read: `wait` returns at once while the records that could not be read are still there. */
+const readRetryMs = 100
 const defaultBatchMs = 50
 
 interface Entry {
@@ -281,10 +287,12 @@ const overTransport = Effect.fn('over transport')(function* (options: TransportO
     )
   const poll = Effect.gen(function* () {
     const records = yield* transport.readAfter(after, readBatch).pipe(Effect.tap(ingestAll), Semaphore.withPermit(lock))
-    if (records.length < readBatch) yield* transport.wait
+    if (records.length < readBatch) yield* transport.wait(() => after)
   })
   yield* poll.pipe(
-    Effect.catch(error => Effect.andThen(Effect.logWarning('events-bus: reading the transport failed; retrying', { error: error.message }), transport.wait)),
+    Effect.catch(error =>
+      Effect.andThen(Effect.logWarning('events-bus: reading the transport failed; retrying', { error: error.message }), Effect.sleep(readRetryMs)),
+    ),
     Effect.forever,
     Effect.withSpan('events-bus follow', { attributes: { transport: transport.name } }),
     Effect.forkScoped,

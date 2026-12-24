@@ -70,9 +70,10 @@ kernel generations.
    finished step is a thread message); closing the bus writes what waits. The in-process bus ignores the option.
 7. **`BusTransport` is six members** (`name`, `head`, `append` of a list returning the assigned offsets, `readAfter`, `wait`, `prune`). `sqlite` implements them
    with a table and a wait on the newest offset; `memory` with an array.
-8. **Waiting costs one index lookup, not a read.** `wait` returns once `MAX(offset)` is past the newest offset this
-   transport handed out: on an `INTEGER PRIMARY KEY` that is one index lookup and no row, no payload and no decode, and
-   the interval doubles from `probeIntervalMs` to `probeMaxIntervalMs` while nothing arrives. Reading the table on a
+8. **Waiting costs one index lookup, not a read.** `wait(after)` returns once `MAX(offset)` is past the
+   follower's own cursor (not past what the transport returned: a resuming subscriber reads ahead of the follower, and
+   a record it passed would then reach nobody else until the next append): on an `INTEGER PRIMARY KEY` that is one
+   index lookup and no row, no payload and no decode, and the interval doubles from `probeIntervalMs` to `probeMaxIntervalMs` while nothing arrives. Reading the table on a
    timer (`notification: 'poll'`, the earlier behaviour) costs about seven times the CPU and delivers up to
    `pollIntervalMs` late; both numbers are in the benchmark below. Nothing about delivery changes: `readAfter` still
    returns records in offset order in batches of `batchSize`, and a publish's own record still reaches local
@@ -107,7 +108,10 @@ offset; the log-plus-cursor shape follows Kafka consumer groups and tokio's `bro
 12. a probe woken after a quiet spell delivers the next append, in order;
 13. a backlog arrives in order at `batchSize` records a read, and no read asks for more;
 14. 40 batched publishes are one append (`TestClock`; one each before), a plain publish on any topic writes the waiting
-    ones first, closing the bus writes the rest, and `batchMs: 0` appends each on its own.
+    ones first, closing the bus writes the rest, and `batchMs: 0` appends each on its own;
+15. a subscriber that resumes and reads a record before the follower does not hide it from a live subscriber, and each
+    gets it once;
+16. a local write whose catch-up read failed, batched values included, is delivered by the follower.
 
 `plugins/cli-chat/test/chat.test.ts`, `w2.test.ts` and `headless.test.ts` run under the runtime's `sqlite` default; three of
 them fail with the bus before the fast path (deltas and approvals arrive after the run-status lines).

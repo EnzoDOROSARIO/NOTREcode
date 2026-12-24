@@ -15,6 +15,7 @@ import {
   memoryTransport,
   sqliteTransport,
 } from '../src/index.ts'
+import { BusTransportFailure } from '../src/bus.ts'
 
 const Tick = Schema.Struct({ n: Schema.Number })
 const ticks = EventTopic.make({ name: 'test.ticks', schema: Tick })
@@ -40,11 +41,44 @@ const sqliteBus = (options: { readonly filename: string; readonly follow: boolea
       Effect.provide(yield* Layer.build(SqlitePlatform.node({ filename: options.filename }))),
     )
     const parked = yield* Deferred.make<void>()
-    const parking: BusTransport = { ...transport, wait: Effect.andThen(Deferred.succeed(parked, undefined), Effect.never) }
+    const parking: BusTransport = { ...transport, wait: () => Effect.andThen(Deferred.succeed(parked, undefined), Effect.never) }
     const bus = yield* EventBuses.overTransport({ transport: options.follow ? transport : parking })
     if (!options.follow) yield* Deferred.await(parked)
 
     return bus
+  })
+
+/**
+ * A bus over its own connection whose follower is held between its first read and its wait until `release`: what
+ * happens on this bus meanwhile happens before the follower looks at the table again. `failNextRead` fails one read.
+ */
+const heldBus = (filename: string) =>
+  Effect.gen(function* () {
+    const transport = yield* sqliteTransport().pipe(Effect.provide(yield* Layer.build(SqlitePlatform.node({ filename }))))
+    const held = yield* Deferred.make<void>()
+    const gate = yield* Deferred.make<void>()
+    let failing = false
+    const bus = yield* EventBuses.overTransport({
+      transport: {
+        ...transport,
+        readAfter: (offset, limit) =>
+          Effect.suspend(() => {
+            if (!failing) return transport.readAfter(offset, limit)
+            failing = false
+            return Effect.fail(new BusTransportFailure({ message: 'the read failed', hint: 'The next read works.' }))
+          }),
+        wait: after => Deferred.succeed(held, undefined).pipe(Effect.andThen(Deferred.await(gate)), Effect.andThen(transport.wait(after))),
+      },
+    })
+    yield* Deferred.await(held)
+
+    return {
+      bus,
+      release: Deferred.succeed(gate, undefined),
+      failNextRead: Effect.sync(() => {
+        failing = true
+      }),
+    }
   })
 
 const offsets = (deliveries: ReadonlyArray<Delivery<{ readonly n: number }>>) =>
@@ -317,6 +351,48 @@ describe('events-bus', () => {
     }).pipe(Effect.scoped),
   )
 
+  // `notre serve --hot`: the old server appends a turn's last event while the page reconnects to the new one. The
+  // page's history read passed that record, and the follower, asked only for something newer, slept on it.
+  it.live('sqlite: a resuming subscriber that reads ahead of the follower does not hide the record from a live one', () =>
+    Effect.gen(function* () {
+      const filename = yield* temporaryFile
+      const writer = yield* sqliteBus({ filename, follow: false })
+      const reader = yield* heldBus(filename)
+      const live = yield* reader.bus.subscribe(ticks)
+      yield* writer.publish(ticks, { n: 1 })
+      const resumed = yield* reader.bus.subscribe(ticks, { after: 0 })
+      yield* reader.release
+      // Nothing is published after it: a later record would wake the follower and hide the loss.
+      assert.deepStrictEqual(offsets(yield* Stream.runCollect(Stream.take(live, 1))), [[1, 1]])
+      yield* writer.publish(ticks, { n: 2 })
+      assert.deepStrictEqual(offsets(yield* Stream.runCollect(Stream.takeUntil(live, isLast(2)))), [[2, 2]])
+      assert.deepStrictEqual(offsets(yield* Stream.runCollect(Stream.takeUntil(resumed, isLast(2)))), [
+        [1, 1],
+        [2, 2],
+      ])
+    }).pipe(Effect.scoped),
+  )
+
+  it.live('sqlite: the follower delivers a local write, batched values included, whose catch-up read failed', () =>
+    Effect.gen(function* () {
+      const filename = yield* temporaryFile
+      const writer = yield* sqliteBus({ filename, follow: false })
+      const reader = yield* heldBus(filename)
+      const live = yield* reader.bus.subscribe(ticks)
+      yield* writer.publish(ticks, { n: 1 })
+      yield* reader.failNextRead
+      // One write of two records: the batched value waits for the plain one and goes with it.
+      yield* reader.bus.publish(ticks, { n: 2 }, { batched: true })
+      yield* reader.bus.publish(ticks, { n: 3 })
+      yield* reader.release
+      assert.deepStrictEqual(offsets(yield* Stream.runCollect(Stream.takeUntil(live, isLast(3)))), [
+        [1, 1],
+        [2, 2],
+        [3, 3],
+      ])
+    }).pipe(Effect.scoped),
+  )
+
   it.live('sqlite: a bounded batch read delivers a backlog in order, every read carrying the batch size', () =>
     Effect.gen(function* () {
       const filename = yield* temporaryFile
@@ -416,7 +492,7 @@ describe('events-bus', () => {
               Effect.sync(() => writes.push(records.length)),
               transport.append(records),
             ),
-          wait: Effect.never,
+          wait: () => Effect.never,
         }
         const bus = yield* EventBuses.overTransport({ transport: counted, batchMs: options.batchMs })
 

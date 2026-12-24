@@ -118,7 +118,7 @@ export class BusWatch {
             windows.push({ after, limit, offsets: records.map(record => record.offset) })
           }),
         ),
-      wait: Effect.tap(transport.wait, () => Effect.sync(() => (calls.wait += 1))),
+      wait: after => Effect.tap(transport.wait(after), () => Effect.sync(() => (calls.wait += 1))),
       prune: transport.prune,
     }
     return {

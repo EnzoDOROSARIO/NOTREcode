@@ -28,7 +28,7 @@ export const memoryTransport = Effect.fn('memory transport')(function* (options:
         assigned => Effect.as(PubSub.publish(appended, undefined), assigned),
       ),
     readAfter: (after, limit) => Effect.sync(() => records.filter(record => record.offset > after).slice(0, limit)),
-    wait: PubSub.take(wakeups),
+    wait: () => PubSub.take(wakeups),
     prune: Effect.sync(() => records.splice(0, Math.max(0, records.length - maxRecords)).length),
   }))
   return { forBus, size: Effect.sync(() => records.length) }

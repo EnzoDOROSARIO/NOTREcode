@@ -69,22 +69,16 @@ export const sqliteTransport = Effect.fn('sqlite transport')(function* (options:
   const probeMaxIntervalMs = Math.max(probeIntervalMs, options.probeMaxIntervalMs ?? 500)
   const maxRows = options.retention?.maxRows ?? 10_000
   const maxAgeMs = options.retention?.maxAgeMs ?? 60 * 60 * 1_000
-  /** The newest offset this transport has handed out or been asked for: a probe returns once the table is past it. */
-  let served = 0
-  const servedThrough = (offset: number) =>
-    Effect.sync(() => {
-      served = Math.max(served, offset)
-    })
   /**
-   * Waits until the table holds an offset this transport has not served: `MAX(offset)` on an `INTEGER PRIMARY KEY` is
+   * Waits until the table holds an offset past the follower's cursor: `MAX(offset)` on an `INTEGER PRIMARY KEY` is
    * one index lookup, so the quiet case never reads a row or decodes a payload. The interval doubles up to
    * `probeMaxIntervalMs`, so a home nobody talks to wakes a handful of times a second instead of forty.
    */
-  const probe = (interval: number): Effect.Effect<void, BusTransportFailure> =>
+  const probe = (after: () => number, interval: number): Effect.Effect<void, BusTransportFailure> =>
     sql<{ readonly head: number | null }>`SELECT MAX(offset) AS head FROM bus_events`.pipe(
       Effect.mapError(failure('probing')),
       Effect.flatMap(rows =>
-        (rows[0]?.head ?? 0) > served ? Effect.void : Effect.andThen(Effect.sleep(interval), probe(Math.min(interval * 2, probeMaxIntervalMs))),
+        (rows[0]?.head ?? 0) > after() ? Effect.void : Effect.andThen(Effect.sleep(interval), probe(after, Math.min(interval * 2, probeMaxIntervalMs))),
       ),
     )
 
@@ -110,21 +104,19 @@ export const sqliteTransport = Effect.fn('sqlite transport')(function* (options:
                   Effect.succeed(rows.map(row => row.offset).toSorted((left, right) => left - right))
                 : Effect.fail({ message: `the insert returned ${rows.length} offsets for ${records.length} records` }),
             ),
-            Effect.tap(offsets => servedThrough(offsets.at(-1) ?? 0)),
             Effect.mapError(failure('appending')),
           )
         : Effect.succeed([]),
     readAfter: (offset, limit) =>
       sql`SELECT offset, topic, payload FROM bus_events WHERE offset > ${offset} ORDER BY offset LIMIT ${limit}`.pipe(
         Effect.flatMap(decodeRows),
-        Effect.tap(rows => servedThrough(rows.at(-1)?.offset ?? offset)),
         Effect.map((rows): ReadonlyArray<BusRecord> => rows),
         Effect.mapError(failure('reading')),
       ),
-    wait:
+    wait: after =>
       notification === 'poll'
         ? Effect.sleep(pollIntervalMs)
-        : Effect.suspend(() => probe(probeIntervalMs)).pipe(
+        : probe(after, probeIntervalMs).pipe(
             Effect.catch(error =>
               Effect.andThen(
                 Effect.logWarning('events-bus: looking for another process’s rows failed; the next look retries', { error: error.message }),
