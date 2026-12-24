@@ -91,7 +91,7 @@
       "proof": [
         {
           "kind": "system",
-          "file": "plugins/skill-bench/test/skill-bench.system.test.ts",
+          "file": "plugins/skill-bench/test/contest.system.test.ts",
           "test": "plays three skills on the same tasks in one contest: each once, every two judged, ranked, and each duel kept as a match"
         },
         {
@@ -135,7 +135,7 @@
         },
         {
           "kind": "system",
-          "file": "plugins/skill-bench/test/skill-bench.system.test.ts",
+          "file": "plugins/skill-bench/test/contest.system.test.ts",
           "test": "drafts tasks and trigger cases from a skill into files for review, never overwriting one, and a match then finds them"
         },
         {
