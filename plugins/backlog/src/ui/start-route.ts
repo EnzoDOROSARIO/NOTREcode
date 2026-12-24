@@ -122,7 +122,8 @@ type StartRouteModel = typeof StartRouteModel.Type
 const routeOf = (pick: StartPick): ThreadModelRoute | null => {
   if (pick.model === '') return null
   const effort = decodeEffort(pick.effort)
-  return { model: pick.model, account: pick.account === '' ? null : pick.account, effort: effort._tag === 'Some' ? effort.value : null }
+  const route = { model: pick.model, effort: effort._tag === 'Some' ? effort.value : null }
+  return pick.account === '' ? { ...route, account: null } : { ...route, account: pick.account, pickedBy: 'person' }
 }
 
 /** What the line says runs: the model, who pays, the effort, then the models a retryable failure moves to. */

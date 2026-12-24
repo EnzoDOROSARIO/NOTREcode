@@ -22,7 +22,7 @@ describe('the model seat keeps its pick in the panel', () => {
     const picked = send(threadView('t1'), ThreadViewMessage.RoutePicked(pick)).model
     assert.deepStrictEqual(picked.agent, { id: 'claude-code', model: 'claude-code/opus' })
     assert.isTrue(picked.agentPicked)
-    assert.deepStrictEqual(picked.route, { model: 'claude-code/opus', account: 'claude-work', effort: 'high' })
+    assert.deepStrictEqual(picked.route, { model: 'claude-code/opus', account: 'claude-work', effort: 'high', pickedBy: 'person' })
     assert.strictEqual(picked.accountName, 'Claude Work')
     assert.strictEqual(picked.effort, 'high')
   })

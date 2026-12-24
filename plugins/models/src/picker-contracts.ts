@@ -2,6 +2,7 @@ import { defineOperation } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
 import { ModelId } from './contracts.ts'
 import { ReasoningEffort, reasoningEfforts } from '@notrecode/runtime-contracts/reasoning-effort'
+import { RoutePickedBy } from '@notrecode/runtime-contracts/route-pick'
 
 /**
  * What the model picker writes: the route a thread runs on (`agent-loop.modelRoute` at thread scope), what threads with
@@ -14,6 +15,8 @@ export const PickedRoute = Schema.Struct({
   model: ModelId,
   account: Schema.NullOr(Schema.NonEmptyString),
   effort: Schema.NullOr(ReasoningEffort),
+  /** Set when a person picked the account: only then does it bind the thread's later turns. */
+  pickedBy: Schema.optionalKey(RoutePickedBy),
 })
 export type PickedRoute = typeof PickedRoute.Type
 

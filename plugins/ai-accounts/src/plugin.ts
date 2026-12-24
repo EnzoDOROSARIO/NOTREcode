@@ -96,7 +96,7 @@ import { quotaResetLabel } from './quota-reset-label.ts'
 import { strictAccount, strictQuota } from './strict-quota.ts'
 import { rankBy } from './strategies.ts'
 import { makeProvision } from './provision.ts'
-import { accountsAgentStopsAt } from './thread-agent.ts'
+import { accountPickedInRoute, accountsAgentStopsAt } from './thread-agent.ts'
 import { threadFactsContribution } from './thread-facts.ts'
 import { ProvisionCryptoLayer } from './provision-seal.ts'
 import { ProvisionTransport } from './provision-transport.ts'
@@ -1305,8 +1305,10 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
                   hint: 'Choose one of those, or change the accounts this agent may use on its page (Agents).',
                 })
               yield* store.pin(input.thread, kind, input.release === true ? null : input.account)
+              const answer = { thread: input.thread, kind, account: input.account, pinned: input.release !== true }
+              const overruledBy = input.release === true ? null : yield* accountPickedInRoute(input.thread, runtimes)
 
-              return { thread: input.thread, kind, account: input.account, pinned: input.release !== true }
+              return overruledBy === null || overruledBy === id ? answer : { ...answer, overruledBy }
             }),
         }),
         contribute(accountsQuotaHistory).impl({

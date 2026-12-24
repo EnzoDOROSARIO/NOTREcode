@@ -200,6 +200,12 @@ const NamedImage = Schema.Struct({ uri: Schema.String, name: Schema.String })
 /** A picked effort the agent loop accepts; anything else (the provider's default, `''`) sends none. */
 const decodeEffort = Schema.decodeUnknownOption(ReasoningEffort)
 
+/** The route a pick in this browser names: its account, when it names one, is the person's. */
+const pickedRoute = (pick: { readonly model: string; readonly account: string; readonly effort: string }): ThreadModelRoute => {
+  const route = { model: pick.model, effort: Option.getOrNull(decodeEffort(pick.effort)) }
+  return pick.account === '' ? { ...route, account: null } : { ...route, account: pick.account, pickedBy: 'person' }
+}
+
 /**
  * A pick the composer's model seat kept, as the seat reports it to the card it sits on (`picker.applied`): the runtime
  * that answers, the model, who pays and its name, and the effort `''` when unsaid.
@@ -3682,7 +3688,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
           ...model,
           agent: { id: message.agent, model: message.model },
           agentPicked: true,
-          route: { model: message.model, account: message.account === '' ? null : message.account, effort: effort === '' ? null : effort },
+          route: pickedRoute({ model: message.model, account: message.account, effort: message.effort }),
           accountName: message.accountName,
           effort,
         },
@@ -3701,11 +3707,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
             ...model,
             agent: { id: message.route.agent, model: message.route.model },
             agentPicked: true,
-            route: {
-              model: message.route.model,
-              account: message.route.account === '' ? null : message.route.account,
-              effort: Option.getOrNull(decodeEffort(message.route.effort)),
-            },
+            route: pickedRoute(message.route),
             accountName: message.route.accountName,
             effort: Option.getOrNull(decodeEffort(message.route.effort)) ?? '',
           }),
@@ -4390,7 +4392,7 @@ const rememberedRoute = (): Partial<ThreadViewModel> => {
   return {
     agent: { id: route.agent, model: route.model },
     agentPicked: true,
-    route: { model: route.model, account: route.account === '' ? null : route.account, effort: effort === '' ? null : effort },
+    route: pickedRoute(route),
     accountName: route.accountName,
     effort,
   }

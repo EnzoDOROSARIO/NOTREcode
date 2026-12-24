@@ -80,6 +80,7 @@
     "./usage-purpose": "./src/usage-purpose.ts",
     "./which": "./src/which.ts",
     "./reasoning-effort": "./src/reasoning-effort.ts",
+    "./route-pick": "./src/route-pick.ts",
     "./recent-backup": "./src/recent-backup.ts",
     "./wall-clock": "./src/wall-clock.ts",
     "./layout": "./src/layout/index.ts",

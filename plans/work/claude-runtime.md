@@ -207,6 +207,8 @@ CLI prints in a turn of its own after that newer answer, for a task that ended b
 "It waits for the turn’s end."
 
 - [ ] "Send now" on a message whose turn another server drives (a terminal beside the live server) does nothing before the turn's end. Drop this item when the plan "terminal joins the live server" (`j4t7kx2m`) lands: no turn is then driven beside the live server. ^qm7wrsdn
+- [x] A remembered route's account binds a turn only when a person picked it: otherwise the next turn follows the pin, the warm cache, then the priorities; `accounts.useForThread` says when a remembered route overrules the pin (owner, 2026-12-24, on using Claude V and LM first; mail b96613e6, 94c84115) ^r4m8v2kx
+- [ ] Once ^r4m8v2kx runs on :7340: measure one full hour of runs started per account, and split the starts on Claude Alex into warm cache, a person's pick, a pin, something else and unknown; mail the table to the lead (mail 886c57e8, for ask mail b96613e6) ^h5q8n3vd
 
 ### D6 Turn-end delivery guarantee (DECIDED)
 

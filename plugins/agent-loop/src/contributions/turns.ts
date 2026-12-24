@@ -2,6 +2,7 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { CurrentInvocation, callerIsPerson } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { modelsUnserved } from '@notrecode/models/contracts/serving'
+import { RoutePick } from '@notrecode/runtime-contracts/route-pick'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { runsGet, runsList, runsStart, type RunSummary } from '@notrecode/runs/contracts'
 import { continuedElsewhere } from '@notrecode/runs/continued-elsewhere'
@@ -320,7 +321,7 @@ const threadRole = (sources: AgentLoopSources, threadId: string) =>
   })
 
 /** `agent.run`'s implementation: the runtime a bare model or role names, else the native turn loop. */
-const startTurn = (sources: AgentLoopSources, input: typeof agentRun.input.Type) =>
+const startTurn = (sources: AgentLoopSources, call: typeof agentRun.input.Type) =>
   Effect.gen(function* () {
     const { settings, turnState } = sources
     const kernel = yield* Kernel
@@ -333,8 +334,9 @@ const startTurn = (sources: AgentLoopSources, input: typeof agentRun.input.Type)
     // the model picker chose apart.
     // A thread's own agent and model (`config.set --thread`) apply unless the caller names one; its preset's model
     // comes after both, before the agent's own.
-    const overrides = yield* ThreadSettings.overrides(input.threadId)
+    const overrides = yield* ThreadSettings.overrides(call.threadId)
     const savedRoute = Option.getOrUndefined(overrides.route)
+    const input = call.route === undefined ? call : { ...call, route: RoutePick.stated({ route: call.route, kept: savedRoute, person: yield* callerIsPerson }) }
     const threadAgent = Option.getOrUndefined(overrides.agent)
     // So does a thread whose own route or model names a runtime, when nobody names an agent of a CLI (QR#12: a bare
     // `agent.run {threadId}` on a claude-code/haiku thread ran on the native loop, which cannot serve that model).
@@ -345,12 +347,13 @@ const startTurn = (sources: AgentLoopSources, input: typeof agentRun.input.Type)
     const askedModel = input.route?.model ?? input.model
     const fromThread = askedModel === undefined && threadModel !== undefined
     // Owner 2026-12-15 (Q-A, sticky): a route or model a turn is explicitly started on becomes the thread's route, the one
-    // every later turn nobody names (a goal round, the queue, a trigger) runs on. There is no one-turn-only override.
+    // every later turn nobody names (a goal round, the queue, a trigger) runs on. There is no one-turn-only override. On a
+    // CLI the account is kept only when a person picked it (owner, 2026-12-24: accounts follow the priorities).
     const explicitRoute = input.route ?? (input.model === undefined ? undefined : { model: input.model, account: null, effort: null })
     const switched =
       input.route === undefined
         ? input.model !== undefined && input.model !== (savedRoute?.model ?? Option.getOrUndefined(overrides.model))
-        : JSON.stringify(input.route) !== JSON.stringify(savedRoute)
+        : input.route !== savedRoute
     const runtimeModel = askedModel ?? threadModel
     const role = input.agent === undefined ? undefined : settings.agents.find(agent => agent.id === input.agent)
     const roleOnly = role !== undefined && role.harness === undefined
@@ -358,7 +361,7 @@ const startTurn = (sources: AgentLoopSources, input: typeof agentRun.input.Type)
     if (runtime !== undefined) {
       // The CLI carries the role's brief: the one named, else the thread's own (`agent-loop.agent --thread`).
       const carried = roleOnly ? input.agent : yield* threadRole(sources, input.threadId)
-      if (switched && explicitRoute !== undefined) yield* keepChoice(input.threadId, explicitRoute)
+      if (switched && explicitRoute !== undefined) yield* keepChoice(input.threadId, RoutePick.free(explicitRoute))
       const handed = fromThread
         ? { ...input, agent: runtime, ...(savedRoute === undefined ? { model: threadModel } : { route: savedRoute }) }
         : { ...input, agent: runtime }
@@ -422,7 +425,7 @@ const startTurn = (sources: AgentLoopSources, input: typeof agentRun.input.Type)
           hint: `@${named} runs on ${harness} and names no model of its own, so the turn was not run on the CLI's default. Pick one of ${harness}'s models in @${named}'s model picker (Agents), or name one: agent.run { model: "${harness}/<model>" }.`,
         })
       if (switchedAgent !== undefined) yield* keepAgent(input.threadId, switchedAgent)
-      if (switched && explicitRoute !== undefined) yield* keepChoice(input.threadId, explicitRoute)
+      if (switched && explicitRoute !== undefined) yield* keepChoice(input.threadId, RoutePick.free(explicitRoute))
       const turn = served || own === undefined ? request : { ...input, model: own }
       return yield* handoff({ ...turn, agent: harness, profile: named })
     }

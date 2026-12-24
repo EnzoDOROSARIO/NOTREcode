@@ -1,4 +1,5 @@
 import { ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-effort'
+import { RoutePickedBy } from '@notrecode/runtime-contracts/route-pick'
 import type { StreamOptions, TransportClient } from '@notrecode/transport/client'
 import { Effect, Schema, Stream } from 'effect'
 
@@ -18,6 +19,8 @@ export const ThreadModelRoute = Schema.Struct({
   model: Schema.String,
   account: Schema.NullOr(Schema.String),
   effort: Schema.NullOr(ReasoningEffort),
+  /** Set when a person picked the account. */
+  pickedBy: Schema.optionalKey(RoutePickedBy),
 })
 export type ThreadModelRoute = typeof ThreadModelRoute.Type
 

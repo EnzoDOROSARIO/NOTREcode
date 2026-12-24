@@ -876,6 +876,8 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     // it will really run, never for another of the profile's sign-ins.
     const requiredAccount = binding?.account ?? input.account
     const boundTurn = input.strictQuota === true || requiredAccount !== undefined
+    // An account only named to start on is let go once it is excluded: the turn goes on with another one.
+    const accountHeld = binding !== undefined || input.accountPickedBy !== undefined
     /**
      * The Vibe login this turn runs, from the same `deps.auth` that builds the CLI environment below. Only a strict or
      * bound Vibe turn carries it: an unbound turn lets the CLI keep its own login, so it has no policy to prove.
@@ -888,8 +890,9 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
      */
     const leaseRequest = (exclude: ReadonlyArray<string>) => {
       const request = accountRequest(exclude)
+      const heldTo = accountHeld || !exclude.includes(requiredAccount ?? '') ? requiredAccount : undefined
       const policy = vibeAuth === undefined ? {} : { vibeAuth }
-      if (requiredAccount !== undefined) return { ...request, ...policy, strictQuota: true, requiredAccount }
+      if (heldTo !== undefined) return { ...request, ...policy, strictQuota: true, requiredAccount: heldTo }
       if (input.strictQuota !== true) return pinned === null ? { ...request, ...policy } : { ...request, ...policy, requiredAccount: pinned.account }
       return pinned === null ? { ...request, ...policy, strictQuota: true } : { ...request, ...policy, strictQuota: true, requiredAccount: pinned.account }
     }

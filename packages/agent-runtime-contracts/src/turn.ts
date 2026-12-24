@@ -145,6 +145,12 @@ export const ExternalTurnInput = Schema.Struct({
   /** The exact subscription chosen for this turn, even if its hosting worker changes. */
   account: Schema.optionalKey(Schema.NonEmptyString),
   /**
+   * Whose choice `account` is, when the turn must stay on it: a `person` picked it for the thread, or the `agent` may use
+   * no other. Its limit makes the turn wait. Absent, a call or a delegation named it to start on, and a turn its limit
+   * stopped may go on with another account.
+   */
+  accountPickedBy: Schema.optionalKey(Schema.Literals(['person', 'agent'])),
+  /**
    * The accounts the turn's agent profile may run as when it names several, or one and then any other: the turn leases
    * from them in that order, and never outside them unless the set goes on with the rest. `account` wins over it.
    */

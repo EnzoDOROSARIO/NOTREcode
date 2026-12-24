@@ -936,7 +936,10 @@ const ran = (input: { readonly model: PickerModel; readonly key: string; readonl
   // A model that does not take the thread's effort runs at its nearest one, and the picker shows which.
   const effort = Option.getOrUndefined(decodeEffort(input.effort ?? model.facts.effort))
   const fitted = effort === undefined ? null : (Efforts.within(effort, row.efforts) ?? null)
-  const route = Option.getOrUndefined(decodeRoute({ model: picked.model, account: picked.account || null, effort: fitted }))
+  // An account named in the picker is the person's pick; one kept beside a new model or effort stays whose it was.
+  const named = input.account !== null && picked.account !== '' && picked.account === input.account
+  const chosen = { model: picked.model, account: picked.account || null, effort: fitted }
+  const route = Option.getOrUndefined(decodeRoute(named ? { ...chosen, pickedBy: 'person' } : chosen))
   if (route === undefined) return { _tag: 'Nothing' as const }
   const applied = {
     agent: picked.agentId,

@@ -1,6 +1,8 @@
 import { contribute } from '@notrecode/kernel/contribution'
 import type { WireError } from '@notrecode/kernel/errors'
+import { callerIsPerson } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
+import { RoutePick } from '@notrecode/runtime-contracts/route-pick'
 import { Effect, Option, Schema } from 'effect'
 import {
   type EffortChoice,
@@ -94,6 +96,15 @@ const readChains = Effect.map(readValue({ key: fallbacksKey, thread: undefined, 
   Option.getOrElse(decodeChains(value ?? []), (): FallbackChains => []),
 )
 
+/** The route a save keeps, saying whether a person picked its account. */
+const picked = Effect.fnUntraced(function* (input: { readonly target: RouteTarget; readonly route: PickedRoute | null }) {
+  if (input.route === null || input.route.account === null) return input.route
+  if (!(yield* callerIsPerson)) return RoutePick.unmarked(input.route)
+  const before = yield* readRoute(input.target)
+
+  return RoutePick.saved(input.route, before)
+})
+
 export const pickerSettingsContributions = () => [
   contribute(modelsRouteGet).impl({
     name: 'config',
@@ -104,7 +115,7 @@ export const pickerSettingsContributions = () => [
     name: 'config',
     strength: 'default',
     run: input =>
-      Effect.flatMap('effort' in input ? withEffort(input) : Effect.succeed(input.route), route =>
+      Effect.flatMap('effort' in input ? withEffort(input) : picked(input), route =>
         writeValue({
           key: routeKey,
           value: route === null ? null : encodeRoute(route),

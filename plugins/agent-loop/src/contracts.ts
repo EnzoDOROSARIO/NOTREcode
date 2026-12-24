@@ -5,6 +5,7 @@ import { defineOperation } from '@notrecode/kernel/operation'
 import { ModelId } from '@notrecode/models/contracts'
 import { AccountChoice } from '@notrecode/runtime-contracts/account-choice'
 import { ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-effort'
+import { RoutePickedBy } from '@notrecode/runtime-contracts/route-pick'
 import { TurnIsolation } from '@notrecode/runtime-contracts/turn-isolation'
 import { RunState, StoppedBy } from '@notrecode/runs/contracts'
 import { MessageAttachmentFailed, MessagePart, ThreadArchived, ThreadNotFound, ThreadsStorageFailure } from '@notrecode/threads/contracts'
@@ -196,6 +197,10 @@ export const ThreadModelRoute = Schema.Struct({
   model: ModelId.annotate({ description: 'The model id the automation runs, as `notre models list` prints it.' }),
   account: Schema.NullOr(Schema.NonEmptyString).annotate({ description: 'The account id to run as; `null` lets routing pick.' }),
   effort: Schema.NullOr(ReasoningEffort).annotate({ description: 'Reasoning effort; `null` leaves it to the model default.' }),
+  pickedBy: Schema.optionalKey(RoutePickedBy).annotate({
+    description:
+      '`person`: a person picked the account, so every later turn runs on it or waits for it. Absent: the account holds for the turn it was named for, then the thread follows account routing.',
+  }),
 })
 export type ThreadModelRoute = typeof ThreadModelRoute.Type
 

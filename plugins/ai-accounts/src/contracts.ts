@@ -719,7 +719,16 @@ export const accountsUseForThread = defineOperation({
     account: AccountId,
     release: Schema.optionalKey(Schema.Boolean).annotate({ description: '`true` gives the choice back to routing.' }),
   }),
-  output: Schema.Struct({ thread: Schema.String, kind: AccountKind, account: AccountId, pinned: Schema.Boolean }),
+  output: Schema.Struct({
+    thread: Schema.String,
+    kind: AccountKind,
+    account: AccountId,
+    pinned: Schema.Boolean,
+    overruledBy: Schema.optionalKey(AccountId).annotate({
+      description:
+        "The account a person picked with the thread's model, which its turns keep using instead: pick Any account in the thread's model picker to let this choice lead.",
+    }),
+  }),
   error: AccountsError,
 })
 

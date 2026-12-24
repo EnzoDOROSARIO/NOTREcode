@@ -1,0 +1,28 @@
+import { assert, describe, it } from '@effect/vitest'
+import { RoutePick } from '../src/route-pick.ts'
+
+const model = 'claude-code/opus'
+const named = { model, account: 'spent', effort: null }
+const picked = { ...named, pickedBy: 'person' } as const
+
+describe('who picked the account of a route', () => {
+  it('lets go of an account nobody picked, and keeps a person’s', () => {
+    assert.deepStrictEqual(RoutePick.free(named), { model, account: null, effort: null })
+    assert.strictEqual(RoutePick.free(picked), picked)
+  })
+
+  it('reads a call that repeats the thread’s route as that route, and lets only a person say a person picked', () => {
+    assert.strictEqual(RoutePick.stated({ route: named, kept: picked, person: false }), picked)
+    assert.strictEqual(RoutePick.stated({ route: picked, kept: named, person: true }), named)
+    assert.deepStrictEqual(RoutePick.stated({ route: picked, kept: undefined, person: false }), named)
+    assert.deepStrictEqual(RoutePick.stated({ route: picked, kept: undefined, person: true }), picked)
+  })
+
+  it('saves an account as a pick when the person named or changed it, not when they changed the effort beside it', () => {
+    assert.deepStrictEqual(RoutePick.saved(named, null), picked)
+    assert.deepStrictEqual(RoutePick.saved({ ...named, effort: 'high' }, named), { ...named, effort: 'high' })
+    assert.deepStrictEqual(RoutePick.saved(picked, named), picked)
+    assert.deepStrictEqual(RoutePick.saved({ ...named, effort: 'high' }, picked), { ...picked, effort: 'high' })
+    assert.deepStrictEqual(RoutePick.saved({ ...picked, account: null }, picked), { model, account: null, effort: null })
+  })
+})

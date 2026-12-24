@@ -2,6 +2,7 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { CurrentInvocation, type Invocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { runsGet, runsList } from '@notrecode/runs/contracts'
+import { RoutePick } from '@notrecode/runtime-contracts/route-pick'
 import { Effect, Option, Schema } from 'effect'
 import { agentThreadRoute, type ThreadModelRoute, turnRunKind } from '../contracts.ts'
 import { ThreadSettings } from '../thread-settings.ts'
@@ -22,7 +23,7 @@ const runningRoute = (invocation: Invocation) =>
     if (run === undefined) return undefined
     const turn = Option.getOrUndefined(decodeTurnInput((yield* kernel.invoke(runsGet, { runId: run.runId })).input))
     if (turn === undefined) return undefined
-    const route: ThreadModelRoute = turn.route ?? { model: turn.model, account: null, effort: null }
+    const route: ThreadModelRoute = turn.route === undefined ? { model: turn.model, account: null, effort: null } : RoutePick.unmarked(turn.route)
 
     return route
   }).pipe(Effect.orElseSucceed(() => undefined))

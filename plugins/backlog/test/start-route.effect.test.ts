@@ -26,7 +26,7 @@ describe('what a backlog item’s Start agent runs on', () => {
         .toHaveText('Pick a model to start.')
       const pick = { agent: 'codex', model: 'codex/gpt-6-sol', effort: '', account: 'codex-work', accountName: 'Codex Work' }
       s.childEmit(ModelPicker, 'picker-x2ct', applied(pick)).expect(runs).toHaveText('Runs codex/gpt-6-sol on Codex Work.')
-      const route = { model: 'codex/gpt-6-sol', account: 'codex-work', effort: null }
+      const route = { model: 'codex/gpt-6-sol', account: 'codex-work', effort: null, pickedBy: 'person' as const }
       s.click(confirm).expectExact(RememberStartRoute.make({ pick })).emitted(StartRouteEvents.Chose({ route })).resolve(RememberStartRoute, Component.noop)
     }),
   )
@@ -40,7 +40,7 @@ describe('what a backlog item’s Start agent runs on', () => {
         .toHaveText('Runs openai/gpt-6 on OpenAI key at high effort, then anthropic/claude-opus-5-5.')
         .click(confirm)
         .expectExact(RememberStartRoute.make({ pick: prefill }))
-        .emitted(StartRouteEvents.Chose({ route: { model: 'openai/gpt-6', account: 'openai-key', effort: 'high' } }))
+        .emitted(StartRouteEvents.Chose({ route: { model: 'openai/gpt-6', account: 'openai-key', effort: 'high', pickedBy: 'person' } }))
         .resolve(RememberStartRoute, Component.noop)
     }),
   )

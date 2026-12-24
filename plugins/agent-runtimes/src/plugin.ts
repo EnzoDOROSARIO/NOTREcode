@@ -4,7 +4,7 @@ import { agentQueueAdd } from '@notrecode/agent-loop/queue'
 import { EventBus } from '@notrecode/events-bus'
 import { Host, LaunchPriority } from '@notrecode/host'
 import { contribute, Verdict } from '@notrecode/kernel/contribution'
-import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
+import { callerIsPerson, CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import {
@@ -39,6 +39,7 @@ import {
 } from '@notrecode/agent-runtime-contracts/runtime-options'
 import { ExternalTurnInput } from '@notrecode/agent-runtime-contracts/turn'
 import { Efforts, ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-effort'
+import { RoutePick } from '@notrecode/runtime-contracts/route-pick'
 import { ExternalThreadHistory, steeredPartKind } from './history.ts'
 import { ClaudeShellEnvironment } from './claude-shell-environment.ts'
 import { type LocalLaunch, plainLaunch } from './launch-files.ts'
@@ -1196,7 +1197,18 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
               const storedRoute = Option.getOrUndefined(
                 yield* resolveSetting({ key: 'agent-loop.modelRoute', threadId: thread.id, schema: ThreadModelRoute, threadOnly: true }),
               )
-              const route = input.route ?? (input.model === undefined || input.model === storedRoute?.model ? storedRoute : undefined)
+              // The route the thread keeps binds this turn to its account only when a person picked it: with any other, the
+              // account chosen for the thread, a live prompt cache and the priorities decide. One this call names is exact.
+              const kept = storedRoute === undefined ? undefined : RoutePick.free(storedRoute)
+              const stated = input.route === undefined ? undefined : RoutePick.stated({ route: input.route, kept: storedRoute, person: yield* callerIsPerson })
+              const route =
+                stated === undefined
+                  ? input.model === undefined || input.model === storedRoute?.model
+                    ? kept
+                    : undefined
+                  : stated === storedRoute
+                    ? kept
+                    : stated
               const selectedModel = route?.model ?? ambientModel
               // The effort a native turn on this thread would ask for: the caller's, else the thread's setting (and the
               // project's and installation's under it), frozen with the turn like its model.
@@ -1266,13 +1278,19 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
             sessionAccount: claimed.session?.account ?? null,
           }
           const anyAccount: typeof ExternalTurnInput.Type = claimed.freshCause === undefined ? fromThread : { ...fromThread, freshCause: claimed.freshCause }
-          // A picked route names the exact account: the turn leases only that one.
+          // A route that names an account: the turn leases only that one.
           // With none, the agent's own account or accounts, while the turn runs on the CLI that agent runs on.
           const pinned = claimed.route?.account ?? null
-          const unbound: typeof ExternalTurnInput.Type =
-            pinned === null
-              ? { ...anyAccount, ...(input.execution === undefined ? accountsOfProfile(profile, definition.id) : {}) }
-              : { ...anyAccount, account: pinned }
+          const ofProfile = input.execution === undefined ? accountsOfProfile(profile, definition.id) : {}
+          const named: Partial<typeof ExternalTurnInput.Type> = pinned === null ? ofProfile : { account: pinned }
+          // Whose choice the account is, so a turn cut off by its limit waits for that account or goes on elsewhere.
+          const limited = ofProfile.account !== undefined || (ofProfile.accounts !== undefined && ofProfile.accounts.rest !== 'any')
+          const pickedBy = claimed.route?.pickedBy ?? (limited ? 'agent' : undefined)
+          const unbound: typeof ExternalTurnInput.Type = {
+            ...anyAccount,
+            ...named,
+            ...(named.account === undefined || pickedBy === undefined ? {} : { accountPickedBy: pickedBy }),
+          }
           // The account and worker this turn must run as, journaled with the turn so a replay reads the same binding.
           const opened: typeof ExternalTurnInput.Type = input.execution === undefined ? unbound : { ...unbound, execution: input.execution }
           // A CLI that refuses `--model` on a resume keeps running the alias the session was opened with: the turn

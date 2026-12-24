@@ -17,7 +17,7 @@ const agentsGet = defineOperation({
 })
 
 /** Three Claude accounts and a Codex one, on a thread `t` whose agent, Planner, runs on Claude Code as `account`. */
-const threadOfAgent = (account: AccountChoice | null) =>
+const threadOfAgent = (account: AccountChoice | null, route: Schema.Json = null) =>
   Effect.gen(function* () {
     const { kernel } = yield* accountsKernel({
       plugins: [
@@ -31,7 +31,7 @@ const threadOfAgent = (account: AccountChoice | null) =>
               run: ({ key, threadId }) =>
                 Effect.succeed({
                   key,
-                  value: key === 'agent-loop.agent' && threadId === 't' ? 'planner' : null,
+                  value: threadId === 't' ? (key === 'agent-loop.agent' ? 'planner' : key === 'agent-loop.modelRoute' ? route : null) : null,
                   source: threadId === 't' ? ('thread' as const) : ('default' as const),
                   apply: 'live' as const,
                   threadScoped: true,
@@ -111,6 +111,19 @@ describe('accounts.useForThread', () => {
         assert.isFalse((yield* release('cc-other')).pinned)
       }),
     )
+
+  it.effect('says when an account a person picked with the model is used instead, and nothing about one nobody picked', () =>
+    Effect.gen(function* () {
+      const route = { model: 'claude-code/opus', account: 'cc-one', effort: null }
+      const picked = yield* threadOfAgent(null, { ...route, pickedBy: 'person' })
+      assert.strictEqual((yield* picked.choose('cc-other')).overruledBy, 'cc-one')
+      assert.notProperty(yield* picked.choose('cc-one'), 'overruledBy')
+      assert.notProperty(yield* picked.choose('cx'), 'overruledBy')
+      assert.notProperty(yield* picked.release('cc-other'), 'overruledBy')
+      const remembered = yield* threadOfAgent(null, route)
+      assert.notProperty(yield* remembered.choose('cc-other'), 'overruledBy')
+    }),
+  )
 
   it.effect('takes any account when the agent names none, goes on with the others, or runs on another CLI, and on a thread without it', () =>
     Effect.gen(function* () {
