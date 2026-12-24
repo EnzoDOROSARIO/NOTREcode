@@ -193,6 +193,7 @@ young() {
   echo "$young"
 }
 is_heavy() { [[ $1 != unit ]]; } # PROJECT
+heavy_kind() { case $1 in unit | typecheck) echo "$1";; *) echo tests;; esac; } # PROJECT
 # The free memory nothing else needs: less the reserve, and less what the runs that just started have yet to take.
 spare_mb() {
   local id start now need has kept=0
@@ -209,17 +210,18 @@ spare_mb() {
   echo $(( $(free_mb) - reserve_mb - kept ))
 }
 # Whether as many heavy runs go here as the file `heavy-limit` allows. No file is no limit; anything but a whole number from 1 reads as 1.
-heavy_full() {
+# Typechecks are counted apart from the rest: one takes half a minute, and it waited behind browser tests of many minutes.
+heavy_full() { # PROJECT
   local limit r running=0
   [[ -e $root/heavy-limit ]] || return 1
   limit=$(cat "$root/heavy-limit"); [[ $limit =~ ^[1-9][0-9]*$ ]] || limit=1
-  for r in $(ids running); do is_heavy "$(cat "$runs/$r/project")" && running=$((running + 1)); done
+  for r in $(ids running); do [[ $(heavy_kind "$(cat "$runs/$r/project")") = "$(heavy_kind "$1")" ]] && running=$((running + 1)); done
   [[ $running -ge $limit ]]
 }
 # A heavy run starts only in memory that is free for all of it, and only while the host's `heavy-limit` has a place.
 heavy_waits() { # PROJECT
   is_heavy "$1" || return 1
-  heavy_full && return 0
+  heavy_full "$1" && return 0
   [[ $(spare_mb) -lt $heavy_mb ]]
 }
 # Whole workers this host has room for now: measured idle CPU less the young runs, and spare memory.
@@ -333,18 +335,18 @@ ahead() { # short|any ROOM ID RANK (landing, urgent or -)
 # rest. Among equals the fair one: fewest running workers for its owner, then the owner served longest ago, then submit order.
 # An owner never served here takes its place from when its run was sent: a new name is not a way to the front.
 # A heavy run that has to wait is passed over when waiting for this queue's own runs cannot help it, or while as many
-# heavy runs as the host takes are running; else it keeps its turn, so small runs do not take its memory for ever.
+# heavy runs of its kind as the host takes are running; else it keeps its turn, so small runs do not take its memory for ever.
 next_run() {
-  local id project owner order busy r workers last seconds class now rank taken= pass=no
+  local id project owner order busy r workers last seconds class now rank taken= pass=" "
   now=$(date +%s)
   # Read once, not for each run that waits: this is asked every second, and a look goes through every run the host keeps.
   for r in $(ids running); do { read -r owner <"$runs/$r/owner" && read -r workers <"$runs/$r/workers"; } 2>/dev/null && taken="$taken $owner $workers"; done
-  if [[ -z $taken ]]; then [[ $(spare_mb) -lt $heavy_mb ]] && pass=yes
-  elif heavy_full; then pass=yes; fi
+  if [[ -z $taken ]]; then [[ $(spare_mb) -lt $heavy_mb ]] && pass=" typecheck tests "
+  else for r in typecheck tests; do heavy_full "$r" && pass="$pass$r "; done; fi
   ids waiting | while read -r id; do
     # Its client may take it back this moment.
     { read -r project <"$runs/$id/project" && read -r owner <"$runs/$id/owner" && read -r order <"$runs/$id/order"; } 2>/dev/null || continue
-    [[ $pass = yes ]] && is_heavy "$project" && continue
+    [[ $pass = *" $(heavy_kind "$project") "* ]] && continue
     busy=0; set -- $taken; while [[ $# -gt 0 ]]; do [[ $1 = "$owner" ]] && busy=$((busy + $2)); shift 2; done
     last=$order; { read -r last <"$root/served/$owner"; } 2>/dev/null
     class=4 rank=2; if is_landing "$id"; then rank=0; elif [[ -e $runs/$id/urgent ]]; then rank=1; fi

@@ -295,7 +295,7 @@ const parts = {
   hosts: 9,
   moves: 5,
   silent: 4,
-  memory: 4,
+  memory: 5,
   heavy: 3,
   live: 5,
   workers: 5,
