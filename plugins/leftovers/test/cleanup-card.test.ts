@@ -78,7 +78,7 @@ describe('the Clean-up card', () => {
   it('says what happens to each thing and who started it, in the order it runs, what is kept last', () => {
     const view = cardOf([scratch, server, step, wake, workspace])
     assert.strictEqual(view?.title, 'Clean-up')
-    assert.strictEqual(view?.summary, '4 to clean up · 1 keep', 'too long for one line, it still says how many go and how many stay')
+    assert.strictEqual(view?.summary, 'Turn off 1 · run 1 · stop 1 · delete 1 · keep 1', 'each number counts one kind of thing, in the button’s words')
     assert.deepStrictEqual(
       view?.rows.map(each => [each.label, each.value, each.detail]),
       [
@@ -140,17 +140,44 @@ describe('the Clean-up card', () => {
       ['Close the draft', 'scratch folder'],
       'a landed branch and an empty workspace can be made again, a call and a scratch folder cannot',
     )
-    assert.strictEqual(
-      CleanupPlan.failureOf(rows),
-      'Runs top to bottom. If turning off, a run or a stop fails, everything after it is skipped. A failed delete does not stop the others.',
-    )
-    assert.strictEqual(CleanupPlan.failureOf(CleanupPlan.rowsOf([wake, scratch])), 'Runs top to bottom. If turning off fails, everything after it is skipped.')
+    assert.strictEqual(CleanupPlan.failureOf(rows), 'If turning off, a run or a stop fails, nothing is deleted. A failed delete does not stop the others.')
+    assert.strictEqual(CleanupPlan.failureOf(CleanupPlan.rowsOf([wake, scratch])), 'If turning off fails, nothing is deleted.')
     assert.isNull(CleanupPlan.failureOf(CleanupPlan.rowsOf([scratch, workspace])), 'one delete has nothing after it')
   })
 
+  it('says on the confirm button what happens to each kind, and names the things when one verb takes them all', () => {
+    const gone = (over: Parameters<typeof row>[0]) => row({ removable: true, blocker: null, ownerGone: true, ...over })
+    const branch = (name: string) => gone({ id: `owned:bookmark/${name}`, kind: 'owned', title: name, path: '/repo' })
+    const answer = (...rows: ReadonlyArray<Leftover>) => CleanupPlan.answerOf(CleanupPlan.rowsOf(rows.map(gone)))
+    assert.strictEqual(answer(scratch, branch('a'), step, wake), 'Turn off 1, run 1, delete 2')
+    assert.strictEqual(answer(branch('a'), branch('b'), branch('c'), branch('d')), 'Delete 4 branches')
+    assert.strictEqual(answer(branch('a')), 'Delete 1 branch')
+    // One verb over different things has no shared name.
+    assert.strictEqual(answer(branch('a'), scratch), 'Delete 2 items')
+  })
+
+  it('says in one line what is gone for good, with a size only when it is worth a word', () => {
+    const folder = (id: string, sizeBytes: number | null = null) =>
+      row({ id: `owned:tmp//repo/.tmp/${id}`, kind: 'owned', title: id, path: `/repo/.tmp/${id}`, sizeBytes })
+    const branch = row({ id: 'owned:bookmark/x', kind: 'owned', title: 'x', path: '/repo' })
+    const line = (...rows: ReadonlyArray<Leftover>) => CleanupPlan.finalLineOf(CleanupPlan.rowsOf(rows))
+    const gib = 1024 ** 3
+    assert.strictEqual(line(folder('a', gib), folder('b', gib), folder('c', gib), wake), 'Deletes 3 scratch folders for good, 3.0 GiB')
+    assert.strictEqual(line(folder('a', gib), folder('b')), 'Deletes 2 scratch folders for good, at least 1.0 GiB')
+    assert.strictEqual(line(folder('a')), 'Deletes 1 scratch folder for good, size not measured')
+    assert.strictEqual(line(folder('a', 8), step), 'Runs 1 step and deletes 1 scratch folder for good')
+    assert.isNull(line(branch, wake), 'a landed branch can be made again')
+  })
+
+  it('leaves out a size too small to mean anything', () => {
+    const why = (sizeBytes: number) => CleanupPlan.rowsOf([{ ...scratch, path: '/repo/.tmp/x', sizeBytes }])[0]?.plan.why ?? ''
+    assert.notInclude(why(8), '8 B')
+    assert.include(why(2048), '2.0 KiB')
+  })
+
   it('counts every kind in the header while they fit on its line', () => {
-    assert.strictEqual(cardOf([scratch, server, workspace])?.summary, '1 stop · 1 delete · 1 keep')
-    assert.strictEqual(cardOf([scratch, step, wake, workspace])?.summary, '3 to clean up · 1 keep', 'never another word than the review’s')
+    assert.strictEqual(cardOf([scratch, server, workspace])?.summary, 'Stop 1 · delete 1 · keep 1')
+    assert.strictEqual(cardOf([scratch, step, wake, workspace])?.summary, 'Turn off 1 · run 1 · delete 1 · keep 1', 'never another word than the review’s')
   })
 
   it('lists the receipt in the order the clean-up runs, whatever order its ids come back in', () => {
@@ -169,7 +196,7 @@ describe('the Clean-up card', () => {
       blocker: removable ? null : 'Land its changes first.',
     })
     const ready = cardOf([gone(server, true), gone(workspace, false)])
-    assert.strictEqual(ready?.needs, '1 stop · 1 keep')
+    assert.strictEqual(ready?.needs, 'Stop 1 · keep 1')
     assert.deepStrictEqual(
       ready?.actions.map(action => [action.title, action.primary]),
       [['Review clean-up', true]],

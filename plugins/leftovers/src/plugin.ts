@@ -880,6 +880,15 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
           match: { keys: ['bookmark', 'remote-branch'] },
           run: input => branches.release(input.record),
         }),
+        contribute(leftoversDetail).impl({
+          name: 'ledger',
+          match: { keys: ['owned'] },
+          run: input =>
+            Effect.gen(function* () {
+              const records = new Map((yield* (yield* owners).list).map(record => [record.id, record]))
+              return yield* Effect.forEach(input.ids, id => branches.compare(id, records.get(id)), { concurrency: 2 })
+            }),
+        }),
         contribute(leftoversScan).impl({
           name: 'ledger',
           match: { keys: ['owned'] },

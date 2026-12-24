@@ -392,8 +392,6 @@ const styles = {
   menuSeparated: css.class({ marginTop: 0.5, borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border', borderRadius: 0, paddingTop: 0.5 }),
   // The pane is the box its view measures (DESIGN.md, "A pane, not the viewport"): `paneNarrow` / `paneCompact` in a
   // view answer for this body, so a view docked in a sidebar or a stacked half lays out as narrow as it is drawn.
-  // A view whose own sheet holds the scroll says so with `data-scroll-lock`: the pane behind it stops scrolling there
-  // (a sticky confirm sheet is not the page it is deciding about), and the sheet's own scroll box keeps its scroll.
   body: css.class({
     position: 'relative',
     flex: '1 1 auto',
@@ -401,7 +399,6 @@ const styles = {
     minHeight: 0,
     overflow: 'auto',
     containerType: 'inline-size',
-    '&:has([data-scroll-lock])': { overflowY: 'hidden' },
   }),
   overlay: css.class({
     position: 'absolute',
@@ -465,8 +462,6 @@ const styles = {
     minHeight: 0,
     overflow: 'auto',
     containerType: 'inline-size',
-    // The phone's pane takes the same `data-scroll-lock` hook as the dock body.
-    '&:has([data-scroll-lock])': { overflowY: 'hidden' },
   }),
   zen: css.class({
     display: 'flex',
@@ -474,7 +469,6 @@ const styles = {
     flex: '1 1 auto',
     minHeight: 0,
     overflow: 'auto',
-    '&:has([data-scroll-lock])': { overflowY: 'hidden' },
   }),
   // Its own bar, in flow: an overlay in a corner would cover the shell's own controls there (the palette button).
   zenBar: css.class({

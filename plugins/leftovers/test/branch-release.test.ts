@@ -6,7 +6,7 @@ import { makeKernel } from '@notrecode/kernel/kernel'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Effect, FileSystem, Path, Stream } from 'effect'
-import { leftoversDeclare, leftoversList, leftoversOwnerGone, leftoversPreview, leftoversRemove } from '../src/contracts.ts'
+import { leftoversDeclare, leftoversInspect, leftoversList, leftoversOwnerGone, leftoversPreview, leftoversRemove } from '../src/contracts.ts'
 import { leftoversPlugin } from '../src/index.ts'
 
 /**
@@ -117,7 +117,43 @@ const rowOf = (repo: Fixture, id: string) =>
 
 const remoteHas = (repo: Fixture, name: string) => Effect.map(git(repo.remote, 'branch', '--list', name), text => text !== '')
 
+const compared = (repo: Fixture, id: string) => Effect.map(repo.kernel.invoke(leftoversInspect, { ids: [id] }), ({ details }) => details[0])
+
 describe('thread cleanup: declared refs', () => {
+  it.effect('a branch declared without its commit is compared with main where it points now: what main lacks, and what it holds', () =>
+    Effect.gen(function* () {
+      const repo = yield* fixture
+      yield* git(repo.work, 'switch', '--quiet', '-c', 'l-notes')
+      yield* repo.write('one.md', 'one\n')
+      yield* repo.commit('feat: one')
+      const one = yield* git(repo.work, 'rev-parse', 'HEAD')
+      yield* repo.write('two.md', 'two\nlines\n')
+      yield* repo.commit('feat: two')
+      const two = yield* git(repo.work, 'rev-parse', 'HEAD')
+      const declared = yield* repo.kernel
+        .invoke(leftoversDeclare, { kind: 'bookmark', key: 'l-notes', title: 'l-notes', detail: 'notes', path: repo.work })
+        .pipe(agentIn)
+      yield* landOnMain(repo, one)
+
+      assert.include((yield* rowOf(repo, declared.id))?.blocker ?? '', 'Not known if it is on main')
+      const before = yield* compared(repo, declared.id)
+      assert.isNull(before?.error)
+      assert.deepStrictEqual(
+        before?.commits.map(({ commitId, description, insertions, landed, pushed }) => ({ commitId, description, insertions, landed, pushed })),
+        [
+          { commitId: two, description: 'feat: two', insertions: 2, landed: 'no', pushed: false },
+          { commitId: one, description: 'feat: one', insertions: 1, landed: 'content', pushed: false },
+        ],
+      )
+      yield* git(repo.work, 'cherry-pick', two)
+      yield* git(repo.work, 'push', '--quiet', 'origin', 'main')
+      assert.isTrue((yield* compared(repo, declared.id))?.commits.every(commit => commit.landed === 'content'))
+      // A branch that is gone is said, never shown as holding nothing.
+      yield* git(repo.work, 'branch', '-D', 'l-notes')
+      assert.include((yield* compared(repo, declared.id))?.error ?? '', 'was deleted or never fetched')
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
   it.effect('a pushed branch whose commits landed by patch-id is deleted on the remote, and its row forgotten', () =>
     Effect.gen(function* () {
       const repo = yield* fixture

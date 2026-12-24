@@ -155,10 +155,10 @@ const reminderTitle = (trigger: Trigger): string => {
   return trigger.name
 }
 
-/** The same title in a clean-up list, where rows of every kind sit together: a wake's own words need the word "Wake-up". */
+/** The same title in a clean-up list, where rows of every kind sit together: a wake's own words need the word "Automation". */
 const wakeRowTitle = (trigger: Trigger): string => {
   const title = reminderTitle(trigger)
-  return title === trigger.name || title === 'Wake this thread' ? title : `Wake-up: ${title}`
+  return title === trigger.name || title === 'Wake this thread' ? title : `Automation: ${title}`
 }
 
 /** One trigger as `triggers.list` lists it, with its own title and next fire time read at `now`. */

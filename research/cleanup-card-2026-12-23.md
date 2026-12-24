@@ -83,7 +83,38 @@ and row actions in a menu are `^cwnd7way` in the disk writes plan. No further ro
 After the round, the floating button hides while the confirmation is open. In a browser at 390 px, none of 162 points sampled
 over the failure rule is covered; without the change the button covers 14. The seats have not scored this version.
 
-Left open: the tab says "Leftovers" while the page says "Clean-up"; a kept branch has no "Compare with main"; an archived thread hardly looks archived; the space under the card's
+## The confirmation as a dialog
+
+The owner landed the card after round 8 and asked for a proper dialog next. The confirmation became the page's modal
+`AlertDialog`: a backdrop, focus on Cancel, Escape closes, and the answers in a foot below the list they act on. The same two
+seats scored pictures of the running app against GitHub Codespaces (list) and Vercel (confirmation), out of 10.
+
+| Round | List    | Dialog  | Phone list | Phone dialog | Low window | Median  |
+| ----- | ------- | ------- | ---------- | ------------ | ---------- | ------- |
+| 10    | 6 and 7 | 7 and 6 | 5 and 6    | 7 and 6      | 6 and 4    | 6 and 6 |
+| 11    | 7 and 6 | 7 and 6 | 5 and 5    | 7 and 7      | 6 and 4    | 7 and 6 |
+| 12    | 6 and 7 | 7 and 8 | 5 and 7    | 6 and 7      | 3 and 4    | 6 and 7 |
+| 13    | 7 and 7 | 7 and 8 | 6 and 6    | 7 and 7      | 5 and 4    | 7 and 7 |
+
+(Opus first, GPT second.) Round 10 asked for the kept items in one line; round 11 asked for them back on rows of their own
+with the reason, because that is where work could be lost. The rows are back.
+
+Round 12 stayed under the bar of 8; the references got 8.2 and 9 (Codespaces) and 7.6 and 9 (Vercel). Its points were then built:
+the button names a count per kind ("Turn off 1, run 1, delete 2"), "already on main" replaced "its commits stay on main", a kept
+branch nobody could prove landed has "Compare with main", and "More below" shows where the list goes on.
+
+**Round 13 was the last one: median 7 and 7, still under 8**, against 8 and 9 (Codespaces) and 7 and 9 (Vercel). The low window
+pulls the scores down: round 11 refused a fixed foot there, because the confirm button could be pressed with the deletes out of
+sight; rounds 12 and 13 refused the opposite, a dialog that scrolls as a whole. The seats also ask for larger secondary text and a tighter phone list with the verb beside the
+name.
+
+Five points were built after round 13, on the orchestrator's decision, and **not scored again**: the verb beside the name on a
+phone; the small grey text one step larger; counts per kind instead of "4 to clean up", and no size under 1 KiB; an opened
+comparison that scrolls itself into view; and in a very low window both buttons in view, with one fixed line beside them that
+says what is deleted for good. That line answers both refusals: the list may scroll, but nobody confirms without having read what
+is final. The owner decides.
+
+Left open: the tab says "Leftovers" while the page says "Clean-up"; an archived thread hardly looks archived; the space under the card's
 header is tight. The tab name and that space belong to the shared shell and card, so changing them changes every panel and card.
 
 ## Limits

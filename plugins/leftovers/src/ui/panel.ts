@@ -1,6 +1,6 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
-import { Html } from '@effect/ui/html'
-import { Button } from '@effect/ui-kit'
+import { Html, HtmlCommand } from '@effect/ui/html'
+import { AlertDialog, type AlertDialogParts, Button } from '@effect/ui-kit'
 import { css } from '@notrecode/design/css'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
@@ -22,6 +22,7 @@ import {
   Leftover,
   LeftoverAction,
   LeftoverDetail,
+  type LeftoverPlan,
   LeftoverPreview,
   OverBudget,
   type PreviewItem,
@@ -121,6 +122,8 @@ export const PanelMessage = UiSchema.TaggedEnum({
   Refreshed: {},
   Copied: { text: Schema.String },
   CopiedDone: {},
+  /** The opened comparison was brought into view. */
+  Shown: {},
   /** Leaves one thread's clean-up for the whole installation. */
   ClearedThread: {},
   /** The address bar no longer names the thread: the layout may forget it too, so a reload stays on all of them. */
@@ -221,7 +224,21 @@ export class InspectLeftovers extends Command.Service<InspectLeftovers>()('lefto
         client.invoke(leftoversInspect, { ids: [id], ...ofThread(thread) }).pipe(
           Effect.match({
             onSuccess: ({ details }) => PanelMessage.LoadedDetail({ id, detail: details[0] ?? null }),
-            onFailure: error => PanelMessage.Failed({ message: `What it holds could not be read (${describeError(error)}).` }),
+            // Said on the row that was opened: the page's own error line lies behind the confirmation.
+            onFailure: error =>
+              PanelMessage.LoadedDetail({
+                id,
+                detail: {
+                  id,
+                  path: null,
+                  target: null,
+                  commits: [],
+                  files: [],
+                  inUse: null,
+                  sizeBytes: null,
+                  error: `It could not be read (${describeError(error)}). Close it and open it again.`,
+                },
+              }),
           }),
         )
     }),
@@ -402,7 +419,6 @@ const styles = {
     columnGap: 1.5,
     paddingInline: 2,
     height: '32px',
-    marginBottom: -1,
     backgroundColor: 'bg-muted',
     color: 'fg-muted',
     fontSize: 'xs',
@@ -416,22 +432,27 @@ const styles = {
   }),
   end: css.class({ textAlign: 'right' }),
   /** The rows of one short clean-up lose the columns that would stand empty. */
-  few: css.class({
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 2,
+  few: css.class({ display: 'flex', flexDirection: 'column' }),
+  wideHead: css.class({ marginBottom: -1 }),
+  /** Its header is the top of the rows' own card. */
+  fewHead: css.class({ borderBottomWidth: 0, borderBottomLeftRadius: 0, borderBottomRightRadius: 0 }),
+  fewCard: css.class({
+    borderTopLeftRadius: 0,
+    borderTopRightRadius: 0,
+    paneTable: { borderTopLeftRadius: 'md', borderTopRightRadius: 'md' },
+    phone: { borderTopLeftRadius: 'md', borderTopRightRadius: 'md' },
   }),
   /** The columns of the long table, and of a thread's few rows: the header and the rows take the same one. */
   wideGrid: css.class({
     gridTemplateColumns: rowColumns,
-    paneTable: { gridTemplateColumns: '28px minmax(0, 1fr) auto', gridTemplateAreas: '"check name actions" "check facts facts"' },
-    phone: { gridTemplateColumns: '28px minmax(0, 1fr) auto', gridTemplateAreas: '"check name actions" "check facts facts"' },
+    paneTable: { gridTemplateColumns: '28px minmax(0, 1fr) auto', gridTemplateAreas: '"check name actions" "check facts facts"', rowGap: 0.5 },
+    phone: { gridTemplateColumns: '28px minmax(0, 1fr) auto', gridTemplateAreas: '"check name actions" "check facts facts"', rowGap: 0.5 },
   }),
   fewGrid: css.class({
     gridTemplateColumns: fewColumns,
-    // A narrow row stacks: the name and its reason across the whole width, then what happens to it beside its button.
-    paneTable: { gridTemplateColumns: 'minmax(0, 1fr) auto', gridTemplateAreas: '"name name" "verb actions"' },
-    phone: { gridTemplateColumns: 'minmax(0, 1fr) auto', gridTemplateAreas: '"name name" "verb actions"' },
+    // A narrow row keeps what happens to it beside its name; a phone's buttons are tall, so all three start on one line.
+    paneTable: { gridTemplateColumns: '4rem minmax(0, 1fr) auto', gridTemplateAreas: '"verb name actions"', alignItems: 'start' },
+    phone: { gridTemplateColumns: '4rem minmax(0, 1fr) auto', gridTemplateAreas: '"verb name actions"', alignItems: 'start' },
   }),
   row: css.class({
     boxSizing: 'border-box',
@@ -446,12 +467,10 @@ const styles = {
     '&[data-selected]': { backgroundColor: 'bg-muted' },
     // Two lines on a narrow pane: the box, the name and the verb; then what it holds, its size and its age.
     paneTable: {
-      rowGap: 0.5,
       columnGap: 1,
       paddingInline: 1.5,
     },
     phone: {
-      rowGap: 0.5,
       columnGap: 1,
       paddingInline: 1.5,
       minHeight: '64px',
@@ -531,7 +550,7 @@ const styles = {
   }),
   chevronOpen: css.class({ transform: 'rotate(90deg)' }),
   nameLine: css.class({ display: 'flex', alignItems: 'center', gap: 0.5, minWidth: 0, maxWidth: '100%' }),
-  why: css.class({ minWidth: 0, color: 'fg-muted', fontSize: 'xs', overflowWrap: 'anywhere' }),
+  why: css.class({ minWidth: 0, color: 'fg-muted', fontSize: 'sm', overflowWrap: 'anywhere' }),
   where: css.class({
     maxWidth: '100%',
     minWidth: 0,
@@ -663,13 +682,20 @@ const styles = {
   secret: css.class({ color: 'warning-ink', fontSize: 'xs', whiteSpace: 'nowrap' }),
   more: css.class({ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }),
   filesToggle: css.class({ alignSelf: 'flex-start', marginTop: 0.5 }),
-  blocked: css.class({ margin: 0, color: 'danger-ink', fontSize: 'xs', overflowWrap: 'anywhere' }),
-  note: css.class({ margin: 0, color: 'fg-muted', fontSize: 'xs', overflowWrap: 'anywhere' }),
+  blocked: css.class({ margin: 0, color: 'danger-ink', fontSize: 'sm', overflowWrap: 'anywhere' }),
+  note: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm', overflowWrap: 'anywhere' }),
   /** What a person reads right before the press that cannot be undone. */
   warning: css.class({ margin: 0, color: 'fg', fontSize: 'sm', overflowWrap: 'anywhere' }),
   warningLead: css.class({ color: 'danger-ink', fontWeight: 'semibold' }),
   kept: css.class({ color: 'warning-ink', fontSize: 'xs', fontWeight: 'medium', whiteSpace: 'nowrap' }),
-  verb: css.class({ fontSize: 'sm', fontWeight: 'medium', whiteSpace: 'nowrap', paneTable: { gridArea: 'verb' }, phone: { gridArea: 'verb' } }),
+  verb: css.class({
+    fontSize: 'sm',
+    fontWeight: 'medium',
+    whiteSpace: 'nowrap',
+    paneTable: { gridArea: 'verb' },
+    // As tall as the name's button beside it, so both words stand on one line.
+    phone: { gridArea: 'verb', lineHeight: 3.385 },
+  }),
   verbTone: css.class({
     color: 'fg',
     '&[data-tone="danger"]': { color: 'danger-ink' },
@@ -703,47 +729,141 @@ const styles = {
   }),
   barText: css.class({ margin: 0, fontSize: 'sm', fontVariantNumeric: 'tabular-nums', color: 'fg' }),
   spacer: css.class({ marginInlineStart: 'auto' }),
-  /** A key hint: a phone has no such key, and its round button covers that corner. */
-  keyHint: css.class({ marginInlineStart: 'auto', phone: { display: 'none' } }),
-  // The sheet hangs at the bottom of the page it decides about, in the pane's own scroll. It scrolls itself: a cap in
-  // viewport units (a percentage resolves against the page, which is as tall as the list, so it capped nothing) and
-  // `contain`, so the wheel and the keys that reach the sheet's end never move the list behind it. `data-scroll-lock`
-  // on the sheet is what stops that pane from scrolling at all while the decision is open (the dock body's hook).
+  // The confirmation: the page dialog's frame, with its answers fixed under a list that scrolls by itself.
+  backdrop: css.class({ position: 'fixed', inset: 0, backgroundColor: 'backdrop' }),
+  viewport: css.class({ position: 'fixed', inset: 0, display: 'grid', placeItems: 'center', phone: { alignItems: 'end' } }),
   receipt: css.class({
-    position: 'sticky',
-    bottom: 0,
-    zIndex: 3,
     display: 'flex',
     flexDirection: 'column',
-    gap: 1.5,
-    maxHeight: 'min(60%, calc(100dvh - 120px))',
-    overflowY: 'auto',
-    overscrollBehavior: 'contain',
-    padding: 2,
+    boxSizing: 'border-box',
+    width: 'min(34rem, calc(100vw - 2rem))',
+    maxHeight: 'min(calc(100dvh - 2rem), 48rem)',
+    overflow: 'hidden',
     borderWidth: '1px',
     borderStyle: 'solid',
-    borderColor: 'border-strong',
-    borderRadius: 'lg',
+    borderColor: 'border',
+    borderRadius: 'xl',
     backgroundColor: 'bg-raised',
-    boxShadow: 'popover',
-    phone: { maxHeight: 'min(80%, calc(100dvh - 96px))', padding: 1.5 },
+    boxShadow: 'palette',
+    color: 'fg',
+    textAlign: 'left',
+    // Too low even for a head, two rows and the answers: the whole dialog scrolls, and its answers come last.
+    '@media (max-height: 520px)': { overflowY: 'auto' },
+    phone: { width: '100vw', maxHeight: '92dvh', borderBottomWidth: 0, borderBottomLeftRadius: 0, borderBottomRightRadius: 0 },
   }),
-  receiptHead: css.class({ display: 'flex', alignItems: 'baseline', gap: 1, flexWrap: 'wrap' }),
-  receiptTitle: css.class({ margin: 0, fontSize: 'md', fontWeight: 'semibold' }),
-  receiptList: css.class({ display: 'flex', flexDirection: 'column', minWidth: 0 }),
-  receiptName: css.class({ display: 'flex', alignItems: 'baseline', gap: 0.75, minWidth: 0 }),
+  receiptFrame: css.class({ display: 'flex', flexDirection: 'column', minHeight: 0 }),
+  receiptHead: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 0.5,
+    paddingInline: 2.5,
+    paddingTop: 2.5,
+    paddingBottom: 1.5,
+    '@media (max-height: 520px)': { gap: 0.25, paddingTop: 1.5, paddingBottom: 1 },
+    phone: { paddingInline: 2 },
+  }),
+  receiptTitle: css.class({ margin: 0, fontSize: 'lg', fontWeight: 'semibold' }),
+  receiptBody: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm', overflowWrap: 'anywhere' }),
+  receiptList: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 2,
+    flexGrow: 1,
+    minHeight: 0,
+    overflowY: 'auto',
+    overscrollBehavior: 'contain',
+    paddingInline: 2.5,
+    paddingTop: 1,
+    $raw: { containerType: 'scroll-state' },
+    '@media (max-height: 520px)': { minHeight: '96px' },
+    phone: { paddingInline: 2 },
+  }),
+  // "More below" sticks to the bottom edge while rows are under it, and slides behind an opaque strip of its own height
+  // at the end: the strip is the list's last 28 px. Close to the end that cuts the words in half, so a browser that knows
+  // whether a box can still scroll shows them whole until the end and then not at all.
+  receiptMore: css.class({
+    position: 'sticky',
+    bottom: 0,
+    flexShrink: 0,
+    boxSizing: 'border-box',
+    height: '28px',
+    borderTopWidth: '1px',
+    borderTopStyle: 'solid',
+    borderTopColor: 'border',
+    backgroundColor: 'bg-raised',
+    color: 'fg-muted',
+    fontSize: 'sm',
+    lineHeight: 2.077,
+    textAlign: 'center',
+    '@container not scroll-state(scrollable: bottom)': { visibility: 'hidden' },
+    $raw: { marginTop: '-16px' },
+  }),
+  receiptEnd: css.class({
+    position: 'relative',
+    zIndex: 1,
+    flexShrink: 0,
+    height: '28px',
+    backgroundColor: 'bg-raised',
+    '@supports (container-type: scroll-state)': { visibility: 'hidden' },
+    // Its own 28 px and the 16 px the words overlap the rows by.
+    $raw: { marginTop: '-44px' },
+  }),
+  // It scrolls itself into view when it opens, clear of the strip that sticks to the list's edge.
+  compare: css.class({ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 0.5, minWidth: 0, marginTop: 0.5, scrollMarginBottom: '36px' }),
+  compared: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, margin: 0, padding: 0, listStyle: 'none' }),
+  comparedCommit: css.class({ display: 'flex', flexDirection: 'column', minWidth: 0, fontSize: 'sm', overflowWrap: 'anywhere' }),
+  receiptSection: css.class({ display: 'flex', flexDirection: 'column', minWidth: 0 }),
+  receiptSectionHead: css.class({ display: 'flex', alignItems: 'baseline', gap: 0.75, margin: 0, paddingBottom: 0.5, fontSize: 'sm', fontWeight: 'semibold' }),
+  receiptSectionNote: css.class({ color: 'fg-muted', fontSize: 'sm', fontWeight: 'normal' }),
+  receiptCount: css.class({ color: 'fg-muted', fontSize: 'sm', fontWeight: 'normal', fontVariantNumeric: 'tabular-nums' }),
   receiptRow: css.class({
-    display: 'grid',
-    gridTemplateColumns: 'minmax(0, 1fr) 7rem minmax(0, 1.4fr)',
-    columnGap: 1.5,
-    alignItems: 'baseline',
-    fontSize: 'xs',
-    paddingBlock: 0.5,
-    '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' },
-    paneTable: { gridTemplateColumns: 'minmax(0, 1fr)', rowGap: 0.25 },
-    phone: { gridTemplateColumns: 'minmax(0, 1fr)', rowGap: 0.25 },
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 0.25,
+    minWidth: 0,
+    paddingBlock: 0.75,
+    borderTopWidth: '1px',
+    borderTopStyle: 'solid',
+    borderTopColor: 'border',
+    fontSize: 'sm',
   }),
-  receiptFoot: css.class({ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }),
+  receiptName: css.class({ display: 'flex', alignItems: 'baseline', gap: 0.75, minWidth: 0, fontWeight: 'medium' }),
+  receiptFoot: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 1,
+    position: 'relative',
+    zIndex: 1,
+    backgroundColor: 'bg-raised',
+    padding: 2.5,
+    paddingTop: 1.5,
+    borderTopWidth: '1px',
+    borderTopStyle: 'solid',
+    borderTopColor: 'border',
+    // One row in a low window: what is gone for good, beside the button that does it.
+    '@media (max-height: 520px)': { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end', paddingTop: 1, paddingBottom: 1 },
+    phone: { paddingInline: 2, $raw: { paddingBottom: 'max(16px, env(safe-area-inset-bottom))' } },
+  }),
+  /** The full wording of what is final, where there is height for it; a low window says it in one line beside the button. */
+  receiptTall: css.class({ '@media (max-height: 520px)': { display: 'none' } }),
+  receiptShort: css.class({
+    display: 'none',
+    margin: 0,
+    color: 'danger-ink',
+    fontSize: 'sm',
+    fontWeight: 'semibold',
+    overflowWrap: 'anywhere',
+    '@media (max-height: 520px)': { display: 'block', flex: '1 1 10rem' },
+  }),
+  receiptRefused: css.class({ '@media (max-height: 520px)': { flex: '1 1 100%' } }),
+  receiptActions: css.class({
+    display: 'flex',
+    justifyContent: 'flex-end',
+    gap: 1,
+    marginTop: 0.5,
+    '@media (max-height: 520px)': { marginTop: 0 },
+    '@media (max-width: 767px) and (min-height: 521px)': { flexDirection: 'column-reverse', '& > button': { width: '100%' } },
+  }),
   danger: css.class({ color: 'danger-ink' }),
   wraps: css.class({ overflowWrap: 'anywhere' }),
   /** The loading rows share the loaded table's columns, so data landing never resizes the box around them. */
@@ -982,11 +1102,20 @@ const verbConsequences = {
 
 /** What confirming one row of a thread's clean-up does, beside the verb the card gives it: "Remove" on a step would read as dropping the step, and it runs it. */
 const planConsequences = {
-  run: 'makes this call now',
+  run: 'happens right away',
   'turn-off': 'will not fire again',
   stop: 'ends it',
   delete: 'cannot be undone',
 } as const
+
+/** What a section of the confirmation says beside its verb; a delete says it on each row, since some can be made again. */
+const verbNotes = {
+  run: 'happens right away',
+  'turn-off': 'will not fire again',
+  stop: 'ends it now',
+  delete: null,
+  keep: 'left as it is',
+} as const satisfies Record<LeftoverPlan['verb'], string | null>
 
 const removeWords = (item: Leftover): { readonly label: string; readonly consequence: string } =>
   item.plan === undefined || item.plan.verb === 'keep'
@@ -996,12 +1125,15 @@ const removeWords = (item: Leftover): { readonly label: string; readonly consequ
 /** Whether its button deletes: only that one is red, with the bin. */
 const deletes = (item: Leftover): boolean => item.plan === undefined || item.plan.verb === 'keep' || item.plan.verb === 'delete'
 
-/** The row's own action, as GitHub's trash-and-`⋯`: the one verb its state points at, then the drawer. */
+/**
+ * The row's own action, as GitHub's trash-and-`⋯`: the one verb its state points at, then the drawer. A thread's clean-up
+ * is confirmed as a whole by the one button above it, so its rows keep their single verbs in the drawer.
+ */
 const rowActions = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelModel.Type, item: Leftover) => {
   const verb = verbFor(item, Reasons.of(item))
   const open = model.expanded === item.id
   return h.div.class(styles.actions).children(
-    verb !== undefined && verbButton(h, model, item, verb),
+    model.thread === '' && verb !== undefined && verbButton(h, model, item, verb),
     Button(h, { props: { type: 'button' }, onPress: PanelMessage.ToggledExpand({ id: open ? '' : item.id }) })
       .attr('data-row-action', 'expand')
       .attr('aria-label', `${open ? 'Hide' : 'Show'} what ${item.title} holds`)
@@ -1052,6 +1184,67 @@ const commitRows = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelMode
     ),
   )
 
+/** How many commits a comparison names; the rest is a count. */
+const comparedShown = 5
+
+/** A branch's commits against main, in words a person decides on: nothing is lost, or these are not there. */
+const comparedView = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelModel.Type, item: Leftover) => {
+  const detail = detailOf(model, item.id)
+  if (detail === undefined) return h.p.attr('role', 'status').class(styles.note).children('Comparing with main…')
+  if (detail === null || detail.error !== null)
+    return h.p
+      .attr('data-compared', 'unknown')
+      .class(styles.note)
+      .children(detail?.error ?? 'It could not be compared.')
+  const missing = detail.commits.filter(commit => commit.landed !== 'content')
+  if (missing.length === 0)
+    return h.p.attr('data-compared', 'on-main').class(styles.note).children('Already on main, as last fetched. Deleting the branch loses no commit.')
+  return h.div.attr('data-compared', 'not-on-main').children(
+    h.p.class(styles.note).children(`${TextKit.plural({ count: missing.length, one: 'commit' })} not on main, as last fetched:`),
+    h.ul.class(styles.compared).children(
+      ...missing.slice(0, comparedShown).map(commit =>
+        h.li
+          .key(commit.commitId)
+          .attr('data-commit', commit.changeId)
+          .class(styles.comparedCommit)
+          .children(
+            h.span.children(commit.description),
+            h.span
+              .class(styles.note)
+              .children(
+                [
+                  commit.changeId.slice(0, 7),
+                  ageOf(model, commit.at, 'detail'),
+                  `+${String(commit.insertions)} −${String(commit.deletions)}`,
+                  commit.pushed ? 'pushed' : 'only on this machine',
+                ].join(' · '),
+              ),
+          ),
+      ),
+    ),
+    missing.length > comparedShown && h.p.class(styles.note).children(`and ${String(missing.length - comparedShown)} more`),
+  )
+}
+
+/** The opened comparison, in the review's rows and in the confirmation over them: one is open at a time. */
+const ComparedRow = Html.ref('LeftoversComparedRow', 'div')
+const ComparedInReceipt = Html.ref('LeftoversComparedInReceipt', 'div')
+
+/** A kept branch's one question, answered where it is asked: its commits against main. */
+const compareView = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelModel.Type, item: Leftover, place: typeof ComparedRow) => {
+  const open = model.expanded === item.id
+  const block = h.div.class(styles.compare)
+  return (open ? block.ref(place) : block).children(
+    Button(h, { props: { type: 'button' }, onPress: PanelMessage.ToggledExpand({ id: open ? '' : item.id }) })
+      .attr('data-row-action', 'compare')
+      .attr('aria-label', `Compare ${item.title} with main`)
+      .attr('aria-expanded', open ? 'true' : 'false')
+      .class(classes(buttonClasses.secondarySm, phoneTargets))
+      .children(open ? 'Hide comparison' : 'Compare with main'),
+    open && comparedView(h, model, item),
+  )
+}
+
 /** How many ignored files a drawer lists before "Show all": a build cache holds thousands nobody reads one by one. */
 const filesShown = 8
 
@@ -1091,6 +1284,7 @@ const detailView = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelMode
   const others = (['abandon', 'remove'] as const).filter(
     verb => verb !== primary && (verb === 'abandon' ? reasons.includes('unlanded') : reasons.includes('ignored-files') && !reasons.includes('unlanded')),
   )
+  const alone = model.thread === '' ? undefined : primary
   return h.div
     .key(`${item.id}-detail`)
     .attr('data-leftover-detail', item.id)
@@ -1106,8 +1300,9 @@ const detailView = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelMode
             detail.files.length === 0 ? null : fileRows(h, model, item.id, detail.files),
             detail.commits.length === 0 && detail.files.length === 0 ? h.p.class(styles.note).children('Nothing in it that is not kept elsewhere.') : null,
           ],
-      others.length !== 0 &&
+      (others.length !== 0 || alone !== undefined) &&
         h.div.class(styles.more).children(
+          alone !== undefined && verbButton(h, model, item, alone),
           ...others.map(verb =>
             Button(h, { props: { type: 'button', disabled: model.busy }, onPress: PanelMessage.AskedFor({ action: verb, ids: [item.id] }) })
               .key(verb)
@@ -1116,7 +1311,7 @@ const detailView = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelMode
               .class(classes(verb === 'remove' ? buttonClasses.dangerGhost : buttonClasses.ghostSm, phoneTargets))
               .children(verbLabels[verb]),
           ),
-          h.span.class(styles.muted).children(others.map(verb => verbConsequences[verb]).join(' · ')),
+          others.length !== 0 && h.span.class(styles.muted).children(others.map(verb => verbConsequences[verb]).join(' · ')),
         ),
     )
 }
@@ -1194,6 +1389,7 @@ const rowView = (
                 .attr('data-tip', item.path ?? item.detail)
                 .children(`${kindLabels.get(item.kind) ?? item.kind} · ${item.path ?? item.detail}`)
             : h.span.class(styles.why).attr('data-leftover-why', '').children(plan.why),
+          CleanupPlan.comparable(item) && compareView(h, model, item, ComparedRow),
         ),
         !few &&
           h.div.class(styles.facts).children(
@@ -1226,30 +1422,30 @@ const rowView = (
           ),
         rowActions(h, model, item),
       ),
-    open ? detailView(h, model, item) : null,
+    // A branch's comparison stands under its own button.
+    open && !CleanupPlan.comparable(item) ? detailView(h, model, item) : null,
   ]
 }
 
-/** A clean-up's verb in the card's word, and what it rests on: the exact call, or what makes the delete safe. */
+/** A clean-up row's verb, and what it rests on: the exact call, or what makes the delete safe. */
 interface ReceiptPlan {
-  readonly label: string
+  readonly verb: LeftoverPlan['verb']
   readonly why: string | null
-  readonly danger: boolean
 }
 
+/** What the section's heading already says for every row under it is not repeated on each. */
 const receiptPlanOf = (item: Leftover): ReceiptPlan | null =>
   item.plan === undefined
     ? null
     : {
-        label: item.plan.label,
-        why: CleanupPlan.detailOf(item.plan) ?? (item.plan.verb === 'stop' ? planConsequences.stop : null),
-        danger: item.plan.verb === 'delete',
+        verb: item.plan.verb,
+        why: CleanupPlan.detailOf({ ...item.plan, why: item.plan.why === verbNotes[item.plan.verb] ? null : item.plan.why }),
       }
 
 /** The row's second line: the reason, or for a running thing what stopping it means; the exact call stays in its drawer. */
 const rowWhyOf = (item: Leftover): { readonly why: string | null } | null => {
-  const plan = receiptPlanOf(item)
-  return plan === null ? null : { why: plan.why }
+  if (item.plan === undefined) return null
+  return { why: CleanupPlan.detailOf(item.plan) ?? (item.plan.verb === 'stop' ? planConsequences.stop : null) }
 }
 
 interface ReceiptRow {
@@ -1305,7 +1501,7 @@ const holdsWords = (row: ReceiptRow): string =>
     .join(' · ')
 
 const receiptRowView = (h: Html.H<typeof PanelMessage.Type>, row: ReceiptRow) => {
-  const holds = holdsWords(row)
+  const holds = row.plan === null ? holdsWords(row) : ''
   const freed = row.note ?? row.plan?.why ?? (row.bytes === null ? '' : `frees ${bytes(row.bytes)}`)
   return h.div
     .key(row.key)
@@ -1326,22 +1522,53 @@ const receiptRowView = (h: Html.H<typeof PanelMessage.Type>, row: ReceiptRow) =>
               .children(`×${String(row.ids.length)}`),
           ],
         ),
-      row.plan !== null
-        ? h.span
-            .attr('data-receipt-verb', '')
-            .class(row.plan.danger ? styles.danger : styles.muted)
-            .children(row.plan.label)
-        : holds === ''
-          ? h.span.class(styles.muted)
-          : h.span.attr('data-receipt-holds', '').class(styles.muted).children(holds),
-      freed === ''
-        ? h.span.class(styles.note)
-        : h.span
-            .attr('data-receipt-freed', '')
-            .class(classes(row.outcome === 'blocked' ? styles.danger : styles.note, styles.wraps))
-            .children(freed),
+      holds !== '' && h.span.attr('data-receipt-holds', '').class(styles.note).children(holds),
+      freed !== '' &&
+        h.span
+          .attr('data-receipt-freed', '')
+          .class(classes(row.outcome === 'blocked' ? styles.danger : styles.note, styles.wraps))
+          .children(freed),
     )
 }
+
+interface ReceiptSection {
+  readonly key: string
+  readonly label: string
+  readonly note: string | null
+  readonly danger: boolean
+  readonly rows: ReadonlyArray<ReceiptRow>
+}
+
+/** The confirmation's rows under what happens to them, in the order they run; what does not run comes last. */
+const receiptSections = (rows: ReadonlyArray<ReceiptRow>, action: string): ReadonlyArray<ReceiptSection> => {
+  const sections = new Map<string, Omit<ReceiptSection, 'rows'> & { readonly rows: Array<ReceiptRow> }>()
+  const headOf = (row: ReceiptRow): Omit<ReceiptSection, 'rows'> => {
+    if (row.outcome === 'blocked') return { key: 'blocked', label: 'Blocked', note: 'left as it is', danger: false }
+    if (row.outcome === 'skipped') return { key: 'skipped', label: 'Already gone', note: null, danger: false }
+    if (row.plan === null) return { key: 'will', label: action, note: null, danger: false }
+    return { key: row.plan.verb, label: CleanupPlan.labels[row.plan.verb], note: verbNotes[row.plan.verb], danger: row.plan.verb === 'delete' }
+  }
+  for (const row of rows) {
+    const head = headOf(row)
+    const section = sections.get(head.key)
+    if (section === undefined) sections.set(head.key, { ...head, rows: [row] })
+    else section.rows.push(row)
+  }
+  const all = [...sections.values()]
+  return [...all.filter(({ key }) => key !== 'blocked' && key !== 'skipped'), ...all.filter(({ key }) => key === 'blocked' || key === 'skipped')]
+}
+
+const sectionHead = (
+  h: Html.H<typeof PanelMessage.Type>,
+  section: { readonly label: string; readonly note: string | null; readonly danger: boolean; readonly count: number },
+) =>
+  h.h3
+    .class(styles.receiptSectionHead)
+    .children(
+      h.span.class(section.danger ? styles.danger : '').children(section.label),
+      h.span.class(styles.receiptCount).children(String(section.count)),
+      section.note !== null && h.span.class(styles.receiptSectionNote).children(`· ${section.note}`),
+    )
 
 /** The least a clean-up says it frees: under a mebibyte the number is noise beside what it deletes. */
 const worthSaying = 1_048_576
@@ -1357,7 +1584,8 @@ const finalWords = (pressed: ReadonlyArray<Leftover>): string | null => {
   return `${named.join(', ')}${final.length > namedFinal ? ` and ${String(final.length - namedFinal)} more` : ''}.`
 }
 
-const receiptView = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelModel.Type, receipt: LeftoverPreview) => {
+/** The confirmation's content: what happens in its list, and under it, always in view, what is final and the two answers. */
+const receiptView = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelModel.Type, receipt: LeftoverPreview, dialog: AlertDialogParts) => {
   const cleanup = model.thread !== '' && receipt.action === 'remove'
   const acting = new Set(receipt.items.filter(item => item.outcome === 'will').map(item => item.id))
   const pressed = model.items.filter(item => acting.has(item.id))
@@ -1372,8 +1600,16 @@ const receiptView = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelMod
     abandon: `Abandon ${String(receipt.counts.will)} commit${receipt.counts.will === 1 ? '' : 's'}`,
     rescue: `Save ${String(receipt.counts.will)} file set${receipt.counts.will === 1 ? '' : 's'}`,
     // A thread's rows are runs, wakes and folders alike, so the receipt names the clean-up and not copies.
-    remove: model.thread === '' ? `Remove ${String(receipt.counts.will)} ${receipt.counts.will === 1 ? 'copy' : 'copies'}` : CleanupPlan.pressOf(pressed),
+    remove: model.thread === '' ? `Remove ${String(receipt.counts.will)} ${receipt.counts.will === 1 ? 'copy' : 'copies'}` : 'Clean up',
   }[receipt.action]
+  const answer =
+    cleanup && pressed.length > 0 && pressed.every(item => item.plan !== undefined && item.plan.verb !== 'keep') ? CleanupPlan.answerOf(pressed) : primary
+  // The question names the clean-up, or the one thing it is asked about; the button says what it does to each kind.
+  const whole = cleanup && pressed.length > 0 && model.items.every(item => item.plan?.verb === 'keep' || acting.has(item.id))
+  const question = whole ? 'Clean up this thread' : answer
+  const short = cleanup ? CleanupPlan.finalLineOf(pressed) : `Deletes ${TextKit.plural({ count: receipt.counts.will, one: 'copy', many: 'copies' })} for good`
+  // A row being read while the question is open is not the clean-up running.
+  const reading = model.expanded !== '' && detailOf(model, model.expanded) === undefined
   // The receipt promises an order, so it lists the one the clean-up runs in, whatever order its ids were asked in.
   const planned = new Map(model.items.map(item => [item.id, item.plan]))
   const ordered = cleanup ? CleanupPlan.inRunOrder(receipt.items, item => planned.get(item.id)) : receipt.items
@@ -1385,79 +1621,125 @@ const receiptView = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelMod
         })
       : [],
   )
-  return (
-    h.div
-      .attr('data-receipt', receipt.action)
-      .attr('data-scroll-lock', '')
-      // On a phone the shell's round New button would lie on the sheet's last line, the rule for a failed step: this hides it.
-      .attr('data-panel-bottom-bar', '')
-      .attr('role', 'region')
-      .attr('aria-label', `${verb} receipt`)
-      .class(styles.receipt)
-      .children(
-        h.div
-          .class(styles.receiptHead)
-          .children(
-            h.h3.class(styles.receiptTitle).children(cleanup ? 'What happens when you confirm' : primary),
-            h.span
-              .class(styles.sectionMeta)
+  const sections = receiptSections(receiptRows(ordered, receipt.action === 'remove' || receipt.action === 'rescue', plans), verb)
+  const facts = [
+    cleanup ? CleanupPlan.creditOfAll(model.items) : null,
+    receipt.bytes === null || (cleanup && receipt.bytes < worthSaying) ? null : `frees ${bytes(receipt.bytes)} of disk`,
+    receipt.counts.blocked === 0 ? null : `${String(receipt.counts.blocked)} blocked`,
+    receipt.counts.skipped === 0 ? null : `${String(receipt.counts.skipped)} already gone`,
+  ].filter(fact => fact !== null)
+  const about = [cleanup && model.threadTitle !== null ? model.threadTitle : null, ...facts].filter(part => part !== null).join(' · ')
+  return h.div
+    .attr('data-receipt', receipt.action)
+    .class(styles.receiptFrame)
+    .children(
+      h.div
+        .class(styles.receiptHead)
+        .children(
+          dialog.title(h.h2.class(styles.receiptTitle)).children(receipt.counts.will === 0 ? 'Nothing to do' : `${question}?`),
+          about !== '' && dialog.description(h.p.class(styles.receiptBody)).children(about),
+          receipt.blocked !== null && h.p.class(styles.blocked).children(receipt.blocked),
+        ),
+      h.div
+        .attr('data-receipt-list', '')
+        .attr('tabindex', '0')
+        .attr('role', 'group')
+        .attr('aria-label', 'What happens')
+        .class(styles.receiptList)
+        .children(
+          ...sections.map(section =>
+            h.section
+              .key(section.key)
+              .attr('data-receipt-section', section.key)
+              .class(styles.receiptSection)
               .children(
-                [
-                  cleanup ? CleanupPlan.creditOfAll(model.items) : null,
-                  receipt.bytes === null || (cleanup && receipt.bytes < worthSaying) ? null : `frees ${bytes(receipt.bytes)} of disk`,
-                  receipt.counts.blocked === 0 ? null : `${String(receipt.counts.blocked)} blocked`,
-                  receipt.counts.skipped === 0 ? null : `${String(receipt.counts.skipped)} already gone`,
-                ]
-                  .filter((line): line is string => line !== null)
-                  .join(' · '),
+                (cleanup || sections.length > 1) && sectionHead(h, { ...section, count: section.rows.reduce((sum, row) => sum + row.ids.length, 0) }),
+                ...section.rows.map(row => receiptRowView(h, row)),
               ),
           ),
-        receipt.blocked === null ? [] : h.p.class(styles.blocked).children(receipt.blocked),
-        // What cannot be undone stands right above the button that does it, by name; what a failure skips is under the list.
-        receipt.action === 'remove' && (!cleanup || final !== null)
-          ? h.p
-              .attr('data-receipt-final', '')
-              .class(styles.warning)
+          kept.length > 0 &&
+            h.section
+              .key('keep')
+              .attr('data-receipt-section', 'keep')
+              .class(styles.receiptSection)
               .children(
-                h.span.class(styles.warningLead).children(cleanup ? 'Cannot be undone: ' : 'Cannot be undone. '),
-                final ?? 'A copy that still holds work cannot run this: land or abandon it first.',
-              )
-          : [],
-        h.div.class(styles.receiptFoot).children(
-          Button(h, { props: { type: 'button', disabled: model.busy || receipt.counts.will === 0 }, onPress: PanelMessage.Confirmed() })
-            .attr('data-receipt-run', receipt.action)
-            .class(classes(receipt.action === 'remove' && (!cleanup || pressed.some(deletes)) ? buttonClasses.danger : buttonClasses.secondarySm, phoneTargets))
-            .children(receipt.counts.will === 0 ? 'Nothing to do' : primary),
-          Button(h, { props: { type: 'button' }, onPress: PanelMessage.ClosedReceipt() })
+                sectionHead(h, { label: CleanupPlan.labels.keep, note: verbNotes.keep, danger: false, count: kept.length }),
+                ...kept.map(item =>
+                  h.div
+                    .key(`kept-${item.id}`)
+                    .attr('data-receipt-kept', item.title)
+                    .class(styles.receiptRow)
+                    .children(
+                      h.span.class(styles.receiptName).children(h.span.class(styles.wholeText).children(item.title)),
+                      h.span.class(classes(styles.note, styles.wraps)).children(item.plan === undefined ? '' : (CleanupPlan.detailOf(item.plan) ?? '')),
+                      CleanupPlan.comparable(item) && compareView(h, model, item, ComparedInReceipt),
+                    ),
+                ),
+              ),
+          h.div.attr('aria-hidden', 'true').class(styles.receiptMore).children('↓ More below'),
+          h.div.attr('aria-hidden', 'true').class(styles.receiptEnd),
+        ),
+      h.div.class(styles.receiptFoot).children(
+        // What cannot be undone and what a failure skips stand right above the button that does it, whatever the list's length.
+        receipt.action === 'remove' &&
+          (!cleanup || final !== null) &&
+          h.p
+            .attr('data-receipt-final', '')
+            .class(classes(styles.warning, styles.receiptTall))
+            .children(
+              h.span.class(styles.warningLead).children(cleanup ? 'Cannot be undone: ' : 'Cannot be undone. '),
+              final ?? 'A copy that still holds work cannot run this: land or abandon it first.',
+            ),
+        receipt.action === 'abandon' && h.p.class(styles.note).children('Reversible: the repository’s own operation log brings these commits back with Undo.'),
+        receipt.action === 'rescue' && h.p.class(styles.note).children('Copies the ignored files to the installation’s rescued folder, keeping their paths.'),
+        failure !== null && h.p.attr('data-receipt-failure', '').class(classes(styles.note, styles.receiptTall)).children(failure),
+        // The page's own error line lies behind the dialog: a refusal is said where the button was pressed.
+        model.error !== '' &&
+          h.p
+            .attr('role', 'alert')
+            .attr('data-receipt-error', '')
+            .class(classes(settingsNote, inlineError, styles.receiptRefused))
+            .children(model.error),
+        receipt.action === 'remove' &&
+          receipt.counts.will > 0 &&
+          short !== null &&
+          h.p.attr('data-receipt-final-short', '').class(styles.receiptShort).children(short),
+        h.div.class(styles.receiptActions).children(
+          dialog
+            .initialFocus(h.button)
+            .attr('type', 'button')
             .attr('data-receipt-cancel', '')
-            .class(classes(buttonClasses.ghostSm, phoneTargets))
+            .class(classes(buttonClasses.secondarySm, phoneTargets))
+            .on('click', PanelMessage.ClosedReceipt())
             .children('Cancel'),
-          h.span.class(styles.keyHint).children(h.span.class(styles.note).children('Esc closes this')),
+          receipt.counts.will > 0 &&
+            Button(h, { props: { type: 'button', disabled: model.busy }, onPress: PanelMessage.Confirmed() })
+              .attr('data-receipt-run', receipt.action)
+              .class(classes(receipt.action === 'remove' && (!cleanup || pressed.some(deletes)) ? buttonClasses.danger : buttonClasses.primarySm, phoneTargets))
+              .children(model.busy && !reading ? 'Working…' : answer),
         ),
-        h.div.class(styles.receiptList).children(
-          ...receiptRows(ordered, receipt.action === 'remove' || receipt.action === 'rescue', plans).map(row => receiptRowView(h, row)),
-          ...kept.map(item =>
-            h.div
-              .key(`kept-${item.id}`)
-              .attr('data-receipt-kept', item.title)
-              .class(styles.receiptRow)
-              .children(
-                h.span.class(styles.receiptName).children(h.span.class(styles.wholeText).children(item.title)),
-                h.span.class(styles.kept).children('Keep'),
-                h.span.class(classes(styles.note, styles.wraps)).children(item.plan === undefined ? '' : (CleanupPlan.detailOf(item.plan) ?? '')),
-              ),
-          ),
-        ),
-        receipt.action === 'abandon'
-          ? h.p.class(styles.note).children('Reversible: the repository’s own operation log brings these commits back with Undo.')
-          : [],
-        failure === null ? [] : h.p.attr('data-receipt-failure', '').class(styles.note).children(failure),
-        receipt.action === 'rescue'
-          ? h.p.class(styles.note).children('Copies the ignored files to the installation’s rescued folder, keeping their paths.')
-          : [],
-      )
-  )
+      ),
+    )
 }
+
+/** The confirmation as the page's modal: a press outside asks nothing, Escape and Cancel close it, and the focus starts on Cancel. */
+const receiptDialog = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelModel.Type) =>
+  AlertDialog(h, {
+    key: 'leftovers-receipt',
+    props: { open: model.receipt !== null },
+    onEmit: { RequestedOpen: () => undefined, RequestedClose: () => PanelMessage.ClosedReceipt(), Settled: () => undefined },
+    view: (dialog: AlertDialogParts) =>
+      h.div.children(
+        dialog
+          .portal(h.dialog)
+          ?.children(
+            dialog.backdrop(h.div.class(styles.backdrop)),
+            dialog
+              .viewport(h.div.class(styles.viewport))
+              .children(dialog.popup(h.div.class(styles.receipt)).children(model.receipt === null ? [] : receiptView(h, model, model.receipt, dialog))),
+          ),
+      ),
+  })
 
 /** The selected copies the loaded list still shows: the URL keeps ids across a reload the read has not answered yet. */
 const chosenOf = (model: typeof PanelModel.Type): ReadonlyArray<Leftover> => (model.loaded ? model.items.filter(item => model.selected.includes(item.id)) : [])
@@ -1498,7 +1780,7 @@ const columnHeader = (h: Html.H<typeof PanelMessage.Type>, options: { readonly n
   h.div
     .key('columns')
     .attr('data-leftovers-columns', '')
-    .class(classes(styles.headRow, options.few ? styles.fewGrid : styles.wideGrid))
+    .class(classes(styles.headRow, options.few ? styles.fewGrid : styles.wideGrid, options.few ? styles.fewHead : styles.wideHead))
     .attr('aria-hidden', 'true')
     .children(
       h.span.children(options.few ? 'What happens' : ''),
@@ -1506,7 +1788,7 @@ const columnHeader = (h: Html.H<typeof PanelMessage.Type>, options: { readonly n
       !options.few && h.span.children('Updated'),
       !options.few && h.span.children(options.narrowed ? 'Status' : 'Holds'),
       !options.few && h.span.class(styles.end).children('Size'),
-      h.span.class(styles.end).children('Action'),
+      h.span.class(styles.end).children(options.narrowed ? '' : 'Action'),
     )
 
 /** One section: its title and totals, then the card with its rows and its one bulk verb. */
@@ -1583,10 +1865,11 @@ const selectable = (items: ReadonlyArray<Leftover>): ReadonlyArray<Leftover> => 
 
 /**
  * The panel's keys: `j`/`k` walk the rows, `x` selects the open one, `a` selects the group, `l`/`d`/`r` open the receipt
- * for the selection (never act), `Esc` closes the receipt or the row. Typed inside a field, no key is ours.
+ * for the selection (never act), `Esc` closes the row. Typed inside a field, no key is ours.
  */
 const keyOf = (model: typeof PanelModel.Type, rows: ReadonlyArray<Leftover>, key: string, editable: boolean): typeof PanelMessage.Type | undefined => {
-  if (editable) return undefined
+  // The confirmation is modal: its own Escape closes it, and no key reaches the rows behind it.
+  if (editable || model.receipt !== null) return undefined
   const index = rows.findIndex(item => item.id === model.expanded)
   const move = (by: number) => {
     if (rows.length === 0) return undefined
@@ -1613,7 +1896,7 @@ const keyOf = (model: typeof PanelModel.Type, rows: ReadonlyArray<Leftover>, key
     case 'r':
       return chosenOf(model).length === 0 ? undefined : PanelMessage.Asked({ action: 'remove' })
     case 'Escape':
-      return model.receipt !== null ? PanelMessage.ClosedReceipt() : model.expanded === '' ? undefined : PanelMessage.ToggledExpand({ id: '' })
+      return model.expanded === '' ? undefined : PanelMessage.ToggledExpand({ id: '' })
     default:
       return undefined
   }
@@ -1679,7 +1962,14 @@ export const PanelNoDeps = PanelDef.make({
         LoadLeftovers.make({ refresh: false, thread: '' }),
       ),
     LeftThread: $ => $.emit(IslandEvents.ParamsChanged({ params: { thread: '' } })),
-    LoadedDetail: ($, { id, detail }) => $.evolve({ details: { ...$.model.details, [id]: detail }, busy: false }),
+    LoadedDetail: ($, { id, detail }) => {
+      const next = $.evolve({ details: { ...$.model.details, [id]: detail }, busy: false })
+      const compared = $.model.expanded === id && $.model.items.some(item => item.id === id && CleanupPlan.comparable(item))
+      // The answer is taller than the button that asked: what it says must not start under the edge.
+      return compared
+        ? next.run(HtmlCommand.scrollIntoView($.model.receipt === null ? ComparedRow : ComparedInReceipt, () => PanelMessage.Shown(), { block: 'nearest' }))
+        : next
+    },
     Previewed: ($, { receipt }) => $.evolve({ receipt, busy: false, error: '' }),
     Ran: ($, { results, freedBytes }) =>
       $.evolve({
@@ -1743,6 +2033,7 @@ export const PanelNoDeps = PanelDef.make({
     Refreshed: $ => $.evolve({ busy: true, error: '' }).run(LoadLeftovers.make({ refresh: true, thread: $.model.thread })),
     Copied: ($, { text }) => $.evolve({ notice: '' }).run(CopyPath.make({ text })),
     CopiedDone: $ => $.evolve({ notice: 'Path copied.' }),
+    Shown: $ => $.evolve({}),
     Key: $ => $.evolve({}),
   },
   subscriptions: () => [Subscription.make('leftoversUrl', url.changes.pipe(Stream.map(values => PanelMessage.ReadUrl(values))))],
@@ -1786,7 +2077,7 @@ export const PanelNoDeps = PanelDef.make({
             .children(
               columnHeader(h, { narrowed, few }),
               h.div
-                .class(styles.card)
+                .class(classes(styles.card, styles.fewCard))
                 .attr('role', 'list')
                 .attr('aria-label', 'What the clean-up does')
                 .children(...rows.flatMap(item => rowView(h, model, item, { largest, few }))),
@@ -1824,14 +2115,7 @@ export const PanelNoDeps = PanelDef.make({
                         h.span
                           .key('plan')
 
-                          .children(
-                            [
-                              `${TextKit.plural({ count: model.items.length, one: 'item' })}: ${CleanupPlan.summaryOf(model.items)}`,
-                              CleanupPlan.creditOfAll(model.items),
-                            ]
-                              .filter(part => part !== null)
-                              .join(' · '),
-                          ),
+                          .children([CleanupPlan.headOf(model.items), CleanupPlan.creditOfAll(model.items)].filter(part => part !== null).join(' · ')),
                       ]
                     : [
                         h.span.key('decide').children(`${String(model.items.length - safe.length)} to decide`),
@@ -1875,11 +2159,7 @@ export const PanelNoDeps = PanelDef.make({
                     .attr('data-leftovers-action', 'clean-up')
                     .attr('data-tip', 'Shows exactly what will happen first; nothing runs until you confirm')
                     .class(classes(buttonClasses.primarySm, phoneTargets))
-                    .children(
-                      ready.length === model.items.length
-                        ? `Clean up ${String(ready.length)}…`
-                        : `Clean up ${String(ready.length)} of ${String(model.items.length)}…`,
-                    ),
+                    .children('Clean up…'),
                 Button(h, { props: { type: 'button' }, onPress: PanelMessage.ClearedThread() })
                   .attr('data-leftovers-action', 'clear-thread')
                   .class(classes(buttonClasses.secondarySm, phoneTargets))
@@ -2001,7 +2281,7 @@ export const PanelNoDeps = PanelDef.make({
               ),
             ),
         chosen.length === 0 ? [] : selectionBar(h, model, chosen),
-        model.receipt === null ? [] : receiptView(h, model, model.receipt),
+        receiptDialog(h, model),
       )
   },
 })

@@ -270,7 +270,7 @@ describe('clean-up steps', () => {
       const own = yield* threadWithWake
       const other = yield* threadWithWake
       assert.deepStrictEqual(yield* rowsOf(kernel, own.id), [[own.row, 'turn-off', `disable trigger wake ${own.id}`]])
-      assert.strictEqual((yield* kernel.invoke(leftoversList, { thread: own.id })).items[0]?.title, 'Wake-up: check the build')
+      assert.strictEqual((yield* kernel.invoke(leftoversList, { thread: own.id })).items[0]?.title, 'Automation: check the build')
 
       const attempt = Effect.gen(function* () {
         const ids = [own.row, other.row]

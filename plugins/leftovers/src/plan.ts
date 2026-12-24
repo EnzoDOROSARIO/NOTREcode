@@ -65,17 +65,21 @@ const failureOf = (items: ReadonlyArray<Planned>): string | null => {
   const said = [
     before.length === 0 || total < 2
       ? null
-      : `Runs top to bottom. If ${before.join(', ').replace(/, ([^,]*)$/u, ' or $1')} fails, everything after it is skipped.`,
+      : `If ${before.join(', ').replace(/, ([^,]*)$/u, ' or $1')} fails, ${deletes === 0 ? 'the rest is skipped' : 'nothing is deleted'}.`,
     deletes < 2 ? null : 'A failed delete does not stop the others.',
   ].filter(part => part !== null)
   return said.length === 0 ? null : said.join(' ')
 }
 
+/** The least size worth a word: "8 B" beside a deleted folder only makes a person wonder what it means. */
+const worthSaying = 1024
+
 /** What makes deleting it safe, and what it weighs: a folder nobody measured says so. */
 const deletedBecause = (item: Leftover): string | null => {
   const safe = item.brief ?? (item.commits === 0 ? 'no unlanded change' : null)
   const folder = item.path != null && !isReleasedThroughOwner(item.id)
-  const size = item.sizeBytes == null ? (folder ? 'size not measured' : null) : TextKit.bytes(item.sizeBytes)
+  const weight = item.sizeBytes == null || item.sizeBytes < worthSaying ? null : TextKit.bytes(item.sizeBytes)
+  const size = item.sizeBytes == null && folder ? 'size not measured' : weight
   const final = remakeable(item) ? null : 'gone for good'
   const said = [safe, size, final].filter(part => part !== null)
   return said.length === 0 ? null : said.join(', ')
@@ -140,29 +144,78 @@ const inRunOrder = <Item>(items: ReadonlyArray<Item>, plan: (item: Item) => Left
 const countsOf = (items: ReadonlyArray<Planned>) =>
   verbs.map(verb => ({ verb, count: items.filter(item => item.plan?.verb === verb).length })).filter(({ count }) => count > 0)
 
-/** `1 turn off · 2 delete · 1 keep`: the one line the CLI and the review share. */
+/** `1 turn off · 2 delete · 1 keep`: the one line the CLI prints. */
 const summaryOf = (items: ReadonlyArray<Planned>): string =>
   countsOf(items)
     .map(({ verb, count }) => `${count} ${labels[verb].toLowerCase()}`)
     .join(' · ')
 
-/** The most characters a card's one-line header holds whole beside its title. */
-const headLength = 34
+/** What a row is called when every row of the answer is the same thing; anything else is an item. */
+const nouns: ReadonlyArray<readonly [prefix: string, one: string, many: string]> = [
+  ['owned:bookmark/', 'branch', 'branches'],
+  ['owned:remote-branch/', 'branch', 'branches'],
+  ['trigger:', 'automation', 'automations'],
+  ['owned:trigger/', 'automation', 'automations'],
+  ['owned:step/', 'step', 'steps'],
+  ['owned:tmp/', 'scratch folder', 'scratch folders'],
+  ['workspace:', 'workspace', 'workspaces'],
+  ['process:', 'process', 'processes'],
+  ['owned:process/', 'process', 'processes'],
+]
 
-/** The summary for a card's header, in the review's words. Too long to fit, it says how many go and how many stay. */
-const headOf = (items: ReadonlyArray<Planned>): string => {
-  const whole = summaryOf(items)
-  if (whole.length <= headLength) return whole
-  const kept = items.filter(item => item.plan?.verb === 'keep').length
-  return `${items.length - kept} to clean up${kept === 0 ? '' : ` · ${kept} keep`}`
+/** `3 branches`, or `3 items` when they are not all the same thing. */
+const namedCount = (items: ReadonlyArray<{ readonly id: string }>): string => {
+  const called = new Set(items.map(item => nouns.find(([prefix]) => item.id.startsWith(prefix))?.[1]))
+  const noun = called.size === 1 ? nouns.find(([, one]) => called.has(one)) : undefined
+  return counted(items.length, noun?.[1] ?? 'item', noun?.[2] ?? 'items')
 }
 
-/** `Turn off 1, run 1, delete 2`: what one press does to these rows, for the button that does it. */
-const pressOf = (items: ReadonlyArray<Planned>): string => {
+/** `Turn off 1, run 1, delete 2`: every number counts one kind of thing. */
+const perVerb = (items: ReadonlyArray<Planned>, separator: string): string => {
   const said = countsOf(items)
-    .flatMap(({ verb, count }) => (verb === 'keep' ? [] : [`${labels[verb].toLowerCase()} ${count}`]))
-    .join(', ')
+    .map(({ verb, count }) => `${labels[verb].toLowerCase()} ${count}`)
+    .join(separator)
   return said.charAt(0).toUpperCase() + said.slice(1)
+}
+
+/** What the confirm button says it does: `Turn off 1, run 1, delete 2`, or `Delete 4 branches` when one verb takes them all. */
+const answerOf = (items: ReadonlyArray<Planned & { readonly id: string }>): string => {
+  const counts = countsOf(items)
+  const [only] = counts
+  return counts.length !== 1 || only === undefined ? perVerb(items, ', ') : `${labels[only.verb]} ${namedCount(items)}`
+}
+
+/** `, 1.2 GiB`, `, at least 1.2 GiB` when some were not measured, or that none was; nothing when it is not worth a word. */
+const weightOf = (items: ReadonlyArray<Leftover>): string => {
+  const known = items.flatMap(item => (item.sizeBytes == null ? [] : [item.sizeBytes]))
+  if (known.length === 0) return items.some(item => item.path != null) ? ', size not measured' : ''
+  const total = known.reduce((sum, size) => sum + size, 0)
+  if (total < worthSaying) return ''
+  return `, ${known.length < items.length ? 'at least ' : ''}${TextKit.bytes(total)}`
+}
+
+/** `Runs 1 step and deletes 3 scratch folders for good, 1.2 GiB`: beside the button where the list is mostly out of view. */
+const finalLineOf = (items: ReadonlyArray<Leftover>): string | null => {
+  const final = finalOf(items)
+  const runs = final.filter(item => item.plan?.verb === 'run')
+  const deletes = final.filter(item => item.plan?.verb === 'delete')
+  const said = [
+    runs.length === 0 ? null : `runs ${namedCount(runs)}`,
+    deletes.length === 0 ? null : `deletes ${namedCount(deletes)} for good${weightOf(deletes)}`,
+  ].filter(part => part !== null)
+  const line = said.join(' and ')
+  return line === '' ? null : line.charAt(0).toUpperCase() + line.slice(1)
+}
+
+/** A kept branch whose repository is known: its commits can be read against main, so its reason is not the last word. */
+const comparable = (item: Leftover): boolean =>
+  (item.id.startsWith('owned:bookmark/') || item.id.startsWith('owned:remote-branch/')) && item.plan?.verb === 'keep' && item.path != null
+
+/** `Turn off 1 · delete 2 · keep 2`: what the card and the review say first, in the confirm button's words. */
+const headOf = (items: ReadonlyArray<Planned>): string => {
+  const kept = items.filter(item => item.plan?.verb === 'keep').length
+  if (kept < items.length) return perVerb(items, ' · ')
+  return ['Nothing to clean up', kept === 0 ? null : `keep ${kept}`].filter(part => part !== null).join(' · ')
 }
 
 const noteOf = (input: { readonly archived: boolean; readonly cleanup: number; readonly automatic: boolean }) => {
@@ -198,10 +251,14 @@ const threadPlanOf = (input: {
 export class CleanupPlan {
   static readonly rowsOf = rowsOf
   static readonly summaryOf = summaryOf
-  static readonly pressOf = pressOf
+  static readonly headOf = headOf
+  static readonly answerOf = answerOf
+  static readonly comparable = comparable
+  static readonly labels = labels
   static readonly creditOfAll = creditOfAll
   static readonly detailOf = detailOf
   static readonly finalOf = finalOf
+  static readonly finalLineOf = finalLineOf
   static readonly failureOf = failureOf
   static readonly inRunOrder = inRunOrder
   static readonly threadPlanOf = threadPlanOf

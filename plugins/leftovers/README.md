@@ -193,14 +193,26 @@ stray JJ workspace through a `leftovers/<name>` bookmark), **abandon** (through 
 takes the receipt's token back, so a selection that moved returns a fresh receipt and changes nothing. A receipt folds
 identical items into one `×N` row (a scan lists `system-prompt.md` once per run), prints a fact only when it is not zero
 and names the bytes it frees only when its owner measured them. `j`/`k` walk the
-rows, `x` selects the open one, `a` selects the group, `l`/`d`/`r` open that verb's receipt, `Esc` closes it; the row
+rows, `x` selects the open one, `a` selects the group, `l`/`d`/`r` open that verb's receipt; the row
 actions, the selection bar and the receipt are also typed page commands, so the palette reaches them. Grouping, sorting,
 the reason filter, the search, the selection and the `path` a cross-link carries live in the address bar.
 
 Opened for one thread (the card's action, or the `thread` param), the panel lists only that thread's rows, grouped by what
-happens to them, and says whether each stays, waits for the archive or is ready. Once the thread is archived, `Clean up N of M…`
-opens the receipt of every row that is not kept. What it cannot take back (a call it makes, a folder nothing can remake) is
-named right above the button; what a failure skips stands under the list. `Leftovers from all threads` leaves the thread. The thread lives in the address
+happens to them, and says whether each stays, waits for the archive or is ready. Once the thread is archived, `Clean up…`
+opens the receipt of every row that is not kept; one row's own verb is in its drawer. A kept branch whose
+repository is known has `Compare with main`, here and in the receipt: it lists the commits main lacks, read from the refs as
+last fetched, or says that deleting the branch loses none (`leftovers.inspect` answers the same), and scrolls that answer into view.
+The summary and the card count per kind, in the button's words (`Turn off 1 · delete 2 · keep 2`).
+
+Every receipt is the page's modal dialog. Its rows stand under what happens to them, in the order they run, kept rows last,
+and scroll. Under them, always in view: what cannot be undone, what a failure skips, why a run was refused, `Cancel` (which
+has the focus) and the confirm button. The confirm button
+of a thread's clean-up says what it does to each kind (`Turn off 1, run 1, delete 2`), or names the things when one verb takes
+them all (`Delete 4 branches`). In a very low window the list still scrolls above
+the two buttons, and one line beside them says what is gone for good (`Deletes 3 scratch folders for good, 1.2 GiB`), so nobody
+confirms without having seen it. `More below` stays on the list's edge until its end is in view. A press outside it answers nothing; `Esc` cancels.
+
+`Leftovers from all threads` leaves the thread. The thread lives in the address
 bar of its own panel, so a second Leftovers panel keeps its own.
 
 `Settings › Leftovers` keeps only the settings: the grace period, the kinds and auto-scan, plus one button that opens the

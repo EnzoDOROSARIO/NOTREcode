@@ -1,6 +1,6 @@
 import { ToCompletion } from '@notrecode/kernel/command-to-completion'
 import { Effect, Option } from 'effect'
-import type { OwnedRecord } from './contracts.ts'
+import type { HeldCommit, LeftoverDetail, OwnedRecord } from './contracts.ts'
 import { git, proveLanded, type Spawner } from './landed.ts'
 
 /**
@@ -22,8 +22,7 @@ type Verdict = { readonly blocker: string; readonly target: null } | { readonly 
 
 const targetOf = (record: OwnedRecord): Verdict => {
   if (record.path === null) return { blocker: `${record.id} names no repository: declare it again with path set to the checkout that holds it.`, target: null }
-  if (record.revision === null)
-    return { blocker: 'Not known if it is on main: its last commit was not recorded. Compare it with main, then delete it yourself.', target: null }
+  if (record.revision === null) return { blocker: 'Not known if it is on main. Compare them, then delete it yourself.', target: null }
   if (record.kind === 'bookmark') return { blocker: null, target: { repository: record.path, revision: record.revision, remote: null, name: record.key } }
   const slash = record.key.indexOf('/')
   if (slash <= 0 || slash === record.key.length - 1) return { blocker: `${record.id} is not <remote>/<branch>: release it yourself.`, target: null }
@@ -63,7 +62,7 @@ export const branchReleaser = (deps: { readonly spawner: Option.Option<Spawner>;
       return {
         blocker: null,
         action: `delete ${labelOf(target)}: ${proof.reason}`,
-        brief: `commit ${target.revision.slice(0, 7)} ${proof.total === 0 ? `stays on ${deps.trunk}` : `(${proof.reason.replaceAll(base, deps.trunk)})`}`,
+        brief: proof.total === 0 ? `already on ${deps.trunk}` : `already on ${deps.trunk}; its last commit was ${target.revision.slice(0, 7)}`,
       }
     })
 
@@ -107,7 +106,72 @@ export const branchReleaser = (deps: { readonly spawner: Option.Option<Spawner>;
       return { released: true, message: `Deleted ${target.name} on ${remote}: ${proof.reason}.` }
     })
 
-  return { check, release }
+  /** One declared branch against the trunk as this machine last fetched it: the commits the trunk lacks. It reads local refs only. */
+  const compare = (id: string, record: OwnedRecord | undefined) =>
+    Effect.gen(function* () {
+      const answer = (facts: { readonly commits?: ReadonlyArray<HeldCommit>; readonly error?: string }): LeftoverDetail => ({
+        id,
+        path: record?.path ?? null,
+        target: null,
+        commits: facts.commits ?? [],
+        files: [],
+        inUse: null,
+        sizeBytes: null,
+        error: facts.error ?? null,
+      })
+      if (record === undefined) return answer({ error: 'It is no longer recorded: refresh the list.' })
+      if (record.kind !== 'bookmark' && record.kind !== 'remote-branch') return answer({ error: 'It holds no commits or files to list.' })
+      // The recorded revision is what a release needs; a comparison reads where the branch points now.
+      const verdict = targetOf({ ...record, revision: record.revision ?? '' })
+      if (verdict.target === null) return answer({ error: verdict.blocker })
+      if (Option.isNone(deps.spawner)) return answer({ error: noGit })
+      const spawner = deps.spawner.value
+      const target = verdict.target
+      const run = (args: ReadonlyArray<string>) => git({ spawner, repository: target.repository, args })
+      const base = baseOf({ target, trunk: deps.trunk })
+      const [tip, trunk] = yield* Effect.all([
+        run(['rev-parse', '--verify', '--quiet', localRefOf(target)]),
+        run(['rev-parse', '--verify', '--quiet', `${base}^{commit}`]),
+      ])
+      if (!trunk.ok) return answer({ error: `${target.repository} has no fetched ${deps.trunk}: run git fetch there, then compare again.` })
+      if (!tip.ok || tip.text === '') return answer({ error: `${labelOf(target)} is not in ${target.repository}: it was deleted or never fetched.` })
+      const [proof, log, cherry, unpushed] = yield* Effect.all(
+        [
+          proveLanded({ spawner, repository: target.repository, base, tip: tip.text }),
+          run(['log', '--no-merges', '--no-show-signature', '--no-color', '--shortstat', '--format=%x1e%H%x1f%ct%x1f%s', `${base}..${tip.text}`]),
+          run(['cherry', base, tip.text]),
+          run(['rev-list', tip.text, '--not', '--remotes']),
+        ],
+        { concurrency: 2 },
+      )
+      if (!log.ok || !cherry.ok) return answer({ error: `git could not compare ${labelOf(target)} with ${deps.trunk}: compare them in ${target.repository}.` })
+      const onTrunk = new Set(cherry.text.split('\n').flatMap(line => (line.startsWith('- ') ? [line.slice(2)] : [])))
+      const local = new Set(unpushed.text.split('\n'))
+
+      return answer({
+        commits: log.text
+          .split('\u001e')
+          .slice(1)
+          .map((entry): HeldCommit => {
+            const [head = '', ...stat] = entry.split('\n')
+            const [commitId = '', seconds = '0', subject = ''] = head.split('\u001f')
+            const counted = (pattern: RegExp) => Number(pattern.exec(stat.join(' '))?.[1] ?? 0)
+            return {
+              changeId: commitId.slice(0, 12),
+              commitId,
+              description: subject === '' ? '(no description)' : subject,
+              at: Number(seconds) * 1_000,
+              filesChanged: counted(/(\d+) files? changed/u),
+              insertions: counted(/(\d+) insertion/u),
+              deletions: counted(/(\d+) deletion/u),
+              landed: proof.landed || onTrunk.has(commitId) ? 'content' : 'no',
+              pushed: unpushed.ok && !local.has(commitId),
+            }
+          }),
+      })
+    }).pipe(Effect.withSpan('leftovers branch compare', { attributes: { id } }))
+
+  return { check, release, compare }
 }
 
 /**
