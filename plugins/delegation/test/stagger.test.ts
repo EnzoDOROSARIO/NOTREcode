@@ -223,6 +223,43 @@ const eventually = <A>(read: Effect.Effect<A>, done: (value: A) => boolean) =>
 beforeAll(() => Effect.runPromise(Effect.flatMap(scratchHome, home => session({ home }, Effect.void)).pipe(virtualEffect)), 60_000)
 
 describe('a batch of children is staggered on their model responses', () => {
+  // Owner 2026-12-24: the list above the composer read "2 failed · 1 running" while a batch was still starting.
+  it.effect(
+    'a child whose turn to start has not come reads waiting, not failed',
+    () =>
+      Effect.gen(function* () {
+        const home = yield* scratchHome
+        const starts = yield* Ref.make<ReadonlyArray<number>>([])
+        const inFlight = yield* SubscriptionRef.make<ReadonlySet<string>>(new Set())
+        yield* session(
+          { home, plugins: [startRecorder(starts, inFlight), slowFirstResponse('500 millis', inFlight)] },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const parent = yield* startedThread('parent')
+            const read = kernel.invoke(agentChildren, { threadId: parent }).pipe(
+              Effect.map(children => Object.fromEntries(children.map(child => [child.title, [child.current, child.waitingOn]]))),
+              Effect.provideService(CurrentInvocation, alice),
+            )
+            const fiber = yield* Effect.forkChild(delegate(parent).pipe(Effect.asVoid))
+            yield* eventually(Ref.get(starts), times => times.length === 1)
+            yield* startsSettled(inFlight)
+            assert.deepStrictEqual(yield* read, {
+              apples: ['working', null],
+              pears: ['waiting', 'Its turn to start'],
+              plums: ['waiting', 'Its turn to start'],
+            })
+            yield* stepUntil(Ref.get(starts), times => times.length === 3, inFlight)
+            yield* Fiber.join(fiber)
+            assert.notInclude(
+              Object.values(yield* read).map(([current]) => current),
+              'failed',
+            )
+          }),
+        )
+      }).pipe(virtualEffect),
+    20_000,
+  )
+
   it.effect(
     'three children start at 0, 500 ms and 1 000 ms: each waits for the previous one to answer',
     () =>
