@@ -3,7 +3,7 @@ import type { ToolDescriptor } from '@notrecode/runtime-contracts/exposure'
 import processesScreen from '@notrecode/processes/tui/processes'
 import type { Message, Thread } from '@notrecode/threads/contracts'
 import { KeyHelp, type KeyContext } from '../src/app/key-help.ts'
-import type { Model, Overlay, QuestionCard } from '../src/app/model.ts'
+import type { Model, Msg, Overlay, QuestionCard } from '../src/app/model.ts'
 import { emptyField, TuiModel } from '../src/app/model.ts'
 import { ScreenRegistry } from '../src/app/screens/index.ts'
 import { darkTheme } from '../src/app/theme.ts'
@@ -152,6 +152,16 @@ describe('the footer hints of the context the user is in', () => {
     // columns evicts `? keys` and at 80 `ctrl+j newline`: the rows above the composer name the keys instead.
     for (const room of [39, 59, 140]) assert.notInclude(texts(KeyHelp.footer(drawn, room)), 'ctrl+1-3 starter task', `room ${String(room)}`)
     assert.include(texts(KeyHelp.footer(drawn, 59)), '? keys', 'the key to every other one keeps its place')
+  })
+
+  it('after a steer the notice says when the turn reads it, also when another server drives the turn', () => {
+    const steering = base({ run: { runId: 'r1', state: 'running', step: 2 } })
+    const notice = (sent: Pick<Extract<Msg, { _tag: 'Steered' }>, 'mode' | 'delivered' | 'queuedFor'>) =>
+      Update.apply(steering, { _tag: 'Steered', runId: 'r1', ...sent }).model.notice
+    assert.strictEqual(notice({ mode: 'now', delivered: 'next-step' }), 'steered now')
+    assert.strictEqual(notice({ mode: 'next-step', delivered: 'next-step' }), 'steer queued for the next step')
+    assert.strictEqual(notice({ mode: 'now', delivered: 'queued', queuedFor: 'this-turn' }), 'queued: the server that drives this turn takes it')
+    assert.strictEqual(notice({ mode: 'now', delivered: 'queued', queuedFor: 'next-turn' }), 'queued: sent as the next turn')
   })
 
   it('a running turn offers steer at the next step and steer now, never a plain send', () => {

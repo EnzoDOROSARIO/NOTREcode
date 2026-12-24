@@ -421,7 +421,13 @@ export type Msg =
    * returned runs on what the person picked in the draft — whatever they picked elsewhere since.
    */
   | { readonly _tag: 'ThreadCreated'; readonly thread: Thread; readonly agent: string | null; readonly model: string | null }
-  | { readonly _tag: 'Steered'; readonly mode: SteerMode; readonly runId: string; readonly delivered: 'next-step' | 'new-run' | 'queued' }
+  | {
+      readonly _tag: 'Steered'
+      readonly mode: SteerMode
+      readonly runId: string
+      readonly delivered: 'next-step' | 'new-run' | 'queued'
+      readonly queuedFor?: 'this-turn' | 'next-turn' | undefined
+    }
   | { readonly _tag: 'Failed'; readonly message: string }
   /** The send itself was refused (`commands.ts`): the only failure that gives the composer back the draft it cleared. */
   | { readonly _tag: 'SendFailed'; readonly message: string }

@@ -278,7 +278,7 @@ describe.concurrent('external agent runtimes', () => {
                 .invoke(runsGet, { runId })
                 .pipe(Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: run => run.state === 'running' }), Effect.timeout('5 seconds'))
               const steer = yield* kernel.invoke(agentSteer, { runId, text: 'right now', mode: 'now' })
-              assert.deepInclude(steer, { runId, delivered: 'queued' })
+              assert.deepInclude(steer, { runId, delivered: 'queued', queuedFor: elsewhere ? 'this-turn' : 'next-turn' })
               assert.deepStrictEqual(added, [{ threadId, text: 'right now', ...(elsewhere ? { steers: { runId, mode: 'now' as const } } : {}) }])
               yield* kernel.invoke(agentInterrupt, { runId })
             }),

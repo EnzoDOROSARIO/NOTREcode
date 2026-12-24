@@ -1874,7 +1874,14 @@ const update = (model: Model, msg: Msg): Next => {
         ? stay({ ...model, run: { runId: msg.runId, state: 'queued', step: 0 }, notice: 'the turn had ended: started a new one' })
         : stay({
             ...model,
-            notice: msg.delivered === 'queued' ? 'queued: sent as the next turn' : msg.mode === 'now' ? 'steered now' : 'steer queued for the next step',
+            notice:
+              msg.delivered === 'queued'
+                ? msg.queuedFor === 'this-turn'
+                  ? 'queued: the server that drives this turn takes it'
+                  : 'queued: sent as the next turn'
+                : msg.mode === 'now'
+                  ? 'steered now'
+                  : 'steer queued for the next step',
           }),
     // A command that has nothing to do with a send failed: the banner says so, and the draft the composer cleared while a
     // send is out stays out, because that send is still the one the person is waiting on.

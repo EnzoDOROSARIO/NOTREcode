@@ -216,7 +216,7 @@ const body = (connection: Connection, command: Command, emit: Emit, settings: Co
     SendAndRun: (command): Effect.Effect<void, unknown> => sendAndRun(connection, emit, command),
     Steer: (command): Effect.Effect<void, unknown> =>
       Effect.flatMap(connection.invoke(agentSteer, { runId: command.runId, text: command.text, mode: command.mode }), result =>
-        emit({ _tag: 'Steered', mode: command.mode, runId: result.runId, delivered: result.delivered }),
+        emit({ _tag: 'Steered', mode: result.mode ?? command.mode, runId: result.runId, delivered: result.delivered, queuedFor: result.queuedFor }),
       ),
     Interrupt: (command): Effect.Effect<void, unknown> =>
       Effect.andThen(

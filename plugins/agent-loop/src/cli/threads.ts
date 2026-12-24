@@ -27,6 +27,24 @@ const noActiveTurn = (thread: string, verb: string) =>
     'not_found',
   )
 
+/** What a person reads after `threads steer`: where the message went, and when the turn reads it. */
+export const steerAnswer = (
+  steered: typeof agentSteer.output.Type,
+  asked: { readonly state: string; readonly thread: string; readonly now: boolean },
+): string => {
+  const run = `run ${steered.runId} (${asked.state})`
+  const listed = `\`notre ops run agent.queue.list '{"threadId":"${asked.thread}"}'\``
+  const seq = `message seq ${steered.messageSeq ?? '?'}`
+  if (steered.delivered === 'new-run') return `the turn had ended; ${seq} started run ${steered.runId}`
+  if (steered.delivered === 'queued')
+    return steered.queuedFor === 'this-turn'
+      ? `queued for ${run}: the server that drives it gives it to the turn, or it is sent as the next turn if this one ends first; ${listed} shows it until then`
+      : `queued for the next turn of this thread: ${run} cannot read it mid-turn; ${listed} shows it`
+  if (steered.mode === 'now') return `steered ${run} now: the step in flight stops and the next one starts with ${seq}`
+
+  return `steered ${run}: ${seq} is read at its next model call${asked.now ? ', not at once: another server drives the run' : ''}`
+}
+
 /**
  * Posts a message the thread's running turn reads at its next model call (`agent.steer`). Without a running turn it
  * refuses instead of starting one, because a one-shot process would leave a new turn stranded when it exits.
@@ -40,18 +58,7 @@ const steer = Effect.fn('agent-loop steer')(function* (options: { readonly threa
   if (run === undefined) return yield* noActiveTurn(options.thread, 'steer')
   const mode = options.now ? ('now' as const) : ('next-step' as const)
   const steered = yield* caller.invoke(agentSteer, { runId: run.runId, text, mode })
-  yield* render(
-    steered,
-    out.line(
-      steered.delivered === 'queued'
-        ? `queued for the next turn of this thread: run ${steered.runId} (${run.state}) cannot read it mid-turn; \`notre ops run agent.queue.list '{"threadId":"${options.thread}"}'\` shows it`
-        : steered.delivered === 'next-step'
-          ? mode === 'now'
-            ? `steered run ${steered.runId} (${run.state}) now: the step in flight stops and the next one starts with message seq ${steered.messageSeq ?? '?'}`
-            : `steered run ${steered.runId} (${run.state}): message seq ${steered.messageSeq ?? '?'} is read at its next model call`
-          : `the turn had ended; message seq ${steered.messageSeq ?? '?'} started run ${steered.runId}`,
-    ),
-  )
+  yield* render(steered, out.line(steerAnswer(steered, { state: run.state, thread: options.thread, now: options.now })))
   if (steered.delivered === 'new-run')
     yield* out.status(`follow it with \`notre runs watch ${steered.runId}\`; \`notre runs resume ${steered.runId}\` continues it if this process ended first.`)
 })

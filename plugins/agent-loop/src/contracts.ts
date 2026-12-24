@@ -320,6 +320,9 @@ export const agentSteer = defineOperation({
     messageId: Schema.optionalKey(Schema.String),
     /** The queue row (`agent.queue.list`) of a message stored for the next turn. */
     queuedId: Schema.optionalKey(Schema.String),
+    /** Where a queued message goes: into this turn, by the server that drives it, or to a turn of its own afterwards. */
+    queuedFor: Schema.optionalKey(Schema.Literals(['this-turn', 'next-turn'])),
+    /** How the message is read: `next-step` for a `now` that nothing here can cut a step for. */
     mode: Schema.optionalKey(SteerMode),
     delivered: Schema.Literals(['next-step', 'new-run', 'queued']),
   }),

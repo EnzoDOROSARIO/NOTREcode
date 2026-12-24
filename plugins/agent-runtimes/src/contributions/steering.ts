@@ -93,7 +93,13 @@ const steering = (sources: RuntimeSources): ReadonlyArray<Contribution> => [
                   }),
               ),
             )
-          return { runId: input.runId, queuedId: queued.queued.id, mode, delivered: 'queued' as const }
+          return {
+            runId: input.runId,
+            queuedId: queued.queued.id,
+            queuedFor: elsewhere ? ('this-turn' as const) : ('next-turn' as const),
+            mode,
+            delivered: 'queued' as const,
+          }
         }
         const invocation = yield* CurrentInvocation
         const message = yield* kernel

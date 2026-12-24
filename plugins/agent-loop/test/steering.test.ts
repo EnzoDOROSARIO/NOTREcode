@@ -1,13 +1,16 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { contribute } from '@notrecode/kernel/contribution'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import type { ModelMessage, ModelRequest } from '@notrecode/models/contracts'
-import { type RunEventBody, runsGet, runsWatch, type RunState } from '@notrecode/runs'
+import { type RunEventBody, runsDriving, runsGet, runsWatch, type RunState } from '@notrecode/runs'
 import { type Message, messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Deferred, Effect, Fiber, Option, Schedule, type Scope, Stream } from 'effect'
 import { type AgentEvent, agentEvents, agentInterrupt, agentRun, agentSteer, isAgentProgress } from '../src/index.ts'
 import { shellRun } from '@notrecode/tools-core/contracts'
+import { steerAnswer } from '../src/cli/threads.ts'
 import { fixtureTools, modelHold, scratch, session } from './harness.ts'
 
 const model = 'scripted/default'
@@ -228,6 +231,49 @@ describe('steering', () => {
       )
     }),
   )
+
+  live('`now` on a turn another server drives says it is read at the next step, and cuts nothing', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const gates = { reached: yield* Deferred.make<void>(), release: yield* Deferred.make<void>() }
+      const elsewhere = definePlugin({
+        id: 'fixture-elsewhere',
+        version: '1.0.0',
+        setup: Effect.succeed([contribute(runsDriving).around({ name: 'fixture-elsewhere', wrap: () => () => Effect.succeed({ runIds: [] }) })]),
+      })
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          agentLoop: { agents: [{ id: 'default', model, tools: ['fixture.wait'] }] },
+          plugins: [fixtureTools(gates), elsewhere],
+          turns: [{ toolCalls: [{ name: 'fixture_wait', params: {} }] }, { text: ['noted'] }],
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const threadId = yield* startThread('wait once')
+          const run = yield* kernel.invoke(agentRun, { threadId })
+          yield* Deferred.await(gates.reached)
+          const steer = yield* kernel.invoke(agentSteer, { runId: run.runId, text: 'right now', mode: 'now' })
+          assert.deepInclude(steer, { runId: run.runId, delivered: 'next-step', mode: 'next-step' })
+          yield* Deferred.succeed(gates.release, undefined)
+          assert.strictEqual((yield* settled(run.runId)).state, 'completed')
+        }),
+      )
+    }),
+  )
+
+  it('the terminal says when the turn reads a steer, and which server takes a queued one', () => {
+    const asked = { state: 'running', thread: 't1', now: true }
+    assert.include(steerAnswer({ runId: 'r1', messageSeq: 4, mode: 'now', delivered: 'next-step' }, asked), 'now: the step in flight stops')
+    assert.include(steerAnswer({ runId: 'r1', messageSeq: 4, mode: 'next-step', delivered: 'next-step' }, asked), 'not at once: another server drives the run')
+    assert.notInclude(steerAnswer({ runId: 'r1', messageSeq: 4, mode: 'next-step', delivered: 'next-step' }, { ...asked, now: false }), 'not at once')
+    assert.include(
+      steerAnswer({ runId: 'r1', queuedId: 'q1', queuedFor: 'this-turn', delivered: 'queued' }, asked),
+      'the server that drives it gives it to the turn',
+    )
+    assert.include(steerAnswer({ runId: 'r1', queuedId: 'q1', queuedFor: 'next-turn', delivered: 'queued' }, asked), 'queued for the next turn')
+  })
 
   live('`next-step` lets the tool in flight finish and rides the next model call, reporting each state', () =>
     Effect.gen(function* () {

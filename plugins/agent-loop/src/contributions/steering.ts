@@ -1,7 +1,7 @@
 import { contribute } from '@notrecode/kernel/contribution'
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
-import { runsCancel, runsGet } from '@notrecode/runs/contracts'
+import { runsCancel, runsDriving, runsGet } from '@notrecode/runs/contracts'
 import { type Message, messagesList, messagesSend } from '@notrecode/threads/contracts'
 import { Array, Effect, Option } from 'effect'
 import { agentInterrupt, agentRun, agentSteer, agentSteerDeliver, NothingToRun, steerParts } from '../contracts.ts'
@@ -25,7 +25,15 @@ export const steeringDomain: ContributionDomain = {
           Effect.gen(function* () {
             const kernel = yield* Kernel
             const { detail, turn } = yield* Turns.loadTurn(input.runId)
-            const mode = input.mode ?? 'next-step'
+            // Only the server that drives the turn can cut its step: elsewhere the message is read at the next one.
+            const cuts =
+              input.mode === 'now' &&
+              (detail.state !== 'running' ||
+                (yield* kernel.invoke(runsDriving, {}).pipe(
+                  Effect.map(driven => driven.runIds.includes(input.runId)),
+                  Effect.orElseSucceed(() => true),
+                )))
+            const mode = cuts ? ('now' as const) : ('next-step' as const)
             const parts = steerParts(input)
             if (Array.isReadonlyArrayEmpty(parts))
               return yield* new NothingToRun({ thread: turn.threadId, hint: 'Type a message or attach a picture, then steer again.' })
