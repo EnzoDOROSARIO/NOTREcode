@@ -10,10 +10,12 @@
     "@notrecode/agent-loop": "workspace:*",
     "@notrecode/cli-plugin": "workspace:*",
     "@notrecode/cli-repl": "workspace:*",
+    "@notrecode/events-bus": "workspace:*",
     "@notrecode/kernel": "workspace:*",
     "@notrecode/models": "workspace:*",
     "@notrecode/runs": "workspace:*",
     "@notrecode/runtime": "workspace:*",
+    "@notrecode/storage": "workspace:*",
     "@notrecode/threads": "workspace:*",
     "effect": "catalog:",
     "vitest": "catalog:"

@@ -9,6 +9,7 @@ import { SlashArgv } from '@notrecode/cli-plugin/argv'
 import { type ContributedSlash, ComposerCommands } from '@notrecode/cli-plugin/composer-commands'
 import { modelsList } from '@notrecode/models/contracts'
 import { configResolve } from '@notrecode/runtime-contracts/config-resolve'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { type PendingApproval, runsGet, runsWatch, RunStates } from '@notrecode/runs/contracts'
 import { messagesList, threadsCreate, threadsGet, threadsList, type Thread, ThreadTitles } from '@notrecode/threads/contracts'
 import { fsMentions, shellRun } from '@notrecode/tools-core/contracts'
@@ -594,7 +595,7 @@ export const replLoop = <C extends ReplGenerated, R>(options: ReplLoopOptions<C,
               // turn ends on its own if no run ever appears.
               if (runId === null || Option.isNone(yield* calls.invoke(runsGet, { runId }).pipe(Effect.option)))
                 return yield* out.status('[the turn has not started a run yet, so nothing was sent; wait for it, or Ctrl-C to cancel]')
-              const steered = yield* calls.invoke(agentSteer, { runId, text: parsed.text, mode: parsed.mode })
+              const steered = yield* calls.invoke(agentSteer, { runId, text: parsed.text, mode: parsed.mode, idempotencyKey: WallClock.randomId() })
               const threadId = (yield* Ref.get(session)).threadId
               if (steered.delivered === 'queued' && threadId !== null) {
                 const pending = yield* Ref.get(queuedNext)
@@ -1035,7 +1036,7 @@ export const replLoop = <C extends ReplGenerated, R>(options: ReplLoopOptions<C,
                 yield* out.status('usage: /steer [--now] <message> (or /now <message>) while a turn is running or parked.')
                 return false
               }
-              const steered = yield* calls.invoke(agentSteer, { runId: current.runId, text, mode })
+              const steered = yield* calls.invoke(agentSteer, { runId: current.runId, text, mode, idempotencyKey: WallClock.randomId() })
               yield* Ref.update(session, state => ({ ...state, runId: steered.runId }))
               yield* out.status(
                 steered.delivered === 'new-run'

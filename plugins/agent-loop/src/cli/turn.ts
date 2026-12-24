@@ -12,6 +12,7 @@ import {
   RunStates,
   RunWaits,
 } from '@notrecode/runs/contracts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { type AttachmentInput, type MessagePart, messagesSend } from '@notrecode/threads/contracts'
 import { Cause, Deferred, Effect, Fiber, Match, Option, Queue, Ref, Schema, Semaphore, Stream } from 'effect'
 import { agentEvents, agentInterrupt, agentRun, isAgentProgress, turnRunKind, type AgentEvent } from '../contracts.ts'
@@ -406,11 +407,20 @@ const runTurn = Effect.fn('turn run')(function* <R>(options: TurnOptions<R>): Ef
       ? Effect.succeed({ runId: start.runId, launched: false, eventsFrom: undefined })
       : Effect.gen(function* () {
           const attachments = start.attachments ?? []
+          // One id per typed message, for both calls: a terminal sends a call again when its connection dropped before the
+          // answer, and without one the message is posted twice, or refused because its turn already answered it.
+          const idempotencyKey = WallClock.randomId()
           if (start.parts.length > 0 || attachments.length > 0)
-            yield* calls.invoke(messagesSend, { thread: options.threadId, parts: start.parts, ...(attachments.length === 0 ? {} : { attachments }) })
+            yield* calls.invoke(messagesSend, {
+              thread: options.threadId,
+              parts: start.parts,
+              idempotencyKey,
+              ...(attachments.length === 0 ? {} : { attachments }),
+            })
           const started = yield* calls.invoke(agentRun, {
             threadId: options.threadId,
             wait: false,
+            idempotencyKey,
             ...(options.agent === undefined ? {} : { agent: options.agent }),
             ...(options.model === undefined ? {} : { model: options.model }),
           })

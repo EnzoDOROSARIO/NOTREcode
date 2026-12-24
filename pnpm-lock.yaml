@@ -4446,6 +4446,9 @@ importers:
       '@notrecode/cli-repl':
         specifier: workspace:*
         version: link:..
+      '@notrecode/events-bus':
+        specifier: workspace:*
+        version: link:../../../packages/events-bus
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../../packages/kernel
@@ -4458,6 +4461,9 @@ importers:
       '@notrecode/runtime':
         specifier: workspace:*
         version: link:../../../packages/runtime
+      '@notrecode/storage':
+        specifier: workspace:*
+        version: link:../../../packages/storage
       '@notrecode/threads':
         specifier: workspace:*
         version: link:../../threads

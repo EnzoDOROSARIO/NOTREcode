@@ -249,6 +249,9 @@ turn. Before, a message after the turn's last answer, or any message to a turn a
 next message or a server start.
 
 - [x] A message that joins a turn after its last answer, or a turn a server took from a command, gets one turn of its own ^m7ta3rqe
+- [ ] A message sent again after its server died is recognised even when that server had not stored its first answer ^k7sn4rdx
+  - Today a server that dies after it posted the message or started the turn, and before the kernel kept the answer, leaves a repeat that is posted twice or refused with "nothing to run".
+  - Fix: `messages.send` and `agent.run` write the call's `idempotencyKey` with the message row and the run row, in the same write that creates them, and look there first for a repeat by the same caller in the same thread; the test ends the server between that write and the answer (known gap of the fix for a typed message sent twice, found from reading the code, not reproduced)
 
 ## A project's own settings on the shared server (2026-12-24)
 
