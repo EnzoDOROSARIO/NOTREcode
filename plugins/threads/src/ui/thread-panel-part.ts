@@ -36,7 +36,7 @@ import { ScrubberEvents } from '@notrecode/threads/web/scrub'
 import { ThreadReplayEvent, type ThreadReplayState } from '@notrecode/threads/web/thread-replay'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { registerReloadSave } from '@notrecode/web-plugin/reload-save'
-import { isFollowing, ReadingPlace, ReloadScroll } from './reload-scroll.ts'
+import { isFollowing, ReadingPlace, ReloadScroll, tellPlaces } from './reload-scroll.ts'
 import {
   decodeRoutePick,
   openThread,
@@ -216,7 +216,7 @@ export const ThreadPanelMessage = UiSchema.TaggedEnum({
   SavedTurnScope: {},
   /** The timeline scrolled, or glided, to where a mark or the bottom button asked for. */
   ScrolledToTurn: {},
-  /** A scroll in this panel's current thread (`FollowTail`). */
+  /** Where a scroll in this panel's current thread rested, or that it left the newest message or came back (`FollowTail`). */
   Scrolled: { threadId: Schema.String, place: ReadingPlace },
   /** The back-to-bottom button: scroll to the newest message. */
   PressedBottom: {},
@@ -504,6 +504,7 @@ const FollowTail = Mount.makeStream(
                   rememberReading(threadId, place)
                 }),
               ),
+              tellPlaces,
             ),
           ),
         )

@@ -1,10 +1,30 @@
-import { Option, Schema } from 'effect'
+import { Effect, FiberHandle, Option, Queue, Schema, Stream } from 'effect'
 
 /** A thread's reading place for the page that loads after a full reload (Vite's fallback, a build-skew update): the first
  * message in view and its offset, as `leftAt` keeps across a thread switch; a reader at the newest message saves nothing. */
 export const ReadingPlace = Schema.Struct({ top: Schema.Number, messageId: Schema.NullOr(Schema.String), offset: Schema.Number })
 export type ReadingPlace = typeof ReadingPlace.Type
 export const isFollowing = (reading: ReadingPlace | null) => (reading?.top ?? 0) > -40
+/** How long a scroll must rest before its place is told, in milliseconds. */
+const restMs = 150
+/**
+ * What a panel hears of a scroll: at once when the reader leaves the newest message or comes back to it, and the place
+ * itself only once the scroll rests. A place told on every scroll event redraws the panel and the shell around it on
+ * every frame of the scroll.
+ */
+export const tellPlaces = <E, R>(places: Stream.Stream<ReadingPlace, E, R>): Stream.Stream<ReadingPlace, E, R> =>
+  Stream.callback<ReadingPlace, E, R>(told =>
+    Effect.gen(function* () {
+      const resting = yield* FiberHandle.make<boolean>()
+      let following: boolean | null = null
+      yield* Stream.runForEach(places, place => {
+        const tell = Queue.offer(told, place)
+        if (following === isFollowing(place)) return Effect.asVoid(FiberHandle.run(resting, Effect.andThen(Effect.sleep(restMs), tell)))
+        following = isFollowing(place)
+        return Effect.asVoid(Effect.andThen(FiberHandle.clear(resting), tell))
+      })
+    }),
+  )
 /** How long a reading saved before a reload can be restored; older than this, the page was left a while ago. */
 export const reloadReadingTtlMs = 60_000
 const Saved = Schema.Struct({ threadId: Schema.String, place: ReadingPlace, savedAt: Schema.Number })
