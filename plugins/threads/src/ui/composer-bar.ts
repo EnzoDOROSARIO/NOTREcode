@@ -82,6 +82,8 @@ interface ButtonSpec {
   readonly disabled: boolean
   /** Words drawn beside the icon; without them the label is the tooltip and the reader's name only. */
   readonly words?: string
+  /** What the control does beyond its name, in the tooltip and for a screen reader; without it the tooltip is the label. */
+  readonly tip?: string | undefined
   /** null submits the composer's form: the composer decides whether the draft answers the waiting question. */
   readonly message: ThreadViewMessage | null
   /** The composer is still reading the files the draft carries: the seat says so and holds the press (`held`). */
@@ -98,7 +100,8 @@ const iconButton = <M>(h: Html.H<M>, spec: ButtonSpec, wrap: (message: ThreadVie
     .attr('form', spec.message === null ? scopedId('composer') : undefined)
     .attr('aria-label', spec.label)
     .attr('aria-busy', spec.busy === true ? 'true' : 'false')
-    .attr('data-tip', spec.label)
+    .attr('data-tip', spec.tip ?? spec.label)
+    .attr('aria-description', spec.tip)
     .class(classes(spec.tone, spec.words !== undefined && styles.sendWords, phoneTargets))
     .disabled(spec.disabled)
     .on('click', spec.message === null ? noClick : wrap(spec.message))
@@ -123,6 +126,15 @@ const queueLabel = (model: ThreadViewModel) => {
 const drawsEverySend = (model: ThreadViewModel) => model.busy && !model.answerWait && model.answering === '' && model.draft.trim() !== ''
 
 /**
+ * What Force stop leaves running. Only NOTREcode's own loop (its agents are `profiles`) is known to keep background
+ * commands with the server; an external CLI's turn, or an agent the page cannot name, gets no claim.
+ */
+const forceStopTip = (model: ThreadViewModel) =>
+  model.profiles.includes(model.agent.id === '' ? model.threadAgent : model.agent.id)
+    ? 'Force stop. Background commands keep running: shell.kill stops each one'
+    : undefined
+
+/**
  * One seat at the row's end, whatever the run is doing: Send while idle, Stop on a busy empty draft, Steer once a busy
  * draft holds text, with Stop and the other way to send beside it. The seat never moves, so the hand that pressed Send finds Stop in
  * the same place.
@@ -140,6 +152,7 @@ const send = <M>(h: Html.H<M>, model: ThreadViewModel, wrap: (message: ThreadVie
         id: 'interrupt',
         label: 'Force stop',
         words: 'Force stop',
+        tip: forceStopTip(model),
         icon: iconMasks.stop,
         tone: styles.force,
         disabled: noRun,

@@ -8,12 +8,13 @@ import { type AnyOperation, type CarriedCall, repeatable } from '@notrecode/kern
 import { CurrentPin } from '@notrecode/kernel/pin'
 import { invoke } from '@notrecode/kernel/kernel-service'
 import type { ApprovalGrantsShape } from '@notrecode/runs'
-import type { WaitReason } from '@notrecode/runs/contracts'
+import type { StoppedBy, WaitReason } from '@notrecode/runs/contracts'
 import { activity, awaitApproval, awaitEvent, RunScope, StepRecords, WaitRequests } from '@notrecode/runs/authoring'
 import { OnlyReads } from '@notrecode/runtime-contracts/only-reads'
 import type { AccountChoice } from '@notrecode/runtime-contracts/account-choice'
 import { type Finish, type ModelMessage, ModelError, type ModelRequest, routeAttemptSink } from '@notrecode/models/contracts'
 import { MessageWaiting } from '@notrecode/runtime-contracts/message-waiting'
+import { OutputSoFar } from '@notrecode/runtime-contracts/output-so-far'
 import { ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-effort'
 import { modelsLimits } from '@notrecode/models'
 import { lockedThreads } from '@notrecode/threads/ancestry'
@@ -203,17 +204,39 @@ export interface TurnDeps {
 /** The person a turn acts for: the end of the agent's `onBehalfOf` chain. */
 const personOf = (participant: Participant): string => (participant.onBehalfOf === undefined ? participant.id : personOf(participant.onBehalfOf))
 
-/** What a tool call becomes when a `now` steer cancels or skips it: an interrupted result the model reads before the message. */
-const steeredAway = (started: boolean): ToolOutcome => ({
+/** Why a tool call is cut or never started: a message that interrupts the step, or a stop of the whole turn. */
+type CutCause = { readonly _tag: 'Message' } | { readonly _tag: 'Stop'; readonly by: StoppedBy }
+
+const byMessage: CutCause = { _tag: 'Message' }
+
+const stopperName = (by: StoppedBy) => {
+  if (by.as === 'person') return `a person (${by.id})`
+  if (by.as === 'timeout') return "the turn's timeout"
+  return by.as === 'parent' ? 'its parent run' : by.id
+}
+
+const cutReason = (cause: CutCause, started: boolean) => {
+  if (cause._tag === 'Stop')
+    return started ? `stopped: ${stopperName(cause.by)} stopped the turn while this call ran` : 'skipped: the turn was stopped before this call started'
+  return started
+    ? 'interrupted: the user sent a message that interrupts this call; read it, then decide whether to call again'
+    : 'skipped: the user sent a message before this call started; read it, then decide whether to call it'
+}
+
+/** What a call that never started becomes: a result the model reads before the message. */
+const skipped = (cause: CutCause): ToolOutcome => ({ _tag: 'Done', output: { status: 'skipped', error: cutReason(cause, false) }, isError: true })
+
+/** What a call cut while it ran becomes: why, by whom, and what it had put out until then. */
+const cutOutcome = (cause: CutCause, soFar: Option.Option<Schema.Json>): ToolOutcome => ({
   _tag: 'Done',
   output: {
-    status: started ? 'interrupted' : 'skipped',
-    error: started
-      ? 'interrupted: the user sent a message that interrupts this call; read it, then decide whether to call again'
-      : 'skipped: the user sent a message before this call started; read it, then decide whether to call it',
+    status: 'interrupted',
+    error: cutReason(cause, true),
+    ...(cause._tag === 'Stop' ? { stoppedBy: cause.by } : {}),
+    ...(Option.isSome(soFar) ? { soFar: soFar.value } : {}),
   },
   isError: true,
-  ...(started ? { interrupted: true } : {}),
+  interrupted: true,
 })
 
 /** What a call becomes when its process ended while it ran: its effect may have happened, so the model checks and decides. */
@@ -522,8 +545,8 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
     }
     // A replay never calls the model; a live drive cuts an in-flight call when a cancel is recorded for this run.
     const replaying = scope.mode === 'replay'
-    const abort = yield* Deferred.make<void>()
-    if (!replaying) yield* Effect.forkScoped(Effect.andThen(scope.stopRequested, Deferred.succeed(abort, undefined)))
+    const abort = yield* Deferred.make<StoppedBy>()
+    if (!replaying) yield* Effect.forkScoped(Effect.flatMap(scope.stopRequested, by => Deferred.succeed(abort, by)))
     const base = { runId, threadId: input.threadId }
     const recorder = makeStepRecorder()
     // Set once a compaction this turn could not bring the prompt under the threshold: a retry each step would only burn
@@ -850,17 +873,42 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
       })
 
     /**
-     * Runs a call, unless a `now` steer arrived after the step's prompt or an earlier call of the step made way for a
-     * message; an interruptible one is cancelled by a later `now` steer.
+     * The one place a running call is cut, by a `now` steer or by a stop of the turn: only an interruptible one, so a file
+     * write finishes. The cut call ends its own work first (a command and its child processes) and leaves its output.
      */
+    const cuttable = <A, E, R>(
+      operation: AnyOperation | undefined,
+      at: { readonly step: number; readonly through: number },
+      run: Effect.Effect<A, E, R>,
+    ): Effect.Effect<A | ToolOutcome, E, R> =>
+      Effect.gen(function* () {
+        const stopped = yield* Deferred.poll(abort)
+        if (Option.isSome(stopped)) return skipped({ _tag: 'Stop', by: yield* stopped.value })
+        if (operation === undefined || !deps.settings.steering.interruptible(operation)) return yield* run
+        const steered = yield* deps.steering.arm({ threadId: input.threadId, step: at.step, through: at.through, by: 'now' })
+        const soFar = yield* Ref.make(Option.none<Schema.Json>())
+        const cause = yield* Deferred.make<CutCause>()
+        const cut = Effect.raceFirst(
+          Effect.as(Deferred.await(steered), byMessage),
+          Effect.map(Deferred.await(abort), (by): CutCause => ({ _tag: 'Stop', by })),
+        ).pipe(Effect.flatMap(why => Deferred.succeed(cause, why)))
+        // The race ends once the call it lost ended, so its output is read after the last line.
+        const answer = yield* Effect.raceFirst(Effect.asSome(run), Effect.as(cut, Option.none<A>())).pipe(
+          Effect.provideService(OutputSoFar, output => Ref.set(soFar, Option.some(output))),
+          Effect.ensuring(deps.steering.disarm({ threadId: input.threadId, cut: steered })),
+        )
+        if (Option.isSome(answer)) return answer.value
+        const why = yield* Deferred.await(cause)
+        const output = yield* Ref.get(soFar)
+
+        return cutOutcome(why, output)
+      })
+
+    /** Runs a call, unless a `now` steer arrived after the step's prompt or an earlier call of the step made way for a message. */
     const steerableTool = (call: ToolCallRecord, operation: AnyOperation | undefined, at: { readonly step: number; readonly through: number }) =>
       Effect.gen(function* () {
-        if (madeWay === at.step || (yield* deps.steering.nowPending({ threadId: input.threadId, through: at.through }))) return steeredAway(false)
-        if (operation === undefined || !deps.settings.steering.interruptible(operation)) return yield* attentiveTool(call, at)
-        const cut = yield* deps.steering.arm({ threadId: input.threadId, step: at.step, through: at.through, by: 'now' })
-        return yield* Effect.raceFirst(attentiveTool(call, at), Effect.as(Deferred.await(cut), steeredAway(true))).pipe(
-          Effect.ensuring(deps.steering.disarm({ threadId: input.threadId, cut })),
-        )
+        if (madeWay === at.step || (yield* deps.steering.nowPending({ threadId: input.threadId, through: at.through }))) return skipped(byMessage)
+        return yield* cuttable(operation, at, attentiveTool(call, at))
       })
 
     const toolStep = (step: number, index: number, call: ToolCallRecord, through: number, slot: ToolSlot) =>
@@ -909,7 +957,8 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
                 asks ? Effect.succeed<ToolOutcome>(asksFor(agent, carriedBy(operation, call.input))) : steerableTool(call, operation, { step, through }),
               )
               yield* slot.ready(tried._tag === 'NeedsApproval')
-              const outcome: ToolOutcome = tried._tag === 'NeedsApproval' ? ((yield* viaEnvelope(call, as)) ?? tried) : tried
+              const outcome: ToolOutcome =
+                tried._tag === 'NeedsApproval' ? ((yield* cuttable(operation, { step, through }, viaEnvelope(call, as))) ?? tried) : tried
 
               return yield* toAsk(outcome)
             }),
@@ -989,8 +1038,9 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
           const ran = yield* activity(
             `${at}:approved`,
             ({ cutOff }) =>
-              Effect.flatMap(unlessCutOff(cutOff, attentiveTool(call, { step, through }).pipe(withApproval(grant))), outcome =>
-                outcome._tag === 'NeedsApproval' && outcome.change !== undefined ? toAsk(outcome) : Effect.succeed(outcome),
+              Effect.flatMap(
+                unlessCutOff(cutOff, cuttable(operation, { step, through }, attentiveTool(call, { step, through }).pipe(withApproval(grant)))),
+                outcome => (outcome._tag === 'NeedsApproval' && outcome.change !== undefined ? toAsk(outcome) : Effect.succeed(outcome)),
               ),
             options,
           )
