@@ -124,7 +124,7 @@ const examples = {
   timer: '30m',
   cron: '"0 9 * * 1-5"',
   run: 'a run id from runs.list',
-  landing: 'a bookmark from landing.queue',
+  landing: 'a bookmark from landing.queue, or a commit id',
   thread: 'a thread id',
   process: 'web (a processes.start name)',
   tests: '(no target)',

@@ -431,7 +431,7 @@ export const WakeInput = Schema.Struct({
   on: WakeSource,
   target: Schema.optionalKey(Schema.String).annotate({
     description:
-      'What to watch: `30m` / an ISO time (timer), a cron expression, a run id, a thread id, a process name, an event source, a command (poll, script), `owner/repo#12` (pr), a preset (webhook: github, linear, generic), a fleet bookmark (landing).',
+      'What to watch: `30m` / an ISO time (timer), a cron expression, a run id, a thread id, a process name, an event source, a command (poll, script), `owner/repo#12` (pr), a preset (webhook: github, linear, generic), a fleet bookmark or a commit id (landing).',
   }),
   event: Schema.optionalKey(Schema.String).annotate({
     description: 'Narrows the source: a run state, an event type, a PR event (merged, closed, review, checks, comment), a GitHub/Linear event name.',
@@ -461,7 +461,7 @@ export const wakeMe = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    'Schedules a wake-up of a thread’s agent: `on` timer (`target: "30m"`), cron, run (finished), thread (a new message; on your own thread the next one a person writes or an agent mails), process (exit/output), tests (finished), event, poll (output changed), script (stdout line), pr (`owner/repo#12`, `event: "merged"`), webhook, landing (`target`: fleet bookmark, queues its next push or refusal). Creates a trigger whose action posts a message and runs the agent; end your turn after calling it. Runs only when the user or agent asked.',
+    'Schedules a wake-up of a thread’s agent: `on` timer (`target: "30m"`), cron, run (finished), thread (a new message; on your own thread the next one a person writes or an agent mails), process (exit/output), tests (finished), event, poll (output changed), script (stdout line), pr (`owner/repo#12`, `event: "merged"`), webhook, landing (`target`: fleet bookmark or commit id; queues its next push or refusal, follows the change into another line, and says so when no line has it). Creates a trigger whose action posts a message and runs the agent; end your turn after calling it. Runs only when the user or agent asked.',
   input: WakeInput,
   output: Schema.Struct({ trigger: Trigger, summary: Schema.String }),
   error: TriggerError,

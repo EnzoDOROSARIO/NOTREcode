@@ -263,6 +263,7 @@ landing.installScripts
 landing.landers
 landing.log
 landing.main
+landing.place
 landing.pushTurn
 landing.queue
 landing.refused

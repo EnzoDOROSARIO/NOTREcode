@@ -18,6 +18,7 @@ import {
   landingScripts,
   landingStats,
   landingWait,
+  landingPlace,
   landingRefused,
   landingUnlock,
   landingSettle,
@@ -208,6 +209,11 @@ const waitLines = {
   lines: [waitLine],
 } as const
 
+const placeLines = {
+  _tag: 'Text',
+  lines: ['{commit|head:12|default:no such change here}[[\t{title}]][[\ton main as {main|head:12}]]', { each: 'lines', lines: ['  in the landing line {.}'] }],
+} as const
+
 export const landingExposureEntries: ReadonlyArray<Exposure> = [
   { _tag: 'Tool', operation: landingQueue.id, render: queueLines, brief: queueBrief },
   { _tag: 'Tool', operation: landingHistory.id, render: historyLines },
@@ -228,6 +234,7 @@ export const landingExposureEntries: ReadonlyArray<Exposure> = [
   { _tag: 'Tool', operation: landingStats.id, render: statsLines },
   { _tag: 'Tool', operation: landingMain.id, render: mainLines },
   { _tag: 'Tool', operation: landingWait.id, render: waitLines },
+  { _tag: 'Tool', operation: landingPlace.id, cli: { positional: ['name'] }, render: placeLines },
   { _tag: 'Tool', operation: landingRefused.id, render: refusedLines },
   { _tag: 'Tool', operation: landingUnlock.id, render: unlockLines },
   { _tag: 'Tool', operation: landingClaim.id, render: claimLines },

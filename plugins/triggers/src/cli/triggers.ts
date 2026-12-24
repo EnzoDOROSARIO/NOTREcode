@@ -57,7 +57,7 @@ export const wakeCommand = defineCliCommand({
     target: Schema.optionalKey(
       Schema.String.annotate({
         description:
-          '30m / an ISO time (timer), a cron expression, a run id, a thread id, a process name, an event source, a command (poll, script), owner/repo#12 (pr), github|linear|generic (webhook), fleet bookmark (landing).',
+          '30m / an ISO time (timer), a cron expression, a run id, a thread id, a process name, an event source, a command (poll, script), owner/repo#12 (pr), github|linear|generic (webhook), fleet bookmark or commit id (landing).',
       }),
     ),
   }),

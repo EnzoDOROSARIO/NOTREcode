@@ -104,7 +104,7 @@ notre wake <thread> on timer 30m --message 'Check the deploy.'
 notre wake <thread> on pr astahmer/notrecode#12 --event merged     # gh pr view, polled every minute
 notre wake <thread> on script ./check.sh                         # each stdout line wakes the agent
 notre wake <thread> on run <runId>                               # when that run completes/fails
-notre wake <thread> on landing <bookmark>                        # queue the next pushed/refused verdict
+notre wake <thread> on landing <bookmark or commit>              # queue the next verdict of that change
 notre wake <thread> on thread <other thread>                     # when a person, that thread's agent or a mail posts there
 notre wake <thread> on webhook github --secret secret:GH_HOOK --event pull_request.closed
 notre triggers list | show <id> | history [id] | sources | enable | disable | remove <id> --confirm
@@ -123,6 +123,11 @@ For a fleet queue line, enable `integration-queue` and configure `integration-qu
 ledger. Call `wake.me` with `{ "on": "landing", "target": "l-feature" }` before the verdict. The supervisor checks
 `landing.history` every 30 seconds (`every` overrides it). Earlier attempts on the same bookmark do not count. A push
 or refusal goes through `agent.queue.add`: an idle thread wakes immediately, a busy one reads it on its next turn.
+The wait follows the change, not only the name: `target` may be a commit id, and the commit a bookmark stands for is
+kept when the wake is armed. When the change lands inside another line, the thread wakes with the commit on main; while
+another open line holds it, the wait goes on. A change that is in no line for 30 minutes (`unqueuedFor`) and not on main
+ends the wait with the verdict `unqueued`. A name that no line ever had and that is no branch or commit is refused.
+Following needs `integration-queue.fleet.repo`, the checkout the queue lands from.
 Cancel with `triggers.disable`.
 
 ```ts

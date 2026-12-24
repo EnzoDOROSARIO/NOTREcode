@@ -3,7 +3,7 @@ import { captureProcess } from '@notrecode/kernel/bounded-output'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
-import { makeRefusalFacts } from '../src/landed-elsewhere.ts'
+import { makeRefusalFacts, placeOfChange } from '../src/landed-elsewhere.ts'
 
 /** main@origin holds `one` and `two`; each line forks from base and is pushed under its own origin ref. */
 const scratch = Effect.gen(function* () {
@@ -50,7 +50,7 @@ const scratch = Effect.gen(function* () {
 
   const move = (name: string, commit: string) => run('git', ['--git-dir', gitDir, 'update-ref', `refs/remotes/origin/${name}`, commit])
 
-  return { repo, move, samePatch }
+  return { repo, move, samePatch, sameTitle, open, main, base, line, commitFile, run }
 })
 
 /** The real spawner, and the name of each program started through it. */
@@ -112,6 +112,46 @@ describe('refusal facts', () => {
 
         const unknown = yield* makeRefusalFacts(spawner)({ repo: '/', bookmarks })
         assert.deepStrictEqual([unknown.landed.size, unknown.gone.size], [0, 0])
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    30_000,
+  )
+})
+
+describe('the place of a change', () => {
+  it.live(
+    'a change is found on main, in the line it was regrouped into, or across the lines that share it, by any name it has',
+    () =>
+      Effect.gen(function* () {
+        const { spawner } = yield* countedSpawner
+        const { repo, move, samePatch, sameTitle, open, main, base, line, commitFile, run } = yield* scratch
+        const placeOf = (names: ReadonlyArray<string>, lines: ReadonlyArray<string> = [], branch = 'main') =>
+          placeOfChange({ spawner, repo, base: branch, names, open: lines })
+
+        // Landed under another commit: by its patch (main's tip answers, no title matches), and by its title.
+        assert.deepInclude(yield* placeOf([samePatch]), { commit: samePatch, main, lines: [] })
+        assert.deepInclude(yield* placeOf([sameTitle.slice(0, 12)]), { commit: sameTitle, title: 'feat: two', main })
+        assert.deepInclude(yield* placeOf([base]), { commit: base, main: base })
+
+        // Nobody queued it; then the lead queues it rebased, in a line of its own name.
+        assert.deepInclude(yield* placeOf(['l-open'], ['l-same-title']), { commit: open, main: null, lines: [] })
+        const regrouped = yield* line('three.txt', 'three\n', 'chore: a line of the lead')
+        yield* move('l-regrouped', regrouped)
+        assert.deepInclude(yield* placeOf(['l-open'], ['l-same-title', 'l-regrouped']), { commit: open, main: null, lines: ['l-regrouped'] })
+        assert.isNotNull((yield* placeOf(['l-open'], [], 'l-regrouped'))?.main, 'the branch the queue lands on is asked, not main')
+
+        // Two commits, each taken into a line of its own: only the two lines together hold the change.
+        yield* run('jj', ['new', regrouped])
+        const stack = yield* commitFile('four.txt', 'four\n', 'feat: four')
+        const four = yield* line('four.txt', 'four\n', 'feat: four, alone')
+        yield* move('l-four', four)
+        assert.deepInclude(yield* placeOf([stack], ['l-four']), { main: null, lines: [] })
+        assert.deepInclude(yield* placeOf([stack], ['l-regrouped', 'l-four']), { main: null, lines: ['l-regrouped', 'l-four'] })
+
+        // A change id names it too, a deleted branch falls back to its commit, and an unknown name is no change.
+        const change = yield* run('jj', ['log', '-r', open, '--no-graph', '-T', 'change_id'])
+        assert.strictEqual((yield* placeOf([change]))?.commit, open)
+        assert.strictEqual((yield* placeOf(['l-deleted', open]))?.commit, open)
+        assert.isNull(yield* placeOf(['l-never-was']))
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     30_000,
   )

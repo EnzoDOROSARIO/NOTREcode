@@ -12,6 +12,7 @@ import {
   type LandingHistoryRow,
   type LandingLander,
   type LandingMain,
+  type LandingPlace,
   LandingNotFound,
   type LandingRepository,
   type LandingStats,
@@ -24,6 +25,7 @@ import {
   landingLanders,
   landingLog,
   landingMain,
+  landingPlace,
   landingQueue,
   landingRefused,
   landingReorder,
@@ -56,7 +58,7 @@ import { openSharedLedger, openSharedStore } from './landing-shared-queue.ts'
 import type { LandingStore, LandingStoreUnavailable } from './landing-store.ts'
 import { makeHttpLandingStore } from './landing-store-http.ts'
 import { makeLocalLandingStore } from './landing-store-local.ts'
-import { makeRefusalFacts, type RefusalFacts } from './landed-elsewhere.ts'
+import { makeRefusalFacts, placeOfChange, type RefusalFacts } from './landed-elsewhere.ts'
 import { Refusals } from './landing-refusals.ts'
 import { gitDirOf, requireMergeable, run } from './mergeability.ts'
 import { preflightIntake } from './landing-preflight.ts'
@@ -1008,6 +1010,34 @@ export const waitNow = Effect.fn('fleet wait read')(function* (
   return answer({ seq: last.n, bookmark, known: true, event: last })
 })
 
+/** A queue line still settled by its last verdict; a refused one the file kept is waiting for its next gate. */
+const settledStatus: ReadonlySet<string> = new Set(['pushed', 'cancelled'])
+
+/** Without a checkout (`fleet.repo`) no name can be followed, so the answer is the one an unknown name gets. */
+const placeNow = Effect.fn('fleet place read')(function* (deps: LandingDeps, input: { readonly name: string; readonly commit?: string | undefined }) {
+  const fleet = yield* fleetOf(deps)
+  const nowhere: LandingPlace = { commit: null, title: null, main: null, lines: [] }
+  if (fleet.repo === undefined) return nowhere
+  const open = (yield* entriesNow(deps)).filter(entry => !settledStatus.has(entry.status)).map(entry => entry.bookmark)
+  const place = yield* placeOfChange({
+    spawner: deps.spawner,
+    repo: fleet.repo,
+    base: yield* baseOf(deps),
+    names: [input.name, ...(input.commit === undefined ? [] : [input.commit])],
+    open,
+  }).pipe(
+    Effect.mapError(
+      error =>
+        new LandingQueueUnavailable({
+          message: `the queue’s checkout could not say where ${input.name} stands: ${error.message}`,
+          hint: `Check that \`git\` and \`jj\` answer in ${fleet.repo}, then retry.`,
+        }),
+    ),
+  )
+
+  return place ?? nowhere
+})
+
 /** `landq.sh refused`: the bookmarks whose latest verdict left a refusal note, and where each note is. */
 const refusedNow = Effect.fn('fleet refused notes')(function* (deps: LandingDeps) {
   const { config } = yield* queueConfigOf(deps)
@@ -1090,6 +1120,7 @@ export const landingContributions = (deps: LandingDeps): ReadonlyArray<Contribut
     contribute(landingStats).impl({ name: 'fleet-ledger', run: input => on(input, queue => statsNow(queue, input)) }),
     contribute(landingMain).impl({ name: 'base-status', run: input => on(input, mainNow) }),
     contribute(landingWait).impl({ name: 'fleet-ledger', run: input => on(input, queue => waitNow(queue, input)) }),
+    contribute(landingPlace).impl({ name: 'fleet-checkout', run: input => on(input, queue => placeNow(queue, input)) }),
     contribute(landingRefused).impl({ name: 'fleet-notes', run: input => on(input, refusedNow) }),
     contribute(landingUnlock).impl({ name: 'fleet-lock', run: input => on(input, unlockNow) }),
     contribute(landingScripts).impl({

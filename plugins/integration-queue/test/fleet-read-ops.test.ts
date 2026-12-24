@@ -16,6 +16,7 @@ import {
   landingInstallScripts,
   landingLanders,
   landingMain,
+  landingPlace,
   landingRefused,
   landingScripts,
   landingStats,
@@ -375,10 +376,24 @@ describe('landing.wait', () => {
 
 describe('landing read-op exposures', () => {
   it('exposes each new read as one Tool with a Text render', () => {
-    for (const id of [landingLanders.id, landingStats.id, landingMain.id, landingWait.id]) {
+    for (const id of [landingLanders.id, landingStats.id, landingMain.id, landingPlace.id, landingWait.id]) {
       const entry = landingExposureEntries.find(exposure => exposure._tag === 'Tool' && exposure.operation === id)
       assert.isDefined(entry, id)
       assert.strictEqual(entry?._tag === 'Tool' ? entry.render?._tag : undefined, 'Text', id)
     }
   })
+})
+
+describe('landing.place', () => {
+  it.live(
+    'knows no change while no checkout is configured',
+    () =>
+      withScratch(({ kernel }) =>
+        Effect.gen(function* () {
+          const place = yield* kernel.invoke(landingPlace, { name: 'l-alpha' }).pipe(withInvocation(alice))
+          assert.deepStrictEqual(place, { commit: null, title: null, main: null, lines: [] })
+        }),
+      ),
+    20_000,
+  )
 })

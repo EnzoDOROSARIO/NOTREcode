@@ -371,6 +371,18 @@ const LandingWait = Schema.Struct({
 })
 export type LandingWait = typeof LandingWait.Type
 
+/** What `landing.place` answers: where a change stands, whatever line it landed or waits in. */
+const LandingPlace = Schema.Struct({
+  /** The commit the name stands for in the queue's checkout; null when it knows neither a branch, a commit nor a change id of that name. */
+  commit: Schema.NullOr(Schema.String),
+  title: Schema.NullOr(Schema.String),
+  /** The commit of main that holds the change; null while main does not. */
+  main: Schema.NullOr(Schema.String),
+  /** The open landing lines that hold the change together; empty when none does. */
+  lines: Schema.Array(Schema.String),
+})
+export type LandingPlace = typeof LandingPlace.Type
+
 /** The queue files are not pointed at, or one of them is gone: the plugin's fleet view is off until they are. */
 export class LandingQueueUnavailable extends Schema.TaggedError<LandingQueueUnavailable>()('LandingQueueUnavailable', {
   message: Schema.String,
@@ -1126,6 +1138,20 @@ export const landingWait = defineOperation({
   error: LandingError,
 })
 
+export const landingPlace = defineOperation({
+  id: 'landing.place',
+  kind: 'query',
+  description:
+    'Where a change stands in landing, by its branch, commit or change id: the commit on main that holds it, or the open landing lines that do, also when the lead landed it under another name (same patch or same titles). `commit` is null when the queue’s checkout knows no such name. Read-only.',
+  input: Schema.Struct({
+    ...onQueue,
+    name: FleetBookmark.annotate({ description: 'A branch, a commit id or a jj change id.' }),
+    commit: Schema.optionalKey(FleetBookmark).annotate({ description: 'The commit to follow once `name` is gone.' }),
+  }),
+  output: LandingPlace,
+  error: LandingError,
+})
+
 const leaseNote =
   'A shared-store landing worker runs it (plans/work/shared-landing-store.md); refused unless the fleet setting `leases` is set. Runs only when the user or a landing worker asked.'
 
@@ -1188,6 +1214,7 @@ export const operations = [
   landingStats,
   landingMain,
   landingWait,
+  landingPlace,
   landingRefused,
   landingUnlock,
   landingClaim,

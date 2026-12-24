@@ -15,10 +15,21 @@ import { runKind } from '@notrecode/runs/authoring'
 import { type Message, messagesList, messagesSend, messagesWatch, threadsCreate, threadsLink } from '@notrecode/threads/contracts'
 import { threadsCounts, threadsFacts, threadsPlacementFacts } from '@notrecode/threads/facts'
 import { agent, human } from '@notrecode/kernel-test/invocation'
-import { ConfigProvider, Effect, FileSystem, Layer, Option, Queue, Ref, Schema, type Scope, Stream } from 'effect'
+import { ConfigProvider, Effect, FileSystem, Latch, Layer, Option, Queue, Ref, Schema, type Scope, Stream } from 'effect'
 import { FetchHttpClient } from 'effect/http'
 import { TestClock } from 'effect/testing'
-import { expandWake, type Fire, triggersDisable, triggersFire, triggersList, triggersPlugin, triggersRun, triggersUpdate, wakeMe } from '../src/index.ts'
+import {
+  expandWake,
+  type Fire,
+  triggersCreate,
+  triggersDisable,
+  triggersFire,
+  triggersList,
+  triggersPlugin,
+  triggersRun,
+  triggersUpdate,
+  wakeMe,
+} from '../src/index.ts'
 
 const NoConfig = Schema.Struct({})
 
@@ -92,6 +103,76 @@ const session = <A, E>(home: string, use: Effect.Effect<A, E, Kernel | Scope.Sco
 
 const alice = human('alice', { correlationId: 'test' })
 const automation: Invocation = { participant: { id: 'trigger:nightly', kind: 'automation' }, scope: {}, correlationId: 'wake-test' }
+const decodePlaceInput = Schema.decodeUnknownSync(Schema.Struct({ name: Schema.String, commit: Schema.optionalKey(Schema.String) }))
+/** `landing.place` out of a table: the change a name or a commit stands for, nowhere when the table lacks it. */
+const placeIn = (
+  places: Readonly<Record<string, { readonly main: string | null; readonly lines: ReadonlyArray<string> }>>,
+  asked: { readonly name: string; readonly commit?: string },
+) => {
+  const commit = asked.commit ?? asked.name
+  const place = places[commit]
+
+  return place === undefined ? { commit: null, title: null, main: null, lines: [] } : { commit, title: 'feat: a change', ...place }
+}
+type Places = Parameters<typeof placeIn>[0]
+/**
+ * The landing reads of a session: `places` answers `landing.place`, `beforeQueue` runs ahead of each read of the open lines,
+ * and `next` takes a fire while it moves the clock only when no ledger read, which is real, is in flight.
+ */
+const landingReads = Effect.fn('fixture landing reads')(function* (initial: Places) {
+  const places = yield* Ref.make(initial)
+  const beforeQueue = yield* Ref.make<Effect.Effect<void>>(Effect.void)
+  const reading = yield* Ref.make(0)
+  const quiet = yield* Latch.make(true)
+  const finished = Effect.flatMap(
+    Ref.updateAndGet(reading, count => count - 1),
+    count => (count === 0 ? quiet.open : Effect.void),
+  )
+  const started = Effect.andThen(
+    Ref.update(reading, count => count + 1),
+    quiet.close,
+  )
+  const plugin = definePlugin({
+    id: 'fixture-landing-in-flight',
+    version: '1.0.0',
+    setup: Effect.succeed([
+      contributeEach({
+        select: operation => ['landing.history', 'landing.queue', 'landing.place'].includes(operation.id),
+        build: operation => ({
+          phase: 'around',
+          name: 'in-flight',
+          wrap: next => input => {
+            if (operation.id === 'landing.place') return Effect.map(Ref.get(places), all => placeIn(all, decodePlaceInput(input)))
+            const result = next(input)
+            if (!Effect.isEffect(result)) return result
+            const first = operation.id === 'landing.queue' ? Effect.flatten(Ref.get(beforeQueue)) : Effect.void
+
+            return Effect.acquireUseRelease(
+              started,
+              () => Effect.andThen(first, result),
+              () => finished,
+            )
+          },
+        }),
+      }),
+    ]),
+  })
+  const next = Effect.fn('fixture next fire')(function* (fires: Queue.Queue<Fire>) {
+    while (true) {
+      const fire = yield* Queue.poll(fires)
+      if (Option.isSome(fire)) {
+        assert.strictEqual(fire.value.outcome, 'fired', fire.value.reason)
+
+        return fire.value.reason
+      }
+      yield* quiet.await
+      yield* TestClock.adjust('10 seconds')
+      yield* Effect.yieldNow
+    }
+  })
+
+  return { places, beforeQueue, plugin, next }
+})
 const textOf = (message: Message) => message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])).join('\n')
 
 describe('wake', () => {
@@ -160,7 +241,7 @@ describe('wake', () => {
         const config = { plugins: { builtin: { 'integration-queue': { enabled: true, config: { paused: true, fleet } } } } }
         yield* fs.writeFileString(`${home}/config.json`, JSON.stringify(config))
         yield* fs.writeFileString(fleet.queue, '')
-        const landed = '1\t2026-12-10 10:00:00\tl-done\tpushed\tsha=abc\n'
+        const landed = '1\t2026-12-10 10:00:00\tl-done\tpushed\tsha=abc\n2\t2026-12-10 10:00:00\tl-drop\tqueued\tby=lead\n'
         yield* fs.writeFileString(fleet.ledger, landed)
         yield* session(
           home,
@@ -193,6 +274,132 @@ describe('wake', () => {
   )
 
   it.effect(
+    'a landing wait follows its change past the name: refused for a name nothing has, woken when it lands in another line, and when no line has it',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-landing-follow-' })
+        // Where git finds each commit is proven on a real repository in landed-elsewhere.test.ts; here only the answers move.
+        const regrouped = 'a'.repeat(40)
+        const dropped = 'b'.repeat(40)
+        const landed = 'c'.repeat(40)
+        const main = 'd'.repeat(40)
+        const reads = yield* landingReads({
+          [regrouped]: { main: null, lines: ['l-lead'] },
+          [dropped]: { main: null, lines: [] },
+          [landed]: { main: null, lines: [] },
+        })
+        const fleet = { ledger: `${home}/ledger.tsv`, queue: `${home}/queue` }
+        const config = { plugins: { builtin: { 'integration-queue': { enabled: true, config: { paused: true, fleet } } } } }
+        yield* fs.writeFileString(`${home}/config.json`, JSON.stringify(config))
+        yield* fs.writeFileString(fleet.queue, '')
+        const queued = '1\t2026-12-10 10:00:00\tl-lead\tqueued\tby=lead\n'
+        yield* fs.writeFileString(fleet.ledger, queued)
+        yield* session(
+          home,
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const thread = yield* kernel.invoke(threadsCreate, { title: 'waiting' })
+            const wait = (target: string) => kernel.invoke(wakeMe, { threadId: thread.id, on: 'landing', target })
+
+            const refused = yield* Effect.flip(wait('l-nobody-queued'))
+            assert.include(refused.message, 'No landing line is called "l-nobody-queued"')
+            assert.include(refused.hint, 'pass its commit id')
+            assert.lengthOf(yield* kernel.invoke(triggersList, {}), 0, 'a refused wait leaves no trigger')
+
+            for (const target of [regrouped, dropped, landed]) yield* wait(target)
+            const fires = yield* Queue.unbounded<Fire>()
+            yield* Effect.forkScoped(Stream.runForEach(kernel.stream(triggersRun, {}), fire => Queue.offer(fires, fire)))
+
+            // The lead lands `landed` on main under a commit of its own, in a line this thread never heard of.
+            yield* Ref.update(reads.places, all => ({ ...all, [landed]: { main, lines: [] } }))
+            yield* fs.writeFileString(fleet.ledger, `${queued}2\t2026-12-10 10:01:00\tl-other\tpushed\t(git batch of 1) ${main}\n`)
+            const told = [yield* reads.next(fires), yield* reads.next(fires)]
+            const first = told.find(reason => reason.includes(landed)) ?? ''
+            assert.include(first, `${landed} pushed ${main}`)
+            assert.include(first, 'landed in another line')
+
+            // In no line for half an hour, `dropped` says so; `regrouped` is held by the line of the lead and waits on.
+            const second = told.find(reason => reason.includes(dropped)) ?? ''
+            assert.include(second, `${dropped} unqueued`)
+            assert.include(second, 'in no landing line and not on main')
+            assert.strictEqual(yield* Queue.size(fires), 0, 'a change an open line holds keeps waiting')
+          }),
+          [reads.plugin],
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    30_000,
+  )
+
+  for (const verdict of ['cancelled', 'pushed'])
+    it.effect(`a line ${verdict} between the read of the verdicts and the read of the queue wakes its waiter with its own verdict`, () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-landing-between-' })
+        const fleet = { ledger: `${home}/ledger.tsv`, queue: `${home}/queue` }
+        const config = { plugins: { builtin: { 'integration-queue': { enabled: true, config: { paused: true, fleet } } } } }
+        yield* fs.writeFileString(`${home}/config.json`, JSON.stringify(config))
+        yield* fs.writeFileString(fleet.queue, '')
+        const queued = '1\t2026-12-10 10:00:00\tl-mine\tqueued\tby=lead\n'
+        yield* fs.writeFileString(fleet.ledger, queued)
+        const reads = yield* landingReads({ 'l-mine': { main: verdict === 'pushed' ? 'd'.repeat(40) : null, lines: [] } })
+        yield* session(
+          home,
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const thread = yield* kernel.invoke(threadsCreate, { title: 'waiting' })
+            yield* kernel.invoke(wakeMe, { threadId: thread.id, on: 'landing', target: 'l-mine' })
+            const settle = fs.writeFileString(fleet.ledger, `${queued}1\t2026-12-10 10:00:01\tl-mine\t${verdict}\tby=lead\n`)
+            yield* Ref.set(reads.beforeQueue, Effect.orDie(settle))
+            const fires = yield* Queue.unbounded<Fire>()
+            yield* Effect.forkScoped(Stream.runForEach(kernel.stream(triggersRun, {}), fire => Queue.offer(fires, fire)))
+            const reason = yield* reads.next(fires)
+            assert.include(reason, `l-mine ${verdict}`)
+            assert.notInclude(reason, 'another line')
+          }),
+          [reads.plugin],
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    )
+
+  it.effect(
+    'a landing wait saved before names were checked wakes at the next start and says why',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-landing-dead-' })
+        const fleet = { ledger: `${home}/ledger.tsv`, queue: `${home}/queue` }
+        const config = { plugins: { builtin: { 'integration-queue': { enabled: true, config: { paused: true, fleet } } } } }
+        yield* fs.writeFileString(`${home}/config.json`, JSON.stringify(config))
+        yield* fs.writeFileString(fleet.queue, 'abcdef123456 l-dead\n')
+        yield* fs.writeFileString(fleet.ledger, '')
+        yield* session(
+          home,
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const thread = yield* kernel.invoke(threadsCreate, { title: 'waiting' })
+            const { trigger } = yield* kernel.invoke(wakeMe, { threadId: thread.id, on: 'landing', target: 'l-dead' })
+            // What an older build stored: the name and nothing else. Saving an existing trigger does not arm it again.
+            yield* kernel.invoke(triggersCreate, {
+              id: trigger.id,
+              name: trigger.name,
+              source: { type: 'landing', config: { bookmark: 'l-dead', every: '30s', after: 0 } },
+              action: trigger.action,
+            })
+            yield* fs.writeFileString(fleet.queue, '')
+            const fires = yield* Queue.unbounded<Fire>()
+            yield* Effect.forkScoped(Stream.runForEach(kernel.stream(triggersRun, {}), fire => Queue.offer(fires, fire)))
+            yield* TestClock.adjust('1 second')
+            const fire = yield* Queue.take(fires)
+            assert.strictEqual(fire.outcome, 'fired', fire.reason)
+            assert.include(fire.reason, 'no landing line has this name')
+          }),
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    30_000,
+  )
+
+  it.effect(
     'landing wakes share one ledger read: a waiting trigger reads its own bookmark only when a new verdict names it',
     () =>
       Effect.gen(function* () {
@@ -202,7 +409,8 @@ describe('wake', () => {
         const config = { plugins: { builtin: { 'integration-queue': { enabled: true, config: { paused: true, fleet } } } } }
         yield* fs.writeFileString(`${home}/config.json`, JSON.stringify(config))
         yield* fs.writeFileString(fleet.queue, '')
-        const old = '1\t2026-12-10 10:00:00\tl-old\trefused\told failure\n'
+        const queued = ['l-a', 'l-b', 'l-c', 'l-d', 'l-e'].map((name, index) => `${String(index + 10)}\t2026-12-10 10:00:00\t${name}\tqueued\tby=lead\n`)
+        const old = `1\t2026-12-10 10:00:00\tl-old\trefused\told failure\n${queued.join('')}`
         yield* fs.writeFileString(fleet.ledger, old)
         const reads = yield* Ref.make<ReadonlyArray<string>>([])
         const decodeRead = Schema.decodeUnknownSync(Schema.Struct({ bookmark: Schema.optionalKey(Schema.String) }))

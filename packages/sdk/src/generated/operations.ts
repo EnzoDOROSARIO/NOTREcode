@@ -213,6 +213,7 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "landing.installScripts",
   "landing.landers",
   "landing.main",
+  "landing.place",
   "landing.pushTurn",
   "landing.queue",
   "landing.refused",
@@ -1292,6 +1293,7 @@ export interface ExposedOperations {
   readonly "landing.installScripts": { readonly kind: "mutation"; readonly input: { readonly queue?: string; readonly hosts?: ReadonlyArray<string> }; readonly output: { readonly installed: ReadonlyArray<{ readonly host: string | null; readonly path: string }>; readonly skipped: ReadonlyArray<{ readonly host: string | null; readonly why: string }> } }
   readonly "landing.landers": { readonly kind: "query"; readonly input: { readonly queue?: string }; readonly output: ReadonlyArray<{ readonly name: string; readonly ssh: string; readonly config: string; readonly command: string; readonly never: boolean; readonly state: "idle" | "running"; readonly seq: number | null; readonly bookmark: string | null; readonly lane: number | null; readonly since: string | null; readonly detail: string | null }> }
   readonly "landing.main": { readonly kind: "query"; readonly input: { readonly queue?: string }; readonly output: { readonly sha: string | null; readonly status: "red" | "green" | "unknown"; readonly reds: ReadonlyArray<string>; readonly checkedAt: number | "Infinity" | "-Infinity" | "NaN" | null } }
+  readonly "landing.place": { readonly kind: "query"; readonly input: { readonly queue?: string; readonly name: string; readonly commit?: string }; readonly output: { readonly commit: string | null; readonly title: string | null; readonly main: string | null; readonly lines: ReadonlyArray<string> } }
   readonly "landing.pushTurn": { readonly kind: "mutation"; readonly input: { readonly lease: string; readonly host: string }; readonly output: { readonly _tag: "Granted"; readonly fence: number } | { readonly _tag: "Busy"; readonly lease: string; readonly host: string } | { readonly _tag: "Lost" } }
   readonly "landing.queue": { readonly kind: "query"; readonly input: { readonly queue?: string }; readonly output: ReadonlyArray<LandingDropOutputItem> }
   readonly "landing.refused": { readonly kind: "query"; readonly input: { readonly queue?: string }; readonly output: ReadonlyArray<{ readonly bookmark: string; readonly note: string }> }
