@@ -80,8 +80,8 @@ export interface LandingDeps {
   readonly fleet: LandingFleet | undefined
   readonly spawner: Context.Service.Shape<typeof ChildProcessSpawner.ChildProcessSpawner>
   /**
-   * R3a: the ledger mirrored into plugin storage, built only when `fleet` is set. The two readers answer from it, so a
-   * verdict already in the file is never missing from a reply; `landing.queue` stays on the files themselves.
+   * R3a: the ledger mirrored into plugin storage, built only when `fleet` is set. Every reader answers from it, so an
+   * unchanged ledger is parsed once for all of them and a verdict already in the file is never missing from a reply.
    */
   readonly mirror?: LedgerMirror | undefined
   /** R3b-3: the lanes and the local lease book in plugin storage, built only with `fleet.state: storage`. */
@@ -167,12 +167,7 @@ const queueText = (deps: LandingDeps, fleet: LandingFleet) => (deps.name === und
 /** The queue as it now stands: what every read and every write answers, so a caller sees the file it just changed. */
 const entriesNow = Effect.fn('fleet queue read')(function* (deps: LandingDeps) {
   const fleet = yield* fleetOf(deps)
-  const [queue, ledger] = yield* Effect.all([queueText(deps, fleet), readFile(deps, fleet.ledger, 'ledger')], { concurrency: 2 })
-  const events = LandingQueueFiles.parseLedger(ledger)
-  const version = yield* deps.fs.stat(fleet.ledger).pipe(
-    Effect.map(versionOf),
-    Effect.orElseSucceed(() => null),
-  )
+  const [queue, { events, version }] = yield* Effect.all([queueText(deps, fleet), ledgerNow(deps)], { concurrency: 2 })
   const reading = yield* refusalReader(deps).read({ events, version })
 
   return LandingQueueFiles.queueEntries({ queue, events }).map(entry => ({ ...entry, attention: reading.attention.get(entry.bookmark) ?? null }))
@@ -445,8 +440,8 @@ const workOf = Effect.fn('fleet queue work stamp')(function* (
 const requeueLine = Effect.fn('fleet queue requeue')(function* (deps: LandingDeps, bookmark: string) {
   const fleet = yield* fleetOf(deps)
   const ledger = yield* ledgerOf(deps)
-  const text = yield* readFile(deps, fleet.ledger, 'ledger')
-  const owner = LandingQueueFiles.parseLedger(text).findLast(event => event.bookmark === bookmark && event.state === 'queued' && event.detail.startsWith('by='))
+  const { events } = yield* ledgerNow(deps)
+  const owner = events.findLast(event => event.bookmark === bookmark && event.state === 'queued' && event.detail.startsWith('by='))
   if (owner === undefined)
     return yield* Effect.fail(
       new LandingNotFound({
@@ -888,9 +883,8 @@ const runningLanders = (events: ReadonlyArray<FleetEvent>): ReadonlyMap<string, 
 }
 
 const landersNow = Effect.fn('fleet landers read')(function* (deps: LandingDeps) {
-  const { fleet, config } = yield* queueConfigOf(deps)
-  const ledger = yield* readFile(deps, fleet.ledger, 'ledger')
-  const running = runningLanders(LandingQueueFiles.parseLedger(ledger))
+  const { config } = yield* queueConfigOf(deps)
+  const running = runningLanders((yield* ledgerNow(deps)).events)
 
   return config.landers.map((name): LandingLander => {
     const host = config.hosts.get(name) ?? { name, ssh: name, config: '', command: '' }
@@ -929,9 +923,8 @@ const medianOf = (values: ReadonlyArray<number>): number | null => {
 }
 
 const statsNow = Effect.fn('fleet stats read')(function* (deps: LandingDeps, input: { readonly limit?: number | undefined }) {
-  const fleet = yield* fleetOf(deps)
-  const ledger = yield* readFile(deps, fleet.ledger, 'ledger')
-  const rows = LandingQueueFiles.historyRows({ events: LandingQueueFiles.parseLedger(ledger), limit: input.limit ?? statsLimitDefault }).rows
+  const { events } = yield* ledgerNow(deps)
+  const rows = LandingQueueFiles.historyRows({ events, limit: input.limit ?? statsLimitDefault }).rows
   const counts = { pushed: 0, refused: 0, hostFailed: 0, cancelled: 0 }
   for (const row of rows) {
     if (row.verdict === 'pushed') counts.pushed += 1
@@ -947,10 +940,8 @@ const statsNow = Effect.fn('fleet stats read')(function* (deps: LandingDeps, inp
 })
 
 const mainNow = Effect.fn('fleet main read')(function* (deps: LandingDeps) {
-  const { fleet, config } = yield* queueConfigOf(deps)
-  const ledger = yield* readFile(deps, fleet.ledger, 'ledger')
-  const { rows } = LandingQueueFiles.historyRows({ events: LandingQueueFiles.parseLedger(ledger), limit: Number.MAX_SAFE_INTEGER })
-  const sha = rows.find(row => row.verdict === 'pushed' && row.sha !== null)?.sha ?? null
+  const { config } = yield* queueConfigOf(deps)
+  const sha = LandingQueueFiles.newestPushedSha((yield* ledgerNow(deps)).events)
   if (sha === null) return { sha, status: 'unknown', reds: [], checkedAt: null } satisfies LandingMain
   const store = yield* makeBaseStatusStore({ directory: config.state }).pipe(
     Effect.provideService(FileSystem.FileSystem, deps.fs),
@@ -1091,15 +1082,7 @@ export const landingContributions = (deps: LandingDeps): ReadonlyArray<Contribut
     }),
     contribute(landingEntry).impl({
       name: 'fleet-ledger',
-      run: input =>
-        on(input, queue =>
-          Effect.gen(function* () {
-            const fleet = yield* fleetOf(queue)
-            const ledger = yield* readFile(queue, fleet.ledger, 'ledger')
-
-            return LandingQueueFiles.entryOf({ ledger, n: input.n })
-          }),
-        ),
+      run: input => on(input, queue => Effect.map(ledgerNow(queue), ({ events }) => LandingQueueFiles.entryOf({ events, n: input.n }))),
     }),
     contribute(landingReorder).impl({ name: 'file-or-ledger', run: input => on(input, queue => reorderLine(queue, input)) }),
     contribute(landingDrop).impl({ name: 'file-or-ledger', run: input => on(input, queue => dropLine(queue, input)) }),

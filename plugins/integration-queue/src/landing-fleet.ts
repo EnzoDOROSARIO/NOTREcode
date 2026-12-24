@@ -365,39 +365,57 @@ interface HistoryPage {
 }
 
 const historyRows = (input: { readonly events: ReadonlyArray<FleetEvent>; readonly limit: number; readonly bookmark?: string | undefined }): HistoryPage => {
-  const running = new Map<string, DefinedVerdict>()
+  const running = new Map<string, FleetEvent>()
   const queuedBy = new Map<string, string>()
-  const settled: Array<LandingHistoryRow> = []
+  const settled: Array<{
+    readonly event: FleetEvent
+    readonly verdict: LandingHistoryRow['verdict']
+    readonly batch: FleetEvent | undefined
+    readonly by: string | null
+  }> = []
   for (const event of input.events) {
     if (input.bookmark !== undefined && event.bookmark !== input.bookmark) continue
     const by = byOf(event)
     if (by !== null) queuedBy.set(event.bookmark, by)
-    const defined = definedVerdict(event.detail)
-    if (event.state === 'running') {
-      running.set(event.bookmark, defined)
-      continue
-    }
+    if (event.state === 'running') running.set(event.bookmark, event)
     if (!isVerdict(event.state)) continue
-    const batch = running.get(event.bookmark)
-    settled.push({
-      n: event.n,
-      at: event.at,
-      bookmark: event.bookmark,
-      verdict: event.state,
-      lane: batch?.lane ?? null,
-      lander: batch?.lander ?? null,
-      gateSeconds: defined.gateSeconds,
-      gateText: gateTextOf(defined.gateSeconds),
-      gate: defined.gate,
-      sha: defined.sha,
-      firstRed: defined.firstRed,
-      reds: [...defined.reds],
-      by: queuedBy.get(event.bookmark) ?? null,
-      detail: event.detail,
-      attention: null,
-    })
+    settled.push({ event, verdict: event.state, batch: running.get(event.bookmark), by: queuedBy.get(event.bookmark) ?? null })
   }
-  return { rows: settled.toReversed().slice(0, input.limit), total: settled.length }
+  // Reading a detail costs far more than finding the verdicts (24 ms for 4,000 of them), so only the page asked for is read.
+  const rows = settled
+    .toReversed()
+    .slice(0, input.limit)
+    .map(({ event, verdict, batch, by }): LandingHistoryRow => {
+      const defined = definedVerdict(event.detail)
+      const ran = batch === undefined ? undefined : definedVerdict(batch.detail)
+
+      return {
+        n: event.n,
+        at: event.at,
+        bookmark: event.bookmark,
+        verdict,
+        lane: ran?.lane ?? null,
+        lander: ran?.lander ?? null,
+        gateSeconds: defined.gateSeconds,
+        gateText: gateTextOf(defined.gateSeconds),
+        gate: defined.gate,
+        sha: defined.sha,
+        firstRed: defined.firstRed,
+        reds: [...defined.reds],
+        by,
+        detail: event.detail,
+        attention: null,
+      }
+    })
+
+  return { rows, total: settled.length }
+}
+
+/** The commit the newest pushed line that names one put on main, or null when the ledger holds none. */
+const newestPushedSha = (events: ReadonlyArray<FleetEvent>): string | null => {
+  const pushed = events.findLast(event => event.state === 'pushed' && shaOf(event.detail) !== null)
+
+  return pushed === undefined ? null : shaOf(pushed.detail)
 }
 
 /**
@@ -405,8 +423,8 @@ const historyRows = (input: { readonly events: ReadonlyArray<FleetEvent>; readon
  * agent writes as `land:1702`. The attempt is that bookmark's events from `n` on, up to its first verdict; still open,
  * it stands at its last event. Null when the ledger holds no event `n`.
  */
-const entryOf = (input: { readonly ledger: string; readonly n: number }): LandingEntry | null => {
-  const events = parseLedger(input.ledger)
+const entryOf = (input: { readonly events: ReadonlyArray<FleetEvent>; readonly n: number }): LandingEntry | null => {
+  const { events } = input
   const named = events.find(event => event.n === input.n)
   if (named === undefined) return null
   const attempt = events.filter(event => event.bookmark === named.bookmark && (event.n ?? -1) >= input.n)
@@ -431,4 +449,15 @@ const serializeQueue = (lines: ReadonlyArray<FleetLine>): string =>
   lines.length === 0 ? '' : `${lines.map(line => `${line.id} ${line.bookmark}`).join('\n')}\n`
 
 /** The fleet queue's files as one boundary: the shell scripts own their shape, and this is the only reader of it. */
-export const LandingQueueFiles = { parseQueue, parseLedger, parseLedgerReport, queueEntries, historyRows, entryOf, serializeQueue, places, movedDetail }
+export const LandingQueueFiles = {
+  parseQueue,
+  parseLedger,
+  parseLedgerReport,
+  queueEntries,
+  historyRows,
+  newestPushedSha,
+  entryOf,
+  serializeQueue,
+  places,
+  movedDetail,
+}
