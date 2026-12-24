@@ -19,7 +19,7 @@ Owner's ask em3p4h8g. Counts are the live server's own totals for the clock hour
 - [ ] A CLI start asks the disk the same thing again: 2,640 of 3,850 file calls in `doctor --json`, 718 of 1,703 in `threads list --json`; the time it costs is not measured (ask em3p4h8g) ^r3cfs6vb
 - [x] The questions list read the whole `workstream.board` to draw its asks (162 of 348 board calls and 82 of 554 s at 10 h): it now asks for the asks and no changelog. On this repository, median of 4: 877 → 574 ms, CPU 159 → 98 ms, 1.27 → 0.28 MB (ask em3p4h8g) ^r3brd4xz
 - [x] `fleet.hosts` reads the whole landing queue on each call, 1,130 calls and 359 s at 10 h, 1,034 and 432 s at 11 h, and 99.9 % of its time was that read: `fleet.watch` now carries the hosts, so the status bar draws them and asks nothing (ask em3p4h8g) ^r3fht8mc
-- [x] Each turn of a CLI agent made the server find and read every instruction file, then dropped them all, because the CLI reads them itself: 122 turns waited 610 s for it at 10 h, 161 waited 761 s at 11 h. The turn now asks for what plugins add alone (`files: false`): 17 → 0 disk calls and 55 KB → 0.1 KB a turn; on an idle machine that is 1 ms, so the wait saved on the busy server is still to be measured (ask em3p4h8g) ^r3cnf5gy
+- [x] Each turn of a CLI agent made the server find and read every instruction file, then dropped them all, because the CLI reads them itself: 122 turns waited 610 s for it at 10 h, 161 waited 761 s at 11 h. The turn now asks for what plugins add alone (`files: false`): 17 → 0 disk calls and 55 KB → 0.1 KB a turn; on an idle machine that is 1 ms. Live, 249 agent calls waited about 83 s from 17:00 to 18:00 (p95 2.5 s); 232 waited under 0.1 s in all from 19:00 to 20:00 (p95 0.02 ms) (ask em3p4h8g) ^r3cnf5gy
 - [x] What `config.resolve` waits for (2,066 calls and 1,031 s at 10 h, each one needed): the server's one main thread. A 10 s sample at 12:04 has it 69 % in SQLite disk reads, 6.5 s at the longest, mostly the lookup of a message by its correlation id, fixed in the queued landing 3536. The rest is the database plan's row dbrdc5w1 (ask em3p4h8g) ^r3cfg8wt
 
 - [x] The sidebar counts were read again after every message of every thread: 1,999 counts and 2,516 s at 11 h, four `runs.list` each, while 14,645 messages were sent. Only a message that can turn its thread unread counts at once now; the others share one count per 10 s. Runs that start, park or settle still count at once. Counts saved an hour: still to be measured live (ask em3p4h8g) ^r3cnt8wd
@@ -42,9 +42,25 @@ Owner's ask em3p4h8g. Counts are the live server's own totals for the clock hour
 - [ ] `analytics.operations` does not say which hours it answered for: `last: "1h"` at 11:57 covers 10:00 to 11:57, which doubled some figures here before they were corrected (ask em3p4h8g) ^r3wnd8hv
 - [ ] `packages/ui-scenes/test/discovery.test.ts` can time out on a cold, loaded host: its first scan of every scene passed the 10 s limit on m1 on 2026-12-24 (run `2b551cd55dd78e50`), a later scan in the same file took 0.6 s, and the file passed alone (`70c1272fb497b962`). The cold first import is the likely cause, not checked. Warm it once for the file or scan fewer scenes (ask em3p4h8g) ^r3scn7dt
 - [ ] A process started on a worker can drop off the list until the next read: `readTable` (`plugins/fleet/src/remote-processes.ts`) clears the records when a list answers, also one asked before the start. Read from the code, not reproduced. One read per machine at a time, and keep records newer than the read's start; the responsive plan's item rspfct3a changes the same function (ask em3p4h8g) ^r3wpd7rc
+- [ ] `landing.history` waited longer in the new build's hour: 1,015 calls and 238 s from 17:00 to 18:00, 307 calls and 598 s from 19:00 to 20:00. Cause, found by thread 7452629d: the call waits for a script that asks git whether main holds each refused line (31.3 of 31.6 s in one trace). Fixes 70baeec86836 and 361ef595641e (thread de2fce13) are not on main yet. Closes when that thread's count on a build with them shows no such waits (ask em3p4h8g) ^r3hst9wn
 
 Rules: prefer removing the caller over adding a cache; a cache needs its invalidation tested; a reused test pass needs
 identical inputs. Other threads own git and jj polling, the page's network, database statements and test selection.
+
+Live hour 19:00 to 20:00 against 17:00 to 18:00. Builds: f8b58b96 then 7e86533d from 17:39:19, both without the slices; 833ce699 then dfdc204b from 19:15:16, both with slices 2 to 13. Agent turns (`agent.run`) 133 and 123; runs going at once 6.0 and 5.6 on average (`runs.start` seconds over 3,600).
+
+| Read | 17 h, calls | 19 h, calls | 17 h, a turn | 19 h, a turn |
+| --- | --- | --- | --- | --- |
+| All calls | 136,420 | 66,022 | 1,026 | 537 |
+| Calls not made as the owner | 49,013 | 45,819 | 369 | 373 |
+| `messages.list` | 55,928 | 14,660 | 421 | 119 |
+| `runs.list` | 16,791 | 7,165 | 126 | 58 |
+| `processes.list` | 939 | 12 | 7.1 | 0.1 |
+| `landing.queue` | 748 | 81 | 5.6 | 0.7 |
+| `fleet.hosts` | 687 | 1 | 5.2 | 0 |
+| `threads.counts` | 125 | 18 | 0.9 | 0.1 |
+
+The fall is not the slices' saving: almost no page was open from 19:00 to 20:00. Reads only a page makes, which no slice touched, fell to nothing too (`delegation.pageTurnChildren` 304 to 0, `threads.list` 489 to 8), and the calls not made as the owner stayed the same for each turn. The one saving this hour proves is ^r3cnf5gy. 18:00 to 19:00 had a page, but ran the old build until 18:26:38 and the totals are hourly.
 
 Live hour 22:00 to 23:00 on 2026-12-24, with a page open, against 17:00 to 18:00. Builds: 0e221955 then 6f57a7a2 from 22:37:56, both with slices 2 to 13. Agent turns 133 and 125; runs going at once 6.0 and 7.0.
 
