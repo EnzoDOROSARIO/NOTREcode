@@ -65,7 +65,7 @@ export const TimelineMessage = UiSchema.TaggedEnum({
   RevealedTool: { callId: Schema.String },
   /** A long message's "Show all N lines" or "Show less". */
   ToggledLines: { messageId: Schema.String },
-  /** The press beside a queued steering message: take it now, stopping the command the turn is in. */
+  /** The press beside a queued steering message: take it now, without waiting for the command the turn is in. */
   DeliverSteer: { messageId: Schema.String },
   ShowedEarlier: {},
   OpenedImage: { uri: Schema.String },
@@ -1935,8 +1935,9 @@ export const Timeline = TimelineDef.make({
     }
 
     /**
-     * The one press beside a queued steering message that takes it now: it interrupts the command the turn runs, so the
-     * runtime reads the message it already holds. It never posts the message again — the copy the turn waits with is the
+     * The one press beside a queued steering message that takes it now: the turn leaves the command it
+     * waits for (moved to the background, or interrupted where nothing can move), so the runtime reads the message it
+     * already holds. It never posts the message again — the copy the turn waits with is the
      * one it reads — and a long command is never cut on its own, which is why a person presses.
      */
     const sendNow = (item: Extract<Item, { _tag: 'User' }>) =>
@@ -1944,8 +1945,8 @@ export const Timeline = TimelineDef.make({
         .attr('type', 'button')
         .class(classes(buttonClasses.ghostXs, styles.steerSendNow))
         .attr('data-part', 'steer-send-now')
-        .attr('data-tip', 'Stops the command the turn runs, so the agent reads this message now.')
-        .attr('aria-label', 'Send this message now: it stops the command the turn is in and delivers this message')
+        .attr('data-tip', 'The agent reads this message now. The command it waits for goes on in the background, or stops where it cannot.')
+        .attr('aria-label', 'Send this message now: the agent stops waiting for its command and reads this message')
         .on('click', TimelineMessage.DeliverSteer({ messageId: item.messageId }))
         .children('Send now')
 

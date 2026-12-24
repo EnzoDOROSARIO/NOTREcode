@@ -753,8 +753,8 @@ const backgroundWaitOf = (model: ThreadPanelModel): number => {
   return model.runControl.state === 'failed' ? 0 : jobs
 }
 
-/** Whether a Send now, under a sent message or on a queued one, is stopping the command the turn runs. */
-const stopsCommand = (view: ThreadPanelModel['threadView']): boolean =>
+/** Whether a Send now, under a sent message or on a queued one, is taking the turn away from the command it waits for. */
+const leavesCommand = (view: ThreadPanelModel['threadView']): boolean =>
   Record.some(view.steers, steer => steer.taking !== undefined) && TimelineRead.inFlight(ThreadViewPart.rows(view))?.state === 'running'
 
 /** A stopped or failed turn sends nothing from the queue on its own (owner, council decision 9): the queue says so. */
@@ -1705,7 +1705,7 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                                 // The Working line (agent-loop's Working row, then what else the turn keeps at work), keyed by the
                                 // turn so a new turn's items read their own. A turn parked on a person shows its approval or
                                 // question card instead (dogfood 2026-12-04 #6).
-                                // A Send now on its way stops the command the card names: `data-stopping` lets the card say so
+                                // A Send now on its way ends the wait for the command the card names: `data-leaving` lets the card say so
                                 // without new params, which would mount it again.
                                 'core:live': () =>
                                   model.threadView.threadId === '' || !working(model.threadView) || RunControlPart.waitsOnAnswer(model.runControl)
@@ -1714,7 +1714,7 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                                         .key(`working:${inputs.panel}:${model.threadView.runId}`)
                                         .class(styles.live)
                                         .attr('data-part', 'working-items')
-                                        .attr('data-stopping', stopsCommand(model.threadView) ? '' : undefined)
+                                        .attr('data-leaving', leavesCommand(model.threadView) ? '' : undefined)
                                         .children(inputs.region(ThreadRegions.composerWorking, {})),
                                 // Queued messages: read again when this page queued or changed one, and when the turn starts or ends (the
                                 // turn's end sends the first one). The part stays mounted, so a read never blanks the rows.

@@ -894,7 +894,7 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   /** The failed run was retried (`runs.retry`): it works again under the same id. */
   Retried: { runId: Schema.String },
   ToggledTool: { callId: Schema.String },
-  /** A queued steering message's Send now, from the timeline: take it now, stopping the command the turn is in. */
+  /** A queued steering message's Send now, from the timeline: take it now, without waiting for the command the turn is in. */
   DeliverSteer: { messageId: Schema.String },
   /** A queued message's Send now, from its row above the composer: the row says it goes before the server answers. */
   SentQueued: { id: Schema.String },
@@ -1989,7 +1989,7 @@ class SteerQueued extends Command.Service<SteerQueued>()('SteerQueued', {
 }
 
 /**
- * A queued steering message's Send now: the runtime interrupts the command the turn is in, so the message it already
+ * A queued steering message's Send now: the turn leaves the command it is in, so the message it already
  * holds is read now. Nothing is posted again — the copy the turn waits with is the one it reads. A refusal is said in that
  * message's own row, never in the composer, which holds other words.
  */

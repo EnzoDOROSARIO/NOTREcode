@@ -6,7 +6,7 @@ import { fill, notreCli, openSession, platform, press, seeText, seeVisible, type
 /**
  * Send now on a queued message's row answers like Send now under a sent message (owner 2026-12-24: a person does not tell
  * the two apart). A turn sits in a command while two messages wait, and the server answers late: by the next frame the row
- * says "Sending…" and which command it stops, on the row's own line, so nothing under the pointer moves; once the answer
+ * says "Sending…" and which command the turn leaves, on the row's own line, so nothing under the pointer moves; once the answer
  * is late it says that; and a refusal takes the line under the words, whole, with the press back.
  *
  * The refusal is a real one: the held call goes on to the server under an operation it does not have. (Naming a missing
@@ -55,6 +55,10 @@ const readRow = (page: Page) =>
         going: row?.querySelector('[data-part="queue-going"]')?.textContent ?? '',
         /** The card's words as a person sees them: one of the two is hidden by the page's style. */
         card: document.querySelector<HTMLElement>('[data-part="working-items"] [data-banner-title]')?.innerText.trim() ?? '',
+        /** What the card names beside them: the room it has, and its colour. */
+        named: ((node: HTMLElement | null) => ({ width: Math.round(node?.clientWidth ?? 0), color: node === null ? '' : getComputedStyle(node).color }))(
+          document.querySelector<HTMLElement>('[data-part="working-items"] [data-part="working-detail"]'),
+        ),
         goingCut: Array.from(row?.querySelectorAll('[data-part="queue-going"]') ?? []).some(node => node.scrollWidth > node.clientWidth + 1),
         reason: reason?.textContent ?? '',
         reasonGap:
@@ -90,7 +94,7 @@ describe('web: Send now on a queued row', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     // One session per width: a scripted answer plays once, and a page must not open on the other width's running thread.
     it.effect.each(viewports)(
-      '$name: answers by the next frame, the card says what it stops, says when the answer is late, and says why it was refused',
+      '$name: answers by the next frame, the card says what the turn leaves, says when the answer is late, and says why it was refused',
       viewport =>
         Effect.gen(function* () {
           const path = yield* Path.Path
@@ -133,7 +137,9 @@ describe('web: Send now on a queued row', () => {
           yield* Console.log(`queue-send-now press ${viewport.name}: "${pressed.going}" after ${String(pressed.millis)} ms`)
           assert.strictEqual(pressed.going, 'Sending…', 'the press is answered by the next frame')
           const sending = yield* readRow(page)
-          assert.deepStrictEqual([waiting.card, sending.card], ['Waiting for', 'Stopping'], 'the card right above says the command is being stopped')
+          assert.deepStrictEqual([waiting.card, sending.card], ['Waiting for', 'Not waiting for'], 'the card right above says the turn leaves the command')
+          assert.isAtLeast(sending.named.width, 60, `the command's name keeps room beside the longer words (${String(sending.named.width)} px)`)
+          assert.notStrictEqual(sending.named.color, waiting.named.color, 'the command goes quieter, so the two states read apart')
           assert.deepStrictEqual([sending.top, sending.height, sending.overflows], [waiting.top, waiting.height, false], 'the row keeps its box')
           yield* shoot('02-sending')
 

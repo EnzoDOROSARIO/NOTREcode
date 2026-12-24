@@ -1461,14 +1461,14 @@ describe('a queued steering message says what it waits for', () => {
     }).pipe(Effect.scoped),
   )
 
-  it.effect('once pressed, the word takes the press’s place and the line names the command it stops', () =>
+  it.effect('once pressed, the word takes the press’s place and the line names the command the turn leaves', () =>
     Effect.gen(function* () {
       const wait = { ...runningCall(), input: { command: 'cd /srv/app && CI=1 pnpm run test -- --grep "a long pattern"' } }
       const s = yield* opened('t-steer-sending', { items: steering(wait, 1, { state: 'queued', mode: 'next-step', taking: 'sending' }) })
       s.expect(Locator.attr('data-part', 'steer-send-now')).toBeAbsent()
       s.expect(Locator.attr('data-part', 'steer-word')).toHaveText('Sending…')
-      s.expect(Locator.attr('data-part', 'steer-detail')).toHaveText('Stopping: pnpm run test')
-      s.expect(Locator.attr('data-part', 'steer-detail')).toHaveAttribute('data-tip', `Stopping: ${wait.input.command}`)
+      s.expect(Locator.attr('data-part', 'steer-detail')).toHaveText('Not waiting for: pnpm run test')
+      s.expect(Locator.attr('data-part', 'steer-detail')).toHaveAttribute('data-tip', `Not waiting for: ${wait.input.command}`)
     }).pipe(Effect.scoped),
   )
 

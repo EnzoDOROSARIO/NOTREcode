@@ -143,7 +143,7 @@ describe('the queue in the composer stack', () => {
   )
 
   // Owner 2026-12-24: Send now here and under a sent message are one action to a person, so they say the same things.
-  it.effect('Send now on a row says at once that it is sending, its tip which command it stops, and the row takes no second press', () =>
+  it.effect('Send now on a row says at once that it is sending, its tip which command the turn leaves, and the row takes no second press', () =>
     Effect.gen(function* () {
       const s = yield* sendingQueue({
         busy: true,
@@ -152,8 +152,8 @@ describe('the queue in the composer stack', () => {
       })
       const going = Locator.inside(row('q2'), Locator.attr('data-part', 'queue-going'))
       s.expect(going).toHaveText('Sending…')
-      s.expect(going).toHaveAttribute('data-tip', 'Stopping: cd /repo && pnpm run test --all')
-      s.expect(row('q2')).toHaveAttribute('aria-label', /Sending… Stopping: cd .repo && pnpm run test/u)
+      s.expect(going).toHaveAttribute('data-tip', 'Not waiting for: cd /repo && pnpm run test --all')
+      s.expect(row('q2')).toHaveAttribute('aria-label', /Sending… Not waiting for: cd .repo && pnpm run test/u)
       for (const part of ['steer', 'up', 'down', 'edit', 'remove']) s.expect(act('q2', part)).toBeAbsent()
       s.expect(act('q1', 'steer')).toHaveCount(1)
       s.expect(Locator.inside(row('q1'), Locator.attr('data-part', 'queue-going'))).toBeAbsent()

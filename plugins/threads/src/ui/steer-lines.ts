@@ -112,7 +112,7 @@ export class SteerLines {
     if (steer.taking === 'sending') {
       if (wait === undefined || wait === null || wait.state !== 'running')
         return { slot: 'Sending…', detail: 'The agent reads it next.', tip: '', tone: 'plain', wait: null }
-      return { slot: 'Sending…', detail: `Stopping: ${short(wait)}`, tip: `Stopping: ${whole(wait)}`, tone: 'plain', wait: 'running' }
+      return { slot: 'Sending…', detail: `Not waiting for: ${short(wait)}`, tip: `Not waiting for: ${whole(wait)}`, tone: 'plain', wait: 'running' }
     }
     if (steer.refused !== undefined) return { slot: null, detail: steer.refused, tip: steer.refused, tone: 'refused', wait: null }
     const waits = SteerWaitWords.of({ ...input, title: call => CommandNames.short(call.input) ?? input.title(call) })

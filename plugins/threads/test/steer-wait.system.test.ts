@@ -239,7 +239,7 @@ describe('web: a queued steer says what it waits for', () => {
             yield* Console.log(`steer-wait press ${viewport.name}: "${pressed.word}" after ${String(pressed.millis)} ms`)
             assert.deepStrictEqual([pressed.word, pressed.presses], ['Sending…', 0], 'the press is answered by the next frame, and is gone')
             const sendingLine = yield* readLine(running)
-            assert.strictEqual(sendingLine.words, 'Stopping: a shell scriptSending…')
+            assert.strictEqual(sendingLine.words, 'Not waiting for: a shell scriptSending…')
             assert.isFalse(sendingLine.cut, 'the whole reason reads without a hover')
             assert.deepStrictEqual(sendingLine.place, waitingLine.place, 'the line and its end stay where they were')
             yield* paths.shoot(running, `steer-wait/sending-${viewport.name}.png`)

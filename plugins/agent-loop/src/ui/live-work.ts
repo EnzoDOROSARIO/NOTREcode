@@ -404,9 +404,11 @@ const styles = {
    * its 44 px to the name of what the turn waits for: the call in the thread, opened, has the same button.
    */
   copy: css.class({ display: 'inline-flex', flex: 'none', alignSelf: 'center', phone: { display: 'none' } }),
-  /** The thread panel marks the card while a Send now stops its command: one word gives way to the other. */
-  waiting: css.class({ '[data-stopping] &': { display: 'none' } }),
-  stopping: css.class({ display: 'none', color: 'warning-ink', '[data-stopping] &': { display: 'inline' } }),
+  /** The thread panel marks the card while a Send now ends the wait for its command: one word gives way to the other. */
+  waiting: css.class({ '[data-leaving] &': { display: 'none' } }),
+  leaving: css.class({ display: 'none', '[data-leaving] &': { display: 'inline' } }),
+  /** The two words are close, so what the turn leaves also goes quiet: no shimmer on the word, and a quieter command. */
+  left: css.class({ '[data-leaving] &': { color: 'fg-subtle', '& *': { color: 'fg-subtle' } } }),
   finished: css.class({ paddingInline: 1.5, paddingBlock: 0.5, color: 'fg-subtle', fontSize: 'xs' }),
   over: css.class({ color: 'fg-muted' }),
   more: css.class({ flex: 'none', color: 'fg-muted', fontSize: 'xs', whiteSpace: 'nowrap' }),
@@ -663,10 +665,10 @@ const workingView = (h: Html.H<typeof LiveWorkMessage.Type>, model: LiveWorkMode
               .attr('data-shimmer', '')
               .attr('data-part', 'working-word')
               .children(current?.status === 'approval' ? 'Waiting for your approval' : 'Waiting for'),
-            current?.status === 'running' && h.span.class(styles.stopping).attr('data-part', 'working-stopping').children('Stopping'),
+            current?.status === 'running' && h.span.class(styles.leaving).attr('data-part', 'working-leaving').children('Not waiting for'),
           ),
         h.span
-          .class(classes(stackRow.detail, stackText))
+          .class(classes(stackRow.detail, stackText, styles.left))
           .attr('data-part', 'working-detail')
           .attr('data-tip', tip)
           .attr('data-tip-when', described === undefined ? 'cut' : undefined)

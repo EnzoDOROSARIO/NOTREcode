@@ -441,7 +441,7 @@ const cannotInterrupt = 'Can’t interrupt this turn. The message keeps its plac
 
 /**
  * What a row's Send now says about itself, in the words a sent message uses (`SteerLines`): `going` while it is on its
- * way (one status: the card right above names the command it stops, and the row's tip has it whole), `reason` once it did not go. A row the server marked failed already says why in its own state words.
+ * way (one status: the card right above names the command the turn leaves, and the row's tip has it whole), `reason` once it did not go. A row the server marked failed already says why in its own state words.
  */
 const sendWordsOf = (queued: QueuedMessage, props: typeof QueueProps.Type) => {
   const steer = props.sends[queued.id]
