@@ -32,7 +32,7 @@ const styles = {
 
 const StatusHeadMessage = UiSchema.TaggedEnum({ PressedClose: {} })
 
-export const StatusHeadEvents = UiSchema.TaggedEnum({ Closed: {} })
+const StatusHeadEvents = UiSchema.TaggedEnum({ Closed: {} })
 
 export const StatusHead = Html.component({
   name: 'StatusHead',
