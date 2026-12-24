@@ -24,6 +24,7 @@ import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
 import { publishAutoLanded } from './notification.ts'
 import { makeJj } from './jj.ts'
 import { gitLockLeftovers } from './git-lock-leftovers.ts'
+import { jjFetchGuard } from './jj-fetch-guard.ts'
 import { jjWorkspaceLeftovers } from './jj-leftovers.ts'
 import { WorkspaceLeftovers } from './leftover-actions.ts'
 import { entries as catalogRows } from './exposures.ts'
@@ -304,6 +305,8 @@ export const workspacePlugin = (options: WorkspaceOptions = {}) =>
         // Its leftover kinds: contributed only when the leftovers plugin is in the generation too.
         ...jjWorkspaceLeftovers({ jj, fs, path }),
         ...gitLockLeftovers({ jj, fs, path, spawner }),
+        // `notre doctor` warns when a fetch in a known repository would drop commits agents still hold.
+        jjFetchGuard({ jj, fs }),
         ...WorkspaceLeftovers.detail({ jj, git, fs, path }),
         ...WorkspaceLeftovers.land({ jj }),
         ...WorkspaceLeftovers.abandon({ jj }),

@@ -169,6 +169,13 @@ The reading is textual and deliberately small — no shell parser and no depende
 - A guard that cannot read the directory or the workspace root denies instead of allowing, with the reason that
   nothing ran and the same jj equivalents.
 
+## A jj fetch that drops commits
+
+jj's default, `git.abandon-unreachable-commits = true`, drops the commits a fetch finds unreachable: a bookmark deleted
+on the server takes along work a thread may still build on. `notre doctor` has a `jj-fetch` finding
+(`src/jj-fetch-guard.ts`) that asks jj inside every known repository, so a repository's own config counts, not only the
+user's. It warns with the command that sets the value to `false`, says so when jj could not answer, and changes nothing.
+
 ## Multi-repo projects
 
 `workspaces.project` resolves a project into the repositories a thread workspace branches. Resolution is explicit and
@@ -475,6 +482,8 @@ program.pipe(
 - `test/project.test.ts` (in-process): project resolution for a single jj or git repository, a path inside one, a folder
   of repositories, a `.code-workspace` file (comments, renamed folders, a non-repository folder reported as skipped, the
   only-workspace-file fallback), a git repository with submodules, and the errors with their hints.
+- `test/jj-fetch-guard.system.test.ts` (real `jj`): the `jj-fetch` finding warns on jj's default and on a value that applies
+  in that repository only, is ok on `false`, and never ok when jj cannot answer.
 - `test/multirepo.system.test.ts` (real `jj` and real git on two jj repositories and one git repository in a folder): one
   workspace branches all three, a turn edits them, status/diff/revision report each, one integrate moves every base,
   unintegrated work in any repository blocks an unforced removal, and a conflict stops only its repository.

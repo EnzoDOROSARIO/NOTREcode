@@ -43,12 +43,19 @@ const holdersOf = (deps: Deps, file: string) =>
     ),
   )
 
-/** The repository's git directory, as `jj git root` names it (colocated or not); a project that is not jj's has none. */
-const gitDirOf = (deps: Deps, project: string) =>
-  deps.jj.text(['git', 'root'], { cwd: project, ignoreWorkingCopy: true }).pipe(
-    Effect.map(output => Option.some(output.trim()).pipe(Option.filter(dir => dir.length > 0))),
-    Effect.orElseSucceed(() => Option.none<string>()),
+/**
+ * The repository's git directory, as `jj git root` names it (colocated or not). A project that is not jj's, or whose
+ * folder is gone, has none; `unanswered` is a jj that failed for another reason, such as a config it cannot read.
+ */
+const gitDirOf = Effect.fn('jj git directory')(function* (deps: Pick<Deps, 'jj' | 'fs'>, project: string) {
+  const none = { dir: Option.none<string>(), unanswered: false }
+  if (!(yield* deps.fs.exists(project).pipe(Effect.orElseSucceed(() => false)))) return none
+
+  return yield* deps.jj.text(['git', 'root'], { cwd: project, ignoreWorkingCopy: true }).pipe(
+    Effect.map(output => ({ dir: Option.some(output.trim()).pipe(Option.filter(dir => dir.length > 0)), unanswered: false })),
+    Effect.catch(error => Effect.succeed({ ...none, unanswered: !error.stderr.includes('There is no jj repo in') })),
   )
+})
 
 const inspectLock = Effect.fn('git lock inspect')(function* (deps: Deps, project: string, lock: string) {
   const info = yield* deps.fs.stat(lock).pipe(Effect.option)
@@ -79,21 +86,31 @@ const inspectLock = Effect.fn('git lock inspect')(function* (deps: Deps, project
   return Option.some({ leftover, lock })
 })
 
+/** The jj repositories of the known projects, each once with the first project that uses it (several can share one), and the projects where jj failed. */
+export const knownRepositories = Effect.fn('known jj repositories')(function* (deps: Pick<Deps, 'jj' | 'fs'>, project: string | null) {
+  const kernel = yield* Kernel
+  const recorded = yield* kernel.invoke(workspacesList, project === null ? {} : { project })
+  const projects = [...new Set(recorded.map(workspace => workspace.project))]
+  const gitDirs = yield* Effect.forEach(projects, each => Effect.map(gitDirOf(deps, each), answer => ({ project: each, ...answer })), { concurrency: 2 })
+  const byGitDir = new Map<string, string>()
+  for (const { project: each, dir } of gitDirs) {
+    if (Option.isSome(dir) && !byGitDir.has(dir.value)) byGitDir.set(dir.value, each)
+  }
+
+  return {
+    repositories: [...byGitDir].map(([gitDir, each]) => ({ gitDir, project: each })),
+    unanswered: gitDirs.flatMap(each => (each.unanswered ? [each.project] : [])),
+  }
+})
+
 /** Every known project's stale `packed-refs.lock`, one entry per repository even when several projects share it. */
 const scanLocks = Effect.fn('git lock scan')(function* (deps: Deps, criteria: Criteria) {
   // A lock belongs to the repository, never to a thread: a thread's own cleanup plan has none.
   if (criteria.thread !== undefined && criteria.thread !== null) return []
-  const kernel = yield* Kernel
-  const recorded = yield* kernel.invoke(workspacesList, criteria.project === null ? {} : { project: criteria.project })
-  const projects = [...new Set(recorded.map(workspace => workspace.project))]
-  const gitDirs = yield* Effect.forEach(projects, project => Effect.map(gitDirOf(deps, project), dir => ({ project, dir })), { concurrency: 2 })
-  const byLock = new Map<string, string>()
-  for (const { project, dir } of gitDirs) {
-    if (Option.isNone(dir)) continue
-    const lock = deps.path.join(dir.value, 'packed-refs.lock')
-    if (!byLock.has(lock)) byLock.set(lock, project)
-  }
-  const found = yield* Effect.forEach([...byLock], ([lock, project]) => inspectLock(deps, project, lock), { concurrency: 2 })
+  const { repositories } = yield* knownRepositories(deps, criteria.project)
+  const found = yield* Effect.forEach(repositories, ({ gitDir, project }) => inspectLock(deps, project, deps.path.join(gitDir, 'packed-refs.lock')), {
+    concurrency: 2,
+  })
 
   return found.flatMap(entry => (Option.isSome(entry) ? [entry.value] : []))
 })
@@ -108,7 +125,8 @@ const lockFinding = (entries: ReadonlyArray<LockEntry>): DoctorFinding =>
         hint: 'Run leftovers.list with the git-lock kind, then leftovers.remove the ids it shows as removable.',
       }
 
-const withFinding = (report: DoctorReport, finding: DoctorFinding): DoctorReport => {
+/** The report with one more finding, and its worst status read again. */
+export const withFinding = (report: DoctorReport, finding: DoctorFinding): DoctorReport => {
   const findings = [...report.findings, finding]
   const worst = findings.some(each => each.status === 'fail') ? 'fail' : findings.some(each => each.status === 'warn') ? 'warn' : 'ok'
 
