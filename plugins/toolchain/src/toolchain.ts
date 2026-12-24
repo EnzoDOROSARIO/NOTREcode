@@ -307,9 +307,9 @@ export class Toolchain {
   static readonly requirements: ReadonlyArray<ToolRequirement> = [
     {
       tool: 'node',
-      minimum: '24.11.0',
+      minimum: '24.22.3',
       required: true,
-      why: 'Node 24 runs a `.ts` file directly and answers `node --run`, which is how this repository builds and boots',
+      why: 'Node 24 runs a `.ts` file directly and answers `node --run`, which is how this repository builds and boots; before 24.22.3, on macOS, a server that closes a new connection ends the process that dialed it (undici 6075)',
       upgrade: 'Install Node 24 with fnm (`.node-version` pins it), or upgrade it through this machine’s package manager (`brew upgrade node`).',
     },
     {

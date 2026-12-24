@@ -9,7 +9,6 @@
  * compile, and the cache drops most of either (`@notrecode/host/compile-cache`).
  */
 import { enableCompileCache } from '@notrecode/host/compile-cache'
-import { surviveConnectReset } from '@notrecode/host/connect-reset'
 import { capHeapGrowth } from '@notrecode/host/heap-growth'
 import { claimProcessName, titleProcess } from '@notrecode/host/process-name'
 import type { contributedEntries } from './contributed-entries.gen.ts'
@@ -173,8 +172,6 @@ const keepsArgv = ['__backup', '__check-archive', '__browser-sidecar'].includes(
 if (!keepsArgv) titleProcess(titleFromArgs(args), globalThis.process?.platform === 'darwin' ? { afterMs: 250 } : {})
 // A process still running after this long is a server, a screen or a wait: it keeps its heap small from here on.
 capHeapGrowth({ afterMs: 10_000 })
-// A server that restarts while this process dials it is a failed call, never the end of the process.
-surviveConnectReset()
 // The build `notre-lkg` starts takes the full path even here: its boot warns when the installation's data is newer.
 const launchedAsLkg = (globalThis.process?.env.NOTRECODE_LKG_ID ?? '') !== ''
 /** The opt-in boot trace is armed here: its first row predates the runtime it measures (`start.ts`). */

@@ -4,7 +4,7 @@ import { Effect } from 'effect'
 import { vpsMemo } from './src/vps-memo.ts'
 
 /**
- * VPS profile: `src/vps.ts` under systemd on any SSH-reachable host with Node ≥ 24.11 and pnpm. Alchemy runs
+ * VPS profile: `src/vps.ts` under systemd on any SSH-reachable host with Node ≥ 24.22.3 and pnpm. Alchemy runs
  * `scripts/vps-deploy.sh` (rsync, install, install the unit, restart, wait for the port) with its `Command.Exec`
  * resource and re-runs it only when a shipped source changes; state is `localState()`, files on the deploying machine.
  */

@@ -18,7 +18,7 @@ const scratch = Effect.map(
 )
 
 /** What the stand-in `node` prints: newer than the manifest's floor and older than any project floor below. */
-const nodeVersion = '24.21.0'
+const nodeVersion = '24.99.0'
 
 /**
  * The `node` row the manifest declares, with a stand-in that answers a fixed version instead of this machine's: the row
@@ -26,7 +26,7 @@ const nodeVersion = '24.21.0'
  */
 const nodeRow: ToolRequirement = {
   tool: 'node',
-  minimum: '24.11.0',
+  minimum: '24.22.3',
   required: true,
   why: 'Node 24 runs a `.ts` file directly and answers `node --run`',
   upgrade: 'Install Node 24 with fnm (`.node-version` pins it).',
@@ -116,10 +116,10 @@ describe('a project that raises the toolchain floor', () => {
   it.effect('says a raised floor is met when the machine is new enough, and still names what raised it', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch
-      const finding = yield* inProject({ project: dirs.project, manifest: { engines: { node: '>=24.11.1' } }, requirements: [nodeRow] })
+      const finding = yield* inProject({ project: dirs.project, manifest: { engines: { node: '>=24.98.0' } }, requirements: [nodeRow] })
       assert.strictEqual(finding.status, 'ok', finding.summary)
       assert.include(finding.summary, 'package.json')
-      assert.include(finding.summary, '24.11.1')
+      assert.include(finding.summary, '24.98.0')
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 

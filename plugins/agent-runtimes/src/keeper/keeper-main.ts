@@ -2,7 +2,7 @@ import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import * as NodeSocketServer from '@effect/platform-node/NodeSocketServer'
-import { claimProcessName, Host, LaunchPriority, surviveConnectReset, titleProcess } from '@notrecode/host'
+import { claimProcessName, Host, LaunchPriority, titleProcess } from '@notrecode/host'
 import {
   Cause,
   Clock,
@@ -691,6 +691,5 @@ export const runKeeper = (): void => NodeRuntime.runMain({})(Effect.scoped(progr
 
 if (globalThis.process?.argv[1]?.endsWith('keeper-main.ts') === true) {
   claimProcessName()
-  surviveConnectReset()
   runKeeper()
 }

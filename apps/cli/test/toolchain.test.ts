@@ -21,7 +21,7 @@ const oldGitHost = Effect.gen(function* () {
       yield* fs.writeFileString(file, `#!/bin/sh\nif [ "$1" = --version ]; then echo '${banner}'; exit 0; fi\necho "unexpected: $*" >&2; exit 2\n`)
       yield* fs.chmod(file, 0o755)
     })
-  yield* tool(path.join(bin, 'node'), 'v24.11.1')
+  yield* tool(path.join(bin, 'node'), 'v24.22.3')
   yield* tool(path.join(bin, 'pnpm'), '12.23.0')
   yield* tool(path.join(bin, 'jj'), 'jj 0.46.0')
   const cellarGit = path.join(root, 'opt/homebrew/Cellar/git/2.43.0/bin/git')

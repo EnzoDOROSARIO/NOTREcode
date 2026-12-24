@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Ships the repo to a VPS over SSH and (re)starts the systemd unit. Needs Node >= 24.11 and pnpm on the host.
+# Ships the repo to a VPS over SSH and (re)starts the systemd unit. Needs Node >= 24.22.3 and pnpm on the host.
 # Environment: NOTRECODE_VPS_HOST=user@host (required), NOTRECODE_VPS_PORT=7340 (the server.port in the installation config).
 # `--check-readiness <url>` runs the post-restart probe alone: the deploy runs it over SSH once the unit is restarted, and
 # deploy/test/vps-readiness.test.ts runs it here against a local responder.

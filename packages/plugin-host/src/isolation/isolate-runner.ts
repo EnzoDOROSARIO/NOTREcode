@@ -10,7 +10,7 @@
  */
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { claimProcessName, surviveConnectReset, titleProcess } from '@notrecode/host'
+import { claimProcessName, titleProcess } from '@notrecode/host'
 import { type Contribution, type EachContribution, type ObserveEvent } from '@notrecode/kernel/contribution'
 import { OperationDenied, ApprovalRequired, InvalidInput, PlanDrift, ResolutionError, WireError } from '@notrecode/kernel/errors'
 import { Kernel, KernelHandle, type KernelShape } from '@notrecode/kernel/kernel-service'
@@ -457,5 +457,4 @@ const main = Effect.gen(function* () {
 // The host spawns this file as the child's own entry (`node --permission … <this file>`), so its name is this process's
 // to set; `init` names it once the plugin's id arrives.
 claimProcessName()
-surviveConnectReset()
 NodeRuntime.runMain(Effect.scoped(main).pipe(Effect.provide(NodeServices.layer)))

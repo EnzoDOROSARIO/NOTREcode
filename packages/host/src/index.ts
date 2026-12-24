@@ -1,4 +1,3 @@
-export { surviveConnectReset } from './connect-reset.ts'
 export { type HostAddress, type HostShape } from './contracts.ts'
 export { type FileChangeStamp, FileStamp, FileStamps, isRacyStamp, sameFileStamp } from './file-stamp.ts'
 export { Host, layerNode } from './host.ts'

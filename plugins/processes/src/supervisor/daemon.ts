@@ -1,6 +1,6 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { claimProcessName, Host, testOwnerLoss, surviveConnectReset, titleProcess } from '@notrecode/host'
+import { claimProcessName, Host, testOwnerLoss, titleProcess } from '@notrecode/host'
 import { migrate } from '@notrecode/storage'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import {
@@ -717,6 +717,5 @@ export const runSupervisor = (): void => NodeRuntime.runMain({})(Effect.scoped(p
 // process's name before `program` titles it; `notre __supervisor` claimed already, in `main.ts`.
 if (globalThis.process?.argv[1]?.endsWith('daemon.ts') === true) {
   claimProcessName()
-  surviveConnectReset()
   runSupervisor()
 }

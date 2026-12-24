@@ -267,7 +267,7 @@ A reached limit stops every Worker or Durable Object on the account, the Discord
 
 `alchemy.vps.ts` binds the `Command.Exec` resource to `scripts/vps-deploy.sh`: rsync the repo to `/opt/notrecode`, install
 with pnpm, install `scripts/notrecode-threads.service`, restart it and wait for the port. It works with any SSH-reachable
-host that has Node ≥ 24.11 and pnpm; state is `Alchemy.localState()` (files on the deploying machine), and the command
+host that has Node ≥ 24.22.3 and pnpm; state is `Alchemy.localState()` (files on the deploying machine), and the command
 re-runs only when a shipped source changes.
 
 On the host (once), write the installation config and the secret env file:
