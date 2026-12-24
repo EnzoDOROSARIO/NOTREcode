@@ -25,7 +25,7 @@ import { type MessagePart, messagesList, messagesSend, ThreadArchived, threadsGe
 import { ChildProcessSpawner } from 'effect/process'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { resolveSetting } from '@notrecode/runtime-contracts/config-resolve'
-import { Cause, Config, Deferred, Duration, Effect, Exit, FiberSet, FileSystem, Option, Path, Queue, Result, Schema, Semaphore, Stream } from 'effect'
+import { Cause, Clock, Config, Deferred, Duration, Effect, Exit, FiberSet, FileSystem, Option, Path, Queue, Result, Schema, Semaphore, Stream } from 'effect'
 import { agentCodexGuardHook } from '@notrecode/agent-runtime-contracts/accounts'
 import { agentExternalCli, agentExternalModels, type ExternalCli } from '@notrecode/agent-runtime-contracts/cli'
 import { harnessProcesses } from '@notrecode/agent-runtime-contracts/harness-processes'
@@ -355,17 +355,25 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
         readonly parts: ReadonlyArray<MessagePart>
         readonly mode: 'next-step' | 'now'
         readonly makesWay: boolean
+        readonly once?: string | undefined
       }) =>
         Effect.gen(function* () {
           const reservation = yield* input.warm.reserve
           if (Option.isNone(reservation)) return Option.none()
           const kernel = yield* Kernel
+          const before = yield* Clock.currentTimeMillis
           const message = yield* kernel
             .invoke(messagesSend, {
               thread: input.warm.threadId,
+              ...(input.once === undefined ? {} : { once: input.once }),
               parts: [...input.parts, { _tag: 'Extension', kind: steeredPartKind, data: { runId: input.runId } }],
             })
             .pipe(Effect.onExit(exit => (Exit.isSuccess(exit) ? Effect.void : reservation.value.release)))
+          // Stored by an earlier sender of the same thing, which also wrote it to its CLI: writing it again would ask twice.
+          if (input.once !== undefined && message.at < before) {
+            yield* reservation.value.release
+            return Option.some({ runId: input.runId, messageSeq: message.seq, messageId: message.id, mode: input.mode, delivered: 'next-step' as const })
+          }
           const progress = yield* reservation.value.expect(message.id)
           // A long paste steered in reads as its text, as in a turn's prompt (`ExternalThreadHistory.withTexts`).
           const [read] = yield* ExternalThreadHistory.withTexts([message], (id, maxChars) =>

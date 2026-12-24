@@ -38,7 +38,7 @@ const steering = (sources: RuntimeSources): ReadonlyArray<Contribution> => [
         const warm = activeStates.some(state => state === detail.state) ? ClaudeSessions.turnOf(input.runId) : undefined
         // An agent's or an automation's message waits for the command, as before.
         const makesWay = sources.commandsMakeWay && mode === 'next-step' && (yield* CurrentInvocation).participant.kind === 'human'
-        const live = warm === undefined ? Option.none() : yield* sources.steerLive({ runId: input.runId, warm, parts, mode, makesWay })
+        const live = warm === undefined ? Option.none() : yield* sources.steerLive({ runId: input.runId, warm, parts, mode, makesWay, once: input.once })
         if (Option.isSome(live)) return live.value
         // The run named here reads nothing now: it waits in line for a slot or already ended (a wake run is often the
         // thread's newest run and does both). The thread's turn that does run takes the message, or it would wait for
@@ -54,7 +54,7 @@ const steering = (sources: RuntimeSources): ReadonlyArray<Contribution> => [
         const joined =
           beside === undefined || besideKind !== sources.kind
             ? Option.none()
-            : yield* sources.steerLive({ runId: beside.runId, warm: beside.turn, parts, mode, makesWay })
+            : yield* sources.steerLive({ runId: beside.runId, warm: beside.turn, parts, mode, makesWay, once: input.once })
         if (Option.isSome(joined)) return joined.value
         const turn = sources.decodeTurnInput(detail.input)
         if (turn._tag === 'None') return yield* next(input)
@@ -85,6 +85,7 @@ const steering = (sources: RuntimeSources): ReadonlyArray<Contribution> => [
           .invoke(messagesSend, {
             thread: threadId,
             parts,
+            ...(input.once === undefined ? {} : { once: input.once }),
             ...(input.idempotencyKey === undefined ? {} : { idempotencyKey: input.idempotencyKey }),
           })
           .pipe(effect =>

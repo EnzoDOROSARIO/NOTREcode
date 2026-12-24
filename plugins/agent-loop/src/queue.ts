@@ -30,8 +30,16 @@ import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
  * The thread message queue (`queue-contracts.ts`): rows in this plugin's table until their turn has started. Every send
  * claims its row first (`queued` → `sending`, one UPDATE), so the turn-end follower, Send now and an add racing a turn's
  * end send a message once; the row is deleted only after its turn started, so a server that stops in between leaves it
- * stored. The message is posted under the row's id as its correlation id: on the next boot a `sending` row whose post
- * is not in the thread goes back to `queued`, one whose post is there becomes `uncertain` (never re-sent on its own).
+ * stored. The message is posted under the row's id as its correlation id: a `sending` row nobody sends any more goes
+ * back to `queued` when its post is not in the thread, one whose post is there becomes `uncertain` (never re-sent on its
+ * own).
+ *
+ * Several servers may share one home, so a claim says until when it holds (`sending_until`). Its sender moves that time
+ * on while it works; a row past it lost its sender, and whichever server looks next settles it. A sender that stalled
+ * past its time may still post, so every post names the row (`messages.send` `once`): the thread stores one. The time is
+ * emptied when the row leaves `sending`: an older server's claim does not write it, and a time left from an earlier claim
+ * would read as a sender that is gone. A row being sent without a time is settled by a starting server only.
+ *
  * The follower then sends the queue of every thread whose last turn completed while no server watched.
  *
  * A turn refused for now (`temporary`: the server handing its port over) leaves the row `queued`, first in line, with
@@ -128,6 +136,23 @@ const activeStates: ReadonlyArray<string> = ['queued', 'running', 'waitingApprov
 /** The id prefix of a wake run (agent-runtimes `wake-<keeper>-<line>`). */
 const wakeRunPrefix = 'wake-'
 
+/** One send's hold on its row: the end it last wrote, which is how it knows the row is still its own. */
+interface Claim {
+  until: number
+}
+
+/** The turn that answers a sent message, and the message's id while that running turn still holds it. */
+interface Started {
+  readonly runId: string
+  readonly messageId?: string
+}
+
+/** A send its running turn could not take: that turn, and the copy a runtime put in this queue instead. */
+interface HeldBack {
+  readonly heldBy: string
+  readonly copy: string | undefined
+}
+
 interface Row {
   readonly id: string
   readonly thread_id: string
@@ -143,13 +168,15 @@ interface Row {
   readonly held_by?: string | null
   /** When a row refused for now tries again; null otherwise. */
   readonly retry_at?: number | null
+  /** Until when its sender holds it while it is `sending`; null otherwise, and after a send that hit a defect. */
+  readonly sending_until?: number | null
   /** How many times it was refused for now since a person last sent it. */
   readonly attempts?: number
   /** The seq of its message, when a refused send had already posted it. */
   readonly posted_seq?: number | null
 }
 
-const rowColumns = 'id, thread_id, text, created_at, state, error, attachments, sender, held_by, retry_at, attempts, posted_seq'
+const rowColumns = 'id, thread_id, text, created_at, state, error, attachments, sender, held_by, retry_at, sending_until, attempts, posted_seq'
 
 /** The person a queued message is posted as: their own drafts (annotations) join it, and the thread names them. */
 const decodeSender = Schema.decodeUnknownOption(Schema.fromJsonString(ParticipantSchema))
@@ -214,19 +241,23 @@ const failure = (what: string) => (cause: Refusal) => {
  */
 const defaultRetryMillis: ReadonlyArray<number> = [5000, 10_000, 30_000, 60_000, 120_000, 300_000, 300_000, 300_000]
 
-/** How long a claim stays its sender's without a renewal, in milliseconds: after a crash a message being sent waits this long. */
-const sendingLeaseMillis = 30_000
-
 /** Why a row is `uncertain`: in the person's words, with what to do. */
 const uncertainReason =
   'The server stopped after this message was posted and before its turn was known to start. Check the thread: Send now sends it again, Remove drops it.'
 
-export const queueContributions = Effect.fnUntraced(function* (settings: { readonly retryMillis?: ReadonlyArray<number> | undefined }) {
+/** How long a claim stays its sender's without a renewal, in milliseconds: after a crash a message being sent waits this long. */
+const defaultClaimMillis = 30_000
+
+export const queueContributions = Effect.fnUntraced(function* (settings: {
+  readonly retryMillis?: ReadonlyArray<number> | undefined
+  readonly claimMillis?: number | undefined
+}) {
   const sql = yield* SqlClient.SqlClient
   const columns = sql.literal(rowColumns)
   const retryMillis = settings.retryMillis ?? defaultRetryMillis
-  /** How often due retries are looked for: a row another server put back is found this way too. */
-  const retryPoll = Math.min(5000, ...retryMillis)
+  const claimMillis = settings.claimMillis ?? defaultClaimMillis
+  /** How often due retries are looked for: a row another server put back, or stopped sending, is found this way too. */
+  const retryPoll = Math.min(5000, claimMillis, ...retryMillis)
   /** Rows this server's own handover refused, and when it may try them again: its successor goes first. */
   const yielded = new Map<string, number>()
   /** The plugin's lifetime: a message added to an idle thread is sent on it, after its add answered. */
@@ -254,12 +285,31 @@ export const queueContributions = Effect.fnUntraced(function* (settings: { reado
    */
   const claim = Effect.fnUntraced(function* (threadId: string, id: string | undefined) {
     const now = yield* Clock.currentTimeMillis
+    const until = now + claimMillis
     const rows = yield* id === undefined
-      ? sql<Row>`UPDATE message_queue SET state = 'sending', sending_until = ${now + sendingLeaseMillis}, error = NULL, held_by = NULL, retry_at = NULL WHERE id = (SELECT id FROM message_queue WHERE thread_id = ${threadId} AND state = 'queued' ORDER BY seq LIMIT 1) AND state = 'queued' AND (retry_at IS NULL OR retry_at <= ${now}) AND NOT EXISTS (SELECT 1 FROM message_queue WHERE thread_id = ${threadId} AND state = 'sending') RETURNING ${columns}`
-      : sql<Row>`UPDATE message_queue SET state = 'sending', sending_until = ${now + sendingLeaseMillis}, error = NULL, held_by = NULL, retry_at = NULL, attempts = 0 WHERE thread_id = ${threadId} AND id = ${id} AND state != 'sending' AND NOT EXISTS (SELECT 1 FROM message_queue WHERE thread_id = ${threadId} AND state = 'sending') RETURNING ${columns}`
+      ? sql<Row>`UPDATE message_queue SET state = 'sending', sending_until = ${until}, error = NULL, held_by = NULL, retry_at = NULL WHERE id = (SELECT id FROM message_queue WHERE thread_id = ${threadId} AND state = 'queued' ORDER BY seq LIMIT 1) AND state = 'queued' AND (retry_at IS NULL OR retry_at <= ${now}) AND NOT EXISTS (SELECT 1 FROM message_queue WHERE thread_id = ${threadId} AND state = 'sending') RETURNING ${columns}`
+      : sql<Row>`UPDATE message_queue SET state = 'sending', sending_until = ${until}, error = NULL, held_by = NULL, retry_at = NULL, attempts = 0 WHERE thread_id = ${threadId} AND id = ${id} AND state != 'sending' AND NOT EXISTS (SELECT 1 FROM message_queue WHERE thread_id = ${threadId} AND state = 'sending') RETURNING ${columns}`
 
     return Option.fromUndefinedOr(rows[0])
   })
+
+  /** Moves a claim's end on while its send works, and stops once the row is no longer this send's. */
+  const renewing = (row: Row, claimed: Claim) =>
+    Effect.gen(function* () {
+      const until = (yield* Clock.currentTimeMillis) + claimMillis
+      const [held] =
+        yield* sql`UPDATE message_queue SET sending_until = ${until} WHERE id = ${row.id} AND state = 'sending' AND sending_until = ${claimed.until} RETURNING id`
+      if (held !== undefined) claimed.until = until
+
+      return held !== undefined
+    }).pipe(
+      // The new end is stored and noted together, or the send would no longer know its own row.
+      Effect.uninterruptible,
+      Effect.flatMap(held => (held ? Effect.void : Effect.never)),
+      Effect.catch(error => Effect.logWarning(`a queued message's claim was not renewed: ${error.message}`)),
+      Effect.delay(Duration.millis(claimMillis / 3)),
+      Effect.forever,
+    )
 
   /** Removes a row a person took out; one being sent stays, so a send in flight is never cut in half. */
   const remove = (threadId: string, id: string) =>
@@ -370,7 +420,7 @@ export const queueContributions = Effect.fnUntraced(function* (settings: { reado
    * until the waits run out; otherwise it is `failed` with who refused and why. Either way it keeps the seq of a message
    * the send had posted, so no later send posts it again. Only a row this send still holds: one put back waits its turn.
    */
-  const refused = (row: Row, error: Refusal) =>
+  const refused = (row: Row, claimed: Claim, error: Refusal) =>
     Effect.gen(function* () {
       const kernel = yield* Kernel
       const [message] = (yield* kernel.invoke(messagesList, { thread: row.thread_id, correlationId: row.id, limit: 1 })).messages
@@ -380,16 +430,17 @@ export const queueContributions = Effect.fnUntraced(function* (settings: { reado
       const wait = temporary(error) ? retryMillis[attempts] : undefined
       if (wait === undefined) {
         const reason = temporary(error) ? `${reasonOf(error)}; it was tried ${attempts + 1} times` : reasonOf(error)
-        yield* sql`UPDATE message_queue SET state = 'failed', error = ${reason}, sending_until = NULL, posted_seq = ${seq} WHERE id = ${row.id} AND state = 'sending'`
+        yield* sql`UPDATE message_queue SET state = 'failed', error = ${reason}, sending_until = NULL, posted_seq = ${seq} WHERE id = ${row.id} AND state = 'sending' AND sending_until = ${claimed.until}`
         return
       }
       const retryAt = (yield* Clock.currentTimeMillis) + wait
       yielded.set(row.id, retryAt + 2 * retryPoll)
-      yield* sql`UPDATE message_queue SET state = 'queued', error = ${reasonOf(error)}, sending_until = NULL, retry_at = ${retryAt}, attempts = ${attempts + 1}, posted_seq = ${seq} WHERE id = ${row.id} AND state = 'sending'`
+      yield* sql`UPDATE message_queue SET state = 'queued', error = ${reasonOf(error)}, sending_until = NULL, retry_at = ${retryAt}, attempts = ${attempts + 1}, posted_seq = ${seq} WHERE id = ${row.id} AND state = 'sending' AND sending_until = ${claimed.until}`
     }).pipe(
       // The row must not stay `sending` because its thread could not be read.
       Effect.catch(
-        () => sql`UPDATE message_queue SET state = 'failed', error = ${reasonOf(error)}, sending_until = NULL WHERE id = ${row.id} AND state = 'sending'`,
+        () =>
+          sql`UPDATE message_queue SET state = 'failed', error = ${reasonOf(error)}, sending_until = NULL WHERE id = ${row.id} AND state = 'sending' AND sending_until = ${claimed.until}`,
       ),
     )
 
@@ -398,31 +449,9 @@ export const queueContributions = Effect.fnUntraced(function* (settings: { reado
    * (its text with its pictures, files and annotations) steers that turn, read at its next step; otherwise the message
    * is posted whole and its next turn starts on the same agent and model, also on a thread that never ran one. The row
    * is deleted once its turn started; a refusal leaves it `failed` with the reason, and a stop in between leaves it
-   * `sending` for the next boot to settle. The claim is renewed while it runs, and given up when it ends without settling the row.
+   * `sending` for the server that looks next. `once` names the post, so the thread stores it one time whoever sends.
    */
-  const send = (row: Row) =>
-    Effect.gen(function* () {
-      const renew = Effect.gen(function* () {
-        yield* Effect.sleep(Duration.millis(sendingLeaseMillis / 3))
-        const until = (yield* Clock.currentTimeMillis) + sendingLeaseMillis
-        yield* sql`UPDATE message_queue SET sending_until = ${until} WHERE id = ${row.id} AND state = 'sending'`
-      })
-      yield* Effect.forkScoped(Effect.forever(Effect.ignore(renew)))
-
-      return yield* deliver(row)
-    }).pipe(
-      Effect.scoped,
-      // Interrupted, it may be settled at once; a defect waits for the next boot, or it would be sent again and again.
-      Effect.onExit(exit =>
-        Exit.isSuccess(exit)
-          ? Effect.void
-          : Effect.ignore(
-              sql`UPDATE message_queue SET sending_until = ${Cause.hasInterrupts(exit.cause) ? 0 : null} WHERE id = ${row.id} AND state = 'sending'`,
-            ),
-      ),
-    )
-
-  const deliver = (row: Row) =>
+  const deliver = (row: Row, once: string) =>
     Effect.gen(function* () {
       const kernel = yield* Kernel
       const invocation = yield* CurrentInvocation
@@ -442,8 +471,11 @@ export const queueContributions = Effect.fnUntraced(function* (settings: { reado
       const postAndRun = (previous: Option.Option<{ readonly runId: string; readonly kind: string }>) =>
         Effect.gen(function* () {
           const agent = Option.isSome(previous) && previous.value.kind.startsWith(externalPrefix) ? previous.value.kind.slice(externalPrefix.length) : undefined
-          const message = yield* kernel.invoke(messagesSend, { thread: row.thread_id, parts }).pipe(posted)
+          const before = yield* Clock.currentTimeMillis
+          const message = yield* kernel.invoke(messagesSend, { thread: row.thread_id, parts, once }).pipe(posted)
           yield* awaitAnswer(row.thread_id, message.seq)
+          // Another sender of this row had posted it: only its turn may be missing.
+          if (message.at < before) return yield* runPosted(row, message.seq, yield* lastTurn(row.thread_id)).pipe(posted)
 
           const threadId = row.thread_id
           const turn: typeof agentRun.input.Type = agent === undefined ? { threadId } : { threadId, agent }
@@ -456,31 +488,69 @@ export const queueContributions = Effect.fnUntraced(function* (settings: { reado
           ? yield* runPosted(row, row.posted_seq, last).pipe(posted)
           : Option.isSome(last) && (Array.isReadonlyArrayEmpty(attachments) || activeStates.includes(last.value.state))
             ? yield* kernel
-                .invoke(agentSteer, { runId: last.value.runId, text: row.text, ...(Array.isReadonlyArrayNonEmpty(attachments) ? { attachments } : {}) })
+                .invoke(agentSteer, { runId: last.value.runId, text: row.text, once, ...(Array.isReadonlyArrayNonEmpty(attachments) ? { attachments } : {}) })
                 .pipe(
                   posted,
                   Effect.tap(steered => (steered.messageSeq === undefined ? Effect.void : awaitAnswer(row.thread_id, steered.messageSeq))),
-                  Effect.flatMap(steered =>
+                  Effect.map((steered): Started | HeldBack =>
                     steered.delivered === 'queued'
-                      ? stillQueued({
-                          row,
-                          heldBy: last.value.runId,
-                          copy: steered.queuedId,
-                          why: 'the running turn reads a new message only when it ends, so Send now cannot reach it',
-                        })
-                      : Effect.succeed(
-                          // The running turn holds it: Send now can still have it read at once (agent.steer.deliver).
-                          steered.delivered === 'next-step' && steered.messageId !== undefined
-                            ? { runId: steered.runId, messageId: steered.messageId }
-                            : { runId: steered.runId },
-                        ),
+                      ? { heldBy: last.value.runId, copy: steered.queuedId }
+                      : // The running turn holds it: Send now can still have it read at once (agent.steer.deliver).
+                        steered.delivered === 'next-step' && steered.messageId !== undefined
+                        ? { runId: steered.runId, messageId: steered.messageId }
+                        : { runId: steered.runId },
                   ),
                 )
             : yield* postAndRun(last)
-      yield* sql`DELETE FROM message_queue WHERE id = ${row.id}`
 
       return started
-    }).pipe(Effect.tapError(error => refused(row, error).pipe(Effect.ignore)))
+    })
+
+  /**
+   * Sends a claimed row and keeps the claim while it works, so no other server takes the row for one whose sender died.
+   * A send cut short (its server stops) ends its claim at once: the next server need not wait for the time to pass. One
+   * that hit a defect waits for the next start instead, or it would be sent again and again.
+   */
+  const send = (row: Row, once: string = row.id) =>
+    Effect.gen(function* () {
+      const claimed: Claim = { until: row.sending_until ?? 0 }
+      const sent = yield* deliver(row, once).pipe(
+        Effect.raceFirst(renewing(row, claimed)),
+        Effect.onExit(exit =>
+          Exit.isFailure(exit) && !Cause.hasFails(exit.cause)
+            ? sql`UPDATE message_queue SET sending_until = ${Cause.hasInterrupts(exit.cause) ? 0 : null} WHERE id = ${row.id} AND state = 'sending' AND sending_until = ${claimed.until}`.pipe(
+                Effect.ignoreCause,
+              )
+            : Effect.void,
+        ),
+        Effect.tapError(error => refused(row, claimed, error).pipe(Effect.ignore)),
+      )
+      if ('heldBy' in sent)
+        return yield* stillQueued({
+          row,
+          claimed,
+          ...sent,
+          why: 'the running turn reads a new message only when it ends, so Send now cannot reach it',
+        })
+      // Its turn started, so the row goes, also when this send outlived its claim; one another server sends now is its own.
+      yield* sql`DELETE FROM message_queue WHERE id = ${row.id} AND thread_id = ${row.thread_id} AND (state != 'sending' OR sending_until = ${claimed.until})`
+
+      return sent
+    })
+
+  /**
+   * The `once` a person's press sends a row under. An `uncertain` row's post is in the thread, and the press asks for it
+   * again: it gets a name of its own, or the thread would answer the stored one.
+   */
+  const pressedOnce = (threadId: string, id: string) =>
+    Effect.gen(function* () {
+      const [row] = yield* sql<{ readonly state: string }>`SELECT state FROM message_queue WHERE thread_id = ${threadId} AND id = ${id}`
+      if (row?.state !== 'uncertain') return id
+      const kernel = yield* Kernel
+      const posts = yield* kernel.invoke(messagesList, { thread: threadId, correlationId: id, limit: 100 })
+
+      return `${id}:again:${posts.messages.length}`
+    })
 
   /**
    * Send now could not reach the running turn: a message with pictures, files or annotations never goes into it, and a
@@ -489,10 +559,16 @@ export const queueContributions = Effect.fnUntraced(function* (settings: { reado
    * the turn that held it (`heldBy`), so the row offers Stop and send (agent.interrupt that turn, then Send now, as DSH's
    * steer interrupts the running turn), and the refusal says what happens either way.
    */
-  const stillQueued = (options: { readonly row: Row; readonly heldBy: string; readonly copy: string | undefined; readonly why: string }) =>
+  const stillQueued = (options: {
+    readonly row: Row
+    readonly claimed: Claim
+    readonly heldBy: string
+    readonly copy: string | undefined
+    readonly why: string
+  }) =>
     Effect.gen(function* () {
       if (options.copy !== undefined) yield* sql`DELETE FROM message_queue WHERE id = ${options.copy} AND thread_id = ${options.row.thread_id}`
-      yield* sql`UPDATE message_queue SET state = 'queued', error = NULL, held_by = ${options.heldBy}, sending_until = NULL WHERE id = ${options.row.id} AND state = 'sending'`
+      yield* sql`UPDATE message_queue SET state = 'queued', error = NULL, held_by = ${options.heldBy}, sending_until = NULL WHERE id = ${options.row.id} AND state = 'sending' AND sending_until = ${options.claimed.until}`
 
       return yield* new QueueFailure({
         message: `${options.why}; the message stays queued in its place`,
@@ -517,7 +593,13 @@ export const queueContributions = Effect.fnUntraced(function* (settings: { reado
     Effect.gen(function* () {
       // A later turn of the same thread may already run (a steer started it): its own end sends the next one.
       const last = yield* lastTurn(threadId)
-      if (Option.isNone(last) || (runId !== undefined && last.value.runId !== runId)) return
+      if (Option.isNone(last)) {
+        // Its first message lost its sender before any turn: no turn's end would ever send it.
+        if (runId === undefined) yield* sendNext(threadId)
+
+        return
+      }
+      if (runId !== undefined && last.value.runId !== runId) return
       if (last.value.state === 'failed' && (last.value.reason ?? '').includes(deliveryUncertain)) {
         yield* sql`DELETE FROM message_queue_awaiting WHERE thread_id = ${threadId}`
         yield* sendNext(threadId)
@@ -677,7 +759,7 @@ export const queueContributions = Effect.fnUntraced(function* (settings: { reado
   /** What a stopped server left: its lapsed sends, then the next row of every thread whose last turn completed while nobody watched. */
   const recover = Effect.gen(function* () {
     const claimedBefore = yield* sql<{ readonly id: string }>`SELECT id FROM message_queue WHERE state = 'sending' AND sending_until IS NULL`
-    const settleAt = (yield* Clock.currentTimeMillis) + sendingLeaseMillis
+    const settleAt = (yield* Clock.currentTimeMillis) + claimMillis
     for (const row of claimedBefore) untimed.set(row.id, settleAt)
     yield* settleLapsed
     // A row in line with the time of an earlier claim: an older server's claim does not write that time, so it would look lapsed.
@@ -810,6 +892,7 @@ export const queueContributions = Effect.fnUntraced(function* (settings: { reado
         strength: 'default',
         run: input =>
           Effect.gen(function* () {
+            const once = yield* pressedOnce(input.threadId, input.id)
             const claimed = yield* claim(input.threadId, input.id)
 
             if (Option.isNone(claimed)) {
@@ -822,7 +905,7 @@ export const queueContributions = Effect.fnUntraced(function* (settings: { reado
 
               return { sent: null }
             }
-            const sent = yield* send(claimed.value)
+            const sent = yield* send(claimed.value, once)
 
             return { sent }
           }).pipe(Effect.mapError(error => (error._tag === 'QueueFailure' ? error : failure('sending the message')(error)))),

@@ -45,6 +45,7 @@ export const steeringDomain: ContributionDomain = {
                   .invoke(messagesSend, {
                     thread: turn.threadId,
                     parts,
+                    ...(input.once === undefined ? {} : { once: input.once }),
                     ...(key === undefined ? {} : { idempotencyKey: key }),
                   })
                   .pipe(effect => (key === undefined ? effect : Effect.provideService(effect, CurrentInvocation, { ...invocation, correlationId: key })))

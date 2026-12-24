@@ -32,6 +32,8 @@ type SteerLive = (input: {
   readonly mode: 'next-step' | 'now'
   /** Whether the command the turn is in makes way for this message. */
   readonly makesWay: boolean
+  /** `messages.send` `once`: a message the thread already holds under it was handed to a CLI before, and is not again. */
+  readonly once?: string | undefined
 }) => Effect.Effect<Option.Option<(typeof agentSteer)['output']['Type']>, NonNullable<(typeof agentSteer)['error']>['Type'] | InvokeError, Kernel>
 
 /** One CLI turn, with the CLI this boot resolved. */

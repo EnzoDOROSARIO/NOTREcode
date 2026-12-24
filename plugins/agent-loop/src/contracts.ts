@@ -305,6 +305,11 @@ export const agentSteer = defineOperation({
     text: Schema.String,
     attachments: Schema.optionalKey(Schema.Array(MessagePart)),
     mode: Schema.optionalKey(SteerMode),
+    once: Schema.optionalKey(
+      Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(4_000)).annotate({
+        description: 'Names what the message was made from (messages.send `once`), such as a queue row: the thread stores one message per value, for good.',
+      }),
+    ),
     idempotencyKey: idempotencyKeyField,
   }),
   output: Schema.Struct({
