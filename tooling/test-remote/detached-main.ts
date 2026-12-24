@@ -704,7 +704,7 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
           at: yield* Clock.currentTimeMillis,
         })
       yield* Console.error(
-        `[remote] ${host.workerId}: ${String(part.files.length)} files on up to ${String(part.workers)} workers, about ${part.expectedSeconds.toFixed(0)}s (${(pack.length / 1024).toFixed(0)} KB sent; room ${String(host.room)}, ${String(host.queued)} queued)`,
+        `[remote] ${host.workerId}: ${String(part.files.length)} files on up to ${String(part.workers)} workers, done in about ${part.expectedSeconds.toFixed(0)}s, waiting included (${(pack.length / 1024).toFixed(0)} KB sent; room ${String(host.room)}, ${String(host.queued)} queued)`,
       )
     })
   /** What a workspace's preflight is a newer version of: its last one, whatever change it stood on then. */
