@@ -12,13 +12,15 @@ export const heldByMain = `export GIT_DIR="$1"; shift
 main="refs/remotes/origin/$1"; shift
 tree=$(git rev-parse -q --verify "$main^{tree}") || exit 0
 titles_of() { git log --format=%s -n 5000 "$1"; }
-# The commits of $2 that $1 (whose titles are $3) holds neither by patch-id nor by title.
+# The commits of $2 that $1 (whose titles are $3) holds neither by patch-id nor by title. All titles are looked up in one
+# go: a search of main's 5,000 titles per commit took 22 of this check's 25 s (20 lines, 161 commits, 2026-12-24).
 missing() {
-  local plus
+  local plus titled
   plus=$(git cherry "$1" "$2" 2>/dev/null) || return 1
-  printf '%s\\n' "$plus" | sed -n 's/^+ //p' | while read -r c; do
-    git log -1 --format=%s "$c" | grep -qxF -- "$3" || echo "$c"
-  done
+  plus=$(printf '%s\\n' "$plus" | sed -n 's/^+ //p')
+  [ -z "$plus" ] && return 0
+  titled=$(printf '%s\\n' "$plus" | git log --no-walk=unsorted --stdin --format='%H %s') || return 1
+  printf '%s\\n' "$titled" | awk 'NR == FNR { held[$0]; next } !(substr($0, 42) in held) { print $1 }' <(printf '%s\\n' "$3") -
 }
 merged() { [ "$(git merge-tree --write-tree "$main" "$1" 2>/dev/null)" = "$tree" ]; }
 titles=$(titles_of "$main") || exit 0

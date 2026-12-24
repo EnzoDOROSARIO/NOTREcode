@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { captureProcess } from '@notrecode/kernel/bounded-output'
 import { assert, describe, it } from '@effect/vitest'
 import { Deferred, Effect, Fiber, FileSystem, Path } from 'effect'
-import { ChildProcessSpawner } from 'effect/process'
+import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { makePlaceReader } from '../src/change-place.ts'
 import { makeRefusalFacts, type RefusalFactsRequest } from '../src/landed-elsewhere.ts'
 import { always, answeredPrograms } from './answered-programs.ts'
@@ -113,6 +113,32 @@ describe('refusal facts', () => {
         const onAnother = yield* checked(facts, { repo, bookmarks: ['l-same-title'], base: 'l-same-title', version: '5' })
         assert.deepStrictEqual([...onAnother.landed], ['l-same-title'], 'the branch the queue lands on is asked, not main')
         assert.deepStrictEqual(startedSince(), ['git', 'bash'])
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    30_000,
+  )
+
+  // 2026-12-24: one `git log` and one search of main's 5,000 titles per commit made this check 25 s for 20 lines.
+  it.live(
+    'the titles of a line are looked up in one go, however many commits it has',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const { repo, move, line, commitFile } = yield* scratch
+        const trace = `${repo}/git-trace.log`
+        const real = yield* ChildProcessSpawner.ChildProcessSpawner
+        const spawner = ChildProcessSpawner.make(command => real.spawn(ChildProcess.setEnv(command, { GIT_TRACE: trace })))
+        yield* line('one.txt', 'one before the fix\n', 'feat: one')
+        const held = yield* commitFile('two.txt', 'two before the fix\n', 'feat: two')
+        yield* line('one.txt', 'one before the fix\n', 'feat: one')
+        yield* commitFile('two.txt', 'two before the fix\n', 'feat: two')
+        const open = yield* commitFile('four.txt', 'four\n', 'feat: tw')
+        yield* move('l-held', held)
+        yield* move('l-open', open)
+
+        const known = yield* checked(makeRefusalFacts(spawner), { repo, bookmarks: ['l-held', 'l-open'], version: '1' })
+        assert.deepStrictEqual([...known.landed], ['l-held'], 'a title that is only the start of one on main is not on main')
+        const logs = (yield* fs.readFileString(trace)).split('\n').filter(text => text.includes('built-in: git log'))
+        assert.strictEqual(logs.length, 3, 'one for the titles of main, one for each line')
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     30_000,
   )
