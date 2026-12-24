@@ -22,7 +22,7 @@ const silent = "a child's late failure is not reported"
 /** A cause the SQL layer produces once its connection is gone: no result code, so only the message names it. */
 const closedDatabase = () => new Error('database is not open')
 
-const options = { stopped, resumed, silent, every }
+const options = { stopped, resumed, silent, every, handle: { retired: Effect.never } }
 
 interface Logged {
   readonly level: string

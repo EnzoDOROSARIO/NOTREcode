@@ -1,4 +1,6 @@
-import { Cause, Duration, Effect, Ref, Schedule } from 'effect'
+import type { KernelHandleShape } from '@notrecode/kernel/kernel-service'
+import { repeatWhileCurrent } from '@notrecode/kernel/repeat-while-current'
+import { Cause, type Duration, Effect, Ref } from 'effect'
 
 /**
  * The restart rule of a loop that must run for a whole serve's life — the follower of child runs, the stalled sweep — so
@@ -16,7 +18,7 @@ import { Cause, Duration, Effect, Ref, Schedule } from 'effect'
  * So: a cause carrying an interruption ends the loop and its fiber. A failure restarts it after `every`, and the misses are counted — the
  * first `reportEach` read one by one, every doubling after that (4, 8, 16, …) at error level, where `silent` names what
  * nobody hears meanwhile. A success after any miss says following is back, counts the attempts it missed, and starts the
- * count again.
+ * count again. A newer plugin generation starts its own loop, so this one ends when its generation is replaced.
  */
 export interface KeepFollowingOptions {
   /** What stopped, with the plugin's own prefix: `delegation: following child runs stopped`. */
@@ -27,6 +29,8 @@ export interface KeepFollowingOptions {
   readonly silent: string
   /** How long to wait before trying again. */
   readonly every: Duration.Input
+  /** The setup's kernel handle: the loop ends once a newer generation replaced the setup's. */
+  readonly handle: Pick<KernelHandleShape, 'retired'>
   /** How many consecutive failures read one by one as warnings before the rest read at error level. Default 3. */
   readonly reportEach?: number
 }
@@ -71,7 +75,7 @@ export const keepFollowing =
                 Effect.flatMap(count => (reports(count, reportEach) ? stillStopped(count, cause) : Effect.void)),
               ),
         ),
-        Effect.repeat(Schedule.spaced(options.every)),
+        repeatWhileCurrent(options.handle, options.every),
       )
     })
   }

@@ -1,10 +1,12 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Deferred, Effect, Fiber, Schema, Stream } from 'effect'
+import { TestClock } from 'effect/testing'
 import { contribute } from '../src/contribution.ts'
 import { makeKernel } from '../src/kernel.ts'
 import { KernelHandle, type KernelShape } from '../src/kernel-service.ts'
 import { type AnyOperation, defineOperation } from '../src/operation.ts'
 import { definePlugin, type Plugin } from '../src/plugin.ts'
+import { repeatWhileCurrent } from '../src/repeat-while-current.ts'
 import { coreThreads, threadsList } from './fixtures.ts'
 
 const toolOperation = (name: string) =>
@@ -189,6 +191,38 @@ describe('KernelHandle', () => {
         yield* kernel.reload([source, follower(2)])
         const retiredClosed = yield* Effect.all([Deferred.await(closed[0]!), Deferred.await(closed[1]!)]).pipe(Effect.timeoutOption('1 second'))
         assert.strictEqual(retiredClosed._tag, 'Some')
+      }),
+    ),
+  )
+
+  it.effect('a repeated background pass ends with its generation, although a pinned run keeps that generation open', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const passes: Array<number> = []
+        let setups = 0
+        const sweeper = definePlugin({
+          id: 'sweeper',
+          version: '1.0.0',
+          setup: Effect.gen(function* () {
+            const setup = ++setups
+            const handle = yield* KernelHandle
+            yield* Effect.forkScoped(
+              Effect.andThen(
+                handle.ready,
+                Effect.sync(() => passes.push(setup)),
+              ).pipe(repeatWhileCurrent(handle, '1 minute')),
+            )
+
+            return []
+          }),
+        })
+        const kernel = yield* makeKernel([coreThreads, sweeper])
+        yield* TestClock.adjust('1 minute')
+        assert.deepStrictEqual(passes, [1, 1])
+        yield* kernel.pin
+        yield* kernel.refresh()
+        yield* TestClock.adjust('3 minutes')
+        assert.deepStrictEqual(passes, [1, 1, 2, 2, 2, 2])
       }),
     ),
   )

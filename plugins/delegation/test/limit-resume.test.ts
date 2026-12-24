@@ -7,7 +7,7 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { modelsPlugin, scriptedModels, type ScriptedStep, type ScriptedTurn } from '@notrecode/models'
 import type { ModelRequest } from '@notrecode/models/contracts'
-import { runsList } from '@notrecode/runs/contracts'
+import { runsKinds, runsList } from '@notrecode/runs/contracts'
 import { builtin, local } from '@notrecode/runtime'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { type Message, messagesList, messagesSend, messagesWatch, threadsCreate, threadsGet } from '@notrecode/threads/contracts'
@@ -189,7 +189,7 @@ const firstMessage = (threadId: string, matches: (text: string) => boolean) =>
   })
 
 /** Runs `before` ahead of the calls the limit sweep itself makes, and of no other caller's. */
-const inSweep = <A, E, R>(before: Effect.Effect<void>, call: Effect.Effect<A, E, R>) =>
+const inSweep = <A, E, R>(before: Effect.Effect<unknown>, call: Effect.Effect<A, E, R>) =>
   Effect.flatMap(CurrentInvocation, invocation => (invocation.correlationId === 'delegation-limit-resume' ? Effect.andThen(before, call) : call))
 
 /** The coordinator delegates apples, whose turn stops on the limit, and ends its own turn. */
@@ -302,6 +302,61 @@ describe('a child whose turn hit a limit is started again by a new message', () 
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // Boots the local runtime (SQLite, every built-in) and runs scripted turns for a coordinator, its child and a resume.
+    60_000,
+  )
+
+  it.live(
+    'a replaced plugin generation stops sweeping, although a pinned run keeps it open',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-limit-generation-' })
+        const sweeping = yield* Deferred.make<void>()
+        const sweptOn = yield* Deferred.make<void>()
+        // Each generation's sweep is one fiber that reads the run kinds once a pass: this lists whose pass it was.
+        const passes: Array<number> = []
+        const before = new Set<number>()
+        const watchPasses = definePlugin({
+          id: 'watch-passes',
+          version: '0.0.0',
+          operations: [runsKinds, triggersCreate],
+          setup: Effect.succeed([
+            contribute(runsKinds).around({
+              name: 'whose pass',
+              wrap: next => input =>
+                inSweep(
+                  Effect.flatMap(Effect.fiberId, fiber => {
+                    passes.push(fiber)
+                    const after = passes.filter(pass => !before.has(pass)).length
+                    return before.size > 0 && after >= 10 ? Deferred.succeed(sweptOn, undefined) : Deferred.succeed(sweeping, undefined)
+                  }),
+                  next(input),
+                ),
+            }),
+            // No report can be armed, so the child stays open and every pass has something to read.
+            contribute(triggersCreate).around({ name: 'refuse', wrap: next => input => inSweep(Effect.die('no trigger now'), next(input)) }),
+          ]),
+        })
+        yield* session(
+          home,
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            yield* delegateApples
+            yield* Deferred.await(sweeping)
+            yield* kernel.pin
+            for (const pass of passes) before.add(pass)
+            yield* kernel.refresh()
+            yield* Deferred.await(sweptOn)
+            assert.deepStrictEqual(
+              passes.slice(-8).filter(pass => before.has(pass)),
+              [],
+              'the replaced generation still sweeps beside the new one',
+            )
+          }),
+          [watchPasses],
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // Boots the local runtime (SQLite, every built-in) and runs scripted turns for a coordinator and its child.
     60_000,
   )
 

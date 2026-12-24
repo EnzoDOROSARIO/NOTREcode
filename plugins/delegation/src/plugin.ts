@@ -10,6 +10,7 @@ import { contribute, contributeEach } from '@notrecode/kernel/contribution'
 import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
+import { repeatWhileCurrent } from '@notrecode/kernel/repeat-while-current'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { type RunSummary, runsChildren, runsGet, runsKinds, runsList, runsWatch } from '@notrecode/runs'
@@ -28,7 +29,7 @@ import {
 } from '@notrecode/threads/contracts'
 import { type PlacementFacts, threadsPlacementFacts } from '@notrecode/threads/facts'
 import { triggersCreate, triggersDisable, triggersGet, triggersUpdate } from '@notrecode/triggers/contracts'
-import { Cache, Cause, Clock, Duration, Effect, Option, Result, Schedule, Schema, Semaphore, Stream } from 'effect'
+import { Cache, Cause, Clock, Duration, Effect, Option, Result, Schema, Semaphore, Stream } from 'effect'
 import { SqlClient, type Statement } from 'effect/sql'
 import { BackgroundJobs } from './background-jobs.ts'
 import { childSettled } from './child-settled.ts'
@@ -2171,6 +2172,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           Effect.catchCause(cause => Effect.logWarning('delegation: a late child failure was not reported', { runId, cause: String(cause) })),
           Effect.withSpan('delegation late run', { attributes: { runId } }),
         )
+      const handle = yield* KernelHandle
       /** Follows every run's end from where it stopped, so a restart misses none. */
       const followLate = Effect.gen(function* () {
         const kernel = yield* Kernel
@@ -2180,6 +2182,8 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
         const from = saved[0] === undefined ? { fromNow: true } : { after: saved[0].after }
         yield* kernel.stream(runsWatch, from).pipe(
           Stream.filter(event => event.event._tag === 'Lifecycle' && (event.event.state === 'failed' || event.event.state === 'cancelled')),
+          // The report under way finishes; the next generation's follower goes on from the cursor it saved.
+          Stream.haltWhen(handle.retired),
           Stream.runForEach(event =>
             Effect.andThen(
               reportLate(event.runId),
@@ -2264,7 +2268,6 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
             return { active, load, ready: ready.length, started, refused: plan.refused, failed }
           }),
         )
-      const handle = yield* KernelHandle
       yield* Effect.forkScoped(
         Effect.flatMap(handle.ready, kernel =>
           followLate.pipe(
@@ -2277,6 +2280,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
             resumed: 'delegation: following child runs resumed',
             silent: "a child's late failure is not reported",
             every: Duration.seconds(5),
+            handle,
           }),
         ),
       )
@@ -2293,6 +2297,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
               resumed: 'delegation: the stalled sweep resumed',
               silent: 'a child that sat idle is not reported',
               every: Duration.millis(Math.min(stalledMillis, 60_000)),
+              handle,
             }),
           ),
         )
@@ -2310,7 +2315,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
             ),
           ).pipe(
             Effect.catchCause(cause => Effect.logWarning('delegation: the limit resume sweep failed; the next one retries', { cause: String(cause) })),
-            Effect.repeat(Schedule.spaced(Duration.millis(limitResumeEveryMillis))),
+            repeatWhileCurrent(handle, Duration.millis(limitResumeEveryMillis)),
           ),
         )
       }

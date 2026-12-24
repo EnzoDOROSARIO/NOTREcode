@@ -35,6 +35,7 @@
     "./plugin": "./src/plugin.ts",
     "./process-state": "./src/process-state.ts",
     "./vocabulary": "./src/vocabulary.ts",
+    "./repeat-while-current": "./src/repeat-while-current.ts",
     "./when-loaded": "./src/when-loaded.ts",
     "./package.json": "./package.json"
   },

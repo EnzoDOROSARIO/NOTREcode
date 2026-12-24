@@ -55,6 +55,8 @@ interface Generation {
   inflight: number
   pins: number
   retired: boolean
+  /** Done once `retired`: what `KernelHandle.retired` of this generation's setups waits on. */
+  readonly replaced: Deferred.Deferred<void>
 }
 
 const emptyList: ReadonlyArray<Registered> = []
@@ -228,6 +230,7 @@ interface BuildSettings {
   readonly approvals: { readonly issuer: ApprovalIssuerShape; readonly trusted: ReadonlySet<string> }
   readonly arrangers: ReadonlySet<string>
   readonly watch: KernelWatch | undefined
+  readonly replaced: Deferred.Deferred<void>
 }
 
 const buildGeneration = Effect.fn('generation build')(function* (
@@ -396,6 +399,7 @@ const buildGeneration = Effect.fn('generation build')(function* (
         inflight: 0,
         pins: 0,
         retired: false,
+        replaced: settings.replaced,
       }
       return { generation, errors }
     }),
@@ -465,7 +469,7 @@ export const makeKernel = Effect.fn('kernel make')(function* <const P extends Re
         : Effect.succeed(live),
     ),
   }
-  const settings: BuildSettings = {
+  const settings: Omit<BuildSettings, 'replaced'> = {
     services: yield* Effect.context<ServicesOf<P[number]>>(),
     planCache: () => makeCache(planCacheCapacity),
     scopes,
@@ -483,13 +487,19 @@ export const makeKernel = Effect.fn('kernel make')(function* <const P extends Re
   const build = (next: ReadonlyArray<Plugin<unknown>>, previous: GenerationInfo | undefined, activated: Deferred.Deferred<KernelShape>) => {
     const id = nextId++
     const opened: Array<Scope.Closeable> = []
+    const replaced = Deferred.makeUnsafe<void>()
     return buildGeneration(
       id,
       next,
       previous,
       {
         ...settings,
-        services: Context.add(Context.add(settings.services, KernelHandle, { ...handle, ready: Deferred.await(activated) }), SetupGeneration, id),
+        replaced,
+        services: Context.add(
+          Context.add(settings.services, KernelHandle, { ...handle, ready: Deferred.await(activated), retired: Deferred.await(replaced) }),
+          SetupGeneration,
+          id,
+        ),
       },
       opened,
     ).pipe(Effect.onExit(exit => (Exit.isSuccess(exit) ? Effect.void : Effect.forEach(opened, scope => Scope.close(scope, Exit.void), { discard: true }))))
@@ -681,6 +691,7 @@ export const makeKernel = Effect.fn('kernel make')(function* <const P extends Re
       current = built.generation
       retained.set(current.id, current)
       previous.retired = true
+      yield* Deferred.succeed(previous.replaced, undefined)
       yield* SubscriptionRef.set(infoRef, current.info)
       yield* Deferred.succeed(activated, kernel)
       yield* maybeClose(previous)

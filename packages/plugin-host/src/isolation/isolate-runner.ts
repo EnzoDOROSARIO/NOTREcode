@@ -224,7 +224,7 @@ const main = Effect.gen(function* () {
 
   const services = (run: number) =>
     Context.make(Kernel, kernelFor(run)).pipe(
-      Context.add(KernelHandle, { current: Effect.succeed(kernelFor(run)), ready: Effect.succeed(kernelFor(run)) }),
+      Context.add(KernelHandle, { current: Effect.succeed(kernelFor(run)), ready: Effect.succeed(kernelFor(run)), retired: Effect.never }),
       Context.add(Secrets, {
         resolve: (ref: string) =>
           Effect.flatMap(ask(run, { _tag: 'Secret', ref }), exit =>

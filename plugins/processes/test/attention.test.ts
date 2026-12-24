@@ -23,7 +23,11 @@ describe('process terminal notifications', () => {
       const path = yield* Path.Path
       const home = yield* fs.makeTempDirectoryScoped({ prefix: 'processes-attention-' })
       const attention = yield* makeAttention({ home })
-      const handle: KernelHandleShape = { current: Effect.succeed(yield* makeKernelWithBus([])), ready: Effect.succeed(yield* makeKernelWithBus([])) }
+      const handle: KernelHandleShape = {
+        current: Effect.succeed(yield* makeKernelWithBus([])),
+        ready: Effect.succeed(yield* makeKernelWithBus([])),
+        retired: Effect.never,
+      }
       const kept = path.join(home, 'kept.log')
       const gone = path.join(home, 'gone.log')
       yield* fs.writeFileString(kept, '')
@@ -65,7 +69,7 @@ const body = (home: string) =>
     const person = human('alice', { correlationId: 'corr' })
     const thread = yield* kernel.invoke(threadsCreate, { title: 'Dev server' }).pipe(withInvocation(person))
     const alice = { ...person, scope: { thread: thread.id } }
-    const handle: KernelHandleShape = { current: Effect.succeed(kernel), ready: Effect.succeed(kernel) }
+    const handle: KernelHandleShape = { current: Effect.succeed(kernel), ready: Effect.succeed(kernel), retired: Effect.never }
     const log = path.join(home, 'web.log')
     yield* fs.writeFileString(log, `old ${esc}]9;before start${bel}\n`)
     const attention = yield* makeAttention({ home })

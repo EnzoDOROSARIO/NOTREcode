@@ -17,4 +17,21 @@ and how often the log is copied back. What is left, largest effect first:
 - [ ] The trace totals (`trace_hourly`, `trace_durations`, 3.3 MB a minute) are saved once per interval, not once per batch of spans ^gp3bmx1n state:open owner:agent #internal
 - [ ] Find what writes the rest of the disk on the owner's Mac: 2.7 to 4.3 GB a minute in total, most of it from system processes that cannot be read without root ^hezab9hh state:open owner:agent #internal
 
+- [ ] One shared end for the loops a plugin's setup forks: a background scope on the kernel handle that closes when a newer generation takes over, the roughly 25 setup loops moved to it, and a tree rule against a bare `forkScoped` repeat. Running turns keep the generation's normal scope, so nothing changes for them. Stopping `handle.ready` instead is rejected: a running turn's own contributions call it. Test: turn an unrelated plugin on and off during a running turn and count each loop once. Delegation already ends its loops (`repeatWhileCurrent`). Until then each plugin change doubles the others' work while a run pins the old generation (from 76kk9r3v) ^gen7tmrs state:open owner:agent #internal
+- [ ] A new generation, or a second server, can send a queued message twice: `recover` in `plugins/agent-loop/src/queue.ts` puts every `sending` row back to `queued` when its post is not in the thread yet, also a row another live sender claimed a moment ago. Give the claim an owner and a lease, with a test that recovers during a send. Read in the code, not reproduced; ending the loops does not cover it (from 76kk9r3v) ^qsend2x7 state:open owner:agent #internal
+- [ ] Two email loops can send one mail twice: a pass in `plugins/inbox/src/email/plugin.ts` reads `queued` rows, sends, then settles, and its lock is per generation. Claim the rows before the send, which also covers two servers. Read in the code, not reproduced (from 76kk9r3v) ^mail2x7k state:open owner:agent #internal
+- [ ] Two process attention loops can record one terminal notification twice: the lock in `plugins/processes/src/attention.ts` is per generation and the inbox key is random. Make the key from the process name and the log position. Read in the code, not reproduced (from 76kk9r3v) ^prcn2x7k state:open owner:agent #internal
+
+After the first five fixes, on the same Mac, 60 s windows (one before was 45 s), MB a minute. Before: 02:28, 02:53, 03:13 with 16 to 20 running turns. After: 03:54 to 04:08, five windows close together, 13 to 21 turns. The terminal's own server still ran the old code in every window.
+
+| | before, mean (range) | after, mean (range) |
+| --- | --- | --- |
+| server on :7340 | 132.5 (116.1 to 150.7) | 9.5 (5.4 to 15.8) |
+| terminal's server, old code | 66.2 (9.5 to 129.1) | 91.6 (61.4 to 139.0) |
+| both | 198.8 (125.6 to 279.8) | 101.1 (71.2 to 154.8) |
+| database log | 83.4 (52.7 to 112.7) | 46.3 (32.9 to 70.2) |
+| stored spans in that log | 35.7 (24.0 to 43.6) | 7.4 (5.6 to 10.7) |
+
+The terminal's server may now copy back part of the log that :7340 copied before (not proven), so "both" is the fair figure.
+
 Small and left alone: agents' session files and keepers (0.5 to 2 MB a minute each) and `jj` commands (1 to 9 while one runs).

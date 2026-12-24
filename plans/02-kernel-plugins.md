@@ -43,7 +43,7 @@ Atomic, generation-based reload (T:829–869), make-before-break:
 2. Build generation N+1 in a fresh scope.
 3. Validate: dependency resolution, operation resolution errors, conformance smoke checks.
 4. Atomically swap.
-5. Drain N: in-flight unary calls finish on their captured plan; subscriptions `keep` or `restart`; durable runs keep their pinned plan, guards re-evaluated live.
+5. Drain N: in-flight unary calls finish on their captured plan; subscriptions `keep` or `restart`; durable runs keep their pinned plan, guards re-evaluated live. N's own repeating background work stops when N+1 is live, because a pinned run can hold N open for hours: a setup repeats a pass with `repeatWhileCurrent` (`DECIDED`, 2026-12-24).
 6. Dispose N. If N+1 fails, N stays live.
 
 A plugin whose setup fails is excluded with a diagnostic; the rest of the generation commits. Ordering is declarative, so reloading one plugin never re-runs or reorders others (unlike opencode's prefix teardown).
