@@ -300,6 +300,7 @@ const parts = {
   heavy: 3,
   outlives: 3,
   looks: 4,
+  notes: 5,
   live: 5,
   workers: 5,
   takeover: 3,

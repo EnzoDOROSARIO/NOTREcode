@@ -120,6 +120,10 @@ Two reads answer what an agent otherwise opens an ssh session for:
 - **It also answers the questions of earlier versions of main** (`status`, `started`, `wait`, `log`, `ls`), so a cheaper answer reaches
   every checkout when it lands, not when each one rebases. The host's `of-main` file names the versions main has had; a version that
   is not in it, of a branch or a test, answers for itself, and so does an earlier one when the newest is gone.
+- **The queue notes why its next run waits**, in the host's `waits.tsv`: time, reason (`disk`, `gate`, `lanes`, `heavy`, `memory`,
+  `cpu`), run, project, idle cores, spare memory, runs that wait, runs that run, their workers and the script. A line comes when
+  one of these changes, at most every 10 seconds, and the file keeps at most 20,000 lines. It is there to replay a day under
+  another rule (`plans/work/fleet-repeats.md`).
 - **The same files on the same tree run once**: the id is their hash, so a second request joins the first, unless that one
   can give no whole answer (stopped, cut, failed to install, or a host lost its part): then it is replaced. `--fresh`
   repeats an ended run, and the line of a red verdict is that command for its red files. It replaces the earlier result.

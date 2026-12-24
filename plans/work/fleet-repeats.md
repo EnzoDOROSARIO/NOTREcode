@@ -19,7 +19,8 @@ Owner's ask k440whh8. Two 15-second samples of every program started on cachyos 
 Left, largest first (ask k440whh8). A host is one of cachyos and m1.
 
 - [ ] Runs wait far longer than they run. 23 Dec 15:00 to 24 Dec 15:00: 505 h waited by runs that started, 54 h run; another 419 h by runs stopped or replaced before they started. The split is below; no fix is chosen, and a replay needs f7rdg5nq first ^f7qwt7hb
-- [ ] The queue notes, while runs wait, the idle CPU, the spare memory and why the next run is held (ask k440whh8), so that a day can be replayed under another rule. Approved by the orchestrator on 24 Dec, live only after the landing plan is on main: in the loop that already runs, no new process or ssh; a line only when the reason or a number changes, at most every 10 s; a size cap; its CPU cost on m1 before and after; gates too, with rule version and load ^f7rdg5nq
+- [x] The queue notes, while runs wait, the idle cores, the spare memory and why the next run is held, so that a day can be replayed under another rule (ask k440whh8): `waits.tsv` on each host, a line only when one of them changes, at most every 10 s, at most 20,000 lines, no new process. Live only after the landing plan is on main (orchestrator, 24 Dec) ^f7rdg5nq
+- [ ] A start and an end record for each landing gate, with its rule version and the load (ask k440whh8): thread 494b32fb builds it in `land-git.sh`; 49 gates of the day had no record ^f7gate5r
 - [ ] From the files being there to the first test file: 2.5 h a day for unit runs, 2 h for system runs; p50 2 to 8 s, the worst system run 186 s ^f7fst8jc
 - [ ] A slow test start in three files: `claude-live` 1.4 h, `web-traffic-budget` 0.7 h, `serve-takeover` 0.6 h of host time a day ^f7srw9nd
 - [ ] Two typechecks in one lane wait for each other: 85 of 489 waited, about 0.9 h a day (calculated) ^f7typ2qe
@@ -54,6 +55,10 @@ Rebuilt from run times, gate times and the idle CPU noted at each start; no reco
 - 00:00 to 02:00: 740 runs of 559 commands from 76 senders; the largest sent 52. One run repeated the same check on the same files. 489 never started, of 1,672 in the day.
 
 - One host for all gates is dropped (orchestrator, 24 Dec). A unit run beside a gate when two cores are idle stays open until a recorded day replays.
-- A run sent again after a stop gets a new submit time (`submit` in host.sh). That rarely costs a turn: the queue serves the sender served longest ago, and a new run does not reset that. Of 606 such pairs in the day, 486 lost only their order among the sender's own runs. Keeping the old time would touch at most 120 pairs that had waited about 10 h together, and would move others back; proposed as not worth building alone.
+- A run sent again after a stop gets a new submit time (`submit` in host.sh). That rarely costs a turn: the queue serves the sender served longest ago, and a new run does not reset that. Of 606 such pairs in the day, 486 lost only their order among the sender's own runs. Keeping the old time would touch at most 120 pairs that had waited about 10 h together, and would move others back, with no extra room created. Rejected in the full and the narrow form (orchestrator, 24 Dec).
 
-Resume here: build f7rdg5nq, then replay a recorded day before any gate rule changes.
+## What the note costs (f7rdg5nq)
+
+Measured on m1 on 24 Dec on a copy of its records (3,014 runs, 50 waiting, load 36), three times five looks each, by turns: 2.20, 2.10 and 1.90 s CPU without it, 1.82, 2.00 and 1.94 s with it, so whole looks show no difference. Alone, 200 notes took 0.22 s CPU with nothing to write and 0.24 s when each wrote its line: 1.1 to 1.2 ms a look, about 0.1 % of a core. Not measured: the live queue, and cachyos.
+
+Resume here: once f7rdg5nq and f7gate5r are live for a normal day, replay it before any gate rule changes.

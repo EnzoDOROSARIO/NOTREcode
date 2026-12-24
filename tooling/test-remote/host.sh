@@ -43,6 +43,10 @@ min_disk_mb=${NOTRECODE_TEST_DETACHED_MIN_DISK_MB:-10000}
 # Lockfiles whose compiled modules a lane keeps, about 50 MB each. Below spare_disk_mb it keeps the one it uses.
 kept_module_caches=4
 keep_days=${NOTRECODE_TEST_DETACHED_KEEP_DAYS:-3}
+# `waits.tsv` gets a line at most this often, and keeps its newest three quarters when it has more than so many lines: two days
+# if every line that may be written is.
+note_seconds=${NOTRECODE_TEST_DETACHED_NOTE_SECONDS:-10}
+note_limit=${NOTRECODE_TEST_DETACHED_NOTE_LIMIT:-20000}
 # The landing gate's lock (land-git.sh): a folder with the gate's pid in it.
 gate_lock=${NOTRECODE_TEST_DETACHED_GATE_LOCK:-/tmp/land-git.lock}
 # A gate on another host sends shards here: one file per live shard, named by its shell's pid (shard-unit.ts).
@@ -229,19 +233,21 @@ heavy_waits() { # PROJECT
   [[ $(spare_mb) -lt $heavy_mb ]]
 }
 # Whole workers this host has room for now: measured idle CPU less the young runs, and spare memory.
-room() {
+room() { local room_is spare_is; measure_room; echo "$room_is"; }
+# The same for the process that serves the queue, without a subshell: answers in `room_is`, and the memory it read in `spare_is`.
+measure_room() {
   local idle young mem spare
   # Readings from the last time the queue ran say nothing about now.
   [[ -z $(find "$root/idle" -mmin +1 2>/dev/null) ]] || rm -f -- "$root/idle"
   idle=$(cat "$root/idle" 2>/dev/null | awk '{s+=$1} END{print int((s + 30*(5-NR))/5)}')
   young=$(young)
-  spare=$(spare_mb); mem=$((spare / worker_mb))
+  spare=$(spare_mb); spare_is=$spare; mem=$((spare / worker_mb))
   local cpu=$(( $(cores) * idle / 100 - young ))
   [[ $mem -lt $cpu ]] && cpu=$mem
   [[ $cpu -lt 0 ]] && cpu=0
   # A landing gate has the host.
   if gate_runs; then if beside_gate; then cpu=1; else cpu=0; fi; fi
-  echo "$cpu"
+  room_is=$cpu
 }
 # The runs in the states grep's words name, as `state order id`, oldest first (a submit writes `order` once). A host keeps
 # thousands of ended runs, so grep reads the states and the shell looks only at the runs asked for. xargs, because their
@@ -519,6 +525,35 @@ let_lanes_go() {
   rm -rf -- "${root:?}"/gone-* &
 }
 
+# Why the next run is not started, for a replay of a day under another rule: a run notes the host's idle CPU only when it starts,
+# never while it waits. One line, by tabs: seconds, reason, run (- when each one that waits is a heavy run passed over), its
+# project, idle cores, spare MB in steps of 500 (- when not read), runs that wait, runs that run, their workers, this script. It
+# writes what the look has read already and starts no process, and nothing when the same is true as in the last line.
+note_start() {
+  noted='' noted_at=0 clock=$(($(date +%s) - SECONDS)) cores_is=$(cores)
+  note_lines=0; [[ ! -e $root/waits.tsv ]] || note_lines=$(wc -l <"$root/waits.tsv")
+}
+note_wait() { # REASON [ID]
+  local now=$((clock + SECONDS)) project=- idle=- spare=- sum=0 count=0 waiting=0 running=0 workers=0 id state text got
+  [[ $((now - noted_at)) -ge $note_seconds ]] || return 0
+  [[ -z ${2:-} ]] || line_of "$runs/$2/project" -; [[ -z ${2:-} ]] || project=$got
+  while read -r got; do sum=$((sum + got)) count=$((count + 1)); done 2>/dev/null <"$root/idle"
+  [[ $count = 0 ]] || idle=$((cores_is * sum / count / 100))
+  [[ -z $spare_is ]] || spare=$((spare_is / 500 * 500))
+  while read -r state _ id; do
+    case $state in
+      waiting) waiting=$((waiting + 1));;
+      running) running=$((running + 1)); line_of "$runs/$id/workers" 1; workers=$((workers + got));;
+    esac
+  done <<<"$walked"
+  text="$1	${2:--}	$project	$idle	$spare	$waiting	$running	$workers	${self##*/}"
+  [[ $text != "$noted" ]] || return 0
+  printf '%s\t%s\n' "$now" "$text" >>"$root/waits.tsv" || return 0
+  noted=$text noted_at=$now note_lines=$((note_lines + 1))
+  [[ $note_lines -gt $note_limit ]] || return 0
+  note_lines=$((note_limit * 3 / 4))
+  tail -n "$note_lines" "$root/waits.tsv" >"$root/waits.next" && mv -- "$root/waits.next" "$root/waits.tsv"
+}
 stop_sampling() { pkill -P "$sampler" 2>/dev/null; kill "$sampler" 2>/dev/null; }
 drain() {
   # `queue_free` holds the lock for an instant to look at it, so a queue that starts just then waits rather than ending with
@@ -531,12 +566,13 @@ drain() {
   trap stop_sampling EXIT
   # Asked to end, it ends between two looks at the queue, never between a run's start and the note of its pid.
   local ending=; trap 'ending=yes' TERM
-  local id lane l r used free want waited oldest disk gate last_gate='' holder
+  local id lane l r used free want waited oldest disk gate last_gate='' holder held room_is spare_is noted noted_at clock cores_is note_lines
   prune; lanes_after_restart 8>&- 9>&- >>"$root/drain.log" 2>&1; let_lanes_go 8>&- 9>&- >>"$root/drain.log" 2>&1
   # Only this process takes runs, so one that is taken and has no state was left by a queue killed in between. An empty state
   # is the same: a machine that went down with the write not on its disk (emi, 2026-12-24).
   for l in "$runs"/*/taken; do [[ ! -e $l || -s ${l%taken}state ]] || mv -- "$l" "${l%taken}state"; done
   local walked
+  note_start
   while :; do
     [[ -z $ending ]] || exit 0
     # A run that ends, or is taken back, during a look is seen by the next one, a second later at most: `take` still decides.
@@ -553,7 +589,7 @@ drain() {
     # Another gate, or none: the last one ended. Shards of one from elsewhere are not known apart.
     if [[ -n $last_gate && $gate != "$last_gate" && ( $last_gate != shards || -z $gate ) && -n $(ids waiting) ]]; then : >"$root/owed"; fi
     last_gate=$gate
-    id=$(next_run)
+    id=$(next_run); spare_is=
     if [[ -z $id && -z $(ids running) && -z $(ids waiting) ]]; then rm -f -- "$root/owed"; break; fi
     if [[ -n $id ]]; then
       lane=; used=" "
@@ -565,12 +601,12 @@ drain() {
         break
       done
       [[ $disk -lt $min_disk_mb ]] && lane=
-      free=$(room); want=$(cat "$runs/$id/want")
+      measure_room; free=$room_is; want=$(cat "$runs/$id/want")
       oldest=$(( $(cat "$runs/$id/order") / 1000 )); waited=$(( $(date +%s) - oldest ))
       # A machine that is always busy still serves: one worker at low priority, memory permitting.
       [[ $free -lt 1 && -z $gate && $waited -ge $starve_seconds && $(spare_mb) -gt $worker_mb && $used = " " ]] && free=1
       [[ $free -lt 1 ]] && short_seat "$id" && free=1
-      heavy_waits "$(cat "$runs/$id/project")" && free=0
+      held=; heavy_waits "$(cat "$runs/$id/project")" && free=0 held=heavy
       if [[ -n $lane && $free -ge 1 ]]; then
         [[ $free -gt $want ]] && free=$want
         take "$id" taken || continue # its client took it back this moment
@@ -588,6 +624,13 @@ drain() {
         echo $! >"$runs/$id/pid"
         continue
       fi
+      if [[ $disk -lt $min_disk_mb ]]; then held=disk
+      elif [[ $free -lt 1 && -n $gate ]]; then held=gate
+      elif [[ -z $lane ]]; then held=lanes
+      elif [[ -z $held && $spare_is -lt $worker_mb ]]; then held=memory
+      fi
+      note_wait "${held:-cpu}" "$id"
+    elif [[ $walked = *waiting* ]]; then note_wait heavy
     fi
     read -r -t 1 -u 8 _ || true
   done

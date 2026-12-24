@@ -530,6 +530,34 @@ check "a status starts no process for each run that waits" '[ "$started" = "$one
 check "and still counts the work of every one of them" 'grep -q "^queued 6$" "$T/said" && [ "$before" -ge $((short + 5 * 4)) ]'
 fi
 
+# Why the next run waits, for a replay of the day. The queue is asked to end after so many looks.
+if want notes; then
+hosts a=a; one=$(queue unit t/one.test.ts); two=$(queue unit t/two.test.ts); notes=$T/a/d/waits.tsv
+{ cat "$HERE/tooling/test-remote/disk.sh"; sed '/^verb=/,$d' "$HERE/tooling/test-remote/host.sh"; } >"$T/functions.sh"
+# Each look wakes the next one, so none waits out its second.
+noting() { # LOOKS SETUP [NAME=VALUE…]
+  local looks=$1 setup=$2; shift 2; : >"$T/noted"
+  env HOME="$T/a" NOTRECODE_TEST_DETACHED_ROOT="$T/a/d" NOTED="$T/noted" LOOKS="$looks" "$@" bash -c '. "$1"
+    eval "real_$(declare -f next_run)"; next_run() { echo look >>"$NOTED"; [ "$(grep -c look "$NOTED")" -lt "$LOOKS" ] || kill -TERM $$; echo >&8; real_next_run; }
+    sample_cpu() { :; }; free_mb() { echo 9700; }; cores() { echo 10; }; young() { echo 0; }
+    '"$setup"'
+    drain' _ "$T/functions.sh"
+}
+field() { tail -1 "$notes" | cut -f"$1"; }
+printf '50\n50\n50\n50\n50\n' >"$T/a/d/idle"
+# With no PATH a note that started a program would fail: this one is made every few seconds, on hosts where starts are what is short.
+noting 3 'eval "real_$(declare -f note_wait)"; note_wait() { local PATH=/none; real_note_wait "$@"; }' NOTRECODE_TEST_DETACHED_MIN_DISK_MB=999999999 NOTRECODE_TEST_DETACHED_NOTE_SECONDS=0
+check "a run that waits leaves one line while nothing changes: why, which, and what the look had read, without starting a program" '[ "$(wc -l <"$notes")" -eq 1 ] && [ "$(field 2-9 | tr "\t" " ")" = "disk $one unit 5 9500 2 0 0" ]'
+rm "$notes"; noting 3 'measure_room() { room_is=0 spare_is=$((8000 - 500 * $(grep -c look "$NOTED"))); }; short_seat() { return 1; }; starve_seconds=9999' NOTRECODE_TEST_DETACHED_NOTE_SECONDS=0
+check "a number that changes leaves another line" '[ "$(cut -f2,6 "$notes" | tr "\t\n" "  ")" = "cpu 7500 cpu 7000 cpu 6500 " ]'
+rm "$notes"; noting 3 'measure_room() { room_is=0 spare_is=$((8000 - 500 * $(grep -c look "$NOTED"))); }; short_seat() { return 1; }; starve_seconds=9999'
+check "but not within ten seconds of the last" '[ "$(wc -l <"$notes")" -eq 1 ]'
+gate_starts; noting 2 'gate_fenced() { return 1; }' NOTRECODE_TEST_DETACHED_GATE_LOCK="$T/gate"; gate_ends
+check "a landing gate is the reason while it has the host" '[ "$(field 2)" = gate ]'
+for n in $(seq 1 12); do echo "$n"; done >"$notes"; noting 2 : NOTRECODE_TEST_DETACHED_MIN_DISK_MB=999999999 NOTRECODE_TEST_DETACHED_NOTE_LIMIT=8
+check "the file keeps its newest lines and no more than its limit" '[ "$(wc -l <"$notes")" -eq 6 ] && [ "$(head -1 "$notes")" = 8 ] && [ "$(field 2)" = disk ]'
+fi
+
 if want live; then
 hosts a=a; echo '// TALKS HOLD live' >t/hold.test.ts; id=$(remote submit unit t/hold.test.ts); until_file "$T/a/d/runs/$id/pid"
 on_a() { local v; for v in "$T"/a/d/host-*.sh; do :; done; HOME=$T/a NOTRECODE_TEST_DETACHED_ROOT=$T/a/d bash "$v" "$@"; }
