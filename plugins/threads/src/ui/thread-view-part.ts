@@ -3933,6 +3933,9 @@ const receivedMessages = (model: ThreadViewModel, event: MessagesEvent): ThreadV
       earlier: event._tag === 'Snapshot' && !keepsCursor ? (event.earlier ?? null) : model.earlier,
       thumbs: { ...sentThumbs(model, arrived), ...model.thumbs },
       snapshotted: model.snapshotted || event._tag === 'Snapshot',
+      // More than a page arrived while the link was down: the reader is at the newest message and stays there. The line
+      // this thread opened on is far above by now, and going to it would take them to messages they have read past.
+      trimmed: model.trimmed || (model.snapshotted && !reaches),
     },
     arrived,
   )

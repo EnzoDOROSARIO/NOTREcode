@@ -59,8 +59,7 @@ const scrolledUp = (page: Page) =>
     await page.mouse.move(700, 300)
     for (let turn = 0; turn < 200 && !seen.has(note(1)); turn++) {
       await read()
-      // Less than a pane at a time, and on only once messages are in the pane again: a reader far into the space of the pages
-      // not read yet is taken to the messages there, and those on the way are not drawn (`farAway`, `timeline-component.ts`).
+      // Less than a pane at a time, and on only once messages are in the pane again: every message on the way is drawn.
       await page.mouse.wheel(0, -400)
       // Two frames: the scroll is applied, then the rows it asked for are drawn.
       await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
