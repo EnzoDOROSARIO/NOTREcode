@@ -265,4 +265,5 @@ sandbox than it applies; the run waits with the reason and the command that runs
 
 ## A turn left by a terminal that ended: what is left (2026-12-24)
 
-- [ ] A question a terminal's turn was waiting on is asked again by the live server within a minute after that terminal is killed, not only at the server's next start; proved with a killed command beside a running server ^t6wd4mqe
+- [x] A question a terminal's turn was waiting on is asked again by the live server within a minute after that terminal is killed, not only at the server's next start; proved with a killed command beside a running server ^t6wd4mqe
+- [ ] When a request asked again after its terminal died is answered, the end of that turn is announced like any other (inbox, followers): `askAgain` in `plugins/runs/src/runs-plugin.ts` calls `announceRested` once that function is on main ^v4hn8qzd

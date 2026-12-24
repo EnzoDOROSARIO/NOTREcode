@@ -852,6 +852,23 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
       ),
 
     /**
+     * Runs whose request waits inside a drive that is gone (`pendingApproval.live`): the drive's lease lapsed between
+     * `since` and `at`, or it gave the lease up without settling the run. One held for its project's settings is not listed.
+     */
+    lapsedAsks: (options: { readonly since: number; readonly at: number; readonly limit: number }) =>
+      query('lapsedAsks')(
+        Effect.map(
+          Effect.flatMap(
+            sql`SELECT run_id FROM runs WHERE state = 'waitingApproval' AND held_back IS NULL AND json_extract(snapshot, '$.context.pendingApproval.live') = 1
+                AND (owner IS NULL OR lease_until IS NULL OR (lease_until > ${options.since} AND lease_until <= ${options.at}))
+                ORDER BY run_id LIMIT ${options.limit}`,
+            decodeRunIds,
+          ),
+          rows => rows.map(row => row.run_id),
+        ),
+      ),
+
+    /**
      * The runs `owner` drives now: rows it claimed and has not released. A parked run released its lease, and a run
      * another process took over names that owner, so neither lists here.
      */

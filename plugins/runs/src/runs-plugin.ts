@@ -2100,6 +2100,15 @@ const makeEngine = (options: {
     return waitedHere(listed, inSlot({ row: listed, person: sentByPerson(listed), use: resume, onGone: Effect.succeed(Option.none<Advanced>()) }))
   }
 
+  /**
+   * A live approval wait whose drive died with its process: a new drive asks again, so what asked (a CLI under its
+   * keeper) gets the answer, or the body settles the turn when nothing that asked is left. It never answers.
+   */
+  const askAgain = (runId: string) =>
+    exclusiveIfFree(runId, advanceOrLeased(runId, { event: 'reask', rePin: false, steal: false, respectLease: true, redrive: true })).pipe(
+      Effect.tap(result => (Option.isSome(result) && result.value._tag !== 'Leased' ? notifyParent(result.value.run) : Effect.void)),
+    )
+
   /** A turn already waiting for a slot in this process is live: recovery leaves it to its own wait. */
   const waitedHere = <E, R>(listed: RunRow, drive: Effect.Effect<Option.Option<Advanced>, E, R>) =>
     Effect.suspend(() => (RunSlots.isWaiting({ line: options.drivers.slots, runId: listed.run_id }) ? Effect.succeed(Option.none<Advanced>()) : drive))
@@ -2274,12 +2283,6 @@ const makeEngine = (options: {
         options.drivers.awaitingRecovery.set(result.lease.runId, { settleAfter: result.lease.until + recoveryGraceMillis, rearmed: false })
     })
 
-  /** A live approval wait whose drive died with its process: a new drive asks again. */
-  const askAgainAfterRestart = (row: RunRow) =>
-    exclusiveIfFree(row.run_id, advanceOrLeased(row.run_id, { event: 'reask', rePin: false, steal: false, respectLease: true, redrive: true })).pipe(
-      Effect.tap(result => (Option.isSome(result) && result.value._tag !== 'Leased' ? notifyParent(result.value.run) : Effect.void)),
-    )
-
   const recover = (input: { readonly concurrency?: number }) =>
     Effect.gen(function* () {
       const { scope, parked: parkedLegacy } = yield* recoveryScope
@@ -2302,15 +2305,13 @@ const makeEngine = (options: {
           ),
         { concurrency: input.concurrency ?? 4 },
       )
-      // A live approval wait whose drive died with its process (a restart): a new drive asks again, so what asked (a
-      // CLI under its keeper) gets the answer, or the body settles the turn when nothing that asked is left.
       const now = yield* Clock.currentTimeMillis
       const deadWaits = (yield* journal.listRuns({ states: ['waitingApproval'], scope, limit: 1000 })).filter(
         row => RunLifecycle.read(row.snapshot).pendingApproval?.live === true && (row.lease_until === null || row.lease_until <= now),
       )
       const reasked = yield* Effect.forEach(
         deadWaits,
-        row => askAgainAfterRestart(row).pipe(Effect.map(recoveredAs(row.run_id)), Effect.catch(failedAs(row.run_id))),
+        row => askAgain(row.run_id).pipe(Effect.map(recoveredAs(row.run_id)), Effect.catch(failedAs(row.run_id))),
         { concurrency: input.concurrency ?? 4 },
       )
       results.push(...reasked)
@@ -2721,7 +2722,8 @@ const makeEngine = (options: {
    * released the lease without settling it, so no boot recovery saw it. A `queued` run whose starter ended before it drove
    * it is one too: left alone it holds its exclusive key, and every later start joins a run nobody drives. A runtime that
    * owns recovery resumes it (the recovery watch's leases first, once their deadline and grace passed); any other leaves
-   * it to the live server or the next boot instead of failing it.
+   * it to the live server or the next boot instead of failing it. A run that died while its request was open (a terminal
+   * killed before the person answered) asks again the same way.
    */
   const settleLapsed = (now: number) =>
     Effect.gen(function* () {
@@ -2755,6 +2757,19 @@ const makeEngine = (options: {
           ),
         { concurrency: 8, discard: true },
       )
+      const unasked = yield* journal.lapsedAsks({ since: options.drivers.bootedAt ?? now, at: now, limit: 100 })
+      yield* Effect.forEach(
+        unasked,
+        runId =>
+          Effect.forkScoped(
+            askAgain(runId).pipe(
+              Effect.catchCause(cause =>
+                Effect.logWarning(`run ${runId} lost its driver while it waited for an answer; answer it with \`notre runs approve ${runId}\``, cause),
+              ),
+            ),
+          ),
+        { discard: true },
+      )
     })
 
   /**
@@ -2767,7 +2782,7 @@ const makeEngine = (options: {
       if (row.state === 'running') return yield* Effect.asVoid(resumeStranded(row))
       if ((yield* journal.pendingSignals(row.run_id)).length > 0) return yield* Effect.asVoid(driveParked(row))
       if (RunLifecycle.read(row.snapshot).pendingApproval?.live !== true) return yield* journal.releaseHold(row.run_id)
-      yield* askAgainAfterRestart(row)
+      yield* askAgain(row.run_id)
     }).pipe(
       Effect.withSpan('run check settings again', { attributes: { runId: row.run_id } }),
       Effect.catchCause(cause => Effect.logWarning(`run ${row.run_id} could not be driven; run it again with \`notre runs resume ${row.run_id}\``, cause)),
