@@ -33,7 +33,8 @@ export const threadScreenBuiltins = ['threads', 'runs', 'models', 'agent-loop', 
 export const loadedBuiltins = async <const Ids extends ReadonlyArray<string>>(ids: Ids): Promise<Ids> => {
   await Effect.runPromise(
     Effect.gen(function* () {
-      const connection = yield* bootedConnection({ home: yield* scratchHome({}), project: null, onlyBuiltins: ids })
+      // The SDK adds the settings plugin only where `config` asks for it.
+      const connection = yield* bootedConnection({ home: yield* scratchHome({}), project: null, config: ids.includes('config'), onlyBuiltins: ids })
       yield* connection.close
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )

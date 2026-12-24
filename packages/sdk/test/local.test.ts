@@ -122,6 +122,16 @@ describe('connectLocal', () => {
       }).pipe(Effect.scoped),
     )
 
+    it.effect('onlyBuiltins names the settings plugin where `config` adds it', () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const client = yield* scoped(() => connectLocal({ home: dirs.home, project: null, config: true, onlyBuiltins: ['config'] }))
+        const info = yield* attempt(() => client.call('runtime.info', {}))
+        assert.include(info.plugins.builtin, 'config')
+        assert.notInclude(info.plugins.builtin, 'goals', 'and nothing else that is on by default')
+      }).pipe(Effect.scoped),
+    )
+
     it.effect('a broken installation config rejects the first call with its hint', () =>
       Effect.gen(function* () {
         const dirs = yield* scratch

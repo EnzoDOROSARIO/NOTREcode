@@ -106,12 +106,14 @@ const configLayer = (options: LocalOptions) => {
 
 /** The local runtime layer `connectLocal` boots: the chosen profile with the runtime's and the SDK's built-ins. */
 const localRuntimeLayer = (options: LocalOptions = {}) => {
-  const entriesOf = (distribution: ReadonlyArray<BuiltinPlugin>) =>
-    withKnownIds([...localEntries(options, distribution), ...(options.builtins ?? [])], options.onlyBuiltins)
+  const entriesOf = (distribution: ReadonlyArray<BuiltinPlugin>) => {
+    const entries = [...localEntries(options, distribution), ...(options.builtins ?? [])]
+    // `config` last, as in `notre`: its registry covers every entry before it.
+    return withKnownIds(options.config === true ? withConfigBuiltin(entries) : entries, options.onlyBuiltins)
+  }
   return runtimeLayer(options.profile ?? 'local', {
     ...(options.project === undefined ? {} : { project: options.project }),
-    // `config` last, as in `notre`: its registry covers every entry before it.
-    builtins: distribution => (options.config === true ? withConfigBuiltin(entriesOf(distribution)) : entriesOf(distribution)),
+    builtins: entriesOf,
     pluginLoad: options.pluginLoad ?? 'off',
     ...(options.onlyBuiltins === undefined ? {} : { onlyBuiltins: options.onlyBuiltins }),
     ...(options.plugins === undefined ? {} : { plugins: options.plugins }),
