@@ -1103,6 +1103,8 @@ const codexArgsOf = (input: ExternalProtocolArgs) => [
  */
 export const codexProtocol: ExternalProtocol = {
   id: codexProtocolId,
+  // `codex exec` copies whole sessions only: the turn that opens the copy runs on the app-server (`runsOnAppServer`).
+  forksSession: true,
   binary: 'codex',
   defaultModel: 'codex',
   args: codexArgs,

@@ -5,6 +5,7 @@ import { threadsGet, threadsTree } from '@notrecode/threads/contracts'
 import { Clock, Effect, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { AgentLoopFailure, type AgentMode } from './contracts.ts'
+import type { ForkOrigin } from './fork-origin.ts'
 import type { MemoryPrompt } from './memory.ts'
 
 /** One instruction file as the frozen system prompt carries it. */
@@ -33,7 +34,8 @@ interface CurrentSystem {
 /**
  * The thread's frozen prompt prefixes. `system` returns the thread's frozen system prompt, minting and persisting it
  * from the live pieces the first time the key is seen; a later call (another step, another serve process) returns the
- * stored bytes untouched. A change to the live pieces is delivered as an appended reminder instead of a rewrite.
+ * stored bytes untouched. A change to the live pieces is delivered as an appended reminder instead of a rewrite. A fork
+ * takes the prompt its source froze, so its first request repeats the bytes the provider already holds.
  */
 export interface FrozenPrefixes {
   readonly system: (input: {
@@ -42,6 +44,8 @@ export interface FrozenPrefixes {
     /** The turn's preset id, part of the key so a preset switch has its own frozen prompt. */
     readonly preset?: string | undefined
     readonly mode: AgentMode
+    /** The threads this one was forked from, nearest first (`ForkOrigins.of`). */
+    readonly origins?: ReadonlyArray<ForkOrigin>
     readonly current: CurrentSystem
   }) => Effect.Effect<FrozenSystem>
 }
@@ -92,22 +96,24 @@ const makeFrozenPrefixes = (options: { readonly capacity?: number } = {}): Froze
     system: Effect.fn('prompt prefix system')(function* (input) {
       // The mode is part of the key: switching mode changes the offered tools too, so the cache misses once either
       // way, and each mode keeps its own frozen block.
-      const key = `${input.threadId}/${input.agentId}/${input.preset ?? ''}/${input.mode}`
-      const kept = frozen.get(key)
-      if (kept !== undefined) {
-        touch(key, kept)
-        return kept
-      }
+      const keyOf = (threadId: string) => `${threadId}/${input.agentId}/${input.preset ?? ''}/${input.mode}`
+      const key = keyOf(input.threadId)
       const sql = Option.getOrUndefined(yield* Effect.serviceOption(SqlClient.SqlClient))
-      if (sql !== undefined) {
-        const stored = yield* sql<{ readonly system: string }>`SELECT system FROM prompt_prefixes WHERE key = ${key}`.pipe(Effect.orElseSucceed(() => []))
-        const decoded = stored[0] === undefined ? Option.none() : decodeFrozen(stored[0].system)
-        if (Option.isSome(decoded)) {
-          touch(key, decoded.value)
-          return decoded.value
-        }
+      const known = Effect.fnUntraced(function* (of: string) {
+        const kept = frozen.get(of)
+        if (kept !== undefined || sql === undefined) return kept
+        const stored = yield* sql<{ readonly system: string }>`SELECT system FROM prompt_prefixes WHERE key = ${of}`.pipe(Effect.orElseSucceed(() => []))
+
+        return stored[0] === undefined ? undefined : Option.getOrUndefined(decodeFrozen(stored[0].system))
+      })
+      const own = yield* known(key)
+      if (own !== undefined) {
+        touch(key, own)
+        return own
       }
-      const fresh: FrozenSystem = {
+      let copied: FrozenSystem | undefined
+      for (const origin of input.origins ?? []) copied ??= yield* known(keyOf(origin.threadId))
+      const fresh: FrozenSystem = copied ?? {
         agent: input.current.agent,
         instructions: input.current.instructions.map(document => ({ path: document.path, content: document.content })),
         memory: input.current.memory ?? null,

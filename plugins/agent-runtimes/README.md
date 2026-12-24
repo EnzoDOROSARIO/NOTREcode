@@ -157,6 +157,27 @@ choose browser sign-in.
    printing its `result` line, or a `codex exec` turn before its `turn.completed` line (`ExternalProtocol.resultLine`),
    fails with the way out instead of completing with no answer: a signal or a non-zero exit keeps its own outcome.
 
+**Forks.** A copied thread never resumes the session of the thread it came from. Its first turn continues in a copy the CLI
+makes itself, cut at the last step the copied messages hold, and later turns resume that copy:
+
+| CLI                          | How                                                                                                                                  | Falls back to the messages when                                                                                                                                   |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Claude Code                  | `--resume <id> --fork-session --resume-session-at <message>`                                                                         | the session no longer holds that message                                                                                                                          |
+| Codex                        | the app-server's `thread/fork` with `lastTurnId`, for that one turn also under `codex exec`, whose `fork` copies whole sessions only | the profile has no `CODEX_HOME`, the account lives on a worker, or the fork is not taken after a completed turn (mid-turn, or at a message before the turn's end) |
+| The others, and every import | no copy                                                                                                                              | always                                                                                                                                                            |
+
+A fork that falls back costs one uncached read of the conversation and loses nothing else. Codex names a turn in the session's
+rollout, whose last 256 kB are read after each turn; the name and the session's total ride in the hidden spend marker, so a
+fork counts only its own tokens.
+
+Measured 2026-12-24. Cache: one live Claude fork of a short thread, seconds after the parent's turn and on the same account,
+read 99.9% of its input from cache (31,517 of 31,543 tokens). An expired cache, another account and a long thread with tool
+calls are not measured. Codex 0.179.0 against a scripted API sent the same instructions, tools and earlier input as its
+parent, under a cache key of its own; the share a real fork reads from cache through this path is not measured. Disk
+(claude 2.1.354): a fork holds what follows the parent's last compaction, 175 kB for a 25.4 MB parent, but a parent that never
+compacted is copied whole (1.2 MB for 1.2 MB). Codex wrote 28 kB for a two-turn parent of 107 kB; a long one is not measured.
+Test: `test/fork-session.system.test.ts`.
+
 The session marker is the only extra thread state: no new storage. A thread moved between processes keeps resuming the
 same CLI session.
 

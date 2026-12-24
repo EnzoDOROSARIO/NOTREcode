@@ -4,7 +4,7 @@ import { withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { human as asHuman } from '@notrecode/kernel-test/invocation'
 import type { ModelRequest } from '@notrecode/models/contracts'
-import { type Message, messagesList, messagesSend, threadsCreate, threadsLink } from '@notrecode/threads/contracts'
+import { type Message, messagesList, messagesSend, threadsCreate, threadsFork, threadsLink } from '@notrecode/threads/contracts'
 import { Deferred, Effect, type Scope } from 'effect'
 import { Conversation } from '../src/history.ts'
 import { agentRun } from '../src/index.ts'
@@ -355,5 +355,118 @@ describe('prompt prefix byte stability', () => {
       }),
     // Two boots of the local runtime profile on one home (migrations, every built-in) and two turns.
     30_000,
+  )
+})
+
+const lineageOf = (request: ModelRequest) =>
+  request.messages.flatMap(message => (message.role === 'user' && message.content.startsWith('<thread-lineage>') ? [message.content] : []))
+
+describe('the prompt of a fork', () => {
+  live(
+    'repeats every byte its source sent, under the same cache key, after the instructions and a mentioned file changed',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* dirs.write('AGENTS.md', 'Rule one.\n')
+        yield* dirs.write('main.ts', 'export const answer = 1\n')
+        const requests: Array<ModelRequest> = []
+        const answer = (text: string) => (request: ModelRequest) => {
+          requests.push(request)
+          return { text: [text] }
+        }
+        yield* session(
+          {
+            home: dirs.home,
+            workspace: dirs.workspace,
+            agentLoop: { defaultModel: model, agents: [{ id: 'default', tools: ['fs.read'] }] },
+            turns: [answer('parent answer'), answer('fork answer'), answer('second fork answer'), answer('parent goes on')],
+          },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const parent = yield* kernel.invoke(threadsCreate, { title: 'main' })
+            yield* say(parent.id, 'read @file:main.ts')
+            assert.strictEqual((yield* run(parent.id)).state, 'completed')
+            yield* dirs.write('AGENTS.md', 'Rule two.\n')
+            yield* dirs.write('main.ts', 'export const answer = 2\n')
+
+            const fork = yield* kernel.invoke(threadsFork, { threadId: parent.id })
+            yield* say(fork.id, 'an aside')
+            assert.strictEqual((yield* run(fork.id)).state, 'completed')
+            const second = yield* kernel.invoke(threadsFork, { threadId: fork.id })
+            yield* say(second.id, 'an aside of the aside')
+            assert.strictEqual((yield* run(second.id)).state, 'completed')
+            yield* say(parent.id, 'go on')
+            assert.strictEqual((yield* run(parent.id)).state, 'completed')
+
+            const [first, aside, nested, next] = requests
+            assert.isDefined(first)
+            assert.isDefined(aside)
+            assert.isDefined(nested)
+            assert.isDefined(next)
+            const through = first.messages.length
+            assert.strictEqual(prefixBytes(aside, through), prefixBytes(first, through), 'the fork sends the bytes the provider cached for its source')
+            assert.include(JSON.stringify(aside.messages[through]), 'parent answer', 'then the answer it copied')
+            assert.strictEqual(aside.cache?.key, parent.id, 'under the key those bytes were cached with')
+            assert.lengthOf(lineageOf(first), 0)
+            const [note, ...others] = lineageOf(aside)
+            assert.lengthOf(others, 0)
+            assert.include(note ?? '', parent.id, 'one note names the thread it was copied from')
+            assert.isAbove(
+              aside.messages.findIndex(message => message.role === 'user' && message.content === note),
+              through,
+              'and comes after the copied messages',
+            )
+            assert.include(remindersOf(aside).join('\n'), 'Rule two.', 'what changed since is told after the shared part')
+
+            // The fork of a fork repeats the fork, so it repeats the first thread too.
+            assert.strictEqual(prefixBytes(nested, aside.messages.length), prefixBytes(aside, aside.messages.length))
+            assert.strictEqual(nested.cache?.key, parent.id)
+            assert.lengthOf(lineageOf(nested), 2)
+            assert.include(lineageOf(nested)[1] ?? '', fork.id)
+
+            assert.notInclude(JSON.stringify(next.messages), 'aside', 'the source never sees what its forks were asked')
+          }),
+        )
+      }),
+    // Boots the local runtime profile on a temp home (SQLite, every built-in) and runs four turns.
+    20_000,
+  )
+
+  live(
+    "made from an agent's child keeps the line that names the parent of that child where it was",
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const requests: Array<ModelRequest> = []
+        const answer = (request: ModelRequest) => {
+          requests.push(request)
+          return { text: ['done'] }
+        }
+        yield* session(
+          { home: dirs.home, workspace: dirs.workspace, agentLoop: { defaultModel: model, agents: [{ id: 'default', tools: [] }] }, turns: [answer, answer] },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const parent = yield* kernel.invoke(threadsCreate, { title: 'main' })
+            const child = yield* kernel.invoke(threadsCreate, { title: 'child task' })
+            yield* kernel
+              .invoke(threadsLink, { threadId: child.id, parentId: parent.id, kind: 'delegation' })
+              .pipe(withInvocation(asHuman('local', { scope: { thread: parent.id }, correlationId: 'fork-of-child' })))
+            yield* say(child.id, 'do the task')
+            assert.strictEqual((yield* run(child.id)).state, 'completed')
+            const fork = yield* kernel.invoke(threadsFork, { threadId: child.id })
+            yield* say(fork.id, 'an aside')
+            assert.strictEqual((yield* run(fork.id)).state, 'completed')
+
+            const [first, aside] = requests
+            assert.isDefined(first)
+            assert.isDefined(aside)
+            assert.lengthOf(lineageOf(first), 1)
+            assert.strictEqual(prefixBytes(aside, first.messages.length), prefixBytes(first, first.messages.length))
+            assert.lengthOf(lineageOf(aside), 2, 'the line of the child, then the note of the fork')
+            assert.include(lineageOf(aside)[1] ?? '', child.id)
+          }),
+        )
+      }),
+    20_000,
   )
 })

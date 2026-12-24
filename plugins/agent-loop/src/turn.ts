@@ -33,6 +33,7 @@ import { type CeilingSignals, LimitedStep, ModelRetry } from './model-retry.ts'
 import { CacheBreak } from './cache-break.ts'
 import type { CacheWarmer } from './cache-warm.ts'
 import { type PreExpiryCompactor, PreExpiryCache } from './pre-expiry-compaction.ts'
+import { ForkOrigins } from './fork-origin.ts'
 import { Conversation, partKinds, type StepMeta, type StepPrefix } from './history.ts'
 import { memoryForPrompt } from './memory.ts'
 import type { FrozenPrefixes } from './prompt-prefix.ts'
@@ -421,6 +422,8 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
         ? (input.reasoningEffort ?? agent.reasoningEffort ?? (yield* ThreadSettings.reasoningEffortFor(input.threadId)))
         : (input.reasoningEffort ?? input.route.effort ?? (yield* ThreadSettings.reasoningEffortFor(input.threadId)))
     const cache = deps.settings.promptCache
+    // A fork sends its source's key: the provider (and the account a router keeps for a key) then still holds the shared prefix.
+    const cacheKey = cache.enabled ? ForkOrigins.root({ threadId: input.threadId, origins: yield* ForkOrigins.of(input.threadId) }) : input.threadId
     // An `own`-memory preset reads its role's notes; anything else keeps the shared digest it always had.
     const memoryRole = input.preset?.memory === 'own' ? input.preset.id : undefined
     const promptOptions = {
@@ -468,7 +471,7 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
       })
     // The journal takes a JSON value: a step with no configured cap records `maxSteps: null`, never undefined.
     const params = {
-      cache: cache.enabled ? { key: input.threadId, ttl: cache.ttl ?? null } : null,
+      cache: cache.enabled ? { key: cacheKey, ttl: cache.ttl ?? null } : null,
       maxSteps: agent.maxSteps ?? null,
       approvalMode: agent.approvalMode,
     }
@@ -580,7 +583,7 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
           messages: prompt.messages,
           tools: prompt.tools,
           acceptUnofferedToolCalls: true,
-          ...(cache.enabled ? { cache: cache.ttl === undefined ? { key: input.threadId } : { key: input.threadId, ttl: cache.ttl } } : {}),
+          ...(cache.enabled ? { cache: cache.ttl === undefined ? { key: cacheKey } : { key: cacheKey, ttl: cache.ttl } } : {}),
         }
         // What this step sends, hashed per section, and which section moved since the newest stamped step: recorded on
         // the step's own message, never in `stepRequest`, or the bytes being measured would move.

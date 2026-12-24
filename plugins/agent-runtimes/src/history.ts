@@ -45,7 +45,14 @@ const SessionData = Schema.Struct({
 })
 const decodeSession = Schema.decodeUnknownOption(SessionData)
 
-const SpentData = Schema.Struct({ agent: Schema.String, sessionId: Schema.String, spent: ExternalSpent })
+const SpentData = Schema.Struct({
+  agent: Schema.String,
+  sessionId: Schema.String,
+  spent: ExternalSpent,
+  /** The CLI's name for the turn that just ended, and the last seq its prompt read: where a copy can start (`forkPoint`). */
+  reached: Schema.optionalKey(Schema.String),
+  through: Schema.optionalKey(Schema.Number),
+})
 const decodeSpent = Schema.decodeUnknownOption(SpentData)
 
 /** The last seq a message's turn read: the agent loop's step stamp (`agent.step`). */
@@ -431,17 +438,22 @@ export class ExternalThreadHistory {
       : session.thread !== thread.id
 
   /**
-   * The CLI's message a copy of the session is cut after: the last step that left no tool call open. Null when no step
-   * recorded one, or when the agent went on to a later prompt since, which a session cut there would not hold.
+   * Where a copy of the session is cut: the CLI's message of the last step that left no tool call open, or the last turn
+   * of a CLI that names its turns (Codex). Null when nothing recorded one, or when the agent went on to a later prompt
+   * since, which a session cut there would not hold.
    */
   static readonly forkPoint = (messages: ReadonlyArray<Message>, input: { readonly agent: string; readonly marker: number }): string | null => {
     for (const message of messages.toReversed()) {
       if (message.seq <= input.marker) return null
       if (message.author.kind !== 'agent' || message.author.id !== participantIdOf(input.agent)) continue
-      const reached = message.parts.flatMap(part =>
-        part._tag === 'Extension' && part.kind === 'agent.step' ? Option.toArray(decodeStepReached(part.data)) : [],
-      )[0]?.reached
-      if (reached !== undefined) return answeredThrough(message) < ExternalThreadHistory.lastOwnSeq(messages, input.agent) ? null : reached
+      const point = message.parts.flatMap((part): ReadonlyArray<{ readonly at: string; readonly through: number }> => {
+        if (part._tag !== 'Extension') return []
+        if (part.kind === 'agent.step')
+          return Option.toArray(decodeStepReached(part.data)).map(step => ({ at: step.reached, through: answeredThrough(message) }))
+        const ended = part.kind === sessionSpentKind ? Option.getOrUndefined(decodeSpent(part.data)) : undefined
+        return ended?.reached === undefined || ended.through === undefined ? [] : [{ at: ended.reached, through: ended.through }]
+      })[0]
+      if (point !== undefined) return point.through < ExternalThreadHistory.lastOwnSeq(messages, input.agent) ? null : point.at
     }
     return null
   }

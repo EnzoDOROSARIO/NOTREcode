@@ -6,6 +6,7 @@ describe('a missing CLI session on resume', () => {
     assert.isTrue(lostSessionIn('No conversation found with session ID: abc-123'))
     assert.isTrue(lostSessionIn('Error: thread not found: 0199a1b2'))
     assert.isTrue(lostSessionIn('No rollout found for thread id 0199a1b2'))
+    assert.isTrue(lostSessionIn('codex app-server refused thread/fork: turn not found: 0199a1b2'))
     assert.isTrue(lostSessionIn('{"type":"error","error":{"message":"Session not found: ses_42"}}'))
     assert.isTrue(lostSessionIn('Error: No session found with id sess-7'))
     assert.isTrue(lostSessionIn('The session does not exist.'))

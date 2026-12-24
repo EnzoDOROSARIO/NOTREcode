@@ -12,6 +12,7 @@ import { answerServerRequest } from './codex-server-requests.ts'
 import { codexConfigArgs } from './codex-config.ts'
 import { ensureCodexHookTrust } from './codex-hook-trust.ts'
 import { codexFailureMessage } from './codex-failure.ts'
+import { lostSessionIn } from './lost-session.ts'
 import { jsonOf, short } from './protocol-lines.ts'
 import { codexToolViews } from './tool-views.ts'
 
@@ -404,6 +405,7 @@ export const codexAppServerProtocol: ExternalProtocol = {
   stdin: () => null,
   images: true,
   promptOnSession: true,
+  forksSession: true,
   parseLine: line =>
     Option.flatMap(jsonOf(line), json => Option.flatMap(decodeServerMessage(json), message => Option.fromNullishOr(notificationEvents(message)))),
 }
@@ -424,6 +426,8 @@ export interface CodexAppServerOptions {
   readonly model?: string | null
   /** The thread id the last turn stored: the server resumes it. Null starts a thread. */
   readonly threadId?: string | null
+  /** Continue in a copy of `threadId` that ends with this turn of it (`thread/fork`), never in the thread itself. */
+  readonly forkAt?: string | undefined
   /**
    * The thread's approval mode lets every tool run unasked; only then may the thread open writable. Absent or false opens
    * read-only, because this transport cannot park a write for a person.
@@ -638,20 +642,30 @@ export const codexAppServerThread = (
       const asking = options.permissions !== undefined && options.fullAccess !== true
       const threadSandbox = asking && options.permissions?.edits === true ? 'workspace-write' : sandbox(options.fullAccess === true)
       const threadPolicy = asking ? (options.permissions?.edits === true ? 'on-request' : 'untrusted') : approvalPolicy
-      const threadReply = yield* stored === null
-        ? ask(2, 'thread/start', {
-            cwd: options.cwd,
-            approvalPolicy: threadPolicy,
-            sandbox: threadSandbox,
-            ...(options.model == null ? {} : { model: options.model }),
-          })
-        : ask(2, 'thread/resume', { threadId: stored, approvalPolicy: threadPolicy, sandbox: threadSandbox })
+      const opened = {
+        cwd: options.cwd,
+        approvalPolicy: threadPolicy,
+        sandbox: threadSandbox,
+        ...(options.model == null ? {} : { model: options.model }),
+      }
+      const forks = stored !== null && options.forkAt !== undefined
+      const opens = stored === null ? 'thread/start' : forks ? 'thread/fork' : 'thread/resume'
+      const threadReply = yield* ask(
+        2,
+        opens,
+        stored === null
+          ? opened
+          : options.forkAt !== undefined
+            ? { ...opened, threadId: stored, lastTurnId: options.forkAt, excludeTurns: true }
+            : { threadId: stored, approvalPolicy: threadPolicy, sandbox: threadSandbox },
+      )
       const started = decodeThreadReply(threadReply)
-      // The server's own id when it said one; the resumed id it was asked for otherwise.
-      const threadId = Option.isSome(started) ? started.value.thread.id : stored
+      // The server's own id when it said one; the resumed id it was asked for otherwise. A copy has only its own: the
+      // stored one is the other thread's conversation.
+      const threadId = Option.isSome(started) ? started.value.thread.id : forks ? null : stored
       if (threadId === null)
         return yield* new ExternalAgentFailure({
-          message: 'codex app-server answered thread/start without a thread id',
+          message: `codex app-server answered ${opens} without a thread id`,
           hint: 'Update Codex (`npm i -g @openai/codex@latest`), then call agent.run again.',
         })
 
@@ -746,6 +760,8 @@ export const runCodexAppServerTurn = Effect.fn('codex app server turn run')(func
   const killed = yield* Ref.make(false)
   const events = yield* Ref.make(0)
   const unhandled = yield* Ref.make(0)
+  /** What the server said when it no longer holds the session (or the turn) it was asked to continue. */
+  const lost = yield* Ref.make<string | null>(null)
   /** The calls whose row the thread has, by id: an ask about a command or a patch is posted after its row, never before. */
   const rows = new Map<string, Deferred.Deferred<void>>()
   const rowOf = (callId: string) => {
@@ -784,6 +800,7 @@ export const runCodexAppServerTurn = Effect.fn('codex app server turn run')(func
         environment: request.environment,
         model: request.model,
         threadId: request.sessionId,
+        forkAt: request.forkAt,
         fullAccess: ApprovalModes.allowsUnasked(request.approvalMode),
         permissions: askAfterRow === undefined ? undefined : { ask: askAfterRow, edits: request.editsAllowed === true },
         question: request.askQuestion,
@@ -801,13 +818,24 @@ export const runCodexAppServerTurn = Effect.fn('codex app server turn run')(func
   // A turn the stop interrupted ends normally on the server's side; it is still a stopped turn, never an answered one.
   const stopped = yield* turn.pipe(
     Effect.andThen(Ref.get(killed)),
-    Effect.catchTag('ExternalAgentFailure', error => Effect.flatMap(Ref.get(killed), wasKilled => (wasKilled ? Effect.succeed(true) : Effect.fail(error)))),
+    // By class, not by tag: `onEvents` brings an error type of its own here, which a tag cannot tell apart.
+    Effect.catchIf(Schema.is(ExternalAgentFailure), error =>
+      Effect.gen(function* () {
+        if (yield* Ref.get(killed)) return true
+        if (request.sessionId === null || (yield* Ref.get(events)) > 0 || !lostSessionIn(error.message)) return yield* error
+        yield* Ref.set(lost, error.message)
+
+        return false
+      }),
+    ),
   )
+  const lostSession = yield* Ref.get(lost)
 
   return {
-    exitCode: stopped ? null : 0,
+    // Reported the way a CLI that exits on a lost session is: the turn then runs once more in a fresh one.
+    exitCode: stopped ? null : lostSession === null ? 0 : 1,
     signal: stopped ? 'SIGTERM' : null,
-    stderr: '',
+    stderr: lostSession ?? '',
     unhandledLines: yield* Ref.get(unhandled),
     events: yield* Ref.get(events),
   }

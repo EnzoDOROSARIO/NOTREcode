@@ -7,6 +7,7 @@ import { type FsFailure, fsRead, workspaceRoot } from '@notrecode/tools-core/con
 import { Clock, Effect, Option, Predicate, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { agentsList } from './contracts.ts'
+import { type ForkOrigin, ForkOrigins } from './fork-origin.ts'
 import { type Mention, Mentions } from '@notrecode/runtime-contracts/mention-tokens'
 import { registered } from './registry.ts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
@@ -202,21 +203,40 @@ interface MentioningMessage {
   readonly threadId: string
   readonly messageId: string
   readonly text: string
+  /** In a fork: the message's seq and the threads it was copied from, whose snapshot of this message is reused. */
+  readonly copied?: { readonly seq: number; readonly origins: ReadonlyArray<ForkOrigin> }
 }
+
+/** The snapshot a message already has, from the table when this process has not read it yet. */
+const storedSnapshot = Effect.fnUntraced(function* (messageId: string) {
+  const held = snapshots.get(messageId)
+  const sql = Option.getOrUndefined(yield* Effect.serviceOption(SqlClient.SqlClient))
+  if (held !== undefined || sql === undefined) return held
+  const stored = yield* sql<{ readonly block: string }>`SELECT block FROM prompt_mention_snapshots WHERE message_id = ${messageId}`.pipe(
+    Effect.orElseSucceed(() => []),
+  )
+
+  return stored[0]?.block
+})
+
+const copiedSnapshot = Effect.fnUntraced(function* (copied: NonNullable<MentioningMessage['copied']>) {
+  for (const messageId of yield* ForkOrigins.sourceMessages(copied)) {
+    const block = yield* storedSnapshot(messageId)
+    if (block !== undefined) return block
+  }
+
+  return undefined
+})
 
 const resolvedMentions = Effect.fn('mentions for message')(function* (input: MentioningMessage) {
   const sql = Option.getOrUndefined(yield* Effect.serviceOption(SqlClient.SqlClient))
-  if (sql !== undefined) {
-    const stored = yield* sql<{ readonly block: string }>`SELECT block FROM prompt_mention_snapshots WHERE message_id = ${input.messageId}`.pipe(
-      Effect.orElseSucceed(() => []),
-    )
-    const saved = stored[0]?.block
-    if (saved !== undefined) {
-      keptSnapshot(input.messageId, saved)
-      return saved
-    }
+  const saved = yield* storedSnapshot(input.messageId)
+  if (saved !== undefined) {
+    keptSnapshot(input.messageId, saved)
+    return saved
   }
-  const block = yield* mentionsBlock({ threadId: input.threadId, text: input.text })
+  const block =
+    (input.copied === undefined ? undefined : yield* copiedSnapshot(input.copied)) ?? (yield* mentionsBlock({ threadId: input.threadId, text: input.text }))
   keptSnapshot(input.messageId, block)
   if (sql !== undefined)
     yield* sql`INSERT INTO prompt_mention_snapshots (message_id, block, created_at) VALUES (${input.messageId}, ${block}, ${yield* Clock.currentTimeMillis})

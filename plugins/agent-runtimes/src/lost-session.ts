@@ -7,7 +7,8 @@ const lostSessionPatterns: ReadonlyArray<RegExp> = [
   /No conversation found with session ID/u,
   // Claude Code's answer to `--resume-session-at` when the session no longer holds that message (it was compacted away).
   /No message found with message\.uuid/u,
-  /thread not found|no rollout found for (?:thread|session)|session rollout .* not found/iu,
+  // `turn not found` is the app-server's answer to a fork at a turn the session does not hold.
+  /thread not found|turn not found|no rollout found for (?:thread|session)|session rollout .* not found/iu,
   /session (?:id )?not found|no session found|unknown session|session (?:does not exist|has expired|is no longer valid)/iu,
 ]
 

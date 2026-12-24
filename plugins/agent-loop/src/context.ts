@@ -10,6 +10,7 @@ import { Effect, Option } from 'effect'
 import type { AgentContext } from './context-contracts.ts'
 import type { AgentMode } from './contracts.ts'
 import { DeferredTools } from './deferred.ts'
+import { type ForkOrigin, ForkOrigins } from './fork-origin.ts'
 import { Conversation, type ThreadHistory } from './history.ts'
 import { liveGoalRounds } from './goal-rounds.ts'
 import { activeGoalTools } from './goal-tools.ts'
@@ -182,7 +183,7 @@ export interface Prompt extends AgentContext {
   readonly systemParts: SystemParts
   /** What moved since the frozen system prompt was minted, for the reminders the turn appends. */
   readonly drift: SystemDrift | undefined
-  /** Why the thread exists: the block naming its ancestors, sent after the cached prefix. */
+  /** Why the thread exists: the block naming its ancestors and, in a fork, the note after the copied messages. */
   readonly lineage: string | undefined
   /** How many ancestors `lineage` names: 0 for a root or without the threads plugin. */
   readonly ancestors: number
@@ -192,17 +193,59 @@ export interface Prompt extends AgentContext {
  * The history entries with each person's \`@\` mentions resolved on the message that wrote them (\`mentions.ts\`): the token
  * stays where the person typed it and its snapshot rides with that message, never a reminder or another agent's turn.
  */
-const withMentions = Effect.fn('with mentions')(function* (input: { readonly entries: ThreadHistory['entries']; readonly threadId: string }) {
+const withMentions = Effect.fn('with mentions')(function* (input: {
+  readonly entries: ThreadHistory['entries']
+  readonly threadId: string
+  readonly origins: ReadonlyArray<ForkOrigin>
+}) {
   const resolved = yield* Effect.forEach(input.entries, entry =>
     entry._tag !== 'User' || !entry.person
       ? Effect.succeed(entry)
-      : Effect.map(mentionsForMessage({ threadId: input.threadId, messageId: entry.id, text: entry.text }), block =>
-          block === '' ? entry : { ...entry, text: `${entry.text}\n\n${block}` },
+      : Effect.map(
+          mentionsForMessage({ threadId: input.threadId, messageId: entry.id, text: entry.text, copied: { seq: entry.seq, origins: input.origins } }),
+          block => (block === '' ? entry : { ...entry, text: `${entry.text}\n\n${block}` }),
         ),
   )
 
   return resolved
 })
+
+/**
+ * Why the thread exists, and where the model reads it. A thread started from another one names its ancestors above its
+ * first message (`first`). A fork keeps the line its source had there, or none, because everything up to the fork must
+ * repeat the source's bytes; what is new is said by a note after the copied messages (`notes`, one per fork in the chain).
+ */
+const lineageOf = Effect.fn('lineage of')(function* (input: { readonly threadId: string; readonly origins: ReadonlyArray<ForkOrigin> }) {
+  const ancestors = yield* PromptPrefix.lineage(input.threadId)
+  if (input.origins.length === 0) return { ancestors: ancestors.length, first: PromptPrefix.threadsBlock(ancestors), notes: [] }
+  const ancestorsIn = (threadId: string) => PromptPrefix.lineage(threadId).pipe(Effect.orElseSucceed(() => []))
+  const forks = [input.threadId, ...input.origins.map(origin => origin.threadId)]
+  const notes = yield* Effect.forEach(input.origins, (origin, index) =>
+    Effect.gen(function* () {
+      const fork = forks[index] ?? input.threadId
+      const parents = fork === input.threadId ? ancestors : yield* ancestorsIn(fork)
+      // A fork that was also handed to an agent (a recorded link) answers to that parent, not to the thread it copies.
+      const task = parents[0]?.threadId === origin.threadId ? undefined : PromptPrefix.threadsBlock(parents)
+
+      return { seq: origin.seq, text: [ForkOrigins.note(origin), ...(task === undefined ? [] : [task])].join('\n\n') }
+    }),
+  )
+
+  return {
+    ancestors: ancestors.length,
+    first: PromptPrefix.threadsBlock(yield* ancestorsIn(ForkOrigins.root(input))),
+    // The oldest fork first: the order they are read in, also when several were made at the same message.
+    notes: notes.reverse(),
+  }
+})
+
+/** The entries with each fork's note right after the messages it copied; first when a summary already covers them. */
+const withForkNotes = (entries: ThreadHistory['entries'], notes: ReadonlyArray<{ readonly seq: number; readonly text: string }>): ThreadHistory['entries'] =>
+  notes.reduce<ThreadHistory['entries']>((placed, note) => {
+    const next = placed.findIndex(entry => entry.seq > note.seq)
+    const at = next === -1 ? placed.length : next
+    return [...placed.slice(0, at), { _tag: 'Injection', seq: note.seq, text: note.text }, ...placed.slice(at)]
+  }, entries)
 
 /** What a model call on this thread would send, built fresh from the thread each step around the frozen prefix. */
 export const assemblePrompt = Effect.fn('assemble prompt')(function* (input: {
@@ -247,12 +290,13 @@ export const assemblePrompt = Effect.fn('assemble prompt')(function* (input: {
     yield* activeGoalTools(input.threadId),
   )
   const history = Conversation.of(messages, input.agent.participantId)
-  const lineage = yield* PromptPrefix.lineage(input.threadId)
+  const origins = yield* ForkOrigins.of(input.threadId)
+  const lineage = yield* lineageOf({ threadId: input.threadId, origins })
   const live = { agent: input.agent.systemPrompt, instructions: liveInstructions, memory: liveMemory }
   const frozen =
     input.frozen === undefined
       ? undefined
-      : yield* input.frozen.system({ threadId: input.threadId, agentId: input.agent.id, preset: input.agent.preset?.id, mode, current: live })
+      : yield* input.frozen.system({ threadId: input.threadId, agentId: input.agent.id, preset: input.agent.preset?.id, mode, origins, current: live })
   const frozenMemory = frozen?.memory ?? undefined
   const promptMemory = frozen === undefined ? liveMemory : frozenMemory
   const systemParts: SystemParts = {
@@ -270,10 +314,10 @@ export const assemblePrompt = Effect.fn('assemble prompt')(function* (input: {
           instructions: liveInstructions.filter(document => frozen.instructions.find(each => each.path === document.path)?.content !== document.content),
           memory: (live.memory?.text ?? undefined) === frozenMemory?.text ? undefined : { text: live.memory?.text },
         }
-  const entries = yield* withMentions({ entries: history.entries, threadId: input.threadId })
+  const entries = withForkNotes(yield* withMentions({ entries: history.entries, threadId: input.threadId, origins }), lineage.notes)
   const modelMessages = Conversation.toModelMessages({ ...history, entries }, { known: name => toolset.operationOf.has(name) })
 
-  const lineageMessage = PromptPrefix.threadsBlock(lineage)
+  const lineageMessage = lineage.first
   // The lineage rides as its own user turn, so a child sends the agent prompt and tool schemas byte-identical to its
   // coordinator and pays only these lines uncached. It sits above the thread's first user turn and never moves: a new
   // user message appends below it, so the prefix a provider cached stays identical from one turn to the next.
@@ -299,8 +343,8 @@ export const assemblePrompt = Effect.fn('assemble prompt')(function* (input: {
     history,
     systemParts,
     drift,
-    lineage: lineageMessage,
-    ancestors: lineage.length,
+    lineage: [...(lineageMessage === undefined ? [] : [lineageMessage]), ...lineage.notes.map(note => note.text)].join('\n\n') || undefined,
+    ancestors: lineage.ancestors,
   }
   return { prompt, toolset, messages }
 })

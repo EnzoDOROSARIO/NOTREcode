@@ -1573,6 +1573,33 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         if (Option.isSome(spent)) yield* onEvents([spent.value])
       })
 
+    /**
+     * The Codex turn that just answered, named beside the thread's messages with the session's total: a fork of the thread
+     * copies the session up to it (`forkPoint`), and `codex exec` counts that copy's spend from there. Without it the fork
+     * starts from the messages.
+     */
+    const recordCodexTurn = (environment: Readonly<Record<string, string | null>>, ran: { readonly exitCode: number | null; readonly signal: string | null }) =>
+      Effect.gen(function* () {
+        const codexHome = environment['CODEX_HOME']
+        const session = yield* Ref.get(sessionId)
+        const failed = ran.exitCode !== 0 || ran.signal !== null || (yield* Ref.get(failure)) !== null
+        if (codexHome === undefined || codexHome === null || session === null || isolation !== undefined || failed) return
+        const last = yield* CodexRollout.lastTurn({ codexHome, sessionId: session }).pipe(withPlatform)
+        if (last === null) return
+        const lastCall = misses.lastCall
+        const spent: ExternalSpent = lastCall === null ? last.spent : { ...last.spent, lastCall }
+        yield* post(
+          [
+            {
+              _tag: 'Extension',
+              kind: sessionSpentKind,
+              data: { agent: input.agent, sessionId: session, spent, reached: last.turnId, through: input.through },
+            },
+          ],
+          `turn/${last.turnId}`,
+        )
+      }).pipe(Effect.catchCause(cause => Effect.logWarning('the turn a fork could continue from was not recorded; a fork starts from the messages', { cause })))
+
     const report = deps.protocol.report
 
     /** The filesystem this runtime was built with, for the CLI runners and the keeper client. */
@@ -1714,10 +1741,12 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
      * mode asks. `codex exec` has no channel to ask mid-turn, so in `ask` and `auto-edit` its sandbox refusals and
      * escalation asks died inside the CLI and the run completed with nothing to approve (quality session 2026-12-09 #2);
      * the app-server parks each ask on this run's approval card. Only on this machine: the app-server runner keeps a
-     * process per thread, and a worker turn whose mode asks is refused before it starts.
+     * process per thread, and a worker turn whose mode asks is refused before it starts. The turn that opens a copied
+     * session runs there too: `codex exec fork` copies the whole session, never up to a turn.
      */
     const runsOnAppServer = (options: { readonly local: boolean }) =>
-      deps.protocol.promptOnSession === true || (deps.protocol.id === codexProtocolId && askPermission !== undefined && options.local)
+      deps.protocol.promptOnSession === true ||
+      (deps.protocol.id === codexProtocolId && options.local && (askPermission !== undefined || (input.forkAt !== undefined && isolation === undefined)))
 
     /** Whether a local attempt's CLI runs under a keeper, so it outlives this server across a handover. */
     const keptLocally = (local: boolean) => local && !runsOnAppServer({ local })
@@ -2151,10 +2180,12 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         /** The pictures this attempt hands over: the resumed messages' own, a steer's too. */
         const handed = resumes === null ? pictures : deps.protocol.images === true ? resumes.lines.flatMap(line => line.pictures) : []
         // A CLI session lives in the profile that created it: another account resumes it only once it is carried there.
+        // A copy Codex cannot make here is not resumed as it is: that would write into the other thread's conversation.
+        const copies = input.forkAt === undefined || deps.protocol.id !== codexProtocolId || runsOnAppServer({ local })
         const resumable =
           cut?.cut !== undefined
             ? cut.cut.sessionId
-            : !sessionLost && (leased.account === (input.sessionAccount ?? null) || (local && (yield* carrySession(leased.account))))
+            : !sessionLost && copies && (leased.account === (input.sessionAccount ?? null) || (local && (yield* carrySession(leased.account))))
               ? input.sessionId
               : null
         /** The session is another thread's: continue in a copy, on every attempt that still names it. */
@@ -2321,6 +2352,9 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
                     withPlatform,
                     Effect.onExit(exit =>
                       run === runExternalProcess && deps.protocol.id === codexProtocolId ? unreportedCodexSpend(request.environment, exit) : Effect.void,
+                    ),
+                    Effect.tap(ran =>
+                      run === runCodexAppServerTurn || deps.protocol.id === codexProtocolId ? recordCodexTurn(request.environment, ran) : Effect.void,
                     ),
                     Effect.map(ran => ({ ...ran, ranOn: 'local' })),
                   )

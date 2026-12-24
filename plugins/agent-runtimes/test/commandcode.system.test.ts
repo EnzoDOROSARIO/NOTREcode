@@ -8,7 +8,7 @@ import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 
 import { builtin, local, type Runtime, type RuntimeServices } from '@notrecode/runtime'
-import { messagesList, messagesSend, threadsArchive, threadsCreate, type Message } from '@notrecode/threads/contracts'
+import { messagesList, messagesSend, threadsArchive, threadsCreate, threadsFork, type Message } from '@notrecode/threads/contracts'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema } from 'effect'
 import { agentExternalAccount, agentExternalAccountFailed } from '@notrecode/agent-runtime-contracts/accounts'
@@ -316,6 +316,33 @@ describe('Command Code (`cmd -p --output-format json`)', () => {
             assert.notInclude(journal, storedKey)
             assert.notInclude(journal, 'secret:COMMANDCODE_KEY')
             assert.notInclude(JSON.stringify(yield* messagesOf(threadId)), storedKey)
+          }),
+        )
+      }),
+    spawns(2),
+  )
+
+  live(
+    'a fork starts from the messages, not in the session of its parent',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const fake = yield* writeFake(dirs)
+        yield* writeKey(dirs)
+        const runtime = withServices(commandcodeRuntime(fake), NodeServices.layer)
+        yield* boot(
+          { dirs, runtime, accounts: [apiAccount({})] },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const parent = yield* threadWith('explain the readme')
+            const run = (threadId: string) => kernel.invoke(agentRun, { threadId, agent: commandcodeAgentId, model: 'claude-sonnet-5', wait: true })
+            yield* run(parent)
+            const fork = yield* kernel.invoke(threadsFork, { threadId: parent })
+            yield* kernel.invoke(messagesSend, { thread: fork.id, parts: [{ _tag: 'Text', text: 'aside' }] })
+            assert.strictEqual((yield* run(fork.id)).state, 'completed')
+            const text = textOf(yield* messagesOf(fork.id))
+            assert.include(text, '</conversation-context>\n\naside')
+            assert.notInclude(text, 'resume:cc-session-1')
           }),
         )
       }),

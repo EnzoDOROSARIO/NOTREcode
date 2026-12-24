@@ -2,6 +2,7 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { Effect, Option } from 'effect'
 import { compactThread } from '../compaction.ts'
 import { contextCompact } from '../contracts.ts'
+import { ForkOrigins } from '../fork-origin.ts'
 import { AgentPresets } from '../presets.ts'
 import { ThreadSettings } from '../thread-settings.ts'
 import { dependencyFailure } from './run-common.ts'
@@ -27,7 +28,8 @@ export const compactionDomain: ContributionDomain = {
               agent,
               input.model ?? Option.getOrUndefined(overrides.model) ?? Option.getOrUndefined(overrides.route)?.model ?? preset?.model ?? undefined,
             )
-            const cache = settings.promptCache.ttl === undefined ? { key: input.threadId } : { key: input.threadId, ttl: settings.promptCache.ttl }
+            const key = ForkOrigins.root({ threadId: input.threadId, origins: yield* ForkOrigins.of(input.threadId) })
+            const cache = settings.promptCache.ttl === undefined ? { key } : { key, ttl: settings.promptCache.ttl }
             return yield* compactThread({
               threadId: input.threadId,
               agent,

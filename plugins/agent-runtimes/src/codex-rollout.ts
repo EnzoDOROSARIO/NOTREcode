@@ -1,6 +1,6 @@
 import type { ExternalEvent } from '@notrecode/agent-runtime-contracts/events'
 import { codexProtocolId } from '@notrecode/agent-runtime-contracts/ids'
-import { Effect, FileSystem, Option, Path, Schema } from 'effect'
+import { Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 
 const TokenCount = Schema.Struct({
   type: Schema.Literal('event_msg'),
@@ -12,6 +12,18 @@ const TokenCount = Schema.Struct({
   }),
 })
 const decodeTokenCount = Schema.decodeUnknownOption(Schema.fromJsonString(TokenCount))
+
+const TurnEdge = Schema.Struct({
+  type: Schema.Literal('event_msg'),
+  payload: Schema.Struct({
+    type: Schema.Literals(['task_started', 'task_complete', 'turn_aborted']),
+    turn_id: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  }),
+})
+const decodeTurnEdge = Schema.decodeUnknownOption(Schema.fromJsonString(TurnEdge))
+
+/** The end of a rollout read for its last turn: a long session's file has hundreds of megabytes. */
+const tailBytes = 256 * 1024
 
 const newestFirst = (names: ReadonlyArray<string>) => names.toSorted().toReversed()
 
@@ -69,4 +81,40 @@ const sessionSpent = Effect.fn('codex rollout spend')(function* (input: { readon
   return Option.none<ExternalEvent>()
 })
 
-export const CodexRollout = { sessionSpent }
+/**
+ * The turn the session ended on and its running total then, from the end of its rollout: where `thread/fork` can cut a
+ * copy, and what that copy's own total starts at. None when the last turn did not complete, or when its end is longer
+ * than what is read.
+ */
+const lastTurn = Effect.fn('codex rollout last turn')(function* (input: { readonly codexHome: string; readonly sessionId: string }) {
+  const fs = yield* FileSystem.FileSystem
+  const file = yield* rolloutOf(input)
+  if (Option.isNone(file)) return null
+  const size = Number((yield* fs.stat(file.value)).size)
+  const text = yield* fs.stream(file.value, { offset: Math.max(0, size - tailBytes) }).pipe(Stream.decodeText(), Stream.mkString)
+  let turnId: string | null = null
+  for (const line of text.split('\n').toReversed()) {
+    if (turnId === null) {
+      const edge = Option.getOrUndefined(decodeTurnEdge(line))?.payload
+      if (edge === undefined) continue
+      if (edge.type !== 'task_complete' || edge.turn_id == null) return null
+      turnId = edge.turn_id
+      continue
+    }
+    const total = Option.getOrUndefined(decodeTokenCount(line))?.payload.info.total_token_usage
+    if (total === undefined) continue
+    return {
+      turnId,
+      spent: {
+        inputTokens: Math.trunc(total.input_tokens),
+        outputTokens: Math.trunc(total.output_tokens),
+        cachedTokens: Math.trunc(total.cached_input_tokens),
+        costMicros: 0,
+      },
+    }
+  }
+
+  return null
+})
+
+export const CodexRollout = { sessionSpent, lastTurn }

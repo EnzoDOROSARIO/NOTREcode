@@ -1,6 +1,8 @@
 // A stand-in for `claude -p` / `codex exec --json`: it prints recorded event lines so the adapter, its parsing,
 // message posting, usage and resume path are tested without the real CLIs (they spend the user's subscription).
 // Mode comes from argv (`--fake-codex`, `--fake-hang`); the protocol's own flags are still passed through.
+import { forget, recordTurn, turnsIn } from './codex-rollout.mjs'
+
 const argv = process.argv.slice(2)
 const mode = argv.includes('--fake-codex') ? 'codex' : argv.includes('--fake-hang') ? 'hang' : 'claude'
 const flag = name => {
@@ -284,16 +286,15 @@ const codex = () => {
   }
   // `turn.completed.usage` is the whole session's so far (recorded, codex-cli 0.174 `exec resume`): a resumed turn reports
   // the first turn's spend again plus its own.
-  const turns = flag('resume') === null ? 1 : 2
+  if (flag('resume') === null) forget(resumed)
+  const before = turnsIn(resumed)
+  recordTurn(resumed, `turn_${(before?.length ?? 0) + 1}`, { input_tokens: 100, cached_input_tokens: 10, output_tokens: 25 })
+  // Of a session the home holds, the total its rollout says; of any other, the second turn's.
+  const turns = (turnsIn(resumed)?.at(-1)?.total.input_tokens ?? (flag('resume') === null ? 100 : 200)) / 100
   write({
     type: 'turn.completed',
     usage: { input_tokens: 100 * turns, cached_input_tokens: 10 * turns, output_tokens: 25 * turns, reasoning_output_tokens: 5 * turns },
   })
-}
-
-if (mode === 'codex') {
-  codex()
-  process.exit(0)
 }
 
 // A profile named `amnesiac` holds no session at all: Claude Code fails the resume at startup, before it reads stdin, and
@@ -303,7 +304,13 @@ if (profile.endsWith('/amnesiac') && flag('--resume') !== null) {
   process.exit(1)
 }
 
-if (mode === 'hang') {
+if (mode === 'codex' && argv.includes('app-server')) {
+  // The same program serves both ways of running a turn, over the same sessions.
+  await import('./codex-app-server/fake-app-server.mjs')
+} else if (mode === 'codex') {
+  codex()
+  process.exit(0)
+} else if (mode === 'hang') {
   write({ type: 'system', subtype: 'init', session_id: 'sess-hang', model: 'claude-sonnet-4-5' })
   write({ type: 'assistant', session_id: 'sess-hang', message: { content: [{ type: 'text', text: 'working' }] } })
   // Keep running until the adapter kills the process group.
