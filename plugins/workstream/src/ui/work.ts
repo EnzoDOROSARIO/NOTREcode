@@ -3074,6 +3074,7 @@ const activityView = WorkDef.fragment((h, model: WorkModel, row: BoardRow) => {
         }).children(glyphOf(iconMasks.chat), h.span.class(styles.eventText).children(...input.words), ageView(input.at)),
       )
   return h.section
+    .key('activity')
     .attr('data-work-activity-section', '')
     .attr('data-work-section', 'activity')
     .attr('aria-busy', String(model.historyKey === keyOf(row) && model.historyState === 'loading'))
@@ -3317,13 +3318,17 @@ const detailView = WorkDef.fragment((h, model: WorkModel, row: BoardRow) => {
             ),
           ),
         ...changedLine(h, model, row),
+        // Each section has a key: they come and go as reads answer, and without one the next section's button would become
+        // the arriving one's under the person's finger (a press on Details folded Activity).
         // The body first (council round 20): the item's description, else an explicit quiet `No description`, never a void.
         h.section
+          .key('description')
           .attr('data-work-section', 'description')
           .class(styles.peekSection)
           .children(...descriptionView(h, model, row)),
         row.kind === 'ask' && row.questions.length > 0
           ? h.section
+              .key('questions')
               .attr('data-work-questions', '')
               .class(styles.questions)
               .children(
@@ -3363,6 +3368,7 @@ const detailView = WorkDef.fragment((h, model: WorkModel, row: BoardRow) => {
         row.waitingQuestions.length === 0
           ? []
           : h.section
+              .key('waiting-questions')
               .attr('data-work-section', 'waiting-questions')
               .attr('data-work-waiting', '')
               .class(styles.peekSection)
@@ -3398,6 +3404,7 @@ const detailView = WorkDef.fragment((h, model: WorkModel, row: BoardRow) => {
         related.length === 0
           ? []
           : h.section
+              .key('related')
               .attr('data-work-section', 'related')
               .class(styles.peekSection)
               .children(
@@ -3445,29 +3452,32 @@ const detailView = WorkDef.fragment((h, model: WorkModel, row: BoardRow) => {
                     ),
               ),
         resolvable && model.resolving !== ''
-          ? h.div.class(styles.words).children(
-              h.label
-                .attr('for', domId(model, 'work-words'))
-                .class(panelClasses.filterLabel)
-                .children(model.resolving === 'declined' ? 'Why you decline it' : 'Why it is done'),
-              h.input
-                .attr('id', domId(model, 'work-words'))
-                .attr('data-work-words', '')
-                .attr('autocomplete', 'off')
-                .class(panelClasses.input)
-                .value(model.words)
-                .on('input', ({ value }) => WorkMessage.TypedWords({ value })),
-              h.div.class(styles.actions).children(
-                Button(h, { props: { type: 'button', disabled: model.words.trim() === '' || model.busy }, onPress: WorkMessage.ConfirmedResolve() })
-                  .attr('data-work-action', 'confirm-resolve')
-                  .class(buttonClasses.primarySm)
-                  .children(model.resolving === 'declined' ? 'Decline ask' : 'Close ask'),
-                Button(h, { props: { type: 'button' }, onPress: WorkMessage.CancelledResolve() })
-                  .attr('data-work-action', 'cancel-resolve')
-                  .class(buttonClasses.secondarySm)
-                  .children('Cancel'),
-              ),
-            )
+          ? h.div
+              .key('resolve')
+              .class(styles.words)
+              .children(
+                h.label
+                  .attr('for', domId(model, 'work-words'))
+                  .class(panelClasses.filterLabel)
+                  .children(model.resolving === 'declined' ? 'Why you decline it' : 'Why it is done'),
+                h.input
+                  .attr('id', domId(model, 'work-words'))
+                  .attr('data-work-words', '')
+                  .attr('autocomplete', 'off')
+                  .class(panelClasses.input)
+                  .value(model.words)
+                  .on('input', ({ value }) => WorkMessage.TypedWords({ value })),
+                h.div.class(styles.actions).children(
+                  Button(h, { props: { type: 'button', disabled: model.words.trim() === '' || model.busy }, onPress: WorkMessage.ConfirmedResolve() })
+                    .attr('data-work-action', 'confirm-resolve')
+                    .class(buttonClasses.primarySm)
+                    .children(model.resolving === 'declined' ? 'Decline ask' : 'Close ask'),
+                  Button(h, { props: { type: 'button' }, onPress: WorkMessage.CancelledResolve() })
+                    .attr('data-work-action', 'cancel-resolve')
+                    .class(buttonClasses.secondarySm)
+                    .children('Cancel'),
+                ),
+              )
           : [],
         // Under Related, the item's real activity when it has some: the threads on it, then one timeline newest first of
         // what changed on it (Linear's activity rows, GitHub's event glyphs) and the commits that name it, each with its
@@ -3475,6 +3485,7 @@ const detailView = WorkDef.fragment((h, model: WorkModel, row: BoardRow) => {
         activityView(h, model, row),
         // The plumbing last, folded (council round 19): Source, File, Id and Note under Details.
         h.section
+          .key('details')
           .attr('data-work-section', 'details')
           .class(styles.peekSection)
           .children(
