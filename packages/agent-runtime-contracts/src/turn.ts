@@ -163,6 +163,11 @@ export const ExternalTurnInput = Schema.Struct({
    */
   strictQuota: Schema.optionalKey(Schema.Boolean),
   /**
+   * This turn sends the input of an earlier one again (`agent.run { retry }`, the follow-up of a spent plan). Its session
+   * may hold that message already, and a CLI drops a message it holds: the turn then asks the session to go on instead.
+   */
+  asksAgain: Schema.optionalKey(Schema.Boolean),
+  /**
    * The account and worker this turn was bound to, frozen when it was claimed: the turn leases exactly that account on
    * exactly that worker, or refuses before the CLI starts.
    */

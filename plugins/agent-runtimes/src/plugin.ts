@@ -1349,7 +1349,8 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           const carried: typeof ExternalTurnInput.Type = input.profile === undefined ? basedTurn : { ...basedTurn, profile: input.profile }
           const briefed: typeof ExternalTurnInput.Type = instructions === '' ? carried : { ...carried, instructions }
           const held: typeof ExternalTurnInput.Type = input.isolation === undefined ? briefed : { ...briefed, isolation: input.isolation }
-          const turn: typeof ExternalTurnInput.Type = strictQuota ? { ...held, strictQuota: true } : held
+          const proven: typeof ExternalTurnInput.Type = strictQuota ? { ...held, strictQuota: true } : held
+          const turn: typeof ExternalTurnInput.Type = input.retry === true ? { ...proven, asksAgain: true } : proven
           // A fan-out child (`swarm.run`'s task, a delegated child) is journaled under the caller's run, as a native turn is:
           // without it `runs.children` misses this turn and the thread list cannot nest it under its coordinator.
           const parent = input.parentRunId === undefined ? {} : { parentRunId: input.parentRunId }

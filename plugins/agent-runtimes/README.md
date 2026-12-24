@@ -403,7 +403,10 @@ with (the project's or the installation's) applies, and a kernel without `config
 The follow-up's run id is `quota-resume-<n>-<first run id>`: one failure starts at most one follow-up, and a chain stops
 after three in a row that got nothing done. One that worked, or a turn a person starts, begins a new chain. A new
 message, a retry or a fresh session asked through `agent.run` cancels every turn of the thread still `waiting` on
-`quota-reset:<n>`, follow-up or not, and runs a turn of its own, which reads the unread messages. A turn limited to some
+`quota-reset:<n>`, follow-up or not, and runs a turn of its own, which reads the unread messages. A session drops a message it already holds, so a retry or a
+follow-up whose message it holds is asked to go on instead, and is told that its last tool call may already have run. A
+server that leaves after it stopped a CLI for a spent plan and before that turn ended changes nothing: the next server
+asks the plan again, ends the turn as one its plan stopped, and starts the follow-up. A turn limited to some
 accounts (its route, its agent or its caller names them) says which, and its hint gives the `agent.run` call with the route
 that runs it on another one: a pin on the thread does not move it. A process that ends between the failure and its follow-up's first row starts none.
 

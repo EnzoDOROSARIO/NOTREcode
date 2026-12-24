@@ -1781,6 +1781,8 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
       readonly withContinuation: (text: string) => string
       /** The session whose CLI ended by itself under this turn, and the lines that ask it to go on. */
       readonly cut: { readonly keeper: CutTurn['keeper']; readonly lines: ReturnType<typeof ExternalThreadHistory.linesOf> } | null
+      /** Another account's CLI had this turn first: the session carried from it may hold the message already. */
+      readonly again: boolean
     }): KeeperOptions | undefined => {
       if (deps.keeperHome === null || !keptLocally(options.local)) return undefined
       const cleanup = [
@@ -1809,6 +1811,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               ...warmSessions,
               wake,
               cut: options.cut === null ? undefined : { ...options.cut.keeper, wake: input.wake },
+              asksAgain: input.asksAgain === true || options.again,
               onBackground: (at: { readonly keeperId: string; readonly after: number; readonly taskIds: ReadonlyArray<string> }) =>
                 deps.onBackground({ turn: input, runId, ...at }).pipe(Effect.provideService(Kernel, kernel)),
               // The late output a wake turn posts is tied to the tasks whose end it reported.
@@ -2006,6 +2009,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
                 messages:
                   wake === undefined ? ExternalThreadHistory.linesOf(history, range).map(line => ({ uuid: line.uuid, text: line.text, images: [] })) : [],
                 ...limits,
+                asksAgain: input.asksAgain,
                 resume,
                 withdrawn: history
                   .filter(message => withdrawn.includes(message.id))
@@ -2043,10 +2047,13 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
      */
     const attempts = Effect.fnUntraced(function* (ended: RanProcess | null) {
       let cut = ended
+      /** What the resumed session is sent: the messages left unanswered, or to go on when the thread has none of them. */
       const cutLines = (turn: CutTurn) =>
-        turn.uuids.length === 0
-          ? Effect.succeed([{ uuid: `${globalThis.crypto.randomUUID()}`, text: heldContinuation, pictures: [] }])
-          : Effect.map(ExternalThreadHistory.messages(input.threadId), messages => ExternalThreadHistory.linesNamed(messages, turn.uuids))
+        Effect.map(ExternalThreadHistory.messages(input.threadId), messages => {
+          const lines = ExternalThreadHistory.linesNamed(messages, turn.uuids)
+
+          return lines.length > 0 ? lines : [{ uuid: `${globalThis.crypto.randomUUID()}`, text: heldContinuation, pictures: [] }]
+        })
       const failed: Array<string> = []
       /**
        * A bound turn is one attempt: another account would be a different plan on a different worker than the one the
@@ -2065,6 +2072,14 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
       let refused: ExternalProcessResult | undefined
       let signInWaits = 0
       while (true) {
+        // The CLI may be gone because its plan was spent and the server left before it could say so: the turn ends as one
+        // its plan stopped, so its follow-up goes on where there is room, instead of asking a spent account again.
+        const cutAccount = cut?.account ?? null
+        const spent = cutAccount === null || !planChecked ? null : ((yield* planCheck(cutAccount))?.stop ?? null)
+        if (cut !== null && cutAccount !== null && spent !== null) {
+          const { cut: _cut, ...left } = cut
+          return { ...left, planStop: spent.message, account: cutAccount, refusal: 'quota' as const, failedAccounts: [...failed, cutAccount] }
+        }
         // Re-leased through the same request, so a caller's pinned account, the model and the quota rule stay as asked.
         const candidate = yield* (cut === null ? lease(failed) : leaseAgain(cut.account ?? null)).pipe(Effect.result)
         if (candidate._tag === 'Failure') {
@@ -2116,10 +2131,10 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         const local = host === undefined || host === 'local'
         /** The session whose CLI ended by itself, and the lines that ask it to go on. */
         const resumes = cut?.cut === undefined ? null : { keeper: cut.cut.keeper, lines: yield* cutLines(cut.cut) }
-        // Only a warm session can be asked to go on. Without one (`claudeSessions` or keepers turned off across a restart,
-        // the messages deleted) a plain CLI would get the whole prompt again: the turn ends as its CLI left it.
+        // Only a warm session can be asked to go on. Without one (`claudeSessions` or keepers turned off across a restart)
+        // a plain CLI would get the whole prompt again: the turn ends as its CLI left it.
         const warmHere = warmSessions !== null && deps.keeperHome !== null && keptLocally(local)
-        if (cut !== null && (!warmHere || resumes === null || resumes.lines.length === 0)) return cut
+        if (cut !== null && (!warmHere || resumes === null)) return cut
         /** The pictures this attempt hands over: the resumed messages' own, a steer's too. */
         const handed = resumes === null ? pictures : deps.protocol.images === true ? resumes.lines.flatMap(line => line.pictures) : []
         // A CLI session lives in the profile that created it: another account resumes it only once it is carried there.
@@ -2234,6 +2249,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
                 instructionsDirectory,
                 withContinuation,
                 cut: resumes,
+                again: failed.length > 0,
               }),
             }
             if (!local && deps.protocol.promptOnSession === true)

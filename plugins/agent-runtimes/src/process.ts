@@ -138,6 +138,8 @@ interface WarmSession {
    * a new keeper of the same name, once. `wake` when the cut turn was a wake: a live turn of the session takes its place.
    */
   readonly cut?: (CutTurn['keeper'] & { readonly wake?: { readonly armedBy?: string | undefined } | undefined }) | undefined
+  /** The turn sends an earlier turn's input again: a message the resumed session already holds gets one continuation. */
+  readonly asksAgain?: boolean | undefined
   /** A drive resuming this run after its server died: read the turn from where `onStart` recorded, write nothing. */
   readonly resume?: WarmStart | undefined
   /** The messages the CLI gave back to the server before this one, which ended before it sent them again. */
@@ -969,10 +971,14 @@ export const runExternalProcess = <E>(
                 : // The run's own prompt is tracked and never answered: this turn ends with its CLI, not with a result.
                   yield* makeTracker([keeper.runId, ...(steers.posted ?? [])], false)
           if (tracker !== undefined) subagentTaskEnd = tracker.endsSubagentTask
-          /** A settled turn whose messages the session already held was not answered: it fails with the way to ask again. */
+          /**
+           * A settled turn whose messages the session all held already was not answered: it fails with the way to ask again.
+           * One new message among them was answered, by a CLI that knows the others.
+           */
           const answeredOr = (exit: { readonly exitCode: number | null; readonly signal: string | null }) => {
             const held = tracker?.held() ?? []
-            if (held.length === 0 || exit.exitCode !== 0) return exit
+            const asked = session?.resume?.uuids ?? session?.messages.map(message => message.uuid) ?? []
+            if (held.length === 0 || exit.exitCode !== 0 || asked.some(uuid => !held.includes(uuid))) return exit
             return {
               exitCode: null,
               signal: `the resumed session already holds message ${held.join(', ')} from an earlier turn, so ${request.binary} completed it without answering it again: send it again as a new message to ask anew`,
@@ -1061,8 +1067,7 @@ export const runExternalProcess = <E>(
               yield* session?.releaseSpool ?? KeeperClient.finish({ home: keeper.home, runId: resume.keeperId })
               return answeredOr({ exitCode: 0, signal: null })
             }
-            // A steer the dead session read is not in this turn's messages: a resumed session could not be asked about it.
-            if (resume.retry !== true && request.sessionId !== null && resume.uuids.every(uuid => session?.messages.some(message => message.uuid === uuid)))
+            if (resume.retry !== true && request.sessionId !== null)
               // No keeper is left to name: one found under this name later is another turn's, and the resumed turn joins it.
               cut = { keeper: { runId: resume.keeperId, token: '' }, sessionId: request.sessionId, uuids: tracker.unanswered() }
             return { exitCode: null, signal: `${deliveryUncertain}: the warm session and its keeper ended before this turn was answered` }
@@ -1197,10 +1202,10 @@ export const runExternalProcess = <E>(
           )
           const turnUuids = session?.messages.map(message => message.uuid) ?? []
           const writer = yield* Deferred.make<(text: string) => Effect.Effect<void>>()
-          if (resumesCut && tracker !== undefined && session !== undefined)
+          if ((resumesCut || session?.asksAgain === true) && tracker !== undefined && session !== undefined)
             tracker.continueHeld(uuid =>
               Effect.gen(function* () {
-                if (session.onStart !== undefined) yield* session.onStart({ keeperId, after: lastSeq, uuids: [uuid], retry: true })
+                if (session.onStart !== undefined) yield* session.onStart({ keeperId, after: lastSeq, uuids: [uuid], retry: recovering })
                 const write = yield* Deferred.await(writer)
                 yield* write(request.protocol.stdin(heldContinuation, [], uuid) ?? '')
               }).pipe(Effect.orDie),

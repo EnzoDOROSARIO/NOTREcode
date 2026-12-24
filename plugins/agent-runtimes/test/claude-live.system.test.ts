@@ -1,7 +1,12 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { usageReport } from '@notrecode/runtime-contracts/usage'
-import { agentExternalAccount, ExternalAccountUnavailable } from '@notrecode/agent-runtime-contracts/accounts'
+import {
+  agentExternalAccount,
+  agentExternalPlanCheck,
+  agentExternalSessionCarry,
+  ExternalAccountUnavailable,
+} from '@notrecode/agent-runtime-contracts/accounts'
 import { agentRun, agentSteer, agentSteerDeliver } from '@notrecode/agent-loop'
 import { agentQueueAdd } from '@notrecode/agent-loop/queue'
 import { questionsList } from '@notrecode/agent-loop/questions'
@@ -17,7 +22,7 @@ import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { threadsCounts, threadsFacts } from '@notrecode/threads/facts'
 import { approvalsPlugin } from '@notrecode/tools-core'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
-import { Deferred, Effect, Fiber, FileSystem, Option, Path, Schedule, Schema, type Scope, Stream } from 'effect'
+import { Deferred, Effect, Fiber, FileSystem, Option, Path, Ref, Schedule, Schema, type Scope, Stream } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { ExternalTurnInput, ExternalTurnOutput } from '@notrecode/agent-runtime-contracts/turn'
 import { KeeperClient } from '../src/keeper/client.ts'
@@ -2272,13 +2277,21 @@ describe('a warm Claude Code turn across a server crash', () => {
     dirs: Scratch,
     environment: Readonly<Record<string, string>>,
     accounts?: { readonly before: ReturnType<typeof leasingOnly>; readonly after: ReturnType<typeof leasingOnly> },
+    more: {
+      readonly quotaResume?: boolean
+      /** What happens between the death of the CLI and the next server. */
+      readonly between?: Effect.Effect<void>
+      /** The run to wait for after the resumed one settled. */
+      readonly followUp?: (runId: string) => string
+    } = {},
   ) =>
     Effect.gen(function* () {
       const host = yield* Host
       const fs = yield* FileSystem.FileSystem
       const files = yield* filesOf(dirs)
       const claude = yield* shim(dirs, 'warm', { FAKE_CLI_SPAWNS: files.spawns, FAKE_WARM_GATE: files.gate, FAKE_WARM_INPUTS: files.inputs, ...environment })
-      const options = { ...dirs, mode: 'claude' as const, keepers: true, claudeBinary: claude, runtimeOptions: { claudeSessions: true } }
+      const runtimeOptions = { claudeSessions: true, quotaResume: more.quotaResume === true }
+      const options = { ...dirs, mode: 'claude' as const, keepers: true, claudeBinary: claude, runtimeOptions }
       const crashed = yield* session({ ...options, plugins: accounts === undefined ? [] : [accounts.before] }, serverDiesMidTurn('lost', 'never answered'))
       const record = yield* sessionKeeper(dirs.home)
       // The CLI started the message and printed part of its answer before it died: its session holds it, and the
@@ -2292,13 +2305,15 @@ describe('a warm Claude Code turn across a server crash', () => {
       yield* host.signal({ pid: record.pid, signal: 'SIGKILL' })
       yield* host.isAlive(record.pid).pipe(Effect.repeat({ schedule: Schedule.spaced('50 millis'), while: alive => alive }), Effect.timeout('10 seconds'))
       yield* fs.writeFileString(files.gate, '')
+      yield* more.between ?? Effect.void
       const resumed = yield* session(
         { ...options, plugins: accounts === undefined ? [] : [accounts.after] },
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const run = yield* kernel.invoke(runsResume, { runId: crashed.runId })
+          const followed = more.followUp === undefined ? null : yield* settledRun(more.followUp(crashed.runId))
 
-          return { run, text: textOf(yield* messagesOf(crashed.threadId)) }
+          return { run, followed, text: textOf(yield* messagesOf(crashed.threadId)) }
         }),
       )
 
@@ -2371,6 +2386,95 @@ describe('a warm Claude Code turn across a server crash', () => {
       assert.strictEqual(resumed.run.state, 'failed')
       assert.include(resumed.run.reason ?? '', 'the warm session and its keeper ended before this turn was answered')
       assert.lengthOf(resumed.spawns, 1, 'no claude ran without the account its session lives in')
+    }),
+  )
+
+  // 2026-12-24 14:28: the server stopped three CLIs for their spent plan and was replaced before it could end their turns,
+  // which the next server failed as "delivery uncertain".
+  live('a turn whose CLI was stopped for a spent plan as its server left goes on by itself on the next account', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* reapedAtEnd(dirs.home)
+      const files = yield* filesOf(dirs)
+      const spent = yield* Ref.make<ReadonlySet<string>>(new Set())
+      const plans = twoPlans(dirs.home, spent)
+      const resumed = yield* keeperDiesBeforeAnswer(
+        dirs,
+        { FAKE_WARM_HELD: files.inputs, FAKE_WARM_PROFILES: files.profiles },
+        { before: plans, after: plans },
+        { quotaResume: true, between: Ref.set(spent, new Set(['claude-first'])), followUp: runId => `quota-resume-1-${runId}` },
+      )
+      assert.strictEqual(resumed.run.state, 'failed')
+      assert.match(resumed.run.reason ?? '', /plan spent.*goes on by itself/su)
+      assert.strictEqual(resumed.followed?.state, 'completed', resumed.followed?.reason ?? '')
+      assert.lengthOf(resumed.spawns, 2)
+      assert.include(resumed.spawns[1] ?? '', '--resume warm-1')
+      assert.deepStrictEqual(yield* spawnsOf(files.profiles), [`${dirs.home}/claude-first`, `${dirs.home}/claude-second`])
+      assert.strictEqual(timesIn(resumed.text, 'echo: never answered'), 1, 'the message was not answered a second time')
+      assert.strictEqual(timesIn(resumed.text, `echo: ${heldContinuation}`), 1, 'the session was asked to go on once')
+    }),
+  )
+
+  live('a turn that had read a steer resumes its session too when CLI and keeper died with the server', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* reapedAtEnd(dirs.home)
+      const host = yield* Host
+      const files = yield* filesOf(dirs)
+      const claude = yield* shim(dirs, 'warm', {
+        FAKE_CLI_SPAWNS: files.spawns,
+        FAKE_WARM_GATE: files.gate,
+        FAKE_WARM_INPUTS: files.inputs,
+        FAKE_WARM_HELD: files.inputs,
+      })
+      const options = { ...dirs, mode: 'claude' as const, keepers: true, claudeBinary: claude, runtimeOptions: { claudeSessions: true } }
+      const crashed = yield* session(
+        options,
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'steer, then a reboot' })
+          yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'first' }] })
+          const runId = globalThis.crypto.randomUUID()
+          const drive = yield* Effect.forkChild(kernel.invoke(agentRun, { threadId: thread.id, agent: 'claude-code', runId, wait: true }))
+          yield* Effect.sync(() => ClaudeSessions.turnOf(runId)).pipe(
+            Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: turn => turn !== undefined }),
+            Effect.timeout('15 seconds'),
+          )
+          yield* kernel.invoke(agentSteer, { runId, text: 'STEER also mention this', mode: 'next-step' })
+          yield* spawnsOf(files.inputs).pipe(
+            Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: lines => lines.length === 2 }),
+            Effect.timeout('15 seconds'),
+          )
+          assert.include(KeeperTurns.handOver(), runId)
+          yield* Fiber.interrupt(drive)
+
+          return { threadId: thread.id, runId }
+        }),
+      )
+      const record = yield* sessionKeeper(dirs.home)
+      yield* KeeperClient.readSpool({ home: dirs.home, runId: record.runId }).pipe(
+        Effect.map(spool => Option.exists(spool, each => each.lines.filter(line => line.text.includes('"queued"')).length === 2)),
+        Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: queued => queued }),
+        Effect.timeout('10 seconds'),
+      )
+      yield* host.signalGroup({ pid: record.childPid, signal: 'SIGKILL' }).pipe(Effect.ignore)
+      yield* host.signal({ pid: record.pid, signal: 'SIGKILL' })
+      yield* host.isAlive(record.pid).pipe(Effect.repeat({ schedule: Schedule.spaced('50 millis'), while: alive => alive }), Effect.timeout('10 seconds'))
+      yield* openGate(files.gate)
+      const resumed = yield* session(
+        options,
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const run = yield* kernel.invoke(runsResume, { runId: crashed.runId }).pipe(Effect.timeout('30 seconds'))
+
+          return { run, text: textOf(yield* messagesOf(crashed.threadId)) }
+        }),
+      )
+      assert.strictEqual(resumed.run.state, 'completed', resumed.run.reason ?? '')
+      const starts = yield* spawnsOf(files.spawns)
+      assert.lengthOf(starts, 2)
+      assert.include(starts[1] ?? '', '--resume warm-1')
+      assert.strictEqual(timesIn(resumed.text, `echo: ${heldContinuation}`), 1, 'the session was asked to go on once for both messages')
     }),
   )
 
@@ -4057,6 +4161,223 @@ const leasingOnly = (options: { readonly home: string; readonly leases: string; 
       }),
     ]),
   })
+
+/**
+ * Two accounts, `claude-first` before `claude-second`, and the plans in `spent`: a spent account stops its running CLI, a
+ * strict lease passes over it, and a session is carried from one profile to the other.
+ */
+const twoPlans = (home: string, spent: Ref.Ref<ReadonlySet<string>>) =>
+  definePlugin({
+    id: 'test-two-plans',
+    version: '1.0.0',
+    operations: [agentExternalAccount, agentExternalPlanCheck, agentExternalSessionCarry],
+    setup: Effect.succeed([
+      contribute(agentExternalAccount).impl({
+        name: 'two-plans',
+        run: request =>
+          Effect.gen(function* () {
+            const out = yield* Ref.get(spent)
+            const allowed = request.requiredAccount === undefined ? ['claude-first', 'claude-second'] : [request.requiredAccount]
+            const account = allowed.find(each => !request.exclude.includes(each) && !out.has(each))
+            if (account === undefined) return yield* new ExternalAccountUnavailable({ agent: request.agent, message: 'spent', hint: 'Wait for the reset.' })
+
+            return { account, environment: { CLAUDE_CONFIG_DIR: `${home}/${account}` } }
+          }),
+      }),
+      contribute(agentExternalPlanCheck).impl({
+        name: 'two-plans',
+        run: request =>
+          Effect.map(Ref.get(spent), out => ({
+            stop: out.has(request.account) ? { message: `stopped on account ${request.account}: plan spent`, until: null } : null,
+            nextCheckMs: 50,
+          })),
+      }),
+      contribute(agentExternalSessionCarry).impl({ name: 'two-plans', run: () => Effect.succeed({ carried: true, detail: 'copied' }) }),
+    ]),
+  })
+
+/** The run once it settled; its row may not exist yet. */
+const settledRun = (runId: string) =>
+  Effect.flatMap(Effect.service(Kernel), kernel =>
+    kernel
+      .invoke(runsGet, { runId })
+      .pipe(
+        Effect.retry({ schedule: Schedule.spaced('50 millis'), times: 200 }),
+        Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: run => RunStates.isTerminal(run.state) }),
+        Effect.timeout('20 seconds'),
+      ),
+  )
+
+const openGate = (file: string) => Effect.flatMap(FileSystem.FileSystem, fs => fs.writeFileString(file, ''))
+
+const timesIn = (text: string, part: string) => text.split(part).length - 1
+
+/**
+ * A warm turn on `claude-first` stopped because that plan was spent, after the CLI read its message: `next` is what runs
+ * after it, on a session that holds the message. A `silent` one is a thread's second turn, stopped before it said anything.
+ */
+const planSpentMidTurn = <A, E>(
+  options: { readonly quotaResume: boolean; readonly silent?: 'room' | 'no room' },
+  next: (at: {
+    readonly threadId: string
+    readonly runId: string
+    readonly reason: string
+    readonly files: Effect.Success<ReturnType<typeof filesOf>>
+    readonly spent: Ref.Ref<ReadonlySet<string>>
+    readonly home: string
+  }) => Effect.Effect<A, E, Kernel | Runtime | NodeServices.NodeServices>,
+) =>
+  Effect.gen(function* () {
+    const dirs = yield* scratch
+    yield* reapedAtEnd(dirs.home)
+    const files = yield* filesOf(dirs)
+    const spent = yield* Ref.make<ReadonlySet<string>>(new Set())
+    const claude = yield* shim(dirs, 'warm', {
+      FAKE_CLI_SPAWNS: files.spawns,
+      FAKE_WARM_PROFILES: files.profiles,
+      [options.silent !== undefined ? 'FAKE_WARM_START_GATE' : 'FAKE_WARM_GATE']: files.gate,
+      FAKE_WARM_INPUTS: files.inputs,
+      FAKE_WARM_HELD: files.inputs,
+    })
+    const outcome = yield* session(
+      {
+        ...dirs,
+        mode: 'claude',
+        keepers: true,
+        claudeBinary: claude,
+        runtimeOptions: { claudeSessions: true, quotaResume: options.quotaResume },
+        plugins: [twoPlans(dirs.home, spent)],
+      },
+      Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const thread = yield* kernel.invoke(threadsCreate, { title: 'a long job' })
+        if (options.silent !== undefined) {
+          yield* openGate(files.gate)
+          yield* turn(thread.id, 'hello')
+          yield* Effect.flatMap(FileSystem.FileSystem, fs => fs.remove(files.gate))
+        }
+        yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'long job' }] })
+        const { runId } = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'claude-code' })
+        yield* options.silent !== undefined
+          ? spawnsOf(files.inputs).pipe(
+              Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: lines => lines.length === 2 }),
+              Effect.timeout('15 seconds'),
+            )
+          : messagesOf(thread.id).pipe(
+              Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: messages => textOf(messages).includes('echo: long job') }),
+              Effect.timeout('15 seconds'),
+            )
+        yield* Ref.set(spent, new Set(options.silent === 'no room' ? ['claude-first', 'claude-second'] : ['claude-first']))
+        if (options.silent === 'room') {
+          yield* spawnsOf(files.spawns).pipe(
+            Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: lines => lines.length === 2 }),
+            Effect.timeout('15 seconds'),
+          )
+          yield* openGate(files.gate)
+        }
+        const stopped = yield* settledRun(runId)
+        assert.strictEqual(stopped.state, options.silent === 'room' ? 'completed' : 'failed', stopped.reason ?? '')
+        if (options.silent === undefined) assert.match(stopped.reason ?? '', /plan spent/u)
+        const after = yield* next({ threadId: thread.id, runId, reason: stopped.reason ?? '', files, spent, home: dirs.home })
+
+        return { after, said: textOf(yield* messagesOf(thread.id)), runs: yield* kernel.invoke(runsList, { threadId: thread.id, limit: 10 }) }
+      }),
+    )
+
+    return { ...outcome, home: dirs.home, spawns: yield* spawnsOf(files.spawns), profiles: yield* spawnsOf(files.profiles) }
+  })
+
+// Claude drops a message its session already holds. A turn tried again sent the same message, and failed with "the resumed
+// session already holds message" (runs 5867adfe and d8ab966a, 2026-12-24).
+describe('a stopped turn tried again in a session that holds its message', () => {
+  live('the follow-up of a spent plan asks the session to go on, on the next account', () =>
+    Effect.gen(function* () {
+      const outcome = yield* planSpentMidTurn({ quotaResume: true }, ({ runId, reason, files }) =>
+        Effect.gen(function* () {
+          assert.match(reason, /goes on by itself/u)
+          yield* openGate(files.gate)
+
+          return yield* settledRun(`quota-resume-1-${runId}`)
+        }),
+      )
+      assert.strictEqual(outcome.after.state, 'completed', outcome.after.reason ?? '')
+      assert.lengthOf(outcome.spawns, 2)
+      assert.include(outcome.spawns[1] ?? '', '--resume warm-1')
+      assert.deepStrictEqual(outcome.profiles, [`${outcome.home}/claude-first`, `${outcome.home}/claude-second`])
+      assert.strictEqual(timesIn(outcome.said, 'echo: long job'), 1, 'the message was not answered a second time')
+      assert.strictEqual(timesIn(outcome.said, `echo: ${heldContinuation}`), 1, 'the session was asked to go on once')
+      assert.lengthOf(outcome.runs, 2, 'one stop starts one follow-up')
+    }),
+  )
+
+  live('a follow-up whose CLI dies goes on once more in the same session', () =>
+    Effect.gen(function* () {
+      const host = yield* Host
+      const outcome = yield* planSpentMidTurn({ quotaResume: true }, ({ threadId, runId, files }) =>
+        Effect.gen(function* () {
+          yield* messagesOf(threadId).pipe(
+            Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: messages => textOf(messages).includes(`echo: ${heldContinuation}`) }),
+            Effect.timeout('15 seconds'),
+          )
+          const second = Number((yield* spawnsOf(files.spawns))[1]?.split(' ')[0])
+          assert.isAbove(second, 1, 'the follow-up CLI wrote its pid')
+          yield* host.signalGroup({ pid: second, signal: 'SIGKILL' })
+          yield* openGate(files.gate)
+
+          return yield* settledRun(`quota-resume-1-${runId}`)
+        }),
+      )
+      assert.strictEqual(outcome.after.state, 'completed', outcome.after.reason ?? '')
+      assert.lengthOf(outcome.spawns, 3)
+      assert.include(outcome.spawns[2] ?? '', '--resume warm-1')
+      assert.strictEqual(timesIn(outcome.said, 'echo: long job'), 1, 'the message was not answered a second time')
+    }),
+  )
+
+  live('a retry asks the session to go on', () =>
+    Effect.gen(function* () {
+      const outcome = yield* planSpentMidTurn({ quotaResume: false }, ({ threadId, files, spent }) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          yield* Ref.set(spent, new Set())
+          yield* openGate(files.gate)
+          const again = yield* kernel.invoke(agentRun, { threadId, agent: 'claude-code', retry: true, wait: true })
+
+          return yield* kernel.invoke(runsGet, { runId: again.runId })
+        }),
+      )
+      assert.strictEqual(outcome.after.state, 'completed', outcome.after.reason ?? '')
+      assert.strictEqual(timesIn(outcome.said, 'echo: long job'), 1)
+      assert.strictEqual(timesIn(outcome.said, `echo: ${heldContinuation}`), 1)
+    }),
+  )
+
+  live('a turn stopped before it said anything asks its session to go on, on the next account of the same run', () =>
+    Effect.gen(function* () {
+      const outcome = yield* planSpentMidTurn({ quotaResume: false, silent: 'room' }, () => Effect.void)
+      assert.deepStrictEqual(outcome.profiles, [`${outcome.home}/claude-first`, `${outcome.home}/claude-second`])
+      assert.include(outcome.spawns[1] ?? '', '--resume warm-1')
+      assert.strictEqual(timesIn(outcome.said, `echo: ${heldContinuation}`), 1, 'the session was asked to go on once')
+      assert.lengthOf(outcome.runs, 2, 'the same run went on')
+    }),
+  )
+
+  live('a new message is answered, and its turn does not fail over the older one the session holds', () =>
+    Effect.gen(function* () {
+      const outcome = yield* planSpentMidTurn({ quotaResume: false, silent: 'no room' }, ({ threadId, files, spent }) =>
+        Effect.gen(function* () {
+          yield* Ref.set(spent, new Set())
+          yield* openGate(files.gate)
+
+          return yield* turn(threadId, 'go on please')
+        }),
+      )
+      assert.strictEqual(outcome.after.state, 'completed', outcome.after.reason ?? '')
+      assert.strictEqual(timesIn(outcome.said, 'echo: go on please'), 1)
+      assert.strictEqual(timesIn(outcome.said, 'echo: long job'), 0, 'the CLI drops the message it holds')
+    }),
+  )
+})
 
 /**
  * A warm session on `claude-first` whose run a restart ended, then a second message whose turn leases `claude-second`
