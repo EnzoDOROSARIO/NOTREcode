@@ -113,7 +113,7 @@ describe('the live board', () => {
         Effect.gen(function* () {
           const transport = yield* shared.forBus
           const bus = yield* EventBuses.overTransport({
-            transport: { ...transport, append: record => (silent.value ? Effect.succeed(0) : transport.append(record)) },
+            transport: { ...transport, append: record => (silent.value ? Effect.succeed([]) : transport.append(record)) },
           })
 
           return yield* makeLiveBoard({ bus })
