@@ -113,6 +113,8 @@ export const TimelineMessage = UiSchema.TaggedEnum({
   ClosedMessageMenu: {},
   /** The pointer or focus reached an image a message names: the preview card shows that one. */
   HoveredImage: { uri: Schema.String, name: Schema.String },
+  /** Try again on a picture that is not shown. */
+  RetriedImage: { uri: Schema.String },
   /** The preview card asked to open, for the trigger it names, or to close. */
   RequestedPreview: { trigger: Schema.NullOr(Schema.String) },
   ClosedPreview: {},
@@ -204,6 +206,8 @@ export const TimelineEvents = UiSchema.TaggedEnum({
   BrokeImage: { uri: Schema.String, src: Schema.String },
   /** An image a message names is about to be previewed: the thread view reads it if it has not yet. */
   PreviewedImage: { uri: Schema.String },
+  /** Try again on a picture that is not shown: the thread view reads it once more. */
+  RetriedImage: { uri: Schema.String },
   /** A right click on an image: the thread view opens its Copy image / Download / Show in Finder menu at the pointer. */
   OpenedImageMenu: { uri: Schema.String, x: Schema.Number, y: Schema.Number },
   /** A plugin's inline item asked for a panel (`IslandEvents.OpenPanel`): the shell opens it beside the thread. */
@@ -1142,6 +1146,14 @@ const styles = {
     fontSize: 'sm',
     overflowWrap: 'anywhere',
   }),
+  problemSteps: css.class({
+    display: 'flex',
+    flexWrap: 'wrap',
+    gap: 1,
+    marginTop: 0.5,
+    phone: { '& button': { minHeight: '44px' } },
+    touch: { '& button': { minHeight: '44px' } },
+  }),
   embedProblemName: css.class({ color: 'fg', fontFamily: 'mono', fontSize: 'xs' }),
   previewPositioner: css.class({ margin: 0, padding: 0, border: 0, backgroundColor: 'transparent', overflow: 'visible', outline: 'none' }),
   previewPopup: css.class({
@@ -1174,6 +1186,7 @@ const styles = {
     fontSize: 'sm',
     textAlign: 'center',
   }),
+  previewProblem: css.class({ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 0.5 }),
   previewImage: css.class({ display: 'block', width: '100%', height: '100%', objectFit: 'contain' }),
   previewName: css.class({ margin: 0, color: 'fg-muted', fontSize: 'xs', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
   chipMeta: css.class({ flex: 'none', whiteSpace: 'nowrap' }),
@@ -1909,6 +1922,7 @@ export const Timeline = TimelineDef.make({
     BrokeImage: ($, { uri, src }) => $.emit(TimelineEvents.BrokeImage({ uri, src })),
     HoveredImage: ($, { uri, name }) =>
       $.model.preview.uri === uri ? $.evolve({}) : $.evolve({ preview: { ...$.model.preview, uri, name } }).emit(TimelineEvents.PreviewedImage({ uri })),
+    RetriedImage: ($, { uri }) => $.emit(TimelineEvents.RetriedImage({ uri })),
     RequestedPreview: ($, { trigger }) => $.evolve({ preview: { ...$.model.preview, open: $.model.preview.uri !== '', trigger } }),
     ClosedPreview: $ => $.evolve({ preview: { ...$.model.preview, open: false } }),
     OpenedPanel: ($, { kind, params }) => $.emit(TimelineEvents.OpenedPanel({ kind, params })),
@@ -2098,6 +2112,26 @@ export const Timeline = TimelineDef.make({
      */
     const problemOf = (uri: string, refused: string | undefined) => facts.unreadable[uri] ?? (sourceOf(facts, uri) === '' ? refused : undefined)
 
+    /** What a reader can do about a picture that is not shown: read it again, or open the file where the page opens files. */
+    const problemSteps = (uri: string) => {
+      const opening =
+        uri.startsWith('artifact:') || /^https?:/iu.test(uri)
+          ? undefined
+          : pagePathOpeners.opening({ path: uri, line: undefined, threadId: facts.threadId, unversioned: true })
+      return h.span
+        .class(styles.problemSteps)
+        .attr('data-part', 'image-problem-steps')
+        .children(
+          h.button.attr('type', 'button').class(buttonClasses.secondarySm).on('click', TimelineMessage.RetriedImage({ uri })).children('Try again'),
+          opening !== undefined &&
+            h.button
+              .attr('type', 'button')
+              .class(buttonClasses.secondarySm)
+              .on('click', TimelineMessage.RanCommand({ command: opening.command.replace(/^page\./u, ''), input: opening.input }))
+              .children(opening.title),
+        )
+    }
+
     /**
      * `![alt](path)` in an answer: the picture itself (a press opens the gallery), or a video with its controls, served
      * over HTTP from the copy its message carries. While it loads, a quiet box names it; when it cannot be shown, the
@@ -2113,7 +2147,7 @@ export const Timeline = TimelineDef.make({
           .class(styles.embedProblem)
           .attr('data-part', 'embed-problem')
           .attr('role', 'note')
-          .children(h.span.class(styles.embedProblemName).children(embed.uri), h.span.children(problem))
+          .children(h.span.class(styles.embedProblemName).children(embed.uri), h.span.children(problem), problemSteps(uri))
       const src = named.live ? '' : sourceOf(facts, uri)
       if (src === '')
         return h.span
@@ -2162,7 +2196,8 @@ export const Timeline = TimelineDef.make({
       const name = model.preview.name
       const frame = h.div.class(styles.previewFrame).attr('data-part', 'image-preview-frame')
       const image = () => {
-        if (problem !== undefined) return frame.attr('role', 'alert').children(problem)
+        if (problem !== undefined)
+          return frame.attr('role', 'alert').children(h.span.class(styles.previewProblem).children(h.span.children(problem), problemSteps(uri)))
         if (src === '') return frame.attr('aria-busy', 'true').children('Reading the image…')
         return frame.children(h.img.class(styles.previewImage).attr('src', src).attr('alt', name))
       }

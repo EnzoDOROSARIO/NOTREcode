@@ -41,7 +41,7 @@ const hopsOf = (participant: Participant): ReadonlyArray<Participant> =>
 const accessOf = (hops: ReadonlyArray<{ readonly installation?: string | null }>): Access =>
   hops.some(hop => (hop.installation ?? null) !== null) ? 'foreign' : 'named'
 
-/** The `Extension` part kind that lists the named paths left uncopied, each with why and the next step. */
+/** The `Extension` part kind that lists the named paths left uncopied, each with why in one line: the page draws the next step as a button. */
 export const unshownKind = 'artifacts.unshown-media'
 
 export interface Unshown {
@@ -55,6 +55,9 @@ type Store = (input: {
   readonly mediaType: string
   readonly thread: string
 }) => Effect.Effect<Artifact, ArtifactRejected | ArtifactStorageFailure | InvokeError, Kernel>
+
+/** `TimelineRead.isNoFile` reads these words on a message posted before, so they stay. */
+const noFile = 'This file does not exist on the server.'
 
 const MiB = 1024 * 1024
 const megabytes = (bytes: number) => `${Math.ceil((bytes / MiB) * 10) / 10} MB`
@@ -77,9 +80,6 @@ const decodeInlineImage = (value: Schema.Json) =>
   Option.map(Schema.decodeUnknownOption(InlineImage)(value), block =>
     'source' in block ? { data: block.source.data, mediaType: block.source.media_type } : { data: block.data, mediaType: block.mimeType },
   )
-
-/** Why a named file that is not there stays a path. */
-const missing = (named: string) => `${named} does not exist on the server: the agent named a file it did not write, or it was deleted since.`
 
 const isRecord = (value: Schema.Json): value is { readonly [key: string]: Schema.Json } => typeof value === 'object' && value !== null && !Array.isArray(value)
 
@@ -156,7 +156,7 @@ export const namedMedia = Effect.fn('artifacts named media setup')(function* (op
       const inThread = withInvocation({ ...invocation, scope: { ...invocation.scope, thread } })
       const placed = expand(named)
       // Asked of the disk first: past the workspace, the read roots are listed by jj, which can wait minutes on its lock.
-      if (path.isAbsolute(placed) && !(yield* fs.exists(placed).pipe(Effect.orElseSucceed(() => true)))) return { refused: missing(named) }
+      if (path.isAbsolute(placed) && !(yield* fs.exists(placed).pipe(Effect.orElseSucceed(() => true)))) return { refused: noFile }
       const resolved = yield* resolve(placed, access).pipe(inThread, Effect.option)
       if (Option.isSome(resolved) && (yield* isFile(resolved.value.absolute))) return { file: resolved.value.absolute }
       const root = yield* invoke(workspaceRoot, {}).pipe(
@@ -168,7 +168,7 @@ export const namedMedia = Effect.fn('artifacts named media setup')(function* (op
         const found = yield* mentionedAs(path.normalize(placed).replace(/^\.\//u, ''), root, thread).pipe(inThread)
         if (found.length > 1)
           return {
-            refused: `${named} names ${found.length} files this thread wrote or read: ${found.map(file => (root === undefined ? file : (inside(root, file) ?? file))).join(', ')}. Name the one you mean by its path.`,
+            refused: `This name fits ${found.length} files: ${found.map(file => (root === undefined ? file : (inside(root, file) ?? file))).join(', ')}.`,
           }
         const only = found[0]
         if (only !== undefined) {
@@ -178,9 +178,9 @@ export const namedMedia = Effect.fn('artifacts named media setup')(function* (op
         }
       }
       const absolute = path.isAbsolute(placed) ? path.normalize(placed) : root === undefined ? undefined : path.resolve(root, placed)
-      if (absolute === undefined) return { refused: `${named} is relative and this thread has no workspace to read it in: name it by its absolute path.` }
+      if (absolute === undefined) return { refused: 'This thread has no folder to find this file in.' }
       const real = yield* fs.realPath(absolute).pipe(Effect.option)
-      if (Option.isNone(real)) return { refused: missing(named) }
+      if (Option.isNone(real)) return { refused: noFile }
       for (const extra of options.extraRoots) {
         const realRoot = yield* fs.realPath(extra).pipe(Effect.option)
         if (Option.isNone(realRoot)) continue
@@ -189,33 +189,29 @@ export const namedMedia = Effect.fn('artifacts named media setup')(function* (op
       }
       if (options.anyFolder && !hidden(real.value)) return { file: real.value }
 
-      return {
-        refused: `${named} is outside this thread's workspace and the folders pictures are copied from. Ask the agent to save it under the workspace or /tmp, or add its folder with \`notre config set artifacts.namedMedia.extraRoots\`.`,
-      }
+      return { refused: 'This file is outside the folders this project shows.' }
     })
 
   /** The bytes of one located file, bounded by the copy limit before anything is read. */
   const read = (named: string, file: string) =>
     Effect.gen(function* () {
-      const where = file === named ? named : `${named} (${file})`
       const info = yield* fs.stat(file).pipe(Effect.option)
-      if (Option.isNone(info)) return { refused: missing(where) }
-      if (info.value.type !== 'File') return { refused: `${named} is a ${info.value.type.toLowerCase()}, not a file.` }
+      if (Option.isNone(info)) return { refused: noFile }
+      if (info.value.type !== 'File') return { refused: `This is a ${info.value.type.toLowerCase()}, not a file.` }
       if (Number(info.value.size) > options.maxBytes)
         return {
-          refused: `${named} is ${megabytes(Number(info.value.size))}, over the ${megabytes(options.maxBytes)} a message's pictures may copy: raise it with \`notre config set artifacts.namedMedia.maxBytes\`, or attach a smaller file.`,
+          refused: `This file is ${megabytes(Number(info.value.size))}, over the limit of ${megabytes(options.maxBytes)}.`,
         }
       const chunks = yield* fs.stream(file, { bytesToRead: options.maxBytes + 1 }).pipe(Stream.runCollect, Effect.option)
 
-      if (Option.isNone(chunks)) return { refused: `${where} could not be read on the server: check it is readable by the user notrecode runs as.` }
+      if (Option.isNone(chunks)) return { refused: 'The server may not read this file.' }
       const bytes = new Uint8Array(chunks.value.reduce((total, chunk) => total + chunk.length, 0))
       let offset = 0
       for (const chunk of chunks.value) {
         bytes.set(chunk, offset)
         offset += chunk.length
       }
-      if (bytes.length > options.maxBytes)
-        return { refused: `${named} grew past ${megabytes(options.maxBytes)} while it was read: attach it again once written.` }
+      if (bytes.length > options.maxBytes) return { refused: `This file is over the limit of ${megabytes(options.maxBytes)}.` }
       return { bytes }
     })
 
@@ -233,7 +229,7 @@ export const namedMedia = Effect.fn('artifacts named media setup')(function* (op
       if ('refused' in loaded) return { path: named, reason: loaded.refused }
       const name = path.basename(located.file)
       const mediaType = sniffMediaType({ bytes: loaded.bytes, name })
-      if (!isShown(mediaType)) return { path: named, reason: `${named} is not a picture or a video the page can show (it reads as ${mediaType}).` }
+      if (!isShown(mediaType)) return { path: named, reason: `This file is not a picture or a video (${mediaType}).` }
       return yield* options.store({ bytes: loaded.bytes, name, mediaType, thread }).pipe(
         Effect.map((artifact): Extract<MessagePart, { _tag: 'AttachmentRef' }> => {
           // A picture's pixel size rides with it, so a page reserves its box before the bytes arrive.
@@ -382,7 +378,7 @@ export const namedMedia = Effect.fn('artifacts named media setup')(function* (op
           ...results.flatMap(result => ('_tag' in result ? [] : [result])),
           ...named.slice(options.maxPerMessage).map(each => ({
             path: each,
-            reason: `${each} was not copied: one message copies ${options.maxPerMessage} pictures at most. Raise it with \`notre config set artifacts.namedMedia.maxPerMessage\`.`,
+            reason: `Only the first ${options.maxPerMessage} pictures of a message are shown.`,
           })),
         ]
         const unshownPart: ReadonlyArray<MessagePart> =

@@ -138,7 +138,7 @@ export const answerOf = (report: ElsewhereReport): ElsewhereAnswer => ({
  * fixes — a refused read is an access decision, a missing operation is an outdated plugin — so they never share a
  * sentence, and anything else keeps the page's own words.
  */
-export const unmet = (explained: DescribedError): string =>
+export const unmet = (explained: Pick<DescribedError, 'text' | 'tag'>): string =>
   explained.tag === 'OperationDenied'
     ? 'This connection may not read `runs.elsewhere`: ask this installation’s owner for the access grant, then Check now.'
     : explained.tag === 'ResolutionError'

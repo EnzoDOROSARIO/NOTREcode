@@ -6,7 +6,7 @@ import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { copyText } from '@notrecode/web-plugin/clipboard'
 import { startDownload } from '@notrecode/web-plugin/download'
-import { describeError } from '@notrecode/web-plugin/errors'
+import { describeError, explainError } from '@notrecode/web-plugin/errors'
 import type { PageThemeHost } from '@notrecode/web-plugin/page-theme'
 import { Effect, Layer, Match, Schema } from 'effect'
 import { fsDownload, fsReadImage, fsReadText } from '../contracts.ts'
@@ -46,19 +46,21 @@ export const FilePageMessage = UiSchema.TaggedEnum({
   CopiedPath: { copied: Schema.Boolean },
 })
 
-/** What the reads refuse by name; any other failure says its own words. */
-const refusals = new Map([
-  ['PathOutsideWorkspace', Shown.Refused({ reason: 'This file is outside the folders this project shows.', step: 'folder' })],
-  ['FileNotFound', Shown.Refused({ reason: 'This file is no longer there.', step: 'retry' })],
-  ['NotAFile', Shown.Refused({ reason: 'This is a folder, not a file.', step: 'retry' })],
-  ['BinaryFile', Shown.Refused({ reason: 'This file has no preview.', step: 'download' })],
-  ['FileTooLarge', Shown.Refused({ reason: 'This file is too big to show.', step: 'download' })],
+/** What helps for each refusal of the reads, which the page draws as a button; any other failure says its own next step. */
+const steps = new Map<string, typeof Step.Type>([
+  ['PathOutsideWorkspace', 'folder'],
+  ['FileNotFound', 'retry'],
+  ['NotAFile', 'retry'],
+  ['BinaryFile', 'download'],
+  ['FileTooLarge', 'download'],
 ])
-export const refusal = (error: { readonly _tag: string }, path: string) =>
+export const refusal = (error: { readonly _tag: string }, path: string) => {
   // Opening its folder would not open such a file.
-  error._tag === 'PathOutsideWorkspace' && isSecretFile(path)
-    ? Shown.Refused({ reason: 'This file can hold a password or a key, so it is never shown here.', step: 'none' })
-    : (refusals.get(error._tag) ?? Shown.Refused({ reason: describeError(error), step: 'retry' }))
+  if (error._tag === 'PathOutsideWorkspace' && isSecretFile(path))
+    return Shown.Refused({ reason: 'This file can hold a password or a key, so it is never shown here.', step: 'none' })
+  const step = steps.get(error._tag)
+  return step === undefined ? Shown.Refused({ reason: describeError(error), step: 'retry' }) : Shown.Refused({ reason: explainError(error).said, step })
+}
 
 const target = { thread: Schema.String, path: Schema.String }
 const inputOf = (args: { readonly thread: string; readonly path: string }) =>

@@ -108,7 +108,7 @@ describe('pictures an agent names are copied as the message is posted', () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
-  it.live('what cannot be copied stays a path, with why and the next step', () =>
+  it.live('what cannot be copied stays a path, with why in one short line', () =>
     Effect.gen(function* () {
       const { dir, fs, kernel, thread } = yield* fixture({ namedMedia: { maxBytes: 200, anyFolder: false } })
       yield* fs.writeFile(dir.join('elsewhere', 'out.png'), pngBytes())
@@ -124,11 +124,17 @@ describe('pictures an agent names are copied as the message is posted', () => {
         reasons.map(each => each.path),
         named,
       )
-      assert.include(reasons[0]?.reason, 'artifacts.namedMedia.extraRoots')
-      assert.include(reasons[1]?.reason, 'artifacts.namedMedia.extraRoots')
-      assert.include(reasons[2]?.reason, 'not a picture or a video')
-      assert.include(reasons[3]?.reason, 'artifacts.namedMedia.maxBytes')
-      assert.include(reasons[4]?.reason, 'does not exist on the server')
+      // Owner, 2026-12-24: one short line a reader understands, never a config command; the page draws the next step.
+      assert.deepStrictEqual(
+        reasons.map(each => each.reason),
+        [
+          'This file is outside the folders this project shows.',
+          'This file is outside the folders this project shows.',
+          'This file is not a picture or a video (text/plain).',
+          'This file is 0.1 MB, over the limit of 0.1 MB.',
+          'This file does not exist on the server.',
+        ],
+      )
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 

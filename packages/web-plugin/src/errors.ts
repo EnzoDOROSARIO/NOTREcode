@@ -67,6 +67,18 @@ const remedies: ReadonlyMap<string, string> = new Map(
   } satisfies Remedy),
 )
 
+/** What happened, for the file errors that carry only a tag and a hint: the file's own page and a picture's card say the same. */
+const facts: ReadonlyMap<string, string> = new Map([
+  ['PathOutsideWorkspace', 'This file is outside the folders this project shows.'],
+  ['FileNotFound', 'This file does not exist on the server.'],
+  ['NotAFile', 'This is a folder, not a file.'],
+  ['BinaryFile', 'This file has no preview.'],
+  ['FileTooLarge', 'This file is too big to show.'],
+  ['NotAnImage', 'This file is not a picture the page can show.'],
+  ['ArtifactNotFound', 'The server no longer holds this file.'],
+  ['PathImageUnread', 'This server does not read files for this page.'],
+])
+
 /** A denial that passes by itself or with a new session, by the name it is refused under: nobody has to allow anything. */
 const passingDenials: ReadonlyMap<string, string> = new Map([
   ['transport/limits', 'try again in a moment'],
@@ -100,11 +112,13 @@ const refusedInput = (message: string): string | undefined => {
 /** A failed call in the page's words: the line to draw, and the wire tag kept apart for `data-error-tag`. */
 export interface DescribedError {
   readonly text: string
+  /** What happened alone, for a view that draws the next step as a button. */
+  readonly said: string
   readonly tag: string
 }
 
 /** A value that is not a wire error at all (a thrown `Error`, a rejected promise): one line, no tag. */
-const unfiled: DescribedError = { text: 'Request failed; retry, or reload the page.', tag: '' }
+const unfiled: DescribedError = { text: 'Request failed; retry, or reload the page.', said: 'The request failed.', tag: '' }
 
 /** A failed operation in the words of the page: what happened, then one step this page can take, and the wire tag beside
  * it so a card can carry the tag as data instead of in the sentence. Wire errors, typed operation errors and transport
@@ -129,11 +143,12 @@ export const explainError = (error: unknown): DescribedError => {
   const said = first === undefined || first === 'failed' ? '' : first
   if (tag === 'InvalidInput' || wrapped?._tag === 'InvalidInput') {
     const plain = refusedInput(said)
-    if (plain !== undefined) return { text: plain, tag }
+    if (plain !== undefined) return { text: plain, said: plain, tag }
   }
   const step = passingDenials.get(by ?? '') ?? remedies.get(tag) ?? (hint?.trim() === '' ? undefined : hint?.trim())
-  if (said === '') return { text: step ?? `Something went wrong — ${nextStep}`, tag }
-  return { text: step === undefined ? `${said} — ${nextStep}` : `${said} — ${step}`, tag }
+  const fact = facts.get(tag) ?? facts.get(wrapped?._tag ?? '')
+  if (said === '') return { text: step ?? `Something went wrong — ${nextStep}`, said: fact ?? 'Something went wrong.', tag }
+  return { text: step === undefined ? `${said} — ${nextStep}` : `${said} — ${step}`, said: fact ?? said, tag }
 }
 
 /** The one line a failure shows: `explainError`'s words, for the callers that render a string. */

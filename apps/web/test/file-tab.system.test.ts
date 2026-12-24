@@ -8,6 +8,7 @@ import { Effect, FileSystem, Path, Schema } from 'effect'
  * inherits, and the development page has none. The press opens a browser tab at 1280 and 390 px, the page's own script
  * runs, and nothing it tries reaches the server, the app's storage or the app's window. A link that leads out of the
  * thread's folder is refused in one line; its path can be copied, and the setting it names opens its folder.
+ * A picture that is not there says so in one line, and Try again draws it.
  * `NOTRECODE_SCREENSHOTS=1` writes `apps/web/artifacts/file-tab/{desktop,phone}-0….webp`.
  */
 
@@ -136,6 +137,8 @@ describe('web: a named page in a browser tab', () => {
             { viewport: desktop, name: 'desktop' },
             { viewport: phone, name: 'phone' },
           ]) {
+            const chart = `reports/chart-${name}.png`
+            yield* owner('messages.send', { thread, parts: [{ _tag: 'Text', text: mail(`The chart: ![Runs by day](${chart})`) }] })
             const page = yield* open(viewport, name)
             const link = yield* loginLink('owner')
             yield* Effect.promise(() => page.goto(link))
@@ -215,6 +218,23 @@ describe('web: a named page in a browser tab', () => {
               return await file.path()
             })
             assert.deepStrictEqual([...(yield* fs.readFile(saved))], [...raw], 'the bytes of the file')
+
+            // A picture that is not there says so in one line; once it is, Try again draws it where the box was.
+            const box = page.locator('[data-part="embed-problem"]').filter({ hasText: chart })
+            yield* waitStep({ page, step: 'why the picture is not shown', locator: box, state: 'visible' })
+            assert.include(yield* Effect.promise(() => box.innerText()), 'This file does not exist on the server.')
+            const again = box.getByRole('button', { name: 'Try again' })
+            if (viewport.touch === true) assert.isAtLeast((yield* Effect.promise(() => again.boundingBox()))?.height ?? 0, 44, 'a 44 px button')
+            // The next message can sit below a phone's fold: the picture shows the box, not the message above it.
+            yield* Effect.promise(() => again.scrollIntoViewIfNeeded())
+            yield* shoot(page, `${name}-04-no-picture.png`)
+            yield* fs.writeFile(path.join(project, chart), yield* Effect.promise(() => tab.screenshot({ type: 'png' })))
+            yield* Effect.promise(() => again.click())
+            const shown = page.locator(`[data-part="embed-image"][data-embed="${chart}"] img`)
+            yield* waitStep({ page, step: 'the picture after Try again', locator: shown, state: 'visible' })
+            const width = yield* Effect.promise(() => shown.evaluate(async (image: HTMLImageElement) => (await image.decode(), image.naturalWidth)))
+            assert.isAbove(width, 0, 'the picture is drawn, not its empty box')
+            yield* shoot(page, `${name}-05-tried-again.png`)
           }
 
           assert.notInclude(yield* owner('threads.list', {}), 'stolen', 'the page started nothing on the server')

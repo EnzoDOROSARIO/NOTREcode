@@ -41,7 +41,7 @@ describe('a file in a browser tab of its own', () => {
         .resolve(SaveFile, FilePageMessage.Downloaded({ problem: 'The disk is full.' }))
         .expect(notice)
         .toHaveText(/The disk is full/u)
-      const gone = yield* opened('gone.html', Shown.Refused({ reason: 'This file is no longer there.', step: 'retry' }))
+      const gone = yield* opened('gone.html', Shown.Refused({ reason: 'This file does not exist on the server.', step: 'retry' }))
       gone
         .click(HtmlLocator.role('button', { name: 'Try again' }))
         .expectExact(ReadFile.make({ path: 'gone.html', thread: 't1' }))

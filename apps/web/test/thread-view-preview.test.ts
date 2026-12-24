@@ -121,6 +121,19 @@ describe('the image links a thread names', () => {
     assert.strictEqual(step.model.gallery, 'red/all.png')
   })
 
+  it('are read once more on Try again, and shown when that read answers', () => {
+    const opened = snapshot([said('t1', { seq: 4, text: 'See red/all.png' })])
+    const refused = ThreadViewPart.update(opened.model, ThreadViewMessage.UnreadableImage({ uri: 'red/all.png', reason: 'The file is gone.' })).model
+    const again = ThreadViewPart.update(refused, ThreadViewMessage.RetriedImage({ uri: 'red/all.png' }))
+    assert.deepStrictEqual(
+      again.commands.filter(command => command.name === 'LoadThumb').map(command => argsOf(command)),
+      [{ uri: 'red/all.png', threadId: 't1', seq: 4 }],
+    )
+    assert.deepStrictEqual(again.model.unreadable, { 'red/all.png': 'Trying again…' })
+    const loaded = ThreadViewPart.update(again.model, ThreadViewMessage.LoadedThumb({ uri: 'red/all.png', dataUrl: 'data:image/png;base64,AA' })).model
+    assert.deepStrictEqual(loaded.unreadable, {})
+  })
+
   it('open the copy their message carries', () => {
     const copy = { _tag: 'AttachmentRef', uri: 'artifact:sha256:aa', mediaType: 'image/png', name: 'all.png', named: 'red/all.png' }
     const opened = snapshot([said('t1', { text: 'red/all.png', also: [copy] })])

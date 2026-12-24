@@ -3,7 +3,7 @@ import type { MessagePart } from '@notrecode/threads/contracts'
 import { viewer } from '@notrecode/web-plugin/viewer'
 import { Effect, Schema } from 'effect'
 import { Intent, type KernelClient } from '@notrecode/web-plugin/client'
-import { describeError } from '@notrecode/web-plugin/errors'
+import { explainError } from '@notrecode/web-plugin/errors'
 import { attachmentReads } from '@notrecode/web-plugin/attachment-reads'
 import { attachmentLimit } from './attachment-limit.ts'
 import type { Pending } from './attachments.ts'
@@ -138,7 +138,7 @@ export const checkImages = Effect.fn('images check')(function* (
     .of()
     .checkImages(client, input.threadId === '' ? { paths: input.paths } : { paths: input.paths, thread: input.threadId })
 
-  return checked.images.flatMap(image => (image.problem === null ? [] : [{ uri: image.path, reason: describeError(image.problem) }]))
+  return checked.images.flatMap(image => (image.problem === null ? [] : [{ uri: image.path, reason: explainError(image.problem).said }]))
 })
 
 /** What `artifacts.put` accepts as a media type; a browser may name a type with parameters, or none. */

@@ -177,12 +177,20 @@ describe('explainError', () => {
   it('keeps the wire tag beside the words, for data-error-tag', () => {
     assert.deepStrictEqual(explainError(wire({ _tag: 'TransportError', message: 'socket closed' })), {
       text: 'socket closed — the connection dropped; retry when the dot turns green',
+      said: 'socket closed',
       tag: 'TransportError',
     })
   })
 
+  it('says what happened for a file error that carries only a hint', () => {
+    const missing = { path: 'reports/chart.png', hint: 'Check the spelling, then read it again.' }
+    assert.strictEqual(explainError(wire({ _tag: 'FileNotFound', ...missing })).said, 'This file does not exist on the server.')
+    const byId = { _tag: 'OperationFailed', operation: 'fs.readImage', error: { _tag: 'FileNotFound', ...missing } }
+    assert.strictEqual(explainError(byId).said, 'This file does not exist on the server.')
+  })
+
   it('has no tag when the value is not a wire error', () => {
-    assert.deepStrictEqual(explainError(new Error('boom')), { text: 'Request failed; retry, or reload the page.', tag: '' })
+    assert.deepStrictEqual(explainError(new Error('boom')), { text: 'Request failed; retry, or reload the page.', said: 'The request failed.', tag: '' })
   })
 })
 

@@ -1,9 +1,10 @@
 import { assert, describe, it } from '@effect/vitest'
 import { OperationDenied } from '@notrecode/kernel/errors'
+import { attachmentReads } from '@notrecode/web-plugin/attachment-reads'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { Effect, Fiber } from 'effect'
 import { TestClock } from 'effect/testing'
-import { pathReadFailure, readFiles } from '@notrecode/threads/web/attachment-io'
+import { checkImages, pathReadFailure, readFiles } from '@notrecode/threads/web/attachment-io'
 import { pageMaxBytes } from '@notrecode/threads/web/attachment-limit'
 import { maxBytes } from '@notrecode/threads/web/attachments'
 import { SceneKernel } from '@notrecode/web-testing/scenes/kernel'
@@ -110,4 +111,21 @@ describe('a named picture the server will not read for the page', () => {
     const other = new OperationDenied({ operationId: 'fs.readImage', by: 'policy', reason: 'outside the workspace', hint: 'y' })
     assert.strictEqual(pathReadFailure(other, 'a.png'), other)
   })
+
+  it.effect('says what happened in one line, never the hint the server writes for an agent', () =>
+    Effect.gen(function* () {
+      const { client } = yield* SceneKernel.make({ scene: 'missing-picture', fixtures: [] })
+      const before = attachmentReads.of()
+      const hint = 'Nothing exists at a.png. Find the right path with fs.glob (pattern "a.png") and read it.'
+      yield* Effect.acquireRelease(
+        Effect.sync(() =>
+          attachmentReads.provide({ ...before, checkImages: () => Effect.succeed({ images: [{ path: 'a.png', problem: { _tag: 'FileNotFound', hint } }] }) }),
+        ),
+        () => Effect.sync(() => attachmentReads.provide(before)),
+      )
+      assert.deepStrictEqual(yield* checkImages(client, { paths: ['a.png'], threadId: 't1' }), [
+        { uri: 'a.png', reason: 'This file does not exist on the server.' },
+      ])
+    }),
+  )
 })

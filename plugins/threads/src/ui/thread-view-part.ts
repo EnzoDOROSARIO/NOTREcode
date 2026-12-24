@@ -1109,6 +1109,8 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   ReceivedEmbeds: { uris: Schema.Array(Schema.String) },
   /** An image a message names could not be read (outside the workspace, missing, too large). */
   UnreadableImage: { uri: Schema.String, reason: Schema.String },
+  /** Try again on a picture that is not shown: it is read once more, whatever refused it before. */
+  RetriedImage: { uri: Schema.String },
   /** The named image paths the server says cannot be read, checked in one call when their messages arrived. */
   CheckedNamedImages: { unreadable: Schema.Array(Schema.Struct({ uri: Schema.String, reason: Schema.String })) },
   /** A drawn picture did not load from `src`: past its read handle's expiry it is read again, else it is unreadable. */
@@ -1693,10 +1695,10 @@ class LoadThumb extends Command.Service<LoadThumb>()('LoadThumb', {
           // An empty answer (a stored picture with no bytes left) would read as "being read" forever.
           Effect.map(dataUrl =>
             dataUrl === ''
-              ? ThreadViewMessage.UnreadableImage({ uri, reason: 'the server no longer holds this picture' })
+              ? ThreadViewMessage.UnreadableImage({ uri, reason: 'The server no longer holds this picture.' })
               : ThreadViewMessage.LoadedThumb({ uri, dataUrl }),
           ),
-          Effect.catch(error => Effect.succeed(ThreadViewMessage.UnreadableImage({ uri, reason: describeError(error) }))),
+          Effect.catch(error => Effect.succeed(ThreadViewMessage.UnreadableImage({ uri, reason: explainError(error).said }))),
         )
     }),
   )
@@ -1720,11 +1722,11 @@ class RefreshImage extends Command.Service<RefreshImage>()('RefreshImage', {
         Effect.gen(function* () {
           const now = yield* Clock.currentTimeMillis
           const io = yield* attachmentIo
-          if (!io.ImageHandles.expired({ src, now })) return ThreadViewMessage.UnreadableImage({ uri, reason: 'the server did not send this picture' })
+          if (!io.ImageHandles.expired({ src, now })) return ThreadViewMessage.UnreadableImage({ uri, reason: 'The server did not send this picture.' })
           const dataUrl = yield* io.loadImage(client, { uri, threadId, size: 'thumbnail' })
 
           return ThreadViewMessage.LoadedThumb({ uri, dataUrl })
-        }).pipe(Effect.catch(error => Effect.succeed(ThreadViewMessage.UnreadableImage({ uri, reason: describeError(error) }))))
+        }).pipe(Effect.catch(error => Effect.succeed(ThreadViewMessage.UnreadableImage({ uri, reason: explainError(error).said }))))
     }),
   )
 }
@@ -3993,7 +3995,8 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
         sendable: message.ids.length > 0 ? [...others, { threadId: message.threadId, item: message.item, ids: message.ids }] : others,
       })
     },
-    LoadedThumb: (message): ThreadViewStep => only({ ...model, thumbs: { ...model.thumbs, [message.uri]: message.dataUrl } }),
+    LoadedThumb: (message): ThreadViewStep =>
+      only({ ...model, thumbs: { ...model.thumbs, [message.uri]: message.dataUrl }, unreadable: Record.remove(model.unreadable, message.uri) }),
     LoadedFull: (message): ThreadViewStep => {
       const next = { ...model, full: { ...model.full, [message.uri]: message.dataUrl } }
       if (message.after === '') return only(next)
@@ -4102,6 +4105,10 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
     PreviewedImage: (message): ThreadViewStep => readNamed(model, [message.uri]),
     ReceivedEmbeds: (message): ThreadViewStep => readNamed(model, message.uris),
     UnreadableImage: (message): ThreadViewStep => only({ ...model, unreadable: { ...model.unreadable, [message.uri]: message.reason } }),
+    RetriedImage: ({ uri }): ThreadViewStep => {
+      const again = readNamed({ ...model, thumbs: Record.remove(model.thumbs, uri), unreadable: Record.remove(model.unreadable, uri) }, [uri])
+      return { ...again, model: { ...again.model, unreadable: { ...again.model.unreadable, [uri]: 'Trying again…' } } }
+    },
     CheckedNamedImages: (message): ThreadViewStep => {
       const broken = message.unreadable.filter(image => !model.thumbs[image.uri] && namingSeq(model, image.uri) === undefined)
       return broken.length === 0
@@ -5425,6 +5432,7 @@ const fromTimeline = (event: Exclude<typeof TimelineEvents.Type, { readonly _tag
     ReturnedToNewest: (): ThreadViewMessage => ThreadViewMessage.ReturnedToNewest(),
     OpenedImage: (event): ThreadViewMessage => ThreadViewMessage.OpenedImage({ uri: event.uri }),
     BrokeImage: (event): ThreadViewMessage => ThreadViewMessage.BrokeImage({ uri: event.uri, src: event.src }),
+    RetriedImage: (event): ThreadViewMessage => ThreadViewMessage.RetriedImage({ uri: event.uri }),
     PreviewedImage: (event): ThreadViewMessage => ThreadViewMessage.PreviewedImage({ uri: event.uri }),
     OpenedPanel: (event): ThreadViewMessage => ThreadViewMessage.OpenedPanel({ kind: event.kind, params: event.params }),
     OpenedImageMenu: (event): ThreadViewMessage => ThreadViewMessage.OpenedImageMenu({ uri: event.uri, x: event.x, y: event.y }),
