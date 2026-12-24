@@ -424,6 +424,9 @@ export const messagesList = defineOperation({
     correlationId: Schema.optionalKey(Schema.String).annotate({
       description: 'Only the messages posted under this correlation id (an idempotency key).',
     }),
+    runIds: Schema.optionalKey(Schema.Array(Schema.String.check(Schema.isNonEmpty())).check(Schema.isMaxLength(100))).annotate({
+      description: 'Only the messages these runs posted, under the run id itself or a key that starts with it (`<run id>/…`, `<run id>:…`).',
+    }),
     extension: Schema.optionalKey(Schema.String).annotate({
       description: 'Only messages with an extension part of this kind.',
     }),

@@ -1750,6 +1750,7 @@ export const makePortableThreadsPlugin = (
                 order: start === undefined ? (input.order ?? 'asc') : 'asc',
                 limit: limit + 1,
                 correlationId: input.correlationId,
+                runIds: input.runIds,
                 extension: input.extension,
                 comment: input.comment,
                 author: input.author,

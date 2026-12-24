@@ -7,6 +7,7 @@ import { modelsInvoke } from '@notrecode/models/contracts'
 import { runsList, runsTimeline, type RunSummary, type TimelineEntry, RunStates } from '@notrecode/runs/contracts'
 import { type Migration, migrate } from '@notrecode/storage'
 import { type Message, messagesList } from '@notrecode/threads/contracts'
+import { MessagePages } from '@notrecode/threads/message-pages'
 import { Effect, Option, Schema, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { partKinds } from './history.ts'
@@ -215,8 +216,12 @@ export const turnSummaryContributions = Effect.fn('turn summary contributions')(
         ...(asked === undefined ? { limit: input.limit ?? 20 } : { runIds: asked, limit: asked.length }),
       })
       if (selected.length === 0) return []
-      const page = yield* kernel.invoke(messagesList, { thread: input.threadId, order: 'desc', limit: 500 })
-      const calls = callsByRun(page.messages.toReversed())
+      // Only what these turns posted, however far back they are: the thread's other messages are never read.
+      const messages = yield* MessagePages.whole(page => kernel.invoke(messagesList, page), {
+        query: { thread: input.threadId, runIds: selected.map(run => run.runId) },
+        why: "a turn's line counts everything that turn did",
+      })
+      const calls = callsByRun(messages)
       return yield* Effect.forEach(selected, run =>
         Effect.map(kernel.invoke(runsTimeline, { runId: run.runId }), timeline => ({
           run,

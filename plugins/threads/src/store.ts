@@ -600,19 +600,42 @@ const makeOwnStore = (options: StoreOptions) => {
   // The kinds `message_marks` keeps are read from their marks instead (`markOf`), in the page's order, so they need no sort.
   const walksThread = (input: {
     readonly correlationId?: string | undefined
+    readonly runIds?: ReadonlyArray<string> | undefined
     readonly extension?: string | undefined
     readonly comment?: string | undefined
-  }) => input.correlationId === undefined && !isMarked(input.extension) && input.extension !== modelChangePartKind && input.comment !== cardComment
+  }) =>
+    input.correlationId === undefined &&
+    input.runIds === undefined &&
+    !isMarked(input.extension) &&
+    input.extension !== modelChangePartKind &&
+    input.comment !== cardComment
   /** The mark a page is read from: SQLite goes over the marks in order and stops at the page's limit, however many the thread has. */
   const markOf = (input: Parameters<typeof walksThread>[0]) => {
-    if (input.correlationId !== undefined) return undefined
+    if (input.correlationId !== undefined || input.runIds !== undefined) return undefined
     if (isMarked(input.extension)) return input.extension
 
     return input.comment === cardComment ? cardMark : undefined
   }
   // `messages_model_changes` holds the model changes of a thread by `seq` already: no sort, so a page stops at its limit.
   const seqKey = (input: Parameters<typeof walksThread>[0]) =>
-    sql.literal(walksThread(input) || (input.correlationId === undefined && input.extension === modelChangePartKind) ? 'seq' : '+seq')
+    sql.literal(
+      walksThread(input) || (input.correlationId === undefined && input.runIds === undefined && input.extension === modelChangePartKind) ? 'seq' : '+seq',
+    )
+  /**
+   * What the named runs posted, by three spans of `messages_by_correlation` each: the run id alone, `<run id>/…` and
+   * `<run id>:…`. A plain prefix would also take the run whose id is this one with a letter more.
+   */
+  const runKey = (runIds: ReadonlyArray<string> | undefined, thread: string) =>
+    runIds === undefined
+      ? sql.literal('')
+      : sql`AND seq IN (SELECT posted.seq FROM json_each(${JSON.stringify(
+          runIds.flatMap(id => [
+            [id, `${id}\u0001`],
+            [`${id}/`, `${id}0`],
+            [`${id}:`, `${id};`],
+          ]),
+        )}) AS span CROSS JOIN messages AS posted WHERE posted.thread_id = ${thread}
+          AND posted.correlation_id >= json_extract(span.value, '$[0]') AND posted.correlation_id < json_extract(span.value, '$[1]'))`
   // The LIKE skips parsing the JSON of every message without the kind's name in it; the EXISTS is the exact check.
   const extensionKey = (kind: string | undefined, thread: string) =>
     kind === undefined
@@ -1740,6 +1763,7 @@ const makeOwnStore = (options: StoreOptions) => {
       readonly limit: number
       /** Set only by a page that asks for one idempotency key (`messages.list`); every other read takes the thread. */
       readonly correlationId?: string | undefined
+      readonly runIds?: ReadonlyArray<string> | undefined
       readonly extension?: string | undefined
       readonly comment?: string | undefined
       readonly author?: string | undefined
@@ -1756,7 +1780,7 @@ const makeOwnStore = (options: StoreOptions) => {
     }) => {
       if (input.limit < 1) return Effect.die(new Error(`a page of messages takes a limit of 1 or more, not ${input.limit}`))
       const fields = input.only === undefined ? messageFields : input.only === 'brief' ? briefFields : authorFields
-      const others = [input.correlationId, input.extension, input.comment, input.notBy, input.within]
+      const others = [input.correlationId, input.runIds, input.extension, input.comment, input.notBy, input.within]
       const filtered = others.some(filter => filter !== undefined)
       if (input.author === 'human' && !filtered) return writtenByPeople({ ...input, fields })
       if (input.author === undefined && !filtered)
@@ -1771,7 +1795,7 @@ const makeOwnStore = (options: StoreOptions) => {
 
       const mark = markOf(input)
       const seq = mark === undefined ? seqKey(input) : sql.literal('mark')
-      const kept = sql`${correlationKey(input.correlationId)} ${mark === undefined || mark === cardMark ? extensionKey(input.extension, input.thread) : sql.literal('')} ${mark === cardMark ? sql.literal('') : commentKey(input.comment, input.thread)} ${authorKey(input.author)} ${notByKey(input.notBy)} ${withinKey(input, mark === undefined ? sql.literal('seq') : seq)}`
+      const kept = sql`${correlationKey(input.correlationId)} ${runKey(input.runIds, input.thread)} ${mark === undefined || mark === cardMark ? extensionKey(input.extension, input.thread) : sql.literal('')} ${mark === cardMark ? sql.literal('') : commentKey(input.comment, input.thread)} ${authorKey(input.author)} ${notByKey(input.notBy)} ${withinKey(input, mark === undefined ? sql.literal('seq') : seq)}`
       // CROSS JOIN keeps SQLite from starting at the messages: the marks lead, and each one finds its message by its place.
       const source =
         mark === undefined
