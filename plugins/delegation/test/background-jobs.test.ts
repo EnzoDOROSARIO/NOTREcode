@@ -91,6 +91,27 @@ describe("the context column's Background jobs card", () => {
     }),
   )
 
+  it.effect('lists both commands of a recorded turn: the one the CLI moved, and the one a person’s message moved', () =>
+    Effect.sync(() => {
+      const moved = (callId: string, name: string, at: number, line: string): Message =>
+        message(at, at, [
+          { _tag: 'ToolCall', callId, tool: 'Bash', input: { command: 'sleep 60', description: name } },
+          { _tag: 'ToolResult', callId, output: { text: `${line} Output is being written to: /x/tasks/b.output.` }, isError: false },
+        ])
+      const turn = [
+        moved('own', 'Moved by the CLI', 1_000, 'Command was moved to the background (ID: bmvpz7kwh) after running for 30s.'),
+        moved('asked', 'Moved by a message', 2_000, 'Command was manually backgrounded by user with ID: b9jd8f0sm.'),
+      ]
+      assert.deepStrictEqual(
+        BackgroundJobs.of(turn, 3_000, true).map(row => [row.callId, row.name, row.mark]),
+        [
+          ['asked', 'Moved by a message', 'running'],
+          ['own', 'Moved by the CLI', 'running'],
+        ],
+      )
+    }),
+  )
+
   it.effect('drops a command that ended long ago, and hides the card for a thread without any', () =>
     Effect.sync(() => {
       assert.deepStrictEqual(

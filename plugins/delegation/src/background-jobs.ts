@@ -55,8 +55,11 @@ const exitOf = (summary: string, status: string): string => {
   return status === 'completed' ? '' : status
 }
 
-/** The line Claude Code ends a foreground command's result with when it moved it (2.1.354), after the output so far. */
-const movedLine = /(?:^|\n)Command [^\n]{0,80}moved to the background \(ID: /u
+/**
+ * The line Claude Code ends a foreground command's result with when it moved it (2.1.354), after the output so far: its
+ * own move after a while names the wait, and one it was asked for (a person's message, Ctrl+B) says who asked.
+ */
+const movedLine = /(?:^|\n)Command (?:[^\n]{0,80}moved to the background \(ID: |was manually backgrounded by user with ID: )/u
 
 const wasMoved = (output: Option.Option<typeof Printed.Type>): boolean =>
   Option.match(output, {
