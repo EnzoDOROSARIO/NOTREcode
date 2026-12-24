@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Option, Schema } from 'effect'
+import { LeftoverWork } from '../src/leftover-work.ts'
 import { antigravityProtocol } from '../src/index.ts'
 
 /** Lines Antigravity CLI 1.5.32 wrote for `agy -p --output-format stream-json` (tool lists shortened). */
@@ -186,6 +187,13 @@ describe('agy --output-format stream-json', () => {
       }).filter(event => event._tag === 'Failure'),
       [{ _tag: 'Failure', message: 'permission denied: headless agy cannot ask before write_file' }],
     )
+  })
+
+  it('reads the keeper’s own lines about a command left running: the wait, then why the turn was stopped', () => {
+    assert.deepStrictEqual(antigravityProtocol.parseLine(LeftoverWork.waiting), Option.some([{ _tag: 'Leftover' }]))
+    const [stopped] = Option.getOrElse(antigravityProtocol.parseLine(LeftoverWork.stopped(1_800_000)), () => [])
+    assert.strictEqual(stopped?._tag, 'Failure')
+    assert.include(stopped?._tag === 'Failure' ? stopped.message : '', 'held its answer back for 30m')
   })
 
   it('marks the result line as the turn answer and ignores what is not JSON', () => {

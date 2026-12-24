@@ -107,6 +107,11 @@ export const ExternalRuntimeOptions = Schema.Struct({
    * without an end, as Pi does. Local turns only. Default 30 min.
    */
   piCommandLimitMs: Schema.optionalKey(Schema.Union([Schema.Literal(0), Schema.Int.check(Schema.isGreaterThanOrEqualTo(1_000))])),
+  /**
+   * Antigravity only: how long a turn whose agent answered waits for a command it left running, in milliseconds; the
+   * command is then stopped, so the answer comes out. 0 waits for as long as it runs. Local turns only. Default 30 min.
+   */
+  antigravityWaitMs: Schema.optionalKey(Schema.Union([Schema.Literal(0), Schema.Int.check(Schema.isGreaterThanOrEqualTo(1_000))])),
   /** How long a background task keeps an idle warm session alive at most. Default 4 h. */
   claudeBackgroundPinMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
   /** How long a warm session that waits for an answer is kept with no server connected. Default 15 min. */

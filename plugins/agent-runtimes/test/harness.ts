@@ -128,6 +128,8 @@ const runtimeModes = [
   'pi-hang',
   'antigravity',
   'antigravity-hang',
+  'antigravity-leftover',
+  'antigravity-leftover-stuck',
 ] as const
 
 export type RuntimeMode = (typeof runtimeModes)[number]
@@ -169,6 +171,8 @@ export interface SessionOptions {
         readonly model?: string
         /** How long a Pi command that names no timeout may run: 0 is off, unset is the default (30 minutes). */
         readonly piCommandLimitMs?: number
+        /** How long an Antigravity turn waits for a command its agent left running: 0 is off, unset is the default (30 minutes). */
+        readonly antigravityWaitMs?: number
       }
     | undefined
   /** The `claude` the Claude Code runtime runs instead of the fake CLI: a shim for a recorded session (claude-live). */
@@ -270,9 +274,15 @@ export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, 
     const pi = { binary: process.execPath, args: [options.fakePi, ...(options.mode === 'pi-hang' ? ['--fake-hang'] : [])] }
     runtimes.push(withSpawner(piRuntime({ ...pi, ...options.runtimeOptions }), kept))
   }
-  if (options.mode === 'antigravity' || options.mode === 'antigravity-hang') {
-    const antigravity = { binary: process.execPath, args: [options.fakeAntigravity, ...(options.mode === 'antigravity-hang' ? ['--fake-hang'] : [])] }
-    runtimes.push(withSpawner(antigravityRuntime(antigravity), nodeServices))
+  if (
+    options.mode === 'antigravity' ||
+    options.mode === 'antigravity-hang' ||
+    options.mode === 'antigravity-leftover' ||
+    options.mode === 'antigravity-leftover-stuck'
+  ) {
+    const flags = options.mode === 'antigravity' ? [] : [options.mode.replace('antigravity-', '--fake-')]
+    const antigravity = { binary: process.execPath, args: [options.fakeAntigravity, ...flags] }
+    runtimes.push(withSpawner(antigravityRuntime({ ...antigravity, ...options.runtimeOptions }), kept))
   }
   // A protocol this repository does not ship: the provider's definition, and the protocols its boot resolves from the
   // `Protocols` layer rather than from an argument to one runtime.

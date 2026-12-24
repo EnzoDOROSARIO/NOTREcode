@@ -120,6 +120,8 @@ describe('the agent-runtimes entry', () => {
     assert.throws(() => decode({ claudeDetachAfterMs: 500 }), undefined, undefined, 'the CLI takes no wait under 2 s')
     assert.strictEqual(decode({ piCommandLimitMs: 0 }).piCommandLimitMs, 0, 'a Pi command can be left without an end')
     assert.throws(() => decode({ piCommandLimitMs: 500 }), undefined, undefined, 'Pi counts in seconds')
+    assert.strictEqual(decode({ antigravityWaitMs: 0 }).antigravityWaitMs, 0, 'an Antigravity turn can wait without an end')
+    assert.throws(() => decode({ antigravityWaitMs: 500 }), undefined, undefined, 'a limit under a second stops commands that just end')
     assert.strictEqual(decode({ claudeCompactWindow: 300_000 }).claudeCompactWindow, 300_000)
     assert.strictEqual(decode({ claudeCompactWindow: 'auto' }).claudeCompactWindow, 'auto')
     assert.throws(() => decode({ claudeCompactWindow: 50_000 }), undefined, undefined, 'Claude Code ignores a window under 100k')

@@ -53,6 +53,9 @@ export const adapters: ReadonlyArray<string> = [
   // The fake `claude` a test spawns replays a recorded capture of the real CLI: a plain child script with no Effect
   // runtime in its process, which reads its capture file and nothing else.
   "plugins/agent-runtimes/test/fixtures/claude-live/fake-claude.mjs: from 'node:fs",
+  // The fake `agy` leaves a command running in a process group of its own, as the real one does after its answer, with no
+  // Effect runtime in its process.
+  "plugins/agent-runtimes/test/fixtures/fake-antigravity.mjs: from 'node:child_process",
   // The fake warm `claude` (shaped after those captures) answers any number of turns: it records its starts and waits on
   // a gate file a test writes, with no Effect runtime in its process. It starts one silent tool the way claude does.
   "plugins/agent-runtimes/test/fixtures/fake-claude-warm.mjs: from 'node:child_process",

@@ -88,6 +88,22 @@ export const makeToolGroups = Effect.gen(function* () {
     }),
   ).pipe(Effect.timeout('5 seconds'), Effect.option)
 
+  /** Asks each group to end, then ends it after `grace`; done once all are gone. */
+  const stop = (pids: ReadonlyArray<number>, grace: Duration.Duration) =>
+    Effect.forEach(
+      pids,
+      pid =>
+        Effect.gen(function* () {
+          if (!(yield* host.isGroupAlive(pid))) return
+          yield* host.signalGroup({ pid, signal: 'SIGTERM' })
+          const gone = yield* host
+            .isGroupAlive(pid)
+            .pipe(Effect.repeat({ schedule: Schedule.spaced('50 millis'), while: alive => alive }), Effect.timeoutOption(grace))
+          if (Option.isNone(gone)) yield* host.signalGroup({ pid, signal: 'SIGKILL' })
+        }).pipe(Effect.ignore),
+      { concurrency: 'unbounded', discard: true },
+    )
+
   const groups = () => [...new Set(noted.map(row => row.pgid))]
 
   return {
@@ -124,19 +140,13 @@ export const makeToolGroups = Effect.gen(function* () {
       Effect.gen(function* () {
         const rows = noted.length === 0 ? Option.none<ReadonlyArray<ProcessRow>>() : yield* processes
         const left = [options.cli, ...Option.match(rows, { onNone: () => [], onSome: each => ToolProcesses.groupsLeft(noted, each) })]
-        yield* Effect.forEach(
-          left,
-          pid =>
-            Effect.gen(function* () {
-              if (!(yield* host.isGroupAlive(pid))) return
-              yield* host.signalGroup({ pid, signal: 'SIGTERM' })
-              const gone = yield* host
-                .isGroupAlive(pid)
-                .pipe(Effect.repeat({ schedule: Schedule.spaced('50 millis'), while: alive => alive }), Effect.timeoutOption(options.grace))
-              if (Option.isNone(gone)) yield* host.signalGroup({ pid, signal: 'SIGKILL' })
-            }).pipe(Effect.ignore),
-          { concurrency: 'unbounded', discard: true },
-        )
+        yield* stop(left, options.grace)
+      }),
+    /** Ends the commands a living CLI runs now, each in a group of its own, and leaves the CLI. */
+    stopTools: (options: { readonly cli: number; readonly grace: Duration.Duration }) =>
+      Effect.gen(function* () {
+        const rows = Option.getOrElse(yield* processes, () => [])
+        yield* stop([...new Set(ToolProcesses.of(rows, options.cli).map(row => row.pgid))], options.grace)
       }),
   }
 })

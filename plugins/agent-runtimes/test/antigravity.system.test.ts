@@ -122,6 +122,86 @@ describe.concurrent('agy -p --output-format stream-json', () => {
     spawns(1),
   )
 
+  /** The wait for a command left running, as the run's journal keeps it. */
+  const waits = (runId: string) =>
+    Effect.gen(function* () {
+      const kernel = yield* Kernel
+      const events = yield* kernel.stream(runsWatch, { runId }).pipe(
+        Stream.takeUntil(event => event.event._tag === 'Lifecycle' && (event.event.state === 'completed' || event.event.state === 'failed')),
+        Stream.runCollect,
+      )
+
+      return [...events].flatMap(event =>
+        event.event._tag === 'Progress' && event.event.key.startsWith('agent.leftover') ? [[event.event.key, event.event.label, event.event.phase]] : [],
+      )
+    })
+
+  live(
+    'names the wait for a command the agent left running, once, and takes the answer when that command ends',
+    () =>
+      withSession('antigravity-leftover', () =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const threadId = yield* threadWith('start a short command')
+          const started = yield* kernel.invoke(agentRun, { threadId, agent: 'antigravity', wait: true })
+          assert.strictEqual(started.state, 'completed')
+          assert.include(textOf(yield* messagesOf(threadId)), 'prompt:start a short command')
+          assert.deepStrictEqual(yield* waits(started.runId), [
+            ['agent.leftover:1', 'agent.leftover', 'started'],
+            ['agent.leftover:1', null, 'succeeded'],
+          ])
+        }),
+      ),
+    spawns(2),
+  )
+
+  live(
+    'stops a command left running for longer than the limit, and the answer comes out',
+    () =>
+      withSession(
+        'antigravity-leftover',
+        () =>
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const threadId = yield* threadWith('start a server')
+            const started = yield* kernel.invoke(agentRun, { threadId, agent: 'antigravity', wait: true })
+            assert.strictEqual(started.state, 'completed')
+            assert.include(textOf(yield* messagesOf(threadId)), 'prompt:start a server')
+            assert.deepStrictEqual(yield* waits(started.runId), [
+              ['agent.leftover:1', 'agent.leftover', 'started'],
+              ['agent.leftover:1', null, 'succeeded'],
+            ])
+          }),
+        { keepers: true, runtimeOptions: { antigravityWaitMs: 1_000 } },
+      ),
+    spawns(3),
+  )
+
+  live(
+    'ends a turn whose CLI still does not end, and says why and how to go on',
+    () =>
+      withSession(
+        'antigravity-leftover-stuck',
+        () =>
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const threadId = yield* threadWith('start a server')
+            const started = yield* kernel.invoke(agentRun, { threadId, agent: 'antigravity', wait: true })
+            assert.strictEqual(started.state, 'failed')
+            const reason = (yield* detailOf(started.runId)).reason ?? ''
+            assert.include(reason, 'held its answer back for 1s')
+            assert.include(reason, 'Send a message to go on')
+            assert.deepStrictEqual(sessionMarkers(yield* messagesOf(threadId)), ['conv-1'], 'the next message resumes the conversation')
+            assert.deepStrictEqual(yield* waits(started.runId), [
+              ['agent.leftover:1', 'agent.leftover', 'started'],
+              ['agent.leftover:1', null, 'failed'],
+            ])
+          }),
+        { keepers: true, runtimeOptions: { antigravityWaitMs: 1_000 } },
+      ),
+    spawns(3),
+  )
+
   live(
     'agent.interrupt kills the CLI process group and the run ends cancelled',
     () =>

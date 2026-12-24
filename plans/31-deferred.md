@@ -1186,7 +1186,7 @@ Each row is an item of [runtime hardening](work/runtime-hardening.md), named by 
 | The page names the running command and its duration beside a waiting message (`1a2kkdm9`)                                           | DEFERRED | Needs screenshots and the visual council                                                       | 2026-12-23 |
 | A command job survives a server restart (`nesm15m2`)                                                                                | DEFERRED | Jobs live in the server's memory                                                               | 2026-12-23 |
 | A moved Claude Code command outlives 30 minutes, shows in the thread's background commands, and a too old CLI is named (`wepda1cs`) | DEFERRED | One real turn proved the move and the message; the 30-minute run and an old CLI were not tried | 2026-12-24 |
-| The other CLIs (`4j6j3qc0`: `a6g3tn9x`, `c5r8km4d`, `v2s9yb6j`)                                                                     | OPEN     | Read in their code, no turn run: OpenCode moves after 2 minutes                                | 2026-12-24 |
+| The other CLIs (`4j6j3qc0`: `c5r8km4d`, `v2s9yb6j`)                                                                                 | OPEN     | Read in their code, no turn run: OpenCode moves after 2 minutes                                | 2026-12-24 |
 
 ## Native cores and BloodDB's branches (2026-12-23)
 

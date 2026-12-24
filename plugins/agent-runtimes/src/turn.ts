@@ -83,6 +83,7 @@ import {
   type StartedCli,
 } from './process.ts'
 import { type LocalLaunch, plainLaunch } from './launch-files.ts'
+import { leftoverTool } from './leftover-work.ts'
 import { SessionLines } from './session-lines.ts'
 import { SessionSpool } from './session-spool.ts'
 import { ShellFailures } from './shell-failures.ts'
@@ -433,6 +434,8 @@ export interface TurnDeps {
   readonly keeperAttachTimeoutMs: number
   /** The longest a running turn takes to notice that its keeper died (`keeperLostMs`). */
   readonly keeperLostMs: number | undefined
+  /** How long a CLI whose agent answered waits for a command it left running (`antigravityWaitMs`); 0 has no limit. */
+  readonly leftoverWaitMs: number
   /**
    * The niceness a local CLI starts at, and every command it starts with it (`agent-runtimes.processPriority`); null
    * leaves it at the server's own priority, as on a platform with no `nice`.
@@ -826,6 +829,8 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     const misses = new CacheMissTally()
     /** Whether this wake turn already posted what started it (`turnTriggerPartKind`). */
     const triggered = yield* Ref.make(false)
+    /** Whether the CLI waits for a command its agent left running, and how many such waits this turn had. */
+    const leftover = yield* Ref.make<{ readonly waiting: boolean; readonly count: number }>({ waiting: false, count: 0 })
     /** The running compaction's progress key, and how many this turn had: each is one entry of the run's journal. */
     const compacting = yield* Ref.make<{ readonly key: string | null; readonly count: number }>({ key: null, count: 0 })
     /**
@@ -1187,6 +1192,20 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         // Events are applied in stream order: a session marker or usage line must land before the parts on the same line.
         // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop
         for (const event of events.map(throughGateway)) {
+          // The CLI repeats its notice while it waits: one start, ended by whatever it says next.
+          const left = yield* Ref.get(leftover)
+          if (event._tag === 'Leftover' ? !left.waiting : left.waiting) {
+            const count = left.waiting ? left.count : left.count + 1
+            yield* Ref.set(leftover, { waiting: !left.waiting, count })
+            yield* effect(
+              scope.progress({
+                key: `${leftoverTool}:${String(count)}`,
+                label: left.waiting ? null : leftoverTool,
+                phase: !left.waiting ? 'started' : event._tag === 'Failure' ? 'failed' : 'succeeded',
+              }),
+            )
+          }
+          if (event._tag === 'Leftover') continue
           if (event._tag === 'Session') {
             // A protocol may name its session on every line (opencode does): the marker records a change, not a line.
             const previous = yield* Ref.get(sessionId)
@@ -1770,6 +1789,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         cleanup,
         attachTimeoutMs: deps.keeperAttachTimeoutMs,
         lostMs: deps.keeperLostMs,
+        leftoverWaitMs: deps.leftoverWaitMs,
         authorize: authorizeLaunch,
         takenOver: scope.takenOver,
         session,

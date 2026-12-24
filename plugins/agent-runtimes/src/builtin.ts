@@ -74,6 +74,10 @@ export const AgentRuntimesConfig = Schema.Struct({
     description:
       'How long a command Pi runs may take when the agent named no timeout, in milliseconds (at least 1000). Past it the command is stopped, and the agent is told how to ask for longer. Pi itself sets no end, so a command that hangs would hold the turn until you stop it. Applies to turns on this machine. 0 sets no end. Default 1800000 (30 min).',
   }),
+  antigravityWaitMs: Schema.optionalKey(Schema.Union([Schema.Literal(0), Schema.Int.check(Schema.isGreaterThanOrEqualTo(1_000))])).annotate({
+    description:
+      'How long an Antigravity turn waits for a command its agent left running, in milliseconds (at least 1000), counted from the moment the agent is done. Antigravity holds its answer back until that command ends; past this it is stopped and the answer comes out. Applies to turns on this machine. 0 waits for as long as the command runs. Default 1800000 (30 min).',
+  }),
   claudeBackgroundPinMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))).annotate({
     description:
       'With claudeSessions: how long a running background agent or command keeps an idle session alive at most; it is then stopped with the session. Default 4 h.',

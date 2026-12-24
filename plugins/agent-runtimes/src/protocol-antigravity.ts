@@ -1,8 +1,10 @@
-import { Option, Schema } from 'effect'
+import { Duration, Option, Schema } from 'effect'
 import type { ExternalEvent } from '@notrecode/agent-runtime-contracts/events'
 import { antigravityProtocolId } from '@notrecode/agent-runtime-contracts/ids'
 import type { ExternalProtocol, ExternalProtocolArgs } from '@notrecode/agent-runtime-contracts/protocol'
+import { LeftoverLine, leftoverTool } from './leftover-work.ts'
 import { jsonOf, short } from './protocol-lines.ts'
+import { cliActivity } from './tool-views.ts'
 
 /**
  * `agy -p --output-format stream-json` (Antigravity CLI 1.5.32, recorded) writes one `{ event, <event>: … }` line per
@@ -52,7 +54,7 @@ const Result = Schema.Struct({
   }),
 })
 
-const AntigravityLine = Schema.Union([Init, Step, Result, Schema.Struct({ event: Schema.String })])
+const AntigravityLine = Schema.Union([Init, Step, Result, LeftoverLine, Schema.Struct({ event: Schema.String })])
 const decodeLine = Schema.decodeUnknownOption(AntigravityLine)
 
 const whole = (value: number | undefined) => (value === undefined || !Number.isFinite(value) ? 0 : Math.max(0, Math.trunc(value)))
@@ -99,6 +101,16 @@ const resultEvents = (result: typeof Result.Type.result): ReadonlyArray<External
   return events
 }
 
+const leftoverEvents = (leftover: typeof LeftoverLine.Type.leftover): ReadonlyArray<ExternalEvent> =>
+  leftover._tag === 'Waiting'
+    ? [{ _tag: 'Leftover' }]
+    : [
+        {
+          _tag: 'Failure',
+          message: `Antigravity finished its work but did not end: it held its answer back for ${Duration.format(Duration.millis(leftover.waitedMs))} while it waited for a command it had left running, and printed nothing after NOTREcode stopped that command. Send a message to go on in the same thread and ask for the answer again`,
+        },
+      ]
+
 const antigravityEvents = (line: string): Option.Option<ReadonlyArray<ExternalEvent>> => {
   const parsed = jsonOf(line)
   if (Option.isNone(parsed)) return Option.none()
@@ -110,6 +122,7 @@ const antigravityEvents = (line: string): Option.Option<ReadonlyArray<ExternalEv
     return Option.some([{ _tag: 'Session', sessionId: value.conversation_id }, ...(model === undefined ? [] : [{ _tag: 'Model' as const, model }])])
   }
   if ('step_update' in value) return Option.some(stepEvents(value.step_update))
+  if ('leftover' in value) return Option.some(leftoverEvents(value.leftover))
   if ('result' in value) return Option.some(resultEvents(value.result))
   return Option.some([])
 }
@@ -152,5 +165,11 @@ export const antigravityProtocol: ExternalProtocol = {
   stdin: () => null,
   parseLine: antigravityEvents,
   failureHint: antigravityFailureHint,
+  // agy 1.2.7 to 1.6.1: "root agent idle; waiting for 1 background task(s) to finish" (antigravity-cli#2541).
+  leftoverNotice: 'root agent idle; waiting for',
+  toolViews: [
+    { tool: 'run_command', label: 'Run', summary: ['{input.CommandLine}'], activity: cliActivity.ran },
+    { tool: leftoverTool, label: 'A command left running after the answer' },
+  ],
   resultLine: line => Option.exists(Option.flatMap(jsonOf(line), decodeLine), decoded => 'result' in decoded),
 }

@@ -83,3 +83,20 @@ What follows:
 - OpenCode has the request we need, but `run --standalone` keeps its server to itself. Reaching it means driving
   `opencode serve` ourselves, which would also let a message in during a turn.
 - For Antigravity, look at the process and not at the agent: a turn that has answered can stay open for hours.
+
+### Antigravity: what its two reports say (read 2026-12-24, no turn run)
+
+From [#2541](https://github.com/google-antigravity/antigravity-cli/issues/2541) (open; 1.5.30 on Linux, confirmed on 1.6.1 on macOS) and [kaoiro #377](https://github.com/sakuraiyuta/kaoiro/issues/377) (measured on 1.2.7):
+
+- A command runs in the foreground for at most 10 s; the CLI clamps a longer wait. Then it goes on in the background and the agent works on.
+- From that command on, `stream-json` prints nothing: the later steps, the answer and the `result` line are held back until the command ends. So the page keeps showing that command as running, and there is no `result` line to end the turn on.
+- On stderr it says `root agent idle; waiting for 1 background task(s) to finish` once the agent is done. The keeper handed stderr over only when the CLI exits, so a running turn did not see it.
+- Stopping the stuck command (not `agy`) released all 34 held steps and ended the turn within a second (1.6.1). On 1.5.30 the turn also hung when the command had already ended: there is nothing to stop then.
+
+Built on that (`a6g3tn9x`), tested against a stand-in only, since `agy` is not installed here:
+
+1. The keeper passes that stderr line on while the CLI runs, and the thread names the wait and its time.
+2. After `agent-runtimes.antigravityWaitMs` (30 min) from that line on, never from the start of the turn, the keeper stops the command's process group and the answer comes out. A command in `agy`'s own group cannot be told from `agy` and is left to step 3.
+3. If `agy` prints nothing for 30 s after that, the turn stops with that reason and the way to go on in the same conversation.
+
+`agy --print-timeout` is not used: it limits the whole turn, long honest ones included.

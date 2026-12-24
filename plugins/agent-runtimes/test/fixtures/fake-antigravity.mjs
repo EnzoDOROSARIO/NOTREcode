@@ -2,6 +2,9 @@
 // runtime, its parsing, message posting, usage, conversation resume, cancel and refusal paths are tested without the real
 // CLI (it spends the user's Google subscription and needs an interactive login). Mode comes from argv (`--fake-hang`);
 // the protocol's own flags are still passed through, so `--dangerously-skip-permissions` and `--conversation` are observable.
+/* oxlint-disable-next-line no-restricted-imports -- a child script leaves a command running, with no Effect runtime */
+import { spawn } from 'node:child_process'
+
 const argv = process.argv.slice(2)
 const flag = name => {
   const index = argv.indexOf(name)
@@ -83,6 +86,20 @@ if (argv.includes('--fake-hang')) {
   step({ step_index: 1, state: 'DONE', step_type: 'tool', tool_name: 'run_command', tool_info: { name: 'run_command', parameters, output: 'working' } })
   // Keep running until the runtime kills the process group: the signal ends it, as it ends the real CLI.
   setInterval(() => {}, 1_000)
+} else if (argv.includes('--fake-leftover') || argv.includes('--fake-leftover-stuck')) {
+  // The agent answered and left a command running, in a process group of its own: agy says so on stderr, again and again,
+  // and prints its answer only once that command ended (antigravity-cli#2541). The stuck one never prints it.
+  head()
+  const lasts = prompt.includes('short command') ? 700 : 20_000
+  const command = spawn(process.execPath, ['-e', `setTimeout(() => {}, ${lasts})`], { detached: true, stdio: 'ignore' })
+  const notice = () => process.stderr.write('root agent idle; waiting for 1 background task(s) to finish\n')
+  notice()
+  const waiting = setInterval(notice, 100)
+  command.on('exit', () => {
+    if (argv.includes('--fake-leftover-stuck')) return
+    clearInterval(waiting)
+    run()
+  })
 } else {
   run()
 }

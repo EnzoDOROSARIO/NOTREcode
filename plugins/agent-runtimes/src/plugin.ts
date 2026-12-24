@@ -44,6 +44,7 @@ import { RoutePick } from '@notrecode/runtime-contracts/route-pick'
 import { ExternalThreadHistory, steeredPartKind } from './history.ts'
 import { ClaudeShellEnvironment } from './claude-shell-environment.ts'
 import { type LocalLaunch, plainLaunch } from './launch-files.ts'
+import { leftoverDefaultWaitMs } from './leftover-work.ts'
 import { PiCommandLimit, piDefaultCommandLimitMs } from './pi-command-limit.ts'
 import { ClaudeCliPolicy, cliModel, codexAppServerProtocol, Protocols } from './protocols.ts'
 import { McpGateway, PlainChatRoot } from './mcp-gateway.ts'
@@ -891,6 +892,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
         /** Two minutes: a keeper on a loaded host (load 27 seen) took longer than 10 s to listen. */
         keeperAttachTimeoutMs: definition.keeperAttachTimeoutMs ?? 120_000,
         keeperLostMs: definition.keeperLostMs,
+        leftoverWaitMs: definition.antigravityWaitMs ?? leftoverDefaultWaitMs,
         /** Ten by default on macOS and Linux (`agent-runtimes.processPriority`): the CLI and every command it starts. */
         launchPriority: LaunchPriority.chosen(definition.launchPriority),
         onBackground: wake => watchBackground({ turn: wake.turn, keeperId: wake.keeperId, after: wake.after, taskIds: [...wake.taskIds] }, wake.runId),

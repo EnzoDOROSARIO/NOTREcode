@@ -45,6 +45,7 @@ import { makeBackgroundTasks, pinnedByPollsOnly } from './background-tasks.ts'
 import { makeOpenAsks } from './open-asks.ts'
 import { serveSessions } from './sessions.ts'
 import { makeToolGroups } from './tool-groups.ts'
+import { LeftoverWork } from '../leftover-work.ts'
 import { mcpPassVariable } from '../mcp-gateway.ts'
 
 /**
@@ -90,6 +91,8 @@ const killGrace = Duration.seconds(3)
  */
 const outputDrain = Duration.seconds(2)
 const outputDrainLimit = Duration.seconds(20)
+/** How long a CLI whose leftover commands were stopped gets to hand its answer over and end; never longer than it waited for them. */
+const leftoverGrace = Duration.seconds(30)
 
 /** Stops the CLI's whole process group (it leads one): SIGTERM, then SIGKILL after `killGrace`, and waits for it. */
 const stopCli = (child: ChildProcessSpawner.ChildProcessHandle) => Effect.ignore(child.kill({ forceKillAfter: killGrace }))
@@ -195,12 +198,12 @@ const program = Effect.gen(function* () {
       Effect.catchIf(PlatformError.isPlatformError, () => Effect.void),
       Effect.forkScoped,
     )
-    const pump = yield* child.stdout.pipe(
-      Stream.decodeText(),
-      Stream.splitLines,
-      // One append for all the lines that arrived together: one each took milliseconds on a loaded host, and a CLI that
-      // printed a lot just before it exited lost its last lines to the drain below.
-      Stream.runForEachArray(arrived =>
+    /** One line at a time: the CLI's own and the keeper's (`LeftoverWork`) are numbered, spooled and shown in one order. */
+    const lineLock = yield* Semaphore.make(1)
+    // One append for all the lines that arrived together: one each took milliseconds on a loaded host, and a CLI that
+    // printed a lot just before it exited lost its last lines to the drain below.
+    const keepLines = (arrived: ReadonlyArray<string>) =>
+      lineLock.withPermits(1)(
         Effect.flatMap(Clock.currentTimeMillis, now => {
           const before = lines.length
           for (const line of arrived) lines.push(line)
@@ -210,6 +213,37 @@ const program = Effect.gen(function* () {
             Effect.andThen(Effect.flatMap(Clock.currentTimeMillis, at => Ref.set(lastSeen, at))),
           )
         }),
+      )
+    /** The wait the CLI announced last, until it prints again: null while it works. */
+    let leftoverWait: symbol | null = null
+    /** Ends a wait that lasts too long: first the commands, whose end lets the answer out, then a CLI that still does not end. */
+    const endLeftover = Effect.fnUntraced(function* (wait: symbol, waitMs: number) {
+      const over = Effect.map(Deferred.isDone(ended), done => done || leftoverWait !== wait)
+      yield* Effect.sleep(Duration.millis(waitMs))
+      if (yield* over) return
+      yield* tools.stopTools({ cli: child.pid, grace: killGrace })
+      yield* Effect.sleep(Duration.min(leftoverGrace, Duration.millis(waitMs)))
+      if (yield* over) return
+      yield* keepLines([LeftoverWork.stopped(waitMs)])
+      yield* stopCli(child)
+    })
+    const noteLeftover = (line: string) =>
+      Effect.gen(function* () {
+        const leftover = spec.leftover
+        if (leftover === undefined || leftoverWait !== null || !line.includes(leftover.notice)) return
+        const wait = Symbol('leftover')
+        leftoverWait = wait
+        yield* keepLines([LeftoverWork.waiting])
+        if (leftover.waitMs > 0) yield* Effect.forkScoped(endLeftover(wait, leftover.waitMs))
+      })
+    const pump = yield* child.stdout.pipe(
+      Stream.decodeText(),
+      Stream.splitLines,
+      Stream.runForEachArray(arrived =>
+        Effect.suspend(() => {
+          leftoverWait = null
+          return keepLines(arrived)
+        }),
       ),
       Effect.ignore,
       Effect.forkScoped,
@@ -218,9 +252,10 @@ const program = Effect.gen(function* () {
       Stream.decodeText(),
       Stream.splitLines,
       Stream.runForEach(line =>
-        Effect.sync(() => {
+        Effect.suspend(() => {
           stderr.push(line)
           if (stderr.length > stderrLines) stderr.shift()
+          return noteLeftover(line)
         }),
       ),
       Effect.ignore,

@@ -39,6 +39,7 @@ import {
 import { ExternalAgentFailure } from '@notrecode/agent-runtime-contracts/turn'
 import type { ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-effort'
 import { KeeperClient, type Spooled } from './keeper/client.ts'
+import { LeftoverWork } from './leftover-work.ts'
 import { SessionLines } from './session-lines.ts'
 import { ClaudeSessions } from './claude-session.ts'
 import { KeeperTurns } from './keeper/turns.ts'
@@ -76,6 +77,8 @@ export interface KeeperOptions {
   readonly attachTimeoutMs: number
   /** The longest this turn takes to notice that its keeper died. */
   readonly lostMs?: number | undefined
+  /** How long the CLI may wait for a command its agent left running before the keeper stops it; 0 or absent has no limit. */
+  readonly leftoverWaitMs?: number | undefined
   /** The keeper a previous server left for this run: re-attach to it instead of starting a CLI. */
   readonly existing?: KeeperRecord | undefined
   /** The spool a keeper that is gone left for this run: settle the turn from it instead of starting a CLI. */
@@ -862,11 +865,17 @@ export const runExternalProcess = <E>(
             ),
           )
         }
+        const leftoverNotice = request.protocol.leftoverNotice
         const collectStderr = handle.stderr.pipe(
           Stream.decodeText(),
           withoutEscapes,
           Stream.splitLines,
-          Stream.runForEach(line => Ref.update(stderr, lines => [...lines, line].slice(-stderrLines))),
+          Stream.runForEach(line =>
+            Effect.andThen(
+              Ref.update(stderr, lines => [...lines, line].slice(-stderrLines)),
+              leftoverNotice !== undefined && line.includes(leftoverNotice) ? handleLine(LeftoverWork.waiting) : Effect.void,
+            ),
+          ),
           Effect.catchIf(PlatformError.isPlatformError, error =>
             Effect.logDebug('the external agent stderr could not be drained; the exit code still decides the outcome', { error: error.message }),
           ),
@@ -1114,6 +1123,9 @@ export const runExternalProcess = <E>(
               listenTimeoutMs: keeper.attachTimeoutMs,
               cleanup: [...keeper.cleanup],
               account: keeper.account,
+              ...(request.protocol.leftoverNotice === undefined
+                ? {}
+                : { leftover: { notice: request.protocol.leftoverNotice, waitMs: keeper.leftoverWaitMs ?? 0 } }),
             }))
           printedBy = `${keeperId}:${record.token}`
           if (session !== undefined) askSession = record.token

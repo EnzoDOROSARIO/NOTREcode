@@ -45,6 +45,11 @@ export const KeeperSpec = Schema.Struct({
   /** The account the CLI runs on, given back to the server that re-attaches. */
   account: Schema.NullOr(Schema.String),
   /**
+   * The CLI's notice that its agent answered and it waits for a command left running (`ExternalProtocol.leftoverNotice`),
+   * and how long it may: then its commands are stopped, and the CLI too when it does not end after that. 0 has no limit.
+   */
+  leftover: Schema.optionalKey(Schema.Struct({ notice: Schema.String, waitMs: Schema.Int })),
+  /**
    * A warm session (a Claude Code that answers many turns on one stdin) instead of one turn: the keeper then outlives
    * each turn, and stops its CLI only once nobody attached for `idleMs` (closing its stdin), never while a background task
    * of the CLI runs, unless that lasts past `backgroundPinMs`. A CLI that waits for an answer is stopped once nobody

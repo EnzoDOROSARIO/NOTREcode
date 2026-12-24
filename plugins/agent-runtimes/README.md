@@ -259,7 +259,7 @@ interrupts only when the message still waits 2 s later. A message from another a
 or an automation waits for the command. With the setting at 0 nothing is moved, and "Send now" interrupts.
 
 Codex returns from a running command by itself, and polls it, and OpenCode moves one to the background after 2 min.
-Antigravity, Copilot and Vibe are not covered.
+Copilot and Vibe are not covered.
 
 ### A command that hangs does not hold a Pi turn for good (`agent-runtimes.piCommandLimitMs`, default 30 min)
 
@@ -268,6 +268,15 @@ starts with a small Pi extension (`--extension <home>/shell/pi-command-limit-<se
 30 min the command is stopped, and the agent reads its output so far and how to ask for longer. A `timeout` the agent named
 is kept, however long. `notre config set agent-runtimes.piCommandLimitMs 0` leaves commands without an end. A person's
 message still waits for the running command; stopping the turn is the way in. A turn on a worker has no limit.
+
+### A command Antigravity left running does not hold its answer back for good (`agent-runtimes.antigravityWaitMs`, default 30 min)
+
+Antigravity moves a command to the background after 10 s, but prints nothing more, its answer included, until that command
+ends. Once its agent is done the thread says "A command left running after the answer", with the time. On this machine
+NOTREcode stops the command 30 min after that, and the answer comes out; if Antigravity has still not ended 30 s later, the
+turn fails with the reason, and the next message goes on in the same conversation. The time counts from the agent's end, so
+no work of the agent is cut. `notre config set agent-runtimes.antigravityWaitMs 0` waits for as long as the command runs. A
+turn on a worker has no limit. The words agy prints come from two public reports (1.2.7 to 1.6.1), not from a turn of ours.
 
 ### Warm Claude Code sessions (`agent-runtimes.claudeSessions`, on by default)
 

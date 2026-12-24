@@ -313,6 +313,12 @@ export interface ExternalProtocol {
    * would read as a crash. Absent when the CLI leaves a stop to the signal that reached it.
    */
   readonly stoppedBy?: (stderr: string) => string | null
+  /**
+   * Words of the line the CLI writes to its error output when its agent answered and the process waits for a command left
+   * running. `parseLine` then gets a `leftover` line (`LeftoverWork`), and a kept turn stops the command after a limit.
+   * Absent when the CLI ends its turn without waiting.
+   */
+  readonly leftoverNotice?: string
   /** How the timeline reads the CLI's own tools (its tool names), like notrecode's tools read; undeclared ones read generically. */
   readonly toolViews?: ReadonlyArray<ExternalToolView>
   /**
