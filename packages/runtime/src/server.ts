@@ -307,6 +307,7 @@ export const startServer = Effect.fn('runtime server start')(function* (options:
   const transportApp = yield* makeTransportApp({
     expose: (operation, participant) => isOwner(participant) || live.granted.has(operation.id),
     health: true,
+    healthSecret: homePassword,
     maxFrameBytes: options.config.server.maxFrameBytes,
     maxInFlight: options.config.server.maxInFlight,
     connections: options.connections,

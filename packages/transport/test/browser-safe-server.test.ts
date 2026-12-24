@@ -65,6 +65,8 @@ describe('transport server entry', () => {
           // The page's socket wrapper that revalidates reads; kept out of `./client` so the SDK bundle does not carry it.
           './conditional-reads': './src/conditional-reads.ts',
           './contracts': './src/contracts.ts',
+          // How a server proves who it is before a command sends it a secret: the CLI checks what the server answers.
+          './health': './src/health.ts',
           // A plugin's HTTP mount app (`notrecode.mounts`): the types a mount module declares, no Node server (afbb551d9c20).
           './http-mount': './src/http-mount.ts',
           // The one Node HTTP server factory, for a process that needs no other part of the transport.

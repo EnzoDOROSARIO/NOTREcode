@@ -9,6 +9,7 @@ import { Authenticate, type Authenticated, type Presentation } from './authentic
 import { type ConnectionHandle, type ConnectionRegistry, httpClientKey, type SessionTransport, type TrackedCall } from './connections.ts'
 import { Unauthenticated } from './errors.ts'
 import { encodeStopped, makeStreamHub, StreamConsumerLagged, streamKey, type StreamHubShape, type SharedElement } from './stream-hub.ts'
+import { HealthProof } from './health.ts'
 import { ensureExposed, type Exposure, reachableBy } from './exposure.ts'
 import { contractFingerprint } from './contracts.ts'
 import {
@@ -46,6 +47,11 @@ export interface TransportOptions {
   readonly credentialRecheck?: Duration.Input | undefined
   /** Answer `GET /health` with `{ status: 'ok' }` (no auth, no data). Off by default; the runtime's server profile turns it on. */
   readonly health?: boolean | undefined
+  /**
+   * A secret a caller on this machine knows too: `GET /health?nonce=<nonce>` then answers a `proof` that this server holds
+   * it (`./health.ts`), so the caller can check who listens before it sends any credential.
+   */
+  readonly healthSecret?: string | undefined
   /** Protocol versions this server speaks. Default: every version this package implements (`supportedProtocol`). */
   readonly protocol?: ProtocolRange | undefined
   /**
@@ -999,7 +1005,9 @@ export const makeTransportApp = Effect.fn('transport app')(function* (options: T
     const request = yield* HttpServerRequest.HttpServerRequest
     const path = request.url.split('?')[0] ?? ''
     if (options.health === true && request.method === 'GET' && path === '/health') {
-      return toJsonResponse(200, { status: 'ok' })
+      const proof = options.healthSecret === undefined ? undefined : yield* HealthProof.answer(options.healthSecret, request.url)
+
+      return toJsonResponse(200, proof === undefined ? { status: 'ok' } : { status: 'ok', proof })
     }
     if (request.headers.upgrade?.toLowerCase() !== 'websocket')
       return yield* serveHttp({
