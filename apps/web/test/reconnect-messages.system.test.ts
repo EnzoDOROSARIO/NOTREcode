@@ -1,8 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
 import { invokeOperation } from '@notrecode/kernel-test/child'
 import type { Page, WebSocketRoute } from '@playwright/test'
-import { Effect, Schema } from 'effect'
-import { platform, seeAttached, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { Effect, Fiber, FileSystem, Path, Schema } from 'effect'
+import { notreCli, platform, seeAttached, seeVisible, type Viewport } from '@notrecode/web-testing'
 import { liveTimeout } from '@notrecode/web-testing/live'
 import { openLiveSession } from './fixtures/live-app.ts'
 
@@ -56,10 +56,10 @@ const conversation = (page: Page) => page.getByRole('log', { name: 'Messages' })
 const said = (page: Page, text: string) => conversation(page).getByText(text, { exact: true }).filter({ visible: true })
 const seeText = (page: Page, text: string, timeout = 30_000) => Effect.promise(() => said(page, text).first().waitFor({ timeout }))
 
-describe('a message sent while this tab was offline', () => {
+describe('what happened while this tab was offline', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'shows after the reconnect, with no failure row and no replay of what was already drawn',
+      'a message sent meanwhile shows after the reconnect, with no failure row and no replay of what was already drawn',
       () =>
         Effect.gen(function* () {
           const session = yield* openLiveSession(JSON.stringify([{ text: ['First reply'] }, { text: ['Second reply'] }]))
@@ -105,6 +105,100 @@ describe('a message sent while this tab was offline', () => {
             0,
             'no read of the drop is drawn as a failure',
           )
+          assert.deepStrictEqual(session.pageErrors, [], 'no page errors')
+          yield* Effect.promise(() => page.close())
+        }).pipe(Effect.scoped),
+      liveTimeout,
+    )
+
+    it.effect(
+      'a turn that ended or started, a thread marked done and the questions waiting show as they are, without a reload',
+      () =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const gates = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-reconnect-status-' })
+          const open = (gate: string) => fs.writeFileString(path.join(gates, gate), '')
+          // Both turns end whatever the test does, so no command outlives it.
+          yield* Effect.addFinalizer(() => Effect.ignore(Effect.all([open('ends'), open('starts')])))
+          /** A turn that works until its gate opens. */
+          const held = (gate: string) => [
+            {
+              match: gate,
+              toolCalls: [{ id: gate, name: 'shell_run', params: { command: `while [ ! -e ${path.join(gates, gate)} ]; do sleep 0.05; done` } }],
+            },
+            { match: gate, text: ['Done.'] },
+          ]
+          link.down = false
+          const session = yield* openLiveSession(JSON.stringify([...held('ends'), ...held('starts'), { match: 'answered', text: ['Noted.'] }]), {
+            env: { NOTRECODE_WEB_OWNER: '1' },
+          })
+          for (const args of [
+            ['config', 'set', 'agent-loop.agents', JSON.stringify([{ id: 'default', tools: ['shell.run'] }])],
+            ['config', 'set', 'approvals.mode', 'full-access'],
+            ['config', 'set', 'tools.shellDetachAfterMs', '0'],
+          ])
+            yield* notreCli(session.home, args)
+          const page = yield* session.open(desktop)
+          yield* routesSockets(page)
+          yield* Effect.promise(() => page.reload())
+          yield* ready(page)
+          const meta = (name: string) => Effect.promise(async () => (await page.locator(`meta[name="${name}"]`).getAttribute('content')) ?? '')
+          const [server, token] = [yield* meta('notrecode-server'), yield* meta('notrecode-token')]
+          const call = (operation: string, input: Schema.Json) => invokeOperation({ server, token, operation, input })
+          const thread = (text: string) =>
+            Effect.gen(function* () {
+              const { id } = yield* call('threads.create', { title: `Thread ${text}` }).pipe(
+                Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Struct({ id: Schema.String })))),
+              )
+              yield* call('messages.send', { thread: id, parts: [{ _tag: 'Text', text }] })
+
+              return id
+            })
+          const ask = (threadId: string, question: string) =>
+            call('questions.ask', { threadId, wait: false, questions: [{ question, options: [{ label: 'Yes' }, { label: 'No' }] }] })
+          const mark = (id: string, states: ReadonlyArray<string>) =>
+            page.locator(states.map(state => `#threads [data-thread="${id}"] [data-state="${state}"]`).join(', ')).first()
+          const working = (id: string) => mark(id, ['running', 'working'])
+          const waiting = (count: number) =>
+            page
+              .locator('[data-badge="open-notifications"]')
+              .filter({ hasText: new RegExp(`^${count}$`), visible: true })
+              .first()
+          const shows = (locator: ReturnType<typeof mark>) => Effect.promise(() => locator.waitFor({ timeout: 30_000 }))
+
+          const [ends, starts, finished] = [yield* thread('ends'), yield* thread('starts'), yield* thread('finished')]
+          // The questions wait in threads of their own: the bell counts one row per thread, and an answer wakes its agent.
+          const [answered, asked, askedToo] = [yield* thread('answered'), yield* thread('asked'), yield* thread('asked too')]
+          yield* ask(answered, 'Answered while offline?')
+          const Questions = Schema.fromJsonString(Schema.Array(Schema.Struct({ id: Schema.String })))
+          const [first] = yield* call('questions.list', { status: 'open' }).pipe(Effect.flatMap(Schema.decodeUnknownEffect(Questions)))
+          const ending = yield* call('agent.run', { threadId: ends, wait: true }).pipe(Effect.forkScoped)
+          yield* shows(working(ends))
+          yield* shows(waiting(1))
+          assert.strictEqual(yield* Effect.promise(() => working(starts).count()), 0, 'the second turn has not started')
+          let loads = 0
+          page.on('load', () => (loads += 1))
+
+          link.down = true
+          yield* Effect.promise(async () => link.client?.close({ code: 1011, reason: 'the network is down' }))
+          yield* seeVisible(page, '#connection-notice[data-status="reconnecting"]', 15_000)
+          yield* open('ends')
+          yield* Fiber.join(ending)
+          yield* call('agent.run', { threadId: starts, wait: false })
+          yield* call('threads.mark', { thread: finished, done: true })
+          yield* call('questions.answer', { id: first?.id ?? '', selected: ['Yes'] })
+          yield* ask(asked, 'Asked while offline?')
+          yield* ask(askedToo, 'Asked while offline too?')
+          assert.strictEqual(yield* Effect.promise(() => working(ends).count()), 1, 'the page was cut off: it still shows the turn it last knew')
+
+          link.down = false
+          yield* seeAttached(page, '#connection[data-status="connected"]')
+          yield* shows(working(starts))
+          yield* Effect.promise(() => working(ends).waitFor({ state: 'detached', timeout: 30_000 }))
+          yield* shows(mark(finished, ['done']))
+          yield* shows(waiting(2))
+          assert.strictEqual(loads, 0, 'the page did not reload')
           assert.deepStrictEqual(session.pageErrors, [], 'no page errors')
           yield* Effect.promise(() => page.close())
         }).pipe(Effect.scoped),
