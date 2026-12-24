@@ -82,6 +82,7 @@ Read [PRINCIPLES.md](PRINCIPLES.md): the five axioms, their corollaries and the 
 18. **Tests and experiments never touch live data.** Tests, checks, conformance runs, QA sessions and agents' experiments run on a scratch home and an ephemeral port, unless the user named the live installation.
 19. **Unknown is not absent.** A claim nobody checked is marked unknown (`?`, `⚠`, _unverified_), never reported as missing or as working.
 20. **One word per concept.** A concept has one name on every surface: titles, buttons, empty states, palette rows, operation and field descriptions, CLI help. Use the word in [PRINCIPLES.md § One word per concept](PRINCIPLES.md#one-word-per-concept); a new concept gets its row there before its first label ships, and `tooling/tree-rules/test/tree-rules.test.ts` refuses the banned synonyms. Search `keywords` may list them so the other word still finds the feature.
+21. **One slow thing never blocks the others.** A page or panel shows its last known content at once with its age, says what it still waits for, and fills each part as it arrives. A first open with nothing kept may wait, and names what it waits for.
 
 ## Pre-release: break freely, delete dead code
 
@@ -125,7 +126,7 @@ notrecode has no users yet. Until the first public release, a change does not ke
 
 ## Performance: measure first
 
-Claims about speed or memory need numbers from a command you ran, on named hardware. The budgets are in [plans/03-harness.md](plans/03-harness.md#performance-budgets). Benchmarks live next to the code (`verification/bench/`); keep before/after numbers in the change description. Size and time budgets enforced by tests (web entry chunk, SDK bundle, CLI startup) are raised only when the growth is unavoidable: measure first, try lazy loading and trimming, then raise the budget with the measured numbers and the reason in the same change, next to the budget.
+Start a fault, a slowness or a new technique from the smallest example that shows it, and prove the fix on that same example. Claims about speed or memory need numbers from a command you ran, on named hardware. The budgets are in [plans/03-harness.md](plans/03-harness.md#performance-budgets). Benchmarks live next to the code (`verification/bench/`); keep before/after numbers in the change description. Size and time budgets enforced by tests (web entry chunk, SDK bundle, CLI startup) are raised only when the growth is unavoidable: measure first, try lazy loading and trimming, then raise the budget with the measured numbers and the reason in the same change, next to the budget.
 
 ## Plans
 

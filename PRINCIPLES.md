@@ -59,7 +59,7 @@ How we think when building notrecode. [plans/00-charter.md](plans/00-charter.md)
 3. **Lazy by default, eager when it helps.** Load and compute only when needed, unless preloading improves responsiveness.
 4. **Incremental over exhaustive.** Process, sync, transmit and render only what changed.
 5. **Cache by correctness, not guesswork.** Reuse a result only when its validity is established.
-6. **Parallelize independent work; never block unnecessarily.** Stream progressive results and run background work where it fits.
+6. **Parallelize independent work; never block unnecessarily.** Stream progressive results and run background work where it fits. One slow thing never blocks the others: a page shows the content it last had at once, with its age, and says what it still waits for. A first open has nothing kept to show and may wait; it says for what.
 7. **Bound everything.** Memory, queues, concurrency, retries, caches and resource consumption.
 8. **Optimize the common path without compromising the uncommon one.** Local stays cheap while distributed stays possible.
 9. **Measure, don't assume.** Performance, correctness, recovery and compatibility claims are backed by executable tests and benchmarks.
@@ -78,6 +78,7 @@ How we think when building notrecode. [plans/00-charter.md](plans/00-charter.md)
 10. **One concern, one system.** When two parts of NOTREcode do the same job (a formatter, a runner, a renderer, a registry), across plugins, clients or the server, they share one implementation; a second one needs a written reason. Two copies drift: one channel gets the fix, the other keeps the bug.
 11. **Tests and experiments never touch live data.** Tests, checks and experiments run on a scratch home unless a person names the live installation.
 12. **Unknown is not absent.** What nobody checked is reported as unknown, never as missing or as working.
+13. **Start from the smallest example.** A fault, a slowness or a new technique is first shown in the smallest example that has it, and that same example proves the fix.
 
 ## Shared vocabulary
 
