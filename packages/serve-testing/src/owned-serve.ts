@@ -13,6 +13,9 @@ const alive = (pid: number): boolean => {
   }
 }
 
+/** The successor a server names as it starts one (`handed over to pid 12`) and as it lets its address go (`handed http://… to pid 12`). */
+const handedTo = /\bhanded \S+ to pid (\d+)/gu
+
 /**
  * `notre serve --port 0` from the bundle behind the test owner pipe, with `cat` holding the pipe's other end: Node closes a
  * child's stdin when that child exits, so a pipe written straight to the old server would end with it and take the
@@ -34,30 +37,46 @@ export const startOwnedServe = Effect.fn('owned serve start')(function* (options
   const path = yield* Path.Path
   yield* stopSupervisorOnClose({ home: options.home })
   const owner = yield* Queue.unbounded<Uint8Array, Cause.Done>()
-  const lockFile = path.join(options.home, 'servers', 'serve.lock')
-  /** The server this call booted: a stopping server removes its lock before it exits, so the lock alone can miss it. */
-  const booted = yield* Ref.make<Option.Option<number>>(Option.none())
-  // Closing the pipe ends whichever server holds the home by then (a restart's successor too); the scratch directory
-  // goes only once they exited, or their last writes (a compile cache flushed at exit) race the removal.
+  const stderr = yield* Ref.make('')
+  const read = (...segments: ReadonlyArray<string>) => fs.readFileString(path.join(options.home, ...segments)).pipe(Effect.orElseSucceed(() => ''))
+  const servers = yield* Ref.make<ReadonlySet<number>>(new Set())
+  /**
+   * Adds every server the home names now: the lock and the served record, and each successor a handover line names (a server
+   * that still boots or already drains is in neither file). The first server prints to stderr, a successor to `serve.log`.
+   */
+  const learn = Effect.gen(function* () {
+    const files = yield* Effect.all([read('servers', 'serve.lock'), read('servers', 'served.json')])
+    const printed = `${yield* Ref.get(stderr)}\n${yield* read('logs', 'serve.log')}`
+    const named = [
+      ...files.flatMap(text => Option.toArray(Schema.decodeUnknownOption(Lock)(text)).map(each => each.pid)),
+      ...[...printed.matchAll(handedTo)].map(match => Number(match[1])),
+    ]
+    yield* Ref.update(servers, known => new Set([...known, ...named]))
+  })
+  /** Read before the pipe closes: a stopping server removes its lock and its record, then still writes until it exits. */
+  const closeOwnerPipe = Effect.andThen(learn, Queue.end(owner))
+  // The scratch directory goes only once every server exited, or their last writes (a compile cache flushed at exit) race
+  // the removal.
   yield* Effect.addFinalizer(() =>
     Effect.gen(function* () {
-      yield* Queue.end(owner)
-      const lock = yield* fs.readFileString(lockFile).pipe(
-        Effect.map(Schema.decodeUnknownOption(Lock)),
-        Effect.orElseSucceed(() => Option.none()),
+      yield* closeOwnerPipe
+      const running = learn.pipe(
+        Effect.andThen(Ref.get(servers)),
+        Effect.map(pids => [...pids].filter(alive)),
       )
-      const pids = [...new Set([...Option.toArray(lock).map(each => each.pid), ...Option.toArray(yield* Ref.get(booted))])]
       const exited = (within: Duration.Input) =>
-        Effect.sync(() => pids.some(alive)).pipe(
-          Effect.repeat({ schedule: Schedule.spaced('100 millis'), while: running => running }),
+        running.pipe(
+          Effect.repeat({ schedule: Schedule.spaced('100 millis'), while: pids => pids.length > 0 }),
           Effect.timeoutOption(within),
           Effect.map(Option.isSome),
         )
       if (yield* exited('30 seconds')) return
       // A successor `notre serve --restart` started from a one-shot CLI holds no owner pipe: it serves this test's scratch
       // home, so it is this test's to stop.
-      yield* Effect.sync(() => pids.filter(alive).forEach(pid => globalThis.process.kill(pid, 'SIGTERM')))
-      yield* exited('15 seconds')
+      const left = yield* running
+      yield* Effect.sync(() => left.filter(alive).forEach(pid => globalThis.process.kill(pid, 'SIGTERM')))
+      if (yield* exited('15 seconds')) return
+      yield* Effect.logWarning(`notre serve (pid ${(yield* running).join(', ')}) still runs 15 s after SIGTERM, on the scratch home ${options.home}`)
     }),
   )
   const command = Result.getOrThrow(
@@ -70,7 +89,9 @@ export const startOwnedServe = Effect.fn('owned serve start')(function* (options
     extendEnv: true,
     stdin: { stream: Stream.fromQueue(owner), endOnDone: true },
   })
-  const stderr = yield* Ref.make('')
+  // Ending the child ends `cat`, which closes the pipe for a successor too: this runs before that, while the files still
+  // name it.
+  yield* Effect.addFinalizer(() => closeOwnerPipe)
   yield* child.stderr.pipe(
     Stream.decodeText,
     Stream.runForEach(text => Ref.update(stderr, all => all + text)),
@@ -86,7 +107,7 @@ export const startOwnedServe = Effect.fn('owned serve start')(function* (options
   const bound = yield* Deferred.await(url).pipe(Effect.timeoutOption('120 seconds'))
   if (Option.isNone(bound)) return yield* Effect.die(new Error(`notre serve printed no address:\n${yield* Ref.get(stderr)}`))
   const lock = Schema.decodeUnknownSync(Lock)(yield* fs.readFileString(path.join(options.home, 'servers', 'serve.lock')))
-  yield* Ref.set(booted, Option.some(lock.pid))
+  yield* Ref.update(servers, known => new Set([...known, lock.pid]))
 
-  return { url: bound.value, pid: lock.pid, stderr: Ref.get(stderr), closeOwnerPipe: Queue.end(owner) }
+  return { url: bound.value, pid: lock.pid, stderr: Ref.get(stderr), closeOwnerPipe }
 })
