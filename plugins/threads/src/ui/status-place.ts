@@ -1,5 +1,5 @@
-import { Mount } from '@effect/ui'
-import { Effect, Stream } from 'effect'
+import { css } from '@notrecode/design/css'
+import { Effect, type Scope } from 'effect'
 
 /**
  * Where the open Status box sits: right on the thread's one line, which stays in sight under it (RM-5). The line is not
@@ -28,7 +28,7 @@ interface Edges {
 }
 
 /** The box's distance over the column, or `null` when the line is out of sight; at most half the conversation, so the rows keep room. */
-export const statusOver = (options: { readonly line: Edges; readonly column: Edges; readonly conversation: Edges }): number | null => {
+const over = (options: { readonly line: Edges; readonly column: Edges; readonly conversation: Edges }): number | null => {
   const { line, column, conversation } = options
   // In sight: at least its upper half shows between the header and the composer.
   const seen = line.bottom > line.top && line.top >= conversation.top && (line.top + line.bottom) / 2 <= column.top
@@ -36,75 +36,143 @@ export const statusOver = (options: { readonly line: Edges; readonly column: Edg
 }
 
 /** The room between the header and where the box ends, for a box `over` the column (`null`: the line is out of sight). */
-export const statusRoom = (options: { readonly over: number | null; readonly column: Edges; readonly conversation: Edges }): number =>
+const room = (options: { readonly over: number | null; readonly column: Edges; readonly conversation: Edges }): number =>
   Math.max(leastRoom, Math.floor(options.column.top - (options.over ?? 0) - options.conversation.top - gap))
 
-export const FollowLine = Mount.makeStream('FollowLine', { args: {} }, (status: HTMLElement) =>
-  Stream.callback<never>(() =>
-    Effect.gen(function* () {
-      yield* Effect.acquireRelease(
-        Effect.sync(() => {
-          const column = status.parentElement
-          const conversation = status.closest<HTMLElement>('[data-part="conversation"]')
-          if (column === null || conversation === null) return () => undefined
-          const place = () => {
-            const line = conversation.querySelector(`[data-part="thread-line"][aria-controls="${CSS.escape(status.id)}"]`)
-            const edges = { column: column.getBoundingClientRect(), conversation: conversation.getBoundingClientRect() }
-            const over =
-              line === null
-                ? null
-                : statusOver({
-                    line: line.getBoundingClientRect(),
-                    ...edges,
-                  })
-            status.style.setProperty(roomVariable, `${String(statusRoom({ over, ...edges }))}px`)
-            if (over === null) status.style.removeProperty(overVariable)
-            else status.style.setProperty(overVariable, `${String(over)}px`)
-            column
-              .querySelector<HTMLElement>('[data-part="thread-edge"]')
-              ?.style.setProperty(sheetVariable, `${String(Math.ceil(status.getBoundingClientRect().height))}px`)
-          }
-          let frame = 0
-          const later = () => {
-            if (frame !== 0) return
-            frame = requestAnimationFrame(() => {
-              frame = 0
-              place()
-            })
-          }
-          const resized = new ResizeObserver(later)
-          // The line moves between the Working row and its lane at rest, and rows come and go around it.
-          const changed = new MutationObserver(later)
-          const stop = () => {
-            resized.disconnect()
-            changed.disconnect()
-            conversation.removeEventListener('scroll', later, true)
-            cancelAnimationFrame(frame)
-            frame = 0
-          }
-          const follow = () => {
-            stop()
-            if (!status.hasAttribute('data-open')) return
-            resized.observe(column)
-            resized.observe(status)
-            resized.observe(conversation)
-            changed.observe(conversation, { childList: true, subtree: true })
-            // A scroll does not bubble: it is heard on its way down to the messages.
-            conversation.addEventListener('scroll', later, { capture: true, passive: true })
-            // Before the first frame of the open box, so it never opens in one place and jumps to another.
-            place()
-          }
-          const toggled = new MutationObserver(follow)
-          toggled.observe(status, { attributes: true, attributeFilter: ['data-open'] })
-          follow()
-          return () => {
-            toggled.disconnect()
-            stop()
-          }
-        }),
-        release => Effect.sync(release),
-      )
-      return yield* Effect.never
+/** The open box's look, put on it by `follow`: the page's first load carries only the rules that hide it folded. */
+const styles = {
+  /** The open box; with an approval up it stays in the flow, as the panel draws it. */
+  box: css.class({
+    // Every row draws a hairline over it; this lifts them all by one, so the first one's falls under the box's edge.
+    '&[data-open]:not(:has([data-dock-approval]))::before': {
+      content: '""',
+      flex: 'none',
+      $raw: { marginBottom: '-1px' },
+    },
+    '&[data-open]:not(:has([data-dock-approval]))': {
+      position: 'absolute',
+      // The composer's own edges (`columnBase`): the box is the rows' one frame, so its titles start where a bar's do.
+      insetInline: '24px',
+      // Right on the thread's line, wherever it is (`place` below); with the line out of sight, right on the column's gutter, so no text shows between.
+      bottom: 'calc(100% + var(--status-over, 0px))',
+      // The dock's gap to the card is not the box's: the measured distance is the whole of it.
+      marginBottom: 0,
+      zIndex: 3,
+      // Never over the thread's header, however far a card on the composer pushes the box up (`place` measures it).
+      maxHeight: 'min(40dvh, var(--status-room, 40dvh))',
+      boxSizing: 'border-box',
+      rowGap: 0,
+      borderWidth: '1px',
+      borderStyle: 'solid',
+      borderColor: 'border',
+      borderRadius: 'lg',
+      backgroundColor: 'bg',
+      boxShadow: 'raised',
+    },
+    '@container (inline-size < 768px)': {
+      '&[data-open]:not(:has([data-dock-approval]))': { insetInline: '16px' },
+    },
+    // A phone gets a sheet over the message box: the overlay's few lines above it left no room for a row's actions.
+    phoneLayout: {
+      '&[data-open]:not(:has([data-dock-approval]))': {
+        bottom: 0,
+        insetInline: 0,
+        // Under the page's dialogs and the palette (40), which open from it and over it.
+        zIndex: 39,
+        maxHeight: '70dvh',
+        padding: 2,
+        paddingTop: 0,
+        borderInlineWidth: 0,
+        borderBottomWidth: 0,
+        borderBottomLeftRadius: 0,
+        borderBottomRightRadius: 0,
+        backgroundColor: 'bg-raised',
+      },
+    },
+  }),
+}
+
+/** Keeps an open `status` box in its place until the scope closes. The panel loads this after the page (`FollowLine`). */
+const follow = (status: HTMLElement): Effect.Effect<void, never, Scope.Scope> =>
+  Effect.acquireRelease(
+    Effect.sync(() => {
+      status.classList.add(...styles.box.split(' '))
+      const column = status.parentElement
+      const conversation = status.closest<HTMLElement>('[data-part="conversation"]')
+      if (column === null || conversation === null) return () => undefined
+      const place = () => {
+        const line = conversation.querySelector(`[data-part="thread-line"][aria-controls="${CSS.escape(status.id)}"]`)
+        const edges = { column: column.getBoundingClientRect(), conversation: conversation.getBoundingClientRect() }
+        const above =
+          line === null
+            ? null
+            : over({
+                line: line.getBoundingClientRect(),
+                ...edges,
+              })
+        status.style.setProperty(roomVariable, `${String(room({ over: above, ...edges }))}px`)
+        if (above === null) status.style.removeProperty(overVariable)
+        else status.style.setProperty(overVariable, `${String(above)}px`)
+        column
+          .querySelector<HTMLElement>('[data-part="thread-edge"]')
+          ?.style.setProperty(sheetVariable, `${String(Math.ceil(status.getBoundingClientRect().height))}px`)
+      }
+      let frame = 0
+      const later = () => {
+        if (frame !== 0) return
+        frame = requestAnimationFrame(() => {
+          frame = 0
+          place()
+        })
+      }
+      const resized = new ResizeObserver(later)
+      // The line moves between the Working row and its lane at rest, and rows come and go around it.
+      const changed = new MutationObserver(later)
+      const stop = () => {
+        resized.disconnect()
+        changed.disconnect()
+        conversation.removeEventListener('scroll', later, true)
+        cancelAnimationFrame(frame)
+        frame = 0
+      }
+      const watch = () => {
+        stop()
+        if (!status.hasAttribute('data-open')) return
+        resized.observe(column)
+        resized.observe(status)
+        resized.observe(conversation)
+        changed.observe(conversation, { childList: true, subtree: true })
+        // A scroll does not bubble: it is heard on its way down to the messages.
+        conversation.addEventListener('scroll', later, { capture: true, passive: true })
+        // Before the first frame of the open box, so it never opens in one place and jumps to another.
+        place()
+      }
+      const toggled = new MutationObserver(watch)
+      toggled.observe(status, { attributes: true, attributeFilter: ['data-open'] })
+      watch()
+      return () => {
+        toggled.disconnect()
+        stop()
+      }
     }),
-  ),
-)
+    release => Effect.sync(release),
+  ).pipe(Effect.asVoid)
+
+/** What had the focus when Status opened, read a frame later: a closing palette has given its own back by then. */
+const opener = (statusId: string, fallback: string): Effect.Effect<string> =>
+  Effect.callback(resume => {
+    const frame = requestAnimationFrame(() => {
+      const from = document.activeElement?.id ?? ''
+      resume(Effect.succeed(from === '' || from === statusId ? fallback : from))
+    })
+    return Effect.sync(() => cancelAnimationFrame(frame))
+  })
+
+/** Gives the focus back to what opened Status, unless the person has moved it elsewhere (the message field). */
+const leave = (statusId: string, openerId: string): void => {
+  const at = document.activeElement
+  if (at === null || at === document.body || document.getElementById(statusId)?.contains(at) === true) document.getElementById(openerId)?.focus()
+}
+
+/** The open Status box: where it sits, and where the focus comes from and goes back to. */
+export const StatusPlace = { over, room, follow, opener, leave } as const

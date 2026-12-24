@@ -1,6 +1,6 @@
 import { Command, Component, Mount, Subscription, UiSchema, type View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
-import { pagePart } from '@notrecode/web-plugin/page-part'
+import { pageCode, pagePart } from '@notrecode/web-plugin/page-part'
 import { IslandEvents, IslandInstance } from '@notrecode/web-plugin'
 import { type TurnRef, turnList } from '@notrecode/web-plugin/turn-list'
 import { railCountsOf, railMarksOf, type RailMark } from './rail-marks.ts'
@@ -15,7 +15,6 @@ import { iconMasks } from '@notrecode/web-plugin/icons'
 import { statusDot } from '@notrecode/web-plugin/status-dot'
 import { ThreadRow } from '@notrecode/threads/thread-row'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
-import { closeButton } from '@notrecode/web-plugin/dialog-chrome'
 import { scopedId } from '@notrecode/web-plugin/id-scope'
 import { TimelineRead } from '@notrecode/threads/timeline'
 import { KernelClient } from '@notrecode/web-plugin/client'
@@ -38,8 +37,6 @@ import { ThreadReplayEvent, type ThreadReplayState } from '@notrecode/threads/we
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { registerReloadSave } from '@notrecode/web-plugin/reload-save'
 import { isFollowing, ReadingPlace, ReloadScroll } from './reload-scroll.ts'
-import { FollowLine } from './status-place.ts'
-import { ThreadEdge } from './thread-edge.ts'
 import {
   decodeRoutePick,
   openThread,
@@ -59,7 +56,21 @@ const StartBar = pagePart('StartBar', () => import('@notrecode/threads/web/start
 // The add flows load with their first open: the page's own chunk stays the picker and the start bar.
 const TurnRail = pagePart('TurnRail', () => import('@notrecode/threads/web/turn-rail-component').then(module => module.TurnRail))
 const QueueThreadPicker = pagePart('QueueThreadPicker', () => import('./queue-thread-picker.ts').then(module => module.QueueThreadPicker))
+// The buttons on the composer's edge, with what reads the bands: drawn only for a reader back in the messages.
+const ThreadEdge = pagePart('ThreadEdge', () => import('./thread-edge.ts').then(module => module.ThreadEdge))
 const Scrubber = pagePart('Scrubber', () => import('@notrecode/threads/web/scrubber').then(module => module.Scrubber))
+const StatusHead = pagePart('StatusHead', () => import('./status-head.ts').then(module => module.StatusHead))
+/** Where the open Status box sits and where the focus goes, loaded once the panel is drawn. */
+const statusPlace = pageCode(() => import('./status-place.ts'))
+/** Keeps the open Status box on the thread's line. */
+const FollowLine = Mount.makeStream('FollowLine', { args: {} }, (status: HTMLElement) =>
+  Stream.callback<never>(() =>
+    statusPlace.pipe(
+      Effect.flatMap(({ StatusPlace }) => StatusPlace.follow(status)),
+      Effect.andThen(Effect.never),
+    ),
+  ),
+)
 
 /**
  * One live thread as a part of the Effect UI shell (`plans/30-effect-ui.md` §6): its view and run, composed in one Model the shell keeps per thread tab (keyed by the layout's panel id), so two tabs on two
@@ -336,32 +347,23 @@ const FocusDraft = Command.make('FocusDraft', { args: { elementId: Schema.String
 /**
  * Status opened from a key or the palette: the focus goes to it once it is drawn, so Tab reaches its rows and Escape
  * closes it, and what had the focus is kept (a closing palette has given its own back by then). It is kept before the
- * focus moves (`FocusStatus`), so an Escape as quick as the focus still knows where to go back.
+ * focus moves (`EnteredStatus`), so an Escape as quick as the focus still knows where to go back.
  */
 const EnterStatus = Command.make('EnterStatus', { args: { statusId: Schema.String, fallback: Schema.String } }, ({ statusId, fallback }) =>
-  Effect.callback<ThreadPanelMessage>(resume => {
-    const frame = requestAnimationFrame(() => {
-      const from = document.activeElement?.id ?? ''
-      resume(Effect.succeed(ThreadPanelMessage.EnteredStatus({ opener: from === '' || from === statusId ? fallback : from })))
-    })
-    return Effect.sync(() => cancelAnimationFrame(frame))
-  }),
-)
-
-const FocusStatus = Command.make('FocusStatus', { args: { statusId: Schema.String } }, ({ statusId }) =>
-  Effect.sync(() => {
-    document.getElementById(statusId)?.focus({ preventScroll: true })
-    return ThreadPanelMessage.ScrolledToTurn()
-  }),
+  statusPlace.pipe(
+    Effect.flatMap(({ StatusPlace }) => StatusPlace.opener(statusId, fallback)),
+    Effect.map(opener => ThreadPanelMessage.EnteredStatus({ opener })),
+  ),
 )
 
 /** Status closed: the focus goes back to what opened it, unless the person has moved it elsewhere (the message field). */
 const LeaveStatus = Command.make('LeaveStatus', { args: { statusId: Schema.String, opener: Schema.String } }, ({ statusId, opener }) =>
-  Effect.sync(() => {
-    const at = document.activeElement
-    if (at === null || at === document.body || document.getElementById(statusId)?.contains(at) === true) document.getElementById(opener)?.focus()
-    return ThreadPanelMessage.ScrolledToTurn()
-  }),
+  statusPlace.pipe(
+    Effect.map(({ StatusPlace }) => {
+      StatusPlace.leave(statusId, opener)
+      return ThreadPanelMessage.ScrolledToTurn()
+    }),
+  ),
 )
 
 /** Whether the reader is within 40 px of the newest message, reported only when it changes. */
@@ -737,7 +739,7 @@ const update = (current: ThreadPanelModel, message: ThreadPanelMessage): ThreadP
     },
     EnteredStatus: (message): ThreadPanelStep =>
       model.status.open
-        ? { model: { ...model, status: { open: true, opener: message.opener } }, commands: [FocusStatus.make({ statusId: scopedId('thread-status') })] }
+        ? { model: { ...model, status: { open: true, opener: message.opener } }, commands: [FocusDraft.make({ elementId: scopedId('thread-status') })] }
         : { model, commands: [] },
     ClosedStatus: (): ThreadPanelStep => (model.status.open ? closedStatus(model) : { model, commands: [] }),
     DroppedFiles: (message): ThreadPanelStep => {
@@ -1452,49 +1454,10 @@ const styles = {
   // The bands that fold into the thread's one line (owner 2026-12-22). Folded, only a band waiting on an approval shows, in
   // the flow above the card. Open, they lie over the end of the messages, which do not move, above the thread's one line,
   // so the line that opened them stays in sight; with an approval up they open in the flow, under it.
+  // The open box's own look comes with its place (`status-place.ts`), loaded once the panel is drawn.
   status: css.class({
     '&:not([data-open]) > [data-ui-region] > [data-ui-item]:not(:has([data-dock-approval]))': { display: 'none' },
     '&:not([data-open]):not(:has([data-dock-approval]))': { display: 'none' },
-    // Every row draws a hairline over it; this lifts them all by one, so the first one's falls under the box's edge.
-    '&[data-open]:not(:has([data-dock-approval]))::before': { content: '""', flex: 'none', $raw: { marginBottom: '-1px' } },
-    '&[data-open]:not(:has([data-dock-approval]))': {
-      position: 'absolute',
-      // The composer's own edges (`columnBase`): the box is the rows' one frame, so its titles start where a bar's do.
-      insetInline: '24px',
-      // Right on the thread's line, wherever it is (`FollowLine`); with the line out of sight, right on the column's gutter, so no text shows between.
-      bottom: 'calc(100% + var(--status-over, 0px))',
-      // The dock's gap to the card is not the box's: the measured distance is the whole of it.
-      marginBottom: 0,
-      zIndex: 3,
-      // Never over the thread's header, however far a card on the composer pushes the box up (`FollowLine` measures it).
-      maxHeight: 'min(40dvh, var(--status-room, 40dvh))',
-      boxSizing: 'border-box',
-      rowGap: 0,
-      borderWidth: '1px',
-      borderStyle: 'solid',
-      borderColor: 'border',
-      borderRadius: 'lg',
-      backgroundColor: 'bg',
-      boxShadow: 'raised',
-    },
-    '@container (inline-size < 768px)': { '&[data-open]:not(:has([data-dock-approval]))': { insetInline: '16px' } },
-    // A phone gets a sheet over the message box: the overlay's few lines above it left no room for a row's actions.
-    phoneLayout: {
-      '&[data-open]:not(:has([data-dock-approval]))': {
-        bottom: 0,
-        insetInline: 0,
-        // Under the page's dialogs and the palette (40), which open from it and over it.
-        zIndex: 39,
-        maxHeight: '70dvh',
-        padding: 2,
-        paddingTop: 0,
-        borderInlineWidth: 0,
-        borderBottomWidth: 0,
-        borderBottomLeftRadius: 0,
-        borderBottomRightRadius: 0,
-        backgroundColor: 'bg-raised',
-      },
-    },
     // It takes the focus only as the place Tab starts from: its rows draw their own rings.
     outline: 'none',
   }),
@@ -1503,23 +1466,6 @@ const styles = {
     display: 'none',
     phoneLayout: {
       '&:has(+ [data-open]:not(:has([data-dock-approval])))': { display: 'block', position: 'fixed', inset: 0, zIndex: 38, backgroundColor: 'backdrop' },
-    },
-  }),
-  /** The phone sheet's title and its close button, in sight while the rows scroll; the desktop overlay has neither. */
-  statusHead: css.class({
-    display: 'none',
-    // Spelled whole: nested under `phoneLayout`, the open Status would land before `[data-phone]`, not inside it.
-    '[data-phone] [data-open]:not(:has([data-dock-approval])) > &': {
-      display: 'flex',
-      position: 'sticky',
-      top: 0,
-      zIndex: 1,
-      flex: 'none',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      backgroundColor: 'bg-raised',
-      fontSize: 'sm',
-      fontWeight: 'semibold',
     },
   }),
   /** Said when Status is open and no band has a row, so the button is never a dead end. */
@@ -1907,12 +1853,11 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                             .attr('tabindex', '-1')
                             .on('keydown', ({ key, editable }) => (key === 'Escape' && !editable ? inputs.wrap(ThreadPanelMessage.ClosedStatus()) : undefined))
                             .children(
-                              h.div
-                                .class(classes(styles.statusHead, phoneTargets))
-                                .children(
-                                  h.span.children('Status'),
-                                  closeButton(h, { onPress: inputs.wrap(ThreadPanelMessage.ClosedStatus()), label: 'Close Status' }),
-                                ),
+                              StatusHead(h, {
+                                key: 'status-head',
+                                props: {},
+                                onEmit: { Closed: () => inputs.wrap(ThreadPanelMessage.ClosedStatus()) },
+                              }),
                               inputs.region(
                                 ThreadRegions.composerDock,
                                 {
