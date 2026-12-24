@@ -352,6 +352,12 @@ const exposures = exposeTools({
   ],
 })
 
+const unreadableAsks = (issue: string) =>
+  new WorkstreamFailure({
+    message: `the asks file cannot be read: ${issue}`,
+    hint: 'Nothing was written. Correct the named line (or the text you are adding), then retry.',
+  })
+
 const noRoot = new WorkstreamFailure({
   message: 'no repository to read: notrecode runs outside a project and no root was given',
   hint: 'Pass --root <repository>, or run `notre` from inside the jj repository.',
@@ -536,6 +542,14 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
           return [{ path: captured, text: yield* fs.readFileString(captured).pipe(Effect.mapError(asksFileFailure)) }]
         })
 
+      /** Why the captured asks file cannot be read, naming its line; null when it reads, or does not exist. */
+      const capturedIssue = (root: string) =>
+        Effect.map(capturedSources(root), sources => sources.map(source => WorkstreamMarkdown.unreadable(source)).find(issue => issue !== null) ?? null)
+
+      /** Refuses an edit that starts from a captured file nobody can read: taking it for missing would write over it. */
+      const readableCaptures = (root: string) =>
+        Effect.flatMap(capturedIssue(root), issue => (issue === null ? Effect.void : Effect.fail(unreadableAsks(issue))))
+
       /** The working copy's work files, then the captured asks file when it exists: what every ask read sees. */
       const askSources = (root: string) =>
         Effect.gen(function* () {
@@ -652,14 +666,19 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
         )
       }
 
-      /** Replaces a work file in one rename, so a reader in another process never sees it half written. */
+      /**
+       * Replaces a work file in one rename, so a reader in another process never sees it half written. A text that would
+       * not read back is refused: one bad line hides every ask of its file.
+       */
       const writeAskFile = (target: string, text: string) =>
         Effect.gen(function* () {
+          const issue = WorkstreamMarkdown.unreadable({ path: target, text })
+          if (issue !== null) return yield* unreadableAsks(issue)
           const fs = yield* FileSystem.FileSystem
           const next = `${target}.${globalThis.crypto.randomUUID()}.tmp`
           yield* fs.writeFileString(next, text)
           yield* fs.rename(next, target)
-        }).pipe(Effect.mapError(asksFileFailure))
+        }).pipe(Effect.mapError(error => (error instanceof WorkstreamFailure ? error : asksFileFailure(error))))
 
       const readWindow = (input: { readonly root?: string | undefined; readonly from: string; readonly to?: string | undefined }) =>
         Effect.gen(function* () {
@@ -997,6 +1016,8 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
         Effect.gen(function* () {
           const files = workFiles(yield* askSources(root))
           const found = files.flatMap(file => file.asks.map(ask => ({ ask, path: file.path }))).find(each => each.ask.id === id)
+          const issue = found === undefined ? yield* capturedIssue(root) : null
+          if (issue !== null) return yield* unreadableAsks(issue)
           if (found === undefined)
             return yield* new WorkstreamFailure({
               message: `no ask ^${id} in the work files under ${roots.join(', ')}`,
@@ -1080,7 +1101,8 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
           const written = input.jj ? yield* writtenTimes({ root: input.root, sources, files, captured: { path: captured, at: capturedAt } }) : undefined
 
           return {
-            error: null,
+            // The plans' rows stand when the captured asks cannot be read; the error says which line hides them.
+            error: sources.filter(source => source.path === captured).map(source => WorkstreamMarkdown.unreadable(source))[0] ?? null,
             ...WorkstreamBoard.compute({
               project: input.root,
               files,
@@ -1445,6 +1467,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
 
               return yield* Effect.gen(function* () {
                 const root = yield* rootOf(input.root)
+                yield* readableCaptures(root)
                 const files = workFiles(yield* askSources(root))
                 const existing = files.flatMap(file => file.asks)
                 const result = proposeCaptures({ messages, annotations, existing, cursor: input.cursor })
@@ -1506,6 +1529,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
               const fs = yield* FileSystem.FileSystem
               if (captured === null || !(yield* fs.exists(captured).pipe(Effect.mapError(asksFileFailure))))
                 return { applied: input.apply === true, path: target, moved: [], skipped: [] }
+              yield* readableCaptures(root)
               const files = workFiles(yield* askSources(root))
               const file = files.find(each => each.path === target)
               const source = files.find(each => each.path === captured)

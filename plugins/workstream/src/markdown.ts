@@ -135,7 +135,8 @@ const titleOf = (text: string): string => text.replace(statusMark, '')
  */
 const AskLine = Schema.Struct({
   id: WorkId,
-  text: Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(500)),
+  /** A person's own words, kept whole: a length limit here would make one long ask hide every other ask of its file. */
+  text: Schema.Trimmed.check(Schema.isNonEmpty()),
   checked: Schema.Boolean,
   state: AskState,
   seen: Schema.NullOr(Seen),
@@ -654,6 +655,13 @@ const parse = (input: { readonly path: string; readonly text: string }): WorkFil
   return result._tag === 'Work' ? result.file : undefined
 }
 
+/** Why `text` does not read back as a work file, as `<path>:<line>: <reason>`; null when it does, or is not one. */
+const unreadable = (input: { readonly path: string; readonly text: string }): string | null => {
+  const result = read(input)
+  if (result._tag !== 'Malformed') return null
+  return result.issues.map(issue => `${result.path}:${String(issue.line)}: ${issue.message}`).join('; ')
+}
+
 /**
  * The ask's markdown block, in the grammar's order: its one line, then the indented question sub-list; capture, close,
  * decide and merge write through it, so an option set or decision is never lost by a later edit.
@@ -707,4 +715,4 @@ const moveItem = (input: {
   return Result.succeed({ text: [...rest.slice(0, at), ...block, ...rest.slice(at)].join('\n'), line: at + 1 })
 }
 
-export const WorkstreamMarkdown = { read, parse, renderAsk, moveItem }
+export const WorkstreamMarkdown = { read, parse, unreadable, renderAsk, moveItem }
