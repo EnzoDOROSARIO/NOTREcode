@@ -143,8 +143,7 @@ const dragThumbUp = (page: Page) =>
           await landed(before)
           await settled()
           const now = read()
-          // The rows read at a far place replace the ones drawn, so their number can stay the same.
-          if (oldest() !== before) landings.push({ before: previous, after: now, held: -previous.scrollTop })
+          if (now.users !== previous.users) landings.push({ before: previous, after: now, held: -previous.scrollTop })
           previous = now
           if (document.getElementById('timeline-earlier') === null) break
         }

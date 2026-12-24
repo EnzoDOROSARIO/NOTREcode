@@ -109,7 +109,7 @@ class Reader {
   readonly toTop = () => {
     while (this.model.earlier !== null) {
       this.at = this.model.messages[0]?.seq ?? 1
-      this.send(ThreadViewMessage.ShowedEarlier({}))
+      this.send(ThreadViewMessage.ShowedEarlier())
       assert.include(seqs(this.model), this.at, 'the row the reader is on stays')
     }
     this.at = 1
@@ -118,7 +118,7 @@ class Reader {
   readonly toEnd = () => {
     while (this.model.later !== null) {
       this.at = this.model.later
-      this.send(ThreadViewMessage.ShowedLater({}))
+      this.send(ThreadViewMessage.ShowedLater())
       assert.include(seqs(this.model), this.at, 'the row the reader is on stays')
     }
     this.at = this.total

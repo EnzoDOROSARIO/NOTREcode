@@ -78,8 +78,6 @@ const facts = (seed: Partial<TimelineFacts> = {}): TimelineFacts => ({
   landing: false,
   opened: 1,
   late: null,
-  below: 0,
-  placed: null,
   above: 0,
   drawn: 1,
   expanded: [],
@@ -232,7 +230,7 @@ describe('the timeline draws the rows the thread view publishes', () => {
       s.expectMount(HistoryReserve({ scroller: 'thread-scroll' }))
       // The draw itself says how much is above: the space has a height before the mount that measures it runs.
       s.expect(Locator.attr('data-part', 'timeline-history-reserve')).toHaveAttribute('style', '--messages-above:40')
-      s.mounted(ReachEdge, undefined).emitted(TimelineEvents.ShowedEarlier({}))
+      s.mounted(ReachEdge, undefined).emitted(TimelineEvents.ShowedEarlier())
     }),
   )
 

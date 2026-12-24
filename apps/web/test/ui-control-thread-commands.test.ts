@@ -215,7 +215,7 @@ describe('the thread’s click-only rows as commands', () => {
 
   it('sends the message the row under a long thread sends, so a driver reaches the same update', () => {
     assert.deepEqual(commandMessages('timeline.earlier', page({ earlier: 41 })), [
-      ShellMessage.GotThreadsMessage({ key: 'p1', message: ThreadPanelMessage.GotThreadViewMessage({ message: ThreadViewMessage.ShowedEarlier({}) }) }),
+      ShellMessage.GotThreadsMessage({ key: 'p1', message: ThreadPanelMessage.GotThreadViewMessage({ message: ThreadViewMessage.ShowedEarlier() }) }),
     ])
   })
 })

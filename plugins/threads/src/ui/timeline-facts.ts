@@ -11,13 +11,6 @@ import { TimelineItem } from '@notrecode/threads/timeline'
 /** The end of the loaded messages a page is read at. */
 export const PageEdge = Schema.Literals(['earlier', 'later'])
 
-/**
- * Where a reader stopped in the space of messages not loaded, further than a page from the rows: the message its
- * estimated height puts there, and how far above the timeline's end the middle of the pane is, in pixels.
- */
-export const FarPlace = Schema.Struct({ seq: Schema.Number, offset: Schema.Number })
-export type FarPlace = typeof FarPlace.Type
-
 export const TimelineFacts = Schema.Struct({
   /** The panel's id scope (`id-scope.ts`): empty for the focused thread tab, the panel id for every other. */
   scope: Schema.String,
@@ -38,13 +31,6 @@ export const TimelineFacts = Schema.Struct({
    * scrolled away from keep their height below the rows (`timeline-component.ts` `LaterReserve`).
    */
   later: Schema.NullOr(Schema.Number),
-  /** Messages known after `later`: how many the space below the rows stands for. */
-  below: Schema.Number,
-  /**
-   * The rows were read around a place the reader dragged to: `offset` pixels above the timeline's end belongs the height
-   * `share` of the way down the rows. Null when the rows came another way.
-   */
-  placed: Schema.NullOr(Schema.Struct({ seq: Schema.Number, offset: Schema.Number, share: Schema.Number })),
   /** A jump is still on its way to its row: the end of the rows is not watched until it is there. */
   landing: Schema.Boolean,
   /** Which open of the thread this is: a page asked for by the one before is asked for again. */
@@ -71,8 +57,6 @@ const emptyFacts: TimelineFacts = {
   above: 0,
   drawn: 0,
   later: null,
-  below: 0,
-  placed: null,
   landing: false,
   opened: 0,
   late: null,
@@ -89,8 +73,6 @@ const sameFacts = (left: TimelineFacts, right: TimelineFacts): boolean =>
   left.above === right.above &&
   left.drawn === right.drawn &&
   left.later === right.later &&
-  left.below === right.below &&
-  left.placed === right.placed &&
   left.opened === right.opened &&
   left.late?.edge === right.late?.edge &&
   left.late?.reason === right.late?.reason &&

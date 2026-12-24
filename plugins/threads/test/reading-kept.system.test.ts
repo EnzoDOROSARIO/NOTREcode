@@ -56,10 +56,8 @@ interface Link {
   down: boolean
   /** The next `agent.events` watch resumes past the end of the log, as every watch does after the server restarted. */
   restarted: boolean
-  /** Pages of messages: passed on, never answered, or asked of a thread that is not there. */
+  /** Pages of older messages: passed on, never answered, or asked of a thread that is not there. */
   pages: 'pass' | 'hold' | 'refuse'
-  /** Pages of messages the page asked for. */
-  asked: number
   /** The watches changed that way: none means the restart was never played. */
   hits: number
   /** The snapshots the server sent, those that hold no message included: one opens every message stream it starts again. */
@@ -90,10 +88,9 @@ const proxied = (page: Page, link: Link) =>
             link.hits += 1
             return
           }
-          if (text.includes('"messages.list"') && text.includes('"cursor"')) {
-            link.asked += 1
+          if (link.pages !== 'pass' && text.includes('"messages.list"') && text.includes('"cursor"')) {
             if (link.pages === 'refuse') server.send(text.replace(/"thread":"[^"]+"/u, '"thread":"gone"'))
-            if (link.pages !== 'pass') return
+            return
           }
           server.send(message)
         })
@@ -145,7 +142,7 @@ const openedOn = Effect.fn('thread opened')(function* (viewport: Viewport) {
   const session = yield* openSession('[]', { artifacts: new URL('../artifacts', import.meta.url).pathname })
   const { id } = Schema.decodeUnknownSync(WithId)(yield* session.invoke('threads.import', { document: exported(Date.UTC(2026, 11, 24, 6)), asNew: true }))
   const page = yield* session.openAt(viewport, `/?panel=p1&view=thread&thread=${encodeURIComponent(id)}`)
-  const link: Link = { down: false, restarted: false, pages: 'pass', asked: 0, hits: 0, snapshots: 0, client: undefined, onSnapshot: () => undefined }
+  const link: Link = { down: false, restarted: false, pages: 'pass', hits: 0, snapshots: 0, client: undefined, onSnapshot: () => undefined }
   yield* proxied(page, link)
   yield* Effect.promise(() => page.reload())
   yield* seeVisible(page, `#messages [data-message-id]:has-text("Row ${messages}.")`, 60_000)
@@ -256,26 +253,6 @@ const offsetOf = (page: Page, row: string) =>
     }, row),
   )
 
-/** Waits until a message stands in the middle of the pane, and says which. */
-const middleRow = (page: Page) =>
-  Effect.promise(async () => {
-    const found = await page.waitForFunction(
-      () => {
-        const pane = document.querySelector('[id^="thread-scroll"]')?.getBoundingClientRect()
-        if (pane === undefined) return undefined
-        const middle = pane.top + pane.height / 2
-        const row = [...document.querySelectorAll('#messages [data-message-id]')].find(each => {
-          const box = each.getBoundingClientRect()
-          return box.top <= middle && box.bottom >= middle
-        })
-        return /Row (\d+)/u.exec(row?.textContent ?? '')?.[1]
-      },
-      undefined,
-      { timeout: 60_000 },
-    )
-    return Number(await found.jsonValue())
-  })
-
 describe('web: reading older messages', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
@@ -360,34 +337,6 @@ describe('web: reading older messages', () => {
           yield* Effect.promise(() => page.locator('#messages [data-message-id]').filter({ hasText: 'Row 1.' }).waitFor({ state: 'visible', timeout: 20_000 }))
           yield* frames(page, 60)
           yield* changed('after a jump', 5)
-          assert.deepStrictEqual(pageErrors, [], 'no page errors')
-        }).pipe(Effect.scoped),
-      240_000,
-    )
-
-    it.effect(
-      'reads the messages where the scrollbar was dropped, not every page on the way there',
-      () =>
-        Effect.gen(function* () {
-          const { page, link, pageErrors } = yield* opened
-          const range = yield* Effect.promise(() => page.evaluate(() => document.querySelector('[id^="thread-scroll"]')?.scrollHeight ?? 0))
-          const dropped = Effect.fnUntraced(function* (share: number) {
-            link.asked = 0
-            yield* scrollTo(page, -Math.round(range * share))
-            const row = yield* middleRow(page)
-            const reads = link.asked
-            yield* Console.log(`dropped: ${JSON.stringify({ share, row, reads })}`)
-            assert.isAtMost(reads, 3, 'the page there was read, not the ones on the way')
-            assert.isAtMost(Math.abs(row / messages - (1 - share)), 0.2, `the message shown is one from there: ${row}`)
-            // The pages around it land without moving what the reader now reads.
-            const before = yield* offsetOf(page, `Row ${row}`)
-            yield* frames(page, 90)
-            const after = yield* offsetOf(page, `Row ${row}`)
-            assert.isTrue(before !== null && after !== null && Math.abs(after - before) <= 2, `the text stays: ${before} then ${after}`)
-          })
-          yield* dropped(0.75)
-          // Back down, past the messages after it that were never read.
-          yield* dropped(0.25)
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }).pipe(Effect.scoped),
       240_000,
