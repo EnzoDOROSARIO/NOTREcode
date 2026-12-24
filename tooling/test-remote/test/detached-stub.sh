@@ -649,7 +649,9 @@ check "a version that is not on main names itself on no host" '[ ! -e "$T/a/d/ne
 { cat "$HERE/tooling/test-remote/disk.sh" "$HERE/tooling/test-remote/host.sh"; echo '# older'; } >"$T/a/d/host-older.sh"
 older started "$held" 10 >/dev/null; until_file "$T/a/d/runs/$held/pid"; first=$(cat "$T/a/d/runs/$held/pid"); before=$(served_by)
 cp "$HERE/tooling/test-remote/disk.sh" "$HERE/tooling/test-remote/host.sh" tooling/test-remote/; git add -A; git commit -qm landed; git update-ref refs/remotes/origin/main HEAD
-next=$(remote submit unit t/one.test.ts)
+# A loaded host: the new queue process gets its own group a second late, and the submit that started it ends with its group.
+mkdir "$T/late"; echo 'package Late; use POSIX (); no warnings; my $own = \&POSIX::setsid; *POSIX::setsid = sub { sleep 1; $own->() }; 1' >"$T/late/Late.pm"
+next=$(PERL5OPT="-I$T/late -MLate" remote submit unit t/one.test.ts)
 check "main's version takes a queue over from an older one, and no run is lost or started twice" '[ "$before" = "$T/a/d/host-older.sh" ] && serves "$T/a/d/$this" && [ "$(state "$held")" = running ] && [ "$(cat "$T/a/d/runs/$held/pid")" = "$first" ] && kill -0 "$first" && [ "$(state "$next")" = waiting ]'
 touch "$T/go"; remote wait "$held" 20 >/dev/null; one=$?; remote wait "$next" 20 >/dev/null; two=$?; rm "$T/go"; drained a
 check "both runs end green" '[ $one = 0 ] && [ $two = 0 ]'
