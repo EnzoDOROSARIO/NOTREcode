@@ -289,6 +289,12 @@ Vitest `results.json`) are spent; `--file-overhead <s>` adds what each file cost
 transform, setup; the lander passes 1 s). No file over `--max-file` (90 s) runs. What is left is `Selected.deferred`, which the
 whole unit project main-check runs after the push covers.
 
+Three test files go first whenever the change selects them (`cutThenRed`): `compaction.test.ts`, `agent-presets.test.ts` and
+`runs-storage.test.ts`, which hold prompt text word for word. They were chosen knowing the answer: landing 3287 turned
+them red on main after its gate had selected them and cut them from the budget (2026-12-24). So they show that the order works
+for those reds, not that it finds the next one. Add a file only when all three hold: it was red on main, a gate had
+selected it and cut it, and it is cheap.
+
 `--red-before <file>` names the test files an earlier gate refused a line for, one a line: they spend the budget right after
 the tree guards, before the package's own tests. It is an order: a file the change did not select is not added. The lander
 passes it unless `LAND_RED_BEFORE=off`, from the `tests.new` of the gate folders it keeps, which leaves out

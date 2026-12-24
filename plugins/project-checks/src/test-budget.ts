@@ -12,7 +12,7 @@ import { treeGuardsIn } from './tree-guards.ts'
  * Order, each tier shortest first:
  * 1. test files the change touched, and files no record knows (Vitest runs a file without a record);
  * 2. the tree guards, which read the tree and so are near every change;
- * 3. test files an earlier gate refused a line for (`redBefore`);
+ * 3. the test files of `cutThenRed`, then those an earlier gate refused a line for (`redBefore`);
  * 4. test files that spell a string the change moved (`moved-literals.ts`) or read a changed file (a script, a workflow, a
  *    generated table), those that share it with the fewest first, for `readerShare` of the budget at most;
  * 5. test files of a workspace package the change touched (`plugins/x`, `apps/y`), then the readers tier 4 had no room for;
@@ -120,6 +120,17 @@ const planShards = (input: { readonly files: ReadonlyArray<string>; readonly cos
   }
 }
 
+/**
+ * Test files that go first when the change selects them: each was red on main, had been selected and cut by the budget,
+ * and is cheap. That is also the rule for adding one. These three hold prompt text word for word; they were chosen
+ * knowing the answer, from the reds of landing 3287 (2026-12-24), so they prove nothing about reds to come.
+ */
+const cutThenRed = new Set([
+  'plugins/agent-loop/test/compaction.test.ts',
+  'plugins/agent-presets/test/agent-presets.test.ts',
+  'plugins/runs/test/runs-storage.test.ts',
+])
+
 /** How the reason of a file starts that a bounded answer holds only because it holds every file. */
 const boundedReason = 'bounded '
 
@@ -189,11 +200,12 @@ export const budgeted = Effect.fn('test-select budget')(function* (input: Budget
 
   const always = candidates.filter(file => changed.has(file) || unrecorded.has(file) || guards.has(file))
   const rest = candidates.filter(file => !always.includes(file))
-  const redBefore = rest.filter(file => input.redBefore?.has(file) === true)
+  const cutBefore = rest.filter(file => cutThenRed.has(file))
+  const redBefore = rest.filter(file => !cutThenRed.has(file) && input.redBefore?.has(file) === true)
   const readKeys = new Map(rest.map(file => [file, readKeysOf(selection.why?.[file] ?? [])] as const))
   const sharedBy = new Map<string, number>()
   for (const keys of readKeys.values()) for (const key of keys) sharedBy.set(key, (sharedBy.get(key) ?? 0) + 1)
-  const readers = rest.filter(file => !redBefore.includes(file) && (readKeys.get(file)?.size ?? 0) > 0)
+  const readers = rest.filter(file => !cutBefore.includes(file) && !redBefore.includes(file) && (readKeys.get(file)?.size ?? 0) > 0)
   const rarest = (file: string) => Math.min(...[...(readKeys.get(file) ?? [])].map(key => sharedBy.get(key) ?? 0))
   const narrow: Array<string> = []
   let narrowCost = 0
@@ -202,7 +214,7 @@ export const budgeted = Effect.fn('test-select budget')(function* (input: Budget
     narrow.push(file)
     narrowCost += costOf(file)
   }
-  const first = new Set([...redBefore, ...narrow])
+  const first = new Set([...cutBefore, ...redBefore, ...narrow])
   const near = rest.filter(file => !first.has(file) && packages.has(packageOf(file)))
   const wide = readers.filter(file => !first.has(file) && !near.includes(file))
   const pending = rest.filter(file => !first.has(file) && !near.includes(file) && !wide.includes(file))
@@ -235,9 +247,10 @@ export const budgeted = Effect.fn('test-select budget')(function* (input: Budget
   }
   let spent = 0
   if (input.deferOthers === true) deferred.push(...last)
-  const fill = [redBefore, narrow, near, wide, importers, packageImporters, ...(input.deferOthers === true ? [] : [others, far])]
+  const fill = [cutBefore, redBefore, narrow, near, wide, importers, packageImporters, ...(input.deferOthers === true ? [] : [others, far])]
   // In a bounded answer, a file the record connects to the change comes before one that is only part of the sample.
-  const sampled = (file: string) => !redBefore.includes(file) && selection.why?.[file]?.every(reason => reason.startsWith(boundedReason)) === true
+  const sampled = (file: string) =>
+    !cutBefore.includes(file) && !redBefore.includes(file) && selection.why?.[file]?.every(reason => reason.startsWith(boundedReason)) === true
   for (const file of fill.flatMap(shortestFirst).sort((left, right) => Number(sampled(left)) - Number(sampled(right)))) {
     if (spent + costOf(file) <= input.budgetSeconds && total + costOf(file) <= wallSeconds) {
       run.push(file)

@@ -89,6 +89,27 @@ describe('a budgeted landing run', () => {
     }),
   )
 
+  it.effect('spends the budget first on a test main saw red after a gate cut it, and only when the change selects it', () =>
+    Effect.gen(function* () {
+      const cutThenRed = 'plugins/runs/test/runs-storage.test.ts'
+      const files = [...seconds.keys()].sort()
+      const run = (selected: ReadonlyArray<string>) =>
+        budgeted({
+          selection: { ...selection, files: selected },
+          changed: ['plugins/a/src/thing.ts'],
+          durations: { seconds: new Map([...seconds, [cutThenRed, 9]]), unknownSeconds: 3 },
+          redBefore: new Set(['apps/web/test/far.test.ts']),
+          budgetSeconds: 10,
+          maxFileSeconds: 90,
+          fileOverheadSeconds: 0,
+          text: file => Effect.succeed(sources.get(file) ?? ''),
+        })
+
+      expect((yield* run([...files, cutThenRed])).files).toEqual(['apps/cli/test/command-table.test.ts', cutThenRed])
+      expect((yield* run(files)).files).not.toContain(cutThenRed)
+    }),
+  )
+
   it.effect('runs a file written imports connect to the change before a shorter one only the boot of every plugin does', () =>
     Effect.gen(function* () {
       const boots = 'apps/web/test/imports-thing.test.ts'
