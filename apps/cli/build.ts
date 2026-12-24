@@ -170,7 +170,7 @@ const buildCli = Effect.fn('cli build')(function* () {
               'plugin-api': path.join(repo, 'packages/runtime/src/plugin-api-child.ts'),
             },
             platform: 'node',
-            external: bundleExternals,
+            external: [...bundleExternals],
             logLevel: 'warn',
             output: { dir: directory, entryFileNames: '[name].mjs', chunkFileNames: 'chunks/[name]-[hash].mjs', format: 'esm', minify: true },
           }),

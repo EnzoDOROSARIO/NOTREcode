@@ -55,7 +55,7 @@ describe('the contract table', () => {
       const scratch = yield* tree
       const rejected = yield* Effect.flip(validateContractModules(scratch, [{ package: '@notrecode/gw20-missing', subpath: 'contracts' }]))
       assert.include(rejected.message, '@notrecode/gw20-missing, which packages/runtime/distribution.json does not ship')
-      assert.include(rejected.hint, 'drop its row')
+      assert.include('hint' in rejected ? rejected.hint : '', 'drop its row')
     }),
   )
 
@@ -67,7 +67,7 @@ describe('the contract table', () => {
       yield* fs.writeFileString(path.join(scratch, 'apps/cli/package.json'), JSON.stringify({ name: '@notrecode/cli', dependencies: {} }))
       const rejected = yield* Effect.flip(validateContractModules(scratch, [{ package: '@notrecode/threads', subpath: 'contracts' }]))
       assert.include(rejected.message, '@notrecode/threads, which apps/cli/package.json does not declare')
-      assert.include(rejected.hint, 'apps/cli/package.json')
+      assert.include('hint' in rejected ? rejected.hint : '', 'apps/cli/package.json')
     }),
   )
 
@@ -78,7 +78,7 @@ describe('the contract table', () => {
         validateContractModules(scratch, [{ package: '@notrecode/threads', subpath: 'contracts', array: 'processOperations' }]),
       )
       assert.include(rejected.message, 'does not export `processOperations`')
-      assert.include(rejected.hint, 'src/contracts.ts')
+      assert.include('hint' in rejected ? rejected.hint : '', 'src/contracts.ts')
       // The row the tree can carry is written, so the same tree is the positive case.
       yield* validateContractModules(scratch, [{ package: '@notrecode/threads', subpath: 'contracts' }])
     }),

@@ -106,8 +106,8 @@ describe('knip gate: the kinds dshfiles fails on', () => {
           const result = yield* Effect.result(KnipGate.check({ root, capsPath: path.join(root, 'caps.json'), knip, write: false }))
           assert.isTrue(Result.isFailure(result))
           if (Result.isFailure(result)) {
-            assert.deepStrictEqual(result.failure.findings, fixture.findings)
-            assert.match(result.failure.hint, /knip\.jsonc/)
+            assert.deepStrictEqual('findings' in result.failure ? result.failure.findings : [result.failure.message], fixture.findings)
+            assert.match('hint' in result.failure ? result.failure.hint : '', /knip\.jsonc/)
           }
         }
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),

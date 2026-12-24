@@ -120,7 +120,7 @@ const pickerReadings = (input: { readonly root: string }) =>
       provider,
       picked,
       readings: { sengi: asReading(named[1] ?? ''), github: asReading(named[2] ?? '') },
-    } satisfies Omit<ReportInput, 'env'>
+    } satisfies Omit<ReportInput, 'namesSengiLabel' | 'readsActions'>
   }).pipe(Effect.scoped)
 
 const explained = Effect.gen(function* () {
@@ -147,6 +147,8 @@ const explained = Effect.gen(function* () {
 })
 
 /** A typed failure is said in two lines, once; the runtime has nothing to add to it. */
-export const program = explained.pipe(Effect.tapError(error => Console.error(`${error.message}\n${error.hint}`)))
+export const program = explained.pipe(
+  Effect.tapError(error => Console.error(`${error.message}\n${'hint' in error ? error.hint : 'Fix what the line above names, then run it again.'}`)),
+)
 
 if (import.meta.main) NodeRuntime.runMain(program.pipe(Effect.provide(NodeServices.layer)), { disableErrorReporting: true })

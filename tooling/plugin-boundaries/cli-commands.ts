@@ -116,7 +116,7 @@ const commandSources = Effect.fn('command sources')(function* (
   const directory = path.join(root, 'apps/cli/src')
   const names = (yield* fs.glob('**/*.ts', { root: directory })).filter(name => !name.endsWith('.gen.ts') && !name.endsWith('.d.ts')).toSorted()
   return yield* Effect.forEach(names, name => Effect.map(fs.readFileString(path.join(directory, name)), text => ({ path: name, text })), {
-    concurrency: 'inherit',
+    concurrency: 16,
   })
 })
 

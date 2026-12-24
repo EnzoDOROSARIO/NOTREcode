@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { describe, expect, it } from '@effect/vitest'
-import { Effect } from 'effect'
+import { Effect, Option, Redacted } from 'effect'
 import { PageMeta } from '../src/scratch/page-meta.ts'
 import { Remote } from '../src/scratch/remote.ts'
 import { parse } from '../src/scratch/usage.ts'
@@ -70,7 +70,8 @@ describe('--url and --token values', () => {
     Effect.gen(function* () {
       const token = yield* Remote.resolveToken({ flag: 'secret:Remote_Mac', env: env({ NOTRECODE_SECRET_REMOTE_MAC: 'tok-123' }) })
       expect(Remote.tokenVariable('Remote_Mac')).toBe('NOTRECODE_SECRET_REMOTE_MAC')
-      expect(String(token.pipe((value: { readonly value: unknown }) => value))).not.toContain('tok-123')
+      expect(Option.map(token, Redacted.value)).toEqual(Option.some('tok-123'))
+      expect(String(Option.getOrThrow(token))).not.toContain('tok-123')
       expect(JSON.stringify(token)).not.toContain('tok-123')
     }).pipe(Effect.provide(NodeServices.layer)),
   )

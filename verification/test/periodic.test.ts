@@ -35,7 +35,7 @@ describe('verify:periodic guard', () => {
       expect(error?.message).toMatch(/models\/spend-tokens\s+tokens\s+models\/spend-tokens proves something/u)
       expect(error?.message).toMatch(/compute\/spend-money\s+money/u)
       expect(error?.message).toMatch(/sdk\/free\s+none/u)
-      expect(error?.hint).toContain('--all')
+      expect(error !== undefined && 'hint' in error ? error.hint : '').toContain('--all')
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 

@@ -2,8 +2,10 @@ import { describe, expect, it } from '@effect/vitest'
 import { StartupBudgets } from '../src/checks/startup.ts'
 
 /** The failing-first fixture of plans/17 T1: the same measurement, a median either side of the 50 ms warm budget. */
-const warmStart = (median: number) =>
-  StartupBudgets.judge({ metric: 'notre --version, warm start', runtime: 'bun', median, unit: 'ms', budget: StartupBudgets.budgets.bun.warmStartMs })
+const warmStart = (median: number) => {
+  const budget = StartupBudgets.budgets.bun.warmStartMs
+  return StartupBudgets.judge({ metric: 'notre --version, warm start', runtime: 'bun', median, unit: 'ms', ...(budget === undefined ? {} : { budget }) })
+}
 
 describe('startup budgets', () => {
   it('fails a 52 ms median against the 50 ms warm budget, naming both numbers', () => {

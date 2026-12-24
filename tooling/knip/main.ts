@@ -18,7 +18,7 @@ const program = Effect.gen(function* () {
     knip: path.join(root, 'node_modules/.bin/knip'),
     write: args.includes('--write'),
   }).pipe(
-    Effect.tapError(error =>
+    Effect.tapErrorTag('KnipGateFailed', error =>
       Effect.andThen(
         Effect.forEach(error.findings, line => Console.error(line)),
         Console.error(error.hint),

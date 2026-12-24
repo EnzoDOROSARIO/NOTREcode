@@ -29,7 +29,7 @@ describe('install check', () => {
       assert.deepStrictEqual(yield* missingLinks(scratch.root), ['plugins/disk → @x/store'])
       const error = yield* Effect.flip(requireInstalled(scratch.root))
       assert.strictEqual(error._tag, 'StaleInstall')
-      assert.include(error.hint, 'pnpm install')
+      assert.include('hint' in error ? error.hint : '', 'pnpm install')
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 })

@@ -9,6 +9,7 @@ import workerThreads from 'node:worker_threads'
 import { Predicate } from 'effect'
 import { afterAll, vi } from 'vitest'
 import { FsCalls, type CallKind, type ReadKind, type Target } from '../gate-cache/fs-calls.ts'
+import type { WorkerState } from './worker-state.ts'
 
 /**
  * The inputs a unit test file reads without importing them, traced once on main's full run (owner, 2026-12-07: "an
@@ -35,18 +36,7 @@ import { FsCalls, type CallKind, type ReadKind, type Target } from '../gate-cach
  */
 
 declare global {
-  // Vitest's per-worker state: `filepath` is the test file the worker is running.
-  var __vitest_worker__:
-    | {
-        readonly filepath?: string | undefined
-        readonly config?: { readonly setupFiles?: ReadonlyArray<string> } | undefined
-        readonly evaluatedModules?: {
-          /** `promise` is set while a module is loaded: `vi.resetModules()` clears it. */
-          readonly fileToModulesMap: Map<string, Set<{ readonly id: string; readonly imports: Set<string>; readonly promise?: Promise<object> | undefined }>>
-          getModuleById(id: string): { readonly file: string | null } | undefined
-        }
-      }
-    | undefined
+  var __vitest_worker__: WorkerState | undefined
   var __notrecode_trace_reads__: Map<string, Trace> | undefined
   var __notrecode_trace_reads_wrapped__: boolean | undefined
   var __notrecode_trace_packages__: Trace | undefined
@@ -324,7 +314,7 @@ const leadsToTemporary = (path: string) => {
 }
 
 /** A path outside the checkout by its text: another spelling of a checkout path counts as that one, the file's own scratch and an installed package not at all. */
-const chargeOutside = (kind: ReadKind | 'walked', target: Target) => {
+const chargeOutside = (kind: ReadKind | 'walked', target: Target): void => {
   const trace = running()
   const path = absoluteOf(target)
   if (trace === undefined || path === undefined || inCheckout(path) || isOwn(trace, path)) return
@@ -343,7 +333,7 @@ const chargeOutside = (kind: ReadKind | 'walked', target: Target) => {
   if (!packages.outside.has(seen) && fromPackage()) packages.outside.add(seen)
 }
 
-const charge = (kind: ReadKind | 'walked', target: Target) => {
+const charge = (kind: ReadKind | 'walked', target: Target): void => {
   if (globalThis.__notrecode_trace_reads_paused__ === true) return
   const file = globalThis.__vitest_worker__?.filepath
   const path = relative(target)
@@ -612,7 +602,8 @@ const namingFolder = <F extends object>(original: F): F => {
     // SAFETY: the arguments go to the function they were meant for.
     apply: (target, self, args: Array<never>) => {
       const trace = running()
-      const last: ((error: Error | null, made: Made) => void) | undefined = args.at(-1)
+      // SAFETY: when the last argument is a function it is the callback of `mkdtemp`, asked below.
+      const last = args.at(-1) as ((error: Error | null, made: Made) => void) | undefined
       const handed = Predicate.isFunction(last)
         ? [
             ...args.slice(0, -1),

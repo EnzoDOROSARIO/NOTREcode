@@ -128,15 +128,14 @@ describe('features:check', () => {
   )
   it.effect('checks per-surface evidence and scene ownership for migrated features', () =>
     Effect.gen(function* () {
-      const manifest = feature({ surfaces: ['web', 'cli'] })
-      manifest.features[0] = {
-        ...manifest.features[0],
+      const manifest = feature({
+        surfaces: ['web', 'cli'],
         evidenceVersion: 1,
         evidence: {
           web: { scenes: ['board-populated'], screenshots: ['apps/web/artifacts/board-desktop.png', 'apps/web/artifacts/board-phone.png'], recordings: [] },
           cli: { scenes: [], screenshots: [], recordings: ['apps/cli/artifacts/board.txt'] },
         },
-      }
+      })
       const files = {
         'packages/ui-scenes/index.json': sceneIndex([{ plugin: 'backlog', scenes: [{ id: 'board-populated' }] }]),
         'apps/cli/artifacts/board.txt': 'board',
@@ -183,16 +182,15 @@ describe('features:check', () => {
 
   it.effect('rejects directories, outside paths and evidence for a surface the feature does not declare', () =>
     Effect.gen(function* () {
-      const manifest = feature({ surfaces: ['agent'] })
-      manifest.features[0] = {
-        ...manifest.features[0],
+      const manifest = feature({
+        surfaces: ['agent'],
         evidenceVersion: 1,
         proof: [{ kind: 'unit', file: 'plugins/backlog/test/backlog.test.ts', test: 'lists the items of a board' }],
         evidence: {
           web: { scenes: [], screenshots: ['plugins/backlog', '../outside'], recordings: [] },
           cli: { scenes: [], screenshots: [], recordings: [] },
         },
-      }
+      })
       const root = yield* repository({
         features: JSON.stringify(manifest),
         files: { 'packages/ui-scenes/index.json': sceneIndex([{ plugin: 'backlog', scenes: [{ id: 'board-populated' }] }]) },
@@ -324,14 +322,12 @@ describe('features:check', () => {
 
   it.effect('a migrated scene reference with no scene index is broken, never silently skipped', () =>
     Effect.gen(function* () {
-      const manifest = feature()
-      manifest.features[0] = {
-        ...manifest.features[0],
+      const manifest = feature({
         evidenceVersion: 1,
         evidence: {
           web: { scenes: ['board-populated'], screenshots: ['apps/web/artifacts/board-desktop.png', 'apps/web/artifacts/board-phone.png'], recordings: [] },
         },
-      }
+      })
       const root = yield* repository({ features: JSON.stringify(manifest) })
       const report = yield* Features.run({ repoRoot: root })
       const broken = report.findings.filter(finding => finding.kind === 'broken').map(finding => finding.message)
@@ -498,9 +494,8 @@ describe('features:check', () => {
 
   it.effect('TUI snapshots and CLI recordings stay text: the capture rule is the web surface', () =>
     Effect.gen(function* () {
-      const manifest = feature({ surfaces: ['tui', 'cli'] })
-      manifest.features[0] = {
-        ...manifest.features[0],
+      const manifest = feature({
+        surfaces: ['tui', 'cli'],
         evidenceVersion: 1,
         proof: [{ kind: 'unit', file: 'plugins/backlog/test/backlog.test.ts', test: 'lists the items of a board' }],
         evidence: {
@@ -511,7 +506,7 @@ describe('features:check', () => {
           },
           cli: { scenes: [], screenshots: [], recordings: ['apps/cli/artifacts/board.txt'] },
         },
-      }
+      })
       const root = yield* repository({
         features: JSON.stringify(manifest),
         files: {

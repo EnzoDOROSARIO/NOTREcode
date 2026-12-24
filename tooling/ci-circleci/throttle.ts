@@ -1103,7 +1103,7 @@ if (import.meta.main)
   NodeRuntime.runMain(
     program.pipe(
       Effect.catchDefect(defect => Effect.fail(defectFailure(defect instanceof Error || typeof defect === 'string' ? defect : String(defect)))),
-      Effect.tapError(error => Console.error(`${error.message}\n${error.hint}`)),
+      Effect.tapError(error => Console.error(`${error.message}\n${'hint' in error ? error.hint : 'Fix what the line above names, then run it again.'}`)),
       Effect.provide(Layer.mergeAll(NodeServices.layer, FetchHttpClient.layer)),
     ),
     { disableErrorReporting: true },

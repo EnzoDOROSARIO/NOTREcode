@@ -6,6 +6,7 @@ import inspector from 'node:inspector'
 import { createRequire } from 'node:module'
 import { afterAll, type RunnerTask } from 'vitest'
 import { type EntityTable, type FileCoverage, FunctionCarry, type FunctionEntry, type ModuleRecord } from '@notrecode/project-checks/function-carry'
+import type { WorkerState } from './worker-state.ts'
 
 /**
  * The function bodies each unit test file executed, per module it loaded (land's "covered function bodies": the selector
@@ -26,17 +27,7 @@ import { type EntityTable, type FileCoverage, FunctionCarry, type FunctionEntry,
  */
 
 declare global {
-  var __vitest_worker__:
-    | {
-        readonly filepath?: string | undefined
-        readonly config?: { readonly isolate?: boolean } | undefined
-        readonly evaluatedModules?: {
-          readonly fileToModulesMap: Map<string, Set<{ readonly id: string; readonly imports: Set<string> }>>
-          getModuleById(id: string): { readonly file: string | null } | undefined
-          getModuleSourceMapById(id: string): { readonly map: { readonly mappings: string; readonly sourcesContent?: ReadonlyArray<string | null> } } | null
-        }
-      }
-    | undefined
+  var __vitest_worker__: WorkerState | undefined
   var __notrecode_coverage_session__: inspector.Session | undefined
   var __notrecode_coverage_tables__: Map<string, EntityTable | null> | undefined
   // Read by tooling/vitest/trace-reads.ts: while set, the reads this recorder makes are not charged to the test file.

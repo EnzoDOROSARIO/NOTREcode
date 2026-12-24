@@ -45,9 +45,8 @@ const startServe = (options: { readonly home: string; readonly user: string }) =
       Stream.splitLines,
       Stream.filter(line => /^http:\/\/\S+$/u.test(line)),
       Stream.runHead,
-      Effect.map(Option.getOrUndefined),
       Effect.timeoutOption('120 seconds'),
-      Effect.map(Option.flatten),
+      Effect.map(answer => Option.getOrUndefined(Option.flatten(answer))),
     )
     if (url === undefined) {
       yield* host.signalGroup({ pid: Number(handle.pid), signal: 'SIGKILL' }).pipe(Effect.ignore)

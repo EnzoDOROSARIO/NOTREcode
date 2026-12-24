@@ -1,5 +1,5 @@
 import type { KernelWatch } from '@notrecode/kernel/kernel-service'
-import type { Effect } from 'effect'
+import type { Effect, FileSystem, Path } from 'effect'
 
 /** The boot a runtime is about to compose. */
 export interface BootScopeRequest {
@@ -16,7 +16,7 @@ export interface BootScope {
 }
 
 interface BootScopeSeam {
-  choose: ((request: BootScopeRequest) => Effect.Effect<BootScope | undefined>) | undefined
+  choose: ((request: BootScopeRequest) => Effect.Effect<BootScope | undefined, never, FileSystem.FileSystem | Path.Path>) | undefined
 }
 
 /**

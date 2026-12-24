@@ -51,7 +51,8 @@ const main = Effect.gen(function* () {
     const account = yield* kernel.invoke(accountsAdd, { kind, id: `fresh-${kind}` })
     const status = yield* Effect.result(kernel.invoke(accountsStatus, { account: account.id }))
     if (status._tag === 'Success') report.push({ account: account.id, status: status.success.state })
-    else report.push({ account: account.id, status: `failed: ${status.failure._tag}`, hint: 'hint' in status.failure ? status.failure.hint : '' })
+    else
+      report.push({ account: account.id, status: `failed: ${status.failure._tag}`, hint: ('hint' in status.failure ? status.failure.hint : undefined) ?? '' })
   }
   // ON1: this machine's own Claude Code login, on the real HOME with the scratch database and profiles root.
   if ((yield* Config.String('NOTRECODE_SMOKE_ADOPT_DEFAULT').pipe(Config.withDefault(''))) === '1') {

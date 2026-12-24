@@ -55,7 +55,7 @@ describe('scratch up --config', () => {
         Effect.gen(function* () {
           const error = yield* Effect.flip(Scratch.seedConfig({ entries: ['chat-bridge.discordGild=1'], state }))
           assert.include(error.message, '--config chat-bridge.discordGild was refused')
-          assert.include(error.hint, 'Did you mean chat-bridge.')
+          assert.include('hint' in error ? error.hint : '', 'Did you mean chat-bridge.')
         }),
       ),
     timeout,
@@ -68,7 +68,7 @@ describe('scratch up --config', () => {
         Effect.gen(function* () {
           const error = yield* Effect.flip(Scratch.seedConfig({ entries: ['chat-bridge.discordToken=raw-token-that-must-never-print'], state }))
           assert.include(error.message, '--config chat-bridge.discordToken was refused')
-          assert.notInclude(`${error.message} ${error.hint}`, 'raw-token-that-must-never-print')
+          assert.notInclude(`${error.message} ${'hint' in error ? error.hint : ''}`, 'raw-token-that-must-never-print')
         }),
       ),
     timeout,

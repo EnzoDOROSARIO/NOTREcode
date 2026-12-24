@@ -42,7 +42,12 @@ const readIndex = Effect.gen(function* () {
   bootScope.choose = () => Effect.succeed({ only: undefined, watch: { contributed: each => void contributed.push(each) } })
   const active = yield* Effect.flatMap(Effect.service(PluginControl), control => control.active).pipe(
     Effect.provide(
-      local({ project: null, pluginLoad: 'off', eventsBackend: 'memory', builtins: entries => entries.map(entry => ({ ...entry, enabledByDefault: true })) }),
+      local({
+        project: null,
+        pluginLoad: 'off',
+        eventsBackend: 'in-process',
+        builtins: entries => entries.map(entry => ({ ...entry, enabledByDefault: true })),
+      }),
     ),
     Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { HOME: home, NOTRECODE_HOME: home, NOTRECODE_SHARED_SERVER: 'off' } }))),
   )

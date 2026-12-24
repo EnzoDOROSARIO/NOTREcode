@@ -7,49 +7,7 @@ interface Exception {
   readonly reason: string
 }
 
-/** Their type errors are being fixed; each entry moves to the `include` list of `tsconfig.json` when its folder is clean. */
-const pending: ReadonlyArray<string> = [
-  'apps/cli/*.ts',
-  'packages/sdk/*.ts',
-  'plugins/ai-accounts/*.ts',
-  'plugins/models/*.ts',
-  'tooling/*.ts',
-  'tooling/antislop',
-  'tooling/audit',
-  'tooling/caps-ratchet',
-  'tooling/capture-freshness',
-  'tooling/check-changed',
-  'tooling/ci-circleci',
-  'tooling/ci-provider',
-  'tooling/cli-exposed-snapshot',
-  'tooling/dependency-pins',
-  'tooling/fan-in',
-  'tooling/heavy-queue',
-  'tooling/install-check',
-  'tooling/knip',
-  'tooling/lint-all',
-  'tooling/lint-changed',
-  'tooling/migration-guard',
-  'tooling/obvious',
-  'tooling/plan-truth',
-  'tooling/plans-check',
-  'tooling/plugin-boundaries',
-  'tooling/plugin-contracts',
-  'tooling/plugin-islands',
-  'tooling/plugin-surfaces',
-  'tooling/preflight',
-  'tooling/release-sign',
-  'tooling/test-boot',
-  'tooling/toolchain-pin',
-  'tooling/url-state-check',
-  'tooling/vitest',
-  'tooling/whats-new',
-  'verification/test',
-  'verification/acceptance/support',
-  'packages/language-host/examples',
-]
-
-/** The same for the benchmarks, which have their own change. */
+/** The benchmarks: their type errors are being fixed, and each entry moves to the `include` list of `tsconfig.json` when its folder is clean. */
 const benches: ReadonlyArray<string> = ['apps/*/bench', 'packages/*/bench', 'plugins/*/bench', 'poc/*/bench', 'verification/bench']
 
 /** Every exception. The list only shrinks: a new folder goes into the `include` list instead. */
@@ -58,7 +16,6 @@ const exceptions: ReadonlyArray<Exception> = [
     entry: 'tooling/antislop/notrecode/fixtures',
     reason: 'planted errors: each file is what a lint rule must report, and several do not typecheck on purpose',
   },
-  ...pending.map(entry => ({ entry, reason: 'not listed yet: work item ^tscv8g4p' })),
   ...benches.map(entry => ({ entry, reason: 'benchmarks, not listed yet: work item ^tscv8g4p' })),
 ]
 

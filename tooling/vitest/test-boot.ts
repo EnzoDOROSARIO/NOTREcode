@@ -32,7 +32,7 @@ if (mode !== 'full')
       boots ??= TestBoot.make({ root, wholeSet, testFile, ...(learned === undefined ? {} : { learned }) })
 
       return yield* boots.choose(request)
-    })
+    }).pipe(Effect.orDie)
 
 const check = async () => {
   const misses = boots?.takeMisses() ?? []

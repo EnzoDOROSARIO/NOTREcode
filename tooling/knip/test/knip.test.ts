@@ -4,6 +4,9 @@ import { Effect, FileSystem, Path, Result } from 'effect'
 import { KnipFindings } from '../findings.ts'
 import { KnipGate } from '../gate.ts'
 
+/** The findings the gate refused; the message of a run that failed for another reason. */
+const refusedFor = (failure: { readonly message: string; readonly findings?: ReadonlyArray<string> }) => failure.findings ?? [failure.message]
+
 describe('knip findings', () => {
   it('keys each finding by its deepest workspace and kind, the root package as `.`', () => {
     const findings = KnipFindings.of({
@@ -77,7 +80,7 @@ describe.concurrent('knip gate', () => {
         const planted = yield* check(true)
         assert.isTrue(Result.isFailure(planted))
         if (Result.isFailure(planted)) {
-          assert.deepStrictEqual(planted.failure.findings, ['over cap: packages/a exports 1 > 0', '  packages/a/src/used.ts:2 unused exports planted'])
+          assert.deepStrictEqual(refusedFor(planted.failure), ['over cap: packages/a exports 1 > 0', '  packages/a/src/used.ts:2 unused exports planted'])
         }
         assert.strictEqual(yield* fs.readFileString(capsPath), '{}\n', '--write lowers caps only')
 
@@ -136,7 +139,7 @@ describe.concurrent('knip gate', () => {
         yield* fs.makeDirectory(path.join(root, 'plugins'), { recursive: true })
         yield* fs.rename(path.join(root, 'packages/b'), path.join(root, 'plugins/b'))
         const after = yield* check()
-        assert.isTrue(Result.isSuccess(after), Result.isFailure(after) ? after.failure.findings.join('; ') : 'the moved package keeps its importers')
+        assert.isTrue(Result.isSuccess(after), Result.isFailure(after) ? refusedFor(after.failure).join('; ') : 'the moved package keeps its importers')
         const second = yield* cacheDirs
         assert.strictEqual(second.length, 1, 'one cache per checkout')
         assert.notStrictEqual(second[0], first[0], 'the move reads a fresh cache directory, not the warm one')

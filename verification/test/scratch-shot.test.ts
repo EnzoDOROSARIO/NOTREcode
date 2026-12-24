@@ -132,7 +132,7 @@ const review: Feature = {
   proof: [{ kind: 'screenshot', desktop: 'apps/web/artifacts/backlog-desktop-04-confirm.png' }],
 }
 
-const noReach: Feature = { ...board, id: 'tracker-sync', reach: undefined, proof: [] }
+const noReach: Feature = { id: 'tracker-sync', title: board.title, summary: board.summary, surfaces: board.surfaces, operations: [], proof: [] }
 const noScreenshot: Feature = { ...board, id: 'agent-pickup', surfaces: ['agent'], proof: [] }
 
 /** A repository laid out like the real one: a catalog page whose `readme:` leads to the plugin's features.json. */
@@ -184,7 +184,7 @@ describe('shot --feature', () => {
       if (unreachable._tag === 'Failure') {
         expect(unreachable.failure._tag).toBe('UsageError')
         expect(unreachable.failure.message).toContain('backlog/tracker-sync has no reach')
-        expect(unreachable.failure.hint).toContain('"reach"')
+        expect('hint' in unreachable.failure ? unreachable.failure.hint : '').toContain('"reach"')
       }
 
       const unknown = yield* Effect.result(resolveFeature({ repoRoot: root, plugin: 'backlog', feature: 'nope' }))
@@ -192,7 +192,7 @@ describe('shot --feature', () => {
       if (unknown._tag === 'Failure') {
         expect(unknown.failure._tag).toBe('UsageError')
         expect(unknown.failure.message).toContain('no feature backlog/nope')
-        expect(unknown.failure.hint).toContain('board')
+        expect('hint' in unknown.failure ? unknown.failure.hint : '').toContain('board')
       }
 
       const plugin = yield* Effect.result(resolveFeature({ repoRoot: root, plugin: 'nothere', feature: 'board' }))
