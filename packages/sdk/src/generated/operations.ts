@@ -172,6 +172,7 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "inbox.snooze",
   "inbox.unarchive",
   "installation.backup",
+  "installation.databaseSizes",
   "installation.doctor",
   "installation.dropLocalChanges",
   "installation.fetchUpdates",
@@ -1252,6 +1253,7 @@ export interface ExposedOperations {
   readonly "inbox.snooze": { readonly kind: "mutation"; readonly input: { readonly ids: readonly [string, ...ReadonlyArray<string>]; readonly snooze: { readonly _tag: "Until"; readonly at: number } | { readonly _tag: "UntilChange" } | null }; readonly output: { readonly marked: number } }
   readonly "inbox.unarchive": { readonly kind: "mutation"; readonly input: InboxArchiveInput; readonly output: { readonly marked: number } }
   readonly "installation.backup": { readonly kind: "mutation"; readonly input: { readonly out?: string; readonly artifacts?: boolean }; readonly output: { readonly archive: string; readonly bytes: number; readonly sha256: string; readonly createdAt: number; readonly files: number; readonly database: { readonly bytes: number; readonly migrations: number }; readonly artifacts: boolean; readonly skipped: ReadonlyArray<ErrorsItem>; readonly excluded: ReadonlyArray<string> } }
+  readonly "installation.databaseSizes": { readonly kind: "query"; readonly input: unknown; readonly output: { readonly measuredAt: number | null; readonly since: number | null; readonly fileBytes: number | null; readonly freeBytes: number | null; readonly tables: ReadonlyArray<{ readonly name: string; readonly rows: number; readonly bytes: number; readonly indexBytes: number; readonly bytesPerDay: number | null; readonly indexes: ReadonlyArray<{ readonly name: string; readonly bytes: number }> }>; readonly next?: string } }
   readonly "installation.doctor": { readonly kind: "query"; readonly input: { readonly diskWarnMegabytes?: number }; readonly output: { readonly worst: "ok" | "warn" | "fail"; readonly findings: ReadonlyArray<{ readonly check: string; readonly status: "ok" | "warn" | "fail" | "skipped"; readonly summary: string; readonly hint: string | null }> } }
   readonly "installation.dropLocalChanges": { readonly kind: "mutation"; readonly input: { readonly confirm?: boolean }; readonly output: { readonly applied: boolean; readonly files: ReadonlyArray<string>; readonly status: Status } }
   readonly "installation.fetchUpdates": { readonly kind: "mutation"; readonly input: unknown; readonly output: Status }

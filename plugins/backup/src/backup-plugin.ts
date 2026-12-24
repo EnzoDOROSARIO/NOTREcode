@@ -7,7 +7,14 @@ import { Deferred, Effect, type FileSystem, Layer, Option, type Path } from 'eff
 import { ChildProcessSpawner } from 'effect/process'
 import type { SqlClient } from 'effect/sql'
 import * as Digest from 'effect/crypto/Digest'
-import { backupOperations, installationBackup, installationRecentBackup, installationRestore, installationRestorePreview } from './backup-contracts.ts'
+import {
+  backupOperations,
+  installationBackup,
+  installationDatabaseSizes,
+  installationRecentBackup,
+  installationRestore,
+  installationRestorePreview,
+} from './backup-contracts.ts'
 import { backupSection } from './ui-metadata.ts'
 // Type only: the archive module loads on the first call, so a boot pays for the contracts only.
 import type { GateOptions } from './backup.ts'
@@ -57,6 +64,29 @@ const backupExposures = exposeTools({
       operation: installationRecentBackup.id,
       cli: { path: ['backup', 'recent'], capabilities: [] },
       render: { _tag: 'Text', lines: ['{archive} · {createdAt|time}{taken|yes: · taken now}'] },
+    },
+    {
+      _tag: 'Tool',
+      operation: installationDatabaseSizes.id,
+      cli: { path: ['backup', 'sizes'], capabilities: [] },
+      render: {
+        _tag: 'Text',
+        lines: [
+          {
+            when: '{measuredAt}',
+            lines: [
+              'database {fileBytes|bytes}, {freeBytes|bytes} of it free · measured {measuredAt|ago}',
+              '',
+              '    table   indexes    per day        rows  name',
+            ],
+          },
+          {
+            each: 'tables',
+            lines: ['{bytes|bytes|padStart:9} {indexBytes|bytes|padStart:9} {bytesPerDay|bytes|default:?|padStart:10} {rows|padStart:11}  {name}'],
+          },
+          '[[{next}]]',
+        ],
+      },
     },
     {
       _tag: 'Tool',
@@ -148,6 +178,14 @@ export const backupPlugin = (options: BackupOptions) =>
         contribute(installationRecentBackup).impl({
           name: 'archive',
           run: input => recent(input.maxAgeHours * 3_600_000),
+        }),
+        contribute(installationDatabaseSizes).impl({
+          name: 'archive',
+          run: () =>
+            Effect.promise(() => import('./database-sizes.ts')).pipe(
+              Effect.flatMap(module => module.DatabaseSizeLog.report(options.home)),
+              Effect.provideContext(services),
+            ),
         }),
         contributeUi({ plugin: 'backup', entries: [backupSection] }),
       ]

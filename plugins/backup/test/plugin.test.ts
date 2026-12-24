@@ -47,10 +47,16 @@ const served = (id: string) =>
   })
 
 describe('the backup plugin owns installation backup', () => {
-  it.live('the package defines the four installation backup operations, and a boot serves them from it', () =>
+  it.live('the package defines the five installation backup operations, and a boot serves them from it', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch
-      assert.deepStrictEqual(backupIds, ['installation.backup', 'installation.restorePreview', 'installation.restore', 'installation.recentBackup'])
+      assert.deepStrictEqual(backupIds, [
+        'installation.backup',
+        'installation.restorePreview',
+        'installation.restore',
+        'installation.recentBackup',
+        'installation.databaseSizes',
+      ])
       yield* session({
         home: dirs.home,
         onlyBuiltins: ['backup'],

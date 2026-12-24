@@ -6,7 +6,7 @@ import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { Effect, FileSystem, Path } from 'effect'
 import { TestClock } from 'effect/testing'
 import { backupPlugin } from '../src/index.ts'
-import { installationRecentBackup } from '../src/backup-contracts.ts'
+import { installationDatabaseSizes, installationRecentBackup } from '../src/backup-contracts.ts'
 import { platform } from './harness.ts'
 
 const local = withInvocation(human('local'))
@@ -28,6 +28,12 @@ describe('installation.recentBackup with a spawner', () => {
           const recent = kernel.invoke(installationRecentBackup, { maxAgeHours: 24 }).pipe(local)
           const first = yield* recent
           assert.isTrue(first.taken)
+          const sizes = yield* kernel.invoke(installationDatabaseSizes, {}).pipe(local)
+          assert.isNotNull(sizes.measuredAt, 'the child that wrote the backup measured its copy')
+          assert.include(
+            sizes.tables.map(table => table.name),
+            'sqlite_schema',
+          )
           const record = `${first.archive}.verified.json`
           const recorded = yield* fs.readFileString(record)
 

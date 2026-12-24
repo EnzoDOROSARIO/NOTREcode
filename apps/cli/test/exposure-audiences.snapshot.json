@@ -613,6 +613,7 @@
     "improve.dismiss",
     "improve.review",
     "installation.backup",
+    "installation.databaseSizes",
     "installation.dropLocalChanges",
     "installation.fetchUpdates",
     "installation.keepLocalChanges",

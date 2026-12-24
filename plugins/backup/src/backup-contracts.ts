@@ -164,4 +164,46 @@ export const installationRecentBackup = defineOperation({
   error: BackupError,
 })
 
-export const backupOperations = [installationBackup, installationRestorePreview, installationRestore, installationRecentBackup] as const
+export const DatabaseSizes = Schema.Struct({
+  /** When the newest measurement was made; `null` when there is none yet. */
+  measuredAt: Schema.NullOr(Schema.Int),
+  /** The earlier measurement growth is counted from; `null` until two lie half a day apart. */
+  since: Schema.NullOr(Schema.Int),
+  /** The live database file, without its log. */
+  fileBytes: Schema.NullOr(Schema.Int),
+  /** The part of it no row uses; it goes back to the disk only when the database is compacted. */
+  freeBytes: Schema.NullOr(Schema.Int),
+  /** Largest first, indexes counted. */
+  tables: Schema.Array(
+    Schema.Struct({
+      name: Schema.String,
+      rows: Schema.Int,
+      bytes: Schema.Int,
+      indexBytes: Schema.Int,
+      /** Table and indexes together; `null` while unknown. */
+      bytesPerDay: Schema.NullOr(Schema.Int),
+      indexes: Schema.Array(Schema.Struct({ name: Schema.String, bytes: Schema.Int })),
+    }),
+  ),
+  next: Schema.optionalKey(Schema.String),
+})
+export type DatabaseSizes = typeof DatabaseSizes.Type
+
+export const installationDatabaseSizes = defineOperation({
+  id: 'installation.databaseSizes',
+  kind: 'query',
+  exposure: ['admin'],
+  description:
+    'How much space each table of the database and its indexes take, their rows and growth per day, and how much of the file is free. Measured by each automatic backup on its own copy, so asking reads a small file and never the database; `measuredAt` says how old the answer is.',
+  input: Schema.Struct({}),
+  output: DatabaseSizes,
+  error: BackupFailed,
+})
+
+export const backupOperations = [
+  installationBackup,
+  installationRestorePreview,
+  installationRestore,
+  installationRecentBackup,
+  installationDatabaseSizes,
+] as const

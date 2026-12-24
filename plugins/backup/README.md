@@ -13,6 +13,12 @@ home, data directory and database. CLI: `notre backup create [--out] [--artifact
 `notre backup restore <archive> [--home] --yes`, generated from the exposures (`src/backup-plugin.ts`); Settings › Backup is
 the plugin's own island (`src/ui/backup.ts`).
 
+`installation.databaseSizes` (`notre backup sizes`) answers how large each table and its indexes are, their rows, their growth
+per day and how much of the live file is free. The gate backup's child measures it on the copy it just made, because SQLite's
+`dbstat` reads the whole file and would hold the server; a backup taken with `notre backup create` runs in the server and
+measures nothing. The last 400 measurements stay in `<home>/backups/database-sizes.jsonl`: names, counts and sizes, no content.
+Growth is counted from the oldest measurement of the last 30 days, at least half a day before the newest.
+
 ## What one archive holds
 
 `installation.backup` writes one `.tar.gz` (plain ustar + gzip through the Web `CompressionStream`, so `tar -tzf` lists it

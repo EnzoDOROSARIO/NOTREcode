@@ -147,6 +147,8 @@ const backup = Effect.fn('installation backup')(function* (options: {
    * own, beside the archive.
    */
   readonly paths?: { readonly scratch: string; readonly stage: string } | undefined
+  /** Reads the snapshot before it is archived. Only a backup in a process of its own passes one: the read holds the process. */
+  readonly measure?: ((snapshot: string) => Effect.Effect<void, never, FileSystem.FileSystem | Path.Path | SqlClient.SqlClient>) | undefined
 }) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
@@ -166,6 +168,8 @@ const backup = Effect.fn('installation backup')(function* (options: {
   const migrationRows = yield* sql`SELECT plugin, id FROM _migrations ORDER BY plugin, id`.pipe(Effect.orElseSucceed(() => []))
   const migrations = yield* decodeMigrations(migrationRows).pipe(Effect.orElseSucceed(() => []))
   const databaseBytes = Number((yield* fs.stat(snapshot).pipe(Effect.mapError(io('could not read the snapshot')))).size)
+
+  if (options.measure !== undefined) yield* options.measure(snapshot)
 
   const collected: Array<{ path: string; file: string; size: number }> = []
   const skipped: Array<typeof Skipped.Type> = []

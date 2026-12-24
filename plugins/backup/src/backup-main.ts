@@ -21,6 +21,7 @@ import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { Clock, Effect, Path, Stdio } from 'effect'
 import { InstallationBackup } from './backup.ts'
 import { Child } from './child-command.ts'
+import { DatabaseSizeLog } from './database-sizes.ts'
 import { Gate, type GateAttempt } from './gate-backup.ts'
 
 const program = Effect.gen(function* () {
@@ -43,6 +44,11 @@ const program = Effect.gen(function* () {
     sqlite,
     input: { out: archive },
     paths: { scratch, stage },
+    // A size nobody could measure must not cost the backup.
+    measure: snapshot =>
+      DatabaseSizeLog.record({ home, snapshot }).pipe(
+        Effect.catchCause(cause => Effect.logWarning('backup: the sizes of the tables could not be measured; the backup goes on', cause)),
+      ),
     ...(level === '' ? {} : { level: Number(level) }),
   }).pipe(
     Effect.provide(SqlitePlatform.node({ filename: sqlite, readonly: true })),
