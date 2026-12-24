@@ -1,5 +1,5 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { assert, describe, it } from '@effect/vitest'
+import { assert, beforeAll, describe, it } from '@effect/vitest'
 import { contribute } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { defineOperation } from '@notrecode/kernel/operation'
@@ -96,6 +96,35 @@ const namesOf = (request: ModelRequest | undefined) => (request?.tools ?? []).ma
 
 const live = <A, E>(name: string, test: () => Effect.Effect<A, E, NodeServices.NodeServices | Scope.Scope>) =>
   it.live(name, () => Effect.scoped(Effect.provide(test(), NodeServices.layer)))
+
+/**
+ * The first full start and the first turn in a process load the code of both: on a loaded host that took most of the first
+ * case's 10 s limit, and twice all of it. One start and one searching turn pay for it here; the 60 s are only for them.
+ */
+beforeAll(
+  () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* session(
+          {
+            home: dirs.home,
+            workspace: dirs.workspace,
+            plugins: [catalogPlugin],
+            agentLoop: { defaultModel: model },
+            turns: [{ toolCalls: [{ name: 'tools_search', params: { query: 'weather forecast' } }] }, { text: ['done'] }],
+          },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const threadId = yield* startThread('warm up')
+            yield* kernel.invoke(agentRun, { threadId, wait: true })
+            yield* kernel.invoke(agentContext, { threadId })
+          }),
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    ),
+  60_000,
+)
 
 // One after another: a case is computation, not waiting (`agent-modes.test.ts`).
 describe('deferred tools', () => {
