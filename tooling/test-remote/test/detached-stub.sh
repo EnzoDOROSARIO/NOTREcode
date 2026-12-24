@@ -64,6 +64,7 @@ for (const file of process.argv.slice(2).filter(arg => arg.endsWith('.test.ts'))
     own.unref()
     fs.writeFileSync(`${process.env.STUB}/own`, String(own.pid))
   }
+  if (text.includes('HOLD')) fs.writeFileSync(`${process.env.STUB}/holding`, String(process.pid))
   if (text.includes('HOLD')) while (!fs.existsSync(`${process.env.STUB}/go`)) await new Promise(done => setTimeout(done, 20))
   if (text.includes('SILENT') && !fs.existsSync(`${process.env.STUB}/speak`)) continue
   if (text.includes('RECORD') && process.env.NOTRECODE_SCREENSHOTS === '1') {
@@ -959,5 +960,26 @@ kill -9 $stub; wait $stub 2>/dev/null
 for _ in $(seq 1 100); do [ -d "$left" ] || break; sleep 0.1; done
 check "a stub that is killed leaves no process and no folder" '[ -n "$left" ] && [ ! -d "$left" ] && ! pgrep -f "$left/" >/dev/null'
 [ -z "$left" ] || pkill -9 -f "$left/"
+fi
+if want orphans; then
+# The tests of a run name no folder in their command line, only `node node_modules/vitest/…`.
+mkfifo "$T/says"; bash "$0" holds >"$T/says" & stub=$!; read -r left holding <"$T/says"; kill -0 "$holding"; held=$?
+kill -9 $stub; wait $stub 2>/dev/null
+for _ in $(seq 1 100); do kill -0 "$holding" 2>/dev/null || break; sleep 0.1; done
+check "a stub that is killed leaves no tests of a run that had started" '[ $held = 0 ] && ! kill -0 "$holding" 2>/dev/null'
+kill -9 "$holding" 2>/dev/null
+fi
+if want beside; then
+mkdir "$T/in" "$T/in/deep" "$T/in-next" "$T/checkout"; cp "$ENDS" "$T/checkout/ends.sh"
+for at in in/deep in-next . checkout; do cd "$T/$at" || exit 1; sleep 300 & at_pids="${at_pids:-} $!"; done; cd "$HERE" || exit 1
+read -r inside next above checkout <<<"$at_pids"
+bash "$ENDS" "$T/in"
+check "only what works in the folder ends, not what works next to it or above it" '[ ! -d "$T/in" ] && ! kill -0 $inside 2>/dev/null && kill -0 $next && kill -0 $above'
+(cd "$T/checkout" && bash ends.sh "$T/checkout") 2>"$T/refusal"; rc=$?
+check "a folder that holds the script is refused and stays whole" '[ $rc = 2 ] && [ -f "$T/checkout/ends.sh" ] && kill -0 $checkout && grep -q "nothing ended" "$T/refusal"'
+fi
+if want holds; then
+hosts a=a; remote submit unit t/hold.test.ts >/dev/null; until_file "$T/holding"; until [ -s "$T/holding" ]; do sleep 0.05; done
+mkfifo "$T/never"; echo "$T $(cat "$T/holding")"; read -r _ <>"$T/never"
 fi
 echo "pass=$pass fail=$fail"; [ "$fail" = 0 ]

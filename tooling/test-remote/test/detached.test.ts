@@ -324,6 +324,8 @@ describe('the verdict of a detached run', () => {
 /** The stub's parts and their checks. The parts about processes are in `detached.system.test.ts`. */
 const parts = {
   killed: 2,
+  orphans: 1,
+  beside: 2,
   vanishes: 1,
   verdict: 8,
   log: 6,
@@ -374,7 +376,10 @@ const parts = {
 // 30 s, while another run of the same code there was green. On cachyos at load 17 the longest takes 15 s.
 // `newest` took 22 s on the Mac with three more checks (2026-12-24). On m1 at load 33 `preflight-red`, `record` and `nightly` were cut
 // at 30 s that day; on the Mac at load 15 they take 13 to 14 s.
+// `killed` and `orphans` start a second stub inside theirs: 15 s on the Mac at load 20, cut at 30 s at load 40 (2026-12-24).
 const slow = new Set([
+  'killed',
+  'orphans',
   'preflight-red',
   'record',
   'nightly',
