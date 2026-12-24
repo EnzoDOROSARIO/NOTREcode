@@ -1230,3 +1230,9 @@ Counted by replaying ten landing gates of 2026-12-24 (1,755 to 3,200 test files 
 | Item                                                         | Status   | Why                                                                                                                                                                                                         |
 | ------------------------------------------------------------ | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `installed` mode and trigger cases on a subscription account | DEFERRED | A turn on an account runs in the profile of its CLI, where the bench writes nothing: placing the skill needs a per-turn skill folder the official CLIs read ([plan](work/agent-profiles-and-evals.md) §14). |
+
+## Database speed (2026-12-24)
+
+| Item                                        | Status   | Why                                                                                                                                                                                                 |
+| ------------------------------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Database reads off the server's main thread | DEFERRED | Faster queries took most of SQLite's share of the main thread, so the gain left is unknown. Decided again on ten samples a side, with load and running turns ([^dbrdc5w1](work/database-speed.md)). |
