@@ -88,6 +88,30 @@ describe('the captured asks file', () => {
     ),
   )
 
+  for (const [name, damage] of [
+    ['an empty file', () => ''],
+    ['a file whose front matter is gone', (text: string) => text.split('---\n').at(-1) ?? ''],
+  ] as const)
+    it.effect(`${name} is not a missing one: nothing writes over it, and every read says so`, () =>
+      withInstallation(({ root }) =>
+        Effect.gen(function* () {
+          const kernel = yield* makeKernel([workstreamPlugin()])
+          const fs = yield* FileSystem.FileSystem
+          const { written } = yield* kernel.invoke(workstreamAsksCapture, { root, messages: [short], apply: true })
+          const id = written[0]?.id ?? ''
+          const file = written[0]?.path ?? ''
+          const damaged = damage(yield* fs.readFileString(file))
+          yield* fs.writeFileString(file, damaged)
+
+          assert.match(yield* refusal(kernel.invoke(workstreamAsksCapture, { root, messages: [long], apply: true })), /front matter/u)
+          assert.match(yield* refusal(kernel.invoke(workstreamAsksExport, { root, apply: true })), /front matter/u)
+          assert.match(yield* refusal(kernel.invoke(workstreamAsksGet, { root, id })), /front matter/u)
+          assert.match((yield* kernel.invoke(workstreamAsksList, { root })).projects[0]?.error ?? '', /front matter/u)
+          assert.strictEqual(yield* fs.readFileString(file), damaged, 'the bytes on disk stay the same')
+        }),
+      ),
+    )
+
   it.effect('a message that would not read back is refused, and the file stays as it was', () =>
     withInstallation(({ root }) =>
       Effect.gen(function* () {

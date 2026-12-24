@@ -655,10 +655,11 @@ const parse = (input: { readonly path: string; readonly text: string }): WorkFil
   return result._tag === 'Work' ? result.file : undefined
 }
 
-/** Why `text` does not read back as a work file, as `<path>:<line>: <reason>`; null when it does, or is not one. */
+/** Why `text` does not read back as a work file, as `<path>:<line>: <reason>`; null when it does. */
 const unreadable = (input: { readonly path: string; readonly text: string }): string | null => {
   const result = read(input)
-  if (result._tag !== 'Malformed') return null
+  if (result._tag === 'Work') return null
+  if (result._tag === 'NotWork') return `${input.path}:1: its front matter with \`work:\` is missing, so none of its lines is read`
   return result.issues.map(issue => `${result.path}:${String(issue.line)}: ${issue.message}`).join('; ')
 }
 
