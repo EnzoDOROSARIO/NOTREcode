@@ -2089,11 +2089,22 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
               // Nobody waits on an archived child, as for a stalled one: closed for good.
               const child = yield* kernel.invoke(threadsGet, { thread: row.child_thread })
               if (child.archivedAt !== null) return
+              // Claimed before anything starts: every server on this database sweeps the same rows, and only the one whose
+              // write still finds the row as it read it starts the child.
+              const claimed = yield* sql`UPDATE delegations SET limit_resumed_run = ${latest.runId}
+                WHERE child_thread = ${row.child_thread} AND limit_resumed_run IS ${row.limit_resumed_run} RETURNING child_thread`.pipe(
+                Effect.mapError(storage('claim limit resume')),
+              )
+              if (claimed.length === 0) return
+              const release = sql`UPDATE delegations SET limit_resumed_run = ${row.limit_resumed_run}
+                WHERE child_thread = ${row.child_thread} AND limit_resumed_run = ${latest.runId}`
               const runId = WallClock.randomId()
               // Armed before the child starts, as a delegation's trigger is: a resumed child that answers at once reports.
-              const armed = yield* kernel
-                .invoke(triggersCreate, reportTrigger({ parentId: row.parent_thread, watched: [runId], each: false }))
-                .pipe(Effect.mapError(failure('triggers.create')))
+              const armed = yield* kernel.invoke(triggersCreate, reportTrigger({ parentId: row.parent_thread, watched: [runId], each: false })).pipe(
+                Effect.mapError(failure('triggers.create')),
+                // Nothing started, so the next sweep may try again.
+                Effect.onError(() => Effect.ignore(release)),
+              )
               yield* sql`UPDATE delegations SET run_id = ${runId}, trigger_id = ${armed.id}, limit_resumed_run = ${latest.runId},
                 limit_resumed_at = ${now}, reported_at = NULL, waiting_at = NULL, stalled_at = NULL, late_run = NULL
                 WHERE child_thread = ${row.child_thread}`.pipe(Effect.mapError(storage('record limit resume')))

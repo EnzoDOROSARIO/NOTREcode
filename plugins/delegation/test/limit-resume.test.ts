@@ -1,13 +1,19 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { agentLoopPlugin, agentRun } from '@notrecode/agent-loop'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
+import { contribute } from '@notrecode/kernel/contribution'
+import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { modelsPlugin, scriptedModels, type ScriptedStep, type ScriptedTurn } from '@notrecode/models'
 import type { ModelRequest } from '@notrecode/models/contracts'
+import { runsList } from '@notrecode/runs/contracts'
 import { builtin, local } from '@notrecode/runtime'
-import { type Message, messagesList, messagesSend, messagesWatch, threadsCreate } from '@notrecode/threads/contracts'
-import { triggersPlugin, triggersRun } from '@notrecode/triggers'
-import { ConfigProvider, Effect, FileSystem, Layer, Option, Schema, type Scope, Stream } from 'effect'
+import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { type Message, messagesList, messagesSend, messagesWatch, threadsCreate, threadsGet } from '@notrecode/threads/contracts'
+import { triggersCreate, triggersPlugin, triggersRun } from '@notrecode/triggers'
+import { ConfigProvider, Deferred, Effect, FileSystem, Layer, Option, Path, Schema, type Scope, Stream } from 'effect'
+import { SqlClient } from 'effect/sql'
 import { agentChildren, delegationUnresolved } from '../src/contracts.ts'
 import { limitResumeOf } from '../src/limit-resume.ts'
 import { delegationPlugin } from '../src/plugin.ts'
@@ -127,7 +133,7 @@ const router = (request: ModelRequest): ScriptedTurn => {
 
 const turns: ReadonlyArray<ScriptedStep> = Array.from({ length: 60 }, () => router)
 
-const session = <A, E>(home: string, use: Effect.Effect<A, E, Kernel | Scope.Scope>) => {
+const session = <A, E>(home: string, use: Effect.Effect<A, E, Kernel | Scope.Scope>, plugins: ReadonlyArray<Plugin> = []) => {
   const extra = [
     builtin({
       id: 'models',
@@ -160,6 +166,7 @@ const session = <A, E>(home: string, use: Effect.Effect<A, E, Kernel | Scope.Sco
     plugins: [
       triggersPlugin({ reconcileInterval: '50 millis', restartDelay: '50 millis' }),
       delegationPlugin({ limitResume: { afterMinutes: 0, checkEveryMillis: 50 } }),
+      ...plugins,
     ],
   })
   const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: home } })))
@@ -181,7 +188,123 @@ const firstMessage = (threadId: string, matches: (text: string) => boolean) =>
     )
   })
 
+/** Runs `before` ahead of the calls the limit sweep itself makes, and of no other caller's. */
+const inSweep = <A, E, R>(before: Effect.Effect<void>, call: Effect.Effect<A, E, R>) =>
+  Effect.flatMap(CurrentInvocation, invocation => (invocation.correlationId === 'delegation-limit-resume' ? Effect.andThen(before, call) : call))
+
+/** The coordinator delegates apples, whose turn stops on the limit, and ends its own turn. */
+const delegateApples = Effect.gen(function* () {
+  const kernel = yield* Kernel
+  yield* Effect.forkScoped(Stream.runDrain(kernel.stream(triggersRun, {})))
+  const parent = yield* kernel.invoke(threadsCreate, { title: 'fruit inventory' })
+  yield* kernel.invoke(messagesSend, { thread: parent.id, parts: [{ _tag: 'Text', text: 'Count the fruit.' }] })
+  yield* kernel.invoke(agentRun, { threadId: parent.id, agent: 'coordinator', wait: true })
+
+  return parent
+})
+
+const resumes = (threadId: string) =>
+  Effect.gen(function* () {
+    const kernel = yield* Kernel
+    const { messages } = yield* kernel.invoke(messagesList, { thread: threadId, limit: 200 })
+
+    return messages.filter(message => textPart(message).startsWith('Your last turn stopped on a limit')).length
+  })
+
 describe('a child whose turn hit a limit is started again by a new message', () => {
+  it.live(
+    'a server leaves the child alone when another one on the same database claimed it after the sweep read it',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-limit-claim-' })
+        const claimed = yield* Deferred.make<string>()
+        const sweptAgain = yield* Deferred.make<void>()
+        // The other server: its own connection, writing its claim between this server's read of the row and its write.
+        const claimElsewhere = (thread: string) =>
+          Effect.gen(function* () {
+            const sql = yield* SqlClient.SqlClient
+            yield* sql`UPDATE delegations SET limit_resumed_run = run_id WHERE child_thread = ${thread}`
+            yield* Deferred.succeed(claimed, thread)
+          }).pipe(
+            Effect.provide(SqlitePlatform.node({ filename: path.join(home, 'data', 'notrecode.sqlite') })),
+            Effect.provide(NodeServices.layer),
+            Effect.scoped,
+            Effect.orDie,
+          )
+        const otherServer = definePlugin({
+          id: 'other-server',
+          version: '0.0.0',
+          operations: [threadsGet, runsList],
+          setup: Effect.succeed([
+            contribute(threadsGet).around({ name: 'claim first', wrap: next => input => inSweep(claimElsewhere(input.thread), next(input)) }),
+            // A sweep lists runs before it looks at a child, so a list after the claim is the next sweep: this one ended.
+            contribute(runsList).around({
+              name: 'see the next sweep',
+              wrap: next => input =>
+                inSweep(
+                  Effect.flatMap(Deferred.isDone(claimed), done => (done ? Effect.asVoid(Deferred.succeed(sweptAgain, undefined)) : Effect.void)),
+                  next(input),
+                ),
+            }),
+          ]),
+        })
+        yield* session(
+          home,
+          Effect.gen(function* () {
+            yield* delegateApples
+            const child = yield* Deferred.await(claimed)
+            yield* Deferred.await(sweptAgain)
+            assert.strictEqual(yield* resumes(child), 0)
+          }),
+          [otherServer],
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // Boots the local runtime (SQLite, every built-in) and runs scripted turns for a coordinator and its child.
+    60_000,
+  )
+
+  it.live(
+    'a resume whose report could not be armed is tried again by the next sweep',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-limit-release-' })
+        const refused = yield* Deferred.make<void>()
+        const refuseOnce = definePlugin({
+          id: 'refuse-once',
+          version: '0.0.0',
+          operations: [triggersCreate],
+          setup: Effect.succeed([
+            contribute(triggersCreate).around({
+              name: 'refuse the first',
+              wrap: next => input =>
+                inSweep(
+                  Effect.flatMap(Deferred.succeed(refused, undefined), first => (first ? Effect.die('no trigger now') : Effect.void)),
+                  next(input),
+                ),
+            }),
+          ]),
+        })
+        yield* session(
+          home,
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const parent = yield* delegateApples
+            yield* Deferred.await(refused)
+            const apples = (yield* kernel.invoke(agentChildren, { threadId: parent.id })).find(child => child.title === 'apples')
+            assert.isDefined(apples)
+            yield* firstMessage(parent.id, text => text.includes('### apples — completed'))
+            assert.strictEqual(yield* resumes(apples.threadId), 1)
+          }),
+          [refuseOnce],
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // Boots the local runtime (SQLite, every built-in) and runs scripted turns for a coordinator, its child and a resume.
+    60_000,
+  )
+
   it.live(
     'the resume is posted once, the resumed answer is reported, and the child leaves the open failures',
     () =>
