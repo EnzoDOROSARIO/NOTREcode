@@ -2,7 +2,7 @@ import type { Command } from '@effect/ui'
 import { assert, describe, it } from '@effect/vitest'
 import type { Message as ThreadMessage, MessagesEvent, TurnSummary } from '@notrecode/threads/contracts'
 import { Schema } from 'effect'
-import { openThread, Recording, ThreadViewMessage, type ThreadViewModel, ThreadViewPart } from '@notrecode/threads/web/thread-view-part'
+import { openThread, Recording, SteerAnswer, ThreadViewMessage, type ThreadViewModel, ThreadViewPart } from '@notrecode/threads/web/thread-view-part'
 import { timelinePage } from '@notrecode/threads/timeline'
 
 const threadViewInitial = (threadId: string, title: string) => openThread(ThreadViewPart.init().model, threadId, title, undefined)
@@ -212,6 +212,11 @@ describe('thread view messages', () => {
       // The first press's timer does not turn the refusal into a wait.
       assert.deepStrictEqual(send(refused, ThreadViewMessage.SteerSlow({ messageId: 'm1' })).model.steers, refused.steers)
       assert.deepStrictEqual(send(refused, pressNow).model.steers, { m1: { state: 'queued', mode: 'next-step', taking: 'sending' } })
+    })
+
+    it('a turn the press cannot reach: the row says the message waits for the turn’s end', () => {
+      const answered = send(send(queued, pressNow).model, SteerAnswer.shown('m1', { delivered: false, reason: 'turn-end' })).model
+      assert.deepStrictEqual(answered.steers, { m1: { state: 'queued', mode: 'next-step', refused: 'It waits for the turn’s end.' } })
     })
 
     it('without a running turn the row says what to do, and sends nothing', () => {

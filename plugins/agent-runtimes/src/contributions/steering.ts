@@ -137,7 +137,10 @@ const steering = (sources: RuntimeSources): ReadonlyArray<Contribution> => [
           .invoke(runsGet, { runId: input.runId })
           .pipe(Effect.catchTag(runErrorTags, error => (error._tag === 'RunNotFound' ? Effect.succeed(null) : Effect.fail(runsFailure(error)))))
         if (detail === null || detail.kind !== sources.kind) return yield* next(input)
-        const warm = activeStates.some(state => state === detail.state) ? ClaudeSessions.turnOf(input.runId) : undefined
+        const named = activeStates.some(state => state === detail.state) ? ClaudeSessions.turnOf(input.runId) : undefined
+        // A message sent to a run that reads nothing now went to the thread's live turn (agent.steer above): the press follows it.
+        const beside = named !== undefined || detail.threadId === null ? undefined : ClaudeSessions.liveTurnOf(detail.threadId, input.runId)?.turn
+        const warm = named ?? (beside !== undefined && (yield* beside.holds(input.messageId)) ? beside : undefined)
         if (warm === undefined) return { delivered: false, reason: 'turn-end' as const }
         // A press carries what the page's last event said, and that can be a second old: a message the CLI already reads (or
         // answered) needs no interrupt, and one this turn never held asks for none either. Writing one there would cut the

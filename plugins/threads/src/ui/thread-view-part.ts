@@ -1989,6 +1989,19 @@ class SteerQueued extends Command.Service<SteerQueued>()('SteerQueued', {
 }
 
 /**
+ * What the row of a message shows once its "Send now" was answered. A press reaches only a turn its own server drives: for
+ * any other the message is read when that turn ends, and the row says that.
+ */
+export class SteerAnswer {
+  static readonly shown = (messageId: string, answer: { readonly delivered: boolean; readonly reason?: 'turn-end' | 'not-answering' }): ThreadViewMessage =>
+    answer.delivered
+      ? ThreadViewMessage.SteerTaken()
+      : answer.reason === 'not-answering'
+        ? ThreadViewMessage.SteerSlow({ messageId })
+        : ThreadViewMessage.SteerRefused({ messageId, reason: 'It waits for the turn’s end.' })
+}
+
+/**
  * A queued steering message's Send now: the turn leaves the command it is in, so the message it already
  * holds is read now. Nothing is posted again — the copy the turn waits with is the one it reads. A refusal is said in that
  * message's own row, never in the composer, which holds other words.
@@ -2006,13 +2019,7 @@ class TakeSteer extends Command.Service<TakeSteer>()('TakeSteer', {
           .of()
           .deliver(client, { runId, messageId })
           .pipe(
-            Effect.map(answer =>
-              answer.delivered
-                ? ThreadViewMessage.SteerTaken()
-                : answer.reason === 'not-answering'
-                  ? ThreadViewMessage.SteerSlow({ messageId })
-                  : ThreadViewMessage.SteerRefused({ messageId, reason: 'Can’t interrupt. It goes next.' }),
-            ),
+            Effect.map(answer => SteerAnswer.shown(messageId, answer)),
             Effect.catch(error => Effect.succeed(ThreadViewMessage.SteerRefused({ messageId, reason: `Still queued: ${describeError(error)}` }))),
           )
     }),

@@ -673,15 +673,19 @@ describe('a message sent to a run that reads nothing now', () => {
       readonly wakeRunId: string
       readonly letGo: Effect.Effect<void>
     }) => Effect.Effect<A, E, Kernel | Runtime | NodeServices.NodeServices>,
-    /** More of the fake CLI's switches. */
-    switches: Readonly<Record<string, string>> = {},
+    command: 'can move' | 'cannot move' = 'cannot move',
   ) =>
     Effect.gen(function* () {
       const dirs = yield* scratch
       yield* reapedAtEnd(dirs.home)
       const fs = yield* FileSystem.FileSystem
       const files = yield* filesOf(dirs)
-      const claude = yield* shim(dirs, 'warm', { FAKE_WARM_GATE: files.gate, FAKE_WARM_INPUTS: files.inputs, ...switches })
+      const claude = yield* shim(dirs, 'warm', {
+        FAKE_WARM_GATE: files.gate,
+        FAKE_WARM_INPUTS: files.inputs,
+        FAKE_WARM_INTERRUPTS: files.interrupts,
+        ...(command === 'can move' ? { FAKE_WARM_BACKGROUNDS: files.backgrounds } : {}),
+      })
       const outcome = yield* session(
         { ...dirs, mode: 'claude', keepers: true, claudeBinary: claude, runtimeOptions: { claudeSessions: true }, runs: { maxRunningTurns: 1 } },
         Effect.gen(function* () {
@@ -724,7 +728,18 @@ describe('a message sent to a run that reads nothing now', () => {
         }),
       )
 
-      return { outcome, read: (yield* fs.readFileString(files.inputs)).split('\n').filter(Boolean) }
+      const linesOf = (file: string) =>
+        fs.exists(file).pipe(
+          Effect.flatMap(exists => (exists ? fs.readFileString(file) : Effect.succeed(''))),
+          Effect.map(text => text.split('\n').filter(Boolean)),
+        )
+
+      return {
+        outcome,
+        read: yield* linesOf(files.inputs),
+        interrupts: yield* linesOf(files.interrupts),
+        moves: yield* linesOf(files.backgrounds),
+      }
     })
 
   // Run 3614fdc7, 2026-12-23: mail sent to a wake run that waited in line was stored for the next turn, while the turn that
@@ -760,11 +775,8 @@ describe('a message sent to a run that reads nothing now', () => {
 
   live("one waiting in line: a person's message moves the running turn's command to the background", () =>
     Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem
-      const path = yield* Path.Path
-      const backgrounds = path.join(yield* fs.makeTempDirectoryScoped(), 'backgrounds.log')
       // `letGo` is never called: only the move ends the wait of the command the turn is in.
-      const { outcome } = yield* besideWaitingWake(
+      const { outcome, interrupts, moves } = yield* besideWaitingWake(
         'the same thread',
         input =>
           Effect.gen(function* () {
@@ -778,10 +790,73 @@ describe('a message sent to a run that reads nothing now', () => {
               Effect.timeout('20 seconds'),
             )
           }),
-        { FAKE_WARM_BACKGROUNDS: backgrounds },
+        'can move',
       )
       assert.include(outcome, 'echo: HOW-IS-IT going')
-      assert.isNotEmpty((yield* fs.readFileString(backgrounds)).trim())
+      assert.lengthOf(moves, 1, 'the command moved once')
+      assert.lengthOf(interrupts, 0, 'nothing was cut')
+    }),
+  )
+
+  live('Send now pressed on the run waiting in line stops the command of the turn that holds the message', () =>
+    Effect.gen(function* () {
+      const { outcome, interrupts } = yield* besideWaitingWake('the same thread', input =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const unknown = yield* kernel.invoke(agentSteerDeliver, { runId: input.wakeRunId, messageId: 'never-sent' })
+          const steer = yield* kernel.invoke(agentSteer, { runId: input.wakeRunId, text: 'PRESSED beside a wake' })
+          const pressed = yield* kernel.invoke(agentSteerDeliver, { runId: input.wakeRunId, messageId: steer.messageId ?? '' })
+          yield* input.letGo
+          const settled = yield* kernel
+            .invoke(runsGet, { runId: input.liveRunId })
+            .pipe(
+              Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: run => run.state === 'completed' || run.state === 'failed' }),
+              Effect.timeout('20 seconds'),
+            )
+
+          return { unknown, pressed, settled, text: textOf(yield* messagesOf(input.threadId)) }
+        }),
+      )
+      assert.deepStrictEqual(outcome.unknown, { delivered: false, reason: 'turn-end' }, 'a message no turn holds stops no command')
+      assert.deepStrictEqual(outcome.pressed, { delivered: true })
+      assert.lengthOf(interrupts, 1, 'one press stops one command')
+      assert.strictEqual(outcome.settled.state, 'completed', outcome.settled.reason ?? '')
+      assert.strictEqual(outcome.text.split('echo: PRESSED').length - 1, 1)
+    }),
+  )
+
+  // Two halves of one press: which turn it reaches (the one that holds the message), and what it does there (the command goes
+  // on in the background).
+  live('Send now pressed on the run waiting in line moves the command of the turn that holds the message, and cuts nothing', () =>
+    Effect.gen(function* () {
+      const { outcome, read, interrupts, moves } = yield* besideWaitingWake(
+        'the same thread',
+        input =>
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const steer = yield* kernel.invoke(agentSteer, { runId: input.wakeRunId, text: 'MOVES the command', mode: 'next-step' })
+            const pressed = yield* kernel.invoke(agentSteerDeliver, { runId: input.wakeRunId, messageId: steer.messageId ?? '' })
+            // The gate stays shut: only the move ends the wait of the command the turn is in.
+            const text = yield* messagesOf(input.threadId).pipe(
+              Effect.map(messages => textOf(messages)),
+              Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: found => found.includes('echo: MOVES') }),
+              Effect.timeout('20 seconds'),
+            )
+
+            return { messageId: steer.messageId, takenBy: steer.runId, liveRunId: input.liveRunId, pressed, text }
+          }),
+        'can move',
+      )
+      assert.deepStrictEqual(outcome.pressed, { delivered: true })
+      assert.strictEqual(outcome.takenBy, outcome.liveRunId)
+      assert.lengthOf(moves, 1, 'the command moved once')
+      assert.lengthOf(interrupts, 0, 'nothing was cut')
+      assert.lengthOf(
+        read.filter(id => id === outcome.messageId),
+        1,
+        'the message was read once',
+      )
+      assert.strictEqual(outcome.text.split('echo: MOVES').length - 1, 1)
     }),
   )
 
@@ -1745,6 +1820,8 @@ const filesOf = (dirs: Scratch) =>
       inputs: beside('inputs.log'),
       tool: beside('tool.pid'),
       profiles: beside('profiles.log'),
+      interrupts: beside('interrupts.log'),
+      backgrounds: beside('backgrounds.log'),
     }
   })
 
