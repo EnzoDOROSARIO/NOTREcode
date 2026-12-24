@@ -5,14 +5,16 @@ import { expect } from 'vitest'
 import { TestSelectCore } from '../src/test-select.ts'
 
 /**
- * The heavy queue's admission and the leak check's setup are inputs of `vitest.config.ts`, so an edit to either ran the
- * whole project. Neither decides which files run or what one loads, and every selected file runs through both: their own
- * tests, importers and readers answer for an edit. Every other input keeps the whole project.
+ * The heavy queue's admission and the leak check's setup, with the host modules it imports, are inputs of the runner, so
+ * an edit to any ran the whole project. None decides which files run or what one loads, and every selected file runs
+ * through them: their own tests, importers and readers answer for an edit. Every other input keeps the whole project.
  */
 
 const root = '/checkout'
 const admit = 'tooling/heavy-queue/admit.ts'
 const leakSetup = 'tooling/test-leaks/global.ts'
+const leaks = 'tooling/test-leaks/leaks.ts'
+const hostModule = 'packages/host/src/node.ts'
 
 const loads = new Map<string, ReadonlyArray<string>>([
   ['tooling/heavy-queue/test/heavy-queue.test.ts', [admit]],
@@ -20,10 +22,12 @@ const loads = new Map<string, ReadonlyArray<string>>([
   ['tooling/test-leaks/test/run-root.test.ts', []],
   ['packages/a/test/imports-admit.test.ts', [admit]],
   ['packages/a/test/reads-setup.test.ts', []],
+  ['packages/a/test/uses-host.test.ts', [hostModule]],
+  ['packages/host/test/host.test.ts', []],
   ['packages/a/test/unrelated.test.ts', []],
 ])
 const files = [...loads.keys()]
-const inputs = ['vitest.config.ts', admit, leakSetup, 'tooling/test-leaks/leaks.ts', 'tooling/database-template/global.ts']
+const inputs = ['vitest.config.ts', admit, leakSetup, leaks, hostModule, 'tooling/database-template/global.ts']
 const modules = [...inputs, ...files]
 const at = (module: string) => modules.indexOf(module)
 
@@ -32,7 +36,7 @@ const record = JSON.stringify({
     unit: {
       modules,
       config: { deps: [at('vitest.config.ts'), at(admit)] },
-      globalSetup: { deps: [at(leakSetup), at('tooling/test-leaks/leaks.ts'), at('tooling/database-template/global.ts')] },
+      globalSetup: { deps: [at(leakSetup), at(leaks), at(hostModule), at('tooling/database-template/global.ts')] },
       files: Object.fromEntries(files.map(file => [file, { deps: [at(file), ...(loads.get(file) ?? []).map(at)] }])),
     },
   },
@@ -82,9 +86,19 @@ describe('an edit to an input that starts or ends a run', () => {
     }),
   )
 
-  it.effect('keeps the whole project for every other config or setup input, also beside one of the two', () =>
+  it.effect('selects the users of a module the leak setup imports, not every file that ran after it', () =>
     Effect.gen(function* () {
-      for (const path of ['vitest.config.ts', 'tooling/test-leaks/leaks.ts', 'tooling/database-template/global.ts'])
+      expect(yield* answerFor({ paths: [hostModule] })).toMatchObject({
+        _tag: 'Selected',
+        files: ['packages/a/test/uses-host.test.ts', 'packages/host/test/host.test.ts'],
+      })
+      expect(yield* answerFor({ paths: [leaks] })).toMatchObject({ _tag: 'Selected', files: ['tooling/test-leaks/test/run-root.test.ts'] })
+    }),
+  )
+
+  it.effect('keeps the whole project for every other config or setup input, also beside one of these', () =>
+    Effect.gen(function* () {
+      for (const path of ['vitest.config.ts', 'tooling/vitest/trace-reads.ts', 'tooling/database-template/global.ts'])
         expect(yield* answerFor({ paths: [admit, path] })).toStrictEqual({ _tag: 'Full', reason: 'toolchain', paths: [path] })
     }),
   )

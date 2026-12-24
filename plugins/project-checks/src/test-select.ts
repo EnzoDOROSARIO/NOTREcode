@@ -666,14 +666,22 @@ const readerMarks = (path: string, fields: ReadonlyArray<string> = []): Readonly
 const quarantinePath = 'tooling/quarantine/quarantine.json'
 
 /**
- * Two inputs of `vitest.config.ts` that start and end a run and decide neither which files it collects nor what a file
- * loads: the heavy queue's admission and the leak check's setup. Every selected file runs through both, so a broken one
- * turns any selection red; what else can notice an edit is their own tests, their importers and the files that read them.
- * Named one by one: any other config or setup input keeps the whole project.
+ * Inputs of the runner that decide neither which files it collects nor what a file loads: the heavy queue's admission,
+ * and the leak check's setup with the modules it imports. They run in vitest's main process, never in a test's worker.
+ * Every selected file runs through them, so a broken one turns any selection red; what else can notice an edit is their
+ * own tests, their importers and the files that read them. Named one by one, each with its tests' folder: any other
+ * config or setup input keeps the whole project.
  */
 const runnerInputs: ReadonlyMap<string, string> = new Map([
   ['tooling/heavy-queue/admit.ts', 'tooling/heavy-queue/test/'],
   ['tooling/test-leaks/global.ts', 'tooling/test-leaks/test/'],
+  ['tooling/test-leaks/leaks.ts', 'tooling/test-leaks/test/'],
+  ['tooling/test-leaks/run-processes.ts', 'tooling/test-leaks/test/'],
+  ['tooling/test-leaks/run-root.ts', 'tooling/test-leaks/test/'],
+  ['packages/host/src/contracts.ts', 'packages/host/test/'],
+  ['packages/host/src/host.ts', 'packages/host/test/'],
+  ['packages/host/src/node.ts', 'packages/host/test/'],
+  ['packages/host/src/test-owner.ts', 'packages/host/test/'],
 ])
 
 const QuarantineList = Schema.Struct({ entries: Schema.Array(Schema.Struct({ file: Schema.String })) })
