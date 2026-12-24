@@ -26,8 +26,10 @@ trap finish EXIT
 unset ${!NOTRECODE_TEST_DETACHED_@}
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t STUB=$T NOTRECODE_HOME=$T/none XDG_CACHE_HOME=$T/cache
 mkdir -p "$T/bin" "$T/answers" "$T/w/t" "$T/w/tooling/test-remote"
-cat >"$T/bin/ssh" <<'E'
-#!/usr/bin/env bash
+# macOS scans every executable it has not seen, one at a time for the whole machine: every fake is one committed file under
+# another name (warm-lander.sh of the land queue measured it).
+fake_command() { ln -sf "$HERE/tooling/land-queue/test/fake-command.sh" "$1/$2"; cat >"$1/$2.fake"; }
+fake_command "$T/bin" ssh <<'E'
 while [ "$1" != -- ]; do case $1 in ConnectTimeout=*) limit=$1;; esac; shift; done
 [ -e "$STUB/off-$2" ] && { echo "$2 $limit" >>"$STUB/refused"; echo "ssh: connect to host $2 port 22: Operation timed out" >&2; exit 255; }
 # Every system folder of a Linux host has a flock, so the host without one is told so by the shell itself.
@@ -69,12 +71,11 @@ process.exit(rc)
 E
 for h in a b; do
   mkdir -p "$T/$h/.nix-profile/bin"
-  printf '#!/usr/bin/env bash\necho "$*" >>"%s/installs"\nmkdir -p node_modules/vitest && cp "%s/vitest.mjs" node_modules/vitest/\nmkdir -p node_modules/.pnpm && cp pnpm-lock.yaml node_modules/.pnpm/lock.yaml\n' "$T" "$T" >"$T/$h/.nix-profile/bin/pnpm"
-  printf '#!/usr/bin/env bash\necho "$*" >>"%s/awake"\nwhile case $1 in -*) [ "$1" != -- ];; *) false;; esac; do shift; done\n[ "$1" = -- ] && shift\nexec "$@"\n' "$T" >"$T/$h/.nix-profile/bin/systemd-inhibit"
+  printf 'echo "$*" >>"%s/installs"\nmkdir -p node_modules/vitest && cp "%s/vitest.mjs" node_modules/vitest/\nmkdir -p node_modules/.pnpm && cp pnpm-lock.yaml node_modules/.pnpm/lock.yaml\n' "$T" "$T" | fake_command "$T/$h/.nix-profile/bin" pnpm
+  printf 'echo "$*" >>"%s/awake"\nwhile case $1 in -*) [ "$1" != -- ];; *) false;; esac; do shift; done\n[ "$1" = -- ] && shift\nexec "$@"\n' "$T" | fake_command "$T/$h/.nix-profile/bin" systemd-inhibit
   ln -s "$(command -v node)" "$T/$h/.nix-profile/bin/node"
   command -v flock >/dev/null && ln -s "$(command -v flock)" "$T/$h/.nix-profile/bin/flock"
 done
-chmod +x "$T/bin/ssh" "$T"/[ab]/.nix-profile/bin/{pnpm,systemd-inhibit}
 cd "$T/w" || exit 1
 printf 'node_modules\n.notrecode/\n.tmp/\n' >.gitignore; echo '{}' >package.json; : >pnpm-lock.yaml
 for f in one two three; do echo "// $f" >"t/$f.test.ts"; done; echo '// HOLD' >t/hold.test.ts; echo '// SILENT' >t/silent.test.ts; ln -s t/one.test.ts link
@@ -202,14 +203,13 @@ fi
 if want fenced; then
 # A stand-in systemd: it notes each move in a /proc of the test's own, where the host script looks.
 hosts a=a; mkdir -p "$T/proc/self"
-cat >"$T/bin/busctl" <<'E'
-#!/usr/bin/env bash
+fake_command "$T/bin" busctl <<'E'
 all="$*"; set -- ${all#*PIDs au 1 }
 mkdir -p "$STUB/proc/$1"; echo "0::/none/$4/x.scope" >"$STUB/proc/$1/cgroup"; echo "$all" >>"$STUB/moves"
 E
-printf '#!/usr/bin/env bash\necho "$*" >>"$STUB/weights"\n' >"$T/bin/systemctl"; chmod +x "$T/bin/busctl" "$T/bin/systemctl"
+fake_command "$T/bin" systemctl <<<'echo "$*" >>"$STUB/weights"'
 # The host script puts the system's folders before the test's.
-for tool in busctl systemctl; do ln -s "$T/bin/$tool" "$T/a/.nix-profile/bin/$tool"; done
+for tool in busctl systemctl; do ln -s "$T/bin/$tool" "$T/a/.nix-profile/bin/$tool"; cp "$T/bin/$tool.fake" "$T/a/.nix-profile/bin/"; done
 export NOTRECODE_TEST_DETACHED_SLICE=fj.slice NOTRECODE_TEST_DETACHED_PROC=$T/proc NOTRECODE_TEST_DETACHED_BESIDE_MB=7 NOTRECODE_TEST_DETACHED_GATE_GROWS_MB=1
 gate_starts; mkdir -p "$T/proc/$gate"; echo '0::/none/gate.slice/x.scope' >"$T/proc/$gate/cgroup"; echo '// HOLD fenced' >t/hold.test.ts
 id=$(remote submit unit t/hold.test.ts); until_file "$T/a/d/runs/$id/pid"; other=$(remote submit unit t/three.test.ts); remote wait "$other" 1 >/dev/null; rc=$?
@@ -322,9 +322,7 @@ check "one command that is sent as three runs counts once" '[ "$sent" = 3 ] && [
 fi
 
 if want newer; then
-hosts a=a; printf '#!/usr/bin/env bash
-cat "$STUB/change"
-' >"$T/bin/jj"; chmod +x "$T/bin/jj"; echo aaaa >"$T/change"
+hosts a=a; fake_command "$T/bin" jj <<<'cat "$STUB/change"'; echo aaaa >"$T/change"
 old=$(queue unit t/one.test.ts t/two.test.ts); echo '// v2' >t/one.test.ts; new=$(queue unit t/one.test.ts t/two.test.ts t/three.test.ts); rc=$?
 check "a newer version of the same change takes the place of the run that still waits, and says so" '[ $rc = 0 ] && [ "$(state "$old")" = done ] && [ "$(state "$new")" = waiting ] && grep -q "$old.*older version" "$T/err"'
 out=$(remote wait "$old" 0); rc=$?
@@ -513,7 +511,7 @@ if want workers; then
 # The host's own CPU stays out of these: the queue under test takes no reading of its own while they run.
 hosts a=a; export NOTRECODE_TEST_DETACHED_SAMPLE_SECONDS=600; mkdir -p "$T/a/d"
 # Nor its CPU count: this test itself may run beside a landing gate, on four CPUs, and `nproc` counts only those.
-printf '#!/bin/sh\necho 12\n' >"$T/a/.nix-profile/bin/nproc"; chmod +x "$T/a/.nix-profile/bin/nproc"
+fake_command "$T/a/.nix-profile/bin" nproc <<<'echo 12'
 long_files() { printf 't/one.test.ts\t20000\nt/two.test.ts\t20000\n' >>"$T/a/d/durations.tsv"; }
 long_files; printf '100\n100\n100\n100\n0\n' >"$T/a/d/idle"
 id=$(remote submit unit t/one.test.ts t/two.test.ts); remote wait "$id" 20 >/dev/null; rc=$?
@@ -603,13 +601,13 @@ fi
 if want changed; then
 # A new module: no record can say who loads it, so the selector answers "everything" and the run is narrowed.
 hosts a=a; mkdir -p .jj node_modules/vitest && cp "$T/vitest.mjs" node_modules/vitest/; echo .jj >>.git/info/exclude; echo '// new' >t/new.test.ts; : >mod.ts
-printf '#!/usr/bin/env bash\ncase "$*" in *root) echo "%s";; *diff*) printf "A t/new.test.ts\\nA mod.ts\\n";; esac\n' "$T/w" >"$T/bin/jj"; chmod +x "$T/bin/jj"
+printf 'case "$*" in *root) echo "%s";; *diff*) printf "A t/new.test.ts\\nA mod.ts\\n";; esac\n' "$T/w" | fake_command "$T/bin" jj
 out=$(remote unit --changed); rc=$?; id=$(echo "$out" | head -1); later=$(remote wait "$id" 20)
 check "a change no record can answer for runs the new test alone, and the last line counts the rest, also for a later wait" '[ $rc = 0 ] && echo "$out" | grep -q "^Green (narrowed): 1 files" && echo "$out" | tail -1 | grep -q "^Narrowed: 1 unit files in this run, 5 left" && [ "$(echo "$later" | tail -1)" = "$(echo "$out" | tail -1)" ] && [ "$(ran new.test)" = 1 ]'
 fi
 if want preflight || want preflight-red; then
 hosts a=a; mkdir -p node_modules/vitest && cp "$T/vitest.mjs" node_modules/vitest/; mkdir -p .jj plugins/integration-queue/src tooling/preflight; echo .jj >>.git/info/exclude; : >.node-version
-printf '#!/usr/bin/env bash\ncase "$*" in *root) echo "%s";; *diff*) printf "A t/new.test.ts\\nA mod.ts\\n";; *main@origin*) git rev-parse refs/remotes/origin/main;; *) git rev-parse HEAD;; esac\n' "$T/w" >"$T/bin/jj"; chmod +x "$T/bin/jj"
+printf 'case "$*" in *root) echo "%s";; *diff*) printf "A t/new.test.ts\\nA mod.ts\\n";; *main@origin*) git rev-parse refs/remotes/origin/main;; *) git rev-parse HEAD;; esac\n' "$T/w" | fake_command "$T/bin" jj
 # The static checks: red when the tree holds both the line and what main got since, two changes that only break together.
 cat >tooling/preflight/main.ts <<'E'
 import fs from 'node:fs'
