@@ -1798,16 +1798,21 @@ const update = (model: Model, msg: Msg): Next => {
       // `messages.watch` restarts on a generation change and resumes from the last seq it delivered, so the snapshot a
       // switch (a profile, a setting) produces carries only what came after it: merging keeps the transcript, and a
       // freshly opened thread starts from the empty list `openThread` set.
-      if (msg.event._tag === 'Snapshot')
+      if (msg.event._tag === 'Snapshot') {
+        // More arrived while the connection was away than one page holds: the rows held end before this page starts, and
+        // drawing them above it hides that messages are missing between the two. Paging back from the page reads them all.
+        const start = msg.event.earlier ?? null
+        const joins = start === null || model.messages.some(held => held.seq >= start - 1)
         return stay({
           ...model,
-          messages: upsertMessages(model.messages, msg.event.messages),
+          messages: upsertMessages(joins ? model.messages : [], msg.event.messages),
           // A bounded snapshot is the thread's newest page: its `earlier` is where the pages before it start. An
           // unbounded one (a resume after a generation change, an older server) says nothing about them, so it keeps
           // the cursor the transcript already has.
           earlier: msg.event.earlier === undefined ? model.earlier : msg.event.earlier,
           earlierLoading: false,
         })
+      }
       const next: Model = { ...model, messages: upsertMessage(model.messages, msg.event.message) }
       const questions = questionSources(next)
       return asksQuestion(msg.event.message) && questions.length > 0
