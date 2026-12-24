@@ -161,3 +161,48 @@ describe('the settled runs whose saga nobody decided', () => {
     }).pipe(Effect.scoped, Effect.provide(platform)),
   )
 })
+
+// 2026-12-24: with 10,000 ended runs kept, each of these read all of them, 42 MB, at every server start to find nothing.
+describe('what a crash left open on ended runs', () => {
+  const scopes = [{ project: '/pa' }, undefined]
+  const endedRunsRead = (plan: ReadonlyArray<string>) =>
+    plan.filter(step => /SCAN (?:runs|c)\b|SEARCH (?:runs|c) USING (?!INDEX sqlite_autoindex_runs_1 \(run_id=\?\))/u.test(step))
+  const recovering = (like: RegExp) =>
+    Effect.forEach(scopes, scope =>
+      Effect.gen(function* () {
+        const { db } = yield* scratch
+        const kernel = yield* bootKernel({ db })
+        const correlationId = `test:${scope?.project ?? 'none'}`
+        return yield* planOf({
+          db,
+          read: recoverRuns().pipe(
+            Effect.provideService(Kernel, kernel),
+            withInvocation(human('local', scope === undefined ? { correlationId } : { scope, correlationId })),
+          ),
+          like,
+        })
+      }),
+    )
+
+  it.live('unfinished sagas are found by their state, not among all runs', () =>
+    Effect.gen(function* () {
+      for (const plan of yield* recovering(/FROM runs.* WHERE \(?"compensation" IN/su))
+        assert.include(plan, 'SEARCH runs USING INDEX runs_compensation (compensation=?)')
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+
+  it.live('ended runs with an open signal are found from the signals', () =>
+    Effect.gen(function* () {
+      for (const plan of yield* recovering(/^SELECT run_id FROM .*run_signals/su)) assert.deepStrictEqual(endedRunsRead(plan), [], plan.join('\n'))
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+
+  it.live('ended children a parent still waits for are found from the waits', () =>
+    Effect.gen(function* () {
+      for (const plan of yield* recovering(/^SELECT w\.run_id, w\.key/u)) {
+        const children = plan.filter(step => /^(?:SCAN|SEARCH) c\b/u.test(step))
+        assert.deepStrictEqual(children, ['SEARCH c USING INDEX sqlite_autoindex_runs_1 (run_id=?)'], plan.join('\n'))
+      }
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+})

@@ -552,6 +552,8 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
     const threadColumn = sql.literal(
       few || (filter.states !== undefined && filter.states.every(state => unsettledStates.includes(state))) ? '+thread_id' : 'thread_id',
     )
+    // Nearly no run has a saga: without the name SQLite walks every run of the project, or all of them by age, to find none.
+    const source = sql.literal(filter.compensations === undefined ? 'runs' : 'runs INDEXED BY runs_compensation')
     const where = sql.and([
       ...(filter.states === undefined ? [] : [sql.in('state', filter.states)]),
       ...(filter.compensations === undefined ? [] : [sql.in('compensation', filter.compensations)]),
@@ -571,7 +573,7 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
     return filter.perThread !== undefined
       ? sql`SELECT ${columns} FROM runs WHERE run_id IN (SELECT run_id FROM (SELECT run_id, ROW_NUMBER() OVER (PARTITION BY thread_id ORDER BY updated_at DESC, run_id) AS thread_rank FROM runs WHERE ${where})
           WHERE thread_rank <= ${filter.perThread}) ORDER BY updated_at DESC, run_id LIMIT ${filter.limit}`
-      : sql`SELECT ${columns} FROM runs WHERE ${where} ORDER BY updated_at DESC, run_id LIMIT ${filter.limit}`
+      : sql`SELECT ${columns} FROM ${source} WHERE ${where} ORDER BY updated_at DESC, run_id LIMIT ${filter.limit}`
   }
   const query =
     (operation: string) =>
@@ -1471,13 +1473,16 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
         ),
       ),
 
-    /** Runs settled with a signal a crash left unconsumed: nobody will ever apply it (recovery consumes those). */
+    /**
+     * Runs settled with a signal a crash left unconsumed: nobody will ever apply it (recovery consumes those).
+     * `CROSS JOIN` starts from the open signals, a few at most, instead of every run that ended.
+     */
     settledWithSignals: (scope?: ProjectScope) =>
       query('settledWithSignals')(
         Effect.flatMap(
-          sql`SELECT run_id FROM runs WHERE state IN ${sql.in(RunStates.terminal)} AND ${inScope(scope)}
-              AND EXISTS (SELECT 1 FROM run_signals s WHERE s.run_id = runs.run_id AND s.consumed_at IS NULL AND s.kind != 'skip')
-              LIMIT 1000`,
+          sql`SELECT run_id FROM (SELECT DISTINCT run_id AS signalled FROM run_signals WHERE consumed_at IS NULL AND kind != 'skip')
+              CROSS JOIN runs ON run_id = signalled
+              WHERE state IN ${sql.in(RunStates.terminal)} AND ${inScope(scope)} LIMIT 1000`,
           decodeRunIds,
         ),
       ),
@@ -1488,13 +1493,16 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
         Effect.flatMap(now, at => sql`UPDATE run_signals SET consumed_at = ${at} WHERE run_id = ${runId} AND consumed_at IS NULL AND kind != 'skip'`),
       ),
 
-    /** Open child waits of parked parents whose child already settled: a crash lost the wake, recovery redelivers it. */
+    /**
+     * Open child waits of parked parents whose child already settled: a crash lost the wake, recovery redelivers it.
+     * It starts from the open waits and finds each child by its id, instead of matching every run that ended with them.
+     */
     settledChildWaits: (scope?: ProjectScope) =>
       query('settledChildWaits')(
         Effect.flatMap(
           sql`SELECT w.run_id, w.key, w.kind, w.due_at, w.event FROM run_waits w
-              JOIN runs c ON w.event = 'run.child:' || c.run_id
-              WHERE w.kind = 'child' AND w.settled_at IS NULL AND c.state IN ${sql.in(RunStates.terminal)}
+              CROSS JOIN runs c ON c.run_id = substr(w.event, length('run.child:') + 1)
+              WHERE w.kind = 'child' AND w.settled_at IS NULL AND w.event = 'run.child:' || c.run_id AND c.state IN ${sql.in(RunStates.terminal)}
                 AND w.run_id IN (SELECT run_id FROM runs WHERE state = 'waiting' AND ${inScope(scope)})
               LIMIT 1000`,
           decodeWaits,
