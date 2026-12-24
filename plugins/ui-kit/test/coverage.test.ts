@@ -97,6 +97,7 @@ const notComponents = new Map<string, string>(
     '@notrecode/web-plugin/composer-answers': 'a channel',
     '@notrecode/web-plugin/compact-age': 'age wording',
     '@notrecode/web-plugin/visibility': 'whether the page is shown',
+    '@notrecode/web-plugin/panel-drawn': 'whether a panel is on screen',
     '@notrecode/web-plugin/change-signals': 'when a view reads again',
     '@notrecode/web-plugin/page-registry': "the page's registry of kinds and slot items",
     '@notrecode/web-plugin/thread-header-channels': 'channels to the header islands',

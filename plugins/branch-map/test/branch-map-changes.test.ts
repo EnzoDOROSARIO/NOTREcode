@@ -1,19 +1,19 @@
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest'
 import { KernelClient } from '@notrecode/web-plugin/client'
-import { Clock, Effect, Queue, Schema, Stream } from 'effect'
+import { Clock, Effect, PubSub, Schema, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
-import { branchMapChanges } from '../src/ui/branch-map.ts'
+import { branchMapReads } from '../src/ui/branch-map.ts'
 
 /** A page connection whose `runs.watch` sends what `events` holds; every other watch is off. */
-const clientOf = (events: Queue.Dequeue<Schema.Json>) =>
+const clientOf = (events: PubSub.PubSub<Schema.Json>) =>
   KernelClient.of({
     participant: { id: 'alice', kind: 'human' },
     invoke: () => Effect.die('nothing is read here'),
     invokeById: () => Effect.die('nothing is read here'),
     stream: operation =>
       operation.id === 'runs.watch'
-        ? Stream.fromQueue(events).pipe(Stream.mapEffect(event => Schema.decodeUnknownEffect(operation.output)(event).pipe(Effect.orDie)))
+        ? Stream.fromPubSub(events).pipe(Stream.mapEffect(event => Schema.decodeUnknownEffect(operation.output)(event).pipe(Effect.orDie)))
         : Stream.never,
     generations: Stream.empty,
     status: Stream.empty,
@@ -23,27 +23,61 @@ const clientOf = (events: Queue.Dequeue<Schema.Json>) =>
     backlog: Effect.succeed({ streams: 0, queued: 0 }),
   })
 
-describe('branchMapChanges', () => {
-  it.effect('asks for one read every ten seconds while runs never stop changing', () =>
+/** Moves the clock a second at a time: a signal crosses several streams, and each hop needs its own turn. */
+const pass = (seconds: number) => Effect.repeat(TestClock.adjust('1 second'), { times: seconds - 1 })
+
+/** Follows a map that opened 30 s ago: `reads` holds when it asked for a read since then, its catch-up read left out. */
+const openMap = Effect.gen(function* () {
+  const events = yield* PubSub.unbounded<Schema.Json>()
+  const asked: Array<number> = []
+  yield* branchMapReads(null).pipe(
+    Stream.runForEach(message => Effect.sync(() => (message._tag === 'Changed' ? asked.push(message.at) : 0))),
+    Effect.provideService(KernelClient, clientOf(events)),
+    Effect.forkScoped,
+  )
+  yield* pass(30)
+  const before = asked.length
+
+  return { change: PubSub.publish(events, {}), reads: () => asked.slice(before) }
+})
+
+const showTab = (state: 'visible' | 'hidden') =>
+  Effect.sync(() => {
+    Object.defineProperty(document, 'visibilityState', { value: state, configurable: true })
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+
+describe('branchMapReads', () => {
+  it.effect('ten changes one second apart give two reads, ten seconds apart', () =>
     Effect.gen(function* () {
-      const events = yield* Queue.unbounded<Schema.Json>()
-      const signals: Array<number> = []
-      yield* branchMapChanges.pipe(
-        Stream.runForEach(() => Effect.map(Clock.currentTimeMillis, at => signals.push(at))),
-        Effect.provideService(KernelClient, clientOf(events)),
-        Effect.forkScoped,
-      )
-      // The followed watch opens before the first change.
-      yield* TestClock.adjust('1 second')
-      for (let change = 0; change < 350; change++) {
-        yield* Queue.offer(events, {})
-        yield* TestClock.adjust('100 millis')
+      const { change, reads } = yield* openMap
+      const start = yield* Clock.currentTimeMillis
+      for (let count = 0; count < 10; count++) {
+        yield* change
+        yield* pass(1)
       }
-      // Read before the changes stop: the first one takes a few steps to arrive, so the time between signals is what counts.
-      assert.deepStrictEqual(
-        signals.slice(1).map((at, index) => at - (signals[index] ?? 0)),
-        [10_000, 10_000],
-      )
+      yield* pass(60)
+      const [first = 0, second = 0, ...more] = reads()
+      assert.isBelow(first - start, 5000, 'the first read waits for nothing')
+      assert.strictEqual(second - first, 10_000)
+      assert.deepStrictEqual(more, [])
+    }),
+  )
+
+  it.effect('a hidden browser tab reads nothing, and reads once when it is shown again', () =>
+    Effect.gen(function* () {
+      yield* Effect.addFinalizer(() => showTab('visible'))
+      const { change, reads } = yield* openMap
+      yield* showTab('hidden')
+      yield* pass(5)
+      for (let count = 0; count < 10; count++) {
+        yield* change
+        yield* pass(5)
+      }
+      assert.deepStrictEqual(reads(), [])
+      yield* showTab('visible')
+      yield* pass(60)
+      assert.strictEqual(reads().length, 1)
     }),
   )
 })

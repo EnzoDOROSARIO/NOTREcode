@@ -15,7 +15,7 @@ const SettingKey = Schema.Struct({ key: Schema.String })
 const keyOf = Schema.decodeUnknownOption(SettingKey)
 
 /**
- * Every change a view follows, unsettled, for a view whose read is too heavy for `changeSignals`' limit and that settles
+ * Every change a view follows, unsettled, for a view whose read is too heavy for `changeSignals`' limit and that paces
  * them itself: each event of the named `watch` subscriptions (`accounts.watch`, `threads.watch`…) and
  * each written setting whose key `settings` accepts (`config.changes`). A subscription the page cannot reach (its plugin
  * off, the operation not exposed) is left out: the others still signal, and with none the stream never emits.

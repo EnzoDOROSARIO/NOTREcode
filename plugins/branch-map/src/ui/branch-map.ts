@@ -3,7 +3,6 @@ import { Html, HtmlCommand } from '@effect/ui/html'
 import { Combobox } from '@effect/ui-kit'
 import * as HtmlKeyboard from '@effect/ui/html/HtmlKeyboard'
 import { css } from '@notrecode/design/css'
-import { settled as settledChanges } from '@notrecode/runtime-contracts/settled'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { changeEvents } from '@notrecode/web-plugin/change-signals'
@@ -16,8 +15,10 @@ import { Menu } from '@notrecode/web-plugin/menu'
 import { pageMenuItems } from '@notrecode/web-plugin/menu-items'
 import { pageTurns } from '@notrecode/web-plugin/page-sources'
 import { panelClasses, panelIcons, PanelParts } from '@notrecode/web-plugin/panel'
+import { PanelDrawn } from '@notrecode/web-plugin/panel-drawn'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
-import { Effect, Layer, Match, Queue, Schema, Stream } from 'effect'
+import { PageVisibility } from '@notrecode/web-plugin/visibility'
+import { Clock, Duration, Effect, Layer, Match, Queue, Schema, Stream } from 'effect'
 import { type Branch, BranchMapSnapshot, branchMapRead, type BranchState, liveStates, stateRank } from '../contracts.ts'
 import { type FinderHit, type FinderLane, finderLanes, type FinderRange, finderRanges, parseQuery, search } from '../finder.ts'
 import { liveStacks } from '../model.ts'
@@ -32,7 +33,7 @@ import { stateColors } from './states.ts'
  * the finder's search — in the panel's own URL state, and the details drawer and the ⌘K finder.
  *
  * It reads `branchMap.read` once, then again whenever a thread, a run or the inbox changes (their `watch` subscriptions
- * and the page's turn steps). jj and the landing ledger have no change stream: a rewrite or a verdict with no run or
+ * and the page's turn steps), at most every ten seconds and only while it is on screen. jj and the landing ledger have no change stream: a rewrite or a verdict with no run or
  * thread change behind it shows on the next of those, or on Refresh.
  */
 
@@ -64,8 +65,12 @@ const Request = Schema.Struct({ kind: Schema.Literals(['none', 'focus', 'fit', '
 export const BranchMapMessage = UiSchema.TaggedEnum({
   Loaded: { snapshot: BranchMapSnapshot },
   Failed: { message: Schema.String },
-  /** A thread, run, landing or notice changed somewhere: read the map again. */
-  Changed: {},
+  /** The map opened and began to follow changes at this time: its opening read counts from here. */
+  Opened: { at: Schema.Number },
+  /** A thread, run, landing or notice changed somewhere: read the map again, at this time. */
+  Changed: { at: Schema.Number },
+  /** The panel came on screen, or went behind a tab. */
+  Drawn: { drawn: Schema.Boolean },
   ClickedRetry: {},
   /** The panel opened, or Back and Forward moved the address: these are the choices it names now. */
   ReadUrl: {
@@ -177,6 +182,9 @@ const BranchMapModel = Schema.Struct({
   error: Schema.String,
   reading: Schema.Boolean,
   stale: Schema.Boolean,
+  /** When following changes last asked for a read; null until the map has opened. */
+  readAt: Schema.NullOr(Schema.Number),
+  drawn: Schema.Boolean,
   selected: Schema.String,
   filter: Schema.String,
   zoom: Schema.Number,
@@ -947,18 +955,50 @@ const read = ($: Step) => ($.model.reading ? $.evolve({ stale: true }) : $.evolv
 
 const settled = ($: Step) => ($.model.stale ? read($.evolve({ reading: false })) : $.evolve({ reading: false }))
 
-/**
- * When the map reads again: once threads, runs, the inbox and this page's turns are quiet for 400 ms, and at the latest
- * 10 s after the first change not shown. A read runs jj several times and records the working copy under the lock every
- * agent of the repository shares, so under constant work it gets a longer limit than the light reads' 2 s.
- */
-export const branchMapChanges = Stream.merge(
+/** A read runs jj several times and takes the lock every agent of the repository shares: at least this long between two. */
+const betweenReads = Duration.toMillis('10 seconds')
+
+/** Everything that can change the map: threads, runs, the inbox and this page's turns. */
+const mapChanges = Stream.merge(
   changeEvents({ watch: ['threads.watch', 'runs.watch', 'inbox.changes'] }),
   pageTurns.steps.pipe(
     Stream.as(undefined),
     Stream.catchCause(() => Stream.empty),
   ),
-).pipe(settledChanges({ quiet: '400 millis', atMost: '10 seconds' }))
+)
+
+/**
+ * When a drawn map reads again: at once after a change, and never sooner than `betweenReads` after the read before it,
+ * however the changes pause. Changes in between fold into the next read. A hidden browser tab asks for nothing; back in
+ * view, one read catches up on what it missed. `last` is when the map last read, null for a map that just opened: its
+ * opening read counts as now, and `Opened` says so.
+ */
+export const branchMapReads = (last: number | null): Stream.Stream<BranchMapMessage, never, KernelClient> =>
+  Stream.unwrap(
+    Effect.gen(function* () {
+      const opened = yield* Clock.currentTimeMillis
+      let readAt = last ?? opened
+      const reads = Stream.unwrap(
+        Effect.gen(function* () {
+          const changes = yield* Stream.merge(Stream.make(undefined), mapChanges).pipe(Stream.toQueue({ capacity: 1, strategy: 'sliding' }))
+          const next = Effect.gen(function* () {
+            yield* Queue.take(changes)
+            yield* Effect.sleep(Math.max(0, readAt + betweenReads - (yield* Clock.currentTimeMillis)))
+            yield* Queue.clear(changes)
+            readAt = yield* Clock.currentTimeMillis
+
+            return BranchMapMessage.Changed({ at: readAt })
+          })
+
+          return Stream.fromEffectRepeat(next)
+        }),
+      )
+
+      return Stream.concat(last === null ? Stream.make(BranchMapMessage.Opened({ at: opened })) : Stream.empty, PageVisibility.follow(reads))
+    }),
+  )
+
+export const branchMapDrawn = PanelDrawn({}).pipe(Mount.map(drawn => BranchMapMessage.Drawn({ drawn })))
 
 export const BranchMapNoDeps = BranchMapDef.make({
   init: $ =>
@@ -967,6 +1007,8 @@ export const BranchMapNoDeps = BranchMapDef.make({
       error: '',
       reading: false,
       stale: false,
+      readAt: null,
+      drawn: true,
       selected: '',
       filter: '',
       zoom: 100,
@@ -984,7 +1026,9 @@ export const BranchMapNoDeps = BranchMapDef.make({
   update: {
     Loaded: ($, { snapshot }) => settled($.evolve({ snapshot, error: '' })),
     Failed: ($, { message }) => settled($.evolve({ error: message })),
-    Changed: read,
+    Opened: ($, { at }) => $.evolve({ readAt: at }),
+    Changed: ($, { at }) => read($.evolve({ readAt: at })),
+    Drawn: ($, { drawn }) => $.evolve({ drawn }),
     ClickedRetry: $ => read($.evolve({ error: '' })),
     // The map's own state rides in the URL (a pan saves `view`), and none of it changes what `branchMap.read` answers.
     ReadUrl: ($, values) => {
@@ -1040,10 +1084,10 @@ export const BranchMapNoDeps = BranchMapDef.make({
     },
     Ignored: $ => $,
   },
-  subscriptions: () => [
+  subscriptions: ({ model }) => [
     Subscription.make('branchMapUrl', branchMapUrl.changes.pipe(Stream.map(values => BranchMapMessage.ReadUrl(values)))),
-    // Live: a thread, run, landing or notice changing anywhere reads the map again, settled into one read per burst.
-    Subscription.make('branchMapChanges', branchMapChanges.pipe(Stream.map(() => BranchMapMessage.Changed()))),
+    // Live while on screen: back from behind a tab it starts anew from the last read's time and catches up.
+    model.drawn && Subscription.make('branchMapChanges', 'drawn', () => branchMapReads(model.readAt)),
   ],
   view: (h, model) => {
     const branches = branchesOf(model)
@@ -1052,6 +1096,7 @@ export const BranchMapNoDeps = BranchMapDef.make({
     return h.section
       .attr('id', 'branch-map-panel')
       .attr('data-panel-page', '')
+      .onMount(branchMapDrawn)
       .class(styles.panel)
       .on('keydown', HtmlKeyboard.shortcuts([{ key: 'k', mod: true, whileTyping: true, message: BranchMapMessage.OpenedFinder() }]), { preventDefault: true })
       .children(

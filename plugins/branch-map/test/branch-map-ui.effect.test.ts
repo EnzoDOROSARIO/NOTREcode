@@ -9,7 +9,7 @@ import { pageMenuItems } from '@notrecode/web-plugin/menu-items'
 import { Effect, Schema } from 'effect'
 import { BranchMapSnapshot } from '../src/contracts.ts'
 import { branchMapPanel } from '../src/ui-metadata.ts'
-import Island, { BranchMap, BranchMapCanvas, BranchMapMessage, BranchMapNoDeps, branchMapUrl, LoadBranchMap } from '../src/ui/branch-map.ts'
+import Island, { BranchMap, BranchMapCanvas, branchMapDrawn, BranchMapMessage, BranchMapNoDeps, branchMapUrl, LoadBranchMap } from '../src/ui/branch-map.ts'
 import scenes from '../ui/scenes.ts'
 
 /**
@@ -22,7 +22,12 @@ import scenes from '../ui/scenes.ts'
 const placed = { _tag: 'Zoomed', percent: 90 } as const
 
 const fresh = (url: Partial<typeof branchMapUrl.defaults> = {}) =>
-  Effect.map(HtmlScene.make(BranchMapNoDeps, {}), s => s.resolve(branchMapUrl.reading, { ...branchMapUrl.defaults, ...url }).mounted(BranchMapCanvas, placed))
+  Effect.map(HtmlScene.make(BranchMapNoDeps, {}), s =>
+    s
+      .resolve(branchMapUrl.reading, { ...branchMapUrl.defaults, ...url })
+      .mounted(BranchMapCanvas, placed)
+      .mounted(branchMapDrawn, true),
+  )
 
 /** The populated scene's answer, decoded as the island decodes the kernel's: the scenes and these tests share one morning. */
 const populated = scenes.scenes.find(scene => scene.id === 'branch-map-populated')?.fixtures[0]?.reply
@@ -294,14 +299,27 @@ describe('the Branch map panel', () => {
   it.effect('reads one map at a time: changes during a read ask for one more, and a moved view reads none', () =>
     Effect.gen(function* () {
       const s = yield* fresh()
-      s.subscription('branchMapChanges', BranchMapMessage.Changed())
-      s.subscription('branchMapChanges', BranchMapMessage.Changed())
+      s.subscription('branchMapChanges:"drawn"', BranchMapMessage.Changed({ at: 10_000 }))
+      s.subscription('branchMapChanges:"drawn"', BranchMapMessage.Changed({ at: 20_000 }))
       assert.strictEqual(s.pending.length, 1, 'the first read stays out; the changes wait for it')
       assert.deepStrictEqual([...s.interrupted], [])
       s.resolve(LoadBranchMap, loaded)
       s.expectHas(LoadBranchMap.make({})).resolve(LoadBranchMap, loaded)
       s.subscription('branchMapUrl', BranchMapMessage.ReadUrl({ ...branchMapUrl.defaults, view: '1,2,3' }))
       assert.strictEqual(s.pending.length, 0)
+    }),
+  )
+
+  it.effect('follows changes only while the panel is on screen', () =>
+    Effect.gen(function* () {
+      const s = yield* fresh()
+      const following = 'branchMapChanges:"drawn"'
+      s.resolve(LoadBranchMap, loaded)
+      assert.include(s.subscriptions, following)
+      s.mounted(branchMapDrawn, false)
+      assert.notInclude(s.subscriptions, following)
+      s.mounted(branchMapDrawn, true)
+      assert.include(s.subscriptions, following)
     }),
   )
 

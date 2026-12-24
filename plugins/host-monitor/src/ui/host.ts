@@ -11,8 +11,9 @@ import { iconMasks } from '@notrecode/web-plugin/icons'
 import { panelClasses, panelIcons, PanelParts } from '@notrecode/web-plugin/panel'
 import { SelectField } from '@notrecode/web-plugin/select-field'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
+import { PanelDrawn } from '@notrecode/web-plugin/panel-drawn'
 import { PageVisibility } from '@notrecode/web-plugin/visibility'
-import { Effect, Queue, Schema, Stream } from 'effect'
+import { Effect, Schema, Stream } from 'effect'
 import {
   HostMetrics,
   HostLimitStatus,
@@ -999,24 +1000,6 @@ export const pollReadings = (model: HostModel) =>
       ),
     ),
   )
-
-/** Whether the panel is on screen: a panel behind a tab or folded away has no box, so it stops intersecting. */
-const PanelDrawn = Mount.makeStream('HostPanelDrawn', { args: {} }, (node: Element) =>
-  Stream.callback<boolean>(queue =>
-    Effect.acquireRelease(
-      Effect.sync(() => {
-        if (typeof IntersectionObserver === 'undefined') return undefined
-        const observer = new IntersectionObserver(entries => {
-          const last = entries.at(-1)
-          if (last !== undefined) Queue.offerUnsafe(queue, last.isIntersecting)
-        })
-        observer.observe(node)
-        return observer
-      }),
-      observer => Effect.sync(() => observer?.disconnect()),
-    ).pipe(Effect.andThen(Effect.never)),
-  ),
-)
 
 export const panelDrawn = PanelDrawn({}).pipe(Mount.map(drawn => HostMessage.Drawn({ drawn })))
 
