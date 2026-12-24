@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page, WebSocketRoute } from '@playwright/test'
 import { Effect } from 'effect'
-import { fill, platform, press, seeAttached, seeText, type Viewport } from '@notrecode/web-testing'
+import { fill, onCalls, platform, press, seeAttached, seeText, type Viewport } from '@notrecode/web-testing'
 import { liveTimeout } from '@notrecode/web-testing/live'
 import { openLiveSession } from './fixtures/live-app.ts'
 
@@ -24,7 +24,7 @@ const swallowing = (page: Page, held: { on: boolean }) =>
           return
         }
         const server = ws.connectToServer()
-        ws.onMessage(message => {
+        onCalls(ws, message => {
           if (held.on && typeof message === 'string' && message.includes('"operation":"ui.contextCards"')) return
           server.send(message)
         })

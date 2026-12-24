@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, Option, Schedule, Schema } from 'effect'
-import { openSession, platform } from '@notrecode/web-testing'
+import { callsOf, openSession, platform } from '@notrecode/web-testing'
 
 /**
  * The page keeps its catalogs' answers in Cache Storage (`notrecode-answers-v1`), so a reload or a second tab reads them with the
@@ -75,9 +75,11 @@ describe('answer store', () => {
           // The dev session gives each page its own context, so a reload stands in for a second tab: both read the same origin's Cache Storage.
           first.on('websocket', socket => {
             socket.on('framesent', frame => {
-              const decoded = decodeFrame(String(frame.payload))
-              if (Option.isSome(decoded) && decoded.value.id !== undefined && decoded.value.operation !== undefined)
-                sent.set(decoded.value.id, decoded.value.operation)
+              for (const call of callsOf(frame.payload)) {
+                const decoded = decodeFrame(call)
+                if (Option.isSome(decoded) && decoded.value.id !== undefined && decoded.value.operation !== undefined)
+                  sent.set(decoded.value.id, decoded.value.operation)
+              }
             })
             socket.on('framereceived', frame => {
               const decoded = decodeFrame(String(frame.payload))

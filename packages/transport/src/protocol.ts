@@ -55,7 +55,7 @@ export const GenerationInfo: Schema.Codec<GenerationInfoType> = Schema.Struct({
  */
 export const PinRef: Schema.Codec<PinRefType> = Schema.Struct({ identity: Schema.String, plugins: Schema.Array(Schema.String) })
 
-const request = {
+export const request = {
   id: Schema.String,
   operation: Schema.String,
   input: Schema.Unknown,
@@ -65,7 +65,8 @@ const request = {
 
 /**
  * Protocol versions. 1: the original frames. 2: credit-based stream flow control (`Stream.credit`, `Credit`, `Lagged`)
- * and operation contract fingerprints in `Welcome` / `Generation`. A peer that sends no range speaks 1 only.
+ * and operation contract fingerprints in `Welcome` / `Generation`. 3: a client may send several calls in one `Joined`,
+ * answered with `Taken`. A peer that sends no range speaks 1 only.
  *
  * A range is ordered (`min <= max`): an inverted one names no version at all, so it is a malformed frame and decodes as
  * nothing, instead of reaching `negotiate` empty and being answered with a compatibility hint about a range the peer
@@ -77,13 +78,19 @@ export const ProtocolRange = Schema.Struct({
 }).check(Schema.makeFilter(range => range.min <= range.max, { message: 'a protocol range whose min is at most its max' }))
 export type ProtocolRange = typeof ProtocolRange.Type
 
-export const supportedProtocol: ProtocolRange = { min: 1, max: 2 }
+export const supportedProtocol: ProtocolRange = { min: 1, max: 3 }
 
 /** The version a peer speaks when its frames carry no range: the frames before negotiation existed. */
 export const legacyProtocol: ProtocolRange = { min: 1, max: 1 }
 
 /** The first version with stream credits, `Lagged` and contract fingerprints. */
 export const flowControlVersion = 2
+
+/** The first version whose server takes several calls in one message (`Joined`, `Taken`). */
+export const joinedCallsVersion = 3
+
+/** What `{"_tag":"Joined",…}` adds around its calls, at most: a call that must fit a frame leaves this much free. */
+export const joinedEnvelope = 64
 
 /** The highest version both ranges contain, or `undefined` when they do not overlap. */
 export const negotiate = (server: ProtocolRange, client: ProtocolRange): number | undefined => {
@@ -106,6 +113,8 @@ export const ConnectionLimits = Schema.Struct({
 })
 export type ConnectionLimits = typeof ConnectionLimits.Type
 
+export const streamRequest = { ...request, cursor: Schema.optional(Schema.String), credit: Schema.optional(credits) }
+
 export const ClientFrame = Schema.Union([
   /**
    * `protocol` is the range of versions this client speaks; absent means version 1 only. `client` is what the client
@@ -117,7 +126,7 @@ export const ClientFrame = Schema.Union([
    * `cursor` resumes a subscription. `credit` (version 2) is how many elements the server may send before it waits for
    * a `Credit`; absent means no flow control (version 1).
    */
-  Schema.TaggedStruct('Stream', { ...request, cursor: Schema.optional(Schema.String), credit: Schema.optional(credits) }),
+  Schema.TaggedStruct('Stream', streamRequest),
   /** Version 2: the client consumed `n` more elements of stream `id`, so the server may send `n` more. */
   Schema.TaggedStruct('Credit', { id: Schema.String, n: credits }),
   /** Cancels an `Invoke` or a `Stream` by id. */
@@ -127,6 +136,11 @@ export const ClientFrame = Schema.Union([
    * `ProtocolError`, which proves it alive just as well, so no version gates it.
    */
   Schema.TaggedStruct('Ping', { id: Schema.String }),
+  /**
+   * Version 3: several `Invoke` and `Stream` frames in one message, started in this order. Each is decoded, refused and
+   * answered on its own, so a call the server cannot read costs the others nothing.
+   */
+  Schema.TaggedStruct('Joined', { id: Schema.String, calls: Schema.Array(Schema.Json) }),
 ])
 export type ClientFrame = typeof ClientFrame.Type
 
@@ -158,6 +172,8 @@ export const ServerFrame = Schema.Union([
   Schema.TaggedStruct('ProtocolError', { message: Schema.String }),
   /** The answer to the client's `Ping` of the same id. */
   Schema.TaggedStruct('Pong', { id: Schema.String }),
+  /** Version 3: every call of the `Joined` of this id was started or refused. Their answers come on their own. */
+  Schema.TaggedStruct('Taken', { id: Schema.String }),
 ])
 export type ServerFrame = typeof ServerFrame.Type
 

@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page, WebSocketRoute } from '@playwright/test'
 import { Deferred, Effect } from 'effect'
-import { liveTimeout, openLiveSession, paletteRow, platform, seeAttached, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
+import { liveTimeout, onCalls, openLiveSession, paletteRow, platform, seeAttached, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
 import { addAccounts, readLimits } from './panel-accounts.ts'
 
 const artifacts = new URL('../artifacts', import.meta.url).pathname
@@ -39,7 +39,7 @@ const slowServer = Effect.fn('slow server')(function* (page: Page) {
       (ws: WebSocketRoute) => {
         const server = ws.connectToServer()
         if (ws.protocols().includes('vite-hmr')) return
-        ws.onMessage(message => {
+        onCalls(ws, message => {
           const words = String(message)
           if (words.includes(slowReads[0])) lists.add(idOf(words))
           const slow = slowReads.some(read => words.includes(read))

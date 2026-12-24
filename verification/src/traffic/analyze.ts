@@ -38,6 +38,8 @@ export interface TrafficFrame {
   readonly errorTag?: string | undefined
   readonly cursor?: boolean | undefined
   readonly parseError?: boolean | undefined
+  /** The call left inside a `Joined` message, which is counted as the one message sent. */
+  readonly joined?: boolean | undefined
 }
 
 /** One WebSocket handshake: whether the browser offered permessage-deflate and what the server negotiated. */
@@ -96,6 +98,7 @@ const FrameFields = Schema.Struct({
   credit: Schema.optionalKey(Schema.Number),
   n: Schema.optionalKey(Schema.Number),
   cursor: Schema.optionalKey(Schema.String),
+  calls: Schema.optionalKey(Schema.Array(Schema.Json)),
 })
 type FrameFields = typeof FrameFields.Type
 
@@ -392,18 +395,20 @@ const receivedFrame = (
   return { ...base, tag, id }
 }
 
-/**
- * Classifies one WebSocket frame from DevTools' payload text into the metadata the summary reads. The payload is
- * decoded through the JSON Schema here, once, and never leaves this function: a Hello loses its token, an Invoke
- * keeps its operation, sizes, digest and template placeholders only, and a response keeps its size and inner tag only.
- */
-const classifyFrame = (raw: {
+interface RawFrame {
   readonly atMs: number
   readonly direction: Direction
   readonly opcode: number
   readonly payload: string
   readonly page: number
-}): TrafficFrame => {
+}
+
+/**
+ * Classifies one WebSocket frame from DevTools' payload text into the metadata the summary reads. The payload is
+ * decoded through the JSON Schema here, once, and never leaves this function: a Hello loses its token, an Invoke
+ * keeps its operation, sizes, digest and template placeholders only, and a response keeps its size and inner tag only.
+ */
+const classifyFrame = (raw: RawFrame): TrafficFrame => {
   const base = { atMs: raw.atMs, direction: raw.direction, page: raw.page } as const
   if (raw.opcode === 2) return { ...base, opcode: 'binary', bytes: base64Bytes(raw.payload) }
   if (raw.opcode !== 1) return { ...base, opcode: 'other', bytes: raw.payload.length }
@@ -416,6 +421,22 @@ const classifyFrame = (raw: {
   const meta = { atMs: raw.atMs, page: raw.page, bytes, direction: raw.direction }
 
   return raw.direction === 'sent' ? sentFrame(meta, tagged.value) : receivedFrame(meta, tagged.value)
+}
+
+/**
+ * One WebSocket message as the frames the summary reads: itself, and after a `Joined` one each call it carries. The
+ * message keeps the bytes that belong to no call, so the bytes of all of them add up to what left.
+ */
+const classifyMessage = (raw: RawFrame): ReadonlyArray<TrafficFrame> => {
+  const frame = classifyFrame(raw)
+  if (frame.tag !== 'Joined' || raw.direction !== 'sent') return [frame]
+  const fields = Option.flatMap(Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json))(raw.payload), decodeFrameFields)
+  const calls = Option.match(fields, { onNone: () => [], onSome: ({ calls = [] }) => calls }).map(call => ({
+    ...classifyFrame({ ...raw, payload: JSON.stringify(call) }),
+    joined: true,
+  }))
+
+  return [{ ...frame, bytes: frame.bytes - calls.reduce((sum, call) => sum + call.bytes, 0) }, ...calls]
 }
 
 interface OperationTraffic {
@@ -582,10 +603,10 @@ const analyzeTraffic = (capture: TrafficCapture): TrafficAnalysis => {
 
   for (const frame of frames) {
     if (frame.opcode === 'binary') binary += 1
-    else text += 1
+    else if (frame.joined !== true) text += 1
     if (frame.parseError === true) parseErrors += 1
     if (frame.direction === 'sent') {
-      sent += 1
+      if (frame.joined !== true) sent += 1
       sentBytes += frame.bytes
       if (frame.tag === 'Cancel' && frame.id !== undefined) {
         cancels += 1
@@ -825,6 +846,7 @@ const renderTrafficSummary = (
 /** The traffic analyzer's one namespace: frame parsing, HAR redaction, analysis and its summary renderers. */
 export class WebTraffic {
   static readonly classifyFrame = classifyFrame
+  static readonly classifyMessage = classifyMessage
   static readonly redactHar = redactHar
   static readonly analyze = analyzeTraffic
   static readonly renderSummary = renderTrafficSummary

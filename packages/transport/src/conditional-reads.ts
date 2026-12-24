@@ -25,6 +25,7 @@ export const withField = (options: { readonly frame: string; readonly name: stri
 const decodeInvoke = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Struct({ id: Schema.String, operation: Schema.String, input: Schema.optional(Schema.Json) })),
 )
+const decodeJoined = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Struct({ id: Schema.String, calls: Schema.Array(Schema.Json) })))
 const decodeAnswer = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Struct({ id: Schema.String, output: Schema.optional(Schema.Json), etag: Schema.optional(Schema.String) })),
 )
@@ -114,7 +115,16 @@ export const makeConditionalReads = (options: { readonly revalidate: ReadonlyArr
           heldContracts = contracts
           return withField({ frame, name: 'contractsEtag', value: contracts?.etag ?? '' })
         })
-      if (participant === undefined || !tagged(frame, 'Invoke')) return frame
+      if (participant === undefined) return frame
+      if (tagged(frame, 'Joined')) {
+        const joined = Option.getOrUndefined(decodeJoined(frame))
+        if (joined === undefined) return frame
+        const calls = joined.calls.map(call => conditional(JSON.stringify(call)))
+        const rejoined = (texts: ReadonlyArray<string>) => `{"_tag":"Joined","id":${JSON.stringify(joined.id)},"calls":[${texts.join(',')}]}`
+        const ready = calls.filter(call => typeof call === 'string')
+        return ready.length === calls.length ? rejoined(ready) : Promise.all(calls).then(rejoined)
+      }
+      if (!tagged(frame, 'Invoke')) return frame
       const invoke = Option.getOrUndefined(decodeInvoke(frame))
       if (invoke === undefined || !options.revalidate.some(pattern => matches(invoke.operation, pattern))) return frame
       const key = `${participant}\n${invoke.operation}\n${JSON.stringify(invoke.input ?? null)}`

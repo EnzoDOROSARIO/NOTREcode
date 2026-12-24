@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { chromium, type Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema } from 'effect'
-import { mintOwnerLink, platform, servedBundle, setupLeft, startServe } from '@notrecode/web-testing'
+import { callsOf, mintOwnerLink, platform, servedBundle, setupLeft, startServe } from '@notrecode/web-testing'
 
 /**
  * The served page's boot on a kept session, on a real `notre serve` from the built bundle. The page used to prove the kept
@@ -51,8 +51,7 @@ describe('web: the served page boots on one connection', () => {
           page.on('websocket', socket => {
             sockets.push(socket.url())
             socket.on('framesent', frame => {
-              const text = String(frame.payload)
-              if (text.includes('"operation":"threads.list"') && text.includes('{"limit":1}')) checks += 1
+              for (const text of callsOf(frame.payload)) if (text.includes('"operation":"threads.list"') && text.includes('{"limit":1}')) checks += 1
             })
           })
           yield* Effect.promise(() => page.reload())

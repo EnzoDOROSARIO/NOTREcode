@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { openSession, platform, seeText, type Viewport, waitStep } from '@notrecode/web-testing'
+import { onCalls, openSession, platform, seeText, type Viewport, waitStep } from '@notrecode/web-testing'
 
 /**
  * Dogfood 2026-12-05 d-web #8: Tab to a thread row's ⋯, Enter, Escape. The menu closed and the focus fell to `body`,
@@ -43,7 +43,7 @@ const holdsFacts = (page: Page) =>
         const server = ws.connectToServer()
         if (ws.protocols().includes('vite-hmr')) return
         const asked = new Set<string>()
-        ws.onMessage(message => {
+        onCalls(ws, message => {
           const id = typeof message === 'string' && message.includes('"operation":"threads.facts"') ? /"id":"([^"]+)"/u.exec(message)?.[1] : undefined
           if (facts.holding && id !== undefined) asked.add(id)
           server.send(message)

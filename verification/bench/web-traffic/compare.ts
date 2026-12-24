@@ -276,18 +276,21 @@ const collector = async (page: Page, extensions: Set<string>, proxy: WireProxy) 
     extensions.add(Object.entries(event.response.headers).find(([name]) => name.toLowerCase() === 'sec-websocket-extensions')?.[1] ?? 'none')
   })
   const frame = (direction: 'sent' | 'received') => (event: { readonly response: { readonly opcode: number; readonly payloadData: string } }) => {
-    const classified = WebTraffic.classifyFrame({ atMs: 0, direction, opcode: event.response.opcode, payload: event.response.payloadData, page: 0 })
+    const [message, ...joined] = WebTraffic.classifyMessage({ atMs: 0, direction, opcode: event.response.opcode, payload: event.response.payloadData, page: 0 })
+    if (message === undefined) return
     if (direction === 'received') {
       counts.wsReceived += 1
-      counts.wsBytesReceived += classified.bytes
+      counts.wsBytesReceived += message.bytes
       return
     }
     counts.wsSent += 1
-    counts.wsBytesSent += classified.bytes
-    if (classified.tag !== 'Invoke' && classified.tag !== 'Stream') return
-    counts.wsCalls += 1
-    const operation = classified.operation ?? 'unknown'
-    counts.operations.set(operation, (counts.operations.get(operation) ?? 0) + 1)
+    for (const classified of [message, ...joined]) {
+      counts.wsBytesSent += classified.bytes
+      if (classified.tag !== 'Invoke' && classified.tag !== 'Stream') continue
+      counts.wsCalls += 1
+      const operation = classified.operation ?? 'unknown'
+      counts.operations.set(operation, (counts.operations.get(operation) ?? 0) + 1)
+    }
   }
   cdp.on('Network.webSocketFrameSent', frame('sent'))
   cdp.on('Network.webSocketFrameReceived', frame('received'))

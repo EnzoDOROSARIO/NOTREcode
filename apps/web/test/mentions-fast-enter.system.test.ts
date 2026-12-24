@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
-import { composerValue, fill, platform, press, seeAttached, seeText } from '@notrecode/web-testing'
+import { composerValue, fill, onCalls, platform, press, seeAttached, seeText } from '@notrecode/web-testing'
 import { liveTimeout } from '@notrecode/web-testing/live'
 import { Effect, FileSystem, Path } from 'effect'
 import { openLiveSession } from './fixtures/live-app.ts'
@@ -29,7 +29,7 @@ const throughLine = (page: Page, line: Line) =>
       () => true,
       ws => {
         const server = ws.connectToServer()
-        ws.onMessage(message => {
+        onCalls(ws, message => {
           const frame = String(message)
           if (line.mode === 'pass' || !frame.includes('"operation":"fs.mentions"')) return server.send(message)
           line.held.push(spoiled => server.send(spoiled ? frame.replace(/"limit":\d+/u, '"limit":"none"') : frame))

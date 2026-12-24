@@ -71,6 +71,8 @@ describe('transport server entry', () => {
           './http-mount': './src/http-mount.ts',
           // The one Node HTTP server factory, for a process that needs no other part of the transport.
           './node-server': './src/node-server.ts',
+          // The line a page's joined background reads wait in; kept out of `./client` so the SDK bundle does not carry it.
+          './read-line': './src/read-line.ts',
           './server': './src/server-entry.ts',
           // `packages/replay` digests a recording's footer with this module rather than a second copy of SHA-256.
           './sha256': './src/sha256.ts',

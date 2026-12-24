@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { platform, type Viewport } from '@notrecode/web-testing'
+import { callsOf, platform, type Viewport } from '@notrecode/web-testing'
 import { liveTimeout } from '@notrecode/web-testing/live'
 import { openLiveSession } from './fixtures/live-app.ts'
 
@@ -33,7 +33,7 @@ const send = (page: Page, text: string) =>
 const recordFrames = (page: Page) =>
   Effect.promise(async () => {
     const sent: Array<string> = []
-    page.on('websocket', socket => socket.on('framesent', frame => sent.push(typeof frame.payload === 'string' ? frame.payload : frame.payload.toString())))
+    page.on('websocket', socket => socket.on('framesent', frame => sent.push(...callsOf(frame.payload))))
     await page.reload()
     await page.locator('#connection[data-status="connected"]').waitFor({ state: 'attached', timeout: bound })
     return sent

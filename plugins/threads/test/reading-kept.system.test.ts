@@ -1,7 +1,7 @@
 import { assert, describe, it, vi } from '@effect/vitest'
 import type { Page, WebSocketRoute } from '@playwright/test'
 import { Config, Console, Deferred, Effect, Fiber, Schema } from 'effect'
-import { openSession, platform, seeAttached, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
+import { onCalls, openSession, platform, seeAttached, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * Text on screen is never replaced by the grey rows that stand for messages not read yet, whatever happens to the
@@ -91,7 +91,7 @@ const proxied = (page: Page, link: Link) =>
         }
         link.client = ws
         const server = ws.connectToServer()
-        ws.onMessage(message => {
+        onCalls(ws, message => {
           const text = message.toString()
           if (link.restarted && text.includes('"agent.events"') && text.includes('"threadId"')) {
             server.send(text.replace(/"after":\d+,?/u, '').replace('"threadId"', '"after":999999999,"threadId"'))

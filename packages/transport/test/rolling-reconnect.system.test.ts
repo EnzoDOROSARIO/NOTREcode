@@ -5,7 +5,7 @@ import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { Effect, Exit, Fiber, Layer, Option, Queue, Schedule, Scope, Stream } from 'effect'
 import { connect, ProtocolError } from '../src/client.ts'
 import { type Authenticated, type Exposure, layerStaticTokens, serve } from '../src/index.ts'
-import type { ProtocolRange } from '../src/protocol.ts'
+import { type ProtocolRange, supportedProtocol } from '../src/protocol.ts'
 import { logAppend, logWatch, makeFixtures } from './fixtures.ts'
 
 const alice: Authenticated = { participant: { id: 'alice', kind: 'human' }, scope: { project: 'p1' } }
@@ -46,7 +46,8 @@ describe('rolling reconnect', () => {
 
         // A replacement on the same loopback origin that speaks a version this client cannot: the reconnect is refused.
         const incompatibleScope = yield* Scope.make()
-        yield* serveKernel({ kernel, port, protocol: { min: 3, max: 3 } }).pipe(Scope.provide(incompatibleScope))
+        const next = supportedProtocol.max + 1
+        yield* serveKernel({ kernel, port, protocol: { min: next, max: next } }).pipe(Scope.provide(incompatibleScope))
         yield* firstOf(client.status, status => status === 'closed')
 
         const reached = yield* Fiber.await(running)

@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { invokeOperation } from '@notrecode/kernel-test/child'
 import type { Page, WebSocketRoute } from '@playwright/test'
 import { Effect, Schema } from 'effect'
-import { liveTimeout, openSession, openThreads, platform, seeCount, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
+import { liveTimeout, onCalls, openSession, openThreads, platform, seeCount, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
 
 const artifacts = new URL('../artifacts/thread-list-slow-facts', import.meta.url).pathname
 
@@ -40,7 +40,7 @@ const slowFacts = Effect.fn('slow facts')(function* (page: Page) {
       (ws: WebSocketRoute) => {
         const server = ws.connectToServer()
         if (ws.protocols().includes('vite-hmr')) return
-        ws.onMessage(message => {
+        onCalls(ws, message => {
           if (holding && String(message).includes('"operation":"threads.facts"')) held.push(() => server.send(message))
           else server.send(message)
         })

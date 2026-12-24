@@ -59,11 +59,9 @@ const probe = () => {
     }
     override send(data: string | ArrayBufferLike | Blob | ArrayBufferView) {
       if (typeof data === 'string') {
-        const match =
-          /"_tag":"(?:Invoke|Stream)".*?"id":"([^"]+)".*?"operation":"([^"]+)"|"_tag":"(?:Invoke|Stream)".*?"operation":"([^"]+)".*?"id":"([^"]+)"/u.exec(data)
-        const id = match?.[1] ?? match?.[4]
-        const operation = match?.[2] ?? match?.[3]
-        if (id !== undefined && operation !== undefined) state.calls[id] = { operation, sent: performance.now(), answered: undefined }
+        const message: { _tag?: string; id?: string; operation?: string; calls?: ReadonlyArray<{ id?: string; operation?: string }> } = JSON.parse(data)
+        for (const { id, operation } of message._tag === 'Joined' ? (message.calls ?? []) : [message])
+          if (id !== undefined && operation !== undefined) state.calls[id] = { operation, sent: performance.now(), answered: undefined }
       }
       super.send(data)
     }

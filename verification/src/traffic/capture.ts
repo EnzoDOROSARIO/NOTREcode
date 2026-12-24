@@ -127,7 +127,7 @@ const instrument = async (options: {
     (direction: 'sent' | 'received') =>
     (event: { readonly timestamp: number; readonly response: { readonly opcode: number; readonly payloadData: string } }) => {
       options.context.frames.push(
-        WebTraffic.classifyFrame({
+        ...WebTraffic.classifyMessage({
           atMs: options.clock.at(event.timestamp),
           direction,
           opcode: event.response.opcode,

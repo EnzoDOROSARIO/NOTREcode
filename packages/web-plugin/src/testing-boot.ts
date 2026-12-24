@@ -42,6 +42,7 @@ export const seeAttached = boot.seeAttached
 export const seeVisible = boot.seeVisible
 export const openStatus = boot.openStatus
 export const openQueue = boot.openQueue
+export const onCalls = boot.onCalls
 export const closeStatus = boot.closeStatus
 export const letGuestIn = boot.letGuestIn
 export const foldContextColumn = boot.foldContextColumn

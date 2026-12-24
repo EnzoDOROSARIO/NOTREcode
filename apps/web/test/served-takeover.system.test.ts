@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { chromium, type Locator, type Page } from '@playwright/test'
 import { Deferred, Effect, FileSystem, Option, Path, Schema } from 'effect'
-import { platform, runNotre, servedBundle, setupLeft, startOwnedServe } from '@notrecode/web-testing'
+import { callsOf, platform, runNotre, servedBundle, setupLeft, startOwnedServe } from '@notrecode/web-testing'
 
 /**
  * A page open on this machine's server stays the same page when `notre serve --restart` hands the port to a new server: no
@@ -87,8 +87,8 @@ describe('web: a page survives a server takeover', () => {
           const checked = yield* Deferred.make<void>()
           page.on('websocket', socket =>
             socket.on('framesent', frame => {
-              const text = String(frame.payload)
-              if (text.includes('"operation":"threads.list"') && text.includes('{"limit":1}')) Deferred.doneUnsafe(checked, Effect.void)
+              if (callsOf(frame.payload).some(text => text.includes('"operation":"threads.list"') && text.includes('{"limit":1}')))
+                Deferred.doneUnsafe(checked, Effect.void)
             }),
           )
 

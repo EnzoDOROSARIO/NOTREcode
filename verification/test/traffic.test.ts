@@ -124,6 +124,22 @@ describe('traffic redaction', () => {
     assert.strictEqual(binary.bytes, 4)
   })
 
+  it('counts a joined message once, and every call it carries as a call of its own', () => {
+    const calls = [
+      { _tag: 'Invoke', id: 'r1', operation: 'threads.list', input: { limit: 5 } },
+      { _tag: 'Stream', id: 'r2', operation: 'threads.watch', input: { limit: 0 } },
+    ]
+    const payload = JSON.stringify({ _tag: 'Joined', id: 'j1', calls })
+    const frames = WebTraffic.classifyMessage({ atMs: 0, direction: 'sent', opcode: 1, payload, page: 0 })
+    const analysis = WebTraffic.analyze(capture({ frames }))
+    assert.strictEqual(analysis.frames.sent, 1)
+    assert.strictEqual(analysis.frames.sentBytes, payload.length)
+    assert.deepStrictEqual(analysis.operations.map(({ operation, calls }) => [operation, calls]).toSorted(), [
+      ['threads.list', 1],
+      ['threads.watch', 1],
+    ])
+  })
+
   it('keeps an input’s shape with its paging values, so a list read past its first page shows, and no free text', () => {
     const page = frame({
       atMs: 0,

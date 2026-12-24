@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page, WebSocketRoute } from '@playwright/test'
 import { Console, Effect, FileSystem, Path } from 'effect'
-import { fill, notreCli, openQueue, openSession, openStatus, platform, press, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
+import { fill, notreCli, onCalls, openQueue, openSession, openStatus, platform, press, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * Send now on a queued message's row answers like Send now under a sent message (owner 2026-12-24: a person does not tell
@@ -30,7 +30,7 @@ const holdSends = (page: Page, held: Array<() => void>) =>
       (ws: WebSocketRoute) => {
         const server = ws.connectToServer()
         if (ws.protocols().includes('vite-hmr')) return
-        ws.onMessage(message => {
+        onCalls(ws, message => {
           const words = String(message)
           if (words.includes('"operation":"agent.queue.send"'))
             held.push(() => server.send(words.replace('"operation":"agent.queue.send"', '"operation":"agent.queue.refused"')))

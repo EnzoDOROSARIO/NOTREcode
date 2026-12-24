@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page, WebSocketRoute } from '@playwright/test'
 import { Effect, FileSystem, Schema } from 'effect'
-import { composerValue, fill, openSession, platform, press, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
+import { composerValue, fill, onCalls, openSession, platform, press, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * Annotations on the real dev app (the `annotations` plugin, DSH's Annotate): a person selects part of the agent's answer,
@@ -146,7 +146,7 @@ const answerSlowly = (page: Page, server: SlowServer) =>
       (ws: WebSocketRoute) => {
         const upstream = ws.connectToServer()
         if (ws.protocols().includes('vite-hmr')) return
-        ws.onMessage(message => {
+        onCalls(ws, message => {
           const operation = server.slow.find(id => String(message).includes(`"operation":"${id}"`))
           if (operation === undefined) return upstream.send(message)
           server.held.push({
@@ -286,7 +286,9 @@ describe('web: annotations', () => {
             yield* Effect.promise(() => page.locator('[data-annotations="annotate"]').waitFor({ state: 'detached' }))
             const pinBorder = (state: string) =>
               Effect.promise(() =>
-                page.locator(`[data-annotation-pin="1"][data-state="${state}"]`).evaluate(pin => {
+                page.locator(`[data-annotation-pin="1"][data-state="${state}"]`).evaluate(async pin => {
+                  // Every button fades its border colour: read it once the fade is over.
+                  await Promise.all(pin.getAnimations().map(animation => animation.finished))
                   const { borderTopStyle, borderTopColor } = getComputedStyle(pin)
                   return { style: borderTopStyle, color: borderTopColor }
                 }),

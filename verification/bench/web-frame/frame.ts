@@ -281,10 +281,11 @@ const program = Effect.gen(function* () {
               if (call !== undefined) call.answeredAt = performance.now()
             })
           }
-          if (typeof data === 'string' && data.startsWith('{"_tag":"Invoke"')) {
-            const id = /"id":"([^"]+)"/u.exec(data)?.[1] ?? ''
-            const operation = /"operation":"([^"]+)"/u.exec(data)?.[1] ?? ''
-            calls.push({ operation, id, sentAt: performance.now(), answeredAt: 0 })
+          if (typeof data === 'string') {
+            const message: { _tag: string; id?: string; operation?: string; calls?: ReadonlyArray<{ _tag: string; id?: string; operation?: string }> } =
+              JSON.parse(data)
+            for (const { _tag, id = '', operation = '' } of message.calls ?? [message])
+              if (_tag === 'Invoke') calls.push({ operation, id, sentAt: performance.now(), answeredAt: 0 })
           }
           send.call(this, data)
         }

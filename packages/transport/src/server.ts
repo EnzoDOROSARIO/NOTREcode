@@ -2,7 +2,7 @@ import { InvalidInput, OperationDenied, OperationFailed, StreamStopped, WireErro
 import { CallerGrant, CallerOwner, CallerSession, type CallerSessionShape, CurrentInvocation, type Invocation } from '@notrecode/kernel/invocation'
 import { type InvokeOptions, Kernel, type KernelShape, type PinRef } from '@notrecode/kernel/kernel-service'
 import { type AnyOperation } from '@notrecode/kernel/operation'
-import { Cause, Deferred, Duration, Effect, Fiber, FiberMap, Latch, Match, Option, Queue, Schema, Stream } from 'effect'
+import { Cause, Deferred, Duration, Effect, Fiber, FiberMap, Latch, Match, Option, Queue, Result, Schema, Stream } from 'effect'
 import { HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { Socket } from 'effect/socket'
 import { Authenticate, type Authenticated, type Presentation } from './authenticate.ts'
@@ -31,6 +31,7 @@ import {
   type ServerFrame,
   supportedProtocol,
 } from './protocol.ts'
+import { decodeJoinedCall, type JoinedCall } from './joined-call.ts'
 import { SecureRandom } from 'effect/crypto'
 import { sha256Hex } from './sha256.ts'
 import { conditionalFields, withField } from './conditional-reads.ts'
@@ -105,6 +106,9 @@ const frameTooLarge = (options: { readonly operation: string; readonly bytes: nu
     message: `the request frame is ${options.bytes} bytes, over this server's ${options.limit}-byte limit`,
     hint: 'Send a smaller input (pass large content as an artifact or a file reference), or raise server.maxFrameBytes on the server.',
   })
+
+/** Who a joined call that did not decode was from, when it says so. */
+const decodeCallHead = Schema.decodeUnknownOption(Schema.Struct({ id: Schema.String, operation: Schema.String }))
 
 /**
  * Not the transport's exposure: `by: 'transport'` is the refusal a client reads as "this install does not serve that
@@ -750,14 +754,54 @@ const serveConnection = (options: {
       Effect.flatMap(FiberMap.size(running), size =>
         size >= options.limits.maxInFlight ? fail(frame.id)(tooManyInFlight(frame.operation, options.limits.maxInFlight)) : start(frame, ifNoneMatch),
       )
+    // Joined calls start one by one on a fiber of their own, giving way after each: what arrives meanwhile (a message
+    // page, a change, a Cancel) is read between two of them instead of after the last.
+    const joined = yield* Queue.unbounded<{ readonly id: string; readonly calls: ReadonlyArray<JoinedCall> }>()
+    const unstarted = new Set<string>()
+    const join = (message: Extract<ClientFrame, { readonly _tag: 'Joined' }>) =>
+      Effect.gen(function* () {
+        const calls: Array<JoinedCall> = []
+        for (const encoded of message.calls) {
+          const decoded = decodeJoinedCall(encoded)
+          if (Result.isFailure(decoded)) {
+            yield* unreadable(encoded, decoded.failure)
+            continue
+          }
+          const call = decoded.success
+          if (unstarted.size >= options.limits.maxInFlight) {
+            yield* fail(call.id)(tooManyInFlight(call.operation, options.limits.maxInFlight))
+            continue
+          }
+          unstarted.add(call.id)
+          calls.push(call)
+        }
+        yield* Queue.offer(joined, { id: message.id, calls })
+      })
+    /** A joined call that does not decode is refused by its own id when it has one, so its caller is not left waiting. */
+    const unreadable = (encoded: Schema.Json, error: Schema.SchemaError) =>
+      Option.match(decodeCallHead(encoded), {
+        onNone: () => send(protocolError(error)),
+        onSome: call => fail(call.id)(new InvalidInput({ operationId: call.operation, by: 'transport', message: error.message })),
+      })
+    const startJoined = Effect.flatMap(Queue.take(joined), message =>
+      Effect.forEach(
+        message.calls,
+        call =>
+          // Cancelled before it started: nothing runs and nothing is answered, as for any cancelled call.
+          unstarted.delete(call.id) ? Effect.andThen(admit(call, call._tag === 'Invoke' ? call.ifNoneMatch : undefined), Effect.yieldNow) : Effect.void,
+        { discard: true },
+      ).pipe(Effect.andThen(send({ _tag: 'Taken', id: message.id }))),
+    )
+    yield* startJoined.pipe(Effect.forever, Effect.forkScoped)
     const handle = (frame: ClientFrame, raw: string) =>
       Match.valueTags(frame, {
         Hello: () => send({ _tag: 'ProtocolError', message: 'already authenticated; Hello is only valid as the first frame' }),
         Credit: credit => Effect.sync(() => gates.get(credit.id)?.grant(credit.n)),
-        Cancel: cancel => FiberMap.remove(running, cancel.id),
+        Cancel: cancel => (unstarted.delete(cancel.id) ? Effect.void : FiberMap.remove(running, cancel.id)),
         Ping: ping => send({ _tag: 'Pong', id: ping.id }),
         Invoke: invoke => admit(invoke, raw.includes('"ifNoneMatch"') ? Option.getOrUndefined(conditionalFields(raw))?.ifNoneMatch : undefined),
         Stream: stream => admit(stream),
+        Joined: join,
       })
     const start = (frame: Extract<ClientFrame, { readonly operation: string }>, ifNoneMatch: string | undefined) => {
       // Neither a defect nor an interrupt matches `onFailure`: unanswered, the caller of a read or a stream waits for good.

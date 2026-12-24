@@ -1,6 +1,6 @@
 /* oxlint-disable antislop/no-export-bag -- this module is the web boot seam's contract: the `WebBoot` a checkout registers, and the one registration it calls; the helpers are named as the browser harness names them, so no call site gains a hop. */
 import type { NodeServices } from '@effect/platform-node/NodeServices'
-import type { Locator, Page } from '@playwright/test'
+import type { Locator, Page, WebSocketRoute } from '@playwright/test'
 import type { TransportClient } from '@notrecode/transport/client'
 import type { Effect, Layer, Schema, Scope } from 'effect'
 
@@ -174,6 +174,8 @@ export interface WebBoot {
   readonly openStatus: (page: Page, within?: string, shows?: string) => WebEffect<void>
   /** Opens Status and the queue's row in it, which stands folded until a person opens it. */
   readonly openQueue: (page: Page, within?: string) => WebEffect<void>
+  /** `route.onMessage` with every joined call of the page handed over as a message of its own. */
+  readonly onCalls: (route: WebSocketRoute, handle: (message: string | Buffer) => void) => void
   /** Closes a phone's Status sheet by its own button. */
   readonly closeStatus: (page: Page, within?: string) => WebEffect<void>
   readonly seeVisible: (page: Page, selector: string, timeout?: number) => WebEffect<void>

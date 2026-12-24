@@ -32,6 +32,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Console, Effect, FileSystem, Option, Path, Schema, Stdio, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
+import { callsOf } from '@notrecode/web-testing'
 import { buildWeb } from '../../../apps/web/src/build.ts'
 import { localConnection } from '../../../packages/sdk/src/local.ts'
 import { startMockLlm } from '../memory/mock-llm.ts'
@@ -372,7 +373,7 @@ const program = Effect.gen(function* () {
     let answers = new Map<string, { frames: number; bytes: number }>()
     const framesIn = (payload: string) => Option.toArray(Option.map(decodeFrame(payload), frame => ({ ...frame, bytes: payload.length })))
     cdp.on('Network.webSocketFrameSent', ({ response }) => {
-      for (const { id, operation } of framesIn(response.payloadData)) if (id !== undefined && operation !== undefined) asked.set(id, operation)
+      for (const { id, operation } of callsOf(response.payloadData).flatMap(framesIn)) if (id !== undefined && operation !== undefined) asked.set(id, operation)
     })
     cdp.on('Network.webSocketFrameReceived', ({ response }) => {
       received(response.payloadData.length)

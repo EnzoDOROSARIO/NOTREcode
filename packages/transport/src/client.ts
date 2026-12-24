@@ -27,6 +27,7 @@ import {
 import { Socket } from 'effect/socket'
 import { contractFingerprint } from './contracts.ts'
 import { Disconnected, ProtocolError, Unauthenticated } from './errors.ts'
+import type { Departure, MakeReadLine, ReadLine } from './read-line.ts'
 import type { SyncProbe, SyncSnapshot } from './sync-snapshot.ts'
 import {
   type ClientFrame,
@@ -36,6 +37,8 @@ import {
   encodeClientFrame,
   flowControlVersion,
   InternalError,
+  joinedCallsVersion,
+  joinedEnvelope,
   type ProtocolRange,
   type ServerFrame,
   supportedProtocol,
@@ -260,6 +263,14 @@ export interface ConnectOptions {
    * call by id.
    */
   readonly catalogs?: ReadonlyArray<string>
+  /**
+   * Sends reads and subscriptions joined, one message under way at a time, so a page that opens with a hundred of them
+   * does not hold back what a person waits for. Calls that change something always leave at once, and so do the reads
+   * `exceptReads` names (operation ids or `prefix.*`). `grace` is how long the next message waits for the server's word
+   * that it took the last (default 2 seconds). A server below protocol 3 gets every call on its own. Default: off.
+   * `line` is `makeReadLine` of `@notrecode/transport/read-line`: a client that joins nothing does not download it.
+   */
+  readonly joinReads?: { readonly line: MakeReadLine; readonly exceptReads: ReadonlyArray<string>; readonly grace?: Duration.Input }
   /** Loads the schema comparison a drifted contract needs. Default: this package's own module, imported on first use. */
   readonly comparison?: () => Promise<ContractComparison>
 }
@@ -269,7 +280,9 @@ type RequestFrame = Extract<ClientFrame, { readonly operation: string }>
 interface Connection {
   readonly send: (frame: ClientFrame) => Effect.Effect<void, Disconnected>
   /** Sends an `Invoke` or `Stream`, refusing it here when it is larger than the server accepts (protocol 2 limits). */
-  readonly request: (frame: RequestFrame) => Effect.Effect<void, Disconnected | InvalidInput>
+  readonly request: (frame: RequestFrame, departure: Departure) => Effect.Effect<void, Disconnected | InvalidInput>
+  /** The server started the calls of this joined message (`Taken`). */
+  readonly taken: (message: string) => void
   /** Unary calls sent on this connection; they fail when it drops. */
   readonly pending: Map<string, Deferred.Deferred<Schema.Json, WireError | Disconnected>>
   readonly version: number
@@ -532,13 +545,14 @@ export const connect = Effect.fn('client connect')(function* (
   const exchange = (
     connection: Connection,
     request: { readonly operation: string; readonly input: Schema.Json; readonly correlationId?: string | undefined; readonly pin?: PinRef | undefined },
+    departure: Departure,
   ): Effect.Effect<Schema.Json, WireError | Disconnected | InvalidInput> =>
     Effect.suspend(() => {
       const id = `r${++nextId}`
       const reply = Deferred.makeUnsafe<Schema.Json, WireError | Disconnected>()
       connection.pending.set(id, reply)
       return connection
-        .request({ _tag: 'Invoke', id, operation: request.operation, input: request.input, correlationId: request.correlationId, pin: request.pin })
+        .request({ _tag: 'Invoke', id, operation: request.operation, input: request.input, correlationId: request.correlationId, pin: request.pin }, departure)
         .pipe(
           Effect.andThen(Deferred.await(reply)),
           Effect.onInterrupt(() =>
@@ -571,7 +585,7 @@ export const connect = Effect.fn('client connect')(function* (
     Effect.gen(function* () {
       const known = comparisons.get(operation) ?? new Map<string, string | undefined>()
       if (!known.has(drift.remote)) {
-        const answer = yield* exchange(connection, { operation: 'operations.contracts', input: { ids: [operation.id] } }).pipe(
+        const answer = yield* exchange(connection, { operation: 'operations.contracts', input: { ids: [operation.id] } }, 'now').pipe(
           Effect.catchIf(
             error => error._tag !== 'Disconnected',
             () => Effect.fail(contractDrift(drift)),
@@ -617,16 +631,19 @@ export const connect = Effect.fn('client connect')(function* (
       if (subscription.done || subscriptions.get(subscription.id) !== subscription) return Effect.void
       subscription.consumed = 0
       subscription.pendingCredit = false
-      return connection.request({
-        _tag: 'Stream',
-        id: subscription.id,
-        operation: subscription.operation.id,
-        input: subscription.input,
-        correlationId: subscription.correlationId,
-        pin: subscription.pin,
-        cursor: subscription.cursor,
-        credit: connection.version >= flowControlVersion ? Math.max(0, window - subscription.queued) : undefined,
-      })
+      return connection.request(
+        {
+          _tag: 'Stream',
+          id: subscription.id,
+          operation: subscription.operation.id,
+          input: subscription.input,
+          correlationId: subscription.correlationId,
+          pin: subscription.pin,
+          cursor: subscription.cursor,
+          credit: connection.version >= flowControlVersion ? Math.max(0, window - subscription.queued) : undefined,
+        },
+        'feed',
+      )
     })
 
   /**
@@ -703,6 +720,7 @@ export const connect = Effect.fn('client connect')(function* (
       ProtocolError: frame => Effect.logWarning('the server could not decode a frame', frame.message),
       // Any frame proves the server alive (`heartbeat`): the read loop noted it already.
       Pong: () => Effect.void,
+      Taken: frame => Effect.sync(() => connection.taken(frame.id)),
       Welcome: unexpectedHandshake,
       Rejected: unexpectedHandshake,
       Incompatible: unexpectedHandshake,
@@ -762,7 +780,9 @@ export const connect = Effect.fn('client connect')(function* (
     const pull = yield* Socket.readerString(socket).pipe(Effect.mapError(error => dropped(`could not reach ${url}: ${error.message}`)))
     const writer = yield* socket.writer
     const write = (text: string) => writer.write(text).pipe(Effect.mapError(error => dropped(error.message)))
-    const send = (frame: ClientFrame) => write(encodeClientFrame(frame))
+    // Once `Welcome` says the server takes joined calls; a call still in the line has nothing to cancel on the server.
+    let line: ReadLine | undefined
+    const send = (frame: ClientFrame) => (frame._tag === 'Cancel' && line?.withdraw(frame.id) === true ? Effect.void : write(encodeClientFrame(frame)))
     const pending: Connection['pending'] = new Map()
     yield* Effect.addFinalizer(() =>
       Effect.gen(function* () {
@@ -802,14 +822,21 @@ export const connect = Effect.fn('client connect')(function* (
       )
     negotiated = version
     const limits = first.limits
-    const request = (frame: RequestFrame): Effect.Effect<void, Disconnected | InvalidInput> => {
+    if (options.joinReads !== undefined && version >= joinedCallsVersion)
+      line = yield* options.joinReads.line({
+        write,
+        maxChars: limits === undefined ? Number.POSITIVE_INFINITY : limits.maxFrameBytes / 3,
+        grace: options.joinReads.grace ?? '2 seconds',
+      })
+    const request = (frame: RequestFrame, departure: Departure): Effect.Effect<void, Disconnected | InvalidInput> => {
       observe?.(frame)
       const text = encodeClientFrame(frame)
-      if (limits === undefined || text.length <= limits.maxFrameBytes / 3) return write(text)
-      const bytes = utf8.encode(text).byteLength
-      return bytes <= limits.maxFrameBytes ? write(text) : Effect.fail(frameTooLarge({ operation: frame.operation, bytes, limit: limits.maxFrameBytes }))
+      const depart = line === undefined ? write(text) : line.depart({ id: frame.id, text, departure })
+      if (limits === undefined || text.length <= limits.maxFrameBytes / 3 - joinedEnvelope) return depart
+      const bytes = utf8.encode(text).byteLength + (line === undefined ? 0 : joinedEnvelope)
+      return bytes <= limits.maxFrameBytes ? depart : Effect.fail(frameTooLarge({ operation: frame.operation, bytes, limit: limits.maxFrameBytes }))
     }
-    const connection: Connection = { send, request, pending, version, contracts: first.contracts }
+    const connection: Connection = { send, request, taken: id => line?.taken(id), pending, version, contracts: first.contracts }
     yield* setGeneration(first.generation)
     const own = yield* Effect.scope
     yield* Effect.forEach(Array.from(subscriptions.values()), subscription => subscribeOn(connection, subscription, own), { discard: true })
@@ -905,6 +932,12 @@ export const connect = Effect.fn('client connect')(function* (
 
   const scope = yield* Effect.scope
 
+  const leavesAtOnce = (operation: string) => (options.joinReads?.exceptReads ?? []).some(pattern => matches(operation, pattern))
+  const departureOf = (request: { readonly operation: string; readonly readOnly: boolean }): Departure => {
+    if (!request.readOnly) return 'change'
+    return leavesAtOnce(request.operation) ? 'now' : 'read'
+  }
+
   /**
    * One call on the live connection. A `repeatable` one the drop cut waits for the next connection and is sent again, so
    * a page's reads ride out a reconnect instead of failing; once the client has ended, the drop is the answer.
@@ -914,18 +947,23 @@ export const connect = Effect.fn('client connect')(function* (
     readonly input: Schema.Json
     readonly options: RequestOptions | undefined
     readonly repeatable: boolean
+    readonly readOnly: boolean
     readonly check: (connection: Connection) => Effect.Effect<void, ProtocolError | Disconnected>
   }): Effect.Effect<Schema.Json, WireError | ClientError> =>
     Effect.gen(function* () {
       const connection = yield* awaitConnection
       yield* request.check(connection)
 
-      return yield* exchange(connection, {
-        operation: request.operation,
-        input: request.input,
-        correlationId: request.options?.correlationId,
-        pin: request.options?.pin,
-      })
+      return yield* exchange(
+        connection,
+        {
+          operation: request.operation,
+          input: request.input,
+          correlationId: request.options?.correlationId,
+          pin: request.options?.pin,
+        },
+        departureOf(request),
+      )
     }).pipe(Effect.catchTag('Disconnected', error => (request.repeatable && terminal === undefined ? call(request) : Effect.fail(error))))
 
   // The reads a view asked to `keep`: reused until an `invalidate` or a recognition names them.
@@ -1122,6 +1160,7 @@ export const connect = Effect.fn('client connect')(function* (
         input: encoded,
         options: requestOptions,
         // A write carrying an idempotency key is safe to send again: the kernel answers the repeat with the first result.
+        readOnly: operation.kind === 'query',
         repeatable: operation.kind === 'query' || operation.idempotent === true || operation.idempotencyKey?.(input, {}) !== undefined,
         check: connection => checkContract(connection, operation),
       })
@@ -1148,6 +1187,7 @@ export const connect = Effect.fn('client connect')(function* (
         input,
         options: requestOptions,
         repeatable: readOnly,
+        readOnly,
         check: () => Effect.void,
       })
       if (!readOnly) invalidate(requestOptions?.invalidates)

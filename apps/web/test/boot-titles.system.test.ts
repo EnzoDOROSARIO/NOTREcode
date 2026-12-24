@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { openSession, platform, type Viewport } from '@notrecode/web-testing'
+import { onCalls, openSession, platform, type Viewport } from '@notrecode/web-testing'
 
 /**
  * Owner round Y4: after a reload the rail and the tabs wore their raw kind ids (`vcs-history`, `workstream.work`) and
@@ -37,7 +37,7 @@ const routesSockets = (page: Page) =>
         }
         const server = ws.connectToServer()
         const watched = new Set<string>()
-        ws.onMessage(message => {
+        onCalls(ws, message => {
           const id = invokeId(message, 'ui.contributions')
           if (id !== undefined && plan.mode === 'fail') {
             plan.mode = 'pass'
@@ -74,6 +74,9 @@ const gone = (page: Page) => Effect.promise(() => page.getByText('No plugin prov
 
 const loaded = (page: Page) => Effect.promise(() => page.locator('[data-plugins="loaded"]').waitFor({ timeout: 30_000 }))
 
+/** The layout with the tabs the plugins offered is on the server: a reload before that restores the one without them. */
+const saved = (page: Page) => Effect.promise(() => page.locator('[data-wb-restored][data-wb-saved="true"]').waitFor({ state: 'attached', timeout: 30_000 }))
+
 describe('a reload before the plugins’ UI registered', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
@@ -85,6 +88,7 @@ describe('a reload before the plugins’ UI registered', () => {
           yield* routesSockets(page)
           yield* Effect.promise(() => page.reload())
           yield* loaded(page)
+          yield* saved(page)
           const seen = yield* titles(page)
           assert.isAbove(Object.keys(seen).length, 1, 'the default layout restores several rail items and tabs')
 

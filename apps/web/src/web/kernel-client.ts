@@ -1,4 +1,5 @@
 import { connect, Disconnected, ProtocolError, type TransportClient, Unauthenticated } from '@notrecode/transport/client'
+import { makeReadLine } from '@notrecode/transport/read-line'
 import { syncProbe } from '@notrecode/transport/sync-snapshot'
 import { makeConditionalReads } from '@notrecode/transport/conditional-reads'
 import { KernelClient } from '@notrecode/web-plugin/client'
@@ -129,6 +130,9 @@ export const kernelClientLayer = (options: {
         heartbeat: { interval: '10 seconds', timeout: '10 seconds' },
         // A page load read `ui.contributions` eight times from its islands (plans/work/web-sync-engine.md, S2).
         catalogs: pageCatalogs,
+        // Opening a long thread asked 109–144 things in its first second, and the page of messages waited behind them for up
+        // to 6.7 s before the server began to read it (2026-12-24).
+        joinReads: { line: makeReadLine, exceptReads: parts.flatMap(part => part.readsAtOnce ?? []) },
         // The sync inspector and `notre sync status` read it (plans/work/web-sync-engine.md, S7).
         probe,
       }).pipe(

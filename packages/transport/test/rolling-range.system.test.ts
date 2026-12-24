@@ -16,9 +16,9 @@ const exposed: Exposure = ['secret.read']
 
 /** The transport cohorts a rolling upgrade actually runs: the frames before negotiation, both ends of it, and the newest. */
 const cohortLegacy = { min: 1, max: 1 }
-const cohortBoth = { min: 1, max: 2 }
-const cohortNewest = { min: 2, max: 2 }
-const cohortFuture = { min: 3, max: 3 }
+const cohortBoth = { min: 1, max: 3 }
+const cohortNewest = { min: 3, max: 3 }
+const cohortFuture = { min: 4, max: 4 }
 
 const decodeRange = Schema.decodeUnknownOption(Schema.fromJsonString(ProtocolRange))
 
@@ -93,11 +93,12 @@ describe('a protocol range on the wire', () => {
 
   it('negotiates the highest version both ranges contain, and none when they are disjoint', () => {
     assert.strictEqual(negotiate(supportedProtocol, cohortLegacy), 1)
-    assert.strictEqual(negotiate(supportedProtocol, cohortBoth), 2)
-    assert.strictEqual(negotiate(supportedProtocol, cohortNewest), 2)
+    assert.strictEqual(negotiate(supportedProtocol, cohortBoth), 3)
+    assert.strictEqual(negotiate(supportedProtocol, { min: 1, max: 2 }), 2, 'a page from before joined calls')
+    assert.strictEqual(negotiate(supportedProtocol, cohortNewest), 3)
     assert.strictEqual(negotiate(supportedProtocol, cohortFuture), undefined)
     assert.strictEqual(negotiate(cohortLegacy, cohortBoth), 1, 'the older end wins when the server speaks one version')
-    assert.strictEqual(negotiate(cohortNewest, cohortBoth), 2)
+    assert.strictEqual(negotiate(cohortNewest, cohortBoth), 3)
     assert.strictEqual(negotiate(cohortFuture, cohortNewest), undefined)
   })
 })
@@ -119,11 +120,11 @@ describe('a rolling upgrade over a loopback socket', () => {
 
         const both = yield* welcomeFor(cohortBoth)
         assert.strictEqual(both.first._tag, 'Welcome')
-        assert.strictEqual(both.first._tag === 'Welcome' ? both.first.protocol : undefined, 2)
+        assert.strictEqual(both.first._tag === 'Welcome' ? both.first.protocol : undefined, 3)
         assert.isDefined(both.first._tag === 'Welcome' ? both.first.contracts : undefined)
 
         const newest = yield* welcomeFor(cohortNewest)
-        assert.strictEqual(newest.first._tag === 'Welcome' ? newest.first.protocol : undefined, 2)
+        assert.strictEqual(newest.first._tag === 'Welcome' ? newest.first.protocol : undefined, 3)
 
         // The same cohort over the real client: it reads the version the server chose, then runs an operation.
         const client = yield* connect(installation.server.wsUrl, { token: 'alice-token', protocol: cohortLegacy })
@@ -147,14 +148,14 @@ describe('a rolling upgrade over a loopback socket', () => {
         assert.strictEqual(refused.first._tag, 'Incompatible')
         if (refused.first._tag !== 'Incompatible') return assert.fail('a disjoint cohort is told it is incompatible')
         assert.deepStrictEqual(refused.first.supported, supportedProtocol)
-        assert.include(refused.first.hint, '1–2')
+        assert.include(refused.first.hint, '1–3')
         assert.include(refused.first.hint, 'upgrade the server', 'a client from the future needs a newer server, or its older peer')
         assert.deepInclude(refused.close, { _tag: 'SocketCloseError', code: 4426 })
 
         // The client surfaces the same refusal as a version error carrying the server's hint, and runs nothing.
         const failure = yield* Effect.flip(connect(installation.server.wsUrl, { token: 'alice-token', protocol: cohortFuture }))
         assert.strictEqual(failure._tag, 'ProtocolError')
-        assert.include(failure.message, '1–2')
+        assert.include(failure.message, '1–3')
         assert.include(failure.hint, 'upgrade the server')
         assert.strictEqual(yield* Ref.get(installation.secretReads), 0, 'no operation runs on a refused handshake')
       }),
@@ -173,7 +174,7 @@ describe('a rolling upgrade over a loopback socket', () => {
         assert.strictEqual(refused.first._tag, 'Rejected', 'a malformed range is a malformed frame')
         if (refused.first._tag !== 'Rejected') return assert.fail('a malformed range is rejected')
         assert.include(refused.first.reason, 'undecodable first frame')
-        assert.notInclude(refused.first.reason, '1–2', 'a refused handshake reveals no supported range')
+        assert.notInclude(refused.first.reason, '1–3', 'a refused handshake reveals no supported range')
         assert.deepInclude(refused.close, { _tag: 'SocketCloseError', code: 4401 })
         assert.strictEqual(yield* Ref.get(installation.secretReads), 0)
 
@@ -204,7 +205,7 @@ describe('a rolling upgrade over a loopback socket', () => {
         assert.deepInclude(refused.close, { _tag: 'SocketCloseError', code: 4426 })
 
         const welcome = yield* rawHandshake(server.wsUrl, [encodeClientFrame({ _tag: 'Hello', token: 'alice-token', protocol: cohortNewest })])
-        assert.strictEqual(welcome.first._tag === 'Welcome' ? welcome.first.protocol : undefined, 2)
+        assert.strictEqual(welcome.first._tag === 'Welcome' ? welcome.first.protocol : undefined, 3)
       }),
     )
   })

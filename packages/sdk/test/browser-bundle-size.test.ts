@@ -98,7 +98,11 @@ import { rolldown } from 'rolldown'
 // modules (internal/effect.js +3 040 B minified, Context.js +1 916, equal.js +814): main bde3c1c6 is 83 131 B gz on the
 // M4 and 84 209 with 4.2.1; the cachyos gate read 84 082 on an older main, over a first 84 000 budget. Main fits 83 200 on
 // the Linux landers, so 4.2.1 there is at most ~84 280: ~120 B headroom.
-const budgetGzipBytes = 84_400
+// 84 400 → 84 600 (2026-12-25): the page's joined reads add 221 B gz: one client and one server frame, and where a call
+// leaves from (the line itself is `transport/read-line`, which this client does not import). On the M4 main is 84 158 and
+// this 84 379; the m1 gate read 84 468. No new module in the chunk, and the client decodes both frames, so no lazy split
+// applies: ~130 B headroom.
+const budgetGzipBytes = 84_600
 
 const gzipBytes = (text: string) =>
   Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(
