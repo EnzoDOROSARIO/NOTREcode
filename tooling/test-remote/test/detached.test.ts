@@ -296,6 +296,7 @@ describe('the verdict of a detached run', () => {
 /** The stub's parts and their checks. The parts about processes are in `detached.system.test.ts`. */
 const parts = {
   killed: 2,
+  vanishes: 1,
   verdict: 8,
   log: 6,
   files: 5,

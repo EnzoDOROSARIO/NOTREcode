@@ -370,7 +370,12 @@ echo '// v4' >t/one.test.ts; last=$(queue unit t/one.test.ts t/two.test.ts t/thr
 check "a replaced run gives its place back: two wait, and the newer version is not refused" '[ $rc = 0 ] && [ "$(state "$other")" = done ] && [ "$(state "$last")" = waiting ]'
 remote stop "$new" >/dev/null; echo '// v5' >t/one.test.ts; both=$(queue unit --keep-older t/one.test.ts t/two.test.ts t/three.test.ts)
 check "--keep-older keeps both" '[ "$(state "$last")" = waiting ] && [ "$(state "$both")" = waiting ]'
-serve; id=$(remote submit unit t/hold.test.ts); until_file "$T/a/d/runs/$id/pid"; echo '// HOLD v2' >t/hold.test.ts; next=$(remote submit unit t/hold.test.ts)
+remote stop "$both" >/dev/null; mkdir .notrecode; echo '{"workers":[{"name":"a","ssh":"a"},{"name":"b","ssh":"b"}]}' >.notrecode/test-workers.json
+hosts b=b; echo '// v6' >t/one.test.ts; there=$(queue unit t/one.test.ts t/two.test.ts t/three.test.ts); rc=$?
+check "a newer version sent to one host takes the place of the older one that waits on another" '[ $rc = 0 ] && [ "$(state "$last")" = done ] && [ "$(cat "$T/b/d/runs/$there/state")" = waiting ] && grep -q "$last.*older version" "$T/err"'
+touch "$T/off-b"; hosts a=a; echo '// v7' >t/one.test.ts; queue unit t/one.test.ts t/two.test.ts t/three.test.ts >/dev/null; rc=$?; rm "$T/off-b"
+check "and another host that does not answer holds nothing up" '[ $rc = 0 ] && [ "$(cat "$T/b/d/runs/$there/state")" = waiting ] && ! grep -q "did not answer" "$T/err"'
+rm -r .notrecode; serve; id=$(remote submit unit t/hold.test.ts); until_file "$T/a/d/runs/$id/pid"; echo '// HOLD v2' >t/hold.test.ts; next=$(remote submit unit t/hold.test.ts)
 running=$(state "$id"); touch "$T/go"; remote wait "$id" 20 >/dev/null; rc=$?; remote wait "$next" 20 >/dev/null
 check "a run that has started is never replaced" '[ "$running" = running ] && [ $rc = 0 ]'
 check "the record of a run is dropped once its end was told, and nothing is kept in .notrecode, which the trust check reads whole" '[ -d .tmp/test-remote/sent ] && [ ! -e ".tmp/test-remote/sent/$id" ] && [ ! -e ".tmp/test-remote/sent/$id.json" ] && [ -z "$(find .notrecode -name "test-remote*" 2>/dev/null)" ]'
@@ -808,6 +813,14 @@ check "the same command goes on with that file alone" '[ $rc = 1 ] && [ "$(ran g
 echo '// plain now' >t/bad.system.test.ts; git add t/bad.system.test.ts && git commit -qm fixed; remote system --nightly-main --report "$T/report.json" >/dev/null; rc=$?
 check "the next commit starts over, and exits 0 once every file passed" '[ $rc = 0 ] && [ "$(ran good.system)" = 2 ] && [ "$(said | cut -d" " -f1-3)" = "t/bad.system.test.ts=passed t/good.system.test.ts=passed t/mute.system.test.ts=passed" ]'
 fi
+if want vanishes; then
+# The client takes its run back after the queue has chosen it and before the queue reads it: `df` is asked in between.
+hosts a=a; gone=$(queue unit t/one.test.ts); next=$(queue unit t/two.test.ts)
+df() { [[ "${FUNCNAME[*]}" != *" disk_mb drain "* || -e $STUB/went ]] || { : >"$STUB/went"; rm -r "$VANISHES"; }; command df "$@"; }; export -f df
+export VANISHES=$T/a/d/runs/$gone; serve 2>"$T/err"; unset -f df
+check "a run that is taken back while the queue looks at it does not end the queue" '[ -e "$T/went" ] && [ ! -d "$VANISHES" ] && [ "$(state "$next")" = done ] && ! grep -q "error" "$T/err"'
+fi
+
 # The stub of the next part: its queue has a run that waits for a gate, and then it stands still until it is killed.
 if want stands; then
 hosts a=a; gate_starts; remote submit unit t/one.test.ts >/dev/null; mkfifo "$T/never"; echo "$T"; read -r _ <>"$T/never"

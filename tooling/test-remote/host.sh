@@ -601,8 +601,11 @@ drain() {
         break
       done
       [[ $disk -lt $min_disk_mb ]] && lane=
-      measure_room; free=$room_is; want=$(cat "$runs/$id/want")
-      oldest=$(( $(cat "$runs/$id/order") / 1000 )); waited=$(( $(date +%s) - oldest ))
+      measure_room; free=$room_is
+      # Its client may take it back at any moment, and a sum with nothing in it would end this queue.
+      line_of "$runs/$id/order" ''; [[ -n $got ]] || continue
+      want=$(cat "$runs/$id/want")
+      oldest=$(( got / 1000 )); waited=$(( $(date +%s) - oldest ))
       # A machine that is always busy still serves: one worker at low priority, memory permitting.
       [[ $free -lt 1 && -z $gate && $waited -ge $starve_seconds && $(spare_mb) -gt $worker_mb && $used = " " ]] && free=1
       [[ $free -lt 1 ]] && short_seat "$id" && free=1
