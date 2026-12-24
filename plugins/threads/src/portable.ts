@@ -93,6 +93,7 @@ import {
   threadsPlacementFacts,
 } from './facts-contracts.ts'
 import { ThreadSections } from './thread-sections.ts'
+import { type CountsChange, CountsMoves } from './counts-moves.ts'
 import { ThreadLineage } from './lineage.ts'
 import { MessageViews } from './message-view.ts'
 import { ThreadModels } from './thread-model.ts'
@@ -276,13 +277,22 @@ export const ForkIdentity = Context.Reference<ForkIdentityShape | undefined>('no
 })
 
 /** The change feeds on the event bus: every process sharing the bus backend sees them. */
-const threadsTopic = EventTopic.make({ name: 'threads.threads', schema: Thread })
+const threadsTopic = EventTopic.make({
+  name: 'threads.threads',
+  /** `messageBy`: who wrote the message, when a new message is all that changed. */
+  schema: Schema.Struct({ thread: Thread, messageBy: Schema.optionalKey(Schema.String) }),
+})
 const messagesTopic = EventTopic.make({ name: 'threads.messages', schema: Message })
 /** The participant whose marks or places moved: only their own counts change. */
 const marksTopic = EventTopic.make({ name: 'threads.marks', schema: Schema.String })
 
 /** `threads.countsWatch` counts once a burst of changes is quiet, and at the latest 2 s after its first change: on a busy server changes never pause. */
 const countsSettle = { quiet: '250 millis', atMost: '2 seconds' } as const
+/**
+ * How long a message that moves no count by itself (`CountsMoves`) may wait for the next one. It is still counted: a CLI
+ * subagent's end, which a count reads from its parent's turn, is announced by no change of its own.
+ */
+const countsQuiet = '10 seconds'
 
 /** Live state of one database in this process: the bus, the write order and presence. */
 interface Live {
@@ -378,8 +388,10 @@ export const makePortableThreadsPlugin = (
       // Revisions follow the bus, so a change another process on the same database made gets one too. A dropped
       // delivery is a hole in the history: every cursor handed out before it answers `Gone`.
       const followed = yield* live.bus.subscribe(threadsTopic)
-      yield* Effect.forkScoped(followed.pipe(Stream.runForEach(delivery => (delivery._tag === 'Lagged' ? changes.reset : changes.record(delivery.value)))))
-      const publishThread = (thread: Thread) => Effect.as(live.bus.publish(threadsTopic, thread), thread)
+      yield* Effect.forkScoped(
+        followed.pipe(Stream.runForEach(delivery => (delivery._tag === 'Lagged' ? changes.reset : changes.record(delivery.value.thread)))),
+      )
+      const publishThread = (thread: Thread) => Effect.as(live.bus.publish(threadsTopic, { thread }), thread)
       /** Every message of a thread as the caller reads it, oldest first: `messages.list` with its guards and views. */
       const readableMessages = (thread: string) =>
         Effect.gen(function* () {
@@ -705,9 +717,38 @@ export const makePortableThreadsPlugin = (
                 const participant = (yield* CurrentInvocation).participant.id
                 const threads = yield* live.bus.subscribe(threadsTopic)
                 const marks = yield* live.bus.subscribe(marksTopic)
-                const ownMarks = marks.pipe(Stream.filter(delivery => delivery._tag === 'Lagged' || delivery.value === participant))
+                const moves = CountsMoves.forReader({ reader: participant, settleAfter: settleMillis })
+                let quiet = false
+                const written = threads.pipe(
+                  Stream.map((delivery): CountsChange => {
+                    if (delivery._tag === 'Lagged') return { _tag: 'Reader' }
+                    const { thread, messageBy } = delivery.value
+                    return messageBy === undefined
+                      ? { _tag: 'Thread', thread: thread.id }
+                      : { _tag: 'Message', thread: thread.id, author: messageBy, at: thread.updatedAt }
+                  }),
+                )
+                const marked = marks.pipe(
+                  Stream.filter(delivery => delivery._tag === 'Lagged' || delivery.value === participant),
+                  Stream.map((): CountsChange => ({ _tag: 'Reader' })),
+                )
+                const moving = Stream.merge(written, marked).pipe(
+                  Stream.filter(change => {
+                    const counted = moves(change)
+                    quiet = !counted
+                    return counted
+                  }),
+                )
+                const late = Stream.tick(countsQuiet).pipe(
+                  Stream.filter(() => quiet),
+                  Stream.tap(() =>
+                    Effect.sync(() => {
+                      quiet = false
+                    }),
+                  ),
+                )
 
-                return Stream.merge(threads, ownMarks).pipe(Stream.as({}))
+                return Stream.merge(moving, late).pipe(Stream.as({}))
               }),
             ),
         }),
@@ -1342,7 +1383,7 @@ export const makePortableThreadsPlugin = (
                 // `batched`: the message waits for the thread event right behind it, so both share one write to the bus.
                 Effect.andThen(
                   live.bus.publish(messagesTopic, appended.message, { batched: true }),
-                  Effect.asVoid(live.bus.publish(threadsTopic, appended.thread)),
+                  Effect.asVoid(live.bus.publish(threadsTopic, { thread: appended.thread, messageBy: draft.author.id })),
                 ),
               )
             }).pipe(inWriteOrder),

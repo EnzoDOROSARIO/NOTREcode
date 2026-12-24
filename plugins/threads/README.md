@@ -40,6 +40,7 @@ Other plugins and apps import `contracts` only; they never import the implementa
 | `presence.get`         | query        | Internal: this process's open `messages.watch` subscribers, the subset the inbox reads; the public answer is `presence.list` (presence plugin)                                                                                       |
 | `threads.facts`        | query        | `{ threads }` (≤100): each row's unread place, state and activity, the caller's notices, running jobs and subagents, filled by the owning plugins' `finalize`; one read per page, never one per row                                  |
 | `threads.counts`       | query        | each section's count for the caller over every thread: all, archived, pinned, done, unread, working (agent-loop fills `working`); with no `project`, also the rows paired-servers and federation add to the list, unless `localOnly` |
+| `threads.countsWatch`  | subscription | `threads.counts` pushed again when a change can move it. A message counts at once when it can turn its thread unread (the first by someone else since the caller's last mark); the ones after it share one count at most every 10 s  |
 | `threads.mark`         | mutation     | the caller's own pin, done, snooze (`snoozedUntil`, null wakes) or unread; another reader's list is untouched                                                                                                                        |
 
 ## The thread list
