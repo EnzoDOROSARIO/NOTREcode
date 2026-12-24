@@ -1,5 +1,5 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { assert, describe, it } from '@effect/vitest'
+import { assert, beforeAll, describe, it } from '@effect/vitest'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { human } from '@notrecode/kernel-test/invocation'
@@ -48,6 +48,9 @@ const loadedOn = (options: { readonly config?: Schema.Json; readonly before?: (h
       }),
     })
   }).pipe(Effect.provide(platform))
+
+/** The first runtime a worker boots loads every built-in, over 10 s on a loaded host; it is paid here, not by the first case. */
+beforeAll(() => Effect.runPromise(Effect.scoped(loadedOn({}))), 120_000)
 
 /**
  * Solo by default (solo-and-team M1, multiplayer M34): a home nobody shares loads none of the people built-ins, and the
