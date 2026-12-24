@@ -7,6 +7,7 @@ import { type RunEventBody, runsGet, runsWatch, type RunState } from '@notrecode
 import { type Message, messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Deferred, Effect, Fiber, Option, Schedule, type Scope, Stream } from 'effect'
 import { type AgentEvent, agentEvents, agentInterrupt, agentRun, agentSteer, isAgentProgress } from '../src/index.ts'
+import { shellRun } from '@notrecode/tools-core/contracts'
 import { fixtureTools, modelHold, scratch, session } from './harness.ts'
 
 const model = 'scripted/default'
@@ -178,6 +179,51 @@ describe('steering', () => {
           const [result] = toolOutputs(seen[0])
           assert.include(result ?? '', 'interrupted')
           assert.notInclude(result ?? '', 'failed')
+        }),
+      )
+    }),
+  )
+
+  live("a person's message moves the running command to the background and is read in the same turn, before the step's next command", () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const seen: Array<ModelRequest> = []
+      const waits = 'echo started > started.flag; until [ -e go ]; do /bin/sleep 0.05; done; echo merged > merged.flag'
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          agentLoop: { agents: [{ id: 'default', model, tools: ['shell.run'] }] },
+          turns: [
+            {
+              toolCalls: [
+                { name: 'shell_run', params: { command: waits } },
+                { name: 'shell_run', params: { command: 'echo deployed > deployed.flag' } },
+              ],
+            },
+            request => {
+              seen.push(request)
+              return { text: ['read your message'] }
+            },
+            { text: ['the merge ended'] },
+          ],
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const threadId = yield* startThread('merge, then deploy')
+          const run = yield* kernel.invoke(agentRun, { threadId })
+          yield* Effect.repeat(dirs.exists('started.flag'), { schedule: Schedule.spaced('50 millis'), until: value => value }).pipe(Effect.timeout('5 seconds'))
+          // Nothing ends the command before the turn is over, so only the message can.
+          yield* kernel.invoke(agentSteer, { runId: run.runId, text: 'how is it going?' })
+          assert.strictEqual((yield* settled(run.runId)).state, 'completed')
+          assert.deepStrictEqual(seen[0]?.messages.at(-1), { role: 'user', content: 'how is it going?' })
+          const [moved, next] = toolOutputs(seen[0])
+          assert.include(moved ?? '', 'Backgrounded')
+          assert.include(next ?? '', 'skipped', 'the deploy may need the end of the merge')
+          assert.isFalse(yield* dirs.exists('deployed.flag'))
+
+          yield* kernel.invoke(shellRun, { command: 'echo > go' })
+          yield* Effect.repeat(dirs.exists('merged.flag'), { schedule: Schedule.spaced('50 millis'), until: value => value }).pipe(Effect.timeout('5 seconds'))
         }),
       )
     }),

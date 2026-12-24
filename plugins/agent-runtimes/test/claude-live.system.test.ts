@@ -673,13 +673,15 @@ describe('a message sent to a run that reads nothing now', () => {
       readonly wakeRunId: string
       readonly letGo: Effect.Effect<void>
     }) => Effect.Effect<A, E, Kernel | Runtime | NodeServices.NodeServices>,
+    /** More of the fake CLI's switches. */
+    switches: Readonly<Record<string, string>> = {},
   ) =>
     Effect.gen(function* () {
       const dirs = yield* scratch
       yield* reapedAtEnd(dirs.home)
       const fs = yield* FileSystem.FileSystem
       const files = yield* filesOf(dirs)
-      const claude = yield* shim(dirs, 'warm', { FAKE_WARM_GATE: files.gate, FAKE_WARM_INPUTS: files.inputs })
+      const claude = yield* shim(dirs, 'warm', { FAKE_WARM_GATE: files.gate, FAKE_WARM_INPUTS: files.inputs, ...switches })
       const outcome = yield* session(
         { ...dirs, mode: 'claude', keepers: true, claudeBinary: claude, runtimeOptions: { claudeSessions: true }, runs: { maxRunningTurns: 1 } },
         Effect.gen(function* () {
@@ -756,6 +758,33 @@ describe('a message sent to a run that reads nothing now', () => {
       }),
     )
 
+  live("one waiting in line: a person's message moves the running turn's command to the background", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const backgrounds = path.join(yield* fs.makeTempDirectoryScoped(), 'backgrounds.log')
+      // `letGo` is never called: only the move ends the wait of the command the turn is in.
+      const { outcome } = yield* besideWaitingWake(
+        'the same thread',
+        input =>
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const steer = yield* kernel.invoke(agentSteer, { runId: input.wakeRunId, text: 'HOW-IS-IT going', mode: 'next-step' })
+            assert.strictEqual(steer.runId, input.liveRunId)
+
+            return yield* messagesOf(input.threadId).pipe(
+              Effect.map(messages => textOf(messages)),
+              Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: found => found.includes('echo: HOW-IS-IT') }),
+              Effect.timeout('20 seconds'),
+            )
+          }),
+        { FAKE_WARM_BACKGROUNDS: backgrounds },
+      )
+      assert.include(outcome, 'echo: HOW-IS-IT going')
+      assert.isNotEmpty((yield* fs.readFileString(backgrounds)).trim())
+    }),
+  )
+
   live('one waiting in line, with no turn of the thread running: the message starts a turn', () =>
     besideWaitingWake('another thread', input =>
       Effect.gen(function* () {
@@ -831,6 +860,104 @@ describe('a press that arrives after the CLI took the message', () => {
       assert.include(outcome.text, 'echo: TAKE-ME-NOW clean the bookmarks')
       const cut = (yield* fs.readFileString(interrupts)).split('\n').filter(Boolean)
       assert.lengthOf(cut, 1, 'only the first press wrote an interrupt on the CLI')
+    }),
+  )
+})
+
+describe("a person's message behind a command of a warm Claude Code turn", () => {
+  live('moves the command to the background and is read, with no press, no interrupt and the gate still closed', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* reapedAtEnd(dirs.home)
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const home = path.dirname(dirs.home)
+      const interrupts = path.join(home, 'interrupts.log')
+      const backgrounds = path.join(home, 'backgrounds.log')
+      // Never written: only the move ends the wait of the command each turn is in.
+      const gate = path.join(home, 'gate')
+      const claude = yield* shim(dirs, 'warm', { FAKE_WARM_BACKGROUNDS: backgrounds, FAKE_WARM_INTERRUPTS: interrupts, FAKE_WARM_GATE: gate })
+      const text = yield* session(
+        { ...dirs, mode: 'claude', keepers: true, claudeBinary: claude, runtimeOptions: { claudeSessions: true } },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'long merge' })
+          yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'run the long merge' }] })
+          const run = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'claude-code' })
+          yield* Effect.sync(() => ClaudeSessions.turnOf(run.runId)).pipe(
+            Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: turn => turn !== undefined }),
+            Effect.timeout('15 seconds'),
+          )
+          yield* kernel.invoke(agentSteer, { runId: run.runId, text: 'HOW-IS-IT going', mode: 'next-step' })
+
+          return yield* messagesOf(thread.id).pipe(
+            Effect.map(messages => textOf(messages)),
+            Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: found => found.includes('echo: HOW-IS-IT') }),
+            Effect.timeout('20 seconds'),
+          )
+        }),
+      )
+      assert.include(text, 'echo: HOW-IS-IT going')
+      assert.isNotEmpty((yield* fs.readFileString(backgrounds)).trim())
+      assert.isFalse(yield* fs.exists(interrupts), 'nothing was cut')
+    }),
+  )
+})
+
+describe('Send now with and without a command to move', () => {
+  /** One press on a warm turn whose gate never opens: whether it was delivered, what the thread reads, and the interrupts written. */
+  const pressedOn = (prompt: string) =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* reapedAtEnd(dirs.home)
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const home = path.dirname(dirs.home)
+      const interrupts = path.join(home, 'interrupts.log')
+      const claude = yield* shim(dirs, 'warm', {
+        FAKE_WARM_BACKGROUNDS: path.join(home, 'backgrounds.log'),
+        FAKE_WARM_INTERRUPTS: interrupts,
+        FAKE_WARM_GATE: path.join(home, 'gate'),
+      })
+      const outcome = yield* session(
+        { ...dirs, mode: 'claude', keepers: true, claudeBinary: claude, runtimeOptions: { claudeSessions: true } },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'press' })
+          const reads = (words: string) =>
+            messagesOf(thread.id).pipe(
+              Effect.map(messages => textOf(messages)),
+              Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: found => found.includes(`echo: ${words}`) }),
+              Effect.timeout('20 seconds'),
+            )
+          yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: prompt }] })
+          const run = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'claude-code' })
+          // The CLI is in the turn, so the press meets what it does now.
+          yield* reads(prompt)
+          const steer = yield* kernel.invoke(agentSteer, { runId: run.runId, text: 'PRESSED by a person', mode: 'next-step' })
+          const taken = yield* kernel.invoke(agentSteerDeliver, { runId: run.runId, messageId: steer.messageId ?? '' })
+
+          return { taken, text: yield* reads('PRESSED') }
+        }),
+      )
+      const written = (yield* fs.exists(interrupts)) ? (yield* fs.readFileString(interrupts)).split('\n').filter(Boolean) : []
+
+      return { ...outcome, interrupts: written.length }
+    })
+
+  live('a command that can move goes on in the background, and nothing is cut', () =>
+    Effect.gen(function* () {
+      const outcome = yield* pressedOn('run the long command')
+      assert.deepStrictEqual(outcome.taken, { delivered: true })
+      assert.strictEqual(outcome.interrupts, 0)
+    }),
+  )
+
+  live('a model that is writing has nothing to move: the turn is interrupted for the message', () =>
+    Effect.gen(function* () {
+      const outcome = yield* pressedOn('WRITES a long answer')
+      assert.deepStrictEqual(outcome.taken, { delivered: true })
+      assert.strictEqual(outcome.interrupts, 1)
     }),
   )
 })

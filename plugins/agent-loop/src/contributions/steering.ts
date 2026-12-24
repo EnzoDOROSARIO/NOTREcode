@@ -52,7 +52,14 @@ export const steeringDomain: ContributionDomain = {
             // Queued before any turn can read it, so the turn that does always reports it delivered. A message found
             // again was queued by the call that posted it.
             if (Option.isNone(found))
-              yield* sources.steering.queue({ runId: detail.runId, threadId: turn.threadId, messageId: message.id, seq: message.seq, mode })
+              yield* sources.steering.queue({
+                runId: detail.runId,
+                threadId: turn.threadId,
+                messageId: message.id,
+                seq: message.seq,
+                mode,
+                person: invocation.participant.kind === 'human',
+              })
             const state = (yield* kernel.invoke(runsGet, { runId: detail.runId })).state
             if (activeStates.some(candidate => candidate === state)) return { runId: detail.runId, ...sent, delivered: 'next-step' as const }
             // A new turn on the thread's agent and route (council 2026-12-15): an agent or model the last turn was named

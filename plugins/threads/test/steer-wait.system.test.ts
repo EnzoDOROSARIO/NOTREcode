@@ -161,6 +161,8 @@ describe('web: a queued steer says what it waits for', () => {
           const { invoke, open, paths, pageErrors } = yield* openSession(script, { artifacts, devArgs: ['--project', project] })
           // The demo tool's `ask` guard is the approval card; the turn's command is the one this app's shell runs.
           yield* invoke('config.set', { key: 'agent-loop.agents', value: [{ id: 'default', tools: ['demo.write', 'shell.run'] }] })
+          // A command that may leave its turn goes on in the background 2 s after a person's message: nothing would wait here.
+          yield* invoke('config.set', { key: 'tools.shellDetachAfterMs', value: 0 })
 
           // Both commands start first: their lines appear 10 s into the call, while the parked turns are read.
           const held = yield* Effect.forEach(viewports, viewport =>

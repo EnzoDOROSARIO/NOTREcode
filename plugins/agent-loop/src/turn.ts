@@ -12,6 +12,7 @@ import type { WaitReason } from '@notrecode/runs/contracts'
 import { activity, awaitApproval, awaitEvent, RunScope, StepRecords } from '@notrecode/runs/authoring'
 import type { AccountChoice } from '@notrecode/runtime-contracts/account-choice'
 import { type Finish, type ModelMessage, ModelError, type ModelRequest, routeAttemptSink } from '@notrecode/models/contracts'
+import { MessageWaiting } from '@notrecode/runtime-contracts/message-waiting'
 import { ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-effort'
 import { modelsLimits } from '@notrecode/models'
 import { type MessagePart, type ModelChange, modelChangePartKind, messagesList } from '@notrecode/threads/contracts'
@@ -571,7 +572,7 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
             }
           : assembled.prompt
         yield* deps.steering.delivered({ ...base, step, through: prompt.through })
-        const cut = yield* deps.steering.arm({ threadId: input.threadId, step, through: prompt.through })
+        const cut = yield* deps.steering.arm({ threadId: input.threadId, step, through: prompt.through, by: 'now' })
         const stepRequest = {
           model: input.model,
           ...(input.route?.account == null ? routesOf(agent, input.model) : { account: input.route.account }),
@@ -743,13 +744,35 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
         }
       })
 
-    /** Runs a call, unless a `now` steer arrived after the step's prompt; an interruptible one is cancelled by a later one. */
+    /** The step a command left for a person's message: its calls not started yet may need that command's end. */
+    let madeWay: number | undefined
+
+    /** Runs a call that learns when a person's message waits: a long command hands itself over as a job then. */
+    const attentiveTool = (call: ToolCallRecord, at: { readonly step: number; readonly through: number }) =>
+      Effect.gen(function* () {
+        const waiting = yield* deps.steering.arm({ threadId: input.threadId, step: at.step, through: at.through, by: 'person' })
+        const makesWay = Effect.andThen(
+          Deferred.await(waiting),
+          Effect.sync(() => {
+            madeWay = at.step
+          }),
+        )
+        return yield* runTool(call, as, agent, mode).pipe(
+          Effect.provideService(MessageWaiting, makesWay),
+          Effect.ensuring(deps.steering.disarm({ threadId: input.threadId, cut: waiting })),
+        )
+      })
+
+    /**
+     * Runs a call, unless a `now` steer arrived after the step's prompt or an earlier call of the step made way for a
+     * message; an interruptible one is cancelled by a later `now` steer.
+     */
     const steerableTool = (call: ToolCallRecord, operation: AnyOperation | undefined, at: { readonly step: number; readonly through: number }) =>
       Effect.gen(function* () {
-        if (yield* deps.steering.nowPending({ threadId: input.threadId, through: at.through })) return steeredAway(false)
-        if (operation === undefined || !deps.settings.steering.interruptible(operation)) return yield* runTool(call, as, agent, mode)
-        const cut = yield* deps.steering.arm({ threadId: input.threadId, step: at.step, through: at.through })
-        return yield* Effect.raceFirst(runTool(call, as, agent, mode), Effect.as(Deferred.await(cut), steeredAway(true))).pipe(
+        if (madeWay === at.step || (yield* deps.steering.nowPending({ threadId: input.threadId, through: at.through }))) return steeredAway(false)
+        if (operation === undefined || !deps.settings.steering.interruptible(operation)) return yield* attentiveTool(call, at)
+        const cut = yield* deps.steering.arm({ threadId: input.threadId, step: at.step, through: at.through, by: 'now' })
+        return yield* Effect.raceFirst(attentiveTool(call, at), Effect.as(Deferred.await(cut), steeredAway(true))).pipe(
           Effect.ensuring(deps.steering.disarm({ threadId: input.threadId, cut })),
         )
       })
@@ -835,7 +858,7 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
         const grant = deps.approvals.issue({ operationId: operation.id, input: yield* grantInputOf(operation, call.input), by: approval.by })
         const second = yield* activity(
           `${name}:approved`,
-          ({ cutOff }) => unlessCutOff(cutOff, runTool(call, as, agent, mode).pipe(withApproval(grant))),
+          ({ cutOff }) => unlessCutOff(cutOff, attentiveTool(call, { step, through }).pipe(withApproval(grant))),
           options,
         )
 

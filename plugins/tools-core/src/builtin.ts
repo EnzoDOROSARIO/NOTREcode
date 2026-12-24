@@ -19,7 +19,7 @@ export const ToolsConfig = Schema.Struct({
   }),
   shellDetachAfterMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))).annotate({
     description:
-      'How long a foreground `shell.run` of an agent holds its turn, in milliseconds. Past it the command goes on as a background job, the agent continues with the job id and the output so far, and the end is posted to the thread. A command you run yourself, one called with `onTimeout: "kill"` and one whose own `timeoutMs` is shorter stay in the foreground. 0 never moves one. Default 30000.',
+      'How long a foreground `shell.run` of an agent holds its turn, in milliseconds. Past it the command goes on as a background job, the agent continues with the job id and the output so far, and the end is posted to the thread. A person’s message moves it after 2 seconds. A command you run yourself, one called with `onTimeout: "kill"` and one whose own `timeoutMs` is shorter stay in the foreground. 0 never moves one. Default 30000.',
   }),
   shellMaxBackgroundJobs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))).annotate({
     description: 'Background shell jobs allowed to run at once. Another `shell.run` past it fails with JobLimitReached, naming how many run. Default 16.',

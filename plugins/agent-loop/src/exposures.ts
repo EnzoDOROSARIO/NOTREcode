@@ -144,7 +144,7 @@ export const catalogEntries: ReadonlyArray<Exposure> = [
     render: {
       _tag: 'Text',
       lines: [
-        '{delivered|yes:the turn stopped its command and reads the message now.}{delivered|no:the turn reads the message when its command ends; `notre agent interrupt` stops the turn sooner.}',
+        '{delivered|yes:the turn reads the message now; its command goes on in the background, or was interrupted when it could not be moved.}{delivered|no:the turn reads the message when its command ends; `notre agent interrupt` stops the turn sooner.}',
       ],
     },
   },

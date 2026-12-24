@@ -68,7 +68,7 @@ export const AgentRuntimesConfig = Schema.Struct({
   }),
   claudeDetachAfterMs: Schema.optionalKey(Schema.Union([Schema.Literal(0), Schema.Int.check(Schema.isGreaterThanOrEqualTo(2_000))])).annotate({
     description:
-      'How long a command Claude Code runs in the foreground holds the turn, in milliseconds (at least 2000). Past it the command keeps running in the background, the agent goes on with its id and the output so far, and its end wakes the thread. 0 leaves commands in the foreground until their own timeout. Default 30000.',
+      'How long a command Claude Code runs in the foreground holds the turn, in milliseconds (at least 2000). Past it the command keeps running in the background, the agent goes on with its id and the output so far, and its end wakes the thread. A person’s message moves it after 2 seconds. 0 leaves commands in the foreground until their own timeout. Default 30000.',
   }),
   claudeBackgroundPinMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))).annotate({
     description:

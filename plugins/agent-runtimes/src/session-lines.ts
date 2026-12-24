@@ -25,6 +25,8 @@ const decodeLine = Schema.decodeUnknownOption(
         tasks: Schema.optionalKey(Schema.Array(Schema.Struct({ task_id: Schema.String }))),
         /** A command a subagent started (`local_bash`): its end is the subagent's to read, never the session's turn. */
         owned_by_subagent: Schema.optionalKey(Schema.Boolean),
+        /** What a `task_updated` changes: a command that moved to the background says so here. */
+        patch: Schema.optionalKey(Schema.Struct({ is_backgrounded: Schema.optionalKey(Schema.Boolean) })),
       }),
     ]),
   ),

@@ -3,6 +3,7 @@ import { type WireError } from '@notrecode/kernel/errors'
 import { CallerGrant, CurrentInvocation, type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { AwaitedResult } from '@notrecode/runtime-contracts/awaited-result'
+import { MessageWaiting } from '@notrecode/runtime-contracts/message-waiting'
 import { makeOscScanner, type TerminalNotification } from '@notrecode/inbox/osc'
 import { Clock, Config, Context, Deferred, Duration, Effect, Fiber, Layer, Option, type PlatformError, Record, type Scope, Semaphore, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
@@ -273,6 +274,12 @@ export interface ShellOptions {
 
 const defaultDetachAfterMs = 30_000
 
+/**
+ * How long a command runs before a person's waiting message moves it to the background: a quick one ends sooner than the
+ * agent could read about its job.
+ */
+const makesWayAfterMs = 2_000
+
 export const shellContributions = Effect.fn('shell contributions')(function* (options: {
   readonly resolve: Resolver
   readonly limits: ToolLimits
@@ -460,9 +467,10 @@ export const shellContributions = Effect.fn('shell contributions')(function* (op
     })
 
   /**
-   * How long this foreground call may hold its turn, or `undefined` when it holds it to its end. Only an agent's turn is
-   * moved on: a person, or a program whose next step reads the result, waits for what it asked for. `onTimeout: "kill"`
-   * keeps a command in the foreground, and one whose own timeout comes first has nothing to move.
+   * How this foreground call may leave its turn, or `undefined` when it holds it to its end: after `afterMs` (`null` when
+   * its own timeout comes first), or once a person's message waits. Only an agent's turn is moved on: a person, or a
+   * program whose next step reads the result, waits for what it asked for. `onTimeout: "kill"` keeps a command in the
+   * foreground.
    */
   const detachOf = Effect.fnUntraced(function* (input: typeof shellRun.input.Type) {
     const invocation = yield* CurrentInvocation
@@ -471,7 +479,7 @@ export const shellContributions = Effect.fn('shell contributions')(function* (op
     if (!inTurn || after === 0 || input.onTimeout === 'kill' || (yield* AwaitedResult)) return undefined
     const own = timeoutOf(input.timeoutMs, undefined)
 
-    return own !== undefined && own <= after ? undefined : after
+    return { afterMs: own !== undefined && own <= after ? null : after }
   })
 
   const runShell = contribute(shellRun).impl({
@@ -482,8 +490,8 @@ export const shellContributions = Effect.fn('shell contributions')(function* (op
         const cwd = (yield* resolve(input.cwd ?? '.')).absolute
         const tails = { stdout: makeTail(limits.shellOutputBytes), stderr: makeTail(limits.shellOutputBytes) }
         const keepOnTimeout = (input.onTimeout ?? (options.shell?.timedOutToBackground === true ? 'background' : 'kill')) === 'background'
-        const detachMs = yield* detachOf(input)
-        if (input.background !== true && !keepOnTimeout && detachMs === undefined) {
+        const detach = yield* detachOf(input)
+        if (input.background !== true && !keepOnTimeout && detach === undefined) {
           const outcome = yield* run({ command: input.command, cwd, ...tails, timeoutMs: timeoutOf(input.timeoutMs, limits.shellTimeoutMs) })
           return { _tag: 'Completed', ...outcome, ...output(tails) } as const
         }
@@ -492,11 +500,14 @@ export const shellContributions = Effect.fn('shell contributions')(function* (op
           // The wait and the deadline are two things: a command that is moved keeps the timeout its caller named, and one
           // whose caller named none is no longer held to the foreground's default.
           const deadlineMs = keepOnTimeout ? undefined : timeoutOf(input.timeoutMs, undefined)
-          const waitMs = detachMs === undefined ? timeoutMs : Math.min(timeoutMs, detachMs)
+          const waitMs = detach === undefined || detach.afterMs === null ? timeoutMs : Math.min(timeoutMs, detach.afterMs)
+          const makesWay = detach === undefined ? Effect.never : Effect.andThen(Effect.sleep(makesWayAfterMs), yield* MessageWaiting)
           const start = yield* startJob({ command: input.command, cwd, ...tails, timeoutMs: deadlineMs })
           const stop = Effect.suspend(() => (start.job.fiber === undefined ? Effect.void : Fiber.interrupt(start.job.fiber)))
           // Until it is kept as a job the command belongs to this call: a stopped turn stops it.
-          const settle = (ms: number) => Effect.timeoutOption(Deferred.await(start.job.done), Duration.millis(ms)).pipe(Effect.onInterrupt(() => stop))
+          /** Whether the command ended before its wait did, or before it made way for a message. */
+          const settle = (leave: Effect.Effect<void>) =>
+            Effect.raceFirst(Effect.as(Deferred.await(start.job.done), true), Effect.as(leave, false)).pipe(Effect.onInterrupt(() => stop))
           const completed = Effect.gen(function* () {
             const failure = start.failure()
             if (failure !== undefined) return yield* failure
@@ -506,7 +517,9 @@ export const shellContributions = Effect.fn('shell contributions')(function* (op
 
             return { _tag: 'Completed', ...outcome, ...output(tails) } as const
           })
-          if (Option.isSome(yield* settle(waitMs))) return yield* completed
+          // A command whose own timeout comes first is ended by it, so only a message moves it.
+          const waited = detach?.afterMs === null && !keepOnTimeout ? Effect.never : Effect.sleep(waitMs)
+          if (yield* settle(Effect.raceFirst(waited, makesWay))) return yield* completed
           const capacity = yield* registry.lock.withPermit(
             Effect.gen(function* () {
               const running = runningJobs()
@@ -518,7 +531,8 @@ export const shellContributions = Effect.fn('shell contributions')(function* (op
           )
           if (!capacity.kept) {
             // No room for one more job: a command moved early stays in the foreground for the rest of its timeout.
-            if (waitMs < timeoutMs && Option.isSome(yield* settle(timeoutMs - waitMs))) return yield* completed
+            const leftMs = timeoutMs - ((yield* Clock.currentTimeMillis) - start.startedAt)
+            if (leftMs > 0 && (yield* settle(Effect.sleep(leftMs)))) return yield* completed
             yield* stop
             start.job.stderr.push(new TextEncoder().encode(`\n${jobLimitError(capacity.running).hint}\n`))
             return { _tag: 'Completed', status: 'timedOut', exitCode: null, ...output(tails) } as const

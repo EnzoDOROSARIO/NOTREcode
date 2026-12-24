@@ -1180,13 +1180,12 @@ The imports rule of `tooling/tree-rules` reads a type's `import('x')` since 2026
 
 Each row is an item of [runtime hardening](work/runtime-hardening.md), named by its id.
 
-| Item                                                                                      | Status   | Why                                                                                                 | Date       |
-| ----------------------------------------------------------------------------------------- | -------- | --------------------------------------------------------------------------------------------------- | ---------- |
-| A person's message releases a running command at once (`x2pabn6r`)                        | DEFERRED | The first slice only sets Claude Code's own wait, so a message waits up to 30 s                     | 2026-12-23 |
-| The page names the running command and its duration beside a waiting message (`1a2kkdm9`) | DEFERRED | Needs screenshots and the visual council                                                            | 2026-12-23 |
-| A command job survives a server restart (`nesm15m2`)                                      | DEFERRED | Jobs live in the server's memory                                                                    | 2026-12-23 |
-| A real Claude Code turn proves the move (`wepda1cs`)                                      | DEFERRED | It spends subscription tokens and an hour of clock; the unit tests prove only what we pass and read | 2026-12-23 |
-| The other CLIs (`4j6j3qc0`)                                                               | OPEN     | Nobody checked whether a command holds their turn                                                   | 2026-12-23 |
+| Item                                                                                                                                | Status   | Why                                                                                            | Date       |
+| ----------------------------------------------------------------------------------------------------------------------------------- | -------- | ---------------------------------------------------------------------------------------------- | ---------- |
+| The page names the running command and its duration beside a waiting message (`1a2kkdm9`)                                           | DEFERRED | Needs screenshots and the visual council                                                       | 2026-12-23 |
+| A command job survives a server restart (`nesm15m2`)                                                                                | DEFERRED | Jobs live in the server's memory                                                               | 2026-12-23 |
+| A moved Claude Code command outlives 30 minutes, shows in the thread's background commands, and a too old CLI is named (`wepda1cs`) | DEFERRED | One real turn proved the move and the message; the 30-minute run and an old CLI were not tried | 2026-12-24 |
+| The other CLIs (`4j6j3qc0`)                                                                                                         | OPEN     | Nobody checked whether a command holds their turn                                              | 2026-12-23 |
 
 ## Native cores and BloodDB's branches (2026-12-23)
 

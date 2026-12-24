@@ -5,15 +5,22 @@ interface PendingSteer {
   readonly messageId: string
   readonly seq: number
   readonly mode: SteerMode
+  /** Sent by a person, whose message a long command makes way for. */
+  readonly person: boolean
   delivered: boolean
 }
+
+/** What a cut waits for: a `now` steer, which stops the work, or a person's message, which a command makes way for. */
+type CutBy = 'now' | 'person'
+
+const cutBy = (by: CutBy, steer: PendingSteer) => (by === 'now' ? steer.mode === 'now' : steer.person)
 
 interface ThreadSteering {
   readonly pending: Array<PendingSteer>
   /** The last step a turn on this thread started, so a `queued` event names where the turn was. */
   step: number
   /** In-flight work and the prompt each fiber was built from. */
-  readonly cuts: Map<Deferred.Deferred<void>, number>
+  readonly cuts: Map<Deferred.Deferred<void>, { readonly through: number; readonly by: CutBy }>
 }
 
 /**
@@ -30,7 +37,8 @@ export const makeSteering = (publish: (event: AgentEvent) => Effect.Effect<void>
     threads.set(threadId, created)
     return created
   }
-  const nowAfter = (steering: ThreadSteering, through: number) => steering.pending.some(steer => steer.mode === 'now' && steer.seq > through)
+  const pendingAfter = (steering: ThreadSteering, cut: { readonly through: number; readonly by: CutBy }) =>
+    steering.pending.some(steer => cutBy(cut.by, steer) && steer.seq > cut.through)
 
   const event = (input: {
     readonly runId: string
@@ -50,31 +58,36 @@ export const makeSteering = (publish: (event: AgentEvent) => Effect.Effect<void>
   })
 
   return {
-    /** A steering message was posted to the thread: report it queued, and cut what is in flight for a `now` one. */
-    queue: (input: { readonly runId: string; readonly threadId: string; readonly messageId: string; readonly seq: number; readonly mode: SteerMode }) =>
+    /** A steering message was posted to the thread: report it queued, and complete the cuts that wait for one like it. */
+    queue: (input: {
+      readonly runId: string
+      readonly threadId: string
+      readonly messageId: string
+      readonly seq: number
+      readonly mode: SteerMode
+      readonly person: boolean
+    }) =>
       Effect.gen(function* () {
         const steering = of(input.threadId)
-        const steer: PendingSteer = { messageId: input.messageId, seq: input.seq, mode: input.mode, delivered: false }
+        const steer: PendingSteer = { messageId: input.messageId, seq: input.seq, mode: input.mode, person: input.person, delivered: false }
         steering.pending.push(steer)
         yield* publish(event({ runId: input.runId, threadId: input.threadId, step: steering.step, steer, state: 'queued' }))
         // Only what was built before the message existed: a prompt that already holds it needs no restart.
-        if (input.mode === 'now') {
-          const cuts = [...steering.cuts].filter(([, through]) => through < input.seq)
-          yield* Effect.forEach(cuts, ([cut]) => Deferred.succeed(cut, undefined), { discard: true })
-        }
+        const cuts = [...steering.cuts].filter(([, { by, through }]) => cutBy(by, steer) && through < input.seq)
+        yield* Effect.forEach(cuts, ([cut]) => Deferred.succeed(cut, undefined), { discard: true })
       }),
 
     /**
-     * Before a model call or an interruptible tool: a cut a `now` steer completes. It is already complete when such a
-     * steer arrived after the prompt the work was built from.
+     * Before a model call or a tool: a cut that a `now` steer completes, or a person's message (`by`). It is already
+     * complete when such a steer arrived after the prompt the work was built from.
      */
-    arm: (input: { readonly threadId: string; readonly step: number; readonly through: number }) =>
+    arm: (input: { readonly threadId: string; readonly step: number; readonly through: number; readonly by: CutBy }) =>
       Effect.gen(function* () {
         const steering = of(input.threadId)
         steering.step = input.step
         const deferred = yield* Deferred.make<void>()
-        steering.cuts.set(deferred, input.through)
-        if (nowAfter(steering, input.through)) yield* Deferred.succeed(deferred, undefined)
+        steering.cuts.set(deferred, { through: input.through, by: input.by })
+        if (pendingAfter(steering, input)) yield* Deferred.succeed(deferred, undefined)
 
         return deferred
       }),
@@ -88,7 +101,7 @@ export const makeSteering = (publish: (event: AgentEvent) => Effect.Effect<void>
     nowPending: (input: { readonly threadId: string; readonly through: number }) =>
       Effect.sync(() => {
         const steering = threads.get(input.threadId)
-        return steering !== undefined && nowAfter(steering, input.through)
+        return steering !== undefined && pendingAfter(steering, { through: input.through, by: 'now' })
       }),
 
     /** A model call's prompt includes everything up to `through`. */

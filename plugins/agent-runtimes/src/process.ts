@@ -6,7 +6,6 @@ import { makeOscScanner, type TerminalNotification } from '@notrecode/inbox/osc'
 import { shellEnvironment } from '@notrecode/tools-core/contracts'
 import { ApprovalModes, type ApprovalMode } from '@notrecode/runtime-contracts/approvals'
 import { Secrets } from '@notrecode/runtime-contracts/secrets'
-import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { Host, LaunchPriority } from '@notrecode/host'
 import {
   Cause,
@@ -233,6 +232,8 @@ export const makeTracker = Effect.fn('claude session tracker')(function* (uuids:
   const lines = new Map<string, string>()
   /** The withdrawals the CLI has not answered yet, by request: true once it gave the message back. */
   const withdrawals = new Map<string, Deferred.Deferred<'withdrawn' | 'read' | 'unsupported'>>()
+  /** The asks to move the running command the CLI has not answered yet, by request, and whether one moved since. */
+  const moves = new Map<string, { moved: boolean; readonly answer: Deferred.Deferred<boolean> }>()
   /** Whether a wake turn read the result of the CLI's own turn. */
   let woken = false
   /** Whether the CLI is in a turn: it started one, or printed an answer of its own, and its result did not come yet. */
@@ -286,11 +287,16 @@ export const makeTracker = Effect.fn('claude session tracker')(function* (uuids:
         countTasks(line.value)
         if (line.value.subtype === 'init') working = true
         const task = line.value.task_id
+        // Printed before the answer to the ask that moved it (claude 2.1.354, recorded).
+        if (task !== undefined && line.value.patch?.is_backgrounded === true && !subagentOwned.has(task)) for (const move of moves.values()) move.moved = true
         if (task !== undefined && line.value.subtype === 'task_notification' && !subagentOwned.has(task)) ended.push(task)
         return false
       }
       if (line.value.type === 'control_response') {
         const { request_id, subtype, response } = line.value.response
+        const move = moves.get(request_id)
+        moves.delete(request_id)
+        if (move !== undefined) yield* Deferred.succeed(move.answer, subtype === 'success' && move.moved)
         const asked = withdrawals.get(request_id)
         withdrawals.delete(request_id)
         if (asked !== undefined) yield* Deferred.succeed(asked, subtype !== 'success' ? 'unsupported' : response?.cancelled === true ? 'withdrawn' : 'read')
@@ -339,6 +345,12 @@ export const makeTracker = Effect.fn('claude session tracker')(function* (uuids:
 
       return known !== undefined && !Deferred.isDoneUnsafe(known.delivered) && !Deferred.isDoneUnsafe(known.applied)
     })
+  const taken = (uuid: string) =>
+    Effect.suspend(() => {
+      const known = tracked.get(uuid)
+
+      return known === undefined ? Effect.void : Effect.raceFirst(Deferred.await(known.delivered), Deferred.await(known.applied))
+    })
   return {
     reserve,
     holds,
@@ -351,6 +363,14 @@ export const makeTracker = Effect.fn('claude session tracker')(function* (uuids:
         withdrawals.set(requestId, asked)
         return asked
       }),
+    /** Whether the ask `requestId` moved a command, once the CLI answers it; registered before it is written. */
+    movement: (requestId: string) =>
+      Effect.sync(() => {
+        const answer = Deferred.makeUnsafe<boolean>()
+        moves.set(requestId, { moved: false, answer })
+        return answer
+      }),
+    taken,
     observe,
     seed,
     running: () => [...running],
@@ -1153,7 +1173,7 @@ export const runExternalProcess = <E>(
                   /** One take per message: a second press waits for the first one's end. */
                   const takes = new Map<string, Fiber.Fiber<void>>()
                   const takeNow = Effect.fnUntraced(function* (uuid: string, line: string) {
-                    const requestId = `req_${WallClock.randomId().replaceAll('-', '').slice(0, 12)}`
+                    const requestId = ClaudeSessions.newRequestId()
                     const answer = yield* tracker.withdrawal(requestId)
                     yield* write(ClaudeSessions.withdrawInput({ requestId, uuid }))
                     const given = yield* Effect.raceFirst(Deferred.await(answer), Effect.as(controls.ended, 'read' as const))
@@ -1179,6 +1199,8 @@ export const runExternalProcess = <E>(
 
                         return Option.isSome(ended) ? ('taken' as const) : ('waiting' as const)
                       }),
+                    movement: tracker.movement,
+                    taken: tracker.taken,
                   })
                   // The server before this one ended between a withdrawal and the message's return: no CLI holds it. One it
                   // did get is dropped by its name, and nothing is stopped for it here.

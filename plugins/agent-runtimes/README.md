@@ -248,6 +248,12 @@ An unattended Claude Code stops a background command after 30 min, so `BASH_DEFA
 commands of its own subagents, and one could then hold for hours. `notre config set agent-runtimes.claudeDetachAfterMs 0`
 leaves both to the CLI: a command then holds the turn until its own timeout (2 min by default, 10 min at most).
 
+A person's message does not wait the 30 s: once it has waited 2 s behind a command of a warm session, the CLI is asked to
+move that command (its `background_tasks` control request, the same as Ctrl+B), and again while it still holds the message.
+"Send now" asks at once. With no command to move it interrupts the turn as soon as the CLI says so; after a move it
+interrupts only when the message still waits 2 s later. A message from another agent
+or an automation waits for the command. With the setting at 0 nothing is moved, and "Send now" interrupts.
+
 Codex returns from a running command by itself, and polls it. The other CLIs are not covered.
 
 ### Warm Claude Code sessions (`agent-runtimes.claudeSessions`, on by default)

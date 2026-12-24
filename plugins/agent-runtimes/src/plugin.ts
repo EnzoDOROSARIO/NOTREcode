@@ -352,6 +352,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
         readonly warm: WarmTurn
         readonly parts: ReadonlyArray<MessagePart>
         readonly mode: 'next-step' | 'now'
+        readonly makesWay: boolean
       }) =>
         Effect.gen(function* () {
           const reservation = yield* input.warm.reserve
@@ -368,7 +369,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           const [read] = yield* ExternalThreadHistory.withTexts([message], (id, maxChars) =>
             kernel.invokeEncoded('artifacts.get', { id, include: 'text', maxChars }),
           )
-          const requestId = `req_${WallClock.randomId().replaceAll('-', '').slice(0, 12)}`
+          const requestId = ClaudeSessions.newRequestId()
           const pictures = message.parts.filter(
             (part): part is Extract<MessagePart, { readonly _tag: 'AttachmentRef' }> =>
               part._tag === 'AttachmentRef' && part.mediaType.startsWith('image/') && part.uri.startsWith(artifactScheme),
@@ -413,6 +414,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
               state,
             })
           yield* event('queued')
+          if (input.makesWay) yield* Effect.forkIn(ClaudeSessions.makeWay({ warm: input.warm, messageId: message.id }), forkScope)
           yield* Deferred.await(progress.delivered).pipe(
             Effect.andThen(event('delivered')),
             Effect.andThen(Deferred.await(progress.applied)),
@@ -1355,6 +1357,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
         body,
         steerLive,
         queuesSteering: definition.protocol === codexProtocolId || definition.protocol === codexAppServerProtocol.id,
+        commandsMakeWay: options.protocol === claudeCodeProtocolId && definition.claudeDetachAfterMs !== 0,
         kills,
         stopOnRegister: runId => {
           stopOnRegister.add(runId)

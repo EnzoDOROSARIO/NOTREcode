@@ -1,5 +1,6 @@
 import { processState } from '@notrecode/kernel/process-state'
-import { Deferred, Effect, FileSystem, Option, Path, Semaphore } from 'effect'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
+import { Deferred, Effect, FileSystem, Option, Path, Schedule, Semaphore } from 'effect'
 import { pinnedByPollsOnly } from './keeper/background-tasks.ts'
 import { KeeperClient } from './keeper/client.ts'
 import type { KeeperRecord } from './keeper/wire.ts'
@@ -196,6 +197,22 @@ const withdrawInput = (input: { readonly requestId: string; readonly uuid: strin
 const interruptInput = (requestId: string) => `${JSON.stringify({ type: 'control_request', request_id: requestId, request: { subtype: 'interrupt' } })}\n`
 
 /**
+ * What a warm Claude Code reads to move the command its turn is in to the background, as Ctrl+B does in its terminal
+ * (`background_tasks`, in claude 2.1.354): the command goes on, its call answers with its task id, and the CLI reads the
+ * messages it holds. A CLI that does not know the request answers with an error and goes on.
+ */
+const backgroundInput = (requestId: string) =>
+  `${JSON.stringify({ type: 'control_request', request_id: requestId, request: { subtype: 'background_tasks' } })}\n`
+
+const newRequestId = () => `req_${WallClock.randomId().replaceAll('-', '').slice(0, 12)}`
+
+/** How long a person's message waits behind a command before the command makes way: a quick one ends sooner. */
+const makesWayAfter = '2 seconds'
+
+/** The CLI moves only what runs when it is asked, and a turn may start its next command before it reads: asked again. */
+const askAgain = Schedule.min([Schedule.exponential('2 seconds'), Schedule.spaced('30 seconds')])
+
+/**
  * A warm-session turn this process follows now, by run: how to write to its CLI's stdin while it runs (a steer, plans
  * S9), and where each written message is. The turn waits for the result of every message a reservation `expect`s.
  */
@@ -230,8 +247,51 @@ export interface WarmTurn {
    * not answer in time; the message still goes once it does.
    */
   readonly take: (uuid: string, line: string) => Effect.Effect<'taken' | 'waiting'>
+  /** Whether the `backgroundInput` ask `requestId` moved a command, once the CLI answers; registered before it is written. */
+  readonly movement: (requestId: string) => Effect.Effect<Deferred.Deferred<boolean>>
+  /** Waits until the CLI reads the message `uuid`; at once for one this turn does not know. */
+  readonly taken: (uuid: string) => Effect.Effect<void>
 }
 const turns = processState({ key: '@notrecode/agent-runtimes/claude-session#turns', make: () => new Map<string, WarmTurn>() })
+
+/**
+ * Has the command a person's message waits behind make way for it, for as long as the CLI holds that message and the turn
+ * is followed. The command is moved, never cut.
+ */
+const makeWay = Effect.fn('command makes way')(function* (input: { readonly warm: WarmTurn; readonly messageId: string }) {
+  const ask = Effect.gen(function* () {
+    const waits = [...turns.values()].includes(input.warm) && (yield* input.warm.holds(input.messageId))
+    if (waits) yield* input.warm.write(backgroundInput(newRequestId()))
+
+    return waits
+  })
+  yield* Effect.sleep(makesWayAfter).pipe(
+    Effect.andThen(Effect.repeat(ask, { schedule: askAgain, while: waits => waits })),
+    Effect.raceFirst(input.warm.taken(input.messageId)),
+  )
+})
+
+/** The CLI answers an ask to move its command in about 10 ms: one that says nothing this long is not waited for. */
+const answersWithin = '500 millis'
+/** How long the CLI has to read a message once its command moved; the recorded one took 0.8 s. */
+const readsWithin = '2 seconds'
+
+/**
+ * Moves the command a pressed message waits behind, and gives the CLI the time to read that message. Only a command that
+ * moved is worth that time: with none to move (the model is writing) this ends as soon as the CLI says so, and the press
+ * interrupts the turn at once.
+ */
+const moveCommand = Effect.fn('command moves for a press')(function* (input: {
+  readonly warm: Pick<WarmTurn, 'write' | 'movement' | 'taken'>
+  readonly messageId: string
+}) {
+  const requestId = newRequestId()
+  const answer = yield* input.warm.movement(requestId)
+  yield* input.warm.write(backgroundInput(requestId))
+  const read = input.warm.taken(input.messageId)
+  const moved = yield* Effect.timeoutOption(Effect.raceFirst(Deferred.await(answer), Effect.as(read, false)), answersWithin)
+  if (Option.getOrElse(moved, () => false)) yield* Effect.timeoutOption(read, readsWithin)
+})
 
 /**
  * Wake turns reading a warm session now, by keeper: a live turn attaching to the same session folds them, so they settle
@@ -351,6 +411,10 @@ export const ClaudeSessions = {
   interruptInput,
   takenInput,
   withdrawInput,
+  backgroundInput,
+  newRequestId,
+  makeWay,
+  moveCommand,
   /** The warm turn a run is answering in this process, if any. */
   turnOf: (runId: string): WarmTurn | undefined => turns.get(runId),
   /**

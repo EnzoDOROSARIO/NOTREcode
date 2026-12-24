@@ -8,13 +8,13 @@ Answers and prompts, verbatim: `.tmp/megacook/2026-12-23/long-commands/` (not ve
 
 ## How others do it
 
-| Product | What it does | Source |
-| --- | --- | --- |
-| Claude Code | A foreground command past its timeout moves to the background with a task id and the output so far; its end is announced. `CLAUDE_CODE_AUTO_BACKGROUND_TIMEOUT_MS` moves it sooner, in the main conversation only. In an unattended session a background command is stopped after 30 min unless the default timeout is raised. A `cd` in a moved command does not carry over, and the result says so. "Send now" on a queued message moves the running command to the background. | [tools reference](https://code.claude.com/docs/en/tools-reference), [environment variables](https://code.claude.com/docs/en/env-vars), [interactive mode](https://code.claude.com/docs/en/interactive-mode) |
-| Codex CLI | A command yields after 10 s by default (30 s at most) with a session id; the model polls it, which users report as costly in tokens. Secondary sources, not read in its code. | [#13733](https://github.com/openai/codex/issues/13733), [#38495](https://github.com/openai/codex/issues/38495), [DeepWiki](https://deepwiki.com/openai/codex/5.2-command-execution-pipeline) |
-| Cursor | A manual "Move to background" button on the running command. The reports are from 2025; what it does today is unknown. | [forum](https://forum.cursor.com/t/chat-execution-issues-with-long-running-terminal-commands/123430) |
-| Warp | A prompt sent while the agent's command runs waits for its end by default; `long_running_command_submission_mode: send_immediately` steers at once. Interactive programs run in a real terminal the agent and the person share. | [prompt queueing](https://docs.warp.dev/agents/local-agents/interacting-with-agents/prompt-queueing/), [full terminal use](https://docs.warp.dev/agent-platform/capabilities/full-terminal-use) |
-| tmux, CI services | The process belongs to a server, not to who looks at it: detach and attach, and a job shows its name, elapsed time, log and Cancel. | _unverified_: from memory |
+| Product           | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | Source                                                                                                                                                                                                      |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Claude Code       | A foreground command past its timeout moves to the background with a task id and the output so far; its end is announced. `CLAUDE_CODE_AUTO_BACKGROUND_TIMEOUT_MS` moves it sooner, in the main conversation only. In an unattended session a background command is stopped after 30 min unless the default timeout is raised. A `cd` in a moved command does not carry over, and the result says so. "Send now" on a queued message moves the running command to the background. | [tools reference](https://code.claude.com/docs/en/tools-reference), [environment variables](https://code.claude.com/docs/en/env-vars), [interactive mode](https://code.claude.com/docs/en/interactive-mode) |
+| Codex CLI         | A command yields after 10 s by default (30 s at most) with a session id; the model polls it, which users report as costly in tokens. Secondary sources, not read in its code.                                                                                                                                                                                                                                                                                                     | [#13733](https://github.com/openai/codex/issues/13733), [#38495](https://github.com/openai/codex/issues/38495), [DeepWiki](https://deepwiki.com/openai/codex/5.2-command-execution-pipeline)                |
+| Cursor            | A manual "Move to background" button on the running command. The reports are from 2025; what it does today is unknown.                                                                                                                                                                                                                                                                                                                                                            | [forum](https://forum.cursor.com/t/chat-execution-issues-with-long-running-terminal-commands/123430)                                                                                                        |
+| Warp              | A prompt sent while the agent's command runs waits for its end by default; `long_running_command_submission_mode: send_immediately` steers at once. Interactive programs run in a real terminal the agent and the person share.                                                                                                                                                                                                                                                   | [prompt queueing](https://docs.warp.dev/agents/local-agents/interacting-with-agents/prompt-queueing/), [full terminal use](https://docs.warp.dev/agent-platform/capabilities/full-terminal-use)             |
+| tmux, CI services | The process belongs to a server, not to who looks at it: detach and attach, and a job shows its name, elapsed time, log and Cancel.                                                                                                                                                                                                                                                                                                                                               | _unverified_: from memory                                                                                                                                                                                   |
 
 ## The council
 
@@ -42,3 +42,23 @@ sign-in was not available to this session), so this is one outside opinion, not 
 ## Next
 
 The remaining parts are items of [runtime hardening](../plans/work/runtime-hardening.md).
+
+## One real Claude Code turn (2026-12-24)
+
+Claude Code 2.1.354 with Haiku 5.5, driven by NOTREcode on a scratch home. Two foreground commands, `perl` sleeping 45 s
+and then 60 s, and one message from a person during the second.
+
+| Time (UTC)   | What the CLI wrote                                                                     |
+| ------------ | -------------------------------------------------------------------------------------- |
+| 01:17:51.446 | The first command moves after 30 s: "Command was moved to the background"              |
+| 01:17:53.934 | The person's message is `queued` behind the second command                             |
+| 01:17:55.935 | The second command moves on our `background_tasks` request, 2.0 s later                |
+| 01:17:56.781 | The message is `started`                                                               |
+| 01:17:58.701 | Answered, 4.8 s after it was sent, in the same turn, with no interrupt                 |
+| 01:18:06.495 | The first command ends with exit code 0, one notice; its wake run posted to the thread |
+| 01:18:52.823 | The second command ends with exit code 0, one notice                                   |
+
+- The CLI answers `background_tasks` with `success`, yet `system/init` does not list `background_tasks_moves_bash_v1`: that
+  capability cannot be used to tell whether a CLI knows the request.
+- The moved call's result says "manually backgrounded by user".
+- Not seen: the thread's message for the second end (the check stopped as it arrived), and a command past 30 minutes.

@@ -330,18 +330,18 @@ export const steerParts = (input: { readonly text: string; readonly attachments?
 
 /**
  * Takes a steering message the running turn already holds now (owner 2026-12-22: a steer said "queued for the next
- * step" for an hour beside a long command, and nothing could move it). A runtime that holds a live session interrupts the
- * command it is in, so the message it already waits with is the one it reads next: nothing is posted twice, and the
+ * step" for an hour beside a long command, and nothing could move it). A runtime that holds a live session moves the
+ * command it is in to the background, or interrupts it when it cannot be moved, so the message it already waits with is the one it reads next: nothing is posted twice, and the
  * delivery still arrives on agent.events. `delivered: false` when that runtime holds no live session for the turn (its
  * turns read a message only when the turn ends): the message then goes when the command does, and stopping the turn is
- * the way to send it sooner. Never cuts a command on its own: a long command may be doing real work, so a person presses.
+ * the way to send it sooner. Only a press interrupts: a command may be doing real work, and on its own it is only moved.
  */
 export const agentSteerDeliver = defineOperation({
   id: 'agent.steer.deliver',
   kind: 'mutation',
   exposure: ['ui'],
   description:
-    'Interrupts the command a running turn is in so it reads a steering message it already holds now, instead of at that command’s end. `messageId` is the posted message agent.steer answered with (`delivered: "next-step"`); it is read, never posted again, and its delivery still arrives on agent.events. `delivered: false` when the turn’s runtime holds no live session for it: the message goes when the command ends, and agent.interrupt is the way to send it sooner. Runs only when the user asked.',
+    'Makes a running turn read a steering message it already holds now, instead of at the end of the command it is in: that command goes on in the background, or is interrupted when it cannot be moved. `messageId` is the posted message agent.steer answered with (`delivered: "next-step"`); it is read, never posted again, and its delivery still arrives on agent.events. `delivered: false` when the turn’s runtime holds no live session for it: the message goes when the command ends, and agent.interrupt is the way to send it sooner. Runs only when the user asked.',
   input: Schema.Struct({
     runId: Schema.String.annotate({ description: 'The running turn that holds the message (`agent.steer`’s `runId`).' }),
     messageId: Schema.String.annotate({ description: 'The posted steering message (`agent.steer`’s `messageId`) to deliver now.' }),

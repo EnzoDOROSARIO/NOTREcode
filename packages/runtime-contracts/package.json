@@ -37,6 +37,7 @@
     "./lazy-dns": "./src/lazy-dns.ts",
     "./markdown": "./src/markdown.ts",
     "./mention-tokens": "./src/mention-tokens.ts",
+    "./message-waiting": "./src/message-waiting.ts",
     "./not-installed": "./src/not-installed.ts",
     "./notification-kind-data": "./src/notification-kind-data.ts",
     "./notifications": "./src/notifications.ts",

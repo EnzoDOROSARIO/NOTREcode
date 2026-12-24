@@ -228,11 +228,11 @@ Owner, 2026-12-23: "should we move long running blocking commands to background 
 decided in [09-decisions.md](../09-decisions.md); how others do it is in
 [the research note](../../research/long-commands-2026-12-23.md).
 
-- [ ] A person's message releases a running command at once: "Send now" moves it to the background and the agent reads the message in the same turn, proved by a message at second two of a two-hour command answered within 5 s, the command alive and one end reported ^x2pabn6r
-- [ ] The page names the running command and how long it has run next to a message that waits for it, with "Send now" there; screenshots on desktop and phone, and the visual council ^1a2kkdm9
+- [x] A person's message releases a running command: once the command has run 2 s it moves to the background and the agent reads the message in the same turn, the command alive and one end reported. "Send now" does the same at once. Proved on the built-in shell, a stand-in Claude Code and one real turn ^x2pabn6r
+- [ ] The page names the running command and how long it has run next to a message that waits for it, with "Send now" there; screenshots on desktop and phone, and the visual council. Built in thread 611cf21a (`owysqwok`); whichever of it and `x2pabn6r` lands second changes "Stopping: <command>" (`SteerLines.of`) and the button's "it stops the command" label, since the command now goes on ^1a2kkdm9
 - [x] NOTREcode's own `shell.run` hands a long command over as a job after the same wait (`shellDetachAfterMs`), with its id and the output so far, and the job's end wakes the thread ^ec9pt5cx
 - [ ] A command job survives a server restart, or its loss is reported once on its thread ^nesm15m2
-- [ ] One real Claude Code turn proves the move: the setting is honoured, the moved command shows in the thread's background commands, it outlives 30 minutes and its end wakes the thread; a CLI too old for the setting is refused or named ^wepda1cs
+- [ ] What the first real Claude Code turn (2026-12-24, [measured](../../research/long-commands-2026-12-23.md)) left open: a moved command outlives 30 minutes, it shows in the thread's background commands, and a CLI too old for the setting or for `background_tasks` is refused or named ^wepda1cs
 - [ ] Say for Antigravity, Copilot, OpenCode, Pi and Vibe whether a long command holds the turn, and cover the ones where it does ^4j6j3qc0
 - [ ] A plan step that waits for a named event after its declared work was cut off says so where the event is awaited; today only an approval does (left out of t4wc8rk3) ^cw7he4rn
 - [ ] An approval asked after a step's declared work failed, not cut off, says what failed before a person approves it (left out of t4wc8rk3) ^d3fa9kpx

@@ -19,6 +19,10 @@
 //                         cut a command it had nothing to do with
 // FAKE_WARM_WITHDRAW_GATE=<file> holds the answer to a `cancel_async_message` request until this file exists
 // FAKE_WARM_ALIVE_MS=<ms> prints a `keep_alive` line this often for as long as the CLI runs, as claude does while idle
+// FAKE_WARM_BACKGROUNDS=<file> one line per `background_tasks` `control_request` read: the request id. A turn held at the
+//                         gate then says its command moved and ends its wait, unless its message contains WRITES: the
+//                         model is writing, and the CLI answers with nothing moved (a CLI that does not know the request, as
+//                         without this variable, answers with an error and goes on)
 // FAKE_WARM_IMAGES=<file> one line per user message read: its uuid and the base64 of each image block it carries
 // FAKE_WARM_TASK_GATE=<file> a message containing BACKGROUND starts a background task (`task_started`) before its result;
 //                         the task reports once this file exists: its output, `task_notification`, and the CLI's own
@@ -97,6 +101,7 @@ const opened = () => gated(gate)
 
 const inputs = process.env.FAKE_WARM_INPUTS
 const interrupts = process.env.FAKE_WARM_INTERRUPTS
+const backgrounds = process.env.FAKE_WARM_BACKGROUNDS
 const queue = []
 const read = new Set()
 const heldFile = process.env.FAKE_WARM_HELD
@@ -186,7 +191,7 @@ const next = async () => {
     })
   // Once its lines are out: a pipe keeps what `process.exit` would drop.
   if (text.includes('EXITS') && resumed < 0) return process.stdout.write('', () => process.exit(0))
-  await opened()
+  await Promise.race([opened(), new Promise(resolve => (turn.move = text.includes('WRITES') ? undefined : resolve))])
   if (text.includes('LATE')) await gated(process.env.FAKE_WARM_LATE_GATE)
   if (turn.aborted) return
   if (process.env.FAKE_WARM_LEDGER !== undefined) {
@@ -321,6 +326,17 @@ process.stdin.on('data', chunk => {
     }
     if (line.type === 'control_request' && line.request?.subtype === 'cancel_async_message') {
       void withdraw(line)
+      continue
+    }
+    if (line.type === 'control_request' && line.request?.subtype === 'background_tasks') {
+      const known = backgrounds !== undefined
+      if (known) appendFileSync(backgrounds, `${line.request_id}\n`)
+      const move = known ? running?.move : undefined
+      // The recorded order (claude 2.1.354): the command says it moved, then the request is answered.
+      if (move !== undefined) write({ type: 'system', subtype: 'task_updated', task_id: 'task-moved', patch: { is_backgrounded: true } })
+      const response = known ? { subtype: 'success', response: {} } : { subtype: 'error', error: 'Unsupported control request subtype: background_tasks' }
+      write({ type: 'control_response', response: { ...response, request_id: line.request_id } })
+      move?.()
       continue
     }
     if (line.type === 'control_response') {

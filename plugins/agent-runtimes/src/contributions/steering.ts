@@ -36,7 +36,9 @@ const steering = (sources: RuntimeSources): ReadonlyArray<Contribution> => [
           return yield* new NothingToRun({ thread: detail.threadId ?? '', hint: 'Type a message or attach a picture, then steer again.' })
         const mode = sources.queuesSteering ? 'next-step' : (input.mode ?? 'next-step')
         const warm = activeStates.some(state => state === detail.state) ? ClaudeSessions.turnOf(input.runId) : undefined
-        const live = warm === undefined ? Option.none() : yield* sources.steerLive({ runId: input.runId, warm, parts, mode })
+        // An agent's or an automation's message waits for the command, as before.
+        const makesWay = sources.commandsMakeWay && mode === 'next-step' && (yield* CurrentInvocation).participant.kind === 'human'
+        const live = warm === undefined ? Option.none() : yield* sources.steerLive({ runId: input.runId, warm, parts, mode, makesWay })
         if (Option.isSome(live)) return live.value
         // The run named here reads nothing now: it waits in line for a slot or already ended (a wake run is often the
         // thread's newest run and does both). The thread's turn that does run takes the message, or it would wait for
@@ -52,7 +54,7 @@ const steering = (sources: RuntimeSources): ReadonlyArray<Contribution> => [
         const joined =
           beside === undefined || besideKind !== sources.kind
             ? Option.none()
-            : yield* sources.steerLive({ runId: beside.runId, warm: beside.turn, parts, mode })
+            : yield* sources.steerLive({ runId: beside.runId, warm: beside.turn, parts, mode, makesWay })
         if (Option.isSome(joined)) return joined.value
         const turn = sources.decodeTurnInput(detail.input)
         if (turn._tag === 'None') return yield* next(input)
@@ -97,10 +99,11 @@ const steering = (sources: RuntimeSources): ReadonlyArray<Contribution> => [
   }),
   /**
    * A queued steer taken now (owner 2026-12-22): a warm session's CLI holds the message on its stdin, waiting for the tool
-   * boundary of the command it runs, so an interrupt is all it takes — the CLI answers with what it still holds and starts
-   * that message. Nothing is written twice: the message the CLI already has is the one it reads, and the steer's own
-   * reservations report it delivered and applied. A turn this process does not hold warm reads a message only when it
-   * ends (`delivered: false`), and the loop answers for its own turns.
+   * boundary of the command it runs. That command is moved to the background first, where it goes on. When nothing
+   * moved (the model is writing, or a tool that cannot be moved runs), or the message still waits 2 s after a move, the CLI gives it back, the turn is interrupted
+   * and the message goes in before every other one (`WarmTurn.take`). The steer's own reservations report it delivered and
+   * applied. A turn this process does not hold warm reads a message only when it ends (`delivered: false`), and the loop
+   * answers for its own turns.
    */
   contribute(agentSteerDeliver).around({
     name: sources.definition.id,
@@ -118,6 +121,10 @@ const steering = (sources: RuntimeSources): ReadonlyArray<Contribution> => [
         // answered) needs no interrupt, and one this turn never held asks for none either. Writing one there would cut the
         // command the turn is in now, which is never the command the press waited for.
         if (!(yield* warm.holds(input.messageId))) return { delivered: true }
+        if (sources.commandsMakeWay) {
+          yield* ClaudeSessions.moveCommand({ warm, messageId: input.messageId })
+          if (!(yield* warm.holds(input.messageId))) return { delivered: true }
+        }
         const kept = yield* warm.keptLine(input.messageId)
         const line =
           kept ??

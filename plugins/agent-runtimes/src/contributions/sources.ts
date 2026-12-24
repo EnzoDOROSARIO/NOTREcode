@@ -30,6 +30,8 @@ type SteerLive = (input: {
   readonly warm: WarmTurn
   readonly parts: ReadonlyArray<MessagePart>
   readonly mode: 'next-step' | 'now'
+  /** Whether the command the turn is in makes way for this message. */
+  readonly makesWay: boolean
 }) => Effect.Effect<Option.Option<(typeof agentSteer)['output']['Type']>, NonNullable<(typeof agentSteer)['error']>['Type'] | InvokeError, Kernel>
 
 /** One CLI turn, with the CLI this boot resolved. */
@@ -76,6 +78,8 @@ export interface RuntimeSources {
   readonly steerLive: SteerLive
   /** Whether this CLI takes a steer only between turns (Codex): its turns queue the message instead. */
   readonly queuesSteering: boolean
+  /** Whether a long command may leave the turn at all (`claudeDetachAfterMs` is not 0). */
+  readonly commandsMakeWay: boolean
   /** Stops each CLI this process started, by run. */
   readonly kills: ReadonlyMap<string, Effect.Effect<void>>
   /** Stops the CLI of a run cancelled before it started, once it registers. */

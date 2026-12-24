@@ -4,7 +4,8 @@ import { CurrentInvocation, type Participant, withInvocation } from '@notrecode/
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { AwaitedResult } from '@notrecode/runtime-contracts/awaited-result'
-import { Effect, Fiber, Queue, Schedule, Schema } from 'effect'
+import { MessageWaiting } from '@notrecode/runtime-contracts/message-waiting'
+import { Deferred, Effect, Fiber, Queue, Schedule, Schema } from 'effect'
 import { fsWrite, shellKill, shellOutput, shellRun } from '../src/contracts.ts'
 import { agentIn, alice, workspace } from './harness.ts'
 
@@ -117,6 +118,34 @@ describe("a long command of an agent's turn", () => {
           { concurrency: 'unbounded' },
         )
         for (const result of results) assert.deepInclude(result, { _tag: 'Completed', exitCode: 0, stdout: 'done\n' })
+      }),
+    spawning,
+  )
+
+  it.live(
+    "makes way for a person's message long before its wait ends, and goes on",
+    () =>
+      Effect.gen(function* () {
+        const { kernel, queued } = yield* detaching(600_000)
+        const message = yield* Deferred.make<void>()
+        const run = (input: { readonly command: string; readonly timeoutMs?: number }) =>
+          kernel.invoke(shellRun, input).pipe(withInvocation(agentIn('t1')), Effect.provideService(MessageWaiting, Deferred.await(message)))
+        yield* Deferred.succeed(message, undefined)
+        const [quick, moved, limited] = yield* Effect.all(
+          // One that ends at once is not worth a job, and one that named its own timeout makes way too.
+          [run({ command: 'echo quick' }), run({ command: untilTold }), run({ command: untilTold, timeoutMs: 15_000 })],
+          { concurrency: 'unbounded' },
+        )
+        assert.deepInclude(quick, { _tag: 'Completed', stdout: 'quick\n' })
+        assert.deepInclude(moved, { _tag: 'Backgrounded', status: 'running' })
+        assert.deepInclude(limited, { _tag: 'Backgrounded', status: 'running' })
+
+        yield* kernel.invoke(fsWrite, { path: 'go', content: '' })
+        const told = [(yield* Queue.take(queued)).text, (yield* Queue.take(queued)).text]
+        assert.isTrue(
+          told.every(text => text.includes('ended with exit code 0')),
+          told.join('\n'),
+        )
       }),
     spawning,
   )

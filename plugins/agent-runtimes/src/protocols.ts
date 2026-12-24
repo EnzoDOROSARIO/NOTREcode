@@ -908,8 +908,8 @@ const claudeUnusedTools = ['ScheduleWakeup', 'CronCreate', 'CronDelete', 'CronLi
 
 /**
  * How long a foreground command of Claude Code holds its turn before the CLI moves it to the background. The turn goes on
- * with the task's id and the output so far, and the command's end wakes the thread. A person's message waits behind a
- * command at most this long; each move costs one more model call, so commands of a few seconds stay in the foreground.
+ * with the task's id and the output so far, and the command's end wakes the thread. A person's message moves
+ * the command sooner (`ClaudeSessions.makeWay`); each move costs one more model call, so commands of a few seconds stay in the foreground.
  */
 const claudeDefaultDetachAfterMs = 30_000
 
