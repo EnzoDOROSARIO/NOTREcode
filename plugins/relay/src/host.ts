@@ -539,8 +539,15 @@ const serveDevice = (
       }
       yield* answer({ _tag: 'Resumed', deviceId: device.id })
       yield* options.store.touch(device.id).pipe(Effect.ignore({ log: 'Debug' }))
-      // Exchanges follow one another on this channel until the peer closes it or is revoked.
-      yield* serveHttpTunnel({ session, next, sealed, app: app.value }).pipe(Effect.forever, Effect.raceFirst(revocation))
+      // Exchanges follow one another on this channel until the peer closes it or is revoked. A response body never reads
+      // the carrier, so a pump does: the peer closing its channel ends the watch it was reading, even an idle one.
+      const requests = yield* Queue.bounded<Uint8Array>(mailboxCapacity)
+      const pump = next.pipe(
+        Effect.flatMap(record => Queue.offer(requests, record)),
+        Effect.forever,
+      )
+      const exchanges = serveHttpTunnel({ session, next: Queue.take(requests), sealed, app: app.value }).pipe(Effect.forever)
+      yield* pump.pipe(Effect.raceFirst(exchanges), Effect.raceFirst(revocation))
       return yield* new DeviceClosed({
         code: 1000,
         reason: 'channel closed',

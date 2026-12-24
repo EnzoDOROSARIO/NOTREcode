@@ -160,7 +160,8 @@ notre relay pair --link 'notre-relay-pair:#…' --name laptop-a
    closes) and sends the next request on it, so only the first exchange pays the relay round trip and the X25519
    handshake; a channel whose consumer stopped early closes. A pooled channel the host closed meanwhile fails before its
    response head, so the request goes out once more on a fresh channel, whose handshake re-checks the pairing (a
-   revocation closes open peer channels at once, like device sessions). B runs the request through its federation app (the same
+   revocation closes open peer channels at once, like device sessions). When A closes its channel, B stops the answer it was
+   sending, so a watch A stopped does not keep running on B. B runs the request through its federation app (the same
    `/federation/call|watch|…` routes, signatures and capability checks as over HTTPS), so the relay adds reachability,
    not authority. A watch streams its NDJSON lines as they come.
 3. **`makeRelayHttpClient`** builds an `HttpClient` that sends `relay://` / `relays://` URLs through the relay and everything else

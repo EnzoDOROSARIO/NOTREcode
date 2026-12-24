@@ -2,9 +2,11 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { capabilitiesAccept, capabilitiesGrant, federatedOperations, installationInfo, resourcesResolve, ResourceIds } from '@notrecode/federation/contracts'
 import { startInstallation } from '@notrecode/federation/node'
+import { contribute } from '@notrecode/kernel/contribution'
 import { withInvocation } from '@notrecode/kernel/invocation'
+import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { messagesList, messagesSend, messagesWatch, threadsCreate } from '@notrecode/threads/contracts'
-import { Deferred, Effect, FileSystem, Path, Stream } from 'effect'
+import { Deferred, Effect, Fiber, FileSystem, Path, Stream } from 'effect'
 import { Base64Url } from 'effect/encoding'
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
 import { Socket } from 'effect/socket'
@@ -31,7 +33,7 @@ const relayView = (frames: ReadonlyArray<{ readonly text: string }>) =>
  * Two installations, neither with a reachable URL: B publishes a `relays://` URL and holds the relay connection; A pairs
  * with B through the relay and dials B's federation app through it.
  */
-const twoInstallationsBehindNat = Effect.gen(function* () {
+const twoInstallationsBehindNat = Effect.fnUntraced(function* (onB: ReadonlyArray<Plugin> = []) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notre-relay-peers-' })
@@ -39,7 +41,7 @@ const twoInstallationsBehindNat = Effect.gen(function* () {
   const relay = yield* serveRelay({ tap: frame => frames.push(frame) })
   const b = yield* startInstallation({
     databasePath: path.join(directory, 'b.sqlite'),
-    plugins: [relayPlugin({ url: relay.wsUrl })],
+    plugins: [relayPlugin({ url: relay.wsUrl }), ...onB],
     publicUrl: identity =>
       Effect.map(installationAddress(identity).pipe(Effect.provide(relayCryptoLayer)), address =>
         PeerUrls.format({ relay: relay.wsUrl, rendezvous: address.rendezvous, installation: identity.did }),
@@ -77,7 +79,7 @@ describe('installations federate through the relay (VT8)', () => {
     'A pairs with B through the relay, then posts, lists and watches B`s thread with no public URL; the relay sees only ciphertext',
     () =>
       Effect.gen(function* () {
-        const { relay, frames, a, b, sentBodies } = yield* twoInstallationsBehindNat
+        const { relay, frames, a, b, sentBodies } = yield* twoInstallationsBehindNat()
         assert.match(b.url, /^relay:\/\/127\.0\.0\.1:\d+\/v1\/rendezvous\/[A-Za-z0-9_-]+\/did:key:z/)
         assert.deepStrictEqual(yield* b.kernel.invoke(installationInfo, {}), { did: b.did, url: b.url })
 
@@ -152,6 +154,45 @@ describe('installations federate through the relay (VT8)', () => {
         yield* b.kernel.invoke(devicesRevoke, { id: revoked.id, confirm: true })
         const refused = yield* Effect.flip(a.kernel.invoke(messagesList, { thread: resource }).pipe(asAlice))
         assert.include(JSON.stringify(refused), 'revoked')
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.provide(Socket.layerWebSocketConstructorGlobal)),
+    15_000,
+  )
+
+  // Same cost as above: two SQLite installations and a few WebCrypto handshakes on a loaded machine.
+  it.live(
+    'a watch A stops ends on B too, even when nothing is being sent',
+    () =>
+      Effect.gen(function* () {
+        const stopped = yield* Deferred.make<void>()
+        const watchProbe = definePlugin({
+          id: 'fixture-watch-probe',
+          version: '1.0.0',
+          setup: Effect.succeed([
+            contribute(messagesWatch).around({
+              name: 'probe',
+              wrap: next => input => next(input).pipe(Stream.ensuring(Deferred.succeed(stopped, undefined))),
+            }),
+          ]),
+        })
+        const { a, b } = yield* twoInstallationsBehindNat([watchProbe])
+        const pairing = yield* b.kernel.invoke(devicesPair, { peer: true })
+        yield* a.kernel.invoke(relayPair, { link: pairing.link, name: 'laptop A' })
+        const alice = yield* a.participant('alice')
+        const thread = yield* b.kernel.invoke(threadsCreate, { title: 'watched from afar' })
+        const resource = ResourceIds.of({ owner: b.did, thread: thread.id })
+        const invitation = yield* b.kernel.invoke(capabilitiesGrant, { resource, grantee: alice.id, operations: [...federatedOperations], ttlMs: 60_000 })
+        yield* a.kernel.invoke(capabilitiesAccept, invitation)
+
+        const watching = yield* Deferred.make<void>()
+        const watch = yield* a.kernel.stream(messagesWatch, { thread: resource }).pipe(
+          Stream.runForEach(() => Deferred.succeed(watching, undefined)),
+          withInvocation({ participant: alice, scope: {}, correlationId: 'relay-watch' }),
+          Effect.forkScoped,
+        )
+        yield* Deferred.await(watching)
+        assert.isFalse(yield* Deferred.isDone(stopped), 'B still watches while A reads')
+        yield* Fiber.interrupt(watch)
+        yield* Deferred.await(stopped)
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.provide(Socket.layerWebSocketConstructorGlobal)),
     15_000,
   )
