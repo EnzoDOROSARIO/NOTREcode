@@ -92,6 +92,8 @@ const withScratch = <A, E>(
     const database = yield* Layer.build(SqlitePlatform.node({ filename: path.join(directory, 'integrations.db') }))
     const kernel = yield* makeKernel([exposureBase, uiHostPlugin(), runsPlugin(), integrationQueuePlugin({ paused: true, fleet: { queue, ledger } })]).pipe(
       Effect.provideContext(database),
+      // The search for landq.conf walks up from the working folder: from here it would find this machine's own queue.
+      Effect.provideService(Path.Path, { ...path, resolve: (...segments) => path.resolve(directory, ...segments) }),
     )
 
     return yield* body({ kernel, directory })
