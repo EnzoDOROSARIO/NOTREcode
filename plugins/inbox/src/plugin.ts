@@ -31,6 +31,7 @@ import {
   runsPause,
   runsRecover,
   runsReject,
+  runsRested,
   runsList,
   runsResume,
   runsRetry,
@@ -1794,6 +1795,10 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
         contribute(runsRecover).observe({
           name: 'attention',
           tap: event => (event._tag === 'Succeeded' ? Effect.forEach(event.output.resumed, followRun, { discard: true }) : Effect.void),
+        }),
+        contribute(runsRested).observe({
+          name: 'attention',
+          tap: event => (event._tag === 'Succeeded' ? syncRun(event.input.run) : Effect.void),
         }),
         contribute(messagesSend).finalize({ name: 'thread-writers', map: recordWriter }),
         contribute(messagesSend).observe({

@@ -337,6 +337,12 @@ export const entries: ReadonlyArray<Exposure> = [
 
   {
     _tag: 'Internal',
+    operation: 'runs.rested',
+    reason: 'run-following seam: the engine tells plugins such as the inbox that a run it continued by itself waits again or ended',
+  },
+
+  {
+    _tag: 'Internal',
     operation: 'runs.reconcile',
     reason: 'queue seam: a queue that owns runs it started resumes one stranded run, respecting a live lease; never a command',
   },

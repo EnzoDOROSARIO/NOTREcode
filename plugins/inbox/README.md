@@ -244,8 +244,9 @@ desktop browsers subscribe directly.
 ## Design
 
 1. **Derivation, not polling.** `observe` taps on `runs.start`, `runs.resume`, `runs.retry`, `runs.approve`, `runs.reject`,
-   `runs.pause`, `runs.cancel`, `runs.recover` reconcile the run's rows from the returned `RunSummary`; a tap on
-   `messages.send` resolves mentions. Nothing reads run state on a timer, and the observed operation's result never
+   `runs.pause`, `runs.cancel`, `runs.recover` reconcile the run's rows from the returned `RunSummary`, and one on
+   `runs.rested` does so for a run the engine continued by itself (a timer, an event, a finished child run, a run taken
+   back from a process that ended); a tap on `messages.send` resolves mentions. Nothing reads run state on a timer, and the observed operation's result never
    depends on the inbox.
 2. **Per participant and per thread.** Rows carry the recipient and the thread, and a unique `(recipient, dedupeKey)`
    makes derivation idempotent: `run:<participant>:<runId>` for a run (one row that follows its state),

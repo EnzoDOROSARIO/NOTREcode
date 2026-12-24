@@ -46,6 +46,7 @@ export {
   WaitOutcome,
 } from './contracts.ts'
 export { runsHandover } from './handover.ts'
+export { runsRested } from './rested.ts'
 export * from './authoring.ts'
 export { runsPlugin, type RunsOptions } from './runs-plugin.ts'
 export { runsArchiveSteps, runsCompactDatabase, runsReclaimSpace } from './storage-contracts.ts'

@@ -75,6 +75,7 @@ import {
 } from './contracts.ts'
 import { type EventTail, makeEventTail } from './event-tail.ts'
 import { runsHandover } from './handover.ts'
+import { runsRested } from './rested.ts'
 import { runActivity } from './activity.ts'
 import { describe } from './run-control.ts'
 import { elsewhereChecked } from './elsewhere.ts'
@@ -1562,6 +1563,26 @@ const makeEngine = (options: {
           ),
         )
 
+  /**
+   * Tells whoever follows runs (`runs.rested`) that a run no caller's operation carries waits again or ended. It reads
+   * the run now: one that moved on since is announced by what moved it. A follower that breaks never fails the drive.
+   */
+  const announceRested = (runId: string): Effect.Effect<void, never, Kernel> =>
+    Effect.gen(function* () {
+      const kernel = yield* Kernel
+      const run = summary(yield* load(runId))
+      if (run.state === 'queued' || run.state === 'running') return
+      yield* kernel.invoke(runsRested, { run })
+    }).pipe(
+      withInvocation({ participant: timerParticipant, scope: {}, correlationId: `runs:rested:${runId}` }),
+      Effect.provideService(CallerGrant, undefined),
+      Effect.catchCause(cause =>
+        Cause.hasInterruptsOnly(cause)
+          ? Effect.interrupt
+          : Effect.logWarning(`run ${runId} waits again or ended, but nobody could be told; see it with \`notre runs get ${runId}\``, cause),
+      ),
+    )
+
   /** `advance` under the run's lock, then the parent learns about a child that settled. */
   const exclusiveAdvance = (runId: string, request: { readonly event?: 'resume' | 'retry' | 'reask'; readonly rePin: boolean; readonly steal: boolean }) =>
     Effect.tap(exclusive(runId, advance(runId, request)), notifyParent)
@@ -2113,6 +2134,10 @@ const makeEngine = (options: {
   const waitedHere = <E, R>(listed: RunRow, drive: Effect.Effect<Option.Option<Advanced>, E, R>) =>
     Effect.suspend(() => (RunSlots.isWaiting({ line: options.drivers.slots, runId: listed.run_id }) ? Effect.succeed(Option.none<Advanced>()) : drive))
 
+  /** `resumeStranded` for the passes no caller waits on run by run: followers hear of each run as it rests, not when the pass ends. */
+  const takeBack = (listed: RunRow) =>
+    Effect.tap(resumeStranded(listed), result => (Option.isSome(result) && result.value._tag !== 'Leased' ? announceRested(listed.run_id) : Effect.void))
+
   /**
    * A run that settled but whose saga was never decided: it is `failed` or `cancelled`, has a committed compensable
    * step and still no compensation state, so the saga pass never looks at it. Claim it like a drive would and let
@@ -2296,7 +2321,7 @@ const makeEngine = (options: {
         row =>
           Effect.suspend(() => {
             options.drivers.recovering.add(row.run_id)
-            return resumeStranded(row)
+            return takeBack(row)
           }).pipe(
             Effect.map(recoveredAs(row.run_id)),
             Effect.tap(awaitLease),
@@ -2546,6 +2571,7 @@ const makeEngine = (options: {
             : { key: wait.key, by: payload.by, reason: payload.reason, data: payload.data },
       })
       const run = yield* kick(wait.runId)
+      yield* announceRested(wait.runId)
 
       const delivery: SignalDelivery = { runId: wait.runId, key: wait.key, recorded, state: run.state }
       return delivery
@@ -2568,6 +2594,7 @@ const makeEngine = (options: {
       })
       if (!(yield* journal.expireDeadline(run.run_id))) return
       yield* kick(run.run_id)
+      yield* announceRested(run.run_id)
     }).pipe(
       Effect.withSpan('run timeout', { attributes: { runId: run.run_id } }),
       Effect.catchCause(cause =>
@@ -2640,6 +2667,7 @@ const makeEngine = (options: {
       yield* afterSettled(settled, epoch, pinOf(row))
       yield* settlePin(settled)
       yield* notifyParent(summary(settled))
+      yield* announceRested(runId)
     }).pipe(Effect.scoped)
 
   /**
@@ -2749,7 +2777,7 @@ const makeEngine = (options: {
         ),
         row =>
           Effect.forkScoped(
-            resumeStranded(row).pipe(
+            takeBack(row).pipe(
               Effect.catchCause(cause =>
                 Effect.logWarning(`run ${row.run_id} lost its driver and could not be resumed; run it again with \`notre runs resume ${row.run_id}\``, cause),
               ),
@@ -2778,9 +2806,9 @@ const makeEngine = (options: {
    */
   const checkHeldAgain = (row: RunRow) =>
     Effect.gen(function* () {
-      if (row.state === 'queued') return yield* Effect.asVoid(kick(row.run_id))
-      if (row.state === 'running') return yield* Effect.asVoid(resumeStranded(row))
-      if ((yield* journal.pendingSignals(row.run_id)).length > 0) return yield* Effect.asVoid(driveParked(row))
+      if (row.state === 'queued') return yield* Effect.andThen(kick(row.run_id), announceRested(row.run_id))
+      if (row.state === 'running') return yield* Effect.asVoid(takeBack(row))
+      if ((yield* journal.pendingSignals(row.run_id)).length > 0) return yield* Effect.andThen(driveParked(row), announceRested(row.run_id))
       if (RunLifecycle.read(row.snapshot).pendingApproval?.live !== true) return yield* journal.releaseHold(row.run_id)
       yield* askAgain(row.run_id)
     }).pipe(
@@ -3189,6 +3217,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
       runsReconcile,
       runsDriving,
       runsHandover,
+      runsRested,
       runsSignal,
       runsCompensate,
       runsSkip,
@@ -3626,6 +3655,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
         contribute(runsRelease).impl({ name: 'journal', run: () => Effect.succeed({ notes: [] }) }),
         contribute(runsAsked).impl({ name: 'journal', run: () => Effect.succeed({}) }),
         contribute(runsHandover).impl({ name: 'journal', run: engine.handover }),
+        contribute(runsRested).impl({ name: 'journal', run: () => Effect.succeed({}) }),
         contribute(runsSignal).impl({ name: 'journal', run: engine.signal }),
         contribute(runsCompensate).impl({
           name: 'journal',
