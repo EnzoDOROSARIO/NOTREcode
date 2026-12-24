@@ -1236,8 +1236,8 @@ Counted by replaying ten landing gates of 2026-12-24 (1,755 to 3,200 test files 
 
 ## Database speed (2026-12-24)
 
-| Item                                        | Status   | Why                                                                                                                                                                                                 |
-| ------------------------------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Item                                        | Status   | Why                                                                                                                                                                                                                   |
+| ------------------------------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Database reads off the server's main thread | DEFERRED | Faster queries took most of SQLite's share of the main thread, so little is left to gain: a median 3% in ten samples, 27% at most. Looked at again if several samples pass 50% ([^dbrdc5w1](work/database-speed.md)). |
 
 ## Annotations written on a busy server (2026-12-24)
