@@ -1,5 +1,5 @@
 import { type Migration, migrate } from '@notrecode/storage'
-import { Effect, Option, PubSub, Schema } from 'effect'
+import { Array, Effect, Option, PubSub, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { type Mail, MailFailure, MailState, RecipientKind } from './contracts.ts'
 
@@ -70,6 +70,21 @@ const migrations: ReadonlyArray<Migration> = [
     id: '006-agent-mail-replies',
     run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
       Effect.asVoid(sql`CREATE INDEX agent_mail_replies ON agent_mail (reply_to) WHERE reply_to IS NOT NULL`),
+    ),
+  },
+  {
+    // A mailbox is read newest first by each address that reaches it (`list`); the thread's own index came with 001.
+    // migration-guard-allow: building the three over the 16,397 mails of a busy installation takes 34 ms in memory (2026-12-24), once
+    id: '007-agent-mail-newest',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.all(
+        [
+          sql`CREATE INDEX agent_mail_to_newest ON agent_mail (to_address, created_at)`,
+          sql`CREATE INDEX agent_mail_agent_newest ON agent_mail (agent, created_at)`,
+          sql`CREATE INDEX agent_mail_from_newest ON agent_mail (from_id, created_at)`,
+        ],
+        { discard: true },
+      ),
     ),
   },
 ]
@@ -363,15 +378,24 @@ export const makeStore = Effect.gen(function* () {
     )
 
   const list = (filter: MailFilter) => {
-    const any = filter.any.length === 0 ? sql`1 = 1` : sql.or(filter.any.map(entry => sql`${sql(entry.column)} = ${entry.value}`))
     const thread = filter.thread === undefined ? sql`1 = 1` : sql`(thread = ${filter.thread} OR from_thread = ${filter.thread})`
     const state = filter.state === undefined ? sql`1 = 1` : sql`state = ${filter.state}`
-    return Effect.flatMap(
-      // Newest first, and `rowid` breaks a same-millisecond tie: ids are random, so ordering by them would list answers
-      // that arrived in one millisecond in any order, and a reader would see an older answer above a newer one.
-      sql`SELECT * FROM agent_mail WHERE ${any} AND ${thread} AND ${state} ORDER BY created_at DESC, rowid DESC LIMIT ${filter.limit}`,
-      decodeRows,
-    ).pipe(
+    // Newest first, and `rowid` breaks a same-millisecond tie: ids are random, so ordering by them would list answers
+    // that arrived in one millisecond in any order, and a reader would see an older answer above a newer one.
+    const newest = sql`ORDER BY created_at DESC, rowid DESC LIMIT ${filter.limit}`
+    // The newest of each address come off its index, then the newest of those. One OR over them all read every mail,
+    // bodies included, however few the mailbox holds: up to 3.2 s on a busy server (2026-12-24).
+    const matching = Array.isReadonlyArrayNonEmpty(filter.any)
+      ? sql`rowid IN (${sql.join(
+          ' UNION ',
+          false,
+        )(
+          filter.any.map(
+            entry => sql`SELECT * FROM (SELECT rowid FROM agent_mail WHERE ${sql(entry.column)} = ${entry.value} AND ${thread} AND ${state} ${newest})`,
+          ),
+        )})`
+      : sql`${thread} AND ${state}`
+    return Effect.flatMap(sql`SELECT * FROM agent_mail WHERE ${matching} ${newest}`, decodeRows).pipe(
       Effect.map(rows => rows.map(toMail)),
       Effect.mapError(storage('list mail')),
     )

@@ -111,4 +111,57 @@ describe('the agent mail store', () => {
       )
     }).pipe(Effect.provide(temporaryDatabase('agent-mail.db')), Effect.scoped, Effect.provide(NodeServices.layer)),
   )
+
+  it.effect('reads a mailbox by its addresses, newest first, without reading the other mails', () =>
+    Effect.gen(function* () {
+      const store = yield* makeStore
+      const sql = yield* SqlClient.SqlClient
+      yield* Effect.forEach([1, 2, 3], n => store.insert(mail(`to-${n}`, `to ${n}`, n * 1_000)), { discard: true })
+      yield* store.insert({ ...mail('sent', 'sent', 2_500), to: 'thread:t2', from: { id: 'me', kind: 'agent' } })
+      // Reaches the mailbox by two of its addresses and is listed once.
+      yield* store.insert({ ...mail('both', 'both', 1_500), from: { id: 'me', kind: 'agent' } })
+      yield* store.insert({ ...mail('elsewhere', 'elsewhere', 9_000), to: 'thread:t3' })
+      yield* store.insert({ ...mail('refused', 'refused', 8_000), state: 'refused' })
+      const any = [
+        { column: 'agent', value: 'claude' },
+        { column: 'thread', value: 't1' },
+        { column: 'to_address', value: 'thread:t1' },
+        { column: 'from_id', value: 'me' },
+      ] as const
+
+      const statements: Array<string> = []
+      const recording = Tracer.make({
+        span: options => {
+          const span = new Tracer.NativeSpan(options)
+          const attribute = span.attribute.bind(span)
+          span.attribute = (key, value) => {
+            if (key === 'db.query.text' && typeof value === 'string') statements.push(value)
+            attribute(key, value)
+          }
+          return span
+        },
+      })
+      const listed = yield* store.list({ any, thread: undefined, state: 'queued', limit: 4 }).pipe(Effect.provideService(Tracer.Tracer, recording))
+      assert.deepStrictEqual(
+        listed.map(found => found.id),
+        ['to-3', 'sent', 'to-2', 'both'],
+      )
+
+      const [statement = ''] = statements
+      const plan = yield* sql.unsafe<{ readonly detail: string }>(
+        `EXPLAIN QUERY PLAN ${statement}`,
+        Array.from({ length: statement.split('?').length - 1 }, () => 1),
+      )
+      assert.deepStrictEqual(
+        plan.map(step => step.detail).filter(detail => detail.startsWith('SCAN agent_mail')),
+        [],
+      )
+      assert.deepStrictEqual(plan.flatMap(step => /INDEX (agent_mail_\w+)/u.exec(step.detail)?.[1] ?? []).toSorted(), [
+        'agent_mail_agent_newest',
+        'agent_mail_from_newest',
+        'agent_mail_thread',
+        'agent_mail_to_newest',
+      ])
+    }).pipe(Effect.provide(temporaryDatabase('agent-mail.db')), Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
 })
