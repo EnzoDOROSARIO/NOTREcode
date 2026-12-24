@@ -10,7 +10,7 @@ Q=$(cd "$(dirname "$0")/.." && pwd)
 LG=${1:--}; [ "$LG" = - ] && LG=$Q/land-git.sh
 export REAL_NODE; REAL_NODE=$(command -v node)
 . "$Q/test/warm-lander.sh"
-T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+T=$(cd "$(mktemp -d)" && pwd -P); trap 'rm -rf "$T"' EXIT
 pass=0 fail=0
 check() { if eval "$2"; then echo "ok   $1"; pass=$((pass + 1)); else echo "FAIL $1"; fail=$((fail + 1)); fi; }
 export HOME=$T GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
