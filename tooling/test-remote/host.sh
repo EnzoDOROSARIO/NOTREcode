@@ -672,7 +672,7 @@ summary() {
   case $state in running) since=picked;; 'done') since=ended;; *) since=submitted;; esac
   since=$(awk -v name="$since" '$1 == name {at=$2} END{print at}' "$dir/events")
   finished=$(grep -a -c -E '^@@notre-file .*"state":"(passed|failed)"' "$dir/log"); red=$(grep -a -c '^@@notre-file .*"state":"failed"' "$dir/log")
-  echo "$id $state $(cat "$dir/owner") $(cat "$dir/project") $finished/$(wc -l <"$dir/files" | tr -d ' ') files, $red red, rc=$(cat "$dir/rc" 2>/dev/null)${since:+, for $(ago "$since")}$(rank_of "$id"; case $got in 0) echo ' landing';; 1) echo ' urgent';; esac)"
+  echo "$id $state $(cat "$dir/owner") $(cat "$dir/project") $finished/$(wc -l <"$dir/files" | tr -d ' ') files, $red red, rc=$(cat "$dir/rc" 2>/dev/null)${since:+, for $(ago "$since")}$(rank_of "$id"; case $got in (0) echo ' landing';; (1) echo ' urgent';; esac)"
 }
 
 verb=${1:-ls}; [[ $# -gt 0 ]] && shift
