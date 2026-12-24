@@ -340,8 +340,8 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
   // The open Status box: every row draws a hairline over itself, so the first one's is lifted under the box's own edge.
   // The overlap is exactly that hairline, and the scale has no negative of `px`.
   {
-    file: '../../plugins/threads/src/ui/thread-panel-part.ts',
-    recipe: 'styles.status.&[data-open]:not(:has([data-dock-approval]))::before',
+    file: '../../plugins/threads/src/ui/status-place.ts',
+    recipe: 'styles.box.&[data-open]:not(:has([data-dock-approval]))::before',
     property: 'marginBottom',
     value: '-1px',
     count: 1,
