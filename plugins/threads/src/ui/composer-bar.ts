@@ -126,7 +126,7 @@ const send = <M>(h: Html.H<M>, model: ThreadViewModel, wrap: (message: ThreadVie
   const noRun = model.runId === ''
   const preparing = model.preparing > 0
   // A press waits for the read it caught up with: the seat names what it is waiting for, and sends when it is ready.
-  const spoken = (label: string) => (preparing ? 'Preparing the image…' : label)
+  const spoken = (label: string) => (preparing ? 'Preparing your files…' : label)
   // A turn still running past its Stop (it never reached a step boundary) gets Force stop in the same place.
   const forced = model.stopping !== null && model.stopping.force && model.stopping.runId === model.runId
   const stop: ButtonSpec = forced

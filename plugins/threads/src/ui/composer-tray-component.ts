@@ -2,7 +2,9 @@ import { Component, Mount, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Effect, Schema, Stream } from 'effect'
 import { css } from '@notrecode/design/css'
+import { classes } from '@notrecode/web-plugin/design'
 import { iconMasks } from '@notrecode/web-plugin/icons'
+import { textShimmer } from '@notrecode/web-plugin/text-shimmer'
 import { type Arriving, Attachments, PickedFile, type Pending } from '@notrecode/threads/web/attachments'
 import { ComposerFacts, composerChannels } from '@notrecode/threads/web/composer-facts'
 import { ImageDraft } from '@notrecode/threads/web/image-draft'
@@ -111,6 +113,21 @@ const styles = {
     _focusVisible: { outlineOffset: '2px' },
   }),
   image: css.class({ display: 'block', width: '100%', height: '100%', objectFit: 'cover' }),
+  /** A picture still being read: quieter than a ready one, its state written across its foot. */
+  imageReading: css.class({ opacity: 0.45 }),
+  imageState: css.class({
+    position: 'absolute',
+    insetInline: '1px',
+    bottom: '1px',
+    paddingBlock: 0.25,
+    borderRadius: 'sm',
+    backgroundColor: 'bg-raised',
+    color: 'fg-muted',
+    fontSize: '2xs',
+    lineHeight: 'tight',
+    textAlign: 'center',
+    pointerEvents: 'none',
+  }),
   // DSH's ×: an 18 px disc sitting on the item's top-right corner edge, so the preview's own corner stays visible,
   // revealed on hover or focus, always on a touch screen. Light rather than DSH's ink disc: the reference shows no ×
   // at rest, and a white badge keeps the 64 px preview the loudest thing.
@@ -152,6 +169,8 @@ const styles = {
     fontSize: 'xs',
     fontVariantNumeric: 'tabular-nums',
   }),
+  /** The room of the × a file gets once it is read, so its name does not move then. */
+  removeRoom: css.class({ flex: 'none', width: '28px', height: '28px', touch: { width: '44px' }, phone: { width: '44px' } }),
   remove: css.class({
     display: 'grid',
     placeItems: 'center',
@@ -241,6 +260,8 @@ export const ComposerTray = TrayDef.make({
           .attr('aria-label', `Remove ${file.name}`)
           .on('click', ComposerTrayMessage.RemovedFile({ index }))
           .children(h.span.attr('aria-hidden', 'true').children('×'))
+      /** Each file says itself that it is not ready: one line for the whole box left the others looking ready. */
+      const preparing = () => h.span.class(textShimmer).attr('data-shimmer', '').attr('data-part', 'file-state').children('Preparing…')
       if (number > 0) {
         const named = Attachments.shownName(file.name)
         return h.li
@@ -261,11 +282,13 @@ export const ComposerTray = TrayDef.make({
                 arriving === undefined
                   ? h.img.class(styles.image).attr('src', file.dataUrl).attr('alt', '')
                   : h.img
-                      .class(styles.image)
+                      .class(classes(styles.image, styles.imageReading))
                       .attr('alt', '')
                       .onMount(DrawFile({ file: arriving.file })),
               ),
-            h.span.class(styles.imageNumber).attr('data-part', 'image-number').attr('aria-hidden', 'true').children(String(number)),
+            arriving === undefined
+              ? h.span.class(styles.imageNumber).attr('data-part', 'image-number').attr('aria-hidden', 'true').children(String(number))
+              : h.span.class(styles.imageState).children(preparing()),
             remove(styles.imageRemove),
           )
       }
@@ -277,13 +300,14 @@ export const ComposerTray = TrayDef.make({
         .attr('data-tip', `${file.name} · ${size}`)
         .children(
           h.span.class(styles.preview).attr('aria-hidden', 'true').children(h.span.class(iconMasks.attach)),
-          h.span
-            .class(styles.body)
-            .children(
-              h.span.class(styles.name).attr('data-part', 'file-name').children(file.name),
-              h.span.class(styles.meta).attr('data-part', 'file-meta').children(size),
-            ),
-          remove(styles.remove),
+          h.span.class(styles.body).children(
+            h.span.class(styles.name).attr('data-part', 'file-name').children(Attachments.fileLabel(file.name)),
+            h.span
+              .class(styles.meta)
+              .attr('data-part', 'file-meta')
+              .children(arriving === undefined ? Attachments.fileMeta(file.name, size) : [preparing(), ` · ${size}`]),
+          ),
+          arriving === undefined ? remove(styles.remove) : h.span.class(styles.removeRoom).attr('aria-hidden', 'true'),
         )
     }
     const arriving = arrivingFiles(facts)

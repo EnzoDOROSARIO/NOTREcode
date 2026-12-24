@@ -276,6 +276,12 @@ describe('the composer reports what the person does', () => {
       s.expect(reading).toHaveCount(2)
       s.expect(Locator.attr('data-image-number', '2')).toHaveAttribute('data-tip', 'Image 2 · shot.png · 2 KB')
       s.expect(Locator.attr('data-tip', 'pasted-20261224-120000.txt · 1 KB')).toExist()
+      // Each file says itself that it is not ready (visual council 2026-12-24: one line for the box left the text looking ready).
+      s.expect(Locator.attr('data-part', 'file-state')).toHaveCount(2)
+      s.expect(Locator.inside(Locator.attr('data-image-number', '2'), Locator.attr('data-part', 'file-state'))).toHaveText('Preparing…')
+      const text = Locator.attr('data-tip', 'pasted-20261224-120000.txt · 1 KB')
+      s.expect(Locator.inside(text, Locator.attr('data-part', 'file-name'))).toHaveText('Pasted text')
+      s.expect(Locator.inside(text, Locator.attr('data-part', 'file-meta'))).toHaveText('Preparing… · 1 KB')
       // Removing or opening acts on the file a read brings, so only the one already read offers it.
       s.expect(Locator.attr('data-part', 'tray-remove')).toHaveCount(1)
     }),

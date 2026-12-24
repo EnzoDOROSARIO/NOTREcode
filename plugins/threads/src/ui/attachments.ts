@@ -120,9 +120,17 @@ const sizeLabel = (size: number) => (size < 1024 ? `${size} B` : size < 1024 * 1
 const pastedName = /^(?:image|pasted|pasted graphic(?: \d+)?|screenshot)(?:\.(?:png|jpe?g|gif|webp|heic|tiff?))?$/iu
 const shownName = (name: string) => (pastedName.test(name.trim()) ? '' : name)
 
+/** A long paste kept as a file reads as what it is: its made-up name was cut before it said so, and stays in the tooltip. */
+const pastedTextName = /^pasted-\d{8}-\d{6}\.txt$/u
+const fileLabel = (name: string) => (pastedTextName.test(name) ? 'Pasted text' : name)
+/** Under the name: the size, with the type where the shown name does not end in it. */
+const fileMeta = (name: string, size: string) => (pastedTextName.test(name) ? `Text · ${size}` : size)
+
 /** What decides an image and a paste, and a file's size as the composer's tray and the timeline write it. */
 export class Attachments {
   static readonly shownName = shownName
+  static readonly fileLabel = fileLabel
+  static readonly fileMeta = fileMeta
   static readonly isImage = isImage
   static readonly isLargePaste = isLargePaste
   static readonly pastedFile = pastedFile

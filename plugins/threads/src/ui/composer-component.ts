@@ -204,11 +204,11 @@ const styles = {
 }
 
 /**
- * What the empty field says: that a pasted picture is still being read, then the answer the turn waits for, then what
+ * What the empty field says: that a pasted file is still being read, then the answer the turn waits for, then what
  * Enter does now. Early returns keep it one line per state (no cascading ternary).
  */
 const placeholderOf = (facts: ComposerFacts, answerAs: string): string => {
-  if (facts.preparing > 0) return 'Preparing the image…'
+  if (facts.preparing > 0) return 'Preparing your files…'
   if (answerAs !== '') return 'Type your own answer…'
   if (facts.subagentWorking) return 'The subagent is working: a reply starts a turn of its own'
   if (!facts.busy) return `${facts.threadId === '' ? 'Ask anything' : 'Reply'}   @ mention · / commands`
