@@ -187,11 +187,18 @@ spare_mb() {
   done
   echo $(( $(free_mb) - reserve_mb - kept ))
 }
-heavy_runs() { local r; for r in $(ids running); do is_heavy "$(cat "$runs/$r/project")" && return 0; done; return 1; }
-# A heavy run starts only in memory that is free for all of it, and on a host with a file `one-heavy` beside no other one.
+# Whether as many heavy runs go here as the file `heavy-limit` allows. No file is no limit; anything but a whole number from 1 reads as 1.
+heavy_full() {
+  local limit r running=0
+  [[ -e $root/heavy-limit ]] || return 1
+  limit=$(cat "$root/heavy-limit"); [[ $limit =~ ^[1-9][0-9]*$ ]] || limit=1
+  for r in $(ids running); do is_heavy "$(cat "$runs/$r/project")" && running=$((running + 1)); done
+  [[ $running -ge $limit ]]
+}
+# A heavy run starts only in memory that is free for all of it, and only while the host's `heavy-limit` has a place.
 heavy_waits() { # PROJECT
   is_heavy "$1" || return 1
-  [[ -e $root/one-heavy ]] && heavy_runs && return 0
+  heavy_full && return 0
   [[ $(spare_mb) -lt $heavy_mb ]]
 }
 # Whole workers this host has room for now: measured idle CPU less the young runs, and spare memory.
@@ -301,13 +308,13 @@ ahead() { # short|any ROOM ID RANK (landing, urgent or -)
 # one named urgent, in that order too. Then a long one that waited past the bound (the nightly run never does: it gives way), then the short ones, then the
 # rest. Among equals the fair one: fewest running workers for its owner, then the owner served longest ago, then submit order.
 # An owner never served here takes its place from when its run was sent: a new name is not a way to the front.
-# A heavy run that has to wait is passed over when waiting for this queue's own runs cannot help it, or while the only heavy
-# run a host takes is running; else it keeps its turn, so small runs do not take its memory for ever.
+# A heavy run that has to wait is passed over when waiting for this queue's own runs cannot help it, or while as many
+# heavy runs as the host takes are running; else it keeps its turn, so small runs do not take its memory for ever.
 next_run() {
   local id owner busy r last class now rank pass=no
   now=$(date +%s)
   if [[ -z $(ids running) ]]; then [[ $(spare_mb) -lt $heavy_mb ]] && pass=yes
-  elif [[ -e $root/one-heavy ]] && heavy_runs; then pass=yes; fi
+  elif heavy_full; then pass=yes; fi
   ids waiting | while read -r id; do
     [[ $pass = yes ]] && is_heavy "$(cat "$runs/$id/project")" && continue
     owner=$(cat "$runs/$id/owner"); busy=0

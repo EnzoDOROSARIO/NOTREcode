@@ -288,6 +288,7 @@ const parts = {
   moves: 5,
   silent: 4,
   memory: 4,
+  heavy: 3,
   live: 4,
   workers: 5,
   takeover: 2,
@@ -322,6 +323,7 @@ const slow = new Set([
   'silent',
   'memory',
   'full',
+  'heavy',
   'verbs',
   'preflight',
 ])

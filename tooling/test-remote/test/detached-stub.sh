@@ -406,11 +406,24 @@ idle; export NOTRECODE_TEST_DETACHED_WORKER_MB=60000; id=$(remote submit unit t/
 echo $(( $(date +%s) - 20 )) >"$T/a/d/runs/$id/start"; other=$(remote submit unit t/two.test.ts)
 now=$(HOME=$T/a NOTRECODE_TEST_DETACHED_ROOT=$T/a/d bash "$(ls "$T"/a/d/host-*.sh | head -1)" started "$other" 3); touch "$T/go"; remote wait "$other" 20 >/dev/null; rc=$?
 check "the memory a run has not taken yet is not given to the next one" '[ "$now" = waiting ] && [ $rc = 0 ]'
-rm "$T/go"; drained a; export NOTRECODE_TEST_DETACHED_WORKER_MB=1; : >"$T/a/d/one-heavy"; echo '// HOLD' >t/page.system.test.ts
+rm "$T/go"; drained a; export NOTRECODE_TEST_DETACHED_WORKER_MB=1; echo 1 >"$T/a/d/heavy-limit"; echo '// HOLD' >t/page.system.test.ts
 idle; id=$(remote submit system t/page.system.test.ts); until_file "$T/a/d/runs/$id/pid"; heavy=$(remote submit typecheck); other=$(remote submit unit t/three.test.ts); remote wait "$other" 20 >/dev/null; rc=$?
-check "a host with the file one-heavy starts no typecheck beside a browser test, and unit files still run" '[ $rc = 0 ] && [ "$(state "$id")" = running ] && [ "$(state "$heavy")" = waiting ]'
+check "a host with a heavy-limit of 1 starts no typecheck beside a browser test, and unit files still run" '[ $rc = 0 ] && [ "$(state "$id")" = running ] && [ "$(state "$heavy")" = waiting ]'
 touch "$T/go"; remote wait "$heavy" 20 >/dev/null; rc=$?
 check "and starts it when that one has ended" '[ $rc = 0 ] && [ "$(at "$heavy" picked)" -ge "$(at "$id" ended)" ]'
+fi
+
+if want heavy; then
+hosts a=a; mkdir -p "$T/a/d"; export NOTRECODE_TEST_DETACHED_SAMPLE_SECONDS=600 NOTRECODE_TEST_DETACHED_WORKER_MB=1; idle() { printf '100\n100\n100\n100\n100\n' >"$T/a/d/idle"; }
+echo 2 >"$T/a/d/heavy-limit"; echo '// HOLD page' >t/page.system.test.ts; echo '// HOLD other' >t/other.system.test.ts
+idle; id=$(remote submit system t/page.system.test.ts); until_file "$T/a/d/runs/$id/pid"
+idle; second=$(remote submit system --keep-older t/other.system.test.ts); until_file "$T/a/d/runs/$second/pid"
+idle; heavy=$(remote submit typecheck); other=$(remote submit unit t/one.test.ts); remote wait "$other" 20 >/dev/null; rc=$?
+check "with a heavy-limit of 2 a second one starts beside the first, a third waits, and unit files still run" '[ $rc = 0 ] && [ "$(state "$id")" = running ] && [ "$(state "$second")" = running ] && [ "$(state "$heavy")" = waiting ]'
+echo none >"$T/a/d/heavy-limit"; idle; other=$(remote submit unit t/two.test.ts); remote wait "$other" 20 >/dev/null
+check "a heavy-limit that is no number lets no further one start" '[ "$(state "$heavy")" = waiting ]'
+touch "$T/go"; remote wait "$heavy" 20 >/dev/null; rc=$?
+check "and the third starts once they have ended" '[ $rc = 0 ] && [ "$(at "$heavy" picked)" -ge "$(at "$id" ended)" ] && [ "$(at "$heavy" picked)" -ge "$(at "$second" ended)" ]'
 fi
 
 if want live; then

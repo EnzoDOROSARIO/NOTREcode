@@ -70,10 +70,10 @@ Two reads answer what an agent otherwise opens an ssh session for:
   and a system or acceptance run as at least 3 GB (`NOTRECODE_TEST_DETACHED_HEAVY_MB`), and 1.5 GB always stay free
   (`NOTRECODE_TEST_DETACHED_RESERVE_MB`). In a run's first 60 s (`NOTRECODE_TEST_DETACHED_GROW_SECONDS`) the memory it has not taken yet is
   kept for it. When only other programs' memory is in the way, unit runs go on past a heavy one that waits.
-- **One heavy run at a time**, on a host that cannot carry two: `touch ~/.cache/notrecode/test-remote/detached/one-heavy` there. No
-  browser test then runs beside a typecheck; unit files still do.
-  Set on `emi` since 2026-12-24 (20 GB, shared with Windows); `rm` the file to end it. The queue reads it each time it picks a
-  run, so no restart is needed.
+- **At most N heavy runs at a time**, on a host that cannot carry more: `echo 2 > ~/.cache/notrecode/test-remote/detached/heavy-limit`
+  there. Heavy is a typecheck, a preflight, a system or an acceptance run; unit files still run beside them. Without the file only
+  the memory and the lanes decide. The queue reads it each time it picks a run, so no restart is needed, and `rm` ends it.
+  A file that holds no whole number from 1 counts as 1. On `emi` (20 GB, shared with Windows) it is 1 since 2026-12-24.
 - **A host that stops answering keeps what it was given**, because it may have started it. New runs leave it out. `run` asks it
   again every 5 s, and moves its part only when the host says that the part still waits. The same files sent again are not started
   elsewhere either, unless you say `--fresh`.
