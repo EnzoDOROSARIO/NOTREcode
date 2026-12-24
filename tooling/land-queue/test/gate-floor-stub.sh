@@ -117,6 +117,13 @@ check "a rest file that finished red before the deadline refuses at tests" '[ "$
 check "only the file the rest never finished is untested" 'echo "$GATETIME" | grep -q "untested 1 unit file"'
 check "the untested note leads the gate detail" 'echo "$GATETIME" | grep -qE "^gate [0-9]+m[0-9]+s \(untested"'
 
+# 4c. Line 3291 (2026-12-24) read as 251 untested files; 1,355 more were over the budget, in a clause the ledger had cut.
+echo "${SEL%\}},\"deferred\":{\"files\":[\"o1.test.ts\",\"o2.test.ts\",\"o3.test.ts\"],\"seconds\":30,\"slow\":[],\"budgetSeconds\":900}}" >"$T/selection"
+set_case 0 0 0 30
+LAND_GATE_DEADLINE=2 run_gate
+check "the detail starts with every file left untested: the ones the time cut and the ones over the budget" 'echo "$GATETIME" | grep -q "^gate [^(]*(untested 5 unit file(s), main-check owns them: 2 not finished after 2s, 3 over the budget;"'
+echo "$SEL" >"$T/selection"
+
 # 5. A red floor refuses at tests: it is never excused as untested.
 set_case 0 0 0 0 1
 LAND_GATE_DEADLINE=2 run_gate

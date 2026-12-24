@@ -1687,6 +1687,7 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
   # Triage first: a flake the rerun excuses rewrites that step's rc to 0, and only then can the derived repair tell a
   # line whose other steps are green from one that is red anyway (2026-12-08: a system 10 s timeout blocked tonight's
   # fmt repair and refused the line at fmt).
+  local late=0 over=0
   SELECTNOTE=$(cat "$G/select.note" 2>/dev/null)
   if [ -s "$G/unit.flaky" ]; then
     SELECTNOTE="$SELECTNOTE; flaky, red then green in the plain rerun: $(sort -u "$G/unit.flaky" | paste -sd' ' -)"; echo "$SELECTNOTE" >"$G/select.note"
@@ -1699,7 +1700,7 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
     local cut; cut=$(ask tests deadline-cut "$G" tests "$G/tests.log" "$G"/shards/*.log 2>"$G/tests.cut.err") || cut=""
     [ -n "$cut" ] || { cp "$G/floor.log" "$G/tests.log"; cut="0 $(grep -c . "$G/extra.files" 2>/dev/null)"; }
     echo "${cut%% *}" >"$G/tests.rc"; echo $(( $(date +%s) - $(cat "$G/tests.start") )) >"$G/tests.secs"
-    UNTESTEDNOTE="$UNTESTEDNOTE; untested ${cut#* } unit file(s) over ${DEADLINE}s, main-check owns them"
+    late=${cut#* }
   fi
   # 2026-12-17: 9 of the last 15 gates that reran reds alone were refused at typecheck or lint anyway, 38-307 s each
   # (1 166 s in all). Neither step is repaired (derived_fix owns fmt, regen, map), so their red skips the reruns; main-check's
@@ -1745,6 +1746,9 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
   # The untested note and the lost helpers lead the detail: the ledger row cuts a long detail short, and 2871's lost it
   # (bd84b1eb).
   UNTESTEDNOTE="$UNTESTEDNOTE$(lost_note)"
+  # One sum, first: the ledger cuts a long verdict, and line 3291 (2026-12-24) read as 251 untested files of 1,606.
+  [[ "$SELECTNOTE" =~ \;\ (deferred|untested)\ ([0-9]+)\ \( ]] && over=${BASH_REMATCH[2]}
+  [ $((late + over)) = 0 ] || UNTESTEDNOTE="; untested $((late + over)) unit file(s), main-check owns them: $late not finished after ${DEADLINE}s, $over over the budget$UNTESTEDNOTE"
   GATETIME="gate $(secs $(($(date +%s) - GATESTART))) (${UNTESTEDNOTE#; }${UNTESTEDNOTE:+; }install $(cat "$G/install.secs") $(for n in typecheck lint fmt regen map features tests system; do printf '%s %s ' $n "$(cat "$G/$n.secs" 2>/dev/null)"; done)s; $REUSE$(cache_note); unit $SELECTNOTE$BUDGETNOTE$LOADNOTE$FMTNOTE$DERIVEDNOTE$STOPNOTE$MAPNOTE${REGATENOTE:-}${STEPSNOTE:-}$(cat "$G/system.plan-note" 2>/dev/null)${excused:+; static red already on main: $excused})"
   # Every red step is named in one refusal (2026-12-13, land-10x): naming the first one only cost l-comp-w2 eight queue
   # rounds in an hour, each for one cheap step this same gate had already seen red. FAILGATE stays the first red step

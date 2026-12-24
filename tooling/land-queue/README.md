@@ -714,9 +714,11 @@ convince inside one owner's fleet), kept build outputs, SDKs and GitHub integrat
 
 ## What a verdict says about test coverage
 
-Every verdict carries two more clauses, both advice and never a refusal (after land's `untested` and
+Every verdict carries these clauses, all advice and never a refusal (after land's `untested` and
 `removed_tests` / `tests_changed`):
 
+- `untested N unit file(s), main-check owns them: L not finished after 300s, O over the budget`, first in the detail: every
+  selected test file the gate did not run. The ledger cuts a long detail, so the sum comes before its parts.
 - `untested N (<paths>)`: the changed files no selected unit file read, from main-check's traced-reader record
   (`reads.json`). It names the escape that landed `notre fleet drain` with no recorded edge to
   `apps/cli/test/contract.test.ts` while main went red. A file a deferred test would have read counts as untested; a gate
