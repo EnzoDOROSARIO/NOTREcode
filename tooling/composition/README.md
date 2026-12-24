@@ -239,6 +239,9 @@ Distribution (owner, 2026-12-06, unless a row says otherwise):
    (14 ms, 24 MB; Apple M4, 2026-12-23).
 8. `DONE` Relay, server clients, participants and presence evaluate only their declarations while off
    (`packages/runtime/test/minimal-boot-closure.test.ts`), and a local SDK client without the agent loop evaluates none of its code.
+9. `REJECTED` (agent's decision, 2026-12-24, the owner may veto) The compiled binary carries `plugin-index.json`. Only four
+   test files read the index and no command or server does, so the binary would hold data nobody reads. The wish came from an
+   agent's list of leftovers (`64db9531c52`, 2026-12-06). Reopen it together with the command that would read the index.
 
 ### The CLI core split
 
