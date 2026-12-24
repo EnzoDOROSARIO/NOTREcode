@@ -42,7 +42,7 @@ export interface TerminalOptions {
   readonly replayLines?: number | undefined
 }
 
-const ended = (status: Process['status']) => status !== 'running' && status !== 'orphaned'
+const ended = (status: Process['status']) => status !== 'running' && status !== 'orphaned' && status !== 'unknown'
 
 const terminalOf = (record: Process): Terminal => ({
   name: record.name,

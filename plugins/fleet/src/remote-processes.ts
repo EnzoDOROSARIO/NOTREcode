@@ -31,6 +31,21 @@ const defaultStopGraceMs = 5_000
 const decodeError = Schema.decodeUnknownEffect(ProcessesError)
 const terminal = (status: Process['status']) => status !== 'running'
 
+/** What this generation knows of one worker's process table. */
+interface WorkerTable {
+  /** The session that answered the last whole read; another one means the table was not read since it joined. */
+  epoch: number | undefined
+  /** Every thread that has, or may have, a process there. Only grows: a thread too many costs one read. */
+  readonly threads: Set<string>
+  readonly records: Map<string, Process>
+}
+
+/** The last record of a process whose machine does not answer: what was running there may still run. */
+const unanswered = (workerId: string, record: Process): Process =>
+  record.status === 'running' || record.status === 'orphaned'
+    ? { ...record, status: 'unknown', note: `${workerId} does not answer; it was ${record.status} when last read. \`notre fleet hosts\` shows the machine.` }
+    : record
+
 const unreachable = (operation: string) => (error: WorkerUnavailable | LeaseExpired) =>
   new ProcessControlFailure({
     operation,
@@ -50,6 +65,15 @@ const unreachable = (operation: string) => (error: WorkerUnavailable | LeaseExpi
 export const remoteProcesses = Effect.fn('remote processes make')(function* (coordinator: Coordinator) {
   /** Which worker runs a placed name, as this generation last saw it. */
   const placedOn = new Map<string, string>()
+  const tables = new Map<string, WorkerTable>()
+  const tableOf = (workerId: string) => {
+    const known = tables.get(workerId)
+    if (known !== undefined) return known
+    const table: WorkerTable = { epoch: undefined, threads: new Set(), records: new Map() }
+    tables.set(workerId, table)
+
+    return table
+  }
 
   /** One call on a worker's supervisor; its answer is decoded here, its typed error rebuilt as the local one would fail. */
   const call = <A>({
@@ -91,6 +115,46 @@ export const remoteProcesses = Effect.fn('remote processes make')(function* (coo
     })
 
   const tagged = (workerId: string, record: Process): Process => ({ ...record, worker: workerId })
+
+  /** A record a worker just answered, kept for the day it does not answer. */
+  const remembered = (workerId: string, answer: Process): Process => {
+    const record = tagged(workerId, answer)
+    const table = tableOf(workerId)
+    table.records.set(record.name, record)
+    if (record.thread !== null) table.threads.add(record.thread)
+    placedOn.set(record.name, workerId)
+
+    return record
+  }
+
+  /** Reads a worker's whole table; one that does not answer keeps the records of its last answer. */
+  const readTable = (workerId: string) =>
+    Effect.gen(function* () {
+      const table = tableOf(workerId)
+      const epoch = coordinator.sessionEpoch(workerId)
+      const records = yield* call({ workerId, op: 'list', input: {}, output: Schema.Array(Process) })
+      table.records.clear()
+      for (const record of records) remembered(workerId, record)
+      table.epoch = epoch
+    })
+
+  /**
+   * The placed processes, of one thread or of all. The host is the only one that starts a process for a thread on a
+   * worker, so once a session's table was read, a worker without that thread has nothing to answer and is not asked.
+   */
+  const listRemote = (thread: string | undefined) =>
+    Effect.gen(function* () {
+      const connected = yield* coordinator.processWorkers()
+      const unread = (workerId: string) => tableOf(workerId).epoch !== coordinator.sessionEpoch(workerId)
+      const asked = connected.filter(workerId => thread === undefined || unread(workerId) || tableOf(workerId).threads.has(thread))
+      const answers = yield* Effect.forEach(asked, workerId => Effect.option(readTable(workerId)), { concurrency: 4 })
+      const silent = new Set([...tables.keys()].filter(workerId => !connected.includes(workerId)))
+      for (const [index, workerId] of asked.entries()) if (Option.isNone(answers[index] ?? Option.none())) silent.add(workerId)
+
+      return [...tables]
+        .flatMap(([workerId, table]) => [...table.records.values()].map(record => (silent.has(workerId) ? unanswered(workerId, record) : record)))
+        .filter(record => thread === undefined || record.thread === thread)
+    })
 
   /** The worker running `name`: the one this generation placed it on, else the first connected one that has it. */
   const locate = (name: string) =>
@@ -267,10 +331,10 @@ export const remoteProcesses = Effect.fn('remote processes make')(function* (coo
                   restart: { policy: input.restart?.policy ?? 'never', maxRestarts: input.restart?.maxRestarts ?? 3 },
                   terminal: input.terminal ?? null,
                 }
-                const started = yield* call({ workerId, op: 'start', input: request, output: Process })
-                placedOn.set(input.name, workerId)
+                // Before the call: a start whose answer is lost may still have started, and a list must ask for it.
+                if (request.thread !== null) tableOf(workerId).threads.add(request.thread)
 
-                return tagged(workerId, started)
+                return remembered(workerId, yield* call({ workerId, op: 'start', input: request, output: Process }))
               }),
       }),
       contribute(processesLogs).around({
@@ -288,7 +352,7 @@ export const remoteProcesses = Effect.fn('remote processes make')(function* (coo
         wrap: next => input =>
           routed(input.name, next(input), workerId =>
             Effect.map(call({ workerId, op: 'stop', input: { name: input.name, timeoutMs: input.timeoutMs ?? defaultStopGraceMs }, output: Process }), record =>
-              tagged(workerId, record),
+              remembered(workerId, record),
             ),
           ),
       }),
@@ -298,7 +362,7 @@ export const remoteProcesses = Effect.fn('remote processes make')(function* (coo
           routed(input.name, next(input), workerId =>
             Effect.map(
               call({ workerId, op: 'restart', input: { name: input.name, timeoutMs: input.timeoutMs ?? defaultStopGraceMs }, output: Process }),
-              record => tagged(workerId, record),
+              record => remembered(workerId, record),
             ),
           ),
       }),
@@ -322,20 +386,8 @@ export const remoteProcesses = Effect.fn('remote processes make')(function* (coo
         wrap: next => input =>
           Effect.gen(function* () {
             const local = yield* next(input)
-            // A worker that does not answer lists nothing: the host's own processes are still worth reading.
-            const remote = yield* Effect.forEach(
-              yield* coordinator.processWorkers(),
-              workerId =>
-                call({ workerId, op: 'list', input: {}, output: Schema.Array(Process) }).pipe(
-                  Effect.map(records => records.map(record => tagged(workerId, record))),
-                  Effect.orElseSucceed(() => []),
-                ),
-              { concurrency: 4 },
-            )
-            for (const record of remote.flat()) if (record.worker !== undefined) placedOn.set(record.name, record.worker)
-            const mine = remote.flat().filter(record => input.thread === undefined || record.thread === input.thread)
 
-            return [...local, ...mine]
+            return [...local, ...(yield* listRemote(input.thread))]
           }),
       }),
     ].map(whenLoaded),

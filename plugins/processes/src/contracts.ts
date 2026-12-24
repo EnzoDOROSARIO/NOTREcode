@@ -4,8 +4,8 @@ import { SpawnLimits } from './limits.ts'
 
 const mutates = 'Mutates running processes: runs only when the user asked for this change.'
 
-/** A process the supervisor owns. `orphaned` means a supervisor restart found the pid alive but lost its output pipes; `lost` means it vanished without an exit code. */
-export const processStatuses = ['running', 'exited', 'failed', 'stopped', 'orphaned', 'lost'] as const
+/** A process the supervisor owns. `orphaned` means a supervisor restart found the pid alive but lost its output pipes; `lost` means it vanished without an exit code; `unknown` means the fleet machine it was last seen running on does not answer. */
+export const processStatuses = ['running', 'exited', 'failed', 'stopped', 'orphaned', 'lost', 'unknown'] as const
 
 /** What the supervisor does when the process exits: nothing, only on a nonzero exit, or always. */
 const restartPolicies = ['never', 'on-failure', 'always'] as const
@@ -263,7 +263,8 @@ export const processesList = defineOperation({
   id: 'processes.list',
   kind: 'query',
   exposure: ['default'],
-  description: 'Every process this installation has started, running ones first, then by name; `thread` keeps only the ones that thread started. Read-only.',
+  description:
+    'Every process this installation has started, running ones first, then by name; `thread` keeps only the ones that thread started. One that was running on a fleet machine that no longer answers has the status `unknown`. Read-only.',
   input: Schema.Struct({
     thread: Schema.optionalKey(Schema.String).annotate({ description: 'Only the processes this thread started.' }),
   }),

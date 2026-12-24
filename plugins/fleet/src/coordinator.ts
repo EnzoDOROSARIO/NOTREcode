@@ -1838,6 +1838,8 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
           .map(session => session.id)
           .sort(),
       ),
+    /** The epoch of a worker's live session, `undefined` while it has none: a rejoin is a new epoch. */
+    sessionEpoch: (workerId: string): number | undefined => liveSessions().find(session => session.id === workerId)?.epoch,
   }
 })
 

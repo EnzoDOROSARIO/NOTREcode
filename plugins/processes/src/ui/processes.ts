@@ -248,6 +248,7 @@ const marks = {
   exited: css.class({ backgroundColor: 'fg-subtle' }),
   stopped: css.class({ backgroundColor: 'fg-subtle' }),
   lost: css.class({ backgroundColor: 'warning' }),
+  unknown: css.class({ backgroundColor: 'warning' }),
 } as const
 
 const ProcessesModel = Schema.Struct({

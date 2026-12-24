@@ -29,9 +29,10 @@ A process remembers the thread whose call started it; `notre processes list --th
 With the fleet loaded, `processes.start { placement: { workerId } }` (or `{ labels }`) runs the process on that worker
 under the worker's own supervisor, so it outlives the call and the worker session that started it. Its record carries
 `worker`, and `cwd`/`log` are paths there; `logs`, `follow`, `stop`, `restart` and `list` reach it from the host by
-name, and a portal on it goes through `fleet.tunnel`. Without the fleet a placed start is refused.
+name, and a portal on it goes through `fleet.tunnel`. A list for one `thread` asks only the machines that hold a process of
+that thread; when a machine stops answering, what was running there is listed as `unknown`, never left out. Without the fleet a placed start is refused.
 
-A record carries `status` (`running`, `exited`, `failed`, `stopped`, `orphaned`), `pid`, `exitCode`, `restarts`,
+A record carries `status` (`running`, `exited`, `failed`, `stopped`, `orphaned`, `lost`, `unknown`), `pid`, `exitCode`, `restarts`,
 `restart: { policy, maxRestarts }`, `startedAt`/`updatedAt`, and the absolute `log` path. Every error is a
 `Schema.TaggedError` with a recovery `hint`: `ProcessNotFound`, `ProcessStartFailed`, `ProcessSignalFailed`,
 `ProcessStorageFailure`, `ProcessRequestInvalid`, `ProcessControlFailure`, `SupervisorUnavailable`. A destructive call without `confirm: true` is rejected by the kernel as `InvalidInput` (the field is `Schema.Literal(true)`).
@@ -210,7 +211,8 @@ why they ended, with Restart and Logs and no Stop. CPU and memory graphs belong 
 9. **A placed process carries less than a local one.** `processes.start { placement }` runs it under the worker's
    own supervisor (`plugins/fleet/src/remote-processes.ts`), but `processes.input`/`resize` do not reach it, the spawn
    limits are not applied to it, `processes.follow` polls the worker every 250 ms and does not strip escapes, and which
-   worker runs a name is remembered per generation only: a restarted host asks every connected worker for it.
+   worker runs a name is remembered per generation only: a restarted host asks every connected worker for it,
+   and one started before the restart on a machine that is away is not listed until that machine is back.
 10. **Any caller may stop any process.** Operations are not scoped per thread or participant: an agent in one workspace
     can stop another workspace's server. `processes.start` names are installation-wide, which is what makes restart
     recovery and idempotency simple, and the approval plugin can be pointed at these operation ids if a stricter policy
