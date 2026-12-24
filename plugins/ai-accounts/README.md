@@ -228,6 +228,12 @@ A subscription is not a model route: its turns run through the official CLI as a
    window comes last, because a long turn could not finish there. It compares percentages, not plan sizes, only orders
    accounts of one kind that may already be used, and starts no extra usage or API credit. `most-remaining` steps of an
    agent's own account set keep their order.
+
+   **Why this account.** The lease says it (`pick`), and the run keeps it: `notre runs record <run>`, entry `account-pick`,
+   with the account, the one the thread's session ran as before (`from`), `by` (`named`, `pinned`, `warm`, `ranked` with its
+   `strategy`) and each account it could not use with the reason. A `ranked` pick that left `from` without listing it as
+   skipped is a thread whose cache had expired. The run's own account is the one that answered: a turn that joins a session
+   still open on another account runs there.
 2. Status and quota are what `accounts.status`/`accounts.quota`, turn reports and runtime refusals recorded; see
    [Keeping quota fresh](#keeping-quota-fresh).
 3. An account is exhausted when every lane its reading names is spent, and the user did not allow billed extra usage

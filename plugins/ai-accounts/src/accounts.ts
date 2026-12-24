@@ -2138,6 +2138,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
     })
     return {
       _tag: 'chosen' as const,
+      by: chosen.account.id === chosenForThread ? ('pinned' as const) : chosen.account.id === input.warm ? ('warm' as const) : ('ranked' as const),
       account: chosen.account,
       ordered,
       strategy,
@@ -2165,6 +2166,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
     const selection: Selection = {
       account: outcome.account,
       strategy: outcome.strategy,
+      by: outcome.by,
       alternatives: outcome.ordered.slice(1).map(account => account.id),
       skipped: outcome.skipped,
     }
