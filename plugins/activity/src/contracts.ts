@@ -2,6 +2,9 @@ import { defineOperation } from '@notrecode/kernel/operation'
 import { Option, Schema } from 'effect'
 import { Since } from './since.ts'
 
+/** The window format, for another plugin's query that takes one: it reaches it here, never through this plugin's runtime code. */
+export { Since, sinceMillis } from './since.ts'
+
 /**
  * What happened recently, as one timeline: `activity.list` fans out over the kinds owners contribute to the internal
  * `activity.scan` seam, merges newest first and reports each kind (`ok`, `unavailable`, `failed`, `withheld`) beside the

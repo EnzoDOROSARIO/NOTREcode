@@ -1,4 +1,4 @@
-import { Since, sinceMillis } from '@notrecode/activity/since'
+import { Since, sinceMillis } from '@notrecode/activity/contracts'
 import { CurrentInvocation, type Invocation } from '@notrecode/kernel/invocation'
 import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { defineOperation } from '@notrecode/kernel/operation'
