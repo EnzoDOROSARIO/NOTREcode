@@ -72,6 +72,8 @@ Two reads answer what an agent otherwise opens an ssh session for:
   kept for it. When only other programs' memory is in the way, unit runs go on past a heavy one that waits.
 - **One heavy run at a time**, on a host that cannot carry two: `touch ~/.cache/notrecode/test-remote/detached/one-heavy` there. No
   browser test then runs beside a typecheck; unit files still do.
+  Set on `emi` since 2026-12-24 (20 GB, shared with Windows); `rm` the file to end it. The queue reads it each time it picks a
+  run, so no restart is needed.
 - **A host that stops answering keeps what it was given**, because it may have started it. New runs leave it out. `run` asks it
   again every 5 s, and moves its part only when the host says that the part still waits. The same files sent again are not started
   elsewhere either, unless you say `--fresh`.
