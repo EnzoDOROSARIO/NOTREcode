@@ -488,38 +488,40 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
         return yield* Effect.option(kernel.invoke(runsGet, { runId: running.runId }))
       })
 
-      const lastAnswer = (threadId: string) =>
+      /**
+       * A child's newest messages, newest first: 20 of them, and up to 100 only while `enough` finds something missing.
+       * Nearly every child names its model, its step and its answer in the first 20 (115 of 120 children, 2026-12-24),
+       * which weigh a fifth of the 100. A coordinator's card reads this for each child it lists, on every refresh.
+       */
+      const recentMessages = (threadId: string, enough: (messages: ReadonlyArray<Message>) => boolean) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
-          const page = yield* kernel.invoke(messagesList, { thread: threadId, order: 'desc', limit: 50 })
+          const first = yield* kernel.invoke(messagesList, { thread: threadId, order: 'desc', limit: 20 })
+          if (first.next === null || enough(first.messages)) return first.messages
+          const rest = yield* kernel.invoke(messagesList, { thread: threadId, order: 'desc', limit: 80, cursor: first.next })
 
-          const answer = page.messages.find(message => message.author.kind === 'agent' && textOf(message) !== '')
-          return answer === undefined ? null : { text: textOf(answer), at: answer.at }
-        }).pipe(Effect.orElseSucceed(() => null))
+          return [...first.messages, ...rest.messages]
+        }).pipe(Effect.orElseSucceed((): ReadonlyArray<Message> => []))
+
+      const answerIn = (messages: ReadonlyArray<Message>) => {
+        const answer = messages.find(message => message.author.kind === 'agent' && textOf(message) !== '')
+        return answer === undefined ? null : { text: textOf(answer), at: answer.at }
+      }
+
+      const lastAnswer = (threadId: string) =>
+        Effect.map(
+          recentMessages(threadId, messages => answerIn(messages) !== null),
+          answerIn,
+        )
 
       const lastResult = (threadId: string) => lastAnswer(threadId).pipe(Effect.map(answer => answer?.text ?? null))
 
       /**
-       * The model a child answers on, from its newest 100 messages: every step stamps it. Not `threads.model`, which reads
-       * the child's whole history and the parent's (up to 10k messages each): a coordinator's panel paid that per child
-       * on every refresh and pushed serve past its heap.
+       * The model a child answers on: every step stamps it. Not `threads.model`, which reads the child's whole history and
+       * the parent's (up to 10k messages each): a coordinator's panel paid that per child on every refresh and pushed serve
+       * past its heap.
        */
-      const currentModel = (threadId: string) =>
-        Effect.gen(function* () {
-          const kernel = yield* Kernel
-          const page = yield* kernel.invoke(messagesList, { thread: threadId, order: 'desc', limit: 100 })
-
-          return ModelChanges.currentOf(page.messages.toReversed())?.model ?? null
-        }).pipe(Effect.orElseSucceed(() => null))
-
-      /** A running child's newest tool call, from its last page of 20 messages: one read per running row. */
-      const latestStep = (threadId: string, views: ReadonlyMap<string, ToolView>) =>
-        Effect.gen(function* () {
-          const kernel = yield* Kernel
-          const page = yield* kernel.invoke(messagesList, { thread: threadId, order: 'desc', limit: 20 })
-
-          return ChildOutcome.currentStep({ messages: page.messages, views })
-        }).pipe(Effect.orElseSucceed(() => null))
+      const modelIn = (messages: ReadonlyArray<Message>) => ModelChanges.currentOf(messages.toReversed())?.model ?? null
 
       /**
        * The tool rows the plugins declare (`ToolView` in `ui.contributions`), by tool: a running row names its step as the
@@ -1376,9 +1378,10 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
                     onNone: () => 'Its run is gone: delegate the task again.',
                     onSome: found => (found.state === 'failed' ? null : 'A cancelled run cannot be retried: delegate the task again.'),
                   })
-          const answer = settled ? yield* lastResult(input.row.child_thread) : null
-          const current = settled ? null : yield* latestStep(input.row.child_thread, yield* input.views)
-          const model = yield* currentModel(input.row.child_thread)
+          const messages = yield* recentMessages(input.row.child_thread, newest => modelIn(newest) !== null && (!settled || answerIn(newest) !== null))
+          const answer = settled ? (answerIn(messages)?.text ?? null) : null
+          const current = settled ? null : ChildOutcome.currentStep({ messages, views: yield* input.views })
+          const model = modelIn(messages)
 
           const reason = reading.laterFailed ? 'A later turn failed' : Option.getOrNull(Option.flatMap(run, found => Option.fromNullishOr(found.reason)))
           const result =

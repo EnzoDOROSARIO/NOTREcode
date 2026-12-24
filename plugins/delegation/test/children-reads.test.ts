@@ -2,14 +2,17 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import { contribute } from '@notrecode/kernel/contribution'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
+import { agent } from '@notrecode/kernel-test/invocation'
 import { runKind, runsGet, runsList, runsPlugin } from '@notrecode/runs'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { threadsPlugin } from '@notrecode/threads'
+import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, Layer, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { agentChildren, delegationChildThreads, delegationUnresolved } from '../src/contracts.ts'
+import { agentChildren, delegationChildThreads, delegationThreadSubagents, delegationUnresolved } from '../src/contracts.ts'
 import { TurnRuns } from '../src/open-failures.ts'
 import { delegationPlugin } from '../src/plugin.ts'
 
@@ -38,6 +41,11 @@ const fixture = (calls: Array<string>) =>
       }),
       contribute(runsList).finalize({ name: 'count-lists', band: 'outermost', map: output => Effect.sync(() => (calls.push('runs.list'), output)) }),
       contribute(runsGet).finalize({ name: 'count-gets', band: 'outermost', map: output => Effect.sync(() => (calls.push('runs.get'), output)) }),
+      contribute(messagesList).finalize({
+        name: 'count-messages',
+        band: 'outermost',
+        map: output => Effect.sync(() => (calls.push(...output.messages.map(() => 'message')), output)),
+      }),
     ]),
   })
 
@@ -285,5 +293,74 @@ describe("reading a coordinator's children in batches", () => {
       assert.deepStrictEqual(few, { unresolved: 1, children: 2 })
       assert.deepStrictEqual(yield* asked(400), few)
     }),
+  )
+
+  // 2026-12-24: one card of a lead read the newest 20 and again the newest 100 messages of each of its 50 live children.
+  it.live('reads one short page of each child for its step, its model and its answer', () =>
+    withKernel((kernel, calls) =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient
+        const child = (state: 'running' | 'failed', stamped: (index: number) => boolean) =>
+          Effect.gen(function* () {
+            const thread = yield* kernel.invoke(threadsCreate, { title: state })
+            const runId = `${thread.id}-run`
+            yield* Effect.forEach(
+              Array.from({ length: 120 }, (_, index) => index),
+              index =>
+                kernel
+                  .invokeEncoded(messagesSend.id, {
+                    thread: thread.id,
+                    parts: [
+                      ...(stamped(index)
+                        ? [
+                            {
+                              _tag: 'Extension',
+                              kind: 'agent.step',
+                              data: { runId, step: index, model: { provider: 'fixture', model: `m-${index}`, effort: null } },
+                            },
+                          ]
+                        : []),
+                      { _tag: 'Text', text: `said ${index}` },
+                      { _tag: 'ToolCall', callId: `call-${index}`, tool: 'Look', input: { path: `file-${index}` } },
+                    ],
+                  })
+                  .pipe(Effect.provideService(CurrentInvocation, agent('worker', { correlationId: `${thread.id}-${index}` }))),
+              { discard: true },
+            )
+            const snapshot = { value: state, context: { runId, pendingApproval: null, approvalRequests: 0, reason: null } }
+            const run = { run_id: runId, kind: 'fixture.turn', thread_id: thread.id, input: '{}', snapshot: JSON.stringify(snapshot), state }
+            yield* sql`INSERT INTO runs ${sql.insert({ ...run, pin_identity: 'pin', pin_plugins: '[]', created_at: 1, updated_at: 2, last_activity_at: 2 })}`
+            const row = { child_thread: thread.id, parent_thread: parent, run_id: runId, agent: 'worker', title: state, task: 'a task' }
+            yield* sql`INSERT INTO delegations ${sql.insert({ ...row, depth: 1, created_at: 1, reported_at: 1 })}`
+
+            return thread.id
+          })
+        const listed = Effect.gen(function* () {
+          calls.length = 0
+          const { rows } = yield* kernel.invoke(delegationThreadSubagents, { threadId: parent })
+
+          return { rows, read: calls.filter(call => call === 'message').length }
+        })
+        const near = yield* child('running', () => true)
+        const one = yield* listed
+        assert.deepStrictEqual(
+          one.rows.map(row => [row.threadId, row.model, row.current?.includes('file-119')]),
+          [[near, 'm-119', true]],
+        )
+        assert.isAtMost(one.read, 20)
+
+        // A model named further back is still found, within the newest 100 messages.
+        const far = yield* child('running', index => index === 40)
+        const two = yield* listed
+        assert.strictEqual(two.rows.find(row => row.threadId === far)?.model, 'm-40')
+        assert.isAtMost(two.read, 20 + 100)
+
+        const ended = yield* child('failed', () => true)
+        const three = yield* listed
+        const row = three.rows.find(each => each.threadId === ended)
+        assert.deepStrictEqual([row?.state, row?.model, row?.detail], ['failed', 'm-119', 'said 119'])
+        assert.isAtMost(three.read, 20 + 100 + 20)
+      }),
+    ),
   )
 })
