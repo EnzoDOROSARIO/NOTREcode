@@ -414,6 +414,8 @@ interface ProcessDrivers {
   readonly forceStops: Map<string, Deferred.Deferred<void>>
   /** The agent turns this process has waiting for one of the installation's slots (`maxRunningTurns`). */
   readonly slots: SlotLine
+  /** The runs this process created: beside a live server, the only ones a command a person watches drives on its own. */
+  readonly created: Set<string>
 }
 
 /** How long the recovery watch has, after a lease's deadline, to start the pass that takes the run. */
@@ -434,6 +436,7 @@ const driversOf = (sql: SqlClient.SqlClient) => {
     recovering: new Set(),
     forceStops: new Map(),
     slots: RunSlots.make(),
+    created: new Set(),
   }
   driverLocks.set(sql, created)
   return created
@@ -457,6 +460,8 @@ interface HeldBack {
   readonly again: boolean
 }
 type SettingsDifference = Effect.Success<ReturnType<typeof DrivingSettings.Service.differs>>
+/** A live server, as what it says of a project: why it would not drive its runs, or nothing when it does. */
+type LiveServer = (project: string) => Effect.Effect<SettingsDifference>
 const heldFor = (run: { readonly runId: string; readonly project: string | null; readonly difference: NonNullable<SettingsDifference> }): HeldBack => {
   const { why, unread } = run.difference
   const whose = run.project ?? 'its project'
@@ -537,6 +542,14 @@ const makeEngine = (options: {
   /** Why a run of this project would run here under other settings than its own (`DrivingSettings.differs`); `undefined` when it would not. */
   readonly differs: (project: string) => Effect.Effect<SettingsDifference>
   /**
+   * Set in a process that drives its own runs and is no server (`HostLifetime.takesRuns` absent: a REPL, a TUI, a turn a
+   * person waits for). While a server is live it leaves every run it did not create to it: it wakes none, times none out
+   * and settles none. Asked each time, because a server can start or end while the person works.
+   */
+  readonly guest:
+    | { readonly servers: Effect.Effect<ReadonlyArray<LiveServer>, JournalError>; readonly leave: (run: LeftToServer) => Effect.Effect<void> }
+    | undefined
+  /**
    * Why the calling environment may not start a kind, or `undefined` when it may: checked again when a run is created
    * outside `runs.start` (`runs.fork`) and when a body starts a child, so neither is a way around the gate.
    */
@@ -561,15 +574,16 @@ const makeEngine = (options: {
     hungCallAfterMillis,
   } = options
   const { locks, owner } = options.drivers
-  const { leave } = options
+  const { guest, leave } = options
   /** No such thread, or no threads plugin to ask: the thread names no project. Any other failure leaves it unknown. */
   const isAbsentThread = (failure: WireError) =>
     failureTagOf(failure) === 'ThreadNotFound' || (failure._tag === 'ResolutionError' && failure.kind === 'UnknownOperation')
   /**
-   * Whether the run's project, or its thread's, sets approvals, trust or a sandbox this process does not apply. Read by id,
+   * Whether the run's project, or its thread's, sets approvals, trust or a sandbox `differs` says are not applied
+   * (by default: by this process). Read by id,
    * as `recoveryScope` does: `@notrecode/runs` may not import `@notrecode/threads`.
    */
-  const heldBack = (row: RunRow): Effect.Effect<HeldBack | undefined, never, Kernel> =>
+  const heldBack = (row: RunRow, differs = options.differs): Effect.Effect<HeldBack | undefined, never, Kernel> =>
     Effect.gen(function* () {
       const hold = (project: string | null, difference: NonNullable<SettingsDifference>) => heldFor({ runId: row.run_id, project, difference })
       const projects = new Set(row.project === null ? [] : [row.project])
@@ -582,7 +596,7 @@ const makeEngine = (options: {
           return hold(row.project, { why: `its thread could not be read: ${failureTagOf(thread.failure)}`, unread: true })
       }
       for (const project of projects) {
-        const difference = yield* options.differs(project)
+        const difference = yield* differs(project)
         if (difference !== undefined) return hold(project, difference)
       }
 
@@ -591,7 +605,7 @@ const makeEngine = (options: {
   /** Runs this process refused because their project's settings could not be read. */
   const heldHere = new Set<string>()
   /** The held runs this process checks again: a command that owns no recovery ends soon, so it takes on its own only. */
-  const heldRunsToCheck = () => (options.recoversRuns ? undefined : [...heldHere])
+  const heldRunsToCheck = (among: ReadonlyArray<string> | undefined) => (options.recoversRuns && among === undefined ? undefined : [...heldHere])
   /** `claim` for a drive: a run whose project has other settings than this process applies is written down as waiting, never taken. */
   const claimToDrive = (row: RunRow, request: Parameters<Journal['claim']>[0]) =>
     Effect.gen(function* () {
@@ -613,6 +627,25 @@ const makeEngine = (options: {
     })
   const refusedHere = (row: RunRow, held: HeldBack) =>
     new RunStateConflict({ runId: row.run_id, state: RunLifecycle.read(row.snapshot).state, message: held.message, hint: held.hint })
+  /**
+   * How this process hands `runId` to the server, or `undefined` when the run is its own to drive. A run no live server
+   * drives, because its project has settings none of them applies, is not left to them: they would only hold it.
+   */
+  const leaverOf = (runId: string) =>
+    Effect.gen(function* () {
+      if (leave !== undefined || guest === undefined || options.drivers.created.has(runId)) return leave
+      const servers = yield* guest.servers
+      if (servers.length === 0) return undefined
+      const row = yield* load(runId)
+      for (const differsThere of servers) if ((yield* heldBack(row, differsThere)) === undefined) return guest.leave
+
+      return undefined
+    })
+  /** Kept only where it is read; a server creates runs for as long as it lives. */
+  const ownRun = (runId: string) =>
+    Effect.sync(() => {
+      if (guest !== undefined) options.drivers.created.add(runId)
+    })
   /**
    * Every drive, recovery and settle starts here, so this is where a process that leaves its runs to the server stops. Only
    * a claim that ends a run (a stop, a stall) calls it directly; one that runs its work goes through `claimToDrive`.
@@ -1257,6 +1290,7 @@ const makeEngine = (options: {
               project: spec.parent.project,
               dependsOn: yield* kindDependencies(kernel, spec.kind),
             })
+            if (created) yield* ownRun(spec.childRunId)
             if (created) yield* journal.appendEvent(spec.childRunId, lifecycleEvent(initial.view))
             if (created) yield* recordStart(spec.childRunId)
             if (created && timeoutMillis !== undefined) yield* PubSub.publish(options.timers, undefined)
@@ -1550,7 +1584,8 @@ const makeEngine = (options: {
    */
   const forceStop = (runId: string): Effect.Effect<RunSummary, EngineError, Kernel> =>
     Effect.gen(function* () {
-      if (leave !== undefined) return yield* applyElsewhere({ runId, force: true })
+      const leaver = yield* leaverOf(runId)
+      if (leaver !== undefined) return yield* applyElsewhere({ runId, force: true }, leaver)
       const row = yield* load(runId)
       if (RunLifecycle.read(row.snapshot).state !== 'running') return yield* kick(runId)
       const kernel = yield* Kernel
@@ -1672,9 +1707,9 @@ const makeEngine = (options: {
     })
 
   /** Tells the server about a signal this command recorded, and waits a moment to report what it made of it. */
-  const applyElsewhere = (run: LeftToServer): Effect.Effect<RunSummary, EngineError> =>
+  const applyElsewhere = (run: LeftToServer, leaveTo: (run: LeftToServer) => Effect.Effect<void>): Effect.Effect<RunSummary, EngineError> =>
     Effect.gen(function* () {
-      if (leave !== undefined) yield* leave(run)
+      yield* leaveTo(run)
       const until = (yield* Clock.currentTimeMillis) + applyPatienceMillis
       while (true) {
         const row = yield* load(run.runId)
@@ -1687,10 +1722,9 @@ const makeEngine = (options: {
       }
     })
 
-  /** Leaves a run this command wrote down to the server and follows it to its next stop, as driving it here would. */
-  const followElsewhere = (runId: string): Effect.Effect<RunSummary, EngineError> =>
+  /** Follows a run to its next stop, whoever drives it. */
+  const followRun = (runId: string): Effect.Effect<RunSummary, EngineError> =>
     Effect.gen(function* () {
-      if (leave !== undefined) yield* leave({ runId, force: false })
       const since = yield* Clock.currentTimeMillis
       let told = false
       let heldSince: number | undefined
@@ -1712,11 +1746,15 @@ const makeEngine = (options: {
       }
     })
 
+  /** Leaves a run this command wrote down to the server and follows it to its next stop, as driving it here would. */
+  const followElsewhere = (runId: string, leaveTo: (run: LeftToServer) => Effect.Effect<void>): Effect.Effect<RunSummary, EngineError> =>
+    Effect.andThen(leaveTo({ runId, force: false }), followRun(runId))
+
   /** A start whose settings check failed waits for the next few checks, so a command that starts a run and ends gets its result. */
   const followHeld = (run: RunSummary): Effect.Effect<RunSummary, EngineError> =>
     run.state !== 'queued'
       ? Effect.succeed(run)
-      : Effect.flatMap(load(run.runId), row => (row.held_again_at === null ? Effect.succeed(run) : followElsewhere(run.runId)))
+      : Effect.flatMap(load(run.runId), row => (row.held_again_at === null ? Effect.succeed(run) : followRun(run.runId)))
 
   /** The server's side: takes a run a short command left to it, exactly as if the call had been made here. */
   const takeLeft = (run: LeftToServer): Effect.Effect<void, never, Kernel> =>
@@ -1735,7 +1773,8 @@ const makeEngine = (options: {
       const row = yield* load(runId)
       const view = RunLifecycle.read(row.snapshot)
       if (RunLifecycle.isFinal(view.state)) return summary(row)
-      if (leave !== undefined) return yield* applyElsewhere({ runId, force: false })
+      const leaver = yield* leaverOf(runId)
+      if (leaver !== undefined) return yield* applyElsewhere({ runId, force: false }, leaver)
       // A run held back for its project's settings is never driven here, but it can be stopped here.
       if (view.state === 'queued' && row.held_back !== null && (yield* journal.pendingSignals(runId)).some(signal => signal.kind === 'cancel')) {
         const stopped = yield* settleDriverless(runId)
@@ -1967,8 +2006,9 @@ const makeEngine = (options: {
       }
       // An approval resumes the run on its pinned plugins. A terminal whose plugin files differ (another shell, another
       // env) would record the signal and then fail mid-drive, leaving a live-looking run nobody drives: check first, so a
-      // refusal changes nothing and names where to approve it.
-      const pinned = yield* Effect.result(kernel.invoke(runsKinds, {}, { pin: pinOf(row) }))
+      // refusal changes nothing and names where to approve it. A run left to the server resumes on the server's plugins.
+      const drivenHere = (yield* leaverOf(input.runId)) === undefined
+      const pinned = yield* Effect.result(drivenHere ? kernel.invoke(runsKinds, {}, { pin: pinOf(row) }) : Effect.void)
       if (pinned._tag === 'Failure' && pinned.failure._tag === 'PlanDrift')
         return yield* new RunStateConflict({
           runId: input.runId,
@@ -2408,6 +2448,7 @@ const makeEngine = (options: {
           if (input.parentRunId !== undefined) spec.parentRunId = input.parentRunId
           const created = yield* journal.createRun(spec)
           if (!created) return Option.none<RunSummary>()
+          yield* ownRun(runId)
           yield* seed
           yield* recordStart(runId)
           yield* journal.appendEvent(runId, lifecycleEvent(initial.view))
@@ -2429,7 +2470,7 @@ const makeEngine = (options: {
       )
       if (Option.isSome(started) && leave !== undefined) {
         yield* pin.release
-        if (input.deferDrive !== true) return yield* followElsewhere(runId)
+        if (input.deferDrive !== true) return yield* followElsewhere(runId, leave)
         yield* leave({ runId, force: false })
         return started.value
       }
@@ -2455,7 +2496,8 @@ const makeEngine = (options: {
       // A run started as a child (`parentRunId`) can settle on this very drive, and its parent parks on a `child` wait:
       // this is the one settle path outside `exclusiveAdvance`, so it notifies the parent here, after the child's lock.
       const target = Option.getOrElse(holder, () => runId)
-      if (leave !== undefined) return yield* followElsewhere(target)
+      const leaver = yield* leaverOf(target)
+      if (leaver !== undefined) return yield* followElsewhere(target, leaver)
       const settled = yield* followHeld(yield* kick(target))
       yield* notifyParent(settled)
 
@@ -2744,10 +2786,11 @@ const makeEngine = (options: {
       yield* recoverTerminalDrifts
       const now = yield* Clock.currentTimeMillis
       const waitsOn = () => [...stuckWaits].flatMap(([runId, until]) => (until > now ? [runId] : []))
-      const next = yield* journal.nextDue({ except: waitsOn(), holds: heldRunsToCheck() })
+      const among = guest !== undefined && (yield* guest.servers).length > 0 ? [...options.drivers.created] : undefined
+      const next = yield* journal.nextDue({ except: waitsOn(), holds: heldRunsToCheck(among), among })
       // One read per tick: the earliest open deadline decides whether anything is due, when to sleep, and nothing else.
       const overdue = Option.match(next, { onNone: () => false, onSome: at => at <= now })
-      const due = overdue ? yield* journal.dueWaits({ now, limit: 100, except: waitsOn() }) : []
+      const due = overdue ? yield* journal.dueWaits({ now, limit: 100, except: waitsOn(), among }) : []
       yield* Effect.forEach(
         due,
         wait =>
@@ -2762,16 +2805,16 @@ const makeEngine = (options: {
       for (const [runId, until] of stuckWaits) if (until <= now) stuckWaits.delete(runId)
       if (due.length > 0) {
         const fired = new Set(due.map(waitId))
-        for (const wait of yield* journal.dueWaits({ now, limit: 200, except: waitsOn() }))
+        for (const wait of yield* journal.dueWaits({ now, limit: 200, except: waitsOn(), among }))
           if (fired.has(waitId(wait))) stuckWaits.set(wait.run_id, now + ceiling)
       }
-      const holds = overdue ? yield* journal.takeDueHolds({ now, limit: 100, only: heldRunsToCheck() }) : []
+      const holds = overdue ? yield* journal.takeDueHolds({ now, limit: 100, only: heldRunsToCheck(among) }) : []
       yield* Effect.forEach(holds, row => Effect.forkScoped(checkHeldAgain(row)), { discard: true })
-      const expired = overdue ? yield* journal.dueDeadlines({ now, limit: 100 }) : []
+      const expired = overdue ? yield* journal.dueDeadlines({ now, limit: 100, among }) : []
       yield* Effect.forEach(expired, run => timeOutParked(run), { concurrency: 8, discard: true })
-      if (waited) yield* settleLapsed(now)
+      if (waited && among === undefined) yield* settleLapsed(now)
       if (stallAfterMillis !== null) {
-        const stalled = yield* journal.stalledRuns({ before: now - stallAfterMillis, limit: 100 })
+        const stalled = yield* journal.stalledRuns({ before: now - stallAfterMillis, limit: 100, among })
         yield* Effect.forEach(
           stalled,
           ({ run_id: runId }) =>
@@ -2785,7 +2828,7 @@ const makeEngine = (options: {
         )
       }
       if (hungCallAfterMillis !== null) {
-        const hung = yield* journal.hungCalls({ before: now - hungCallAfterMillis, now, limit: 100 })
+        const hung = yield* journal.hungCalls({ before: now - hungCallAfterMillis, now, limit: 100, among })
         yield* Effect.forEach(
           hung,
           call =>
@@ -2803,7 +2846,7 @@ const makeEngine = (options: {
       }
       if (due.length === 100 || expired.length === 100) continue
       // Firing settles waits, so the earliest open deadline moved: re-read it (or keep the fresh one) and sleep until it.
-      const after = overdue ? yield* journal.nextDue({ except: waitsOn(), holds: heldRunsToCheck() }) : next
+      const after = overdue ? yield* journal.nextDue({ except: waitsOn(), holds: heldRunsToCheck(among), among }) : next
       const delay = Option.match(after, { onNone: () => ceiling, onSome: at => Math.max(0, Math.min(ceiling, at - now)) })
       yield* Effect.raceFirst(PubSub.take(subscription), Effect.sleep(Duration.millis(delay)))
       waited = true
@@ -3178,25 +3221,33 @@ export const runsPlugin = (options: RunsOptions = {}) => {
       const bus = Option.getOrUndefined(yield* Effect.serviceOption(EventBus))
       const host = yield* Host
       const takes = lifetime.takesRuns === true && recoversRuns && bus !== undefined
-      // Asked once: a process that leaves its runs lives for a call or for the turn that started it.
       const driving = Option.getOrUndefined(yield* Effect.serviceOption(DrivingSettings))
       const differs = (project: string) => (driving === undefined ? Effect.succeed(undefined) : driving.differs({ project }))
+      const servers = Effect.gen(function* () {
+        const seen = yield* journal.takers((yield* Clock.currentTimeMillis) - takerSeenWithinMillis)
+        const live = yield* Effect.filter(seen, taker => host.isAlive(taker.pid))
+
+        return live.map(
+          (taker): LiveServer =>
+            project =>
+              driving === undefined ? Effect.succeed(undefined) : driving.differs({ project, applied: taker.settings }),
+        )
+      })
+      const toServer = bus === undefined ? undefined : (run: LeftToServer) => bus.publish(leftToServer, run)
+      // Asked once: a process that leaves its runs lives for a call or for the turn that started it.
       // What each live server says to a run of this command's project: nothing when it takes it, else why it does not.
       const refusals =
-        lifetime.takesRuns === false && bus !== undefined
-          ? yield* Effect.forEach(
-              yield* Effect.filter(yield* journal.takers((yield* Clock.currentTimeMillis) - takerSeenWithinMillis), taker => host.isAlive(taker.pid)),
-              taker =>
-                driving === undefined || driving.project === null
-                  ? Effect.succeed(undefined)
-                  : driving.differs({ project: driving.project, applied: taker.settings }),
+        lifetime.takesRuns === false && toServer !== undefined
+          ? yield* Effect.forEach(yield* servers, differsThere =>
+              driving === undefined || driving.project === null ? Effect.succeed(undefined) : differsThere(driving.project),
             )
           : []
       const besideServer = refusals.includes(undefined)
       const difference = besideServer ? undefined : refusals[0]
       const project = driving?.project ?? null
       const notTaken = difference === undefined || project === null ? undefined : { project, difference }
-      const leave = besideServer && bus !== undefined ? (run: LeftToServer) => bus.publish(leftToServer, run) : undefined
+      const leave = besideServer ? toServer : undefined
+      const guest = lifetime.takesRuns === undefined && toServer !== undefined ? { servers, leave: toServer } : undefined
       /**
        * Why this caller may not start `kind`, or `undefined` when it may. A caller that reached this kernel through a
        * server starts a kind only when its grant covers that kind's declared start operation: `runs.start` (and
@@ -3355,6 +3406,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
         leave,
         notTaken,
         differs,
+        guest,
         startRefusal,
         archive,
         requireBackup: options.requireBackup ?? false,

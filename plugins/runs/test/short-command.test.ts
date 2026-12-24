@@ -12,7 +12,7 @@ import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { Clock, Deferred, Effect, Fiber, FileSystem, Layer, Ref, Schedule, Schema, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { awaitTimer, runKind } from '../src/authoring.ts'
-import { runsApprove, runsCancel, runsGet, runsPlugin, runsRecover, runsResume, runsStart, runsWatch } from '../src/index.ts'
+import { runsApprove, runsCancel, runsGet, runsPlugin, runsRecover, runsResume, runsStart, runsWatch, type RunsOptions } from '../src/index.ts'
 import { fileLines, fixtureAppend, linesPlugin, platform, scratch, type Services } from './fixtures.ts'
 
 /** Holds the drive before line `B` until the test opens it, in whichever process drives the run. */
@@ -43,6 +43,8 @@ type Lifetime = typeof HostLifetime.Service
 const server: Lifetime = { recoverRuns: true, takesRuns: true }
 /** What the CLI says of a one-shot command; whether a server is live is read from the home. */
 const shortCommand: Lifetime = { submitOnly: true, recoverRuns: false, takesRuns: false }
+/** A REPL, a TUI or a turn a person waits for: beside a live server it still drives what it starts. */
+const foreground: Lifetime = { submitOnly: false, recoverRuns: false, takesRuns: undefined }
 
 const plainProject = '/work/plain'
 /** Sets `approvals.mode: ask` in its own `.notrecode/`; every other folder runs under the installation's `full-access`. */
@@ -75,16 +77,12 @@ const process = (options: {
   /** The project this process booted in: its settings are the ones it applies. */
   readonly project?: string
   readonly driving?: typeof DrivingSettings.Service
-  readonly maxRunningTurns?: number
+  readonly runs?: RunsOptions
 }) =>
   Effect.gen(function* () {
     const storage = yield* Layer.build(SqlitePlatform.node({ filename: options.db }))
     const bus = yield* Layer.build(Layer.provide(layerSqlite({ probeIntervalMs: 5 }), Layer.succeedContext(storage)))
-    const plugins: ReadonlyArray<Plugin<Services>> = [
-      runsPlugin({ pollInterval: '10 millis', ...(options.maxRunningTurns === undefined ? {} : { maxRunningTurns: options.maxRunningTurns }) }),
-      linesPlugin(),
-      ...(options.plugins ?? []),
-    ]
+    const plugins: ReadonlyArray<Plugin<Services>> = [runsPlugin({ pollInterval: '10 millis', ...options.runs }), linesPlugin(), ...(options.plugins ?? [])]
     const kernel = yield* makeKernel(plugins).pipe(
       Effect.provideService(HostLifetime, options.lifetime),
       Effect.provideService(DrivingSettings, options.driving ?? drivingIn(options.project ?? plainProject)),
@@ -414,7 +412,7 @@ describe('a short command beside a live server', () => {
         db,
         lifetime: server,
         plugins: [turns],
-        maxRunningTurns: 1,
+        runs: { maxRunningTurns: 1 },
         driving: {
           ...applied,
           differs: request =>
@@ -499,6 +497,108 @@ describe('a short command beside a live server', () => {
       const own = yield* process({ db, lifetime: shortCommand, project: strictProject })
       assert.strictEqual((yield* own.kernel.invoke(runsResume, { runId: 'run-1' }).pipe(from(strictProject))).state, 'completed')
       assert.strictEqual((yield* fileLines(file)).length, 1)
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+})
+
+describe('a command a person watches, beside a live server', () => {
+  it.live('drives the run it created and leaves every other waiting run to the server', () =>
+    Effect.gen(function* () {
+      const { db, file } = yield* scratch
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const live = yield* process({ db, lifetime: server })
+          yield* live.kernel.invoke(runsStart, { kind: 'fixture.lines', input: { path: file, lines: ['deploy'] }, runId: 'run-1' })
+        }),
+      )
+      const command = yield* process({ db, lifetime: foreground, runs: { timerPollInterval: '5 millis' } })
+      const sql = yield* command.sql
+      // The home says a server is live, but none runs here: its timer may time the run out, so only the command is left to do it.
+      yield* sql`INSERT INTO run_takers (taker, pid, seen_at) VALUES ('live', ${(yield* Host).pid}, ${yield* Clock.currentTimeMillis})`
+      const before = yield* claimsOf(command.sql)
+      // Its deadline passed: a timer that looks after every run takes it first, as the oldest.
+      yield* sql`UPDATE runs SET deadline_at = 1, timeout_millis = 1 WHERE run_id = 'run-1'`
+      const own = yield* command.kernel.invoke(runsStart, { kind: 'fixture.lines', input: { path: file, lines: ['deploy too'] }, runId: 'own' })
+      assert.strictEqual(own.state, 'waitingApproval')
+      // Its own run's deadline passed too: once that one is timed out, the timer has looked and left the other alone.
+      yield* sql`UPDATE runs SET deadline_at = 2, timeout_millis = 1 WHERE run_id = 'own'`
+      yield* command.kernel.stream(runsWatch, { runId: 'own' }).pipe(
+        Stream.filter(entry => entry.event._tag === 'Lifecycle' && entry.event.state === 'cancelled'),
+        Stream.runHead,
+        Effect.timeout('8 seconds'),
+      )
+      assert.strictEqual((yield* command.kernel.invoke(runsGet, { runId: 'run-1' })).state, 'waitingApproval')
+      assert.deepStrictEqual(yield* sql`SELECT deadline_at FROM runs WHERE run_id = 'run-1'`, [{ deadline_at: 1 }])
+      assert.deepStrictEqual(yield* claimsOf(command.sql), before)
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+
+  it.live('answers a run of the server through the server', () =>
+    Effect.gen(function* () {
+      const { db, file } = yield* scratch
+      const inCommand = yield* Ref.make(0)
+      const counting = definePlugin({
+        id: 'fixture-count',
+        version: '1.0.0',
+        setup: Effect.succeed([
+          contribute(fixtureAppend).around({
+            name: 'count',
+            wrap: next => input =>
+              Effect.andThen(
+                Ref.update(inCommand, count => count + 1),
+                next(input),
+              ),
+          }),
+        ]),
+      })
+      const live = yield* process({ db, lifetime: server })
+      yield* live.kernel.invoke(runsStart, { kind: 'fixture.lines', input: { path: file, lines: ['deploy'] }, runId: 'run-1' })
+      const command = yield* process({ db, lifetime: foreground, plugins: [counting] })
+      yield* command.kernel.invoke(runsApprove, { runId: 'run-1' })
+      yield* reaches(live.kernel, 'completed')
+      assert.strictEqual((yield* fileLines(file)).length, 1)
+      assert.strictEqual(yield* Ref.get(inCommand), 0, 'the server drove it on, not the command')
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+
+  it.live('answers a run of a stricter project itself: the live server would only hold it', () =>
+    Effect.gen(function* () {
+      const { db, file } = yield* scratch
+      yield* process({ db, lifetime: server })
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const ended = yield* process({ db, lifetime: foreground, project: strictProject })
+          yield* ended.kernel.invoke(runsStart, { kind: 'fixture.lines', input: { path: file, lines: ['deploy'] }, runId: 'run-1' }).pipe(from(strictProject))
+        }),
+      )
+      const command = yield* process({ db, lifetime: foreground, project: strictProject })
+      const answered = yield* command.kernel.invoke(runsApprove, { runId: 'run-1' }).pipe(from(strictProject))
+      assert.strictEqual(answered.run.state, 'completed')
+      assert.strictEqual((yield* fileLines(file)).length, 1)
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+
+  it.live('that ends in the middle of its turn leaves it to the server, which finishes it', () =>
+    Effect.gen(function* () {
+      const { db, file } = yield* scratch
+      const gate = yield* gateAtB
+      const live = yield* process({ db, lifetime: server, plugins: [gate.plugin], runs: { timerPollInterval: '10 millis' } })
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const command = yield* process({ db, lifetime: foreground, plugins: [gate.plugin] })
+          const drive = yield* Effect.forkChild(
+            command.kernel.invoke(runsStart, { kind: 'fixture.lines', input: { path: file, lines: ['A', 'B'] }, runId: 'run-1' }),
+          )
+          yield* gate.reached.pipe(Effect.timeout('8 seconds'))
+          assert.deepInclude(yield* claimsOf(command.sql), { epoch: 1, redrives: 0 }, 'the command drives its own run')
+          // Ctrl-C: the process stops its drive and ends.
+          yield* Fiber.interrupt(drive)
+        }),
+      )
+      yield* gate.open
+      yield* reaches(live.kernel, 'completed')
+      assert.deepInclude(yield* claimsOf(live.sql), { epoch: 2, redrives: 1 })
+      assert.strictEqual((yield* fileLines(file)).length, 2, 'the line the command wrote is not written again')
     }).pipe(Effect.scoped, Effect.provide(platform)),
   )
 })

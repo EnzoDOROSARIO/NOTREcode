@@ -449,10 +449,16 @@ registers itself in `run_takers` once a minute and listens on the `runs.leftToSe
 a live server at boot never claims a run: `claim` in `src/runs-plugin.ts` is the one place every drive, recovery and stop
 passes through, and it refuses there. The command writes the run down with `handed_over` set, or records the answer or the
 stop, tells the server, and follows the run if it waits for it. A run whose notice no server heard is taken by the next
-server's recovery as its first drive, so it spends no redrive. A process that says nothing (an embedded kernel, the TUI, a
-turn `placement` kept here) drives what it starts, and so does a command with no live server.
+server's recovery as its first drive, so it spends no redrive. A command with no live server drives what it starts.
 
-The live server is looked for once, when the process boots: a server that starts later is seen by the next command.
+A process that says nothing (an embedded kernel, the REPL, the TUI, a turn `placement` kept here) drives the runs it
+created, and only those, while a server is live: its timer wakes, times out and settles no other run, and an approval, a
+wake or a stop for another run goes to the server that drives it. A run whose project has settings no live server applies
+(see below) is answered where the person is. A person's explicit `runs.resume` or `runs.retry` still runs where they
+asked. When such a command ends in the middle of its run, the run's lease is released, or lapses if the process was
+killed, and the server continues it from the journal, or holds it when its project has settings of its own.
+
+A short command looks for the live server once, when it boots; the others look again each time.
 
 ### A run waits for the settings of its own project
 

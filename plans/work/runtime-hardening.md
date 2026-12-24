@@ -262,3 +262,7 @@ sandbox than it applies; the run waits with the reason and the command that runs
 - [x] A run whose thread or project settings could not be read is checked again by itself and starts once they can; a held run with a due timer no longer keeps the server's timer loop awake ^h4gnd7ck
 - [ ] A held turn shows its reason and the command that runs it in the thread, and counts as waiting for you in the inbox: today only `runs list` and `runs show` say it, the thread reads "Working". Until the old terminal server (built 2026-12-23) is replaced it can still drive such a run, in two cases: the run sleeps on a timer that comes due, or it was cut mid-turn and that server started a project while no `notre serve` ran ^h5shwn2d
 - [ ] The server's own mail, trigger and subagent turns run in a project with its own settings, under those settings; per path (mail, trigger, subagent, compensation, a server whose own folder is looser than the installation) what happens today is reproduced on a scratch home ^s7rct2pd
+
+## A turn left by a terminal that ended: what is left (2026-12-24)
+
+- [ ] A question a terminal's turn was waiting on is asked again by the live server within a minute after that terminal is killed, not only at the server's next start; proved with a killed command beside a running server ^t6wd4mqe

@@ -459,6 +459,9 @@ export interface Snapshot {
   readonly output?: typeof Schema.Json.Type | undefined
 }
 
+/** The runs a timer looks after: every run of the home, or only those a command beside a live server created. */
+type Among = ReadonlyArray<string> | undefined
+
 /**
  * The durable journal on the `SqlClient` in context: runs (lifecycle snapshot, pin, claim epoch), committed activities,
  * signals and an append-only event log. Every write that belongs to a drive is fenced on the claim epoch
@@ -471,13 +474,13 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
   readonly onSignal: Effect.Effect<void>
 }) {
   const sql = yield* SqlClient.SqlClient
-  const among = (runs: ReadonlyArray<string> | undefined) =>
-    runs === undefined ? sql`1 = 1` : sql`run_id IN (SELECT value FROM json_each(${JSON.stringify(runs)}))`
   const now = Clock.currentTimeMillis
 
   const summaryColumns = sql.literal(
     [...Object.keys(summaryFields), ...Object.entries(inputFacts).map(([column, expression]) => `${expression} AS ${column}`)].join(', '),
   )
+  /** Narrows a timer's query on `runs r` to those runs. */
+  const amongRuns = (among: Among) => (among === undefined ? sql`1 = 1` : sql`r.run_id IN (SELECT value FROM json_each(${JSON.stringify(among)}))`)
   const selectRuns = (columns: ReturnType<typeof sql.literal>, filter: RunFilter) => {
     // Known threads each seek their own newest runs on the thread index; ranking every run of the table is for a list that names none.
     const seeks = filter.perThread !== undefined && (filter.threadId !== undefined || filter.threadIds !== undefined)
@@ -667,13 +670,13 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
      * The held runs whose check is due again, each given to one caller: the next check is set, twice as far off each time.
      * `only`: the runs the caller looks after; absent, every run.
      */
-    takeDueHolds: (options: { readonly now: number; readonly limit: number; readonly only: ReadonlyArray<string> | undefined }) =>
+    takeDueHolds: (options: { readonly now: number; readonly limit: number; readonly only: Among }) =>
       query('takeDueHolds')(
         Effect.flatMap(
           sql`UPDATE runs SET held_tries = held_tries + 1,
                 held_again_at = ${options.now} + MIN(${heldAgainMillis.most}, ${heldAgainMillis.first} * (2 << MIN(held_tries, 16)))
-              WHERE run_id IN (SELECT run_id FROM runs WHERE held_again_at <= ${options.now} AND state IN ${sql.in(unsettledStates)}
-                AND ${among(options.only)} AND (lease_until IS NULL OR lease_until <= ${options.now}) ORDER BY held_again_at LIMIT ${options.limit})
+              WHERE run_id IN (SELECT r.run_id FROM runs r WHERE r.held_again_at <= ${options.now} AND r.state IN ${sql.in(unsettledStates)}
+                AND ${amongRuns(options.only)} AND (r.lease_until IS NULL OR r.lease_until <= ${options.now}) ORDER BY r.held_again_at LIMIT ${options.limit})
               RETURNING *`,
           decodeRuns,
         ),
@@ -788,10 +791,10 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
      * Running runs nothing heard of for `before` millis or more: no run update and no progress event at or after `before`.
      * A run still driven by a hung process keeps its lease alive, so the stall watchdog settles these past the lease.
      */
-    stalledRuns: (options: { readonly before: number; readonly limit: number }) =>
+    stalledRuns: (options: { readonly before: number; readonly limit: number; readonly among: Among }) =>
       query('stalledRuns')(
         Effect.flatMap(
-          sql`SELECT r.run_id FROM runs r WHERE r.state = 'running' AND r.updated_at <= ${options.before}
+          sql`SELECT r.run_id FROM runs r WHERE r.state = 'running' AND ${amongRuns(options.among)} AND r.updated_at <= ${options.before}
               AND COALESCE((SELECT MAX(e.at) FROM run_events e WHERE e.run_id = r.run_id), 0) <= ${options.before}
               ORDER BY r.updated_at LIMIT ${options.limit}`,
           decodeRunIds,
@@ -804,12 +807,12 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
      * the background never counts, and one with its own time limit counts only once that limit passed by `now`. One row
      * per run, its oldest open call.
      */
-    hungCalls: (options: { readonly before: number; readonly now: number; readonly limit: number }) =>
+    hungCalls: (options: { readonly before: number; readonly now: number; readonly limit: number; readonly among: Among }) =>
       query('hungCalls')(
         Effect.flatMap(
           sql`SELECT r.run_id, MIN(s.seq) AS first, json_extract(s.body, '$.key') AS key, json_extract(s.body, '$.label') AS label
               FROM runs r JOIN run_events s ON s.run_id = r.run_id
-              WHERE r.state = 'running'
+              WHERE r.state = 'running' AND ${amongRuns(options.among)}
                 AND (SELECT MAX(p.at) FROM run_events p WHERE p.run_id = r.run_id AND p.body LIKE '{"_tag":"Progress"%') <= ${options.before}
                 AND s.body LIKE '{"_tag":"Progress"%' AND json_extract(s.body, '$.phase') = 'started'
                 AND COALESCE(json_extract(s.body, '$.background'), 0) = 0
@@ -1021,28 +1024,30 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
       ),
 
     /** Open waits of runs still parked in `waiting` whose deadline passed. */
-    dueWaits: (options: { readonly now: number; readonly limit: number; readonly except: ReadonlyArray<string> }) =>
+    dueWaits: (options: { readonly now: number; readonly limit: number; readonly except: ReadonlyArray<string>; readonly among: Among }) =>
       query('dueWaits')(
         Effect.flatMap(
           sql`SELECT w.run_id, w.key, w.kind, w.due_at, w.event FROM run_waits w JOIN runs r ON r.run_id = w.run_id
-              WHERE w.settled_at IS NULL AND r.state = 'waiting' AND w.due_at IS NOT NULL AND w.due_at <= ${options.now}
-              AND w.run_id NOT IN (SELECT value FROM json_each(${JSON.stringify(options.except)}))
+              WHERE w.settled_at IS NULL AND r.state = 'waiting' AND ${amongRuns(options.among)}
+                AND w.due_at IS NOT NULL AND w.due_at <= ${options.now}
+                AND w.run_id NOT IN (SELECT value FROM json_each(${JSON.stringify(options.except)}))
               ORDER BY w.due_at LIMIT ${options.limit}`,
           decodeWaits,
         ),
       ),
 
     /** The earliest open deadline, so the timer fiber sleeps exactly until it: an open wait, a run's timeout or a check made again. */
-    nextDue: (options: { readonly except: ReadonlyArray<string>; readonly holds: ReadonlyArray<string> | undefined }) =>
+    nextDue: (options: { readonly except: ReadonlyArray<string>; readonly holds: Among; readonly among: Among }) =>
       query('nextDue')(
         Effect.map(
           Effect.flatMap(
             sql`SELECT MIN(due) AS due FROM (SELECT w.due_at AS due FROM run_waits w JOIN runs r ON r.run_id = w.run_id
-                WHERE w.settled_at IS NULL AND r.state = 'waiting' AND w.due_at IS NOT NULL
+                WHERE w.settled_at IS NULL AND r.state = 'waiting' AND ${amongRuns(options.among)} AND w.due_at IS NOT NULL
                   AND w.run_id NOT IN (SELECT value FROM json_each(${JSON.stringify(options.except)}))
-              UNION ALL SELECT MAX(held_again_at, COALESCE(lease_until, 0)) AS due FROM runs
-                WHERE held_again_at IS NOT NULL AND ${among(options.holds)} AND state IN ${sql.in(unsettledStates)}
-              UNION ALL SELECT deadline_at AS due FROM runs WHERE deadline_at IS NOT NULL AND state IN ('queued', 'waiting', 'waitingApproval', 'paused'))`,
+              UNION ALL SELECT MAX(r.held_again_at, COALESCE(r.lease_until, 0)) AS due FROM runs r
+                WHERE r.held_again_at IS NOT NULL AND ${amongRuns(options.holds)} AND r.state IN ${sql.in(unsettledStates)}
+              UNION ALL SELECT r.deadline_at AS due FROM runs r WHERE r.deadline_at IS NOT NULL AND ${amongRuns(options.among)}
+                AND r.state IN ('queued', 'waiting', 'waitingApproval', 'paused'))`,
             decodeDue,
           ),
           rows => Option.fromNullishOr(rows[0]?.due),
@@ -1050,11 +1055,11 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
       ),
 
     /** Parked runs whose timeout deadline passed, oldest deadline first. */
-    dueDeadlines: (options: { readonly now: number; readonly limit: number }) =>
+    dueDeadlines: (options: { readonly now: number; readonly limit: number; readonly among: Among }) =>
       query('dueDeadlines')(
         Effect.flatMap(
-          sql`SELECT run_id, timeout_millis FROM runs WHERE deadline_at IS NOT NULL AND deadline_at <= ${options.now}
-              AND state IN ('queued', 'waiting', 'waitingApproval', 'paused') ORDER BY deadline_at LIMIT ${options.limit}`,
+          sql`SELECT r.run_id, r.timeout_millis FROM runs r WHERE r.deadline_at IS NOT NULL AND r.deadline_at <= ${options.now}
+              AND ${amongRuns(options.among)} AND r.state IN ('queued', 'waiting', 'waitingApproval', 'paused') ORDER BY r.deadline_at LIMIT ${options.limit}`,
           decodeDeadlines,
         ),
       ),
