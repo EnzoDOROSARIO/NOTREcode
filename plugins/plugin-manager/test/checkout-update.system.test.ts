@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Option, Path, Queue, Ref, Schedule, Stream } from 'effect'
+import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { CheckoutUpdate } from '../src/checkout-update.ts'
 import { Sources } from '../src/sources.ts'
 import { LandPolicy } from '../src/auto-restart.ts'
@@ -335,6 +336,45 @@ describe('Update notrecode: the checkout it runs from', () => {
         assert.include(stuck.message, 'packed-refs.lock')
         assert.include(stuck.hint, 'delete it')
         assert.isTrue(yield* fs.exists(lock('packed-refs.lock')), "another process's lock is never removed")
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    60_000,
+  )
+
+  it.effect(
+    'a jj checkout that already has the newest commit is not fetched again; a new one, or a git ref left behind, is',
+    () =>
+      Effect.gen(function* () {
+        const { origin, checkout } = yield* jjFixture()
+        const real = yield* ChildProcessSpawner.ChildProcessSpawner
+        const fetches = yield* Ref.make(0)
+        const counted = ChildProcessSpawner.make(command =>
+          ChildProcess.isStandardCommand(command) && command.command === 'jj' && command.args.join(' ').includes('git fetch')
+            ? Effect.andThen(
+                Ref.update(fetches, n => n + 1),
+                real.spawn(command),
+              )
+            : real.spawn(command),
+        )
+        const update = yield* Effect.provideService(make(checkout), ChildProcessSpawner.ChildProcessSpawner, counted)
+        const fetched = Effect.gen(function* () {
+          yield* Ref.set(fetches, 0)
+          const { behind } = yield* update.fetch()
+
+          return { behind, fetches: yield* Ref.get(fetches) }
+        })
+
+        assert.deepStrictEqual(yield* fetched, { behind: 0, fetches: 0 }, 'nothing landed')
+        yield* commit(origin, 'one.txt', 'feat: one')
+        assert.deepStrictEqual(yield* fetched, { behind: 1, fetches: 1 }, 'one landed')
+        assert.deepStrictEqual(yield* fetched, { behind: 1, fetches: 0 }, 'and is here already')
+
+        const first = yield* git(checkout, 'rev-parse', 'HEAD')
+        yield* git(checkout, 'update-ref', 'refs/remotes/origin/main', first)
+        assert.strictEqual((yield* fetched).fetches, 1, 'git does not name the commit jj has')
+
+        yield* commit(origin, 'two.txt', 'feat: two')
+        yield* update.apply()
+        assert.strictEqual(yield* git(checkout, 'rev-parse', 'HEAD'), yield* git(origin, 'rev-parse', 'HEAD'), 'an update takes the newest one')
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     60_000,
   )

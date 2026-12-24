@@ -536,11 +536,42 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
     )
 
   /**
-   * `fetchIn` through `fetching`: `true` when it joined a run already going. A caller waits two minutes at most, while the
-   * key stays taken until the fetch itself ends, so a slow one never gets a second beside it.
+   * Whether jj and git both already name the commit the remote's branch points at now. The question goes to the remote, so
+   * the answer is never an old one, and it takes no lock: a `jj git fetch` that brings nothing still holds the lock every
+   * workspace of the repository waits on. Git is asked too: a jj that found git's refs locked fetched without telling it.
    */
-  const sharedFetch = (directory: string) =>
-    ToCompletion.shared(fetching, directory, fetchIn(directory)).pipe(
+  const upToDate = (directory: string) =>
+    Effect.gen(function* () {
+      const branch = `${JSON.stringify(options.branch)}@${JSON.stringify(options.remote)}`
+      const [remote, inGit, inJj] = yield* Effect.all(
+        [
+          git(directory, ['ls-remote', '--exit-code', options.remote, `refs/heads/${options.branch}`]),
+          git(directory, ['rev-parse', '--verify', '--quiet', `refs/remotes/${tracking}`]),
+          provide(
+            text({
+              command: 'jj',
+              args: ['--ignore-working-copy', '--no-pager', '--color=never', 'log', '--no-graph', '-r', branch, '-T', 'commit_id'],
+              cwd: directory,
+            }),
+          ),
+        ],
+        { concurrency: 'unbounded' },
+      )
+      const at = remote.split('\t')[0]?.trim() ?? ''
+
+      return at !== '' && inGit.trim() === at && inJj.trim() === at
+      // No answer is no reason to skip: the fetch then says what is wrong.
+    }).pipe(Effect.orElseSucceed(() => false))
+
+  /**
+   * `fetchIn` through `fetching`, unless a jj checkout already has the newest commit: `true` when it joined a run already
+   * going. A caller waits two minutes at most, while the key stays taken until the fetch itself ends, so a slow one never
+   * gets a second beside it.
+   */
+  const sharedFetch = Effect.fnUntraced(function* (directory: string) {
+    if ((yield* vcsOf(directory)) === 'jj' && (yield* upToDate(directory))) return false
+
+    return yield* ToCompletion.shared(fetching, directory, fetchIn(directory)).pipe(
       Effect.timeoutOption('2 minutes'),
       Effect.flatMap(
         Option.match({
@@ -549,6 +580,7 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
         }),
       ),
     )
+  })
 
   const fetch = Effect.fn('checkout updates fetch')(function* () {
     if (options.checkout === null) return unavailableStatus(notCheckout)
