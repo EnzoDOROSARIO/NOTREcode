@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
 import { makeJj } from '../src/jj.ts'
-import { makeLandedCopies } from '../src/landed-copies.ts'
+import { type LandedCopyCandidate, makeLandedCopies } from '../src/landed-copies.ts'
 
 /**
  * The landed-copy rule on real jj repositories: a same-title copy on the base is landed when its change matches the
@@ -129,6 +129,107 @@ describe.concurrent('landed copies', () => {
 
         const copies = yield* landed([{ commitId: candidate, subject: 'chore: regenerate commands' }])
         assert.deepStrictEqual([...copies], [candidate])
+      }).pipe(Effect.provide(NodeServices.layer)),
+    timeout,
+  )
+
+  it.live(
+    'one reader kept across calls asks jj only for what is new, and reads a rewritten commit again',
+    () =>
+      Effect.gen(function* () {
+        const { root, jj, write, commitIdOf } = yield* scratch()
+        const asked: Array<string> = []
+        const reader = makeLandedCopies({
+          ...jj,
+          text: (args, options) => Effect.suspend(() => (asked.push(args.join(' ')), jj.text(args, options))),
+        })
+        const landed = (candidates: ReadonlyArray<LandedCopyCandidate>) => reader({ cwd: root, base: 'main', candidates })
+        const subject = 'feat: app change'
+        yield* jj.text(['new', 'main', '-m', subject], { cwd: root })
+        yield* write('src/app.ts', 'const app = 2\n')
+        const before = { commitId: yield* commitIdOf('@'), subject }
+        const change = yield* jj.changeId('@', { cwd: root })
+        yield* jj.text(['new', 'main', '-m', subject], { cwd: root })
+        yield* write('src/app.ts', 'const app = 2\n')
+        yield* jj.text(['bookmark', 'set', 'main', '-r', '@'], { cwd: root })
+
+        assert.deepStrictEqual([...(yield* landed([before]))], [before.commitId])
+        asked.length = 0
+        assert.deepStrictEqual([...(yield* landed([before]))], [before.commitId])
+        assert.strictEqual(asked.length, 1, 'a second read only asks where the base is')
+
+        yield* jj.text(['edit', change], { cwd: root })
+        yield* write('src/app.ts', 'const app = 3\n')
+        const after = { commitId: yield* commitIdOf('@'), subject }
+        assert.strictEqual(yield* jj.changeId('@', { cwd: root }), change)
+        assert.notStrictEqual(after.commitId, before.commitId)
+        assert.deepStrictEqual([...(yield* landed([after]))], [], 'the rewritten commit holds another change')
+        assert.deepStrictEqual([...(yield* landed([before]))], [before.commitId])
+      }).pipe(Effect.provide(NodeServices.layer)),
+    timeout,
+  )
+
+  it.live(
+    'the kept results have a limit: past it the oldest commits are read again',
+    () =>
+      Effect.gen(function* () {
+        const { root, jj, write, commitIdOf } = yield* scratch()
+        const fileReads: Array<string> = []
+        const reader = makeLandedCopies(
+          {
+            ...jj,
+            text: (args, options) =>
+              Effect.suspend(() => {
+                if (args.some(arg => arg.includes('self.diff()'))) fileReads.push(args.join(' '))
+                return jj.text(args, options)
+              }),
+          },
+          undefined,
+          2,
+        )
+        const candidates: Array<LandedCopyCandidate> = []
+        for (const name of ['one', 'two']) {
+          const subject = `feat: ${name}`
+          yield* jj.text(['new', 'main', '-m', subject], { cwd: root })
+          yield* write(`src/${name}.ts`, name)
+          candidates.push({ commitId: yield* commitIdOf('@'), subject })
+          yield* jj.text(['new', 'main', '-m', subject], { cwd: root })
+          yield* write(`src/${name}.ts`, name)
+          yield* jj.text(['bookmark', 'set', 'main', '-r', '@'], { cwd: root })
+        }
+        // A candidate and its copy fill the two places, so each other title pushes the last one out.
+        const readsFor = (candidate: LandedCopyCandidate | undefined) =>
+          Effect.gen(function* () {
+            if (candidate === undefined) return assert.fail('no candidate')
+            fileReads.length = 0
+            assert.deepStrictEqual([...(yield* reader({ cwd: root, base: 'main', candidates: [candidate] }))], [candidate.commitId])
+
+            return fileReads.length
+          })
+        const [one, two] = candidates
+        assert.deepStrictEqual([yield* readsFor(one), yield* readsFor(one), yield* readsFor(two), yield* readsFor(one)], [1, 0, 1, 1])
+      }).pipe(Effect.provide(NodeServices.layer)),
+    timeout,
+  )
+
+  it.live(
+    'a copy is found when the changed files of the listed commits are more than 64 KB of output',
+    () =>
+      Effect.gen(function* () {
+        const { root, jj, write, commitIdOf, landed } = yield* scratch()
+        // The copy also changed other files, so only the file list tells that both made the same change.
+        const subject = 'feat: many files'
+        const files = Array.from({ length: 1_000 }, (_, index) => `src/many/file-with-a-long-name-${String(index)}.ts`)
+        const change = Effect.forEach(files, file => write(file, file), { concurrency: 16, discard: true })
+        yield* jj.text(['new', 'main', '-m', subject], { cwd: root })
+        yield* change
+        const candidate = { commitId: yield* commitIdOf('@'), subject }
+        yield* jj.text(['new', 'main', '-m', subject], { cwd: root })
+        yield* change
+        yield* write('src/only-in-the-copy.ts', 'more\n')
+        yield* jj.text(['bookmark', 'set', 'main', '-r', '@'], { cwd: root })
+
+        assert.deepStrictEqual([...(yield* landed([candidate]))], [candidate.commitId])
       }).pipe(Effect.provide(NodeServices.layer)),
     timeout,
   )

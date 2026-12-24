@@ -30,7 +30,6 @@ const filesOf = (diff: string): ReadonlyArray<ChangedFile> => Option.match(decod
 
 interface LogRow {
   readonly commitId: string
-  readonly subject: string
   readonly diff: string
   readonly files: ReadonlyArray<ChangedFile>
 }
@@ -44,11 +43,67 @@ const logRows = (output: string): ReadonlyArray<LogRow> =>
       const diff = fields.at(-1) ?? ''
       return {
         commitId: fields[0] ?? '',
-        subject: fields.slice(1, -1).join('\t').trim(),
         diff,
         files: filesOf(diff),
       }
     })
+
+/** What a base holds: the commits it points at, and the ids of every commit below them by first description line. */
+export interface BaseTitles {
+  readonly heads: ReadonlySet<string>
+  readonly idsByTitle: ReadonlyMap<string, ReadonlyArray<string>>
+}
+
+/** How many bases' titles stay in memory: the trunk of a few repositories, and a moved trunk's last heads. */
+const basesKept = 4
+/** How much one read may return. The default keeps the last 64 KB and drops the rest, which hid copies in a large repository. */
+const maxOutputBytes = 64 * 1024 * 1024
+/** How many commits' changed files, and how many compared pairs, stay in memory. */
+const rowsKept = 2_000
+
+/** Adds an entry and drops the oldest ones past `kept`; adding a known key again makes it the newest. */
+const keep = <K, V>(map: Map<K, V>, key: K, value: V, kept: number) => {
+  map.delete(key)
+  map.set(key, value)
+  for (const oldest of map.keys()) {
+    if (map.size <= kept) break
+    map.delete(oldest)
+  }
+}
+
+/**
+ * The titles a base holds, read again only when the base moved. A commit id names its whole history, so workspaces and
+ * repositories share one entry.
+ */
+export const makeBaseTitles = (jj: Jj) => {
+  const byHeads = new Map<string, BaseTitles>()
+
+  return Effect.fn('jj base titles')(function* (options: { readonly cwd: string; readonly base: string }) {
+    const run = { cwd: options.cwd, ignoreWorkingCopy: true }
+    const heads = (yield* jj.text(['log', '--no-graph', '-r', options.base, '-T', String.raw`commit_id ++ "\n"`], run)).split('\n').filter(id => id.length > 0)
+    const key = heads.toSorted().join(' ')
+    const known = byHeads.get(key)
+    if (known !== undefined) return known
+
+    const output = yield* jj.text(['log', '--no-graph', '-r', `::(${options.base})`, '-T', String.raw`commit_id ++ "\t" ++ description.first_line() ++ "\n"`], {
+      ...run,
+      maxOutputBytes,
+    })
+    const idsByTitle = new Map<string, Array<string>>()
+    for (const line of output.split('\n')) {
+      const tab = line.indexOf('\t')
+      const title = line.slice(tab + 1).trim()
+      if (tab === -1 || title === '') continue
+      const ids = idsByTitle.get(title)
+      if (ids === undefined) idsByTitle.set(title, [line.slice(0, tab)])
+      else ids.push(line.slice(0, tab))
+    }
+    const titles: BaseTitles = { heads: new Set(heads), idsByTitle }
+    keep(byHeads, key, titles, basesKept)
+
+    return titles
+  })
+}
 
 /** A repository-relative path as a jj fileset naming exactly that file, whatever characters it holds. */
 const exactFile = (file: string) => `root-file:${JSON.stringify(file)}`
@@ -77,11 +132,34 @@ const changeOnPaths = (files: ReadonlyArray<ChangedFile>, paths: ReadonlySet<str
  * changed. A rename keeps both endpoints and a deletion its path; generated and derived paths (regenerated files,
  * evidence, captures, screenshots, size budgets) are ignored, and so are paths only the copy changed (a folded
  * regeneration or a copy-only edit). A generated-only candidate requires the whole change to match, never an empty
- * source-path set. A title alone never counts: work that only shares a title stays to land. Commit ids name content, so
- * each interdiff is read once per process.
+ * source-path set. A title alone never counts: work that only shares a title stays to land. A commit id names its
+ * content, so a commit's changed files and each interdiff are read once while they are among the last
+ * `kept`; a rewritten commit has a new id and is read again.
  */
-export const makeLandedCopies = (jj: Jj) => {
+export const makeLandedCopies = (jj: Jj, baseTitles = makeBaseTitles(jj), kept = rowsKept) => {
   const sameChange = new Map<string, boolean>()
+  const rowsById = new Map<string, LogRow>()
+
+  /** The changed files of each commit, asked from jj only for the ids not kept. A prefix finds its commit too. */
+  const rowsOf = (cwd: string, ids: ReadonlyArray<string>) =>
+    Effect.gen(function* () {
+      const known = ids.flatMap(id => rowsById.get(id) ?? [])
+      const missing = [...new Set(ids)].filter(id => !rowsById.has(id))
+      const read =
+        missing.length === 0
+          ? []
+          : logRows(
+              yield* jj.text(['log', '--no-graph', '-r', missing.join(' | '), '-T', String.raw`commit_id ++ "\t" ++ ${diffTemplate} ++ "\n"`], {
+                cwd,
+                ignoreWorkingCopy: true,
+                maxOutputBytes,
+              }),
+            )
+      const rows = new Map([...known, ...read].map(row => [row.commitId, row]))
+      for (const row of rows.values()) keep(rowsById, row.commitId, row, kept)
+
+      return (id: string): LogRow | undefined => rows.get(id) ?? read.find(row => row.commitId.startsWith(id))
+    })
 
   const interdiffEmpty = (input: { readonly cwd: string; readonly copy: string; readonly candidate: string; readonly paths: ReadonlyArray<string> }) => {
     const key = `${input.copy}>${input.candidate}\t${input.paths.join('\0')}`
@@ -95,38 +173,27 @@ export const makeLandedCopies = (jj: Jj) => {
       .pipe(
         Effect.map(output => output.length === 0),
         Effect.orElseSucceed(() => false),
-        Effect.tap(same => Effect.sync(() => sameChange.set(key, same))),
+        Effect.tap(same => Effect.sync(() => keep(sameChange, key, same, kept))),
       )
   }
 
-  /** The commit ids, as given, of the `candidates` that `base` holds as copies. */
+  /** The commit ids, as given, of the `candidates` that `base` holds as copies. `titles` is the base's own, when the caller has them. */
   return Effect.fn('jj landed copies')(function* (options: {
     readonly cwd: string
     readonly base: string
     readonly candidates: ReadonlyArray<LandedCopyCandidate>
+    readonly titles?: BaseTitles
   }) {
     const candidates = options.candidates.filter(candidate => candidate.subject.trim() !== '')
     if (candidates.length === 0) return new Set<string>()
-    const run = { cwd: options.cwd, ignoreWorkingCopy: true }
-    const subjects = [...new Set(candidates.map(candidate => candidate.subject.trim()))]
-    const onBase = `::(${options.base}) & (${subjects.map(subject => `subject(exact:${JSON.stringify(subject)})`).join(' | ')})`
-    const copies = new Map<string, Array<LogRow>>()
-    for (const row of logRows(
-      yield* jj.text(
-        ['log', '--no-graph', '-r', onBase, '-T', String.raw`commit_id ++ "\t" ++ description.first_line() ++ "\t" ++ ${diffTemplate} ++ "\n"`],
-        run,
-      ),
-    ))
-      copies.set(row.subject, [...(copies.get(row.subject) ?? []), row])
-    const titled = candidates.filter(candidate => copies.has(candidate.subject.trim()))
+    const { idsByTitle } = options.titles ?? (yield* baseTitles({ cwd: options.cwd, base: options.base }))
+    const copyIdsOf = (candidate: LandedCopyCandidate) => idsByTitle.get(candidate.subject.trim()) ?? []
+    const titled = candidates.filter(candidate => copyIdsOf(candidate).length > 0)
     if (titled.length === 0) return new Set<string>()
-    const candidateRows = logRows(
-      yield* jj.text(
-        ['log', '--no-graph', '-r', titled.map(candidate => candidate.commitId).join(' | '), '-T', String.raw`commit_id ++ "\t" ++ ${diffTemplate} ++ "\n"`],
-        run,
-      ),
+    const rowOf = yield* rowsOf(
+      options.cwd,
+      titled.flatMap(candidate => [candidate.commitId, ...copyIdsOf(candidate)]),
     )
-    const rowOf = (commitId: string): LogRow | undefined => candidateRows.find(row => row.commitId.startsWith(commitId))
 
     const landed = yield* Effect.forEach(
       titled,
@@ -137,7 +204,7 @@ export const makeLandedCopies = (jj: Jj) => {
           const candidateFiles = row?.files ?? []
           const sourcePaths = sourcePathsOf(candidateFiles)
           const sourceSet = new Set(sourcePaths)
-          const matching = copies.get(candidate.subject.trim()) ?? []
+          const matching = copyIdsOf(candidate).flatMap(id => rowOf(id) ?? [])
           if (matching.some(copy => copy.diff === candidateDiff)) return true
           if (sourcePaths.length > 0) {
             const candidateChange = changeOnPaths(candidateFiles, sourceSet)
