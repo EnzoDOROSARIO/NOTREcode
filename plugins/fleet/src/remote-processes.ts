@@ -22,6 +22,7 @@ import { Socket } from 'effect/socket'
 import { FleetFailure, fleetTunnel } from './contracts.ts'
 import type { Coordinator, LeaseExpired, WorkerUnavailable } from './coordinator.ts'
 import { listenLoopback } from './node.ts'
+import { PlacedProcessFile } from './placed-process-file.ts'
 import type { ProcessCallOp } from './protocol.ts'
 import { RemoteLog, type RemoteStart } from './worker-processes.ts'
 
@@ -55,9 +56,10 @@ const unreachable = (operation: string) => (error: WorkerUnavailable | LeaseExpi
 
 /**
  * `processes.*` for a process placed on a fleet worker (astahmer/NOTREcode#2): a start with `placement` runs under the
- * worker's own supervisor, and `logs`, `follow`, `stop`, `restart` and `list` reach it by name from here. Nothing about
- * a placed process is stored on this machine: which worker runs a name is remembered for this generation, and a name it
- * does not know is looked for on every connected worker, so a restarted host still finds a dev server that kept running.
+ * worker's own supervisor, and `logs`, `follow`, `stop`, `restart` and `list` reach it by name from here. Which worker
+ * runs a name is remembered for this generation, and a name it does not know is looked for on every connected worker, so
+ * a restarted host still finds a dev server that kept running. The only thing kept on this machine is the list of what
+ * was last seen running (`placed-process-file.ts`), so a machine that is away after a restart is not listed as empty.
  *
  * Not carried: `processes.input`/`resize` (a remote terminal), the host's process limits, and the escape stripping the
  * local follow does on a log's output.
@@ -74,6 +76,14 @@ export const remoteProcesses = Effect.fn('remote processes make')(function* (coo
 
     return table
   }
+  const file = yield* PlacedProcessFile.make({ file: coordinator.placedFile })
+  for (const record of file.last) {
+    if (record.worker === undefined) continue
+    const table = tableOf(record.worker)
+    table.records.set(record.name, record)
+    if (record.thread !== null) table.threads.add(record.thread)
+  }
+  const keep = Effect.suspend(() => file.keep([...tables.values()].flatMap(table => [...table.records.values()])))
 
   /** One call on a worker's supervisor; its answer is decoded here, its typed error rebuilt as the local one would fail. */
   const call = <A>({
@@ -127,6 +137,12 @@ export const remoteProcesses = Effect.fn('remote processes make')(function* (coo
     return record
   }
 
+  const remember = (workerId: string, answer: Process) =>
+    Effect.suspend(() => {
+      const record = remembered(workerId, answer)
+      return Effect.as(keep, record)
+    })
+
   /** Reads a worker's whole table; one that does not answer keeps the records of its last answer. */
   const readTable = (workerId: string) =>
     Effect.gen(function* () {
@@ -145,11 +161,15 @@ export const remoteProcesses = Effect.fn('remote processes make')(function* (coo
   const listRemote = (thread: string | undefined) =>
     Effect.gen(function* () {
       const connected = yield* coordinator.processWorkers()
+      const hosts = new Set((yield* coordinator.hosts.list).map(host => host.id))
+      // A machine a person forgot takes its processes with it.
+      for (const workerId of tables.keys()) if (!hosts.has(workerId) && !connected.includes(workerId)) tables.delete(workerId)
       const unread = (workerId: string) => tableOf(workerId).epoch !== coordinator.sessionEpoch(workerId)
       const asked = connected.filter(workerId => thread === undefined || unread(workerId) || tableOf(workerId).threads.has(thread))
       const answers = yield* Effect.forEach(asked, workerId => Effect.option(readTable(workerId)), { concurrency: 4 })
       const silent = new Set([...tables.keys()].filter(workerId => !connected.includes(workerId)))
       for (const [index, workerId] of asked.entries()) if (Option.isNone(answers[index] ?? Option.none())) silent.add(workerId)
+      yield* keep
 
       return [...tables]
         .flatMap(([workerId, table]) => [...table.records.values()].map(record => (silent.has(workerId) ? unanswered(workerId, record) : record)))
@@ -334,7 +354,7 @@ export const remoteProcesses = Effect.fn('remote processes make')(function* (coo
                 // Before the call: a start whose answer is lost may still have started, and a list must ask for it.
                 if (request.thread !== null) tableOf(workerId).threads.add(request.thread)
 
-                return remembered(workerId, yield* call({ workerId, op: 'start', input: request, output: Process }))
+                return yield* Effect.flatMap(call({ workerId, op: 'start', input: request, output: Process }), answer => remember(workerId, answer))
               }),
       }),
       contribute(processesLogs).around({
@@ -351,8 +371,9 @@ export const remoteProcesses = Effect.fn('remote processes make')(function* (coo
         name: 'fleet-placement',
         wrap: next => input =>
           routed(input.name, next(input), workerId =>
-            Effect.map(call({ workerId, op: 'stop', input: { name: input.name, timeoutMs: input.timeoutMs ?? defaultStopGraceMs }, output: Process }), record =>
-              remembered(workerId, record),
+            Effect.flatMap(
+              call({ workerId, op: 'stop', input: { name: input.name, timeoutMs: input.timeoutMs ?? defaultStopGraceMs }, output: Process }),
+              record => remember(workerId, record),
             ),
           ),
       }),
@@ -360,9 +381,9 @@ export const remoteProcesses = Effect.fn('remote processes make')(function* (coo
         name: 'fleet-placement',
         wrap: next => input =>
           routed(input.name, next(input), workerId =>
-            Effect.map(
+            Effect.flatMap(
               call({ workerId, op: 'restart', input: { name: input.name, timeoutMs: input.timeoutMs ?? defaultStopGraceMs }, output: Process }),
-              record => remembered(workerId, record),
+              record => remember(workerId, record),
             ),
           ),
       }),

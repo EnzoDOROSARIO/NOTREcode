@@ -305,6 +305,8 @@ export interface CoordinatorOptions {
   readonly rejoinFile?: string | undefined
   /** Where the host roster (weights, pauses, notes, last seen) is kept. Unset keeps it in memory. */
   readonly hostsFile?: string | undefined
+  /** Where the processes last seen running on workers are kept (`placed-process-file.ts`). Unset keeps them in memory. */
+  readonly placedFile?: string | undefined
   /**
    * Claims a pinned port for this installation (`port-claim.ts`). A coordinator whose port another live installation
    * claimed does not listen. Unset binds as before.
@@ -1558,6 +1560,8 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
     record: publish,
     /** Every host that ever joined, with its weight, pause and note: `fleet.hosts` and `fleet.hostSet` read and write it. */
     hosts: roster,
+    /** Where `remote-processes.ts` keeps what it saw running on workers. */
+    placedFile: options.placedFile,
     /** How many unexpired join tokens are bound to `workerId`: what forgetting it would revoke, and whether it may rejoin. */
     boundTokens,
     /** Whether a session under `workerId` is connected now. */

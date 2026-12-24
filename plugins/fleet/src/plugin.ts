@@ -120,7 +120,7 @@ export interface FleetOptions {
   readonly awayNoticeMs?: number | undefined
   /**
    * Where the fleet keeps what it has to remember across a restart, under `<stateDirectory>/fleet/`: the rejoin tokens
-   * it handed out, as SHA-256 hashes (`rejoin-tokens.json`), the host list and the notes of test runs over ssh. Unset
+   * it handed out, as SHA-256 hashes (`rejoin-tokens.json`), the host list, the processes running on workers and the notes of test runs over ssh. Unset
    * keeps them in memory, so every worker needs a fresh enrollment token after a restart. The runtime passes the
    * installation's `dataDir`.
    */
@@ -1500,6 +1500,7 @@ const buildHosted = Effect.fn('hosted build')(function* (shape: HostedShape) {
         webPort: shape.webPort,
         rejoinFile: shape.stateDirectory === undefined ? undefined : path.join(shape.stateDirectory, 'fleet', 'rejoin-tokens.json'),
         hostsFile: shape.stateDirectory === undefined ? undefined : path.join(shape.stateDirectory, 'fleet', 'hosts.json'),
+        placedFile: shape.stateDirectory === undefined ? undefined : path.join(shape.stateDirectory, 'fleet', 'placed-processes.json'),
         portClaim:
           shape.stateDirectory === undefined || shape.portClaimDirectory === undefined
             ? undefined

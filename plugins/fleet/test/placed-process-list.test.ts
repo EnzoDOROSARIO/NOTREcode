@@ -3,7 +3,7 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { type Process, processesList, processesStart } from '@notrecode/processes/contracts'
-import { Duration, Effect, Exit, Option, Schedule, Schema, Scope } from 'effect'
+import { Duration, Effect, Exit, FileSystem, Option, Schedule, Schema, Scope } from 'effect'
 import { Socket } from 'effect/socket'
 import type { Coordinator } from '../src/coordinator.ts'
 import { fleetPlugin } from '../src/index.ts'
@@ -86,14 +86,17 @@ const hostProcesses = definePlugin({
   ]),
 })
 
-const setup = Effect.gen(function* () {
-  const coordinator = yield* makeTestCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000 })
+/** `directory` holds the coordinator's files, so a second one made on it is the server started again. */
+const setupIn = Effect.fn('test fleet setup')(function* (directory: string | undefined) {
+  const files = directory === undefined ? {} : { hostsFile: `${directory}/hosts.json`, placedFile: `${directory}/placed-processes.json` }
+  const coordinator = yield* makeTestCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000, ...files })
   const kernel = yield* makeKernel([hostProcesses, fleetPlugin({ coordinator })])
   const list = (thread?: string) =>
     Effect.map(kernel.invoke(processesList, thread === undefined ? {} : { thread }), all => all.map(each => `${each.name} ${each.status}`))
 
   return { coordinator, kernel, list }
 })
+const setup = setupIn(undefined)
 
 describe('processes.list over the fleet', () => {
   it.live("one thread's list asks only the machines that hold a process of that thread", () =>
@@ -134,6 +137,50 @@ describe('processes.list over the fleet', () => {
         yield* joinWorker(coordinator, 'box', [record('web', 'a'), record('late', 'b')])
         assert.deepStrictEqual(yield* list('b'), ['late running'], 'a new session is read before a thread is called absent')
         assert.deepStrictEqual(yield* list('a'), ['web running'])
+      }),
+    ),
+  )
+
+  it.live('a server that started again lists the process of a machine that is away since, until the machine answers or is forgotten', () =>
+    live(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-placed-' })
+        const running = { ...record('web', 'a'), env: { TOKEN: 'not-for-disk' } }
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const { coordinator, list } = yield* setupIn(directory)
+            yield* joinWorker(coordinator, 'box', [running, { ...record('build', 'a'), status: 'exited', exitCode: 0 }])
+            assert.deepStrictEqual(yield* list('a'), ['web running', 'build exited'])
+          }),
+        )
+        assert.notInclude(yield* fs.readFileString(`${directory}/placed-processes.json`), 'not-for-disk')
+
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const { coordinator, list } = yield* setupIn(directory)
+            assert.deepStrictEqual(yield* list('a'), ['web unknown'], 'what ran there may still run; what had ended is not kept')
+            assert.deepStrictEqual(yield* list('b'), [])
+            const back = yield* joinWorker(coordinator, 'box', [])
+            assert.deepStrictEqual(yield* list('a'), [], 'the machine is back and says it is gone')
+            yield* back.leave
+          }),
+        )
+        yield* Effect.scoped(Effect.flatMap(setupIn(directory), ({ list }) => Effect.map(list('a'), all => assert.deepStrictEqual(all, []))))
+      }),
+    ),
+  )
+
+  it.live('a forgotten machine takes its processes off the list', () =>
+    live(
+      Effect.gen(function* () {
+        const { coordinator, list } = yield* setup
+        const box = yield* joinWorker(coordinator, 'box', [record('web', 'a')])
+        assert.deepStrictEqual(yield* list('a'), ['web running'])
+        yield* box.leave
+        assert.deepStrictEqual(yield* list('a'), ['web unknown'])
+        yield* coordinator.forget('box')
+        assert.deepStrictEqual(yield* list('a'), [])
       }),
     ),
   )

@@ -30,7 +30,7 @@ With the fleet loaded, `processes.start { placement: { workerId } }` (or `{ labe
 under the worker's own supervisor, so it outlives the call and the worker session that started it. Its record carries
 `worker`, and `cwd`/`log` are paths there; `logs`, `follow`, `stop`, `restart` and `list` reach it from the host by
 name, and a portal on it goes through `fleet.tunnel`. A list for one `thread` asks only the machines that hold a process of
-that thread; when a machine stops answering, what was running there is listed as `unknown`, never left out. Without the fleet a placed start is refused.
+that thread; when a machine stops answering, what was running there is listed as `unknown`, never left out, also after this server started again (`<dataDir>/fleet/placed-processes.json`, without any `env`); `notre fleet host-forget` takes a machine's processes off the list. Without the fleet a placed start is refused.
 
 A record carries `status` (`running`, `exited`, `failed`, `stopped`, `orphaned`, `lost`, `unknown`), `pid`, `exitCode`, `restarts`,
 `restart: { policy, maxRestarts }`, `startedAt`/`updatedAt`, and the absolute `log` path. Every error is a
