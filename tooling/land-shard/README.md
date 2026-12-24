@@ -50,7 +50,7 @@ line at load 30–60, OOM-killed twice in a row on main-check, so two or three l
    11m19s against 9m06s for the static split, because Vitest's startup was paid per chunk.
    Every other host lost this way, or while installing, gets a line in `lost.note` at once, and the gate's verdict leads
    with it, landed or refused: `helper lost: emi after 0 files (InputsFailed: git log … exited 128)`.
-   A helper that is only slow is taken for lost too, once another host has nothing left to run and the batch is late by
+   A helper that is only slow is taken for lost too, once another host has nothing to claim and the batch is late by
    what its files cost there (`ShardPlan.late`): its run is ended, the free host runs the files, and the line says
    `helper lost: cachyos after 0 files (0m41s late with 27 files, run again on m1)`. Before this, gate 3283 (2026-12-24)
    waited 104 s for 27 files on a host with a full disk queue, and the gate's deadline then left them untested.

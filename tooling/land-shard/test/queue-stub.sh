@@ -54,6 +54,7 @@ case $dest in *:*) t=${dest%%:*}; [ -f "$FAKE_ROOT/hosts/$t/load" ] || exit 255;
 # queue host starts its own shard only once every remote said `.log.shipped`. Another host waits for emi's first batch.
 if [ -e "$FAKE_ROOT/emi-first" ] && [ "$(cat "$FAKE_ROOT/hosts/$t/name" 2>/dev/null)" != emi ]; then
   for _ in $(seq 1 400); do [ -e "$FAKE_ROOT/ran-emi" ] && break; sleep 0.05; done
+  [ -e "$FAKE_ROOT/emi-overdue" ] && sleep 1 # case 3h: twice what the plan gives emi's first batch
 fi
 mkdir -p "$dest"
 case $src in */tree/) echo "$t" >>"$FAKE_ROOT/ships"; [ -e "$FAKE_ROOT/ship-waits" ] && for _ in $(seq 1 400); do [ -e "$FAKE_ROOT/ship-goes" ] && break; sleep 0.05; done ;; esac
@@ -186,6 +187,10 @@ check "the merged log names that red test once" '[ "$(grep -cF " FAIL  $hung > i
 check "its files still ran once elsewhere, and the note counts each once" 'once_elsewhere && [ "$(counted "$out")" = 7 ]'
 for f in $FAKE_FILES; do printf 'local %s\ncachyos %s\n' "$f" "$f"; done >"$S/rules"; out=$S/run3g; late "$out"; : >"$S/rules"
 check "a red of the run that took the files over refuses" '[ "$(cat "$out.rc")" = 1 ] && grep -q "^helper lost: emi" "$out/lost.note"'
+# 3h. It is past its time before the others claim: a plan that takes it for free leaves it files nobody else asks for.
+touch "$S/emi-overdue"; out=$S/run3h; late "$out"; rm -f "$S/emi-overdue"
+check "files planned for a helper that is late run elsewhere: exit 0, each once" '[ "$(cat "$out.rc")" = 0 ] && once_elsewhere'
+check "that helper is named, and how late it was" 'grep -Eq "^helper lost: emi after 0 files \([0-9]+m[0-9]+s late with [1-7] files, run again on (me|cachyos)\)$" "$out/lost.note"'
 mv "$S/host-durations.whole" "$S/host-durations.json"
 
 # 3f. A healthy helper that is only the last to end keeps its files: the others are free and idle, and it is not late.

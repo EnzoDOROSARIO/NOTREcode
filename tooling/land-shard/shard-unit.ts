@@ -43,7 +43,7 @@ import { ShardSkips } from './shard-skips.ts'
  * from when each host is free, runs the first part of its own share in one Vitest invocation and plans again
  * (`ShardPlan.claim`); the only host left runs everything at once. A host whose batch leaves no Vitest summary stops claiming, its files go back to the queue, and
  * when no host is left each of them tries the rest once more. So does a helper whose batch is late while another host has
- * nothing left to run (`ShardPlan.late`): its run is ended first, and the files it ended red stay red. `--record` keeps one run per host (the static split) and merges every shard's
+ * nothing to claim (`ShardPlan.late`): its run is ended first, and the files it ended red stay red. `--record` keeps one run per host (the static split) and merges every shard's
  * dependencies.json, results.json, read traces and coverage beside the answer. The coverage (`SHARD_COVERAGE`, on by
  * default; tooling/vitest/trace-coverage.ts) is what lets the selector carry a file whose recorded run executed none
  * of a change's functions; it needs `--isolate`, which makes the recording run several times slower.
@@ -745,7 +745,7 @@ const program = Effect.gen(function* () {
       ? Effect.void
       : writeText(path.join(out, 'lost.note'), `helper lost: ${input.host} after ${String(input.files)} files (${input.reason})\n`, true)
 
-  /** A free host with an empty queue takes back the batch a helper should have ended, once `ShardPlan.late` says it pays. */
+  /** A free host with nothing to claim takes back the batch a helper should have ended, once `ShardPlan.late` says it pays. */
   const takeBackLate = (me: QueueHostState, now: number) =>
     Effect.forEach(
       [...queueHosts.values()],
@@ -786,8 +786,9 @@ const program = Effect.gen(function* () {
         })
         const away = h === awayHost ? awayLeft : []
         if (claimed.files.length === 0 && away.length === 0) {
-          // The others finish what is left sooner, or run it now: ask again, for one that is late or drops.
-          if (left.size === 0) yield* takeBackLate(state, now)
+          // The others finish what is left sooner, or run it now: ask again, for one that is late or drops. With files left
+          // too: the plan takes a late host for free, and gives it files that nobody else then claims.
+          yield* takeBackLate(state, now)
           yield* Effect.sleep('250 millis')
           continue
         }
