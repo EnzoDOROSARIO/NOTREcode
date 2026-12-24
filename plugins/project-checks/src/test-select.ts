@@ -1,6 +1,7 @@
 import { captureProcess } from '@notrecode/kernel/bounded-output'
 import { Array, Config, Duration, Effect, FileSystem, Option, Path, type PlatformError, Schema } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
+import { BootTables } from './boot-tables.ts'
 import { codeOf, commentOnly, commentOnlyCandidate } from './comment-only.ts'
 import type { EntityTable, FileCoverage } from './function-carry.ts'
 import { type Selection, TestSelectFailed, type TestSelection } from './contracts.ts'
@@ -1216,6 +1217,8 @@ const selectedBy = (input: {
   readonly changed: ReadonlyArray<Change>
   readonly universe: ReadonlyArray<string>
   readonly cwd: string
+  /** False for a file that loads the changed path and cannot see this edit of it (`BootTables`). */
+  readonly reaches: (file: string, path: string) => boolean
   readonly readers: ReadonlyMap<string, ReadonlyArray<string>>
 }) => {
   // A deleted module is in the record of every file that loaded it, and each of those must run: it breaks them or they
@@ -1236,7 +1239,7 @@ const selectedBy = (input: {
     if (own !== undefined) because(file, `changed ${own}`)
     for (const module of loaded) {
       const path = touched.get(module)
-      if (path !== undefined && path !== own) because(file, `imports ${path}`)
+      if (path !== undefined && path !== own && input.reaches(file, path)) because(file, `imports ${path}`)
     }
   }
   const unrecorded: Array<string> = []
@@ -1251,6 +1254,56 @@ const selectedBy = (input: {
   }
   return { files: [...why.keys()].sort(), unrecorded: unrecorded.sort(), why }
 }
+
+/**
+ * Whether an edited boot table can reach a test file that loads it. A file that spells the table's name reads it itself
+ * and always counts.
+ */
+const bootTablesReach = Effect.fn('test-select boot tables')(function* <R>(input: {
+  readonly changes: ReadonlyArray<Change>
+  readonly universe: ReadonlyArray<string>
+  readonly root: string
+  readonly text: (file: string) => Effect.Effect<string, never, R>
+  readonly before: (file: string) => Effect.Effect<Option.Option<string>, never, R>
+  readonly after: (file: string) => Effect.Effect<Option.Option<string>, never, R>
+}) {
+  const edits = input.changes.filter(change => change.status === 'M' && BootTables.isTable(change.path)).map(change => change.path)
+  if (edits.length === 0) return () => true
+  const rows = new Map(
+    (yield* Effect.forEach(
+      new Set(input.universe.flatMap(file => BootTables.packageOf(file) ?? [])),
+      directory =>
+        Effect.map(input.after(`${directory}/test/boot.gen.json`), text =>
+          Object.entries(Option.getOrElse(Option.flatMap(text, BootTables.rowsOf), () => ({}))).map(([file, row]): readonly [string, typeof row] => [`${directory}/${file}`, row]),
+        ),
+      { concurrency: 16 },
+    )).flat(),
+  )
+  const also: Readonly<Record<string, { readonly plugins: ReadonlyArray<string> }>> = Option.getOrElse(
+    Option.flatMap(yield* input.after(BootTables.alsoPath), BootTables.alsoOf),
+    () => ({}),
+  )
+  const whole = new Set<string>(Object.keys(Option.getOrElse(Option.flatMap(yield* input.after(BootTables.wholePath), BootTables.wholeOf), () => ({}))))
+  const rowed = {
+    operations: (file: string) => rows.get(file),
+    whole: (file: string) => whole.has(file) || whole.has(BootTables.packageOf(file) ?? ''),
+    also: (file: string) => also[file]?.plugins ?? [],
+  }
+  const reach = new Map(
+    (yield* Effect.forEach(edits, path =>
+      Effect.map(Effect.all({ before: input.before(path), after: input.after(path) }), sides =>
+        Option.toArray(Option.map(BootTables.reaches(path, sides, rowed), reached => [path, reached] as const)),
+      ),
+    )).flat(),
+  )
+  const spelling = new Set(
+    yield* Effect.filter(input.universe, file => Effect.map(input.text(absolute(input.root, file)), text => /test-boot|boot\.gen/u.test(text)), {
+      concurrency: 32,
+    }),
+  )
+
+  return (file: string, path: string) => reach.get(path)?.(file) !== false || spelling.has(file)
+})
 
 /**
  * The answer for one change, from what `select` read: the record, the change, and three readers — a file's text by
@@ -1414,6 +1467,7 @@ const ruled = Effect.fn('test-select rules')(function* (input: {
   const because = (files: Iterable<string>, reason: string) => {
     for (const file of files) reasons.set(file, [...(reasons.get(file) ?? []), reason])
   }
+  const reaches = yield* bootTablesReach({ changes, universe, root, text: input.text, before: input.before, after: input.after })
   const tracedFiles = new Set<string>()
   const fallbacks: Array<string> = []
   const docsInert: Array<string> = []
@@ -1423,6 +1477,7 @@ const ruled = Effect.fn('test-select rules')(function* (input: {
     for (const change of [...changes, ...inertChanges]) {
       const readers = tracedReaders({ traces: traced.value, change, existed: folder => knownFolders.has(folder) })
       for (const file of through.get(change.path) ?? []) readers.add(file)
+      for (const file of readers) if (!reaches(file, change.path)) readers.delete(file)
       for (const file of readers) tracedFiles.add(file)
       because(readers, `traced ${change.path}`)
       // A child or a copy opens a file past the trace, and only its probe is recorded. The tree guards read every file, so
@@ -1542,7 +1597,14 @@ const ruled = Effect.fn('test-select rules')(function* (input: {
   because(consumers, 'package-consumer')
   because(quarantineReaders, 'quarantine')
   because(runnerTests, `runner-input ${runnerEdits.join(', ')}`)
-  const reached = selectedBy({ records: withReads({ records: records.value.files, traces: traced }), changed: changes, universe, cwd: root, readers: reasons })
+  const reached = selectedBy({
+    records: withReads({ records: records.value.files, traces: traced }),
+    changed: changes,
+    universe,
+    cwd: root,
+    readers: reasons,
+    reaches,
+  })
   // A selected file that spells a string the change moved is run before its neighbours, and never dropped by its imports.
   const edits = yield* Effect.forEach(
     changes.filter(change => decides(change) && !testFile(change.path)),
