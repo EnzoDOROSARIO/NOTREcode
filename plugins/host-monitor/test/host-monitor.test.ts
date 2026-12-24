@@ -7,6 +7,7 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { processesPlugin } from '@notrecode/processes'
+import { processesList } from '@notrecode/processes/contracts'
 import { Effect, Exit, FileSystem, Path, Ref, Schema, Stream } from 'effect'
 import { ChildProcess } from 'effect/process'
 import { HostMonitorFailure, KillRefused, SurplusRefused } from '../src/contracts.ts'
@@ -223,6 +224,47 @@ describe('host-monitor', () => {
       const all = yield* kernel.invoke(hostProcesses, { scope: 'all', sort: 'memory', limit: 3 })
       assert.strictEqual(all.processes.length, 3)
       assert.isAtLeast(all.processes[0]?.memoryBytes ?? 0, all.processes[1]?.memoryBytes ?? 0)
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('a process of another machine never lends its owner to the process with that number here', () =>
+    Effect.gen(function* () {
+      // Process 1 is the system's own, on every machine: NOTREcode never starts it, so nothing here may call it ours.
+      const placed = definePlugin({
+        id: 'placed-process',
+        version: '1.0.0',
+        operations: [processesList],
+        setup: Effect.succeed([
+          contribute(processesList).impl({
+            name: 'placed',
+            run: () =>
+              Effect.succeed([
+                {
+                  name: 'web',
+                  command: 'node app.mjs',
+                  cwd: '/',
+                  thread: 'a',
+                  env: {},
+                  ports: {},
+                  restart: { policy: 'never', maxRestarts: 3 },
+                  status: 'running',
+                  pid: 1,
+                  exitCode: null,
+                  restarts: 0,
+                  startedAt: 1,
+                  updatedAt: 1,
+                  log: '/log',
+                  note: null,
+                  terminal: false,
+                  worker: 'box',
+                },
+              ]),
+          }),
+        ]),
+      })
+      const kernel = yield* makeKernel([makeHostMonitorPlugin({ intervalMs: 0, historySize: 5 }), placed], {})
+      const { processes } = yield* kernel.invoke(hostProcesses, { scope: 'notrecode' })
+      assert.isUndefined(processes.find(row => row.pid === 1))
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 

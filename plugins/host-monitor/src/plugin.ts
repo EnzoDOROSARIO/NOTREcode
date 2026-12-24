@@ -62,7 +62,14 @@ export interface HostMonitorOptions {
 /** `notre://<key>/host/<name>`: a paired installation's host resource, the one a grant covers. */
 const hostResource = /^notre:\/\/z[1-9A-HJ-NP-Za-km-z]+\/host\/[A-Za-z0-9._-]+$/u
 
-const ProcessRecord = Schema.Struct({ name: Schema.String, pid: Schema.NullOr(Schema.Int), thread: Schema.NullOr(Schema.String), status: Schema.String })
+const ProcessRecord = Schema.Struct({
+  name: Schema.String,
+  pid: Schema.NullOr(Schema.Int),
+  thread: Schema.NullOr(Schema.String),
+  status: Schema.String,
+  /** Set for a process on another machine: its pid is a number of that machine and says nothing about this one. */
+  worker: Schema.optionalKey(Schema.String),
+})
 const decodeRecords = Schema.decodeUnknownOption(Schema.Array(ProcessRecord))
 
 /** Federation's held capabilities and the fleet's roster, read by id so this plugin loads without either. */
@@ -141,7 +148,9 @@ export const makeHostMonitorPlugin = (options: HostMonitorOptions = {}) =>
 
         const records = Option.getOrElse(Option.flatMap(raw, decodeRecords), () => [])
         return records.flatMap(record =>
-          record.pid === null || record.status !== 'running' ? [] : [{ pid: record.pid, name: record.name, thread: record.thread }],
+          record.pid === null || record.status !== 'running' || record.worker !== undefined
+            ? []
+            : [{ pid: record.pid, name: record.name, thread: record.thread }],
         )
       })
 
