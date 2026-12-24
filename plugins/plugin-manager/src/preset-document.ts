@@ -1,4 +1,3 @@
-import { LegacyConfig } from '@notrecode/runtime'
 import { Schema } from 'effect'
 import type { Pack, PackPlugin, PresetSource } from './contracts.ts'
 
@@ -146,7 +145,7 @@ export const presetOfUser = (options: { readonly declared: UserPreset; readonly 
   pack: {
     name: options.declared.id,
     description: options.declared.sentence,
-    plugins: Object.entries(LegacyConfig.currentIds(options.declared.plugins))
+    plugins: Object.entries(options.declared.plugins)
       .sort(([left], [right]) => left.localeCompare(right))
       .map(([id, enabled]) => ({ id, enabled })),
   },

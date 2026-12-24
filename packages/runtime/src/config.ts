@@ -10,7 +10,6 @@ import { SecretReference } from '@notrecode/runtime-contracts/secret-reference'
 import { Config, Effect, FileSystem, Option, Path, Record, Schema } from 'effect'
 import standardProfile from '../profiles/standard.json' with { type: 'json' }
 import { ConfigStores } from './config-store.ts'
-import { LegacyConfig } from './legacy-config.ts'
 import { type SharedProfileProblem, sharedProfileProblem } from './shared-profile.ts'
 import { type DistributionProfile, type ResolvedProfile, ProfileVersionUnsupported, UserProfiles } from './user-profiles.ts'
 
@@ -504,7 +503,7 @@ export const mergeConfig = (options: {
   const dataDir = options.resolve(options.home, installation.dataDir ?? 'data')
   const root = options.project
   const perPlugin = (key: 'builtin' | 'installed') => {
-    const projectEntries = key === 'builtin' ? LegacyConfig.currentIds(project.plugins?.builtin ?? {}) : project.plugins?.installed
+    const projectEntries = project.plugins?.[key]
     const ids = new Set([...Object.keys(installation.plugins?.[key] ?? {}), ...Object.keys(projectEntries ?? {})])
     return Object.fromEntries([...ids].map(id => [id, { ...installation.plugins?.[key]?.[id], ...projectEntries?.[id] }]))
   }

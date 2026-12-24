@@ -29,23 +29,23 @@ the server. Answers the cloud-VM part of `MUST` L8 ([plans/14-gap-audit.md](../.
 
 ## Configuration
 
-`fleet.compute.hetzner` in `~/.notrecode/config.json` (schema in `src/options.ts`), loaded by the runtime's server profile
-with its Secrets (`packages/runtime/src/compute-hosted.ts`):
+`plugins.builtin.compute-hetzner` in `~/.notrecode/config.json`, off by default (schema of `config` in `src/options.ts`):
 
 ```json
 {
-  "fleet": {
-    "compute": {
-      "enabled": true,
-      "enrollTimeoutMs": 420000,
-      "hetzner": {
+  "plugins": {
+    "builtin": {
+      "compute": { "config": { "enrollTimeoutMs": 420000 } },
+      "compute-hetzner": {
         "enabled": true,
-        "token": "secret:HCLOUD_TOKEN",
-        "serverType": "cx23",
-        "location": "fsn1",
-        "coordinatorUrl": "wss://fleet.example.com",
-        "installCommand": "<install Node and notre>",
-        "workerCommand": ["notre", "worker", "join", "{url}"]
+        "config": {
+          "token": "secret:HCLOUD_TOKEN",
+          "serverType": "cx23",
+          "location": "fsn1",
+          "coordinatorUrl": "wss://fleet.example.com",
+          "installCommand": "<install Node and notre>",
+          "workerCommand": ["notre", "worker", "join", "{url}"]
+        }
       }
     }
   }
@@ -53,7 +53,7 @@ with its Secrets (`packages/runtime/src/compute-hosted.ts`):
 ```
 
 The server must reach the coordinator: set `coordinatorUrl` when the enrollment URL is a loopback or LAN address
-(`{url}` in it is the enrollment URL). Raise `fleet.compute.enrollTimeoutMs` (default 2 min): cloud-init's Node install
+(`{url}` in it is the enrollment URL). Raise `compute.enrollTimeoutMs` (default 2 min): cloud-init's Node install
 takes one to two minutes on top of the boot.
 
 ## Design decisions

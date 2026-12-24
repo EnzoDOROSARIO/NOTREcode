@@ -58,7 +58,6 @@ export {
   ServerToken,
   TrustSettings,
 } from './config.ts'
-export { LegacyConfig } from './legacy-config.ts'
 export { type ProfileDocument, type ResolvedProfile, UserProfileProblem, UserProfiles } from './user-profiles.ts'
 export { joinBuiltins, profileSets, teamBuiltins } from './profile-sets.ts'
 export {

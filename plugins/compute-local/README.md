@@ -10,6 +10,7 @@ Compute provider `local` for [@notrecode/compute](../compute/README.md): each ma
 2. `inProcessComputePlugin(options)` — the same provider with the worker as a fiber in this process: no Node boot per
    machine, for tests and single-process setups.
 
-Config: `fleet.compute.local` (on whenever `fleet.compute.enabled`). Honours `cpu` (slots), `labels`, `idleTtlMs`.
+Config: `plugins.builtin.compute-local`, off by default: `enabled`, and in `config` `homeRoot`, `nodePath` and
+`costMicrosPerHour` (schema in `src/options.ts`). Honours `cpu` (slots), `labels`, `idleTtlMs`.
 Tested by `plugins/compute/test/compute.test.ts` (in-process) and `plugins/compute-local/test/adapter.system.test.ts`
 (real process: joins with the token from its environment, gone after release).

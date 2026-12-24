@@ -102,14 +102,12 @@ gVisor install and the opt-in), `firecrackerNetwork` (`auto`: sudo tap + NAT whe
 `workerBundle` (image builder); per host `binaries`, `relayCommand`, `engineArgs` (extra create arguments per engine),
 `homeRoot`, `region`, `mke2fs`, `hostAlias`.
 
-**Docker on this machine** (formerly the `compute-docker` plugin, provider `docker`): a host with `transport: "local"`,
+**Docker on this machine**: a host with `transport: "local"`,
 `engines: ["docker"]` and `allowPlainDocker: true` runs a container `notrecode-<id>` per machine on the local daemon.
 A loopback coordinator URL is rewritten to the host's `hostAlias` (default `host.docker.internal` on a local host,
 none over ssh) with `--add-host …:host-gateway`; `null` keeps it. Removal accepts only exit 0 or docker's own
 `No such container: <name>`; any other answer fails start (no replacement over a container that may still run) and
-destroy (the machine directory stays). A `plugins.builtin.compute-docker` entry with a `dockerPath` is moved here on
-read (`packages/runtime/src/legacy-config.ts`) unless compute-microvm already names hosts, engines or
-`allowPlainDocker`; machines provisioned under provider `docker` are not carried over.
+destroy (the machine directory stays).
 
 ## Managed cloud (provider `microvm-cloud`)
 

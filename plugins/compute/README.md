@@ -75,31 +75,38 @@ a local shell.
 
 ## Configuration
 
-`fleet.compute` in `~/.notrecode/config.json`, read by the runtime's server profile next to the fleet coordinator
-(`packages/runtime/src/compute-hosted.ts`; nothing is imported unless `fleet.compute.enabled`):
+Compute and each of its providers are built-ins of their own: `plugins.builtin.<id>` in `~/.notrecode/config.json`, with
+the switch in `enabled` and the options in `config`. Nothing is imported for one that is off:
 
 ```json
 {
-  "fleet": {
-    "enabled": true,
-    "compute": {
-      "enabled": true,
-      "idleTtlMs": 900000,
-      "onDemand": { "enabled": false, "provider": "local", "spec": { "labels": ["spot"] } },
-      "local": { "costMicrosPerHour": 0 },
-      "ssh": { "enabled": true, "sshPath": "/usr/bin/ssh", "hosts": [{ "name": "box", "target": "me@box", "region": "eu" }] },
-      "microvm": {
+  "plugins": {
+    "builtin": {
+      "fleet": { "enabled": true },
+      "compute": {
         "enabled": true,
-        "hosts": [{ "name": "here", "transport": "local", "binaries": { "docker": "/usr/local/bin/docker" }, "image": "node:24-trixie" }],
-        "engines": ["docker"],
-        "allowPlainDocker": true
+        "config": { "idleTtlMs": 900000, "onDemand": { "enabled": false, "provider": "local", "spec": { "labels": ["spot"] } } }
+      },
+      "compute-local": { "enabled": true, "config": { "costMicrosPerHour": 0 } },
+      "compute-ssh": {
+        "enabled": true,
+        "config": { "sshPath": "/usr/bin/ssh", "hosts": [{ "name": "box", "target": "me@box", "region": "eu" }] }
+      },
+      "compute-microvm": {
+        "enabled": true,
+        "config": {
+          "hosts": [{ "name": "here", "transport": "local", "binaries": { "docker": "/usr/local/bin/docker" }, "image": "node:24-trixie" }],
+          "engines": ["docker"],
+          "allowPlainDocker": true
+        }
       }
     }
   }
 }
 ```
 
-`local` is on whenever compute is; the others need their own `enabled`. CLI: `notre compute providers | provision |
+Every provider is off until its own `enabled`, `compute-local` included. A provider requires `compute`, and `compute`
+requires `fleet`, so enabling one provider enables both. CLI: `notre compute providers | provision |
 list | show | release` against `notre serve` ([recorded session](../../plugins/compute/artifacts/compute-session.txt)).
 
 ## Design decisions
@@ -113,8 +120,8 @@ list | show | release` against `notre serve` ([recorded session](../../plugins/c
    saga runs on `failed` too (runs' default is `cancelled` only).
 4. **Bound, one-time tokens** instead of reusable ones: a leaked token cannot enroll a second worker, and a token
    bound to `m1` cannot enroll `intruder`.
-5. **On demand is off by default** (AGENTS.md writing plugins 1: it spends money); it is a separate switch from
-   `fleet.compute.enabled`.
+5. **On demand is off by default** (AGENTS.md writing plugins 1: it spends money); it is `compute.onDemand.enabled`, a
+   separate switch from `compute.enabled`.
 6. **Not configured, not absent**: an installed provider that cannot provision yet (an ssh with no host)
    is listed by `compute.providers` with a recovery hint instead of an unknown-provider error.
 
