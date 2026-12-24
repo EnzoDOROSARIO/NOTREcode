@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { layerSqlite } from '@notrecode/events-bus'
 import { contribute } from '@notrecode/kernel/contribution'
 import { makeKernel } from '@notrecode/kernel/kernel'
-import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
+import { invoke, Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { Host } from '@notrecode/host'
@@ -12,10 +12,11 @@ import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { Clock, Context, Deferred, Effect, Fiber, FileSystem, Layer, Option, Ref, Schedule, Schema, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { runsHostHeld, runsTakeHeld } from '@notrecode/runtime-contracts/held-runs'
-import { awaitTimer, runKind } from '../src/authoring.ts'
+import { activity, awaitEvent, awaitTimer, runKind } from '../src/authoring.ts'
 import {
   runsApprove,
   runsCancel,
+  runsCompensate,
   runsDecideMany,
   runsGet,
   runsPlugin,
@@ -27,6 +28,8 @@ import {
   type RunsOptions,
 } from '../src/index.ts'
 import { fileLines, fixtureAppend, linesPlugin, platform, scratch, type Services } from './fixtures.ts'
+
+const AppendResult = Schema.Struct({ idempotencyKey: Schema.String, outcome: Schema.Literals(['appended', 'reconciled']) })
 
 /** Holds the drive before line `B` until the test opens it, in whichever process drives the run. */
 const gateAtB = Effect.gen(function* () {
@@ -219,6 +222,25 @@ const napPlugin = definePlugin({
       input: Schema.Struct({ millis: Schema.Number }),
       output: Schema.Struct({ firedAt: Schema.Number }),
       run: input => awaitTimer({ duration: `${input.millis} millis` }),
+    }),
+  ]),
+})
+
+/** `fixture.undoable` appends one line that its undo answers with another, then waits for an event. */
+const undoablePlugin = definePlugin({
+  id: 'fixture-undoable',
+  version: '1.0.0',
+  setup: Effect.succeed([
+    ...runKind({
+      kind: 'fixture.undoable',
+      description: 'Does one step that can be undone, then waits.',
+      input: Schema.Struct({ path: Schema.String }),
+      output: Schema.Struct({}),
+      run: ({ path }) =>
+        activity('line:done', ({ idempotencyKey }) => invoke(fixtureAppend, { path, line: 'done', idempotencyKey }), {
+          output: AppendResult,
+          compensate: (_, { idempotencyKey }) => invoke(fixtureAppend, { path, line: 'undone', idempotencyKey }),
+        }).pipe(Effect.andThen(awaitEvent('never')), Effect.as({})),
     }),
   ]),
 })
@@ -978,12 +1000,12 @@ describe('a command a person watches, beside a live server', () => {
   )
 
   /** A host that answers `runs.hostHeld` with a process of `project`, and which runs it was asked for. */
-  const hostStarting = (options: { readonly db: string; readonly project: string }) =>
+  const hostStarting = (options: { readonly db: string; readonly project: string; readonly plugins?: ReadonlyArray<Plugin<Services>> }) =>
     Effect.gen(function* () {
       const asked = yield* Ref.make<ReadonlyArray<{ readonly runId: string; readonly project: string; readonly limit: number }>>([])
       const scope = yield* Effect.scope
       const context = yield* Effect.context<Effect.Services<ReturnType<typeof process>>>()
-      const plugin = definePlugin({
+      const plugin: Plugin<Services> = definePlugin({
         id: 'fixture-host',
         version: '1.0.0',
         setup: Effect.succeed([
@@ -994,7 +1016,12 @@ describe('a command a person watches, beside a live server', () => {
                 const before = yield* Ref.getAndUpdate(asked, all => [...all, input])
                 if (before.length === 0)
                   yield* Effect.gen(function* () {
-                    const own = yield* process({ db: options.db, lifetime: foreground, project: options.project })
+                    const own = yield* process({
+                      db: options.db,
+                      lifetime: foreground,
+                      project: options.project,
+                      plugins: [...(options.plugins ?? []), plugin],
+                    })
                     yield* own.kernel.invoke(runsTakeHeld, { runId: input.runId })
                   }).pipe(Effect.provideContext(context), Effect.forkIn(scope))
 
@@ -1096,11 +1123,17 @@ describe('a command a person watches, beside a live server', () => {
         setup: Effect.succeed([contribute(runsHostHeld).around({ name: 'process', wrap: () => () => Effect.succeed({ outcome: 'started' as const }) })]),
       })
       const live = yield* process({ db, lifetime: server, plugins: [idle] })
+      // The start follows its held run for longer than this test takes.
       yield* live.kernel
         .invoke(runsStart, { kind: 'fixture.lines', input: { path: file, lines: ['A'] }, runId: 'run-1' })
-        .pipe(from(strictProject), Effect.exit)
+        .pipe(from(strictProject), Effect.exit, Effect.forkScoped)
       const sql = yield* live.sql
-      const shown = Effect.map(sql<{ readonly held_shown: number }>`SELECT held_shown FROM runs WHERE run_id = 'run-1'`, rows => rows[0]?.held_shown)
+      const row = Effect.map(
+        sql<{ readonly held_back: string | null; readonly held_shown: number }>`SELECT held_back, held_shown FROM runs WHERE run_id = 'run-1'`,
+        rows => rows[0],
+      )
+      yield* row.pipe(Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: run => typeof run?.held_back === 'string' }), Effect.timeout('8 seconds'))
+      const shown = Effect.map(row, run => run?.held_shown)
       assert.strictEqual(yield* shown, 0, 'a process needs a moment to boot')
 
       // Two checks went by; the next one is due within a second.
@@ -1159,6 +1192,67 @@ describe('a command a person watches, beside a live server', () => {
       assert.strictEqual(waiting.state, 'queued')
       assert.isFalse(yield* fileExists(file))
       assert.deepInclude(yield* claimsOf(live.sql), { epoch: 0 })
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+
+  /** A run of the stricter project that did its step in a process of that project, which then ended. */
+  const doneInStrict = (options: { readonly db: string; readonly file: string; readonly plugins: ReadonlyArray<Plugin<Services>> }) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const own = yield* process({ db: options.db, lifetime: foreground, project: strictProject, plugins: options.plugins })
+        const run = yield* own.kernel.invoke(runsStart, { kind: 'fixture.undoable', input: { path: options.file }, runId: 'run-1' }).pipe(from(strictProject))
+        assert.strictEqual(run.state, 'waiting')
+      }),
+    )
+
+  /** What only the server loads: its plugins are not the ones the run was started with. */
+  const elsewhere = definePlugin({ id: 'fixture-elsewhere', version: '1.0.0', setup: Effect.succeed([]) })
+
+  for (const [name, extra] of [
+    ['settles the run, and has its steps undone', []],
+    ['has the run stopped and its steps undone, when it does not load the plugins of the run,', [elsewhere]],
+  ] as const)
+    it.live(`a server that cancels a run of a trusted stricter project ${name} in a process of that project`, () =>
+      Effect.gen(function* () {
+        const { db, file } = yield* scratch
+        const host = yield* hostStarting({ db, project: strictProject, plugins: [undoablePlugin] })
+        yield* doneInStrict({ db, file, plugins: [undoablePlugin, host.plugin] })
+        const live = yield* process({ db, lifetime: server, plugins: [undoablePlugin, host.plugin, ...extra] })
+        yield* live.kernel.invoke(runsCancel, { runId: 'run-1' })
+        const undone = yield* live.kernel
+          .invoke(runsGet, { runId: 'run-1' })
+          .pipe(Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: run => run.compensation?.state === 'done' }), Effect.timeout('8 seconds'))
+        assert.strictEqual(undone.state, 'cancelled')
+        assert.isNull(undone.compensation?.error)
+        assert.strictEqual((yield* fileLines(file)).length, 2)
+        const { runId, project } = (yield* host.asked)[0] ?? {}
+        assert.deepStrictEqual({ runId, project }, { runId: 'run-1', project: strictProject })
+      }).pipe(Effect.scoped, Effect.provide(platform)),
+    )
+
+  it.live('the steps of a cancelled run stay done, with the reason and the command, when nobody trusts its project', () =>
+    Effect.gen(function* () {
+      const { db, file } = yield* scratch
+      const host = yield* hostStarting({ db, project: strictProject, plugins: [undoablePlugin] })
+      yield* doneInStrict({ db, file, plugins: [undoablePlugin, host.plugin] })
+      const live = yield* process({
+        db,
+        lifetime: server,
+        plugins: [undoablePlugin, host.plugin],
+        driving: { ...drivingIn(plainProject), trusted: () => Effect.succeed(false) },
+      })
+      yield* live.kernel.invoke(runsCancel, { runId: 'run-1' })
+      const waiting = yield* live.kernel.invoke(runsGet, { runId: 'run-1' })
+      assert.strictEqual(waiting.compensation?.state, 'pending')
+      assert.include(waiting.compensation?.error ?? '', `cd '${strictProject}' && notre runs compensate run-1 --yes`)
+      assert.deepStrictEqual(yield* host.asked, [])
+      assert.strictEqual((yield* fileLines(file)).length, 1)
+
+      // The command it names: a process of that project undoes the step under that project's settings.
+      const own = yield* process({ db, lifetime: foreground, project: strictProject, plugins: [undoablePlugin, host.plugin] })
+      yield* own.kernel.invoke(runsCompensate, { runId: 'run-1', confirm: true })
+      assert.strictEqual((yield* own.kernel.invoke(runsGet, { runId: 'run-1' })).compensation?.state, 'done')
+      assert.strictEqual((yield* fileLines(file)).length, 2)
     }).pipe(Effect.scoped, Effect.provide(platform)),
   )
 })

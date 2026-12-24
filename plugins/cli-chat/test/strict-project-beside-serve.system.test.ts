@@ -81,8 +81,11 @@ const besideServe = (options: { readonly installation: Approvals; readonly serve
       }),
     )
 
+    // The commands share the server's clock: a run that records pictures would freeze theirs at a past day, and the server
+    // archives a thread that looks idle for months.
+    const env = { NOTRECODE_SCRIPTED_MODEL: hello, NOTRECODE_SCREENSHOTS: '0' }
     const notre = (project: string, args: ReadonlyArray<string>) =>
-      Effect.tap(runCliIn({ home: dirs.home, project, args, env: { NOTRECODE_SCRIPTED_MODEL: hello } }), done =>
+      Effect.tap(runCliIn({ home: dirs.home, project, args, env }), done =>
         Effect.sync(() => assert.isTrue(done.success, `notre ${args.join(' ')}: ${done.failure?.message ?? ''}\n${done.output}`)),
       )
     const listed = Effect.flatMap(notre(target, ['runs', 'list', '--json']), list => Schema.decodeUnknownEffect(Runs)(list.stdout))

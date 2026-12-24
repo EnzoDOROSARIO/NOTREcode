@@ -149,6 +149,9 @@ program.pipe(Effect.provide(layer([runsPlugin(), deployPlugin]).pipe(Layer.provi
     unchanged. Replay was chosen over storing undo closures because closures do not survive a restart and a cancel of a
     parked run never runs the body; it costs the determinism rule bodies already follow. A compensated run refuses
     `runs.retry` (its effects are undone; start a new run).
+    An undo runs under the settings of the run's own project, like a drive: a server that stops such a run writes the undo
+    down as `pending` with the reason and the command, and starts it in a process of that project when a person trusts it
+    (`runs.hostHeld`). One that found no free place there is tried again at the server's next start.
 12. **Child runs (D8).** `runChild` names the child `<parentRunId>/child:<n>` (or its `key`), creates it once on the
     parent's pin and thread with `parent_run_id`, and drives it inline under the child's own lock. A parked child parks
     the parent in `waiting` with a `child` wait (`event: run.child:<id>`, a fresh key per wait, no journaled outcome:
@@ -520,7 +523,7 @@ hold is written down as usual and checked again like one of the second kind, so 
 started again; people are told only after the third check, or at once when no process could be started. At most
 `plugins.builtin.runs.config.hostedRuns` run at once (default 4, 0 is off). A run that waits for a free place is looked at every second, shows that it waits and
 never counts as waiting for a person; a process whose turn waits for an approval keeps its place. An untrusted project, unreadable settings, a
-parked run somebody resumed by name, an owed compensation and a server whose host starts no processes wait for a person, as above.
+parked run somebody resumed by name and a server whose host starts no processes wait for a person, as above.
 
 A due timer whose run may not be driven here is looked at again after `timerPollInterval`. `runs resume` in the project
 applies an answer or a timer written down while the run was held.

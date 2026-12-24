@@ -505,12 +505,21 @@ interface LiveServer {
   readonly pin: PinRef | null
 }
 /** Why a held run waits, in the words its thread and the inbox show. */
-const plainReason = (hold: { readonly kind: string; readonly unread: boolean; readonly untrusted: boolean; readonly hosted: boolean }): string => {
+const plainReason = (hold: {
+  readonly kind: string
+  readonly unread: boolean
+  readonly untrusted: boolean
+  readonly hosted: boolean
+  readonly undo: boolean
+}): string => {
   const what = hold.kind === 'agent.turn' ? 'this turn' : 'this run'
-  if (hold.unread) return `This project's settings could not be checked, so ${what} was not started yet.`
-  if (hold.untrusted) return `This project has its own settings and is not trusted yet, so ${what} was not started here.`
-  if (hold.hosted) return `This project has its own settings, so ${what} is started with those, by itself.`
-  return `This project has its own settings, so ${what} was not started here.`
+  const [not, start] = hold.undo
+    ? [`the steps of ${what} were not undone`, `the steps of ${what} wait to be undone`]
+    : [`${what} was not started`, `${what} waits to be started`]
+  if (hold.unread) return `This project's settings could not be checked, so ${not} yet.`
+  if (hold.untrusted) return `This project has its own settings and is not trusted yet, so ${not} here.`
+  if (hold.hosted) return `This project has its own settings, so ${start} with those.`
+  return `This project has its own settings, so ${not} here.`
 }
 
 const heldFor = (run: {
@@ -520,11 +529,13 @@ const heldFor = (run: {
   readonly difference: NonNullable<SettingsDifference>
   /** This server starts the run in its own project by itself (`runs.hostHeld`), again until a process there took it. */
   readonly hosted?: boolean
+  /** What waits is the undo of a settled run's steps, not its next step. */
+  readonly undo?: boolean
 }): HeldBack => {
   const { why, unread, untrusted } = run.difference
   const hosted = run.hosted === true
   const whose = run.project ?? 'its project'
-  const resume = `notre runs resume ${run.runId}`
+  const resume = run.undo === true ? `notre runs compensate ${run.runId} --yes` : `notre runs resume ${run.runId}`
   const command = run.project === null ? resume : `cd '${run.project.replaceAll("'", `'\\''`)}' && ${resume}`
   const said = run.project === null ? `\`${command}\` in its project folder` : `\`${command}\``
   const cause = unread
@@ -532,15 +543,16 @@ const heldFor = (run: {
     : untrusted
       ? `${whose} has its own settings and is not trusted`
       : `${whose} has its own settings, which are not the ones here (${why})`
+
   return {
     project: run.project,
-    message: `run ${run.runId} waits: ${cause}`,
+    message: `${run.undo === true ? `undoing run ${run.runId}` : `run ${run.runId}`} waits: ${cause}`,
     hint: unread
       ? `It is checked again by itself. Run it now with its own settings: ${said}`
       : hosted
         ? `It is started there by itself. Run it now with its own settings: ${said}`
         : `Run it with its own settings: ${said}`,
-    why: plainReason({ kind: run.kind, unread, untrusted, hosted }),
+    why: plainReason({ kind: run.kind, unread, untrusted, hosted, undo: run.undo === true }),
     command,
     again: unread || hosted,
     untrusted,
@@ -671,9 +683,10 @@ const makeEngine = (options: {
    * (by default: by this process). Read by id,
    * as `recoveryScope` does: `@notrecode/runs` may not import `@notrecode/threads`.
    */
-  const heldBack = (row: RunRow, differs = options.differs): Effect.Effect<HeldBack | undefined, never, Kernel> =>
+  const heldBack = (row: RunRow, differs = options.differs, undo = false): Effect.Effect<HeldBack | undefined, never, Kernel> =>
     Effect.gen(function* () {
-      const hold = (project: string | null, difference: NonNullable<SettingsDifference>) => heldFor({ runId: row.run_id, kind: row.kind, project, difference })
+      const hold = (project: string | null, difference: NonNullable<SettingsDifference>) =>
+        heldFor({ runId: row.run_id, kind: row.kind, project, difference, undo })
       const projects = new Set(row.project === null ? [] : [row.project])
       if (row.thread_id !== null) {
         const thread = yield* Effect.result((yield* Kernel).invokeEncoded('threads.get', { thread: row.thread_id }))
@@ -786,15 +799,18 @@ const makeEngine = (options: {
     })
   /**
    * Whether a process of the run's own project would move it on by itself: it was to be driven, or an answer, a wake or a
-   * request to ask again waits for it. A parked run somebody resumed by name is theirs to start there.
+   * request to ask again waits for it, or the undo of its steps had begun. A parked run somebody resumed by name is theirs to start there.
    */
   const movesAlone = (row: RunRow) =>
     Effect.gen(function* () {
       const view = RunLifecycle.read(row.snapshot)
       if (view.state === 'queued' || view.state === 'running') return true
-      if (RunStates.isTerminal(view.state)) return false
+      if (RunStates.isTerminal(view.state)) return row.compensation === 'pending' || row.compensation === 'running'
       return view.pendingApproval?.live === true || (yield* journal.pendingSignals(row.run_id)).length > 0
     })
+  /** Whether the settings of the run's own project may be applied by themselves: they are known, and a person trusts it. */
+  const mayHost = ({ project, difference }: HeldBack) =>
+    options.hostedRuns > 0 && !difference.unread && project !== null ? options.trusted(project) : Effect.succeed(false)
   /** Asks the host for a process of the run's own project; one that could not be started is asked for again. */
   const startInProject = (runId: string, project: string) =>
     Effect.gen(function* () {
@@ -810,21 +826,20 @@ const makeEngine = (options: {
    * `claim` for a drive: a run whose project has other settings than this process applies is written down as waiting, never
    * taken. A server starts it in a process of that project instead, when a person trusts the project.
    */
-  const claimToDrive = (row: RunRow, request: Parameters<Journal['claim']>[0]) =>
+  const claimToDrive = (row: RunRow, request: Parameters<Journal['claim']>[0], undo = false) =>
     Effect.gen(function* () {
-      const refused = leave === undefined ? yield* heldBack(row) : undefined
+      const refused = leave === undefined ? yield* heldBack(row, options.differs, undo) : undefined
       if (refused === undefined) {
         heldHere.delete(row.run_id)
 
         return { _tag: 'Asked' as const, epoch: yield* claim(request) }
       }
       const { project, difference } = refused
-      const hostIn =
-        options.hostedRuns > 0 && !difference.unread && project !== null && (yield* options.trusted(project)) && (yield* movesAlone(row)) ? project : undefined
+      const hostIn = (yield* mayHost(refused)) && (yield* movesAlone(row)) ? (project ?? undefined) : undefined
       // Written down before the process starts: it takes only a run it finds held.
       const waits = hostIn !== undefined && row.held_back === null && (yield* writeHold(row.run_id, refused))
       const outcome = hostIn === undefined ? 'noHost' : yield* startInProject(row.run_id, hostIn)
-      const held = outcome === 'noHost' ? refused : heldFor({ runId: row.run_id, kind: row.kind, project, difference, hosted: true })
+      const held = outcome === 'noHost' ? refused : heldFor({ runId: row.run_id, kind: row.kind, project, difference, hosted: true, undo })
       const news = yield* writeHold(row.run_id, held, { queued: outcome === 'busy' })
       if (news || waits)
         yield* outcome === 'started'
@@ -1473,7 +1488,8 @@ const makeEngine = (options: {
 
   /**
    * After a run settled in a drive: a cancelled run cancels its live children, and a failed or cancelled run whose
-   * committed activities declared compensations starts its saga when its kind's `compensateOn` includes that state.
+   * committed activities declared compensations starts its saga when its kind's `compensateOn` includes that state. Any
+   * process may stop a run, so the undo asks whether this one applies the project's settings, like a drive does.
    */
   const afterSettled = (row: RunRow, epoch: number, pin: PinRef) =>
     Effect.gen(function* () {
@@ -1485,8 +1501,15 @@ const makeEngine = (options: {
       const kinds = yield* kernel.invoke(runsKinds, {}, { pin })
       const compensateOn = kinds.find(entry => entry.kind === row.kind)?.compensateOn ?? defaultCompensateOn
       if (!compensateOn.includes(state)) return
-      yield* journal.setCompensation({ runId: row.run_id, epoch, state: 'pending', steps: 0, error: null })
-      yield* kernel.invoke(runsDrive, { runId: row.run_id, epoch, mode: 'compensate' }, { pin })
+      const refused = yield* heldBack(row, options.differs, true)
+      const error = refused === undefined ? null : `${refused.message}. ${refused.hint}`
+      yield* journal.setCompensation({ runId: row.run_id, epoch, state: 'pending', steps: 0, error })
+      if (refused === undefined) return yield* Effect.asVoid(kernel.invoke(runsDrive, { runId: row.run_id, epoch, mode: 'compensate' }, { pin }))
+      yield* Effect.logWarning(error ?? '')
+      if (refused.project === null || !(yield* mayHost(refused))) return
+      // The process that undoes it takes the run over, so this one lets go first.
+      yield* journal.releaseLease({ runId: row.run_id, epoch })
+      yield* startInProject(row.run_id, refused.project)
     })
 
   /** A child that cannot be cancelled now is logged, not fatal: the parent is cancelled either way. */
@@ -1703,7 +1726,10 @@ const makeEngine = (options: {
           : Option.none<PlanDrift>()
       const decision = Option.isSome(drift) ? Option.some(yield* driftDecision(row, drift.value.removed)) : Option.none<DriftDecision>()
       const lostDependencies = Option.isSome(decision) && decision.value._tag === 'Stop' ? decision.value.removed : []
-      if (lostDependencies.length > 0 && request.redrive !== true && Option.isSome(drift)) return yield* Effect.fail(drift.value)
+      // Plugins only the run's own project has are no loss when the run is not this process's to drive: it is held below, and
+      // a process of that project, which loads them, takes it.
+      if (lostDependencies.length > 0 && request.redrive !== true && Option.isSome(drift) && (leave !== undefined || (yield* heldBack(row)) === undefined))
+        return yield* Effect.fail(drift.value)
       const rePin = request.rePin || neverDriven || Option.isSome(drift)
       const respectLease = request.respectLease === true || (!request.steal && state === 'queued')
       const asked = yield* claimToDrive(row, { runId, owner, leaseMillis, respectLease })
@@ -2118,13 +2144,13 @@ const makeEngine = (options: {
       if (cancelled) {
         const missing = yield* compensationOutOfReach(row)
         // Settling would mark the run cancelled and then refuse its compensation here; the cancel waits for a process
-        // that loads the plugins its compensation runs on.
-        if (missing.length > 0)
+        // that loads the plugins its compensation runs on. One of the run's own project is started below, or named.
+        if (missing.length > 0 && (yield* heldBack(row)) === undefined)
           return {
             ...summary(row),
             reason: `cancel recorded: undoing its finished steps needs ${missing.join(', ')}, which this process does not load; it applies when \`notre serve\` (or the process that started it) runs with them`,
           }
-        const settled = yield* settleDriverless(runId)
+        const settled = missing.length > 0 ? Option.none<RunSummary>() : yield* settleDriverless(runId)
         if (Option.isSome(settled)) return settled.value
       }
       if (view.state === 'waitingApproval' && view.pendingApproval?.live === true) {
@@ -2185,7 +2211,7 @@ const makeEngine = (options: {
         if (!RunStates.isTerminal(state)) return yield* conflict(runId, state, `run ${runId} is ${state}; cancel it with runs.cancel before compensating it`)
         if (row.compensation === 'done') return summary(row)
         if (!request.rePin) yield* kernel.invoke(runsKinds, {}, { pin: pinOf(row) })
-        const asked = yield* claimToDrive(row, { runId, owner, leaseMillis, respectLease: request.respectLease === true })
+        const asked = yield* claimToDrive(row, { runId, owner, leaseMillis, respectLease: request.respectLease === true }, true)
         if (asked._tag === 'Held') return yield* refusedHere(row, asked.held)
         const claimed = asked.epoch
         if (Option.isNone(claimed)) return summary(row)
@@ -2476,9 +2502,7 @@ const makeEngine = (options: {
           const kinds = yield* kernel.invoke(runsKinds, {}, { pin: pinOf(row) })
           const compensateOn = kinds.find(entry => entry.kind === row.kind)?.compensateOn ?? defaultCompensateOn
           if (!compensateOn.includes(state)) return Option.none<Advanced>()
-          const asked = yield* claimToDrive(row, { runId, owner, leaseMillis, respectLease: true })
-          if (asked._tag === 'Held') return yield* refusedHere(row, asked.held)
-          const claimed = asked.epoch
+          const claimed = yield* claim({ runId, owner, leaseMillis, respectLease: true })
           if (Option.isNone(claimed)) return Option.none<Advanced>()
           const epoch = claimed.value
           yield* Effect.addFinalizer(() => Effect.ignore(journal.releaseLease({ runId, epoch })))
@@ -3172,10 +3196,16 @@ const makeEngine = (options: {
     Effect.gen(function* () {
       yield* ownRun(runId)
       const row = yield* load(runId)
-      if (row.held_back === null || RunStates.isTerminal(row.state)) return
+      const undo = RunStates.isTerminal(row.state)
+      if (undo ? row.compensation !== 'pending' && row.compensation !== 'running' : row.held_back === null) return
       if (options.bootedIn === null || !(yield* options.trusted(options.bootedIn)))
         return yield* Effect.logWarning(`run ${runId} stays held: ${options.bootedIn ?? 'this folder'} is not a trusted project`)
-      yield* checkHeldAgain(row)
+      if (!undo) return yield* checkHeldAgain(row)
+      yield* compensateRun(runId, { rePin: false, respectLease: true }).pipe(
+        Effect.catchCause(cause =>
+          Effect.logWarning(`the steps of run ${runId} could not be undone; undo them with \`notre runs compensate ${runId} --yes\``, cause),
+        ),
+      )
     }).pipe(
       Effect.andThen(driving().pipe(Effect.repeat({ schedule: Schedule.spaced('250 millis'), until: ({ runIds }) => runIds.length === 0 }))),
       Effect.catchCause(cause => Effect.logWarning(`run ${runId} could not be driven here; run it with \`notre runs resume ${runId}\``, cause)),
