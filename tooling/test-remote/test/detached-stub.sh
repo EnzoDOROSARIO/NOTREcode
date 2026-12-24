@@ -196,8 +196,10 @@ check "after a gate one waiting run starts, also when the next gate is already t
 check "and the run says that a gate was there" 'grep -q "free-mb [0-9]* gate$" "$T/a/d/runs/$id/measured" && [ -e "$T/a/d/runs/$id/gate" ]'
 mv "$T/gate" "$T/was-gate"; remote wait "$other" 20 >/dev/null; rc=$?
 check "and the other one when no gate is left" '[ $rc = 0 ]'
-drained a; free=$(remote ls); mkdir "$T/shards"; : >"$T/shards/$gate"; busy=$(remote ls); mv "$T/was-gate" "$T/gate"; gate_ends
-check "a shard of a gate on another host counts as a gate, and a dead one's file does not" '! echo "$free" | grep -q "gate runs here" && echo "$busy" | grep -q "gate runs here" && ! remote ls | grep -q "gate runs here"'
+drained a; free=$(remote ls); mkdir "$T/shards"; : >"$T/shards/$gate"; busy=$(remote ls)
+# Its number, on a file from before that process started: the shard died without removing its file, and the number came round.
+touch -t 202001010000 "$T/shards/$gate"; reused=$(remote ls); mv "$T/was-gate" "$T/gate"; gate_ends
+check "a shard of a gate on another host counts as a gate, and a dead one's file does not, also when a later process has its number" '! echo "$free$reused" | grep -q "gate runs here" && echo "$busy" | grep -q "gate runs here" && ! remote ls | grep -q "gate runs here"'
 fi
 
 if want fenced; then

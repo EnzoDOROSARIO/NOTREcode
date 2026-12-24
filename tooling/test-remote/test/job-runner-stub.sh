@@ -37,11 +37,13 @@ floor)
   ;;
 shard)
   room 20000; mkdir "$T/shards"; : >"$T/shards/999999999"
+  # This shell's number, on a file from before it started: a dead shard's number that came round.
+  touch -t 202001010000 "$T/shards/$$"
   state() { cat "$S/fj/$1/state"; }
   settle() { for _ in $(seq 1 100); do [ "$(state "$1")" = running ] && return; sleep 0.1; done; return 1; }
   hold() { fj run "$1" -- sh -c "while [ ! -e $T/go ]; do sleep 0.1; done"; }
   one_job=$(hold one); settle "$one_job"; two_job=$(hold two)
-  check "a marker whose shard has ended holds nothing back" 'settle "$two_job"'
+  check "a marker whose shard has ended holds nothing back, also when a later process has its number" 'settle "$two_job"'
   touch "$T/go"; fj wait "$one_job" 20 >/dev/null; fj wait "$two_job" 20 >/dev/null; rm "$T/go"
   sleep 300 & shard=$!; : >"$T/shards/$shard"
   first_job=$(hold first); second_job=$(hold second)

@@ -296,11 +296,11 @@ stale; a lockfile change. Each must turn red or force a run.
 
 - [ ] One real split run over m1 and cachyos after the lost-helper commits land; so far only simulated hosts proved them. ^h7spk2rn
 - [ ] Land the new gate estimate (`e9e20474`) and the rule that a host under 10 GB free gets no share (`f434982b`) once one real gate had a helper finish files ^h7est4mt
-- [ ] A shard marker whose pid was reused by another process of the same user reads as a running gate and holds jobs back: compare the start time as well (`host.sh`, `job-runner.sh`) ^h7mrk5pd
 - [ ] Install `job-runner.sh` and `disk.sh` from landed main on cachyos, then m1, with no gate or shard running; keep a `.bak` ^h7jrn6sd
 - [ ] `fleet.run`: a warm short command within 100 ms of local plus one round trip; measure first (ask m8tzce7y) ^h7frn8qd
 - [ ] Once typechecks are counted apart on emi, compare the p90 wait of a few real hours there with the replay (340 s before, 119 to 153 s expected) and write it in the table ^t4pk7wrd
 - [ ] A run whose host got another worker name since it was sent (`cachyos` and `cachyos-x8664-alex` are both in use) is never moved and says nothing: find the host by its address, or say so (`settle`, `detached-main.ts`) ^k8nm3hst
+- [ ] A job that starts just before a landing gate goes on beside it: on 2026-12-24 four ran beside gate 3578 on cachyos for its first 2.5 minutes. Measure what that costs the gate first, then let the queue start nothing long while a gate is about to begin (`host.sh`, `job-runner.sh`) ^g8nst4rt
 
 [bz]: https://bazel.build/remote/caching
 [bzw]: https://bazel.build/remote/persistent

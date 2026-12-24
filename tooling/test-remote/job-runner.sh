@@ -33,8 +33,8 @@ slice=${FJ_SLICE:-fj.slice}
 box=(); if [ "$(uname)" = Linux ]; then export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}; box=(systemd-run --user --scope -q --expand-environment=no --slice=$slice); fi
 # The gates that run here: the lander's shell, and the shell of a shard for a gate on another host, but not main-check's.
 gates() { local p f
-  if [ -d "$gate" ]; then p=$(cat "$gate/pid" 2>/dev/null); if [ -z "$p" ]; then echo starting; elif kill -0 "$p" 2>/dev/null; then echo "$p"; fi; fi
-  for f in "$shards"/*; do p=${f##*/}; [ -e "$f" ] && kill -0 "$p" 2>/dev/null || continue
+  if [ -d "$gate" ]; then p=$(cat "$gate/pid" 2>/dev/null); if [ -z "$p" ]; then echo starting; elif writer_lives "$gate/pid" "$p"; then echo "$p"; fi; fi
+  for f in "$shards"/*; do p=${f##*/}; writer_lives "$f" "$p" || continue
     case "$(ps -o args= -p "$p")" in *main-check*) ;; *) echo "$p";; esac; done; }
 fenced() { local p; for p in $(gates); do grep -q /gate.slice/ "$proc/$p/cgroup" 2>/dev/null || return 1; done; }
 # What the slice has now is in a file: every job's fence and every job's end change the same slice. A restart of the

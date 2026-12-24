@@ -1,6 +1,18 @@
-# The free-disk floor of a fleet host, and who holds the space when it is reached. Two programs read this file: the test
-# queue (detached-main.ts sends it in front of host.sh) and the job runner (job-runner.sh, which finds it next to itself).
-# Bash 3.2 (macOS) reads it. A folder names its thread in the first line of its `.owner` file.
+# What both queues of a fleet host ask alike: the free-disk floor, who holds the space when it is reached, and whether the
+# gate that left a file still runs. Two programs read this file: the test queue (detached-main.ts sends it in front of
+# host.sh) and the job runner (job-runner.sh, which finds it next to itself). Bash 3.2 (macOS) reads it. A folder names its
+# thread in the first line of its `.owner` file.
+
+# Does the process that wrote FILE with its number still run? One that started after the file was written only has the number
+# again: a Mac that starts a thousand processes a second gives each number out about once a minute. `ps` has no start time
+# that both systems print alike, so the age counts, and 5 s are left for the clocks.
+writer_lives() { # FILE PID
+  case ${2:-} in '' | *[!0-9]*) return 1;; esac
+  kill -0 "$2" 2>/dev/null && ps -o etime= -p "$2" | perl -e '
+    my @s = stat $ARGV[0]; my ($days, @t) = (<STDIN> // "") =~ /^\s*(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)\s*$/;
+    exit 1 if !@s || !@t; $_ //= 0 for $days, @t;
+    exit(($days * 86400 + $t[0] * 3600 + $t[1] * 60 + $t[2]) + 5 < time - $s[9])' "$1"
+}
 free_disk_mb() { df -Pm "$1" | awk 'NR==2{print $4}'; }
 
 # What deleting each folder would give back, the largest first: a file with a second name elsewhere (a package from the pnpm

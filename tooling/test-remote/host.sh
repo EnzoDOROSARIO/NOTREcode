@@ -101,11 +101,11 @@ take() { mv -- "$runs/$1/state" "$runs/$1/$2" 2>/dev/null; }
 wake() { [[ -p $root/wake ]] && { exec 7<>"$root/wake"; echo x >&7; exec 7>&-; }; return 0; }
 valid_id() { [[ $1 =~ ^[a-z0-9-]{6,64}$ ]] || { echo "bad run id" >&2; exit 2; }; }
 alive() { [[ ${1:-} =~ ^[0-9]+$ ]] && kill -0 "$1" 2>/dev/null; }
-gate_holder() { local pid; pid=$(cat "$gate_lock/pid" 2>/dev/null); alive "$pid" && echo "$pid"; }
+gate_holder() { local pid; pid=$(cat "$gate_lock/pid" 2>/dev/null); writer_lives "$gate_lock/pid" "$pid" && echo "$pid"; }
 gate_shells() {
   local marker
   gate_holder
-  for marker in "$gate_shards"/*; do alive "${marker##*/}" && echo "${marker##*/}"; done
+  for marker in "$gate_shards"/*; do writer_lives "$marker" "${marker##*/}" && echo "${marker##*/}"; done
   return 0
 }
 gate_runs() { [[ -n $(gate_shells) ]]; }
