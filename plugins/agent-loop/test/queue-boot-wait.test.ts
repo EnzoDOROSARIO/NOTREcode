@@ -14,9 +14,16 @@ import { scratch, session } from './harness.ts'
 /**
  * A server on code from before `sending_until` shares the home and says nothing about how long it holds a row, so a
  * starting server cannot tell a row it is sending from one whose sender is gone. It waits as long as a claim holds.
+ *
+ * The queue looks at its rows every 5 seconds of test time, so each `looked` below moves the clock by up to 5 seconds. With
+ * the default wait of 30 seconds, two looks and the time between them ended exactly when the wait did, and the host's speed
+ * decided which came first. The claim here is the longest the setting takes, so looking uses up next to nothing of it.
  */
 
 const agents = [{ id: 'default', model: 'scripted/default' }]
+const claimMillis = 600_000
+/** Two of these are the whole wait. */
+const halfTheWait = claimMillis / 2
 
 const clocked = <A, E>(name: string, test: () => Effect.Effect<A, E, NodeServices.NodeServices | Scope.Scope>) =>
   it.effect(name, () => Effect.scoped(Effect.provide(Effect.andThen(TestClock.setTime(1_000_000), test()), NodeServices.layer)), 10_000)
@@ -33,6 +40,9 @@ const until = <A, E, R>(read: Effect.Effect<A, E, R>, done: (value: A) => boolea
     Effect.tap(() => Effect.yieldNow),
     Effect.repeat({ until: done }),
   )
+
+/** Asks again until `done`, and lets a little test time pass before each time. */
+const untilLater = <A, E, R>(read: Effect.Effect<A, E, R>, done: (value: A) => boolean) => until(Effect.andThen(TestClock.adjust('100 millis'), read), done)
 
 interface Server {
   readonly kernel: Kernel['Service']
@@ -57,7 +67,7 @@ const server = <A, E>(
       }),
     })
     return yield* session(
-      { ...dirs, agentLoop: { agents }, plugins: [plugin], turns: turns.map(text => ({ text: [text] })) },
+      { ...dirs, agentLoop: { agents, queue: { claimMillis } }, plugins: [plugin], turns: turns.map(text => ({ text: [text] })) },
       Effect.gen(function* () {
         return yield* use({ kernel: yield* Kernel, sql: yield* Deferred.await(database) })
       }),
@@ -73,10 +83,7 @@ const looked = Effect.fnUntraced(function* ({ kernel, sql }: Server) {
   const thread = yield* kernel.invoke(threadsCreate, { title: 'mark' })
   yield* kernel.invoke(agentQueuePause, { threadId: thread.id })
   yield* sql`INSERT INTO message_queue (id, thread_id, text, created_at, seq, state, sending_until) VALUES (${thread.id}, ${thread.id}, 'mark', 1, 900, 'sending', 0)`
-  yield* until(
-    Effect.andThen(TestClock.adjust('1 second'), sql`SELECT id FROM message_queue WHERE id = ${thread.id} AND state = 'queued'`),
-    rows => rows.length === 1,
-  )
+  yield* untilLater(sql`SELECT id FROM message_queue WHERE id = ${thread.id} AND state = 'queued'`, rows => rows.length === 1)
 })
 
 const statesOf = (sql: SqlClient.SqlClient, threadId: string) =>
@@ -122,7 +129,7 @@ describe('a server that starts while a row is being sent without a time', () => 
           yield* kernel.invoke(agentRun, { threadId, wait: true })
           const all = [...before, 'human:mail', 'agent:mail done', 'human:later', 'agent:later done']
           yield* until(messagesOf(threadId), texts => texts.includes('agent:later done'))
-          yield* TestClock.adjust('1 minute')
+          yield* TestClock.adjust(claimMillis)
           yield* looked(running)
           assert.deepStrictEqual(yield* messagesOf(threadId), all)
           assert.deepStrictEqual(yield* statesOf(sql, threadId), [])
@@ -138,11 +145,11 @@ describe('a server that starts while a row is being sent without a time', () => 
       yield* server(dirs, ['mail done', 'later done'], running =>
         Effect.gen(function* () {
           yield* looked(running)
-          yield* TestClock.adjust('20 seconds')
+          yield* TestClock.adjust(halfTheWait)
           yield* looked(running)
           assert.deepStrictEqual(yield* statesOf(running.sql, threadId), waiting)
-          yield* TestClock.adjust('15 seconds')
-          yield* until(messagesOf(threadId), texts => texts.includes('agent:later done'))
+          yield* TestClock.adjust(halfTheWait)
+          yield* untilLater(messagesOf(threadId), texts => texts.includes('agent:later done'))
           assert.deepStrictEqual(yield* messagesOf(threadId), [...before, 'human:mail', 'agent:mail done', 'human:later', 'agent:later done'])
         }),
       )
@@ -157,7 +164,7 @@ describe('a server that starts while a row is being sent without a time', () => 
         Effect.gen(function* () {
           yield* looked(running)
           yield* olderPosts(running.kernel, threadId)
-          yield* TestClock.adjust('35 seconds')
+          yield* TestClock.adjust(claimMillis)
           yield* looked(running)
           assert.strictEqual((yield* statesOf(running.sql, threadId))[0], 'mail: uncertain')
           assert.lengthOf(
@@ -173,15 +180,15 @@ describe('a server that starts while a row is being sent without a time', () => 
     Effect.gen(function* () {
       const dirs = yield* scratch
       const threadId = yield* twoRows(dirs)
-      yield* server(dirs, [], running => Effect.andThen(looked(running), TestClock.adjust('20 seconds')))
+      yield* server(dirs, [], running => Effect.andThen(looked(running), TestClock.adjust(halfTheWait)))
       yield* server(dirs, ['mail done', 'later done'], running =>
         Effect.gen(function* () {
           yield* looked(running)
-          yield* TestClock.adjust('20 seconds')
+          yield* TestClock.adjust(halfTheWait)
           yield* looked(running)
           assert.deepStrictEqual(yield* statesOf(running.sql, threadId), waiting)
-          yield* TestClock.adjust('15 seconds')
-          yield* until(messagesOf(threadId), texts => texts.includes('agent:later done'))
+          yield* TestClock.adjust(halfTheWait)
+          yield* untilLater(messagesOf(threadId), texts => texts.includes('agent:later done'))
           assert.deepStrictEqual(yield* messagesOf(threadId), [...before, 'human:mail', 'agent:mail done', 'human:later', 'agent:later done'])
         }),
       )
@@ -197,7 +204,7 @@ describe('a server that starts while a row is being sent without a time', () => 
           yield* running.kernel.invoke(agentQueuePause, { threadId: thread.id })
           yield* looked(running)
           yield* taken(running.sql, { id: 'defect', threadId: thread.id, text: 'mail', seq: 1 })
-          yield* TestClock.adjust('2 minutes')
+          yield* TestClock.adjust(2 * claimMillis)
           yield* looked(running)
           assert.deepStrictEqual(yield* statesOf(running.sql, thread.id), ['mail: sending'])
 
@@ -207,7 +214,7 @@ describe('a server that starts while a row is being sent without a time', () => 
       yield* server(dirs, [], running =>
         Effect.gen(function* () {
           yield* looked(running)
-          yield* TestClock.adjust('35 seconds')
+          yield* TestClock.adjust(claimMillis)
           yield* looked(running)
           assert.deepStrictEqual(yield* statesOf(running.sql, threadId), ['mail: queued'])
         }),
