@@ -9,7 +9,7 @@ import { Effect, FileSystem, Path, Schema } from 'effect'
  * runs, and nothing it tries reaches the server, the app's storage or the app's window. A link that leads out of the
  * thread's folder is refused in one line; its path can be copied, and the setting it names opens its folder.
  * A picture that is not there says so in one line, and Try again draws it.
- * `NOTRECODE_SCREENSHOTS=1` writes `apps/web/artifacts/file-tab/{desktop,phone}-0….webp`.
+ * `NOTRECODE_SCREENSHOTS=1` writes `plugins/tools-core/artifacts/file-tab/{desktop,phone}-0….webp`.
  */
 
 const Created = Schema.fromJsonString(Schema.Struct({ id: Schema.String }))
@@ -141,7 +141,7 @@ describe('web: a named page in a browser tab', () => {
               },
             ],
           })
-          const shoot = shootInto({ directory: path.resolve(import.meta.dirname, '..', 'artifacts', 'file-tab') })
+          const shoot = shootInto({ directory: path.resolve(import.meta.dirname, '..', '..', '..', 'plugins', 'tools-core', 'artifacts', 'file-tab') })
 
           for (const { viewport, name } of [
             { viewport: desktop, name: 'desktop' },

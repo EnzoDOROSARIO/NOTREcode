@@ -268,20 +268,20 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/file-tab/desktop-01-message.webp",
-          "phone": "apps/web/artifacts/file-tab/phone-01-message.webp"
+          "desktop": "plugins/tools-core/artifacts/file-tab/desktop-01-message.webp",
+          "phone": "plugins/tools-core/artifacts/file-tab/phone-01-message.webp"
         }
       ],
       "evidence": {
         "web": {
           "scenes": ["tools-core-files-populated", "tools-core-files-phone"],
           "screenshots": [
-            "apps/web/artifacts/file-tab/desktop-01-message.webp",
-            "apps/web/artifacts/file-tab/phone-01-message.webp",
-            "apps/web/artifacts/file-tab/desktop-02-page.webp",
-            "apps/web/artifacts/file-tab/phone-02-page.webp",
-            "apps/web/artifacts/file-tab/desktop-03-refused.webp",
-            "apps/web/artifacts/file-tab/phone-03-refused.webp"
+            "plugins/tools-core/artifacts/file-tab/desktop-01-message.webp",
+            "plugins/tools-core/artifacts/file-tab/phone-01-message.webp",
+            "plugins/tools-core/artifacts/file-tab/desktop-02-page.webp",
+            "plugins/tools-core/artifacts/file-tab/phone-02-page.webp",
+            "plugins/tools-core/artifacts/file-tab/desktop-03-refused.webp",
+            "plugins/tools-core/artifacts/file-tab/phone-03-refused.webp"
           ],
           "recordings": []
         }
