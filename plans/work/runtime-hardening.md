@@ -359,7 +359,7 @@ every line is applied again as before, each message still posted once.
   - The file holds everything the session printed; one read took up to 5.3 s at the 21:54 restart.
   - Every turn that joins a running session now reads the file in pieces and lets the server's other work run in between.
 - [ ] A turn on a running session reads only what its file gained since the last turn, not the whole file: 15 turns that start together on 25 MB sessions still use 5.1 s of processor time (measured 2026-12-25, Ryzen 5 2600, load 17–29) ^r4kd8vhn
-  - Asked by the orchestrator (mail 74a1fc82, 2026-12-25). Waits for ^m7tq4zwb to be handed over, which waits for the final commit of thread ab6b5e16 (it replaces c8ac9099033a); starts then, numbers first with the smallest version.
+  - Put off (orchestrator, mail 4c7d77c1, 2026-12-25): the gain is processor time, not a wait anybody measured. Row in [31-deferred](../31-deferred.md). Look again when a person measurably waits on this read in a long thread.
   - What is kept is small and bounded per session. A file that is shorter, was replaced or whose last known line does not match is read whole, and so is every file after a server restart. Old and new are compared on the same real files.
 - [ ] Storing a message of a running turn does not first look whether it is already there ^p6xn3rwd
   - Measured with 15 printing agents: that look is 13 % of the time spent on storing, about 6 % of all the server's work. The store could refuse the second copy itself.
@@ -378,6 +378,12 @@ every line is applied again as before, each message still posted once.
 - [ ] A turn that starts right after a stopping server handed over its last turn is not cut: today that server stops without handing it over, and the turn goes on by itself once, on the next server ^g4vr9dkt
 - [ ] It is known why a second test server needed over 30 s to start twice on cachyos (2026-12-25 03:36, fleet run `6be70788595d54d7`): starts around them took 22 s and 16 s, others about 4 s. A crowded host is likely, not proven; the test now allows 60 s. Look again when a start takes that long once more: compare the host's load and what else ran in that minute ^x7hq3nwd
 - [x] The memory of session helpers is counted old against new, with the size of each log (2026-12-25 23:30, macOS footprint): 10 native ones 2.3 MB each, logs up to 2.3 MB; 1 built-in one with the bounded tail 58 MB, log 2.9 MB; 2 older built-in ones 94 and 124 MB, logs 24 and 34 MB. One bounded helper shows no gain in real use; a native one with a large log or after a day is not measured ^hpcnt7wd
+
+## Before a turn is queued (2026-12-25)
+
+- [ ] One call saves a person's message and starts its turn, so the page asks once. Not built: waits for the send tables, and is worth it only if the page's second request is a large part of the time from saved to queued. Conditions: "saved" is reported apart from "started"; the idempotency key stays today's; `messages.send` knows nothing of agents (the operation belongs to agent-loop); a new thread that first sets up a workspace or settings keeps today's path. ^h4sk9twm
+- [ ] A Claude Code turn that an agent or a wake starts can wait 0.1 to 2 s between its stored message and its queued run: 29 of the turns recorded on 2026-12-25 did, 3 of them touched a recorded server stop, and 26 are unexplained. After the person's own messages (orchestrator, 2026-12-25). First name the step that takes the time. ^c7rn2wqx
+- [ ] A background report printed just before a person's turn is kept when the server restarted in between. The new process does not know how far the session was read, so that turn takes nothing from the earlier lines and the watcher drops its wake. Read in the code, not reproduced; without a restart the same loss was measured in 17 of 40 rounds on 2026-12-25. First a test that shows it. ^d5xk7rnb
 
 ## A message sent while the server restarts (2026-12-24)
 
