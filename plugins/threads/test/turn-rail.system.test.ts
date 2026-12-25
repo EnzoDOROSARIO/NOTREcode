@@ -2,6 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Console, Effect, Schema } from 'effect'
 import { openSession, platform, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
+import { windowLimit } from '../src/ui/message-window.ts'
 
 /**
  * The turn rail covers the whole thread (owner, 2026-12-22: "it doesnt seem to show everything thats available so i cant rly
@@ -147,10 +148,10 @@ describe('web: the turn rail over the whole thread', () => {
             assert.isAtLeast(landing.first.top, 0, `the turn landed in the pane (top ${String(landing.first.top)})`)
             assert.isBelow(landing.first.top, landing.first.height, `the turn landed in view (top ${String(landing.first.top)})`)
             // The jump reads the page around the turn and draws it, instead of every row between it and the newest message:
-            // the whole thread is 400 rows, and the page the press loaded is one page of them.
+            // the whole thread is 400 rows, and the page keeps at most `windowLimit` of them.
             const drawn = yield* Effect.promise(() => page.locator('#messages [data-turn]').count())
             yield* Console.log(`rail ${viewport.name}: landed after ${String(drawn)} drawn rows`)
-            assert.isAtMost(drawn, 200, `the jump drew ${String(drawn)} rows for a thread of ${String(turns * 2)}`)
+            assert.isAtMost(drawn, windowLimit, `the jump drew ${String(drawn)} rows for a thread of ${String(turns * 2)}`)
             // No jump afterwards: two frames later the row sits where the press put it.
             assert.isAtMost(Math.abs(landing.after.top - landing.first.top), 1, 'the view stays where the jump landed it')
 
