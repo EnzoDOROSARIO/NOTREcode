@@ -22,7 +22,7 @@ export const entries: ReadonlyArray<Exposure> = [
   {
     _tag: 'Tool',
     operation: 'runs.list',
-    cli: { capabilities: [], flags: { states: 'state', threadId: 'thread' } },
+    cli: { capabilities: [], flags: { states: 'state', threadId: 'thread' }, server: { orHere: true } },
     // Ids short (a run id resolves from its first 8 characters everywhere) so a row fits 80 cells with the state it is in.
     render: {
       _tag: 'Table',
@@ -67,7 +67,7 @@ export const entries: ReadonlyArray<Exposure> = [
   {
     _tag: 'Tool',
     operation: 'runs.get',
-    cli: { capabilities: [], path: ['runs', 'show'], aliases: [['runs', 'get']], positional: [runArgument] },
+    cli: { capabilities: [], path: ['runs', 'show'], aliases: [['runs', 'get']], positional: [runArgument], server: { orHere: true } },
     // The report a person reads: what the run is, where it stands, and the input and output cut to one screen. The rest of
     // the detail (the pin's plugin list, the committed activities) is what `runs timeline` and `--json` are for.
     render: {

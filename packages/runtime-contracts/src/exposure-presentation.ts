@@ -122,8 +122,14 @@ const CliAlias = Schema.Union([Schema.NonEmptyString, Schema.NonEmptyArray(Schem
  * A local call that the installation's running server must receive, not this process: `{}` always, otherwise only when the
  * input sets every `set` field and each `only` field it sets holds one of the listed values. Data, so the CLI reads it
  * from its generated table without loading a runtime.
+ *
+ * `orHere` is for a read whose answer is the same from any folder: the server saves this process a whole boot, and when no
+ * server of this build runs, or it does not answer, the read runs here (`cli.queriesViaDaemon` turns it off). Leave it out
+ * for a call only the server can do. A read that depends on the project (`config.get`) must not declare it: a server
+ * answers for its own folder, not the caller's.
  */
 export const CliServerRoute = Schema.Struct({
+  orHere: Schema.optionalKey(Schema.Literal(true)),
   set: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
   only: Schema.optionalKey(Schema.Record(Schema.String, Schema.Array(Schema.String))),
 })

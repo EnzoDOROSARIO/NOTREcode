@@ -21,7 +21,8 @@ type InputFields = typeof InputFields.Type
  * waits for a restart that may never come. An operation that declares nothing stays in this process.
  */
 export const ownedCall = (call: { readonly route: CliServerRoute | undefined; readonly input: unknown }) => {
-  if (call.route === undefined) return false
+  // `orHere` is a read that may run in either place: `readRoute` (`./shared-server/query-target.ts`) picks it.
+  if (call.route === undefined || call.route.orHere === true) return false
   const fields = Option.getOrElse(Schema.decodeUnknownOption(InputFields)(call.input), (): InputFields => ({}))
   const only = Object.entries(call.route.only ?? {})
   return (

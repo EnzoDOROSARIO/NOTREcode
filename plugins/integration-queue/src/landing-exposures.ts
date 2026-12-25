@@ -215,8 +215,8 @@ const placeLines = {
 } as const
 
 export const landingExposureEntries: ReadonlyArray<Exposure> = [
-  { _tag: 'Tool', operation: landingQueue.id, render: queueLines, brief: queueBrief },
-  { _tag: 'Tool', operation: landingHistory.id, render: historyLines },
+  { _tag: 'Tool', operation: landingQueue.id, cli: { server: { orHere: true } }, render: queueLines, brief: queueBrief },
+  { _tag: 'Tool', operation: landingHistory.id, cli: { server: { orHere: true } }, render: historyLines },
   { _tag: 'Tool', operation: landingEntry.id, cli: { positional: ['n'] }, render: entryLines },
   {
     _tag: 'Tool',

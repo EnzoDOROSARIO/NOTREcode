@@ -27,9 +27,9 @@ export const defaultExposures: ReadonlyArray<Exposure> = [
       'The routing and inbox adapters resolve an audience in-process when they publish an event; a transport caller must not enumerate recipients, infer a thread audience or read a team roster.',
   },
   { _tag: 'Tool', operation: 'threads.list' },
-  { _tag: 'Tool', operation: 'threads.get' },
+  { _tag: 'Tool', operation: 'threads.get', cli: { server: { orHere: true } } },
   { _tag: 'Tool', operation: 'threads.search' },
-  { _tag: 'Tool', operation: 'messages.list' },
+  { _tag: 'Tool', operation: 'messages.list', cli: { server: { orHere: true } } },
   { _tag: 'Tool', operation: 'runs.list' },
   { _tag: 'Tool', operation: 'runs.get' },
   // `notre inbox` is the list: the bare word runs this read with its own flags (`--status all`), and its help still lists

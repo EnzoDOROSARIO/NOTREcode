@@ -1,3 +1,4 @@
+import type { WireError } from '@notrecode/kernel/errors'
 import { type AnyOperation } from '@notrecode/kernel/operation'
 import { kebab } from '@notrecode/runtime-contracts/kebab'
 import { Config, Effect, Option, Schema, Stream } from 'effect'
@@ -10,6 +11,7 @@ import { ServerCalls } from '../remote.ts'
 import { Output, render } from '../output.ts'
 import type { RemoteTarget } from '../remote-flags.ts'
 import type { CliRequirements } from '../runtime.ts'
+import { invokeServer, type ServerTarget } from '../server-call.ts'
 import { readInput } from '../stdin.ts'
 
 const operationKinds = ['query', 'mutation', 'stream', 'subscription'] as const
@@ -245,6 +247,17 @@ const declaredRoute = Effect.fn('ops declared route')(function* (operationId: st
   return current.find(operation => operation.operation === operationId)?.cli?.server
 })
 
+/**
+ * The server route a read declares, from the table on disk or the shipped snapshot, never from a boot: a read the table
+ * does not list runs here, which costs the one boot it always did.
+ */
+const readDeclaration = Effect.fn('ops read declaration')(function* (operationId: string) {
+  const { manifestFile } = yield* Effect.promise(() => import('../exposed/manifest-file.ts'))
+  const table = yield* manifestFile.inspect
+
+  return table.operations.find(operation => operation.operation === operationId)?.cli?.server
+})
+
 /** The kernel says `UnknownOperation` when the id names nothing; a typo deserves the ids it probably meant. */
 const unknownOperation = (error: CliFailure) => error.code === 'not_found' && error.message.includes('UnknownOperation')
 
@@ -294,9 +307,10 @@ const suggestStreaming = Effect.fn('suggest streaming')(function* (wanted: strin
 })
 
 /**
- * Where a call with no explicit target runs, as a generated command routes it: a query on this home's shared daemon, an
- * installation-owned mutation or `agent.run` on the live `notre serve` (a one-shot boot drove the whole turn itself,
- * ~450 MB per waiting agent), and everything else in this process. `undefined` is this process; `--local` forces it.
+ * Where a call with no explicit target runs, as a generated command routes it: a query on this home's shared daemon, or on
+ * its `notre serve` when it declares that it may (`cli.server.orHere`), an installation-owned mutation or `agent.run` on
+ * the live `notre serve` (a one-shot boot drove the whole turn itself, ~450 MB per waiting agent), and everything else in
+ * this process. `undefined` is this process; `--local` forces it.
  */
 const routeOf = Effect.fn('ops route')(function* (options: { readonly operationId: string; readonly input: Schema.Json; readonly local: boolean }) {
   if (options.local) return undefined
@@ -313,10 +327,10 @@ const routeOf = Effect.fn('ops route')(function* (options: { readonly operationI
   if (contract?.kind === 'query') {
     const route = yield* Effect.flatMap(
       Effect.promise(() => import('../shared-server/query-target.ts')),
-      module => module.queryRoute,
+      module => Effect.flatMap(readDeclaration(options.operationId), module.readRoute),
     )
 
-    return route._tag === 'Daemon' ? { _tag: 'Remote' as const, url: route.url, token: route.token } : undefined
+    return route._tag === 'InProcess' ? undefined : { _tag: 'Remote' as const, url: route.url, token: route.token, read: true }
   }
 
   return undefined
@@ -363,6 +377,33 @@ const invokeOn = Effect.fn('ops invoke')(function* (caller: Caller, operationId:
 })
 
 /**
+ * A server found for a read nobody sent there: what it answers as the operation's own failure is the answer, and anything
+ * else (it is gone, it refused the token) means the read runs in this process, as if no server had been found.
+ */
+const readingCaller = Effect.fn('ops reading caller')(function* (server: ServerTarget) {
+  const context = yield* Effect.context<CliRequirements>()
+
+  return {
+    ...ServerCalls.caller(server),
+    invokeEncoded: (operationId, input) =>
+      Effect.suspend(() => {
+        let answered = false
+        const renderError = (error: WireError) => {
+          answered = true
+          return cliErrors.renderWireError(error)
+        }
+
+        return invokeServer(server, { id: operationId, output: Schema.Json }, input, { renderError }).pipe(
+          Effect.catchIf(
+            () => !answered,
+            () => withCaller({ _tag: 'Local' }, {}, caller => caller.invokeEncoded(operationId, input)).pipe(Effect.provideContext(context)),
+          ),
+        )
+      }),
+  } satisfies Caller
+})
+
+/**
  * Runs `use` where the call belongs: an explicit target as asked, else `routeOf`'s server with no runtime, else this
  * process. `use` needs nothing a runtime provides, so the same body serves all three.
  */
@@ -372,7 +413,9 @@ const routed = <A, E>(
 ) => {
   if (options.target._tag === 'Remote') return onServer(options.target, server => use(ServerCalls.caller(server)))
   return Effect.flatMap(routeOf({ operationId: options.operation, input: options.input, local: options.local }), route =>
-    route === undefined ? withCaller(options.target, {}, use) : onServer(route, server => use(ServerCalls.caller(server))),
+    route === undefined
+      ? withCaller(options.target, {}, use)
+      : onServer(route, server => ('read' in route ? Effect.flatMap(readingCaller(server), use) : use(ServerCalls.caller(server)))),
   )
 }
 

@@ -21,7 +21,7 @@ export const entries: ReadonlyArray<Exposure> = [
   {
     _tag: 'Tool',
     operation: 'threads.list',
-    cli: { capabilities: [], flags: { includeArchived: 'all' } },
+    cli: { capabilities: [], flags: { includeArchived: 'all' }, server: { orHere: true } },
     completes: { fields: ['threadId', 'thread'], rows: 'threads', label: 'title' },
     render: {
       _tag: 'Text',
@@ -39,7 +39,7 @@ export const entries: ReadonlyArray<Exposure> = [
   {
     _tag: 'Tool',
     operation: 'threads.search',
-    cli: { capabilities: [], positional: ['query'], flags: { includeArchived: 'all' } },
+    cli: { capabilities: [], positional: ['query'], flags: { includeArchived: 'all' }, server: { orHere: true } },
     render: {
       _tag: 'Text',
       lines: [

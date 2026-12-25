@@ -256,14 +256,15 @@ const ownerTarget = Effect.fn('call owner target')(function* (options: {
 
 /**
  * Where a local query runs (`cli.queriesViaDaemon`, on by default): the running shared daemon of this build, home and
- * secret set, found from its slot files without a runtime (`../shared-server/query-target.ts`), or in-process with the
+ * secret set, found from its slot files without a runtime (`../shared-server/query-target.ts`), this home's `notre serve` for
+ * a read that declares it (`cli.server.orHere`), or in-process with the
  * reason `notre doctor` reports. A mutation never goes, and an explicit target always wins (`undefined`: nothing to record).
  */
 const queryRouteOf = Effect.fn('call query route')(function* (options: { readonly target: CallTarget; readonly command: GeneratedCommand }) {
   if (options.target._tag !== 'Local' || options.command.exposed.kind !== 'query') return undefined
   return yield* Effect.flatMap(
     Effect.promise(() => import('../shared-server/query-target.ts')),
-    module => module.queryRoute,
+    module => module.readRoute(options.command.exposed.cli?.server),
   )
 })
 
@@ -307,8 +308,8 @@ export const callGenerated = Effect.fn('call generated')(function* (options: Gen
   const given = yield* generatedInput(options)
   const owned = yield* ownerTarget({ target: options.target ?? { _tag: 'Local' }, exposed: command.exposed, input: given })
   const route = yield* queryRouteOf({ target: owned, command })
-  const daemon = route?._tag === 'Daemon' ? { url: route.url, token: route.token } : undefined
-  const target: CallTarget = daemon === undefined ? owned : { _tag: 'Remote', ...daemon }
+  const running = route === undefined || route._tag === 'InProcess' ? undefined : { url: route.url, token: route.token }
+  const target: CallTarget = running === undefined ? owned : { _tag: 'Remote', ...running }
   // A one-shot boot submits queue mutations and pumps nothing: the queue's pump belongs to the installation's server.
   const input = waitByDefault(command, given, target._tag === 'Remote')
   // The call did not wait only when the input sent says so: then the server owns the run and the caller is told how to follow it.
@@ -399,8 +400,8 @@ export const callGenerated = Effect.fn('call generated')(function* (options: Gen
         ),
       ),
   })
-  // What the daemon answered as the operation's own failure is the answer; anything else (it is gone, refused the
-  // project, or runs another shape) means the read runs here instead, as if no daemon had been found.
+  // What the server answered as the operation's own failure is the answer; anything else (it is gone, refused the
+  // project, or runs another shape) means the read runs here instead, as if no server had been found.
   const answeredByServer = new WeakSet<CliFailure>()
   let fellBack = false
   const renderServerError = (error: WireError) => {
@@ -422,7 +423,7 @@ export const callGenerated = Effect.fn('call generated')(function* (options: Gen
           ),
         ).pipe(
           Effect.catchIf(
-            failure => daemon !== undefined && !answeredByServer.has(failure),
+            failure => running !== undefined && !answeredByServer.has(failure),
             () =>
               Effect.suspend(() => {
                 fellBack = true
@@ -431,7 +432,11 @@ export const callGenerated = Effect.fn('call generated')(function* (options: Gen
           ),
         )
       : yield* inProcess
-  if (route !== undefined) yield* recordRoute({ operation: operationId, route: route._tag === 'InProcess' ? route.reason : fellBack ? 'fallback' : 'daemon' })
+  if (route !== undefined) {
+    const server = route._tag === 'Daemon' ? 'daemon' : 'serve'
+    const reached = fellBack ? 'fallback' : server
+    yield* recordRoute({ operation: operationId, route: route._tag === 'InProcess' ? route.reason : reached })
+  }
   const out = yield* Output
   /**
    * A rendered table is laid out here, where the terminal is: the server that answered a `--remote` call has no width

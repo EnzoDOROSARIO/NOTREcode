@@ -1,7 +1,10 @@
 import { Host } from '@notrecode/host'
+import type { CliServerRoute } from '@notrecode/runtime-contracts/exposure-presentation'
 import { installationHomeOf, lastQueryRouteFile, type QueryRouteReason, readFileSettings } from '@notrecode/runtime-contracts/cli-settings'
 import { cliErrors, type CliFailure } from '../errors.ts'
+import type { LiveServer } from '../served.ts'
 import { Config, Effect, FileSystem, Option, Path, Schema } from 'effect'
+import type { ChildProcessSpawner } from 'effect/process'
 import { projectPath } from '../project.ts'
 import { reach } from '../reach.ts'
 import { buildKey } from './build-id.ts'
@@ -11,13 +14,15 @@ import { decodeServerFile, type ServerFile, slotPaths, writeAtomic } from './slo
 
 /**
  * Where a one-shot query runs: the address and token of a running shared daemon (its URL already names this command's
- * project), or in-process with the reason, which `notre doctor` reports for the last query.
+ * project), those of this home's `notre serve`, or in-process with the reason, which `notre doctor` reports for the last
+ * query.
  */
 export type QueryRoute =
   | { readonly _tag: 'Daemon'; readonly url: string; readonly token: string }
-  | { readonly _tag: 'InProcess'; readonly reason: Exclude<QueryRouteReason, 'daemon' | 'fallback'> }
+  | { readonly _tag: 'Serve'; readonly url: string; readonly token: string }
+  | { readonly _tag: 'InProcess'; readonly reason: Exclude<QueryRouteReason, 'daemon' | 'serve' | 'fallback'> }
 
-const inProcess = (reason: Exclude<QueryRouteReason, 'daemon' | 'fallback'>): QueryRoute => ({ _tag: 'InProcess', reason })
+const inProcess = (reason: Exclude<QueryRouteReason, 'daemon' | 'serve' | 'fallback'>): QueryRoute => ({ _tag: 'InProcess', reason })
 
 const readText = (file: string) =>
   Effect.gen(function* () {
@@ -100,6 +105,58 @@ export const queryRoute: Effect.Effect<QueryRoute, CliFailure, FileSystem.FileSy
 
   return { _tag: 'Daemon', url: `${url}?project=${encodeURIComponent(project.value)}`, token: token.value } satisfies QueryRoute
 }).pipe(Effect.catch(error => (cliErrors.isCliFailure(error) ? Effect.fail(error) : Effect.succeed(inProcess('no-daemon')))))
+
+/**
+ * Whether the server answers this home's own token with everything a read in this process sees: the token is the owner's,
+ * for the participant this process runs as. A narrower one would print a shorter list than the command does without a server.
+ */
+const answersAsHere = Effect.fn('server answers as here')(
+  function* (live: LiveServer) {
+    const { diskConfig } = yield* Effect.promise(() => import('../disk-config.ts'))
+    const { OwnerAuthorities } = yield* Effect.promise(() => import('@notrecode/runtime-contracts/owner-authority'))
+    const { config } = yield* diskConfig({ project: yield* projectPath })
+    const owner = OwnerAuthorities.of({ server: { ...config.server, host: live.explicitHost ?? config.server.host } })
+
+    return config.server.tokens[0]?.token === OwnerAuthorities.tokenReference && owner?.participantId === config.participant.id
+  },
+  Effect.orElseSucceed(() => false),
+)
+
+/** The reasons that say only that no shared daemon serves this home, which its `notre serve` can still do. */
+const withoutDaemon: ReadonlySet<QueryRouteReason> = new Set(['no-daemon', 'shared-server-off'])
+
+/** This home's `notre serve`, when it answers as this process would; `thinServerTarget` sends it nothing secret before its proof. */
+const serveRoute = Effect.gen(function* () {
+  const { home } = yield* installation
+  if (home === undefined) return Option.none<QueryRoute>()
+  const { served } = yield* Effect.promise(() => import('../served.ts'))
+  const live = yield* served.liveServer(home)
+  if (Option.isNone(live) || live.value.safe || live.value.build !== (yield* buildKey)) return Option.none<QueryRoute>()
+  if (!(yield* answersAsHere(live.value))) return Option.none<QueryRoute>()
+  const { thinServerTarget } = yield* Effect.promise(() => import('../remote.ts'))
+
+  return Option.map(yield* thinServerTarget({}), ({ url, token }): QueryRoute => ({ _tag: 'Serve', url, token }))
+})
+
+/**
+ * `queryRoute`, and with no daemon running, this home's `notre serve` for a read that declares it answers the same from any
+ * folder (`cli.server.orHere`): `ops run accounts.list` took 6.5 s to boot a runtime for what the server answers in 0.2 s
+ * (2026-12-25). The daemon's conditions hold here too: the same build and home, no `--safe` or profile on either side,
+ * `cli.queriesViaDaemon` on, and nothing started.
+ */
+export const readRoute = Effect.fn('read route')(function* (
+  declared: CliServerRoute | undefined,
+): Effect.fn.Return<QueryRoute, CliFailure, FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner> {
+  const route = yield* queryRoute
+  if (declared?.orHere !== true || route._tag !== 'InProcess' || !withoutDaemon.has(route.reason)) return route
+
+  // A busy server that stays silent fails the read, as every call that belongs to it: a boot beside it would only make it
+  // busier. Whatever else keeps it from being asked (it did not prove itself, a file is unreadable) leaves the read here.
+  return yield* serveRoute.pipe(
+    Effect.map(Option.getOrElse(() => route)),
+    Effect.catch(error => (cliErrors.isCliFailure(error) && error.code === 'timeout' ? Effect.fail(error) : Effect.succeed(route))),
+  )
+})
 
 /**
  * Writes where the last one-shot query ran (`<home>/servers/last-query.json`), for `notre doctor`. Best effort: a home that

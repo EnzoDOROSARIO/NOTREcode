@@ -226,6 +226,8 @@ export interface LiveServer {
   readonly url: string
   /** The build that recorded it; `undefined` on a record written before the stamp existed. */
   readonly build: string | undefined
+  /** The recovery boot: core plugins only, so it answers less than this home's configuration does. */
+  readonly safe: boolean
   readonly hot: boolean
   readonly version: string | undefined
   /** The service unit that runs it, `undefined` when none does. */
@@ -262,6 +264,7 @@ const liveAddress = (home: string): Effect.Effect<Option.Option<LiveServer>, nev
       pid: address.value.pid,
       url,
       build: address.value.build,
+      safe: address.value.safe,
       hot: address.value.hot === true,
       version: address.value.version,
       unit: address.value.unit,

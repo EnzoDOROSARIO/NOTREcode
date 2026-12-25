@@ -566,13 +566,14 @@ export const doctorPlugin = definePlugin({
         'setting-off': 'cli.queriesViaDaemon is off',
         'other-boot': '--safe, a profile or an LKG rollback asked for a boot of its own',
         'shared-server-off': 'the shared server is off (cli.sharedServer)',
-      } satisfies Record<Exclude<QueryRouteReason, 'daemon' | 'fallback'>, string>
+      } satisfies Record<Exclude<QueryRouteReason, 'daemon' | 'serve' | 'fallback'>, string>
       if (route === 'daemon') return ok('queries', `the last query (${operation}) was served by the shared daemon`)
+      if (route === 'serve') return ok('queries', `the last query (${operation}) was served by \`notre serve\``)
       if (route === 'fallback')
         return warn(
           'queries',
-          `the last query (${operation}) ran in-process: the shared daemon did not answer`,
-          '`notre server status` shows the daemon; `notre server restart` replaces it.',
+          `the last query (${operation}) ran in-process: the running server did not answer`,
+          '`notre server status` shows the shared daemon and `notre serve status` the web server; `notre server restart` or `notre serve --restart` replaces one.',
         )
       return ok('queries', `the last query (${operation}) ran in-process: ${why[route]}`)
     })

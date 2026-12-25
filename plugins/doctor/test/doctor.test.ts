@@ -363,6 +363,8 @@ describe('installation.doctor', () => {
             assert.deepInclude(yield* queries, { status: 'ok', summary: 'no one-shot query recorded yet' })
             yield* record('daemon')
             assert.deepInclude(yield* queries, { status: 'ok', summary: 'the last query (threads.list) was served by the shared daemon' })
+            yield* record('serve')
+            assert.deepInclude(yield* queries, { status: 'ok', summary: 'the last query (threads.list) was served by `notre serve`' })
             yield* record('no-daemon')
             assert.deepInclude(yield* queries, { status: 'ok', summary: 'the last query (threads.list) ran in-process: no shared daemon was running' })
             yield* record('fallback')
@@ -372,7 +374,7 @@ describe('installation.doctor', () => {
           }),
         })
       }).pipe(Effect.provide(platform)),
-    // Boots the local runtime once and asks the doctor four times.
+    // Boots the local runtime once and asks the doctor five times.
     15_000,
   )
 

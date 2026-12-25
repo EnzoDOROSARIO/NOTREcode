@@ -59,6 +59,7 @@ const restart = (restarted: (home: string) => Effect.Effect<ReturnType<typeof ex
       pid: 2_147_483_646,
       url: 'http://127.0.0.1:1',
       build: 'older',
+      safe: false,
       hot: false,
       version: '0.0.0-older',
       unit,

@@ -43,7 +43,7 @@ export const CliFileSettings = Schema.Struct({
   sharedServerMaxProjects: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 256 }))),
   /**
    * Whether a one-shot read (`notre threads list`, any generated query) asks this installation's running shared server
-   * instead of booting a runtime of its own. On by default (owner, 2026-12-06); `false` keeps every read in-process. It
+   * instead of booting a runtime of its own; with none running, a read that is the same from any folder asks `notre serve`. On by default (owner, 2026-12-06); `false` keeps every read in-process. It
    * never starts a server, and any failure to reach one runs the read in-process; mutations, `--safe` and a profile
    * switch always run in-process. `notre doctor` names which path served the last read.
    */
@@ -127,11 +127,12 @@ export const readFileSettings = Effect.fn('file settings read')(function* (optio
 })
 
 /**
- * Where the last one-shot query ran, and why: `daemon` (the shared server answered), or in-process because the setting
+ * Where the last one-shot query ran, and why: `daemon` (the shared server answered), `serve` (this home's `notre serve` did,
+ * for a read that declares `cli.server.orHere`), or in-process because the setting
  * is off, another boot was asked for (`--safe`, a profile, an LKG rollback), the shared server is `off`, no daemon of
  * this build was running, or the daemon did not answer and the read fell back.
  */
-export const QueryRouteReason = Schema.Literals(['daemon', 'setting-off', 'other-boot', 'shared-server-off', 'no-daemon', 'fallback'])
+export const QueryRouteReason = Schema.Literals(['daemon', 'serve', 'setting-off', 'other-boot', 'shared-server-off', 'no-daemon', 'fallback'])
 export type QueryRouteReason = typeof QueryRouteReason.Type
 
 /** `<home>/servers/last-query.json`: written by the CLI after each one-shot query, read by `notre doctor`. */

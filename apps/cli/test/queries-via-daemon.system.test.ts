@@ -10,13 +10,20 @@ import { cli, daemonKnobs, eventually, killDaemons, platform, readServer, spawnD
  * `cli.queriesViaDaemon` (on by default since 2026-12-06, plans/03-harness.md): a one-shot query asks this home's running
  * shared daemon instead of booting a runtime, and records which path served it for `notre doctor`. Cross-process by nature — a daemon, then real `notre` processes — so a system test. What it
  * holds: the bytes a script reads with `--json` are the in-process ones, the daemon really served the read (it booted
- * the project to answer), and a daemon that is gone costs nothing but the fallback.
+ * the project to answer), and a daemon that is gone costs nothing but the fallback. With no daemon, a read that declares
+ * `cli.server.orHere` asks this home's `notre serve` under the same promises.
  */
 
 /** A daemon boots the project from sources on the first read it serves (~3 s idle); a batch loads the machine. */
 const patient = '60 seconds'
 
-const notre = (options: { readonly home: string; readonly project: string; readonly args: ReadonlyArray<string>; readonly sharedServer: 'off' | 'auto' }) =>
+const notre = (options: {
+  readonly home: string
+  readonly project: string
+  readonly args: ReadonlyArray<string>
+  readonly sharedServer: 'off' | 'auto'
+  readonly env?: Readonly<Record<string, string>>
+}) =>
   Effect.scoped(
     Effect.gen(function* () {
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
@@ -24,7 +31,7 @@ const notre = (options: { readonly home: string; readonly project: string; reado
         ChildProcess.make(globalThis.process?.execPath ?? 'node', [cli, ...options.args], {
           cwd: options.project,
           // The project is the working directory, as for a person: a `NOTRECODE_*` variable the daemon lacks would name another slot.
-          env: { NOTRECODE_HOME: options.home, NOTRECODE_SHARED_SERVER: options.sharedServer },
+          env: { ...options.env, NOTRECODE_HOME: options.home, NOTRECODE_SHARED_SERVER: options.sharedServer },
           extendEnv: true,
           stdin: 'ignore',
           killSignal: 'SIGKILL',
@@ -91,6 +98,67 @@ describe('a one-shot query through the shared daemon', () => {
         assert.include(['no-daemon', 'fallback'], yield* lastRoute, 'a killed daemon leaves either no slot or one that does not answer')
       }).pipe(Effect.scoped, Effect.provide(platform)),
     // A daemon boot, its project boot, and four `notre` processes from sources.
+    180_000,
+  )
+
+  it.live(
+    'with no daemon, a read that is the same from any folder is served by `notre serve` with the in-process bytes, until it stops',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+        const dirs = yield* scratch
+        const elsewhere = path.join(dirs.home, 'elsewhere')
+        yield* fs.makeDirectory(elsewhere, { recursive: true })
+        yield* fs.writeFileString(
+          path.join(dirs.home, 'config.json'),
+          JSON.stringify({
+            server: { host: '127.0.0.1', port: 0, tokens: [{ token: 'secret:SERVER_OWNER', participant: { id: 'me', kind: 'human' } }] },
+            participant: { id: 'me', kind: 'human' },
+          }),
+        )
+        const env = { NOTRECODE_SECRET_SERVER_OWNER: 'serve-read-token' }
+        const lastRoute = Effect.map(
+          fs.readFileString(path.join(dirs.home, 'servers', 'last-query.json')),
+          text => Schema.decodeUnknownSync(Schema.fromJsonString(LastQueryRoute))(text).route,
+        )
+        const list = (project: string) => notre({ home: dirs.home, project, args: ['threads', 'list', '--json'], sharedServer: 'auto', env })
+        const created = yield* notre({ home: dirs.home, project: dirs.project, args: ['threads', 'new', 'served by serve'], sharedServer: 'off', env })
+        assert.strictEqual(created.exitCode, 0, created.stderr)
+        const local = yield* list(elsewhere)
+        assert.strictEqual(local.exitCode, 0, local.stderr)
+        assert.include(local.stdout, 'served by serve')
+        assert.strictEqual(yield* lastRoute, 'no-daemon', 'nothing serves this home yet')
+
+        const server = yield* spawner.spawn(
+          ChildProcess.make(globalThis.process?.execPath ?? 'node', [cli, 'serve', '--port', '0'], {
+            cwd: dirs.project,
+            env: { NOTRECODE_HOME: dirs.home, ...env },
+            extendEnv: true,
+            stdin: 'ignore',
+            stdout: 'ignore',
+            stderr: 'ignore',
+            killSignal: 'SIGKILL',
+          }),
+        )
+        yield* eventually(
+          Effect.map(fs.exists(path.join(dirs.home, 'servers', 'served.json')), exists => (exists ? true : undefined)),
+          '`notre serve` records its address',
+          patient,
+        )
+        const served = yield* list(elsewhere)
+        assert.strictEqual(served.exitCode, 0, served.stderr)
+        assert.strictEqual(yield* lastRoute, 'serve', 'the running server answered, from a folder that is not its own')
+        assert.strictEqual(anyCursor(served.stdout), anyCursor(local.stdout), 'and printed the in-process bytes')
+
+        yield* server.kill({ killSignal: 'SIGKILL' })
+        const after = yield* list(elsewhere)
+        assert.strictEqual(after.exitCode, 0, after.stderr)
+        assert.strictEqual(yield* lastRoute, 'no-daemon', 'a server that stopped is not asked')
+        assert.strictEqual(anyCursor(after.stdout), anyCursor(local.stdout))
+      }).pipe(Effect.scoped, Effect.provide(platform)),
+    // A server boot and four `notre` processes from sources.
     180_000,
   )
 })

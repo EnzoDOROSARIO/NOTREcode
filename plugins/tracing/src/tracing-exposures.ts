@@ -7,7 +7,7 @@ export const entries: ReadonlyArray<Exposure> = [
   {
     _tag: 'Tool',
     operation: 'traces.list',
-    cli: { capabilities: [] },
+    cli: { capabilities: [], server: { orHere: true } },
     render: {
       _tag: 'Table',
       rows: 'traces',
