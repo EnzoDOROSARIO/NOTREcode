@@ -2,7 +2,7 @@ import { ModelId } from '@notrecode/models/contracts'
 import { AccountChoice } from '@notrecode/runtime-contracts/account-choice'
 import { ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-effort'
 import { settingKindKey } from '@notrecode/runtime-contracts/settings'
-import { Schema } from 'effect'
+import { Option, Schema } from 'effect'
 import { QuestionsOptions } from './question-contracts.ts'
 import { TurnSummaryOptions } from './turn-summary-contracts.ts'
 import { AgentApprovalMode, AgentMode, AgentRoute, AgentTone, ThreadModelRoute } from './contracts.ts'
@@ -160,6 +160,17 @@ const AgentDefinition = Schema.Struct({
   editFormat: Schema.optionalKey(EditFormat),
 })
 type AgentDefinition = typeof AgentDefinition.Type
+
+const readAgents = Schema.decodeUnknownOption(Schema.Array(Schema.Struct({ id: Schema.String, approvalMode: Schema.optionalKey(Schema.String) })))
+const askingAgents = (agents: Schema.Json | undefined) =>
+  Option.getOrElse(readAgents(agents), () => []).flatMap(agent => (agent.approvalMode === 'ask' ? [agent.id] : []))
+
+/** Whether a change of the saved agents drops one that asks before every change, or stops it asking. */
+export const asksLess = (before: Schema.Json | undefined, after: Schema.Json | undefined): boolean => {
+  const asking = new Set(askingAgents(after))
+
+  return askingAgents(before).some(id => !asking.has(id))
+}
 
 /** Native coding profile used by the Discord bridge unless the installation chooses another. */
 export const discordReplyProfile = {

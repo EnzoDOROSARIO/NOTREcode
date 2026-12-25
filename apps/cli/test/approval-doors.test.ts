@@ -38,6 +38,16 @@ const ask = { approvals: { mode: 'ask' } }
 const open = { approvals: { mode: 'full-access' } }
 /** The installation asks nothing; the profile named `strict` is what makes it ask. */
 const strictProfile = { ...open, profile: { default: 'strict' } }
+const budgeted = {
+  ...ask,
+  plugins: {
+    builtin: { budgets: { enabled: true, config: { budgets: [{ id: 'daily', scope: 'installation', metric: 'calls', window: 'day', limit: 50 }] } } },
+  },
+}
+const careful = {
+  ...ask,
+  plugins: { builtin: { 'agent-loop': { config: { agents: [{ id: 'careful', model: 'scripted/default', approvalMode: 'ask' }] } } } },
+}
 const exported = (key: string, value: Schema.Json) => ({
   format: 'notrecode.config',
   version: 1,
@@ -133,6 +143,38 @@ const doors: ReadonlyArray<Door> = [
   { name: 'plugins.configure tools', op: 'plugins.configure', input: { id: 'tools', config: { riskAdvice: 'off' } }, unseen: true },
   { name: 'mcp.callerWrites', op: 'config.set', input: { key: 'mcp.callerWrites', value: 'guards' }, unseen: true },
   { name: 'mcp.enabled', op: 'config.set', input: { key: 'mcp.enabled', value: false }, unseen: true },
+  {
+    name: 'server.tokens',
+    op: 'config.set',
+    input: { key: 'server.tokens', value: [{ token: 'secret:MINE', participant: { id: 'local', kind: 'human' } }] },
+    unseen: true,
+  },
+  ...(
+    [
+      ['off', { mode: 'enforce' }, { mode: 'off' }],
+      ['removed', { mode: 'enforce' }, null],
+      ['with the network', { mode: 'enforce' }, { mode: 'enforce', network: true }],
+      ['with one more folder', { mode: 'enforce' }, { mode: 'enforce', allowWrite: ['/tmp'] }],
+      ['with a higher limit', { mode: 'enforce', memoryMb: 512 }, { mode: 'enforce', memoryMb: 4096 }],
+      ['turned off before anyone set it', undefined, { mode: 'off' }],
+    ] as const
+  ).map(([name, before, after]): Door => ({
+    name: `the sandbox ${name}`,
+    op: after === null ? 'config.unset' : 'config.set',
+    input: after === null ? { key: 'tools.sandbox' } : { key: 'tools.sandbox', value: after },
+    config: before === undefined ? ask : { ...ask, plugins: { builtin: { tools: { config: { sandbox: before } } } } },
+    unseen: true,
+  })),
+  { name: 'budgets.budgets', op: 'config.set', input: { key: 'budgets.budgets', value: [] }, config: budgeted, unseen: true },
+  { name: 'budgets.operations', op: 'config.set', input: { key: 'budgets.operations', value: ['nothing.here'] }, config: budgeted, unseen: true },
+  {
+    name: 'a saved agent that asks: it no longer does',
+    op: 'config.set',
+    input: { key: 'agent-loop.agents', value: [{ id: 'careful', model: 'scripted/default' }] },
+    config: careful,
+    unseen: true,
+  },
+  { name: 'a saved agent that asks: removed', op: 'agents.remove', input: { handle: 'careful', confirm: true }, config: careful, unseen: true },
   ...['config.set', 'profiles.use', 'plugins.disable'].map((op): Door => ({
     name: `a command-line agent with a standing permission for ${op}`,
     op,
@@ -281,6 +323,14 @@ const everyday = (kind: 'agent' | 'mcp') =>
 
       yield* act('config.set', { key: 'tools.shellMaxBackgroundJobs', value: 8, scope: 'installation' })
       yield* act('config.unset', { key: 'tools.shellMaxBackgroundJobs', scope: 'installation' })
+
+      // Setup and `notre serve` mint the installation's own server token, from an agent's shell too.
+      assert.isTrue((yield* act('server.ownerToken', {})).minted)
+      // Confining commands further and saving an agent loosen nothing.
+      yield* act('config.set', { key: 'tools.sandbox', value: { mode: 'enforce', memoryMb: 512 }, scope: 'installation' })
+      yield* act('agents.save', { create: true, agent: { handle: 'helper', model: 'scripted/default' } })
+      yield* act('agents.save', { agent: { handle: 'helper', description: 'Looks things up' } })
+      yield* act('agents.remove', { handle: 'helper', confirm: true })
 
       const wake = yield* act('wake.me', { on: 'timer', target: '30m', message: 'look again', agent: 'default' })
       yield* act('triggers.remove', { id: wake.trigger.id, confirm: true })

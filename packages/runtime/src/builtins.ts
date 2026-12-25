@@ -86,6 +86,11 @@ export interface BuiltinPlugin {
    */
   readonly personSettings?: ReadonlyArray<string>
   /**
+   * Top-level config fields anyone may set, but only a person may loosen, each with what counts as looser between two
+   * values of one configuration document (`undefined`: the field is not set there).
+   */
+  readonly personLoosens?: Readonly<Record<string, Loosens>>
+  /**
    * The runtime profiles that host this entry (`server`: the fleet coordinator binds a port only there). Absent: every
    * profile. Elsewhere the entry stays declared, so its settings validate, and never loads.
    */
@@ -122,6 +127,9 @@ export interface BuiltinPlugin {
    */
   readonly provides?: () => Promise<Layer.Layer<never, unknown, never>>
 }
+
+/** Whether changing a config field from `before` to `after` asks a person less, or confines a command less. */
+export type Loosens = (before: Schema.Json | undefined, after: Schema.Json | undefined) => boolean
 
 /** One field a config write may not set as written: its top-level config field, why, and what to do instead. */
 export interface BuiltinWriteProblem {

@@ -116,7 +116,7 @@ export const runtimeSettings: RuntimeSettingTable = {
     apply: 'restart',
     restart: { reason: '`notre serve` chooses the address it binds when it starts', hint: 'Run `notre serve --restart`.' },
   },
-  'server.tokens': live,
+  'server.tokens': livePerson,
   // The first Share writes it: the next generation loads the people built-ins, and nobody reconnects.
   sharing: live,
   'server.expose': live,

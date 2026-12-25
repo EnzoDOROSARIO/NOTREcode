@@ -1,4 +1,4 @@
-import { AgentLoopSettings, discordReplyProfile, roleProfiles } from './settings-contracts.ts'
+import { AgentLoopSettings, asksLess, discordReplyProfile, roleProfiles } from './settings-contracts.ts'
 import { ThreadSettings } from './thread-settings.ts'
 
 /**
@@ -13,6 +13,7 @@ export const agentLoopBuiltin = {
   config: AgentLoopSettings,
   threadSettings: ThreadSettings.fields,
   threadOnlySettings: ThreadSettings.threadOnlyFields,
+  personLoosens: { agents: asksLess },
   manifest: {
     area: 'models' as const,
     tags: ['agents'] as const,

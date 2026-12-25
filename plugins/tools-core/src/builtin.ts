@@ -1,4 +1,5 @@
 import { Schema } from 'effect'
+import { loosensSandbox } from './sandbox-loosens.ts'
 import { SandboxOptions } from './sandbox-settings.ts'
 
 export const ToolsConfig = Schema.Struct({
@@ -37,6 +38,7 @@ export const toolsBuiltin = {
   enabledByDefault: true,
   config: ToolsConfig,
   personSettings: ['enabled', 'riskAdvice'],
+  personLoosens: { sandbox: loosensSandbox },
   manifest: { area: 'general' as const, tags: ['agents'] as const, capabilities: { operations: ['fs.*', 'shell.*', 'workspace.*'] } },
   notificationKinds: async () => (await import('./notification.ts')).shellNotificationKinds,
   load: async (config: ToolsConfig) => {

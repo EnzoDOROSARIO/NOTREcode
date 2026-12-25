@@ -7,10 +7,10 @@ import { UserProfiles } from './user-profiles.ts'
 
 /**
  * The settings only a person changes, because they decide what a person is asked: each is marked where it is declared
- * (`RuntimeSetting.person`, `BuiltinPlugin.personSettings`), and every write of a configuration document compares the
+ * (`RuntimeSetting.person`, `BuiltinPlugin.personSettings`, `BuiltinPlugin.personLoosens`), and every write of a configuration document compares the
  * marked ones before and after. A new setting is covered by its mark, and a new way to write one by the store it goes through.
  */
-type Marked = Pick<BuiltinPlugin, 'id' | 'personSettings'>
+type Marked = Pick<BuiltinPlugin, 'id' | 'personSettings' | 'personLoosens'>
 
 const isObject = (value: Schema.Json | undefined): value is JsonObject => typeof value === 'object' && value !== null && !Array.isArray(value)
 
@@ -28,6 +28,15 @@ const paths = (catalog: ReadonlyArray<Marked>): ReadonlyArray<{ readonly key: st
   ),
 ]
 
+/** The first field one document sets looser than the other, among those anyone may tighten. */
+const loosened = (catalog: ReadonlyArray<Marked>, value: (path: ReadonlyArray<string>) => readonly [Schema.Json | undefined, Schema.Json | undefined]) =>
+  catalog
+    .flatMap(entry => Object.entries(entry.personLoosens ?? {}).map(([field, loosens]) => ({ id: entry.id, field, loosens })))
+    .find(({ id, field, loosens }) => {
+      const [before, after] = value(['plugins', 'builtin', id, 'config', field])
+      return !Equal.equals(before, after) && loosens(before, after)
+    })
+
 /** What a profile takes from others: changing it in an existing profile changes what a person already chose. */
 const composition = ['extends', 'use', 'imports']
 
@@ -40,8 +49,10 @@ const changed = (options: {
 }): string | undefined => {
   const { before, after } = options
   const prefix = options.profile ? ['config'] : []
-  const differs = (path: ReadonlyArray<string>) => !Equal.equals(at(before ?? {}, path), at(after, path))
-  const setting = paths(options.catalog).find(({ path }) => differs([...prefix, ...path]))?.key
+  const values = (path: ReadonlyArray<string>) => [at(before ?? {}, path), at(after, path)] as const
+  const differs = (path: ReadonlyArray<string>) => !Equal.equals(...values(path))
+  const looser = loosened(options.catalog, path => values([...prefix, ...path]))
+  const setting = paths(options.catalog).find(({ path }) => differs([...prefix, ...path]))?.key ?? (looser && `${looser.id}.${looser.field}`)
   if (setting !== undefined || !options.profile || before === undefined) return setting
 
   return composition.some(field => differs([field])) ? 'profile.default' : undefined
