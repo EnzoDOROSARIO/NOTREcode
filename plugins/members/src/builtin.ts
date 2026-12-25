@@ -28,6 +28,7 @@ export const membersBuiltin = {
   enabledByDefault: true,
   // Only a second person makes an organization: a solo installation leaves it off until the first Share (M34).
   people: true as const,
+  personSettings: ['enabled'],
   config: MembersOptions,
   manifest: {
     tags: ['collaboration', 'security'] as const,

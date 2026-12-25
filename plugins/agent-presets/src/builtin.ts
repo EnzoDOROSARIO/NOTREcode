@@ -11,6 +11,7 @@ export const agentPresetsBuiltin = {
   description: 'Agent presets: named roles (prompt, model, tool policy, stricter approvals) chosen per thread or as the default.',
   enabledByDefault: true,
   config: AgentPresetsOptions,
+  personSettings: ['enabled'],
   threadSettings: ['preset'],
   manifest: { tags: ['agents'] as const, area: 'models' as const, name: 'Agent presets', capabilities: { operations: ['agentPresets.*'] } },
   // Imported lazily: a boot never evaluates the plugin until the entry is enabled.

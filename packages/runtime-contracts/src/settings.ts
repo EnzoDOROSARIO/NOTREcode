@@ -22,9 +22,13 @@ export interface RuntimeSetting {
   readonly restart?: { readonly reason: string; readonly hint: string }
   /** The setting may also be set per thread (`config.set --thread`); `config.resolve { threadId }` reads that layer first. */
   readonly thread?: boolean
+  /** It decides what a person is asked, so only a person changes it, at any scope (`packages/runtime/src/person-settings.ts`). */
+  readonly person?: true
 }
 
 const live: RuntimeSetting = { apply: 'live' }
+/** Live, and only a person changes it. */
+const livePerson: RuntimeSetting = { apply: 'live', person: true }
 const reconnect: RuntimeSetting = { apply: 'reconnect' }
 
 /**
@@ -62,7 +66,7 @@ export const runtimeSettings: RuntimeSettingTable = {
       hint: 'Restart `notre serve` or the web app; one-shot `notre` commands read it every time.',
     },
   },
-  'approvals.mode': { apply: 'live', thread: true },
+  'approvals.mode': { apply: 'live', thread: true, person: true },
   // Read by bare `notre` each time it starts.
   'cli.defaultInterface': live,
   // Read before any `notre` parses its words, so the next command line uses it.
@@ -90,8 +94,8 @@ export const runtimeSettings: RuntimeSettingTable = {
   // Read by `notre assist` each time it mints a line, so a mirror applies on the next run.
   'assist.releaseBaseUrl': live,
   // The user profile layer (`notre profiles use`): the next generation loads with the newly selected profile.
-  'profile.default': live,
-  'profile.projects': live,
+  'profile.default': livePerson,
+  'profile.projects': livePerson,
   participant: {
     apply: 'restart',
     restart: {
@@ -99,8 +103,8 @@ export const runtimeSettings: RuntimeSettingTable = {
       hint: 'Restart `notre serve` or the web app; one-shot `notre` commands use the new identity at once.',
     },
   },
-  'trust.default': live,
-  'trust.reaskOnChange': live,
+  'trust.default': livePerson,
+  'trust.reaskOnChange': livePerson,
   'server.host': reconnect,
   'server.port': reconnect,
   // `notre serve` picks its bind address when it starts: the pair screen's LAN choice restarts it (`web.listenOnLan`).

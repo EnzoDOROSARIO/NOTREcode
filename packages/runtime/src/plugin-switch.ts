@@ -5,6 +5,7 @@ import { Kernel, type GenerationInfo } from '@notrecode/kernel/kernel-service'
 import { Effect, FileSystem, Option, Path } from 'effect'
 import { isBuiltinEnabled } from './builtin-enabled.ts'
 import { ConfigFile } from './config-file.ts'
+import { PersonSettings } from './person-settings.ts'
 import {
   PluginNotFound,
   pluginsDisable,
@@ -157,10 +158,11 @@ const setEnabled = (control: PluginControlShape, input: { readonly id: string; r
     const file = yield* scopeFile(control, input.scope)
     const previous = yield* ConfigFile.snapshot(file)
     const current = Option.getOrElse(yield* ConfigFile.readJsonObject(file), () => ({}))
-    yield* ConfigFile.writeJson(
-      file,
-      ConfigFile.withPluginSetting({ config: current, section: entry.section, id: entry.id, key: 'enabled', value: input.enabled }),
-    )
+    const next = ConfigFile.withPluginSetting({ config: current, section: entry.section, id: entry.id, key: 'enabled', value: input.enabled })
+    const key = PersonSettings.changed({ catalog: control.catalog, profile: false, before: current, after: next })
+    const refused = key === undefined ? undefined : yield* PersonSettings.refusal(key)
+    if (refused !== undefined) return yield* ConfigFile.failed(refused.message, refused.hint)
+    yield* ConfigFile.writeJson(file, next)
     const info = yield* control.apply.pipe(
       Effect.mapError(error => ConfigFile.failed(error.message, error.hint)),
       Effect.tapError(() => ConfigFile.restore(file, previous)),

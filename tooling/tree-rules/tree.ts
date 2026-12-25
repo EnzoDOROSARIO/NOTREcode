@@ -19,6 +19,7 @@ import { oldProductName } from './rules/old-product-name.ts'
 import { ownerNames } from './rules/owner-names.ts'
 import { conflictMarkers, jjSpawns, shellPolls } from './rules/scripts.ts'
 import { serveOwner } from './rules/serve-owner.ts'
+import { askingGuards } from './rules/asking-guards.ts'
 import { setupLoops } from './rules/setup-loops.ts'
 import { hoverRules, paneRecipes } from './rules/styles.ts'
 import { threadReads } from './rules/thread-reads.ts'
@@ -52,6 +53,7 @@ const rules: ReadonlyArray<TreeRule> = [
   ownerNames,
   paneRecipes,
   serveOwner,
+  askingGuards,
   setupLoops,
   urlState,
   clickable,

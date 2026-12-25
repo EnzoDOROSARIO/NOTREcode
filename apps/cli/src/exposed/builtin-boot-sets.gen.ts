@@ -512,7 +512,7 @@ export const builtinContributors: Contributors = {
   "reviews.reject": ["mcp","self-improve"],
   "reviews.requestChanges": ["mcp","self-improve"],
   "reviews.submit": ["mcp","self-improve"],
-  "runs.approve": ["agent-loop","inbox","mcp","members","self-improve"],
+  "runs.approve": ["inbox","mcp","members","self-improve"],
   "runs.archiveSteps": ["mcp","self-improve"],
   "runs.asked": ["inbox","mcp","self-improve"],
   "runs.body": null,

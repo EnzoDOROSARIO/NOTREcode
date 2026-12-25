@@ -22,6 +22,7 @@ export const agentBrowserBuiltin = {
     'A browser per thread: agents open a page, read it as roles, names and refs, click and fill it, and read its console, requests and screenshots, in a fresh Chromium profile this machine starts.',
   enabledByDefault: false,
   config: AgentBrowserConfig,
+  personSettings: ['enabled'],
   manifest: {
     name: 'Browser',
     tags: ['agents'] as const,

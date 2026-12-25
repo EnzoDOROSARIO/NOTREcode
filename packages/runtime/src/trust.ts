@@ -55,6 +55,7 @@ export const trustStatus = defineOperation({
 export const trustGrant = defineOperation({
   id: 'trust.grant',
   kind: 'mutation',
+  personOnly: 'run `notre trust` in the project directory',
   exposure: ['admin'],
   description:
     'Trusts a project directory so its .notrecode/ config, plugins and hooks load, pinned to a content fingerprint. Runs only when the user asked: needs an explicit `confirm: true` and only a human participant may grant. Takes effect in this runtime without a restart: its plugins, profiles and config keys are re-applied on the new generation.',
@@ -66,6 +67,7 @@ export const trustGrant = defineOperation({
 export const trustRevoke = defineOperation({
   id: 'trust.revoke',
   kind: 'mutation',
+  personOnly: 'run `notre trust revoke` in the project directory',
   description:
     'Forgets a project directory’s trust grant, so its .notrecode/ no longer loads; the running runtime drops its project plugins. Runs only when the user asked: needs an explicit `confirm: true`; `trust.grant` reverses it. Trust granted by `trust.default: "trusted"` or NOTRECODE_TRUST_ALL keeps applying.',
   input: TrustRevokeInput,
@@ -551,12 +553,7 @@ export const makeProjectTrust = Effect.fn('project trust store')(function* (opti
   const grant = (input: { readonly project: string; readonly confirm: boolean }) =>
     guarded(
       Effect.gen(function* () {
-        const invocation = yield* CurrentInvocation
-        if (invocation.participant.kind !== 'human')
-          return yield* new TrustError({
-            reason: `only a human can grant project trust; ${invocation.participant.kind} "${invocation.participant.id}" cannot`,
-            hint: 'Ask the user to run `notre trust` in the project directory, or to call trust.grant as a human participant.',
-          })
+        const invocation = yield* Effect.service(CurrentInvocation)
         if (input.confirm !== true)
           return yield* new TrustError({
             reason: 'trust.grant needs an explicit confirm: true',

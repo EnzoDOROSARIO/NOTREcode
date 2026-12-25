@@ -530,7 +530,6 @@ export const compositionsPlugin = <R = never>(options: CompositionsPluginOptions
               : personFirst('an agent wants to change how operations compose; approve to apply it, or ask it to use compositions.propose'),
         }),
         contribute(compositionsRollback).admit({ name: 'person-first', guard: () => personFirst('an agent wants to roll the composition back') }),
-        contribute(compositionsApprove).admit({ name: 'person-only', guard: humanOnly('approve a composition proposal') }),
         contribute(compositionsReject).admit({ name: 'person-only', guard: humanOnly('reject a composition proposal') }),
 
         contribute(operationsConfigure).impl({

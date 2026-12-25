@@ -4,6 +4,7 @@ import { makeKernel } from '@notrecode/kernel/kernel'
 import { type Plugin } from '@notrecode/kernel/plugin'
 import { Effect, FileSystem, Layer, Path } from 'effect'
 import { type ApprovalsOptions, approvalsPlugin, ShellJobs, type ToolsCoreOptions, toolsCorePlugin, Workspace } from '../src/index.ts'
+import { personOnlyPlugin } from '@notrecode/runtime-contracts/person-only'
 import { human } from '@notrecode/kernel-test/invocation'
 
 export const agentIn = (thread: string, project?: string): Invocation => ({
@@ -39,7 +40,7 @@ export const workspace = (
       { concurrency: 'unbounded', discard: true },
     )
     const tools = toolsCorePlugin(options.tools)
-    const plugins = [...(options.approvals === undefined ? [tools] : [tools, approvalsPlugin(options.approvals)]), ...(options.plugins ?? [])]
+    const plugins = [personOnlyPlugin, ...(options.approvals === undefined ? [tools] : [tools, approvalsPlugin(options.approvals)]), ...(options.plugins ?? [])]
     // Built in the test scope, as an entry point would: background jobs outlive the call that started them.
     const services = yield* Layer.build(Layer.merge(Workspace.layer(root), ShellJobs.layer))
     const kernel = yield* makeKernel(plugins).pipe(Effect.provide(services))

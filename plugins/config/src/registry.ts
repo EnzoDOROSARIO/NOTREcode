@@ -16,6 +16,8 @@ type MergeRule = 'override' | 'stricter' | 'concat' | 'builtin-config' | 'instal
 export interface SettingDefinition {
   readonly info: SettingInfo
   readonly merge: MergeRule
+  /** Only a person changes it: it decides what a person is asked. */
+  readonly person: boolean
   /** Reads the environment variable named in `info.env` into a value; `undefined` leaves the files in charge. */
   readonly fromEnv?: (raw: string) => Schema.Json | undefined
 }
@@ -262,6 +264,7 @@ const coreDefinition =
         jsonSchema: setting.jsonSchema ?? schemaAt(fileSchema, setting.path),
       },
       merge: setting.merge ?? 'override',
+      person: runtime?.person === true,
       ...(setting.env === undefined ? {} : { fromEnv: setting.env.read }),
     }
   }
@@ -357,6 +360,7 @@ const describedBy = (fieldSchema: JsonSchema): string | undefined => {
 
 /** `<id>.enabled`, then one setting per top-level field of the built-in's config Schema (or one `<id>.config` when it has none). */
 const builtinDefinitions = (entry: BuiltinPlugin): ReadonlyArray<SettingDefinition> => {
+  const person = (field: string) => (entry.personSettings ?? []).includes(field)
   const enabled: SettingDefinition = {
     info: {
       key: `${entry.id}.enabled`,
@@ -373,6 +377,7 @@ const builtinDefinitions = (entry: BuiltinPlugin): ReadonlyArray<SettingDefiniti
       jsonSchema: { type: 'boolean' },
     },
     merge: 'override',
+    person: person('enabled'),
   }
   if (entry.configSchema === undefined) return [enabled]
   const schema = jsonSchemaOf(entry.configSchema)
@@ -398,6 +403,7 @@ const builtinDefinitions = (entry: BuiltinPlugin): ReadonlyArray<SettingDefiniti
           jsonSchema: schema,
         },
         merge: 'override',
+        person: person('config'),
       },
     ]
   return [
@@ -424,6 +430,7 @@ const builtinDefinitions = (entry: BuiltinPlugin): ReadonlyArray<SettingDefiniti
           jsonSchema: fieldSchema,
         },
         merge: 'builtin-config',
+        person: person(field),
       }
     }),
   ]

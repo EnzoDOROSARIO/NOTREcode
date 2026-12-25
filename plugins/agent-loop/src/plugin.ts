@@ -24,7 +24,6 @@ import { turnOperations } from './turn-summary-contracts.ts'
 import { hasPending, turnBody } from './turn.ts'
 import { agentsDetailDomain } from './contributions/agents-detail.ts'
 import { agentsDomain } from './contributions/agents.ts'
-import { approvalDomain } from './contributions/approval.ts'
 import { compactionDomain } from './contributions/compaction.ts'
 import { composerDomain } from './contributions/composer.ts'
 import { contextDomain } from './contributions/context.ts'
@@ -82,13 +81,12 @@ export const agentLoopContributionDomains: ReadonlyArray<ContributionDomain> = [
   settingsDomain,
   exposureDomain,
   eventsDomain,
-  approvalDomain,
 ]
 
 /**
  * The native agent loop: the first implementation of `agent.run`. A turn is a durable `agent.turn` run whose body calls
- * `models.invoke`, runs tool calls as kernel operations and repeats; it registers the run kind, the agent operations,
- * the default `context.compact` and a guard that keeps agents from approving their own runs.
+ * `models.invoke`, runs tool calls as kernel operations and repeats; it registers the run kind, the agent operations
+ * and the default `context.compact`.
  */
 export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
   definePlugin({

@@ -11,6 +11,7 @@ import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { agentStopCheck, ToolFeedback, type ToolFeedbackNote } from '@notrecode/agent-loop/seams'
 import { Effect, FileSystem, Layer, Path, Ref, Schema } from 'effect'
 import { commandHookBlock, externalHooksPlugin, type ExternalHooksSettings, hooksApprove, hooksHistory, hooksList } from '../src/index.ts'
+import { personOnlyPlugin } from '@notrecode/runtime-contracts/person-only'
 
 /** Stand-ins with the tools' real ids and input fields, so hooks see what they see for Bash and Write in Claude Code. */
 const shellRun = defineOperation({
@@ -93,7 +94,7 @@ const setup = (
       projectTrusted: Ref.get(trusted),
       ...(options.settings === undefined ? {} : { settings: options.settings }),
     })
-    const kernel = yield* makeKernel([tools, plugin])
+    const kernel = yield* makeKernel([tools, plugin, personOnlyPlugin])
 
     return { kernel, project, home, trusted }
   })

@@ -67,6 +67,7 @@ export const hooksList = defineOperation({
 export const hooksApprove = defineOperation({
   id: 'hooks.approve',
   kind: 'mutation',
+  personOnly: 'run `notre hooks approve <id>`: a hook runs a shell command on every matching call',
   approval: true,
   description:
     'Approves hook handlers by id so their commands run (a hook runs a shell command on every matching call). Approval is pinned to the handler’s content: an edited command needs approving again. Only a person may approve; requires confirm: true. Runs only when the user asked.',
@@ -78,6 +79,7 @@ export const hooksApprove = defineOperation({
 export const hooksRevoke = defineOperation({
   id: 'hooks.revoke',
   kind: 'mutation',
+  personOnly: 'run `notre hooks revoke <id>`',
   description: 'Withdraws the approval of hook handlers by id; they stop running at once (one new generation). Runs only when the user asked.',
   input: Schema.Struct({ ids: Schema.Array(Schema.NonEmptyString).check(Schema.isMinLength(1)) }),
   output: Schema.Struct({ revoked: Schema.Array(Schema.String), generation: Schema.NullOr(Schema.Int) }),

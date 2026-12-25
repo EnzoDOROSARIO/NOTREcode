@@ -22,6 +22,7 @@ import { oldProductName } from './rules/old-product-name.ts'
 import { ownerNames } from './rules/owner-names.ts'
 import { conflictMarkers, jjSpawns, shellPolls } from './rules/scripts.ts'
 import { ownerVariable, serveOwner } from './rules/serve-owner.ts'
+import { askingGuards } from './rules/asking-guards.ts'
 import { setupLoops } from './rules/setup-loops.ts'
 import { hoverRules, paneRecipes } from './rules/styles.ts'
 import { threadReads } from './rules/thread-reads.ts'
@@ -33,6 +34,7 @@ import { compositionVerdicts } from './composition-verdicts.ts'
 import { nameVerdict } from './name-verdict.ts'
 import { nodeVerdicts } from './node-verdicts.ts'
 import { pageVerdicts } from './page-verdicts.ts'
+import { askingGuardVerdict } from './asking-guard-verdict.ts'
 import { setupLoopVerdict } from './setup-loop-verdict.ts'
 
 const readText = Effect.fn('tree verdict read')(function* (root: string, file: string) {
@@ -68,6 +70,7 @@ const floors: ReadonlyArray<readonly [Pick<TreeRule, 'id' | 'reads'>, number]> =
   [ownerNames, 1000],
   [paneRecipes, 1],
   [serveOwner, 100],
+  [askingGuards, 500],
   [setupLoops, 500],
   [urlState, 200],
   [clickable, 200],
@@ -238,6 +241,7 @@ const verdicts: ReadonlyArray<TreeVerdict> = [
   heavy,
   ...pageVerdicts,
   nameVerdict,
+  askingGuardVerdict,
   setupLoopVerdict,
   lineVerdict(
     serveOwner,

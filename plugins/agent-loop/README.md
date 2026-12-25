@@ -30,7 +30,7 @@ The native agent loop: the first implementation of the `agent.run` contract ([pl
 | `context.compact`    | mutation     | `{ threadId, agent?, model?, force?, idempotencyKey? }`: the replaceable compaction strategy (default impl at `strength: 'default'`).                                                                                                                                                                                                                                    |
 | `agent.events`       | subscription | Live progress of turns: `StepStarted`, `TextDelta`, `ReasoningDelta`, `ToolCalled`, `ToolFinished`, `ApprovalNeeded`, `Compacted`, `StepFinished`, `TurnFinished`, `SteerDelivery`, filtered by `runId`/`threadId`, plus `Lagged` for a watcher that fell behind the bus (`isAgentProgress` drops it). Turns of every process on the home with `events.backend: sqlite`. |
 
-It also contributes the `agent.turn` run kind (`runs.body` impl + `runs.kinds` entry) and an admit guard `agent-loop/humans-approve` on `runs.approve` that denies agent participants.
+It also contributes the `agent.turn` run kind (`runs.body` impl + `runs.kinds` entry). `runs.approve` and `runs.decideMany` are marked `personOnly`, so an agent never approves its own calls.
 
 ### Steering: two actions, visible delivery
 

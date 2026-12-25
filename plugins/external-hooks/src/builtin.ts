@@ -16,6 +16,7 @@ export const externalHooksBuiltin = {
   enabledByDefault: false,
   enabledWhen: (config: Schema.Json) => typeof config === 'object' && config !== null && ('sources' in config || 'hooks' in config),
   config: ExternalHooksSettings,
+  personSettings: ['enabled', 'sources', 'hooks'],
   manifest: {
     tags: ['integrations'] as const,
     area: 'plugins' as const,

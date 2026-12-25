@@ -630,17 +630,6 @@ export const mcpPlugin = (options: McpPluginOptions = {}): Plugin<SqlClient.SqlC
                 )
               : Effect.fail(new McpApprovalInvalid({ message: `${input.operations} is not an operation id or a prefix.* pattern` })),
         }),
-        // A person alone widens what an MCP client may run unasked: an MCP caller or an agent asking for itself is denied
-        // outright, which beats the approval it might otherwise elicit.
-        contribute(mcpApprovalsGrant).admit({
-          name: 'person-only',
-          guard: () =>
-            Effect.map(Effect.service(CurrentInvocation), invocation =>
-              invocation.participant.kind === 'human'
-                ? Verdict.allow
-                : Verdict.deny('only a person may grant an MCP client standing approval; ask the user to run notre mcp approvals grant'),
-            ),
-        }),
         contribute(mcpApprovalsList).impl({
           name: 'store',
           run: input =>

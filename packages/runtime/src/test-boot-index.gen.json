@@ -2141,7 +2141,7 @@
     "reviews.threadDiff": ["policies","relay","tracing"],
     "reviews.waiting": ["policies","relay","tracing"],
     "revocations.accept": ["mcp","policies","self-improve","tracing"],
-    "runs.approve": ["agent-loop","federation","inbox","mcp","members","policies","relay","self-improve","tracing"],
+    "runs.approve": ["federation","inbox","mcp","members","policies","relay","self-improve","tracing"],
     "runs.archiveSteps": ["mcp","policies","relay","self-improve","tracing"],
     "runs.asked": ["inbox","mcp","policies","self-improve","tracing"],
     "runs.body": ["agent-loop","agent-runtimes","backlog","federation","integration-queue","mcp","plans","policies","self-improve","swarm","tracing","watchtower","workstream"],

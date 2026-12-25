@@ -36,6 +36,7 @@ export const toolsBuiltin = {
   description: 'File and shell tools, scoped to the project (or the thread workspace when workspace records one).',
   enabledByDefault: true,
   config: ToolsConfig,
+  personSettings: ['enabled', 'riskAdvice'],
   manifest: { area: 'general' as const, tags: ['agents'] as const, capabilities: { operations: ['fs.*', 'shell.*', 'workspace.*'] } },
   notificationKinds: async () => (await import('./notification.ts')).shellNotificationKinds,
   load: async (config: ToolsConfig) => {

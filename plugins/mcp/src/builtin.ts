@@ -32,6 +32,7 @@ export const mcpBuiltin = {
   description: 'Tool exposure (tools.list), MCP servers as mcp.<server>.<tool> operations (mcp.servers.*), events.watch, and the MCP endpoint.',
   enabledByDefault: true,
   config: McpConfig,
+  personSettings: ['enabled', 'callerWrites'],
   manifest: {
     tags: ['integrations', 'agents'] as const,
     area: 'models' as const,

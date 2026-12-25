@@ -394,6 +394,7 @@ const approvalKey = Schema.optionalKey(Schema.String).annotate({ description: 'T
 export const runsApprove = defineOperation({
   id: 'runs.approve',
   kind: 'mutation',
+  personOnly: 'answer it: `notre runs approve`, or the approval in the thread',
   exposure: ['default', 'guest'],
   approval: true,
   description:
@@ -457,6 +458,7 @@ export type BatchDecision = typeof BatchDecision.Type
 export const runsDecideMany = defineOperation({
   id: 'runs.decideMany',
   kind: 'mutation',
+  personOnly: 'answer them: `notre runs approve`, or the approvals in the threads',
   exposure: ['default', 'guest'],
   approval: true,
   description:

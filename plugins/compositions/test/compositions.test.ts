@@ -22,6 +22,7 @@ import {
   operationsConfigure,
   operationsOptions,
 } from '../src/index.ts'
+import { personOnlyPlugin } from '@notrecode/runtime-contracts/person-only'
 
 const greet = defineOperation({ id: 'greet', kind: 'query', input: Schema.Struct({ name: Schema.String }), output: Schema.String })
 const farewell = defineOperation({ id: 'farewell', kind: 'mutation', input: Schema.Struct({ name: Schema.String }), output: Schema.String })
@@ -51,7 +52,7 @@ const setup = (options: { readonly project?: string | null; readonly trusted?: R
       project: options.project ?? null,
       ...(options.trusted === undefined ? {} : { projectTrusted: Ref.get(options.trusted) }),
     })
-    const kernel = yield* makeKernel([greeter, plugin], { arrangers: ['compositions'] })
+    const kernel = yield* makeKernel([greeter, plugin, personOnlyPlugin], { arrangers: ['compositions'] })
 
     return { kernel, home }
   })

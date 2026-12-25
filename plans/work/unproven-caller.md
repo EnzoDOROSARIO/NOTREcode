@@ -25,8 +25,7 @@ The first line that fits decides. The rule is the same with and without `--remot
 - **The third line is needed.** Without it the owner's own terminal would lose `approve`, `questions answer` and the approval mode until
   the real proof exists. All 29 agent programs looked at on the owner's Mac have no terminal. An agent can make one for itself, so this is
   a sign and not a proof.
-- **The kind has to be `agent`, not `service`.** `runs.approve` refuses only the kind `agent` (`contributions/approval.ts`), so a service
-  would be let through.
+- **The kind is `agent`, not `service`.** An operation marked `personOnly` refuses both (^apm5pers), but older guards look for `agent` alone.
 - **The server decides the same way.** A call with the owner's token that says nothing about its caller becomes `agent:unknown`. The
   signed-in page and the terminal page have their own session and stay the owner. The command says which line it fits; the server cannot
   check the third one.
@@ -42,6 +41,16 @@ The first line that fits decides. The rule is the same with and without `--remot
   `secrets.reveal`, `leftovers.land` and others), and every guard that asks for a person: approve a run, answer a question, decide a plan
   gate, approve a hook or a composition, sign in to an MCP server, change `approvals.mode`, `trust.default` or `trust.reaskOnChange`.
 - **The refusal** says that the command could not tell who runs it, and names one next step: run it in your own terminal, or decide in the page.
+
+## Ways round it that exist today
+
+Written down on 2026-12-25 with the repair ^apm5pers, which decides by the caller's kind and so rests on this plan:
+
+- A command started without the agent's names (`NOTRE_THREAD_ID` unset), or on another `NOTRE_HOME`, counts as a person
+  (`apps/cli/src/turn-claim.ts`). Step B (17033a923e50) does not close it: it proves the server to the command, not the caller to the
+  server. The rule in the table above does, for accidents.
+- Letting someone in: `web.login`, `devices.pair`, `devices.confirm` and `pairing.decide` make a session that acts as a person. An agent
+  that may call them could use one. They need the mark or a reason why not, decided with this plan because the owner pairs devices with them.
 
 ## Services and the fleet
 

@@ -196,6 +196,7 @@ export const compositionsProposals = defineOperation({
 export const compositionsApprove = defineOperation({
   id: 'compositions.approve',
   kind: 'mutation',
+  personOnly: 'run `notre compositions approve <id>`',
   approval: true,
   description:
     'Approves a pending composition proposal: re-validates it against the current registry, saves it as a new version and applies it. Only a person may approve; requires confirm: true. Runs only when the user asked.',

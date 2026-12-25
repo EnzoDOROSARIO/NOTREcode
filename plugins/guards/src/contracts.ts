@@ -374,6 +374,7 @@ export const guardsReview = defineOperation({
 export const guardsApprove = defineOperation({
   id: 'guards.approve',
   kind: 'mutation',
+  personOnly: 'run `notre guards approve <id> --revision <n>` after reading its commands',
   ownerOnly: true,
   description:
     "Approve the commands a guard revision runs, so its `Command` reads count. The approval covers their exact argv, directory and output form: a revision that changes any of them needs approval again, one that changes only clauses keeps it. Refused when the revision runs no command. Runs only when a person asked, by that person's own call.",

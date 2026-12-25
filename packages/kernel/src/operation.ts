@@ -49,6 +49,12 @@ export interface OperationDef<I, O, E, K extends Kind> {
    */
   readonly ownerOnly?: boolean
   /**
+   * For a person: this call can change what a person is asked before something runs (an approval mode, a project's trust,
+   * a standing approval, which profile applies). The value is the one step a refused caller passes on to them. The core
+   * `personOnlyGuard` reads it, so the rule holds whichever plugin implements the operation.
+   */
+  readonly personOnly?: string
+  /**
    * The client audiences a server serves this operation to when `server.expose` names their group: `default` (any
    * client token, `@default`), `ui` (a full interactive client, `@ui`), `admin` (changes which code runs or reveals the
    * installation, `@admin`) and `guest` (a guest invited into one thread, `@guest`). Absent: no group serves it, so it

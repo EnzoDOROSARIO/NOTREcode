@@ -81,6 +81,11 @@ export interface BuiltinPlugin {
    */
   readonly machineSettings?: ReadonlyArray<string>
   /**
+   * What only a person changes, because it decides what a person is asked: `enabled` for the entry's switch, else a
+   * top-level config field. An entry whose plugin asks before a call names its switch (`person-settings.ts`).
+   */
+  readonly personSettings?: ReadonlyArray<string>
+  /**
    * The runtime profiles that host this entry (`server`: the fleet coordinator binds a port only there). Absent: every
    * profile. Elsewhere the entry stays declared, so its settings validate, and never loads.
    */

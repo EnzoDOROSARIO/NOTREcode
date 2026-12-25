@@ -107,6 +107,7 @@ import { makeProjectTrust } from './trust.ts'
 import { approvalIssuers, contributionArrangers, coreScopeModel } from './vocabulary.ts'
 import { bootRecovery, recoveryConcurrency } from './boot-recovery.ts'
 import { applyStagedRestore, restorePending } from './backup-staged.ts'
+import { PersonSettings } from './person-settings.ts'
 import { PluginSources } from './plugin-index.ts'
 import { databaseReaderLayer } from './database-reader.ts'
 
@@ -676,7 +677,15 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
         // Empty until the portals built-in registers its server in its setup; the relay asks it per portal channel.
         Layer.effect(RelayPortals, makeRelayPortals),
         Layer.succeed(PluginControl, pluginControl),
-        Layer.succeed(ConfigStore, store),
+        Layer.succeed(
+          ConfigStore,
+          PersonSettings.guarded({
+            store,
+            catalog,
+            project: paths.project,
+            requested: Option.getOrUndefined(yield* Config.option(Config.String('NOTRECODE_PROFILE'))),
+          }),
+        ),
         Layer.succeed(LiveConfig, liveConfig),
         // The notification kinds this build's producers declare, the channels installed now, and the mention writers.
         notificationInstallationLayer({ currentConfig, catalog, distribution, pluginFiles: pluginFileKinds.kinds }),

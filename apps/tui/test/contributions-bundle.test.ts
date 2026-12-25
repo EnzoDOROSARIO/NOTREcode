@@ -47,7 +47,6 @@ const composedModules = (project: string): ReadonlyArray<string> =>
     'plugins/agent-loop/src/contributions/settings.ts',
     'plugins/agent-loop/src/contributions/exposure.ts',
     'plugins/agent-loop/src/contributions/events.ts',
-    'plugins/agent-loop/src/contributions/approval.ts',
   ].map(relative => `${project}/${relative}`)
 
 describe('the shipped bundle carries every contribution domain of agent-runtimes and agent-loop', () => {

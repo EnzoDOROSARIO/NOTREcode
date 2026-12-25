@@ -276,6 +276,7 @@ export const mcpServersRefresh = defineOperation({
 export const mcpApprovalsGrant = defineOperation({
   id: 'mcp.approvals.grant',
   kind: 'mutation',
+  personOnly: 'run `notre mcp approvals grant`',
   description:
     'Let one MCP client run the mutations matching a pattern without asking each time, until revoked. Destructive operations still ask. Only a person may grant it; runs only when the user asked; mcp.approvals.revoke reverses it.',
   input: Schema.Struct({

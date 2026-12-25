@@ -654,20 +654,15 @@ export const approvalsGetMode = defineOperation({
   output: Schema.Struct({ mode: ApprovalMode, source: Schema.Literals(['thread', 'project', 'default']) }),
 })
 
-export class ApprovalModeChangeDenied extends Schema.TaggedError<ApprovalModeChangeDenied>()('ApprovalModeChangeDenied', {
-  participant: Schema.String,
-  hint: Schema.String,
-}) {}
-
 export const approvalsSetMode = defineOperation({
   id: 'approvals.setMode',
   kind: 'mutation',
+  personOnly: 'change the approval mode themselves: `notre approvals set-mode`',
   ownerOnly: true,
   description:
     'Sets or clears (`mode: null`) the approval mode of a thread or project. Only a human participant can change it, so an agent cannot widen its own permissions. Runs only when the user asked.',
   input: Schema.Struct({ level: Schema.Literals(['thread', 'project']), id: Schema.String, mode: Schema.NullOr(ApprovalMode) }),
   output: Schema.Struct({ level: Schema.Literals(['thread', 'project']), id: Schema.String, mode: Schema.NullOr(ApprovalMode) }),
-  error: ApprovalModeChangeDenied,
 })
 
 /** File tools that change the workspace: `auto-edit` lets them run. */

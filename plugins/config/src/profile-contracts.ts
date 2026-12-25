@@ -187,6 +187,7 @@ export const profilesCreate = defineOperation({
 export const profilesUse = defineOperation({
   id: 'profiles.use',
   kind: 'mutation',
+  personOnly: 'run `notre profiles use <name>`',
   exposure: ['admin'],
   description:
     'Make a user profile the default for this installation (`profile.default`), or for this project only (`thisProject`, stored in the installation file, never in the repository); `clear` returns to the defaults. `minimal` is the solo set: as the installation default on a home that shares, it first goes back to solo (`sharing.stop`), refused while something is still shared. A profile that changes the approval mode is switched only by a person. Applies live. Runs only when the user asked.',
@@ -311,6 +312,7 @@ export const profilesImport = defineOperation({
 export const profilesRemove = defineOperation({
   id: 'profiles.remove',
   kind: 'mutation',
+  personOnly: 'run `notre profiles remove <name>`',
   description:
     "Delete a stored user profile (built-ins cannot be removed). The installation's own choice of it (`profile.default`, `profile.projects`) is cleared too. Destructive: requires confirm: true. Runs only when the user asked.",
   input: Schema.Struct({ ...NameInput, place: Schema.optionalKey(ProfilePlace), confirm: Schema.Literal(true) }),

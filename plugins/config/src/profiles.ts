@@ -539,7 +539,7 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
       const parent = yield* resolveNamed(UserProfiles.parseExtendsEntry(entry).name, project)
       yield* UserProfiles.partsFor({ profile: input.name, entry, document: parent.document })
     }
-    if (input.approvals !== undefined) yield* ConfigAccess.ensureHuman('approvals.mode', 'profile')
+    if (input.approvals !== undefined) yield* ConfigAccess.ensurePerson('approvals.mode', 'profile')
     const builtin: { [id: string]: { enabled?: boolean; config?: Schema.Json } } = {}
     let mode = input.approvals
     if (input.fromCurrent === true) {
@@ -590,7 +590,7 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
     const resolved = yield* resolveNamed(input.name, project, candidate)
     // Saving an approval mode a snapshot carries changes what agents may do: a person decides, like any other write of it.
     if (resolved.contributions.some(each => each.profile.includes('/') && each.parts.includes('approvals')))
-      yield* ConfigAccess.ensureHuman('approvals.mode', 'profile', true)
+      yield* ConfigAccess.ensurePerson('approvals.mode', 'profile')
     // A committed profile is shared with every collaborator, snapshots included: one person's accounts and secrets stay home.
     const shared = place === 'project' ? UserProfiles.sharedProblem({ document, project }) : undefined
     if (shared !== undefined) return yield* new ProfileRefused({ name: input.name, message: sharedRefusalMessage(shared), hint: sharedRefusalHint })
@@ -660,11 +660,7 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
         hint: 'Run it inside the project, or pass --project <dir>.',
       })
     const name = input.clear === true ? null : (input.name ?? null)
-    if (name !== null) {
-      const resolved = yield* resolveNamed(name, project)
-      // Switching to a profile that carries an approval mode changes what agents may do: a person decides.
-      if (resolved.config.approvals?.mode !== undefined) yield* ConfigAccess.ensureHuman('approvals.mode', 'profile', true)
-    }
+    if (name !== null) yield* resolveNamed(name, project)
     // `minimal` is the solo set's name (M61, D148): choosing it as the default is the way back to solo by name, so the
     // switches sharing turned on go first, through the same `sharing.stop` as Switch back to solo (M64, D155). One project's
     // choice does not decide whether the installation shares.
@@ -791,10 +787,10 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
     const resolved = yield* resolveNamed(name, project, { where: place, name, document: { ...document, config: checked }, file: store.location(target) })
     const rows = yield* diffRows(resolved, null)
     if (input.apply === true) {
-      if (decoded.config?.approvals?.mode !== undefined) yield* ConfigAccess.ensureHuman('approvals.mode', 'profile', true)
+      if (decoded.config?.approvals?.mode !== undefined) yield* ConfigAccess.ensurePerson('approvals.mode', 'profile')
       // An approval mode an embedded snapshot carries is the same decision, and only a person makes it.
       if (Object.values(decoded.imports ?? {}).some(snapshot => snapshot.config?.approvals?.mode !== undefined))
-        yield* ConfigAccess.ensureHuman('approvals.mode', 'profile', true)
+        yield* ConfigAccess.ensurePerson('approvals.mode', 'profile')
       yield* store.write(target, yield* toJson(document))
     }
 
@@ -870,6 +866,8 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
     yield* refuseReserved(input.name)
     const name = input.rename ?? input.name
     if (input.rename !== undefined) yield* refuseReserved(input.rename)
+    // A rename writes the new file, removes the old one and moves every choice: refused before the first of the three.
+    if (name !== input.name) yield* ConfigAccess.ensurePerson('profile.default', 'profile')
     const project = yield* loadedProject(projectOf(input))
     const inHome = (yield* store.listProfiles({ project: null })).includes(input.name)
     const inProject = project !== null && (yield* store.listProfiles({ project })).includes(input.name)
@@ -894,7 +892,7 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
         const stored = Option.getOrElse(yield* store.read(from), (): JsonObject => ({}))
         // The stored file decodes first: an edit never builds on a document this build cannot read.
         yield* decodeProfile(stored, decodeOptions).pipe(Effect.mapError(error => importInvalid(`not a notrecode.profile document: ${error.message}`)))
-        if (input.approvals !== undefined) yield* ConfigAccess.ensureHuman('approvals.mode', 'profile')
+        if (input.approvals !== undefined) yield* ConfigAccess.ensurePerson('approvals.mode', 'profile')
         const switchAt = (id: string) => ['config', 'plugins', 'builtin', id, 'enabled']
         // Each asked-for change is one write into the stored document; an unset drops the parents it leaves empty.
         let edited = ConfigDocument.setAt(stored, ['name'], name)

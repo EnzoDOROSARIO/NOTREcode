@@ -1,4 +1,4 @@
-import { contribute, contributeEach, type EachContribution, Verdict } from '@notrecode/kernel/contribution'
+import { contribute, contributeEach, type EachContribution } from '@notrecode/kernel/contribution'
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
@@ -304,17 +304,6 @@ export const externalHooksPlugin = (options: ExternalHooksPluginOptions) => {
 
       return [
         ...hookContributions,
-        contribute(hooksApprove).admit({
-          name: 'person-only',
-          guard: () =>
-            Effect.map(Effect.service(CurrentInvocation), invocation =>
-              invocation.participant.kind === 'human'
-                ? Verdict.allow
-                : Verdict.deny(
-                    'only a person may approve a hook: it runs a shell command on every matching call. Ask the user to run notre hooks approve <id>.',
-                  ),
-            ),
-        }),
         contribute(hooksList).impl({
           name: 'files',
           strength: 'default',

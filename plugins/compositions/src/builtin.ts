@@ -18,6 +18,7 @@ export const compositionsBuiltin = {
     'Configure how operations compose as data (operations.configure): versioned compositions with history, diff, rollback, files and agent proposals.',
   enabledByDefault: true,
   config: Schema.Struct({}),
+  personSettings: ['enabled'],
   manifest: {
     tags: ['experimental'] as const,
     area: 'plugins' as const,

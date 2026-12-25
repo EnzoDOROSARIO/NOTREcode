@@ -16,6 +16,7 @@
     "./database-reader-main": "./src/database-reader-main.ts",
     "./distribution-entries": "./src/distribution-entries.ts",
     "./hosted": "./src/hosted.ts",
+    "./person-settings": "./src/person-settings.ts",
     "./plugin-api": "./src/plugin-api.ts",
     "./plugin-api-modules": "./src/plugin-api-modules.ts",
     "./plugin-api-registry": "./src/plugin-api-registry.ts",

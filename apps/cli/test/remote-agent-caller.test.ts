@@ -61,7 +61,7 @@ describe("a --remote command from an agent's shell", () => {
           { approved: approval.success, answered: answered.success, sentAs: fromTurn.author.kind },
           { approved: false, answered: false, sentAs: 'agent' },
         )
-        assert.include(approval.failure?.message, 'agents cannot approve runs')
+        assert.include(approval.failure?.message, 'only a person may')
         assert.strictEqual(yield* waiting, run, 'the run still waits for the person')
         assert.include(answered.failure?.message, 'a person’s decision')
 

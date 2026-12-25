@@ -141,6 +141,7 @@ export const installationRestorePreview = defineOperation({
 export const installationRestore = defineOperation({
   id: 'installation.restore',
   kind: 'mutation',
+  personOnly: 'run `notre backup restore <archive>`',
   exposure: ['admin'],
   description:
     "Restore a backup archive into a home (this one by default, or a fresh directory) after verifying every checksum: overwrites the files it lists and the database; files the archive does not hold stay, except the kept sharing answer (sharing-recognised.json), removed when the archive has none so the restored database is recognised at the next start. Restoring this installation's own open database stages it and swaps it in at the next start. installation.restorePreview shows the same plan first. Overwrites state: requires confirm: true. Runs only when the user asked.",

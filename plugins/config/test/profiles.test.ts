@@ -546,10 +546,6 @@ describe('user profiles: operations', () => {
         { value: false, base: true },
       )
 
-      // An agent may not switch to a profile that changes the approval mode.
-      const agent = yield* Effect.flip(fixture.profiles.use({ name: 'mine' }).pipe(withInvocation(agentCaller('agent:default', { correlationId: 'c' }))))
-      assert.strictEqual(agent._tag, 'ConfigScopeRefused')
-
       const removed = yield* fixture.profiles.remove({ name: 'mine' })
       assert.deepStrictEqual(removed.cleared, ['profile.default'])
       assert.strictEqual((yield* fixture.boot()).config.profile?.name, 'minimal')

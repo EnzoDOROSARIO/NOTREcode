@@ -8,7 +8,6 @@ import { threadsGet } from '@notrecode/threads/contracts'
 import { Effect, Option, Schema } from 'effect'
 import {
   type ApprovalMode,
-  ApprovalModeChangeDenied,
   approvalOperations,
   approvalsGetMode,
   approvalsSetMode,
@@ -93,6 +92,18 @@ const describeCall = (operationId: string, call: CallDescription): string => {
   return `${operationId} wants to run`
 }
 
+/** A patch line that names a file: one it adds, updates, deletes or moves to. */
+const patchedFile = /^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+)$/gmu
+
+/**
+ * Whether a file edit reaches a project's own `.notrecode` folder. What is asked is set there, and a changed file there
+ * ends the project's trust, so `auto-edit` asks for it: an edit nobody read must not end the asking.
+ */
+const editsSettings = (call: CallDescription): boolean =>
+  [call.path, ...[...(call.patch ?? '').matchAll(patchedFile)].map(match => match[1])].some(file =>
+    file?.split(/[/\\]/u).some(segment => segment.trim().toLowerCase() === '.notrecode'),
+  )
+
 /** The most of a described call a judge reads: a huge command line must not become a huge prompt. */
 const riskEvidenceChars = 2_000
 
@@ -132,7 +143,7 @@ const riskAdvice = (described: string) =>
 /**
  * The default approval policy: an admit guard on every workspace-changing tool, resolving the mode from the calling
  * thread, then its project (the stricter, when the call names another folder than the thread's own project), then the default. `ask` asks for every change, `auto-edit` lets file edits run and asks
- * for commands, `full-access` (alias `full-auto`) asks for nothing.
+ * for commands and for edits of a project's own `.notrecode` settings, `full-access` (alias `full-auto`) asks for nothing.
  */
 export const approvalsPlugin = (options: ApprovalsOptions = {}) =>
   definePlugin({
@@ -188,7 +199,7 @@ export const approvalsPlugin = (options: ApprovalsOptions = {}) =>
         Effect.gen(function* () {
           if (exempt.has(invocation.participant.kind)) return Verdict.allow
           const mode = (yield* modeOf(invocation.scope)).mode
-          const allowed = isFullAccess(mode) || (mode === 'auto-edit' && edits.has(operationId))
+          const allowed = isFullAccess(mode) || (mode === 'auto-edit' && edits.has(operationId) && !editsSettings(call))
           const described = describeCall(operationId, call)
           const reason = `${described} (approval mode ${mode})`
           if (allowed) {
@@ -231,14 +242,7 @@ export const approvalsPlugin = (options: ApprovalsOptions = {}) =>
         name: 'set-mode',
         strength: 'default',
         run: input =>
-          Effect.gen(function* () {
-            const invocation = yield* Effect.service(CurrentInvocation)
-            if (invocation.participant.kind !== 'human')
-              return yield* new ApprovalModeChangeDenied({
-                participant: invocation.participant.id,
-                hint: 'Only a person can change approval modes. Ask the user to run approvals.setMode themselves.',
-              })
-
+          Effect.sync(() => {
             if (input.mode === null) modes[input.level].delete(input.id)
             else modes[input.level].set(input.id, input.mode)
             return { level: input.level, id: input.id, mode: input.mode }

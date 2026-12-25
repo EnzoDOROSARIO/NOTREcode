@@ -8,6 +8,7 @@ import { Effect, Schema } from 'effect'
 import { McpProtocol, type McpSchema, McpTest } from 'effect/ai'
 import { mcpApprovalsGrant, mcpApprovalsList, mcpApprovalsRevoke } from '../src/contracts/servers.ts'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
+import { personOnlyPlugin } from '@notrecode/runtime-contracts/person-only'
 import { mcpPlugin, mcpRegistrations } from '../src/index.ts'
 import { services } from './harness.ts'
 
@@ -80,7 +81,7 @@ describe('a standing approval for one MCP client', () => {
   it.live('lets that client skip the ask, never on a destructive call', () =>
     Effect.scoped(
       Effect.gen(function* () {
-        const kernel = yield* makeKernel([mcpPlugin({ defaultExposures: false }), catalogPlugin])
+        const kernel = yield* makeKernel([mcpPlugin({ defaultExposures: false }), catalogPlugin, personOnlyPlugin])
         const client = yield* connect(kernel)
 
         // (a) By default the mutation still asks, and the refusal names the command that would stop the asking.

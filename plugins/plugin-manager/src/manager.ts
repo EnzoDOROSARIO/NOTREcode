@@ -14,6 +14,7 @@ import {
   satisfiesRange,
 } from '@notrecode/runtime'
 import { uiContributions } from '@notrecode/runtime-contracts/ui-contribution'
+import { PersonSettings } from '@notrecode/runtime/person-settings'
 import { Clock, Config, Context, Effect, FileSystem, Option, Path, Ref, Schema, SchemaIssue } from 'effect'
 import { Base64 } from 'effect/encoding'
 import {
@@ -893,6 +894,15 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
       }
     })
 
+  /** These edits write the files themselves, so the settings only a person changes are compared here as the config store does. */
+  const admitPerson = (file: string, before: JsonObject, after: JsonObject) =>
+    Effect.gen(function* () {
+      const profile = file !== control.files.installation && file !== control.files.project
+      const key = PersonSettings.changed({ catalog: control.catalog, profile, before, after })
+      const refused = key === undefined ? undefined : yield* PersonSettings.refusal(key)
+      if (refused !== undefined) return yield* Store.failed(refused.message, refused.hint)
+    })
+
   /**
    * Writes config edits, applies them as one generation, and puts every file back when the generation is rejected:
    * the files never describe plugins that are not serving. The files are read and written under the config store's lock,
@@ -915,6 +925,7 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
                 Effect.gen(function* () {
                   const current = Option.getOrElse(yield* Store.readJsonObject(edit.file), (): JsonObject => ({}))
                   const next = edit.update(current)
+                  yield* admitPerson(edit.file, current, next)
                   if (edit.removeWhenEmpty === true && Object.keys(next).length === 0) yield* Store.restore(edit.file, Option.none())
                   else yield* Store.writeJson(edit.file, next)
                 }),

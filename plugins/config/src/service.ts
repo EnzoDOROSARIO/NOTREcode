@@ -2,6 +2,7 @@ import { principalOf } from '@notrecode/kernel/delegation'
 import { following } from '@notrecode/kernel/following'
 import { callerRootedAtOwner, CurrentInvocation } from '@notrecode/kernel/invocation'
 import { ConfigLayers, InstallationConfigFile, ProjectConfigFile } from '@notrecode/runtime'
+import { PersonSettings } from '@notrecode/runtime/person-settings'
 import { Clock, Effect, Option, PubSub, Schema, Stream } from 'effect'
 import {
   type Applied,
@@ -74,10 +75,6 @@ export interface ConfigServiceOptions {
   readonly home?: string | undefined
 }
 
-/** Settings that loosen or widen what agents may do: only a person changes them, at any scope. */
-const humanOnlyKeys = new Set(['approvals.mode', 'trust.default', 'trust.reaskOnChange'])
-
-/** Refuses a non-human caller: approval and trust settings (and profiles that carry them) change only for a person. */
 /**
  * Who a remembered change names: the caller that made it, and whom it acted for. An agent's or an automation's write must
  * not read as the person's own, though every one of them acts for a person in the end.
@@ -89,16 +86,12 @@ const changedBy = Effect.map(CurrentInvocation, ({ participant }) => {
   return principal === participant ? { by } : { by, onBehalfOf: { kind: principal.kind, id: principal.id } }
 })
 
-const ensureHuman = Effect.fn('human ensure')(function* (key: string, scope: ConfigScope | 'profile', force = false) {
-  if (!force && !humanOnlyKeys.has(key)) return
-  const invocation = yield* CurrentInvocation
-  if (invocation.participant.kind === 'human') return
-  return yield* new ConfigScopeRefused({
-    key,
-    scope: scope === 'profile' ? 'installation' : scope,
-    message: `${invocation.participant.kind} "${invocation.participant.id}" cannot change ${key}`,
-    hint: `Only a person changes approval and trust settings. Ask the user to run \`notre config set ${key} …\` themselves.`,
-  })
+/** Refuses a caller that is not a person: `key` is marked where it is declared (`PersonSettings`), or a profile's write touches it. */
+const ensurePerson = Effect.fn('person ensure')(function* (key: string, scope: ConfigScope | 'profile') {
+  const refused = yield* PersonSettings.refusal(key)
+  if (refused === undefined) return
+
+  return yield* new ConfigScopeRefused({ key, scope: scope === 'profile' ? 'installation' : scope, ...refused })
 })
 
 /**
@@ -331,7 +324,7 @@ const revertedHint = (key: string, value: Schema.Json | undefined, scope: WriteS
  * `config.get` reads it, and the hint an undo or a revert answers with.
  */
 export class ConfigAccess {
-  static readonly ensureHuman = ensureHuman
+  static readonly ensurePerson = ensurePerson
   static readonly narrowedTo = narrowedTo
   static readonly readProfileLayer = readProfileLayer
   static readonly revertedHint = revertedHint
@@ -623,7 +616,7 @@ export const makeConfigService = Effect.fn('config service make')(function* (opt
         hint: 'A profile carries what a project may carry; set it for the installation (drop --scope).',
       })
     const target = scope === 'profile' ? yield* profileTarget(definition.info.key, input) : yield* targetOf(definition, scope, input)
-    yield* ensureHuman(definition.info.key, scope)
+    if (definition.person) yield* ensurePerson(definition.info.key, scope)
     const { previous, value } = yield* store.exclusive(
       Effect.gen(function* () {
         const before = yield* readTarget(target)
@@ -1183,8 +1176,8 @@ export const makeConfigService = Effect.fn('config service make')(function* (opt
     for (const slot of targets.values()) yield* validateDocument({ registry, scope: slot.target.scope, document: slot.after, before: slot.before })
     if (input.apply === true)
       yield* Effect.forEach(
-        changesList.filter(item => item.action !== 'unchanged'),
-        item => ensureHuman(item.key, item.scope),
+        changesList.filter(item => item.action !== 'unchanged' && registry.find(item.key)?.person === true),
+        item => ensurePerson(item.key, item.scope),
         { discard: true },
       )
 
@@ -1323,9 +1316,11 @@ export const makeConfigService = Effect.fn('config service make')(function* (opt
         yield* validateDocument({ registry, scope, document: after, before })
         yield* Effect.forEach(
           registry.settings.filter(
-            definition => !ConfigDocument.sameJson(ConfigDocument.getAt(before, definition.info.path), ConfigDocument.getAt(after, definition.info.path)),
+            definition =>
+              definition.person &&
+              !ConfigDocument.sameJson(ConfigDocument.getAt(before, definition.info.path), ConfigDocument.getAt(after, definition.info.path)),
           ),
-          definition => ensureHuman(definition.info.key, scope),
+          definition => ensurePerson(definition.info.key, scope),
           { discard: true },
         )
         const changed: Array<ImportChange> = registry.settings.flatMap(definition => {

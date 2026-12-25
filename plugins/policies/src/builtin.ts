@@ -9,6 +9,8 @@ export const policiesBuiltin = {
   description: 'Deny policies: a call matching a rule is refused whatever the approval mode (policies.list, check, save, remove).',
   enabledByDefault: false,
   config: PoliciesOptions,
+  // Its rules refuse calls whatever the mode.
+  personSettings: ['enabled', 'rules', 'exempt'],
   manifest: { tags: ['security'] as const, area: 'advanced' as const, name: 'Policies', capabilities: { operations: ['policies.*'] } },
   // Imported lazily: a boot never evaluates the plugin until the entry is enabled.
   load: async (config: PoliciesOptions) => {
