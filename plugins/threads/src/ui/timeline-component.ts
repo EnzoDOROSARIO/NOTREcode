@@ -339,10 +339,11 @@ export const HistoryReserve = Mount.makeStream('TimelineHistoryReserve', { args:
 /** The height the space below takes while the rows are measured, in pixels: more than a window of messages. */
 const measuringRoom = 4_000_000
 
-/** A row the space below is measured against, and how far above the column's end it starts. */
+/** A row the space below is measured against, and how far above the column's end it starts and ends. */
 interface Anchor {
   readonly row: Element
   readonly above: number
+  readonly under: number
 }
 
 /** How long the scroll rests before the space below is cut to its limit, in milliseconds: writing the offset ends a phone's glide. */
@@ -379,10 +380,28 @@ export const LaterReserve = Mount.makeStream('TimelineLaterReserve', { args: { s
               const pane = box.getBoundingClientRect()
               // The column's end, not the last row's: the thread's one line stands under the rows, or comes with the change.
               const end = column.getBoundingClientRect().bottom
-              anchors = [0, 0.5, 1].flatMap(share => {
-                const row = MessageWindow.rowAt(column, pane.top + share * pane.height)
-                return row === undefined ? [] : [{ row, above: end - row.getBoundingClientRect().top }]
-              })
+              const starting = end - pane.top
+              // A row that crosses the pane's top edge may gain or lose height out of sight, as a turn does once its start
+              // is read: held by its top, it would move all the reader sees. Rows that start in the pane come first.
+              anchors = [0, 0.5, 1]
+                .flatMap(share => {
+                  const row = MessageWindow.rowAt(column, pane.top + share * pane.height)
+                  if (row === undefined) return []
+                  const { top, bottom } = row.getBoundingClientRect()
+                  return [{ row, above: end - top, under: end - bottom }]
+                })
+                .toSorted((one, other) => Number(one.above > starting) - Number(other.above > starting))
+            }
+            /**
+             * What the rows under the reader gained or lost as a page landed above: that page tells more of the turns
+             * below, so their rows change too. The anchor's own growth is above its end, where it moves nothing.
+             */
+            const hold = () => {
+              const anchor = anchors.find(({ row }) => column.contains(row))
+              // At the newest message the end itself is what stays in view, as an answer grows.
+              if (anchor === undefined || box.scrollTop > -1) return
+              const moved = column.getBoundingClientRect().bottom - anchor.row.getBoundingClientRect().bottom - anchor.under
+              if (Math.abs(moved) > 1) box.scrollTop -= moved
             }
             const limit = () => (node.dataset.later === undefined ? 0 : Math.max(greyRoom(box, node.dataset.below), gap() + 1))
             /** The block takes `wanted`, or no more than its limit (`cut`); the scroll offset takes what the block does not. */
@@ -468,11 +487,16 @@ export const LaterReserve = Mount.makeStream('TimelineLaterReserve', { args: { s
             const windowed = new MutationObserver(() => {
               changed()
               // A page landing above keeps the column's height, so no resize tells: without this the rows measured against
-              // stay the old ones, and are gone when the window moves up. Its space is not given up yet, so unanchored.
+              // stay the old ones, and are gone when the window moves up. Its space is not given up yet, so unanchored: what
+              // changed below the reader is made up for here.
               const now = MessageWindow.firstRow(column)
               const landed = first !== now
               first = now
-              if (landed) unanchored(box, settle)
+              if (landed)
+                unanchored(box, () => {
+                  hold()
+                  settle()
+                })
               jumped()
             })
             windowed.observe(node, { attributes: true, attributeFilter: ['data-later', 'data-jumped-to'] })

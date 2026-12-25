@@ -813,6 +813,65 @@ describe('web: reading older messages', () => {
       )
 
     it.effect(
+      'stays at the newest message when it grows in the change that lands an older page',
+      () =>
+        Effect.gen(function* () {
+          const { page, pageErrors } = yield* openedOn(desktop)
+          const { grown, top } = yield* Effect.promise(() =>
+            page.evaluate(async () => {
+              const scroller = document.querySelector<HTMLElement>('[id^="thread-scroll"]')
+              const rows = [...document.querySelectorAll<HTMLElement>('#messages [data-message-id]')]
+              const [first, last] = [rows[0], rows.at(-1)]
+              const older = document.querySelector('[data-part="timeline-history-reserve"]')
+              if (scroller === null || first === undefined || last === undefined || older === null) throw new Error('no rows at the end')
+              const from = last.offsetHeight
+              last.style.paddingBottom = '300px'
+              older.after(first.cloneNode(true))
+              for (let count = 0; count < 5; count += 1) await new Promise(resolve => requestAnimationFrame(resolve))
+              return { grown: last.offsetHeight - from, top: Math.round(scroller.scrollTop) }
+            }),
+          )
+          assert.isAtLeast(grown, 250, 'the newest message grew')
+          assert.strictEqual(top, 0, 'the pane still ends at the newest message')
+          assert.deepStrictEqual(pageErrors, [], 'no page errors')
+        }).pipe(Effect.scoped),
+      120_000,
+    )
+
+    for (const viewport of [desktop, phone])
+      it.effect(
+        `keeps the text in place when rows under it grow in the change that lands an older page, on a ${viewport.name}`,
+        () =>
+          Effect.gen(function* () {
+            const { page, pageErrors } = yield* openedOn(viewport)
+            yield* readingFarUp(page)
+            const moved = yield* Effect.promise(() =>
+              page.evaluate(async () => {
+                const scroller = document.querySelector<HTMLElement>('[id^="thread-scroll"]')
+                const rows = [...document.querySelectorAll<HTMLElement>('#messages [data-message-id]')]
+                const pane = scroller?.getBoundingClientRect()
+                const first = rows[0]
+                const under = rows.find(row => pane !== undefined && row.getBoundingClientRect().top > pane.bottom + 200)
+                const read = rows.find(row => pane !== undefined && row.getBoundingClientRect().top > pane.top)
+                const older = document.querySelector('[data-part="timeline-history-reserve"]')
+                if (first === undefined || under === undefined || read === undefined || older === null) throw new Error('no rows around the reader')
+                const from = read.getBoundingClientRect().top
+                // One change, as when a turn's clock times are drawn while the page before it lands. The new row stands right
+                // after the space for older messages: behind a line that is no message, it would not be the first row.
+                under.style.paddingBottom = '300px'
+                older.after(first.cloneNode(true))
+                for (let count = 0; count < 5; count += 1) await new Promise(resolve => requestAnimationFrame(resolve))
+                return { by: Math.round(read.getBoundingClientRect().top - from), grown: under.style.paddingBottom }
+              }),
+            )
+            assert.strictEqual(moved.grown, '300px', 'the row under the reader grew')
+            assert.isAtMost(Math.abs(moved.by), 2, `the text moved by ${String(moved.by)} px`)
+            assert.deepStrictEqual(pageErrors, [], 'no page errors')
+          }).pipe(Effect.scoped),
+        120_000,
+      )
+
+    it.effect(
       'a turn of the wheel right after a jump moves the text by what it turned',
       () =>
         Effect.gen(function* () {
