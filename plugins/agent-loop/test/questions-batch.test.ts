@@ -170,10 +170,10 @@ describe('questions.ask with several questions', () => {
   )
 
   it.live('a question of a long thread is never seen before its inbox row and the place it was asked', () =>
-    withQuestions({ defaultTimeoutSeconds: 120, sweepSeconds: 60 }, kernel =>
+    withQuestions({ defaultTimeoutSeconds: 120, sweepMillis: 60_000 }, kernel =>
       Effect.gen(function* () {
         const thread = yield* createThread(kernel)
-        const say = (parts: Parameters<typeof messagesSend.input.make>[0]['parts']) =>
+        const say = (parts: (typeof messagesSend.input.Type)['parts']) =>
           kernel.invoke(messagesSend, { thread: thread.id, parts }).pipe(withInvocation(agentIn(thread.id, 'run-long')))
         // The page the ask looks for its tool call in holds 50 messages: more than one step reads.
         yield* say([{ _tag: 'ToolCall', callId: 'call-long', tool: questionsAsk.id, input: { questions: [{ question: 'Which database?' }] } }])
