@@ -473,7 +473,8 @@ const forgetLandedNames = Effect.fn('delete-landed local names')(function* (inpu
   )
   const main = `refs/remotes/${remote}/${base}`
   const listed = yield* list
-  const titled = yield* git(['log', '--format=%H%x09%s', main])
+  // The `--`: in a bare clone the base's ref is a file below `cwd` too, and git refuses a word that may be either.
+  const titled = yield* git(['log', '--format=%H%x09%s', main, '--'])
   if (Option.isNone(listed) || !titled.ok) return yield* stop('the names or the base could not be read')
   const names = listed.value.filter(({ name }) => name !== 'main' && name !== base && !name.startsWith('keep/') && !open.has(name))
   if (names.length === 0) return
@@ -490,8 +491,8 @@ const forgetLandedNames = Effect.fn('delete-landed local names')(function* (inpu
   if (!preview) yield* fs.writeFileString(seenFile, seen.text).pipe(Effect.ignore)
 
   const tips = [...new Set(names.map(({ sha }) => sha))]
-  const above = yield* git(['log', `--format=${LocalNameRules.commitFormat}`, ...tips, `^${main}`])
-  const dated = yield* git(['log', '--no-walk=unsorted', '--format=%H %ct', ...tips])
+  const above = yield* git(['log', `--format=${LocalNameRules.commitFormat}`, ...tips, `^${main}`, '--'])
+  const dated = yield* git(['log', '--no-walk=unsorted', '--format=%H %ct', ...tips, '--'])
   if (!above.ok || !dated.ok) return yield* stop('the commits of the names could not be read')
   const outside = LocalNameRules.outsideOf(names, LocalNameRules.parseCommits(above.stdout))
   const titles = LocalNameRules.parseTitles(titled.stdout)

@@ -72,8 +72,8 @@ const fixture = Effect.gen(function* () {
   yield* git(seed, ['commit', '-qm', 'base'])
   yield* git(seed, ['remote', 'add', 'origin', origin])
   yield* git(seed, ['push', '-q', 'origin', 'main'])
-  const run = (args: ReadonlyArray<string>, options: { readonly env?: Readonly<Record<string, string>> } = {}) =>
-    command({ cwd: seed, command: process.execPath, args: [script, ...args], env: options.env })
+  const run = (args: ReadonlyArray<string>, options: { readonly env?: Readonly<Record<string, string>>; readonly cwd?: string } = {}) =>
+    command({ cwd: options.cwd ?? seed, command: process.execPath, args: [script, ...args], env: options.env })
   const heads = () =>
     Effect.gen(function* () {
       const listed = yield* git(origin, ['for-each-ref', '--format=%(refname:short)', 'refs/heads'])
@@ -230,7 +230,11 @@ const localFixture = Effect.gen(function* () {
   const names = Effect.map(ok(local, ['bookmark', 'list', '-T', 'if(!remote && present, name ++ "\\n")']), text => text.split('\n').toSorted())
   const forgotten = fs.readFileString(path.join(seed, '.git', 'delete-landed-forgotten.tsv')).pipe(Effect.orElseSucceed(() => ''))
 
-  return { ...base, keepCommits, ok, written, land, names, forgotten }
+  /** Runs it inside the clone's git folder, as the queue does in its bare clone: there `refs/remotes/origin/main` is a file too. */
+  const run = (args: ReadonlyArray<string>, options: { readonly env?: Readonly<Record<string, string>> } = {}) =>
+    base.run(args, { ...options, cwd: path.join(seed, '.git') })
+
+  return { ...base, run, keepCommits, ok, written, land, names, forgotten }
 })
 
 describe('delete-landed', () => {
