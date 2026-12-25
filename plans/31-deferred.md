@@ -1280,6 +1280,7 @@ Counted by replaying ten landing gates of 2026-12-24 (1,755 to 3,200 test files 
 | The server's cold start with Rolldown's Perf Kit                     | DEFERRED | An experimental tool to install; the CLI's start already has a budget, the server's was not profiled                      | 2026-12-24 |
 | Anything that needs Vite+ (`vp`): one-step CI, deploy, staged checks | DEFERRED | Owner first: it replaces pnpm scripts and the CI setup                                                                    | 2026-12-24 |
 | YumCSS hook filters in YumCSS itself                                 | DEFERRED | Our build adds them around the plugin; upstream is the right home, and filing there is outward-facing                     | 2026-12-24 |
+
 ## Queued messages sent together (2026-12-24)
 
 | Item                                                                                         | Status   | Why                                                                                                                                                                                                                                  |
