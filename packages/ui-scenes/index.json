@@ -16276,6 +16276,14 @@
                   "deltaShort": null,
                   "facts": [
                     {
+                      "label": "Looked up",
+                      "value": "today 18:06",
+                      "icon": null,
+                      "tip": null,
+                      "copy": null,
+                      "open": null
+                    },
+                    {
                       "label": "When",
                       "value": "After you confirm",
                       "icon": null,
@@ -16414,6 +16422,14 @@
                   "deltaShort": null,
                   "facts": [
                     {
+                      "label": "Looked up",
+                      "value": "today 18:06",
+                      "icon": null,
+                      "tip": null,
+                      "copy": null,
+                      "open": null
+                    },
+                    {
                       "label": "When",
                       "value": "After you confirm",
                       "icon": null,
@@ -16517,6 +16533,54 @@
                         }
                       },
                       "primary": true,
+                      "places": true,
+                      "quiet": false
+                    }
+                  ],
+                  "island": null,
+                  "strip": "always"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "leftovers-cleanup-card-unknown",
+        "label": "The Clean-up card of a thread nobody has looked at yet",
+        "state": "empty",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "ui.contextCards",
+            "reply": {
+              "ok": true,
+              "output": [
+                {
+                  "id": "leftovers.cleanup",
+                  "plugin": "leftovers",
+                  "title": "Clean-up",
+                  "icon": "trash",
+                  "needs": null,
+                  "summary": "Not looked up yet",
+                  "delta": null,
+                  "deltaTip": null,
+                  "deltaShort": null,
+                  "facts": [],
+                  "rows": [],
+                  "actions": [
+                    {
+                      "id": "look",
+                      "title": "Preview clean-up",
+                      "icon": "trash",
+                      "command": "page.panel.open",
+                      "input": {
+                        "kind": "leftovers",
+                        "params": {
+                          "thread": "t1"
+                        }
+                      },
+                      "primary": false,
                       "places": true,
                       "quiet": false
                     }

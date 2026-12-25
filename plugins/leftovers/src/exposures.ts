@@ -123,6 +123,11 @@ export const leftoversExposureEntries = [
     title: 'Withdraw a declared leftover',
     render: { _tag: 'Text', lines: ['{removed|yes:withdrawn}{removed|no:not declared}: {id}'] },
   },
+  {
+    _tag: 'Internal',
+    operation: 'leftovers.known',
+    reason: 'the Clean-up card’s read of the last look; every channel looks with leftovers.list and its thread',
+  },
   { _tag: 'Internal', operation: 'leftovers.scan', reason: 'plugin seam: each owner lists the leftovers of its own kind' },
   { _tag: 'Internal', operation: 'leftovers.reap', reason: 'plugin seam: each owner removes only ids a fresh scan still lists' },
   { _tag: 'Internal', operation: 'leftovers.detail', reason: 'plugin seam: an owner lists the commits and ignored files its own rows hold' },

@@ -631,6 +631,7 @@
     "integrations.retry",
     "invites.audit",
     "landing.enqueue",
+    "leftovers.known",
     "leftovers.list",
     "leftovers.remove",
     "mcp.servers.add",

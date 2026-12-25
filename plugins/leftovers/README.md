@@ -11,6 +11,7 @@ is the one place this package ends a process or deletes a folder itself, and onl
 | Operation             | Kind     | Notes                                                                                                                                                                                                           |
 | --------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `leftovers.list`      | query    | The preview, over the configured kinds, and one report per kind: `ok`, `unavailable` (no owner loaded) or `failed` (with why), plus the reasons, counters, size and holder of each item and the read's `asOf`   |
+| `leftovers.known`     | query    | The last look at one thread's clean-up and when it was; never searches. Internal: the Clean-up card reads it                                                                                                    |
 | `leftovers.inspect`   | query    | One row's detail: the held commits, the ignored files, the bookmark land would use                                                                                                                              |
 | `leftovers.preview`   | query    | The receipt of `land`, `abandon`, `rescue` or `remove`: items, counts, bytes, the token a write takes back                                                                                                      |
 | `leftovers.land`      | mutation | Person-only: integrates the work onto a durable ref through each owner's `leftovers.landWork` seam                                                                                                              |
@@ -123,10 +124,15 @@ Beside a thread, the `Clean-up` card in the Context column (the strip above the 
 clean-up covers: what happens to each thing (`Delete`, `Stop`, `Run`, `Turn off` or `Keep`), what it is, and why. The
 card, the review and the receipt list the order the clean-up runs in, kept rows last. Who started them is said once, or on
 each row when they differ; a row that names nobody, as a workspace does, does not count as another starter. A scratch folder names its first three files and its size, up to 2,000 entries;
-past that its size reads "not measured", and a delete nothing can remake says "gone for good". A step reads in its tool's own words with every input; the row's drawer has the exact call. No card is drawn when the thread leaves nothing. It is declared as data (`threadCleanupCard` in `src/ui-metadata.ts`) over
-`leftovers.list { thread }`, whose rows carry `plan` and whose answer carries the totals (`src/plan.ts`), so
+past that its size reads "not measured", and a delete nothing can remake says "gone for good". A step reads in its tool's own words with every input; the row's drawer has the exact call. No card is drawn when the last look found nothing. It is declared as data (`threadCleanupCard` in `src/ui-metadata.ts`) over
+`leftovers.known`, the last answer of `leftovers.list { thread }`, whose rows carry `plan` and whose answer carries the totals (`src/plan.ts`), so
 `notre leftovers --thread <id>` prints the same words. The card removes nothing: its one action opens the Leftovers panel
 for that thread (`Preview clean-up` while the thread is open, `Review clean-up` once it is archived).
+
+Opening a thread searches nothing: the card shows the last look and when it was (`Looked up`), and says `Not looked up
+yet` when nobody has looked since the server started or since something was removed. The terminal has no button there, so it draws the card only once somebody looked. Only the review looks, once, and the
+card then shows that look. Nothing refreshes it in the background yet, also not after archiving. A removal never acts on
+the last look: it always looks again.
 
 A workspace whose folder holds files no commit carries (an agent's `.tmp` notes, a copied `.env`) is a `Keep` row. While
 the thread is open that is read from what `jj` last recorded, so the card never snapshots a working copy; the review of

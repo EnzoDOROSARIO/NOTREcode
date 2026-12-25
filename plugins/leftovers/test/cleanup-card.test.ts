@@ -10,7 +10,7 @@ import { leftoversPanel, threadCleanupCard } from '../src/ui-metadata.ts'
 
 /**
  * The Clean-up card beside a thread, as data: what `leftovers.list { thread }` plans for each row, and the card the
- * shell draws from that answer. No view is loaded, because the card has none of its own.
+ * shell draws from the last such answer. No view is loaded, because the card has none of its own.
  */
 
 const row = (over: Partial<Leftover> & Pick<Leftover, 'id' | 'kind' | 'title'>): Leftover => ({
@@ -28,7 +28,12 @@ const cardOf = (rows: ReadonlyArray<Leftover>, over: { readonly automatic?: bool
   const items = CleanupPlan.rowsOf(rows)
   const kinds = over.failed === undefined ? [] : [{ kind: over.failed, state: 'failed' }]
   const plan = CleanupPlan.threadPlanOf({ items, kinds, automatic: over.automatic ?? false, title: null })
-  return ContextCards.view({ card: threadCleanupCard, answer: { items, plan }, threadId: 't1', now: 0 })
+  return ContextCards.view({
+    card: threadCleanupCard,
+    answer: { known: true, shown: items.length > 0, read: 'today 18:06', items, plan },
+    threadId: 't1',
+    now: 0,
+  })
 }
 
 const workspace = row({ id: 'workspace:t1', kind: 'workspace', title: 'This thread’s workspace', commits: 2 })
@@ -54,6 +59,20 @@ describe('the Clean-up card', () => {
 
   it('is not drawn when the thread leaves nothing', () => {
     assert.isNull(cardOf([]))
+  })
+
+  it('says that nobody has looked yet, and offers the look, instead of reading like nothing to clean up', () => {
+    const answer = { known: false, shown: true, read: null, items: [], asOf: null }
+    const view = ContextCards.view({ card: threadCleanupCard, answer, threadId: 't1', now: 0 })
+    assert.strictEqual(view?.summary, 'Not looked up yet')
+    assert.isTrue(view?.unknown, 'the card says so itself, so a place with no button can leave it out')
+    assert.isUndefined(cardOf([server])?.unknown)
+    assert.isNull(view?.needs)
+    assert.deepStrictEqual(view?.facts, [])
+    assert.deepStrictEqual(
+      view?.actions.map(action => [action.title, action.command, action.input]),
+      [['Preview clean-up', 'page.panel.open', { kind: 'leftovers', params: { thread: 't1' } }]],
+    )
   })
 
   it('says what happens to each thing and who started it, in the order it runs, what is kept last', () => {
@@ -83,6 +102,7 @@ describe('the Clean-up card', () => {
     assert.deepStrictEqual(
       view?.facts.map(fact => [fact.label, fact.value]),
       [
+        ['Looked up', 'today 18:06'],
         ['When', 'After you archive and confirm'],
         ['Started by', 'builder'],
       ],
@@ -157,7 +177,7 @@ describe('the Clean-up card', () => {
     )
     const kept = cardOf([gone(workspace, false)])
     assert.isNull(kept?.needs)
-    assert.strictEqual(kept?.facts[0]?.value, 'Nothing to do: all is kept')
+    assert.strictEqual(kept?.facts.find(fact => fact.label === 'When')?.value, 'Nothing to do: all is kept')
   })
 
   it('keeps what holds ignored files, what is in use, and what its owner refuses, each with its reason', () => {

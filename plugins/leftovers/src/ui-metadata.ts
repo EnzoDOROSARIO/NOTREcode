@@ -89,7 +89,8 @@ export const leftoversStatusItem = {
 
 /**
  * The Clean-up card beside a thread: what will be kept, run, turned off, stopped or deleted once the thread is archived
- * and a person confirms, like the function an effect returns. It only reads; its one action opens the review.
+ * and a person confirms, like the function an effect returns. It shows the last look and when that was, and never
+ * searches: looking takes seconds and every thread opened would pay for it. Its one action opens the review, which looks.
  */
 export const threadCleanupCard = {
   _tag: 'ContextCard',
@@ -98,11 +99,13 @@ export const threadCleanupCard = {
   title: 'Clean-up',
   icon: 'trash',
   rank: 340,
-  query: { operation: 'leftovers.list', input: { thread: '{threadId}' } },
-  has: { field: 'items' },
+  query: { operation: 'leftovers.known', input: { thread: '{threadId}' } },
+  has: { field: 'shown' },
+  unknown: { field: 'known', equals: false },
   needs: { field: 'plan.ready', reason: ['{plan.head}'] },
-  summary: ['{plan.head}'],
+  summary: ['{plan.head}', 'Not looked up yet'],
   facts: [
+    { label: 'Looked up', value: ['{read}'] },
     { label: 'When', value: ['{plan.note}'] },
     { label: 'Started by', value: ['{plan.by}'] },
     { label: 'Not read', value: ['{plan.unread}'] },
@@ -117,6 +120,14 @@ export const threadCleanupCard = {
     detail: ['{plan.why} · {plan.credit}', '{plan.why}', '{plan.credit}'],
   },
   actions: [
+    {
+      id: 'look',
+      title: 'Preview clean-up',
+      icon: 'trash',
+      when: { field: 'known', equals: false },
+      command: 'page.panel.open',
+      input: { kind: 'leftovers', params: { thread: '{threadId}' } },
+    },
     {
       id: 'preview',
       title: 'Preview clean-up',

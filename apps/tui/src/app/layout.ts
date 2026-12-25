@@ -21,9 +21,16 @@ const cardsIn = (model: Model, slot: TuiSlot): ReadonlyArray<ContextCardView> =>
 const threadCard = (model: Model): ContextCardView | null =>
   model.pending !== null || model.question !== null ? null : (cardsIn(model, 'tui.thread.card')[0] ?? null)
 
-/** The one-line card summaries above the composer, while the draft's suggested rows do not take the place. */
+/**
+ * The one-line card summaries above the composer, while the draft's suggested rows do not take the place. A card nobody has
+ * looked up yet only offers the look, and the line has no button for it: it stays out.
+ */
 const aboveCards = (model: Model): ReadonlyArray<ContextCardView> =>
-  suggestions(model).length > 0 ? [] : cardsIn(model, 'tui.composer.above').slice(0, aboveRows)
+  suggestions(model).length > 0
+    ? []
+    : cardsIn(model, 'tui.composer.above')
+        .filter(view => view.unknown !== true)
+        .slice(0, aboveRows)
 
 const aboveHeight = (model: Model) => {
   const lines = suggestions(model).length || aboveCards(model).length

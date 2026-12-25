@@ -182,17 +182,35 @@ const planned = CleanupPlan.rowsOf(
 const cleanupCard = ContextCards.view({
   now,
   card: threadCleanupCard,
-  answer: { items: planned, plan: CleanupPlan.threadPlanOf({ items: planned, kinds: [], automatic: false, title: null }) },
+  answer: {
+    known: true,
+    shown: true,
+    read: 'today 18:06',
+    items: planned,
+    plan: CleanupPlan.threadPlanOf({ items: planned, kinds: [], automatic: false, title: null }),
+  },
   threadId: 't1',
 })
 
-const cards = {
-  operation: 'ui.contextCards',
-  reply: {
-    ok: true,
-    output: Schema.decodeUnknownSync(Schema.Json)(Schema.encodeSync(uiContextCards.output)(cleanupCard === null ? [] : [cleanupCard])),
-  },
-} as const
+/** The same card on a thread nobody has looked at yet: it says so and offers the look. */
+const unknownCard = ContextCards.view({
+  now,
+  card: threadCleanupCard,
+  answer: { known: false, shown: true, read: null, items: [], asOf: null },
+  threadId: 't1',
+})
+
+const cardsOf = (card: typeof cleanupCard) =>
+  ({
+    operation: 'ui.contextCards',
+    reply: {
+      ok: true,
+      output: Schema.decodeUnknownSync(Schema.Json)(Schema.encodeSync(uiContextCards.output)(card === null ? [] : [card])),
+    },
+  }) as const
+
+const cards = cardsOf(cleanupCard)
+const unknownCards = cardsOf(unknownCard)
 
 export default defineScenes({
   plugin: 'leftovers',
@@ -235,5 +253,12 @@ export default defineScenes({
       fixtures: [cards],
     },
     { id: 'leftovers-cleanup-card-phone', label: 'The same Clean-up card at 390 px', state: 'phone', viewport: 'phone', fixtures: [cards] },
+    {
+      id: 'leftovers-cleanup-card-unknown',
+      label: 'The Clean-up card of a thread nobody has looked at yet',
+      state: 'empty',
+      viewport: 'desktop',
+      fixtures: [unknownCards],
+    },
   ],
 })

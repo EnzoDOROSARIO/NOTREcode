@@ -18,6 +18,7 @@ describe('the Leftovers panel scenes', () => {
     assert.deepStrictEqual(SceneIndex.ids([{ file: 'plugins/leftovers/ui/scenes.ts', scenes }]), [
       'leftovers-cleanup-card',
       'leftovers-cleanup-card-phone',
+      'leftovers-cleanup-card-unknown',
       'leftovers-empty',
       'leftovers-error',
       'leftovers-loading',

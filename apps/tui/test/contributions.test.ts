@@ -121,6 +121,18 @@ describe('the TUI reads its slots and keys from ui.contributions', () => {
     assert.include(tui.screen, 'quiet · quiet summary')
   })
 
+  it('leaves out a card nobody has looked up yet, and keeps every other line', () => {
+    const tui = makeRawDriver(open())
+    const unknown = { ...card('cleanup', null), summary: 'Not looked up yet', rows: [], unknown: true }
+    tui.send({ _tag: 'CardsLoaded', thread: 't1', cards: [unknown] })
+    assert.isFalse(
+      tui.frame.regions.some(region => region.name === 'tui.composer.above'),
+      'no box for a line that says nothing',
+    )
+    tui.send({ _tag: 'CardsLoaded', thread: 't1', cards: [unknown, { ...card('empty', null), rows: [] }] })
+    assert.deepStrictEqual(tui.frame.regions.find(region => region.name === 'tui.composer.above')?.items, ['checks.empty'])
+  })
+
   it('keeps a card read that answers for another thread out of the frame', () => {
     const tui = makeRawDriver(open())
     tui.send({ _tag: 'CardsLoaded', thread: 't2', cards: [card('failing', '1 check failed')] })

@@ -561,6 +561,26 @@ export const leftoversList = defineOperation({
   }),
 })
 
+export const leftoversKnown = defineOperation({
+  id: 'leftovers.known',
+  kind: 'query',
+  exposure: ['admin'],
+  description:
+    'What the last leftovers.list of one thread found, and when: the Clean-up card beside a thread reads it. It never searches; `known` is false until somebody looked since the server started or since the last removal. For a current answer call leftovers.list with the thread. Read-only.',
+  input: Schema.Struct({ thread: Schema.String.annotate({ description: 'The thread whose clean-up to show.' }) }),
+  output: Schema.Struct({
+    /** False when nobody has looked: unknown, never "nothing to clean up". */
+    known: Schema.Boolean,
+    /** Whether there is something to say: a row, or that nobody has looked yet. */
+    shown: Schema.Boolean,
+    /** When it was looked up, in words ("today 18:06"). */
+    read: Schema.NullOr(Schema.String),
+    items: Schema.Array(Leftover),
+    plan: Schema.optionalKey(ThreadPlan),
+    asOf: Schema.NullOr(Schema.Int),
+  }),
+})
+
 export const leftoversRemove = defineOperation({
   id: 'leftovers.remove',
   kind: 'mutation',

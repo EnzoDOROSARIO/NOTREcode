@@ -290,6 +290,7 @@ describe('leftovers', () => {
         'Tool:leftovers.rescue',
         'Tool:leftovers.declare',
         'Tool:leftovers.undeclare',
+        'Internal:leftovers.known',
         'Internal:leftovers.scan',
         'Internal:leftovers.reap',
         'Internal:leftovers.detail',

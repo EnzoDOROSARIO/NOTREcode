@@ -3,7 +3,7 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { CallerGrant, CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
-import { Context, Deferred, Effect, FileSystem, Layer, Option, Path, type Schema, Stream } from 'effect'
+import { Clock, Context, Deferred, Effect, FileSystem, Layer, Option, Path, type Schema, Stream } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import { ContextCards } from './context-cards.ts'
 import { exposeTools } from './exposure.ts'
@@ -122,29 +122,66 @@ export const serveUiFolder = Effect.fn('ui folder serve')(function* (options: { 
  * A card query that runs past the read's budget keeps running instead of being interrupted, and a read asking the same
  * caller's same query meanwhile waits on that run. A query that fills its cache only when it finishes (the Where card's
  * editor detection, the Changes card's `jj log`) then answers the next read warm instead of starting cold on each one.
+ *
+ * An answer that came after a reader gave up is kept for that reader's next read, at most `lateAnswerMillis`: dropped, a
+ * query slower than the budget was asked again on every read and never shown (2026-12-25: six `leftovers.list` per thread
+ * opened, 4.9 s each). While it runs or is kept, no second run of the same query starts, so it is never older than one
+ * another read already got; a run that starts after it replaces it.
  */
+const lateAnswerMillis = 30_000
+
+interface SharedRun {
+  readonly done: Deferred.Deferred<unknown, unknown>
+  /** The readers that gave up on it and have not come back for the answer. */
+  owed: number
+  /** When it answered, once it did. */
+  answeredAt: number | undefined
+}
+
 const shareRuns = () => {
-  const running = new Map<string, Deferred.Deferred<unknown, unknown>>()
+  const running = new Map<string, SharedRun>()
 
   return <E>(invoke: (operation: string, payload: Schema.Json) => Effect.Effect<unknown, E>) =>
     (operation: string, payload: Schema.Json): Effect.Effect<unknown, unknown> =>
       Effect.gen(function* () {
         const grant = yield* CallerGrant
         const key = JSON.stringify([(yield* CurrentInvocation).participant, grant === undefined ? null : [...grant].toSorted(), operation, payload])
+        const now = yield* Clock.currentTimeMillis
+        for (const [other, run] of running) if (run.answeredAt !== undefined && now - run.answeredAt >= lateAnswerMillis) running.delete(other)
         const known = running.get(key)
-        if (known !== undefined) return known
-        const done = yield* Deferred.make<unknown, unknown>()
-        running.set(key, done)
+        if (known !== undefined) {
+          if (known.answeredAt !== undefined && --known.owed <= 0) running.delete(key)
+          return known
+        }
+        const run: SharedRun = { done: yield* Deferred.make<unknown, unknown>(), owed: 0, answeredAt: undefined }
+        running.set(key, run)
         yield* Effect.forkDetach(
           invoke(operation, payload).pipe(
             Effect.exit,
-            Effect.flatMap(exit => Deferred.done(done, exit)),
-            Effect.ensuring(Effect.sync(() => running.delete(key))),
+            Effect.flatMap(exit =>
+              Effect.gen(function* () {
+                // A failure is asked again; only an answer somebody is still owed is worth keeping.
+                if (exit._tag === 'Success' && run.owed > 0) run.answeredAt = yield* Clock.currentTimeMillis
+                else running.delete(key)
+                yield* Deferred.done(run.done, exit)
+              }),
+            ),
           ),
         )
 
-        return done
-      }).pipe(Effect.uninterruptible, Effect.flatMap(Deferred.await))
+        return run
+      }).pipe(
+        Effect.uninterruptible,
+        Effect.flatMap(run =>
+          Deferred.await(run.done).pipe(
+            Effect.onInterrupt(() =>
+              Effect.sync(() => {
+                if (run.answeredAt === undefined) run.owed++
+              }),
+            ),
+          ),
+        ),
+      )
 }
 
 const uiHostOperations = [

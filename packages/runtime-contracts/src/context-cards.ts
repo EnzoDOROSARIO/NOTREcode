@@ -86,6 +86,8 @@ export const ContextCard = Schema.TaggedStruct('ContextCard', {
     watchSnapshot: Schema.optionalKey(Schema.Boolean),
   }),
   has: Schema.optionalKey(Check),
+  /** While this test holds nobody has looked yet: the card says so and offers the look, and a place with no button leaves it out. */
+  unknown: Schema.optionalKey(Check),
   needs: Schema.optionalKey(Schema.Struct({ ...Check.fields, reason: Templates })),
   /**
    * The quiet counter the card folds to while the thread's run card answers a question in place (`ApprovalView.question`):
@@ -233,6 +235,8 @@ export const ContextCardView = Schema.Struct({
    * it read instead, and a body a plugin draws for the card speaks for itself. Absent on a view that answered.
    */
   unread: Schema.optionalKey(Schema.Boolean),
+  /** Nobody has looked yet (its `unknown` test holds): the terminal, which has no button beside the line, leaves it out. Absent otherwise. */
+  unknown: Schema.optionalKey(Schema.Boolean),
   /** How its work is done, when its `settled` test holds; absent while it is not. */
   settled: Schema.optionalKey(SettledAs),
   delta: Schema.NullOr(Schema.String),
@@ -411,6 +415,7 @@ const view = (options: {
     needs: card.needs !== undefined && passes(card.needs, answer) ? (filled(card.needs.reason, answer, count) ?? card.title) : null,
     ...answeredInPlaceOf(card, answer, count),
     summary: filled(card.summary, answer, count),
+    ...(card.unknown !== undefined && passes(card.unknown, answer) ? { unknown: true } : {}),
     ...settledOf(card, answer),
     delta: deltaOf({ card, values: deltaValues, changed, alsoChanged }),
     deltaTip: card.delta?.tip === undefined || changed + alsoChanged === 0 ? null : filled(card.delta.tip, deltaValues, changed),

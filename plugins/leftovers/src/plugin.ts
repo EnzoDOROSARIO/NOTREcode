@@ -6,6 +6,7 @@ import { repeatWhileCurrent } from '@notrecode/kernel/repeat-while-current'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 import { ChildProcessSpawner } from 'effect/process'
 import { Config, Clock, Duration, Effect, FileSystem, Option, Path, Ref, Schema } from 'effect'
 import {
@@ -23,6 +24,7 @@ import {
   leftoversDetail,
   leftoversDisown,
   leftoversInspect,
+  leftoversKnown,
   leftoversLand,
   leftoversLandWork,
   leftoversList,
@@ -45,6 +47,7 @@ import {
 import { Actions, refusedToAgent, staleMessage } from './actions.ts'
 import { leftoversExposureEntries } from './exposures.ts'
 import { branchReleaser, remotesOverBudget } from './branch-release.ts'
+import { makeKnownLooks } from './known.ts'
 import { OwnedOrder, ownedReap, ownedScan } from './owned.ts'
 import { ownerOf } from './owner.ts'
 import { makeOwners, type Owners } from './owners.ts'
@@ -193,6 +196,7 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
       leftoversList,
       leftoversPreview,
       leftoversInspect,
+      leftoversKnown,
       leftoversLand,
       leftoversAbandon,
       leftoversRescue,
@@ -405,6 +409,7 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
         readonly key: string
         readonly answer: { items: Array<Leftover>; kinds: Array<KindReport>; overBudget: Array<OverBudget> }
       } | null>(null)
+      const looks = makeKnownLooks()
       const autoScanMs = options.autoScan === true ? (options.autoScanIntervalMinutes ?? 60) * 60_000 : 0
 
       const list = (input: typeof leftoversList.input.Type) =>
@@ -414,9 +419,10 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
           const key = `${requested.join(',')}|${String(criteria.olderThanDays)}|${criteria.project ?? ''}`
           const cached = yield* Ref.get(lastScan)
           const now = yield* Clock.currentTimeMillis
-          // One thread's list is always read now and never kept: it would push the installation's scan out of the one slot.
+          // One thread's list is always read now: a removal acts on it, and only the card beside the thread shows an older one.
           if (autoScanMs > 0 && criteria.thread === null && input.refresh !== true && cached !== null && cached.key === key && now - cached.at < autoScanMs)
             return { ...cached.answer, asOf: cached.at, cached: true }
+          const keep = looks.begin()
           const scanned = yield* Effect.forEach(requested, kind => readKind(kind, criteria), { concurrency: 4 })
           // A thread's cleanup never shows another thread's row, whichever owner listed it and whether it narrowed itself.
           const buckets = scanned.map(bucket => {
@@ -440,16 +446,35 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
                 Effect.orElseSucceed(() => []),
               )
             : []
-          const answer = {
-            items,
-            kinds: reports,
-            overBudget,
-            ...(planned === null ? {} : { plan: CleanupPlan.threadPlanOf({ items: planned, kinds: reports, automatic: options.autoReap === true, title }) }),
-          }
+          const plan = planned === null ? null : CleanupPlan.threadPlanOf({ items: planned, kinds: reports, automatic: options.autoReap === true, title })
+          const answer = { items, kinds: reports, overBudget, ...(plan === null ? {} : { plan }) }
+          // Only a whole look is the thread's clean-up: one narrowed to some kinds or a project would hide the rest.
+          if (criteria.thread !== null && planned !== null && plan !== null && input.kinds === undefined && criteria.project === null)
+            keep(criteria.thread, { at: now, items: planned, plan })
           if (criteria.thread === null) yield* Ref.set(lastScan, { at: now, key, answer })
 
           return { ...answer, asOf: now, cached: false }
         }).pipe(Effect.withSpan('leftovers list', { attributes: { kinds: (input.kinds ?? configured).length } }))
+
+      /** The last look at one thread: what the card beside it shows, without searching. */
+      const known = (input: typeof leftoversKnown.input.Type) =>
+        Effect.gen(function* () {
+          const look = looks.of(input.thread)
+          if (look === undefined) return { known: false, shown: true, read: null, items: [], asOf: null }
+          const now = yield* Clock.currentTimeMillis
+
+          return {
+            known: true,
+            shown: look.items.length > 0,
+            read: TextKit.moment({ at: look.at, now }),
+            items: look.items,
+            plan: look.plan,
+            asOf: look.at,
+          }
+        })
+
+      /** What was seen before a change no longer holds, whether the change succeeded or stopped halfway. */
+      const changing = <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.ensuring(effect, Effect.sync(looks.forget))
 
       /** The receipt for an action: one read, so a panel never renders a receipt the rows disagree with. */
       const preview = (input: typeof leftoversPreview.input.Type) =>
@@ -629,6 +654,7 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
                 ids.map((id): Outcome => ({ id, removed: false, message: `Removing ${kind} leftovers failed: ${leftoverFailure(error).message}` })),
               ),
             ),
+            changing,
           )
         })
 
@@ -826,8 +852,9 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
         contribute(leftoversList).impl({ name: 'fan-out', strength: 'default', run: list }),
         contribute(leftoversPreview).impl({ name: 'receipt', strength: 'default', run: preview }),
         contribute(leftoversInspect).impl({ name: 'fan-out', strength: 'default', run: inspect }),
-        contribute(leftoversLand).impl({ name: 'fan-out', strength: 'default', run: land }),
-        contribute(leftoversAbandon).impl({ name: 'fan-out', strength: 'default', run: abandon }),
+        contribute(leftoversKnown).impl({ name: 'last look', strength: 'default', run: known }),
+        contribute(leftoversLand).impl({ name: 'fan-out', strength: 'default', run: input => changing(land(input)) }),
+        contribute(leftoversAbandon).impl({ name: 'fan-out', strength: 'default', run: input => changing(abandon(input)) }),
         contribute(leftoversRescue).impl({ name: 'fan-out', strength: 'default', run: rescue }),
         contribute(leftoversRemove).impl({ name: 'fan-out', strength: 'default', run: remove }),
         contribute(leftoversOwn).impl({ name: 'ledger', strength: 'default', run: own }),

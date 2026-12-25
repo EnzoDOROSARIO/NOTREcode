@@ -3,9 +3,11 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { Deferred, Effect, Schema, Stream } from 'effect'
+import { Deferred, Effect, Fiber, Schema, Stream } from 'effect'
+import { TestClock } from 'effect/testing'
 import { ContextCards } from '../src/context-cards.ts'
 import { uiContextCards } from '../src/context-cards.ts'
+import { uiThreadBands } from '../src/thread-bands.ts'
 import { contributeUi, type UiDeclaration } from '../src/ui.ts'
 import { UiContribution } from '../src/ui-contribution.ts'
 import { uiHostPlugin } from '../src/ui-host.ts'
@@ -431,6 +433,10 @@ describe('ContextCard', () => {
 })
 
 /** The read every client shares (`ContextCards.read`), on a real kernel: `ui.contributions`, then each card's query. */
+/** Waits until the slow query and each reader's budget are on the test clock: moved before, they would count from the later time. */
+const sleeping = (count: number) =>
+  TestClock.testClockWith(clock => Effect.repeat(Effect.yieldNow, { until: () => clock.stateUnsafe().sleeps.length >= count }))
+
 describe('reading the context cards', () => {
   const plan = defineOperation({
     id: 'demo.plan',
@@ -612,6 +618,117 @@ describe('reading the context cards', () => {
         [['warm', false]],
       )
       assert.deepStrictEqual(runs, { started: 1, finished: 1 }, 'one cold run for both reads, finished past the budget')
+    }).pipe(Effect.scoped),
+  )
+
+  // 2026-12-25: `leftovers.list` took 4.9 s on average and 31 s at most, so its answer came after the 5 s budget, was
+  // dropped, and the column's retry asked again: six searches per thread opened.
+  it.effect('asks once for an answer that takes 6 s: the column and the bands show it at their next read', () =>
+    Effect.gen(function* () {
+      const slow = defineOperation({
+        id: 'demo.six',
+        kind: 'query',
+        description: 'A query slower than the budget.',
+        input: Schema.Struct({}),
+        output: Schema.Struct({ asked: Schema.Int, waits: Schema.Boolean }),
+      })
+      let asked = 0
+      const six = definePlugin({
+        id: 'demo-six',
+        version: '1.0.0',
+        operations: [slow],
+        setup: Effect.succeed([
+          contributeUi({
+            plugin: 'demo-six',
+            entries: [
+              {
+                _tag: 'ContextCard',
+                plugin: 'demo-six',
+                id: 'six',
+                title: 'Six',
+                query: { operation: 'demo.six' },
+                needs: { field: 'waits', reason: ['answer {asked}'] },
+                summary: ['answer {asked}'],
+              },
+            ],
+          }),
+          contribute(slow).impl({
+            name: 'demo-six',
+            run: () =>
+              Effect.suspend(() => {
+                const answer = { asked: ++asked, waits: true }
+                return Effect.delay(Effect.succeed(answer), '6 seconds')
+              }),
+          }),
+        ]),
+      })
+      const kernel = yield* makeKernel([uiHostPlugin(), six])
+      const column = kernel.invoke(uiContextCards, { threadId: 't9' })
+      const both = Effect.all([column, kernel.invoke(uiThreadBands, { threadId: 't9' })], { concurrency: 'unbounded' })
+      const summaries = (cards: ReadonlyArray<{ readonly summary: string | null }>) => cards.map(card => card.summary)
+
+      const first = yield* Effect.forkChild(both)
+      yield* sleeping(3)
+      yield* TestClock.adjust('5 seconds')
+      const [unread] = yield* Fiber.join(first)
+      assert.deepStrictEqual(summaries(unread), [null], 'the budget passed before the answer')
+
+      yield* TestClock.adjust('5 seconds')
+      const [late] = yield* both
+      assert.deepStrictEqual(summaries(late), ['answer 1'], 'the answer that came late is shown')
+      assert.strictEqual(asked, 1, 'one question for the column, the bands and their retries')
+
+      // The late answer went to those who waited for it: the next read asks anew and is never given the older one.
+      const next = yield* Effect.forkChild(column)
+      yield* sleeping(2)
+      yield* TestClock.adjust('5 seconds')
+      yield* Fiber.join(next)
+      yield* TestClock.adjust('1 second')
+      assert.deepStrictEqual(summaries(yield* column), ['answer 2'])
+      assert.strictEqual(asked, 2)
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect('forgets a late answer nobody came back for', () =>
+    Effect.gen(function* () {
+      const slow = defineOperation({
+        id: 'demo.old',
+        kind: 'query',
+        description: 'A query slower than the budget the first time.',
+        input: Schema.Struct({}),
+        output: Schema.Struct({ asked: Schema.Int }),
+      })
+      let asked = 0
+      const old = definePlugin({
+        id: 'demo-old',
+        version: '1.0.0',
+        operations: [slow],
+        setup: Effect.succeed([
+          contributeUi({
+            plugin: 'demo-old',
+            entries: [{ _tag: 'ContextCard', plugin: 'demo-old', id: 'old', title: 'Old', query: { operation: 'demo.old' }, summary: ['answer {asked}'] }],
+          }),
+          contribute(slow).impl({
+            name: 'demo-old',
+            run: () =>
+              Effect.suspend(() => {
+                const answer = { asked: ++asked }
+                return asked === 1 ? Effect.delay(Effect.succeed(answer), '6 seconds') : Effect.succeed(answer)
+              }),
+          }),
+        ]),
+      })
+      const kernel = yield* makeKernel([uiHostPlugin(), old])
+      const read = kernel.invoke(uiContextCards, { threadId: 't9' })
+      const first = yield* Effect.forkChild(read)
+      yield* sleeping(2)
+      yield* TestClock.adjust('5 seconds')
+      yield* Fiber.join(first)
+      yield* TestClock.adjust('40 seconds')
+      assert.deepStrictEqual(
+        (yield* read).map(card => card.summary),
+        ['answer 2'],
+      )
     }).pipe(Effect.scoped),
   )
 

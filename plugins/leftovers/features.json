@@ -171,10 +171,15 @@
     {
       "id": "cleanup-card",
       "title": "See what a thread's clean-up covers",
-      "summary": "A Clean-up card beside the thread lists what will be run, turned off, stopped, deleted or kept once the thread is done, with who started it and why a row stays; nothing is drawn when there is nothing, and its one action opens the review.",
+      "summary": "A Clean-up card beside the thread lists what will be run, turned off, stopped, deleted or kept once the thread is done, with who started it and why a row stays. It shows the last look and when that was, says so when nobody has looked, and searches nothing; its one action opens the review, which looks.",
       "surfaces": ["web", "cli", "agent"],
-      "operations": ["leftovers.list", "leftovers.preview", "leftovers.remove"],
+      "operations": ["leftovers.known", "leftovers.list", "leftovers.preview", "leftovers.remove"],
       "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/leftovers/test/card-opens-nothing.test.ts",
+          "test": "looks for no leftovers, however often its cards are read, and says nobody has looked yet"
+        },
         {
           "kind": "unit",
           "file": "plugins/leftovers/test/cleanup-card.test.ts",
@@ -212,7 +217,7 @@
       ],
       "evidence": {
         "web": {
-          "scenes": ["leftovers-cleanup-card", "leftovers-cleanup-card-phone"],
+          "scenes": ["leftovers-cleanup-card", "leftovers-cleanup-card-phone", "leftovers-cleanup-card-unknown"],
           "screenshots": ["plugins/leftovers/artifacts/cleanup-card-desktop.png", "plugins/leftovers/artifacts/cleanup-card-phone.png"],
           "recordings": []
         },
