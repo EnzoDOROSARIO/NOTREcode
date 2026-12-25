@@ -66,7 +66,7 @@ describe('threads', () => {
   it.effect('a thread an agent or MCP caller creates from another thread is linked under that thread', () =>
     Effect.gen(function* () {
       const kernel = yield* makeKernelWithBus([threadsPlugin])
-      const parent = yield* createThread(kernel, { title: 'Parent' })
+      const parent = yield* createThread(kernel, { title: 'Parent', project: 'parent-project' })
       const from = (participant: Participant) => withInvocation({ participant, scope: { thread: parent.id }, correlationId: 'call-1' })
       const parentOf = (threadId: string) =>
         Effect.map(kernel.invoke(threadsTree, { threadId }), tree => tree.nodes.find(node => node.thread.id === threadId)?.parent ?? null)
@@ -74,8 +74,16 @@ describe('threads', () => {
       assert.deepStrictEqual(yield* parentOf(byMcp.id), { threadId: parent.id, kind: 'subagent', seq: null })
       const byAgent = yield* kernel.invoke(threadsCreate, { title: 'Asked by an agent' }).pipe(from({ id: 'agent:claude-code', kind: 'agent' }))
       assert.strictEqual((yield* parentOf(byAgent.id))?.threadId, parent.id)
+      assert.strictEqual(byMcp.project, parent.project)
+      assert.strictEqual(byAgent.project, parent.project)
+      const chat = yield* kernel.invoke(threadsCreate, { title: 'Chat', parent: parent.id, folder: 'none' })
+      assert.isNull(chat.project)
+      assert.strictEqual(chat.folder, 'none')
+      const explicit = yield* kernel.invoke(threadsCreate, { title: 'Elsewhere', parent: parent.id, project: 'other' })
+      assert.strictEqual(explicit.project, 'other')
       // A person starting a thread while another thread is open does not nest it under that thread.
       const byHuman = yield* kernel.invoke(threadsCreate, { title: 'Started by a person' }).pipe(from({ id: 'alice', kind: 'human' }))
+      assert.isNull(byHuman.project)
       assert.isNull(yield* parentOf(byHuman.id))
     }).pipe(Effect.provide(database)),
   )

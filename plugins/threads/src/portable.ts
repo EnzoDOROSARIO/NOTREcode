@@ -729,12 +729,19 @@ export const makePortableThreadsPlugin = (
           run: input =>
             Effect.gen(function* () {
               const invocation = yield* CurrentInvocation
-              const project = options.checkProject === undefined ? input.project : yield* options.checkProject(input.project)
-              yield* checkRemoteProject(projects, project)
               // Read through `threads.get`, so its guards decide whether the caller may read the parent; checked before the
               // create, so a refused parent leaves no thread behind.
               const named = input.parent === undefined ? undefined : yield* readableParent(input.parent)
               if (named !== undefined) yield* ThreadLineage.refuseParentElsewhere(store, { caller: invocation, parent: named.id })
+              // Inherit only a readable parent's recorded project. The invocation may carry the server's own folder.
+              const caller = invocation.scope.thread
+              const inherited =
+                input.project === undefined && input.folder !== 'none' && named === undefined && caller !== undefined && ThreadLineage.byProgram(invocation)
+                  ? yield* readableParent(caller).pipe(Effect.catchTag('ThreadNotFound', () => Effect.succeed(undefined)))
+                  : named
+              const requested = input.project ?? (input.folder === 'none' ? undefined : (inherited?.project ?? undefined))
+              const project = options.checkProject === undefined ? requested : yield* options.checkProject(requested)
+              yield* checkRemoteProject(projects, project)
               const once =
                 input.idempotencyKey !== undefined && (yield* callerIsPerson)
                   ? yield* threadIdOnce(digest, invocation.participant, input.idempotencyKey)
