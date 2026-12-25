@@ -180,7 +180,14 @@ const decodePendingWake = Schema.decodeUnknownOption(Schema.fromJsonString(Pendi
 const decodeLateLine = Schema.decodeUnknownOption(
   Schema.fromJsonString(
     Schema.Union([
-      Schema.Struct({ type: Schema.Literal('system'), subtype: Schema.Literal('task_notification'), task_id: Schema.optionalKey(Schema.String) }),
+      Schema.Struct({
+        type: Schema.Literal('system'),
+        subtype: Schema.Literal('task_notification'),
+        task_id: Schema.optionalKey(Schema.String),
+        tool_use_id: Schema.optionalKey(Schema.String),
+        status: Schema.optionalKey(Schema.String),
+        summary: Schema.optionalKey(Schema.NullOr(Schema.String)),
+      }),
       Schema.Struct({ type: Schema.Literal('result'), user_message_uuids: Schema.optionalKey(Schema.Array(Schema.String)) }),
     ]),
   ),
@@ -197,6 +204,17 @@ const answersMessage = (text: string) =>
  */
 const wakesOn = (taskIds: ReadonlyArray<string>) => (text: string) =>
   !answersMessage(text) && Option.exists(decodeLateLine(text), line => line.type === 'result' || line.task_id === undefined || taskIds.includes(line.task_id))
+
+/**
+ * The end of a task a person stopped between turns: the CLI starts no turn for it and tells its model with the next
+ * message (`stop-one-task-2.1.354.ndjson`), so a wake on it would wait for an answer that never comes.
+ */
+const stoppedTask = (taskIds: ReadonlyArray<string>) => (text: string) =>
+  Option.flatMap(decodeLateLine(text), line =>
+    line.type === 'system' && line.status === 'stopped' && line.task_id !== undefined && taskIds.includes(line.task_id)
+      ? Option.some({ taskId: line.task_id, callId: line.tool_use_id, summary: line.summary ?? null })
+      : Option.none(),
+  )
 
 /**
  * The homes whose runs this process recovers. Kept outside the plugin's setup: a settings change sets it up again without
@@ -616,6 +634,23 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
       })
       const followFailed = (cause: Cause.Cause<unknown>) =>
         Effect.logWarning('a background task of a warm Claude Code session was not followed to its end', { cause })
+      /** Writes the end of a task stopped between turns on the call that started it, once, with no turn. */
+      const postStopped = Effect.fn('stopped background command post')(
+        function* (input: { readonly wake: PendingWake; readonly taskId: string; readonly callId: string | undefined; readonly summary: string | null }) {
+          if (input.callId === undefined) return
+          const kernel = yield* Kernel
+          const { threadId: thread, agent, user } = input.wake.turn
+          const key = `background-command-stopped:${input.wake.keeperId}:${input.taskId}`
+          yield* kernel
+            .invoke(messagesSend, {
+              thread,
+              once: key,
+              parts: [{ _tag: 'ToolResult', callId: input.callId, output: { status: 'stopped', summary: input.summary }, isError: true }],
+            })
+            .pipe(withInvocation({ participant: { id: `agent:${agent}`, kind: 'agent', onBehalfOf: user }, scope: { thread }, correlationId: key }))
+        },
+        Effect.catchCause(cause => Effect.logWarning('a stopped background command could not be written on its thread', { cause })),
+      )
       const watchBackground = (wake: PendingWake, armedBy?: string): Effect.Effect<void, never, Kernel> => {
         const file = wakeFile(wake)
         // Re-armed at the start and at the end of every recovery pass: a wake this process already follows is not followed twice.
@@ -701,6 +736,18 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
             Effect.catchTag('OperationDenied', denied => Effect.as(leftPending(denied), 'denied' as const)),
             Effect.tapCause(() => settled),
           )
+          const unstopped = new Set(wake.taskIds)
+          /** Whether a person stopped every task of this wake. A watch that knows no task by its id waits for any late line. */
+          const allStopped = () => !quiet && unstopped.size === 0
+          /** Whether a line ends this watch for a wake. A stopped task is written on its call instead, unless a live turn does so. */
+          const wakes = Effect.fnUntraced(function* (text: string) {
+            const stop = stoppedTask(wake.taskIds)(text)
+            if (Option.isNone(stop)) return wakesOn(wake.taskIds)(text)
+            unstopped.delete(stop.value.taskId)
+            if (!ClaudeSessions.liveBusy(wake.keeperId, armedBy)) yield* postStopped({ wake, ...stop.value }).pipe(Effect.provideService(Kernel, kernel))
+
+            return false
+          })
           /**
            * The session's keeper is gone: whether its file still holds something for a wake, a task's end or text no turn
            * stored. With neither the file is removed here, unless another turn still settles from it.
@@ -714,7 +761,8 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
             if (Option.exists(yield* KeeperClient.find({ home: keeperHome, runId: wake.keeperId }), next => EarlierHelper.isFor(wake, Option.some(next), [])))
               return false
             if (WarmSpool.recoveredOf(spool.value).length > 0) return true
-            if (!quiet && spool.value.lines.some(line => line.seq > wake.after && wakesOn(wake.taskIds)(line.text))) return true
+            const ends = yield* Effect.forEach(quiet ? [] : spool.value.lines.filter(line => line.seq > wake.after), line => wakes(line.text))
+            if (ends.includes(true)) return true
             yield* SessionSpool.release({ home: keeperHome, keeperId: wake.keeperId, runId: WarmSpool.wakeRunIdOf(wake), threadId: wake.turn.threadId, kind })
 
             return false
@@ -752,7 +800,13 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
               state,
             })
             if (state !== 'reported')
-              yield* tellLost(wake, { cli: wake.cli, taskIds: wake.taskIds, names: wake.names, outputs: wake.outputs, ended: state === 'gone' })
+              yield* tellLost(wake, {
+                cli: wake.cli,
+                taskIds: wake.taskIds.filter(taskId => unstopped.has(taskId)),
+                names: wake.names?.filter((_, index) => unstopped.has(wake.taskIds[index] ?? '')),
+                outputs: wake.outputs,
+                ended: state === 'gone',
+              })
 
             return true
           }).pipe(Effect.catch(error => Effect.as(followFailed(Cause.fail(error)), false)))
@@ -777,7 +831,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
             }
             const record = yield* KeeperClient.find({ home: keeperHome, runId: wake.keeperId })
             let answeredHere = false
-            let wakes = false
+            let heard = false
             let gone = Option.isNone(record)
             const attached = Option.isNone(record)
               ? Option.none()
@@ -802,11 +856,12 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
                   // The answer to a message ends the watch only while its turn runs here: that turn arms a watch of its own
                   // for the work still running. Answered by another server's turn, or by one that was cut, it changes nothing.
                   until: text =>
-                    Effect.sync(() => {
+                    Effect.gen(function* () {
                       answeredHere = answersMessage(text) && ClaudeSessions.liveBusy(wake.keeperId, armedBy)
-                      wakes = !answeredHere && wakesOn(wake.taskIds)(text)
+                      if (answeredHere) return true
+                      heard = yield* wakes(text)
 
-                      return answeredHere || wakes
+                      return heard || allStopped()
                     }),
                 }).pipe(
                   Effect.scoped,
@@ -820,14 +875,14 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
                   Effect.map(Option.flatten),
                 )
             // Its CLI ended: the file is read once the keeper has left, which removes it when a turn stored every line.
-            if (Option.isSome(attached) && !wakes && !answeredHere && Option.isSome(record)) {
+            if (Option.isSome(attached) && !heard && !answeredHere && !allStopped() && Option.isSome(record)) {
               yield* KeeperClient.waitLeft(record.value)
               gone = true
             }
-            const reported = gone ? yield* leftBehind : wakes
-            if (gone && !reported && !quiet && !(yield* jobsLeft)) return
+            const reported = gone ? yield* leftBehind : heard
+            if (gone && !reported && !quiet && !allStopped() && !(yield* jobsLeft)) return
             const taken = reported ? yield* takeSession(gone) : 'folded'
-            unheard = !quiet && !gone && Option.isNone(attached)
+            unheard = !quiet && !gone && (Option.isNone(attached) || (allStopped() && !reported))
             // The wake turn starts before the background run ends, so the thread never looks idle between the two.
             const leftOnDisk = yield* Effect.gen(function* () {
               if (taken !== 'taken') return taken === 'denied'
@@ -841,7 +896,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           }).pipe(
             Effect.catchCause(followFailed),
             Effect.ensuring(release),
-            // Its tasks said nothing for as long as they may take: the session itself is still followed.
+            // Its tasks said nothing for as long as they may take, or a person stopped them all: the session itself is still followed.
             Effect.andThen(Effect.suspend(() => (unheard ? watchBackground({ ...wake, taskIds: [], names: [] }, armedBy) : Effect.void))),
             Effect.forkIn(forkScope),
           )

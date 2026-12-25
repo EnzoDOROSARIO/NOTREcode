@@ -129,6 +129,7 @@ first label ships; `tooling/tree-rules/test/tree-rules.test.ts` fails on any wor
 | A thread that cannot change anything (a setting)        | only reads     | a mode; read-only (that is an operation)      |
 | A turn asked to stop that has not ended yet             | stopping       | cancelling, interrupting (as a label)         |
 | Ending a turn at once when it ran on past Stop          | force stop     | hard stop, kill the turn                      |
+| A command an agent left running past its step           | background command | background process, detached job              |
 
 ## Decision test
 
