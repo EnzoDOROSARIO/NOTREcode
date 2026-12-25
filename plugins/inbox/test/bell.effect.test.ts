@@ -183,11 +183,11 @@ describe('the inbox bell', () => {
   it.effect('a row that waits on the person says why under its thread, in one sentence; the others do not', () =>
     Effect.gen(function* () {
       const s = yield* mounted(true)
-      const body = 'This project has its own settings, so this turn was not started here. Run it from the project folder: `notre runs resume r1`'
+      const body = 'This project has other settings than this server, so this turn was not started here. Run it from the project folder: `notre runs resume r1`'
       const held = { item: item({ id: 'h1', kind: 'needsApproval', needsYou: true, title: 'Turn waits for you', body }), threadTitle: 'Checkout' }
       s.childEmit(Menu, 'inbox-menu', opened).subscription(listKey('for-you'), BellMessage.Listed({ rows: [held, ...rows.slice(1)], now }))
       const why = (id: string) => Locator.inside(Locator.attr('data-inbox-row', id), Locator.attr('data-part', 'why'))
-      s.expect(why('h1')).toHaveText('This project has its own settings, so this turn was not started here.')
+      s.expect(why('h1')).toHaveText('This project has other settings than this server, so this turn was not started here.')
       s.expect(why('n2')).toBeAbsent()
     }),
   )

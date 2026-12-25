@@ -499,7 +499,8 @@ A process applies the approvals, trust, tools and sandbox of the project it boot
 3. is trusted and its `approvals.mode` or any `plugins.builtin.<id>` (the sandbox is one of `tools`) comes out different, or
 4. could not be compared.
 
-A project that sets nothing of its own is driven like any other. A held run keeps its state and spends no redrive;
+A project that sets nothing of its own is held too when this process got a plugin setting or a looser approval mode from
+its own project; otherwise it is driven like any other. A held run keeps its state and spends no redrive;
 `runs.get` answers the reason with the command that runs it (`cd '<project>' && notre runs resume <id>`), `runs.recover`
 lists it under `parked`, and stopping it works from anywhere. The lapse sweep passes it by. A command started in such a
 project finds no server that would take its runs, so it drives them itself. A turn it only writes down first (`deferDrive`)

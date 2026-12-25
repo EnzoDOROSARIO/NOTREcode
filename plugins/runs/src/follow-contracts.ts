@@ -78,8 +78,8 @@ export class ApprovalChanged extends Schema.TaggedError<ApprovalChanged>()('Appr
 export const RunPin = Schema.Struct({ identity: Schema.String, plugins: Schema.Array(Schema.String) })
 
 /**
- * A run no process here may drive as things stand: its project has settings of its own. `why` says so for a person, and
- * `command` runs it with those settings. `untrusted`: nobody trusts `project` yet, and trusting it has the run checked again. `needsYou`: it waits for that command; false while the check is made again by itself.
+ * A run no process here may drive as things stand: its project has other settings than the processes that could take it.
+ * `why` says so for a person, and `command` runs it with the project's. `untrusted`: nobody trusts `project` yet, and trusting it has the run checked again. `needsYou`: it waits for that command; false while the check is made again by itself.
  */
 export const HeldRun = Schema.Struct({
   needsYou: Schema.Boolean,

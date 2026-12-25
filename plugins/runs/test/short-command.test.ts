@@ -67,6 +67,8 @@ const plainProject = '/work/plain'
 const strictProject = '/work/strict'
 /** Its settings cannot be read. */
 const brokenProject = '/work/broken'
+/** Sets nothing itself; the server's own folder is the one with other settings. */
+const bareProject = '/work/bare'
 const approvalsIn = (project: string) => (project === strictProject ? 'ask' : 'full-access')
 
 const drivingIn = (booted: string): typeof DrivingSettings.Service => ({
@@ -77,9 +79,11 @@ const drivingIn = (booted: string): typeof DrivingSettings.Service => ({
     Effect.succeed(
       project === brokenProject
         ? { why: 'its settings could not be read', unread: true, untrusted: false }
-        : project === plainProject || approvalsIn(project) === (applied === undefined ? approvalsIn(booted) : applied)
-          ? undefined
-          : { why: `its approvals are ${approvalsIn(project)} (approvals.mode)`, unread: false, untrusted: false },
+        : project === bareProject && (applied !== undefined || booted !== bareProject)
+          ? { why: `it runs with plugins.builtin.tools from ${booted}, which ${project} does not set`, unread: false, untrusted: false }
+          : project === plainProject || approvalsIn(project) === (applied === undefined ? approvalsIn(booted) : applied)
+            ? undefined
+            : { why: `its approvals are ${approvalsIn(project)} (approvals.mode)`, unread: false, untrusted: false },
     ),
 })
 
@@ -444,7 +448,8 @@ describe('a short command beside a live server', () => {
   )
 
   for (const [project, why, plain] of [
-    [strictProject, 'approvals.mode', 'This project has its own settings, so this run was not started here.'],
+    [strictProject, 'approvals.mode', 'This project has other settings than this server, so this run was not started here.'],
+    [bareProject, 'plugins.builtin.tools', 'This project has other settings than this server, so this run was not started here.'],
     [brokenProject, 'could not be read', "This project's settings could not be checked, so this run was not started yet."],
   ] as const)
     it.live(`leaves a run of ${project} waiting when it dies: a restarted server does not take it back, and says why`, () =>
@@ -468,7 +473,7 @@ describe('a short command beside a live server', () => {
         assert.include(waiting.reason ?? '', why)
         assert.include(waiting.reason ?? '', `cd '${project}' && notre runs resume run-1`)
         assert.deepStrictEqual(waiting.held, {
-          needsYou: project === strictProject,
+          needsYou: project !== brokenProject,
           why: plain,
           command: `cd '${project}' && notre runs resume run-1`,
           project,
@@ -487,7 +492,7 @@ describe('a short command beside a live server', () => {
 
         // The one next step the reason names, in the project itself, beside the same server.
         const own = yield* process({ db, lifetime: shortCommand, project })
-        if (project === strictProject) {
+        if (project !== brokenProject) {
           const done = yield* own.kernel.invoke(runsResume, { runId: 'run-1' }).pipe(from(project))
           assert.strictEqual(done.state, 'completed')
           assert.notInclude(done.reason ?? '', 'waits')

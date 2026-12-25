@@ -504,7 +504,7 @@ interface LiveServer {
   /** The plugins it runs on; null while it boots, and for a server of a build that does not say. */
   readonly pin: PinRef | null
 }
-/** Why a held run waits, in the words its thread and the inbox show. */
+/** Why a held run waits, in the words its thread and the inbox show. The other settings can be the server's own folder's: the project may set nothing. */
 const plainReason = (hold: {
   readonly kind: string
   readonly unread: boolean
@@ -518,8 +518,8 @@ const plainReason = (hold: {
     : [`${what} was not started`, `${what} waits to be started`]
   if (hold.unread) return `This project's settings could not be checked, so ${not} yet.`
   if (hold.untrusted) return `This project has its own settings and is not trusted yet, so ${not} here.`
-  if (hold.hosted) return `This project has its own settings, so ${start} with those.`
-  return `This project has its own settings, so ${not} here.`
+  if (hold.hosted) return `This project has other settings than this server, so ${start} with the project's own.`
+  return `This project has other settings than this server, so ${not} here.`
 }
 
 const heldFor = (run: {
@@ -542,7 +542,7 @@ const heldFor = (run: {
     ? `the settings of ${whose} could not be checked (${why})`
     : untrusted
       ? `${whose} has its own settings and is not trusted`
-      : `${whose} has its own settings, which are not the ones here (${why})`
+      : `the process about to run it has other settings than ${whose} (${why})`
 
   return {
     project: run.project,

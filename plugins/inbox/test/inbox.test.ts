@@ -247,7 +247,7 @@ describe('attention inbox', () => {
       yield* Effect.exit(startRun(kernel, { kind: 'fixture.finish', input: { label: 'ship' }, threadId: thread.id, runId: 'strict' }))
       const waits = yield* takeUntil(inbox.next, upsertedByKind('needsApproval')).pipe(Effect.map(openedOf))
       assert.deepInclude(waits.item, { runId: 'strict', thread: thread.id, participant: aliceRef, needsYou: true, title: 'Waits for you: fixture.finish' })
-      assert.include(waits.item.body, 'This project has its own settings, so')
+      assert.include(waits.item.body, 'This project has other settings than this server, so')
       assert.include(waits.item.body, "cd '/work/strict' && notre runs resume strict")
       assert.notMatch(waits.item.body, /^run /iu, 'it opens with the reason, not with an id')
       assert.strictEqual((yield* countsInbox(kernel)).needsYou, 1)

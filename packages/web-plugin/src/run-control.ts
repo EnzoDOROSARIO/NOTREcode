@@ -55,7 +55,7 @@ const RunWait = Schema.Struct({
 })
 type RunWait = typeof RunWait.Type
 
-/** A run held back because its project has settings of its own: why, and the command that runs it with them. */
+/** A run held back because its project has other settings than the server: why, and the command that runs it with the project's. */
 const RunHeld = Schema.Struct({
   /** It waits for a person to run the command; false while the check is made again by itself. */
   needsYou: Schema.Boolean,
