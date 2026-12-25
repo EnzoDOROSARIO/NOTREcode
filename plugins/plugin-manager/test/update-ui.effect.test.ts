@@ -194,8 +194,11 @@ describe('Update NOTREcode', () => {
       s.resolve(LoadBehind, UpdateChipMessage.Loaded({ behind: 2 })).click(chip)
       s.expect(Locator.text('Reading the NOTREcode checkout…')).toExist()
       s.resolve(LoadSummary, UpdateChipMessage.Failed({ message: 'boom' }))
-      s.expect(Locator.text('boom')).toExist()
+      s.expect(Locator.attr('role', 'alert')).toHaveText(/^Couldn’t read the NOTREcode checkout\. Nothing was updated\.\s*Boom\.\s*Retry$/u)
       s.expect(Locator.text('Reading the NOTREcode checkout…')).toBeAbsent()
+      s.click(Locator.text('Retry')).expectExact(LoadSummary.make())
+      s.expect(Locator.text('Reading the NOTREcode checkout…')).toExist()
+      s.resolve(LoadSummary, UpdateChipMessage.Failed({ message: 'boom' }))
     }),
   )
 

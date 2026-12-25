@@ -34,6 +34,7 @@ export const savedUrl = PanelUrl.make({ plugin: 'notreui', fields: { q: Schema.S
 export const SavedMessage = UiSchema.TaggedEnum({
   Loaded: { cards: Schema.Array(SavedCard) },
   Failed: { message: Schema.String },
+  ReadFailed: { message: Schema.String },
   /** The search the address bar carries: as the panel opens, and on Back or Forward. */
   ReadUrl: { q: Schema.String },
   TypedQuery: { value: Schema.String },
@@ -69,6 +70,8 @@ const SavedModel = Schema.Struct({
   importError: Schema.String,
   notice: Schema.String,
   error: Schema.String,
+  /** Why the cards could not be read; empty otherwise. */
+  readError: Schema.String,
 })
 type SavedModel = typeof SavedModel.Type
 
@@ -115,7 +118,7 @@ export class LoadSaved extends Command.Service<LoadSaved>()('notreui/SavedLoad',
         client.invoke(notreuiSavedList, search.trim() === '' ? {} : { search: search.trim() }).pipe(
           Effect.match({
             onSuccess: list => SavedMessage.Loaded({ cards: list.cards }),
-            onFailure: error => SavedMessage.Failed({ message: describeError(error) }),
+            onFailure: error => SavedMessage.ReadFailed({ message: describeError(error) }),
           }),
         )
     }),
@@ -293,13 +296,16 @@ export const SavedNoDeps = SavedDef.make({
       importError: '',
       notice: '',
       error: '',
+      readError: '',
     }).run(savedUrl.load(values => SavedMessage.ReadUrl(values))),
   update: {
-    Loaded: ($, { cards }) => $.set({ ...$.model, cards: [...cards], loading: false, busy: false, error: '' }),
+    Loaded: ($, { cards }) => $.set({ ...$.model, cards: [...cards], loading: false, busy: false, error: '', readError: '' }),
+    ReadFailed: ($, { message }) => $.set({ ...$.model, loading: false, busy: false, readError: message, notice: '' }),
     Failed: ($, { message }) => $.set({ ...$.model, loading: false, busy: false, error: message, notice: '' }),
-    ReadUrl: ($, { q }) => $.set({ ...$.model, query: q, error: '' }).run(LoadSaved.make({ search: q })),
-    TypedQuery: ($, { value }) => $.set({ ...$.model, query: value, error: '' }).run(savedUrl.save({ q: value }), LoadSaved.make({ search: value })),
-    Retry: $ => $.set({ ...$.model, loading: true, error: '' }).run(LoadSaved.make({ search: $.model.query })),
+    ReadUrl: ($, { q }) => $.set({ ...$.model, query: q, error: '', readError: '' }).run(LoadSaved.make({ search: q })),
+    TypedQuery: ($, { value }) =>
+      $.set({ ...$.model, query: value, error: '', readError: '' }).run(savedUrl.save({ q: value }), LoadSaved.make({ search: value })),
+    Retry: $ => $.set({ ...$.model, loading: true, readError: '' }).run(LoadSaved.make({ search: $.model.query })),
     Opened: ($, { id }) => $.set({ ...$.model, openId: id }),
     Closed: $ => $.set({ ...$.model, openId: '' }),
     SetUi: ($, { key, value }) => $.set({ ...$.model, ui: { ...$.model.ui, [key]: value } }),
@@ -356,7 +362,7 @@ export const SavedNoDeps = SavedDef.make({
       .children(
         PanelParts.header(h, {
           title: 'Saved cards',
-          count: model.loading || model.error !== '' || filtered ? undefined : model.cards.length,
+          count: model.loading || model.readError !== '' || model.error !== '' || filtered ? undefined : model.cards.length,
           subtitle: 'NOTREui cards you pinned or imported, from any thread.',
           actions: [
             Button(h, { props: { type: 'button' }, onPress: SavedMessage.ImportToggled() })
@@ -366,8 +372,9 @@ export const SavedNoDeps = SavedDef.make({
               .children('Import'),
           ],
         }),
-        model.error !== '' &&
-          PanelParts.error(h, { message: model.error, id: 'notreui-saved-error', action: { label: 'Retry', onPress: SavedMessage.Retry() } }),
+        model.error !== '' && PanelParts.error(h, { message: model.error, id: 'notreui-saved-error' }),
+        model.readError !== '' &&
+          PanelParts.failedRead(h, { title: 'Couldn’t read the saved cards. Nothing was removed.', reason: model.readError, retry: SavedMessage.Retry() }),
         model.notice !== '' && h.p.attr('role', 'status').class(panelClasses.notice).children(model.notice),
         model.importing && importForm(h, model),
         h.label.class(panelClasses.toolbar).children(
@@ -384,7 +391,7 @@ export const SavedNoDeps = SavedDef.make({
         model.loading
           ? PanelParts.unknown(h, { retry: SavedMessage.Retry(), label: 'Reading saved cards…' })
           : model.cards.length === 0
-            ? model.error === ''
+            ? model.error === '' && model.readError === ''
               ? filtered
                 ? PanelParts.empty(h, {
                     icon: panelIcons.search,

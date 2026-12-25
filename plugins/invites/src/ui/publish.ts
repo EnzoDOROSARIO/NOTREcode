@@ -102,6 +102,8 @@ export const PublishMessage = UiSchema.TaggedEnum({
   Listed: { links: Schema.Array(ShareLinkSchema), now: Schema.Number },
   Cancelled: {},
   Failed: { message: Schema.String },
+  /** Retry, after a first read that failed. */
+  Retried: {},
 })
 export type PublishMessage = typeof PublishMessage.Type
 
@@ -893,6 +895,7 @@ export const publishComponent = Def.make({
     Listed: ($, { links, now }) => $.evolve({ links: [...links], now, busy: false, notice: 'Revoked: the page no longer opens.' }),
     Cancelled: $ => $,
     Failed: ($, { message }) => $.evolve({ busy: false, generating: false, error: message }),
+    Retried: $ => $.evolve({ error: '' }).run(LoadPublish.make({ thread: $.props.threadId, from: $.props.from })),
   },
   view: (h, model) => {
     if (model.status === 'unavailable')
@@ -906,7 +909,9 @@ export const publishComponent = Def.make({
         .attr('data-publish', 'tab')
         .attr('aria-busy', String(model.error === ''))
         .children(
-          model.error === '' ? h.p.class(styles.note).children('Reading the thread…') : h.p.class(styles.error).attr('role', 'alert').children(model.error),
+          model.error === ''
+            ? h.p.class(styles.note).children('Reading the thread…')
+            : PanelParts.failedRead(h, { title: 'Couldn’t read the thread. Nothing was published.', reason: model.error, retry: PublishMessage.Retried() }),
         )
     return h.div
       .class(classes(styles.body))

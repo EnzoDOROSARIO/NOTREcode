@@ -4,6 +4,7 @@ import { css } from '@notrecode/design/css'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { choiceMark } from '@notrecode/web-plugin/choice-mark'
 import { classes } from '@notrecode/web-plugin/design'
+import { PanelParts } from '@notrecode/web-plugin/panel'
 import { SelectField } from '@notrecode/web-plugin/select-field'
 import type { AccountModelRow, AccountModelSettings, RecoveryEntry } from '../panel-contracts.ts'
 import { panelGlyphs, panelStyles } from './panel-styles.ts'
@@ -224,7 +225,15 @@ const recoveryView = (h: H, model: PanelModel, entries: ReadonlyArray<RecoveryEn
 export const modelsTab = PanelDef.fragment((h, model: PanelModel, account: string) => {
   const settings = model.settings
   if (settings === null || settings.account !== account)
-    return h.div.class(panelStyles.section).children(h.p.class(panelStyles.note).children('Loading models…'))
+    return h.div.class(panelStyles.section).children(
+      model.settingsFailed?.account === account
+        ? PanelParts.failedRead(h, {
+            title: 'Couldn’t read the models. Your choices are kept.',
+            reason: model.settingsFailed.message,
+            retry: PanelMessage.RetriedSettings({ account }),
+          })
+        : h.p.class(panelStyles.note).children('Loading models…'),
+    )
   const matching = searchOf(settings.models, model.modelQuery)
   const visible = model.expanded ? matching : matching.slice(0, foldAfter)
   const allHidden = settings.models.length > 0 && settings.models.every(row => !row.shown)

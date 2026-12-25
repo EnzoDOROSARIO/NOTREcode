@@ -1,4 +1,4 @@
-import { HtmlScene } from '@effect/ui/html/testing'
+import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Result } from 'effect'
@@ -88,9 +88,13 @@ describe('Settings › Notifications › Email', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(EmailSettingsNoDeps, {})
       s.expect(Locator.attr('id', 'email-status')).toHaveText('Reading the email settings…')
-      s.resolve(LoadEmail, EmailSettingsMessage.Failed({ error: 'boom' }))
-      s.expect(Locator.attr('id', 'email-error')).toHaveText('boom')
+      s.resolve(LoadEmail, EmailSettingsMessage.ReadFailed({ error: 'boom' }))
+      s.expect(Locator.attr('id', 'email-error')).toHaveText(/^Couldn’t read the email settings\. Nothing was changed\.\s*Boom\.\s*Retry$/u)
       s.expect(Locator.attr('id', 'email-status')).toHaveText('')
+      s.click(HtmlLocator.role('button', { name: 'Retry' })).expectExact(LoadEmail.make())
+      s.expect(Locator.attr('id', 'email-error')).toBeAbsent()
+      s.expect(Locator.attr('id', 'email-status')).toHaveText('Reading the email settings…')
+      s.resolve(LoadEmail, EmailSettingsMessage.ReadFailed({ error: 'boom' }))
     }),
   )
 

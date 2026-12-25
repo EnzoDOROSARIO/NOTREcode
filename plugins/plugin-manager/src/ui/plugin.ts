@@ -1061,7 +1061,13 @@ export const PluginPanelNoDeps = PluginPanelDef.make({
         detail === null || anatomy === null
           ? model.error === ''
             ? PanelParts.loading(h, { label: 'Reading the plugin' })
-            : PanelParts.error(h, { message: model.error, id: 'plugin-panel-error', action: { label: 'Retry', onPress: PluginPanelMessage.Retried() } })
+            : h.div.attr('id', 'plugin-panel-error').children(
+                PanelParts.failedRead(h, {
+                  title: 'Couldn’t read the plugin. Nothing was changed.',
+                  reason: model.error,
+                  retry: PluginPanelMessage.Retried(),
+                }),
+              )
           : h.div.class(styles.body).children(
               PanelParts.header(h, {
                 title: detail.name,

@@ -128,8 +128,11 @@ describe('Publish', () => {
       const s = yield* HtmlScene.make(publishComponent, { threadId: 't1', from: null })
       s.expect(Locator.text('Reading the thread…')).toExist()
       s.resolve(LoadPublish, PublishMessage.Failed({ message: 'boom' }))
-      s.expect(HtmlLocator.role('alert')).toHaveText('boom')
+      s.expect(HtmlLocator.role('alert')).toHaveText(/^Couldn’t read the thread\. Nothing was published\.\s*Boom\.\s*Retry$/u)
       s.expect(Locator.text('Reading the thread…')).toBeAbsent()
+      s.click(HtmlLocator.role('button', { name: 'Retry' })).expectExact(LoadPublish.make({ thread: 't1', from: null }))
+      s.expect(Locator.text('Reading the thread…')).toExist()
+      s.resolve(LoadPublish, PublishMessage.Failed({ message: 'boom' }))
     }),
   )
 

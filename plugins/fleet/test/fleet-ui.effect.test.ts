@@ -1,4 +1,4 @@
-import { HtmlScene } from '@effect/ui/html/testing'
+import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { IslandEvents } from '@notrecode/web-plugin'
@@ -141,8 +141,12 @@ describe('fleet: the Fleet panel', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(HostsPanelNoDeps, {})
       s.resolve(LoadHosts, HostsMessage.Failed({ message: 'boom' }))
-      s.expect(Locator.attr('data-fleet-state', 'error')).toHaveText('boom')
+      s.expect(Locator.attr('data-fleet-state', 'error')).toHaveText(/^Couldn’t read the hosts\. Nothing was changed\.\s*Boom\.\s*Retry$/u)
       s.expect(Locator.text('Loading hosts…')).toBeAbsent()
+      s.click(HtmlLocator.role('button', { name: 'Retry' })).expectExact(LoadHosts.make({ delayMillis: 0 }))
+      s.expect(Locator.attr('data-fleet-state', 'error')).toBeAbsent()
+      s.expect(Locator.text('Loading hosts…')).toExist()
+      s.resolve(LoadHosts, HostsMessage.Failed({ message: 'boom' }))
     }),
   )
 

@@ -140,8 +140,12 @@ describe('Settings › General: plugin titles and a refusal in the field', () =>
       const s = yield* HtmlScene.make(ConfigNoDeps, { plugin: '', query: '', modifiedOnly: false })
       s.expect(Locator.attr('id', 'config-count')).toHaveText('Reading settings…')
       s.subscription('config:0', ConfigMessage.Failed({ message: 'boom' }))
-      s.expect(HtmlLocator.role('alert')).toHaveText('boom')
+      s.expect(HtmlLocator.role('alert')).toHaveText(/^Couldn’t read the settings\. Nothing was changed\.\s*Boom\.\s*Retry$/u)
       s.expect(Locator.attr('id', 'config-count')).toHaveText('')
+      s.click(HtmlLocator.role('button', { name: 'Retry' }))
+      s.expect(HtmlLocator.role('alert')).toBeAbsent()
+      s.expect(Locator.attr('id', 'config-count')).toHaveText('Reading settings…')
+      s.subscription('config:1', ConfigMessage.Failed({ message: 'boom' }))
     }),
   )
 })

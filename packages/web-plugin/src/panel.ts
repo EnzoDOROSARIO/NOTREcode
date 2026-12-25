@@ -601,12 +601,12 @@ export class PanelParts {
 
   /**
    * A failed read: what failed and, given one, how to recover and the one action that does (DESIGN.md, "Four states").
-   * Without a recovery it is the one line. A step its text names (`notre plugins enable runs`) is a button the page runs
+   * With neither a recovery nor an action it is the one line. A step its text names (`notre plugins enable runs`) is a button the page runs
    * itself (`HintActions.buttons`), so no caller wires the owner's rule on its own.
    */
   static readonly error = <M>(h: Html.H<M>, options: ErrorOptions<M>) => {
     const said = `${options.message} ${options.recovery ?? ''}`
-    if (options.recovery === undefined && HintActions.of(said).length === 0)
+    if (options.recovery === undefined && options.action === undefined && HintActions.of(said).length === 0)
       return h.p.attr('role', 'alert').attr('id', options.id).class(panelClasses.error).children(options.message)
     return h.div
       .attr('role', 'alert')

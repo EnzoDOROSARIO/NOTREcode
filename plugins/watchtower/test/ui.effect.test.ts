@@ -257,8 +257,11 @@ describe('the Watchtower panel', () => {
       const s = yield* HtmlScene.make(WatchtowerNoDeps, {})
       s.expect(Locator.attr('data-panel-loading')).toExist()
       s.resolve(LoadOverview, WatchtowerMessage.Failed({ message: 'boom' }))
-      s.expect(HtmlLocator.role('alert')).toHaveText('boom')
+      s.expect(HtmlLocator.role('alert')).toHaveText(/^Couldn’t read the watched projects\. Nothing was changed\.\s*Boom\.\s*Retry$/u)
       s.expect(Locator.attr('data-panel-loading')).toBeAbsent()
+      s.click(HtmlLocator.role('button', { name: 'Retry' })).expectExact(LoadOverview.make())
+      s.expect(Locator.attr('data-panel-loading')).toExist()
+      s.resolve(LoadOverview, WatchtowerMessage.Failed({ message: 'boom' }))
     }),
   )
 

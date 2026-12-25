@@ -72,6 +72,8 @@ export const ConfigMessage = UiSchema.TaggedEnum({
   /** New profile was made and applies now (or why not). */
   ProfileCreated: { error: Schema.String },
   Failed: { message: Schema.String },
+  /** Retry, after a first read that failed. */
+  Retried: {},
   /** A group's head was pressed: its rows are shown, or hidden again. */
   ToggledGroup: { plugin: Schema.String },
   Drafted: { key: Schema.String, value: Schema.String },
@@ -366,7 +368,7 @@ const ConfigModel = Schema.Struct({
   /** What the last write replaced, for the notice's Undo: its value, or none when it was the default. */
   undo: Schema.NullOr(Schema.Struct({ key: Schema.String, value: Schema.optionalKey(Schema.Json) })),
   error: Schema.String,
-  /** Counts this form's own writes: each reads the settings again at once. */
+  /** Counts this form's own writes and its Retry: each reads the settings again at once. */
   reads: Schema.Int,
   /** The page registry's version the form last drew with. */
   registry: Schema.Number,
@@ -1042,6 +1044,15 @@ const targetView = ConfigDef.fragment((h, model: ConfigModel) =>
   }),
 )
 
+/** Before a first answer the form knows no setting: it says what could not be read, and Retry reads again. */
+const errorView = ConfigDef.fragment((h, model: ConfigModel) =>
+  model.settings.length === 0
+    ? h.div
+        .attr('id', 'config-error')
+        .children(PanelParts.failedRead(h, { title: 'Couldn’t read the settings. Nothing was changed.', reason: model.error, retry: ConfigMessage.Retried() }))
+    : h.p.attr('id', 'config-error').class(inlineError).attr('role', 'alert').children(model.error),
+)
+
 /** The last save's one line, with Undo while it can still write back what it replaced (Linear's and Notion's undo toast). */
 // An empty notice takes no slot in the column's gap: General's topics sit at the column's own rhythm.
 const noticeView = ConfigDef.fragment((h, model: ConfigModel) =>
@@ -1420,6 +1431,7 @@ export const ConfigNoDeps = ConfigDef.make({
     HoveredTheme: ($, { name }) => $.evolve({ hovered: name }),
     SearchedThemes: ($, { text }) => $.evolve({ themeQuery: text, hovered: null }),
     Failed: ($, { message }) => $.evolve({ error: message }),
+    Retried: $ => $.evolve({ error: '', reads: $.model.reads + 1 }),
   },
   subscriptions: ({ model }) => [
     Subscription.make('config', [model.reads] as const, configRead),
@@ -1446,12 +1458,7 @@ export const ConfigNoDeps = ConfigDef.make({
         .attr('id', `config-${props.plugin}`)
         .attr('data-config-plugin', props.plugin)
         .class(settingsPanel)
-        .children(
-          targetView(h, model),
-          noticeView(h, model),
-          groups.map(rows),
-          model.error === '' ? [] : h.p.attr('id', 'config-error').class(inlineError).attr('role', 'alert').children(model.error),
-        )
+        .children(targetView(h, model), noticeView(h, model), groups.map(rows), model.error === '' ? [] : errorView(h, model))
     const searching = props.query !== '' || props.modifiedOnly
     // General opens on the web UI's own settings; every plugin's follow under one heading, each group folded.
     const grouped = searching ? groups : groups.filter(group => group.plugin.id !== generalPlugin)
@@ -1547,7 +1554,7 @@ export const ConfigNoDeps = ConfigDef.make({
           : [],
         // Which notrecode this is reads last, out of the settings' way (council round 2).
         searching || model.version === null ? [] : aboutView(h, model.version),
-        model.error === '' ? h.p.attr('id', 'config-error') : h.p.attr('id', 'config-error').class(inlineError).attr('role', 'alert').children(model.error),
+        model.error === '' ? h.p.attr('id', 'config-error') : errorView(h, model),
       )
   },
 })

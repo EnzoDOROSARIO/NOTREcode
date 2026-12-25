@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Combobox, ComboboxEvents, Popover, PopoverEvents } from '@effect/ui-kit'
 import { HtmlCommand } from '@effect/ui/html'
-import { HtmlScene } from '@effect/ui/html/testing'
+import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import type { AgentInfo } from '@notrecode/agent-loop/contracts'
 import { IslandEvents } from '@notrecode/web-plugin'
@@ -12,6 +12,7 @@ import {
   AgentsMessage,
   AgentsNoDeps,
   LoadDirectory,
+  LoadEvents,
   LoadUsage,
   PlanRoutes,
   ResetPreset,
@@ -633,6 +634,33 @@ describe('the Agents panel', () => {
         }),
       ).resolve(SavePreset, AgentsMessage.FinishedPreset({ notice: 'Created Docs Writer.' }))
       s.expectExact(LoadDirectory.make({})).resolve(LoadDirectory, loaded)
+    }),
+  )
+
+  it.effect('threads or history that could not be read say why on their tab, and Retry waits again', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(AgentsNoDeps, {})
+      s.resolve(LoadDirectory, loaded).click(rowButton('reviewer')).resolve(PlanRoutes, unplanned)
+      const handle = 'reviewer'
+      s.resolve(LoadUsage, AgentsMessage.UsageFailed({ handle, message: 'boom' }))
+      s.click(Locator.attr('data-agent-tab', 'threads'))
+      s.expect(Locator.text('Reading the threads…')).toExist()
+      s.resolve(LoadUsage, AgentsMessage.UsageFailed({ handle, message: 'boom' }))
+      s.expect(HtmlLocator.role('alert')).toHaveText(/^Couldn’t read the threads\. They are kept\.\s*Boom\.\s*Retry$/u)
+      s.expect(Locator.text('Reading the threads…')).toBeAbsent()
+      s.click(HtmlLocator.role('button', { name: 'Retry' })).expectExact(LoadUsage.make({ handle }))
+      s.expect(Locator.text('Reading the threads…')).toExist()
+      s.resolve(LoadUsage, usage)
+      s.expect(Locator.attr('data-agent-threads-empty')).toExist()
+
+      s.click(Locator.attr('data-agent-tab', 'events'))
+      s.expect(Locator.text('Reading the history…')).toExist()
+      s.resolve(LoadEvents, AgentsMessage.EventsFailed({ handle, message: 'boom' }))
+      s.expect(HtmlLocator.role('alert')).toHaveText(/^Couldn’t read the history\. It is kept\.\s*Boom\.\s*Retry$/u)
+      s.expect(Locator.text('Reading the history…')).toBeAbsent()
+      s.click(HtmlLocator.role('button', { name: 'Retry' })).expectExact(LoadEvents.make({ handle }))
+      s.expect(Locator.text('Reading the history…')).toExist()
+      s.resolve(LoadEvents, AgentsMessage.EventsFailed({ handle, message: 'boom' }))
     }),
   )
 })

@@ -64,6 +64,13 @@ const Failing = Html.component({ name: 'FailedReadSample', model: Schema.Struct(
     ),
 })
 
+const FailingPlain = Html.component({ name: 'FailedPlainSample', model: Schema.Struct({ asked: Schema.Boolean }), message: Message }).make({
+  init: $ => $.set({ asked: false }),
+  update: { Picked: $ => $, Started: $ => $.evolve({ asked: true }) },
+  view: (h, model) =>
+    h.div.children(!model.asked && PanelParts.error(h, { message: 'The samples could not be read.', action: { label: 'Retry', onPress: Message.Started() } })),
+})
+
 describe('the shared panel parts', () => {
   it.effect('a failed read says it in plain words, then why with the step it names as a button, and Retry asks again', () =>
     Effect.gen(function* () {
@@ -75,6 +82,14 @@ describe('the shared panel parts', () => {
       s.click(HtmlLocator.role('button', { name: 'Retry' }))
       s.expect(alert).toBeAbsent()
       s.expect(Locator.attr('data-panel-loading')).toExist()
+    }),
+  )
+
+  it.effect('a failed read with an action and no recovery still draws the action', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(FailingPlain, {})
+      s.click(HtmlLocator.role('button', { name: 'Retry' }))
+      s.expect(Locator.attr('role', 'alert')).toBeAbsent()
     }),
   )
 

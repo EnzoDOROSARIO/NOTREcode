@@ -42,9 +42,12 @@ describe('Session on Effect UI while its read is pending', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(SessionNoDeps, {})
       s.resolve(LoadSession, SessionMessage.Failed({ message: 'boom' }))
-      s.expect(HtmlLocator.role('alert')).toHaveText('boom')
+      s.expect(HtmlLocator.role('alert')).toHaveText(/^Couldn’t read this browser’s session\. Nothing was changed\.\s*Boom\.\s*Retry$/u)
       s.expect(Locator.attr('id', 'session-reading')).toBeAbsent()
       s.expect(Locator.attr('id', 'session-unknown')).toBeAbsent()
+      s.click(HtmlLocator.role('button', { name: 'Retry' })).expectExact(LoadSession.make({}))
+      s.expect(Locator.attr('id', 'session-reading')).toExist()
+      s.resolve(LoadSession, SessionMessage.Failed({ message: 'boom' }))
     }),
   )
 })

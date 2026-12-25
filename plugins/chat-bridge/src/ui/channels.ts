@@ -74,6 +74,8 @@ export const ChannelsMessage = UiSchema.TaggedEnum({
   PickedGuests: { thread: Schema.String, rights: ChatGuestRights },
   GuestsChanged: { thread: Schema.String, rights: ChatGuestRights },
   Failed: { message: Schema.String },
+  /** Retry, after a first read that failed. */
+  Retried: {},
 })
 
 const failed = (error: unknown) => ChannelsMessage.Failed({ message: describeError(error) })
@@ -363,6 +365,7 @@ export const ChannelsNoDeps = Def.make({
     GuestsChanged: ($, { thread, rights }) =>
       $.evolve({ busy: false, guests: $.model.guests.map(row => (row.thread === thread ? { ...row, guests: rights } : row)) }),
     Failed: ($, { message }) => $.evolve({ busy: false, error: message }),
+    Retried: $ => $.evolve({ error: '' }).run(LoadChannels.make()),
   },
   view: (h, model) => {
     const channels = model.channels
@@ -511,7 +514,9 @@ export const ChannelsNoDeps = Def.make({
             picker,
           ),
         channels === null
-          ? model.error === '' && PanelParts.loading(h, { label: 'Reading the channels…', rows: 2 })
+          ? model.error === ''
+            ? PanelParts.loading(h, { label: 'Reading the channels…', rows: 2 })
+            : PanelParts.failedRead(h, { title: 'Couldn’t read the channels. Nothing was changed.', reason: model.error, retry: ChannelsMessage.Retried() })
           : channels.length === 0
             ? PanelParts.empty(h, { title: 'The bot listens in no channel', icon: iconMasks.chat })
             : h.div.class(styles.rows).children(channels.map(rowView)),
@@ -545,7 +550,7 @@ export const ChannelsNoDeps = Def.make({
                 ),
               ),
             ),
-        model.error !== '' && PanelParts.error(h, { message: model.error }),
+        channels !== null && model.error !== '' && PanelParts.error(h, { message: model.error }),
       )
   },
 })

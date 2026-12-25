@@ -81,6 +81,8 @@ export const PanelModel = Schema.Struct({
   revealed: Schema.Boolean,
   tab: Tab,
   settings: Schema.NullOr(AccountModelSettings),
+  /** The account whose models could not be read, and why, until a read answers. */
+  settingsFailed: Schema.NullOr(Schema.Struct({ account: Schema.String, message: Schema.String })),
   /** The selected Codex account's guard hook as Codex reports it, read when Settings shows. */
   guardHook: Schema.NullOr(GuardHookAnswer),
   /** The guard hook action running now (`status`, `trust`, `revoke`), or empty. */
@@ -126,6 +128,9 @@ export const PanelMessage = UiSchema.TaggedEnum({
   LoadedRecovery: { recovery: Schema.Array(RecoveryEntry) },
   RecoveryFailed: { message: Schema.String },
   LoadedSettings: { settings: AccountModelSettings },
+  SettingsFailed: { account: Schema.String, message: Schema.String },
+  /** Retry, after models that could not be read. */
+  RetriedSettings: { account: Schema.String },
   LoadedRules: { rules: Schema.Array(AccountRule) },
   LoadedGuardHook: { answer: GuardHookAnswer },
   /** Settings' Shell guard: trust or revoke the Codex guard hook, or ask Codex again. */
@@ -282,7 +287,7 @@ export class LoadSettings extends Command.Service<LoadSettings>()('ai-accounts-p
       return ({ account }: { readonly account: string }) =>
         client.invoke(accountsModelSettings, { account }).pipe(
           Effect.map(settings => PanelMessage.LoadedSettings({ settings })),
-          Effect.catch(failed),
+          Effect.catch(error => Effect.succeed(PanelMessage.SettingsFailed({ account, message: describeError(error) }))),
         )
     }),
   )

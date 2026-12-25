@@ -1,4 +1,4 @@
-import { HtmlScene } from '@effect/ui/html/testing'
+import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { IslandEvents } from '@notrecode/web-plugin'
@@ -413,6 +413,17 @@ describe('the plugin panel (VS Code extension editor, JetBrains plugin page)', (
         .toHaveAttribute('data-unread', 'true')
         .expect(Locator.attr('data-note', '0.1.0@2026-11-29'))
         .toHaveAttribute('data-unread', 'false')
+    }),
+  )
+
+  it.effect('a plugin that could not be read says why, and Retry reads it again', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(PluginPanelNoDeps, {})
+      s.resolve(LoadPlugin, PluginPanelMessage.Failed({ message: 'boom' }))
+      s.expect(HtmlLocator.role('alert')).toHaveText(/^Couldn’t read the plugin\. Nothing was changed\.\s*Boom\.\s*Retry$/u)
+      s.click(HtmlLocator.role('button', { name: 'Retry' })).expectExact(LoadPlugin.make())
+      s.expect(HtmlLocator.role('alert')).toBeAbsent()
+      s.resolve(LoadPlugin, PluginPanelMessage.Failed({ message: 'boom' }))
     }),
   )
 })

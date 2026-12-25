@@ -63,8 +63,12 @@ describe('Settings › Chat bridge', () => {
       const s = yield* HtmlScene.make(ChannelsNoDeps, {})
       s.expect(Locator.attr('data-panel-loading')).toExist()
       s.resolve(LoadChannels, ChannelsMessage.Failed({ message: 'boom' }))
-      s.expect(HtmlLocator.role('alert')).toHaveText('boom')
+      s.expect(HtmlLocator.role('alert')).toHaveText(/^Couldn’t read the channels\. Nothing was changed\.\s*Boom\.\s*Retry$/u)
       s.expect(Locator.attr('data-panel-loading')).toBeAbsent()
+      s.click(HtmlLocator.role('button', { name: 'Retry' })).expectExact(LoadChannels.make())
+      s.expect(HtmlLocator.role('alert')).toBeAbsent()
+      s.expect(Locator.attr('data-panel-loading')).toExist()
+      s.resolve(LoadChannels, ChannelsMessage.Failed({ message: 'boom' }))
     }),
   )
 

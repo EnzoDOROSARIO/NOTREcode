@@ -1536,10 +1536,7 @@ const view = DeliverablesDef.fragment((h, model: Model) => {
           .attr('id', 'deliverables-error')
           .attr('data-deliverables-error', '')
           .children(
-            PanelParts.error(h, {
-              message: model.error,
-              action: { label: 'Retry', onPress: DeliverablesMessage.Refreshed() },
-            }),
+            PanelParts.failedRead(h, { title: 'Couldn’t read the files. Nothing was removed.', reason: model.error, retry: DeliverablesMessage.Refreshed() }),
           ),
       (model.rows.length > 0 || hasFilters(model)) && filtersView(h, model),
       contentOf(h, model),

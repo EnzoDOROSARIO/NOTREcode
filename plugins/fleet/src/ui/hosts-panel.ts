@@ -101,6 +101,8 @@ export const HostsMessage = UiSchema.TaggedEnum({
   Titled: { titles: Schema.Record(Schema.String, Schema.String) },
   Read: { readings: Schema.Record(Schema.String, HostReading), missed: Schema.Array(Schema.String), at: Schema.Number, local: Schema.NullOr(HostReading) },
   Failed: { message: Schema.String },
+  /** Retry, after a first read that failed. */
+  Retried: {},
   Toggled: { host: Schema.String },
   Drafted: { text: Schema.String },
   NameDrafted: { text: Schema.String },
@@ -913,6 +915,7 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
         local: read.local,
       }),
     Failed: ($, failure) => $.evolve({ error: failure.message }),
+    Retried: $ => $.evolve({ error: null }).run(LoadHosts.make({ delayMillis: 0 })),
     Toggled: ($, toggled) => {
       const host = $.model.hosts?.find(candidate => candidate.id === toggled.host)
       return $.evolve({
@@ -1448,7 +1451,13 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
     const counts = [plural(hosts.length + here, 'host'), `${connected} connected`, ...(paused === 0 ? [] : [`${paused} paused`])].join(' · ')
     const body =
       model.hosts === null
-        ? model.error === null && h.p.attr('role', 'status').class(styles.notice).children('Loading hosts…')
+        ? model.error === null
+          ? h.p.attr('role', 'status').class(styles.notice).children('Loading hosts…')
+          : h.div
+              .attr('data-fleet-state', 'error')
+              .children(
+                PanelParts.failedRead(h, { title: 'Couldn’t read the hosts. Nothing was changed.', reason: model.error, retry: HostsMessage.Retried() }),
+              )
         : hosts.length === 0
           ? h.p
               .attr('role', 'status')
@@ -1482,7 +1491,9 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
           ),
         // The command for a machine already in the list stands in its own row.
         ...(model.join === null || hosts.some(host => host.id === model.join?.machine) ? [] : [joinSection(model.join)]),
-        ...(model.error === null ? [] : [h.p.attr('role', 'status').attr('data-fleet-state', 'error').class(styles.error).children(model.error)]),
+        ...(model.error === null || model.hosts === null
+          ? []
+          : [h.p.attr('role', 'status').attr('data-fleet-state', 'error').class(styles.error).children(model.error)]),
         ...(hosts.length === 0 ? [] : [usageNote()]),
         body,
         // With no machine yet and no join command open, the ones that could join are offered here, one press each.

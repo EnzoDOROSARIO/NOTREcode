@@ -91,8 +91,11 @@ describe('Traces on Effect UI', () => {
       const s = yield* HtmlScene.make(TracesNoDeps, {}).pipe(Effect.map(s => s.resolve(tracesUrl.reading, tracesUrl.defaults)))
       s.expect(Locator.text('Loading traces…')).toExist()
       s.resolve(LoadTraces, TracesMessage.Failed({ message: 'Disconnected: retry' }))
-      s.expect(HtmlLocator.role('alert')).toHaveText('Disconnected: retry')
+      s.expect(HtmlLocator.role('alert')).toHaveText(/^Couldn’t read the traces\. Nothing was removed\.\s*Disconnected: retry\.\s*Retry$/u)
       s.expect(Locator.text('Loading traces…')).toBeAbsent()
+      s.click(HtmlLocator.role('button', { name: 'Retry' })).expectExact(LoadTraces.make())
+      s.expect(Locator.text('Loading traces…')).toExist()
+      s.resolve(LoadTraces, TracesMessage.Failed({ message: 'Disconnected: retry' }))
     }),
   )
 

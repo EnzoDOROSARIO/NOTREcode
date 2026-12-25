@@ -13,6 +13,7 @@ import { installationUpdates, UpdateApplied, UpdateStatus } from '../contracts.t
 import { UpdateCalls } from './update-calls.ts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { UpdateSignal } from './update-signal.ts'
+import { PanelParts } from '@notrecode/web-plugin/panel'
 import { statusChip } from '@notrecode/web-plugin/status-chip'
 
 /**
@@ -34,6 +35,8 @@ export const UpdateChipMessage = UiSchema.TaggedEnum({
   /** The popover's read: the incoming revisions, as last fetched or as the check just fetched. */
   Summary: { status: UpdateStatus, now: Schema.Int },
   Failed: { message: Schema.String },
+  /** Retry, after a first read that failed. */
+  Retried: {},
   ClickedCheck: {},
   ClickedApply: {},
   ConfirmedApply: {},
@@ -218,6 +221,7 @@ export const UpdateChipNoDeps = UpdateChipDef.make({
     Closed: $ => $.evolve({ open: false }),
     Summary: ($, { status, now }) => $.evolve({ status, now, behind: status.behind, busy: '', error: '' }),
     Failed: ($, { message }) => $.evolve({ busy: '', error: message }),
+    Retried: $ => $.evolve({ busy: 'read', error: '' }).run(LoadSummary.make()),
     ClickedCheck: $ => $.evolve({ busy: 'check', error: '' }).run(CheckSummary.make()),
     ClickedApply: $ => {
       const status = $.model.status
@@ -245,7 +249,16 @@ export const UpdateChipNoDeps = UpdateChipDef.make({
             .children(`Updated ${model.applied.from} → ${model.applied.to}`),
           h.p.class(styles.note).children('Restart NOTREcode to run the new code; Open details has the commands.'),
         ]
-      if (status === null) return model.error === '' ? [h.p.class(styles.note).children('Reading the NOTREcode checkout…')] : []
+      if (status === null)
+        return [
+          model.error === ''
+            ? h.p.class(styles.note).children('Reading the NOTREcode checkout…')
+            : PanelParts.failedRead(h, {
+                title: 'Couldn’t read the NOTREcode checkout. Nothing was updated.',
+                reason: model.error,
+                retry: UpdateChipMessage.Retried(),
+              }),
+        ]
       const tracking = status.checkout === null ? '' : `${status.checkout.remote}/${status.checkout.branch}`
       const fetched = status.fetchedAt === null ? 'never fetched here' : `fetched ${TextKit.age({ now: model.now, at: status.fetchedAt, style: 'detail' })}`
       return [
@@ -314,7 +327,7 @@ export const UpdateChipNoDeps = UpdateChipDef.make({
                       .attr('data-update-popover', 'popup')
                       .children(
                         ...summary(),
-                        model.error === '' ? [] : h.p.class(styles.error).attr('role', 'alert').children(model.error),
+                        model.error === '' || model.status === null ? [] : h.p.class(styles.error).attr('role', 'alert').children(model.error),
                         h.div.class(styles.actions).children(
                           Button(h, { props: { type: 'button', disabled: busy || status?.checkout === null }, onPress: UpdateChipMessage.ClickedCheck() })
                             .attr('data-update-popover', 'check')

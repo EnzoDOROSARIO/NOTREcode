@@ -78,6 +78,8 @@ export const WatchtowerMessage = UiSchema.TaggedEnum({
   ClickedScan: {},
   Scanned: { sources: Schema.Int },
   Failed: { message: Schema.String },
+  /** Retry, after a first read that failed. */
+  Retried: {},
   /** A project chip over the feed: `''` is every project. */
   PickedProject: { id: Schema.String },
   ToggledAttention: {},
@@ -106,6 +108,9 @@ export class LoadOverview extends Command.Service<LoadOverview>()('watchtower-is
           )
 
           const failures = [sources, map, diff].flatMap(value => (value._tag === 'Failure' ? [describeError(value.failure)] : []))
+          // Nothing was read: a failed read, not an empty answer, so what an earlier one showed stays and Retry is offered.
+          if (sources._tag === 'Failure' && map._tag === 'Failure' && diff._tag === 'Failure')
+            return WatchtowerMessage.Failed({ message: [...new Set(failures)].join(' · ') })
           return WatchtowerMessage.Loaded({
             rows: sources._tag === 'Success' ? [...sources.success] : [],
             gaps: map._tag === 'Success' ? gapsOf(map.success) : [],
@@ -519,6 +524,7 @@ export const WatchtowerNoDeps = WatchtowerDef.make({
     Scanned: ($, { sources }) =>
       $.evolve({ busy: false, error: '', notice: `Scanned ${TextKit.plural({ count: sources, one: 'source' })}.` }).run(LoadOverview.make()),
     Failed: ($, { message }) => $.evolve({ busy: false, error: message }),
+    Retried: $ => $.evolve({ error: '' }).run(LoadOverview.make()),
     PickedProject: ($, { id }) => $.evolve({ project: $.model.project === id ? '' : id }),
     ToggledAttention: $ => $.evolve({ allAttention: !$.model.allAttention }),
   },
@@ -539,7 +545,17 @@ export const WatchtowerNoDeps = WatchtowerDef.make({
               .children('Scan now'),
           ],
         }),
-        model.error === '' ? h.p.attr('id', 'watchtower-error') : PanelParts.error(h, { message: model.error, id: 'watchtower-error' }),
+        model.error === ''
+          ? h.p.attr('id', 'watchtower-error')
+          : model.loaded
+            ? PanelParts.error(h, { message: model.error, id: 'watchtower-error' })
+            : h.div.attr('id', 'watchtower-error').children(
+                PanelParts.failedRead(h, {
+                  title: 'Couldn’t read the watched projects. Nothing was changed.',
+                  reason: model.error,
+                  retry: WatchtowerMessage.Retried(),
+                }),
+              ),
         model.notice === ''
           ? h.p.attr('id', 'watchtower-notice')
           : h.p.attr('id', 'watchtower-notice').attr('role', 'status').attr('data-watchtower-notice', '').class(panelClasses.notice).children(model.notice),

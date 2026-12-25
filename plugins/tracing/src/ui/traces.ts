@@ -851,7 +851,7 @@ export const TracesNoDeps = TracesDef.make({
       LoadTraces.make(),
     ),
   update: {
-    Refresh: $ => $.run(LoadTraces.make()),
+    Refresh: $ => $.evolve({ error: '' }).run(LoadTraces.make()),
     StartThread: $ => $.emit(TracesEvents.RunCommand({ command: 'thread.new', input: {} })),
     Loaded: ($, { traces }) => $.evolve({ available: 'on', traces, busy: false, error: '' }),
     Failed: ($, { message }) => $.evolve({ busy: false, error: message }),
@@ -886,14 +886,16 @@ export const TracesNoDeps = TracesDef.make({
   ],
   view: (h, model) => {
     const filtered = filteredTraces(model.traces, model.status, model.operation)
+    const unread = model.available === 'loading' && model.error !== '' && model.selected === null && model.inspection === null
     const body = (() => {
       if (model.selected !== null) return [traceDetail(h, { trace: model.selected, folded: model.folded })]
       if (model.inspection !== null) return [inspectionView(h, model.inspection)]
       const longest = Math.max(1, ...filtered.map(trace => trace.durationMs))
       // The list's one state: empty, filtered to nothing, grouped by operation, or one row per trace.
       const listBody = () => {
-        // A failed first read waits for nothing and knows of no trace: the alert below says why.
-        if (model.available === 'loading' && model.error !== '') return []
+        // A failed first read waits for nothing and knows of no trace: it says why, and Retry reads again.
+        if (unread)
+          return PanelParts.failedRead(h, { title: 'Couldn’t read the traces. Nothing was removed.', reason: model.error, retry: TracesMessage.Refresh() })
         if (model.traces.length === 0)
           return h.div.attr('id', 'traces-empty-block').children(
             h.p
@@ -950,7 +952,9 @@ export const TracesNoDeps = TracesDef.make({
       .children(
         PanelParts.header(h, { title: 'Traces', subtitle: 'Spans of turns, tool calls and operations, newest first.' }),
         ...body,
-        model.error === '' ? h.p.attr('id', 'traces-error') : h.p.attrs({ id: 'traces-error', role: 'alert' }).class(panelClasses.error).children(model.error),
+        model.error === '' || unread
+          ? h.p.attr('id', 'traces-error')
+          : h.p.attrs({ id: 'traces-error', role: 'alert' }).class(panelClasses.error).children(model.error),
       )
   },
 })

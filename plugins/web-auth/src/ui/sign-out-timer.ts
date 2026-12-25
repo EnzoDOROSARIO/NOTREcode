@@ -9,6 +9,7 @@ import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { LoginStore } from '../login-store.ts'
+import { PanelParts } from '@notrecode/web-plugin/panel'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 
 /**
@@ -52,6 +53,8 @@ export const SessionMessage = UiSchema.TaggedEnum({
   ClickedExtend: { days: Schema.Int },
   Extended: { expiresAt: Schema.Int },
   Failed: { message: Schema.String },
+  /** Retry, after a first read that failed. */
+  Retried: {},
 })
 
 /**
@@ -170,6 +173,7 @@ export const SessionNoDeps = SessionDef.make({
     ClickedExtend: ($, { days }) => $.evolve({ busy: true, notice: '', error: '' }).run(ExtendSession.make({ id: $.model.id, days })),
     Extended: ($, { expiresAt }) => $.evolve({ busy: false, expiresAt, notice: `This browser now signs out at ${moment(expiresAt)} UTC.` }),
     Failed: ($, { message }) => $.evolve({ busy: false, error: message }),
+    Retried: $ => $.evolve({ error: '' }).run(LoadSession.make({})),
   },
   view: (h, model) =>
     h.section
@@ -177,7 +181,17 @@ export const SessionNoDeps = SessionDef.make({
       .attr('aria-busy', String(model.busy))
       .class(settingsPanel)
       .children(
-        model.error === '' ? h.p.attr('id', 'session-error') : h.p.attr('id', 'session-error').attr('role', 'alert').class(inlineError).children(model.error),
+        model.error === ''
+          ? h.p.attr('id', 'session-error')
+          : model.reading
+            ? h.div.attr('id', 'session-error').children(
+                PanelParts.failedRead(h, {
+                  title: 'Couldn’t read this browser’s session. Nothing was changed.',
+                  reason: model.error,
+                  retry: SessionMessage.Retried(),
+                }),
+              )
+            : h.p.attr('id', 'session-error').attr('role', 'alert').class(inlineError).children(model.error),
         model.notice === '' ? [] : h.p.attr('id', 'session-notice').attr('role', 'status').class(settingsNote).children(model.notice),
         model.reading
           ? model.error === '' && h.p.attr('id', 'session-reading').attr('role', 'status').class(settingsNote).children('Reading this browser’s session…')

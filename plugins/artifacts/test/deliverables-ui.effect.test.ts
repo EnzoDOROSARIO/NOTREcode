@@ -453,4 +453,15 @@ describe('Deliverables on Effect UI', () => {
         .toExist()
     }),
   )
+
+  it.effect('files that could not be read say why, and Retry reads them again', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(DeliverablesNoDeps, {})
+      s.resolve(deliverablesUrl.reading, deliverablesUrl.defaults).resolve(LoadDeliverables, DeliverablesMessage.Failed({ message: 'boom' }))
+      s.expect(HtmlLocator.role('alert')).toHaveText(/^Couldn’t read the files\. Nothing was removed\.\s*Boom\.\s*Retry$/u)
+      s.click(HtmlLocator.role('button', { name: 'Retry' })).expectExact(LoadDeliverables.make())
+      s.expect(HtmlLocator.role('alert')).toBeAbsent()
+      s.resolve(LoadDeliverables, DeliverablesMessage.Failed({ message: 'boom' }))
+    }),
+  )
 })

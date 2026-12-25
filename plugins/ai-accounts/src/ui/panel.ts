@@ -64,6 +64,7 @@ const initial: PanelModel = {
   revealed: false,
   tab: 'models',
   settings: null,
+  settingsFailed: null,
   guardHook: null,
   guardPending: '',
   modelQuery: '',
@@ -186,7 +187,11 @@ export const AiAccountsPanelNoDeps = PanelDef.make({
     PressedRetry: $ => $.evolve({ error: '', ...readNow($.model) }),
     LoadedRecovery: ($, { recovery }) => $.evolve({ recovery, recoveryError: '' }),
     RecoveryFailed: ($, { message }) => $.evolve({ recoveryError: message }),
-    LoadedSettings: ($, { settings }) => $.evolve({ settings, busy: false, error: '' }),
+    LoadedSettings: ($, { settings }) => $.evolve({ settings, settingsFailed: null, busy: false, error: '' }),
+    // Models already drawn stay, with the failure in the panel's own line; with none drawn the tab says it.
+    SettingsFailed: ($, { account, message }) =>
+      $.model.settings?.account === account ? $.evolve({ busy: false, error: message }) : $.evolve({ busy: false, settingsFailed: { account, message } }),
+    RetriedSettings: ($, { account }) => $.evolve({ settingsFailed: null }).run(LoadSettings.make({ account })),
     LoadedRules: ($, { rules }) => $.evolve({ rules }),
     // An answer for an account no longer open is dropped: the open one asks again when its Settings shows.
     LoadedGuardHook: ($, { answer }) =>

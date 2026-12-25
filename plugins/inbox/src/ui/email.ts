@@ -6,6 +6,7 @@ import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { classes, inlineError, phoneTargets, settingsNote, settingsPanel } from '@notrecode/web-plugin/design'
 import { describeError } from '@notrecode/web-plugin/errors'
+import { PanelParts } from '@notrecode/web-plugin/panel'
 import { SelectField } from '@notrecode/web-plugin/select-field'
 import { viewer } from '@notrecode/web-plugin/viewer'
 import { Effect, Option, Record, Result, Schema } from 'effect'
@@ -203,6 +204,9 @@ export const EmailSettingsMessage = UiSchema.TaggedEnum({
   ClickedTest: {},
   Tested: { notice: Schema.String, refused: Schema.Boolean },
   Failed: { error: Schema.String },
+  ReadFailed: { error: Schema.String },
+  /** Retry, after a first read that failed. */
+  Retried: {},
 })
 
 /** The secret store's aliases, decoded from `secrets.list` (a runtime built-in, reached by id). */
@@ -257,7 +261,7 @@ export class LoadEmail extends Command.Service<LoadEmail>()('email-settings/Load
               relay: Option.isNone(status) || status.value.relay === null ? null : { reason: status.value.relay.reason, retryAt: status.value.relay.retryAt },
             },
           })
-        }).pipe(Effect.catch(error => Effect.succeed(EmailSettingsMessage.Failed({ error: `The email settings could not be read: ${describeError(error)}` }))))
+        }).pipe(Effect.catch(error => Effect.succeed(EmailSettingsMessage.ReadFailed({ error: describeError(error) }))))
     }),
   )
 }
@@ -487,6 +491,9 @@ export const EmailSettingsNoDeps = Definition.make({
       return next.run(LoadEmail.make())
     },
     Failed: ($, { error }) => $.evolve({ busy: false, error }),
+    // Before a first answer the view says what could not be read, and this is only why.
+    ReadFailed: ($, { error }) => $.evolve({ busy: false, error: $.model.loaded ? `The email settings could not be read: ${error}` : error }),
+    Retried: $ => $.evolve({ error: null }).run(LoadEmail.make()),
   },
   view: (h, model) => {
     const form = model.form
@@ -586,7 +593,16 @@ export const EmailSettingsNoDeps = Definition.make({
               .on('click', EmailSettingsMessage.ClickedTest())
               .children(model.busy ? 'Working…' : 'Send test'),
           ),
-        model.error !== null && h.p.attr('id', 'email-error').attr('role', 'alert').class(inlineError).children(model.error),
+        model.error !== null &&
+          (model.loaded
+            ? h.p.attr('id', 'email-error').attr('role', 'alert').class(inlineError).children(model.error)
+            : h.div.attr('id', 'email-error').children(
+                PanelParts.failedRead(h, {
+                  title: 'Couldn’t read the email settings. Nothing was changed.',
+                  reason: model.error,
+                  retry: EmailSettingsMessage.Retried(),
+                }),
+              )),
         model.notice !== null && h.p.attr('id', 'email-notice').class(settingsNote).children(model.notice),
         model.failed !== null &&
           model.failed.length > 0 &&

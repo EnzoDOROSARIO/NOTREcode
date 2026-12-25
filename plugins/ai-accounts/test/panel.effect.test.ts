@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { Subscription } from '@effect/ui'
-import { HtmlScene } from '@effect/ui/html/testing'
+import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { describe, it } from '@effect/vitest'
 import { SelectField, SelectFieldEvents } from '@notrecode/web-plugin/select-field'
@@ -885,6 +885,20 @@ describe('AI accounts panel', () => {
         .toHaveValue('work')
         .expect(Locator.attr('data-account-row', 'home'))
         .toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: models that could not be read say why on their tab, and Retry waits again', () =>
+    Effect.gen(function* () {
+      const s = yield* fresh()
+      s.subscription(listRead(0), loaded()).click(Locator.attr('data-account-open', 'work'))
+      s.expect(Locator.text('Loading models…')).toExist()
+      s.resolve(LoadSettings, PanelMessage.SettingsFailed({ account: 'work', message: 'boom' }))
+      s.expect(HtmlLocator.role('alert')).toHaveText(/^Couldn’t read the models\. Your choices are kept\.\s*Boom\.\s*Retry$/u)
+      s.expect(Locator.text('Loading models…')).toBeAbsent()
+      s.click(HtmlLocator.role('button', { name: 'Retry' })).expectExact(LoadSettings.make({ account: 'work' }))
+      s.expect(Locator.text('Loading models…')).toExist()
+      s.resolve(LoadSettings, PanelMessage.SettingsFailed({ account: 'work', message: 'boom' }))
     }),
   )
 })

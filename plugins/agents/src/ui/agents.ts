@@ -28,6 +28,7 @@ import { describeError } from '@notrecode/web-plugin/errors'
 import { headerChip } from '@notrecode/web-plugin/header-chip'
 import { Link } from '@notrecode/web-plugin/link'
 import { BrandMarks } from '@notrecode/web-plugin/provider-icon'
+import { PanelParts } from '@notrecode/web-plugin/panel'
 import { SelectField } from '@notrecode/web-plugin/select-field'
 import { statusDot } from '@notrecode/web-plugin/status-dot'
 import { switchControl, switchTrack } from '@notrecode/web-plugin/switch'
@@ -464,6 +465,11 @@ export const AgentsMessage = UiSchema.TaggedEnum({
   ClickedTab: { tab: Tab },
   UsageLoaded: { handle: Schema.String, usage: Usage },
   EventsLoaded: { handle: Schema.String, events: Schema.Array(AgentEvent) },
+  /** The Threads or History read failed: that tab says why, and Retry reads it again. */
+  UsageFailed: { handle: Schema.String, message: Schema.String },
+  EventsFailed: { handle: Schema.String, message: Schema.String },
+  RetriedUsage: { handle: Schema.String },
+  RetriedEvents: { handle: Schema.String },
   ClickedStart: { handle: Schema.String },
   ClickedThread: { threadId: Schema.String, intent: Schema.optionalKey(Schema.Literals(['current', 'newTab', 'split'])) },
   ToggledMenu: { menu: Schema.String, open: Schema.Boolean },
@@ -604,7 +610,7 @@ export class LoadUsage extends Command.Service<LoadUsage>()('agents-panel/LoadUs
         client.invoke(agentsThreads, { handle }).pipe(
           Effect.match({
             onSuccess: usage => AgentsMessage.UsageLoaded({ handle, usage: { total: usage.total, lastUsedAt: usage.lastUsedAt, threads: usage.threads } }),
-            onFailure: error => AgentsMessage.Failed({ message: describeError(error) }),
+            onFailure: error => AgentsMessage.UsageFailed({ handle, message: describeError(error) }),
           }),
         )
     }),
@@ -624,7 +630,7 @@ export class LoadEvents extends Command.Service<LoadEvents>()('agents-panel/Load
         client.invoke(agentsEvents, { handle }).pipe(
           Effect.match({
             onSuccess: read => AgentsMessage.EventsLoaded({ handle, events: read.events }),
-            onFailure: error => AgentsMessage.Failed({ message: describeError(error) }),
+            onFailure: error => AgentsMessage.EventsFailed({ handle, message: describeError(error) }),
           }),
         )
     }),
@@ -809,6 +815,9 @@ const AgentsModel = Schema.Struct({
   tab: Tab,
   usage: Schema.NullOr(Usage),
   events: Schema.NullOr(Schema.Array(AgentEvent)),
+  /** Why the open agent's threads, or its history, could not be read; empty otherwise. */
+  usageError: Schema.String,
+  eventsError: Schema.String,
   /** The tool preset the Tool presets tab edits; `''` with `presetCreating` false is the list. */
   presetSelected: Schema.String,
   presetCreating: Schema.Boolean,
@@ -857,6 +866,8 @@ const openEditor = (model: AgentsModel, target: { readonly handle: string; reado
     tab: 'settings',
     usage: null,
     events: null,
+    usageError: '',
+    eventsError: '',
     menu: '',
     revealed: false,
     notice: '',
@@ -2408,6 +2419,12 @@ const eventWords = {
 } satisfies Record<AgentEvent['kind'], string>
 
 const eventsView = AgentsDef.fragment((h, model: AgentsModel, agent: AgentInfo) => {
+  if (model.eventsError !== '')
+    return PanelParts.failedRead(h, {
+      title: 'Couldn’t read the history. It is kept.',
+      reason: model.eventsError,
+      retry: AgentsMessage.RetriedEvents({ handle: agent.id }),
+    })
   if (model.events === null) return h.p.attr('aria-busy', 'true').class(styles.empty).children('Reading the history…')
   if (model.events.length === 0)
     return h.p
@@ -2664,7 +2681,16 @@ const agentEditorTabs = AgentsDef.fragment((h, model: AgentsModel, agent: AgentI
       return h.div
         .attr('role', 'tabpanel')
         .attr('data-agent-panel', 'threads')
-        .children(threadsView(h, model, agent))
+        .children(
+          // A failed read leaves the threads read before it on screen.
+          model.usageError !== '' &&
+            PanelParts.failedRead(h, {
+              title: 'Couldn’t read the threads. They are kept.',
+              reason: model.usageError,
+              retry: AgentsMessage.RetriedUsage({ handle: agent.id }),
+            }),
+          (model.usage !== null || model.usageError === '') && threadsView(h, model, agent),
+        )
     case 'events':
       return h.div
         .attr('role', 'tabpanel')
@@ -2837,6 +2863,8 @@ export const AgentsNoDeps = AgentsDef.make({
       tab: 'settings',
       usage: null,
       events: null,
+      usageError: '',
+      eventsError: '',
       presetRows: [],
       presetSelected: '',
       presetCreating: false,
@@ -2999,12 +3027,16 @@ export const AgentsNoDeps = AgentsDef.make({
     ClickedTab: ($, { tab }) => {
       const handle = $.model.selected
       if (handle === '') return $.evolve({ tab })
-      if (tab === 'threads') return $.evolve({ tab }).run(LoadUsage.make({ handle }))
-      if (tab === 'events') return $.evolve({ tab, events: null }).run(LoadEvents.make({ handle }))
+      if (tab === 'threads') return $.evolve({ tab, usageError: '' }).run(LoadUsage.make({ handle }))
+      if (tab === 'events') return $.evolve({ tab, events: null, eventsError: '' }).run(LoadEvents.make({ handle }))
       return $.evolve({ tab })
     },
-    UsageLoaded: ($, { handle, usage }) => (handle === $.model.selected ? $.evolve({ usage }) : $),
-    EventsLoaded: ($, { handle, events }) => (handle === $.model.selected ? $.evolve({ events: [...events] }) : $),
+    UsageLoaded: ($, { handle, usage }) => (handle === $.model.selected ? $.evolve({ usage, usageError: '' }) : $),
+    EventsLoaded: ($, { handle, events }) => (handle === $.model.selected ? $.evolve({ events: [...events], eventsError: '' }) : $),
+    UsageFailed: ($, { handle, message }) => (handle === $.model.selected ? $.evolve({ usageError: message }) : $),
+    EventsFailed: ($, { handle, message }) => (handle === $.model.selected ? $.evolve({ eventsError: message }) : $),
+    RetriedUsage: ($, { handle }) => $.evolve({ usageError: '' }).run(LoadUsage.make({ handle })),
+    RetriedEvents: ($, { handle }) => $.evolve({ eventsError: '' }).run(LoadEvents.make({ handle })),
     ClickedStart: ($, { handle }) => $.evolve({ menu: '' }).emit(IslandEvents.OpenPanel({ kind: 'thread', params: { threadId: '', agent: handle } })),
     ClickedThread: ($, { threadId, intent }) =>
       $.emit(
