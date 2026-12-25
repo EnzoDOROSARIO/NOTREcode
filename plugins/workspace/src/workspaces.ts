@@ -7,7 +7,7 @@ import { threadsArchiveHolds, threadsGet, ThreadsStorageFailure } from '@notreco
 import { agentRun } from '@notrecode/agent-loop/contracts'
 import { runsList } from '@notrecode/runs/contracts'
 import { workspaceReadRoots, workspaceRoot } from '@notrecode/tools-core/contracts'
-import { Clock, Config, Effect, Exit, type FileSystem, Match, Option, type Path, Schema } from 'effect'
+import { Clock, Config, Effect, Exit, FileSystem, Match, Option, Path, Schema } from 'effect'
 import type { HttpClient } from 'effect/http'
 import type { ChildProcessSpawner } from 'effect/process'
 import { removeFolder } from './folder-removal.ts'
@@ -81,6 +81,7 @@ import { jjUnpushed, jjVcsBackend } from './vcs-jj.ts'
 import { makeLandedCopies } from './landed-copies.ts'
 import type { LandedVerdicts } from './landed-verdicts.ts'
 import type { VcsFileChange } from './vcs-contracts.ts'
+import { JjState } from '@notrecode/runtime-contracts/jj-state'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 
 /** A thread has no workspace and the installation has no default one: both ways to find a root are gone. */
@@ -354,19 +355,11 @@ export const workspaceContributions = ({
 
   const revisionsOf = (repo: WorkspaceRepo, options: { readonly ignoreWorkingCopy?: boolean } = {}) => Effect.map(workOf(repo, options), work => work.toLand)
 
-  /**
-   * A jj repository's operation heads, read from `.jj/repo/op_heads/heads/` without starting a process: every command that
-   * changed the repository moves them, the snapshot of an edit included. A secondary workspace's `.jj/repo` is a file naming
-   * the repository. None for a git repository or one this cannot read, which is then always read in full.
-   */
+  /** The operation heads of a jj repository; none for a git one, which is then always read in full. */
   const operationHead = (repo: WorkspaceRepo) =>
-    Effect.gen(function* () {
-      if (isGit(repo)) return Option.none<string>()
-      const link = path.join(repo.path, '.jj', 'repo')
-      const repository = (yield* fs.stat(link)).type === 'Directory' ? link : path.resolve(path.join(repo.path, '.jj'), (yield* fs.readFileString(link)).trim())
-
-      return Option.some((yield* fs.readDirectory(path.join(repository, 'op_heads', 'heads'))).toSorted().join(','))
-    }).pipe(Effect.orElseSucceed(() => Option.none<string>()))
+    isGit(repo)
+      ? Effect.succeed(Option.none<string>())
+      : JjState.operationHeads(repo.path).pipe(Effect.provideService(FileSystem.FileSystem, fs), Effect.provideService(Path.Path, path))
 
   /**
    * The Changes card's file count and branch per thread, each kept under what it depends on. The context column asks every

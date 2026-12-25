@@ -1,4 +1,5 @@
 import { GitRemote } from '@notrecode/runtime-contracts/git-remote'
+import { JjState } from '@notrecode/runtime-contracts/jj-state'
 import { Effect, FileSystem, Option, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { WorkstreamFailure } from './contracts.ts'
@@ -44,6 +45,14 @@ const jj = (input: { readonly root: string; readonly args: ReadonlyArray<string>
     Effect.catchTag('PlatformError', error => Effect.fail(new WorkstreamFailure({ message: `jj could not run: ${error.message}`, hint: hintFor(input.root) }))),
     Effect.withSpan('workstream jj', { attributes: { command: input.args[0] ?? '' } }),
   )
+
+/**
+ * What jj printed, kept while the repository does not move: a board read starts four processes, and 41 of 47 found the
+ * repository where the last one left it (2026-12-25). Only for reads that depend on recorded operations alone: they run
+ * with `--ignore-working-copy`, so an edit or a Git commit jj has not recorded is not in their answer either way.
+ */
+const makeUnmovedJj = () => JjState.makeUnmovedReads<string, WorkstreamFailure>({ atMost: 60 })
+export type UnmovedJj = ReturnType<typeof makeUnmovedJj>
 
 const hintFor = (root: string) => `Check that \`jj\` is installed and that ${root} is inside a jj repository (\`jj root\`), or pass --root <repository>.`
 
@@ -365,20 +374,24 @@ const boardRevisions = Effect.fn('workstream board revisions read')(function* (i
  */
 const boardBounded = Effect.fn('workstream board bounded revisions read')(function* (input: {
   readonly root: string
+  readonly unmoved: UnmovedJj
   readonly revs: ReadonlyArray<string>
   /** The changelog window's start; null reads no changelog. */
   readonly since: number | null
 }) {
   const revs = [...new Set(input.revs)].map(rev => ` | present(${rev})`).join('')
   const revset = `((::visible_heads() ~ ::trunk()) & description(substring:"Work-"))${changelogPart(input.since)}${revs}`
-  const output = yield* jj({ root: input.root, args: ['log', '--no-graph', '-r', revset, '-T', boardRevisionTemplate] })
+  const read = jj({ root: input.root, args: ['log', '--no-graph', '-r', revset, '-T', boardRevisionTemplate] })
+  // The changelog window moves with the clock and is by far the largest answer: only the read without it is kept.
+  const output = yield* input.since === null ? input.unmoved({ root: input.root, name: 'bounded', asked: revset, read }) : read
 
   return boardRevisionRows(output)
 })
 
 /** The commit `trunk()` names right now: one small read, and the point a cached board is up to date at. */
-const boardTrunkHead = Effect.fn('workstream board trunk head read')(function* (input: { readonly root: string }) {
-  const output = yield* jj({ root: input.root, args: ['log', '--no-graph', '-r', 'trunk()', '-T', 'commit_id'] })
+const boardTrunkHead = Effect.fn('workstream board trunk head read')(function* (input: { readonly root: string; readonly unmoved: UnmovedJj }) {
+  const read = jj({ root: input.root, args: ['log', '--no-graph', '-r', 'trunk()', '-T', 'commit_id'] })
+  const output = yield* input.unmoved({ root: input.root, name: 'trunk head', read })
 
   return output.trim()
 })
@@ -388,12 +401,13 @@ const boardTrunkHead = Effect.fn('workstream board trunk head read')(function* (
  * read; null when there is none or more than one. It is the bookmark `workspaces.forgeInspection` names, which starts three
  * jj processes for each workspace and takes the repository's lock (1,669 of them in an hour, 2026-12-24).
  */
-const workspaceBookmarks = Effect.fn('workstream workspace bookmarks read')(function* (input: { readonly root: string }) {
+const workspaceBookmarks = Effect.fn('workstream workspace bookmarks read')(function* (input: { readonly root: string; readonly unmoved: UnmovedJj }) {
   const bookmarks = 'parents.map(|parent| parent.local_bookmarks().map(|bookmark| bookmark.name()).join("\\x1f")).join("\\x1f")'
-  const output = yield* jj({
+  const read = jj({
     root: input.root,
     args: ['log', '--no-graph', '-r', 'working_copies()', '-T', `working_copies.map(|copy| copy.name()).join(" ") ++ "\\x1e" ++ ${bookmarks} ++ "\\n"`],
   })
+  const output = yield* input.unmoved({ root: input.root, name: 'workspace bookmarks', read })
   const found = new Map<string, string | null>()
   for (const line of output.split('\n')) {
     const [names = '', below = ''] = line.split(recordSeparator)
@@ -537,6 +551,7 @@ export const WorkstreamRepo = {
   boardRevisions,
   boardBounded,
   boardTrunkHead,
+  makeUnmovedJj,
   lineKeyOf,
   lineTimes,
   workCommits,

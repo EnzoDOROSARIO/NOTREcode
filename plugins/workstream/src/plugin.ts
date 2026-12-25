@@ -537,6 +537,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
       const store = makeLinkStore(sql)
       const history = WorkstreamHistory.makeStore(sql)
       const boardCache = makeBoardCacheStore(sql)
+      const unmoved = WorkstreamRepo.makeUnmovedJj()
       const services = yield* Effect.context<ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem | Path.Path>()
       const locations = Option.getOrNull(Option.flatMap(yield* Effect.serviceOption(RuntimeLocations), Option.fromNullishOr))
 
@@ -616,7 +617,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
           const withAsks = new Set(input.files.filter(file => file.asks.length > 0).map(file => file.path))
           const sources = input.sources.filter(source => withAsks.has(source.path))
           if (sources.length === 0) return new Map<string, ReadonlyMap<number, number>>()
-          const head = yield* WorkstreamRepo.boardTrunkHead({ root: input.root })
+          const head = yield* WorkstreamRepo.boardTrunkHead({ root: input.root, unmoved })
           const linesOf = (source: { readonly path: string; readonly text: string }) =>
             Effect.gen(function* () {
               const lines = source.text.split('\n')
@@ -1175,7 +1176,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
           // The cached read answers the same rows with a walk bounded by whether trunk moved; a cache that fails falls back
           // to the full read inside it, so the board never reads less than it did.
           const revisions = input.jj
-            ? yield* readCachedBoardRevisions({ store: boardCache, root: input.root, roots, revs, since: input.changelog ? input.since : null })
+            ? yield* readCachedBoardRevisions({ store: boardCache, unmoved, root: input.root, roots, revs, since: input.changelog ? input.since : null })
             : []
           const written = input.jj ? yield* writtenTimes({ root: input.root, sources, files, captured: { path: captured, at: capturedAt } }) : undefined
 
@@ -1200,7 +1201,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
        */
       const branchesOf = (input: { readonly root: string; readonly jj: boolean; readonly threads: ReadonlyArray<string> }) =>
         input.jj
-          ? WorkstreamRepo.workspaceBookmarks({ root: input.root }).pipe(
+          ? WorkstreamRepo.workspaceBookmarks({ root: input.root, unmoved }).pipe(
               Effect.provideContext(services),
               Effect.orElseSucceed(() => new Map<string, string | null>()),
               Effect.map(found => input.threads.map(thread => ({ thread, branch: found.get(`thread-${thread}`) ?? null }))),

@@ -164,7 +164,7 @@ describe('the landing places of a board', () => {
         yield* fs.writeFileString(path.join(at('unsaved'), 'later.txt'), 'an edit jj has not saved')
         yield* jj(scratch.root, 'workspace', 'forget', 'forgotten')
 
-        const found = yield* WorkstreamRepo.workspaceBookmarks({ root: scratch.root })
+        const found = yield* WorkstreamRepo.workspaceBookmarks({ root: scratch.root, unmoved: WorkstreamRepo.makeUnmovedJj() })
         const alone = yield* Effect.forEach(['unsaved', 'conflicted', 'moved', 'two', 'none', 'deleted'], name =>
           Effect.gen(function* () {
             // What `workspaces.forgeInspection` runs, the read that saves the working copy first.
@@ -181,7 +181,10 @@ describe('the landing places of a board', () => {
 
         // The change still waits in the landing queue when only the folder is gone, so its row keeps its place.
         yield* fs.remove(at('deleted'), { recursive: true })
-        assert.strictEqual((yield* WorkstreamRepo.workspaceBookmarks({ root: scratch.root })).get('deleted'), 'l-deleted')
+        assert.strictEqual(
+          (yield* WorkstreamRepo.workspaceBookmarks({ root: scratch.root, unmoved: WorkstreamRepo.makeUnmovedJj() })).get('deleted'),
+          'l-deleted',
+        )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // About fifty real jj commands one after the other: 8 s on a loaded fleet host for the first two thirds of them.
     30_000,

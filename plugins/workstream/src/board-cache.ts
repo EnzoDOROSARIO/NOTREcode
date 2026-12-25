@@ -2,7 +2,7 @@ import { Clock, Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import type { Migration } from '@notrecode/storage'
 import type { BoardRevision } from './board.ts'
-import { WorkstreamRepo } from './repo.ts'
+import { type UnmovedJj, WorkstreamRepo } from './repo.ts'
 
 /**
  * The board's revision rows, kept per repository and work roots: one `jj log` of every `Work-` commit on trunk is the board's whole cost
@@ -117,6 +117,7 @@ export const makeBoardCacheStore = (sql: SqlClient.SqlClient): BoardCacheStore =
  */
 export const readCachedBoardRevisions = Effect.fn('workstream board revisions read')(function* (input: {
   readonly store: BoardCacheStore
+  readonly unmoved: UnmovedJj
   readonly root: string
   readonly roots: ReadonlyArray<string>
   readonly revs: ReadonlyArray<string>
@@ -125,7 +126,7 @@ export const readCachedBoardRevisions = Effect.fn('workstream board revisions re
   // The board reads every project, and most keep their plans in the same folder: without the repository in the key each
   // project emptied the other's rows, so no read was ever answered from the cache and each one wrote it whole again.
   const key = JSON.stringify([input.root, ...input.roots])
-  const head = yield* Effect.option(WorkstreamRepo.boardTrunkHead({ root: input.root })).pipe(
+  const head = yield* Effect.option(WorkstreamRepo.boardTrunkHead({ root: input.root, unmoved: input.unmoved })).pipe(
     Effect.map(found => (found._tag === 'Some' ? found.value : undefined)),
   )
   if (head === undefined) return yield* WorkstreamRepo.boardRevisions({ root: input.root, revs: input.revs, since: input.since })
@@ -135,7 +136,7 @@ export const readCachedBoardRevisions = Effect.fn('workstream board revisions re
   const cachedRows = yield* Effect.option(input.store.rows({ roots: key })).pipe(Effect.map(found => (found._tag === 'Some' ? found.value : [])))
   if (cachedRows.length === 0) return yield* rememberFull({ store: input.store, root: input.root, revs: input.revs, since: input.since, head, key })
   // The answer is the same either way; the cache only decides whether jj walks the trunk's whole life or not.
-  const bounded = yield* Effect.option(WorkstreamRepo.boardBounded({ root: input.root, revs: input.revs, since: input.since }))
+  const bounded = yield* Effect.option(WorkstreamRepo.boardBounded({ root: input.root, unmoved: input.unmoved, revs: input.revs, since: input.since }))
   if (bounded._tag === 'None') return yield* rememberFull({ store: input.store, root: input.root, revs: input.revs, since: input.since, head, key })
 
   const merged = new Map<string, BoardRevision>(cachedRows.map(row => [row.commit, row]))

@@ -176,6 +176,80 @@ describe('the board reads its trunk revisions incrementally', () => {
   )
 
   it.effect(
+    'a read of a repository that did not move starts no jj, and every recorded change is seen at once',
+    () =>
+      Effect.gen(function* () {
+        const scratch = yield* scratchRepository()
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        yield* Effect.gen(function* () {
+          const kernel = yield* makeKernel([workstreamPlugin()])
+          const read = measured(kernel.invoke(workstreamBoard, { roots: [scratch.root], since: windowStart, changelog: false }))
+          const built = (board: BoardView, id: string) => board.rows.find(row => row.id === id)?.stage
+          yield* read
+          const settled = yield* read
+          const again = yield* read
+          assert.strictEqual(again.spawns, 0, 'nothing moved, so jj has nothing new to say')
+          assert.deepStrictEqual(again.value.rows, settled.value.rows)
+
+          // An edit jj has not recorded: the work files are read from disk, so the board has it, still without jj.
+          yield* scratch.board([boardItem(0), '- [ ] an unrecorded item ^dddd0002'])
+          const edited = yield* read
+          assert.isTrue(edited.value.rows.some(row => row.id === 'dddd0002'))
+          assert.strictEqual(edited.spawns, 0)
+
+          // Work recorded in a second workspace of the repository, off trunk: its operation moves the shared heads.
+          const second = path.join(yield* fs.makeTempDirectoryScoped(), 'second')
+          yield* scratch.jj('workspace', 'add', second)
+          yield* scratch.jj('--repository', second, 'commit', '-m', 'feat(board): from the second workspace\n\nWork-Item: dddd0002')
+          const moved = yield* read
+          assert.isAbove(moved.spawns, 0, 'the repository moved')
+          assert.strictEqual(built(moved.value, 'dddd0002'), 'built')
+          assert.strictEqual((yield* read).spawns, 0)
+        }).pipe(Effect.provide(SqlitePlatform.node({ filename: scratch.database })))
+      }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, countingSpawner))),
+    60_000,
+  )
+
+  it.effect(
+    'a Git commit jj has not imported changes neither the kept answer nor a fresh one',
+    () =>
+      Effect.gen(function* () {
+        const scratch = yield* scratchRepository(2)
+        const git = (...args: ReadonlyArray<string>) =>
+          Effect.gen(function* () {
+            const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+            const code = yield* spawner.exitCode(ChildProcess.make('git', args, { cwd: scratch.root, stdin: 'ignore' }))
+            assert.strictEqual(Number(code), 0, `git ${args.join(' ')}`)
+          })
+        yield* scratch.jj('git', 'colocation', 'enable')
+        const input = { roots: [scratch.root], since: windowStart, changelog: false }
+        yield* Effect.gen(function* () {
+          const kernel = yield* makeKernel([workstreamPlugin()])
+          yield* kernel.invoke(workstreamBoard, input)
+          yield* git(
+            '-c',
+            'user.name=Ada',
+            '-c',
+            'user.email=ada@example.invalid',
+            'commit',
+            '--allow-empty',
+            '-m',
+            'feat(board): by git\n\nWork-Item: bbbb0002',
+          )
+          const kept = yield* kernel.invoke(workstreamBoard, input)
+          // A kernel that never read this repository asks jj itself.
+          const fresh = yield* Effect.flatMap(makeKernel([workstreamPlugin()]), other => other.invoke(workstreamBoard, input))
+          assert.deepStrictEqual(rowsOf(kept), rowsOf(fresh))
+          yield* scratch.jj('git', 'import')
+          const imported = yield* kernel.invoke(workstreamBoard, input)
+          assert.strictEqual(imported.rows.find(row => row.id === 'bbbb0002')?.stage, 'built', 'seen as soon as jj has it')
+        }).pipe(Effect.provide(SqlitePlatform.node({ filename: scratch.database })))
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    60_000,
+  )
+
+  it.effect(
     'a cache this installation no longer has costs a full read, never a wrong one',
     () =>
       Effect.gen(function* () {
