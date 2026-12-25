@@ -28,6 +28,7 @@ import { Capture } from '../capture.ts'
 import {
   backlogCapture,
   backlogComment,
+  backlogRemove,
   backlogGet,
   backlogList,
   backlogMove,
@@ -173,6 +174,9 @@ export const BacklogMessage = UiSchema.TaggedEnum({
   Clicked: { id: Schema.String, shift: Schema.Boolean, mod: Schema.Boolean },
   Picked: { id: Schema.String },
   ClearedPicks: {},
+  DeletePicked: {},
+  DeleteCancelled: {},
+  Deleted: { removed: Schema.Array(Schema.String), failed: Schema.Array(Schema.String), report: Schema.String },
   MenuOpened: { kind: MenuKind },
   MenuClosed: {},
   MenuTyped: { value: Schema.String },
@@ -296,6 +300,41 @@ export class AskAccept extends Command.Service<AskAccept>()('backlog-island/AskA
           no: BacklogMessage.AcceptCancelled(),
           busy: message => BacklogMessage.Failed({ message }),
         })
+    }),
+  )
+}
+
+export class DeleteItems extends Command.Service<DeleteItems>()('backlog-island/DeleteItems', {
+  args: { ids: Schema.NonEmptyArray(Schema.String), body: Schema.String },
+  success: BacklogMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const dialogs = yield* PageDialog
+      const client = yield* KernelClient
+
+      return ({ ids, body }: { readonly ids: readonly [string, ...string[]]; readonly body: string }) =>
+        Effect.gen(function* () {
+          const decision = yield* askPerson(dialogs, {
+            plugin: 'backlog',
+            title: `Delete ${ids.length} item${ids.length === 1 ? '' : 's'} permanently?`,
+            body,
+            confirmLabel: 'Delete permanently',
+            tone: 'danger',
+            yes: 'yes',
+            no: 'no',
+            busy: message => message,
+          })
+          if (decision === 'no') return BacklogMessage.DeleteCancelled()
+          if (decision !== 'yes') return BacklogMessage.Failed({ message: decision })
+          const { results } = yield* client.invoke(backlogRemove, { ids, confirm: true })
+
+          return BacklogMessage.Deleted({
+            removed: results.filter(row => row.status === 'removed').map(row => row.id),
+            failed: results.filter(row => row.status === 'failed').map(row => row.id),
+            report: results.map(row => `b:${row.id} ${row.status} — ${row.message}`).join(' · '),
+          })
+        }).pipe(Effect.catch(error => Effect.succeed(BacklogMessage.Failed({ message: describeError(error) }))))
     }),
   )
 }
@@ -463,6 +502,7 @@ type BacklogService =
   | StartItem
   | ReconcileBoard
   | SuggestTitle
+  | DeleteItems
   | AskAccept
   | WriteItems
   | CaptureItems
@@ -1408,6 +1448,7 @@ const BacklogModel = Schema.Struct({
   /** The item the keyboard is on ('' before the first move). */
   caret: Schema.String,
   /** The items a property menu or a drag acts on, in the order they were picked. */
+  report: Schema.String,
   picked: Schema.Array(Schema.String),
   /** The open item; '' when none is. */
   selected: Schema.String,
@@ -1938,6 +1979,7 @@ const itemControl = ({ h, model }: Board, item: Item, group: Group, className: s
     .on('keydown', keyHandler(model, item.id), { preventDefault: true })
     .attr('data-selected', String(item.id === model.selected))
     .attr('data-caret', String(item.id === model.caret))
+    .on('contextmenu', () => BacklogMessage.CardMenu({ id: item.id }), { preventDefault: true })
     .attr('data-picked', String(model.picked.includes(item.id)))
     .attr('data-carried', String(model.dragging.includes(item.id)))
     .attr('aria-pressed', String(model.picked.includes(item.id)))
@@ -2586,11 +2628,21 @@ const pickBar = ({ h, model }: Board) => {
   return h.div
     .key('picks')
     .attr('id', 'backlog-picks')
-    .class(styles.bulk)
+    .class(classes(styles.bulk, phoneTargets))
     .attr('role', 'group')
     .attr('aria-label', menu === null ? `${count} picked` : `${menuTitles[menu]} for ${count} items`)
     .children(
       h.span.class(styles.bulkLabel).children(menu === null ? `${model.picked.length} picked` : `${menuTitles[menu]} · ${count}`),
+      ...(menu === null
+        ? [
+            h.button
+              .attr('type', 'button')
+              .attr('id', 'backlog-delete')
+              .class(styles.toolButton)
+              .on('click', () => BacklogMessage.DeletePicked())
+              .children('Delete'),
+          ]
+        : []),
       ...menuBody(),
       h.button
         .attr('type', 'button')
@@ -3166,6 +3218,7 @@ const board = (context: Board) => {
       // Each overlay sits in a slot that is always drawn, so opening one never shifts the board, and a focused card
       // keeps the focus.
       h.div.key('display-slot').children(...(model.display ? [displayPopover(context)] : [])),
+      h.div.key('delete-report').attr('role', 'status').children(model.report),
       model.error === ''
         ? h.p.key('error').attr('id', 'backlog-error').attr('hidden', '')
         : h.p.key('error').attr('id', 'backlog-error').class(classes(inlineError, styles.errorLine)).attr('role', 'alert').children(model.error),
@@ -3218,6 +3271,7 @@ export const BacklogNoDeps = BacklogDef.make({
       view: BoardViews.fromParams({}),
       viewPicked: false,
       caret: '',
+      report: '',
       picked: [],
       selected: '',
       open: 'peek',
@@ -3294,7 +3348,7 @@ export const BacklogNoDeps = BacklogDef.make({
     GroupToggled: ($, { key }) => $.evolve({ folded: toggled($.model.folded, key) }),
     CaptureOpened: ($, { status }) => step($, openCapture($.model, status)),
     CaptureClosed: $ => ($.model.captureAsk === 'open' ? releaseCapture($.evolve({ capture: null })) : $.evolve({ capture: null }).run(focusNew)),
-    CardMenu: ($, { id }) => $.evolve({ caret: id, picked: [id], menu: null, menuText: '' }),
+    CardMenu: ($, { id }) => $.evolve({ caret: id, picked: $.model.picked.includes(id) ? $.model.picked : [id], menu: null, menuText: '' }),
     OverflowToggled: ($, { open }) => $.evolve({ overflow: open, display: false }),
     UrlViewOpened: ($, { view }) => ($.model.viewPicked ? $ : step($, showUrlView($.model, view))),
     UrlViewChanged: ($, { view }) => step($, showUrlView($.model, view)),
@@ -3343,6 +3397,23 @@ export const BacklogNoDeps = BacklogDef.make({
     },
     Clicked: ($, click) => step($, onClick($.model, click)),
     Picked: ($, { id }) => $.evolve({ picked: toggled($.model.picked, id) }),
+    DeletePicked: $ => {
+      const [first, ...rest] = $.model.picked
+      if (first === undefined || $.model.busy) return $
+      const names = $.model.picked.map(id => `b:${id} ${$.model.items.find(item => item.id === id)?.title ?? ''}`)
+      return $.evolve({ busy: true, report: '' }).run(
+        DeleteItems.make({ ids: [first, ...rest], body: `This also deletes comments, activity and receipts. This cannot be undone.\n${names.join('\n')}` }),
+      )
+    },
+    DeleteCancelled: $ => $.evolve({ busy: false }),
+    Deleted: ($, { removed, failed, report }) =>
+      $.evolve({
+        busy: false,
+        picked: failed,
+        report,
+        items: $.model.items.filter(item => !removed.includes(item.id)),
+        ...(removed.includes($.model.selected) ? { selected: '', detail: null } : {}),
+      }),
     ClearedPicks: $ => $.evolve({ picked: [], menu: null, menuText: '' }),
     MenuOpened: ($, { kind }) => step($, openMenu($.model, kind)),
     MenuClosed: $ => $.evolve({ menu: null, menuText: '' }),
@@ -3387,6 +3458,7 @@ export const Backlog = BacklogNoDeps.pipe(
       CaptureItems.layer,
       SuggestTriage.layer,
       AnswerTriage.layer,
+      DeleteItems.layer.pipe(Layer.provide(PageDialog.layer)),
       AskAccept.layer.pipe(Layer.provide(PageDialog.layer)),
     ],
     { local: true },

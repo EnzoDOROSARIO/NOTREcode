@@ -496,10 +496,13 @@ export const backlogComment = defineOperation({
 
 export const backlogRemove = defineOperation({
   id: 'backlog.remove',
+  ownerOnly: true,
   kind: 'mutation',
-  description: `Delete an item, its comments, activity and receipts. ${userAsked} Irreversible: \`confirm: true\` is required. The tracker issue is left as it is.`,
-  input: Schema.Struct({ id: Schema.String, confirm: Schema.Literal(true) }),
-  output: Schema.Struct({ removed: ItemId }),
+  description: `Preview items or permanently delete them with their comments, activity and receipts when confirm is true. ${userAsked} Tracker issues stay unchanged.`,
+  input: Schema.Struct({ ids: Schema.NonEmptyArray(Schema.String), confirm: Schema.optionalKey(Schema.Literal(true)) }),
+  output: Schema.Struct({
+    results: Schema.Array(Schema.Struct({ id: Schema.String, status: Schema.Literals(['preview', 'removed', 'failed']), message: Schema.String })),
+  }),
   error: WriteError,
 })
 

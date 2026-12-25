@@ -4,7 +4,7 @@
     {
       "id": "board",
       "title": "The board",
-      "summary": "A kanban board shared by people and agents: columns of items, an item sheet to add, comment, start an agent and read the activity, and a keyboard or drag move between columns. A panel of the backlog plugin, off by default; Settings › Plugins turns it on.",
+      "summary": "A kanban board shared by people and agents: columns of items, permanent deletion of picked items after one confirmation, an item sheet to add, comment, start an agent and read the activity, and a keyboard or drag move between columns. A panel of the backlog plugin, off by default; Settings › Plugins turns it on.",
       "surfaces": ["web", "cli"],
       "operations": ["backlog.list", "backlog.get", "backlog.create", "backlog.comment", "backlog.remove"],
       "settings": ["backlog.enabled", "backlog.columns"],

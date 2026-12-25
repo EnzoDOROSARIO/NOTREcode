@@ -887,14 +887,24 @@ export const makeBacklog = Effect.fn('backlog make')(function* (options: Backlog
       }),
     )
 
-  const remove = (input: { readonly id: string; readonly confirm: true }) =>
+  const remove = (input: { readonly ids: readonly string[]; readonly confirm?: true }) =>
     serialized(
       Effect.gen(function* () {
-        const item = yield* load(input.id)
-        yield* store.remove(item.id)
-        yield* PubSub.publish(changes, { _tag: 'Changed', id: item.id, revision: item.revision + 1, removed: true })
+        const ids = new Set(input.ids.map(raw => ItemRefs.parse(raw) ?? raw))
+        const results = yield* Effect.forEach(ids, id =>
+          Effect.gen(function* () {
+            const item = yield* load(id)
+            if (input.confirm !== true) return { id, status: 'preview' as const, message: item.title }
+            yield* store.remove(item.id)
+            yield* PubSub.publish(changes, { _tag: 'Changed', id: item.id, revision: item.revision + 1, removed: true })
 
-        return { removed: item.id }
+            return { id, status: 'removed' as const, message: item.title }
+          }).pipe(
+            Effect.catch(error => Effect.succeed({ id, status: 'failed' as const, message: error._tag === 'ItemNotFound' ? error.hint : error.message })),
+          ),
+        )
+
+        return { results }
       }),
     )
 

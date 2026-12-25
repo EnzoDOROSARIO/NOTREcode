@@ -120,9 +120,20 @@ describe('items', () => {
 
           const badColumn = yield* Effect.flip(kernel.invoke(backlogMove, { id: item.id, status: 'nowhere' }))
           assert.strictEqual(badColumn._tag, 'ItemInvalid')
-          const unconfirmed = yield* Effect.flip(kernel.invokeEncoded(backlogRemove.id, { id: item.id, confirm: false }))
+          const unconfirmed = yield* Effect.flip(kernel.invokeEncoded(backlogRemove.id, { ids: [item.id], confirm: false }))
           assert.strictEqual(unconfirmed._tag, 'InvalidInput', 'removing needs the explicit confirm: true opt-in')
-          yield* kernel.invoke(backlogRemove, { id: item.id, confirm: true })
+          const ids = [item.id, 'missing', 'b:' + item.id] as const
+          const preview = yield* kernel.invoke(backlogRemove, { ids })
+          assert.deepEqual(
+            preview.results.map(row => row.status),
+            ['preview', 'failed'],
+          )
+          assert.strictEqual((yield* kernel.invoke(backlogGet, { id: item.id })).item.id, item.id)
+          const removed = yield* kernel.invoke(backlogRemove, { ids, confirm: true })
+          assert.deepEqual(
+            removed.results.map(row => row.status),
+            ['removed', 'failed'],
+          )
           const gone = yield* Effect.flip(kernel.invoke(backlogGet, { id: item.id }))
           assert.strictEqual(gone._tag, 'ItemNotFound')
 

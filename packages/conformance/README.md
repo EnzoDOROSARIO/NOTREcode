@@ -76,7 +76,8 @@ were fixed the same way:
    (threads, tools), `checkpoints` (runs, threads), `code-intel` (tools), `agent-loop` (runs, threads, models),
    `codemode` (models) and `watchtower` (runs); the model providers and `cli-context-env` needed only their entry
    siblings, which the suite now loads as companions.
-2. **Destructive without opt-in:** `backlog.remove`, `prompts.remove`, `memory.forget`, `workspaces.remove`,
+2. **Destructive without opt-in:** `backlog.remove` previews the selected items unless confirmed.
+   `prompts.remove`, `memory.forget`, `workspaces.remove`,
    `checkpoints.rewind` and `processes.shutdown` take `confirm: Schema.Literal(true)`; a call without it is the kernel's
    `InvalidInput`, so the plugins' own "not confirmed" errors were deleted.
 3. **Errors without hint:** `RunSuspended` (a constructor-default hint), `ModelError` (a `hint` per reason, next to the

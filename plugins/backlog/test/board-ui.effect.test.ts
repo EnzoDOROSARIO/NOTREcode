@@ -11,6 +11,7 @@ import { Column, Item, type ItemDetail } from '../src/contracts.ts'
 import {
   AnswerTriage,
   AskAccept,
+  DeleteItems,
   BacklogMessage,
   BacklogNoDeps,
   boardUrl,
@@ -496,6 +497,30 @@ describe('the board as Linear does it', () => {
     item({ id: 'b2', title: 'Second', status: 'todo', estimate: 3 }),
     item({ id: 'c3', title: 'Third', status: 'doing' }),
   ]
+
+  it.effect('delete keeps the pick on cancellation and keeps only failures after confirmation', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(BacklogNoDeps, {}).pipe(Effect.map(s => s.resolve(boardUrl.reading, boardUrl.defaults)))
+      s.resolve(LoadBoard, loaded({ columns: [todo, doing, done], items: three }))
+        .keydown(board, 'j')
+        .resolve(HtmlCommand.Focus, { found: true })
+        .keydown(cardAt('a1'), 'x')
+        .keydown(cardAt('a1'), 'j', { shift: true })
+        .resolve(HtmlCommand.Focus, { found: true })
+        .expect(Locator.attr('id', 'backlog-picks'))
+        .toHaveAttribute('aria-label', '2 picked')
+        .click(Locator.attr('id', 'backlog-delete'))
+        .resolve(DeleteItems, BacklogMessage.DeleteCancelled())
+        .expect(Locator.attr('id', 'backlog-picks'))
+        .toHaveAttribute('aria-label', '2 picked')
+        .click(Locator.attr('id', 'backlog-delete'))
+        .resolve(DeleteItems, BacklogMessage.Deleted({ removed: ['a1'], failed: ['b2'], report: 'b2 failed' }))
+        .expect(Locator.attr('id', 'backlog-picks'))
+        .toHaveAttribute('aria-label', '1 picked')
+        .expect(cardAt('b2'))
+        .toHaveAttribute('aria-pressed', 'true')
+    }),
+  )
 
   it.effect('j moves the caret, x and Shift+j pick, and p then 1 sets urgent on every picked item', () =>
     Effect.gen(function* () {

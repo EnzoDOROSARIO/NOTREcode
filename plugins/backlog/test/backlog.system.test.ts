@@ -107,6 +107,7 @@ describe('web: backlog board', () => {
           const { paths, open, pageErrors } = yield* openSession(script, {
             // Start agent opens on Use for new threads, which it reads from the saved settings: the dev server's own scripted
             // default is not one, and with nothing saved Start waits for a pick.
+            env: { NOTRECODE_WEB_OWNER: '1' },
             devArgs: ['--default-model', 'scripted/default'],
             artifacts: new URL('../artifacts', import.meta.url).pathname,
           })
@@ -208,6 +209,13 @@ describe('web: backlog board', () => {
             yield* seeAttached(page, cardIn('doing', title))
             yield* Effect.promise(() => page.locator('#backlog-column-doing').scrollIntoViewIfNeeded())
             yield* shoot('01-board')
+            const checkTarget = (selector: string) =>
+              Effect.gen(function* () {
+                if (!phone(viewport)) return
+                const box = yield* Effect.promise(() => page.locator(selector).boundingBox())
+                assert.isAtLeast(box?.width ?? 0, 44, selector)
+                assert.isAtLeast(box?.height ?? 0, 44, selector)
+              })
 
             yield* Effect.promise(() => page.locator(cardIn('doing', title)).click())
             yield* seeAttached(page, '#backlog-sheet')
@@ -345,6 +353,23 @@ describe('web: backlog board', () => {
             // Escape with no sheet open leaves the board: a panel closes with its tab, never by a stray key.
             yield* pressKey(page, 'Escape')
             yield* seeVisible(page, '#backlog')
+            yield* Effect.promise(() => todo.first().focus())
+            yield* pressKey(page, 'x')
+            yield* pressKey(page, 'Shift+ArrowDown')
+            yield* seeVisible(page, '#backlog-picks[aria-label="2 picked"]')
+            yield* Effect.promise(() => todo.first().click({ button: 'right' }))
+            yield* checkTarget('#backlog-delete')
+            yield* Effect.promise(() => page.locator('#backlog-delete').click())
+            yield* seeText(page, '#page-dialog', 'Delete 2 items permanently?')
+            for (const name of names) yield* seeText(page, '#page-dialog', name)
+            yield* checkTarget('#page-dialog-confirm')
+            yield* checkTarget('#page-dialog-cancel')
+            yield* shoot('06-delete')
+            yield* Effect.promise(() => page.emulateMedia({ colorScheme: 'dark' }))
+            yield* shoot('06-delete-dark')
+            yield* Effect.promise(() => page.locator('#page-dialog-confirm').click())
+            yield* Effect.promise(() => page.locator('#backlog-picks').waitFor({ state: 'detached' }))
+            assert.deepStrictEqual(yield* Effect.promise(cardsIn), [beforeTodo, beforeDoing, beforeDone])
             yield* Effect.promise(() => page.close())
           }
           assert.deepStrictEqual(pageErrors, [])

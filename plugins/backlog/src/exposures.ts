@@ -114,7 +114,7 @@ export const entries: ReadonlyArray<Exposure> = [
     },
   },
 
-  { _tag: 'Tool', operation: 'backlog.remove', complete: { id: { list: 'backlog.list', rows: 'items' } } },
+  { _tag: 'Tool', operation: 'backlog.remove', complete: { ids: { list: 'backlog.list', rows: 'items' } } },
 
   { _tag: 'Internal', operation: 'backlog.watch', reason: 'subscription: the board follows it; backlog.list is the exposed read' },
 
