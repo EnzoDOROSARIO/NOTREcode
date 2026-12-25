@@ -8,7 +8,7 @@ import { createPage, createSpace, database, putMedia, readPage, removePage, remo
 /** A 1×1 transparent PNG: bytes a real image signature covers, so the artifact store sniffs `image/png`. */
 const pngBase64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='
 
-/** A small text file: `notes`. */
+/** A small text: `notes`. Stored under a report's name it is kept; without one it is a tool's plain output. */
 const notesBase64 = 'bm90ZXMK'
 
 describe('spaces: media', () => {
@@ -50,17 +50,20 @@ describe('spaces: media', () => {
       yield* createSpace(kernel, { title: 'Launch', scope: { kind: 'thread', ref: 'thread-1' } })
       yield* createPage(kernel, { space: 'launch', title: 'Plan', text: 'Ship.\n' })
       const picture = yield* putMedia(kernel, { page: 'launch/plan', base64: pngBase64, name: 'shot.png' })
-      const notes = yield* putMedia(kernel, { page: 'launch/plan', base64: notesBase64, name: 'notes.txt' })
-      assert.notStrictEqual(notes.media.id, picture.media.id)
+      const output = yield* putMedia(kernel, { page: 'launch/plan', base64: notesBase64, name: 'output' })
+      const notes = yield* putMedia(kernel, { page: 'launch/plan', base64: 'cmVhZCBtZQo=', name: 'notes.txt' })
+      assert.lengthOf([...new Set([picture.media.id, output.media.id, notes.media.id])], 3)
 
       yield* removePage(kernel, 'launch/plan')
       assert.isTrue(Exit.isFailure(yield* Effect.exit(readPage(kernel, { page: 'launch/plan' }))), 'the page is gone')
-      assert.isTrue(Exit.isFailure(yield* Effect.exit(kernel.invoke(artifactsGet, { id: notes.media.id }))), 'the page took its file with it')
+      assert.isTrue(Exit.isFailure(yield* Effect.exit(kernel.invoke(artifactsGet, { id: output.media.id }))), 'the page took its plain output with it')
       const kept = yield* kernel.invoke(artifactsGet, { id: picture.media.id, include: 'base64' })
       assert.strictEqual(kept.base64, pngBase64, 'a picture outlives its page until a person deletes it')
+      assert.isTrue(Exit.isSuccess(yield* Effect.exit(kernel.invoke(artifactsGet, { id: notes.media.id }))), 'so does a file somebody named to be read')
 
       yield* kernel.invoke(artifactsRemove, { id: picture.media.id, confirm: true })
-      assert.lengthOf((yield* kernel.invoke(artifactsList, {})).artifacts, 0, 'a picture is deleted by its id')
+      yield* kernel.invoke(artifactsRemove, { id: notes.media.id, confirm: true })
+      assert.lengthOf((yield* kernel.invoke(artifactsList, {})).artifacts, 0, 'each is deleted by its id')
 
       // Fail closed: without artifacts, a removal cannot release the media, so it removes nothing at all.
       const closed = yield* makeKernelWithBus(plugins({}, false))
