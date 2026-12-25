@@ -149,6 +149,7 @@ describe('notre doctor', () => {
           [
             'home',
             'database',
+            'server',
             'config',
             'plugins',
             'trust',
