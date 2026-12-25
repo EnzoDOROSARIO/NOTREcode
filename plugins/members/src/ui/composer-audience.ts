@@ -9,7 +9,7 @@ import { describeError } from '@notrecode/web-plugin/errors'
 import { Effect, Schema } from 'effect'
 import { audienceLabel } from '../audience.ts'
 import { type ThreadAccess, threadsAccess, threadsKeepPrivate } from '../contracts.ts'
-import { audienceChanged } from './audience-signal.ts'
+import { accessShared, audienceChanged } from './audience-signal.ts'
 
 /**
  * Who a new thread reaches, above the composer before its first message (multiplayer D71, D74): "Shared with Backend ·
@@ -49,7 +49,7 @@ export class LoadAudience extends Command.Service<LoadAudience>()('members-compo
       return () =>
         thread === ''
           ? Effect.succeed(ComposerAudienceMessage.Loaded({ shown: null }))
-          : Effect.all([client.invoke(messagesList, { thread, limit: 1 }), client.invoke(threadsAccess, { thread })]).pipe(
+          : Effect.all([client.invoke(messagesList, { thread, limit: 1 }), client.invoke(threadsAccess, { thread }, accessShared)]).pipe(
               Effect.map(([page, access]) => ComposerAudienceMessage.Loaded({ shown: page.messages.length > 0 || !access.enforced ? null : shownOf(access) })),
               // The audience is a hint above the composer: a refused read draws nothing rather than a guess.
               Effect.orElseSucceed(() => ComposerAudienceMessage.Loaded({ shown: null })),

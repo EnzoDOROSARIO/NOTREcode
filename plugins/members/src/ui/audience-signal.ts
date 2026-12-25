@@ -7,6 +7,12 @@ import { Effect, Option, Queue, Stream } from 'effect'
  * page learns it on its next read.
  */
 
+/**
+ * The header's badge, the composer's line and the thread view read the open thread's access as each appears, up to two
+ * seconds apart: they share one answer. A write of this page makes it count as old, so its own change shows at once.
+ */
+export const accessShared = { maxAge: 10_000 } as const
+
 const listeners = new Set<(thread: string) => void>()
 
 export const audienceChanged = (thread: string) =>

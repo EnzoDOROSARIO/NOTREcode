@@ -262,13 +262,13 @@ export class LoadThreadDiff extends Command.Service<LoadThreadDiff>()('review-is
                 client.invoke(reviewsThreadDiff, revision === undefined || revision === '' ? { threadId } : { threadId, revision }),
                 // The person's rights first (unknown without the members plugin), and their drafts only when they comment:
                 // a viewer's panel asks for none.
-                client.invokeById('threads.access', { thread: threadId }).pipe(
+                client.invokeById('threads.access', { thread: threadId }, { readOnly: true }).pipe(
                   Effect.flatMap(Schema.decodeUnknownEffect(AccessAnswer)),
                   Effect.map((access): ThreadRights => access.rights),
                   Effect.orElseSucceed((): ThreadRights => null),
                   Effect.flatMap(rights =>
                     mayComment(rights)
-                      ? client.invokeById('annotations.list', { threadId }).pipe(
+                      ? client.invokeById('annotations.list', { threadId }, { readOnly: true }).pipe(
                           Effect.flatMap(Schema.decodeUnknownEffect(DraftsAnswer)),
                           Effect.map(answer => ({ rights, comments: answer.annotations.filter(draft => draft.path !== '') })),
                           Effect.orElseSucceed(() => ({ rights, comments: null })),

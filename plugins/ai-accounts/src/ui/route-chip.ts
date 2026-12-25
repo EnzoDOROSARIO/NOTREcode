@@ -123,7 +123,7 @@ export class Load extends Command.Service<Load>()('ai-accounts-route/Load', {
               Effect.flatMap(([model, routed, accounts]) => {
                 const current = model.current
                 if (current === null)
-                  return client.invokeById('config.get', { thread, key: 'agent-loop.modelRoute' }).pipe(
+                  return client.invokeById('config.get', { thread, key: 'agent-loop.modelRoute' }, { readOnly: true }).pipe(
                     Effect.map(answer => Message.Loaded({ thread, route: Load.routedOf({ answer, accounts }) })),
                     Effect.orElseSucceed(() => Message.Loaded({ thread, route: null })),
                   )

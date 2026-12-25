@@ -1238,7 +1238,7 @@ class ResolveNames extends Command.Service<ResolveNames>()('ResolveNames', { arg
       const client = yield* KernelClient
 
       return ({ ids }) =>
-        client.invokeById('participants.resolve', { ids }).pipe(
+        client.invokeById('participants.resolve', { ids }, { readOnly: true }).pipe(
           Effect.flatMap(answer => Effect.fromOption(decodeProfiles(answer))),
           Effect.map(profiles => ThreadViewMessage.ReceivedNames({ profiles: [...profiles.profiles] })),
           Effect.match({
@@ -4991,10 +4991,11 @@ const followModelRoute = (thread: string): Stream.Stream<ThreadViewMessage, neve
 /**
  * The person's rights on the thread, read by id: the members plugin owns `threads.access`, and the shell takes no
  * contract from it. Any failure (no members plugin, a refusal) leaves them unknown, which refuses nothing on the page.
+ * The header's audience badge and the composer's line read the same answer as they appear, so they share one.
  */
 const readAccess = (threadId: string): Stream.Stream<ThreadViewMessage, never, KernelClient> =>
   Stream.fromEffect(
-    KernelClient.use(client => client.invokeById('threads.access', { thread: threadId })).pipe(
+    KernelClient.use(client => client.invokeById('threads.access', { thread: threadId }, { readOnly: true, maxAge: 10_000 })).pipe(
       Effect.map(answer => ThreadViewMessage.ReceivedAccess({ thread: threadId, rights: ThreadAccess.rightsOf(answer) })),
       Effect.catch(() => Effect.succeed(ThreadViewMessage.ReceivedAccess({ thread: threadId, rights: null }))),
     ),

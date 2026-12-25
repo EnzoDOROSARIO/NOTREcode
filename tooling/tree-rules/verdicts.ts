@@ -20,6 +20,7 @@ import { nodeImports } from './rules/node-imports.ts'
 import { notices } from './rules/notices.ts'
 import { oldProductName } from './rules/old-product-name.ts'
 import { ownerNames } from './rules/owner-names.ts'
+import { readMarks, unmarkedReads } from './rules/read-marks.ts'
 import { conflictMarkers, jjSpawns, shellPolls } from './rules/scripts.ts'
 import { ownerVariable, serveOwner } from './rules/serve-owner.ts'
 import { askingGuards } from './rules/asking-guards.ts'
@@ -82,6 +83,7 @@ const floors: ReadonlyArray<readonly [Pick<TreeRule, 'id' | 'reads'>, number]> =
   [oneHighlighter, 3000],
   [shellPolls, 10],
   [followedWatches, 3000],
+  [readMarks, 3000],
   [threadReads, 3000],
   [watchTail, 200],
 ]
@@ -138,6 +140,12 @@ const watchesFollow: TreeVerdict = {
   title: 'every change stream a kept answer follows says when it hears the changes',
   judge: ({ tree }) =>
     Effect.sync(() => silentWatches(tree.factsOf(followedWatches)).map(({ file, watch, why }) => ({ file, message: `${file}: ${watch} ${why}` }))),
+}
+
+const readsMarked: TreeVerdict = {
+  id: readMarks.id,
+  title: 'every read the page sends by name says that it is a read',
+  judge: ({ tree }) => Effect.sync(() => unmarkedReads(tree.factsOf(readMarks)).map(({ file, why }) => ({ file, message: `${file} ${why}` }))),
 }
 
 const allowedHintsFile = 'tooling/obvious/allow.json'
@@ -235,6 +243,7 @@ const verdicts: ReadonlyArray<TreeVerdict> = [
   ),
   islandProvides,
   watchesFollow,
+  readsMarked,
   hints,
   lineVerdict(errorHints, 'every tagged error carries a hint, or says why it cannot'),
   boundaries,

@@ -23,6 +23,7 @@ import { askingGuards } from './rules/asking-guards.ts'
 import { setupLoops } from './rules/setup-loops.ts'
 import { hoverRules, paneRecipes } from './rules/styles.ts'
 import { threadReads } from './rules/thread-reads.ts'
+import { readMarks } from './rules/read-marks.ts'
 import { urlState } from './rules/url-state.ts'
 import { cssBindings, labels, nativeTitles } from './rules/web.ts'
 
@@ -52,6 +53,7 @@ const rules: ReadonlyArray<TreeRule> = [
   oldProductName,
   ownerNames,
   paneRecipes,
+  readMarks,
   serveOwner,
   askingGuards,
   setupLoops,

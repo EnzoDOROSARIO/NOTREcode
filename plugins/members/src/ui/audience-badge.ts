@@ -8,7 +8,7 @@ import { iconMasks } from '@notrecode/web-plugin/icons'
 import { Effect, Schema, Stream } from 'effect'
 import { audienceLabel } from '../audience.ts'
 import { threadsAccess } from '../contracts.ts'
-import { ownThreadChanges } from './audience-signal.ts'
+import { accessShared, ownThreadChanges } from './audience-signal.ts'
 
 /**
  * A thread's audience as a small chip (multiplayer D74): "Backend · via project rule" in its header, only "via project
@@ -36,7 +36,7 @@ export class LoadBadge extends Command.Service<LoadBadge>()('members-audience-ba
       return () =>
         thread === ''
           ? Effect.succeed(AudienceBadgeMessage.Loaded({ badge: null }))
-          : client.invoke(threadsAccess, { thread }).pipe(
+          : client.invoke(threadsAccess, { thread }, accessShared).pipe(
               Effect.map(access => {
                 const audience = audienceLabel(access)
                 return AudienceBadgeMessage.Loaded({ badge: { kind: audience.kind, label: audience.label, row: audience.row, detail: audience.detail } })

@@ -574,7 +574,7 @@ export class OpenFile extends Command.Service<OpenFile>()('files-island/OpenFile
 
       return ({ thread, path, revision }) =>
         revision !== undefined && revision !== ''
-          ? client.invokeById('vcs.file', { thread, revision, path }).pipe(
+          ? client.invokeById('vcs.file', { thread, revision, path }, { readOnly: true }).pipe(
               Effect.flatMap(Schema.decodeUnknownEffect(FileAtRevision)),
               Effect.match({
                 onSuccess: read =>
@@ -761,7 +761,7 @@ export class LoadChanges extends Command.Service<LoadChanges>()('files-island/Lo
       const client = yield* KernelClient
 
       return ({ thread }) =>
-        client.invokeById('reviews.threadDiff', { threadId: thread }).pipe(
+        client.invokeById('reviews.threadDiff', { threadId: thread }, { readOnly: true }).pipe(
           Effect.flatMap(Schema.decodeUnknownEffect(ThreadChanges)),
           Effect.match({
             onSuccess: changes => FilesMessage.LoadedChanges({ files: changes.files, note: changes.source === 'none' ? (changes.note ?? '') : '' }),
@@ -787,13 +787,13 @@ export class LoadDrafts extends Command.Service<LoadDrafts>()('files-island/Load
       const client = yield* KernelClient
 
       return ({ thread }) =>
-        client.invokeById('threads.access', { thread }).pipe(
+        client.invokeById('threads.access', { thread }, { readOnly: true }).pipe(
           Effect.flatMap(Schema.decodeUnknownEffect(AccessAnswer)),
           Effect.map((access): ReadonlyArray<string> | null => access.rights),
           Effect.orElseSucceed(() => null),
           Effect.flatMap(rights =>
             may(rights, 'comment')
-              ? client.invokeById('annotations.list', { threadId: thread }).pipe(
+              ? client.invokeById('annotations.list', { threadId: thread }, { readOnly: true }).pipe(
                   Effect.flatMap(Schema.decodeUnknownEffect(ListingAnswer)),
                   Effect.match({
                     onSuccess: answer =>
@@ -880,7 +880,7 @@ export class LoadThreads extends Command.Service<LoadThreads>()('files-island/Lo
       const client = yield* KernelClient
 
       return () =>
-        client.invokeById('threads.list', { limit: 30 }).pipe(
+        client.invokeById('threads.list', { limit: 30 }, { readOnly: true }).pipe(
           Effect.flatMap(Schema.decodeUnknownEffect(ThreadsAnswer)),
           Effect.match({
             onSuccess: answer => FilesMessage.LoadedThreads({ threads: answer.threads }),

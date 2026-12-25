@@ -3,6 +3,7 @@ import type { TreeRule } from '../rule.ts'
 import { diskFloor, watchTail } from '../rules/calls.ts'
 import { followedWatches, silentWatches } from '../rules/followed-watches.ts'
 import { oneHighlighter } from '../rules/highlighter.ts'
+import { readMarks, unmarkedReads } from '../rules/read-marks.ts'
 import { conflictMarkers, jjSpawns, shellPolls, shellSleeps } from '../rules/scripts.ts'
 import { threadReads } from '../rules/thread-reads.ts'
 
@@ -139,5 +140,37 @@ describe('the change stream of a kept answer', () => {
     assert.deepStrictEqual(judged('yield* following(aWatch)'), [])
     assert.deepStrictEqual(judged('yield* following(bWatch)'), ['aWatch'])
     assert.deepStrictEqual(judged("const aWatch = defineOperation({ id: 'a.watch', fanout: true })\nyield* following(aWatch)"), ['aWatch'])
+  })
+})
+
+describe('a read the page sends by name', () => {
+  const view = 'plugins/a/src/ui/view.ts'
+  const judged = (text: string, allowed: ReadonlyMap<string, number> = new Map(), path = view) =>
+    unmarkedReads(
+      new Map(
+        [
+          [path, text] as const,
+          ['plugins/a/src/contracts.ts', "defineOperation({ id: 'a.get', kind: 'query' })\ndefineOperation({ id: 'a.set', kind: 'mutation' })"] as const,
+        ].flatMap(([file, source]) => {
+          const fact = readMarks.scan({ path: file, text: source })
+          return fact === undefined ? [] : [[file, fact] as const]
+        }),
+      ),
+      allowed,
+    ).map(({ file }) => file)
+
+  it('says that it is a read; a write and a call of the server say nothing', () => {
+    assert.deepStrictEqual(judged("client.invokeById('a.get', { id })"), [view])
+    assert.deepStrictEqual(judged("client\n  .invokeById('a.get', { id }, { maxAge: 2_000 })"), [view])
+    assert.deepStrictEqual(judged("client.invokeById('a.get', { id }, { readOnly: true, maxAge: 2_000 })"), [])
+    assert.deepStrictEqual(judged("client.invokeById('a.set', { id })"), [])
+    assert.deepStrictEqual(judged("client.invokeById('a.get', { id })", new Map(), 'plugins/a/src/plugin.ts'), [])
+  })
+
+  it('may stay in a listed file, up to its count', () => {
+    const read = "client.invokeById('a.get', { id })\n"
+    assert.deepStrictEqual(judged(read, new Map([[view, 1]])), [])
+    assert.deepStrictEqual(judged(read + read, new Map([[view, 1]])), [view])
+    assert.deepStrictEqual(judged('', new Map([[view, 1]])), [])
   })
 })
