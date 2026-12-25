@@ -279,7 +279,7 @@ const restartAcrossATurn = (options: {
  * restart hands the turn to the new server: the old one exits without waiting for the gate, the new one re-attaches to
  * the keeper, and the turn finishes there with every answer posted once.
  */
-const restartAcrossACliTurn = (options: { readonly bundle: string }) =>
+const restartAcrossACliTurn = (options: { readonly bundle: string; readonly kill?: boolean }) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
@@ -314,80 +314,135 @@ const restartAcrossACliTurn = (options: { readonly bundle: string }) =>
     const call = (id: string, input: Schema.Json) => invoke({ url: served.url, token, id, input })
 
     const thread = yield* Effect.flatMap(call('threads.create', { title: 'a CLI turn across the restart' }), Schema.decodeUnknownEffect(Created))
-    const client = yield* connect(served.url.replace(/^http/u, 'ws'), { token }).pipe(Effect.provide(Socket.layerWebSocketConstructorGlobal))
     const seen = yield* Ref.make<ReadonlyArray<Delivery>>([])
     const finished = yield* Deferred.make<void>()
-    yield* client.stream(agentEvents, { threadId: thread.id }).pipe(
-      Stream.runForEach(output =>
-        output._tag === 'Lagged'
-          ? Ref.update(seen, all => [...all, { cursor: -1, tag: 'Lagged' }])
-          : Ref.update(seen, all => [...all, { cursor: output.cursor, tag: output.event._tag }]).pipe(
-              Effect.andThen(output.event._tag === 'TurnFinished' ? Deferred.succeed(finished, undefined) : Effect.void),
-            ),
-      ),
-      Effect.forkScoped,
-    )
-
-    yield* call('messages.send', { thread: thread.id, parts: [{ _tag: 'Text', text: 'Keep the CLI working across the restart.' }] })
+    if (!options.kill) {
+      const client = yield* connect(served.url.replace(/^http/u, 'ws'), { token }).pipe(Effect.provide(Socket.layerWebSocketConstructorGlobal))
+      yield* client.stream(agentEvents, { threadId: thread.id }).pipe(
+        Stream.runForEach(output =>
+          output._tag === 'Lagged'
+            ? Ref.update(seen, all => [...all, { cursor: -1, tag: 'Lagged' }])
+            : Ref.update(seen, all => [...all, { cursor: output.cursor, tag: output.event._tag }]).pipe(
+                Effect.andThen(output.event._tag === 'TurnFinished' ? Deferred.succeed(finished, undefined) : Effect.void),
+              ),
+        ),
+        Effect.forkScoped,
+      )
+    }
+    yield* call('messages.send', { thread: thread.id, parts: [{ _tag: 'Text', text: options.kill ? 'edit-me' : 'Keep the CLI working across the restart.' }] })
     const run = yield* Effect.flatMap(call('agent.run', { threadId: thread.id, agent: 'claude-code' }), Schema.decodeUnknownEffect(Started))
     yield* eventually(fs.exists(`${gate}.started`), '60 seconds', 'the CLI to stop at its gate')
     const cliPid = Number((yield* fs.readFileString(`${gate}.started`)).trim())
 
-    const restarted = yield* notre({ bundle: options.bundle, home, cwd: project, args: ['serve', '--restart', '--json'], env })
-    assert.strictEqual(restarted.code, 0, `notre serve --restart: ${restarted.stderr}${restarted.stdout}`)
-    const receipt = Schema.decodeUnknownSync(Restarted)(restarted.stdout.trim().split('\n').at(-1) ?? '')
-    // The point of the keeper: the old server leaves while the CLI turn is still mid-way, instead of draining it (once its
-    // successor lived through the 5 s probation this test sets).
-    yield* eventually(
-      Effect.map(host.isAlive(oldPid), alive => !alive),
-      '30 seconds',
-      'the old server to exit while its CLI turn still waits at the gate',
-    )
-    assert.isTrue(yield* host.isAlive(cliPid), 'the CLI kept running: its keeper owns it, not the server that left')
-    assert.isFalse(yield* fs.exists(gate), 'the gate is still closed: the old server did not wait for the turn')
-
-    yield* fs.writeFileString(gate, '')
-    const done = yield* Deferred.await(finished).pipe(Effect.timeoutOption('60 seconds'))
-    if (Option.isNone(done)) {
-      const run_ = yield* call('runs.get', { runId: run.runId }).pipe(Effect.orElseSucceed(() => 'runs.get failed'))
-      const log = yield* fs.readFileString(receipt.log).pipe(Effect.orElseSucceed(() => '(no successor log)'))
-      return yield* Effect.die(
-        new Error(
-          [
-            'the CLI turn did not finish on the new server',
-            `recover now: ${JSON.stringify(yield* call('runs.recover', {}).pipe(Effect.orElseSucceed(() => 'runs.recover failed'))).slice(0, 2_000)}`,
-            `keepers: ${JSON.stringify(yield* fs.readDirectory(path.join(home, 'agent-runtimes', 'keepers')).pipe(Effect.orElseSucceed(() => [])))}`,
-            `received: ${JSON.stringify(yield* Ref.get(seen))}`,
-            `old server stderr:\n${(yield* served.stderr).slice(-4_000)}`,
-            `run: ${JSON.stringify(run_).slice(0, 2_000)}`,
-            `successor log:\n${log.slice(-6_000)}`,
-          ].join('\n'),
-        ),
+    const keepers = path.join(home, 'agent-runtimes', 'keepers')
+    let read = call
+    let close: Effect.Effect<void>
+    let keeperPid: number | undefined
+    if (options.kill) {
+      const records = (yield* fs.readDirectory(keepers)).filter(name => name.startsWith('session-') && name.endsWith('.json') && !name.endsWith('.wake.json'))
+      assert.lengthOf(records, 1)
+      const keeper = Schema.decodeUnknownSync(KeeperSchema)(yield* fs.readFileString(path.join(keepers, records[0] ?? '')))
+      assert.strictEqual(keeper.childPid, cliPid)
+      keeperPid = keeper.pid
+      const edits = path.join(project, 'README.md')
+      const once = 'appended on the worker\n'
+      assert.strictEqual(yield* fs.readFileString(edits), once)
+      yield* eventually(
+        Effect.map(call('messages.list', { thread: thread.id, limit: 500 }), page => JSON.stringify(page).includes('prompt:')),
+        '30 seconds',
+        'the first answer to be stored',
       )
-    }
-    const state = yield* call('runs.get', { runId: run.runId })
-    assert.include(JSON.stringify(state), '"completed"', 'the run ended completed on the new server')
+      yield* host.signal({ pid: oldPid, signal: 'SIGKILL' })
+      yield* eventually(
+        Effect.map(host.isAlive(oldPid), alive => !alive),
+        '30 seconds',
+        'the killed server to exit',
+      )
+      assert.isTrue(yield* host.isAlive(cliPid))
+      const next = yield* startOwnedServe({ bundle: options.bundle, home, cwd: project, env })
+      const nextToken = (yield* fs.readFileString(path.join(home, 'secrets', 'SERVER_OWNER'))).trim()
+      read = (id, input) => invoke({ url: next.url, token: nextToken, id, input })
+      close = Effect.gen(function* () {
+        yield* next.closeOwnerPipe
+        yield* eventually(
+          Effect.map(host.isAlive(next.pid), alive => !alive),
+          '30 seconds',
+          'the replacement server to exit',
+        )
+      })
+      yield* fs.writeFileString(gate, '')
+      yield* eventually(
+        Effect.map(read('runs.get', { runId: run.runId }), state => stateOf(state) === 'completed'),
+        '120 seconds',
+        'the original run to complete after SIGKILL',
+      )
+      assert.strictEqual(yield* fs.readFileString(edits), once, 'recovery never repeats the workspace edit')
+    } else {
+      const restarted = yield* notre({ bundle: options.bundle, home, cwd: project, args: ['serve', '--restart', '--json'], env })
+      assert.strictEqual(restarted.code, 0, `notre serve --restart: ${restarted.stderr}${restarted.stdout}`)
+      const receipt = Schema.decodeUnknownSync(Restarted)(restarted.stdout.trim().split('\n').at(-1) ?? '')
+      // The point of the keeper: the old server leaves while the CLI turn is still mid-way, instead of draining it (once its
+      // successor lived through the 5 s probation this test sets).
+      yield* eventually(
+        Effect.map(host.isAlive(oldPid), alive => !alive),
+        '30 seconds',
+        'the old server to exit while its CLI turn still waits at the gate',
+      )
+      assert.isTrue(yield* host.isAlive(cliPid), 'the CLI kept running: its keeper owns it, not the server that left')
+      assert.isFalse(yield* fs.exists(gate), 'the gate is still closed: the old server did not wait for the turn')
 
+      yield* fs.writeFileString(gate, '')
+      const done = yield* Deferred.await(finished).pipe(Effect.timeoutOption('60 seconds'))
+      if (Option.isNone(done)) {
+        const run_ = yield* call('runs.get', { runId: run.runId }).pipe(Effect.orElseSucceed(() => 'runs.get failed'))
+        const log = yield* fs.readFileString(receipt.log).pipe(Effect.orElseSucceed(() => '(no successor log)'))
+        return yield* Effect.die(
+          new Error(
+            [
+              'the CLI turn did not finish on the new server',
+              `recover now: ${JSON.stringify(yield* call('runs.recover', {}).pipe(Effect.orElseSucceed(() => 'runs.recover failed'))).slice(0, 2_000)}`,
+              `keepers: ${JSON.stringify(yield* fs.readDirectory(path.join(home, 'agent-runtimes', 'keepers')).pipe(Effect.orElseSucceed(() => [])))}`,
+              `received: ${JSON.stringify(yield* Ref.get(seen))}`,
+              `old server stderr:\n${(yield* served.stderr).slice(-4_000)}`,
+              `run: ${JSON.stringify(run_).slice(0, 2_000)}`,
+              `successor log:\n${log.slice(-6_000)}`,
+            ].join('\n'),
+          ),
+        )
+      }
+      const state = yield* call('runs.get', { runId: run.runId })
+      assert.include(JSON.stringify(state), '"completed"', 'the run ended completed on the new server')
+
+      const cursors = (yield* Ref.get(seen)).map(each => each.cursor)
+      assert.notInclude(cursors, -1, 'the follower never fell behind')
+      assert.deepStrictEqual(
+        cursors,
+        [...new Set(cursors)].sort((a, b) => a - b),
+        'cursors only grow: nothing was delivered twice',
+      )
+
+      close = Effect.gen(function* () {
+        yield* served.closeOwnerPipe
+        // The successor a one-shot `notre serve --restart` started holds no owner pipe: it is this test's to stop.
+        yield* host.signal({ pid: receipt.nextPid, signal: 'SIGTERM' }).pipe(Effect.ignore)
+        yield* eventually(
+          Effect.map(host.isAlive(receipt.nextPid), alive => !alive),
+          '30 seconds',
+          'the new server to stop',
+        )
+      })
+    }
     // Every answer of the turn is in the thread once: the lines the old server posted were replayed, not posted again.
-    const page = JSON.stringify(yield* call('messages.list', { thread: thread.id, limit: 500 }))
+    const page = JSON.stringify(yield* read('messages.list', { thread: thread.id, limit: 500 }))
     const count = (text: string) => page.split(text).length - 1
     assert.strictEqual(count('prompt:'), 1, 'the answer the old server posted before the restart is in the thread once')
     assert.strictEqual(count('"text":"done"'), 1, 'the answer the new server posted after re-attaching is in the thread once')
-    const cursors = (yield* Ref.get(seen)).map(each => each.cursor)
-    assert.notInclude(cursors, -1, 'the follower never fell behind')
-    assert.deepStrictEqual(
-      cursors,
-      [...new Set(cursors)].sort((a, b) => a - b),
-      'cursors only grow: nothing was delivered twice',
-    )
-
     // Nothing outlives its owner: the idle session's CLI stops, its keeper goes with it, and the new server goes with the pipe.
     yield* eventually(
       Effect.map(host.isAlive(cliPid), alive => !alive),
       '30 seconds',
       'the CLI to end with its turn',
     )
-    const keepers = path.join(home, 'agent-runtimes', 'keepers')
     const left = fs.readDirectory(keepers).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
     yield* eventually(
       Effect.map(left, names => !names.some(name => name.endsWith('.json'))),
@@ -411,14 +466,13 @@ const restartAcrossACliTurn = (options: { readonly bundle: string }) =>
       [],
       'no server missed a line of the turn',
     )
-    yield* served.closeOwnerPipe
-    // The successor a one-shot `notre serve --restart` started holds no owner pipe: it is this test's to stop.
-    yield* host.signal({ pid: receipt.nextPid, signal: 'SIGTERM' }).pipe(Effect.ignore)
-    yield* eventually(
-      Effect.map(host.isAlive(receipt.nextPid), alive => !alive),
-      '30 seconds',
-      'the new server to stop',
-    )
+    if (keeperPid !== undefined)
+      yield* eventually(
+        Effect.map(host.isAlive(keeperPid), alive => !alive),
+        '30 seconds',
+        'the session keeper to exit',
+      )
+    yield* close
   })
 
 /** The keeper record fields this test reads back to clean up what it started. */
@@ -873,6 +927,14 @@ describe('notre serve --restart', () => {
         })
         yield* restartAcrossATurn({ bundle: path.join(dist, 'notre.mjs'), beforeRestart: swap })
       }),
+    420_000,
+  )
+
+  live(
+    'recovers a gated Claude Code turn after SIGKILL without repeating its edit or answers',
+    () =>
+      Effect.flatMap(servedBundle, built => Effect.flatMap(Path.Path, path => restartAcrossACliTurn({ bundle: path.join(built, 'notre.mjs'), kill: true }))),
+    // Cold bundle build, two server boots and crash recovery.
     420_000,
   )
 
