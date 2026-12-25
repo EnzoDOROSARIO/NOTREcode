@@ -53,6 +53,10 @@ one read on 2026-12-24; the one new call out of it is `connect`, from `gate.bloo
   by a CLI that dies or is stopped.
 - For the command left behind, `ps` was a stand-in that listed only the test's own processes: the sandbox refuses the real
   one. The same scenario ran with the real `ps` on Linux.
+- The large file of Claude session tests, with a stand-in CLI, 13:17 to 13:22: 99 of 101 green with the native keeper, and
+  the same 99 with the built-in one. The same two fail with both, and the sandbox explains both: a command left behind is
+  found through the refused `ps`, and a process outside the sandbox cannot be asked whether it lives. All 101 pass on Linux
+  with the native keeper. On a Mac outside the sandbox these two have not run with it.
 
 ## What the program does, read and traced (2026-12-24)
 

@@ -338,6 +338,7 @@ every line is applied again as before, each message still posted once.
   - It takes the path of a late answer (mails 49b1be90, 661d2778). The question names the turn that asked; an answer nobody has told the agent yet is kept as owed on its row, and any server's sweep tells it.
 - [ ] A turn that starts right after a stopping server handed over its last turn is not cut: today that server stops without handing it over, and the turn goes on by itself once, on the next server ^g4vr9dkt
 - [ ] It is known why a second test server needed over 30 s to start twice on cachyos (2026-12-25 03:36, fleet run `6be70788595d54d7`): starts around them took 22 s and 16 s, others about 4 s. A crowded host is likely, not proven; the test now allows 60 s. Look again when a start takes that long once more: compare the host's load and what else ran in that minute ^x7hq3nwd
+- [ ] The memory of session helpers is counted old against new, with the size of each log, so the owner's page has a measured figure (asked by thread cfaed66c, mail 2357069d); waits until the bounded tail is landed and live, starts two hours after that restart ^hpcnt7wd
 
 ## A message sent while the server restarts (2026-12-24)
 
