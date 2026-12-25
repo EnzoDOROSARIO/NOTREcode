@@ -1,8 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
-import type { Page } from '@playwright/test'
-import { type GivenAnswer, QuestionAnswers } from '@notrecode/agent-loop/question-answers'
 import { openSession, platform, seeAttached, seeVisible, type Viewport } from '@notrecode/web-testing'
-import { Effect, FileSystem, Schema } from 'effect'
+import { Effect, FileSystem, Path, Schema } from 'effect'
+import { type GivenAnswer, QuestionAnswers } from '../src/question-answers.ts'
+
+type Page = Parameters<typeof seeVisible>[0]
 
 /**
  * The answers a person gave, in the real thread at 1280 and 390 px, light and dark: nine sent together, one alone, and
@@ -10,7 +11,7 @@ import { Effect, FileSystem, Schema } from 'effect'
  * side, nothing runs past its edge, no text is cut in a row that does not open, a phone's rows take a finger, and no id is
  * on the page.
  *
- * Screenshots under `apps/web/artifacts/answers-record/` with `NOTRECODE_SCREENSHOTS=1`.
+ * Screenshots under `plugins/agent-loop/artifacts/answers-record/` with `NOTRECODE_SCREENSHOTS=1`.
  */
 
 const viewports: ReadonlyArray<Viewport> = [
@@ -98,8 +99,10 @@ describe('web: the answers a person gave', () => {
       'draw as one record on the person’s side, at both widths, with no id, for answers sent together, alone and stored as text',
       () =>
         Effect.gen(function* () {
-          const { open, pageErrors, invoke, paths } = yield* openSession('[]')
-          yield* Effect.flatMap(FileSystem.FileSystem, fs => fs.makeDirectory(`${paths.artifacts}/answers-record`, { recursive: true }))
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const { open, pageErrors, invoke, paths } = yield* openSession('[]', { artifacts: path.resolve(import.meta.dirname, '..', 'artifacts') })
+          yield* fs.makeDirectory(path.join(paths.artifacts, 'answers-record'), { recursive: true })
           const threads: Array<{ readonly name: string; readonly id: string; readonly answers: string }> = []
           for (const { name, answers, messages } of [
             // Words before it, so the pane has somewhere to scroll: a thread that fits its pane cannot hold a row still.

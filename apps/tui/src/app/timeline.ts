@@ -1,6 +1,5 @@
 // Ported from plugins/threads/src/ui/timeline.ts (this repository, MIT): the TUI and the web build the same rows from a thread.
-import { ContextReminder } from '@notrecode/agent-loop/context-reminder'
-import { QuestionAnswers } from '@notrecode/agent-loop/question-answers'
+import { TerminalMessages } from '@notrecode/agent-loop/terminal-messages'
 import {
   Interrupts,
   interruptPartKind,
@@ -162,7 +161,7 @@ const postedItemsOf = (input: TimelineInput, results: Results): ReadonlyArray<It
   for (const message of input.messages) {
     if (message.author.kind === 'human') {
       settle()
-      const text = QuestionAnswers.linesFor(message.parts) ?? message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])).join('\n')
+      const text = TerminalMessages.answers(message.parts) ?? message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])).join('\n')
       const files = message.parts.flatMap(part =>
         part._tag === 'AttachmentRef' ? [{ name: part.name ?? part.uri, mediaType: part.mediaType, size: part.size }] : [],
       )
@@ -172,7 +171,7 @@ const postedItemsOf = (input: TimelineInput, results: Results): ReadonlyArray<It
     }
     const author = nameOf(message.author.id, input.names)
     // The loop's context reminder is for its agent: one quiet line, never its `<system-reminder>` text.
-    const reminder = ContextReminder.lineFor(message.parts)
+    const reminder = TerminalMessages.notice(message.parts)
     if (reminder !== undefined) {
       items.push({ _tag: 'Notice', key: message.id, text: reminder })
       continue

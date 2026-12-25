@@ -1,10 +1,9 @@
 /* oxlint-disable antislop/no-export-bag -- the REPL's three seams: the loop itself, the `/status` renderer and the trigger supervisor. The CLI's REPL hosts and this plugin's tests name them by name, and a namespace class would only put a level between the test and the four lines it asserts. */
 import { type AgentInfo, agentInterrupt, agentSteer, agentsList } from '@notrecode/agent-loop/contracts'
-import { ContextReminder } from '@notrecode/agent-loop/context-reminder'
 import { type ReplCalls, type ShownApproval, turns, type TurnOutcome } from '@notrecode/agent-loop/cli/turn'
 import { turnRender } from '@notrecode/agent-loop/cli/turn-render'
 import { agentMode, agentPlanApprove } from '@notrecode/agent-loop/modes'
-import { QuestionAnswers } from '@notrecode/agent-loop/question-answers'
+import { TerminalMessages } from '@notrecode/agent-loop/terminal-messages'
 import { type CliFailure, failure, Output } from '@notrecode/cli-plugin'
 import { SlashArgv } from '@notrecode/cli-plugin/argv'
 import { type ContributedSlash, ComposerCommands } from '@notrecode/cli-plugin/composer-commands'
@@ -360,12 +359,12 @@ export const replLoop = <C extends ReplGenerated, R>(options: ReplLoopOptions<C,
           yield* out.status(`[thread ${thread.id}: ${thread.title}]`)
           for (const message of [...page.messages].reverse()) {
             // The loop's context reminder is for its agent: one quiet line, never its `<system-reminder>` text.
-            const reminder = ContextReminder.lineFor(message.parts)
+            const reminder = TerminalMessages.notice(message.parts)
             if (reminder !== undefined) {
               yield* out.status(reminder)
               continue
             }
-            const text = QuestionAnswers.linesFor(message.parts) ?? message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])).join(' ')
+            const text = TerminalMessages.answers(message.parts) ?? message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])).join(' ')
             if (text.length > 0) yield* out.line(`${message.author.kind}: ${text}`)
           }
         })

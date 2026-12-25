@@ -318,7 +318,7 @@ export const questionsAnswer = defineOperation({
 })
 
 /** The most answers one form sends at once. */
-export const maxAnswers = 100
+const maxAnswers = 100
 
 export const questionsAnswerMany = defineOperation({
   id: 'questions.answerMany',

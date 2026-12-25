@@ -305,7 +305,10 @@
       "evidence": {
         "web": {
           "scenes": ["agent-loop-answers-record-populated"],
-          "screenshots": ["apps/web/artifacts/answers-record/desktop-light-nine.webp", "apps/web/artifacts/answers-record/phone-light-nine.webp"],
+          "screenshots": [
+            "plugins/agent-loop/artifacts/answers-record/desktop-light-nine.webp",
+            "plugins/agent-loop/artifacts/answers-record/phone-light-nine.webp"
+          ],
           "recordings": []
         },
         "tui": {
@@ -337,7 +340,7 @@
         },
         {
           "kind": "system",
-          "file": "apps/web/test/answers-record.system.test.ts",
+          "file": "plugins/agent-loop/test/answers-record.system.test.ts",
           "test": "draw as one record on the person’s side, at both widths, with no id, for answers sent together, alone and stored as text"
         },
         {
@@ -347,8 +350,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/answers-record/desktop-light-nine.webp",
-          "phone": "apps/web/artifacts/answers-record/phone-light-nine.webp"
+          "desktop": "plugins/agent-loop/artifacts/answers-record/desktop-light-nine.webp",
+          "phone": "plugins/agent-loop/artifacts/answers-record/phone-light-nine.webp"
         },
         {
           "kind": "cli",
