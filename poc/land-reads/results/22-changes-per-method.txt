@@ -1,0 +1,25 @@
+# 22 changes to small tests outside Vitest. Every one breaks its test. 1 = the method saw the path, 0 = missed.
+# ours = tooling/vitest/trace-reads.ts; ours+flag = the same, counting 'starts a program' as incomplete; preload = probe.c
+case change ours ours+flag preload ptrace seccomp
+a shared.mjs 1 1 1 1 1
+a lazy.mjs 1 1 1 1 1
+a data 1 1 1 1 1
+a config 1 1 1 1 1
+a dynamic 1 1 1 1 1
+a link 1 1 1 1 1
+a target 0 0 0 1 1
+a copy 1 1 1 1 1
+a meta 1 1 0 1 1
+a -data 1 1 1 1 1
+a -lazy.mjs 1 1 1 1 1
+a -config 1 1 1 1 1
+b +folder/new 1 1 0 1 1
+b -folder/item 1 1 0 1 1
+b +missing 1 1 0 1 1
+b +absent 1 1 0 1 1
+c child.sh 0 1 1 1 1
+c grand.sh 0 1 1 1 1
+c child 0 1 1 1 1
+c nested 0 1 1 1 1
+c -child 0 1 1 1 1
+c -nested 0 1 1 1 1

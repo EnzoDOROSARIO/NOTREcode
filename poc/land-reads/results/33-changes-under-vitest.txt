@@ -1,0 +1,72 @@
+poc/land-reads/test/a.test.ts 4.9s files=335 missing=244 listed=0 discovery=635 workers=1 incomplete=[]
+   untouched -> skip
+ok                     shared module                      -> run: poc/land-reads/test/shared.mjs
+ok                     lazy module                        -> run: poc/land-reads/test/lazy.mjs
+ok                     data file                          -> run: poc/land-reads/test/data
+ok                     configuration                      -> run: poc/land-reads/test/config
+ok                     promise read                       -> run: poc/land-reads/test/dynamic
+ok                     link moved                         -> run: poc/land-reads/test/link
+ok                     link target                        -> run: poc/land-reads/test/link
+ok                     copied file                        -> run: poc/land-reads/test/copy
+ok                     stat only                          -> run: poc/land-reads/test/meta
+ok                     data deleted                       -> run: poc/land-reads/test/data
+ok                     module deleted                     -> run: poc/land-reads/test/lazy.mjs
+ok                     config deleted                     -> run: poc/land-reads/test/config
+control                another test file edited           -> skip
+control                a new test file elsewhere          -> skip
+control                a document edited                  -> skip
+faults 12 wrong skips 0
+poc/land-reads/test/c.test.ts 4.8s files=333 missing=215 listed=0 discovery=635 workers=1 incomplete=[]
+   untouched -> skip
+ok                     child script                       -> run: poc/land-reads/test/child.sh
+ok                     grandchild script                  -> run: poc/land-reads/test/grand.sh
+ok                     child data                         -> run: poc/land-reads/test/child
+ok                     grandchild data                    -> run: poc/land-reads/test/nested
+ok                     child data deleted                 -> run: poc/land-reads/test/child
+ok                     grandchild data deleted            -> run: poc/land-reads/test/nested
+control                another test file edited           -> skip
+control                a new test file elsewhere          -> skip
+control                a document edited                  -> skip
+poc/land-reads/test/d.test.ts 5.1s files=333 missing=218 listed=0 discovery=635 workers=1 incomplete=[]
+   untouched -> skip
+ok                     new tool.ts wins over tool.js      -> run: poc/land-reads/test/tool.ts
+harmless, ran anyway   new pick.js wins over pick.ts      -> run: poc/land-reads/test/pick.js
+harmless, ran anyway   new pick.mjs wins over pick.ts     -> run: poc/land-reads/test/pick.mjs
+ok                     direct kernel read                 -> run: poc/land-reads/test/native-input
+ok                     native program replaced            -> run: poc/land-reads/test/native
+control                another test file edited           -> skip
+control                a new test file elsewhere          -> skip
+control                a document edited                  -> skip
+faults 11 wrong skips 0
+poc/land-reads/test/e.test.ts 4.9s files=331 missing=245 listed=0 discovery=635 workers=1 incomplete=[]
+   untouched -> skip
+ok                     .ts program started elsewhere      -> run: poc/land-reads/test/prog.ts
+ok                     module of that program             -> run: poc/land-reads/test/prog-lib.ts
+control                another test file edited           -> skip
+control                a new test file elsewhere          -> skip
+control                a document edited                  -> skip
+poc/land-reads/test/g.test.ts 5.1s files=329 missing=219 listed=2 discovery=635 workers=1 incomplete=[]
+   untouched -> skip
+ok                     new folder in a Vite glob          -> run: poc/land-reads/test/globbed
+ok                     globbed file changed               -> run: poc/land-reads/test/globbed/one/meta.ts
+ok                     globbed file deleted               -> run: poc/land-reads/test/globbed/one
+control                another test file edited           -> skip
+control                a new test file elsewhere          -> skip
+control                a document edited                  -> skip
+poc/land-reads/test/h2.test.ts 4.9s files=330 missing=213 listed=0 discovery=635 workers=1 incomplete=[]
+   untouched -> skip
+ok                     value kept in the worker           -> run: poc/land-reads/test/kept
+control                another test file edited           -> skip
+control                a new test file elsewhere          -> skip
+control                a document edited                  -> skip
+faults 6 wrong skips 0
+poc/land-reads/test/b.test.ts 7.1s files=328 missing=246 listed=1 discovery=635 workers=1 incomplete=[]
+   untouched -> skip
+ok                     new file in listed folder          -> run: poc/land-reads/test/folder
+ok                     listed file deleted                -> run: poc/land-reads/test/folder
+ok                     missing file appears               -> run: poc/land-reads/test/missing
+ok                     stat-missing file appears          -> run: poc/land-reads/test/absent
+control                another test file edited           -> skip
+control                a new test file elsewhere          -> skip
+control                a document edited                  -> skip
+faults 4 wrong skips 0

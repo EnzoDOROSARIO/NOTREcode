@@ -1,0 +1,3 @@
+# sample.py writes it. Committed, its tests would join the unit project, and d.test.ts needs a compiled program.
+/test/
+__pycache__/

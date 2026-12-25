@@ -1,0 +1,36 @@
+poc/land-reads/test/c.test.ts 4.9s files=332 missing=246 listed=0 discovery=635 workers=1 incomplete=[]
+   untouched -> skip
+files=1 missing=0 listed=0 discovery=0 workers=0 incomplete=['0 test files in one run: no trace says which of them read a path', 'no log at all', 'no test worker seen']
+ok         no logs                        -> run: incomplete record: 0 test files in one run: no trace says which of them read a path
+files=331 missing=246 listed=0 discovery=635 workers=1 incomplete=['0 test files in one run: no trace says which of them read a path', '3 processes have no known parent', 'child 84 has no log']
+ok         log of the shell child lost    -> run: incomplete record: 0 test files in one run: no trace says which of them read a path
+files=329 missing=196 listed=0 discovery=635 workers=1 incomplete=['0 test files in one run: no trace says which of them read a path', '33 processes have no known parent']
+ok         log of the runner lost         -> run: incomplete record: 0 test files in one run: no trace says which of them read a path
+files=331 missing=246 listed=0 discovery=635 workers=1 incomplete=['0 test files in one run: no trace says which of them read a path', '3 processes have no known parent', 'line not understood: 1798226
+ok         child log cut in half          -> run: incomplete record: 0 test files in one run: no trace says which of them read a path
+files=330 missing=200 listed=0 discovery=635 workers=1 incomplete=['0 test files in one run: no trace says which of them read a path', '12 processes have no known parent', 'log of 7 stops early']
+ok         runner log cut in half         -> run: incomplete record: 0 test files in one run: no trace says which of them read a path
+files=331 missing=246 listed=0 discovery=635 workers=1 incomplete=['0 test files in one run: no trace says which of them read a path', '3 processes have no known parent', 'log of 84 stops early']
+ok         child log empty                -> run: incomplete record: 0 test files in one run: no trace says which of them read a path
+files=332 missing=246 listed=0 discovery=635 workers=1 incomplete=['line not understood: ########################################["sh", "poc/land-reads/test/child.sh", "']
+ok         garbled line                   -> run: incomplete record: line not understood: ########################################["sh", "poc/land-reads/test/child.sh", "
+files=332 missing=246 listed=0 discovery=635 workers=1 incomplete=[]
+WRONG SKIP one line removed from the middle -> skip
+files=18 missing=10 listed=0 discovery=0 workers=0 incomplete=['log of 105 stops early', 'log of 106 stops early', 'log of 107 stops early']
+ok recorder killed -> run: incomplete record: log of 105 stops early
+ok record half written -> run: no usable record: JSONDecodeError
+ok record empty -> run: no usable record: KeyError
+ok older recorder -> run: record of another recorder version
+no record -> run: no usable record: FileNotFoundError
+poc/land-reads/test/n.test.ts 5.3s files=328 missing=213 listed=0 discovery=635 workers=1 incomplete=['network: 192.0.2.1']
+network -> run: incomplete record: network: 192.0.2.1
+opens of the kept file with two tests: 1
+files=331 missing=223 listed=0 discovery=635 workers=1 incomplete=['2 test files in one run: no trace says which of them read a path']
+two tests in one worker -> run: incomplete record: 2 test files in one run: no trace says which of them read a path
+disk full: exit 0 strace says: strace: /small/t.53: No space left on device
+strace: /small/t.53: No space left on device
+strace: /small/t.53: No space left on device
+strace: /small/t.53: No space left on device
+strace: /small/t.53:
+files=112 missing=52 listed=4 discovery=0 workers=0 incomplete=['0 test files in one run: no trace says which of them read a path', '32 processes have no known parent', 'line not understood: 179822666
+disk full -> run: incomplete record: 0 test files in one run: no trace says which of them read a path
