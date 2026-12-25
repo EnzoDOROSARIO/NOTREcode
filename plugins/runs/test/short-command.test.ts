@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { layerSqlite } from '@notrecode/events-bus'
 import { contribute } from '@notrecode/kernel/contribution'
 import { makeKernel } from '@notrecode/kernel/kernel'
-import type { KernelShape } from '@notrecode/kernel/kernel-service'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { Host } from '@notrecode/host'
@@ -151,6 +151,18 @@ const parkedOn = (options: { readonly db: string; readonly file: string; readonl
       const start = { kind: 'fixture.lines', input: { path: options.file, lines: ['deploy'] }, runId: 'run-1' }
       assert.strictEqual((yield* ended.kernel.invoke(runsStart, start)).state, 'waitingApproval')
     }),
+  )
+
+/** `run-1`, written down for `project` by a server that ended before it drove it: a recovery pass of the next one takes it. */
+const leftBy = (
+  options: { readonly db: string; readonly plugins: ReadonlyArray<Plugin<Services>> },
+  start: Pick<typeof runsStart.input.Type, 'kind' | 'input' | 'threadId'>,
+  project: string,
+) =>
+  Effect.scoped(
+    Effect.flatMap(process({ ...options, lifetime: server }), ended =>
+      ended.kernel.invoke(runsStart, { ...start, runId: 'run-1', deferDrive: true }).pipe(from(project)),
+    ),
   )
 
 const signalsOf = (sql: Effect.Effect<SqlClient.SqlClient>) =>
@@ -504,6 +516,7 @@ describe('a short command beside a live server', () => {
           }),
         ),
       })
+      yield* leftBy({ db, plugins: [turns] }, { kind: 'fixture.turn', input: { stay: false } }, brokenProject)
       const applied = drivingIn(plainProject)
       const live = yield* process({
         db,
@@ -517,7 +530,6 @@ describe('a short command beside a live server', () => {
             Effect.flatMap(Ref.get(readable), can => (can && request.project === brokenProject ? Effect.succeed(undefined) : applied.differs(request))),
         },
       })
-      yield* live.kernel.invoke(runsStart, { kind: 'fixture.turn', input: { stay: false }, runId: 'run-1', deferDrive: true }).pipe(from(brokenProject))
       assert.strictEqual((yield* live.kernel.invoke(runsRecover, {})).resumed.length, 0)
       // Only now is the one slot taken: a recovery waits for a free slot itself.
       yield* Effect.forkChild(live.kernel.invoke(runsStart, { kind: 'fixture.turn', input: { stay: true }, runId: 'busy' }).pipe(from(plainProject)))
@@ -595,6 +607,127 @@ describe('a short command beside a live server', () => {
       const own = yield* process({ db, lifetime: shortCommand, project: strictProject })
       assert.strictEqual((yield* own.kernel.invoke(runsResume, { runId: 'run-1' }).pipe(from(strictProject))).state, 'completed')
       assert.strictEqual((yield* fileLines(file)).length, 1)
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+})
+
+/** Another folder than the thread's: it has no settings of its own until a test gives it some. */
+const senderProject = '/work/sender'
+
+/** `agent.run` as the agent loop starts a turn, on threads of `plainProject`: it writes the run down, then drives it. */
+const turns = Effect.gen(function* () {
+  const threads = yield* threadReads(0)
+  const agentRun = defineOperation({
+    id: 'agent.run',
+    kind: 'mutation',
+    description: 'Starts an agent turn on a thread.',
+    input: Schema.Struct({ threadId: Schema.String, defer: Schema.optional(Schema.Boolean) }),
+    output: Schema.Struct({ state: Schema.String }),
+    error: Schema.Json,
+  })
+  const plugin = definePlugin({
+    id: 'fixture-turns',
+    version: '1.0.0',
+    operations: [agentRun],
+    setup: Effect.succeed([
+      contribute(agentRun).impl({
+        name: 'turn',
+        run: ({ threadId, defer }) =>
+          Effect.flatMap(Kernel, kernel =>
+            kernel.invoke(runsStart, { kind: 'fixture.turn', input: {}, runId: 'run-1', threadId, ...(defer === true ? { deferDrive: true } : {}) }),
+          ).pipe(
+            Effect.map(({ state }) => ({ state })),
+            Effect.mapError(error => String(error)),
+          ),
+      }),
+      ...runKind({
+        kind: 'fixture.turn',
+        description: 'An agent turn.',
+        input: Schema.Struct({}),
+        output: Schema.Struct({ ok: Schema.Boolean }),
+        startOperation: 'agent.run',
+        run: () => Effect.succeed({ ok: true }),
+      }),
+    ]),
+  })
+
+  return { agentRun, plugins: [threads.plugin, plugin] }
+})
+
+const projectsOf = (sql: Effect.Effect<SqlClient.SqlClient>) =>
+  Effect.flatMap(sql, client => Effect.map(client<{ readonly project: string | null }>`SELECT project FROM runs`, rows => rows.map(row => row.project)))
+
+describe('a turn started from another project than its thread’s', () => {
+  it.live('is a run of the thread’s project', () =>
+    Effect.gen(function* () {
+      const { db } = yield* scratch
+      const { agentRun, plugins } = yield* turns
+      const live = yield* process({ db, lifetime: server, plugins })
+      assert.strictEqual((yield* live.kernel.invoke(agentRun, { threadId: 'thread-1' }).pipe(from(senderProject))).state, 'completed')
+      assert.deepStrictEqual(yield* projectsOf(live.sql), [plainProject])
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+
+  for (const [project, why] of [
+    [strictProject, 'approvals.mode'],
+    [brokenProject, 'could not be read'],
+  ] as const)
+    it.live(`is refused from ${project}, says why, and leaves no run in the thread’s way`, () =>
+      Effect.gen(function* () {
+        const { db } = yield* scratch
+        const { agentRun, plugins } = yield* turns
+        const live = yield* process({ db, lifetime: server, plugins })
+        const refused = yield* Effect.flip(live.kernel.invoke(agentRun, { threadId: 'thread-1' }).pipe(from(project)))
+        const said = JSON.stringify(refused)
+        assert.include(said, why)
+        assert.include(said, `from ${plainProject}, the thread's own project`)
+        assert.deepStrictEqual(yield* projectsOf(live.sql), [])
+        assert.strictEqual((yield* live.kernel.invoke(agentRun, { threadId: 'thread-1' }).pipe(from(plainProject))).state, 'completed')
+      }).pipe(Effect.scoped, Effect.provide(platform)),
+    )
+
+  it.live('is driven by a command of the stricter project itself, and keeps that project', () =>
+    Effect.gen(function* () {
+      const { db } = yield* scratch
+      const { agentRun, plugins } = yield* turns
+      const live = yield* process({ db, lifetime: server, plugins })
+      const command = yield* process({ db, lifetime: shortCommand, project: strictProject, plugins })
+      assert.strictEqual((yield* command.kernel.invoke(agentRun, { threadId: 'thread-1' }).pipe(from(strictProject))).state, 'completed')
+      assert.deepStrictEqual(yield* projectsOf(live.sql), [strictProject])
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+
+  it.live('waits with the caller’s project when its start passed no agent.run', () =>
+    Effect.gen(function* () {
+      const { db } = yield* scratch
+      const { plugins } = yield* turns
+      yield* leftBy({ db, plugins }, { kind: 'fixture.turn', input: {}, threadId: 'thread-1' }, strictProject)
+      const live = yield* process({ db, lifetime: server, plugins })
+      assert.strictEqual((yield* live.kernel.invoke(runsRecover, {})).resumed.length, 0)
+      assert.include((yield* live.kernel.invoke(runsGet, { runId: 'run-1' })).reason ?? '', `cd '${strictProject}'`)
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+
+  it.live('goes on after a restart, whatever became of the sender’s folder since', () =>
+    Effect.gen(function* () {
+      const { db } = yield* scratch
+      const { agentRun, plugins } = yield* turns
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const ended = yield* process({ db, lifetime: shortCommand, plugins })
+          yield* ended.kernel.invoke(agentRun, { threadId: 'thread-1', defer: true }).pipe(from(senderProject))
+        }),
+      )
+      const applied = drivingIn(plainProject)
+      const restarted = yield* process({
+        db,
+        lifetime: server,
+        plugins,
+        driving: { ...applied, differs: request => applied.differs(request.project === senderProject ? { ...request, project: brokenProject } : request) },
+      })
+      yield* restarted.kernel.invoke(runsRecover, {})
+      yield* reaches(restarted.kernel, 'completed')
+      assert.deepStrictEqual(yield* projectsOf(restarted.sql), [plainProject])
     }).pipe(Effect.scoped, Effect.provide(platform)),
   )
 })

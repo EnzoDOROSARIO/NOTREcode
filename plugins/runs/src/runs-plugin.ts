@@ -423,6 +423,11 @@ interface ProcessDrivers {
   readonly slots: SlotLine
   /** The runs this process created: beside a live server, the only ones a command a person watches drives on its own. */
   readonly created: Set<string>
+  /**
+   * The runs this process wrote down and is about to drive (`deferDrive`), until that drive ends. A recovery pass takes
+   * what an earlier process left: one of these taken in between would answer `running` to the caller that waits for it.
+   */
+  readonly starting: Set<string>
 }
 
 /** How long the recovery watch has, after a lease's deadline, to start the pass that takes the run. */
@@ -447,6 +452,7 @@ const driversOf = (sql: SqlClient.SqlClient) => {
     forceStops: new Map(),
     slots: RunSlots.make(),
     created: new Set(),
+    starting: new Set(),
   }
   driverLocks.set(sql, created)
   return created
@@ -491,6 +497,9 @@ const heldFor = (run: { readonly runId: string; readonly project: string | null;
     again: unread,
   }
 }
+
+/** The operation that starts an agent's turn: the start operation its run kinds declare. */
+const turnOperation = 'agent.run'
 
 /** A run a short command wrote down, or recorded an answer or a stop for, and left to the server of its home. */
 const leftToServer = EventTopic.make({ name: 'runs.leftToServer', schema: Schema.Struct({ runId: Schema.String, force: Schema.Boolean }) })
@@ -619,6 +628,58 @@ const makeEngine = (options: {
       }
 
       return undefined
+    })
+  /** Why whoever would drive a run started here does not apply `project`'s settings: this process, or every server it leaves its runs to. */
+  const startDiffers = (project: string): Effect.Effect<SettingsDifference> =>
+    Effect.gen(function* () {
+      if (options.notTaken?.project === project) return options.notTaken.difference
+      const live = leave === undefined ? [] : yield* servers
+      if (live.length === 0) return yield* options.differs(project)
+      const differences = yield* Effect.forEach(live, there => there.differs(project))
+
+      return differences.includes(undefined) ? undefined : differences[0]
+    }).pipe(Effect.catchTag('JournalError', error => Effect.succeed({ why: `the running servers could not be read: ${error.message}`, unread: true })))
+  /** The project of a turn's thread, or `undefined` when there is no such thread, it names no project or it cannot be read. */
+  const projectOfThread = (threadId: string) =>
+    Effect.gen(function* () {
+      const thread = yield* Effect.result((yield* Kernel).invokeEncoded('threads.get', { thread: threadId }))
+
+      return thread._tag === 'Success' ? (threadProjectOf(thread.success) ?? undefined) : undefined
+    })
+  /**
+   * The guard of `agent.run`. A turn records its thread's project, so the caller's is compared here, on the call: one
+   * whose settings neither this process nor a server applies is refused, instead of leaving a waiting run in the way of
+   * the reader's thread. In its own project the turn waits as any run does (`heldBack`).
+   */
+  const senderGuard = (input: typeof Schema.Json.Type) =>
+    Effect.gen(function* () {
+      const sender = (yield* CurrentInvocation).scope.project
+      const threadId = Option.getOrUndefined(Schema.decodeUnknownOption(TurnThread)(input))?.threadId
+      if (sender === undefined || threadId === undefined) return Verdict.defer
+      // A command of the sender's own project applies its settings: it drives the turn itself, as before.
+      const difference = (yield* options.differs(sender)) === undefined ? undefined : yield* startDiffers(sender)
+      if (difference === undefined) return Verdict.defer
+      const project = yield* projectOfThread(threadId)
+      if (project === undefined || project === sender) return Verdict.defer
+      const { why, unread } = difference
+
+      return Verdict.deny(
+        unread
+          ? `the turn was not started: whether ${sender}, where this call comes from, has settings of its own could not be checked (${why}). Try again, or start it from ${project}, the thread's own project`
+          : `the turn was not started: ${sender}, where this call comes from, has other settings than the process about to run it (${why}). Start it from ${project}, the thread's own project`,
+      )
+    })
+  /**
+   * The project a turn's run records: its thread's, where its work happens, not the caller's. A caller's whose settings
+   * are not applied here stays on the run, which then waits: a start that never passed `agent.run` met no guard.
+   */
+  const turnProject = (threadId: string, caller: string | null) =>
+    Effect.gen(function* () {
+      const project = yield* projectOfThread(threadId)
+      if (project === undefined || project === caller) return caller
+      if (caller !== null && (yield* startDiffers(caller)) !== undefined) return caller
+
+      return project
     })
   /** Runs this process refused because their project's settings could not be read. */
   const heldHere = new Set<string>()
@@ -1700,7 +1761,7 @@ const makeEngine = (options: {
   const turnKinds = Effect.gen(function* () {
     const kinds = yield* (yield* Kernel).invoke(runsKinds, {})
 
-    return kinds.flatMap(entry => (entry.startOperation === 'agent.run' ? [entry.kind] : []))
+    return kinds.flatMap(entry => (entry.startOperation === turnOperation ? [entry.kind] : []))
   })
 
   /** The runs, each turn that waits for a slot, on whichever server, with its place in the installation's line as its reason. */
@@ -2337,6 +2398,7 @@ const makeEngine = (options: {
   /** A wire failure's own tag: an operation's typed error sits encoded inside `OperationFailed`. */
   const TaggedFailure = Schema.Struct({ _tag: Schema.String })
   const taggedFailure = Schema.decodeUnknownOption(TaggedFailure)
+  const TurnThread = Schema.Struct({ threadId: Schema.String })
   const ThreadProject = Schema.Struct({ project: Schema.NullOr(Schema.String) })
   /** The project a thread records, from the encoded answer of `threads.get`; `undefined` when the answer is not one. */
   const threadProjectOf = (value: Schema.Json): string | null | undefined =>
@@ -2428,7 +2490,10 @@ const makeEngine = (options: {
   const recover = (input: { readonly concurrency?: number }) =>
     Effect.gen(function* () {
       const { scope, parked: parkedLegacy } = yield* recoveryScope
-      const listed = yield* journal.listRuns({ states: ['queued', 'running'], scope, limit: 1000 })
+      const at = yield* Clock.currentTimeMillis
+      // One whose starter never came is the lapse sweep's after a lease time, and this pass's again.
+      const startsHere = (row: RunRow) => row.state === 'queued' && options.drivers.starting.has(row.run_id) && row.updated_at > at - leaseMillis
+      const listed = (yield* journal.listRuns({ states: ['queued', 'running'], scope, limit: 1000 })).filter(row => !startsHere(row))
       // Running ones first: a queued turn may wait for a slot, and would hold the pass while they sit with no driver.
       const stranded = [...listed.filter(row => row.state === 'running'), ...listed.filter(row => row.state !== 'running')]
       // A row joins `recovering` when the pass reaches it, not when it is listed: a row still waiting behind runs the
@@ -2542,11 +2607,10 @@ const makeEngine = (options: {
   const startSeeded = (
     input: typeof runsStart.input.Type,
     seed: Effect.Effect<void, JournalError | StaleEpoch>,
-    /** The project the run acts on: a fork keeps its source's; a start takes the caller's project scope. */
+    /** The project the run acts on: a fork keeps its source's, a turn takes its thread's, any other start the caller's project scope. */
     projectOf?: string | null,
   ) =>
     Effect.gen(function* () {
-      const project = projectOf === undefined ? ((yield* CurrentInvocation).scope.project ?? null) : projectOf
       // `runs.start` checks this in its admit guard; a fork creates a run without passing through it.
       const refusal = yield* options.startRefusal(input.kind)
       if (refusal !== undefined) {
@@ -2563,12 +2627,15 @@ const makeEngine = (options: {
           message: `no plugin registers run kind ${input.kind}; use one of [${known.join(', ')}] or install the plugin that provides it`,
         })
       }
+      const isTurn = kinds.some(entry => entry.kind === input.kind && entry.startOperation === turnOperation)
+      const caller = (yield* CurrentInvocation).scope.project ?? null
+      const project = projectOf !== undefined ? projectOf : isTurn && input.threadId !== undefined ? yield* turnProject(input.threadId, caller) : caller
       const runId = input.runId ?? WallClock.randomId()
       const pin = yield* kernel.pin
       const initial = RunLifecycle.initial(runId)
       const timeoutMillis = input.timeoutMillis ?? kinds.find(entry => entry.kind === input.kind)?.timeoutMillis
       // A turn under `maxRunningTurns` is journaled like a deferred start, then driven through `kick`, which waits for a slot.
-      const waitsForSlot = options.drivers.slots.limit !== undefined && kinds.some(entry => entry.kind === input.kind && entry.startOperation === 'agent.run')
+      const waitsForSlot = options.drivers.slots.limit !== undefined && isTurn
       // Created under the run's lock, so recovery never sees it `queued` and unheld.
       const started = yield* exclusive(
         runId,
@@ -2589,8 +2656,14 @@ const makeEngine = (options: {
             handedOver: leave !== undefined,
           }
           if (input.parentRunId !== undefined) spec.parentRunId = input.parentRunId
-          const created = yield* journal.createRun(spec)
-          if (!created) return Option.none<RunSummary>()
+          const drivenNext = input.deferDrive === true && leave === undefined
+          // Before the row exists, so no pass lists it unmarked.
+          if (drivenNext) options.drivers.starting.add(runId)
+          const created = yield* journal.createRun(spec).pipe(Effect.onError(() => Effect.sync(() => options.drivers.starting.delete(runId))))
+          if (!created) {
+            if (drivenNext) options.drivers.starting.delete(runId)
+            return Option.none<RunSummary>()
+          }
           yield* ownRun(runId)
           yield* seed
           yield* recordStart(runId)
@@ -2641,7 +2714,8 @@ const makeEngine = (options: {
       const target = Option.getOrElse(holder, () => runId)
       const leaver = yield* leaverOf(target)
       if (leaver !== undefined) return yield* followElsewhere(target, leaver)
-      const settled = yield* followHeld(yield* kick(target))
+      const driven = kick(target).pipe(Effect.ensuring(Effect.sync(() => options.drivers.starting.delete(target))))
+      const settled = yield* followHeld(yield* driven)
       yield* notifyParent(settled)
 
       return settled
@@ -3207,6 +3281,7 @@ const makeEngine = (options: {
     }).pipe(Effect.withSpan('run reconcile', { attributes: { runId: input.runId } }))
 
   return {
+    senderGuard,
     drive,
     driveAgain,
     kick,
@@ -3644,6 +3719,10 @@ export const runsPlugin = (options: RunsOptions = {}) => {
       return [
         contribute(runsKinds).impl({ name: 'registry', run: () => Effect.succeed([]) }),
         contribute(runsStart).admit({ name: 'granted-kind', guard: kindGranted }),
+        contributeEach({
+          select: operation => operation.id === turnOperation,
+          build: () => ({ phase: 'admit', name: 'sender-settings', guard: engine.senderGuard }),
+        }),
         contribute(runsStart).impl({ name: 'journal', run: engine.start }),
         contribute(runsDrive).impl({ name: 'journal', run: engine.drive }),
         contribute(runsResume).admit({ name: 'granted-kind', guard: input => runGranted('resuming', input) }),

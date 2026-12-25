@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Option, Schema, Stream } from 'effect'
 import { runKind } from '../src/authoring.ts'
-import { runsChildren, runsGet, runsStart, runsWatch, RunStates } from '../src/index.ts'
+import { runsChildren, runsGet, runsRecover, runsStart, runsWatch, RunStates } from '../src/index.ts'
 import { RunScope } from '../src/run-scope.ts'
 import { bootKernel, platform, scratch } from './fixtures.ts'
 
@@ -79,5 +79,21 @@ describe('a fan-out journaling a child before driving it', () => {
         assert.isTrue(Option.isSome(settled), 'the child’s drive wakes the parent that waited for it')
       }).pipe(Effect.scoped, Effect.provide(platform)),
     30_000,
+  )
+
+  it.live('a recovery pass leaves a run this process is about to drive to its starter, and takes one an earlier process left', () =>
+    Effect.gen(function* () {
+      const { db } = yield* scratch
+      const start = { kind: 'fixture.deferred-child', input: {} }
+      yield* Effect.scoped(
+        Effect.flatMap(bootKernel({ db, plugins: [fanout] }), earlier => earlier.invoke(runsStart, { ...start, runId: 'left-behind', deferDrive: true })),
+      )
+      const kernel = yield* bootKernel({ db, plugins: [fanout] })
+      yield* kernel.invoke(runsStart, { ...start, runId: 'about-to-start', deferDrive: true })
+      yield* kernel.invoke(runsRecover, {})
+      assert.strictEqual((yield* kernel.invoke(runsGet, { runId: 'left-behind' })).state, 'completed', 'its process is gone, so nobody else drives it')
+      assert.strictEqual((yield* kernel.invoke(runsGet, { runId: 'about-to-start' })).state, 'queued', 'its starter drives it')
+      assert.strictEqual((yield* kernel.invoke(runsStart, { ...start, runId: 'about-to-start' })).state, 'completed')
+    }).pipe(Effect.scoped, Effect.provide(platform)),
   )
 })

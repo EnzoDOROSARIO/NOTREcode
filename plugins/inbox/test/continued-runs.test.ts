@@ -2,10 +2,10 @@ import { assert, describe, it } from '@effect/vitest'
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { withInvocation } from '@notrecode/kernel/invocation'
-import { awaitApproval, awaitEvent, awaitTimer, RunScope, runKind, runsPlugin, runsRecover, runsSignal, runsWatch } from '@notrecode/runs'
+import { awaitApproval, awaitEvent, awaitTimer, RunScope, runKind, runsGet, runsPlugin, runsRecover, runsSignal, runsWatch } from '@notrecode/runs'
 import { DrivingSettings } from '@notrecode/runtime-contracts/services'
 import { threadsPlugin } from '@notrecode/threads'
-import { Deferred, Duration, Effect, Fiber, Queue, Ref, Schema, Stream } from 'effect'
+import { Deferred, Duration, Effect, Fiber, Queue, Ref, Schedule, Schema, Stream } from 'effect'
 import { inboxPlugin } from '../src/index.ts'
 import { alice, aliceRef, approve, bob, createThread, database, listInbox, startRun, takeUntil, upsertedByKind, watchInbox } from './harness.ts'
 
@@ -92,8 +92,18 @@ describe('a run that continues on its own', () => {
       )
       const thread = yield* createThread(kernel)
       const inbox = yield* watchInbox(kernel)
-      const held = { kind: 'fixture.later', input: {}, threadId: thread.id, runId: 'run-1', deferDrive: true }
-      yield* startRun(kernel, held, { ...alice, scope: { project: '/work/held' } })
+      const held = { kind: 'fixture.later', input: {}, threadId: thread.id, runId: 'run-1' }
+      const from = { ...alice, scope: { project: '/work/held' } }
+      yield* startRun(kernel, { ...held, deferDrive: true }, from)
+      // Its starter drives it, finds it held back and goes away, so no call carries the run when it goes on.
+      const drive = yield* Effect.forkChild(startRun(kernel, held, from))
+      yield* kernel
+        .invoke(runsGet, { runId: 'run-1' })
+        .pipe(
+          Effect.repeat({ until: run => (run.reason ?? '').includes('could not be read'), schedule: Schedule.spaced('10 millis') }),
+          Effect.timeout('8 seconds'),
+        )
+      yield* Fiber.interrupt(drive)
       assert.strictEqual((yield* kernel.invoke(runsRecover, {})).resumed.length, 0)
       assert.deepStrictEqual((yield* listInbox(kernel)).items, [])
       yield* Ref.set(readable, true)

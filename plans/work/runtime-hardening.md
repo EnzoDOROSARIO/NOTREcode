@@ -315,7 +315,7 @@ sandbox than it applies; the run waits with the reason and the command that runs
 - [ ] An answer given while a live server has not said which plugins it has is never lost: it stays visible as "given, not picked up yet" on the run, in its thread and in the inbox, and the next server that can continue the run takes it ^p6ht3vxw
   - Today `serversFor` in `plugins/runs/src/runs-plugin.ts` waits 3 s for a booting server and then counts a silent one as able, so an answer it cannot act on is used up and the run waits for good (left out of `fix/answer-needs-able-server`; asked by the orchestrator, mail 2c413514)
   - Test: a server row that never names its plugins, an approval from a command, then a server with the plugins starts and finishes the run
-- [ ] A turn started by a mail records the sender's folder as its run's project, so a problem with that folder holds the reader's turn, and after a crash the sender's project recovers it. The turn itself already works in its thread's project. Record the thread's project on the run where a turn starts, and keep the settings check on that project. ^mvprj4st
+- [x] A turn started from another project is a run of its thread’s project, where its work happens. The sender’s project is checked on the call: a start is refused, with its reason, when its settings are not applied. After a restart only the thread’s project is checked. Proof: `plugins/runs/test/short-command.test.ts`, `apps/cli/test/turn-project.test.ts`. ^mvprj4st
 
 ## A turn the next server goes on with (2026-12-24, mails 619ae2d0 and 7c206118)
 
