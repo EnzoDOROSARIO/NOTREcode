@@ -44,6 +44,7 @@ import { type MarkdownRefs, markdownNodes, refNodes } from '@notrecode/web-plugi
 import { type Embed, InlineRefs } from '@notrecode/web-plugin/inline-refs'
 import { PageEdge, TimelineFacts, timelineChannels } from './timeline-facts.ts'
 import { OwnCount, ThreadLine } from './thread-line.ts'
+import { uploadingWords } from './uploading.ts'
 import { TextKit, wallSeconds } from '@notrecode/runtime-contracts/text'
 import { type MessageAnchor, Quotes } from '@notrecode/threads/contracts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
@@ -2434,7 +2435,7 @@ export const Timeline = TimelineDef.make({
         h.span
           .attr('data-part', 'message-sending')
           .attr('role', 'status')
-          .children(unconfirmed ? 'Not confirmed: it may not have arrived' : 'Sending…'),
+          .children(unconfirmed ? 'Not confirmed: it may not have arrived' : press?.uploading ? uploadingWords(press.uploading) : 'Sending…'),
         press !== undefined &&
           h.span.class(classes(styles.sendingActions, phoneTargets)).children(
             unconfirmed &&

@@ -50,6 +50,8 @@ interface PendingQueued {
   readonly id: string
   readonly text: string
   readonly state: 'sending' | 'queued' | 'checking' | 'unconfirmed'
+  /** Its files on their way: how many the server has. */
+  readonly uploading: { readonly done: number; readonly total: number } | null
   /** This browser holds a copy, and how many of its files the copy goes without. */
   readonly kept: boolean
   readonly lost: number

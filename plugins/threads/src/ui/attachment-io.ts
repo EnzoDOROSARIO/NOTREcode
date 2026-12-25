@@ -193,12 +193,19 @@ const isForgotten = (error: unknown) =>
  * goes now, in its own request or in parts when it is large, so no frame grows with the files, whatever their size. Files
  * go side by side, so nine pictures take about as long as the slowest and not the sum, while the bytes on the wire at once
  * stay within one part's (`partBytes`). The files the server already holds are stored first: that frees the room a large
- * one needs.
+ * one needs. `onStored` hears how many files the server has, each counted once.
  */
 export const uploadAttachments = Effect.fn('attachments upload')(function* (
   client: KernelClient['Service'],
-  input: { readonly threadId: string; readonly files: ReadonlyArray<Pending>; readonly correlationId: string },
+  input: {
+    readonly threadId: string
+    readonly files: ReadonlyArray<Pending>
+    readonly correlationId: string
+    readonly onStored?: (stored: number) => Effect.Effect<unknown>
+  },
 ) {
+  let stored = 0
+  const count = Effect.suspend(() => input.onStored?.(++stored) ?? Effect.void)
   const options = input.correlationId === '' ? undefined : { correlationId: input.correlationId }
   const kept = { thread: input.threadId, pinned: true }
   const storeUpload = (file: Pending, upload: string) => {
@@ -208,7 +215,10 @@ export const uploadAttachments = Effect.fn('attachments upload')(function* (
   }
   const storeHeld = Effect.fnUntraced(function* (file: Pending) {
     if (file.upload === undefined || !(yield* EarlyUploads.take(file.upload))) return undefined
-    return yield* storeUpload(file, file.upload).pipe(Effect.catchIf(isForgotten, () => Effect.succeed(undefined)))
+    return yield* storeUpload(file, file.upload).pipe(
+      Effect.tap(count),
+      Effect.catchIf(isForgotten, () => Effect.succeed(undefined)),
+    )
   })
   const storeWhole = Effect.fnUntraced(function* (file: Pending) {
     const base64 = file.dataUrl.slice(file.dataUrl.indexOf(',') + 1)
@@ -222,8 +232,8 @@ export const uploadAttachments = Effect.fn('attachments upload')(function* (
   return yield* Effect.forEach(
     input.files,
     (file, index) => {
-      const stored = early[index]
-      return (stored === undefined ? storeWhole(file) : Effect.succeed(stored)).pipe(
+      const held = early[index]
+      return (held === undefined ? storeWhole(file).pipe(Effect.tap(count)) : Effect.succeed(held)).pipe(
         Effect.map((artifact): AttachmentRefPart => {
           const ref = { _tag: 'AttachmentRef' as const, uri: artifact.uri, mediaType: artifact.mediaType, size: artifact.size }
           const named = artifact.name === null ? ref : { ...ref, name: artifact.name }

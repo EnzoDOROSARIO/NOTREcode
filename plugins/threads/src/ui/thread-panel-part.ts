@@ -2042,7 +2042,14 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                                           version,
                                           busy: view.busy,
                                           paused: queuePausedBy(model.runControl.state),
-                                          pending: ThreadViewPart.ownQueuing(view).map(({ id, text, state, kept, lost }) => ({ id, text, state, kept, lost })),
+                                          pending: ThreadViewPart.ownQueuing(view).map(({ id, text, state, uploading, kept, lost }) => ({
+                                            id,
+                                            text,
+                                            state,
+                                            uploading,
+                                            kept,
+                                            lost,
+                                          })),
                                           sends,
                                           // Its look is not settled yet: Cmd/Ctrl+Enter and the palette send the queue meanwhile.
                                           offersSendAll: false,

@@ -19,6 +19,7 @@ import { DraftCoauthorParts } from '@notrecode/drafts/coauthors'
 import { withoutRepeats } from '../message-repeats.ts'
 import { TurnTriggers, turnTriggerPartKind } from '../turn-triggers.ts'
 import { MailTexts } from './mail-text.ts'
+import { Uploading } from './uploading.ts'
 import { Option, Schema } from 'effect'
 import type { Json } from 'effect/Schema'
 
@@ -153,7 +154,7 @@ export const TimelineItem = Schema.Union([
     /** A `pending` one the server already holds, its copy not read back yet: nothing is on its way any more. */
     posted: Schema.optionalKey(Schema.Boolean),
     /** A `pending` one the server has not confirmed: the id it is sent again, taken back or deleted by. */
-    press: Schema.optionalKey(Schema.Struct({ id: Schema.String, unconfirmed: Schema.Boolean })),
+    press: Schema.optionalKey(Schema.Struct({ id: Schema.String, unconfirmed: Schema.Boolean, uploading: Schema.NullOr(Uploading) })),
     /** The others who typed it with its author, from the part the drafts plugin records on a co-typed send. */
     coauthors: Schema.optionalKey(Schema.Array(Coauthor)),
     /** Another agent's mail: the copies of the files it names and why the others have none, as `Prose` carries them. */
@@ -341,8 +342,8 @@ export interface TimelineInput {
     readonly underPeerKey?: boolean
     /** The server answered that it holds the message: the row stops saying it is being sent. */
     readonly posted?: boolean
-    /** Set until then; `unconfirmed`: it has waited long enough to say so. */
-    readonly press?: { readonly id: string; readonly unconfirmed: boolean }
+    /** Set until then; `unconfirmed`: it has waited long enough to say so. `uploading`: its files go first. */
+    readonly press?: { readonly id: string; readonly unconfirmed: boolean; readonly uploading: Uploading | null }
     /**
      * The stored copy's seq, once known: that message alone is the echo, and the row at the bottom goes as soon as a
      * message at or after it is loaded. The copy itself can be above the loaded ones (a long thread lets go of far

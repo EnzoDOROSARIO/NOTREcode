@@ -985,6 +985,8 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   QueueWithdrawn: { threadId: Schema.String, id: Schema.String, state: Schema.Literals(['gone', 'posted', 'unknown']) },
   /** The connection went before the server confirmed the message sent under `key`. */
   SendUnanswered: { key: Schema.String },
+  /** The server has `done` of the `total` files of the message sent under `key`; the message goes once it has them all. */
+  Uploading: { key: Schema.String, done: Schema.Int, total: Schema.Int },
   /** That message has waited `unconfirmedAfter` for its answer. */
   SendLate: { key: Schema.String },
   /** The queue card read the stored queue again: the entries it now shows, or that went out at once, stop being pending. */
@@ -2191,6 +2193,33 @@ const carried = (answer: ThreadViewMessage) => answer._tag !== 'SentByOther'
 /** A held steer's line is dated now, so it reads "Lee sent just now". */
 const RaiseGuard = Command.make('RaiseGuard', { args: {} }, () => Effect.map(Clock.currentTimeMillis, now => ThreadViewMessage.RaisedGuard({ now })))
 
+/** Says how far a send is, while it runs. */
+type Tell = (message: ThreadViewMessage) => Effect.Effect<unknown>
+
+/** What a send says while it runs, then its answer. */
+const telling = <R>(send: (tell: Tell) => Effect.Effect<ThreadViewMessage, never, R>) =>
+  Stream.callback<ThreadViewMessage, never, R>(queue =>
+    send(message => Queue.offer(queue, message)).pipe(
+      Effect.flatMap(answer => Queue.offer(queue, answer)),
+      Effect.andThen(Queue.end(queue)),
+    ),
+  )
+
+/** Stores a send's files, its row saying how many the server has; the message goes after them. */
+const storeFiles = Effect.fnUntraced(function* (
+  client: typeof KernelClient.Service,
+  input: { readonly threadId: string; readonly files: ReadonlyArray<Pending>; readonly correlationId: string },
+  tell: Tell,
+) {
+  const total = input.files.length
+  if (total === 0) return []
+  const onStored = (done: number) => tell(ThreadViewMessage.Uploading({ key: input.correlationId, done, total }))
+  yield* onStored(0)
+  const io = yield* attachmentIo
+
+  return yield* io.uploadAttachments(client, { ...input, onStored })
+})
+
 /**
  * Posts a message and starts its turn, and says each once it happened: `PostedMessage` as soon as the server holds the
  * words, `StartedRun` when the turn runs. The draft annotations leave with the press (`DraftAnnotations.carry`).
@@ -2231,36 +2260,36 @@ class SendMessage extends Command.Service<SendMessage>()('SendMessage', {
       return ({ threadId, text, agentId, model, effort, route, keepRoute, files, annotations, correlationId, claim, posted, workspace, settings }) => {
         // A replay may have recorded none; the server takes no empty key.
         const idempotencyKey = correlationId === '' ? Intent.fresh() : correlationId
-        const post = draftAnnotations.carry({
-          ids: annotations ?? [],
-          carried,
-          send: Effect.fnUntraced(function* (taken) {
-            const lost = yield* claimFirst(client, claim)
-            if (Option.isSome(lost)) return lost.value
-            const attached =
-              files.length === 0 ? [] : yield* attachmentIo.pipe(Effect.flatMap(io => io.uploadAttachments(client, { threadId, files, correlationId })))
-            const parts: typeof messagesSend.input.Type.parts = [...(text === '' ? [] : [{ _tag: 'Text' as const, text }]), ...attached]
-            if (route !== null && keepRoute) {
-              const settingsView = pageSettings.of()
-              const target = { thread: threadId, key: routeSetting }
-              yield* ThreadRouteSave.beforeSend({
-                route,
-                write: settingsView.setThread({ ...target, value: route }),
-                read: Effect.suspend(() => settingsView.thread(target)),
-                connected: client.status.pipe(
-                  Stream.filter(status => status === 'connected'),
-                  Stream.runHead,
-                  Effect.asVoid,
-                ),
-                posted: posted === true,
-              }).pipe(Effect.provideService(KernelClient, client))
-            }
-            if (posted === true) return ThreadViewMessage.PostedMessage({ key: correlationId })
-            const stored = yield* client.invoke(messagesSend, { thread: threadId, parts, idempotencyKey, ...naming(taken) }, correlated(correlationId))
+        const post = (tell: Tell) =>
+          draftAnnotations.carry({
+            ids: annotations ?? [],
+            carried,
+            send: Effect.fnUntraced(function* (taken) {
+              const lost = yield* claimFirst(client, claim)
+              if (Option.isSome(lost)) return lost.value
+              const attached = yield* storeFiles(client, { threadId, files, correlationId }, tell)
+              const parts: typeof messagesSend.input.Type.parts = [...(text === '' ? [] : [{ _tag: 'Text' as const, text }]), ...attached]
+              if (route !== null && keepRoute) {
+                const settingsView = pageSettings.of()
+                const target = { thread: threadId, key: routeSetting }
+                yield* ThreadRouteSave.beforeSend({
+                  route,
+                  write: settingsView.setThread({ ...target, value: route }),
+                  read: Effect.suspend(() => settingsView.thread(target)),
+                  connected: client.status.pipe(
+                    Stream.filter(status => status === 'connected'),
+                    Stream.runHead,
+                    Effect.asVoid,
+                  ),
+                  posted: posted === true,
+                }).pipe(Effect.provideService(KernelClient, client))
+              }
+              if (posted === true) return ThreadViewMessage.PostedMessage({ key: correlationId })
+              const stored = yield* client.invoke(messagesSend, { thread: threadId, parts, idempotencyKey, ...naming(taken) }, correlated(correlationId))
 
-            return ThreadViewMessage.PostedMessage({ key: correlationId, seq: stored.seq })
-          }),
-        })
+              return ThreadViewMessage.PostedMessage({ key: correlationId, seq: stored.seq })
+            }),
+          })
         // The words land before the workspace work: a repository problem can fail the setup, never leave the message unsent.
         const start = Effect.gen(function* () {
           if (workspace !== undefined)
@@ -2285,8 +2314,8 @@ class SendMessage extends Command.Service<SendMessage>()('SendMessage', {
           Exit.isSuccess(exit) && exit.value._tag === 'PostedMessage'
             ? Effect.void
             : threadStarts.settle(threadId, Exit.isSuccess(exit) && exit.value._tag === 'StartedRun' ? exit.value.eventsFrom : undefined)
-        return Stream.fromEffect(
-          post.pipe(
+        return telling(tell =>
+          post(tell).pipe(
             Effect.catch(error => sendFailed(error, posted === true, posted === true ? '' : correlationId)),
             Effect.onExit(settled),
           ),
@@ -2365,7 +2394,7 @@ class SteerTurn extends Command.Service<SteerTurn>()('SteerTurn', {
   )
 }
 
-/** How long a message says "Sending…" before it says that nobody confirmed it. */
+/** How long a message says "Sending…" before it says that nobody confirmed it. The time its files take does not count. */
 const unconfirmedAfter = '10 seconds'
 
 /** One press's sender id: `getRandomValues`, which a phone on plain HTTP over the LAN has (unlike `randomUUID`). */
@@ -2397,6 +2426,7 @@ class QueueTurn extends Command.Service<QueueTurn>()('QueueTurn', {
     withdraw: Schema.optionalKey(Schema.Boolean),
   },
   success: ThreadViewMessage,
+  stream: true,
   // One at a time in a thread: a message whose pictures take long to store is not overtaken by the one pressed after it.
   mode: 'queue',
   group: ['threadId'],
@@ -2407,46 +2437,55 @@ class QueueTurn extends Command.Service<QueueTurn>()('QueueTurn', {
 
       return ({ threadId, id, text, files, annotations, claim, place, again, withdraw }) => {
         if (withdraw === true)
-          return unconfirmedChunk.pipe(
-            Effect.flatMap(({ Unconfirmed }) => Unconfirmed.withdraw(client, { threadId, id })),
-            Effect.timeout(unconfirmedAfter),
-            Effect.orElseSucceed(() => 'unknown' as const),
-            Effect.map(state => ThreadViewMessage.QueueWithdrawn({ threadId, id, state })),
+          return Stream.fromEffect(
+            unconfirmedChunk.pipe(
+              Effect.flatMap(({ Unconfirmed }) => Unconfirmed.withdraw(client, { threadId, id })),
+              Effect.timeout(unconfirmedAfter),
+              Effect.orElseSucceed(() => 'unknown' as const),
+              Effect.map(state => ThreadViewMessage.QueueWithdrawn({ threadId, id, state })),
+            ),
           )
         const unanswered = (message: string) => ThreadViewMessage.QueueUnanswered({ threadId, id, message })
-        const add = Effect.fnUntraced(
-          function* (taken: ReadonlyArray<string>) {
-            const lost = yield* claimFirst(client, claim, id)
-            if (Option.isSome(lost)) return lost.value
-            const attachments =
-              files.length === 0 ? [] : yield* attachmentIo.pipe(Effect.flatMap(io => io.uploadAttachments(client, { threadId, files, correlationId: id })))
-            yield* agentReads
-              .of()
-              .queue.add(
+        const add = (tell: Tell) =>
+          Effect.fnUntraced(
+            function* (taken: ReadonlyArray<string>) {
+              const lost = yield* claimFirst(client, claim, id)
+              if (Option.isSome(lost)) return lost.value
+              const attachments = yield* storeFiles(client, { threadId, files, correlationId: id }, tell)
+              yield* agentReads.of().queue.add(
                 client,
-                { threadId, text, clientId: id, ...(attachments.length === 0 ? {} : { attachments }), ...naming(taken), ...(place === null ? {} : { place }) },
+                {
+                  threadId,
+                  text,
+                  clientId: id,
+                  ...(attachments.length === 0 ? {} : { attachments }),
+                  ...naming(taken),
+                  ...(place === null ? {} : { place }),
+                },
                 correlated(id),
               )
 
-            return ThreadViewMessage.QueuedMessage({ threadId, id })
-          },
-          // Not a failure to restore: the press may have arrived, and words back in the composer would be sent twice.
-          Effect.catchIf(Predicate.isTagged('Disconnected'), () => Effect.succeed(unanswered(''))),
-        )
-        const sent =
+              return ThreadViewMessage.QueuedMessage({ threadId, id })
+            },
+            // Not a failure to restore: the press may have arrived, and words back in the composer would be sent twice.
+            Effect.catchIf(Predicate.isTagged('Disconnected'), () => Effect.succeed(unanswered(''))),
+          )
+        const sent = (tell: Tell) =>
           again === true
             ? unconfirmedChunk.pipe(
                 Effect.flatMap(({ Unconfirmed }) => Unconfirmed.find(client, { threadId, id })),
                 Effect.matchEffect({
                   onFailure: error =>
                     Effect.succeed(unanswered(`Not sent again, as the server did not say whether it has the message: ${describeError(error)}`)),
-                  onSuccess: found => (found.state === 'missing' ? add(annotations) : Effect.succeed(ThreadViewMessage.QueuedMessage({ threadId, id }))),
+                  onSuccess: found => (found.state === 'missing' ? add(tell)(annotations) : Effect.succeed(ThreadViewMessage.QueuedMessage({ threadId, id }))),
                 }),
               )
-            : draftAnnotations.carry({ ids: annotations, carried, send: add })
+            : draftAnnotations.carry({ ids: annotations, carried, send: add(tell) })
 
-        return sent.pipe(
-          Effect.catch(error => Effect.succeed(ThreadViewMessage.QueueFailed({ threadId, id, message: `Could not queue it: ${describeError(error)}` }))),
+        return telling(tell =>
+          sent(tell).pipe(
+            Effect.catch(error => Effect.succeed(ThreadViewMessage.QueueFailed({ threadId, id, message: `Could not queue it: ${describeError(error)}` }))),
+          ),
         )
       }
     }),
@@ -3070,7 +3109,7 @@ const liveItemsOf = (model: ThreadViewModel): ReadonlyArray<Item> => {
   // for its workspace before the message lands (owner 2026-12-11). A steer joins a running turn and is drawn by its
   // own status.
   const first = firstOf(model)
-  const press = first === undefined ? {} : { press: { id: first.id, unconfirmed: first.state === 'unconfirmed' } }
+  const press = first === undefined ? {} : { press: { id: first.id, unconfirmed: first.state === 'unconfirmed', uploading: first.uploading } }
   const whole: TimelineInput = model.ownSend === null ? input : { ...input, sending: { ...model.ownSend, ...underPeerKey(model), ...press } }
   return timelineItems(whole, postedOf(model, whole))
 }
@@ -3173,6 +3212,7 @@ const entryFrom = (model: ThreadViewModel, id: string, held: QueueEntry['held'] 
   person: model.me,
   at: WallClock.currentTimeMillis(),
   state: 'sending',
+  uploading: null,
   kept: false,
   held,
   lost: 0,
@@ -4401,11 +4441,14 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
         : only(withoutEntry(model, key)),
     SendUnanswered: (message): ThreadViewStep => {
       if (model.ownSend?.key !== message.key) return only(model)
-      return model.ownSend.posted === true ? firstArrived(model, true) : only(withEntry(model, message.key, { state: 'unconfirmed' }))
+      return model.ownSend.posted === true ? firstArrived(model, true) : only(withEntry(model, message.key, { state: 'unconfirmed', uploading: null }))
     },
+    Uploading: ({ key, done, total }): ThreadViewStep => only(withEntry(model, key, { state: 'sending', uploading: done < total ? { done, total } : null })),
     SendLate: (message): ThreadViewStep => {
       const first = firstOf(model)
-      return only(first?.id === message.key && first.state === 'sending' ? withEntry(model, first.id, { state: 'unconfirmed' }) : model)
+      return only(
+        first?.id === message.key && first.state === 'sending' && first.uploading === null ? withEntry(model, first.id, { state: 'unconfirmed' }) : model,
+      )
     },
     StartedRun: (message): ThreadViewStep => {
       const acknowledged = {
@@ -4459,7 +4502,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
     },
     QueueUnanswered: (message): ThreadViewStep => {
       if (entryOf(model, message) === undefined) return only(model)
-      const unconfirmed = withEntry(answeredFrom(model, message.id), message.id, { state: 'unconfirmed' })
+      const unconfirmed = withEntry(answeredFrom(model, message.id), message.id, { state: 'unconfirmed', uploading: null })
       return only(message.message === '' ? unconfirmed : { ...unconfirmed, error: message.message })
     },
     QueueLooked: (message): ThreadViewStep => {
@@ -5536,7 +5579,7 @@ const subscriptions = <M>(
   const first = firstOf(model)
   const unread = [...ownQueuing(model), ...(first === undefined ? [] : [first])].filter(entry => entry.state === 'checking' || entry.state === 'unconfirmed')
   return [
-    ...(first?.state === 'sending'
+    ...(first?.state === 'sending' && first.uploading === null
       ? [
           Subscription.make(`${prefix}late`, first.id, key =>
             Stream.fromEffect(Effect.as(Effect.sleep(unconfirmedAfter), wrap(ThreadViewMessage.SendLate({ key })))),
@@ -5889,6 +5932,7 @@ const rowsOf = (model: ThreadViewModel): ReadonlyArray<Item> => {
     model.ownSend,
     // What the row of the first message says and offers (`press`); its id is `ownSend.key`.
     first?.state,
+    first?.uploading,
     model.runId,
     model.scrub,
     // A window that stops before the newest message draws no live or unposted step: a streamed chunk leaves its rows alone.

@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { Subscription } from '@effect/ui'
 import { assert, beforeEach, describe, it } from '@effect/vitest'
 import { Option, Schema } from 'effect'
 import type { Message as ThreadMessage } from '../src/contracts.ts'
@@ -165,6 +166,40 @@ describe('taking a message back before the server confirmed it', () => {
     const back = send(second, ThreadViewMessage.TookBack({ id: ThreadViewPart.ownQueuing(second)[0]?.id ?? '' }))
     assert.deepStrictEqual([names(back), back.model.draft], [[], 'then the tests'])
     assert.strictEqual(back.model.ownSend?.key, keyOf(first))
+  })
+})
+
+describe('a message whose files take longer than ten seconds', () => {
+  /** Whether the ten seconds after which it says "Not confirmed" run. */
+  const waits = (model: ThreadViewModel) =>
+    ThreadViewPart.subscriptions(model, message => message).some(each => each.key === Subscription.keyOf('late', model.ownSend?.key ?? ''))
+  const uploading = (step: Step, done: number) => send(step.model, ThreadViewMessage.Uploading({ key: step.model.ownSend?.key ?? '', done, total: 2 }))
+
+  it('is not called unconfirmed while they go up: its ten seconds start once the server has them all', () => {
+    const step = send({ ...inThread(), draft: 'look at these', pending: [picture, picture] }, ThreadViewMessage.Submitted({}))
+    assert.isTrue(waits(step.model), 'before a file goes, a silent server is one that did not answer')
+
+    const half = uploading(step, 1)
+    assert.isFalse(waits(half.model))
+    assert.deepStrictEqual(states(late(half)), ['sending'])
+    assert.deepStrictEqual(half.model.queuing[0]?.uploading, { done: 1, total: 2 })
+
+    const whole = uploading(half, 2)
+    assert.isTrue(waits(whole.model))
+    assert.deepStrictEqual(states(late(whole)), ['unconfirmed'])
+  })
+
+  it('says so again when a create that took too long is followed by its files', () => {
+    const step = send({ ...page(), draft: 'look at these', pending: [picture, picture] }, ThreadViewMessage.Submitted({}))
+    const slow = { ...step, model: late(step) }
+    assert.deepStrictEqual(states(slow.model), ['unconfirmed'])
+    assert.deepStrictEqual(states(uploading(slow, 0).model), ['sending'])
+  })
+
+  it('is not confirmed when the connection goes while they are on their way', () => {
+    const half = uploading(send({ ...inThread(), draft: 'look at these', pending: [picture, picture] }, ThreadViewMessage.Submitted({})), 1)
+    const cut = send(half.model, ThreadViewMessage.SendUnanswered({ key: half.model.ownSend?.key ?? '' })).model
+    assert.deepStrictEqual([states(cut), cut.queuing[0]?.uploading], [['unconfirmed'], null])
   })
 })
 

@@ -23,6 +23,7 @@ import {
   TimelineMessage,
 } from '@notrecode/threads/web/timeline-component'
 import { type TimelineFacts, timelineChannels } from '@notrecode/threads/web/timeline-facts'
+import type { Uploading } from '@notrecode/threads/web/uploading'
 import { registerCodeBlockAction, registerMenuItem, registerPathOpener, registerToolView } from './timeline-registry.ts'
 
 /**
@@ -119,7 +120,7 @@ describe('the timeline draws the rows the thread view publishes', () => {
 
   it.effect('a message on its way can be edited or deleted at once, and sent again once nobody confirmed it', () =>
     Effect.gen(function* () {
-      const going = (unconfirmed: boolean, posted = false): ReadonlyArray<Item> => [
+      const going = (unconfirmed: boolean, posted = false, uploading: Uploading | null = null): ReadonlyArray<Item> => [
         {
           _tag: 'User',
           key: 'sending',
@@ -129,7 +130,7 @@ describe('the timeline draws the rows the thread view publishes', () => {
           text: 'Fix the login',
           steer: undefined,
           pending: true,
-          ...(posted ? { posted } : { press: { id: 'send-1', unconfirmed } }),
+          ...(posted ? { posted } : { press: { id: 'send-1', unconfirmed, uploading } }),
           files: [],
           quotes: [],
           at: 0,
@@ -141,6 +142,13 @@ describe('the timeline draws the rows the thread view publishes', () => {
       s.expect(part('send-again')).toBeAbsent()
       s.click(part('take-back')).emitted(TimelineEvents.TakeBack({ id: 'send-1' }))
       s.click(part('discard')).emitted(TimelineEvents.Discard({ id: 'send-1' }))
+
+      s.subscription('facts', TimelineMessage.Received({ facts: facts({ items: going(false, false, { done: 1, total: 4 }) }) }))
+      s.expect(part('message-sending')).toHaveText('Uploading 2 of 4…')
+      s.expect(part('send-again')).toBeAbsent()
+      s.expect(part('discard')).toExist()
+      s.subscription('facts', TimelineMessage.Received({ facts: facts({ items: going(false, false, { done: 0, total: 1 }) }) }))
+      s.expect(part('message-sending')).toHaveText('Uploading…')
 
       s.subscription('facts', TimelineMessage.Received({ facts: facts({ items: going(true) }) }))
       s.expect(part('message-sending')).toHaveText(/Not confirmed/u)

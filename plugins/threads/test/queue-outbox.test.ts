@@ -15,6 +15,7 @@ const pressed = (id: string, at: number, files: QueueEntry['files'] = []): Queue
   person: 'sam',
   at,
   state: 'sending',
+  uploading: null,
   kept: false,
   held: '',
   lost: 0,

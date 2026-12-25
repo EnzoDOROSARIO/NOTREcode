@@ -7,6 +7,7 @@ import { StripFold } from '@notrecode/web-plugin/strip-fold'
 import { Effect, Predicate } from 'effect'
 import type { SteerStatus, SteerWait } from '@notrecode/threads/timeline'
 import { openThread, ThreadViewMessage, type ThreadViewModel, ThreadViewPart } from '@notrecode/threads/web/thread-view-part'
+import type { Uploading } from '@notrecode/threads/web/uploading'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { DragQueued, Queue, QueueEvents, QueueMessage } from '../src/ui/message-queue.ts'
 
@@ -570,16 +571,29 @@ describe('the queue in the composer stack', () => {
     }),
   )
 
-  const entry = (state: 'sending' | 'queued' | 'checking' | 'unconfirmed', more: { readonly kept?: boolean; readonly lost?: number } = {}) => ({
+  const entry = (
+    state: 'sending' | 'queued' | 'checking' | 'unconfirmed',
+    more: { readonly uploading?: Uploading; readonly kept?: boolean; readonly lost?: number } = {},
+  ) => ({
     id: 'q1',
     text: 'check the subagents',
     state,
+    uploading: null,
     kept: true,
     lost: 0,
     ...more,
   })
   const drawn = (pending: ReadonlyArray<ReturnType<typeof entry>>) =>
     HtmlScene.make(Queue, { panel: 'p1', threadId: 't1', version: 'v1', busy: true, paused: null, pending: [...pending], ...unsent })
+
+  it.effect('a press whose files are still going up says how far they are, however long that takes', () =>
+    Effect.gen(function* () {
+      const s = yield* drawn([entry('sending', { uploading: { done: 1, total: 4 } })])
+      s.expectMount(DragQueued({})).subscription(Subscription.keyOf('waited', 'q1'), QueueMessage.Waited({ ids: ['q1'] }))
+      s.expect(Locator.attr('data-queue-pending', 'sending')).toHaveText(/Uploading 2 of 4…/u)
+      s.expect(Locator.attr('data-part', 'queue-header')).toHaveText(/1 queued.*Uploading 2 of 4…/u)
+    }),
+  )
 
   // Owner 2026-12-24: messages queued on a busy machine "dont appear anywhere".
   it.effect('a press the server leaves unanswered says where the message is, and what the saved copy goes without', () =>
@@ -606,7 +620,7 @@ describe('the queue in the composer stack', () => {
       const third = press(second.model, 'third', ThreadViewMessage.SubmittedQueue())
       assert.deepStrictEqual([...second.commands, ...third.commands], [], 'neither may overtake the first')
 
-      const pending = ThreadViewPart.ownQueuing(third.model).map(({ id, text, state, kept, lost }) => ({ id, text, state, kept, lost }))
+      const pending = ThreadViewPart.ownQueuing(third.model).map(({ id, text, state, uploading, kept, lost }) => ({ id, text, state, uploading, kept, lost }))
       const ids = pending.map(each => each.id)
       const s = yield* drawn(pending)
       s.expectMount(DragQueued({})).subscription(Subscription.keyOf('waited', ids.join(' ')), QueueMessage.Waited({ ids }))

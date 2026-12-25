@@ -39,7 +39,10 @@ const page = Effect.fnUntraced(function* (input: { readonly uploadEarly?: boolea
 
     return file
   })
-  const send = (files: Parameters<typeof uploadAttachments>[1]['files']) => uploadAttachments(client, { threadId: 't1', files, correlationId: '' })
+  /** How many files the server had, as the send heard it. */
+  const heard: Array<number> = []
+  const send = (files: Parameters<typeof uploadAttachments>[1]['files']) =>
+    uploadAttachments(client, { threadId: 't1', files, correlationId: '', onStored: stored => Effect.sync(() => heard.push(stored)) })
   const stored = kernel.invoke(artifactsList, {}).pipe(
     withInvocation(alice),
     Effect.map(list => list.artifacts.length),
@@ -50,7 +53,7 @@ const page = Effect.fnUntraced(function* (input: { readonly uploadEarly?: boolea
       Effect.map(read => read.text),
     )
 
-  return { calls, attach, send, stored, textOf }
+  return { calls, attach, send, heard, stored, textOf }
 })
 
 describe('a file attached while the message is still being written', () => {
@@ -73,6 +76,19 @@ describe('a file attached while the message is still being written', () => {
       const [part] = yield* send([yield* attach('sent at once')])
       assert.deepStrictEqual(yield* Queue.takeAll(calls), ['part', 'put upload'])
       assert.strictEqual(yield* textOf(part?.uri ?? ''), 'sent at once')
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('each file counts once, also one the server let go of and is sent again', () =>
+    Effect.gen(function* () {
+      const { attach, send, heard } = yield* page()
+      const held = yield* attach('held by the server')
+      const early = yield* attach('forgotten by the server')
+      // The bytes of an upload the server never heard of: the send brings the file itself.
+      const forgotten = { ...early, upload: 'an-upload-from-before-the-restart' }
+      const { name, mediaType, size, dataUrl } = early
+      yield* send([held, forgotten, { name, mediaType, size, dataUrl }])
+      assert.deepStrictEqual(heard, [1, 2, 3])
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 

@@ -8,7 +8,7 @@ import { composerValue, fill, notreCli, openSession, platform, press, seeGone, s
  * idea if they were properly sent"). It says "Not confirmed" after a while, can be taken back, is there after a reload,
  * and is posted once however often it is sent: first the message that makes a thread, then the next one in that thread.
  *
- * `NOTRECODE_SCREENSHOTS=1` writes `first-message-kept/{desktop,phone}-0{1-new-thread,2-taken-back,3-in-thread,4-reloaded}.png`.
+ * `NOTRECODE_SCREENSHOTS=1` writes `first-message-kept/{desktop,phone}-0{1-new-thread,2-taken-back,3-in-thread,4-reloaded,5-uploading}.png`.
  */
 
 const viewports: ReadonlyArray<Viewport> = [
@@ -18,6 +18,7 @@ const viewports: ReadonlyArray<Viewport> = [
 
 const first = 'fix the login page'
 const next = 'now check the logout'
+const withPictures = 'look at these two'
 const unwanted = 'and delete the old tests'
 /** Past the ten seconds a message says "Sending…", short of the page's own check that the connection is alive. */
 const late = 11_000
@@ -29,6 +30,8 @@ interface Wire {
   swallowed: number
   /** Dropped answers that name the first message: the server has it. */
   unheard: number
+  /** Files on a slow uplink: each stored one waits here until the test lets it through. */
+  uploads: Array<() => void> | null
 }
 
 const route = (page: Page, wire: Wire) =>
@@ -39,7 +42,8 @@ const route = (page: Page, wire: Wire) =>
         const server = ws.connectToServer()
         if (ws.protocols().includes('vite-hmr')) return
         ws.onMessage(message => {
-          if (wire.silent.some(operation => String(message).includes(`"operation":"${operation}"`))) wire.swallowed++
+          if (wire.uploads !== null && String(message).includes('"operation":"artifacts.put"')) wire.uploads.push(() => server.send(message))
+          else if (wire.silent.some(operation => String(message).includes(`"operation":"${operation}"`))) wire.swallowed++
           else server.send(message)
         })
         server.onMessage(message => {
@@ -72,10 +76,15 @@ describe('web: the first message on a silent server', () => {
           const fs = yield* FileSystem.FileSystem
           const project = path.resolve(import.meta.dirname, '..')
           yield* fs.makeDirectory(path.join(project, 'artifacts', 'first-message-kept'), { recursive: true })
-          const script = JSON.stringify([{ text: ['The login page is fixed.'] }, { text: ['The logout works.'] }, { text: ['One turn too many.'] }])
+          const script = JSON.stringify([
+            { text: ['The login page is fixed.'] },
+            { text: ['The logout works.'] },
+            { text: ['Both pictures show it.'] },
+            { text: ['One turn too many.'] },
+          ])
           const { home, open, pageErrors, paths } = yield* openSession(script, { devArgs: ['--project', project], artifacts: path.join(project, 'artifacts') })
           const page = yield* open(viewport)
-          const wire: Wire = { silent: [], deaf: false, swallowed: 0, unheard: 0 }
+          const wire: Wire = { silent: [], deaf: false, swallowed: 0, unheard: 0, uploads: null }
           yield* route(page, wire)
           yield* Effect.promise(() => page.clock.install())
           const reload = Effect.promise(() => page.reload()).pipe(Effect.andThen(seeVisible(page, box, 30_000)))
@@ -156,6 +165,33 @@ describe('web: the first message on a silent server', () => {
           yield* check('its turn runs too', yield* holds(seeText(page, '#messages', 'The logout works.')))
           yield* check('it is there once', (yield* inThread(page, next)) === 1)
           yield* check('and waits nowhere', yield* holds(seeGone(page, `[data-part="queue"]:has-text("${next}")`)))
+
+          // Two pictures on a slow uplink.
+          yield* idle
+          const uploads: Array<() => void> = []
+          wire.uploads = uploads
+          const picture = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
+          const chooser = page.waitForEvent('filechooser')
+          yield* Effect.promise(() => page.locator('#attach').click())
+          yield* Effect.promise(() => page.locator('[data-mention="command"]', { hasText: '/file' }).click())
+          yield* Effect.promise(async () =>
+            (await chooser).setFiles(['before.png', 'after.png'].map(name => ({ name, mimeType: 'image/png', buffer: picture }))),
+          )
+          const attached = page.locator('#attachment-tray [data-part="pending-file"] img')
+          yield* check('both pictures are in the composer', yield* holds(Effect.promise(() => expect.poll(() => attached.count(), { timeout: 8_000 }).toBe(2))))
+          yield* sent(withPictures)
+          yield* Effect.promise(() => expect.poll(() => uploads.length, { timeout: 30_000 }).toBe(2))
+          yield* later
+          const slowRow = `${row}:has-text("${withPictures}")`
+          yield* check('after ten seconds it still says it uploads', yield* sees(`${slowRow}:has-text("Uploading 1 of 2")`))
+          uploads[0]?.()
+          yield* check('and counts the first one', yield* sees(`${slowRow}:has-text("Uploading 2 of 2")`))
+          yield* check('it does not offer Send again', !(yield* Effect.promise(() => page.locator(`${slowRow} [data-part="send-again"]`).isVisible())))
+          yield* shoot('05-uploading')
+          wire.uploads = null
+          uploads[1]?.()
+          yield* check('its turn runs once they are up', yield* holds(seeText(page, '#messages', 'Both pictures show it.')))
+          yield* check('it is there once', (yield* inThread(page, withPictures)) === 1)
 
           // One the person no longer wants.
           yield* idle

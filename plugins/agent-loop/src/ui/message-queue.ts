@@ -12,6 +12,7 @@ import { gripGlyph } from '@notrecode/web-plugin/grip'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { QueueChange } from '@notrecode/threads/web/queue-change'
+import { Uploading, uploadingWords } from '@notrecode/threads/web/uploading'
 import { CommandNames, SteerLines } from '@notrecode/threads/web/steer-lines'
 import { SteerStatus, SteerWait } from '@notrecode/threads/timeline'
 import { RunWaits } from '@notrecode/runs/contracts'
@@ -46,6 +47,7 @@ const QueueProps = Schema.Struct({
       id: Schema.String,
       text: Schema.String,
       state: Schema.Literals(['sending', 'queued', 'checking', 'unconfirmed']),
+      uploading: Schema.NullOr(Uploading),
       kept: Schema.Boolean,
       lost: Schema.Int,
     }),
@@ -611,6 +613,10 @@ const pendingWords = (entry: PendingDraft, slow: boolean): PendingWords => {
       short: 'Not confirmed',
       whole: files === '' ? 'Not confirmed: it may not have arrived' : `Not confirmed. ${files} too large to keep on this device`,
     }
+  if (entry.uploading !== null) {
+    const words = uploadingWords(entry.uploading)
+    return { short: words, whole: words }
+  }
   if (!slow) return { short: 'Sending…', whole: 'Sending…' }
   if (!entry.kept) return { short: 'Not sent yet', whole: 'Not sent yet. Keep this page open: it could not be saved on this device' }
   return { short: 'Not sent yet', whole: files === '' ? 'Not sent yet, saved on this device' : `Not sent yet, saved on this device without ${files}` }

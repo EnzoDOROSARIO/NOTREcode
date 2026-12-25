@@ -1,6 +1,7 @@
 import { Pending } from '@notrecode/threads/web/attachments'
 import { outbox, type OutboxEntry } from '@notrecode/web-plugin/outbox'
 import { Schema, type Stream } from 'effect'
+import { Uploading } from './uploading.ts'
 
 /**
  * A draft this page pressed into the queue and has not read back from the server. `sending`: `agent.queue.add` runs.
@@ -20,6 +21,8 @@ export const QueueEntry = Schema.Struct({
   /** When it was pressed (ms since the epoch). */
   at: Schema.Number,
   state: Schema.Literals(['sending', 'queued', 'checking', 'unconfirmed']),
+  /** Its files on their way, before the message itself goes: how many the server has. Null otherwise. */
+  uploading: Schema.NullOr(Uploading),
   /** This browser holds a copy: a reload brings it back. */
   kept: Schema.Boolean,
   /**
@@ -43,7 +46,9 @@ const Body = Schema.Struct({
 const store = outbox('queue', Body)
 
 const read = (threadId: string): ReadonlyArray<QueueEntry> =>
-  threadId === '' ? [] : store.read(threadId).map(({ id, person, at, body }) => ({ ...body, id, person, at, state: 'checking', kept: true, held: '' }))
+  threadId === ''
+    ? []
+    : store.read(threadId).map(({ id, person, at, body }) => ({ ...body, id, person, at, state: 'checking', uploading: null, kept: true, held: '' }))
 
 const written = (threadId: string, entry: QueueEntry): QueueEntry => {
   const { id, person, at, text, files, place, annotations } = entry
