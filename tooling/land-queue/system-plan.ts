@@ -4,11 +4,14 @@ import { SystemProject, type SystemProjectName } from './system-project.ts'
 /**
  * The gate's system step plan (plan item 51): which of the system files a stack reaches run in its gate and which go to
  * the deferred run after the push (fix forward, as Chromium's CQ leaves its slow suites to the post-submit bots). The
- * always files run whatever the wall. The line's own changed system files come next and the other reached files last, each
- * group packed longest first onto the least loaded of `lanes` vitest workers while each lane stays inside `wallSeconds`
- * (2026-12-23, line 3151: 70 own files ran 662 s with no wall and the queue cut the gate). A reached file over
- * `maxFileSeconds` on its own is `slow` and a file that no longer fits is `over-wall`; both are named in the gate note. The book is `<file>\t<millis>[,<millis>…]` lines, the last `kept` runs of each file
- * folded from each gate's vitest JSON report.
+ * always files run whatever the wall. The line's own changed system files come next, packed longest first onto the least
+ * loaded of `lanes` vitest workers while each lane stays inside `wallSeconds` (2026-12-23, line 3151: 70 own files ran
+ * 662 s with no wall and the queue cut the gate). The other reached files start when those have ended and get
+ * `reachedSeconds`, or what is left of the wall when that is less: the ones an earlier gate saw red first, the latest gate
+ * in front, then the cheapest, so one long file does not cost ten short ones (orchestrator, 2026-12-26). A reached file over
+ * `maxFileSeconds` on its own is `slow` and a file that no longer fits is `over-wall`; both are named in the gate note.
+ * The book is `<file>\t<millis>[,<millis>…]` lines, the last `kept` runs of each file, folded from the vitest JSON
+ * report of each gate and of each run after a push.
  *
  * Prices are pessimistic (PR #36, 2026-12-18: 27 files planned at 300 s ran 432 s beside the unit and static steps and
  * timed the gate out three times per chunk): a file costs its slowest kept run, never only its last one (a quiet run
@@ -24,12 +27,16 @@ interface PlanInput {
   /** The milliseconds of each file's last kept runs, from the book. */
   readonly durations: ReadonlyMap<string, ReadonlyArray<number>>
   readonly wallSeconds: number
+  /** The time of the files the line only reaches, inside `wallSeconds`. */
+  readonly reachedSeconds: number
   readonly lanes: number
   readonly maxFileSeconds: number
   /** What a file the book does not name costs on its lane; the book's 75th percentile when absent. */
   readonly unknownSeconds?: number
   /** How much slower a file runs in the gate than alone: the unit and static steps share the host. */
   readonly contention: number
+  /** The files each earlier gate refused a line for, the latest gate first. None when absent. */
+  readonly redBefore?: ReadonlyArray<ReadonlyArray<string>>
   /** The quarantined files (`system-project.ts`): no gate and no run after the push takes them. None when absent. */
   readonly quarantined?: ReadonlySet<string>
 }
@@ -48,13 +55,14 @@ interface Deferred {
 }
 
 interface Plan {
+  /** The floor, then the reached files in the order they are to run. */
   readonly run: ReadonlyArray<string>
   /** The always and own files of `run`: the step runs them first and to completion. */
   readonly floor: ReadonlyArray<string>
   readonly deferred: ReadonlyArray<Deferred>
   /** Named in the note and left out of everything else. */
   readonly quarantined: ReadonlyArray<string>
-  /** The busiest lane's predicted seconds. */
+  /** The predicted seconds: the floor's busiest lane, then the reached files'. */
   readonly wallSeconds: number
 }
 
@@ -107,12 +115,19 @@ export class SystemPlan {
 
   static plan(input: PlanInput): Plan {
     const unknown = input.unknownSeconds ?? SystemPlan.unknownPrice(input.durations)
-    const loads = Array.from({ length: Math.max(1, input.lanes) }, () => 0)
-    const place = (seconds: number) => {
-      const lane = loads.indexOf(Math.min(...loads))
-      loads[lane] = (loads[lane] ?? 0) + seconds
+    const lanes = () => {
+      const loads = Array.from({ length: Math.max(1, input.lanes) }, () => 0)
+      return {
+        place: (seconds: number) => {
+          const lane = loads.indexOf(Math.min(...loads))
+          loads[lane] = (loads[lane] ?? 0) + seconds
+        },
+        fits: (seconds: number, limit: number) => Math.min(...loads) + seconds <= limit,
+        busiest: () => Math.max(...loads),
+      }
     }
-    const fits = (seconds: number) => Math.min(...loads) + seconds <= input.wallSeconds
+    const first = lanes()
+    const rest = lanes()
     const asked = [...new Set([...input.always, ...input.files])]
     const inProject = (name: SystemProjectName) => asked.filter(file => SystemProject.of(file, input.quarantined ?? new Set()) === name)
     const wanted = inProject('system')
@@ -123,13 +138,24 @@ export class SystemPlan {
     for (const file of wanted) {
       const timed = SystemPlan.price(input.durations.get(file))
       const seconds = (timed ?? unknown) * input.contention
-      if (always.has(file)) place(seconds)
+      if (always.has(file)) first.place(seconds)
       else optional.push({ file, seconds, timed: timed !== undefined, own: changed.has(file) })
     }
-    for (const { file, seconds, timed, own } of optional.toSorted((a, b) => Number(b.own) - Number(a.own) || b.seconds - a.seconds)) {
-      if (!own && timed && seconds > input.maxFileSeconds * input.contention) deferred.push({ file, seconds: Math.round(seconds), why: 'slow', own })
-      else if (!fits(seconds)) deferred.push({ file, seconds: Math.round(seconds), why: 'over-wall', own })
-      else place(seconds)
+    for (const { file, seconds } of optional.filter(entry => entry.own).toSorted((a, b) => b.seconds - a.seconds)) {
+      if (first.fits(seconds, input.wallSeconds)) first.place(seconds)
+      else deferred.push({ file, seconds: Math.round(seconds), why: 'over-wall', own: true })
+    }
+    const redBefore = input.redBefore ?? []
+    const redAt = (file: string) => {
+      const gate = redBefore.findIndex(files => files.includes(file))
+      return gate === -1 ? redBefore.length : gate
+    }
+    const limit = Math.min(input.reachedSeconds, input.wallSeconds - first.busiest())
+    const reached = optional.filter(entry => !entry.own).toSorted((a, b) => redAt(a.file) - redAt(b.file) || a.seconds - b.seconds)
+    for (const { file, seconds, timed } of reached) {
+      if (timed && seconds > input.maxFileSeconds * input.contention) deferred.push({ file, seconds: Math.round(seconds), why: 'slow', own: false })
+      else if (rest.fits(seconds, limit)) rest.place(seconds)
+      else deferred.push({ file, seconds: Math.round(seconds), why: 'over-wall', own: false })
     }
     const left = new Set(deferred.map(entry => entry.file))
     for (const file of inProject('acceptance')) {
@@ -137,14 +163,15 @@ export class SystemPlan {
       deferred.push({ file, seconds, why: 'acceptance', own: changed.has(file) })
     }
 
-    const run = wanted.filter(file => !left.has(file))
+    const floor = wanted.filter(file => !left.has(file) && (always.has(file) || changed.has(file)))
+    const ordered = reached.map(entry => entry.file).filter(file => !left.has(file))
 
     return {
-      run,
-      floor: run.filter(file => always.has(file) || changed.has(file)),
+      run: [...floor, ...ordered],
+      floor,
       deferred,
       quarantined: inProject('quarantine'),
-      wallSeconds: Math.round(Math.max(...loads)),
+      wallSeconds: Math.round(first.busiest() + rest.busiest()),
     }
   }
 

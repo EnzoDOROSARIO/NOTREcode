@@ -50,6 +50,7 @@ case \$does in
   quotes) printf '\n RUN  v5\n\nNo test files found, exiting with code 1\n FAIL  |system| %s > group > breaks\n\n Test Files  1 failed (1)\n' "\$f"; exit 1 ;;
   hold) sleep 300 & echo \$! >"$T/held.pid"; mv "$T/held.pid" "$T/held"; wait ;;
 esac
+for arg; do case \$arg in --outputFile.json=*) printf '{"testResults":[{"name":"%s/%s","startTime":1000,"endTime":3500}]}' "\$PWD" "\$f" >"\${arg#*=}" ;; esac; done
 echo " ✓ |system| \$f (1 test) 3ms"
 EOS
 cat >"$T/bin/node" <<EOS
@@ -91,6 +92,7 @@ LOST=$(commit lost)
 echo red >"$T/behave/red"; echo flaky >"$T/behave/flaky"
 defer one "$ONE" line/a reached=green own=red; defer two "$TWO" line-b own=green cut=flaky; defer one "$LOST" line-c own=later
 go
+check "each green run leaves its time in that lander's book, by the file's own name" 'grep -q "^s/green.system.test.ts	2500$" "$T/fleet/system-durations.tsv" && grep -q "^s/flaky.system.test.ts	2500$" "$T/fleet/system-durations.tsv"'
 check "each file runs once, own files first, a failed one twice, all on one lander" 'ran "one flaky one flaky one green one red one red " && [ "$(head -1 "$T/runs")" != "one flaky" ]'
 check "the lists left both landers, and nothing waits here" '[ -z "$(ls "$T/one/state/system-deferred" "$T/two/state/system-deferred" | grep -E "^[0-9a-f]{40}$")" ] && [ ! -e "$D/$ONE" ] && [ ! -e "$D/$TWO" ]'
 check "no run waits in the host's queue for heavy runs: one that found no slot ended with 75 and was told as red" '[ "$(sort -u "$T/queue")" = off ]'

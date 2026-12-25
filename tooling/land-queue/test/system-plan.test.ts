@@ -45,7 +45,17 @@ const recorded = new Map<string, ReadonlyArray<number>>(
   ).map(([file, millis]) => [file, [millis]]),
 )
 const always = ['apps/cli/test/bundle-pty.system.test.ts', 'apps/cli/test/bundle-smoke.system.test.ts']
-const settings = { always, own: [], durations: recorded, wallSeconds: 300, lanes: 4, maxFileSeconds: 120, unknownSeconds: 60, contention: 1 }
+const settings = {
+  always,
+  own: [],
+  durations: recorded,
+  wallSeconds: 300,
+  reachedSeconds: 180,
+  lanes: 4,
+  maxFileSeconds: 120,
+  unknownSeconds: 60,
+  contention: 1,
+}
 
 describe('system plan', () => {
   it('leaves a quarantined file out with its name and sends an acceptance one to the run after the push', () => {
@@ -98,7 +108,7 @@ describe('system plan', () => {
         lanes: 1,
       })
     const fitting = plan(500)
-    assert.deepStrictEqual(fitting.run, ['always.system.test.ts', 'reached.system.test.ts', ...own], 'an own file is never too slow for a place')
+    assert.deepStrictEqual(fitting.run, ['always.system.test.ts', ...own, 'reached.system.test.ts'], 'an own file is never too slow for a place')
     assert.deepStrictEqual(fitting.floor, ['always.system.test.ts', ...own], 'the floor is the always files and the own files that run')
     const tight = plan(260)
     assert.deepStrictEqual(
@@ -127,19 +137,51 @@ describe('system plan', () => {
       ['c.system.test.ts', [50_000]],
     ])
     const plan = (files: ReadonlyArray<string>) =>
-      SystemPlan.plan({ always: [], own: [], files, durations, wallSeconds: 100, lanes: 1, maxFileSeconds: 300, contention: 1.5 })
+      SystemPlan.plan({ always: [], own: [], files, durations, wallSeconds: 100, reachedSeconds: 100, lanes: 1, maxFileSeconds: 300, contention: 1.5 })
     assert.deepStrictEqual(plan(['quiet-then-slow.system.test.ts']).deferred, [
       { file: 'quiet-then-slow.system.test.ts', seconds: 300, why: 'over-wall', own: false },
     ])
     assert.strictEqual(SystemPlan.unknownPrice(durations), 200)
     assert.strictEqual(SystemPlan.unknownPrice(new Map()), 60)
     assert.deepStrictEqual(plan(['b.system.test.ts', 'c.system.test.ts']), {
-      run: ['c.system.test.ts'],
+      run: ['b.system.test.ts'],
       floor: [],
-      deferred: [{ file: 'b.system.test.ts', seconds: 45, why: 'over-wall', own: false }],
+      deferred: [{ file: 'c.system.test.ts', seconds: 75, why: 'over-wall', own: false }],
       quarantined: [],
-      wallSeconds: 75,
+      wallSeconds: 45,
     })
+  })
+
+  it('gives the files the line did not change 180 s: the last red ones first, then the cheapest, so a long one costs no ten short ones', () => {
+    const short = Array.from({ length: 10 }, (_, index) => `short-${String(index)}.system.test.ts`)
+    const plan = (over: {
+      readonly redBefore?: ReadonlyArray<ReadonlyArray<string>>
+      readonly own?: ReadonlyArray<string>
+      readonly quarantined?: ReadonlySet<string>
+    }) =>
+      SystemPlan.plan({
+        ...settings,
+        always: [],
+        lanes: 1,
+        durations: new Map([
+          ['long.system.test.ts', [100_000]],
+          ['own.system.test.ts', [200_000]],
+          ...short.map((file, index) => [file, [15_000 + index]] as const),
+        ]),
+        files: ['long.system.test.ts', ...short.toReversed(), ...(over.own ?? [])],
+        ...over,
+      })
+    const cheapest = plan({})
+    assert.deepStrictEqual(cheapest.run, short, 'cheapest first, in the order the step runs them')
+    assert.deepStrictEqual(cheapest.deferred, [{ file: 'long.system.test.ts', seconds: 100, why: 'over-wall', own: false }])
+    assert.include(SystemPlan.note(cheapest), 'over the wall: long.system.test.ts (100 s)')
+    const red = plan({ redBefore: [['short-9.system.test.ts'], ['long.system.test.ts', 'short-9.system.test.ts', 'elsewhere.system.test.ts']] })
+    assert.deepStrictEqual(red.run.slice(0, 3), ['short-9.system.test.ts', 'long.system.test.ts', 'short-0.system.test.ts'])
+    const quarantined = plan({ redBefore: [['long.system.test.ts']], quarantined: new Set(['long.system.test.ts']) })
+    assert.deepStrictEqual([quarantined.run, quarantined.quarantined], [short, ['long.system.test.ts']])
+    const beside = plan({ own: ['own.system.test.ts'] })
+    assert.deepStrictEqual(beside.run, ['own.system.test.ts', ...short.slice(0, 6)], 'the 300 s of the whole step stay: 200 s of own files leave 100')
+    assert.isAtMost(beside.wallSeconds, 300)
   })
 
   it('orders a rerun shortest first, an untimed file at the book p75 (line 3154)', () => {

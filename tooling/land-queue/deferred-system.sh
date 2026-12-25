@@ -10,6 +10,8 @@
 #   not-run <file> <why>         quarantined, or an acceptance file past --seconds, or no project has it: never a red
 #   stopped gate|time|owner [<file it interrupted>]
 #   end                          always last; without it the host or the connection failed
+# A file that ran to its end leaves its time in the lander's book, so the next gate prices it by a real run: a gate times
+# only what it runs, and a file it leaves out for a guessed price would be left out for ever.
 set -u
 out="" owner="" lock=/tmp/land-git.lock seconds=600 cap=1200
 while [ $# -gt 0 ]; do
@@ -38,8 +40,14 @@ sweep() { # a server whose test died is reparented and stays: ended here, by the
   done
 }
 run_file() { # run_file <file> <log> → RC: vitest's, 124 past the limit; WHY when interrupted
-  run_giving_way "$limit" pnpm exec vitest run --project "$project" --maxWorkers=1 "$1" >"$2" 2>&1
+  rm -f "$out/run.vitest.json"
+  run_giving_way "$limit" pnpm exec vitest run --project "$project" --maxWorkers=1 --reporter=default --reporter=json "--outputFile.json=$out/run.vitest.json" "$1" >"$2" 2>&1
   sweep
+}
+book=${LAND_SYSTEM_BOOK:-$HOME/fleet/system-durations.tsv}
+keep_time() { # the last run's report, into the book land-git.sh plans from
+  [ -s "$out/run.vitest.json" ] || return 0
+  node "$here/system-plan-main.ts" record --book "$book" --results "$out/run.vitest.json" --root "$PWD" || echo "deferred-system: WARNING the time of $1 is not in $book"
 }
 # The vitest project of each file on this checkout: the list was written by a gate, and main may have quarantined one since.
 node "$here/system-plan-main.ts" projects -- "$@" >"$out/projects.tsv" 2>"$out/projects.err" || echo "deferred-system: WARNING the files' projects are unknown, all run as system ($out/projects.err)"
@@ -66,6 +74,7 @@ for file in "$@"; do
     [ -z "$WHY" ] && [ "$RC" = 0 ] && say flaky "$file"
   fi
   [ -n "$WHY" ] && { say stopped "$WHY" "$file"; break; }
+  [ "$RC" = 124 ] || keep_time "$file"
   [ "$RC" = 124 ] && [ "$project" = acceptance ] && { say not-run "$file" "an acceptance file over ${limit}s"; continue; }
   if [ "$RC" = 124 ]; then say red "$file" "$file (stopped after ${limit}s)"
   elif [ "$RC" != 0 ]; then

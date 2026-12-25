@@ -651,12 +651,20 @@ one was replayed without it, and both were called landed. `test/stacked-batch-st
 ## The system step fits its wall and stops at its deadline
 
 `tooling/land-queue/system-plan.ts` picks the system files a gate runs. The always files (the CLI bundle smoke) and the
-files an earlier gate of the line saw red run whatever the wall. The system files the line itself changed come next, then
-every other reached file, each group packed longest first over `LAND_SYSTEM_LANES` (4) workers inside `LAND_SYSTEM_WALL`
-(300 s). What does not fit waits for the run after the push (next section): a reached file is named in the gate note, a changed one as
+files an earlier gate of the line saw red run whatever the wall. The system files the line itself changed come next, packed
+longest first over `LAND_SYSTEM_LANES` (4) workers inside `LAND_SYSTEM_WALL` (300 s). The files the line only reaches
+start when those have ended and get `LAND_SYSTEM_REACHED` (180 s) of the same wall: those a kept gate refused a line for
+(`system.new`) first, the latest gate in front, then the cheapest, and they run in that order. What does not fit waits
+for the run after the push (next section): a reached file is named in the gate note, a changed one as
 `untested N system file(s) this line changed`. A file costs its slowest of the last three runs the lander's book
 (`$HOME/fleet/system-durations.tsv`) keeps, times `LAND_SYSTEM_CONTENTION` (1.4: the unit and static steps share the
-host); a file the book never timed costs the book's 75th percentile, and a moved file keeps its old path's price.
+host); a file the book never timed costs the book's 75th percentile, and a moved file keeps its old path's price. The run after
+the push writes its times to the same book, so a file left out for a guessed price has a real one the next time.
+
+The reached files (`system-reach.ts`) are all system files that import or name a changed file themselves, by path or by
+package name. A file that gets to a change only through others is picked when at most three do; the verdict counts the
+rest and `system.reach.log` names them, after the count per change. Landing 3947 (2026-12-25) left out all 29 system files that import what
+it changed, because more than three led to each change.
 
 A file counts as changed only when the test itself did. `system-own.ts` parses the file before and after the line: when
 only its path or its module specifiers differ (`import`, `export … from`, `import(…)`), it is planned like a reached one.
@@ -664,9 +672,10 @@ Everything else is the line's own: a changed assertion or comment, a path in a p
 2026-12-23, line 3151: a package move edited 70 system files, all of them ran first with no wall for 662 s, and the queue
 cut the gate.
 
-The step runs its floor (always files, earlier reds, the changed files the plan kept) to completion, then the rest; `LAND_SYSTEM_DEADLINE` (default
-`LAND_GATE_DEADLINE`, 300 s) after the step started, or when the queue writes `landq.deadline`, the rest is stopped and
-the gate lands with `untested N system file(s)` and their names (all in `system.unrun`), which the run after the push takes. A red floor still refuses. 2026-12-18, PR #36:
+The step runs its floor (always files, earlier reds, the changed files the plan kept) to completion, then the rest. The
+rest is stopped `LAND_SYSTEM_REACHED` seconds after it started, `LAND_SYSTEM_DEADLINE` (default `LAND_GATE_DEADLINE`,
+300 s) after the step started, or when the queue writes `landq.deadline`. The gate then lands with `untested N system
+file(s)` and their names (all in `system.unrun`), which the run after the push takes. A red floor still refuses. 2026-12-18, PR #36:
 before this, a plan priced at 300 s ran 432 s and every chunk lost three gates to the queue's 600 s kill.
 `test/system-deadline-stub.sh [<land-git.sh>]` proves the cut and the floor's wall against the real `gates()`.
 This stub and `test/gate-floor-stub.sh` end with the test run that started them (`test/stub-watch.sh`, proven by

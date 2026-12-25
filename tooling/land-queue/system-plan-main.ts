@@ -7,22 +7,23 @@ import { SystemPlan } from './system-plan.ts'
 import { SystemProject } from './system-project.ts'
 import { SystemReach } from './system-reach.ts'
 
-const usage = `node tooling/land-queue/system-plan-main.ts plan --book <tsv> --note <file> [--wall 300] [--lanes 4] [--max-file 120] [--unknown <s>] [--contention 1.4] [--always "<files>"] [--own "<files>"] [--base <commit>] [--prior "<files>"] [--floor <file>] [--untested <file>] [--deferred <file>] -- <system files>
+const usage = `node tooling/land-queue/system-plan-main.ts plan --book <tsv> --note <file> [--wall 300] [--reached-wall 180] [--gate-logs <folder>] [--lanes 4] [--max-file 120] [--unknown <s>] [--contention 1.4] [--always "<files>"] [--own "<files>"] [--base <commit>] [--prior "<files>"] [--floor <file>] [--untested <file>] [--deferred <file>] -- <system files>
 node tooling/land-queue/system-plan-main.ts order --book <tsv> [--within <s>] [--too-long <file>] -- <system files>
 node tooling/land-queue/system-plan-main.ts projects -- <system files>
-node tooling/land-queue/system-plan-main.ts reached --base <commit>
+node tooling/land-queue/system-plan-main.ts reached --base <commit> [--note <file>]
 node tooling/land-queue/system-plan-main.ts record --book <tsv> --results <vitest json> --root <checkout>
 
 plan    prints the files the gate's system step runs, one per line, and writes the gate note to --note. With --base, a file
         of --own that differs from that commit only in its path or its module specifiers is planned like a reached one;
         --prior names files an earlier gate saw red: they run whatever the wall. --floor gets the files the step runs to
         completion, --untested the verdict's clause for own files the wall left out, --deferred every file left out, one
-        own<TAB><file> or reached<TAB><file> line each
+        own<TAB><file> or reached<TAB><file> line each. The files the line only reaches get --reached-wall seconds inside
+        --wall: those a gate kept under --gate-logs refused a line for (its system.new) first, then the cheapest
 order   prints the files shortest first by the book, one per line. With --within, a file whose recorded time is longer goes
         to --too-long instead, one <file><TAB><seconds> line each
 projects  prints <vitest project><TAB><file> for each file, as the checkout in the working directory sorts them
 reached  prints the system files that lead to what changed since --base without having changed (system-reach.ts), and on
-        stderr each change too many of them lead to
+        stderr each change too many of them lead to, then each file left out for that; --note gets the verdict's clause
 record  folds a system step's vitest JSON report into the book`
 
 class UsageError extends Schema.TaggedError<UsageError>()('UsageError', { message: Schema.String }) {
@@ -74,6 +75,19 @@ const movedSince = Effect.fnUntraced(function* (base: string) {
     moved: new Map(pairs.filter(pair => pair.old !== pair.now).map(pair => [pair.now, pair.old])),
   }
 })
+/** The system files each kept gate refused a line for, the latest gate first: a folder is named by the time its gate ended. */
+const redBefore = Effect.fnUntraced(function* (gateLogs: string) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const folders = yield* fs.readDirectory(gateLogs).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
+  const reds = yield* Effect.forEach(
+    folders.toSorted().toReversed(),
+    folder => fs.readFileString(path.join(gateLogs, folder, 'system.new')).pipe(Effect.orElseSucceed(() => '')),
+    { concurrency: 16 },
+  )
+
+  return reds.map(text => text.split('\n').flatMap(line => (line === '' ? [] : [line.replace(/ > .*$/u, '')]))).filter(files => files.length > 0)
+})
 const nothingMoved = { unchanged: new Set<string>(), moved: new Map<string, string>() }
 
 const program = Effect.gen(function* () {
@@ -100,8 +114,12 @@ const program = Effect.gen(function* () {
     // A deleted file still counts: a system file that names it must run.
     const files = new Set([...paths(yield* git(['ls-files', '-z'])), ...changed])
     const reached = yield* SystemReach.of({ files, changed, text: file => fs.readFileString(file).pipe(Effect.orElseSucceed(() => '')) })
-    const { run, left } = SystemReach.split(reached, new Set(changed))
+    const split = SystemReach.split(reached, new Set(changed))
+    const { run, left } = split
+    const note = flags.get('--note') ?? ''
+    if (note !== '') yield* fs.writeFileString(note, SystemReach.note(split))
     for (const line of left) yield* Console.error(line)
+    for (const file of split.through) yield* Console.error(`not run\t${file}`)
     for (const file of run) yield* Console.log(file)
     return
   }
@@ -121,6 +139,8 @@ const program = Effect.gen(function* () {
       own: listed('--own').filter(file => !unchanged.has(file)),
       durations: SystemPlan.named({ durations, roots: yield* rootsOf(path.resolve('.')), moved }),
       wallSeconds: number('--wall', 300),
+      reachedSeconds: number('--reached-wall', 180),
+      redBefore: flags.has('--gate-logs') ? yield* redBefore(flags.get('--gate-logs') ?? '') : [],
       lanes: number('--lanes', 4),
       maxFileSeconds: number('--max-file', 120),
       ...(flags.has('--unknown') ? { unknownSeconds: number('--unknown', 60) } : {}),

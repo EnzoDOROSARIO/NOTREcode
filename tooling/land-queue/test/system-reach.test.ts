@@ -65,20 +65,49 @@ describe('the system files a change reaches', () => {
     }),
   )
 
-  it('runs the few that lead to a change, never the line own files twice, and names the many it leaves', () => {
+  it.effect('an import by package name reaches the module that package exports there, a type import does not (landing 3947)', () =>
+    Effect.gen(function* () {
+      const byName = 'plugins/b/test/by-name.system.test.ts'
+      const reached = yield* reachOf(
+        {
+          'plugins/a/package.json': JSON.stringify({
+            name: '@x/a',
+            exports: { '.': './src/index.ts', './contracts': { types: './src/contracts.ts', default: './src/contracts.ts' } },
+          }),
+          'plugins/broken/package.json': '{',
+          [byName]: "import { one } from '@x/a/contracts'\nimport {\n  two,\n} from '@x/a'\nimport { gone } from '@x/a/gone'",
+          'plugins/b/test/typed.system.test.ts': "import type { One } from '@x/a/contracts'",
+          'plugins/a/src/index.ts': "export * from './deep.ts'",
+          'plugins/a/src/contracts.ts': '',
+          'plugins/a/src/deep.ts': '',
+        },
+        ['plugins/a/src/index.ts', 'plugins/a/src/contracts.ts', 'plugins/a/src/deep.ts'],
+      )
+      assert.deepStrictEqual(reached, [
+        { changed: 'plugins/a/src/contracts.ts', files: [], direct: [byName] },
+        { changed: 'plugins/a/src/index.ts', files: [], direct: [byName] },
+      ])
+    }),
+  )
+
+  it('runs every file that imports a change itself, and the others only when they are few', () => {
     const files = (count: number) => Array.from({ length: count }, (_, index) => `plugins/a/test/${String(index)}.system.test.ts`)
+    const other = 'plugins/b/test/names.system.test.ts'
     const split = SystemReach.split(
       [
-        { changed: 'plugins/a/src/near.ts', files: files(3), direct: [] },
-        { changed: 'plugins/a/src/wide.ts', files: files(4), direct: files(4) },
-        { changed: 'plugins/a/src/named.ts', files: [...files(4), 'plugins/b/test/names.system.test.ts'], direct: ['plugins/b/test/names.system.test.ts'] },
+        { changed: 'plugins/a/src/near.ts', files: files(3), direct: [other] },
+        { changed: 'plugins/a/src/wide.ts', files: files(6), direct: files(5) },
+        { changed: 'plugins/a/src/far.ts', files: files(8), direct: [] },
       ],
       new Set(files(1)),
     )
-    assert.deepStrictEqual(split.run, [...files(3).slice(1), 'plugins/b/test/names.system.test.ts'])
+    assert.deepStrictEqual(split.run, [...files(5).slice(1), other])
     assert.deepStrictEqual(split.left, [
-      "plugins/a/src/wide.ts: 4 system files lead to it, left to main's system run",
-      "plugins/a/src/named.ts: 4 system files lead to it, left to main's system run",
+      'plugins/a/src/wide.ts: 1 system file(s) lead to it only through other files, not run',
+      'plugins/a/src/far.ts: 8 system file(s) lead to it only through other files, not run',
     ])
+    assert.deepStrictEqual(split.through, files(8).slice(5), 'a file another change runs is not counted as left')
+    assert.strictEqual(SystemReach.note(split), '; 3 system file(s) that lead to the change only through other files not run (system.reach.log)')
+    assert.strictEqual(SystemReach.note({ through: [] }), '')
   })
 })

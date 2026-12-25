@@ -1546,6 +1546,9 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
   # completion, and the rest of its plan is stopped LAND_SYSTEM_DEADLINE seconds after the step started, goes to
   # the deferred run after the push (deferred_system_files) and is named `untested N system file(s)`.
   SYSTEM_DEADLINE=${LAND_SYSTEM_DEADLINE:-$DEADLINE}
+  # The files the line only reaches have LAND_SYSTEM_REACHED seconds of their own inside that, from their own start
+  # (orchestrator, 2026-12-26: landing 3947 left out all 29 system files that import what it changed).
+  SYSTEM_REACHED_LIMIT=${LAND_SYSTEM_REACHED:-180}
   # The gate runs its helpers from the gated tree, never from hand-copied host files (2026-12-07: cachyos had a land-git
   # but no shard-unit.ts/rerun-alone.ts/set-budgets, so a failover batch died at 127 mid-gate). main supplies them.
   local tool f missing=""
@@ -1652,8 +1655,9 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
     echo "$rc" >"$G/system.floor.rc"
     [ "$rc" = 0 ] || return "$rc"
     [ -n "$extra" ] || return 0
-    printf '%s\n' $extra >"$G/system.extra.files"; : >"$G/system.extra.start"
-    system_vitest system.vitest.json $extra
+    printf '%s\n' $extra >"$G/system.extra.files"; date +%s >"$G/system.extra.start.next" && mv "$G/system.extra.start.next" "$G/system.extra.start"
+    # In the plan's order: Vitest's own runs the longest first, and the limit would cut the short ones.
+    LAND_RED_FIRST=$extra system_vitest system.vitest.json $extra
   }
   fast_wait() {
     local n p pending red
@@ -1692,8 +1696,9 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
         UNTESTEDNOTE="$UNTESTEDNOTE; untested: the rest of the selection stopped ${CUTAT}s after the test step started (LAND_GATE_DEADLINE), the floor passed"
       fi
       if [ ! -f "$G/system.rc" ] && [ ! -f "$G/system.untested" ] && [ -f "$G/system.extra.start" ] \
-        && { { [ "$SYSTEM_DEADLINE" -gt 0 ] && [ $(( $(date +%s) - $(cat "$G/system.start") )) -gt "$SYSTEM_DEADLINE" ]; } || [ -f "$G/landq.deadline" ]; }; then
-        echo "$SYSTEM_DEADLINE" >"$G/system.untested"
+        && { { [ "$SYSTEM_DEADLINE" -gt 0 ] && [ $(( $(date +%s) - $(cat "$G/system.start") )) -gt "$SYSTEM_DEADLINE" ]; } \
+          || [ $(( $(date +%s) - $(cat "$G/system.extra.start") )) -gt "$SYSTEM_REACHED_LIMIT" ] || [ -f "$G/landq.deadline" ]; }; then
+        echo $(( $(date +%s) - $(cat "$G/system.start") )) >"$G/system.untested"
         p=$SP_system; kill_group "$p"
       fi
       pending=""
@@ -1763,15 +1768,16 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
   if ! regate_runs features; then regate_reuse features; elif ! step_on features; then step_skip features; else gs features run_script features:check; fi
   if regate_runs tests; then gm tests tests_step; else regate_reuse tests; fi
   # The system step runs what fits its wall (plan item 51, tooling/land-queue/system-plan.ts): the always files and the
-  # line's own changed files, then the rest packed longest first over LAND_SYSTEM_LANES workers inside LAND_SYSTEM_WALL,
+  # line's own changed files, then for LAND_SYSTEM_REACHED seconds the ones it only reaches (last red first, then the
+  # cheapest), over LAND_SYSTEM_LANES workers inside LAND_SYSTEM_WALL,
   # each priced at its slowest kept run times LAND_SYSTEM_CONTENTION (2026-12-18, PR #36: 300 s planned ran 432 s beside
   # the other steps); a file over LAND_SYSTEM_MAX_FILE or past the wall goes to the deferred run after the push
   # (deferred_system_files) and is named in the gate note. Today's whole selection runs when the planner cannot answer. (2026-12-17: 31 reached files, 816 s
   # on two workers, timed out.)
   SYSTEM_REACHED=$(for t in $TESTS; do case $t in *.system.test.ts) echo "$t" ;; esac; done)
-  # And the few system files that lead to a changed module without having changed (system-reach.ts): the unit selection never
-  # names one. No answer adds none, as before; $G/system.reach.log says why, and names each change too many lead to.
-  SYSTEM_REACHED="$SYSTEM_REACHED $(cd "$W" && timeout 60 node tooling/land-queue/system-plan-main.ts reached --base "$BASE" 2>"$G/system.reach.log")"
+  # And the system files that import a changed module without having changed (system-reach.ts): the unit selection never
+  # names one. No answer adds none, as before; $G/system.reach.log says why, and names each change more lead to through others.
+  SYSTEM_REACHED="$SYSTEM_REACHED $(cd "$W" && timeout 60 node tooling/land-queue/system-plan-main.ts reached --base "$BASE" --note "$G/system.reach-note" 2>"$G/system.reach.log")"
   SYSTEM_REACHED=$(echo $SYSTEM_REACHED)
   # The line's own system files: the ones the stack changed, not the ones it only reaches through an import. The planner
   # drops from them a file whose path or module specifiers alone changed, and packs the others inside the wall before any
@@ -1788,7 +1794,7 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
   elif [ "$GATE_SYSTEM_ALWAYS" = 0 ] && [ -z "$SYSTEM_REACHED" ]; then step_skip system
   else
     SYSTEM_RUN=$(cd "$W" && timeout 60 node tooling/land-queue/system-plan-main.ts plan --book "$SYSTEM_BOOK" --note "$G/system.plan-note" \
-      --wall "${LAND_SYSTEM_WALL:-300}" --lanes "${LAND_SYSTEM_LANES:-4}" --max-file "${LAND_SYSTEM_MAX_FILE:-120}" --contention "${LAND_SYSTEM_CONTENTION:-1.4}" --own "$SYSTEM_OWN" \
+      --wall "${LAND_SYSTEM_WALL:-300}" --reached-wall "$SYSTEM_REACHED_LIMIT" --gate-logs "$LANDER_GATE_LOGS" --lanes "${LAND_SYSTEM_LANES:-4}" --max-file "${LAND_SYSTEM_MAX_FILE:-120}" --contention "${LAND_SYSTEM_CONTENTION:-1.4}" --own "$SYSTEM_OWN" \
       --base "$BASE" --prior "$prior_system" --floor "$G/system.floor.files" --untested "$G/system.own-untested" --deferred "$G/system.deferred.plan" --always "$([ "$GATE_SYSTEM_ALWAYS" = 1 ] && echo "$SYSTEM_ALWAYS")" \
       -- $SYSTEM_REACHED 2>"$G/system.plan-err") && { [ -n "$SYSTEM_RUN" ] || [ -f "$G/system.floor.files" ]; } \
       || { SYSTEM_RUN="$SYSTEM_ALWAYS $SYSTEM_REACHED"; rm -f "$G/system.floor.files" "$G/system.own-untested" "$G/system.deferred.plan"; : >"$G/system.plan-note"; }
@@ -1853,7 +1859,7 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
     local scut; scut=$(ask system deadline-cut "$G" system "$G/system.log" 2>"$G/system.cut.err") || scut=""
     [ -n "$scut" ] || scut="0 $(grep -c . "$G/system.extra.files" 2>/dev/null || echo '?')"
     echo "${scut%% *}" >"$G/system.rc"; echo $(( $(date +%s) - $(cat "$G/system.start") )) >"$G/system.secs"
-    UNTESTEDNOTE="$UNTESTEDNOTE; untested ${scut#* } system file(s) over ${SYSTEM_DEADLINE}s (LAND_SYSTEM_DEADLINE), listed for the deferred run after the push"
+    UNTESTEDNOTE="$UNTESTEDNOTE; untested ${scut#* } system file(s), stopped $(cat "$G/system.untested")s after the step started (LAND_SYSTEM_REACHED ${SYSTEM_REACHED_LIMIT}s, LAND_SYSTEM_DEADLINE ${SYSTEM_DEADLINE}s), listed for the deferred run after the push"
     # The same names the landing's list gets: a count alone hid which test nobody had run (land-rebuild qf4n8wzt).
     deferred_system_files | awk -F'\t' '$1 == "cut" { print $2 }' >"$G/system.unrun"
     [ ! -s "$G/system.unrun" ] || UNTESTEDNOTE="$UNTESTEDNOTE: $(first_three "$G/system.unrun")"
@@ -1889,7 +1895,7 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
   # Before the sum: a landing that left a direct test out must never read as "everything related passed".
   direct=$(lander direct-note "$G" ${cutlog:-} 2>>"$G/direct.err")
   [ -z "$direct" ] || UNTESTEDNOTE="; $direct$UNTESTEDNOTE"
-  GATETIME="gate $(secs $(($(date +%s) - GATESTART))) (${UNTESTEDNOTE#; }${UNTESTEDNOTE:+; }install $(cat "$G/install.secs") $(for n in typecheck lint fmt regen map features tests system; do printf '%s %s ' $n "$(cat "$G/$n.secs" 2>/dev/null)"; done)s; $REUSE$(cache_note); unit $SELECTNOTE$BUDGETNOTE$LOADNOTE$FMTNOTE$DERIVEDNOTE$STOPNOTE$MAPNOTE${REGATENOTE:-}${STEPSNOTE:-}$(cat "$G/system.plan-note" 2>/dev/null)${excused:+; static red already on main: $excused})"
+  GATETIME="gate $(secs $(($(date +%s) - GATESTART))) (${UNTESTEDNOTE#; }${UNTESTEDNOTE:+; }install $(cat "$G/install.secs") $(for n in typecheck lint fmt regen map features tests system; do printf '%s %s ' $n "$(cat "$G/$n.secs" 2>/dev/null)"; done)s; $REUSE$(cache_note); unit $SELECTNOTE$BUDGETNOTE$LOADNOTE$FMTNOTE$DERIVEDNOTE$STOPNOTE$MAPNOTE${REGATENOTE:-}${STEPSNOTE:-}$(cat "$G/system.plan-note" 2>/dev/null)$(cat "$G/system.reach-note" 2>/dev/null)${excused:+; static red already on main: $excused})"
   # Every red step is named in one refusal (2026-12-13, land-10x): naming the first one only cost l-comp-w2 eight queue
   # rounds in an hour, each for one cheap step this same gate had already seen red. FAILGATE stays the first red step
   # (the ledger, gates.ts and the stats read `gate=`); REDS lists them all and FAILLINE joins each one's first line.
@@ -1971,7 +1977,7 @@ keep_deferred() { # keep_deferred <target file> [branch...]: copies $G/system.de
 # keep_gate_logs <refused|ready|host|batch> → the folder: every gate's logs and what it chose to run, under
 # LANDER_GATE_LOGS. A refusal keeps its plain `<time>-<line>` name for 7 days; any other verdict is suffixed and kept
 # 24 h. 2026-12-19 (#2044): a pushed gate kept nothing, so "why did it pass" needed a replay instead of a grep.
-GATE_KEEP_FILES='guards.txt direct.files failed.files direct.unrun linked.unrun unrun.files system.unrun direct.err floor.cache.json steps.tsv steps.sh steps.err regate.err changed.files oxlint.files select.json select.note selected.files phases.tsv floor.early away.files floor.files floor.moved moved.untested extra.files slow.files host-slow.files host-times.err deferred.full deferred.unknown cache-plan.json tests.failing tests.new tests.flaky tests.hostred tests.rerunwhere tests.refused tests.notrun floor.failing floor.new floor.flaky floor.hostred floor.rerunwhere floor.cache.err red-first.err system.failing system.deferred reds.main main-record.txt tests.host tests.killed tests.untested system.files system.killed system.untested shards.out red-before.files red-before.err'
+GATE_KEEP_FILES='guards.txt direct.files failed.files direct.unrun linked.unrun unrun.files system.unrun direct.err floor.cache.json steps.tsv steps.sh steps.err regate.err changed.files oxlint.files select.json select.note selected.files phases.tsv floor.early away.files floor.files floor.moved moved.untested extra.files slow.files host-slow.files host-times.err deferred.full deferred.unknown cache-plan.json tests.failing tests.new tests.flaky tests.hostred tests.rerunwhere tests.refused tests.notrun floor.failing floor.new floor.flaky floor.hostred floor.rerunwhere floor.cache.err red-first.err system.new system.failing system.deferred reds.main main-record.txt tests.host tests.killed tests.untested system.files system.killed system.untested shards.out red-before.files red-before.err'
 keep_gate_logs() {
   local a=$LANDER_GATE_LOGS/$(date +%Y%m%d-%H%M%S)-${MEMBERS[0]//\//-} f
   [ "$1" = refused ] || a=$a-$1

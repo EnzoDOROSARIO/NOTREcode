@@ -52,6 +52,7 @@ cat >"$T/bin/pnpm" <<EOF
 [ "\$1" = install ] && exit 0
 case "\$*" in *"--project system"*) ;; *) echo " ✓ guard.test.ts (1 test) 1ms"; echo " Test Files  1 total"; exit 0 ;; esac
 printf '%s\n' "\$*" >>"$T/system-runs"
+echo \${LAND_RED_FIRST:-} >>"$T/system-order"
 rc=0
 case " \$* " in
   *bundle-smoke*) sleep "\$(cat "$T/floor-sleep")"; rc=\$(cat "$T/floor-rc"); echo done >>"$T/floor-done" ;;
@@ -64,7 +65,7 @@ exit "\$rc"
 EOF
 chmod +x "$T/bin/"*
 run_gate() { # run_gate → GATERV, GATEFAIL, GATETIME, ELAPSED
-  rm -rf "$G"/* "$T/landed.list" "$T/system-runs" "$T/floor-done" "$T/rc" "$T/gatetime"
+  rm -rf "$G"/* "$T/landed.list" "$T/system-runs" "$T/system-order" "$T/floor-done" "$T/rc" "$T/gatetime"
   local t0; t0=$(date +%s)
   PATH="$T/bin:$PATH" LAND_SOURCE_ONLY=1 LAND_W=$W LAND_G=$G bash -c '
     . "$1"
@@ -89,10 +90,15 @@ set_case() { echo "$1" >"$T/floor-sleep"; echo "$2" >"$T/extra-sleep"; echo "${3
 set_case 1 300; : >"$T/extra-edits"
 LAND_SYSTEM_DEADLINE=3 run_gate; rm "$T/extra-edits"
 check "the edit a stopped system file left is gone before the owed tree rules read the checkout" '[ -f "$T/owed-saw" ] && [ ! -s "$T/owed-saw" ] && grep -q "guard.test.ts" "$G/restored.log"'
-check "the rest of the system plan is stopped at its deadline, the gate lands and the verdict names the cut file" '[ "$GATERV" = 0 ] && echo "$GATETIME" | grep -q "untested 1 system file(s) over 3s (LAND_SYSTEM_DEADLINE), listed for the deferred run after the push: reached.system.test.ts;"'
+check "the rest of the system plan is stopped at its deadline, the gate lands and the verdict names the cut file" '[ "$GATERV" = 0 ] && echo "$GATETIME" | grep -q "untested 1 system file(s), stopped [0-9]*s after the step started (LAND_SYSTEM_REACHED 180s, LAND_SYSTEM_DEADLINE 3s), listed for the deferred run after the push: reached.system.test.ts;"'
 check "the cut file is on the landing's list, with the line's name" '[ "$(cat "$T/landed.list")" = "$(printf "branch\tone\ncut\treached.system.test.ts")" ]'
 check "the cut came long before the slow rest would have ended" '[ "$ELAPSED" -lt 100 ]'
 check "the floor held the always files and the line's own file, not the reached one" 'head -1 "$T/system-runs" | grep -q own.system.test.ts && ! head -1 "$T/system-runs" | grep -q reached.system.test.ts'
+
+# 1b. The files the line only reaches have a limit of their own, from their own start (2026-12-26): the step's is far off.
+set_case 1 300
+LAND_SYSTEM_REACHED=3 run_gate
+check "the reached files are stopped at their own limit, the gate lands and names the file" '[ "$GATERV" = 0 ] && [ "$ELAPSED" -lt 100 ] && echo "$GATETIME" | grep -q "untested 1 system file(s), stopped .*(LAND_SYSTEM_REACHED 3s, .*: reached.system.test.ts"'
 
 # 2. A floor slower than the deadline runs to completion and is never cut.
 set_case 4 0
@@ -148,6 +154,14 @@ echo kit/renamed.system.test.ts >"$T/prior"
 mkdir -p "$W/plugins/integration-queue/src" && : >"$W/plugins/integration-queue/src/landing-regate-main.ts"
 LAND_REGATE=1 LAND_SYSTEM_WALL=100 run_gate; rm -f "$T/prior"
 check "a file an earlier gate saw red runs whatever the wall" 'floor_has kit/renamed.system'
+
+# 6b. The step runs the reached files in the plan's order: what an earlier gate refused a line for, then the cheapest.
+mkdir -p "$T/x/logs/20260101-000000-older" && echo 'kit/moved.system.test.ts > moved one' >"$T/x/logs/20260101-000000-older/system.new"
+book apps/cli/test/bundle-pty.system.test.ts=1000 apps/cli/test/bundle-smoke.system.test.ts=1000 imports.system.test.ts=2000 own.system.test.ts=3000 \
+  reached.system.test.ts=1000 moved.system.test.ts=9000 renamed.system.test.ts=1000 assertion.system.test.ts=1000 broken.system.test.ts=1000
+run_gate; rm -rf "$T/x/logs/20260101-000000-older"; [ "${STUB_DEBUG:-0}" = 1 ] && { echo "--- order"; cat "$T/system-order"; }
+check "the last red one runs first, then the cheapest" 'sed -n 2p "$T/system-order" | grep -q "^kit/moved.system.test.ts reached.system.test.ts imports.system.test.ts own.system.test.ts *$"'
+book apps/cli/test/bundle-pty.system.test.ts=1000 apps/cli/test/bundle-smoke.system.test.ts=1000 renamed.system.test.ts=200000
 
 # 7. A refused gate left files out, and the repeat reuses its green system step, so it never plans: the list is carried over.
 mkdir -p "${KEPT%/*}"; printf 'branch\tone\nown\tkit/renamed.system.test.ts\n' >"$KEPT"
