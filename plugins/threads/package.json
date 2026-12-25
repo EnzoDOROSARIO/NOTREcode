@@ -135,6 +135,7 @@
   "notrecode": {
     "id": "threads",
     "extends": [
+      "./ancestry",
       "./facts",
       "./history-hint",
       "./project-picker",
