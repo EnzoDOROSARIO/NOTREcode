@@ -32,6 +32,11 @@ runs — Durable runs: journal, approvals, pins, recovery at boot.
     lead or a coordinator. It stops no running turn. Set per thread only
     (`--thread <id>`), and it counts within a second for a turn already in line.
     Default false.
+  runs.hostedRuns              integer, installation/project, live, no default
+    How many turns `notre serve` runs at once in processes of their own
+    projects: a trusted project with settings of its own (approvals, sandbox,
+    plugins) that the server does not apply gets a process that does. Default 4;
+    0 turns it off, and such a turn then waits for a person to start it there.
   runs.stallWatchdog           object, installation/project, live, no default
     Mark a running run with no heartbeat or progress for `afterMinutes` (default
     30) as stalled (failed, reason starting with `stalled:`) and free its

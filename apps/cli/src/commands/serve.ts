@@ -683,8 +683,9 @@ const runServeWith = Effect.fn('serve run')(function* (options: ServeOptions) {
         mode: 'server',
         pluginLoad: 'config',
         hot,
-        plugins: [announcer, serveHandoff.drainGate(draining), yield* heldRuns.host({ home: prepared.home, draining })],
+        plugins: [announcer, serveHandoff.drainGate(draining)],
         handedOver: Ref.get(handedOver),
+        hostHeld: yield* heldRuns.host({ home: prepared.home, draining }),
         server: { host: prepared.host, port, handoff, restart, servingAgain: Stream.fromPubSub(servingAgain), hotSince },
       },
     ).pipe(

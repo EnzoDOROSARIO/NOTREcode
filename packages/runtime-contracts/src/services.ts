@@ -6,6 +6,7 @@ import { Context, type Effect, type FileSystem, type Option, type Path, type Ref
 import type { HttpClient, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import type { ApprovalMode } from './approvals.ts'
 import type { ConfigResolveFailed, ResolvedSetting } from './config-resolve.ts'
+import type { runsHostHeld } from './held-runs.ts'
 
 /**
  * The runtime services a plugin's setup reads, without the runtime: a plugin's own `./builtin` entry is imported by the
@@ -394,6 +395,12 @@ export const HostLifetime = Context.Reference<{
   readonly takesRuns?: boolean | undefined
   readonly besideServer?: Effect.Effect<boolean> | undefined
   readonly handedOver?: Effect.Effect<boolean> | undefined
+  /**
+   * Answers `runs.hostHeld`: starts a held run in a process of its own project. Absent where the host starts none. Said
+   * here and not by a plugin only the server loads: a run pins the plugins that change what it does, so such a plugin
+   * kept a run the server started from being answered in a terminal, and the reverse.
+   */
+  readonly hostHeld?: ((input: typeof runsHostHeld.input.Type) => Effect.Effect<typeof runsHostHeld.output.Type>) | undefined
 }>('notrecode/runtime/HostLifetime', {
   defaultValue: () => ({}),
 })

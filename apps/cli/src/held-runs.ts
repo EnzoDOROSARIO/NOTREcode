@@ -1,8 +1,5 @@
 import { Host, titleProcess } from '@notrecode/host'
-import { contribute } from '@notrecode/kernel/contribution'
-import { definePlugin } from '@notrecode/kernel/plugin'
-import { whenLoaded } from '@notrecode/kernel/when-loaded'
-import { runsHostHeld, runsTakeHeld } from '@notrecode/runtime-contracts/held-runs'
+import { type runsHostHeld, runsTakeHeld } from '@notrecode/runtime-contracts/held-runs'
 import { Cause, Config, Effect, Exit, FileSystem, Option, Path, Record, Ref, Result, Scope } from 'effect'
 import { ChildProcess, ChildProcessSpawner, CommandLine } from 'effect/process'
 import { longLived } from './long-lived.ts'
@@ -62,40 +59,27 @@ const host = Effect.fn('held runs host')(function* (options: { readonly home: st
   const services = yield* Effect.context<FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner>()
   const working = new Set<string>()
 
-  return definePlugin({
-    id: 'serve-held-runs',
-    version: '0.1.0',
-    setup: Effect.succeed([
-      whenLoaded(
-        contribute(runsHostHeld).around({
-          name: 'own-project-process',
-          wrap:
-            () =>
-            ({ runId, project, limit }) =>
-              Effect.gen(function* () {
-                if (working.has(runId)) return { outcome: 'started' as const }
-                if (working.size >= limit || (yield* Ref.get(options.draining))) return { outcome: 'busy' as const }
-                working.add(runId)
-                const scope = yield* Scope.make()
-                const over = Effect.andThen(
-                  Effect.sync(() => working.delete(runId)),
-                  Scope.close(scope, Exit.void),
-                )
-                const exit = yield* start({ home: options.home, project, runId }).pipe(Scope.provide(scope), Effect.exit)
-                if (Exit.isFailure(exit)) {
-                  yield* over
-                  if (Cause.hasInterruptsOnly(exit.cause)) return yield* Effect.interrupt
-                  yield* Effect.logWarning(`run ${runId} could not be started in its own project ${project}; it is tried again`, exit.cause)
-                  return { outcome: 'failed' as const }
-                }
-                yield* Effect.forkDetach(Effect.ensuring(Effect.ignore(exit.value), over))
+  return ({ runId, project, limit }: typeof runsHostHeld.input.Type): Effect.Effect<typeof runsHostHeld.output.Type> =>
+    Effect.gen(function* () {
+      if (working.has(runId)) return { outcome: 'started' as const }
+      if (working.size >= limit || (yield* Ref.get(options.draining))) return { outcome: 'busy' as const }
+      working.add(runId)
+      const scope = yield* Scope.make()
+      const over = Effect.andThen(
+        Effect.sync(() => working.delete(runId)),
+        Scope.close(scope, Exit.void),
+      )
+      const exit = yield* start({ home: options.home, project, runId }).pipe(Scope.provide(scope), Effect.exit)
+      if (Exit.isFailure(exit)) {
+        yield* over
+        if (Cause.hasInterruptsOnly(exit.cause)) return yield* Effect.interrupt
+        yield* Effect.logWarning(`run ${runId} could not be started in its own project ${project}; it is tried again`, exit.cause)
+        return { outcome: 'failed' as const }
+      }
+      yield* Effect.forkDetach(Effect.ensuring(Effect.ignore(exit.value), over))
 
-                return { outcome: 'started' as const }
-              }).pipe(Effect.uninterruptible, Effect.provide(services)),
-        }),
-      ),
-    ]),
-  })
+      return { outcome: 'started' as const }
+    }).pipe(Effect.uninterruptible, Effect.provide(services))
 })
 
 /** The process itself: drives that run with this project's settings, and what the run starts, then ends. */

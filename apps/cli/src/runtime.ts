@@ -323,6 +323,8 @@ export interface CliRuntimeOptions {
   readonly drivesRuns?: boolean
   /** `notre serve`: whether this server gave its port to a next one (`HostLifetime.handedOver`). */
   readonly handedOver?: Effect.Effect<boolean>
+  /** `notre serve` starts a held run in a process of its own project (`HostLifetime.hostHeld`). */
+  readonly hostHeld?: (typeof HostLifetime.Service)['hostHeld']
   /** New threads get their JJ workspace in `threads.create` (`notre chat new --workspace`). */
   readonly autoWorkspace?: boolean
   /** `notre serve --hot`: a built-in plugin's source saved in this checkout reloads in this process. */
@@ -440,6 +442,7 @@ export const withCliRuntime = Effect.fn('with cli runtime')(function* <A, E>(
     besideServer: takesOverServer ? undefined : Effect.provideContext(liveServerHoldsHome, environment),
     handedOver: options.handedOver,
     takesRuns: takesOverServer ? true : options.drivesRuns === true ? undefined : false,
+    hostHeld: options.hostHeld,
   }
   if (Option.isNone(derived)) return yield* boot(yield* layerOf(undefined), project, use, lifetime)
   return yield* bootNarrowed({ boot: derived.value, narrowed: layerOf(derived.value.only), full: layerOf(undefined), project, lifetime, use })

@@ -4158,8 +4158,8 @@ export const runsPlugin = (options: RunsOptions = {}) => {
         // Private: the queue that owns a stranded landing reconciles exactly that run (queues own their recovery).
         contribute(runsReconcile).impl({ name: 'journal', run: engine.reconcile }),
         contribute(runsDriving).impl({ name: 'journal', run: engine.driving }),
-        // A host that can start processes answers instead (`notre serve`).
-        contribute(runsHostHeld).impl({ name: 'no-host', run: () => Effect.succeed({ outcome: 'noHost' as const }) }),
+        // `notre serve` starts processes; any other host answers that it starts none.
+        contribute(runsHostHeld).impl({ name: 'host', run: lifetime.hostHeld ?? (() => Effect.succeed({ outcome: 'noHost' as const })) }),
         contribute(runsTakeHeld).impl({ name: 'journal', run: input => Effect.as(engine.takeHeld(input.runId), {}) }),
         contribute(runsRelease).impl({ name: 'journal', run: () => Effect.succeed({ notes: [] }) }),
         contribute(runsAsked).impl({ name: 'journal', run: () => Effect.succeed({}) }),
