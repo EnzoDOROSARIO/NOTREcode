@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { temporaryDatabase } from '@notrecode/kernel-test/database'
-import { Effect, Tracer } from 'effect'
+import { Effect, Option, Tracer } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { makeStore, type NewMail } from '../src/store.ts'
 
@@ -61,7 +61,7 @@ describe('the agent mail store', () => {
       const posted = yield* store.postedUnread(['t1']).pipe(Effect.provideService(Tracer.Tracer, recording))
 
       assert.deepStrictEqual(queued.map(found => found.id).toSorted(), ['in-queue', 'not-posted'])
-      assert.deepStrictEqual(posted, [{ id: 'posted', thread: 't1', messageSeq: 1 }])
+      assert.deepStrictEqual(posted, [{ id: 'posted', thread: 't1' }])
       assert.deepStrictEqual(yield* store.queuedFor([]), [])
       assert.deepStrictEqual(yield* store.postedUnread([]), [])
 
@@ -73,6 +73,35 @@ describe('the agent mail store', () => {
         plans.map(plan => plan.map(step => step.detail)),
         [['SCAN agent_mail USING INDEX agent_mail_queued'], ['SEARCH agent_mail USING COVERING INDEX agent_mail_unread (thread=?)']],
       )
+    }).pipe(Effect.provide(temporaryDatabase('agent-mail.db')), Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('a turn reads every mail its prompt reached, also one whose delivery is written after the turn answered', () =>
+    Effect.gen(function* () {
+      const store = yield* makeStore
+      yield* Effect.forEach(['before', 'late', 'after', 'other'], id => store.insert(mail(id, id, 1_000)), { discard: true })
+      const deliver = (id: string, seq: number, thread = 't1') =>
+        store.delivered({ id, thread, agent: null, messageId: `message-${id}`, messageSeq: seq, runId: null, at: 2_000 })
+      yield* deliver('before', 4)
+      yield* deliver('after', 6)
+      yield* deliver('other', 4, 't2')
+
+      yield* store.readThrough({ thread: 't1', through: 5, runId: 'run-1', at: 3_000 })
+      yield* deliver('late', 5)
+      // A late output of an earlier turn names a lower prompt: it takes nothing back.
+      yield* store.readThrough({ thread: 't1', through: 2, runId: 'run-0', at: 4_000 })
+
+      const states = yield* Effect.forEach(['before', 'late', 'after', 'other'], id => store.get(id))
+      assert.deepStrictEqual(
+        states.map(found => Option.getOrUndefined(Option.map(found, ({ state, runId, readAt }) => ({ state, runId, readAt })))),
+        [
+          { state: 'read', runId: 'run-1', readAt: 3_000 },
+          { state: 'read', runId: 'run-1', readAt: 3_000 },
+          { state: 'delivered', runId: null, readAt: null },
+          { state: 'delivered', runId: null, readAt: null },
+        ],
+      )
+      assert.deepStrictEqual(yield* store.notLookedUp(['t1', 't2']), [], 'mail delivered since the record is kept needs no look-up')
     }).pipe(Effect.provide(temporaryDatabase('agent-mail.db')), Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 

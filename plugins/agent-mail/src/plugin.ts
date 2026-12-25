@@ -41,7 +41,7 @@ import {
   type RecipientKind,
 } from './contracts.ts'
 import { mailReceivedKind, publishReceivedMail } from './notification.ts'
-import { makeStore, type MailFilter, type NewMail, type Store, type Unread } from './store.ts'
+import { makeStore, type MailFilter, type NewMail, type Store } from './store.ts'
 import { mailCallCards, mailMentionSource, mailToolViews, messagesPanel } from './ui-metadata.ts'
 import { drainGateContribution } from '@notrecode/runtime-contracts/serve-restart'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
@@ -395,8 +395,10 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
                 runId: null,
                 at: message.at,
               })
+              // A turn may have read it since it was posted.
+              const now = yield* store.get(mail.id)
 
-              return [delivered]
+              return [Option.getOrElse(now, () => delivered)]
             }),
           )
           const settled = new Map(posted.flat().map(mail => [mail.id, mail]))
@@ -405,46 +407,73 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
         })
 
       /**
-       * The durable read check, for what no live event reported (`wake: false`, a turn in another process, a restart): a
-       * mail is read once a step message in its thread says the step's prompt reached the mail (`promptThrough ≥ seq`).
+       * Every message posted to a thread passes here, whichever process runs the turn. A turn's message says how far its
+       * prompt reached (`agent.step`): the mails up to there are read. Another one may be a mail its thread's queue held.
        */
-      const settleRead = (unread: ReadonlyArray<Unread>) =>
+      const settlePosted = (message: Message) => {
+        const step = message.author.kind === 'agent' ? stepOf(message) : Option.none()
+        if (Option.isSome(step))
+          return store.readThrough({ thread: message.thread, through: step.value.promptThrough, runId: step.value.runId, at: message.at })
+
+        return Effect.flatMap(store.waitingAs(message.correlationId), mails =>
+          Effect.forEach(
+            mails,
+            mail =>
+              store.delivered({
+                id: mail.id,
+                thread: message.thread,
+                agent: null,
+                messageId: message.id,
+                messageSeq: message.seq,
+                runId: null,
+                at: message.at,
+              }),
+            { discard: true },
+          ),
+        )
+      }
+
+      /**
+       * Looks up once how far threads were read whose mail is older than that record: in the newest answers of their
+       * agent, whose highest prompt counts (a late output of an earlier turn names a lower one). A thread that cannot be
+       * read is asked again next time, and its mails stay unread.
+       */
+      const lookUp = (threads: ReadonlyArray<string>) =>
         Effect.gen(function* () {
-          const settled = new Set<string>()
-          if (unread.length === 0) return settled
           const kernel = yield* Kernel
-          const threads = [...new Set(unread.map(mail => mail.thread))]
-          yield* Effect.forEach(threads, thread =>
-            Effect.gen(function* () {
-              const waiting = unread.filter(mail => mail.thread === thread)
-              const from = Math.min(...waiting.map(mail => mail.messageSeq))
-              const page = yield* kernel.invoke(messagesList, { thread, cursor: from, limit: 500 }).pipe(Effect.option)
-              const steps = Option.match(page, {
-                onNone: () => [],
-                onSome: value => value.messages.flatMap(message => Option.toArray(Option.map(stepOf(message), step => ({ step, at: message.at })))),
-              })
-              yield* Effect.forEach(waiting, mail =>
-                Effect.gen(function* () {
-                  const reader = steps.find(entry => entry.step.promptThrough >= mail.messageSeq)
-                  if (reader === undefined) return
-                  yield* store.read({ id: mail.id, runId: reader.step.runId, at: reader.at })
-                  settled.add(mail.id)
-                }),
-              )
-            }),
+          const older = yield* store.notLookedUp([...new Set(threads)])
+          yield* Effect.forEach(
+            older,
+            thread =>
+              Effect.gen(function* () {
+                yield* settleQueued(yield* store.queuedFor([thread]))
+                const page = yield* kernel
+                  .invoke(messagesList, { thread, author: 'agent', extension: 'agent.step', order: 'desc', within: 500, limit: 20 })
+                  .pipe(Effect.option)
+                if (Option.isNone(page)) return
+                const steps = page.value.messages.flatMap(message => Option.toArray(Option.map(stepOf(message), step => ({ ...step, at: message.at }))))
+                const last = steps.reduce<(typeof steps)[number] | undefined>(
+                  (highest, step) => (highest === undefined || step.promptThrough > highest.promptThrough ? step : highest),
+                  undefined,
+                )
+                yield* store.readThrough({ thread, through: last?.promptThrough ?? 0, runId: last?.runId ?? null, at: last?.at ?? 0 })
+              }),
+            { discard: true },
           )
 
-          return settled
+          return older.length > 0
         })
 
-      /** The mails with what `settleQueued` and `settleRead` found out about them. */
+      /** The mails as they stand now: one its queue posted unseen, or older than the read record, is settled first. */
       const settle = (found: ReadonlyArray<Mail>) =>
         Effect.gen(function* () {
           const mails = yield* settleQueued(found)
-          const settled = yield* settleRead(yield* store.unread(mails.filter(mail => mail.state === 'delivered').map(mail => mail.id)))
-          if (settled.size === 0) return mails
+          const looked = yield* lookUp(
+            mails.flatMap(mail => (mail.state === 'delivered' && mail.toKind !== 'human' && mail.thread !== null ? [mail.thread] : [])),
+          )
+          if (!looked) return mails
           return yield* Effect.forEach(mails, mail =>
-            settled.has(mail.id)
+            mail.state === 'delivered'
               ? Effect.map(
                   store.get(mail.id),
                   Option.getOrElse(() => mail),
@@ -453,16 +482,16 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
           )
         })
 
-      /** How many mails each of these threads was sent and no turn has read, posted or not. */
+      /** How many mails each of these threads was sent and no turn has read, posted or not. Reads no message. */
       const unreadCounts = (threads: ReadonlyArray<string>) =>
         Effect.gen(function* () {
+          yield* lookUp(threads)
           // Queued first: a mail posted between the two reads is then in both, and counts once by its id.
-          const queued = (yield* settleQueued(yield* store.queuedFor(threads))).filter(mail => mail.state === 'queued')
+          const queued = yield* store.queuedFor(threads)
           const posted = yield* store.postedUnread(threads)
-          const read = yield* settleRead(posted.flatMap(({ messageSeq, ...mail }) => (messageSeq === null ? [] : [{ ...mail, messageSeq }])))
           const waiting = new Map([
             ...queued.map(mail => [mail.id, mail.thread ?? mail.to.slice('thread:'.length)] as const),
-            ...posted.filter(mail => !read.has(mail.id)).map(mail => [mail.id, mail.thread] as const),
+            ...posted.map(mail => [mail.id, mail.thread] as const),
           ])
 
           return Map.groupBy(waiting, ([, thread]) => thread)
@@ -564,10 +593,13 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
             }
           }).pipe(Effect.tapError(() => Deferred.succeed(signal, Option.none())))
           if ('queuedId' in outcome) {
-            // No event names the mail before it is posted, maybe by another process: each read of the mail settles it.
+            // No event names the mail before it is posted, maybe by another process: `settlePosted` sees its message.
             yield* Deferred.succeed(signal, Option.none())
+            const waits = yield* store.waits({ id: input.mail.id, thread: input.threadId, agent: agent ?? null, queuedId: outcome.queuedId })
+            // The queue may have posted it before this row named it.
+            const [settled] = yield* settleQueued([waits])
 
-            return yield* store.waits({ id: input.mail.id, thread: input.threadId, agent: agent ?? null, queuedId: outcome.queuedId })
+            return settled ?? waits
           }
           const delivered = yield* store.delivered({
             id: input.mail.id,
@@ -1222,6 +1254,17 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
             ),
         }),
         whenLoaded(exposures),
+        // The message is stored: a mail whose state could not be written stays unread, and the next turn's message settles it.
+        whenLoaded(
+          contribute(messagesSend).finalize({
+            name: 'agent-mail-read-through',
+            map: output =>
+              settlePosted(output).pipe(
+                Effect.catch(error => Effect.logWarning('agent mail: how far a thread was read could not be recorded', error)),
+                Effect.as(output),
+              ),
+          }),
+        ),
         // The inbox committed a read: settle the message its notice names, for the recipient the notice was addressed to.
         // A finalize tap, so the mark that produced it returns after the message is settled and a repeated receipt is a
         // no-op; a receipt the guard refuses is not a read at all.

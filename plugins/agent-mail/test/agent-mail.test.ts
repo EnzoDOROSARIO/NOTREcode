@@ -198,6 +198,25 @@ const childrenOf = (threads: Ref.Ref<ReadonlyArray<string>>) =>
       }),
     ]),
   })
+
+/** Counts the pages of messages read. */
+const countingReads = (reads: Ref.Ref<number>) =>
+  definePlugin({
+    id: 'agent-mail-test-reads',
+    version: '0.0.0',
+    operations: [],
+    setup: Effect.succeed([
+      contribute(messagesList).around({
+        name: 'counted',
+        wrap: next => input =>
+          Effect.andThen(
+            Ref.update(reads, count => count + 1),
+            next(input),
+          ),
+      }),
+    ]),
+  })
+
 const childAt = (threadId: string): ChildStatus => ({
   threadId,
   runId: 'run',
@@ -251,6 +270,7 @@ const session = <A, E>(
     readonly judge?: { readonly asked: Ref.Ref<ReadonlyArray<string>>; readonly verdict: string }
     readonly steers?: Steers
     readonly children?: Ref.Ref<ReadonlyArray<string>>
+    readonly reads?: Ref.Ref<number>
     readonly silent?: { readonly opened: Deferred.Deferred<void>; readonly ended: Deferred.Deferred<void> }
     readonly gate?: Gate
   },
@@ -313,6 +333,7 @@ const session = <A, E>(
         ...(options.judge === undefined ? [] : [rulesJudge(options.judge)]),
         ...(options.steers === undefined ? [] : [busyOnce(options.steers)]),
         ...(options.children === undefined ? [] : [childrenOf(options.children)]),
+        ...(options.reads === undefined ? [] : [countingReads(options.reads)]),
         ...(options.silent === undefined ? [] : [silentRecipient(options.silent)]),
         ...(options.gate === undefined ? [] : [gated(options.gate)]),
       ],
@@ -599,6 +620,111 @@ describe('agent mail', () => {
         )
       }),
     // Boots the local runtime and runs one scripted turn.
+    15_000,
+  )
+
+  /** What a turn posts: its own message, which says how far its prompt reached. */
+  const turnPosts = (thread: string, promptThrough: number) =>
+    Effect.flatMap(Kernel, kernel =>
+      kernel
+        .invoke(messagesSend, {
+          thread,
+          parts: [
+            { _tag: 'Extension', kind: 'agent.step', data: { runId: 'run-1', step: 1, promptThrough } },
+            { _tag: 'Text', text: 'working' },
+          ],
+        })
+        .pipe(Effect.provideService(CurrentInvocation, agent('agent:beta', { correlationId: 'run-1' }))),
+    )
+
+  it.live(
+    'the unread count of 40 subagents reads no message',
+    () =>
+      Effect.gen(function* () {
+        const children = yield* Ref.make<ReadonlyArray<string>>([])
+        const reads = yield* Ref.make(0)
+        yield* session(
+          { pingPong: false, children, reads },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const threads = yield* Effect.forEach(Array.from({ length: 40 }), (_, index) => kernel.invoke(threadsCreate, { title: `child ${index}` }))
+            yield* Ref.set(
+              children,
+              threads.map(thread => thread.id),
+            )
+            yield* Effect.forEach(threads, thread => kernel.invoke(agentsSend, { to: `thread:${thread.id}`, body: 'FYI: one.', wake: false }), {
+              discard: true,
+            })
+            // The first one's turn read its mail.
+            yield* turnPosts(threads[0]?.id ?? '', 1)
+
+            yield* Ref.set(reads, 0)
+            const rows = yield* kernel.invoke(agentChildren, {})
+            assert.deepStrictEqual(
+              rows.map(row => row.unreadMail),
+              threads.map((_, index) => (index === 0 ? 0 : 1)),
+            )
+            assert.strictEqual(yield* Ref.get(reads), 0, 'until 2026-12-25: up to 500 messages of each, one thread after another')
+          }),
+        )
+      }),
+    // Boots the local runtime and writes 40 threads.
+    15_000,
+  )
+
+  it.live(
+    'a mail that arrives while a turn writes 500 more messages is read by the next turn',
+    () =>
+      Effect.gen(function* () {
+        const children = yield* Ref.make<ReadonlyArray<string>>([])
+        yield* session(
+          { pingPong: false, children },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const child = yield* kernel.invoke(threadsCreate, { title: 'child' })
+            yield* Ref.set(children, [child.id])
+            const unread = Effect.map(kernel.invoke(agentChildren, {}), rows => rows[0]?.unreadMail)
+            const sent = yield* kernel.invoke(agentsSend, { to: `thread:${child.id}`, body: 'FYI: one.', wake: false })
+            // The turn that runs started before the mail: its prompt never held it.
+            yield* Effect.forEach(Array.from({ length: 501 }), () => turnPosts(child.id, 0), { discard: true })
+            assert.strictEqual(yield* unread, 1)
+
+            yield* turnPosts(child.id, 1)
+            assert.strictEqual(yield* unread, 0)
+            assert.deepInclude(yield* kernel.invoke(agentsMail, { id: sent.id }), { state: 'read', runId: 'run-1' })
+          }),
+        )
+      }),
+    // Boots the local runtime and writes 500 messages.
+    15_000,
+  )
+
+  it.live(
+    'mail from before the read record was kept is looked up once',
+    () =>
+      Effect.gen(function* () {
+        const children = yield* Ref.make<ReadonlyArray<string>>([])
+        const reads = yield* Ref.make(0)
+        yield* session(
+          { pingPong: false, children, reads },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const sql = yield* SqlClient.SqlClient
+            const child = yield* kernel.invoke(threadsCreate, { title: 'child' })
+            yield* Ref.set(children, [child.id])
+            yield* kernel.invoke(agentsSend, { to: `thread:${child.id}`, body: 'FYI: one.', wake: false })
+            yield* turnPosts(child.id, 0)
+            // As the migration finds it: the turn read the mail and only its message says so.
+            yield* sql`UPDATE messages SET parts = replace(parts, '"promptThrough":0', '"promptThrough":1') WHERE thread_id = ${child.id}`
+            yield* sql`UPDATE agent_mail_read_through SET through = NULL, run_id = NULL, at = NULL WHERE thread = ${child.id}`
+
+            yield* Ref.set(reads, 0)
+            const unread = Effect.map(kernel.invoke(agentChildren, {}), rows => rows[0]?.unreadMail)
+            assert.deepStrictEqual([yield* unread, yield* unread], [0, 0])
+            assert.strictEqual(yield* Ref.get(reads), 1)
+          }),
+        )
+      }),
     15_000,
   )
 

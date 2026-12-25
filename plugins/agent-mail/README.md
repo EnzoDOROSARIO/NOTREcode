@@ -64,9 +64,10 @@ named a reply address (`mail.reply`), whether it came through the remote loop or
 ## Read tracking without a live event
 
 1. **`wake: false`, a turn in another process, a restart.** The posted message's `seq` is stored; every step message an
-   agent turn posts carries `agent.step { runId, promptThrough }`. `agents.read`, `agents.mail` and the watch snapshot
-   settle a `delivered` mail as `read` once a step in its thread has `promptThrough ≥ seq` (durable, no polling: checked
-   when someone looks).
+   agent turn posts carries `agent.step { runId, promptThrough }`. When one is stored (a `finalize` on `messages.send`, in
+   whichever process runs the turn) the thread's row in `agent_mail_read_through` moves up to it, and every `delivered`
+   mail up to there becomes `read`. No read looks through messages for it, so the unread count of any number of subagents
+   is two index reads. Threads whose mail is older than that table are looked up once.
 2. **A person.** The mail becomes an inbox item (`notifications.send`); `inbox.markRead` of that item, or
    `inbox.markAllRead` (for the whole inbox or the mail's thread), marks it `read` through an `observe` tap.
 

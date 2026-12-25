@@ -68,8 +68,8 @@ const on = <A, E>(home: string, use: Effect.Effect<A, E, Kernel>, options: Proce
  * plans/17 AM2: a mail's `read` state is reported across processes. Two kernels share one home — separate databases
  * connections, separate in-memory state, the `events.backend: sqlite` a real installation runs with — and the sender's
  * kernel reports the mail read after the recipient's turn ran in the other one. Nothing but the home is shared, so the
- * live follow of the sender cannot be what settles it: `agents.read` settles from the step message's `promptThrough`
- * (`plugin.ts` `settle`), which a step in another kernel wrote. Removing `settle` leaves the mail `delivered` here.
+ * live follow of the sender cannot be what settles it: the recipient's kernel records how far its turn read the thread
+ * when the step message is stored (`plugin.ts` `settlePosted`). Without that the mail stays `delivered` here.
  */
 describe('agent mail read state across kernels on one home', () => {
   // Two kernels boot on one home (migrations, built-ins) and a scripted turn runs in the second: above the 2 s default,
