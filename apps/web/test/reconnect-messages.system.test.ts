@@ -121,16 +121,26 @@ describe('what happened while this tab was offline', () => {
           const open = (gate: string) => fs.writeFileString(path.join(gates, gate), '')
           // Both turns end whatever the test does, so no command outlives it.
           yield* Effect.addFinalizer(() => Effect.ignore(Effect.all([open('ends'), open('starts')])))
-          /** A turn that works until its gate opens. */
+          // Without a project the page's server turns the shell off, the command never runs and the turn ends at once.
+          const project = path.join(gates, 'project')
+          yield* fs.makeDirectory(project)
+          /** A turn that works until its gate opens; its command leaves a file when it saw the gate. */
           const held = (gate: string) => [
             {
               match: gate,
-              toolCalls: [{ id: gate, name: 'shell_run', params: { command: `while [ ! -e ${path.join(gates, gate)} ]; do sleep 0.05; done` } }],
+              toolCalls: [
+                {
+                  id: gate,
+                  name: 'shell_run',
+                  params: { command: `while [ ! -e ${path.join(gates, gate)} ]; do sleep 0.05; done; : > ${path.join(gates, `${gate}.held`)}` },
+                },
+              ],
             },
             { match: gate, text: ['Done.'] },
           ]
           link.down = false
           const session = yield* openLiveSession(JSON.stringify([...held('ends'), ...held('starts'), { match: 'answered', text: ['Noted.'] }]), {
+            devArgs: ['--project', project],
             env: { NOTRECODE_WEB_OWNER: '1' },
           })
           for (const args of [
@@ -185,6 +195,7 @@ describe('what happened while this tab was offline', () => {
           yield* seeVisible(page, '#connection-notice[data-status="reconnecting"]', 15_000)
           yield* open('ends')
           yield* Fiber.join(ending)
+          assert.isTrue(yield* fs.exists(path.join(gates, 'ends.held')), 'the first turn worked until the page was cut off')
           yield* call('agent.run', { threadId: starts, wait: false })
           yield* call('threads.mark', { thread: finished, done: true })
           yield* call('questions.answer', { id: first?.id ?? '', selected: ['Yes'] })
