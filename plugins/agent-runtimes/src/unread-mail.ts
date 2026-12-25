@@ -1,0 +1,36 @@
+import type { Message } from '@notrecode/threads/contracts'
+
+/**
+ * Six hours: longer than a five-hour plan window, so mail that waited for one is still read after a restart, and shorter
+ * than a night, so a thread finished yesterday stays finished.
+ */
+export const unreadMailMaxAgeDefaultMs = 6 * 60 * 60 * 1000
+
+/** Vibe's CLI does not say whether a turn past its plan is billed, so only a start by name may spend it. */
+export const unreadMailSkipsDefault: ReadonlyArray<string> = ['vibe']
+
+/**
+ * Which unread mail of other agents may start a turn by itself. A person's message always may. Mail may not when it is old
+ * news (2026-12-26: three threads finished five days before each started a turn on an "Ack, landed" at a server start), nor
+ * on a runtime that is started by name only. Mail that starts nothing stays unread, and the thread's next turn reads it.
+ */
+export class UnreadMail {
+  static readonly isMail = (message: Pick<Message, 'author'>) => message.author.id.startsWith('mail:')
+
+  /**
+   * Whether a server start leaves the mail alone: the thread's last turn ended, and the newest mail came in, longer than
+   * `maxAgeMs` ago. The turn's end counts too, because mail that arrived early in a long turn waits for that turn: a
+   * restart that cuts it off settles it now, and its mail is still wanted.
+   */
+  static readonly isOld = (
+    unread: ReadonlyArray<Pick<Message, 'author' | 'at'>>,
+    input: { readonly turnEndedAt: number; readonly now: number; readonly maxAgeMs: number },
+  ) => {
+    const newest = Math.max(input.turnEndedAt, ...unread.filter(UnreadMail.isMail).map(mail => mail.at))
+
+    return input.now - newest > input.maxAgeMs
+  }
+
+  /** Whether the runtime a model id names (`vibe/…`), or a runtime by its own id, takes no turn from unread mail alone. */
+  static readonly startsByName = (modelOrRuntime: string, skips: ReadonlyArray<string>) => skips.includes(modelOrRuntime.split('/', 1)[0] ?? '')
+}

@@ -498,6 +498,10 @@ reason, so neither mode resumes them. Design: `plans/work/handover-cli-retry.md`
 A message no turn could be started for (a guard refused it, or its thread is set to another runtime's model) is tried again
 after `unreadRetryMs` (default 2 min), then ever more slowly, up to 15 times that.
 
+When the server starts, it also starts a turn for input no turn read. Other agents' mail does so only while it is fresh: the
+mail, or the end of the thread's last turn, is at most `unreadMailMaxAgeMs` old (default 6 h). Older mail stays unread until
+the thread's next turn. Unread mail alone never starts a turn on a runtime in `unreadMailSkips` (default `vibe`).
+
 ## Command Code (`cmd`, keyed)
 
 Command Code's official CLI is `cmd` (npm `command-code`, pinned here at **1.93.6**; Windows: `cmdc`, and `command-code`

@@ -367,3 +367,72 @@ describe('unread input on a thread set to a model of another runtime', () => {
     spawns(3),
   )
 })
+
+/** An agent's mail in the thread, as `agents.send` posts it. */
+const mail = (threadId: string, text: string) =>
+  say(threadId, text).pipe(
+    withInvocation({
+      participant: { id: 'mail:thread-sender', kind: 'automation', onBehalfOf: localParticipant },
+      scope: { thread: threadId },
+      correlationId: `mail:${text}`,
+    }),
+  )
+
+/** Two settled threads with unread mail: one set to another runtime, one on its own. Checks how many turns each has after a server start. */
+const mailAtServerStart = (
+  turns: { readonly moved: number; readonly same: number },
+  runtimeOptions: { readonly unreadMailMaxAgeMs?: number; readonly unreadMailSkips?: ReadonlyArray<string> } = {},
+) =>
+  Effect.gen(function* () {
+    const routes = new Map<string, string>()
+    const { layer, pass } = yield* passLog
+
+    yield* withSession(
+      'both',
+      () =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const moved = yield* threadWith('first task')
+          const same = yield* threadWith('first task')
+          for (const threadId of [moved, same]) yield* kernel.invoke(agentRun, { threadId, agent: 'claude-code', wait: true })
+          routes.set(moved, codexModel)
+          for (const threadId of [moved, same]) yield* mail(threadId, 'Ack, landed')
+          yield* pass
+          const runsOf = (threadId: string) => kernel.invoke(runsList, { threadId, limit: 10 })
+
+          assert.deepStrictEqual({ moved: (yield* runsOf(moved)).length, same: (yield* runsOf(same)).length }, turns)
+          for (const threadId of [moved, same]) assert.include(textOf(yield* messagesOf(threadId)), 'Ack, landed')
+        }),
+      { plugins: [threadRoutes(routes)], runtimeOptions },
+    ).pipe(Effect.provide(layer))
+  })
+
+describe("another agent's unread mail when the server starts", () => {
+  live(
+    'starts no turn once it is old, on the runtime of the thread or on another, and stays in the thread',
+    () =>
+      Effect.gen(function* () {
+        // One millisecond: the turn ended and the mail came in longer ago than that by the time the pass reads them.
+        yield* mailAtServerStart({ moved: 1, same: 1 }, { unreadMailMaxAgeMs: 1 })
+      }),
+    spawns(2),
+  )
+
+  live(
+    'starts the turn that reads it while it is fresh',
+    () =>
+      Effect.gen(function* () {
+        yield* mailAtServerStart({ moved: 2, same: 2 })
+      }),
+    spawns(4),
+  )
+
+  live(
+    'starts no turn on a runtime that only a start by name may use, however fresh it is',
+    () =>
+      Effect.gen(function* () {
+        yield* mailAtServerStart({ moved: 1, same: 2 }, { unreadMailSkips: ['codex'] })
+      }),
+    spawns(3),
+  )
+})

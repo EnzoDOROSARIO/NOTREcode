@@ -169,6 +169,8 @@ export interface SessionOptions {
         readonly claudeUnansweredMs?: number
         readonly claudeWakeIdleMs?: number
         readonly unreadRetryMs?: number
+        readonly unreadMailMaxAgeMs?: number
+        readonly unreadMailSkips?: ReadonlyArray<string>
         readonly maxWarmIdleSessions?: number
         readonly claudePruneTools?: boolean
         readonly claudeCompactWindowTrial?: CompactWindowTrial

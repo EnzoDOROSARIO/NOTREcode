@@ -156,6 +156,14 @@ export const AgentRuntimesConfig = Schema.Struct({
     description:
       'How long a message no turn could be started for (the model of its thread belongs to another runtime, or something refused the start) waits before it is tried again, so it is read without a restart once the cause is fixed. Each refusal for the same reason doubles the wait, up to 15 times this value. Default 2 min.',
   }),
+  unreadMailMaxAgeMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))).annotate({
+    description:
+      "When the server starts, how old another agent's unread mail may be to start a turn by itself, counted from the mail or from the end of the thread's last turn, whichever is later. Older mail stays unread until the thread's next turn; a person's message always starts one. Default 6 h.",
+  }),
+  unreadMailSkips: Schema.optionalKey(Schema.Array(Schema.String)).annotate({
+    description:
+      "The runtimes another agent's unread mail alone never starts a turn on (`vibe`, `codex`…): it waits for a turn someone starts. Default `vibe`, whose CLI does not say whether a turn past the plan is billed; an empty list lets every runtime start.",
+  }),
   handoverRetry: Schema.Literals(['manual', 'auto'])
     .annotate({
       description:

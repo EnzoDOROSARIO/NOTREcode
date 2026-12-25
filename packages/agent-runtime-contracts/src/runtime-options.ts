@@ -148,6 +148,10 @@ export const ExternalRuntimeOptions = Schema.Struct({
    * this. Default 2 min.
    */
   unreadRetryMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
+  /** How old other agents' unread mail may be to start a turn by itself when the server starts. Default 6 h. */
+  unreadMailMaxAgeMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
+  /** The runtimes other agents' unread mail alone never starts a turn on. Default `vibe`. */
+  unreadMailSkips: Schema.optionalKey(Schema.Array(Schema.String)),
 })
 export type ExternalRuntimeOptions = typeof ExternalRuntimeOptions.Type
 

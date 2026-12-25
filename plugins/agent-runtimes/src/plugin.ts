@@ -82,6 +82,7 @@ import { backgroundStepFailed } from './background-step-failed.ts'
 import { profileOf } from './profile-accounts.ts'
 import { threadRoute } from './thread-route.ts'
 import { unreadNotResumed, unreadRefusal } from './unread-not-resumed.ts'
+import { UnreadMail, unreadMailMaxAgeDefaultMs, unreadMailSkipsDefault } from './unread-mail.ts'
 import { UnreadNotice } from './unread-notice.ts'
 import { UnreadRetry, unreadRetryDefaultMs } from './unread-retry.ts'
 import { type BackgroundReport, BackgroundRuns, runKindsDomain } from './contributions/run-kinds.ts'
@@ -1141,8 +1142,12 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           // Nobody can say: the turn starts as it always did, and its own limit answers.
           Effect.catchCause(cause => Effect.as(Effect.logDebug('the room for unread input could not be read', { threadId }, cause), false)),
         )
-      /** Whether the thread holds input its latest turn of this kind never read; if so, starts the turn that reads it. */
-      const resumeThread = (latest: { readonly runId: string; readonly threadId: string; readonly state: string }) =>
+      const mailSkips = definition.unreadMailSkips ?? unreadMailSkipsDefault
+      /**
+       * Whether the thread holds input its latest turn of this kind never read; if so, starts the turn that reads it.
+       * `endedAt` is set by the pass at a server start alone, which leaves old mail where it is (`UnreadMail.isOld`).
+       */
+      const resumeThread = (latest: { readonly runId: string; readonly threadId: string; readonly state: string; readonly endedAt?: number }) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const settled = Effect.as(forgetUnread(latest.threadId), false)
@@ -1161,13 +1166,22 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           )
           const through = ExternalThreadHistory.pendingThrough(messages, { after, agent: definition.id })
           if (through === null) return yield* settled
+          const unread = ExternalThreadHistory.pending(messages, { after, through, agent: definition.id })
+          const mailOnly = unread.every(UnreadMail.isMail)
+          const old =
+            latest.endedAt !== undefined &&
+            UnreadMail.isOld(unread, {
+              turnEndedAt: latest.endedAt,
+              now: yield* Clock.currentTimeMillis,
+              maxAgeMs: definition.unreadMailMaxAgeMs ?? unreadMailMaxAgeDefaultMs,
+            })
+          if (mailOnly && old) return yield* settled
           const model = yield* threadModel(latest.threadId)
           if (model !== undefined && (yield* modelVerdict({ threadId: latest.threadId, model }))._tag === 'Deny') {
-            const unread = ExternalThreadHistory.pending(messages, { after, through, agent: definition.id })
             if (yield* UnreadNotice.readElsewhere({ threadId: latest.threadId, kind, unread })) return yield* settled
             // An agent's mail does not wait for a person: the turn that reads it runs on the thread's own model, as for a
             // mail that meets an idle thread (2026-12-25: a moved thread left four mails unread).
-            if (unread.some(message => message.author.id.startsWith('mail:'))) {
+            if (unread.some(UnreadMail.isMail) && !old && !UnreadMail.startsByName(model, mailSkips)) {
               const moved = yield* Effect.exit(kernel.invoke(agentRun, { threadId: latest.threadId }))
               if (Exit.isSuccess(moved)) {
                 yield* settled
@@ -1183,6 +1197,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
             yield* UnreadRetry.keep({ agent: definition.id, threadId: latest.threadId, reason: `the thread is set to ${model}`, model })
             return false
           }
+          if (mailOnly && UnreadMail.startsByName(definition.id, mailSkips)) return yield* settled
           if (latest.state === 'cancelled' && (yield* waitsForRoom(latest.threadId))) return false
           const run = yield* kernel.invoke(agentRun, { threadId: latest.threadId, agent: definition.id, ...profileOf(turn) })
           yield* settled
@@ -1241,7 +1256,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
        * follow-up of a turn that settled there, or a message sent to it then, was refused and nothing started it again: the
        * input waited until someone posted the next message. A thread idle since before the restart lost a message sent
        * during it the same way. Each recovery pass reads the threads whose latest turn of this kind settled, whenever it
-       * settled, and starts a turn where input is left that turn never read; a turn still waiting on its owner is not
+       * settled, and starts a turn where input is left that turn never read (other agents' mail only while it is fresh); a turn still waiting on its owner is not
        * settled and is left alone. `agent.run` claims per thread, so a racing message or a second pass joins that turn or
        * finds nothing left to run.
        */
@@ -1249,7 +1264,9 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
         const kernel = yield* Kernel
         const latest = yield* kernel.invoke(runsList, { kind, perThread: 1, limit: 200 })
         const settled = latest.flatMap(run =>
-          run.threadId !== null && RunStates.isTerminal(run.state) ? [{ runId: run.runId, threadId: run.threadId, state: run.state }] : [],
+          run.threadId !== null && RunStates.isTerminal(run.state)
+            ? [{ runId: run.runId, threadId: run.threadId, state: run.state, endedAt: run.updatedAt }]
+            : [],
         )
         if (settled.length === 0) return
         const started = yield* Effect.forEach(settled, resumeThread, { concurrency: 4 })
