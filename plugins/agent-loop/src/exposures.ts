@@ -232,6 +232,12 @@ export const catalogEntries: ReadonlyArray<Exposure> = [
 
   {
     _tag: 'Internal',
+    operation: 'agent.queue.find',
+    reason: 'the web page asks it for a message whose send got no answer; an agent reads what waits with agent.queue.list',
+  },
+
+  {
+    _tag: 'Internal',
     operation: 'agent.turn.ending',
     reason: 'seam: the message queue asks it after a failed turn; the runtime that carried the turn answers for it',
   },
