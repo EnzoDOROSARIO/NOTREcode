@@ -33,6 +33,18 @@ describe('web: the Approval mode panel', () => {
             yield* seeVisible(page, '[data-approval-mode-scope]', 30_000)
             const note = page.locator('[data-approval-mode-scope]').first()
             assert.include(yield* Effect.promise(() => note.innerText()), 'a change reaches them from the next turn')
+            const edge = (selector: string) =>
+              Effect.promise(() =>
+                page
+                  .locator(selector)
+                  .first()
+                  .evaluate(element => getComputedStyle(element).borderTopColor),
+              )
+            assert.notStrictEqual(
+              yield* edge('[data-approval-mode-choice][aria-pressed="true"]'),
+              yield* edge('[data-approval-mode-choice][aria-pressed="false"]'),
+              'the chosen mode looks chosen',
+            )
             const box = yield* Effect.promise(() => note.boundingBox())
             assert.isNotNull(box)
             assert.isAtMost(box.x + box.width, viewport.width, `the sentence stays inside the page: ${JSON.stringify(box)}`)

@@ -141,20 +141,6 @@ const styles = {
   effective: css.class({ margin: 0, fontSize: 'md', fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' }),
   choices: css.class({ display: 'flex', flexDirection: 'column', gap: 1 }),
   scope: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm', overflowWrap: 'anywhere' }),
-  choice: css.class({
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'flex-start',
-    gap: 0.25,
-    minHeight: '44px',
-    height: 'auto',
-    paddingBlock: 1.25,
-    paddingInline: 1.5,
-    textAlign: 'start',
-    whiteSpace: 'normal',
-  }),
-  /** The pressed choice: the fill and the stronger edge, next to `aria-pressed` for the reader. */
-  chosen: css.class({ borderColor: 'border-strong', backgroundColor: 'bg-hover' }),
   // The button's own class keeps one line; a choice's words wrap inside it, so a sidebar never cuts them.
   choiceLabel: css.class({ maxWidth: '100%', fontWeight: 'medium', fontSize: 'sm', whiteSpace: 'normal' }),
   choiceHint: css.class({ maxWidth: '100%', color: 'fg-muted', fontSize: 'sm', whiteSpace: 'normal', overflowWrap: 'anywhere' }),
@@ -302,7 +288,7 @@ export const ApprovalModeNoDeps = ApprovalModeDef.make({
                   Button(h, { props: { type: 'button', disabled: model.busy }, onPress: ApprovalModeMessage.ClickedMode({ mode: choice.mode }) })
                     .attr('data-approval-mode-choice', choice.mode)
                     .attr('aria-pressed', String(model.choice === choice.mode))
-                    .class(classes(buttonClasses.secondarySm, styles.choice, model.choice === choice.mode ? styles.chosen : false))
+                    .class(buttonClasses.choice)
                     .children(
                       h.span.class(styles.choiceLabel).children(choice.label),
                       h.span.class(styles.choiceHint).children(choiceFor(choice.mode)?.hint ?? ''),
