@@ -43,6 +43,43 @@ describe('a page of messages is read a few at a time', () => {
     }).pipe(Effect.provide(database)),
   )
 
+  it.live('a page that ends in its first step is read in one go, filtered or not', () =>
+    Effect.gen(function* () {
+      const { sql, store, thread } = yield* longThread
+      yield* sql`DELETE FROM messages WHERE seq > 4`
+      let turns = 0
+      const other = yield* Effect.sync(() => {
+        turns += 1
+      }).pipe(Effect.forever, Effect.forkChild)
+      yield* Effect.yieldNow
+      turns = 0
+      const read = [
+        yield* store.listMessages({ thread, cursor: undefined, order: 'desc', limit: 50 }),
+        yield* store.latestMessages({ thread, after: 0, limit: 50 }),
+        yield* store.listMessages({ thread, cursor: undefined, order: 'asc', limit: 50, notBy: 'someone' }),
+      ].map(seqsOf)
+      assert.strictEqual(turns, 0, 'what the caller writes after it is seen together with what it wrote before')
+      assert.deepStrictEqual(read, [
+        [4, 3, 2, 1],
+        [4, 3, 2, 1],
+        [1, 2, 3, 4],
+      ])
+      yield* Fiber.interrupt(other)
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.live('a page read inside a transaction does not wait for a page that waits for the transaction', () =>
+    Effect.gen(function* () {
+      const { sql, store, thread } = yield* longThread
+      const page = store.listMessages({ thread, cursor: undefined, order: 'desc', limit: 90 })
+      const outside = yield* Effect.forkChild(page)
+      yield* Effect.yieldNow
+      assert.isUndefined(outside.pollUnsafe(), 'the page outside is between two steps')
+      assert.lengthOf(yield* sql.withTransaction(page), 90)
+      assert.lengthOf(yield* Fiber.join(outside), 90)
+    }).pipe(Effect.provide(database)),
+  )
+
   it.live('it holds the messages one statement would, in both orders and from any cursor', () =>
     Effect.gen(function* () {
       const { store, thread } = yield* longThread

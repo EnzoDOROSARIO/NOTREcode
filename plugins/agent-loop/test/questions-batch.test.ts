@@ -169,6 +169,35 @@ describe('questions.ask with several questions', () => {
     ),
   )
 
+  it.live('a question of a long thread is never seen before its inbox row and the place it was asked', () =>
+    withQuestions({ defaultTimeoutSeconds: 120, sweepSeconds: 60 }, kernel =>
+      Effect.gen(function* () {
+        const thread = yield* createThread(kernel)
+        const say = (parts: Parameters<typeof messagesSend.input.make>[0]['parts']) =>
+          kernel.invoke(messagesSend, { thread: thread.id, parts }).pipe(withInvocation(agentIn(thread.id, 'run-long')))
+        // The page the ask looks for its tool call in holds 50 messages: more than one step reads.
+        yield* say([{ _tag: 'ToolCall', callId: 'call-long', tool: questionsAsk.id, input: { questions: [{ question: 'Which database?' }] } }])
+        yield* Effect.forEach(
+          Array.from({ length: 48 }, (_, index) => index),
+          index => say([{ _tag: 'Text', text: `line ${index}` }]),
+          { discard: true },
+        )
+        const asking = yield* kernel
+          .invoke(questionsAsk, { questions: [{ question: 'Which database?' }] })
+          .pipe(withInvocation(agentIn(thread.id, 'run-long')), Effect.forkScoped)
+        yield* pendingBatch(kernel, 1)
+        const inbox = yield* kernel.invoke(inboxList, {}).pipe(withInvocation(alice))
+        assert.deepStrictEqual(
+          inbox.items.map(item => item.title),
+          ['Which database?'],
+        )
+        const asked = yield* kernel.invoke(questionsBatch, { threadId: thread.id, callId: 'call-long' }).pipe(withInvocation(alice))
+        assert.lengthOf(asked, 1)
+        yield* Fiber.interrupt(asking)
+      }),
+    ),
+  )
+
   it.live('an ask without a tool-call message posts its own anchored timeline row and closes it once answered', () =>
     withQuestions({ pollMillis: 10 }, kernel =>
       Effect.gen(function* () {

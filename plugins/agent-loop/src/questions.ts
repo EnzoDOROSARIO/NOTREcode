@@ -629,7 +629,6 @@ export const questionContributions = Effect.fn('question contributions')(functio
     )
 
   const relayCallId = (id: string) => `question:${id}`
-  const callIdOf = (part: MessagePart) => (part._tag === 'ToolCall' || part._tag === 'ToolResult' ? part.callId : undefined)
 
   /**
    * A thread's place in its delegation chain, from one `threads.tree` read: the threads above it along `delegation` parent
@@ -662,16 +661,6 @@ export const questionContributions = Effect.fn('question contributions')(functio
       if (first === undefined || thread === undefined) return
       if ((yield* anchorsOfCall(thread, anchorKey)).length > 0) return
       const kernel = yield* Kernel
-      // A question asked before anchors were stored may have relayed already: read its thread once, then remember it.
-      if ((yield* anchorCount(first.id)) === 0) {
-        const page = yield* kernel.invoke(messagesList, { thread, order: 'desc', limit: 200 }).pipe(Effect.orElseSucceed(() => ({ messages: [], next: null })))
-        const callId = callIdOf(part)
-        const posted = page.messages.find(message => message.parts.some(each => each._tag === part._tag && callIdOf(each) === callId))
-        if (posted !== undefined) {
-          yield* Effect.forEach(questions, question => saveAnchor(question.id, thread, anchorKey, posted.id), { discard: true })
-          return
-        }
-      }
       const sent = yield* kernel.invoke(messagesSend, { thread, parts: [part] })
       yield* Effect.forEach(questions, question => saveAnchor(question.id, thread, anchorKey, sent.id), { discard: true })
     }).pipe(
@@ -787,15 +776,15 @@ export const questionContributions = Effect.fn('question contributions')(functio
     )
 
   /**
-   * Where the asking thread's tool call for this question is, recorded while its page is still recent: a card, a
-   * relay retry or `questions.get` then reads one indexed row instead of a thread's last 200 messages. Best effort:
-   * a question whose call page already rolled over keeps the old `byCall` path.
+   * Where the asking thread's tool call for these questions is, looked up while its page is still recent and stored with
+   * them: a card, a relay retry or `questions.get` then reads one indexed row instead of a thread's last 200 messages.
+   * Looked up before the questions are stored: the page of a long thread is read in steps, and other work between two of
+   * them would find a question that waits with no notice in the inbox. Best effort: a question whose call page already
+   * rolled over keeps the old `byCall` path.
    */
-  const anchorAsk = (questions: ReadonlyArray<Question>, asked: ReadonlyArray<{ readonly question: string }>): Effect.Effect<boolean, never, Kernel> =>
+  const findAsk = (threadId: string | null, asked: ReadonlyArray<{ readonly question: string }>) =>
     Effect.gen(function* () {
-      const first = questions[0]
-      const threadId = first?.threadId
-      if (first === undefined || threadId === null || threadId === undefined) return false
+      if (threadId === null) return null
       const kernel = yield* Kernel
       const page = yield* kernel
         .invoke(messagesList, { thread: threadId, order: 'desc', limit: 50 })
@@ -808,12 +797,11 @@ export const questionContributions = Effect.fn('question contributions')(functio
           const storedFirst = asked[0]?.question ?? ''
           if (rawFirst !== storedFirst && !storedFirst.endsWith(` asks: ${rawFirst}`)) continue
           if ((yield* anchorsOfCall(threadId, part.callId)).length > 0) continue
-          yield* Effect.forEach(questions, question => saveAnchor(question.id, threadId, part.callId, message.id), { discard: true })
-          return true
+          return { threadId, callId: part.callId, messageId: message.id }
         }
 
-      return false
-    }).pipe(Effect.catchCause(cause => Effect.logDebug(`question ${questions[0]?.id ?? '?'}: its tool call was not anchored`, cause).pipe(Effect.as(false))))
+      return null
+    }).pipe(Effect.catchCause(cause => Effect.logDebug(`a question's tool call was not found in thread ${threadId ?? '?'}`, cause).pipe(Effect.as(null))))
 
   const relayOptions = (options: ReadonlyArray<Question['options'][number]>) =>
     options.map(option => (option.description === undefined ? { label: option.label } : { label: option.label, description: option.description }))
@@ -1045,6 +1033,7 @@ export const questionContributions = Effect.fn('question contributions')(functio
         forCall !== undefined && threadId !== null
           ? cliCallKey(threadId, forCall)
           : callKey({ runId: invocation.correlationId, threadId, questions: input.questions })
+      const askedAt = yield* findAsk(threadId, input.questions)
       const known =
         forCall !== undefined && threadId !== null
           ? yield* byKey(key)
@@ -1054,8 +1043,10 @@ export const questionContributions = Effect.fn('question contributions')(functio
         if (detached) return detachedOutcome(known)
         const first = known[0]!
         // A server that died right after it stored the questions never showed them in the thread.
-        if (threadId !== null && first.relayThreadId === undefined && (yield* anchorCount(first.id)) === 0 && !(yield* anchorAsk(known, input.questions)))
-          yield* postAskRow(known, threadId)
+        if (threadId !== null && first.relayThreadId === undefined && (yield* anchorCount(first.id)) === 0)
+          yield* askedAt === null
+            ? postAskRow(known, threadId)
+            : Effect.forEach(known, question => saveAnchor(question.id, askedAt.threadId, askedAt.callId, askedAt.messageId), { discard: true })
 
         return yield* waitAndClose(known)
       }
@@ -1099,18 +1090,27 @@ export const questionContributions = Effect.fn('question contributions')(functio
       // sweep keeps deciding about it.
       const wake = yield* Deferred.make<void>()
       if (!detached) for (const question of questions) pending.set(question.id, wake)
-      yield* transaction(Effect.forEach(questions, question => insert(question, key), { discard: true })).pipe(
+      yield* transaction(
+        Effect.forEach(
+          questions,
+          question =>
+            Effect.andThen(
+              insert(question, key),
+              askedAt === null ? Effect.void : saveAnchor(question.id, askedAt.threadId, askedAt.callId, askedAt.messageId),
+            ),
+          { discard: true },
+        ),
+      ).pipe(
         Effect.provideService(SqlClient.SqlClient, sql),
         Effect.mapError(storageFailure),
         Effect.onError(() => Effect.sync(() => questions.forEach(question => pending.delete(question.id)))),
       )
       yield* announce(questions)
       for (const question of questions) yield* (yield* QuestionStored)(question)
-      const anchored = yield* anchorAsk(questions, input.questions)
       if (heldBy === undefined) yield* reachPerson(questions)
       else if (!(yield* tellParent(questions))) yield* passUp(questions, { by: 'agent-loop', reason: 'the agent above could not be reached' })
       if (detached) return detachedOutcome(questions)
-      if (relay === null && !anchored && threadId !== null) yield* postAskRow(questions, threadId)
+      if (relay === null && askedAt === null && threadId !== null) yield* postAskRow(questions, threadId)
 
       return yield* waitAndClose(questions)
     }).pipe(Effect.withSpan('question ask', { attributes: { questions: input.questions.length } }))

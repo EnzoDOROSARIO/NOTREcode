@@ -1,5 +1,5 @@
 import { minIdPrefix, resolveIdPrefix } from '@notrecode/kernel/id-prefix'
-import { Duration, Effect, Match, Schema, Semaphore, type Types } from 'effect'
+import { Duration, Effect, Match, Option, Schema, Semaphore, type Types } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { type Migration, rewriteInBatches } from '@notrecode/storage'
 import { modelChangePartKind } from './model-changes.ts'
@@ -555,6 +555,16 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
   })
   const steps = Semaphore.makeUnsafe(1)
   /**
+   * One step of a page, once other work had its turn. Several pages at once take turns: without it, a step of each runs
+   * before anything else does. The first step waits only for another page: a page that fits in it is read in one go, so
+   * what its caller wrote before and writes after are seen together. Inside a transaction it waits for nobody: the
+   * transaction holds the connection the page before it needs to go on.
+   */
+  const inTurn = <A, E>(first: boolean, read: Effect.Effect<A, E>) =>
+    Effect.flatMap(Effect.serviceOption(sql.transactionService), transaction =>
+      Option.isSome(transaction) ? read : steps.withPermit(first ? read : Effect.andThen(Effect.yieldNow, read)),
+    )
+  /**
    * A page of a thread by `seq` alone, in steps. Each step goes on from the last `seq` read, so a message posted, changed or
    * removed meanwhile never doubles, hides or reorders another; a posted one joins an `asc` page that has room for it.
    */
@@ -576,9 +586,8 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
           sql`SELECT ${input.fields} FROM messages WHERE thread_id = ${input.thread} AND seq > ${after} AND seq < ${before} ORDER BY seq ${sql.literal(input.order === 'asc' ? 'ASC' : 'DESC')} LIMIT ${limit}`,
         ),
       )
-      // Several pages at once take turns: without it, a step of each runs before anything else does. A read that fits in
-      // one step waits for nobody.
-      const [took, rows] = yield* input.limit <= firstStep ? read : steps.withPermit(Effect.tap(read, () => Effect.yieldNow))
+      // A read that never needs a second step waits for nobody.
+      const [took, rows] = yield* input.limit <= firstStep ? read : inTurn(page.length === 0, read)
       page.push(...rows)
       const last = rows.at(-1)
       if (last === undefined || rows.length < limit) break
@@ -614,11 +623,13 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
     let after = input.order === 'asc' ? Math.max(0, input.cursor ?? 0) : 0
     let through = input.order === 'asc' ? newest : Math.min(newest, (input.cursor ?? newest + 1) - 1)
     let step = firstStep
+    let first = true
     while (page.length < input.limit && after < through) {
       const places = Math.min(step, through - after)
       const range = input.order === 'asc' ? { after, through: after + places } : { after: through - places, through }
       const read = Effect.timed(input.read({ ...range, limit: input.limit - page.length }))
-      const [took, rows] = yield* steps.withPermit(Effect.tap(read, () => Effect.yieldNow))
+      const [took, rows] = yield* inTurn(first, read)
+      first = false
       page.push(...rows)
       if (input.order === 'asc') after = range.through
       else through = range.after
