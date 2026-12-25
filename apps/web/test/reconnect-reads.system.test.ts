@@ -105,8 +105,8 @@ const routesSockets = (page: Page) =>
 /** Two frames: the islands have drawn whatever the drop made of their reads. */
 const drawn = (page: Page) => Effect.promise(() => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))))
 
-/** The answers on screen: the turn rail's hidden hover card repeats the same words. */
-const answers = (page: Page) => Effect.promise(() => page.getByText('Done.').filter({ visible: true }).count())
+/** The answers in the conversation. The turn rail's hidden hover card repeats the words, and this page, drawn without styles, calls it visible. */
+const answers = (page: Page) => Effect.promise(() => page.locator('#messages').getByText('Done.').count())
 
 const failureRows = (page: Page) => Effect.promise(() => page.getByText(failureWords).count())
 
@@ -124,7 +124,7 @@ describe('reads across a dropped connection', () => {
           yield* Effect.promise(async () => {
             await page.locator('#message-draft').fill('Reconnect thread')
             await page.locator('#message-draft').press('Enter')
-            await page.getByText('Done.').filter({ visible: true }).first().waitFor({ timeout: 30_000 })
+            await page.locator('#messages').getByText('Done.').first().waitFor({ timeout: 30_000 })
           })
           const answered = yield* answers(page)
           yield* paths.shoot(page, 'reconnect/desktop-00-connected.png')
