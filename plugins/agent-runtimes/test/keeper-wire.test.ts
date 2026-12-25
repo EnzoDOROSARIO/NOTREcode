@@ -16,7 +16,7 @@ describe('the keeper formats', () => {
       const hash = yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(JSON.stringify(formats)))
       assert.deepStrictEqual(
         { version: keeperProtocol, formats: hash.slice(0, 16) },
-        { version: 2, formats: '65f9ded4e444186d' },
+        { version: 2, formats: 'fac73a82b4804e25' },
         'a format changed: raise keeperProtocol and PROTOCOL in native/helper.blood, teach the native keeper the change, then record both here',
       )
     }).pipe(Effect.provide(Digest.layerWebCrypto)),

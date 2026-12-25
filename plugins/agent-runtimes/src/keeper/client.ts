@@ -306,6 +306,8 @@ const attach = Effect.fn('keeper attach')(function* <E, F>(options: {
   readonly launch: { readonly input: string | null; readonly end: boolean }
   /** The last line this server has: 0 reads every line, null only the ones printed from now on (a warm session's turn). */
   readonly after?: number | null | undefined
+  /** The lines before `after` that no server stored come first: for a turn that does not know the keeper's mark. */
+  readonly unstored?: boolean | undefined
   /** A warm session's turn ends at the line that answers it, not at its CLI's end: the CLI keeps running for the next. */
   readonly until?: ((text: string) => Effect.Effect<boolean>) | undefined
   /** False for a reader that never writes to the CLI's stdin (a wake turn, a background watcher), so it takes no control. */
@@ -388,6 +390,7 @@ const attach = Effect.fn('keeper attach')(function* <E, F>(options: {
             _tag: 'Hello',
             token: options.record.token,
             after: cursor,
+            ...(options.unstored === true && !started ? { unstored: true } : {}),
             ...(options.control === false ? { control: false } : {}),
             ...(options.watch === 'quiet' ? { reap: true } : {}),
             pid: process.pid,
@@ -400,6 +403,8 @@ const attach = Effect.fn('keeper attach')(function* <E, F>(options: {
         const w = welcome.value
         if (w.leaving === true && !started && options.mayLeave === true) return leftBefore
         if (cursor === null) cursor = w.printed
+        // A connection that breaks before the first line asks for them again.
+        if (options.unstored === true && !started) cursor = Math.min(cursor, w.acked)
         marked = Math.max(marked, w.acked)
         // Kill on a fresh connection: an interrupted drive's own connection may close before its finalizer sends this.
         const kill = Effect.suspend(() =>

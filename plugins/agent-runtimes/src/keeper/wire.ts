@@ -137,6 +137,8 @@ export const ClientFrame = Schema.Union([
     token: Schema.String,
     after: Schema.NullOr(Schema.Int),
     control: Schema.optionalKey(Schema.Boolean),
+    /** Also the lines before `after` that no server stored: a turn that could not read the mark from the session's file. An old keeper ignores it. */
+    unstored: Schema.optionalKey(Schema.Boolean),
     /** The calling server's pid: the keeper's end log names who sent `Kill`, `EndInput` or `Done`. Optional: an old server sends none and an old keeper ignores it. */
     pid: Schema.optionalKey(Schema.Int),
     /** A server making room, not a turn: it takes no control, and its `EndInput` closes a session only while no turn and no working task uses it. */

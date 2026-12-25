@@ -77,6 +77,16 @@ const spoolsOf = (home: string) =>
     return yield* Effect.forEach(names, name => fs.readFileString(path.join(keepers, name)).pipe(Effect.orElseSucceed(() => '')))
   })
 
+const removeSpools = (home: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const keepers = path.join(home, 'agent-runtimes', 'keepers')
+    const names = (yield* fs.readDirectory(keepers)).filter(name => name.endsWith('.spool.jsonl'))
+    assert.lengthOf(names, 1)
+    yield* Effect.forEach(names, name => fs.remove(path.join(keepers, name)), { discard: true })
+  })
+
 const recordOf = (home: string) =>
   Effect.gen(function* () {
     const [runId] = yield* sessionsOf(home)
@@ -201,6 +211,19 @@ describe('what a warm session prints while no turn reads it', () => {
       yield* home.report
       yield* printedAlone(home.dirs.home)
       yield* session(home.options, Effect.andThen(arrives(thread, noted), onceForGood(thread, noted)))
+    }),
+  )
+
+  onServer(
+    "a report reaches the thread with the next turn when the running session's file is gone",
+    Effect.gen(function* () {
+      const home = yield* scene()
+      const thread = yield* leftBeforeReport(home)
+      yield* home.report
+      yield* printedAlone(home.dirs.home)
+      yield* removeSpools(home.dirs.home)
+      yield* session(home.options, Effect.andThen(asked(thread, 'right after the start'), onceForGood(thread, noted)))
+      assert.lengthOf(yield* home.starts, 1, 'the turns joined the session that printed the report')
     }),
   )
 

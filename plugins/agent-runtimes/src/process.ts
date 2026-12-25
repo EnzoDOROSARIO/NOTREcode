@@ -1343,6 +1343,8 @@ export const runExternalProcess = <E>(
             // A warm session keeps its stdin open across turns: only the session's idle reap closes it.
             launch: lines === null ? { input: stdin, end: prompt === undefined } : { input: lines, end: false },
             after,
+            // The session's file told no mark (somebody removed it): the keeper knows it too.
+            unstored: session !== undefined && spoolRead.acked === null,
             // A wake turn only reads the session; it never takes write control from a live turn on the same keeper.
             control: wake === undefined,
             answersOwed: () => session !== undefined && (tracker?.unanswered().length ?? 0) > 0,

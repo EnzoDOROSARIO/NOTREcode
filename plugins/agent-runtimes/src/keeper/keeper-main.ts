@@ -553,9 +553,10 @@ const program = Effect.gen(function* () {
         )
         const send = (frame: KeeperFrame) => conn.write(encodeKeeperFrame(frame))
         const before = yield* Deferred.poll(spawned)
+        const stored = yield* Ref.get(acked)
         yield* send({
           _tag: 'Welcome',
-          acked: yield* Ref.get(acked),
+          acked: stored,
           childPid: Option.isSome(before) ? ((yield* before.value)?.pid ?? null) : null,
           printed: log.count(),
           ...(late ? { leaving: true } : {}),
@@ -624,7 +625,8 @@ const program = Effect.gen(function* () {
           }
           // The server closed the connection: the session ends, so the keeper counts it gone.
         }).pipe(Effect.catchCause(() => Effect.void))
-        let sent = helloFrame.after ?? log.count()
+        const from = helloFrame.after ?? log.count()
+        let sent = helloFrame.unstored === true ? Math.min(from, stored) : from
         const sendUpTo = (count: number) =>
           log.read(sent, count, line =>
             Effect.suspend(() => {

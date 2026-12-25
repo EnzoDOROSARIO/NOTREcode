@@ -619,7 +619,7 @@ priv fn read_session(c: std.json.Cursor) -> Option<Session> fails { std.json.Bad
 }
 
 /// The version of the launch data, frames, spool and record this helper speaks: `keeperProtocol` in ../src/keeper/wire.ts.
-/// Keeps and deletes a session's lines as the built-in keeper with this fingerprint does (`test/keeper-wire.test.ts`): 6c20d2fc31a8a318
+/// Keeps and deletes a session's lines as the built-in keeper with this fingerprint does (`test/keeper-wire.test.ts`): be7d236f3d434e09
 priv const PROTOCOL: i64 = 2
 
 priv fn is_spec_field(name: str) -> bool {
