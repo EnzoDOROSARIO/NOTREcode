@@ -1217,9 +1217,11 @@ class LoadPicture extends Command.Service<LoadPicture>()('LoadPicture', { args: 
 }
 /** A page of a thread's messages is asked for once, and read from the client until that thread's events drop it. */
 const messagesOnce = { keep: true } as const
+/** Such a page beside the window, which a jump ends at once (`giveWay`). */
+const pageOnce = { ...messagesOnce, letGo: true } as const
 
 /** Every ask after the first is a new one: sharing the read in flight would wait on the very one that does not answer. */
-const pageRead = (tries: number) => (tries > 1 ? { correlationId: Intent.fresh() } : messagesOnce)
+const pageRead = (tries: number) => (tries > 1 ? { correlationId: Intent.fresh() } : pageOnce)
 
 /** Ends an ask nobody answered (`askLife`), so a lost answer holds nothing for the page's life. */
 const endsWithoutAnswer =
@@ -3447,12 +3449,26 @@ const goingWords = ({ seek }: ThreadViewModel): string => {
   return seek.waitsFor === 'server' ? 'Going to the message: waiting for the server' : 'Going to the message: waiting for the connection'
 }
 
+/**
+ * Ends the reads of the pages beside the window, which a jump is about to replace: the server takes a thread's pages in
+ * turn. They stay asked for (`asking`), so their watch asks again if the jump brings nothing. Find needs its pages.
+ */
+const giveWay = (model: ThreadViewModel): ThreadViewStep['commands'] => {
+  if (model.find.open) return []
+  const { earlier, later } = model.asking
+  return [...(earlier === null ? [] : [Command.interrupt(LoadEarlier)]), ...(later === null ? [] : [Command.interrupt(LoadLater)])]
+}
+
 /** One more ask for the page around a jump's message, and the watch that asks again when it brings nothing. */
 const askPlace = (step: ThreadViewStep, seek: NonNullable<ThreadViewModel['seek']>): ThreadViewStep => {
   const { threadId, opened } = step.model
   const tries = seek.tries + 1
   const place = { threadId, opened, messageId: seek.messageId, seq: seek.seq ?? 0, tries }
-  return { ...step, model: { ...step.model, seek: { ...seek, tries } }, commands: [...step.commands, LoadAround.make(place), WatchPlace.make(place)] }
+  return {
+    ...step,
+    model: { ...step.model, seek: { ...seek, tries } },
+    commands: [...step.commands, ...giveWay(step.model), LoadAround.make(place), WatchPlace.make(place)],
+  }
 }
 
 /**

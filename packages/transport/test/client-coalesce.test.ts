@@ -64,6 +64,7 @@ const startWith = (connectOptions: Omit<ConnectOptions, 'token'>) =>
     const writes = yield* Ref.make(0)
     const feeds = yield* Ref.make(0)
     const readStarted = yield* Queue.unbounded<string>()
+    const readCancelled = yield* Queue.unbounded<string>()
     const feedStarted = yield* Queue.unbounded<string>()
     const feedEnded = yield* Queue.unbounded<string>()
     const release = yield* Deferred.make<void>()
@@ -81,6 +82,7 @@ const startWith = (connectOptions: Omit<ConnectOptions, 'token'>) =>
             Ref.update(reads, count => count + 1).pipe(
               Effect.andThen(Queue.offer(readStarted, input.key)),
               Effect.andThen(Deferred.await(release)),
+              Effect.onInterrupt(() => Queue.offer(readCancelled, input.key)),
               Effect.andThen(input.key === 'refused' ? Effect.fail(new Refused({ key: input.key })) : Effect.succeed(`value of ${input.key}`)),
             ),
         }),
@@ -153,7 +155,7 @@ const startWith = (connectOptions: Omit<ConnectOptions, 'token'>) =>
     const server = yield* serve({ expose: exposed, port: 0 }).pipe(Effect.provideService(Kernel, kernel), Effect.provide(layerStaticTokens(tokens)))
     const client = yield* connect(server.wsUrl, { ...connectOptions, token: 'alice-token' })
 
-    return { client, kernel, plugin, reads, writes, feeds, readStarted, feedStarted, feedEnded, release, bus, held }
+    return { client, kernel, plugin, reads, writes, feeds, readStarted, readCancelled, feedStarted, feedEnded, release, bus, held }
   })
 
 const start = startWith({})
@@ -352,6 +354,19 @@ describe('the client merges identical calls in flight', () => {
         yield* Deferred.succeed(t.release, undefined)
         assert.strictEqual(yield* Fiber.join(again), 'value of a')
         assert.strictEqual(yield* Ref.get(t.reads), 1, 'the read asked again joined the one still in flight')
+      }),
+    )
+
+    it.effect('a read that lets go ends on the server as soon as its only caller gives up', () =>
+      Effect.gen(function* () {
+        const t = yield* start
+        const other = yield* Effect.forkScoped(t.client.invoke(read, { key: 'other' }))
+        yield* Queue.take(t.readStarted)
+        const page = yield* Effect.forkScoped(t.client.invoke(read, { key: 'page' }, { keep: true, letGo: true }))
+        yield* Queue.take(t.readStarted)
+        yield* Fiber.interrupt(other)
+        yield* Fiber.interrupt(page)
+        assert.strictEqual(yield* Queue.take(t.readCancelled), 'page', 'the read given up before it still waits to be asked again')
       }),
     )
 

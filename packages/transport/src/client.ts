@@ -92,6 +92,11 @@ export interface RequestOptions {
    */
   readonly keep?: boolean
   /**
+   * A shared read only: it ends on the server as soon as its last caller gives up, not after `abandonedReadGrace`. For a
+   * read ended because another one matters more, such as the page beside the window when the reader jumps away.
+   */
+  readonly letGo?: boolean
+  /**
    * `invokeById` without `readOnly` only: the reads this write can change (`OperationDef.invalidates`), so the reads in
    * flight for every other operation keep being shared. Absent, the write ends them all.
    */
@@ -1033,8 +1038,7 @@ export const connect = Effect.fn('client connect')(function* (
     readonly operation: string
     readonly input: Schema.Json
     readonly run: Effect.Effect<unknown, SharedError>
-    readonly maxAge: number | undefined
-    readonly keep: boolean
+    readonly asked: RequestOptions | undefined
   }) =>
     Effect.gen(function* () {
       const key = sharingKey(options.operation, options.input)
@@ -1044,14 +1048,21 @@ export const connect = Effect.fn('client connect')(function* (
       // Fresh: a read asked to keep (until an `invalidate` or a recognition names it), a catalog's in this generation, or
       // younger than `maxAge`. A stale answer's `at` is -Infinity, so it is never fresh.
       const sameGeneration = catalogIn !== undefined && answered?.generation === catalogIn
-      const maxAge = keptFresh.has(key) || sameGeneration ? Number.POSITIVE_INFINITY : (options.maxAge ?? 0)
+      const maxAge = keptFresh.has(key) || sameGeneration ? Number.POSITIVE_INFINITY : (options.asked?.maxAge ?? 0)
       if (answered !== undefined && (yield* Clock.currentTimeMillis) - answered.at < maxAge) return answered.value
       // oxlint-disable-next-line antislop/no-passthrough-variable -- a snapshot: a write during the read bumps `writes`.
       const written = () => (catalogIn === undefined ? writes : namingWrites)
       const writesBefore = written()
       const received = Option.getOrNull(
         yield* Stream.runHead(
-          join({ requests: queries, key, source: Stream.fromEffect(options.run), replay: true, rendezvous: false, linger: abandonedReadGrace }),
+          join({
+            requests: queries,
+            key,
+            source: Stream.fromEffect(options.run),
+            replay: true,
+            rendezvous: false,
+            linger: options.asked?.letGo ? undefined : abandonedReadGrace,
+          }),
         ),
       )
       // The wire carries JSON and a shared read decodes after this, so the answer is one already (`frame.output` above).
@@ -1061,7 +1072,7 @@ export const connect = Effect.fn('client connect')(function* (
       const answeredAt = written() === writesBefore ? yield* Clock.currentTimeMillis : Number.NEGATIVE_INFINITY
       // The newest answer of this read stays in memory (a later `keep` draws it at once, `remembered` reads it); only a read
       // that asked to keep is reused without asking the server again. A read that lost a write cannot come back fresh.
-      if (options.keep) keptFresh.add(key)
+      if (options.asked?.keep) keptFresh.add(key)
       remember({ key, input: options.input, value, at: answeredAt, generation: catalogIn })
 
       return value
@@ -1180,8 +1191,7 @@ export const connect = Effect.fn('client connect')(function* (
               operation: operation.id,
               input: encoded,
               run,
-              maxAge: requestOptions?.maxAge,
-              keep: requestOptions?.keep === true,
+              asked: requestOptions,
             })
           : yield* run
       return yield* Schema.decodeUnknownEffect(Codecs.json(operation.output))(output).pipe(Effect.mapError(invalidValue(operation.id)))
@@ -1201,7 +1211,7 @@ export const connect = Effect.fn('client connect')(function* (
       })
       if (!readOnly) invalidate(requestOptions?.invalidates)
       if (!readOnly || requestOptions?.correlationId !== undefined || requestOptions?.pin !== undefined) return run
-      return read({ operation, input, run, maxAge: requestOptions?.maxAge, keep: requestOptions?.keep === true })
+      return read({ operation, input, run, asked: requestOptions })
     })
 
   const remembered: NonNullable<TransportClient['remembered']> = (operation, input) => answers.get(sharingKey(operation, input))?.value

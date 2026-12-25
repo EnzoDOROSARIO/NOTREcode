@@ -1509,6 +1509,24 @@ describe('thread view "Since you left" line', () => {
     assert.isNull(send(back, answer).model.later)
   })
 
+  it('a jump ends the read of the older page it was scrolling to, whose watch still asks again', () => {
+    const open = readingUp()
+    const scrolling = send(open, ThreadViewMessage.ShowedEarlier())
+    assert.deepStrictEqual(reads(scrolling), ['LoadEarlier'])
+    const asked = scrolling.model.asking.earlier
+    if (asked === null) return assert.fail('no older page was asked for')
+    const jump = ThreadViewMessage.RevealedMessage({ messageId: '', root: 'thread-scroll', seq: 1_000 })
+    const told = (step: ReturnType<typeof send>) => step.commands.map(command => `${command._tag} ${command.name}`)
+    const jumped = send(scrolling.model, jump)
+    assert.deepStrictEqual(told(jumped).slice(0, 2), ['Interrupt LoadEarlier', 'Effect LoadAround'])
+    const late = send(jumped.model, ThreadViewMessage.PageWasLate({ threadId: 't1', asked, connected: true }))
+    assert.deepStrictEqual(reads(late), ['LoadEarlier'])
+    assert.isFalse(
+      told(send(open, jump)).some(name => name.startsWith('Interrupt')),
+      'nothing is ended when nothing is on its way',
+    )
+  })
+
   it('a night away that let the last read message go still says where it is, and the jump there is one read', () => {
     const read = tailOf({ ...threadViewInitial('t1', 'Fix login'), me: 'alice' }, 4_921, 5_000).model
     // The window kept only the newest pages while the tab was hidden; the place stands at 1 000.
