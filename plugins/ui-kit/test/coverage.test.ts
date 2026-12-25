@@ -51,6 +51,7 @@ const notComponents = new Map<string, string>(
     '@notrecode/web-plugin/code-block-actions': 'action data',
     '@notrecode/web-plugin/query-answers': 'query cache',
     '@notrecode/web-plugin/live-read': 'keeps a read up to date; the view that uses it draws',
+    '@notrecode/web-plugin/outbox': 'the messages this device keeps until the server has them, as data',
     '@notrecode/web-plugin/status-item': 'the renderer of declared status items; they draw as the Header chip entry',
     '@notrecode/web-plugin/folder-picker': 'a request bus',
     '@notrecode/web-plugin/composer': "the page's composer, lent to plugins",
