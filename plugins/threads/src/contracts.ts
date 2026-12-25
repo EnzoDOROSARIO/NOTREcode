@@ -241,6 +241,13 @@ export class ThreadProjectUnavailable extends Schema.TaggedError<ThreadProjectUn
   hint: Schema.String,
 }) {}
 
+/** `threads.create` or `threads.link` by an agent named a parent that is neither its own thread nor one below it. */
+export class ThreadParentRefused extends Schema.TaggedError<ThreadParentRefused>()('ThreadParentRefused', {
+  parent: Schema.String,
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
 /** `messages.send` had attachments that could not be stored (too large, unreadable, a blocked URL, no artifact store). */
 export class MessageAttachmentFailed extends Schema.TaggedError<MessageAttachmentFailed>()('MessageAttachmentFailed', {
   message: Schema.String,
@@ -308,12 +315,12 @@ export const threadsCreate = defineOperation({
     parent: Schema.optionalKey(
       Schema.NonEmptyString.annotate({
         description:
-          'The parent thread (id or unique prefix; `threads.link`, kind `subagent`): lists and `threads.tree` nest this one there. It must exist and be readable by the caller. Omitted: an agent caller’s own thread, a person’s new thread, or one a lead agent makes from outside, stays a root.',
+          'The parent thread (id or unique prefix; `threads.link`, kind `subagent`): lists and `threads.tree` nest this one there. It must exist and be readable by the caller; an agent names its own thread or one below it. Omitted: an agent caller’s own thread, a person’s new thread, or one a lead agent makes from outside, stays a root.',
       }),
     ),
   }),
   output: Thread,
-  error: Schema.Union([ThreadNotFound, ThreadsStorageFailure, ThreadProjectUnavailable]),
+  error: Schema.Union([ThreadNotFound, ThreadsStorageFailure, ThreadProjectUnavailable, ThreadParentRefused]),
 })
 
 export const threadsGet = defineOperation({
@@ -636,10 +643,10 @@ export const threadsLink = defineOperation({
   id: 'threads.link',
   kind: 'mutation',
   description:
-    'Record that `threadId` was made from `parentId` (`kind`: delegation, handoff, …), so `threads.tree` shows it under its parent. A thread has one recorded parent; linking again replaces it. Plugins that create a thread from another call it; runs only when the user or that plugin asked.',
+    'Record that `threadId` was made from `parentId` (`kind`: delegation, handoff, …), so `threads.tree` shows it under its parent. A thread has one recorded parent; linking again replaces it. An agent names its own thread or one below it as the parent. Plugins that create a thread from another call it; runs only when the user or that plugin asked.',
   input: Schema.Struct({ threadId: Schema.String, parentId: Schema.String, kind: LinkKind, seq: Schema.optionalKey(Seq) }),
   output: ThreadParent,
-  error: Schema.Union([ThreadNotFound, ThreadsStorageFailure, ThreadLinkCycle]),
+  error: Schema.Union([ThreadNotFound, ThreadsStorageFailure, ThreadLinkCycle, ThreadParentRefused]),
 })
 
 /** One thread in a tree: its parent edge, depth below the root and message count, in pre-order. */

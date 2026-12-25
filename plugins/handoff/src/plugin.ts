@@ -394,9 +394,19 @@ export const handoffPlugin = (options: HandoffOptions = {}) =>
           const target = yield* kernel
             .invoke(
               threadsCreate,
-              source.project === null ? { title: handoffTitle(source.title) } : { title: handoffTitle(source.title), project: source.project },
+              // Named at the create, so a source the caller may not start a thread from leaves none behind.
+              { title: handoffTitle(source.title), parent: source.id, ...(source.project === null ? {} : { project: source.project }) },
             )
-            .pipe(Effect.mapError(failure('threads.create', 'Check the threads plugin, then hand off again.')))
+            .pipe(
+              Effect.mapError(error =>
+                failure(
+                  'threads.create',
+                  error._tag === 'ThreadParentRefused'
+                    ? 'Hand off your own thread, or ask a person to hand off this one.'
+                    : 'Check the threads plugin, then hand off again.',
+                )(error),
+              ),
+            )
           yield* kernel
             .invoke(threadsLink, { threadId: target.id, parentId: source.id, kind: 'handoff', seq: throughSeq })
             .pipe(Effect.mapError(failure('threads.link', 'Load a threads plugin with threads.link (0.3.0 or later).')))

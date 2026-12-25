@@ -1,7 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
+import { withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import type { ModelRequest } from '@notrecode/models/contracts'
-import { threadsArchive, threadsPurge, threadsTree } from '@notrecode/threads/contracts'
+import { threadsArchive, threadsList, threadsPurge, threadsTree } from '@notrecode/threads/contracts'
 import { Effect, Exit, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { sideChatNoteExtension, threadsSideAsk, threadsSideOpen, threadsSidePromote } from '../src/index.ts'
@@ -38,6 +39,33 @@ const storedLinks = (thread: string) =>
   )
 
 describe('side chat', () => {
+  it.live(
+    'an agent opens one about its own thread; about another thread it is refused and no thread is left behind',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* session(
+          { home: dirs.home, script },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const own = yield* createThread(kernel, 'The agent works here')
+            const other = yield* createThread(kernel, 'Somebody else works here')
+            const byAgent = (thread: string) =>
+              sideOf(kernel, thread).pipe(
+                withInvocation({ participant: { id: 'agent:default', kind: 'agent' }, scope: { thread: own.id }, correlationId: 'side-chat-by-agent' }),
+              )
+            assert.isTrue((yield* byAgent(own.id)).sideChat.created)
+            const before = (yield* kernel.invoke(threadsList, {})).threads.length
+            const refused = yield* Effect.flip(byAgent(other.id))
+            if (refused._tag !== 'SideChatRefused') return assert.fail(`expected a refusal, got ${refused._tag}`)
+            assert.include(refused.hint, `agents.send with to: "thread:${other.id}"`)
+            assert.strictEqual((yield* kernel.invoke(threadsList, {})).threads.length, before)
+          }),
+        )
+      }),
+    timeout,
+  )
+
   it.live(
     'open makes one child thread per parent, records it under that thread, and never writes the parent transcript',
     () =>

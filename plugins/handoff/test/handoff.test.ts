@@ -1,10 +1,11 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { agentRun } from '@notrecode/agent-loop'
+import { withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import type { ModelRequest } from '@notrecode/models/contracts'
 import { runsGet } from '@notrecode/runs'
-import { messagesSend, threadsArchive, threadsDiff, threadsTree } from '@notrecode/threads/contracts'
+import { messagesSend, threadsArchive, threadsDiff, threadsList, threadsTree } from '@notrecode/threads/contracts'
 import { Effect, Schema } from 'effect'
 import type { ToolExposure } from '@notrecode/runtime-contracts/exposure'
 import { handoffBrief, handoffList, threadsHandoff } from '../src/index.ts'
@@ -54,6 +55,33 @@ describe('threads.handoff', () => {
     assert.include(text, 'thread-source-1111', 'a truncated source id cannot be typed into threads.show')
     assert.include(text, 'thread-target-2222', 'a truncated target id cannot be typed into threads.show')
   })
+  it.live(
+    'an agent hands off its own thread; another thread is refused and no thread is left behind',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* session(
+          { home: dirs.home, script: recorder().script },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const own = yield* threadWith(kernel, 'The agent works here.')
+            const other = yield* threadWith(kernel, 'Somebody else works here.')
+            const byAgent = (threadId: string) =>
+              kernel
+                .invoke(threadsHandoff, { threadId, to: { agent: 'reviewer' }, mode: 'summarize', run: false })
+                .pipe(withInvocation({ participant: { id: 'agent:default', kind: 'agent' }, scope: { thread: own.id }, correlationId: 'handoff-by-agent' }))
+            assert.notStrictEqual((yield* byAgent(own.id)).handoff.threadId, own.id)
+            const before = (yield* kernel.invoke(threadsList, {})).threads.length
+            const refused = yield* Effect.flip(byAgent(other.id))
+            assert.strictEqual(refused._tag, 'HandoffFailure')
+            assert.include('hint' in refused ? refused.hint : '', 'ask a person')
+            assert.strictEqual((yield* kernel.invoke(threadsList, {})).threads.length, before)
+          }),
+        )
+      }),
+    timeout,
+  )
+
   it.live(
     'summarize: a new linked thread starts with the brief, the target agent answers it, the source is untouched',
     () =>

@@ -748,7 +748,15 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
               parent: parent.id,
               ...(project === null ? {} : { project }),
             }
-            const child = yield* kernel.invoke(threadsCreate, create).pipe(Effect.mapError(failure('threads.create')))
+            const child = yield* kernel
+              .invoke(threadsCreate, create)
+              .pipe(
+                Effect.mapError(error =>
+                  error._tag === 'ThreadParentRefused'
+                    ? new DelegationRefused({ message: error.message, hint: 'Leave out `threadId` to delegate from your own thread.' })
+                    : failure('threads.create')(error),
+                ),
+              )
             made.threads.push(child.id)
             starting.add(child.id)
             created.push({ task, child, title })

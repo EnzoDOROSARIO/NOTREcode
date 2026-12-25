@@ -669,6 +669,7 @@ export const makePortableThreadsPlugin = (
               // Read through `threads.get`, so its guards decide whether the caller may read the parent; checked before the
               // create, so a refused parent leaves no thread behind.
               const named = input.parent === undefined ? undefined : yield* readableParent(input.parent)
+              if (named !== undefined) yield* ThreadLineage.refuseParentElsewhere(store, { caller: invocation, parent: named.id })
               const created = yield* changeThread(at => {
                 const thread: Types.Mutable<Thread> = {
                   id: WallClock.randomId(),
@@ -691,7 +692,7 @@ export const makePortableThreadsPlugin = (
               // A thread an agent or MCP caller creates from another thread is that thread's sub-thread, linked like a CLI
               // subagent's: the caller's scope thread (`fromThread`) is its parent, and a person's new thread stays a root.
               const parent = invocation.scope.thread
-              if (parent !== undefined && parent !== created.id && (invocation.participant.kind === 'agent' || invocation.participant.kind === 'mcp'))
+              if (parent !== undefined && parent !== created.id && ThreadLineage.byProgram(invocation))
                 yield* Effect.gen(function* () {
                   const found = yield* store.linkedThread(parent)
                   if (found === undefined) return
@@ -1321,6 +1322,7 @@ export const makePortableThreadsPlugin = (
           run: input =>
             Effect.gen(function* () {
               const seq = input.seq ?? null
+              yield* ThreadLineage.refuseParentElsewhere(store, { caller: yield* CurrentInvocation, parent: input.parentId })
               yield* ThreadLineage.refuseCycle(store, { thread: input.threadId, parent: input.parentId })
               yield* store.link({ thread: input.threadId, parent: input.parentId, kind: input.kind, seq, at: yield* Clock.currentTimeMillis })
               // Both rows moved without a write of their own: the live lists read where the child now sits and its parent's count.

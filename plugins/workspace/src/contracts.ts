@@ -1,5 +1,5 @@
 import { defineOperation } from '@notrecode/kernel/operation'
-import { Thread, ThreadNotFound, ThreadProjectUnavailable, ThreadsStorageFailure } from '@notrecode/threads/contracts'
+import { Thread, ThreadNotFound, ThreadParentRefused, ThreadProjectUnavailable, ThreadsStorageFailure } from '@notrecode/threads/contracts'
 import { Schema } from 'effect'
 import { GitCommandFailed, JjCommandFailed } from './command-errors.ts'
 import { threadPullRequestList, threadPullRequestOpen } from './pull-request-contracts.ts'
@@ -931,7 +931,7 @@ export const workspacesStartThread = defineOperation({
     base: Schema.optionalKey(Base).annotate({ description: 'The bookmark or branch to start from; omitted uses the plugin’s base (`main`).' }),
     parent: Schema.optionalKey(Schema.NonEmptyString).annotate({
       description:
-        'The thread this one is made from (id or unique prefix), recorded as its parent as `threads.create` does; it must exist and be readable by the caller.',
+        'The thread this one is made from (id or unique prefix), recorded as its parent as `threads.create` does; it must exist and be readable by the caller, and an agent names its own thread or one below it.',
     }),
   }),
   output: Schema.Struct({ thread: Thread, workspace: Workspace }),
@@ -939,6 +939,7 @@ export const workspacesStartThread = defineOperation({
     ThreadNotFound,
     ThreadsStorageFailure,
     ThreadProjectUnavailable,
+    ThreadParentRefused,
     WorkspaceExists,
     WorkspaceProjectNotFound,
     WorkspaceStorageFailure,

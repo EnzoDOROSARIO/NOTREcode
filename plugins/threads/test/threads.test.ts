@@ -8,7 +8,17 @@ import { leftoversPlugin } from '@notrecode/leftovers'
 import { leftoversOwnerGone } from '@notrecode/leftovers/contracts'
 import { Effect, FileSystem, Path } from 'effect'
 import { TestClock } from 'effect/testing'
-import { messagesList, threadsArchive, threadsCreate, threadsGet, threadsList, threadsRename, threadsTree, threadsUnarchive } from '../src/contracts.ts'
+import {
+  messagesList,
+  threadsArchive,
+  threadsCreate,
+  threadsGet,
+  threadsLink,
+  threadsList,
+  threadsRename,
+  threadsTree,
+  threadsUnarchive,
+} from '../src/contracts.ts'
 import { threadsPlugin } from '../src/index.ts'
 import { makePortableThreadsPlugin } from '../src/portable.ts'
 import { alice, createThread, database, send, watchThreads } from './harness.ts'
@@ -96,8 +106,35 @@ describe('threads', () => {
       assert.deepStrictEqual(yield* parentOf(retry.id), { threadId: lead.id, kind: 'subagent', seq: null }, 'a person naming a parent nests it')
       const byPrefix = yield* create({ title: 'Fix (r4)', parent: lead.id.slice(0, 8) })
       assert.strictEqual((yield* parentOf(byPrefix.id))?.threadId, lead.id, 'a unique prefix names the parent')
-      const byAgent = yield* create({ title: 'Delegated', parent: lead.id }, { id: 'agent:claude-code', kind: 'agent' })
-      assert.strictEqual((yield* parentOf(byAgent.id))?.threadId, lead.id, "the named parent wins over the agent's own thread")
+      // An agent names its own thread or one below it, never another: a new thread asks what its parent asks.
+      const agent: Participant = { id: 'agent:claude-code', kind: 'agent' }
+      const mine = yield* create({ title: 'Delegated', parent: other.id }, agent)
+      assert.strictEqual((yield* parentOf(mine.id))?.threadId, other.id, 'an agent names its own thread')
+      const below = yield* create({ title: 'Delegated further', parent: mine.id }, agent)
+      assert.strictEqual((yield* parentOf(below.id))?.threadId, mine.id, 'and one started from it, at any depth')
+      const deeper = yield* create({ title: 'Delegated further still', parent: below.id.slice(0, 8) }, { id: 'mcp:claude-code', kind: 'mcp' })
+      assert.strictEqual((yield* parentOf(deeper.id))?.threadId, below.id)
+      const held = (yield* kernel.invoke(threadsList, {})).threads.length
+      for (const participant of [agent, { id: 'mcp:claude-code', kind: 'mcp' } as const]) {
+        const refused = yield* Effect.flip(create({ title: 'Elsewhere', parent: lead.id }, participant))
+        assert.strictEqual(refused._tag, 'ThreadParentRefused', `${participant.kind}: another thread is not its to name`)
+      }
+      const link = (threadId: string, parentId: string) =>
+        kernel
+          .invoke(threadsLink, { threadId, parentId, kind: 'delegation' })
+          .pipe(withInvocation({ participant: agent, scope: { thread: other.id }, correlationId: 'call-3' }))
+      const moved = yield* Effect.flip(link(other.id, lead.id))
+      assert.strictEqual(moved._tag, 'ThreadParentRefused', 'nor does it hang its own thread under another one')
+      assert.strictEqual((yield* Effect.flip(link(mine.id, lead.id)))._tag, 'ThreadParentRefused', 'nor one it started')
+      assert.strictEqual((yield* parentOf(mine.id))?.threadId, other.id, 'the recorded parent stays')
+      yield* link(deeper.id, mine.id)
+      const outside = yield* Effect.flip(
+        kernel
+          .invoke(threadsCreate, { title: 'From no thread', parent: lead.id })
+          .pipe(withInvocation({ participant: { id: 'mcp:outside', kind: 'mcp' }, scope: {}, correlationId: 'call-2' })),
+      )
+      assert.strictEqual(outside._tag, 'ThreadParentRefused', 'a program with no thread of its own has none to name')
+      assert.strictEqual((yield* kernel.invoke(threadsList, {})).threads.length, held, 'a refused parent creates no thread')
       const root = yield* create({ title: 'Plain' })
       assert.isNull(yield* parentOf(root.id), 'no parent named: a person’s thread stays a root')
 

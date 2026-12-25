@@ -9,6 +9,7 @@ import {
   ThreadDiff,
   ThreadHasNoParent,
   ThreadLinkCycle,
+  ThreadParentRefused,
   ThreadNotFound,
   ThreadParent,
   ThreadTree,
@@ -440,7 +441,9 @@ export const remoteThreadLineage = (options: ThreadLineageOptions): ReadonlyArra
             return yield* acrossHosts(threadsLink.id)
           }
           const answer = yield* callPeer({ thread: input.threadId, operation: threadsLink.id, input: encodeInput(threadsLink.input, input) }).pipe(
-            Effect.mapError(lineageFailure({ operation: threadsLink.id, error: Schema.Union([ThreadNotFound, ThreadsStorageFailure, ThreadLinkCycle]) })),
+            Effect.mapError(
+              lineageFailure({ operation: threadsLink.id, error: Schema.Union([ThreadNotFound, ThreadsStorageFailure, ThreadLinkCycle, ThreadParentRefused]) }),
+            ),
           )
           return yield* decodeAnswer(ThreadParent, answer).pipe(Effect.mapError(unreadable(threadsLink.id)))
         }),

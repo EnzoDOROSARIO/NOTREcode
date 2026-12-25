@@ -1,4 +1,5 @@
 import { Context, Effect } from 'effect'
+import type { Invocation } from '@notrecode/kernel/invocation'
 import {
   type Message,
   type Thread,
@@ -6,6 +7,7 @@ import {
   ThreadHasNoParent,
   ThreadNotFound,
   ThreadLinkCycle,
+  ThreadParentRefused,
   type ThreadParent,
   type ThreadRelation,
   type ThreadTree,
@@ -261,11 +263,35 @@ const refuseCycle = Effect.fn('refuse cycle')(function* (store: ThreadsStore, in
     })
 })
 
+/** An agent or an MCP caller, as opposed to a person or a plugin's own upkeep. */
+const byProgram = ({ participant }: Pick<Invocation, 'participant'>) => participant.kind === 'agent' || participant.kind === 'mcp'
+
+/**
+ * A new thread asks a person what the threads above it ask, so whoever picks its parent picks that too: an agent names its
+ * own thread or one started from it, and only a person puts a thread anywhere else.
+ */
+const refuseParentElsewhere = Effect.fn('refuse parent elsewhere')(function* (
+  store: ThreadsStore,
+  input: { readonly caller: Pick<Invocation, 'participant' | 'scope'>; readonly parent: string },
+) {
+  const own = input.caller.scope.thread
+  if (!byProgram(input.caller) || input.parent === own) return
+  const { ancestors: above } = yield* ancestors(store, input.parent)
+  if (above.some(({ threadId }) => threadId === own)) return
+  return yield* new ThreadParentRefused({
+    parent: input.parent,
+    message: `thread ${input.parent} is neither the calling thread nor one below it`,
+    hint: 'Leave out `parent` to start the thread below your own, or ask a person to start it there.',
+  })
+})
+
 /** Lineage reads over the store: the tree a thread belongs to, and the diff of two branches after their fork point. */
 export class ThreadLineage {
   static readonly parentOf = parentOf
   static readonly ancestors = ancestors
   static readonly tree = tree
   static readonly diff = diff
+  static readonly byProgram = byProgram
   static readonly refuseCycle = refuseCycle
+  static readonly refuseParentElsewhere = refuseParentElsewhere
 }

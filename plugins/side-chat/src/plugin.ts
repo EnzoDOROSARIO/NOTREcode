@@ -151,8 +151,16 @@ export const sideChatPlugin = (options: SideChatOptions = {}) =>
             yield* store.forget([existing.sideThread])
           }
           const title = sideChatTitle(parent.title)
-          const createInput = parent.project === null ? { title, notifyCreator: false } : { title, notifyCreator: false, project: parent.project }
-          const thread = yield* kernel.invoke(threadsCreate, createInput).pipe(
+          const project = parent.project === null ? {} : { project: parent.project }
+          const thread = yield* kernel.invoke(threadsCreate, { title, notifyCreator: false, parent: parent.id, ...project }).pipe(
+            Effect.catchTag('ThreadParentRefused', error =>
+              Effect.fail(
+                new SideChatRefused({
+                  message: error.message,
+                  hint: `Send that thread a message instead: agents.send with to: "thread:${parent.id}". A side chat opens about your own thread only.`,
+                }),
+              ),
+            ),
             Effect.catchTag('ThreadProjectUnavailable', error =>
               Effect.fail(
                 new SideChatFailure({
@@ -165,6 +173,8 @@ export const sideChatPlugin = (options: SideChatOptions = {}) =>
           yield* store.record({ parentThread: parent.id, sideThread: thread.id, at: yield* Clock.currentTimeMillis })
           yield* kernel.invoke(threadsLink, { threadId: thread.id, parentId: parent.id, kind: sideChatLinkKind }).pipe(
             Effect.catchTag('ThreadNotFound', () => Effect.logDebug(`side chat ${thread.id}: its parent vanished before the link was recorded`)),
+            // Not reached: the create above asked the same question.
+            Effect.catchTag('ThreadParentRefused', error => Effect.fail(new SideChatRefused({ message: error.message, hint: error.hint }))),
             Effect.catchTag('ThreadLinkCycle', () => Effect.logDebug(`side chat ${thread.id}: the link cycled, so the side chat hangs under no parent`)),
             Effect.catchTag('ThreadsStorageFailure', error => Effect.fail(new SideChatFailure({ message: error.message, hint: error.hint }))),
           )

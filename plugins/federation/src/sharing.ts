@@ -8,6 +8,7 @@ import {
   type MessageAttachmentFailed,
   type ThreadArchived,
   type ThreadNotFound,
+  type ThreadParentRefused,
   type ThreadProjectUnavailable,
   type ThreadsStorageFailure,
   messagesList,
@@ -125,8 +126,15 @@ const decodeRemoteCommand = Schema.decodeUnknownEffect(Schema.toCodecJson(Remote
 const toJson = Schema.decodeUnknownOption(Schema.Json)
 const decodeFields = Schema.decodeUnknownOption(Schema.Record(Schema.String, Schema.Json))
 
-type ThreadFailure = ThreadNotFound | ThreadArchived | ThreadsStorageFailure | MessageAttachmentFailed | ThreadProjectUnavailable
-const threadFailureTags = new Set(['ThreadNotFound', 'ThreadArchived', 'ThreadsStorageFailure', 'MessageAttachmentFailed', 'ThreadProjectUnavailable'])
+type ThreadFailure = ThreadNotFound | ThreadArchived | ThreadsStorageFailure | MessageAttachmentFailed | ThreadParentRefused | ThreadProjectUnavailable
+const threadFailureTags = new Set([
+  'ThreadNotFound',
+  'ThreadArchived',
+  'ThreadsStorageFailure',
+  'MessageAttachmentFailed',
+  'ThreadParentRefused',
+  'ThreadProjectUnavailable',
+])
 
 const isThreadFailure = (error: ThreadFailure | InvokeError): error is ThreadFailure => threadFailureTags.has(error._tag)
 
