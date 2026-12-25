@@ -69,9 +69,10 @@ export const checksOutWholeTree = (jj: Jj, project: string) =>
 const addLocks = processState({ key: '@notrecode/workspace/checkout#addLocks', make: () => new Map<string, Semaphore.Semaphore>() })
 
 /**
- * One `jj workspace add` at a time per repository. Two at once can both delete git's empty `packed-refs`; the second then
- * fails with "Could not delete empty packed refs" (jj 0.48 on macOS, 13 of 180). It leaves a folder and a git worktree entry
- * behind, so running it again fails too. Every workspace of a repository names the same git folder.
+ * One `jj workspace add` at a time per repository. Without a `packed-refs` file, one that deletes a ref while another holds
+ * `packed-refs.lock` fails with "Could not delete empty packed refs" (jj 0.48; fixed in GitoxideLabs/gitoxide#3406, not yet
+ * released). It leaves a folder and a git worktree entry behind, so running it again fails too. Every workspace of a
+ * repository names the same git folder.
  */
 const oneAddAtATime = Effect.fn('workspace add lock')(function* (jj: Jj, project: string) {
   const repository = yield* jj.text(['git', 'root'], { cwd: project, ignoreWorkingCopy: true }).pipe(Effect.orElseSucceed(() => project))
