@@ -171,7 +171,7 @@ describe('two thread panels', () => {
       ...ThreadPanelPart.subscriptions({ ...right, runControl: RunControlPart.init('run-1') }, message => message, 'p2'),
     ].map(subscription => subscription.key)
     assert.strictEqual(new Set(keys).size, keys.length, keys.join(' '))
-    assert.includeMembers(keys, ['p1/runs:"run-1"', 'p2/runs:"run-1"', 'p1/messages:"t1",1,false,0', 'p2/messages:"t1",1,false,0'])
+    assert.includeMembers(keys, ['p1/runs:"run-1"', 'p2/runs:"run-1"', 'p1/messages:"t1",1,false,0,0', 'p2/messages:"t1",1,false,0,0'])
   })
 
   it('keeps the column width the handle asked for, inside 480 to 2400 px, per panel, and resets to the default', () => {

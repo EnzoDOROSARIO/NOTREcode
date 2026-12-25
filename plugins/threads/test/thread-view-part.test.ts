@@ -1438,6 +1438,52 @@ describe('thread view "Since you left" line', () => {
     assert.deepStrictEqual(reads(send({ ...quiet, earlier: 4_921 }, ThreadViewMessage.ShowedEarlier())), ['LoadEarlier'], 'also when no answer came')
   })
 
+  it('a watch on the messages that failed says why and is opened again by itself, and Retry opens it at once', () => {
+    const watching = (model: ThreadViewModel) =>
+      ThreadViewPart.subscriptions(model, message => message)
+        .map(each => each.key)
+        .find(key => key.startsWith('messages'))
+    const open = threadViewInitial('t1', 'Fix login')
+    const { threadId, opened } = open
+    const failed = send(open, ThreadViewMessage.WatchFailed({ threadId, opened, reason: 'The disk is full.' }))
+    assert.strictEqual(failed.model.watch.reason, 'The disk is full.')
+    assert.deepStrictEqual(argsOf(failed.commands[0]), { threadId, opened, restarts: 0, tries: 1 })
+    assert.strictEqual(watching(failed.model), watching(open), 'nothing is asked before the wait is over')
+
+    const over = ThreadViewMessage.WatchedAgain({ threadId, opened, restarts: 0 })
+    const again = send(failed.model, over).model
+    assert.notStrictEqual(watching(again), watching(open), 'the watch opens again')
+    assert.strictEqual(again.watch.reason, 'The disk is full.', 'the reason stays until messages come')
+    assert.strictEqual(send(again, over).model, again, 'Retry pressed during the wait: the wait ending later opens nothing twice')
+
+    const twice = send(again, ThreadViewMessage.WatchFailed({ threadId, opened, reason: 'The disk is full.' }))
+    assert.deepStrictEqual(argsOf(twice.commands[0]), { threadId, opened, restarts: 1, tries: 2 }, 'each wait is longer')
+    const read = send(
+      send(twice.model, ThreadViewMessage.WatchedAgain({ threadId, opened, restarts: 1 })).model,
+      received({ _tag: 'Snapshot', thread: 't1', messages: [message(1)], cursor: 1 }),
+    ).model
+    assert.deepInclude(read.watch, { tries: 0, reason: '' })
+    assert.deepStrictEqual(
+      read.messages.map(item => item.seq),
+      [1],
+    )
+    assert.strictEqual(send(openThread(again, 't2', 'Other', undefined), over).model.watch.restarts, 0, 'another thread owes nothing to this one')
+  })
+
+  it('a watch that fails while the thread is read keeps its rows and lets new messages in again', () => {
+    const drawn = { ...threadViewInitial('t1', 'Fix login'), messages: [message(1), message(2)], since: 1 }
+    const { threadId, opened } = drawn
+    const failed = send(drawn, ThreadViewMessage.WatchFailed({ threadId, opened, reason: 'The disk is full.' })).model
+    assert.deepStrictEqual(failed.messages, drawn.messages)
+    const again = send(failed, ThreadViewMessage.WatchedAgain({ threadId, opened, restarts: 0 })).model
+    assert.strictEqual(again.since, 0, 'the newest page is read, which says how far the thread goes')
+    const read = send(again, received({ _tag: 'Snapshot', thread: 't1', messages: [message(2), message(3)], cursor: 3, earlier: 2 })).model
+    assert.deepStrictEqual(
+      read.messages.map(item => item.seq),
+      [1, 2, 3],
+    )
+  })
+
   it('a page that failed says why and is asked for again by itself, and Retry asks at once', () => {
     const asked = send(readingUp(), ThreadViewMessage.ShowedEarlier())
     const refused = send(

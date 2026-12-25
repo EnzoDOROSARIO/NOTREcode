@@ -28,7 +28,7 @@ import { changeSignals } from '@notrecode/web-plugin/change-signals'
 import { composerSeat } from '@notrecode/web-plugin/composer-route'
 import { CopiedFile, CopiedMessage } from '@notrecode/web-plugin/copied-message'
 import { Clock, Duration, Effect, Exit, Fiber, Layer, Match, Option, Queue, Record, Schedule, Schema, Stream, type Types } from 'effect'
-import { classes, inlineError } from '@notrecode/web-plugin/design'
+import { classes, inlineError, phoneTargets } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { describeError, explainError } from '@notrecode/web-plugin/errors'
@@ -685,6 +685,11 @@ export const ThreadViewModel = Schema.Struct({
   /** The pages asked for at either end and not here yet: each is asked again by itself until it lands (`WatchPage`). */
   asking: Schema.Struct({ earlier: Schema.NullOr(PageAsked), later: Schema.NullOr(PageAsked) }),
   /**
+   * The watch on the thread's messages, which carries its newest page and every new one: how often it was opened again
+   * after it failed, and why it failed while nothing came since (`reason`, empty when it reads).
+   */
+  watch: Schema.Struct({ tries: Schema.Number, restarts: Schema.Number, reason: Schema.String }),
+  /**
    * The newest seq the thread is known to hold, for a window that stops before it (`later`): a message that arrives
    * meanwhile is not drawn, and the page that would close the gap has to reach it.
    */
@@ -861,6 +866,10 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
     tries: Schema.Number,
     connected: Schema.Boolean,
   },
+  /** The watch on the messages ended with an error: it is opened again when `WaitForWatch` ends. */
+  WatchFailed: { threadId: Schema.String, opened: Schema.Number, reason: Schema.String },
+  /** The wait after a failed watch is over (`restarts`: the watch that failed), or Retry was pressed. */
+  WatchedAgain: { threadId: Schema.String, opened: Schema.Number, restarts: Schema.Number },
   /** An ask without an answer was given up: a newer one runs. */
   PageAskEnded: {},
   /** Retry pressed over the grey rows that page left. */
@@ -1389,6 +1398,13 @@ class WatchPlace extends Command.Service<WatchPlace>()('WatchPlace', {
     }),
   )
 }
+
+/** The wait between a watch on the messages that failed and the next one: as long as between two asks for a page. */
+const WaitForWatch = Command.make(
+  'WaitForWatch',
+  { args: { threadId: Schema.String, opened: Schema.Number, restarts: Schema.Number, tries: Schema.Number } },
+  ({ threadId, opened, restarts, tries }) => Effect.as(Effect.sleep(askWait(tries)), ThreadViewMessage.WatchedAgain({ threadId, opened, restarts })),
+)
 
 /** Reads which messages lie far from the pane, for the window that outgrew `windowLimit`. */
 const MeasureWindow = Command.make(
@@ -4103,11 +4119,25 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
     ReceivedPlace: (message): ThreadViewStep => placed(model, message.thread, message.seq),
     Saw: (message): ThreadViewStep => only({ ...model, reported: Math.max(model.reported, message.seq), seen: sawUpTo(model, message.seq) }),
     SeeFailed: (): ThreadViewStep => only(model),
+    WatchFailed: (message): ThreadViewStep => {
+      if (message.threadId !== model.threadId || message.opened !== model.opened) return only(model)
+      const { restarts, tries } = model.watch
+      const watch = { restarts, tries: tries + 1, reason: message.reason }
+      const { threadId, opened } = message
+      return { model: { ...model, seek: null, watch }, commands: [WaitForWatch.make({ threadId, opened, restarts, tries: watch.tries })] }
+    },
+    WatchedAgain: (message): ThreadViewStep => {
+      const { restarts, reason } = model.watch
+      if (message.threadId !== model.threadId || message.opened !== model.opened || message.restarts !== restarts || reason === '') return only(model)
+      // Its newest page says how far the thread goes by now, as after a lost connection: the rows drawn stay.
+      return only({ ...model, since: 0, watch: { ...model.watch, restarts: restarts + 1 } })
+    },
     ReceivedMessages: (message): ThreadViewStep => {
+      const reading = model.watch.tries === 0 ? model : { ...model, watch: { ...model.watch, tries: 0, reason: '' } }
       const next =
         message.event._tag === 'Snapshot'
-          ? reachLine(receivedMessages(model, message.event))
-          : receivedMessages(othersFrom(model, message.event), message.event)
+          ? reachLine(receivedMessages(reading, message.event))
+          : receivedMessages(othersFrom(reading, message.event), message.event)
       const settled = next.model.find.open
         ? only({ ...next.model, find: locatedFind(next.model, next.model.find, next.model.find.matches[next.model.find.index]) })
         : next
@@ -4596,7 +4626,7 @@ const lingerFor = (replay: boolean, key: string) => (replay ? {} : { linger: { k
  * after it, so the server sends what came after the kept page instead of that page again. A thread the page holds
  * nothing of opens on the newest page (`tail`).
  */
-const watchMessages = (threadId: string, opened: number, replay: boolean, since: number, prefix = '') =>
+const watchMessages = (threadId: string, opened: number, replay: boolean, since: number, prefix = '', restarts = 0) =>
   Stream.unwrap(
     KernelClient.use(client =>
       // A live open reads the newest page, or only what follows the page this tab kept; a replay asks for exactly what
@@ -4609,13 +4639,20 @@ const watchMessages = (threadId: string, opened: number, replay: boolean, since:
             : since > 0
               ? { thread: threadId, cursor: since, view: 'page' }
               : { thread: threadId, tail: timelinePage, view: 'page' },
-          lingerFor(replay, `${prefix}messages:${opened}`),
+          lingerFor(replay, `${prefix}messages:${opened}:${restarts}`),
         ),
       ),
     ),
   ).pipe(
     Stream.map(event => ThreadViewMessage.ReceivedMessages({ event })),
-    Stream.catch(error => Stream.make(ThreadViewMessage.Failed({ message: describeError(error) }))),
+    // A recording is played once: what failed in it is not asked again.
+    Stream.catch(error =>
+      Stream.make(
+        replay
+          ? ThreadViewMessage.Failed({ message: describeError(error) })
+          : ThreadViewMessage.WatchFailed({ threadId, opened, reason: explainError(error).text }),
+      ),
+    ),
   )
 
 // Each panel lingers under its own key: panels sharing a thread must each receive its terminal events.
@@ -4906,8 +4943,10 @@ const subscriptions = <M>(
           ),
         ]
       : [
-          Subscription.make(`${prefix}messages`, [model.threadId, model.opened, model.replay, model.since], ([threadId, opened, replay, since]) =>
-            watchMessages(threadId, opened, replay, since, prefix).pipe(Stream.map(wrap)),
+          Subscription.make(
+            `${prefix}messages`,
+            [model.threadId, model.opened, model.replay, model.since, model.watch.restarts],
+            ([threadId, opened, replay, since, restarts]) => watchMessages(threadId, opened, replay, since, prefix, restarts).pipe(Stream.map(wrap)),
           ),
           // The offset stays out of the key: it moves with every event, and only a stream that opens again reads it.
           ...(agentFrom === 'run'
@@ -5061,6 +5100,7 @@ const emptyModel: ThreadViewModel = {
   stale: false,
   following: true,
   since: 0,
+  watch: { tries: 0, restarts: 0, reason: '' },
   find: { open: false, query: '', kinds: [...FindInThread.defaultKinds], opens: 0, index: -1, matches: [], truncated: false, loading: false },
   replay: false,
   project: '',
@@ -5508,6 +5548,7 @@ const fromTray = (event: typeof ComposerTrayEvents.Type): ThreadViewMessage => {
 const noticeStyles = {
   error: css.class({ marginBottom: 1 }),
   elsewhere: css.class({ marginTop: 0, marginBottom: 1, color: 'fg-muted', fontSize: 'sm' }),
+  watch: css.class({ display: 'flex', alignItems: 'center', gap: 2, marginBottom: 1, color: 'fg-muted', fontSize: 'sm', overflowWrap: 'anywhere' }),
   /** No box of its own: the tray is the attachment row's item, beside a plugin's chip. */
   files: css.class({ display: 'contents' }),
 }
@@ -5591,6 +5632,22 @@ const noticesView = <M>(h: Html.H<M>, model: ThreadViewModel, inputs: ThreadView
             .class(classes(inlineError, noticeStyles.error))
             .attr('role', 'alert')
             .children(model.error, model.errorTag !== '' && SettingsFix(h, { key: `fix:${model.errorTag}`, props: { need: model.errorTag } })),
+        ]),
+    ...(model.watch.reason === ''
+      ? []
+      : [
+          h.div
+            .attr('id', scopedId('thread-watch-failed'))
+            .class(noticeStyles.watch)
+            .attr('role', 'status')
+            .children(
+              h.span.children(`The newest messages did not load: ${model.watch.reason} Trying again by itself.`),
+              h.button
+                .attr('type', 'button')
+                .class(classes(buttonClasses.ghost, phoneTargets))
+                .on('click', inputs.wrap(ThreadViewMessage.WatchedAgain({ threadId: model.threadId, opened: model.opened, restarts: model.watch.restarts })))
+                .children('Retry'),
+            ),
         ]),
     ...(model.elsewhere === null || model.threadId !== ''
       ? []

@@ -62,6 +62,8 @@ interface Link {
   restarted: boolean
   /** Pages of messages: passed on, never answered, asked of a thread that is not there, or only the next one never answered. */
   pages: 'pass' | 'hold' | 'refuse' | 'lose one'
+  /** The watch that carries the thread's newest messages is asked of a thread that is not there, so it fails. */
+  watchRefused: boolean
   /** The newest page is asked for without a cursor: a test that loses it names it. */
   tail: boolean
   /** What an ask must hold to be meant, `''` for every one: a page read ahead of the scroll must not be lost in place of a jump's. */
@@ -96,6 +98,10 @@ const proxied = (page: Page, link: Link) =>
           if (link.restarted && text.includes('"agent.events"') && text.includes('"threadId"')) {
             server.send(text.replace(/"after":\d+,?/u, '').replace('"threadId"', '"after":999999999,"threadId"'))
             link.hits += 1
+            return
+          }
+          if (link.watchRefused && text.includes('"messages.watch"')) {
+            server.send(text.replace(/"thread":"[^"]+"/u, '"thread":"gone"'))
             return
           }
           if (link.pages !== 'pass' && text.includes('"messages.list"') && text.includes(link.only) && (link.tail || text.includes('"cursor"'))) {
@@ -160,6 +166,7 @@ const openedOn = Effect.fn('thread opened')(function* (viewport: Viewport, lastO
     down: false,
     restarted: false,
     pages: 'pass',
+    watchRefused: false,
     tail: false,
     only: '',
     lost: 0,
@@ -780,6 +787,37 @@ describe('web: reading older messages', () => {
           yield* greyGone(page)
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }).pipe(Effect.scoped),
+      240_000,
+    )
+
+    it.effect(
+      'says why the messages of a thread do not come when it opens, and reads them once they can be read, pressed or not',
+      () =>
+        Effect.gen(function* () {
+          const { page, link, paths, pageErrors } = yield* openedOn(phone)
+          const line = page.locator('[id^="thread-watch-failed"]')
+          for (const press of [true, false]) {
+            link.watchRefused = true
+            yield* Effect.promise(() => page.reload())
+            yield* Effect.promise(() => line.waitFor({ state: 'visible', timeout: 30_000 }))
+            const said = yield* Effect.promise(() => line.innerText())
+            yield* Console.log(`watch refused: ${said}`)
+            assert.include(said, 'Trying again by itself.')
+            if (press) {
+              const box = yield* Effect.promise(() => line.getByRole('button', { name: 'Retry' }).boundingBox())
+              yield* paths.shoot(page, 'reading-kept-phone-messages-failed.png')
+              assert.isAtLeast(box?.height ?? 0, 44, 'Retry is as tall as a thumb needs')
+              assert.isAtLeast(box?.width ?? 0, 44, 'and as wide')
+            }
+            link.watchRefused = false
+            if (press) yield* Effect.promise(() => line.getByRole('button', { name: 'Retry' }).click())
+            // Without a press the page waits its own time before it asks again: 8 s after the first failure.
+            yield* Effect.promise(() => line.waitFor({ state: 'detached', timeout: 30_000 }))
+            yield* seeVisible(page, `#messages [data-message-id]:has-text("Row ${messages}.")`, 20_000)
+          }
+          assert.deepStrictEqual(pageErrors, [], 'no page errors')
+        }).pipe(Effect.scoped),
+      // Boots the dev server and Chromium, imports the thread and waits out one failed watch.
       240_000,
     )
   })
