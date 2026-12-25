@@ -8,6 +8,7 @@ import { Effect, FileSystem, Path, Schema } from 'effect'
  * inherits, and the development page has none. The press opens a browser tab at 1280 and 390 px, the page's own script
  * runs, and nothing it tries reaches the server, the app's storage or the app's window. A link that leads out of the
  * thread's folder is refused in one line; its path can be copied, and the setting it names opens its folder.
+ * A page's pictures and styles in its own folder are drawn; a link out of it is not, and one line counts what is missing.
  * A picture that is not there says so in one line, and Try again draws it.
  * `NOTRECODE_SCREENSHOTS=1` writes `plugins/tools-core/artifacts/file-tab/{desktop,phone}-0….webp`.
  */
@@ -51,6 +52,12 @@ const steal = { method: 'POST', credentials: 'include', headers: { 'content-type
   document.body.dataset.done = 'yes'
 })()
 </script></body></html>`
+
+/** A page with its files beside it: two it may have, one that leads out of the folders, one that is not there, one on the network. */
+const beside = `<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width"><title>Before and after</title>
+<link rel="stylesheet" href="beside/page.css"></head><body><h1>Before and after</h1>
+<img id="own" src="beside/own%20shot.png" alt="Own"><img id="out" src="beside/out.png" alt="Out"><img id="gone" src="beside/gone.png" alt="Gone">
+<img id="network" src="ORIGIN/favicon.ico" alt="Network"></body></html>`
 
 const openThread = (page: Page, viewport: Viewport, threadId: string) =>
   Effect.gen(function* () {
@@ -128,6 +135,18 @@ describe('web: a named page in a browser tab', () => {
           const elsewhere = path.join(yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-elsewhere-' })), 'private.html')
           yield* fs.writeFileString(elsewhere, '<p>not yours</p>')
           yield* fs.symlink(elsewhere, path.join(reports, 'out.html'))
+          yield* fs.makeDirectory(path.join(reports, 'beside'))
+          const longAddress = `https://example.invalid/${'averylongfoldername'.repeat(12)}/${'another-long-name-'.repeat(8)}.png`
+          yield* fs.writeFileString(
+            path.join(reports, 'wide.html'),
+            `<!doctype html><h1>Wide</h1><img src="${longAddress}" alt="Far"><script src="chart.js"></script>`,
+          )
+          yield* fs.writeFileString(path.join(reports, 'beside.html'), beside.replaceAll('ORIGIN', url))
+          yield* fs.writeFileString(
+            path.join(reports, 'beside', 'page.css'),
+            'h1{color:green;font:600 1.5rem system-ui}img{max-width:100%;border:1px solid #ddd}',
+          )
+          yield* fs.symlink(path.join(path.dirname(elsewhere), 'out.png'), path.join(reports, 'beside', 'out.png'))
           const raw = new Uint8Array([60, 112, 62, 0, 1, 2])
           yield* fs.writeFile(path.join(reports, 'raw.html'), raw)
 
@@ -187,6 +206,66 @@ describe('web: a named page in a browser tab', () => {
             })
             assert.strictEqual(yield* Effect.promise(() => tab.title()), 'weekly.html')
             yield* shoot(tab, `${name}-02-page.png`)
+
+            // The files beside a page: its own are drawn, a link that leads out of the folders is refused like the page itself.
+            const picture = yield* Effect.promise(() => tab.screenshot({ type: 'png' }))
+            yield* fs.writeFile(path.join(reports, 'beside', 'own shot.png'), picture)
+            yield* fs.writeFile(path.join(path.dirname(elsewhere), 'out.png'), picture)
+            const together = yield* Effect.promise(() => page.context().newPage())
+            yield* Effect.promise(() => together.goto(tab.url().replace('weekly.html', 'beside.html')))
+            const inner = together.frameLocator('iframe[data-file-page="page"]')
+            yield* waitStep({
+              page: together,
+              step: 'the page with its files',
+              locator: inner.getByRole('heading', { name: 'Before and after' }),
+              state: 'visible',
+            })
+            const widthOf = (id: string) =>
+              Effect.promise(() =>
+                inner.locator(`#${id}`).evaluate(async (image: HTMLImageElement) => {
+                  await image.decode().catch(() => undefined)
+                  return image.naturalWidth
+                }),
+              )
+            assert.isAbove(yield* widthOf('own'), 0, 'its own picture is drawn')
+            for (const id of ['out', 'gone', 'network']) assert.strictEqual(yield* widthOf(id), 0, `${id} is not drawn`)
+            assert.strictEqual(
+              yield* Effect.promise(() => inner.locator('h1').evaluate(heading => getComputedStyle(heading).color)),
+              'rgb(0, 128, 0)',
+              'its own style file applies',
+            )
+            assert.strictEqual(
+              yield* Effect.promise(() => together.locator('[data-file-page="missing"] summary').innerText()),
+              '3 pictures could not be loaded',
+            )
+            yield* shoot(together, `${name}-07-files-beside.png`)
+            const line = together.locator('[data-file-page="missing"] summary')
+            assert.isAtLeast((yield* Effect.promise(() => line.boundingBox()))?.height ?? 0, 44, 'a 44 px target')
+            yield* Effect.promise(() => line.click())
+            const list = together.locator('[data-file-page="missing"] li')
+            yield* waitStep({ page: together, step: 'the list of missing files', locator: list.first(), state: 'visible' })
+            assert.deepStrictEqual(yield* Effect.promise(() => list.allInnerTexts()), [
+              'beside/out.png\nThis file is outside the folders this project shows.',
+              'beside/gone.png\nThis file does not exist on the server.',
+              `${url}/favicon.ico\nIt is on the network, which this page cannot reach.`,
+            ])
+            yield* shoot(together, `${name}-08-files-missing.png`)
+
+            // A long address wraps in the list instead of widening the tab, and a script among the missing makes them files.
+            yield* Effect.promise(() => together.goto(tab.url().replace('weekly.html', 'wide.html')))
+            yield* waitStep({ page: together, step: 'the line of the second page', locator: line, state: 'visible' })
+            assert.strictEqual(yield* Effect.promise(() => line.innerText()), '2 files could not be loaded')
+            yield* Effect.promise(() => line.click())
+            yield* waitStep({ page: together, step: 'the long address in the list', locator: list.first(), state: 'visible' })
+            const widths = yield* Effect.promise(() =>
+              together.locator('[data-file-page="missing"]').evaluate(box => ({
+                list: box.scrollWidth - box.clientWidth,
+                tab: document.documentElement.scrollWidth - innerWidth,
+                path: Math.max(...[...box.querySelectorAll('li > div')].map(part => part.getBoundingClientRect().right)) - innerWidth,
+              })),
+            )
+            assert.isTrue(widths.list <= 0 && widths.tab <= 0 && widths.path <= 0, `nothing scrolls sideways: ${JSON.stringify(widths)}`)
+            yield* Effect.promise(() => together.close())
 
             const refused = yield* pressed(page.context(), page, 'reports/out.html')
             const notice = refused.locator('[data-file-page="refused"]')

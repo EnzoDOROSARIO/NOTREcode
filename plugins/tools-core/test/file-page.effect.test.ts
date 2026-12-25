@@ -4,7 +4,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { PageFrame } from '@notrecode/runtime-contracts/page-frame'
 import { Effect } from 'effect'
 import { PathOutsideWorkspace } from '../src/contracts.ts'
-import { CopyPath, FilePageMessage, FilePageNoDeps, ReadFile, refusal, SaveFile, Shown, WritePage } from '../src/ui/file-page.ts'
+import { CopyPath, FilePageMessage, FilePageNoDeps, GatherFiles, ReadFile, refusal, SaveFile, Shown, WritePage } from '../src/ui/file-page.ts'
 
 const opened = (path: string, shown: typeof Shown.Type) =>
   Effect.map(HtmlScene.make(FilePageNoDeps, { path, thread: 't1' }), s =>
@@ -14,11 +14,27 @@ const opened = (path: string, shown: typeof Shown.Type) =>
 describe('a file in a browser tab of its own', () => {
   it.effect('draws a page in the frame that has its own policy, never as a document of the app', () =>
     Effect.gen(function* () {
-      const s = yield* opened('/w/.tmp/one.html', Shown.Page({ source: '<p>one</p>' }))
+      const s = yield* opened('/w/.tmp/one.html', Shown.Page({ source: '<p>one</p>', missing: [] }))
       const frame = Locator.attr('data-file-page', 'page')
       s.expect(frame).toHaveAttribute('sandbox', 'allow-scripts')
       s.expect(frame).toHaveAttribute('src', PageFrame.path)
       s.expectMount(WritePage({ source: '<p>one</p>' }))
+      s.expect(Locator.attr('data-file-page', 'missing')).toBeAbsent()
+    }),
+  )
+
+  it.effect('reads the files beside a page before it draws it, and says in one line what is missing', () =>
+    Effect.gen(function* () {
+      const source = '<img src="one.png">'
+      const s = yield* opened('/w/.tmp/one.html', Shown.Gathering({ source }))
+      s.expectExact(GatherFiles.make({ path: '/w/.tmp/one.html', thread: 't1', source })).resolve(
+        GatherFiles,
+        FilePageMessage.Read({
+          shown: Shown.Page({ source, missing: [{ kind: 'picture', path: 'one.png', reason: 'This file does not exist on the server.' }] }),
+        }),
+      )
+      s.expect(Locator.attr('data-file-page', 'missing')).toHaveText(/1 picture could not be loaded.*one\.png.*does not exist/su)
+      s.expectMount(WritePage({ source }))
     }),
   )
 

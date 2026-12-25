@@ -11,11 +11,13 @@ import type { PageThemeHost } from '@notrecode/web-plugin/page-theme'
 import { Effect, Layer, Match, Schema } from 'effect'
 import { fsDownload, fsReadImage, fsReadText } from '../contracts.ts'
 import { isHomeSecret, isSecretFile } from '../secret-files.ts'
+import { FilesBeside } from './files-beside.ts'
 
 /**
  * One file in a browser tab of its own. It is read as the Files panel reads it (`fs.readText`, `fs.readImage`), so only
  * from the thread's workspace and the folders its reads reach, on the real path. A page an agent wrote is untrusted: it is
- * drawn in `PageFrame`, where its scripts run and reach neither the server, the network nor this page.
+ * drawn in `PageFrame`, where its scripts run and reach neither the server, the network nor this page. The pictures and
+ * styles in its own folder are read the same way and written into its text (`FilesBeside`).
  */
 
 const nameOf = (path: string) => path.slice(path.lastIndexOf('/') + 1)
@@ -31,9 +33,14 @@ const Step = Schema.Literals(['retry', 'download', 'folder', 'none'])
 /** The setting that opens another folder to reads, in Settings. */
 const foldersSetting = '/?view=settings&settings=config:tools&configQ=tools.readRoots'
 
+const MissingFile = Schema.Struct({ kind: Schema.Literals(['picture', 'style', 'other']), path: Schema.String, reason: Schema.String })
+
 export const Shown = UiSchema.TaggedEnum({
   Loading: {},
-  Page: { source: Schema.String },
+  /** The page is read, and the files beside it are on their way. */
+  Gathering: { source: Schema.String },
+  /** `missing` is each file the page asked for and did not get, and why. */
+  Page: { source: Schema.String, missing: Schema.Array(MissingFile) },
   Text: { text: Schema.String },
   Picture: { src: Schema.String },
   /** Why the file is not shown, in one line, the step that helps, and where the file really is ('' when the server does not say). */
@@ -92,11 +99,45 @@ export class ReadFile extends Command.Service<ReadFile>()('file-page/ReadFile', 
           }
           const { text } = yield* client.invoke(fsReadText, inputOf(args))
 
-          return isPage(args.path) ? Shown.Page({ source: text }) : Shown.Text({ text })
+          if (!isPage(args.path)) return Shown.Text({ text })
+
+          return FilesBeside.named(text) ? Shown.Gathering({ source: text }) : Shown.Page({ source: text, missing: [] })
         }).pipe(
           Effect.catch(error => Effect.succeed(refusal(error, args.path))),
           Effect.map(shown => FilePageMessage.Read({ shown })),
         )
+    }),
+  )
+}
+
+/** Reads the pictures and styles beside a page, each through the same checks as the page itself. */
+export class GatherFiles extends Command.Service<GatherFiles>()('file-page/GatherFiles', {
+  args: { ...target, source: Schema.String },
+  success: FilePageMessage,
+  mode: 'switch',
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ thread, path, source }) => {
+        const beside = (relative: string) => inputOf({ thread, path: path.slice(0, path.lastIndexOf('/') + 1) + relative })
+        const textOf = (relative: string) =>
+          client.invoke(fsReadText, beside(relative)).pipe(
+            Effect.map(file => file.text),
+            Effect.mapError(error => refusal(error, relative).reason),
+          )
+        return FilesBeside.gather(source, {
+          picture: relative =>
+            /\.svg$/iu.test(relative)
+              ? Effect.map(textOf(relative), text => `data:image/svg+xml,${encodeURIComponent(text)}`)
+              : client.invoke(fsReadImage, beside(relative)).pipe(
+                  Effect.map(image => `data:${image.mediaType};base64,${image.base64}`),
+                  Effect.mapError(error => refusal(error, relative).reason),
+                ),
+          style: relative => (/\.css$/iu.test(relative) ? textOf(relative) : Effect.fail('This is not a style file.')),
+        }).pipe(Effect.map(page => FilePageMessage.Read({ shown: Shown.Page({ source: page.source, missing: page.missing }) })))
+      }
     }),
   )
 }
@@ -138,7 +179,12 @@ export const WritePage = Mount.make('WritePage', { args: { source: Schema.String
 
 const styles = {
   // A page an agent wrote brings its own colours: it is drawn on the browser's plain light page, as when the file is opened.
-  frame: css.class({ position: 'fixed', inset: 0, width: '100%', height: '100%', borderWidth: 0, colorScheme: 'light' }),
+  page: css.class({ position: 'fixed', inset: 0, display: 'flex', flexDirection: 'column' }),
+  missing: css.class({ flexShrink: 0, maxHeight: '50%', overflow: 'auto', paddingInline: 2, backgroundColor: 'bg', color: 'fg', fontSize: 'sm' }),
+  missingLine: css.class({ minHeight: '44px', alignContent: 'center', cursor: 'pointer' }),
+  missingList: css.class({ display: 'flex', flexDirection: 'column', gap: 1, margin: 0, padding: 0, paddingBottom: 2, listStyle: 'none' }),
+  missingPath: css.class({ color: 'fg-muted', fontFamily: 'mono', overflowWrap: 'anywhere', userSelect: 'text' }),
+  frame: css.class({ flexGrow: 1, minHeight: 0, width: '100%', borderWidth: 0, colorScheme: 'light' }),
   scroll: css.class({ position: 'fixed', inset: 0, overflow: 'auto', backgroundColor: 'bg', color: 'fg' }),
   text: css.class({ margin: 0, padding: 2, fontFamily: 'mono', fontSize: 'sm', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }),
   picture: css.class({ display: 'block', maxWidth: '100%', marginInline: 'auto' }),
@@ -170,7 +216,10 @@ const FilePageDef = Html.component({
 export const FilePageNoDeps = FilePageDef.make({
   init: $ => $.set({ ...$.props, shown: Shown.Loading(), problem: '', copied: '' }).run(ReadFile.make($.props)),
   update: {
-    Read: ($, { shown }) => $.evolve({ shown }),
+    Read: ($, { shown }) =>
+      shown._tag === 'Gathering'
+        ? $.evolve({ shown }).run(GatherFiles.make({ thread: $.model.thread, path: $.model.path, source: shown.source }))
+        : $.evolve({ shown }),
     PressedRetry: $ => $.evolve({ shown: Shown.Loading(), problem: '' }).run(ReadFile.make({ thread: $.model.thread, path: $.model.path })),
     PressedDownload: $ => $.evolve({ problem: '' }).run(SaveFile.make({ thread: $.model.thread, path: $.model.path })),
     Downloaded: ($, { problem }) => $.evolve({ problem }),
@@ -188,15 +237,28 @@ export const FilePageNoDeps = FilePageDef.make({
         .children(model.copied === part ? 'Copied' : `Copy ${part}`)
     return Match.valueTags(model.shown, {
       Loading: () => h.div.class(styles.notice).attr('role', 'status').children(`Opening ${name}…`),
-      Page: ({ source }) =>
-        h.iframe
-          .attr('sandbox', 'allow-scripts')
-          .attr('src', PageFrame.path)
-          .attr('referrerpolicy', 'no-referrer')
-          .attr('aria-label', name)
-          .attr('data-file-page', 'page')
-          .class(styles.frame)
-          .onMount(WritePage({ source })),
+      Gathering: () => h.div.class(styles.notice).attr('role', 'status').children(`Opening ${name} with the files beside it…`),
+      Page: ({ source, missing }) =>
+        h.div.class(styles.page).children(
+          missing.length > 0 &&
+            h.details
+              .class(styles.missing)
+              .attr('data-file-page', 'missing')
+              .children(
+                h.summary.class(styles.missingLine).children(FilesBeside.missingLine(missing)),
+                h.ul
+                  .class(styles.missingList)
+                  .children(...missing.map(file => h.li.children(h.div.class(styles.missingPath).children(file.path), h.div.children(file.reason)))),
+              ),
+          h.iframe
+            .attr('sandbox', 'allow-scripts')
+            .attr('src', PageFrame.path)
+            .attr('referrerpolicy', 'no-referrer')
+            .attr('aria-label', name)
+            .attr('data-file-page', 'page')
+            .class(styles.frame)
+            .onMount(WritePage({ source })),
+        ),
       Text: ({ text }) => h.div.class(styles.scroll).attr('data-file-page', 'text').children(h.pre.class(styles.text).children(text)),
       Picture: ({ src }) =>
         h.div.class(styles.scroll).attr('data-file-page', 'picture').children(h.img.class(styles.picture).attr('src', src).attr('alt', name)),
@@ -230,7 +292,7 @@ export const FilePageNoDeps = FilePageDef.make({
   },
 })
 
-const FilePage = FilePageNoDeps.pipe(Component.provide([ReadFile.layer, SaveFile.layer, CopyPath.layer]))
+const FilePage = FilePageNoDeps.pipe(Component.provide([ReadFile.layer, GatherFiles.layer, SaveFile.layer, CopyPath.layer]))
 
 export const mountFilePage = (options: {
   readonly path: string

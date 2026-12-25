@@ -169,8 +169,12 @@ folders, which `fs.download` refuses as well. To the owner that last line names 
 add, each with a copy button (`PathOutsideWorkspace.real`); a paired device or a guest reads only the path in the message.
 The page is untrusted: it is drawn in the frame document `/ui/frame/page`, whose own policy gives it an opaque origin,
 inline scripts and no network, so it reaches no session, no operation and not the window around it. A `srcdoc` frame
-would inherit the app's policy, which refuses inline scripts. Limits: files beside the page are not loaded (a page
-carries its pictures and styles itself), pop-ups are blocked, and the tab shows the file as it is on disk now.
+would inherit the app's policy, which refuses inline scripts. The pictures (PNG, JPEG, WebP, GIF, SVG) and style files in
+the page's folder and below are read through the same checks as the page and written into its text before the frame gets
+it, so the frame still has no network (`FilesBeside`). Anything else the page asks for stays refused and is counted in one
+line at the top ("3 pictures could not be loaded"), which opens a list of their paths, each with the reason. Limits: at most 200 files; scripts, fonts, style imports and pictures
+a script adds later are not loaded, and that last kind is not counted; pop-ups are blocked, and the tab shows the file
+as it is on disk now.
 `apps/web/test/file-tab.system.test.ts` proves it on the served build.
 
 ## Design: downloading a file
