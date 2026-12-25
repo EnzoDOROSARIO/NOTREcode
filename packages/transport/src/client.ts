@@ -139,8 +139,8 @@ export interface StreamOptions extends RequestOptions {
 /** A guess at what one read answers once a write succeeds: `update` maps its last answer to the expected one. */
 interface Overlay {
   readonly update: OptimisticPatch['update']
-  /** Which settled write it was, counted per client; absent while the write runs. */
-  settledAt: number | undefined
+  /** `writes` once its write succeeded; infinite while the write runs. */
+  settledAt: number
 }
 
 interface OptimisticPatch {
@@ -989,7 +989,6 @@ export const connect = Effect.fn('client connect')(function* (
   let namingWrites = 0
   // A write's guesses per read, oldest first, drawn over that read's last answer until the write fails or, once it
   // succeeded (`settledAt`), until a read sent after that answers.
-  let settlements = 0
   const overlays = new Map<string, Array<Overlay>>()
   const changed = yield* PubSub.unbounded<string>()
   const shown = (key: string) => (overlays.get(key) ?? []).reduce<Schema.Json | undefined>((answer, patch) => patch.update(answer), answers.get(key)?.value)
@@ -1005,7 +1004,7 @@ export const connect = Effect.fn('client connect')(function* (
     readonly value: Schema.Json
     readonly at: number
     readonly generation: GenerationInfo | undefined
-    /** `settlements` when the read was sent. */
+    /** `writes` when the read was sent. */
     readonly sent: number
   }) => {
     answers.delete(options.key)
@@ -1013,7 +1012,7 @@ export const connect = Effect.fn('client connect')(function* (
     // The least recently answered goes first: past the cap, the oldest is the first key (never undefined, the map is full).
     if (answers.size > rememberedAnswers) answers.delete(answers.keys().next().value ?? '')
     // A read sent before the write settled may not hold what it wrote: the guess waits for one sent after it.
-    keepOverlays(options.key, patch => patch.settledAt === undefined || patch.settledAt > options.sent)
+    keepOverlays(options.key, patch => patch.settledAt > options.sent)
   }
 
   const catalogs = options.catalogs ?? []
@@ -1058,8 +1057,8 @@ export const connect = Effect.fn('client connect')(function* (
       // oxlint-disable-next-line antislop/no-passthrough-variable -- a snapshot: a write during the read bumps `writes`.
       const written = () => (catalogIn === undefined ? writes : namingWrites)
       const writesBefore = written()
-      // oxlint-disable-next-line antislop/no-passthrough-variable -- a snapshot: a write settling during the read bumps it.
-      const sent = settlements
+      // oxlint-disable-next-line antislop/no-passthrough-variable -- a snapshot: a write during the read bumps it.
+      const sent = writes
       const received = Option.getOrNull(
         yield* Stream.runHead(
           join({
@@ -1243,7 +1242,7 @@ export const connect = Effect.fn('client connect')(function* (
     Effect.suspend(() => {
       const placed = options.patches.map(patch => {
         const key = sharingKey(patch.operation, patch.input)
-        const pending: Overlay = { update: patch.update, settledAt: undefined }
+        const pending: Overlay = { update: patch.update, settledAt: Number.POSITIVE_INFINITY }
         overlays.set(key, [...(overlays.get(key) ?? []), pending])
         PubSub.publishUnsafe(changed, key)
         return { key, pending }
@@ -1251,17 +1250,12 @@ export const connect = Effect.fn('client connect')(function* (
       return options.write.pipe(
         Effect.onExit(exit =>
           Effect.sync(() => {
-            if (exit._tag === 'Success') {
-              settlements += 1
-              // The next read of each is its own and asks the server: one in flight was sent before the write settled.
-              invalidate(options.patches.map(patch => patch.operation))
-            }
+            const succeeded = exit._tag === 'Success'
+            // The next read of each is its own and asks the server: one in flight was sent before the write settled.
+            if (succeeded) invalidate(options.patches.map(patch => patch.operation))
             for (const { key, pending } of placed) {
-              if (exit._tag === 'Success') {
-                pending.settledAt = settlements
-                continue
-              }
-              keepOverlays(key, patch => patch !== pending)
+              if (succeeded) pending.settledAt = writes
+              else keepOverlays(key, patch => patch !== pending)
             }
           }),
         ),
