@@ -1,11 +1,15 @@
 import { assert, describe, it } from '@effect/vitest'
 import { agentExternalAccount, agentExternalAccountFailed, agentExternalRateLimits } from '@notrecode/agent-runtime-contracts/accounts'
+import { makeInboxPlugin } from '@notrecode/inbox'
+import { inboxList } from '@notrecode/inbox/contracts'
 import { contribute } from '@notrecode/kernel/contribution'
-import { CallerGrant } from '@notrecode/kernel/invocation'
-import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { CallerGrant, withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { Effect, FileSystem, Option, Path, Ref, Schedule, Schema, Tracer } from 'effect'
+import { runsPlugin } from '@notrecode/runs'
+import { threadsPlugin } from '@notrecode/threads'
+import { Clock, Effect, FileSystem, Option, Path, Ref, Schedule, Schema, Tracer } from 'effect'
 import { TestClock } from 'effect/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import {
@@ -23,6 +27,7 @@ import {
   accountsSelect,
   accountsStatus,
 } from '../src/contracts.ts'
+import { signInEndKind, signInEndNotices, signInEndNotificationKinds } from '../src/sign-in-end-notice.ts'
 import { accountsClearRefusal, accountsRecovery, accountsUpdate } from '../src/panel-contracts.ts'
 import { accountsKernel, fakeCli, recordingTracer, scratch, sentinel, withEnv } from './harness.ts'
 
@@ -1250,6 +1255,60 @@ describe('when a sign-in ends', () => {
       const listed = (yield* kernel.invoke(accountsList, {})).find(each => each.account.id === 'cc-1')
       assert.strictEqual(listed?.auth?.signInEndsAt, endsAt + 400 * 86_400_000, 'a turn that reports its limits keeps the date')
       assert.strictEqual((yield* kernel.invoke(accountsStatus, { account: 'codex-1' })).signInEndsAt, null)
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('an account that is only read for its usage gets its date and its warning, and the CLI is asked for it once', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const where = yield* scratch
+      const spawnLog = `${where.profilesRoot}.spawns`
+      const asked = Effect.map(fs.readFileString(spawnLog), text => text.split('\n').filter(line => line.startsWith('auth status')).length)
+      const owner = { id: 'owner', kind: 'human' } as const
+      const now = yield* Clock.currentTimeMillis
+      const soon = now + 2 * 86_400_000
+      const { kernel } = yield* accountsKernel({
+        plugins: [threadsPlugin, runsPlugin(), makeInboxPlugin({ notificationOwner: owner, notificationKinds: signInEndNotificationKinds })],
+        accounts: {
+          // Every usage reading is stale at once, and each one proves the sign-in before its own check falls due.
+          quotaTtlMs: 1,
+          cli: fakeCli(where.fakeCli, { 'cc-1': { loggedIn: true, fiveHour: 10, sevenDay: 10, loginExpiresAt: new Date(soon).toISOString(), spawnLog } }),
+        },
+      })
+      const account = yield* kernel.invoke(accountsAdd, { id: 'cc-1', kind: 'claude' })
+      // Proven by a turn, as on an account that works: no status check is due for the next five minutes.
+      yield* kernel.invoke(accountsObserveRateLimits, { account: 'cc-1', windows: [{ id: 'five_hour', usedPercent: 10, resetsAt: null, status: 'allowed' }] })
+      const [view] = yield* kernel.invoke(accountsRefresh, {})
+      assert.strictEqual(view?.quota?.state, 'known')
+      assert.strictEqual(view?.auth?.signInEndsAt, soon)
+      const state = { auth: view?.auth ?? null, quota: null, exhaustedUntil: null, exhaustedReason: null, lastUsedAt: now }
+      const store = {
+        list: () => Effect.succeed([{ account, profileOwned: true }]),
+        states: () => Effect.succeed(new Map([[account.id, state]])),
+      }
+      yield* signInEndNotices({ store, timeZone: 'Europe/Paris' }).pipe(Effect.provideService(Kernel, kernel))
+      const { items } = yield* kernel.invoke(inboxList, { status: 'all' }).pipe(withInvocation({ participant: owner, scope: {}, correlationId: 'sign-in-end' }))
+      const [warning] = items.filter(item => item.notification?.kind === signInEndKind.id)
+      assert.include(warning?.title, 'will be signed out by')
+      yield* kernel.invoke(accountsRefresh, {})
+      assert.strictEqual(yield* asked, 1)
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('a CLI that answers without a date is not asked again at the next usage read', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const where = yield* scratch
+      const spawnLog = `${where.profilesRoot}.spawns`
+      const { kernel } = yield* accountsKernel({
+        accounts: { quotaTtlMs: 1, cli: fakeCli(where.fakeCli, { 'cc-1': { loggedIn: true, fiveHour: 10, sevenDay: 10, spawnLog } }) },
+      })
+      yield* kernel.invoke(accountsAdd, { id: 'cc-1', kind: 'claude' })
+      yield* kernel.invoke(accountsRefresh, {})
+      const [view] = yield* kernel.invoke(accountsRefresh, {})
+      assert.isNull(view?.auth?.signInEndsAt)
+      const asked = (yield* fs.readFileString(spawnLog)).split('\n').filter(line => line.startsWith('auth status'))
+      assert.lengthOf(asked, 1)
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 

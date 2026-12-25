@@ -319,7 +319,9 @@ and delays the answer. Set `probeOnSelect: false` to route only on recorded read
 
 ## A notice before a sign-in ends
 
-Claude Code names the date a sign-in ends; the last status check stores it. Every `signInEndCheckMs` (10 minutes) the
+Claude Code names the date a sign-in ends; the last status check stores it. A usage read proves a sign-in but names no
+date, so an account whose date was never asked gets one status check for it: once after a new sign-in, and at most once a
+day while the CLI names none. Every `signInEndCheckMs` (10 minutes) the
 plugin looks at the stored readings, starts no CLI, and keeps one `accounts.sign-in-ends` notice per account, for the
 installation owner:
 

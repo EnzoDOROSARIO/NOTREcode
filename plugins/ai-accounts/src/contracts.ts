@@ -86,6 +86,8 @@ export const AuthStatus = Schema.Struct({
    * date, which is unknown, never "does not end". Absent: no check has asked yet, or the account signs in with a key.
    */
   signInEndsAt: Schema.optionalKey(Schema.NullOr(Millis)),
+  /** When the CLI last answered with that date or without one. A usage read proves the sign-in but never counts as asking. */
+  signInEndAskedAt: Schema.optionalKey(Millis),
   checkedAt: Millis,
 })
 export type AuthStatus = typeof AuthStatus.Type

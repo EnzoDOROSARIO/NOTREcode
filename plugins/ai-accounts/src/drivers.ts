@@ -66,6 +66,8 @@ export interface Driver {
    * Without it a kind with no status command reports `unknown` every time.
    */
   readonly statusFromRecorded?: true
+  /** Its status names the date a sign-in ends, so an account whose date was never asked is worth one status check. */
+  readonly namesSignInEnd?: true
   readonly login: ReadonlyArray<string>
   readonly loginNote: string
   /**
@@ -262,6 +264,7 @@ const claudeDriver: Driver = {
     },
   },
   statusUnknown: '',
+  namesSignInEnd: true,
   login: ['auth', 'login'],
   loginNote: 'Opens the Claude sign-in page; add --console to bill an Anthropic Console organization instead of the subscription.',
   quota: {

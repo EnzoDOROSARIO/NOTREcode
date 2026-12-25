@@ -41,6 +41,7 @@ import { type CliKind, type DefaultProfiles, Logins } from './detect.ts'
 import { type Driver, drivers, type ProfileEnvironment, quotaProbeFailure, ShellCommands, TurnWindows } from './drivers.ts'
 import { isMistralApi, readMistralBilling, unreadMistral } from './mistral-billing.ts'
 import { isOpencodeGoApi, readOpencodeGoUsage, unreadOpencodeGo } from './opencode-go-usage.ts'
+import { SignInEndDate } from './sign-in-end-date.ts'
 import type { AccountState, Store, StoredAccount } from './store.ts'
 import { quotaResetLabel } from './quota-reset-label.ts'
 import { PlanGuard } from './plan-guard.ts'
@@ -191,20 +192,18 @@ export interface AccountsDeps {
 /** CLI reads running at once across accounts: each is a process start. */
 const refreshConcurrency = 4
 
+/** The reads one account is due for. */
+interface DueReads {
+  readonly status: boolean
+  readonly quota: boolean
+  readonly signInEnd: boolean
+}
+
 /** Two resets this close name the same period: the provider's own times move by a second or so between answers. */
 const periodSlack = 5 * 60_000
 
 /** Who a reading named, kept when a later one proves the sign-in without naming anybody. */
 const identityOf = (auth: AuthStatus | null) => (auth?.identity === undefined ? {} : { identity: auth.identity })
-
-/**
- * When the last status check said the sign-in ends, kept when a turn or a usage read proves the sign-in without naming a
- * date. A date that has passed while the sign-in still works belongs to an earlier sign-in, so it is dropped.
- */
-const signInEndOf = (auth: AuthStatus | null, now: number) => {
-  const endsAt = auth?.signInEndsAt
-  return endsAt === undefined || (endsAt !== null && endsAt <= now) ? {} : { signInEndsAt: endsAt }
-}
 
 /** How the reason of a hold a reading recorded starts: a later reading with headroom lifts it (`recordHold`). */
 const planSpent = 'plan spent: '
@@ -640,6 +639,8 @@ export const makeAccounts = (deps: AccountsDeps) => {
    * time (a turn's verdict, a Copilot record naming nobody), and the next read still waits a status TTL.
    */
   const statusReadAt = new Map<string, number>()
+  /** When this process last asked for a sign-in's end date and heard nothing; a sign-out starts over. */
+  const endTriedAt = new Map<string, number>()
 
   const status = (id: string) =>
     Effect.flatMap(Clock.currentTimeMillis, startedAt =>
@@ -657,7 +658,9 @@ export const makeAccounts = (deps: AccountsDeps) => {
       Effect.gen(function* () {
         // A CLI that names no end date says so in the record: unknown, told apart from a check that never ran.
         const undated = reading.state === 'authenticated' && account.secret === null ? { signInEndsAt: null } : {}
-        const status = { account: account.id, checkedAt, ...undated, ...reading }
+        const asked = reading.state === 'authenticated' && driverOf(account)?.namesSignInEnd === true ? { signInEndAskedAt: checkedAt } : {}
+        const status = { account: account.id, checkedAt, ...undated, ...asked, ...reading }
+        if (status.state === 'unauthenticated') endTriedAt.delete(account.id)
         // Read before it is replaced: only a sign-in that is new wakes a waiting turn, not each check of one that holds.
         const before = (yield* deps.store.state(account.id)).auth?.state
         yield* deps.store.saveAuth(status)
@@ -1517,7 +1520,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
       method: state.auth?.method ?? null,
       detail: state.auth?.state === 'authenticated' ? state.auth.detail : 'signed in (its CLI reported rate limits during a turn)',
       ...identityOf(state.auth),
-      ...signInEndOf(state.auth, now),
+      ...SignInEndDate.kept(state.auth, now),
       checkedAt: now,
     })
     yield* signalSignedIn()
@@ -1549,6 +1552,9 @@ export const makeAccounts = (deps: AccountsDeps) => {
     return Math.max(readAt + 60_000, Math.min(until, readAt + deps.settings.quotaTtlMs))
   }
   const quotaStale = (quota: Quota | null, now: number, interval?: number) => quotaStaleAt(quota, interval) <= now
+
+  const signInEndAskAt = (account: Account, auth: AuthStatus | null, now: number) =>
+    SignInEndDate.askAt({ account, driver: driverOf(account), auth, now, triedAt: endTriedAt.get(account.id), localHost })
 
   /**
    * Which CLI reads would bring an account up to date. A driver's quota probe runs wherever its profile lives
@@ -1599,7 +1605,8 @@ export const makeAccounts = (deps: AccountsDeps) => {
     const frozen = held && !behindLanes && !laned
     const quotaAt = readable && !nobody && state.auth?.state !== 'unauthenticated' ? quotaStaleFrom : Number.POSITIVE_INFINITY
     const dueAt = waitsForHold ? (heldUntil ?? now) : behindLanes ? now : Math.max(now, Math.min(frozen ? Number.POSITIVE_INFINITY : statusDueAt, quotaAt))
-    return { status: statusDue && !frozen, quota: quotaDue, dueAt }
+    // The question for the end date goes along with the next refresh, so it moves no reading's time.
+    return { status: statusDue && !frozen, quota: quotaDue, signInEnd: signInEndAskAt(stored.account, state.auth, now) <= now, dueAt }
   }
 
   const permits = Semaphore.makeUnsafe(refreshConcurrency)
@@ -1619,7 +1626,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
    * one is not expected to stand in for the status read, so both start at once instead of one after the other (up to 5 s
    * per account on the owner's server). Vibe's quota read runs its status read itself.
    */
-  const readAccount = (account: Account, due: { readonly status: boolean; readonly quota: boolean }) =>
+  const readSignInAndQuota = (account: Account, due: DueReads) =>
     Effect.gen(function* () {
       const id = account.id
       if (due.quota && due.status && account.kind !== 'vibe' && quotaFailed.has(id)) {
@@ -1655,7 +1662,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
                   : 'signed in (its CLI answered a usage read)',
             ...(account.kind === 'api' ? { providerAnswer: 'accepted' as const } : {}),
             ...identityOf(state.auth),
-            ...signInEndOf(state.auth, read.success.checkedAt),
+            ...SignInEndDate.kept(state.auth, read.success.checkedAt),
             checkedAt: read.success.checkedAt,
           })
           yield* signalSignedIn()
@@ -1665,11 +1672,25 @@ export const makeAccounts = (deps: AccountsDeps) => {
       if (due.status) yield* Effect.ignore(status(id))
     })
 
+  /** Asks the CLI for the date the sign-in ends, when the reads before it did not learn it. No answer leaves what was proven. */
+  const askSignInEnd = (account: Account) =>
+    Effect.gen(function* () {
+      const now = yield* Clock.currentTimeMillis
+      const proven = (yield* deps.store.state(account.id)).auth
+      if (proven === null || signInEndAskAt(account, proven, now) > now) return
+      endTriedAt.set(account.id, now)
+      const read = yield* Effect.result(status(account.id))
+      if (read._tag === 'Failure' || read.success.state === 'unknown') yield* deps.store.saveAuth(proven)
+    })
+
+  const readAccount = (account: Account, due: DueReads) =>
+    readSignInAndQuota(account, due).pipe(Effect.andThen(due.signInEnd ? askSignInEnd(account) : Effect.void))
+
   /**
    * Starts the reads an account needs, unless they already run: concurrent selects share one read per account. The read
    * runs in the plugin scope, so a caller that stops waiting (a select past its deadline) does not cancel it.
    */
-  const refreshing = (stored: StoredAccount, due: { readonly status: boolean; readonly quota: boolean }) =>
+  const refreshing = (stored: StoredAccount, due: DueReads) =>
     Effect.gen(function* () {
       const id = stored.account.id
       const running = inFlight.get(id)
@@ -1685,20 +1706,23 @@ export const makeAccounts = (deps: AccountsDeps) => {
             Deferred.succeed(done, undefined),
           ),
         ),
-        Effect.withSpan('accounts refresh account', { attributes: { 'account.id': id, status: due.status, quota: due.quota } }),
+        Effect.withSpan('accounts refresh account', { attributes: { 'account.id': id, status: due.status, quota: due.quota, 'sign-in-end': due.signInEnd } }),
         Effect.forkIn(deps.scope),
       )
 
       return done
     })
 
-  const startDueReads = (accounts: ReadonlyArray<StoredAccount>, now: number) =>
+  /** `asksSignInEnd` is false for a select: a turn's start never waits for a date, the refresh after it asks. */
+  const startDueReads = (accounts: ReadonlyArray<StoredAccount>, now: number, asksSignInEnd: boolean) =>
     Effect.gen(function* () {
       const states = yield* deps.store.states(accounts.map(stored => stored.account.id))
       const stale = accounts.flatMap(stored => {
         const state = states.get(stored.account.id)
-        const due = state === undefined ? null : readsDue(stored, state, now)
-        return due !== null && (due.status || due.quota) ? [{ stored, due }] : []
+        if (state === undefined) return []
+        const read = readsDue(stored, state, now)
+        const due = { ...read, signInEnd: asksSignInEnd && read.signInEnd }
+        return due.status || due.quota || due.signInEnd ? [{ stored, due }] : []
       })
       return yield* Effect.forEach(stale, entry => refreshing(entry.stored, entry.due))
     })
@@ -1711,7 +1735,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
    */
   const readNow = Effect.fn('accounts read before a turn')(function* (ids: ReadonlyArray<string>) {
     const stored = (yield* deps.store.list({})).filter(entry => ids.includes(entry.account.id))
-    const pending = yield* Effect.forEach(stored, entry => refreshing(entry, { status: false, quota: true }))
+    const pending = yield* Effect.forEach(stored, entry => refreshing(entry, { status: false, quota: true, signInEnd: false }))
     yield* awaitAll(pending).pipe(Effect.timeoutOption(deps.settings.quotaReadTimeout))
     yield* Effect.annotateCurrentSpan({ 'accounts.count': stored.length })
   })
@@ -1752,7 +1776,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
 
   const refresh = Effect.fn('accounts refresh')(function* (filter: { readonly kind?: AccountKind; readonly host?: string }) {
     const accounts = yield* deps.store.list({ ...filter, enabled: true })
-    const pending = yield* startDueReads(accounts, yield* Clock.currentTimeMillis)
+    const pending = yield* startDueReads(accounts, yield* Clock.currentTimeMillis, true)
     yield* awaitAll(pending)
     yield* Effect.annotateCurrentSpan({ 'accounts.count': accounts.length, 'reads.count': pending.length })
     return yield* list(filter)
@@ -1766,7 +1790,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
   const refreshInBackground = (filter: { readonly kind?: AccountKind; readonly host?: string }) =>
     Effect.gen(function* () {
       const accounts = yield* deps.store.list({ ...filter, enabled: true })
-      const pending = yield* startDueReads(accounts, yield* Clock.currentTimeMillis)
+      const pending = yield* startDueReads(accounts, yield* Clock.currentTimeMillis, true)
       yield* Effect.annotateCurrentSpan({ 'accounts.count': accounts.length, 'reads.count': pending.length })
     }).pipe(
       Effect.delay(deps.settings.admissionRefreshDelay),
@@ -1848,7 +1872,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
     }
     const started = yield* Clock.currentTimeMillis
     if (deps.settings.probeOnSelect && input.awaitReads !== false) {
-      const pending = yield* startDueReads(considered, started)
+      const pending = yield* startDueReads(considered, started, false)
       const settled = pending.length === 0 ? true : Option.isSome(yield* awaitAll(pending).pipe(Effect.timeoutOption(deps.settings.probeDeadline)))
       yield* Effect.annotateCurrentSpan({ 'reads.count': pending.length, 'reads.settled': settled })
     }
