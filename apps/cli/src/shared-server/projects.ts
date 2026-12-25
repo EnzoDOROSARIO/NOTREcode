@@ -23,6 +23,7 @@ import {
   Terminal,
 } from 'effect'
 import { type PlatformServices, cliRuntimeLayer } from '../profile.ts'
+import { databaseHold } from '../database-hold.ts'
 import { served } from '../served.ts'
 import { HostLifetime } from '@notrecode/runtime-contracts/services'
 import { loadScriptedModel } from '@notrecode/runtime/scripted'
@@ -321,7 +322,13 @@ export const makeProjectRuntimes = Effect.fn('project runtimes make')(function* 
         // A server: short commands on this home leave their runs to it.
         Layer.provide(Layer.succeed(HostLifetime, { takesRuns: true })),
       )
-      const context = yield* Layer.buildWithScope(layer, scope).pipe(Effect.onError(() => Scope.close(scope, Exit.void)))
+      // The daemon is no `notre serve` either: beside a live one it leaves the database's shape alone.
+      const held = yield* databaseHold.beside
+      const context = yield* Layer.buildWithScope(layer, scope).pipe(
+        databaseHold.under(held),
+        Effect.onError(() => Scope.close(scope, Exit.void)),
+      )
+      yield* databaseHold.refuse(held).pipe(Effect.onError(() => Scope.close(scope, Exit.void)))
       const kernel = Context.get(context, Kernel)
       const runtime = Context.get(context, Runtime)
       // Serve only once boot recovery finished: a client that attaches first would read pre-recovery runs as stranded.

@@ -1,5 +1,5 @@
-import { Clock, Duration, Effect, type Layer, type Redacted, Schema } from 'effect'
-import { SqlClient } from 'effect/sql'
+import { Clock, Context, Duration, Effect, type Layer, type Redacted, Schema } from 'effect'
+import { SqlClient, Statement } from 'effect/sql'
 
 import type { SqlError } from 'effect/sql/SqlError'
 import type { LibsqlSettings, SqliteSynchronous, StorageSettings } from './settings.ts'
@@ -39,6 +39,28 @@ export const rewriteInBatches = (options: {
   run: options.prepare ?? Effect.void,
   batches: { table: options.table, size: options.batchSize ?? 500, rewrite: options.rewrite },
 })
+
+/** A migration a process left alone because a running server owns the database's shape. */
+export interface HeldStep {
+  readonly plugin: string
+  readonly id: string
+}
+
+/**
+ * Set by a process that shares the database with a running server and is not taking its place (a `notre` command): a new
+ * step of a plugin that already has steps here is written into this list and not run, because that server was started on
+ * the older shape and a renamed column or a dropped table breaks it. Whoever sets it reads the list and stops. A list of
+ * migrations with no step recorded still runs when it touches only the tables it makes itself, which the server has never
+ * used; one statement that names anything already here holds the whole list.
+ */
+export const HeldSteps = Context.Reference<Array<HeldStep> | undefined>('notrecode/storage/HeldSteps', { defaultValue: () => undefined })
+
+/** What ends a plugin's setup when its steps were held: a defect, for `migrate`'s callers cannot go on without their tables. */
+export class MigrationsHeld extends Schema.TaggedError<MigrationsHeld>()('MigrationsHeld', {
+  plugin: Schema.String,
+  steps: Schema.Array(Schema.String),
+  hint: Schema.String,
+}) {}
 
 /** Runs `effect` in one SQLite transaction; a failure or defect rolls everything back. */
 export const transaction = <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E | SqlError, R | SqlClient.SqlClient> =>
@@ -225,6 +247,48 @@ const applyInBatches = Effect.fn('storage migrate batches')(function* (options: 
   }
 })
 
+/** Writes the steps into the process's list and ends the plugin's setup. */
+const hold = (held: Array<HeldStep>, plugin: string, waiting: ReadonlyArray<Migration>) =>
+  Effect.suspend(() => {
+    held.push(...waiting.map(({ id }) => ({ plugin, id })))
+
+    return Effect.die(
+      new MigrationsHeld({
+        plugin,
+        steps: waiting.map(step => step.id),
+        hint: 'Run `notre serve --restart`: the server runs them when it starts.',
+      }),
+    )
+  })
+
+/** The name of the table a statement makes, when it can reach no other one: no copied rows, no reference, nothing after it. */
+const plainNewTable = (text: string) =>
+  /\b(?:select|references)\b|;/iu.test(text) ? undefined : /^\s*create\s+table\s+(?:if\s+not\s+exists\s+)?(\w+)\s*\(/iu.exec(text)?.[1]
+
+/**
+ * Runs the first steps of a plugin beside a running server: all of them in one transaction, which `refuse` ends before
+ * the first statement that names a table, view, index or trigger that was there before. The name is looked for in the
+ * whole text, also as a column or in quotes (`content='messages'` of a search index reads that table): a step held for
+ * nothing waits for the server's restart, one let through can break the server. Only a plain new table is judged by its
+ * own name: its columns read nothing, whatever they are called.
+ */
+const onOwnTables = <A, E, R>(steps: Effect.Effect<A, E, R>, refuse: Effect.Effect<never>) =>
+  transaction(
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      const present = yield* sql<{ readonly name: string }>`SELECT name FROM sqlite_master
+        WHERE name NOT LIKE 'sqlite_%' AND name NOT IN ('_migrations', '_migration_cursors')`
+      const names = present.map(({ name }) => new RegExp(`(?<![\\w$])${RegExp.escape(name)}(?![\\w$])`, 'iu'))
+
+      return yield* Effect.provideService(steps, Statement.CurrentTransformer, statement => {
+        const [text] = statement.compile()
+        const named = plainNewTable(text) ?? text
+
+        return names.some(name => name.test(named)) ? refuse : Effect.succeed(statement)
+      })
+    }),
+  )
+
 /**
  * Applies a plugin's pending migrations in order and records each in `_migrations`. Each plugin owns its migrations, so
  * plugins never coordinate schema changes with each other. Safe to call on every start: a call with nothing pending reads
@@ -245,18 +309,21 @@ export const migrate = (options: { readonly plugin: string; readonly migrations:
     yield* refuseStaleCopy(sql, options)
     // Everything is already applied, and a transaction could only re-read what this read saw: return without opening one.
     if (options.migrations.every(migration => recorded.has(migration.id))) return []
+    const waiting = options.migrations.filter(migration => !recorded.has(migration.id))
+    const held = yield* HeldSteps
+    if (held !== undefined && waiting.length < options.migrations.length) return yield* hold(held, options.plugin, waiting)
     const recording = recordings.get(sql)
-    const applied: Array<string> = []
     // Migrations depend on the ones before them, so they run strictly in order.
-    // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- order is the point
-    for (const pending of options.migrations.filter(each => !recorded.has(each.id))) {
+    const steps = Effect.forEach(waiting, pending => {
       const migration = recording === undefined ? pending : counted(recording, options.plugin, pending)
       const ran =
         migration.batches === undefined
-          ? yield* locked({ plugin: options.plugin, migration: migration.id }, applyOnce({ plugin: options.plugin, migration }))
-          : yield* applyInBatches({ plugin: options.plugin, migration, batches: migration.batches })
-      if (ran) applied.push(migration.id)
-    }
+          ? Effect.map(locked({ plugin: options.plugin, migration: migration.id }, applyOnce({ plugin: options.plugin, migration })), ({ result }) => result)
+          : applyInBatches({ plugin: options.plugin, migration, batches: migration.batches })
+
+      return Effect.map(ran, done => (done ? [migration.id] : []))
+    })
+    const applied = (yield* held === undefined ? steps : onOwnTables(steps, hold(held, options.plugin, waiting))).flat()
 
     recording?.calls.push(options)
 

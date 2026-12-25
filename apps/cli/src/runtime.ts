@@ -5,6 +5,7 @@ import { pluginManagerBuiltin } from '@notrecode/plugin-manager/builtin'
 import { Runtime, Secrets, type BuiltinPlugin, local, serverEntries, withLocalParticipant, type RuntimeServices, type ServerHandoff } from '@notrecode/runtime'
 import { Config, Context, Effect, FileSystem, Option, type Path, Stdio, type Stream, type Terminal } from 'effect'
 import type { ServeRestarted, ServeRestartFailed } from '@notrecode/runtime-contracts/serve-restart'
+import { databaseHold } from './database-hold.ts'
 import { cliErrors } from './errors.ts'
 import { diskConfig } from './disk-config.ts'
 import { type CliServices, SharedRuntime } from './shared-runtime.ts'
@@ -118,10 +119,15 @@ const boot = Effect.fn('cli boot')(function* <A, E>(
   use: (services: CliServices) => Effect.Effect<A, E, CliEnvironment>,
   // A command ends sooner than a turn it starts, so beside a live server it leaves its runs to that server.
   lifetime: typeof HostLifetime.Service = { takesRuns: false },
+  // A boot that only reads the server's token runs its command on that server: it leaves the steps alone and goes on.
+  onlyReadsToken = false,
 ): Effect.fn.Return<A, import('./errors.ts').CliFailure | E, CliRequirements> {
+  const held = lifetime.takesRuns === true ? undefined : yield* databaseHold.beside
   const program = Effect.gen(function* () {
     const kernel = yield* Kernel
     const runtime = yield* Runtime
+    // A plugin whose setup stopped is only left out of the kernel, its guards too: the command must not go on without it.
+    if (!onlyReadsToken) yield* databaseHold.refuse(held)
     // Never race boot recovery: it would see this command's new runs as stranded and resume one mid-flight.
     yield* Effect.ignore(runtime.recovery)
     // An operation of a built-in this build does not ship fails naming the install, not `notre plugins enable`.
@@ -150,6 +156,7 @@ const boot = Effect.fn('cli boot')(function* <A, E>(
     // never forks a pump into a process that is about to exit.
     Effect.provideService(HostLifetime, lifetime),
     Effect.provideService(Notices, notices),
+    onlyReadsToken ? databaseHold.leaving(held) : databaseHold.under(held),
     Effect.catch(error => Effect.fail(cliErrors.renderError(error))),
   )
 })
@@ -195,6 +202,7 @@ const bootNarrowed = <A, E>(options: {
   readonly full: Effect.Effect<ProfileLayer, never, CliRequirements>
   readonly project: string
   readonly lifetime?: typeof HostLifetime.Service
+  readonly onlyReadsToken?: boolean
   readonly use: (services: CliServices) => Effect.Effect<A, E, CliEnvironment>
 }): Effect.Effect<A, import('./errors.ts').CliFailure | E, CliRequirements> =>
   Effect.gen(function* () {
@@ -214,6 +222,7 @@ const bootNarrowed = <A, E>(options: {
               use: kernel => options.use({ ...services, kernel }),
             }),
           options.lifetime,
+          options.onlyReadsToken,
         ),
       ),
     )
@@ -222,7 +231,7 @@ const bootNarrowed = <A, E>(options: {
       watch,
       command: options.boot.command,
       operations: options.boot.operations,
-      full: Effect.flatMap(options.full, layer => boot(layer, options.project, options.use, options.lifetime)),
+      full: Effect.flatMap(options.full, layer => boot(layer, options.project, options.use, options.lifetime, options.onlyReadsToken)),
     })
   }).pipe(Effect.withSpan('cli command narrowed', { attributes: { builtins: options.boot.only.length } }))
 
@@ -264,8 +273,9 @@ export const withCoreRuntime = Effect.fn('with core runtime')(function* <A, E>(
     ...narrowed,
     only: [...new Set([...narrowed.only, ...keep])],
   }))
-  if (Option.isNone(widened)) return yield* boot(yield* layerOf(undefined), project, use)
-  return yield* bootNarrowed({ boot: widened.value, narrowed: layerOf(widened.value.only), full: layerOf(undefined), project, use })
+  const onlyReadsToken = options.secrets === true
+  if (Option.isNone(widened)) return yield* boot(yield* layerOf(undefined), project, use, undefined, onlyReadsToken)
+  return yield* bootNarrowed({ boot: widened.value, narrowed: layerOf(widened.value.only), full: layerOf(undefined), project, onlyReadsToken, use })
 })
 
 export interface CliRuntimeOptions {
