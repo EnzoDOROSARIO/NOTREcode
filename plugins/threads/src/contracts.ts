@@ -291,7 +291,7 @@ export const threadsCreate = defineOperation({
      */
     project: Schema.optionalKey(
       Schema.String.annotate({
-        description: 'The project to record: an absolute path that exists on the machine recording the thread, or a label. Default: the server’s own project.',
+        description: 'The project: an absolute path on the machine recording the thread, or a label. Default: the server’s own.',
       }),
     ),
     folder: Schema.optionalKey(
@@ -338,7 +338,7 @@ export const threadsTitles = defineOperation({
   kind: 'query',
   exposure: ['default', 'guest'],
   description:
-    'Read several threads by id or unique prefix in one call, as `threads.get` reads one: what a page names its thread references by. A thread that is missing or unreadable is left out.',
+    'Read several threads by id or unique prefix in one call. A missing or unreadable one is left out.',
   input: Schema.Struct({
     threads: Schema.Array(Schema.String).check(Schema.isMaxLength(100)).annotate({ description: 'The ids or unique prefixes to read, at most 100.' }),
   }),

@@ -26,7 +26,7 @@ export const wire = Semaphore.makeUnsafe(partBytes)
 export const wireBytes = (chars: number) => Math.max(1, Math.min(partBytes, Math.ceil((chars * 3) / 4)))
 
 /** The server confirmed nothing of a page's files for too long: whether it has the last one is unknown. */
-export class UploadStalled extends Schema.TaggedError<UploadStalled>()('UploadStalled', { message: Schema.String, hint: Schema.String }) {}
+class UploadStalled extends Schema.TaggedError<UploadStalled>()('UploadStalled', { message: Schema.String, hint: Schema.String }) {}
 
 /** How long the server may leave every file on the page unconfirmed, counted from the last thing it did confirm. */
 const quietMillis = 30_000
