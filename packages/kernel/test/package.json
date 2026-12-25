@@ -11,6 +11,7 @@
     "./browser-safe": "./browser-safe.ts",
     "./events": "./events.ts",
     "./idle-time": "./idle-time.ts",
+    "./page-time": "./page-time.ts",
     "./repository-root": "./repository-root.ts"
   },
   "devDependencies": {

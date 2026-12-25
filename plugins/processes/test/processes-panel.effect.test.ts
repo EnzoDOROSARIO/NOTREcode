@@ -1,10 +1,11 @@
 // @vitest-environment happy-dom
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator, Story } from '@effect/ui/testing'
+import { Subscription } from '@effect/ui'
 import { assert, describe, it } from '@effect/vitest'
 import type { Process } from '@notrecode/processes/contracts'
 import { Effect } from 'effect'
-import { LoadLogs, LoadProcesses, ProcessesMessage, ProcessesNoDeps, Restart, Start, Stop } from '@notrecode/processes/ui/processes'
+import { LoadLogs, ProcessesMessage, ProcessesNoDeps, Restart, Start, Stop } from '@notrecode/processes/ui/processes'
 
 /**
  * The Processes panel (`plans/work/ui-parity.md` §4.3): every process `processes.list` records, Start/Stop/Restart
@@ -42,6 +43,9 @@ const inProcess = (name: string, locator: Parameters<typeof Locator.inside>[1]) 
 /** One Details row: its label and the value beside it, matched by the value's own text. */
 const detail = (label: string, value: string) => Locator.inside(Locator.attr('data-process-detail', label), Locator.text(value))
 
+/** The list's live read: `asked` counts the person's own actions, each of which reads at once. */
+const listKey = (asked = 0) => Subscription.keyOf('processes', asked)
+
 const loaded = (rows: ReadonlyArray<Process>) => ProcessesMessage.Loaded({ rows: [...rows] })
 
 describe('Processes on Effect UI', () => {
@@ -53,7 +57,7 @@ describe('Processes on Effect UI', () => {
         .toExist()
         .expect(Locator.text('No process started from here yet'))
         .toBeAbsent()
-        .resolve(LoadProcesses, loaded([]))
+        .subscription(listKey(), loaded([]))
         .expect(Locator.attr('data-processes-loading', 'true'))
         .toBeAbsent()
         // One line, once: the Start form below is the one action it points at.
@@ -65,7 +69,7 @@ describe('Processes on Effect UI', () => {
   it.effect('scene: a failed read shows why as an alert, and no empty state claims there is none', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ProcessesNoDeps, {})
-      s.resolve(LoadProcesses, ProcessesMessage.Failed({ message: 'OperationDenied: processes.list is not exposed by this server — add it to server.expose' }))
+      s.subscription(listKey(), ProcessesMessage.Failed({ message: 'OperationDenied: processes.list is not exposed by this server — add it to server.expose' }))
         .expect(HtmlLocator.role('alert'))
         .toHaveText('OperationDenied: processes.list is not exposed by this server — add it to server.expose')
         .expect(Locator.text('No process started from here yet'))
@@ -76,7 +80,7 @@ describe('Processes on Effect UI', () => {
   it.effect('scene: a row names its status, command and pid, and Stop stops that process', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ProcessesNoDeps, {})
-      s.resolve(LoadProcesses, loaded([process('dev')]))
+      s.subscription(listKey(), loaded([process('dev')]))
         // The row's whole head: the name, and one status the eye can read without parsing a line of facts.
         .expect(inProcess('dev', Locator.attr('data-status', 'running')))
         .toHaveText('running')
@@ -92,8 +96,7 @@ describe('Processes on Effect UI', () => {
         .resolve(Stop, ProcessesMessage.Stopped({ name: 'dev' }))
         .expect(Locator.text('Stopped dev.'))
         .toExist()
-        .expectExact(LoadProcesses)
-        .resolve(LoadProcesses, loaded([process('dev', { status: 'stopped', pid: null, exitCode: 0 })]))
+        .subscription(listKey(1), loaded([process('dev', { status: 'stopped', pid: null, exitCode: 0 })]))
         .expect(inProcess('dev', Locator.attr('data-status', 'stopped')))
         .toHaveText('stopped')
     }),
@@ -102,7 +105,7 @@ describe('Processes on Effect UI', () => {
   it.effect('scene: pid, command, directory, log path and policy sit in one Details, not in the row', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ProcessesNoDeps, {})
-      s.resolve(LoadProcesses, loaded([process('dev', { command: 'pnpm exec vite --port 5173 --strictPort', cwd: '/p/notrecode/apps/web' })]))
+      s.subscription(listKey(), loaded([process('dev', { command: 'pnpm exec vite --port 5173 --strictPort', cwd: '/p/notrecode/apps/web' })]))
         .expect(inProcess('dev', Locator.attr('data-process-details', 'true')))
         .toExist()
         .expect(inProcess('dev', Locator.text('Details')))
@@ -123,21 +126,20 @@ describe('Processes on Effect UI', () => {
   it.effect('scene: Restart restarts the same process and the list is read again', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ProcessesNoDeps, {})
-      s.resolve(LoadProcesses, loaded([process('dev', { status: 'failed', pid: null, exitCode: 1 })]))
+      s.subscription(listKey(), loaded([process('dev', { status: 'failed', pid: null, exitCode: 1 })]))
         .click(inProcess('dev', button('Restart')))
         .expectExact(Restart.make({ name: 'dev' }))
         .resolve(Restart, ProcessesMessage.Restarted({ name: 'dev' }))
         .expect(Locator.text('Restarted dev.'))
         .toExist()
-        .expectExact(LoadProcesses)
-        .resolve(LoadProcesses, loaded([process('dev')]))
+        .subscription(listKey(1), loaded([process('dev')]))
     }),
   )
 
   it.effect('scene: Logs reads the tail, and the pane polls while it is open', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ProcessesNoDeps, {})
-      s.resolve(LoadProcesses, loaded([process('dev')]))
+      s.subscription(listKey(), loaded([process('dev')]))
         .click(inProcess('dev', button('Logs')))
         .expectExact(LoadLogs.make({ name: 'dev' }))
         .resolve(LoadLogs, ProcessesMessage.LoadedLogs(logs('dev', 'VITE v8 ready in 240 ms')))
@@ -156,7 +158,7 @@ describe('Processes on Effect UI', () => {
   it.effect('scene: Start needs a name and a command, then starts exactly that', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ProcessesNoDeps, {})
-      s.resolve(LoadProcesses, loaded([]))
+      s.subscription(listKey(), loaded([]))
         .expect(button('Start'))
         .toBeDisabled()
         .type(HtmlLocator.label('Name'), 'watcher')
@@ -166,8 +168,7 @@ describe('Processes on Effect UI', () => {
         .resolve(Start, ProcessesMessage.Started({ name: 'watcher' }))
         .expect(Locator.text('Started watcher.'))
         .toExist()
-        .expectExact(LoadProcesses)
-        .resolve(LoadProcesses, loaded([process('watcher', { command: 'pnpm run watch' })]))
+        .subscription(listKey(1), loaded([process('watcher', { command: 'pnpm run watch' })]))
     }),
   )
 
@@ -175,8 +176,8 @@ describe('Processes on Effect UI', () => {
     Effect.gen(function* () {
       const name = 'terminal:0c8cd44f-c9f8-46d7-a17b-6a8fa95cd830:p228'
       const s = yield* HtmlScene.make(ProcessesNoDeps, {})
-      s.resolve(
-        LoadProcesses,
+      s.subscription(
+        listKey(),
         ProcessesMessage.Loaded({
           rows: [process(name, { terminal: true, thread: '0c8cd44f-c9f8-46d7-a17b-6a8fa95cd830', command: '/bin/zsh -l' }), process('dev', { thread: null })],
           titles: [{ id: '0c8cd44f-c9f8-46d7-a17b-6a8fa95cd830', title: 'Fix the flaky login test' }],
@@ -194,8 +195,8 @@ describe('Processes on Effect UI', () => {
   it.effect('scene: finished processes fold into one closed group under the running ones, each with why it ended', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ProcessesNoDeps, {})
-      s.resolve(
-        LoadProcesses,
+      s.subscription(
+        listKey(),
         loaded([
           process('dev', { ports: { http: 5173 }, restarts: 2 }),
           process('lint', { status: 'failed', pid: null, exitCode: 1, note: 'Exited with code 1.' }),
@@ -220,7 +221,7 @@ describe('Processes on Effect UI', () => {
     Effect.gen(function* () {
       const s = yield* Story.make(ProcessesNoDeps, {})
       const failed = process('dev', { status: 'failed', pid: null, exitCode: 1, note: 'Exited with code 1.' })
-      s.resolve(LoadProcesses, loaded([failed]))
+      s.subscription(listKey(), loaded([failed]))
       s.send(ProcessesMessage.ClickedLogs({ name: 'dev' })).resolve(LoadLogs, ProcessesMessage.LoadedLogs(logs('dev', 'Error: port 5173 already in use')))
       // A read, not a write: the record it read is exactly the record the view still holds.
       assert.deepStrictEqual(s.model.rows, [failed])
@@ -234,7 +235,7 @@ describe('Processes on Effect UI', () => {
   it.effect('story: a refused action keeps the rows and says why', () =>
     Effect.gen(function* () {
       const s = yield* Story.make(ProcessesNoDeps, {})
-      s.resolve(LoadProcesses, loaded([process('dev')]))
+      s.subscription(listKey(), loaded([process('dev')]))
       s.send(ProcessesMessage.ClickedStop({ name: 'dev' })).resolve(
         Stop,
         ProcessesMessage.Failed({ message: 'SupervisorUnavailable: no supervisor — start one from a terminal' }),
@@ -249,31 +250,25 @@ describe('Processes on Effect UI', () => {
   it.effect('scene: a process that changed without a click is read again, and a list keeps the reason an action was refused', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ProcessesNoDeps, {})
-      s.resolve(LoadProcesses, loaded([]))
+      s.subscription(listKey(), loaded([]))
         // A machine that answered late, a process that exited: `processes.watch` tells, the panel reads.
-        .subscription('changes', ProcessesMessage.Changed())
-        .expectExact(LoadProcesses)
-        .resolve(LoadProcesses, loaded([process('dev', { worker: 'box' })]))
+        .subscription(listKey(), loaded([process('dev', { worker: 'box' })]))
         .expect(inProcess('dev', Locator.attr('data-status', 'running')))
         .toExist()
         .click(inProcess('dev', button('Restart')))
         .keepPending(Restart)
-        .subscription('changes', ProcessesMessage.Changed())
-        .resolve(LoadProcesses, loaded([process('dev', { status: 'stopped', pid: null })]))
+        .subscription(listKey(), loaded([process('dev', { status: 'stopped', pid: null })]))
         .expect(Locator.attr('id', 'processes-panel'))
         .toHaveAttribute('aria-busy', 'true')
         .resolve(Restart, ProcessesMessage.Failed({ message: 'the command was not found' }))
-        .subscription('changes', ProcessesMessage.Changed())
-        .resolve(LoadProcesses, loaded([process('dev', { status: 'failed', pid: null })]))
+        .subscription(listKey(), loaded([process('dev', { status: 'failed', pid: null })]))
         .expect(HtmlLocator.role('alert'))
         .toHaveText('the command was not found')
         // The list's own failure goes away with the next list.
-        .subscription('changes', ProcessesMessage.Changed())
-        .resolve(LoadProcesses, ProcessesMessage.Failed({ message: 'no answer', list: true }))
+        .subscription(listKey(), ProcessesMessage.Failed({ message: 'no answer', list: true }))
         .expect(HtmlLocator.role('alert'))
         .toHaveText('no answer')
-        .subscription('changes', ProcessesMessage.Changed())
-        .resolve(LoadProcesses, loaded([process('dev')]))
+        .subscription(listKey(), loaded([process('dev')]))
         .expect(HtmlLocator.role('alert'))
         .toBeAbsent()
     }),

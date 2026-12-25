@@ -7,6 +7,7 @@ import { classes, inlineError, phoneTargets } from '@notrecode/web-plugin/design
 import { describeError } from '@notrecode/web-plugin/errors'
 import { Link } from '@notrecode/web-plugin/link'
 import { linkNodes } from '@notrecode/web-plugin/link-nodes'
+import { LiveRead } from '@notrecode/web-plugin/live-read'
 import { stackCard, stackIcons, stackReadable, stackRow, stackText } from '@notrecode/web-plugin/stack-card'
 import { Clock, Effect, Record, Schema, Stream } from 'effect'
 import { processesFollow, processesList, processesShutdown, processesStop } from '../contracts.ts'
@@ -32,7 +33,7 @@ type Row = typeof Row.Type
 const tailLines = 8
 
 export const ProcessRowsMessage = UiSchema.TaggedEnum({
-  Loaded: { threadId: Schema.String, rows: Schema.Array(Row), now: Schema.Number },
+  Loaded: { rows: Schema.Array(Row), now: Schema.Number },
   Failed: { message: Schema.String },
   /** An older build's supervisor runs processes for this home: the read failed, and one press replaces it. */
   Outdated: { message: Schema.String },
@@ -48,38 +49,38 @@ export const ProcessRowsMessage = UiSchema.TaggedEnum({
   Stopped: { name: Schema.String },
 })
 
-/** The running processes of this slot item's thread (its `threadId` param), oldest first as DSH stacks them. */
-export class LoadProcessRows extends Command.Service<LoadProcessRows>()('process-rows/Load', { args: {}, success: ProcessRowsMessage, mode: 'switch' }) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const client = yield* KernelClient
-      const threadId = (yield* IslandParams).threadId ?? ''
-
-      return () =>
+/**
+ * The running processes of this slot item's thread (its `threadId` param), oldest first as DSH stacks them, read again
+ * as processes change; `elsewhere` reads on a timer too, for a row on another machine.
+ */
+const rowsRead = (elsewhere: boolean) =>
+  Stream.unwrap(
+    IslandParams.use(({ threadId = '' }) =>
+      Effect.succeed(
         threadId === ''
-          ? Effect.succeed(ProcessRowsMessage.Loaded({ threadId, rows: [], now: 0 }))
-          : Effect.all([client.invoke(processesList, { thread: threadId }), Clock.currentTimeMillis]).pipe(
-              Effect.match({
-                onSuccess: ([processes, now]) =>
-                  ProcessRowsMessage.Loaded({
-                    threadId,
-                    rows: processes
-                      .filter(process => process.status === 'running' && !process.terminal)
-                      .map(process => ({ name: process.name, command: process.command, startedAt: process.startedAt, elsewhere: process.worker !== undefined }))
-                      .toSorted((left, right) => left.startedAt - right.startedAt),
-                    now,
-                  }),
-                onFailure: error => {
-                  const message = `The thread's processes could not be read: ${describeError(error)}`
-                  return error._tag === 'SupervisorUnavailable' && error.outdated !== undefined
-                    ? ProcessRowsMessage.Outdated({ message })
-                    : ProcessRowsMessage.Failed({ message })
-                },
+          ? Stream.empty
+          : LiveRead.follow({
+              changes: elsewhere ? Stream.merge(processChanges, Stream.tick('2 seconds')) : processChanges,
+              read: Effect.gen(function* () {
+                const client = yield* KernelClient
+                const processes = yield* client.invoke(processesList, { thread: threadId })
+                const rows = processes
+                  .filter(process => process.status === 'running' && !process.terminal)
+                  .map(process => ({ name: process.name, command: process.command, startedAt: process.startedAt, elsewhere: process.worker !== undefined }))
+                  .toSorted((left, right) => left.startedAt - right.startedAt)
+
+                return ProcessRowsMessage.Loaded({ rows, now: yield* Clock.currentTimeMillis })
               }),
-            )
-    }),
+              failed: error => {
+                const message = `The thread's processes could not be read: ${describeError(error)}`
+                return error._tag === 'SupervisorUnavailable' && error.outdated !== undefined
+                  ? ProcessRowsMessage.Outdated({ message })
+                  : ProcessRowsMessage.Failed({ message })
+              },
+            }),
+      ),
+    ),
   )
-}
 
 /**
  * Restart supervisor: `processes.shutdown` on the older build's supervisor, which stops what it runs, then the list is
@@ -118,8 +119,6 @@ export class StopProcessRow extends Command.Service<StopProcessRow>()('process-r
   )
 }
 
-const changes = processChanges.pipe(Stream.map(() => ProcessRowsMessage.Refresh()))
-
 /** An open row's output: the last lines, then what the process writes next, until it stops. */
 const followOutput = (name: string) =>
   Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(processesFollow, { name, tail: tailLines })))).pipe(
@@ -131,7 +130,6 @@ const followOutput = (name: string) =>
     Stream.catchCause(() => Stream.empty),
   )
 
-const polls = Stream.tick('2 seconds').pipe(Stream.map(() => ProcessRowsMessage.Refresh()))
 const ticks = Stream.tick('1 second').pipe(Stream.mapEffect(() => Effect.map(Clock.currentTimeMillis, now => ProcessRowsMessage.Ticked({ now }))))
 
 /** The last `tailLines` lines of what a row has, a partial last line included. */
@@ -142,7 +140,6 @@ const lastLines = (text: string) =>
     .join('\n')
 
 const Model = Schema.Struct({
-  threadId: Schema.String,
   rows: Schema.Array(Row),
   /** The page's last tick: each row's duration is measured from it, so the view reads no clock. */
   now: Schema.Number,
@@ -154,6 +151,8 @@ const Model = Schema.Struct({
   error: Schema.String,
   /** The error is an older build's supervisor, so the error offers Restart supervisor; `restarting` once it was pressed. */
   restart: Schema.Literals(['none', 'offered', 'restarting']),
+  /** How often the person's own action (Stop, Restart supervisor) or an open row's end asked for a read at once. */
+  asked: Schema.Int,
 })
 type Model = typeof Model.Type
 
@@ -222,12 +221,11 @@ const rowView = Def.fragment((h, model: Model, row: Row) => {
 })
 
 export const ProcessRowsNoDeps = Def.make({
-  init: $ => $.set({ threadId: '', rows: [], now: 0, open: [], output: {}, stopping: [], error: '', restart: 'none' }).run(LoadProcessRows.make()),
+  init: $ => $.set({ rows: [], now: 0, open: [], output: {}, stopping: [], error: '', restart: 'none', asked: 0 }),
   update: {
-    Loaded: ($, { threadId, rows, now }) => {
+    Loaded: ($, { rows, now }) => {
       const names = new Set(rows.map(row => row.name))
       return $.evolve({
-        threadId,
         rows,
         now: Math.max($.model.now, now),
         error: '',
@@ -241,7 +239,7 @@ export const ProcessRowsNoDeps = Def.make({
     Failed: ($, { message }) => $.evolve({ error: message, stopping: [], restart: 'none' }),
     Outdated: ($, { message }) => $.evolve({ error: message, stopping: [], restart: $.model.restart === 'restarting' ? 'restarting' : 'offered' }),
     PressedRestart: $ => ($.model.restart === 'offered' ? $.evolve({ restart: 'restarting' }).run(RestartSupervisor.make()) : $),
-    Refresh: $ => $.run(LoadProcessRows.make()),
+    Refresh: $ => $.evolve({ asked: $.model.asked + 1 }),
     Ticked: ($, { now }) => $.evolve({ now }),
     Toggled: ($, { name }) => $.evolve({ open: $.model.open.includes(name) ? $.model.open.filter(each => each !== name) : [...$.model.open, name] }),
     Output: ($, { name, text, replace }) =>
@@ -258,14 +256,13 @@ export const ProcessRowsNoDeps = Def.make({
       ),
     PressedStop: ($, { name }) =>
       $.model.stopping.includes(name) ? $ : $.evolve({ stopping: [...$.model.stopping, name], error: '' }).run(StopProcessRow.make({ name })),
-    Stopped: $ => $.run(LoadProcessRows.make()),
+    Stopped: $ => $.evolve({ asked: $.model.asked + 1 }),
   },
   subscriptions: ({ model }) => {
     const running = model.rows.length > 0
     return [
-      model.threadId === '' ? false : Subscription.make('changes', changes),
+      Subscription.make('rows', [model.asked, model.rows.some(row => row.elsewhere)], ([, elsewhere]) => rowsRead(elsewhere)),
       running ? Subscription.make('tick', ticks) : false,
-      model.rows.some(row => row.elsewhere) ? Subscription.make('poll', polls) : false,
       ...model.open.map(name => Subscription.make('output', name, followOutput)),
     ]
   },
@@ -292,6 +289,6 @@ export const ProcessRowsNoDeps = Def.make({
 })
 
 /** The rows on Effect UI: their reads take this instance's thread (`local`), never a sibling island's. */
-export const ProcessRows = ProcessRowsNoDeps.pipe(Component.provide([LoadProcessRows.layer, StopProcessRow.layer, RestartSupervisor.layer], { local: true }))
+export const ProcessRows = ProcessRowsNoDeps.pipe(Component.provide([StopProcessRow.layer, RestartSupervisor.layer], { local: true }))
 
 export default { component: ProcessRows, events: IslandEvents } satisfies IslandModule

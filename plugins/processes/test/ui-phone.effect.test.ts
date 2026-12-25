@@ -1,9 +1,10 @@
+import { Subscription } from '@effect/ui'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { describe, it } from '@effect/vitest'
 import { phoneTargets } from '@notrecode/web-plugin/design'
 import { Effect } from 'effect'
-import { LoadProcesses, ProcessesMessage, ProcessesNoDeps } from '../src/ui/processes.ts'
+import { ProcessesMessage, ProcessesNoDeps } from '../src/ui/processes.ts'
 
 /**
  * The Processes panel on a phone (`apps/web/DESIGN.md`, "Phone" 2: 44 px for every control). The Start form's two fields
@@ -20,7 +21,7 @@ describe('the Processes panel on a phone', () => {
     Effect.gen(function* () {
       const scene = yield* HtmlScene.make(ProcessesNoDeps, {})
       scene
-        .resolve(LoadProcesses, ProcessesMessage.Loaded({ rows: [] }))
+        .subscription(Subscription.keyOf('processes', 0), ProcessesMessage.Loaded({ rows: [] }))
         .expect(Locator.attr('id', 'processes-panel'))
         .toHaveAttribute('class', new RegExp(`(?:^|\\s)${phoneTargets}(?:\\s|$)`))
       // The two fields the rule has to reach are still the Start form's own.

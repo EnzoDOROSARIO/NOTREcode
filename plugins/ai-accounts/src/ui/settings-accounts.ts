@@ -11,6 +11,7 @@ import {
   accountsLogin,
   accountsQuota,
   accountsStatus,
+  accountsWatch,
   DetectedLogin,
   LoginInstructions,
 } from '../contracts.ts'
@@ -28,8 +29,8 @@ const AddAccountChild = pagePart('AddAccountDialog', () => import('./add-account
 import { inlineError, settingsPanel } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { describeError } from '@notrecode/web-plugin/errors'
-import { KernelClient } from '@notrecode/web-plugin/client'
-import { accountChanges } from './account-changes.ts'
+import { Connection, KernelClient } from '@notrecode/web-plugin/client'
+import { LiveRead } from '@notrecode/web-plugin/live-read'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 
 /**
@@ -134,6 +135,8 @@ const AccountsModel = Schema.Struct({
   unticked: Schema.Array(Schema.String),
   /** When the accounts were read: the clock their windows' resets count down from. */
   now: Schema.Number,
+  /** How often the person's own write (Add an account, Add found) asked for a read at once. */
+  asked: Schema.Int,
 })
 
 export const AccountsMessage = UiSchema.TaggedEnum({
@@ -160,8 +163,6 @@ export const AccountsMessage = UiSchema.TaggedEnum({
   ClickedAddFound: {},
   /** The ticked logins and DSH rows became accounts: the rows reload. */
   Imported: {},
-  /** An account was written anywhere (`accounts.watch`): the rows read again. */
-  StoreChanged: {},
 })
 type AccountsMessage = typeof AccountsMessage.Type
 
@@ -180,36 +181,43 @@ const failed = (error: unknown) => Effect.succeed(AccountsMessage.Failed({ messa
 type Kernel = Context.Service.Shape<typeof KernelClient>
 
 /** The logins on this machine, the stored accounts, and the sign-in line of every account not signed in yet. */
-const readAccounts = (client: Kernel) =>
-  Effect.gen(function* () {
-    // The DSH preview reads one bounded metadata file and is refused to anyone but the owner: no store, no banner.
-    const [detection, accounts, dsh] = yield* Effect.all([
-      client.invoke(accountsDetect, {}),
-      client.invoke(accountsList, {}),
-      client.invoke(accountsImportFrom, { source: 'dsh' }).pipe(Effect.orElseSucceed(() => null)),
-    ])
-    const instructions = yield* Effect.forEach(
-      accounts.filter(view => view.auth?.state !== 'authenticated' && view.auth?.state !== 'unverified'),
-      view => client.invoke(accountsLogin, { account: view.account.id }),
-      { concurrency: 'unbounded' },
-    )
-
-    return AccountsMessage.Loaded({ logins: detection.logins, accounts, instructions, dsh, now: yield* Clock.currentTimeMillis })
-  }).pipe(Effect.catch(error => failed(error)))
-
-export class LoadAccounts extends Command.Service<LoadAccounts>()('accounts/LoadAccounts', {
-  args: {},
-  success: AccountsMessage,
-  mode: 'switch',
-}) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const client = yield* KernelClient
-
-      return () => readAccounts(client)
-    }),
+const readAccounts = Effect.fn('accounts read')(function* (client: Kernel) {
+  // The DSH preview reads one bounded metadata file and is refused to anyone but the owner: no store, no banner.
+  const [detection, accounts, dsh] = yield* Effect.all([
+    client.invoke(accountsDetect, {}),
+    client.invoke(accountsList, {}),
+    client.invoke(accountsImportFrom, { source: 'dsh' }).pipe(Effect.orElseSucceed(() => null)),
+  ])
+  const instructions = yield* Effect.forEach(
+    accounts.filter(view => view.auth?.state !== 'authenticated' && view.auth?.state !== 'unverified'),
+    view => client.invoke(accountsLogin, { account: view.account.id }),
+    { concurrency: 'unbounded' },
   )
-}
+
+  return AccountsMessage.Loaded({ logins: detection.logins, accounts, instructions, dsh, now: yield* Clock.currentTimeMillis })
+})
+
+/** Every account written anywhere, unsettled (`LiveRead` paces it), and a connection that is back after a drop. */
+const accountsChanged = Stream.unwrap(
+  KernelClient.use(client =>
+    Effect.succeed(
+      Stream.merge(
+        client.stream(accountsWatch, {}).pipe(
+          Stream.catch(() => Stream.empty),
+          Stream.filter(event => event.change !== 'working'),
+        ),
+        Connection.returns(client),
+      ),
+    ),
+  ),
+)
+
+const accountsRead = () =>
+  LiveRead.follow({
+    changes: accountsChanged,
+    read: KernelClient.use(readAccounts),
+    failed: error => AccountsMessage.Failed({ message: describeError(error) }),
+  })
 
 /**
  * The found checklist's one press: adopt the ticked logins (each checked once through its CLI), then import the ticked
@@ -363,7 +371,8 @@ export const AccountsNoDeps = AccountsDef.make({
       dsh: null,
       unticked: [],
       now: 0,
-    }).run(LoadAccounts.make()),
+      asked: 0,
+    }),
   update: {
     Loaded: ($, { logins, accounts, instructions, dsh, now }) =>
       $.evolve({
@@ -381,9 +390,9 @@ export const AccountsNoDeps = AccountsDef.make({
     ClosedAddAccount: ($, { added }) =>
       added === ''
         ? $.evolve({ adding: false })
-        : $.evolve({ adding: false, opened: open => (open.includes(added) ? open : [...open, added]) })
-            .emit(AccountsEvents.Changed())
-            .run(LoadAccounts.make()),
+        : $.evolve({ adding: false, opened: open => (open.includes(added) ? open : [...open, added]), asked: $.model.asked + 1 }).emit(
+            AccountsEvents.Changed(),
+          ),
     ClickedCheck: ($, { account }) => $.evolve({ busy: true, copied: '' }).run(CheckAccount.make({ account })),
     ClickedCopy: ($, { account, shell }) => $.run(CopyShell.make({ account, shell })),
     Copied: ($, { account }) => $.evolve({ copied: account }),
@@ -392,10 +401,9 @@ export const AccountsNoDeps = AccountsDef.make({
     Failed: ($, { message }) => $.evolve({ busy: false, error: message }),
     ToggledFound: ($, { key }) => $.evolve({ unticked: off => (off.includes(key) ? off.filter(each => each !== key) : [...off, key]) }),
     ClickedAddFound: $ => $.evolve({ busy: true, error: '' }).run(AddFound.make(foundSources($.model))),
-    Imported: $ => $.evolve({ busy: false, unticked: [], error: '' }).emit(AccountsEvents.Changed()).run(LoadAccounts.make()),
-    StoreChanged: $ => $.run(LoadAccounts.make()),
+    Imported: $ => $.evolve({ busy: false, unticked: [], error: '', asked: $.model.asked + 1 }).emit(AccountsEvents.Changed()),
   },
-  subscriptions: () => [Subscription.make('changes', accountChanges(change => change !== 'working').pipe(Stream.map(() => AccountsMessage.StoreChanged())))],
+  subscriptions: ({ model }) => [Subscription.make('accounts', model.asked, accountsRead)],
   view: (h, model) => {
     const scope = h.props.scope ?? 'accounts'
     const id = (name: string) => `${scope}-${name}`
@@ -590,7 +598,7 @@ export const AccountsNoDeps = AccountsDef.make({
 })
 
 /** Accounts on Effect UI: its Commands read and write through the page's connection, provided by the island. */
-export const Accounts = AccountsNoDeps.pipe(Component.provide([LoadAccounts.layer, AddFound.layer, CheckAccount.layer, CopyShell.layer]))
+export const Accounts = AccountsNoDeps.pipe(Component.provide([AddFound.layer, CheckAccount.layer, CopyShell.layer]))
 
 /** Settings › Accounts as the island its `SettingsSection` loads (`@notrecode/ai-accounts/ui/accounts`). */
 export default { component: Accounts, events: AccountsEvents } satisfies IslandModule<typeof AccountsEvents.Type>

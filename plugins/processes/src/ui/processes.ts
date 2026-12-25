@@ -8,6 +8,7 @@ import { KernelClient } from '@notrecode/web-plugin/client'
 import { classes, phoneTargets } from '@notrecode/web-plugin/design'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { linkNodes } from '@notrecode/web-plugin/link-nodes'
+import { LiveRead } from '@notrecode/web-plugin/live-read'
 import { panelClasses, panelIcons, PanelParts } from '@notrecode/web-plugin/panel'
 import { readThreadTitles, ThreadTitle, titleOfThread } from '@notrecode/web-plugin/thread-titles'
 import { TextKit } from '@notrecode/runtime-contracts/text'
@@ -60,32 +61,24 @@ export const ProcessesMessage = UiSchema.TaggedEnum({
   Restarted: { name: Schema.String },
   /** `list`: the list could not be read, so the next list that is read takes the reason away. */
   Failed: { message: Schema.String, list: Schema.optionalKey(Schema.Boolean) },
-  /** A process changed without a click here: the list is read again. */
-  Changed: {},
 })
 
-/** The processes this installation records, running ones first, and the one the panel was opened on. */
-export class LoadProcesses extends Command.Service<LoadProcesses>()('processes-island/LoadProcesses', {
-  args: {},
-  success: ProcessesMessage,
-  mode: 'switch',
-}) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
+/** The processes this installation records, running ones first, and the one the panel was opened on; read again as they change. */
+const processesRead = () =>
+  LiveRead.follow({
+    changes: processChanges,
+    read: Effect.gen(function* () {
       const client = yield* KernelClient
       const focus = (yield* IslandParams).process ?? ''
-
+      const rows = yield* client.invoke(processesList, {})
       // One `threads.get` per drawn thread, shared through the page's client with every panel that draws it; the threads
       // plugin stays an optional peer, so a title it cannot give leaves that row named by the thread the process belongs to.
-      const titlesOf = (threads: ReadonlyArray<string | null>) => readThreadTitles(client, threads)
-      return () =>
-        client.invoke(processesList, {}).pipe(
-          Effect.flatMap(rows => Effect.map(titlesOf(rows.map(ProcessNames.threadOf)), titles => ProcessesMessage.Loaded({ rows, focus, titles }))),
-          Effect.catch(error => Effect.succeed(ProcessesMessage.Failed({ message: describeError(error), list: true }))),
-        )
+      const titles = yield* readThreadTitles(client, rows.map(ProcessNames.threadOf))
+
+      return ProcessesMessage.Loaded({ rows, focus, titles })
     }),
-  )
-}
+    failed: error => ProcessesMessage.Failed({ message: describeError(error), list: true }),
+  })
 
 /** `processes.logs`: the last `logTail` lines of one process and its status, also when it is stopped. */
 export class LoadLogs extends Command.Service<LoadLogs>()('processes-island/LoadLogs', {
@@ -279,6 +272,8 @@ const ProcessesModel = Schema.Struct({
   focused: Schema.Boolean,
   /** The titles of the threads that started the processes, by id. */
   titles: Schema.Array(ThreadTitle),
+  /** How often the person's own action (Start, Stop, Restart) asked for a read at once. */
+  asked: Schema.Int,
 })
 
 type ProcessesModel = typeof ProcessesModel.Type
@@ -492,7 +487,8 @@ export const ProcessesNoDeps = ProcessesDef.make({
       busy: false,
       focused: false,
       titles: [],
-    }).run(LoadProcesses.make()),
+      asked: 0,
+    }),
   update: {
     // The list is also read when a process changed by itself: a running action stays busy and a refused one keeps its reason.
     Loaded: ($, { rows, focus, titles = $.model.titles }) => {
@@ -504,7 +500,6 @@ export const ProcessesNoDeps = ProcessesDef.make({
             LoadLogs.make({ name: focus }),
           )
     },
-    Changed: $ => $.run(LoadProcesses.make()),
     // A poll answers for the process whose pane is open: a tail that arrives after the pane moved is not this pane's.
     // A read that answered clears only this pane's own refusal, and leaves an unrelated mutation's refusal alone.
     LoadedLogs: ($, { name, text, truncated }) =>
@@ -524,16 +519,16 @@ export const ProcessesNoDeps = ProcessesDef.make({
       $.model.busy || $.model.name.trim() === '' || $.model.command.trim() === ''
         ? $
         : $.evolve({ busy: true, notice: '', error: '' }).run(Start.make({ name: $.model.name.trim(), command: $.model.command.trim() })),
-    Started: ($, { name }) => $.evolve({ busy: false, name: '', command: '', notice: `Started ${name}.` }).run(LoadProcesses.make()),
+    Started: ($, { name }) => $.evolve({ busy: false, name: '', command: '', notice: `Started ${name}.`, asked: $.model.asked + 1 }),
     ClickedStop: ($, { name }) => ($.model.busy ? $ : $.evolve({ busy: true, notice: '', error: '' }).run(Stop.make({ name }))),
-    Stopped: ($, { name }) => $.evolve({ busy: false, notice: `Stopped ${name}.` }).run(LoadProcesses.make()),
+    Stopped: ($, { name }) => $.evolve({ busy: false, notice: `Stopped ${name}.`, asked: $.model.asked + 1 }),
     ClickedRestart: ($, { name }) => ($.model.busy ? $ : $.evolve({ busy: true, notice: '', error: '' }).run(Restart.make({ name }))),
-    Restarted: ($, { name }) => $.evolve({ busy: false, notice: `Restarted ${name}.` }).run(LoadProcesses.make()),
+    Restarted: ($, { name }) => $.evolve({ busy: false, notice: `Restarted ${name}.`, asked: $.model.asked + 1 }),
     // A list that failed on its own says so without ending the action that runs.
     Failed: ($, { message, list = false }) => $.evolve({ busy: list && $.model.busy, error: message, listFailed: list }),
   },
   subscriptions: ({ model }) => [
-    Subscription.make('changes', processChanges.pipe(Stream.map(() => ProcessesMessage.Changed()))),
+    Subscription.make('processes', model.asked, processesRead),
     // While a log pane is open: one unary read per tick, keyed on the process so changing it restarts the poll cleanly.
     model.logsOf === ''
       ? false
@@ -604,6 +599,6 @@ export const ProcessesNoDeps = ProcessesDef.make({
 export const ProcessesEvents = IslandEvents
 
 /** Processes on Effect UI: its Commands and the log poll read and write through the page's connection. */
-export const Processes = ProcessesNoDeps.pipe(Component.provide([LoadProcesses.layer, LoadLogs.layer, Start.layer, Stop.layer, Restart.layer], { local: true }))
+export const Processes = ProcessesNoDeps.pipe(Component.provide([LoadLogs.layer, Start.layer, Stop.layer, Restart.layer], { local: true }))
 
 export default { component: Processes, events: ProcessesEvents } satisfies IslandModule

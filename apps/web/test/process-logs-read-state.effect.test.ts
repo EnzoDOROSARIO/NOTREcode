@@ -1,10 +1,11 @@
 // @vitest-environment happy-dom
+import { Subscription } from '@effect/ui'
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import type { Process } from '@notrecode/processes/contracts'
 import { Effect } from 'effect'
-import { LoadLogs, LoadProcesses, ProcessesMessage, ProcessesNoDeps, Restart, Stop } from '@notrecode/processes/ui/processes'
+import { LoadLogs, ProcessesMessage, ProcessesNoDeps, Restart, Stop } from '@notrecode/processes/ui/processes'
 
 /**
  * The log pane's own read state (`plans/work/ui-parity.md` §4.3). A read of `processes.logs` can fail on its own — the
@@ -36,6 +37,9 @@ const process = (name: string, over: Partial<Process> = {}): Process => ({
 
 const logs = (name: string, text: string) => ({ name, text, cursor: text.length, truncated: false })
 
+/** The list's live read: `asked` counts the person's own actions, each of which reads at once. */
+const listKey = (asked = 0) => Subscription.keyOf('processes', asked)
+
 const loaded = (rows: ReadonlyArray<Process>) => ProcessesMessage.Loaded({ rows: [...rows] })
 
 const button = (name: string) => HtmlLocator.role('button', { name })
@@ -56,7 +60,7 @@ describe('Processes log reads on Effect UI', () => {
   it.effect('scene: an empty successful read says so, and an initial refusal says why instead', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ProcessesNoDeps, {})
-      s.resolve(LoadProcesses, loaded([process('dev')]))
+      s.subscription(listKey(), loaded([process('dev')]))
         .click(inProcess('dev', button('Logs')))
         .expectExact(LoadLogs.make({ name: 'dev' }))
         // An empty answer to a read that happened: the process really wrote nothing, and the pane says so.
@@ -85,7 +89,7 @@ describe('Processes log reads on Effect UI', () => {
   it.effect('scene: a refused refresh keeps the last good tail, names the process, and leaves the pending restart busy', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ProcessesNoDeps, {})
-      s.resolve(LoadProcesses, loaded([process('dev')]))
+      s.subscription(listKey(), loaded([process('dev')]))
         .click(inProcess('dev', button('Logs')))
         .expectExact(LoadLogs.make({ name: 'dev' }))
         .resolve(LoadLogs, ProcessesMessage.LoadedLogs(logs('dev', 'VITE v8 ready in 240 ms')))
@@ -108,8 +112,7 @@ describe('Processes log reads on Effect UI', () => {
         .expectHas(Restart.make({ name: 'dev' }))
         // The restart answers last, and it is the only thing that clears the panel's busy state.
         .resolve(Restart, ProcessesMessage.Restarted({ name: 'dev' }))
-        .expectExact(LoadProcesses)
-        .resolve(LoadProcesses, loaded([process('dev')]))
+        .subscription(listKey(1), loaded([process('dev')]))
         .expect(panel)
         .toHaveAttribute('aria-busy', 'false')
     }),
@@ -118,7 +121,7 @@ describe('Processes log reads on Effect UI', () => {
   it.effect('scene: a tail for a pane that is not the open one moves nothing', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ProcessesNoDeps, {})
-      s.resolve(LoadProcesses, loaded([process('dev'), process('web')]))
+      s.subscription(listKey(), loaded([process('dev'), process('web')]))
         .click(inProcess('dev', button('Logs')))
         .expectExact(LoadLogs.make({ name: 'dev' }))
         .resolve(LoadLogs, ProcessesMessage.LoadedLogs(logs('dev', 'dev tail')))
@@ -137,7 +140,7 @@ describe('Processes log reads on Effect UI', () => {
   it.effect('story: a refused read keeps its reason apart from an unrelated mutation refusal, and the next read clears it', () =>
     Effect.gen(function* () {
       const s = yield* Story.make(ProcessesNoDeps, {})
-      s.resolve(LoadProcesses, loaded([process('dev')]))
+      s.subscription(listKey(), loaded([process('dev')]))
       s.send(ProcessesMessage.ClickedLogs({ name: 'dev' }))
       s.resolve(LoadLogs, ProcessesMessage.LoadedLogs(logs('dev', 'ready in 240 ms')))
       s.send(ProcessesMessage.ClickedStop({ name: 'dev' }))
@@ -160,7 +163,7 @@ describe('Processes log reads on Effect UI', () => {
   it.effect('story: closing the pane forgets its tail, its refusal and its read state', () =>
     Effect.gen(function* () {
       const s = yield* Story.make(ProcessesNoDeps, {})
-      s.resolve(LoadProcesses, loaded([process('dev')]))
+      s.subscription(listKey(), loaded([process('dev')]))
       s.send(ProcessesMessage.ClickedLogs({ name: 'dev' }))
       s.resolve(LoadLogs, refused('dev', 'ProcessNotFound: dev — start it again'))
       s.send(ProcessesMessage.ClosedLogs())
