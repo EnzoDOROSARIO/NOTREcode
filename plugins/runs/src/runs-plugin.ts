@@ -458,7 +458,7 @@ type Advanced =
   | { readonly _tag: 'Leased'; readonly owner: string; readonly until: number }
   /** Recovery failed the run instead of driving it: past its redrive cap, or a plugin it pinned is no longer loaded. */
   | { readonly _tag: 'Capped'; readonly run: RunSummary }
-  /** Not claimed: the run's project has settings of its own that this process does not apply. */
+  /** Not claimed: this process applies other settings than the run's project. */
   | { readonly _tag: 'Held'; readonly run: RunSummary; readonly held: HeldBack }
 
 /** Why a run waits for its own project, and the command that runs it there. */
@@ -486,7 +486,7 @@ const heldFor = (run: { readonly runId: string; readonly project: string | null;
     project: run.project,
     message: unread
       ? `run ${run.runId} waits: whether ${whose} has settings of its own could not be checked (${why})`
-      : `run ${run.runId} waits: ${whose} has settings of its own that the process about to run it does not apply (${why})`,
+      : `run ${run.runId} waits: the process about to run it has other settings than ${whose} (${why})`,
     hint: unread ? `It is checked again by itself. Run it now with its own settings: ${command}` : `Run it with its own settings: ${command}`,
     again: unread,
   }

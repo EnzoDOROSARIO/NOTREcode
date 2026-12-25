@@ -461,9 +461,16 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
 
       // What the current generation runs with. Setups read it through `withRuntimeServices` (the configuration and the
       // resolved profile); `config.resolve` and the live services (secrets, server, trust) read it per call.
-      const bootState: LiveState & { readonly file: NotrecodeConfig } = {
+      const bootState: LiveState & {
+        readonly file: NotrecodeConfig
+        readonly installationOnly: NotrecodeConfig
+        /** The projects a person assigned a profile to. */
+        readonly profiled: ReadonlyArray<string>
+      } = {
         config,
         file: loaded,
+        installationOnly: installationConfig,
+        profiled: Object.keys(installation.value.profile?.projects ?? {}),
         installation: installation.raw,
         project: layers.project?.raw ?? null,
         profile: layers.profile === null ? null : profileJson(layers.profile.config),
@@ -476,7 +483,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
       const configFiles = yield* Effect.context<FileSystem.FileSystem | Path.Path>()
       const driving = yield* makeDrivingSettings({
         project: paths.project,
-        current: Effect.map(Ref.get(live), state => state.file),
+        current: Ref.get(live),
         trust: trust.status,
         // Every file is read again: the comparison is with what the project says now.
         load: project => Effect.map(ConfigLayers.load({ project, store, safe }), read => read.config).pipe(Effect.provideContext(configFiles)),
@@ -873,7 +880,15 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
             }))
             const previousSettings = yield* Ref.getAndSet(installedSettings, next.plugins.installed)
             const previousSharing = yield* Ref.getAndSet(sharingRef, nextSharing)
-            yield* Ref.set(live, { config: next, file: read.fresh.config, installation: freshInstallation.raw, project: nextProject, profile: nextProfile })
+            yield* Ref.set(live, {
+              config: next,
+              file: read.fresh.config,
+              installationOnly: read.freshInstallationOnly,
+              profiled: Object.keys(freshInstallation.value.profile?.projects ?? {}),
+              installation: freshInstallation.raw,
+              project: nextProject,
+              profile: nextProfile,
+            })
             yield* Ref.set(profileRef, read.fresh.profile)
             const pendingRestart: ReadonlyArray<PendingRestart> = held.held
             // Published with the swap, so a client that sees the new generation reads the new info.

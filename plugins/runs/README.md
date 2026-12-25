@@ -465,7 +465,7 @@ created, and only those, while a server is live: its timer wakes, times out and 
 wake or a stop for another run goes to the server that drives it. A run whose project has settings no live server applies
 (see below), or that needs a plugin none of them loads, is answered where the person is. A person's explicit `runs.resume` or `runs.retry` still runs where they
 asked. When such a command ends in the middle of its run, the run's lease is released, or lapses if the process was
-killed, and the server continues it from the journal, or holds it when its project has settings of its own.
+killed, and the server continues it from the journal, or holds it when its settings differ from that project's.
 
 A short command looks for the live server once, when it boots; the others look again each time.
 

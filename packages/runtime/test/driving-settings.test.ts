@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { TrustError } from '@notrecode/runtime-contracts/services'
 import { Effect, FileSystem, Path } from 'effect'
 import { makeDrivingSettings } from '../src/driving-settings.ts'
-import { mergeConfig } from '../src/index.ts'
+import { type ApprovalMode, mergeConfig } from '../src/index.ts'
 import { platform, scratch } from './harness.ts'
 
 const join = (...segments: ReadonlyArray<string>) => segments.join('/')
@@ -13,6 +13,12 @@ type ProjectFile = Parameters<typeof mergeConfig>[0]['projectFile'] | undefined
 /** What a server booted in `project` says about `other`, whose `.notrecode/config.json` holds `file`. */
 const asked = (options: {
   readonly file: ProjectFile
+  /** What the server's own project file holds. */
+  readonly booted?: ProjectFile
+  /** The approval mode of the installation; `full-access` unless a test says otherwise. */
+  readonly installation?: ApprovalMode
+  /** The approval mode of a profile a person assigned to the server's own project, or to the other one. */
+  readonly assigned?: { readonly booted?: ApprovalMode; readonly other?: ApprovalMode }
   readonly status?: 'trusted' | 'untrusted' | 'changed'
   readonly plugins?: ReadonlyArray<string>
   readonly hooks?: ReadonlyArray<string>
@@ -25,18 +31,25 @@ const asked = (options: {
     const dirs = yield* scratch
     const other = path.join(path.dirname(dirs.project), 'other')
     yield* fs.makeDirectory(other)
-    const configOf = (project: string, projectFile: ProjectFile) =>
+    const configOf = (project: string, projectFile: ProjectFile, assigned?: ApprovalMode) =>
       mergeConfig({
         home: dirs.home,
         project,
         join,
         resolve,
-        installation: { approvals: { mode: 'full-access' }, plugins: { builtin: { tools: { config: { sandbox: { mode: 'off' }, readRoots: ['/a'] } } } } },
+        installation: {
+          approvals: { mode: assigned ?? options.installation ?? 'full-access' },
+          plugins: { builtin: { tools: { config: { sandbox: { mode: 'off' }, readRoots: ['/a'] } } } },
+        },
         projectFile: projectFile ?? {},
       })
     const driving = yield* makeDrivingSettings({
       project: dirs.project,
-      current: Effect.succeed(configOf(dirs.project, undefined)),
+      current: Effect.succeed({
+        file: configOf(dirs.project, options.booted, options.assigned?.booted),
+        installationOnly: configOf(dirs.project, undefined),
+        profiled: [...(options.assigned?.booted === undefined ? [] : [dirs.project]), ...(options.assigned?.other === undefined ? [] : [other])],
+      }),
       trust: project =>
         options.trustFails === true
           ? Effect.fail(new TrustError({ reason: `${project}/.notrecode holds 513 files, above the 512-file limit`, hint: 'Remove generated files.' }))
@@ -57,7 +70,7 @@ const asked = (options: {
               },
               hint: null,
             }),
-      load: project => Effect.succeed(configOf(project, options.file)),
+      load: project => Effect.succeed(configOf(project, options.file, options.assigned?.other)),
     })
 
     return yield* driving.differs({ project: options.same === true ? dirs.project : other })
@@ -93,6 +106,34 @@ describe('whether a process applies the settings of another project', () => {
       assert.isTrue(unread?.unread)
       assert.match(unread?.why ?? '', /^its settings could not be read: .* holds 513 files, above the 512-file limit\. Remove generated files\.$/u)
       assert.deepInclude(yield* asked({ file: { approvals: { mode: 'ask' } } }), { unread: false })
+    }),
+  )
+
+  it.effect('it does not when its own project changes a tool setting and the other sets nothing', () =>
+    Effect.gen(function* () {
+      const looser: ProjectFile = { plugins: { builtin: { tools: { config: { sandbox: { mode: 'off' }, readRoots: ['/a', '/secret-folder'] } } } } }
+      const difference = yield* asked({ file: undefined, booted: looser })
+      assert.isFalse(difference?.unread)
+      assert.match(difference?.why ?? '', /^it runs with plugins\.builtin\.tools from .*\/project, which .*\/other does not set$/u)
+      assert.notInclude(difference?.why ?? '', 'secret-folder', 'the setting is named, never its value')
+      // Hooks nobody trusts load nowhere, so that project sets nothing either.
+      assert.include(yield* why({ file: undefined, status: 'untrusted', hooks: ['.claude/settings.json'], booted: looser }), 'plugins.builtin.tools')
+      // Its own runs, a project that says the same, and a project file that only asks more often change nothing.
+      assert.isUndefined(yield* asked({ file: undefined, booted: looser, same: true }))
+      assert.isUndefined(yield* asked({ file: looser, booted: looser }))
+      assert.isUndefined(yield* asked({ file: undefined, booted: { approvals: { mode: 'ask' } } }))
+    }),
+  )
+
+  it.effect('it does not when a profile assigned to one of the two projects changes the approval mode', () =>
+    Effect.gen(function* () {
+      const looser = yield* asked({ file: undefined, installation: 'ask', assigned: { booted: 'full-access' } })
+      assert.isFalse(looser?.unread)
+      assert.match(looser?.why ?? '', /^it runs with approvals\.mode from .*\/project, which .*\/other does not set$/u)
+      assert.include(yield* why({ file: undefined, assigned: { other: 'ask' } }), 'approvals.mode differs')
+      // A profile that only asks more often holds nothing, nor does one that says what the installation says.
+      assert.isUndefined(yield* asked({ file: undefined, assigned: { booted: 'ask' } }))
+      assert.isUndefined(yield* asked({ file: undefined, assigned: { other: 'full-access' } }))
     }),
   )
 })
