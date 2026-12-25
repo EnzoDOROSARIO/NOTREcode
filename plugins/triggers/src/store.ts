@@ -294,13 +294,13 @@ export const makeStore = Effect.gen(function* () {
      */
     listed: (filter: { readonly enabled?: boolean | undefined; readonly threadId?: string | undefined; readonly spentLimit: number }) => {
       // Each part names its index: without table statistics SQLite walks every wake that fired to find the few that repeat.
-      const from = (index: 'triggers_enabled' | 'triggers_off_repeating') =>
-        filter.threadId === undefined
-          ? sql`triggers INDEXED BY ${sql(index)} WHERE`
-          : sql`triggers INDEXED BY triggers_wake_thread WHERE wake_thread = ${filter.threadId} AND`
-      const on = sql`SELECT rowid FROM ${from('triggers_enabled')} enabled = 1`
-      const off = sql`SELECT rowid FROM ${from('triggers_off_repeating')} enabled = 0 AND once = 0
-        UNION ALL SELECT rowid FROM (SELECT rowid FROM ${from('triggers_enabled')} enabled = 0 AND once = 1
+      const byThread = sql`triggers INDEXED BY triggers_wake_thread WHERE wake_thread = ${filter.threadId ?? null} AND`
+      const byEnabled = filter.threadId === undefined ? sql`triggers INDEXED BY triggers_enabled WHERE` : byThread
+      const byRepeating = filter.threadId === undefined ? sql`triggers INDEXED BY triggers_off_repeating WHERE` : byThread
+      const on = sql`SELECT rowid FROM ${byEnabled} enabled = 1`
+      // whole-table-read: the index it walks holds only the repeating triggers that are off.
+      const off = sql`SELECT rowid FROM ${byRepeating} enabled = 0 AND once = 0
+        UNION ALL SELECT rowid FROM (SELECT rowid FROM ${byEnabled} enabled = 0 AND once = 1
           ORDER BY created_at DESC, rowid DESC LIMIT ${filter.spentLimit})`
       const wanted = filter.enabled === undefined ? sql`${on} UNION ALL ${off}` : filter.enabled ? on : off
 
