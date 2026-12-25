@@ -144,6 +144,11 @@ export class SurfaceEvidenceRules {
       })),
     )
   }
+
+  /** Where the scene test commits a scene's picture: `captureFile` in `apps/web/test/scene-captures.ts` writes this name. */
+  static picture(scene: IndexedScene): string {
+    return `apps/web/artifacts/scene-${scene.id}-${scene.viewport === 'phone' ? 390 : 1280}-dark.webp`
+  }
 }
 
 export const Feature = Schema.Struct({

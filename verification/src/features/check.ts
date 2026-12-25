@@ -439,6 +439,30 @@ const run = Effect.fn('features check')(function* (options: { readonly repoRoot:
       'Regenerate it from the declarations: `node packages/ui-scenes/src/main.ts --print > packages/ui-scenes/index.json`.',
     )
   const indexed = sceneIndex?._tag === 'Success' ? SurfaceEvidenceRules.scenes(sceneIndex.success) : []
+  // The scene viewer draws some plugins only, and the index does not say which. One committed picture says it: a plugin that
+  // has one owes one per scene, so a new scene cannot land without its own. This step runs in every landing gate, while the
+  // browser test that takes the pictures is too slow for one.
+  const pictured = new Map<string, Array<{ readonly id: string; readonly file: string; readonly taken: boolean }>>()
+  for (const scene of indexed) {
+    const file = SurfaceEvidenceRules.picture(scene)
+    const found = yield* Effect.filter([file, file.replace(/\.webp$/u, '.png')], candidate =>
+      fs.stat(path.join(options.repoRoot, candidate)).pipe(
+        Effect.map(info => info.type === 'File' && Number(info.size) > 0),
+        Effect.orElseSucceed(() => false),
+      ),
+    )
+    pictured.set(scene.folder, [...(pictured.get(scene.folder) ?? []), { id: scene.id, file, taken: found.length > 0 }])
+  }
+  for (const [folder, scenes] of pictured) {
+    if ((options.plugin !== undefined && options.plugin !== folder) || !scenes.some(scene => scene.taken)) continue
+    for (const scene of scenes.filter(each => !each.taken))
+      broken(
+        folder,
+        '',
+        `scene ${scene.id} has no committed picture at ${scene.file}`,
+        `Take it: \`NOTRECODE_SCREENSHOTS=1 NOTRECODE_SCENE_PLUGINS=${folder} pnpm exec vitest run --project system apps/web/test/scene-captures.system.test.ts\`.`,
+      )
+  }
   const sceneMissing = sceneIndex === undefined
   const sceneMissingFinding = (): Finding => ({
     plugin: '*',

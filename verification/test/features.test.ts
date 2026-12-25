@@ -294,6 +294,34 @@ describe('features:check', () => {
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 
+  it.effect('a scene of a plugin that has scene pictures owes one of its own', () =>
+    Effect.gen(function* () {
+      const root = yield* repository({
+        features: JSON.stringify(feature()),
+        files: {
+          'packages/ui-scenes/index.json': sceneIndex([
+            { plugin: 'backlog', scenes: [{ id: 'board-populated' }, { id: 'board-card' }, { id: 'board-phone', viewport: 'phone' }, { id: 'board-empty' }] },
+            // The viewer draws no page for this plugin: it has no picture at all, and owes none.
+            { plugin: 'other', scenes: [{ id: 'other-populated' }] },
+          ]),
+          'apps/web/artifacts/scene-board-populated-1280-dark.webp': png,
+          // A desktop picture does not stand in for the phone's, and an empty file is no picture.
+          'apps/web/artifacts/scene-board-phone-1280-dark.webp': png,
+          'apps/web/artifacts/scene-board-empty-1280-dark.webp': '',
+        },
+      })
+      const report = yield* Features.run({ repoRoot: root })
+      const broken = report.findings.filter(finding => finding.kind === 'broken')
+      expect(broken.map(finding => `${finding.plugin}: ${finding.message}`)).toEqual([
+        'backlog: scene board-card has no committed picture at apps/web/artifacts/scene-board-card-1280-dark.webp',
+        'backlog: scene board-phone has no committed picture at apps/web/artifacts/scene-board-phone-390-dark.webp',
+        'backlog: scene board-empty has no committed picture at apps/web/artifacts/scene-board-empty-1280-dark.webp',
+      ])
+      expect(broken[0]?.fix).toContain('NOTRECODE_SCENE_PLUGINS=backlog')
+      expect(Features.exitWorthy(report)).toBe(true)
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
   it.effect('a migrated scene reference with no scene index is broken, never silently skipped', () =>
     Effect.gen(function* () {
       const manifest = feature()
