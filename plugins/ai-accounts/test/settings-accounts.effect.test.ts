@@ -380,6 +380,24 @@ describe('Accounts on Effect UI', () => {
     }),
   )
 
+  it.effect('scene: before the first read answers it says it is loading, never that there is no account; a failed read says why', () =>
+    Effect.gen(function* () {
+      const waiting = yield* HtmlScene.make(AccountsNoDeps, {})
+      waiting.expect(Locator.text('Loading accounts…')).toExist().expect(Locator.text('No AI account yet')).toBeAbsent()
+      waiting.subscription(readKey(), loaded()).expect(Locator.text('Loading accounts…')).toBeAbsent()
+
+      const refused = yield* HtmlScene.make(AccountsNoDeps, {})
+      refused
+        .subscription(readKey(), AccountsMessage.Failed({ message: 'The server did not answer.' }))
+        .expect(Locator.text('The server did not answer.'))
+        .toExist()
+        .expect(Locator.text('Loading accounts…'))
+        .toBeAbsent()
+        .expect(Locator.text('No AI account yet'))
+        .toBeAbsent()
+    }),
+  )
+
   it.effect('scene: nothing detected and nothing added offers one action, Add an account', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(AccountsNoDeps, {})

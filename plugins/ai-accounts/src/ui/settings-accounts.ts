@@ -138,6 +138,8 @@ const AccountsModel = Schema.Struct({
   now: Schema.Number,
   /** How often the person's own write (Add an account, Add found) asked for a read at once. */
   asked: Schema.Int,
+  /** The first read answered: before that, no account here means not read yet, never that there is none. */
+  loaded: Schema.Boolean,
 })
 
 export const AccountsMessage = UiSchema.TaggedEnum({
@@ -380,6 +382,7 @@ export const AccountsNoDeps = AccountsDef.make({
       unticked: [],
       now: 0,
       asked: 0,
+      loaded: false,
     }),
   update: {
     Loaded: ($, { logins, accounts, instructions, dsh, now }) =>
@@ -392,6 +395,7 @@ export const AccountsNoDeps = AccountsDef.make({
         instructions: Object.fromEntries(instructions.map(instruction => [instruction.account, instruction])),
         busy: false,
         error: '',
+        loaded: true,
       }),
     ClickedAddPanel: $ => $.evolve({ adding: true, error: '' }),
     // The account the dialog added opens on its card: its sign-in line, if one is owed, is the next thing to do.
@@ -592,7 +596,10 @@ export const AccountsNoDeps = AccountsDef.make({
               h.ul.class(styles.cards).children(...views.flatMap(accountCard)),
             ),
         ),
-        empty && h.p.attr('id', id('empty')).class(styles.note).children('No AI account yet: add the CLI login you already use, or an API key.'),
+        !model.loaded && model.error === '' && h.p.attr('id', id('loading')).attr('role', 'status').class(styles.note).children('Loading accounts…'),
+        model.loaded &&
+          empty &&
+          h.p.attr('id', id('empty')).class(styles.note).children('No AI account yet: add the CLI login you already use, or an API key.'),
         model.adding &&
           AddAccountChild(h, {
             key: 'add-account',
@@ -603,7 +610,7 @@ export const AccountsNoDeps = AccountsDef.make({
           Button(h, { props: { type: 'button', disabled: model.busy }, onPress: AccountsMessage.ClickedAddPanel() })
             .attr('id', id('add'))
             .attr('aria-haspopup', 'dialog')
-            .class(empty ? buttonClasses.primarySm : buttonClasses.secondarySm)
+            .class(model.loaded && empty ? buttonClasses.primarySm : buttonClasses.secondarySm)
             .children('Add an account'),
         ),
         model.error === ''
