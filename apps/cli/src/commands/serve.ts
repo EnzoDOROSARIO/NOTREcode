@@ -625,6 +625,7 @@ const runServeWith = Effect.fn('serve run')(function* (options: ServeOptions) {
             version: servedVersion,
             explicitHost: prepared.explicitHost,
             password: runtime.homePassword,
+            sqlite: runtime.config.sqlite,
             start,
           })
           // A server that serves answers any restart that failed before it.

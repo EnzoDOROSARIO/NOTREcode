@@ -1,12 +1,35 @@
 import { type HeldStep, HeldSteps } from '@notrecode/storage'
-import { Cause, Config, Effect, Option } from 'effect'
+import { Cause, Config, Effect, FileSystem, Option } from 'effect'
+import { diskConfig } from './disk-config.ts'
 import { cliErrors } from './errors.ts'
 import { installationHome, served } from './served.ts'
 
-/** The list for the steps this process must not run (`HeldSteps`); `undefined` when no live server holds the home. */
-const beside = Effect.gen(function* () {
+/**
+ * Whether the live server of `home` has another database file open than a command of `project` opens: `sqlite` was changed
+ * and the server has not restarted yet. Its steps reach nothing that server reads. Anything unknown (a server that is
+ * still starting or recorded no file, a config that does not load) counts as the same file.
+ */
+const onAnotherFile = Effect.fn('database hold other file')(
+  function* (options: { readonly home: string; readonly project: string }) {
+    const fs = yield* FileSystem.FileSystem
+    const record = yield* served.recorded(options.home)
+    const pid = yield* served.holder(options.home)
+    // During a takeover the record still names the server that leaves, not the one whose pid is in the lock.
+    if (Option.isNone(record) || record.value.sqlite === undefined || !Option.contains(pid, record.value.pid)) return false
+    const theirs = yield* fs.realPath(record.value.sqlite)
+    const { config } = yield* diskConfig({ project: options.project })
+    // Compared as real paths, for one file can be reached through a link; one that is not there yet is not the server's.
+    if (!(yield* fs.exists(config.sqlite))) return true
+
+    return (yield* fs.realPath(config.sqlite)) !== theirs
+  },
+  Effect.orElseSucceed(() => false),
+)
+
+/** The list for the steps this process must not run (`HeldSteps`); `undefined` when no live server has its database open. */
+const beside = Effect.fn('database hold beside')(function* (project: string) {
   const home = yield* Effect.option(installationHome)
-  const live = Option.isSome(home) && (yield* served.heldLive(home.value))
+  const live = Option.isSome(home) && (yield* served.heldLive(home.value)) && !(yield* onAnotherFile({ home: home.value, project }))
 
   return live ? new Array<HeldStep>() : undefined
 })

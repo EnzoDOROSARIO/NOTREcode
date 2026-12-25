@@ -132,7 +132,7 @@ const boot = Effect.fn('cli boot')(function* <A, E>(
   // A boot that only reads the server's token runs its command on that server: it leaves the steps alone and goes on.
   onlyReadsToken = false,
 ): Effect.fn.Return<A, import('./errors.ts').CliFailure | E, CliRequirements> {
-  const held = lifetime.takesRuns === true ? undefined : yield* databaseHold.beside
+  const held = lifetime.takesRuns === true ? undefined : yield* databaseHold.beside(project)
   const program = Effect.gen(function* () {
     const kernel = yield* Kernel
     const runtime = yield* Runtime

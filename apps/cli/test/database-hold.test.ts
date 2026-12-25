@@ -7,6 +7,7 @@ import { ConfigProvider, Context, Effect, FileSystem, Layer, Path, Ref, Stdio, S
 import { SqlClient } from 'effect/sql'
 import { stdioOutput } from '../src/output.ts'
 import { type CliRuntimeOptions, withCliRuntime, withCoreRuntime } from '../src/runtime.ts'
+import { served } from '../src/served.ts'
 import { makeProjectRuntimes } from '../src/shared-server/projects.ts'
 import { makeSessionRegistry } from '../src/shared-server/sessions.ts'
 
@@ -148,6 +149,33 @@ describe('a newer notre beside an older live server', () => {
         Effect.gen(function* () {
           const reads = withCoreRuntime(() => Effect.succeed('ran'), { pluginLoad: 'off', secrets: true, plugins: [notes('newer')] })
           assert.strictEqual(yield* reads, 'ran')
+          assert.deepStrictEqual(yield* shape(dirs.home), olderShape)
+        }),
+      ),
+    60_000,
+  )
+
+  it.live(
+    'runs its steps in another file, when `sqlite` was changed and the server has not restarted yet',
+    () =>
+      besideOlderServer(dirs =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const theirs = path.join(dirs.home, 'data', 'notrecode.sqlite')
+          yield* served.record({ home: dirs.home, url: 'http://127.0.0.1:7340', sqlite: theirs })
+          const setTo = (sqlite: string) => fs.writeFileString(path.join(dirs.home, 'config.json'), JSON.stringify({ sqlite }))
+
+          yield* setTo('elsewhere.sqlite')
+          assert.strictEqual(yield* withCliRuntime(() => Effect.succeed('ran'), boot('newer')), 'ran')
+          assert.isTrue(yield* fs.exists(path.join(dirs.home, 'data', 'elsewhere.sqlite')))
+          assert.deepStrictEqual(yield* shape(dirs.home), olderShape)
+
+          // The server's own file under another name is still the server's.
+          yield* fs.symlink(theirs, path.join(dirs.home, 'data', 'linked.sqlite'))
+          yield* setTo('linked.sqlite')
+          const refused = yield* Effect.flip(withCliRuntime(() => Effect.void, boot('newer')))
+          assert.match(refused.message, /nothing was changed/u)
           assert.deepStrictEqual(yield* shape(dirs.home), olderShape)
         }),
       ),

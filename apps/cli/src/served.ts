@@ -57,6 +57,8 @@ export const ServedAddress = Schema.Struct({
   password: Schema.optionalKey(Schema.String),
   /** What started it when no person did: `guard` (`./serve-guard.ts`). macOS may give it other permissions than one started in Terminal. */
   startedBy: Schema.optionalKey(Schema.String),
+  /** The database file this server has open: a changed `sqlite` setting waits for its restart, so the config can name another. */
+  sqlite: Schema.optionalKey(Schema.String),
 })
 export type ServedAddress = typeof ServedAddress.Type
 
@@ -118,6 +120,7 @@ const record = (options: {
   readonly version?: string | undefined
   readonly explicitHost?: string | undefined
   readonly password?: string | undefined
+  readonly sqlite?: string | undefined
   /** How this server was started, for whoever has to start it again (`./last-serve.ts`). */
   readonly start?: ServeStart | undefined
 }) =>
@@ -145,6 +148,7 @@ const record = (options: {
       ...(options.explicitHost === undefined ? {} : { explicitHost: options.explicitHost }),
       ...(options.password === undefined ? {} : { password: options.password }),
       ...(startedBy === undefined ? {} : { startedBy }),
+      ...(options.sqlite === undefined ? {} : { sqlite: options.sqlite }),
       ...Option.match(Option.fromNullishOr(yield* serviceUnit.current), { onNone: () => ({}), onSome: unit => ({ unit }) }),
     }
     yield* fs.writeFileString(`${file}.${String(host.pid)}.tmp`, JSON.stringify(address), { mode: 0o600 })

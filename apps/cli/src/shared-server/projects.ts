@@ -326,7 +326,7 @@ export const makeProjectRuntimes = Effect.fn('project runtimes make')(function* 
         ),
       )
       // The daemon is no `notre serve` either: beside a live one it leaves the database's shape alone.
-      const held = yield* databaseHold.beside
+      const held = yield* databaseHold.beside(project)
       const context = yield* Layer.buildWithScope(layer, scope).pipe(
         databaseHold.under(held),
         Effect.onError(() => Scope.close(scope, Exit.void)),

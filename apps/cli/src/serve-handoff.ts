@@ -304,6 +304,7 @@ const rollBack = (options: {
       version: options.version,
       explicitHost: options.explicitHost,
       password: options.runtime.homePassword,
+      sqlite: options.runtime.config.sqlite,
       start: options.start,
     })
     yield* Ref.set(options.draining, false)
