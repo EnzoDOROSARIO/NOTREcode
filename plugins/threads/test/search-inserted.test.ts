@@ -81,4 +81,19 @@ describe('text a service inserted', () => {
       assert.deepStrictEqual(yield* noted, [])
     }).pipe(Effect.provide(database)),
   )
+
+  it.live('a lost entry the walk over every message adds again is still text a service inserted', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
+      const sql = yield* SqlClient.SqlClient
+      yield* seed(kernel)
+      yield* sql`DELETE FROM thread_search_entries WHERE kind = 'message'`
+      assert.deepStrictEqual(yield* sql`SELECT entry FROM thread_search_inserted`, [])
+
+      yield* ThreadSearchIndex.backfill(sql, { every: 'message', rest: Effect.void })
+      const kinds = yield* sql`SELECT json_extract(m.author, '$.kind') AS kind, count(*) AS entries FROM thread_search_inserted i
+        JOIN thread_search_entries e ON e.rowid = i.entry JOIN messages m ON m.id = e.id GROUP BY kind`
+      assert.deepStrictEqual(kinds, [{ kind: 'service', entries: 4 }])
+    }).pipe(Effect.provide(database)),
+  )
 })

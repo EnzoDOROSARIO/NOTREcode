@@ -21,8 +21,11 @@ export interface SearchWord {
 /** Cap on query words in the FTS expression, mirroring the memory plugin: a long query stays cheap. */
 const maxQueryWords = 24
 
-/** Messages one backfill step reads: a few milliseconds warm, so each step leaves the event loop quickly. */
-const backfillChunkRows = 2_000
+/** Messages one backfill step reads: 2,000 at once held a server for up to 292 ms on a busy disk (2026-12-25). */
+const backfillChunkRows = 200
+
+/** Messages the check looks at between two writes of its place: a restart repeats this many at most. */
+const walkSaveRows = 5_000
 
 /** How long the index an earlier build reads stays: a server that hands over, or takes its port back, still writes it. */
 const earlierIndexKept = Duration.days(1)
@@ -44,9 +47,6 @@ const roomLeft = 5 * gibibyte
 
 /** What the write-ahead log may hold beside the index while it fills (`journal_size_limit`). */
 const logRoom = 64 * mebibyte
-
-/** How far the watermark moves before a start with nothing to index writes it anyway. */
-const watermarkSaveRows = 20_000
 
 /** Entries one step asks the author of: it lies behind the message's parts, 12 ms for 50 on a cold disk (2026-12-25). */
 const authorRows = 50
@@ -248,24 +248,43 @@ export class ThreadSearchIndex {
    *
    * Messages are checked in rowid chunks from a stored watermark, so a start reads only what arrived since the last one:
    * one scan of every message took 0.9 s warm and 20-26 s cold on the owner's database (2026-12-19). The watermark is
-   * written with the entries it covers, or alone once it has moved far enough to be worth a write lock.
+   * written with the entries it covers, and at the end: every settings change runs this again, and finds only newer ones.
+   * `rest` runs after each chunk, so whoever waits for the server is answered.
+   *
+   * The watermark follows the order of storing, so a message stored late with an older time is found. It misses a text
+   * changed in place, an entry that vanished, and a message under a rowid used before (the newest thread was purged, or
+   * a compaction numbered the rows again). `every: 'message'` looks at all of them, with a watermark of its own: a walk
+   * cut by a restart goes on, and one that ended starts over the next time.
    */
-  static backfill(sql: SqlClient.SqlClient) {
-    const unindexedIn = (after: number, upTo: number) => sql`SELECT m.id, m.thread_id, 'message', group_concat(json_extract(part.value, '$.text'), ' ')
+  static backfill(sql: SqlClient.SqlClient, options: { readonly rest?: Effect.Effect<void>; readonly every?: 'message' } = {}) {
+    const rest = options.rest ?? Effect.sleep('100 millis')
+    const source = options.every === undefined ? 'messages' : 'every message'
+    // Grouped by rowid: by id, SQLite walks the ids of every message to find the few in the range.
+    const differentIn = (after: number, upTo: number) => sql`SELECT m.id, m.thread_id, 'message', group_concat(json_extract(part.value, '$.text'), ' ') AS words
       FROM messages m, json_each(m.parts) part
       WHERE m.rowid > ${after} AND m.rowid <= ${upTo} AND json_extract(part.value, '$._tag') = 'Text'
-        AND NOT EXISTS (SELECT 1 FROM thread_search_entries WHERE thread_search_entries.id = m.id)
-      GROUP BY m.id`
+      GROUP BY m.rowid
+      HAVING words != '' AND words IS NOT (SELECT entry.text FROM thread_search_entries entry WHERE entry.id = m.id)`
     // whole-table-read: every title is compared with the index once per start.
     const untitledEntries = sql`SELECT 'title:' || threads.id, threads.id, 'title', threads.title FROM threads
       WHERE NOT EXISTS (SELECT 1 FROM thread_search_entries WHERE thread_search_entries.id = 'title:' || threads.id)`
-    const saveWatermark = (rowid: number) =>
-      sql`INSERT INTO thread_search_backfill (source, last_rowid) VALUES ('messages', ${rowid})
+    const saveWatermark = (of: string, rowid: number) =>
+      sql`INSERT INTO thread_search_backfill (source, last_rowid) VALUES (${of}, ${rowid})
         ON CONFLICT (source) DO UPDATE SET last_rowid = excluded.last_rowid`
     const indexRange = (after: number, upTo: number) =>
       Effect.gen(function* () {
-        yield* sql`INSERT INTO thread_search_entries (id, thread_id, kind, text) ${unindexedIn(after, upTo)}`
-        yield* saveWatermark(upTo)
+        const written = yield* sql<{ id: string }>`INSERT INTO thread_search_entries (id, thread_id, kind, text) ${differentIn(after, upTo)}
+          ON CONFLICT (id) DO UPDATE SET text = excluded.text RETURNING id`
+        // Noted here: `noteInserted` has run before the weekly walk, and looks at newer entries only.
+        yield* sql`INSERT OR IGNORE INTO thread_search_inserted (entry)
+          SELECT e.rowid FROM thread_search_entries e JOIN messages m ON m.id = e.id
+          WHERE ${sql.in(
+            'e.id',
+            written.map(row => row.id),
+          )} AND json_extract(m.author, '$.kind') = 'service'`
+        yield* saveWatermark(source, upTo)
+
+        return written.length
       }).pipe(sql.withTransaction)
 
     return Effect.gen(function* () {
@@ -275,26 +294,35 @@ export class ThreadSearchIndex {
       // whole-table-read: only when a title is missing from the index.
       if (untitled.length > 0) yield* sql`INSERT INTO thread_search_entries (id, thread_id, kind, text) ${untitledEntries}`
 
-      const [stored] = yield* sql<{ last_rowid: number }>`SELECT last_rowid FROM thread_search_backfill WHERE source = 'messages'`
+      // A place past the newest message says that rows were numbered again or the newest ones purged: the walk starts over.
+      const [stored] = yield* sql<{ last_rowid: number }>`SELECT last_rowid FROM thread_search_backfill
+        WHERE source = ${source} AND last_rowid <= (SELECT max(rowid) FROM messages)`
       let saved = stored?.last_rowid ?? 0
       let checked = saved
+      let written = 0
       while (true) {
         const [chunk] = yield* sql<{ up_to: number | null }>`SELECT max(rowid) AS up_to
           FROM (SELECT rowid FROM messages WHERE rowid > ${checked} ORDER BY rowid LIMIT ${backfillChunkRows})`
         const upTo = chunk?.up_to
         if (upTo === undefined || upTo === null) break
-        const missing = yield* sql`SELECT 1 FROM messages m
-          WHERE m.rowid > ${checked} AND m.rowid <= ${upTo}
-            AND NOT EXISTS (SELECT 1 FROM thread_search_entries WHERE thread_search_entries.id = m.id)
-            AND EXISTS (SELECT 1 FROM json_each(m.parts) part WHERE json_extract(part.value, '$._tag') = 'Text') LIMIT 1`
-        if (missing.length > 0) {
-          yield* indexRange(checked, upTo)
+        const different = yield* sql`${differentIn(checked, upTo)} LIMIT 1`
+        if (different.length > 0) {
+          written += yield* indexRange(checked, upTo)
           saved = upTo
         }
         checked = upTo
-        yield* Effect.yieldNow
+        if (checked - saved >= walkSaveRows) {
+          yield* saveWatermark(source, checked)
+          saved = checked
+        }
+        yield* rest
       }
-      if (checked - saved >= watermarkSaveRows) yield* saveWatermark(checked)
+      if (options.every !== undefined) {
+        // This walk saw every message, so the next start goes on from here.
+        yield* saveWatermark('messages', checked)
+        yield* sql`DELETE FROM thread_search_backfill WHERE source = ${source}`
+      } else if (checked > saved) yield* saveWatermark(source, checked)
+      if (written > 0) yield* Effect.logWarning(`threads: search did not know the present text of ${written} messages; it was added, and search finds them now`)
     })
   }
 }

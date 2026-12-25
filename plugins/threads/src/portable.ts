@@ -28,6 +28,7 @@ import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { leftoverFailure, leftoversOwnerGone } from '@notrecode/leftovers/contracts'
 import { EventBus, type EventBusShape, EventTopic } from '@notrecode/events-bus'
 import { migrate } from '@notrecode/storage'
+import { repeatPass } from '@notrecode/storage/repeated-pass'
 import { Clock, Context, Duration, Effect, Hash, Layer, Option, Ref, Schema, Scope, Semaphore, Stream, type Tracer, type Types } from 'effect'
 import { Digest } from 'effect/crypto'
 import { SqlClient } from 'effect/sql'
@@ -472,6 +473,18 @@ export const makePortableThreadsPlugin = (
             Effect.andThen(ThreadSearchIndex.backfill(sql)),
             Effect.andThen(ThreadSearchIndex.noteInserted(sql)),
             Effect.andThen(ThreadSearchIndex.dropEarlier(sql)),
+            // Everything the check above cannot see by its watermark. A replaced setup stops in the middle; the next one goes on.
+            Effect.andThen(
+              repeatPass(
+                { name: 'threads:search-check', handle, every: '7 days', startAfter: options.searchCheckAfter ?? Duration.minutes(1) },
+                Effect.raceFirst(
+                  ThreadSearchIndex.backfill(sql, { every: 'message', rest: Effect.sleep('250 millis') }),
+                  Effect.andThen(handle.retired, Effect.interrupt),
+                ).pipe(
+                  Effect.tapError(error => Effect.logWarning('threads: the weekly search check stopped; it goes on in a week or after the next start', error)),
+                ),
+              ).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+            ),
             Effect.catchCause(cause => Effect.logWarning('threads: the search index check stopped; the next server start runs it again', cause)),
           ),
         )
