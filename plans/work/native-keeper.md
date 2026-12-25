@@ -14,7 +14,7 @@ stays the default until a week of use without trouble.
 
 - [x] The keeper in Blood, behind `agent-runtimes.keeperProgram`, with the built-in one as fallback ^nk4bdprt
 - [x] First run of this version on a Mac: one, on m1, under the conditions below ^nkmacrvn
-- [ ] Use it for a week on one installation, then decide the default ^nkweek7d
+- [ ] Use it for a week on one installation, then decide the default: on the owner's Mac since 2026-12-25 22:55, so not before 2027-01-01 22:55 ^nkweek7d
 - [ ] Ship it in our releases: a trusted way to run the compiler in CI, Linux arm64 and Intel Mac builds, signing on macOS, and the license of the runtime Blood links in ^nksh2p5r
 - [ ] Run the keeper's system tests against the native one in CI, once CI can build it ^nkc4test
 
@@ -33,8 +33,20 @@ The version with protocol 3, which puts a removed log back: built on Linux on 20
 - 20:42 to 20:43, the same scenario with the folder put back: 48 of 48 the same, and both keepers asked the stand-in in
   every round. No process was left.
 
-Not covered: the real `ps` on a Mac, a real CLI, the network, a real home folder, and the tests of a session between two
-turns, which ran with it on Linux only. Everything below is about earlier versions.
+Not covered in that sandbox: the real `ps`, a real CLI, the network, a real home folder, and the tests of a session between
+two turns, which ran with it on Linux only.
+
+Then in real use, on the owner's Mac, the same evening, watched by the orchestrator: first two sessions at 22:41, and for
+every new session since 22:55.
+
+- A real Claude Code session at about 3 MB; seven helpers at 3 to 4 MB each.
+- The real `ps` works: a running `sleep 120` was listed, and Stop ended it and the helper.
+- Two messages after that were answered by one and the same helper, each text once.
+- A quiet session's helper ended by itself, with its file, within 12 minutes.
+- A turn with a running command went over a server restart on the same helper and wrote its answer once.
+
+Not seen there yet: a CLI that dies while its command runs, a full disk, a Codex session, and memory over a day. Everything
+below is about earlier versions.
 
 An earlier build ran on m1 on 2026-12-24, 10:53 to 10:57, before it was reviewed: two comparisons with the built-in keeper
 (19 of 19 scenarios the same) and two memory measurements. It was linked there with m1's own clang from object files

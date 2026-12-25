@@ -75,7 +75,7 @@ it. It fails when they change, until `helper.blood` follows and names the new fi
 
 ## Not proven
 
-- On a Mac: a real CLI, macOS's own `ps` (a stand-in took its place), and memory over a day. The tests and scenarios were
-  green on one ([what ran there](../../../plans/work/native-keeper.md#runs-on-a-mac-so-far)).
+- On a Mac: a CLI that dies while its command runs, with macOS's own `ps` (a stand-in took its place), a real Codex
+  session, and memory over a day ([what was seen there](../../../plans/work/native-keeper.md#runs-on-a-mac-so-far)).
 - Linux arm64 and Intel Mac builds. Windows is not covered.
 - A week of real use. [plans/work/native-keeper.md](../../../plans/work/native-keeper.md) has what must happen before it can be the default.
