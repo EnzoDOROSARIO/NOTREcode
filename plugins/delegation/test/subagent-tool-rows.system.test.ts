@@ -142,14 +142,15 @@ describe('web: Claude Code subagent calls read as dshfiles’ rows', () => {
             // No page may link threads (`threads.link` is a delegation's own write): the command line does.
             yield* notreCli(home, ['ops', 'run', 'threads.link', JSON.stringify({ threadId: subThread, parentId: coordinatorId, kind: 'subagent' })])
             yield* Effect.promise(() => page.goto(`${new URL(page.url()).origin}/?thread=${coordinatorId}`))
-            yield* seeText(page, '#messages', 'Refusal slice X1 post-merge backstop')
-            // A settled turn folds its work behind "Worked for …"; one group of calls alone in it draws its lines, with their
-            // metas, directly under the fold.
+            // A settled turn folds its work behind "Worked for …", the names of its launches too: a subagent still at work is
+            // named above the composer, in the thread's own list (RM-2), not in the messages. One group of calls alone in the
+            // turn draws its lines, with their metas, directly under the fold.
             yield* seeVisible(page, '[data-part="fold"]', 30_000)
             yield* Effect.promise(async () => {
               for (const fold of await page.locator('[data-part="fold"][aria-expanded="false"]').all()) await fold.click()
             })
             yield* seeVisible(page, `[data-call-line="${call('send')}"]`, 30_000)
+            yield* seeText(page, `[data-call-line="${call('land')}"]`, 'Refusal slice X1 post-merge backstop')
             yield* seeVisible(page, `[data-call-subagent="${call('send')}"]`, 60_000)
             yield* seeText(page, `[data-call-subagent="${call('send')}"]`, 'Refusal slice X1 post-merge backstop')
             yield* seeText(page, `[data-call-subagent="${call('send')}"]`, 'Message queued')
