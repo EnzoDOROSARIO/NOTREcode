@@ -249,14 +249,20 @@ const pluginModuleSchema = (): Plugin => ({
   name: 'notrecode:plugin-module-schema',
   apply: 'build',
   enforce: 'pre',
-  async resolveId(source, importer) {
-    if (source === 'effect' && importer?.endsWith('/web-plugin/src/module-schema.ts') === true) return pluginModuleBarrel
-    if (source !== 'effect/Schema' || importer !== pluginModuleBarrel) return null
-    const found = await this.resolve(source, `${repositoryRoot}apps/web/index.html`, { skipSelf: true })
-    if (found === null) throw new Error('effect/Schema was not found: update pluginModuleSchema in apps/web/src/vite-config.ts')
-    return `${found.id}${pluginModuleCopy}`
+  resolveId: {
+    filter: { id: /^effect(?:\/Schema)?$/u },
+    async handler(source, importer) {
+      if (source === 'effect' && importer?.endsWith('/web-plugin/src/module-schema.ts') === true) return pluginModuleBarrel
+      if (source !== 'effect/Schema' || importer !== pluginModuleBarrel) return null
+      const found = await this.resolve(source, `${repositoryRoot}apps/web/index.html`, { skipSelf: true })
+      if (found === null) throw new Error('effect/Schema was not found: update pluginModuleSchema in apps/web/src/vite-config.ts')
+      return `${found.id}${pluginModuleCopy}`
+    },
   },
-  load: id => (id === pluginModuleBarrel ? `export * as Schema from 'effect/Schema'` : null),
+  load: {
+    filter: { id: /^\0notrecode:plugin-module-effect$/u },
+    handler: () => `export * as Schema from 'effect/Schema'`,
+  },
 })
 
 /**

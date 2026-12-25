@@ -92,9 +92,11 @@ export const pureContractCalls = (): Plugin => ({
   name: 'notrecode:pure-contract-calls',
   apply: 'build',
   enforce: 'pre',
-  transform(code, id) {
-    if (!id.endsWith('.ts') || id.includes('/node_modules/')) return undefined
-    const marked = markPureContractCalls(code, id)
-    return marked === undefined ? undefined : { code: marked, map: null }
+  transform: {
+    filter: { id: { include: /\.ts$/u, exclude: /\/node_modules\//u } },
+    handler(code, id) {
+      const marked = markPureContractCalls(code, id)
+      return marked === undefined ? undefined : { code: marked, map: null }
+    },
   },
 })
