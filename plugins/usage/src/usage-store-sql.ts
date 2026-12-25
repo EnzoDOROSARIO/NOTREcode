@@ -474,24 +474,36 @@ export const sqlUsageStore: Layer.Layer<UsageStore, SqlError, SqlClient.SqlClien
             COALESCE(SUM(CASE WHEN duration_ms IS NULL THEN 0 ELSE output_tokens END), 0) AS "decodeTokens"
           FROM usage_entries WHERE thread = ${query.thread}`,
     })
-    /** The request log's filters, outcome aside, as one `WHERE`: the page and the per-outcome counts share it. */
-    const requestFilter = (query: UsageRequestsQuery) => {
+    /** The request log's filters, outcome and account aside, that a query names: `(? IS NULL OR at >= ?)` would scan every call. */
+    const requestFilters = (query: UsageRequestsQuery) => {
       const search = query.search?.trim().toLowerCase() ?? ''
       const like = `%${search.replaceAll('\\', '\\\\').replaceAll('%', '\\%').replaceAll('_', '\\_')}%`
-      return sql`(${query.from ?? null} IS NULL OR at >= ${query.from ?? null})
-        AND (${query.to ?? null} IS NULL OR at < ${query.to ?? null})
-        AND (${query.purpose ?? null} IS NULL OR COALESCE(purpose, 'other') = ${query.purpose ?? null})
-        AND (${query.thread ?? null} IS NULL OR thread = ${query.thread ?? null})
-        AND (${query.account ?? null} IS NULL OR account = ${query.account ?? null})
-        AND (${search} = '' OR LOWER(model) LIKE ${like} ESCAPE '\\' OR LOWER(provider) LIKE ${like} ESCAPE '\\'
-          OR LOWER(COALESCE(account, '')) LIKE ${like} ESCAPE '\\' OR LOWER(COALESCE(project, '')) LIKE ${like} ESCAPE '\\')`
+      return [
+        ...(query.from === undefined ? [] : [sql`at >= ${query.from}`]),
+        ...(query.to === undefined ? [] : [sql`at < ${query.to}`]),
+        ...(query.purpose === undefined ? [] : [sql`COALESCE(purpose, 'other') = ${query.purpose}`]),
+        ...(query.thread === undefined ? [] : [sql`thread = ${query.thread}`]),
+        ...(search === ''
+          ? []
+          : [
+              sql`(LOWER(model) LIKE ${like} ESCAPE '\\' OR LOWER(provider) LIKE ${like} ESCAPE '\\'
+                OR LOWER(COALESCE(account, '')) LIKE ${like} ESCAPE '\\' OR LOWER(COALESCE(project, '')) LIKE ${like} ESCAPE '\\')`,
+            ]),
+      ]
     }
+    // `+account` keeps the page off the account's index, which would sort all of the account's calls to show the newest few.
     const findRequests = (query: UsageRequestsQuery) =>
       sql`SELECT ${sql.literal(entryColumns)} FROM usage_entries
-          WHERE ${requestFilter(query)} AND (${query.outcome ?? null} IS NULL OR outcome = ${query.outcome ?? null})
+          WHERE ${sql.and([
+            ...requestFilters(query),
+            ...(query.account === undefined ? [] : [sql`+account = ${query.account}`]),
+            ...(query.outcome === undefined ? [] : [sql`outcome = ${query.outcome}`]),
+          ])}
           ORDER BY at DESC, id DESC LIMIT ${query.limit ?? defaultRequestsLimit} OFFSET ${query.offset ?? 0}`.pipe(Effect.flatMap(decodeRows))
     const countOutcomes = (query: UsageRequestsQuery) =>
-      sql`SELECT outcome, COUNT(*) AS "count" FROM usage_entries WHERE ${requestFilter(query)} GROUP BY outcome`.pipe(Effect.flatMap(decodeCounts))
+      sql`SELECT outcome, COUNT(*) AS "count" FROM usage_entries
+          WHERE ${sql.and([...requestFilters(query), ...(query.account === undefined ? [] : [sql`account = ${query.account}`])])}
+          GROUP BY outcome`.pipe(Effect.flatMap(decodeCounts))
     const narrowedBy = (read: UsageDashboardRead) =>
       sql`(${read.purpose ?? null} IS NULL OR COALESCE(purpose, 'other') = ${read.purpose ?? null})
         AND (${read.account ?? null} IS NULL OR account = ${read.account ?? null})`
