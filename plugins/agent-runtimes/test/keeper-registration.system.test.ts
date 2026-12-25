@@ -1,9 +1,10 @@
 import { assert, describe } from '@effect/vitest'
-import { Effect } from 'effect'
+import { Effect, Option } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { claudeCodeProtocol } from '../src/index.ts'
+import { KeeperClient } from '../src/keeper/client.ts'
 import { runExternalProcess, type StartedCli } from '../src/process.ts'
-import { live, scratch, spawns } from './harness.ts'
+import { gone, live, scratch, spawns } from './harness.ts'
 
 /**
  * The runtime keeps each started CLI's `kill` by run until the turn unregisters it. A kept turn's `kill` closes over the
@@ -36,6 +37,12 @@ describe('a kept turn unregisters its CLI', () => {
         })
         assert.strictEqual(ran.exitCode, 0, `the CLI exited ${ran.exitCode}: ${ran.stderr}`)
         assert.deepStrictEqual([...registered.keys()], [], 'the ended turn still holds its CLI registration')
+
+        // The turn's caller tells its keeper to go once the turn is stored: here that is this test.
+        const kept = { home: dirs.workspace, runId: 'kept-registration' }
+        const keeper = Option.getOrThrow(yield* KeeperClient.find(kept))
+        yield* KeeperClient.finish(kept)
+        yield* gone(keeper.pid)
       }),
     spawns(2),
   )
