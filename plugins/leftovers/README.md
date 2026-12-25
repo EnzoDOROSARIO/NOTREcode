@@ -210,7 +210,9 @@ has the focus) and the confirm button. The confirm button
 of a thread's clean-up says what it does to each kind (`Turn off 1, run 1, delete 2`), or names the things when one verb takes
 them all (`Delete 4 branches`). In a very low window the list still scrolls above
 the two buttons, and one line beside them says what is gone for good (`Deletes 3 scratch folders for good, 1.2 GiB`), so nobody
-confirms without having seen it. `More below` stays on the list's edge until its end is in view. A press outside it answers nothing; `Esc` cancels.
+confirms without having seen it. A row kept for the uncommitted files in its folder counts the pictures, pages and reports
+among them and has `Save files`, which opens the receipt of that copy. A thread's folder that lost its `.jj` or `.git` is kept the same way
+while files are left in it, for a person's forced removal too; an empty one can go. `More below` stays on the list's edge until its end is in view. A press outside it answers nothing; `Esc` cancels.
 
 `Leftovers from all threads` leaves the thread. The thread lives in the address
 bar of its own panel, so a second Leftovers panel keeps its own.

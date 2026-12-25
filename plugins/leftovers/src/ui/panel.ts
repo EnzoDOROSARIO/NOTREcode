@@ -1673,6 +1673,8 @@ const receiptView = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelMod
                       h.span.class(styles.receiptName).children(h.span.class(styles.wholeText).children(item.title)),
                       h.span.class(classes(styles.note, styles.wraps)).children(item.plan === undefined ? '' : (CleanupPlan.detailOf(item.plan) ?? '')),
                       CleanupPlan.comparable(item) && compareView(h, model, item, ComparedInReceipt),
+                      // Files keep it here: saving them is offered where they are counted.
+                      Reasons.of(item).includes('ignored-files') && h.div.class(styles.compare).children(verbButton(h, model, item, 'rescue')),
                     ),
                 ),
               ),

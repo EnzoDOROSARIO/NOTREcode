@@ -229,6 +229,54 @@ describe('the Leftovers panel', () => {
     }),
   )
 
+  it.effect('scene: the clean-up dialog offers Save files on a row it keeps for its files, and pressing it asks before copying', () =>
+    Effect.gen(function* () {
+      const wake = leftover({
+        id: 'trigger:trg_1',
+        kind: 'trigger',
+        title: 'Automation: check the build',
+        plan: { verb: 'turn-off', label: 'Turn off', why: 'will not fire again', tone: 'plain', by: null, credit: null },
+      })
+      const why = '5 uncommitted files: 2 pictures, 2 pages, 1 report; .tmp/after.png, .tmp/before.png'
+      const folder = leftover({
+        id: 'workspace:t1',
+        title: 'Compare the share dialog',
+        path: '/dev/thread-t1',
+        removable: false,
+        ignoredFiles: 5,
+        plan: { verb: 'keep', label: 'Keep', why, tone: 'warning', by: null, credit: null },
+      })
+      const s = yield* HtmlScene.make(PanelNoDeps, {})
+      s.resolve(OpenLeftovers, PanelMessage.Opened({ ...url.defaults, thread: 't1' })).resolve(LoadLeftovers, loaded([folder, wake]))
+      s.click(Locator.attr('data-leftovers-action', 'clean-up')).resolve(
+        PreviewLeftovers,
+        PanelMessage.Previewed({
+          receipt: {
+            ...receipt,
+            bytes: null,
+            items: [{ id: wake.id, title: wake.title, path: null, outcome: 'will', commits: 0, files: 0, bytes: null, note: null }],
+            counts: { will: 1, blocked: 0, skipped: 0 },
+          },
+        }),
+      )
+      const kept = Locator.attr('data-receipt-kept', folder.title)
+      s.expect(kept).toHaveText(`${folder.title}${why}Save files`)
+      s.click(Locator.inside(kept, Locator.attr('data-row-action', 'rescue'))).expectExact(
+        PreviewLeftovers.make({ action: 'rescue', ids: [folder.id], thread: 't1' }),
+      )
+      const saving: LeftoverPreview = {
+        ...receipt,
+        action: 'rescue',
+        steps: ['rescue'],
+        bytes: null,
+        items: [{ id: folder.id, title: folder.title, path: folder.path ?? null, outcome: 'will', commits: 0, files: 5, bytes: null, note: null }],
+        counts: { will: 1, blocked: 0, skipped: 0 },
+      }
+      s.resolve(PreviewLeftovers, PanelMessage.Previewed({ receipt: saving }))
+      s.expect(Locator.attr('data-receipt', 'rescue')).toHaveText(/^Save 1 file set\?/u)
+    }),
+  )
+
   it.effect('scene: a clean-up says who started it, once when one starter did it all and on each row when they differ', () =>
     Effect.gen(function* () {
       const wake = leftover({

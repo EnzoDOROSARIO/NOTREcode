@@ -7,7 +7,7 @@ import { Clock, Effect, FileSystem, Option, Path, Stream } from 'effect'
 import { type Leftover, leftoverFailure, type LeftoverOwner, type Outcome, type OwnedRecord, type OwnerState } from './contracts.ts'
 import { isReleasedThroughOwner, leftoversOwnerGone, leftoversRelease, leftoversReleaseCheck, releasedByOwnerKinds } from './contracts.ts'
 import type { Owners } from './owners.ts'
-import { Pictures } from './pictures.ts'
+import { Pictures, ReadingFiles } from './pictures.ts'
 
 /**
  * The `owned` kind: what a starter recorded in the ledger, listed once the thread, run, test or person that owns it is
@@ -183,11 +183,13 @@ const measured = Effect.fn('leftovers measure scratch')(function* (folder: strin
 /** How many files a row names before it counts the rest. */
 const maxNamed = 3
 
-/** `dialog.txt, notes.md`: the names a person recognises, then how many more. */
+/** `dialog.txt, notes.md`: the names a person recognises; past those, how many more and the pages and reports among all of them. */
 const filesNamed = (names: ReadonlyArray<string>) => {
   if (names.length === 0) return 'empty'
   const shown = names.toSorted().slice(0, maxNamed).join(', ')
-  return names.length <= maxNamed ? shown : `${shown} +${names.length - maxNamed} more`
+  if (names.length <= maxNamed) return shown
+  const said = ReadingFiles.said(names)
+  return `${shown} +${names.length - maxNamed} more${said === null ? '' : ` (${said} in all)`}`
 }
 
 /** A scratch row's evidence; a folder over the limit or unreadable leaves its size to say "not measured". */
