@@ -94,6 +94,13 @@ export const nodeHost: HostShape = {
       return undefined
     }
   }),
+  activeResources: Effect.sync(() => {
+    try {
+      return current()?.getActiveResourcesInfo()
+    } catch {
+      return undefined
+    }
+  }),
   networkAddresses: Effect.sync(addresses),
   hostname: Effect.sync(() => {
     try {

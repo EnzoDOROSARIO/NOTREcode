@@ -21,6 +21,7 @@ describe('a stopping `notre serve` exits within its grace', () => {
     const signaled = yield* Deferred.make<void>()
     const fake: HostShape = {
       ...host,
+      activeResources: Effect.succeed(['TCPSocketWrap', 'Timeout', 'Timeout', 'ZlibStream']),
       signal: input => Ref.update(signals, all => [...all, input]).pipe(Effect.andThen(Deferred.succeed(signaled, undefined))),
     }
     // A drive whose interruption does not complete: the scope's teardown waits on it until the test lets it go.
@@ -62,6 +63,7 @@ describe('a stopping `notre serve` exits within its grace', () => {
       assert.strictEqual(lines.length, 1)
       assert.include(lines[0], 'wake-session-a')
       assert.include(lines[0], 'run-b')
+      assert.include(lines[0], 'still open: timers 2, sockets 1, ZlibStream 1;')
       yield* seen.release
     }),
   )

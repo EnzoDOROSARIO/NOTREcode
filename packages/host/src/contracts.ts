@@ -51,6 +51,12 @@ export interface HostShape {
   /** The load averages over 1, 5 and 15 minutes; `undefined` where the OS keeps none (off Node, Windows). */
   readonly loadAverage: Effect.Effect<readonly [number, number, number] | undefined>
   /**
+   * What is open in this process and can keep it alive, by the runtime's own name for each kind, one entry per resource
+   * (`['Timeout', 'Timeout', 'TCPSocketWrap']`): kinds only, never an address or a path. Unreferenced timers are not
+   * listed. `undefined` where the runtime cannot say (off Node).
+   */
+  readonly activeResources: Effect.Effect<ReadonlyArray<string> | undefined>
+  /**
    * Every address a local network interface holds, in interface order. A server bound to `0.0.0.0` or `::` is reachable
    * at each of them; a page a browser opens from one of them is served by this machine. Empty off Node.
    */

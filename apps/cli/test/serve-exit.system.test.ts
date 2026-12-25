@@ -46,6 +46,8 @@ describe('a stopping server process ends within its exit grace', () => {
       const ended = yield* run({ teardown: 'lingering', graceMs: 50 })
       assert.include(ended.stdout, 'stopped')
       assert.include(ended.stderr, 'forcing the exit')
+      // The lingering loop sleeps on one timer, and the line says so.
+      assert.match(ended.stderr, /still open: [^;]*\btimers 1\b/u)
     }),
   )
 

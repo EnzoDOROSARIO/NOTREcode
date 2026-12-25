@@ -9,6 +9,27 @@ import { Config, Context, Duration, Effect, Fiber, Option, Ref } from 'effect'
  */
 export class ProcessOwnership extends Context.Service<ProcessOwnership, { readonly owned: boolean }>()('notrecode/cli/ProcessOwnership') {}
 
+/** The runtime's names for the resources a server opens, in words; any other keeps the runtime's name. */
+const resourceWords = new Map([
+  ['Timeout', 'timers'],
+  ['TCPSocketWrap', 'sockets'],
+  ['TCPServerWrap', 'listening sockets'],
+  ['PipeWrap', 'pipes'],
+  ['ProcessWrap', 'child processes'],
+  ['FSEventWrap', 'file watchers'],
+  ['TTYWrap', 'terminals'],
+])
+
+/** `still open: timers 2, sockets 1`, most numerous first: kinds and counts only, never an address or a path. */
+const openNow = (resources: ReadonlyArray<string> | undefined) => {
+  if (resources === undefined) return 'what is still open is unknown'
+  if (resources.length === 0) return 'nothing is still open'
+  const counts = [...Map.groupBy(resources, kind => resourceWords.get(kind) ?? kind)].map(([kind, all]) => ({ kind, count: all.length }))
+  const listed = counts.toSorted((one, other) => other.count - one.count || one.kind.localeCompare(other.kind))
+
+  return `still open: ${listed.map(({ kind, count }) => `${kind} ${String(count)}`).join(', ')}`
+}
+
 /** What a stopping server hands its exit guard: the runs it still holds, read only if the guard fires. */
 export interface ServeExitArm {
   readonly arm: (held: Effect.Effect<ReadonlyArray<string>, unknown>) => Effect.Effect<void>
@@ -20,7 +41,7 @@ export interface ServeExitArm {
  * "Working" and every message only queued; SIGTERM ran the same teardown and only SIGKILL ended it).
  *
  * Once the server stops (a stop signal, a finished drain, the drain cap, its owner gone) the guard is armed: past the
- * grace it writes one line naming the runs still held, then sends this process SIGKILL; the next server resumes those
+ * grace it writes one line naming the runs still held and what is still open, then sends this process SIGKILL; the next server resumes those
  * runs from the journal. A teardown that ends trades it for an unreferenced timer: a clean exit is never held up by it,
  * and a process a fiber outside the teardown keeps alive still ends (2026-12-20: pid 28064 wrote "stopped" and lived 6
  * hours on its delegation follower's retry loop, the guard disarmed by the teardown that had ended).
@@ -43,6 +64,8 @@ export class ServeExit {
       const armed = yield* Ref.make(Option.none<{ readonly held: Effect.Effect<ReadonlyArray<string>, unknown>; readonly guard: Fiber.Fiber<void> }>())
       const force = (held: Effect.Effect<ReadonlyArray<string>, unknown>) =>
         Effect.gen(function* () {
+          // Read first: the reads below open timers of their own.
+          const open = openNow(yield* host.activeResources)
           // The kernel may be half torn down: a read that fails or does not answer at once is not worth another wait.
           const runs = yield* held.pipe(
             Effect.timeoutOption('2 seconds'),
@@ -54,7 +77,7 @@ export class ServeExit {
               ids.length === 0 ? 'it holds no run' : `it still holds ${String(ids.length)} run(s) that did not end when interrupted: ${ids.join(', ')}`,
           })
           yield* options.report(
-            `still running ${Duration.format(options.grace)} after it stopped (pid ${String(host.pid)}); ${named}; forcing the exit, the next \`notre serve\` resumes them from the journal`,
+            `still running ${Duration.format(options.grace)} after it stopped (pid ${String(host.pid)}); ${named}; ${open}; forcing the exit, the next \`notre serve\` resumes them from the journal`,
           )
           yield* host.signal({ pid: host.pid, signal: 'SIGKILL' }).pipe(Effect.ignore)
         }).pipe(Effect.withSpan('serve exit force'))
