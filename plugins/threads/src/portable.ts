@@ -27,7 +27,7 @@ import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { leftoverFailure, leftoversOwnerGone } from '@notrecode/leftovers/contracts'
 import { EventBus, type EventBusShape, EventTopic } from '@notrecode/events-bus'
 import { migrate } from '@notrecode/storage'
-import { Clock, Context, Duration, Effect, Hash, Option, PartitionedSemaphore, Ref, Schema, Scope, Semaphore, Stream, type Tracer, type Types } from 'effect'
+import { Clock, Context, Duration, Effect, Hash, Option, Ref, Schema, Scope, Semaphore, Stream, type Tracer, type Types } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {
   ForeignThread,
@@ -96,6 +96,7 @@ import { ThreadSections } from './thread-sections.ts'
 import { type CountsChange, CountsMoves } from './counts-moves.ts'
 import { ThreadLineage } from './lineage.ts'
 import { DeclaredRead, MessagePages } from './message-pages.ts'
+import { PageTurns } from './page-turns.ts'
 import { MessageViews } from './message-view.ts'
 import { LongReads } from './long-reads.ts'
 import { RowReads } from './row-reads.ts'
@@ -467,7 +468,7 @@ export const makePortableThreadsPlugin = (
       const longReads = LongReads.make({ rows: options.longReadRows ?? defaultLongReadRows })
       const rowReadThreads = options.rowReadThreads ?? defaultRowReadThreads
       const rowReads = RowReads.make({ threads: rowReadThreads })
-      const pageReads = yield* PartitionedSemaphore.make<string>({ permits: concurrentPageReads })
+      const pageReads = PageTurns.make({ places: concurrentPageReads })
       const countsScope = yield* Scope.Scope
       const sharedCounts = new Map<string, Stream.Stream<typeof ThreadCounts.Type, typeof ReadError.Type | InvokeError>>()
       // The housekeeping sweeper's own delay when it runs, so `threads.housekeeping` and the list's Done agree.
@@ -1560,8 +1561,8 @@ export const makePortableThreadsPlugin = (
         }),
         // A page can weigh 1 MB and a burst of views asked for hundreds at once, which held them all in the heap together:
         // an around, so every implementation (SQLite, a paired server's, a shared thread's) waits its turn the same way.
-        // Keyed by thread, so a burst queued on one thread does not hold another thread's first page behind all of it.
-        contribute(messagesList).around({ name: 'bounded-reads', band: 'resilience', wrap: next => input => pageReads.withPermit(input.thread)(next(input)) }),
+        // Thread by thread, so neither a burst on one thread nor a walk over many holds another thread's page behind all of it.
+        contribute(messagesList).around({ name: 'bounded-reads', band: 'resilience', wrap: next => input => pageReads.read(input.thread)(next(input)) }),
         // A finalize, so every implementation (a paired server's, a shared thread's) answers the text and page views the
         // same way. `page` cuts a tool payload body over `pageBodyBytes` and counts what it left out, which is what a tab
         // draws from before the person opens a call.
