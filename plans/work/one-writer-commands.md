@@ -23,6 +23,7 @@ that sent it:
 - [x] (b) A `--remote` command from an agent's shell arrives as that agent. The names it carries can only narrow what the owner's token allows; a token that is not the owner's may name nobody. A security fault, so it does not wait for (a). On main and live since 2026-12-25 04:37 (b656fedfb0ea) (from y842dsy5) ^cmdca6r3 state:done owner:agent #internal
 - [ ] (c) Every changing operation goes to the server unless its own definition says "local". Only after (a) and (b) have been live for a day without a surprise, in groups, the ones agents use most first (from y842dsy5) ^cmdrt9w5 state:open owner:agent #internal
 - [ ] `notre doctor` refuses beside a server of another version, which is when a person needs it. It asks the server instead, or runs the checks that need no database and says which it left out (from y842dsy5) ^cmddc8k2 state:open owner:agent #internal
+- [ ] `notre ops run` fills in the calling thread when a query leaves `thread` out, and the answer does not say so: on 2026-12-25 a `usage.report` meant for all threads held only the caller's own 93 calls. The answer names the thread it was narrowed to, and the command has a documented way to ask for all threads (from x4rw0qh4) ^nrwtd7k4 state:open owner:agent #internal
 
 ## Conditions
 

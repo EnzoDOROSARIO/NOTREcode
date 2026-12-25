@@ -2,7 +2,7 @@
 
 $ notre usage report --help
 DESCRIPTION
-  Tokens and cost consumed, grouped by participant, thread, model, provider, account, project or hour, over an optional time range.
+  Tokens and cost consumed over all threads, also inside an agent turn, grouped by participant, thread, model, provider, account, project or hour, over an optional time range.
 
 --json: UsageReport {groups: UsageGroup[]}
 

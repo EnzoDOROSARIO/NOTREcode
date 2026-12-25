@@ -45,7 +45,7 @@
         "path": [
           "usage"
         ],
-        "summary": "Tokens and cost consumed, grouped by participant, thread, model, provider, account, project or hour, over an optional time range.",
+        "summary": "Tokens and cost consumed over all threads, also inside an agent turn, grouped by participant, thread, model, provider, account, project or hour, over an optional time range.",
         "module": "./cli/usage",
         "export": "usageCommand",
         "operations": [
@@ -59,7 +59,7 @@
           "usage",
           "report"
         ],
-        "summary": "Tokens and cost consumed, grouped by participant, thread, model, provider, account, project or hour, over an optional time range.",
+        "summary": "Tokens and cost consumed over all threads, also inside an agent turn, grouped by participant, thread, model, provider, account, project or hour, over an optional time range.",
         "module": "./cli/usage",
         "export": "usageCommand",
         "operations": [
