@@ -7,8 +7,10 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { runsList, runsStart } from '@notrecode/runs'
 import { RunStates } from '@notrecode/runs/contracts'
 import { messagesSend, threadsCreate, threadsList } from '@notrecode/threads/contracts'
-import { Deferred, Effect, FileSystem, Option, Path, type Scope } from 'effect'
+import { Deferred, Effect, Fiber, FileSystem, Option, Path, type Scope } from 'effect'
+import { ClaudeSessions } from '../src/claude-session.ts'
 import { KeeperClient } from '../src/keeper/client.ts'
+import { SessionSpool } from '../src/session-spool.ts'
 import { messagesOf, session } from './harness.ts'
 import { countOf, eventually, sessionsOf, turnHome } from './turn-home.ts'
 
@@ -20,6 +22,7 @@ const noted = 'noted the background result'
 const notedSecond = 'noted the second background result'
 /** What the task's own subagent prints, under the call that started it. */
 const helperSaid = 'background done'
+const kind = 'agent.external.claude-code'
 
 const say = (thread: string, text: string) => Effect.flatMap(Kernel, kernel => kernel.invoke(messagesSend, { thread, parts: [{ _tag: 'Text', text }] }))
 
@@ -335,6 +338,57 @@ describe('what a warm session prints while no turn reads it', () => {
           yield* onceForGood(thread, noted)
           assert.strictEqual(countOf(yield* messagesOf(thread), helperSaid), 0)
         }),
+      )
+    }),
+  )
+
+  // Before this, the new keeper was told it is done and its log was removed, after 10 s of waiting for it to leave.
+  onServer(
+    'a turn that is done with the file of an ended session leaves the running one that took its name alone',
+    Effect.gen(function* () {
+      const { options, dirs } = yield* scene()
+      yield* session(
+        options,
+        Effect.gen(function* () {
+          const thread = yield* newThread
+          yield* asked(thread, 'a first question')
+          const running = Option.getOrThrow(yield* recordOf(dirs.home))
+          yield* SessionSpool.release({ home: dirs.home, keeperId: running.runId, runId: 'wake-of-the-ended-one', threadId: thread, kind })
+          assert.isTrue((yield* spoolsOf(dirs.home)).some(text => text.includes('echo: a first question')))
+          yield* asked(thread, 'a second question')
+          assert.strictEqual(Option.getOrThrow(yield* recordOf(dirs.home)).pid, running.pid)
+        }),
+      )
+    }),
+  )
+
+  onServer(
+    'a turn that is done with the file of an ended session waits for the turn that starts the next one',
+    Effect.gen(function* () {
+      const { options, dirs } = yield* scene()
+      yield* session(
+        options,
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const thread = yield* newThread
+          const keeperId = 'session-ended'
+          const file = KeeperClient.spoolOf({ path, home: dirs.home, runId: keeperId })
+          yield* fs.makeDirectory(path.dirname(file), { recursive: true })
+          yield* fs.writeFileString(file, '')
+          const starting = yield* ClaudeSessions.startLock(thread)
+          yield* starting.take
+          const done = yield* Effect.forkChild(SessionSpool.release({ home: dirs.home, keeperId, runId: 'wake-of-the-ended-one', threadId: thread, kind }))
+          yield* eventually(
+            'it waits for the lock',
+            Effect.sync(() => ClaudeSessions.startingIn(thread)),
+            users => users === 2,
+          )
+          assert.isTrue(yield* fs.exists(file))
+          yield* starting.release
+          yield* Fiber.join(done)
+          assert.isFalse(yield* fs.exists(file))
+        }).pipe(Effect.scoped),
       )
     }),
   )

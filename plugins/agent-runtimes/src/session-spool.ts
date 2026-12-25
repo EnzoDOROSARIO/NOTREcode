@@ -3,6 +3,7 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { processState } from '@notrecode/kernel/process-state'
 import { RunStates, runsList, runsRecord } from '@notrecode/runs/contracts'
 import { Effect, FileSystem, Option, Path } from 'effect'
+import { ClaudeSessions } from './claude-session.ts'
 import { ExternalReceipt, type ExternalWarmTurn, warmStep } from './external-receipt.ts'
 import { ExternalThreadHistory } from './history.ts'
 import { KeeperClient, type Spooled } from './keeper/client.ts'
@@ -98,10 +99,17 @@ const pendingWakes = Effect.fn('session spool pending wakes')(function* (turn: S
 /**
  * This turn is done with the spool of a session whose keeper is gone: removes it unless another unsettled turn of the
  * session (a live one, or a wake) still settles from it, which then removes it. A thread whose runs cannot be read keeps
- * the spool: a file left behind costs less than an answer.
+ * the spool: a file left behind costs less than an answer. Under the thread's start lock, which the caller must not hold:
+ * the next keeper of the session takes the same file name, and would be told it is done and lose its lines.
  */
 const release = (turn: SpoolTurn) =>
   Effect.gen(function* () {
+    const starting = yield* ClaudeSessions.startLock(turn.threadId)
+    yield* starting.take
+    if (Option.isSome(yield* KeeperClient.find({ home: turn.home, runId: turn.keeperId }))) {
+      done.delete(turn.keeperId)
+      return
+    }
     const settled = done.get(turn.keeperId) ?? new Set<string>()
     settled.add(turn.runId)
     done.set(turn.keeperId, settled)
@@ -115,7 +123,10 @@ const release = (turn: SpoolTurn) =>
     if (Option.isSome(needed)) return
     yield* KeeperClient.finish({ home: turn.home, runId: turn.keeperId })
     done.delete(turn.keeperId)
-  }).pipe(Effect.catchCause(cause => Effect.logWarning('a dead session spool was kept: its other turns could not be read', { keeperId: turn.keeperId, cause })))
+  }).pipe(
+    Effect.scoped,
+    Effect.catchCause(cause => Effect.logWarning('a dead session spool was kept: its other turns could not be read', { keeperId: turn.keeperId, cause })),
+  )
 
 /** What several turns of one warm session share once its keeper is gone: the spool they each settle from. */
 export const SessionSpool = { unclaimed, release } as const

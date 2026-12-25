@@ -575,14 +575,10 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
             if (Option.isNone(spool)) return false
             if (WarmSpool.recoveredOf(spool.value).length > 0) return true
             if (!quiet && spool.value.lines.some(line => line.seq > wake.after && wakesOn(wake.taskIds)(line.text))) return true
-            // Under the thread's start lock: a new keeper of this session takes the same file name.
-            const starting = yield* ClaudeSessions.startLock(wake.turn.threadId)
-            yield* starting.take
-            if (Option.isNone(yield* KeeperClient.find({ home: keeperHome, runId: wake.keeperId })))
-              yield* SessionSpool.release({ home: keeperHome, keeperId: wake.keeperId, runId: WarmSpool.wakeRunIdOf(wake), threadId: wake.turn.threadId, kind })
+            yield* SessionSpool.release({ home: keeperHome, keeperId: wake.keeperId, runId: WarmSpool.wakeRunIdOf(wake), threadId: wake.turn.threadId, kind })
 
             return false
-          }).pipe(Effect.scoped)
+          })
           yield* Effect.gen(function* () {
             const record = yield* KeeperClient.find({ home: keeperHome, runId: wake.keeperId })
             let answeredHere = false
