@@ -51,3 +51,30 @@ for good). None of them answers "this run, on that machine, may read this key, a
 | S5    | Web Secrets page: aliases with a "Shared with" column, a grant dialog (secret, machine, scope), pending proposals with Approve              | page test + 1280 and 390 screenshots                       | done |
 
 **Resume here:** slice 1 is done; next are the deferred rows (fleet `RunStream`, chat bridge, inbox card) and slice 2 (persistent grants). Research: `plugins/secret-sharing/README.md`.
+
+## Slice 3: keys agents can use and never read
+
+Asked by the owner on 2026-12-25: usable by our own agents at any time, locked for everyone else. Research and council:
+[agent-secrets](../../research/agent-secrets-2026-12-25.md). Nothing here is built or switched on; the owner decides
+whether step 1 starts.
+
+| #   | Decision                                                                                                                                                                                                                                | Status    |
+| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- |
+| D22 | The personal vault is never opened for agents and keeps its own lock time. Agents use a second list that holds only the keys a person named.                                                                                             | PREFERRED |
+| D23 | A holder keeps that list under its own OS user, starts at boot and has no call that answers a value. It reuses this plugin's grants (secret × machine × scope), its audit and its Secrets page.                                          | PREFERRED |
+| D24 | `request` sends one HTTPS call with a key. A grant names the exact host, methods, path patterns and a rate. No IP address as host, no redirect to another host, and the value is removed from the answer.                                 | PREFERRED |
+| D25 | Agents get no general "run a command with this key": the command decides what happens to the value. `secrets.run` stays for services a person approved.                                                                                  | PREFERRED |
+| D26 | A tool that needs a key in its own process (git, a cloud CLI) gets a short-lived, narrow token through the tool's own helper, never the lasting key.                                                                                     | PREFERRED |
+| D27 | Every use and refusal is one row (key, run, host and path, status, time), written where the agents' user cannot change it. One switch stops all use and stays off across a restart.                                                      | PREFERRED |
+| D28 | A call that deletes, publishes or makes new credentials needs a person's yes, given as in D21.                                                                                                                                         | PREFERRED |
+| D29 | While agents share the person's OS user, any program of that user can make the calls a grant allows. The page says so. Agents and server under their own user end that; a run token comes only then.                                      | PREFERRED |
+| D30 | Each machine has its own holder and its own list. With the second machine the lists move to a machine-secrets product with one machine account each, so one machine can be cut off alone.                                              | PREFERRED |
+
+| Step | What                                                                                   | A person does by hand                                   | State       |
+| ---- | -------------------------------------------------------------------------------------- | ------------------------------------------------------- | ----------- |
+| K1   | Holder, `request`, log and switch, tested with an invented key against a local server  | nothing                                                 | not started |
+| K2   | One real key of little worth on one machine                                            | installs the holder once, types the key, approves it    | not started |
+| K3   | Short-lived tokens for git and cloud tools; the other machines                         | makes the GitHub App and one machine account per machine | not started |
+| K4   | Agents and server under their own OS user                                              | moves them once                                         | not started |
+
+After a restart nobody does anything. D21 (approval in person) comes before K2.

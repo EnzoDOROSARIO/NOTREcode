@@ -703,6 +703,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 18. ◐ An open browser tab signs out the moment its session is revoked anywhere (the command line, Settings, another device), and an idle tab no longer asks the server every few seconds whether it is still signed in. missing: landing, and an instant sign-out of other tabs when only one tab sees an expiry.
 19. ◐ An optional four-digit PIN locks a phone nobody used for the minutes its owner chose: the server refuses the locked session until the PIN is typed, computers never lock, and a forgotten PIN is changed from a computer. missing: landing.
 20. ✓ A paired phone or tablet with full access shows plans, the keep-awake sign and a thread's subagents; it cannot change them there, and a guest sees none of them.
+21. ○ Agents can use a named key at any time without reading it, while the personal vault stays locked for everyone: a small holder sends the request with the key, only to the places a person allowed, shows every use and refusal, and stops at one switch. missing: nothing of it is built; until agents run as their own OS user, another program of the same user can make the same allowed calls.
 
 ## 14. Observability and self-improvement
 
