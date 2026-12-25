@@ -421,6 +421,7 @@ const readBack = {
 }
 
 export const ThreadViewModel = Schema.Struct({
+  draftKey: Schema.optionalKey(Schema.String),
   threadId: Schema.String,
   title: Schema.String,
   messages: Schema.Array(ThreadMessageSchema),
@@ -5261,10 +5262,11 @@ const updateKeepingTag = (model: ThreadViewModel, message: ThreadViewMessage): T
   const keeps = !model.replay && edited.threadId !== '' && (created || edited.threadId === model.threadId)
   const queuing = keeps ? QueueOutbox.keep(edited.threadId, created ? [] : model.queuing, edited.queuing) : edited.queuing
   // The words of a thread that now exists are kept under its id: the next New thread starts empty (QA 2026-12-11 row 5).
-  if (created) Drafts.save({ threadId: '', draft: '', pending: [], place: null, sent: null })
+  if (created) Drafts.save({ threadId: model.draftKey ?? '', draft: '', pending: [], place: null, sent: null })
   const redrafted = edited.draft !== model.draft || edited.pending !== model.pending || edited.queuePlace !== model.queuePlace
   const creates = edited.threadId === '' && (edited.sending !== model.sending || edited.queuing !== model.queuing)
-  if (created || (edited.threadId === model.threadId && (redrafted || creates))) Drafts.save({ threadId: edited.threadId, ...keptDraft(edited) })
+  if (created || (edited.threadId === model.threadId && (redrafted || creates)))
+    Drafts.save({ threadId: edited.threadId || (edited.draftKey ?? ''), ...keptDraft(edited) })
   if (edited.pending !== model.pending) dropRemoved(model, edited)
   const drawn = edited === updated.model && queuing === edited.queuing ? updated : { ...updated, model: { ...edited, queuing } }
   // Only a composer keystroke's draw is skipped back to the composer; every other update draws facts again.
@@ -5908,6 +5910,7 @@ export const openThread = (
       }
     | undefined,
   project = '',
+  draftKey = '',
 ): ThreadViewModel => {
   // The New thread page asked for again while its thread is being made: that message keeps its place on screen.
   if (threadId === '' && makesThread(current)) return { ...current, opened: current.opened + 1 }
@@ -5924,7 +5927,8 @@ export const openThread = (
   return {
     ...emptyModel,
     start: { ...emptyModel.start, host: remembered.host },
-    ...draftFrom(Drafts.read(threadId)),
+    ...(threadId === '' && draftKey !== '' ? { draftKey } : {}),
+    ...draftFrom(Drafts.read(threadId || draftKey)),
     // A press still on its way when the same thread opens again keeps its row; another thread's are the browser's copies.
     // The one that starts a turn waits in the queue card from here on, where it is asked about.
     queuing:
@@ -6579,7 +6583,7 @@ const composerView = <M>(h: Html.H<M>, model: ThreadViewModel, inputs: ThreadVie
   }
   drawComposerFacts({ panel: inputs.panel, facts, typed: model.composerTyped })
   // DSH keeps a thread's unsent draft and files across a switch and a reload: this browser holds them (`draft-store.ts`).
-  if (!makesThread(model)) Drafts.keep(model.threadId, keptDraft(model))
+  if (!makesThread(model)) Drafts.keep(model.threadId || (model.draftKey ?? ''), keptDraft(model))
   return h.div
     .key(`composer:${inputs.panel}`)
     .attr('data-composer-island', '')

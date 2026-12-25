@@ -111,3 +111,49 @@ describe('closing a view that would cost something', () => {
     }).pipe(Effect.scoped),
   )
 })
+
+it('reopens in reverse close order with the original identity and position', () => {
+  const { send, current, busy, plain } = setup()
+  send(LayoutMessage.ClosedTab({ panel: busy }))
+  send(LayoutMessage.ClosedTab({ panel: plain }))
+  const reopen = () => send(LayoutMessage.Pressed({ command: 'reopenTab' })).layout
+  expect(Layouts.activePanel(reopen())?.id).toBe(plain)
+  expect(Layouts.activePanel(reopen())?.id).toBe(busy)
+  expect(Object.values(current().layout.groups)[0]?.panels).toEqual([busy, plain])
+})
+
+it('limits history to ten tabs in this window and records only confirmed closes', () => {
+  const { send, current, busy, prompt } = setup()
+  const other = setup()
+  prompt(question)
+  send(LayoutMessage.ClosedTab({ panel: busy }))
+  expect(current().closed).toHaveLength(0)
+  send(LayoutMessage.ConfirmedClose())
+  expect(current().closed).toHaveLength(1)
+  for (let index = 0; index < 10; index++) {
+    send(LayoutMessage.OpenedPanel({ kind: 'notes', params: { index } }))
+    send(LayoutMessage.Pressed({ command: 'closeTab' }))
+  }
+  expect(current().closed).toHaveLength(10)
+  expect(current().closed.some(entry => entry.panel.id === busy)).toBe(false)
+  expect(other.current().closed).toHaveLength(0)
+})
+
+it('keeps unsent drafts outside the ten ordinary closed tabs', () => {
+  const { part, current, busy, plain } = setup()
+  let model = current()
+  const send = (message: LayoutMessage) => {
+    model = part.layoutUpdate(model, message, id => (id === busy ? '' : undefined)).model
+  }
+  send(LayoutMessage.ClosedTab({ panel: busy }))
+  send(LayoutMessage.ClosedTab({ panel: plain }))
+  for (let index = 0; index < 10; index++) {
+    send(LayoutMessage.OpenedPanel({ kind: 'notes', params: { index } }))
+    send(LayoutMessage.Pressed({ command: 'closeTab' }))
+  }
+  expect(model.closed).toHaveLength(11)
+  expect(model.closed[0]?.panel.id).toBe(busy)
+  expect(model.closed.some(entry => entry.panel.id === plain)).toBe(false)
+  for (let index = 0; index < 11; index++) send(LayoutMessage.Pressed({ command: 'reopenTab' }))
+  expect(Layouts.activePanel(model.layout)?.id).toBe(busy)
+})

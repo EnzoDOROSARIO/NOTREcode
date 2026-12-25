@@ -877,3 +877,46 @@ describe('a command that opens the panel an operation names', () => {
     }).pipe(Effect.scoped),
   )
 })
+
+it.effect('warns when a closed New thread draft exceeds two MiB and still reopens it in this window', () =>
+  Effect.gen(function* () {
+    fresh()
+    const page = yield* harness
+    const opened = yield* page.step(
+      yield* page.withThreadA,
+      ShellMessage.RequestedThreadPanel({ request: { threadId: '', title: '', newTab: true, panel: '' } }),
+    )
+    const synced = yield* page.step(opened, ShellMessage.SyncedThreadPanels())
+    const draft = 'x'.repeat(2 * 1024 * 1024)
+    const drafted = shell.update(synced, ShellMessage.WroteDraft({ text: draft })).model
+    const closed = shell.update(drafted, ShellMessage.GotPanelsMessage({ message: LayoutMessage.Pressed({ command: 'closeTab' }) })).model
+    assert.include(closed.panels.notice, 'Reopen unsent drafts')
+    const reopened = shell.update(closed, ShellMessage.GotPanelsMessage({ message: LayoutMessage.Pressed({ command: 'reopenTab' }) })).model
+    const back = shell.update(reopened, ShellMessage.SyncedThreadPanels()).model
+    assert.strictEqual(back.threads[back.currentPanel]?.threadView.draft.length, draft.length)
+    shell.update(back, ShellMessage.WroteDraft({ text: '' }))
+  }).pipe(Effect.scoped),
+)
+
+it.effect('recovers a closed New thread draft when this window reloads', () =>
+  Effect.gen(function* () {
+    fresh()
+    const page = yield* harness
+    const opened = yield* page.step(
+      yield* page.withThreadA,
+      ShellMessage.RequestedThreadPanel({ request: { threadId: '', title: '', newTab: true, panel: '' } }),
+    )
+    const synced = yield* page.step(opened, ShellMessage.SyncedThreadPanels())
+    const drafted = shell.update(synced, ShellMessage.WroteDraft({ text: 'Keep after reload' })).model
+    const press = (model: ShellModel, command: 'closeTab' | 'reopenTab') =>
+      shell.update(model, ShellMessage.GotPanelsMessage({ message: LayoutMessage.Pressed({ command }) })).model
+    const closed = press(drafted, 'closeTab')
+    assert.isUndefined(closed.panels.layout.panels[drafted.currentPanel])
+    const loaded = shell.init('').model
+    assert.strictEqual(loaded.panels.closed.at(-1)?.panel.id, drafted.currentPanel)
+    const reopened = press({ ...loaded, panels: { ...loaded.panels, layout: closed.panels.layout, restored: true } }, 'reopenTab')
+    const back = shell.update(reopened, ShellMessage.SyncedThreadPanels()).model
+    assert.strictEqual(back.threads[drafted.currentPanel]?.threadView.draft, 'Keep after reload')
+    shell.update(back, ShellMessage.WroteDraft({ text: '' }))
+  }).pipe(Effect.scoped),
+)

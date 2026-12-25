@@ -5,7 +5,8 @@ import { KeyHints } from '../src/keys.ts'
 import { documentVersion, emptyLayout, type LayoutDocument, Layouts } from '@notrecode/runtime-contracts/layout'
 import { createRegistry } from '../src/ui/body.ts'
 import { LayoutMessage, type LayoutModel } from '../src/ui/model.ts'
-import { ApplyPreset, byName, type LayoutStep, makeLayoutPart } from '../src/ui/update.ts'
+import { PresetCommands } from '../src/ui/preset-commands.ts'
+import { ApplyPreset, type LayoutStep, makeLayoutPart } from '../src/ui/update.ts'
 import { emptyDocument, registerDemoKinds } from './ui-host.ts'
 
 /**
@@ -62,7 +63,7 @@ describe('named layouts', () => {
       { name: 'Write', panels: 1 },
       { name: 'Review', panels: 2 },
     ]
-    expect(byName(saved).map(preset => preset.name)).toEqual(['Review', 'Write'])
-    expect(byName(saved)[2 - 1]?.name).toBe('Write')
+    expect(PresetCommands.byName(saved).map(preset => preset.name)).toEqual(['Review', 'Write'])
+    expect(PresetCommands.byName(saved)[2 - 1]?.name).toBe('Write')
   })
 })

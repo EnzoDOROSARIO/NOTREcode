@@ -76,13 +76,6 @@ const RevealSelector = Command.make('RevealSelector', { args: { selector: Schema
 export const storeNotices = {
   load: (error: LayoutStoreFailure) => `${describe(error)}. Showing the default layout.`,
   save: (error: LayoutStoreFailure) => `The layout was not saved: ${describe(error)}. It saves again with your next change.`,
-  presetList: (error: LayoutStoreFailure) => `Presets are unavailable: ${describe(error)}. Reopen the menu.`,
-  presetGet: (error: LayoutStoreFailure, name: string) => `The layout ${name} was not applied: ${describe(error)}. Nothing moved.`,
-  presetSave: (error: LayoutStoreFailure, name: string) => `The layout was not saved as ${name}: ${describe(error)}. Try another name.`,
-  presetLeave: (error: LayoutStoreFailure, name: string) =>
-    `The layout ${name} was not saved before switching: ${describe(error)}. Nothing moved; switch again.`,
-  presetRename: (error: LayoutStoreFailure, name: string) => `The layout ${name} was not renamed: ${describe(error)}. Its old name still works.`,
-  presetRemove: (error: LayoutStoreFailure, name: string) => `The layout ${name} was not deleted: ${describe(error)}. Try again from the layout chip.`,
 }
 
 export class LoadLayout extends Command.Service<LoadLayout>()('notrecode/docklayout/LoadLayout', { args: {}, success: LayoutMessage }) {
@@ -119,29 +112,17 @@ export class SaveLayout extends Command.Service<SaveLayout>()('notrecode/docklay
 /** The layouts menu's name field, focused as the form opens (Save as new layout…, Rename…). */
 const presetNameField = '[data-wb-preset-name]'
 
-const noPresets = 'This page keeps no named layouts.'
-
-/** Saved layouts in name order: the menu lists them so, and Ctrl+Alt+1…9 counts them so. */
-export const byName = <P extends { readonly name: string }>(presets: ReadonlyArray<P>) => presets.toSorted((a, b) => a.name.localeCompare(b.name))
+const presetCommands = Effect.map(
+  pageCode(() => import('./preset-commands.ts')),
+  module => module.PresetCommands.operations(LayoutMessage, describe),
+)
 
 export class LoadPresets extends Command.Service<LoadPresets>()('notrecode/docklayout/LoadPresets', { args: {}, success: LayoutMessage }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const store = yield* LayoutStore
 
-      return () => {
-        if (store.presets === undefined) return Effect.succeed(LayoutMessage.LoadedPresets({ presets: [] }))
-        return store.presets.list.pipe(
-          Effect.map(presets =>
-            LayoutMessage.LoadedPresets({
-              presets: byName(presets).map(preset =>
-                preset.shape === undefined ? { name: preset.name, panels: preset.panels } : { name: preset.name, panels: preset.panels, shape: preset.shape },
-              ),
-            }),
-          ),
-          Effect.catch(error => Effect.succeed(LayoutMessage.PresetDone({ notice: storeNotices.presetList(error) }))),
-        )
-      }
+      return () => Effect.flatMap(presetCommands, commands => commands.runLoadPresets(store)())
     }),
   )
 }
@@ -154,13 +135,8 @@ export class SavePreset extends Command.Service<SavePreset>()('notrecode/docklay
     Effect.gen(function* () {
       const store = yield* LayoutStore
 
-      return ({ name, document }: { readonly name: string; readonly document: LayoutDocument }) => {
-        if (store.presets === undefined) return Effect.succeed(LayoutMessage.PresetDone({ notice: noPresets }))
-        return store.presets.save(name, document).pipe(
-          Effect.as(LayoutMessage.PresetDone({ notice: '' })),
-          Effect.catch(error => Effect.succeed(LayoutMessage.PresetDone({ notice: storeNotices.presetSave(error, name) }))),
-        )
-      }
+      return ({ name, document }: { readonly name: string; readonly document: LayoutDocument }) =>
+        Effect.flatMap(presetCommands, commands => commands.runSavePreset(store)({ name, document }))
     }),
   )
 }
@@ -176,25 +152,8 @@ export class ApplyPreset extends Command.Service<ApplyPreset>()('notrecode/dockl
     Effect.gen(function* () {
       const store = yield* LayoutStore
 
-      return (args: { readonly name: string; readonly index?: number; readonly leave?: typeof Leave.Type }) =>
-        Effect.gen(function* () {
-          const presets = store.presets
-          if (presets === undefined) return LayoutMessage.PresetDone({ notice: noPresets })
-          // Saved before the next one is read: switching back to the layout left finds what was left in it.
-          const left = args.leave
-          if (left !== undefined) {
-            const unsaved = yield* presets.save(left.name, left.document).pipe(
-              Effect.as(undefined),
-              Effect.catch(error => Effect.succeed(storeNotices.presetLeave(error, left.name))),
-            )
-            if (unsaved !== undefined) return LayoutMessage.PresetDone({ notice: unsaved })
-          }
-          // By place: the nth saved layout in name order, or why there is none.
-          const name = args.index === undefined ? args.name : (byName(yield* presets.list)[args.index - 1]?.name ?? '')
-
-          if (name === '') return LayoutMessage.PresetDone({ notice: `No saved layout ${args.index ?? ''}: save one with the layout chip in the status bar.` })
-          return LayoutMessage.AppliedDocument({ document: yield* presets.get(name), preset: name })
-        }).pipe(Effect.catch(error => Effect.succeed(LayoutMessage.PresetDone({ notice: storeNotices.presetGet(error, args.name) }))))
+      return (args: { readonly name: string; readonly index?: number; readonly leave?: { readonly name: string; readonly document: LayoutDocument } }) =>
+        Effect.flatMap(presetCommands, commands => commands.runApplyPreset(store)(args))
     }),
   )
 }
@@ -208,16 +167,8 @@ export class RenamePreset extends Command.Service<RenamePreset>()('notrecode/doc
     Effect.gen(function* () {
       const store = yield* LayoutStore
 
-      return ({ from, to }: { readonly from: string; readonly to: string }) => {
-        const presets = store.presets
-        if (presets === undefined) return Effect.succeed(LayoutMessage.PresetDone({ notice: noPresets }))
-        return presets.get(from).pipe(
-          Effect.flatMap(document => presets.save(to, document)),
-          Effect.andThen(presets.remove(from)),
-          Effect.as(LayoutMessage.PresetDone({ notice: '' })),
-          Effect.catch(error => Effect.succeed(LayoutMessage.PresetDone({ notice: storeNotices.presetRename(error, from) }))),
-        )
-      }
+      return ({ from, to }: { readonly from: string; readonly to: string }) =>
+        Effect.flatMap(presetCommands, commands => commands.runRenamePreset(store)({ from, to }))
     }),
   )
 }
@@ -230,13 +181,7 @@ export class RemovePreset extends Command.Service<RemovePreset>()('notrecode/doc
     Effect.gen(function* () {
       const store = yield* LayoutStore
 
-      return ({ name }: { readonly name: string }) => {
-        if (store.presets === undefined) return Effect.succeed(LayoutMessage.PresetDone({ notice: noPresets }))
-        return store.presets.remove(name).pipe(
-          Effect.as(LayoutMessage.PresetDone({ notice: '' })),
-          Effect.catch(error => Effect.succeed(LayoutMessage.PresetDone({ notice: storeNotices.presetRemove(error, name) }))),
-        )
-      }
+      return ({ name }: { readonly name: string }) => Effect.flatMap(presetCommands, commands => commands.runRemovePreset(store)({ name }))
     }),
   )
 }
@@ -349,9 +294,20 @@ const keyCommands = (dependencies: KeyState): Stream.Stream<LayoutMessage> =>
         event.preventDefault()
         Queue.offerUnsafe(queue, message)
       }
+      // A focused control can consume keydown before it bubbles. Only tab shortcuts take precedence.
+      const capture = (event: KeyboardEvent) => {
+        if (event.code === 'KeyW' || event.code === 'KeyT') listener(event)
+      }
       yield* Effect.acquireRelease(
-        Effect.sync(() => document.addEventListener('keydown', listener)),
-        () => Effect.sync(() => document.removeEventListener('keydown', listener)),
+        Effect.sync(() => {
+          document.addEventListener('keydown', capture, true)
+          document.addEventListener('keydown', listener)
+        }),
+        () =>
+          Effect.sync(() => {
+            document.removeEventListener('keydown', capture, true)
+            document.removeEventListener('keydown', listener)
+          }),
       )
       keys = yield* pageCode(() => import('../keys.ts'))
       for (const event of early) listener(event)
@@ -370,22 +326,7 @@ const pointerMessages = (dependencies: { readonly value: GestureState; readonly 
   const tracking = dependencies.value === 'pressed' || dependencies.value === 'dragging'
   const loadDom = pageCode(() => import('../dom.ts'))
   const moved = (event: PointerEvent) =>
-    loadDom.pipe(
-      Effect.map(dom => {
-        const size = dom.LayoutDom.rootSize()
-        const dockReach = dependencies.value === 'resizing' ? dom.LayoutDom.dockReach(path) : undefined
-        return LayoutMessage.PointerMoved({
-          x: event.clientX,
-          y: event.clientY,
-          target: tracking ? dom.LayoutDom.dropTargetAt(event.clientX, event.clientY) : null,
-          extent: dependencies.value === 'resizing' ? dom.LayoutDom.branchExtent(path) : 0,
-          width: size.width,
-          height: size.height,
-          copy: tracking && dom.LayoutDom.copyHeld(event),
-          ...(dockReach === undefined ? {} : { dockReach }),
-        })
-      }),
-    )
+    loadDom.pipe(Effect.map(dom => LayoutMessage.PointerMoved(dom.LayoutDom.pointerMove(event, path, tracking, dependencies.value === 'resizing'))))
   const copyKeys = Stream.merge(Stream.fromEventListener<KeyboardEvent>(document, 'keydown'), Stream.fromEventListener<KeyboardEvent>(document, 'keyup')).pipe(
     Stream.filter(event => tracking && (event.key === 'Meta' || event.key === 'Control')),
     Stream.map(event => Effect.map(loadDom, loaded => LayoutMessage.ChangedDragCopy({ copy: loaded.LayoutDom.copyHeld(event) }))),
@@ -550,6 +491,7 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
       preset: null,
       mainGroup: null,
       recent: [],
+      closed: [],
       zen: null,
       alerts: [],
       prompts: {},
@@ -588,13 +530,26 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
    * A change that closes panels, unless one of them says closing costs something (`prompts`): then nothing closes yet
    * and the question shows, naming every panel the change closes, which Close closes (VS Code, iTerm).
    */
-  const closeAsking = (model: LayoutModel, layout: Layout, commands: LayoutStep['commands'] = []): LayoutStep => {
+  const closedTabs = (model: LayoutModel, ids: readonly string[], draft: DraftKey) => {
+    const closed = [...model.closed]
+    for (const id of ids) {
+      const group = Layouts.groupOf(model.layout, id)
+      const panel = model.layout.panels[id]
+      const draftKey = draft(id)
+      if (group && panel) closed.push({ panel, group: group.id, index: group.panels.indexOf(id), ...(draftKey === undefined ? {} : { draftKey }) })
+    }
+    let excess = closed.filter(entry => entry.draftKey === undefined).length - 10
+    return { ...model, closed: closed.filter(entry => entry.draftKey !== undefined || excess-- <= 0) }
+  }
+
+  type DraftKey = (id: string) => string | undefined
+  const closeAsking = (draft: DraftKey, model: LayoutModel, layout: Layout, commands: LayoutStep['commands'] = []): LayoutStep => {
     const closed = Object.keys(model.layout.panels).filter(panel => layout.panels[panel] === undefined)
     const asked = closed.flatMap(panel => {
       const question = model.prompts[panel]
       return question === undefined ? [] : [question]
     })[0]
-    if (asked === undefined) return commit(model, layout, commands)
+    if (asked === undefined) return commit(closed.length ? closedTabs(model, closed, draft) : model, layout, commands)
     return step({ ...model, menu: null, closing: { panels: closed, question: asked } })
   }
 
@@ -720,6 +675,7 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
         return Layouts.toggleDock(layout, { side: 'right' })
       case 'toggleBottom':
         return Layouts.toggleBottom(layout, {})
+      case 'reopenTab':
       case 'zen':
         return layout
     }
@@ -1069,6 +1025,7 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
   const applied = (model: LayoutModel, document: { readonly layout: Layout }): LayoutModel => ({
     ...model,
     layout: singleInstances(upgrade(document.layout)),
+    closed: [],
     menu: null,
     zen: null,
     revision: model.revision + 1,
@@ -1084,7 +1041,7 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
     revision: model.revision + 1,
   })
 
-  const layoutUpdate = (model: LayoutModel, message: LayoutMessage): LayoutStep =>
+  const layoutUpdate = (model: LayoutModel, message: LayoutMessage, draft: DraftKey = () => undefined): LayoutStep =>
     Match.valueTags(message, {
       Restored: message => {
         // A change made before the saved layout arrived wins: it is newer than what was stored.
@@ -1132,19 +1089,20 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
       ShowedTab: message => commit({ ...model, menu: null }, Layouts.activatePanel(model.layout, { panel: message.panel })),
       ClosedTab: message => {
         const closed = Layouts.closePanel(model.layout, { panel: message.panel })
+        if (message.gone) return commit(model, closed, focusActiveTab(model, closed))
         // On a phone, closing the shown panel goes back to the one shown before it, not to its group neighbour.
         const back =
           model.phone && Layouts.activePanel(model.layout)?.id === message.panel
             ? model.recent.find(id => id !== message.panel && closed.panels[id] !== undefined)
             : undefined
         const layout = back === undefined ? closed : Layouts.activatePanel(closed, { panel: back })
-        return closeAsking({ ...model, menu: null }, layout, focusActiveTab(model, layout))
+        return closeAsking(draft, { ...model, menu: null }, layout, focusActiveTab(model, layout))
       },
-      ClosedTabs: message => closeAsking({ ...model, menu: null }, Layouts.closeTabs(model.layout, message)),
+      ClosedTabs: message => closeAsking(draft, { ...model, menu: null }, Layouts.closeTabs(model.layout, message)),
       ConfirmedClose: () => {
         if (model.closing === null) return step(model)
         const layout = model.closing.panels.reduce((each, panel) => Layouts.closePanel(each, { panel }), model.layout)
-        return commit({ ...model, closing: null }, layout, focusActiveTab(model, layout))
+        return commit({ ...closedTabs(model, model.closing.panels, draft), closing: null }, layout, focusActiveTab(model, layout))
       },
       CancelledClose: () =>
         model.closing === null ? step(model) : step({ ...model, closing: null }, model.layout.active === null ? [] : focusActiveTab(model, model.layout)),
@@ -1307,15 +1265,26 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
         if (message.command === 'zen') return toggleZen({ ...model, menu: null })
         // A layout command waits until zen is left, so leaving restores the same layout.
         if (model.zen !== null) return step(model)
+        if (message.command === 'reopenTab') {
+          const closed = [...model.closed]
+          const item = closed.pop()
+          if (!item) return step(model)
+          const { panel, group, index } = item
+          const target = model.layout.groups[group] ? group : openTarget(model)
+          const layout = model.layout.panels[panel.id]
+            ? Layouts.activatePanel(model.layout, { panel: panel.id })
+            : Layouts.restorePanel(model.layout, panel, target ? { _tag: 'Tab', group: target, index } : { _tag: 'Root', edge: 'right' })
+          return commit({ ...model, closed, menu: null }, layout, focusActiveTab(model, layout))
+        }
         const layout = keyCommand(model.layout, message.command)
-        return closeAsking({ ...model, menu: null }, layout, layout === model.layout ? [] : focusActiveTab(model, layout))
+        return closeAsking(draft, { ...model, menu: null }, layout, layout === model.layout ? [] : focusActiveTab(model, layout))
       },
       ChoseGroupAction: message => {
         const action = message.action
         if (action === 'zen') return toggleZen({ ...model, menu: null }, message.group)
         if (action === 'openCopy') return openCopy({ ...model, menu: null }, message.group)
         const layout = groupAction(model.layout, message.group, action)
-        return closeAsking({ ...model, menu: null }, layout, focusActiveTab(model, layout))
+        return closeAsking(draft, { ...model, menu: null }, layout, focusActiveTab(model, layout))
       },
       ToggledMenu: message => {
         const next = model.menu === message.menu ? null : message.menu
@@ -1487,9 +1456,10 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
    * What the key listener reads at each press: the newest Model's menu and zen. The listener itself never restarts, so a
    * key pressed right after a menu closed is not lost while a new listener loads its key table.
    */
-  const keyState = { menuOpen: false, zen: false, closing: false }
+  const keyState = { tabs: false, menuOpen: false, zen: false, closing: false }
 
   const layoutSubscriptions = <M>(model: LayoutModel, wrap: (message: LayoutMessage) => M): ReadonlyArray<Subscription.Subscription<M>> => {
+    keyState.tabs = Layouts.mainGroups(model.layout).length > 0
     keyState.menuOpen = model.menu !== null
     keyState.zen = model.zen !== null
     keyState.closing = model.closing !== null

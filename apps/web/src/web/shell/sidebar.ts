@@ -37,7 +37,8 @@ export const sidebarView = (
   h.aside
     .attr('id', 'sidebar')
     .class(classes(shellStyles.sidebar, phoneTargets))
-    .attr('role', 'dialog')
+    // Closed, the sheet stays in the page behind a style rule: it is no dialog then, or a key that waits for one never runs.
+    .attr('role', model.sidebarOpen ? 'dialog' : undefined)
     .attr('aria-label', 'More')
     .on('keydown', ({ key }) => (key === 'Escape' && model.sidebarOpen ? ShellMessage.ClosedSidebar() : undefined), { preventDefault: true })
     .children(

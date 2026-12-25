@@ -41,7 +41,7 @@ const rebind = (saved: Saved): Saved => {
 
 /** The draft a thread left in this browser, or `null`. */
 const readDraft = (threadId: string): Saved | null => {
-  const unwritten = waiting.get(threadId)
+  const unwritten = waiting.get(threadId) ?? volatile.get(threadId)
   if (unwritten !== undefined) return unwritten
   try {
     const text = globalThis.localStorage?.getItem(keyOf(threadId)) ?? null
@@ -67,16 +67,22 @@ const wordsOf = (saved: Saved): Saved => ({
   sent: saved.pending.length === 0 ? saved.sent : null,
 })
 
+/** The drafts storage refused or could not hold whole: kept for this page only, so a closed tab still reopens with them. */
+const volatile = new Map<string, Saved>()
+
 /** Keeps `saved` for `threadId`, or forgets it when it holds nothing. */
 const writeDraft = (threadId: string, saved: Saved) => {
+  volatile.delete(threadId)
   const key = keyOf(threadId)
   try {
     if (saved.draft === '' && saved.pending.length === 0) {
       globalThis.localStorage?.removeItem(key)
       return
     }
+    if (!storable(saved)) volatile.set(threadId, saved)
     globalThis.localStorage?.setItem(key, encode(storable(saved) ? saved : wordsOf(saved)))
   } catch {
+    volatile.set(threadId, saved)
     // Over the browser's quota: the text alone still fits.
     try {
       globalThis.localStorage?.setItem(key, encode(wordsOf(saved)))
@@ -149,5 +155,17 @@ const saveDraft = (input: Saved & { readonly threadId: string }) => {
   keepSoon(input.threadId, saved)
 }
 
+/** The bytes a kept draft takes in storage, written first when it waits; `Infinity` when a reload would lose it. */
+const storedBytes = (threadId: string) => {
+  const draft = waiting.get(threadId)
+  if (draft) {
+    waiting.delete(threadId)
+    writeDraft(threadId, draft)
+  }
+  if (volatile.has(threadId)) return Infinity
+  const raw = globalThis.localStorage.getItem(keyOf(threadId))
+  return raw === null ? Infinity : new TextEncoder().encode(raw).length
+}
+
 /** This browser's kept drafts: read one when a page opens, save each edit, and keep it as each draw shows it. */
-export const Drafts = { read: readDraft, save: saveDraft, keep: keepDraft }
+export const Drafts = { storedBytes, read: readDraft, save: saveDraft, keep: keepDraft }

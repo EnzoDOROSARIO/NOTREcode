@@ -798,6 +798,7 @@ export const Layouts = {
   activePanel,
   shownKinds,
   openPanel,
+  restorePanel: (layout: Layout, panel: Panel, to: DropTarget) => placeAt({ ...layout, panels: { ...layout.panels, [panel.id]: panel } }, panel.id, to),
   closePanel,
   closeGroup,
   activatePanel,

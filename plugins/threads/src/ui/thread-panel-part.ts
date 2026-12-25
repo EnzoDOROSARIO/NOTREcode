@@ -25,6 +25,7 @@ import { pageThreadViews, type QueueEvent } from '@notrecode/web-plugin/thread-v
 import { threadHeaderChannels } from '@notrecode/web-plugin/thread-header-channels'
 import { ComposerBar } from '@notrecode/threads/web/composer-bar'
 import { ComposerHeight } from '@notrecode/threads/web/composer-height'
+import { Drafts } from '@notrecode/threads/web/draft-store'
 import { MessageWindow } from './message-window.ts'
 import { SlotWords } from '@notrecode/runs/slot-place'
 import { RunControlMessage, RunControlModel, RunControlPart } from '@notrecode/runs/web/run-control-part'
@@ -892,6 +893,7 @@ const subscriptions = <M>(
 export const showThread = (
   model: ThreadPanelModel,
   thread: {
+    readonly draftKey?: string
     readonly threadId: string
     readonly title: string
     readonly choice: { readonly id: string; readonly model: string; readonly effort?: string } | undefined
@@ -902,7 +904,7 @@ export const showThread = (
     readonly cloning?: boolean
   },
 ): ThreadPanelModel => {
-  const opened = openThread(model.threadView, thread.threadId, thread.title, thread.choice, thread.project)
+  const opened = openThread(model.threadView, thread.threadId, thread.title, thread.choice, thread.project, thread.draftKey)
   return {
     ...model,
     threadView: thread.cloning === true && thread.threadId === '' ? { ...opened, adding: { flow: 'clone', source: '', parent: '~' } } : opened,
@@ -2670,6 +2672,8 @@ const railView = <M, RS>(h: Html.H<M>, model: ThreadPanelModel, inputs: ThreadPa
 
 /** The thread panel part: what the shell root calls for each thread tab, keyed by the layout's panel id. */
 export class ThreadPanelPart {
+  /** The unsent drafts this device keeps, for the page that remembers closed tabs. */
+  static readonly drafts = Drafts
   static readonly layer = layer
   static readonly init = init
   static readonly update = update

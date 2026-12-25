@@ -1,3 +1,5 @@
+import { describe as describeFailure } from '../src/store.ts'
+import { PresetCommands } from '../src/ui/preset-commands.ts'
 import { assert, describe, it } from '@effect/vitest'
 import { Cause, Effect, Exit, Option } from 'effect'
 import { browserStore } from '../src/browser-store.ts'
@@ -65,15 +67,15 @@ describe('the words for a store failure', () => {
       'The layout was not saved: the layout documents could not be read or written: the disk is full. It saves again with your next change.',
     )
     assert.strictEqual(
-      storeNotices.presetList(failure),
+      PresetCommands.notices(describeFailure).presetList(failure),
       'Presets are unavailable: the layout documents could not be read or written: the disk is full. Reopen the menu.',
     )
     assert.strictEqual(
-      storeNotices.presetGet(failure, 'Wide'),
+      PresetCommands.notices(describeFailure).presetGet(failure, 'Wide'),
       'The layout Wide was not applied: the layout documents could not be read or written: the disk is full. Nothing moved.',
     )
     assert.strictEqual(
-      storeNotices.presetSave(failure, 'Wide'),
+      PresetCommands.notices(describeFailure).presetSave(failure, 'Wide'),
       'The layout was not saved as Wide: the layout documents could not be read or written: the disk is full. Try another name.',
     )
   })

@@ -2,7 +2,7 @@ import { UiSchema } from '@effect/ui'
 import { Schema } from 'effect'
 import { Gesture } from '../gesture-schema.ts'
 import { PanelSource } from '@notrecode/runtime-contracts/layout'
-import { RailEdit, DockSide, DropTarget, LayoutDocumentShape, LayoutShape, type Panel, PresetShape, Rect } from '@notrecode/runtime-contracts/layout'
+import { RailEdit, DockSide, DropTarget, LayoutDocumentShape, LayoutShape, Panel, PresetShape, Rect } from '@notrecode/runtime-contracts/layout'
 
 /** The keyboard commands (`keys.ts` reads the same literals); defined here so the part pulls no Foldkit module in. */
 export const KeyCommand = Schema.Literals([
@@ -17,6 +17,7 @@ export const KeyCommand = Schema.Literals([
   'moveUp',
   'moveDown',
   'closeTab',
+  'reopenTab',
   'maximize',
   'float',
   'toggleLeft',
@@ -105,6 +106,7 @@ export const LayoutModel = Schema.Struct({
   mainGroup: Schema.NullOr(Schema.String),
   /** Panels shown most recently first (not saved): on a phone, closing the shown panel goes back to the one before it. */
   recent: Schema.Array(Schema.String),
+  closed: Schema.Array(Schema.Struct({ panel: Panel, group: Schema.String, index: Schema.Int, draftKey: Schema.optionalKey(Schema.String) })),
   /** What is typed in the open popover's field: a rail folder's name, or the rail `+`'s search. */
   menuText: Schema.String,
   /**
@@ -191,7 +193,7 @@ export const LayoutMessage = UiSchema.TaggedEnum({
    */
   PressedSource: { source: PanelSource, ...point },
   PressedTab: { panel: Schema.String, ...point, button: Schema.Number },
-  ClosedTab: { panel: Schema.String },
+  ClosedTab: { panel: Schema.String, gone: Schema.optionalKey(Schema.Boolean) },
   /**
    * This tab's view again as a tab of the main area while the tab itself stays where it is (a rail item's ⌘- or
    * Ctrl-click, a sidebar's Open in a new tab): besides the original where it is already in the main area, in the main

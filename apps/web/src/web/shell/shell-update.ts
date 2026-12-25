@@ -11,7 +11,7 @@ import { describeError } from '../errors.ts'
 import { isNotExposed } from '@notrecode/web-plugin/client'
 import type { DialogHost } from '@notrecode/ui-control/dialog'
 import type { Registry } from '@notrecode/docklayout/ui/body'
-import { LayoutMessage } from '@notrecode/docklayout/ui/model'
+import { LayoutMessage, LayoutModel } from '@notrecode/docklayout/ui/model'
 import { FocusSelector, layoutCommands, makeLayoutPart, type SourceDrop } from '@notrecode/docklayout/ui/update'
 import { IslandEvents } from '@notrecode/web-plugin'
 import { Clock, Effect, Layer, Match, Option, Record, Schedule, Schema } from 'effect'
@@ -63,6 +63,7 @@ import { WebKeys } from '../ui-control/key-bindings.ts'
 import { Regions } from './regions.ts'
 import { StatusItems } from './status-items.ts'
 import { contextCardsRegion } from '../views/context-arrangement.ts'
+import { ClosedTabs } from './closed-tabs.ts'
 import { TabMenu } from './tab-menu.ts'
 import { ThemePart } from './theme-part.ts'
 import { showThread, ThreadPanelMessage, type ThreadPanelOut, ThreadPanelPart } from '@notrecode/threads/web/thread-panel-part'
@@ -384,9 +385,11 @@ const QuickActionNotice = Command.make('QuickActionNotice', { args: { message: S
 
 const LoadSettings = Command.make('LoadSettings', { args: {} }, () => Effect.succeed(ShellMessage.GotConfigMessage({ message: { _tag: 'Load' } })))
 
+const closedTabs = ClosedTabs.make({ schema: LayoutModel.fields.closed, storedBytes: ThreadPanelPart.drafts.storedBytes })
+
 /** Closes one tab (its group keeps its other tabs, and the layout's own rule picks the next one). */
 const CloseThreadTab = Command.make('CloseThreadTab', { args: { panel: Schema.String } }, ({ panel }) =>
-  Effect.succeed(toPanels(LayoutMessage.ClosedTab({ panel }))),
+  Effect.succeed(toPanels(LayoutMessage.ClosedTab({ panel, gone: true }))),
 )
 
 /** Shows the tab a URL names when that tab is not a thread: the browser's Back and Forward land on it as it is. */
@@ -748,7 +751,19 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       // A launcher's own route (a backlog item's Start agent names one); a thread reads its own, and a new one where this
       // browser last picked (`new-thread-route.ts`, inside the panel).
       const choice = threadId === '' ? ShellLayout.agentOf(panel) : undefined
+      // Reserve the original New thread slot for its owner even while the tab is closed.
+      const tabKey = 'new-tab:' + panel.id
+      const draftKey =
+        threadId !== ''
+          ? ''
+          : (threads[panel.id]?.threadView.draftKey ??
+            (model.panels.closed.some(entry => entry.draftKey === '') ||
+            Object.entries(threads).some(([id, other]) => id !== panel.id && other.threadView.threadId === '' && !other.threadView.draftKey) ||
+            ThreadPanelPart.drafts.read(tabKey) !== null
+              ? tabKey
+              : ''))
       const thread = {
+        draftKey,
         threadId,
         title: ShellRead.panelTitle(model, panel) ?? '',
         choice,
@@ -1101,7 +1116,11 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
     if (asked !== undefined) return asked
     const edited = message.message
     const removed = edited._tag === 'EditedRail' && edited.edit._tag === 'SetHidden' && edited.edit.hidden ? edited.edit.panel : undefined
-    const updated = layout.layoutUpdate(model.panels, message.message)
+    const updated = layout.layoutUpdate(model.panels, message.message, id => {
+      const view = model.threads[id]?.threadView
+      if (!view || (!view.draft && !view.pending.length && !view.sending)) return undefined
+      return view.threadId || (view.draftKey ?? '')
+    })
     // The last view removed from a side's strip folds that side away with it (VS Code hides an emptied activity bar).
     const last = removed === undefined ? null : emptiedSide(updated.model.layout, removed)
     const fold =
@@ -1655,7 +1674,12 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       },
       // An archived thread's tab closes (QA #13): it is read-only now. A batch archives several in one go: each joins the
       // list, so none overwrites another before the tabs close.
-      ThreadLeftList: (message): ShellStep => step({ ...model, closedThreads: [...model.closedThreads, message.threadId] }),
+      ThreadLeftList: (message): ShellStep => {
+        const closed = model.panels.closed.filter(({ panel }) => panel.kind !== shellKinds.thread || ShellLayout.threadOf(panel) !== message.threadId)
+        const panels =
+          closed.length === model.panels.closed.length ? model.panels : { ...model.panels, closed, notice: 'Skipped a closed tab because its thread is gone.' }
+        return step({ ...model, panels, closedThreads: [...model.closedThreads, message.threadId] })
+      },
       GotConfigMessage: (): ShellStep => step(model),
       GotSettingsMessage: (message): ShellStep =>
         step({
@@ -1968,7 +1992,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       look: ChromeParts.lookInitial,
       accounts: {},
       harnesses: {},
-      panels: panels.model,
+      panels: { ...panels.model, closed: closedTabs.read() },
       tabSubmenu: '',
       tabTitle: null,
       islandHost: {},
@@ -2005,7 +2029,13 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
 
   return {
     init,
-    update: (model: ShellModel, message: ShellMessage) => shownNow(offeredOnRestore(model, message, update(model, message))),
+    update: (model: ShellModel, message: ShellMessage) => {
+      const next = shownNow(offeredOnRestore(model, message, update(model, message)))
+      const panels = next.model.panels
+      if (panels.closed === model.panels.closed) return next
+      const notice = closedTabs.save(panels.closed)
+      return notice === undefined ? next : step({ ...next.model, panels: { ...panels, notice } }, next.commands)
+    },
     layout,
   }
 }

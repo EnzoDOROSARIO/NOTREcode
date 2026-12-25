@@ -1,3 +1,4 @@
+import { tabKeys } from '@notrecode/runtime-contracts/layout'
 import type { KeyCommand, LayoutMessage } from './ui/model.ts'
 
 /** Modifier state, as a keyboard event carries it. */
@@ -9,7 +10,7 @@ export interface Modifiers {
 }
 
 /** The keyboard commands, as data the palette and the help sheet can list. All use Ctrl+Alt so typing never triggers one. */
-export const keyBindings: ReadonlyArray<{ readonly command: KeyCommand; readonly keys: string; readonly title: string }> = [
+export const keyBindings: ReadonlyArray<{ readonly command: KeyCommand; readonly installed?: string; readonly keys: string; readonly title: string }> = [
   { command: 'focusNext', keys: 'Ctrl+Alt+]', title: 'Focus next group' },
   { command: 'focusPrevious', keys: 'Ctrl+Alt+[', title: 'Focus previous group' },
   { command: 'nextTab', keys: 'Ctrl+Alt+PageDown', title: 'Next tab' },
@@ -20,7 +21,7 @@ export const keyBindings: ReadonlyArray<{ readonly command: KeyCommand; readonly
   { command: 'moveRight', keys: 'Ctrl+Alt+Shift+ArrowRight', title: 'Move tab to a new group on the right' },
   { command: 'moveUp', keys: 'Ctrl+Alt+Shift+ArrowUp', title: 'Move tab to a new group above' },
   { command: 'moveDown', keys: 'Ctrl+Alt+Shift+ArrowDown', title: 'Move tab to a new group below' },
-  { command: 'closeTab', keys: 'Ctrl+Alt+W', title: 'Close tab' },
+  ...tabKeys,
   { command: 'maximize', keys: 'Ctrl+Alt+Enter', title: 'Maximize or restore group' },
   { command: 'float', keys: 'Ctrl+Alt+F', title: 'Float or dock group' },
   { command: 'toggleLeft', keys: 'Ctrl+Alt+B', title: 'Show or hide the left sidebar' },
@@ -46,6 +47,7 @@ const plain = {
 } satisfies Readonly<Record<string, KeyCommand>>
 
 const shifted = {
+  KeyT: 'reopenTab',
   ArrowLeft: 'moveLeft',
   ArrowRight: 'moveRight',
   ArrowUp: 'moveUp',
@@ -60,7 +62,11 @@ const commandIn = (map: Readonly<Record<string, KeyCommand>>, code: string): Key
  * The command a key press runs, if any. It reads the physical key (`code`): with Alt held, macOS reports a typed
  * character in `key` (Option+] is "‘"), which would make the bindings layout- and platform-dependent.
  */
-export const commandFor = (code: string, modifiers: Modifiers): KeyCommand | undefined => {
+export const commandFor = (code: string, modifiers: Modifiers, installed?: { apple: boolean; tabs: boolean }): KeyCommand | undefined => {
+  if (installed && !modifiers.altKey && modifiers.metaKey === installed.apple && modifiers.ctrlKey !== installed.apple) {
+    if (code === 'KeyW' && !modifiers.shiftKey && installed.tabs) return 'closeTab'
+    if (code === 'KeyT' && modifiers.shiftKey) return 'reopenTab'
+  }
   if (!modifiers.ctrlKey || !modifiers.altKey || modifiers.metaKey) return undefined
   return commandIn(modifiers.shiftKey ? shifted : plain, code)
 }
@@ -124,6 +130,7 @@ export class KeyHints {
 
 /** What the layout shows that Escape leaves. */
 export interface KeyState {
+  readonly tabs?: boolean
   readonly menuOpen: boolean
   readonly zen: boolean
   readonly closing: boolean
@@ -140,14 +147,35 @@ const escaped = (state: KeyState): LayoutMessage | undefined => {
   return state.zen ? { _tag: 'Pressed', command: 'zen' } : undefined
 }
 
+/** A closed popover keeps its dialog in the page (the notification bell does). */
+const popoverClosed = (element: Element) => {
+  const popover = element.closest('[popover]')
+  return popover !== null && !popover.matches(':popover-open')
+}
+
+const dialogShown = (element: Element) =>
+  !popoverClosed(element) && (element.checkVisibility?.({ visibilityProperty: true, opacityProperty: true }) ?? !element.hasAttribute('hidden'))
+
+/** An open dialog, sheet or question: a tab key waits until it is answered. */
+const dialogOpen = () =>
+  document.querySelector('dialog[open]') !== null || [...document.querySelectorAll('[role="dialog"], [role="alertdialog"]')].some(dialogShown)
+
 /**
- * What a key press on the page asks of the layout: nothing while typing in a field (the composer keeps Enter, ⌘Enter and
- * Escape) and nothing on ⌘ (⌘K stays the shell's).
+ * What a key press on the page asks of the layout. A field keeps its keys (the composer's Enter and Escape), except the
+ * two tab keys; ⌘ and Ctrl alone are read for those two only, in the installed window (⌘K stays the shell's).
  */
 const messageFor = (event: KeyboardEvent, state: KeyState): LayoutMessage | undefined => {
-  if (event.defaultPrevented || editable(event.target)) return undefined
-  if (event.key === 'Escape') return escaped(state)
-  const command = commandFor(event.code, event)
+  if (event.defaultPrevented) return undefined
+  if (event.key === 'Escape') return editable(event.target) ? undefined : escaped(state)
+  const tabKey = event.code === 'KeyW' || event.code === 'KeyT'
+  const installed = tabKey && window.matchMedia('(display-mode: standalone)').matches
+  const command = commandFor(event.code, event, installed ? { apple: /mac/iu.test(navigator.platform), tabs: state.tabs === true } : undefined)
+  if (tabKey && command !== undefined && (state.closing || dialogOpen())) {
+    // Left to the platform, the key would close the whole window with its tabs behind the dialog.
+    if (installed) event.preventDefault()
+    return undefined
+  }
+  if (editable(event.target) && command !== 'closeTab' && command !== 'reopenTab') return undefined
   if (command !== undefined) return { _tag: 'Pressed', command }
   const index = layoutIndexFor(event.code, event)
   return index === undefined ? undefined : { _tag: 'ChosePreset', name: '', index }

@@ -80,3 +80,14 @@ describe('layout key commands', () => {
     }),
   )
 })
+
+it('leaves browser shortcuts alone and handles installed shortcuts on each platform', () => {
+  for (const apple of [true, false]) {
+    const mods = { ctrlKey: !apple, metaKey: apple, altKey: false, shiftKey: false }
+    assert.isUndefined(commandFor('KeyW', mods))
+    assert.isUndefined(commandFor('KeyT', { ...mods, shiftKey: true }))
+    assert.strictEqual(commandFor('KeyW', mods, { apple, tabs: true }), 'closeTab')
+    assert.isUndefined(commandFor('KeyW', mods, { apple, tabs: false }))
+    assert.strictEqual(commandFor('KeyT', { ...mods, shiftKey: true }, { apple, tabs: false }), 'reopenTab')
+  }
+})

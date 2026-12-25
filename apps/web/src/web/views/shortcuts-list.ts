@@ -1,4 +1,5 @@
 /* oxlint-disable antislop/no-export-bag -- the sheet's one seam: the rows, the binding one row prints and the two checks over them are read together by `shortcuts-component.ts` and by the two sheet tests, and folding a data list into a class would nest every reader one level deeper for no gain. */
+import { tabKeys } from '@notrecode/runtime-contracts/layout'
 import { pageRegistry } from '../shell/page-registry.ts'
 import { WebKeys } from '../ui-control/key-bindings.ts'
 /**
@@ -122,6 +123,14 @@ export const shortcutGroups: ReadonlyArray<ShortcutGroup> = [
  */
 export const pageShortcutGroups = (): ReadonlyArray<ShortcutGroup> => {
   const byPlugin = new Map<string, Array<Shortcut>>()
+  const installed = typeof window !== 'undefined' && window.matchMedia?.('(display-mode: standalone)').matches
+  byPlugin.set(
+    'Tabs',
+    tabKeys.flatMap(binding => {
+      const commands = [binding.command === 'closeTab' ? 'page.tab.close' : 'page.tab.reopen']
+      return (installed ? [binding.installed, binding.keys] : [binding.keys]).map(keys => ({ keys: keys.split('+'), action: binding.title, commands }))
+    }),
+  )
   for (const binding of WebKeys.contributed(pageRegistry.pageCommands()).bindings) {
     const sequence = binding.keys.includes(' ')
     const keys = binding.keys.split(sequence ? ' ' : '+')

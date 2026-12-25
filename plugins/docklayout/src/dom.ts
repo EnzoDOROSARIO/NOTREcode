@@ -179,5 +179,21 @@ const apple = /mac|iphone|ipad/iu.test(`${navigator.platform} ${navigator.userAg
 /** The copy key is held: ⌘ on Apple (Ctrl-click is the right click there), Ctrl elsewhere, Finder's and Explorer's copy-drag keys. */
 const copyHeld = (event: MouseEvent | KeyboardEvent) => (apple ? event.metaKey : event.ctrlKey)
 
+/** What one pointer move during a gesture says: where it is, and what lies under it. */
+const pointerMove = (event: PointerEvent, path: number[], tracking: boolean, resizing: boolean) => {
+  const size = rootSize()
+  const reach = resizing ? dockReach(path) : undefined
+  return {
+    x: event.clientX,
+    y: event.clientY,
+    target: tracking ? dropTargetAt(event.clientX, event.clientY) : null,
+    extent: resizing ? branchExtent(path) : 0,
+    width: size.width,
+    height: size.height,
+    copy: tracking && copyHeld(event),
+    ...(reach === undefined ? {} : { dockReach: reach }),
+  }
+}
+
 /** Reading the drawn layout during a gesture. */
-export const LayoutDom = { dropTargetAt, branchExtent, dockReach, rootSize, copyHeld, edgeBandTarget }
+export const LayoutDom = { pointerMove, dropTargetAt, branchExtent, dockReach, rootSize, copyHeld, edgeBandTarget }

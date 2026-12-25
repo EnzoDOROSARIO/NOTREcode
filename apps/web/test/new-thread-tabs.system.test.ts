@@ -30,6 +30,56 @@ const tabIds = (page: Page) =>
 describe('several new thread tabs', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
+      'closes and reopens the active tab in emulated standalone display mode',
+      () =>
+        Effect.gen(function* () {
+          const { paths, open } = yield* openLiveSession(script)
+          const page = yield* open(desktop)
+          yield* Effect.promise(() => page.locator('#thread-view [data-wb-root]:not([data-wb-loading])').waitFor({ timeout: 0 }))
+          yield* openNewThreadTab(page)
+          const before = yield* tabIds(page)
+          yield* Effect.promise(async () => {
+            const standalone = () =>
+              page.evaluate(() => {
+                const media = window.matchMedia.bind(window)
+                window.matchMedia = query => media(query === '(display-mode: standalone)' ? 'all' : query)
+                return /mac/iu.test(navigator.platform) ? 'Meta' : 'Control'
+              })
+            const mod = await standalone()
+            const tab = page.locator(`[data-wb-tab="${before[1]}"]`)
+            const first = page.locator(`[data-wb-tab="${before[0]}"]`)
+            await first.click()
+            await page.locator(composerIn(before[0] ?? '')).fill('First unsent draft')
+            await tab.click()
+            await page.locator(composerIn(before[1] ?? '')).fill('Second unsent draft')
+            await page.keyboard.press(mod + '+w')
+            await tab.waitFor({ state: 'detached' })
+            await page.locator('[data-wb-root][data-wb-saved="true"]').waitFor()
+            await page.reload()
+            await page.locator('#thread-view [data-wb-root]:not([data-wb-loading])').waitFor()
+            await standalone()
+            await first.click()
+            assert.strictEqual(await tab.count(), 0)
+            await page.keyboard.press(mod + '+Shift+t')
+            await tab.waitFor()
+            assert.strictEqual(await composerValue(page.locator(composerIn(before[1] ?? ''))), 'Second unsent draft')
+            await page.locator(composerIn(before[1] ?? '')).fill('')
+            assert.isNull(await page.evaluate(id => localStorage.getItem('notrecode.draft.new-tab:' + id), before[1]))
+            assert.isNull(await page.evaluate(() => sessionStorage.getItem('notrecode.closed-tabs')))
+            await first.click()
+            assert.strictEqual(await composerValue(page.locator(composerIn(before[0] ?? ''))), 'First unsent draft')
+          })
+          assert.deepEqual(yield* tabIds(page), before)
+          yield* Effect.promise(async () => {
+            await page.locator('#sidebar-palette').click()
+            await page.locator('#palette-input').fill('Reopen closed tab')
+            await page.getByText('Reopen closed tab', { exact: true }).first().waitFor()
+          })
+          yield* paths.shoot(page, 'desktop-tab-keys-reopen.png')
+        }),
+      liveTimeout,
+    )
+    it.effect(
       'opens independent New thread tabs and creates a thread from one of them',
       () =>
         Effect.gen(function* () {
@@ -54,6 +104,7 @@ describe('several new thread tabs', () => {
           yield* Effect.promise(() => page.getByText('Second tab answer.').filter({ visible: true }).first().waitFor({ timeout: 0 }))
           yield* Effect.promise(() => page.locator(`[data-wb-tab="${second}"]`, { hasText: 'Draft two' }).waitFor({ timeout: 0 }))
           yield* Effect.promise(() => page.locator(`[data-wb-tab="${first}"]`).click())
+          assert.isNull(yield* Effect.promise(() => page.evaluate(id => localStorage.getItem('notrecode.draft.new-tab:' + id), second)))
           assert.strictEqual(yield* Effect.promise(() => composerValue(page.locator(composerIn(first)))), 'Draft one')
           assert.strictEqual(yield* Effect.promise(() => page.locator(`[data-wb-tab="${first}"]`).innerText()), 'New thread')
           yield* paths.shoot(page, 'desktop-new-thread-tabs-02-one-created.png')

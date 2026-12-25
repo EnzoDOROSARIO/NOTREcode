@@ -2788,6 +2788,16 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     palette: () => [{ label: 'Keep the tab open', icon: 'pin', keywords: 'keep preview tab pin persistent', input: empty, onQuery: true }],
   }),
   action({
+    name: 'tab.reopen',
+    affects: [WebPaths.tabs, 'layout.panels'],
+    webmcpLocal: true,
+    title: 'Reopen closed tab',
+    description: 'Reopens the last tab closed in this window.',
+    input: Schema.Struct({}),
+    run: call => [call.m.GotPanelsMessage({ message: LayoutMessage.Pressed({ command: 'reopenTab' }) })],
+    palette: () => [{ label: 'Reopen closed tab', keywords: 'restore last tab', input: empty, onQuery: true }],
+  }),
+  action({
     name: 'tab.close',
     affects: [WebPaths.tabs, 'layout.panels'],
     webmcpLocal: true,
