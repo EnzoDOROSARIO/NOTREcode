@@ -55,6 +55,20 @@ const decodeOwn = (text: string) =>
     return line
   })
 
+/** What a warm session's line says, as this build reads it. */
+export type SessionLine = Option.Option.Value<ReturnType<typeof decodeOwn>>
+
+/** The messages a line names: the one a `command_lifecycle` moves, or the ones a result answered. */
+const named = (line: SessionLine): ReadonlyArray<string> => {
+  if (line.type === 'command_lifecycle') return [line.command_uuid]
+  if (line.type === 'result') return line.user_message_uuids ?? []
+  return []
+}
+
+/** The message a line gives back to the server (`cancel_async_message`). */
+const givenBack = (line: SessionLine): string | undefined =>
+  line.type === 'control_response' && line.response.response?.cancelled === true ? line.response.response.message_uuid : undefined
+
 /** The one reader of a warm session's JSON lines: which line it is, and the messages that line names. */
 export class SessionLines {
   /** The line a text is, or `none` when the CLI wrote a shape this build does not read. */
@@ -66,20 +80,11 @@ export class SessionLines {
   /** The name a message is sent again under when it is taken now. */
   static readonly takenNow = takenNow
 
-  /** The messages a warm-session line names: the one a `command_lifecycle` moves, or the ones a result answered. */
-  static readonly uuidsNamed = (text: string): ReadonlyArray<string> => {
-    const line = decodeOwn(text)
-    if (Option.isNone(line)) return []
-    if (line.value.type === 'command_lifecycle') return [line.value.command_uuid]
-    if (line.value.type === 'result') return line.value.user_message_uuids ?? []
-    return []
-  }
+  /** The messages a warm-session line names, read from its text. */
+  static readonly uuidsNamed = (text: string): ReadonlyArray<string> => Option.match(decodeOwn(text), { onNone: () => [], onSome: named })
 
-  /** The messages the CLI gave back (`cancel_async_message`) and never got again: a server that ended in between left them in no queue. */
-  static readonly withdrawn = (texts: ReadonlyArray<string>): ReadonlyArray<string> =>
-    texts.flatMap(text => {
-      const line = Option.getOrUndefined(decodeLine(text))
-      const given = line?.type === 'control_response' && line.response.response?.cancelled === true ? line.response.response.message_uuid : undefined
-      return given === undefined || texts.some(other => other.includes(takenNow(given))) ? [] : [given]
-    })
+  /** `uuidsNamed` of a line already decoded. */
+  static readonly named = named
+
+  static readonly givenBack = givenBack
 }

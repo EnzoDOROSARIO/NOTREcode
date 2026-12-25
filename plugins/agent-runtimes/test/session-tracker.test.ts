@@ -137,9 +137,6 @@ describe('the warm session tracker', () => {
       )
       const replayed = yield* replay([turn?.uuid ?? '', older?.uuid ?? '', pressed?.uuid ?? ''], lines)
       assert.deepStrictEqual(replayed, { settledAt: older?.index ?? -1, written: [], held: [] })
-      assert.deepStrictEqual(SessionLines.withdrawn(lines), [], 'the CLI got it again')
-      const ack = lines.findIndex(line => line.includes('"cancelled":true'))
-      assert.deepStrictEqual(SessionLines.withdrawn(lines.slice(0, ack + 1)), [pressed?.uuid ?? ''], 'a server that ended here left it in no queue')
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 

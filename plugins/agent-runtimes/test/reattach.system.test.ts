@@ -10,7 +10,7 @@ import { usageReport } from '@notrecode/runtime-contracts/usage'
 import { runsWatch } from '@notrecode/runs'
 import { RunStates, runsDrive, runsLease } from '@notrecode/runs/contracts'
 import { type Message, messagesList, messagesSend } from '@notrecode/threads/contracts'
-import { Clock, Deferred, Effect, Option, Schema, Stream } from 'effect'
+import { Clock, Deferred, Effect, Option, Schema, Stream, Tracer } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { firstBootInSetup, messagesOf, partsOf, session } from './harness.ts'
 import { countOf, ended, eventually, serverProcess, shortLease, threadSaying, turnHome, turnsOf } from './turn-home.ts'
@@ -229,12 +229,23 @@ const outlived = (options: {
     )
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
 
-/** How many times the server that takes over asks the store for one message or sends one, before its first new message. */
+/**
+ * What the server that takes over does before its first new message: how often it asks the store for one message or sends
+ * one, and how often it reads the session's file.
+ */
 const callsBeforeNew = (old: number) =>
   Effect.gen(function* () {
     const home = yield* turnHome
     let calls = 0
+    let fileReads = 0
     let counting = true
+    const recording = Tracer.make({
+      span: options => {
+        if (counting && options.name === 'keeper spool file read') fileReads += 1
+
+        return new Tracer.NativeSpan(options)
+      },
+    })
     const counted = definePlugin({
       id: 'test-counts-store-calls',
       version: '1.0.0',
@@ -266,14 +277,15 @@ const callsBeforeNew = (old: number) =>
         yield* other.next('held')
         yield* other.kill
         calls = 0
+        fileReads = 0
         yield* home.answerLate
         yield* finished(threadId)
         assert.strictEqual(countOf(yield* messagesOf(threadId), 'last words'), 1)
       }).pipe(Effect.scoped),
-    )
+    ).pipe(Effect.withTracer(recording))
     assert.isFalse(counting, 'the new message was posted here')
 
-    return calls
+    return { calls, fileReads }
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
 
 // Each case boots the built-in plugins twice, one of them in a process of its own; the first one the whole turn's too.
@@ -368,10 +380,14 @@ describe('a server that wakes up after another one took its turn leaves nothing 
 
 describe('a turn taken over by another server', () => {
   it.live(
-    'asks the store as often before its first new message after 60 old calls as after 5',
+    'asks the store as often before its first new message after 60 old calls as after 5, and reads the session file once',
     () =>
       Effect.gen(function* () {
-        assert.strictEqual(yield* callsBeforeNew(60), yield* callsBeforeNew(5))
+        const many = yield* callsBeforeNew(60)
+        const few = yield* callsBeforeNew(5)
+        assert.strictEqual(many.calls, few.calls)
+        // It can be tens of megabytes, and took up to 5.3 s each time at the switch of 2026-12-24 21:54.
+        assert.deepStrictEqual([many.fileReads, few.fileReads], [1, 1], 'the session file is read once')
       }),
     120_000,
   )

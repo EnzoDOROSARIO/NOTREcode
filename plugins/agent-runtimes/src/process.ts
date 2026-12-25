@@ -40,8 +40,9 @@ import { ExternalAgentFailure } from '@notrecode/agent-runtime-contracts/turn'
 import type { ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-effort'
 import { KeeperClient, type Spooled } from './keeper/client.ts'
 import { LeftoverWork } from './leftover-work.ts'
-import { SessionLines } from './session-lines.ts'
-import { ClaudeSessions, type CommandMovement, unknownRequest } from './claude-session.ts'
+import { type SessionLine, SessionLines } from './session-lines.ts'
+import { type SessionReading, SessionReadings } from './session-reading.ts'
+import { ClaudeSessions, type CommandMovement, type StartLock, unknownRequest } from './claude-session.ts'
 import { KeeperTurns } from './keeper/turns.ts'
 import type { KeeperRecord } from './keeper/wire.ts'
 import type { OpenAsk } from './keeper/open-asks.ts'
@@ -154,6 +155,13 @@ interface WarmSession {
    * the turn's state. Absent when that is not certain: every line from the start is applied again.
    */
   readonly finishedBefore?: number | undefined
+  /**
+   * The thread's start lock, for a drive that read the session before this turn looks for it: held since before that
+   * read, so no other turn of the thread runs between the two. Absent: this turn takes its own.
+   */
+  readonly starting?: StartLock | undefined
+  /** With `resume`: what the drive already read of the session `token` printed. Taken once, so the turn does not keep it. */
+  readonly takeReading?: (() => { readonly token: string; readonly reading: SessionReading } | undefined) | undefined
   /** The messages the CLI gave back to the server before this one, which ended before it sent them again. */
   readonly withdrawn?: ReadonlyArray<{ readonly uuid: string; readonly text: string }> | undefined
   /** This turn settled from the spool of a session whose keeper is gone: removes it once no other turn needs it. */
@@ -242,11 +250,8 @@ export const makeTracker = Effect.fn('claude session tracker')(function* (uuids:
     if (line.task_id !== undefined && line.subtype === 'task_notification') running.delete(line.task_id)
   }
   /** The session's lines before this turn read any: they say which tasks already run. */
-  const seed = (texts: ReadonlyArray<string>) => {
-    for (const text of texts) {
-      const line = SessionLines.decode(text)
-      if (Option.isSome(line) && line.value.type === 'system') countTasks(line.value)
-    }
+  const seed = (lines: ReadonlyArray<SessionLine>) => {
+    for (const line of lines) if (line.type === 'system') countTasks(line)
   }
   /** Adds a message synchronously, so no line can settle the turn between the check and the add. */
   const expectNow = (uuid: string) => {
@@ -1018,9 +1023,11 @@ export const runExternalProcess = <E>(
           }
           // One turn of the thread at a time looks for its keeper, ends it and starts the next: a turn between another
           // one's end and start found none, started a second CLI on the session and removed the first one's files.
-          const starting = session === undefined ? undefined : yield* ClaudeSessions.startLock(session.threadId)
+          const starting = session === undefined ? undefined : (session.starting ?? (yield* ClaudeSessions.startLock(session.threadId)))
           yield* starting?.take ?? Effect.void
           const started = starting?.release ?? Effect.void
+          // Also a lock the caller took: a turn that waits for a closing session to leave holds up no other one.
+          yield* Effect.addFinalizer(() => started)
           // A warm session's keeper is the thread's, named by its identity, and outlives this turn; any other is this run's.
           const keeperId =
             session === undefined
@@ -1111,36 +1118,36 @@ export const runExternalProcess = <E>(
           // session's spool names the messages it already took: they are not written again, and the lines that answered
           // them settle the turn (posting only what no server acknowledged).
           const tracked = session === undefined ? [] : (session.resume?.uuids ?? session.messages.map(message => message.uuid))
-          // Its own generator: this turn's frame lives as long as the turn, and would keep the whole spool (every line the
-          // session printed) alive with it (heap of serve 16131, 2026-12-18: 394 lines, 8.6 MB, under one warm turn).
+          // In use before it is read: the read pauses, and a session nobody uses may be stopped meanwhile.
+          if (session !== undefined) {
+            ClaudeSessions.begin(keeperId)
+            yield* Effect.addFinalizer(() => Clock.currentTimeMillis.pipe(Effect.map(at => ClaudeSessions.end(keeperId, at))))
+          }
+          // Its own generator: this turn's frame lives as long as the turn, and would keep what the session printed alive
+          // with it (heap of serve 16131, 2026-12-18: 394 lines, 8.6 MB, under one warm turn).
           const spoolRead = yield* Effect.gen(function* () {
-            const earlier =
+            const handed = session?.takeReading?.()
+            const reading =
               session === undefined || tracker === undefined || Option.isNone(warm)
-                ? Option.none<Spooled>()
-                : yield* KeeperClient.readSpool({ home: keeper.home, runId: keeperId })
-            const prior = Option.match(earlier, {
-              onNone: () => [],
-              onSome: spool => spool.lines.filter(line => line.seq <= (resumedAt?.after ?? spool.lines.length)),
-            })
-            const firstTaken = prior.findIndex(line => SessionLines.uuidsNamed(line.text).some(uuid => tracked.includes(uuid)))
+                ? undefined
+                : resumedAt !== undefined && handed?.token === warm.value.token
+                  ? handed.reading
+                  : Option.getOrUndefined(yield* SessionReadings.read({ home: keeper.home, runId: keeperId, uuids: tracked, through: resumedAt?.after }))
+            if (reading === undefined || tracker === undefined) return { taken: new Set<string>(), readThrough: null, answered: false }
             // The lines this turn does not read itself: up to its wake line, or up to the first one that took its messages.
-            const before = wake !== undefined ? prior.filter(line => line.seq <= wake.after) : firstTaken < 0 ? prior : prior.slice(0, firstTaken)
-            tracker?.seed(before.map(line => line.text))
-            const taken = new Set(firstTaken < 0 ? [] : prior.slice(firstTaken).flatMap(line => SessionLines.uuidsNamed(line.text)))
+            const before = wake?.after ?? (reading.own[0]?.seq ?? Number.POSITIVE_INFINITY) - 1
+            tracker.seed(reading.tasks.flatMap(task => (task.seq <= before ? [task.line] : [])))
             let readThrough: number | null = null
-            if (firstTaken >= 0 && tracker !== undefined) {
-              // A line may ask the person, and this keeper runs already: no other turn of the thread waits for that.
-              yield* started
-              const acked = Option.match(earlier, { onNone: () => 0, onSome: spool => spool.acked })
-              // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- lines are applied in stream order
-              for (const line of prior.slice(firstTaken)) {
-                yield* keptLine({ ...line, replay: line.seq <= acked })
-                readThrough = line.seq
-                if (yield* tracker.observe(line.text)) return { taken, readThrough, answered: true }
-              }
+            // A line may ask the person, and this keeper runs already: no other turn of the thread waits for that.
+            if (reading.own.length > 0) yield* started
+            // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- lines are applied in stream order
+            for (const line of reading.own) {
+              yield* keptLine({ ...line, replay: line.seq <= reading.acked })
+              readThrough = line.seq
+              if (yield* tracker.observe(line.text)) return { taken: reading.taken, readThrough, answered: true }
             }
 
-            return { taken, readThrough, answered: false }
+            return { taken: reading.taken, readThrough, answered: false }
           })
           const taken = spoolRead.taken
           /** The last spool line this turn already read: a live attach goes on from it, so no line falls in between. */
@@ -1154,8 +1161,8 @@ export const runExternalProcess = <E>(
           if (session !== undefined && resumedAt === undefined && Option.isNone(warm))
             yield* ClaudeSessions.makeRoom({ home: keeper.home, cap: session.maxWarmIdle })
           if (session !== undefined) {
+            // Again: the turn before this one may have ended since, and marked the session unused.
             ClaudeSessions.begin(keeperId)
-            yield* Effect.addFinalizer(() => Clock.currentTimeMillis.pipe(Effect.map(at => ClaudeSessions.end(keeperId, at))))
             if (wake === undefined) {
               ClaudeSessions.liveBegin(keeperId, keeper.runId)
               yield* Effect.addFinalizer(() => Effect.sync(() => ClaudeSessions.liveEnd(keeperId, keeper.runId)))

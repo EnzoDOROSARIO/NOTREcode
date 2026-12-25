@@ -1,0 +1,140 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { assert, describe, it } from '@effect/vitest'
+import { agentRun } from '@notrecode/agent-loop'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { runsCancel } from '@notrecode/runs'
+import { RunStates } from '@notrecode/runs/contracts'
+import { messagesSend } from '@notrecode/threads/contracts'
+import { Deferred, Effect, FileSystem, Path } from 'effect'
+import { ClaudeSessions } from '../src/claude-session.ts'
+import { KeeperClient } from '../src/keeper/client.ts'
+import { firstBootInSetup, messagesOf, session, textOf } from './harness.ts'
+import { eventually, sessionsOf, threadSaying, turnHome, turnsOf } from './turn-home.ts'
+
+/**
+ * A turn reads what its session printed in pieces, and the server does other work in between. A person's message that
+ * arrives in such a pause must wait for the turn that reads, whose own lines may still be printed meanwhile.
+ */
+firstBootInSetup()
+
+/**
+ * Where the first turn is held in its read, and what becomes of it: it goes on, a person stops it there, or its file is
+ * gone by then.
+ */
+type Held = 'before the first piece' | 'between two pieces' | 'stopped between two pieces' | 'its file is gone'
+
+/** Holds the first read of a session's file that starts once `arm` ran. */
+const heldRead = (at: Held) =>
+  Effect.gen(function* () {
+    const reached = yield* Deferred.make<void>()
+    const go = yield* Deferred.make<void>()
+    let armed = false
+    const hold = Effect.andThen(Deferred.succeed(reached, undefined), Deferred.await(go))
+    const files = (real: FileSystem.FileSystem) =>
+      FileSystem.FileSystem.of({
+        ...real,
+        open: (name, options) =>
+          Effect.gen(function* () {
+            const opened = yield* real.open(name, options)
+            if (!armed || !name.endsWith('.spool.jsonl')) return opened
+            armed = false
+            if (at === 'its file is gone') return yield* Effect.andThen(hold, real.open(`${name}.gone`, options))
+            if (at === 'before the first piece') {
+              yield* hold
+              return opened
+            }
+            let pieces = 0
+            // The file is short: small pieces make it many.
+            const readAlloc = () =>
+              Effect.suspend(() => {
+                pieces += 1
+                return pieces === 2 ? Effect.andThen(hold, opened.readAlloc(256)) : opened.readAlloc(256)
+              })
+
+            return Object.create(opened, { readAlloc: { value: readAlloc } })
+          }),
+      })
+
+    return { files, arm: Effect.sync(() => (armed = true)), reached: Deferred.await(reached), go: Deferred.succeed(go, undefined) }
+  })
+
+const racing = (at: Held) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const home = yield* turnHome
+    const read = yield* heldRead(at)
+    yield* session(
+      { ...home.options, files: read.files },
+      Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const threadId = yield* threadSaying('start a BACKGROUND task')
+        assert.strictEqual((yield* kernel.invoke(agentRun, { threadId, agent: 'claude-code', wait: true })).state, 'completed')
+        const keeperId = (yield* sessionsOf(home.dirs.home))[0] ?? ''
+        yield* read.arm
+        yield* home.endTask
+        yield* read.reached.pipe(Effect.timeout('20 seconds'))
+        const reading = (yield* turnsOf(threadId)).filter(run => run.state === 'running').map(run => run.runId)
+        assert.lengthOf(reading, 1)
+        assert.match(reading[0] ?? '', /^wake-/, 'the turn that started by itself reads')
+
+        yield* kernel.invoke(messagesSend, { thread: threadId, parts: [{ _tag: 'Text', text: 'a question meanwhile' }] })
+        const asked = yield* kernel.invoke(agentRun, { threadId, agent: 'claude-code' })
+        assert.isTrue(asked.started)
+        yield* eventually(
+          "the message's turn waits for the one that reads",
+          Effect.sync(() => ClaudeSessions.startingIn(threadId)),
+          users => users === 2,
+        )
+        // Saved and taken on at once, whatever holds the turn: that is what a page shows of it.
+        assert.include(
+          (yield* messagesOf(threadId)).map(message => textOf([message]).trim()),
+          'a question meanwhile',
+        )
+        assert.strictEqual((yield* turnsOf(threadId)).find(run => run.runId === asked.runId)?.state, 'running')
+        // The file grows under the held read.
+        yield* home.report
+        const spool = KeeperClient.spoolOf({ path, home: home.dirs.home, runId: keeperId })
+        yield* eventually('the report is printed', fs.readFileString(spool), text => text.includes('noted the background result'))
+        assert.lengthOf(yield* home.read, 1, 'the CLI has not been given the message')
+        const stopped = at === 'stopped between two pieces'
+        // A stop is written down at once and ends the turn when it has read its session.
+        if (stopped) yield* kernel.invoke(runsCancel, { runId: reading[0] ?? '' })
+        yield* read.go
+
+        const runs = yield* eventually('every turn ended', turnsOf(threadId), all => all.every(run => RunStates.isTerminal(run.state)))
+        assert.deepStrictEqual(runs.map(run => [run.runId === reading[0], run.state]).toSorted(), [
+          [false, 'completed'],
+          [false, 'completed'],
+          [true, stopped ? 'cancelled' : 'completed'],
+        ])
+        const history = (yield* messagesOf(threadId)).map(message => textOf([message]).trim())
+        const said = [
+          'start a BACKGROUND task',
+          'echo: start a BACKGROUND task',
+          'a question meanwhile',
+          'noted the background result',
+          'echo: a question meanwhile',
+        ]
+        // A stopped turn says nothing more: its report may be missing, and is never there twice.
+        const kept = stopped && !history.includes('noted the background result') ? said.filter(text => text !== 'noted the background result') : said
+        assert.deepStrictEqual(
+          history.filter(text => said.includes(text)),
+          kept,
+          'each message once, in order',
+        )
+        assert.strictEqual(ClaudeSessions.startingIn(threadId), 0, 'no turn holds the lock or waits for it')
+        assert.lengthOf(yield* home.read, 2, 'the CLI read each message once')
+        // A stop ends the CLI of the session; the message's turn resumes it in a new one.
+        assert.lengthOf(yield* home.starts, stopped ? 2 : 1, 'one CLI at a time ran the session')
+      }).pipe(Effect.scoped),
+    )
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
+
+describe('a message that arrives while a turn that started by itself reads the session', () => {
+  // A boot of the built-in plugins and three turns.
+  it.live('before the first piece', () => racing('before the first piece'), 60_000)
+  it.live('between two pieces', () => racing('between two pieces'), 60_000)
+  it.live('and is stopped there', () => racing('stopped between two pieces'), 60_000)
+  it.live('and finds its file gone', () => racing('its file is gone'), 60_000)
+})

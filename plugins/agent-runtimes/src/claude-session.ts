@@ -379,6 +379,8 @@ const startLock = Effect.fnUntraced(function* (threadId: string) {
   return { take, release }
 })
 
+export type StartLock = Effect.Success<ReturnType<typeof startLock>>
+
 /**
  * The last line a turn of this process read from each warm session, under the keeper that printed it (`token`): a
  * keeper started again for the same session numbers its lines from 1, so another keeper's line says nothing.
@@ -503,6 +505,8 @@ export const ClaudeSessions = {
     return known?.token === input.token ? known.seq : undefined
   },
   startLock,
+  /** How many turns of a thread hold its start lock or wait for it. */
+  startingIn: (threadId: string) => startLocks.get(threadId)?.users ?? 0,
   answerOnce,
   keeperIdOf,
   keeperIdFor,

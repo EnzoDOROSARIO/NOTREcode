@@ -200,6 +200,8 @@ export interface SessionOptions {
    * without spawning anything else. Unset keeps the real one.
    */
   readonly spawner?: (real: ChildProcessSpawner.ChildProcessSpawner['Service']) => ChildProcessSpawner.ChildProcessSpawner['Service']
+  /** Wraps the file system the Claude Code runtime sees, so a case can hold a read halfway. Unset keeps the real one. */
+  readonly files?: (real: FileSystem.FileSystem) => FileSystem.FileSystem
   /** The run engine's options (its redrive cap, its lease); the plugin's defaults when unset. */
   readonly runs?: RunsOptions
   /** What this boot says of itself: a server that takes runs, or a short command that leaves them to one. */
@@ -229,11 +231,15 @@ export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, 
           ),
         )
   const kept = options.keepers === true ? Layer.merge(nodeServices, Layer.succeed(CliLedger, { home: options.home })) : nodeServices
+  const watched =
+    options.files === undefined
+      ? kept
+      : Layer.merge(kept, Layer.effect(FileSystem.FileSystem, Effect.map(FileSystem.FileSystem, options.files)).pipe(Layer.provide(NodeServices.layer)))
   if (options.mode === 'claude' || options.mode === 'claude-fresh' || options.mode === 'both' || hangs) {
     const binary = options.claudeBinary === undefined ? fake(hangs ? ['--fake-hang'] : []) : { binary: options.claudeBinary, args: [] }
     const base = { ...binary, ...options.runtimeOptions }
     const claudeOptions = options.mode === 'claude-fresh' ? { ...base, resume: false } : base
-    const services = options.mcpGateway === undefined ? kept : Layer.merge(kept, Layer.succeed(McpGateway, options.mcpGateway))
+    const services = options.mcpGateway === undefined ? watched : Layer.merge(watched, Layer.succeed(McpGateway, options.mcpGateway))
     runtimes.push(withSpawner(claudeCodeRuntime(claudeOptions), services))
   }
   if (options.mode === 'codex' || options.mode === 'both' || options.mode === 'hang-with-codex')

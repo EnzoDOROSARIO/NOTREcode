@@ -10,7 +10,6 @@ import { usageRecord } from '@notrecode/runtime-contracts/usage'
 import { reportHealth } from '@notrecode/health/contracts'
 import { activity, approvalDigest, type ApprovalGrantsShape, awaitApproval, RunScope, runsRecord } from '@notrecode/runs'
 import {
-  type Message,
   type MessagePart,
   type ModelChange,
   modelChangePartKind,
@@ -50,6 +49,7 @@ import {
 } from '@notrecode/agent-runtime-contracts/ids'
 import type { ExternalImage, ExternalProtocol, ExternalProtocolReport, McpGatewayServer } from '@notrecode/agent-runtime-contracts/protocol'
 import { ExternalAgentFailure, ExternalProcessResult, type ExternalSpent, type ExternalTurnInput } from '@notrecode/agent-runtime-contracts/turn'
+import { ClaudeSessions } from './claude-session.ts'
 import {
   externalStep,
   ExternalReceipt,
@@ -88,6 +88,7 @@ import {
 import { type LocalLaunch, plainLaunch } from './launch-files.ts'
 import { leftoverTool } from './leftover-work.ts'
 import { SessionLines } from './session-lines.ts'
+import { type SessionReading, SessionReadings } from './session-reading.ts'
 import { SessionSpool } from './session-spool.ts'
 import { ShellFailures } from './shell-failures.ts'
 import { cacheHolder, CacheMissTally } from './cache-misses.ts'
@@ -2001,23 +2002,43 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
       return Option.some({ ...result, ranOn: 'local', account, failedAccounts: [] })
     })
 
-    /** What a session's kept lines say: the CLI session they name last, and where this run stopped working in them. */
-    const readSpooled = (lines: ReadonlyArray<{ readonly seq: number; readonly text: string }>, start: ExternalWarmTurn, messages: ReadonlyArray<Message>) => {
-      const parsed = lines.map(line => ({
-        seq: line.seq,
-        events: line.text.split('\n').flatMap(text => Option.getOrElse(deps.protocol.parseLine(text), () => [])),
-      }))
+    /**
+     * What a drive that goes on with a warm turn asks of the session's spool, read once: the CLI session it names last,
+     * where this run stopped working in it, the messages the CLI gave back, and what the turn itself reads of it.
+     */
+    const readSession = Effect.fnUntraced(function* (home: string, start: ExternalWarmTurn, token: string | undefined) {
+      const spool = { home, runId: start.keeperId }
+      const steers = ExternalThreadHistory.steeredFor(history, runId)
+      const named = new Set<string>()
+      const withdrawals = SessionReadings.withdrawals()
+      const lines: Array<{ readonly seq: number; readonly parts: ReadonlyArray<MessagePart> }> = []
+      let sessionId: string | undefined
+      const reading = yield* SessionReadings.read({
+        ...spool,
+        uuids: [...start.uuids, ...steers],
+        through: start.after,
+        onLine: (line, decoded) => {
+          for (const uuid of decoded === undefined ? [] : SessionLines.named(decoded)) named.add(uuid)
+          withdrawals.see(line, decoded)
+          // Before the turn only the session's name counts, and only a `system` line says it.
+          if (line.seq <= start.after && decoded?.type !== 'system' && !line.text.includes('\n')) return
+          const events = line.text.split('\n').flatMap(text => Option.getOrElse(deps.protocol.parseLine(text), () => []))
+          for (const event of events) if (event._tag === 'Session') sessionId = event.sessionId
+          if (line.seq > start.after) lines.push({ seq: line.seq, parts: events.flatMap(event => partOf(event) ?? []) })
+        },
+      }).pipe(withPlatform)
+      if (Option.isNone(reading)) return { handed: {}, steered: [], withdrawn: [], sessionId: undefined, stored: null }
+      const withdrawn = yield* withdrawals.left(spool).pipe(withPlatform)
+      // `history` is what others wrote. Where this run stopped is in its own messages, which only a resumed turn reads.
+      const messages = yield* ExternalThreadHistory.since({ threadId: input.threadId, after: input.after }).pipe(withInvocation(as))
+      const stored = Option.getOrNull(lastStoredLine({ runId, prefix: start.retry === true ? 'retry:' : '', messages, lines }))
 
-      return {
-        spooledSession: parsed.flatMap(line => line.events).findLast(event => event._tag === 'Session'),
-        stored: lastStoredLine({
-          runId,
-          prefix: start.retry === true ? 'retry:' : '',
-          messages,
-          lines: parsed.filter(line => line.seq > start.after).map(line => ({ seq: line.seq, parts: line.events.flatMap(event => partOf(event) ?? []) })),
-        }),
-      }
-    }
+      /** What the turn reads of the session's lines, only until it took them: the caller's frame lives as long as the turn. */
+      const handed: { current?: { readonly token: string; readonly reading: SessionReading } } =
+        token === undefined ? {} : { current: { token, reading: reading.value } }
+
+      return { handed, steered: steers.filter(uuid => named.has(uuid)), withdrawn, sessionId, stored }
+    })
 
     /**
      * A warm-session turn resumed by a new drive: the session's keeper, if it still runs, is read from the line the turn
@@ -2031,6 +2052,9 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
       wake?: { readonly keeperId: string; readonly after: number; readonly armedBy?: string | undefined },
     ) =>
       Effect.gen(function* () {
+        // Before the session is looked up and read: reading pauses, and no other turn of the thread may join it meanwhile.
+        const starting = yield* ClaudeSessions.startLock(input.threadId)
+        yield* starting.take
         const record = yield* KeeperClient.find({ home, runId: start.keeperId }).pipe(withPlatform)
         const account = Option.isSome(record) ? record.value.account : start.account
         yield* runOn(account)
@@ -2040,16 +2064,10 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         // drive waits for its answer too, or the steer's own answer is posted by no run (2026-12-12, a steer across a
         // restart). Only a steer the session actually read counts: a crash between posting it and writing it to the CLI
         // leaves one that will never be answered.
-        const spool = yield* KeeperClient.readSpool({ home, runId: start.keeperId }).pipe(withPlatform)
-        const read = new Set(Option.match(spool, { onNone: () => [], onSome: each => each.lines.flatMap(line => SessionLines.uuidsNamed(line.text)) }))
-        const withdrawn = SessionLines.withdrawn(Option.match(spool, { onNone: () => [], onSome: each => each.lines.map(line => line.text) }))
-        const steered = ExternalThreadHistory.steeredFor(history, runId).filter(uuid => read.has(uuid))
-        const resume = steered.length === 0 ? start : { ...start, uuids: [...start.uuids, ...steered] }
         // The CLI session the spool names: a turn whose keeper died unanswered resumes it, and never starts a fresh one.
-        // `history` is what others wrote. Where this run stopped is in its own messages, which only a resumed turn reads.
-        const posted = Option.isNone(spool) ? [] : yield* ExternalThreadHistory.since({ threadId: input.threadId, after: input.after }).pipe(withInvocation(as))
-        const { spooledSession, stored } = readSpooled(Option.match(spool, { onNone: () => [], onSome: each => each.lines }), start, posted)
-        lastStored = Option.getOrNull(stored)
+        const { handed, steered, withdrawn, sessionId, stored } = yield* readSession(home, start, Option.getOrUndefined(record)?.token)
+        const resume = steered.length === 0 ? start : { ...start, uuids: [...start.uuids, ...steered] }
+        lastStored = stored
         const finishedBefore = lastStored?.seq
         const result = yield* insidePlan(register =>
           runExternalProcess(deps.spawner, {
@@ -2057,9 +2075,9 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             extraArgs: deps.args,
             cwd: root.root,
             environment: {},
-            protocol: protocolOf(spooledSession?._tag === 'Session' ? spooledSession.sessionId : input.sessionId),
+            protocol: protocolOf(sessionId ?? input.sessionId),
             prompt,
-            sessionId: spooledSession?._tag === 'Session' ? spooledSession.sessionId : null,
+            sessionId: sessionId ?? null,
             launchPriority: deps.launchPriority,
             model: runModel,
             exportDir: null,
@@ -2095,6 +2113,13 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
                 asksAgain: input.asksAgain,
                 resume,
                 finishedBefore,
+                starting,
+                takeReading: () => {
+                  const taken = handed.current
+                  delete handed.current
+
+                  return taken
+                },
                 withdrawn: history
                   .filter(message => withdrawn.includes(message.id))
                   .map(message => ({ uuid: message.id, text: ExternalThreadHistory.steerLine(message, false) })),
@@ -2125,7 +2150,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         )
 
         return { ...result, ranOn: 'local', account, failedAccounts: [] }
-      })
+      }).pipe(Effect.scoped)
 
     /**
      * One CLI process per account, until one is not refused or the attempts run out. A warm session whose CLI ended by

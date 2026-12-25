@@ -302,6 +302,14 @@ every line is applied again as before, each message still posted once.
 - [x] After a restart, a turn that already did a lot shows its next message in seconds: the work before its last stored message is not done again ^b6rw2ksn
   - Before, 11 of 13 turns taken over at the 20:53 restart needed over 9 minutes. On a copy of such a session (24 MB, 969 old calls), the first new message came after 2.9 s instead of 67.7 s.
   - Handled again even so: approvals and questions, whose answer reaches the CLI only after it is stored.
+- [x] A turn that goes on after a restart reads its session file once, not twice ^m7tq4zwb
+  - The file holds everything the session printed; one read took up to 5.3 s at the 21:54 restart.
+  - Every turn that joins a running session now reads the file in pieces and lets the server's other work run in between.
+- [ ] A turn on a running session reads only what its file gained since the last turn, not the whole file: 15 turns that start together on 25 MB sessions still use 5.1 s of processor time (measured 2026-12-25, Ryzen 5 2600, load 17–29) ^r4kd8vhn
+  - Asked by the orchestrator (mail 74a1fc82, 2026-12-25). Waits for ^m7tq4zwb to be handed over, which waits for the final commit of thread ab6b5e16 (it replaces c8ac9099033a); starts then, numbers first with the smallest version.
+  - What is kept is small and bounded per session. A file that is shorter, was replaced or whose last known line does not match is read whole, and so is every file after a server restart. Old and new are compared on the same real files.
+- [ ] Storing a message of a running turn does not first look whether it is already there ^p6xn3rwd
+  - Measured with 15 printing agents: that look is 13 % of the time spent on storing, about 6 % of all the server's work. The store could refuse the second copy itself.
 - [x] A question answered after a restart closes its row in the thread ^q7hn4vdt
 - [x] A server that stalls and wakes up after another one took its turn leaves nothing in that turn: no doubled line, no wrong end, no question shown as withdrawn while it is open ^s8kf3wqn
 - [x] A server that lost a turn before the next one reached its CLI answers nothing the CLI asks: before, the CLI got an empty answer and went on while the person still read the question ^w5tc8nmq

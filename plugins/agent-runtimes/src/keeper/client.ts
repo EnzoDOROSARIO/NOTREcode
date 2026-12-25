@@ -1,6 +1,7 @@
 import { ExternalAgentFailure } from '@notrecode/agent-runtime-contracts/turn'
 import { Host, OwnEntry } from '@notrecode/host'
-import { Cause, Clock, Deferred, Duration, Effect, Fiber, FileSystem, Option, Path, Queue, Ref, Schedule, type Scope, Stream } from 'effect'
+import { processState } from '@notrecode/kernel/process-state'
+import { Cause, Clock, Deferred, Duration, Effect, Fiber, FileSystem, Option, Path, Queue, Ref, Schedule, type Scope, Semaphore, Stream } from 'effect'
 import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
 import type { OpenAsk } from './open-asks.ts'
 import {
@@ -84,9 +85,15 @@ interface KeeperControls {
   readonly ended: Effect.Effect<void>
 }
 
+/** One line a CLI printed, with its number among them (from 1). */
+export interface SpooledLine {
+  readonly seq: number
+  readonly text: string
+}
+
 /** What a keeper's spool holds: its CLI's lines, the highest one a server acknowledged, and how the CLI ended if it did. */
 export interface Spooled {
-  readonly lines: ReadonlyArray<{ readonly seq: number; readonly text: string }>
+  readonly lines: ReadonlyArray<SpooledLine>
   readonly acked: number
   readonly exit: { readonly exitCode: number | null; readonly signal: string | null; readonly stderr: string } | null
 }
@@ -502,25 +509,68 @@ const readSpool = Effect.fn('keeper spool read')(function* (options: { readonly 
   return yield* readSpoolFile(spoolOf({ path, home: options.home, runId: options.runId }))
 })
 
-/** A spool read from any file: a keeper's own, or a copy kept after its keeper and home were gone. None when unreadable. */
-const readSpoolFile = Effect.fn('keeper spool file read')(function* (file: string) {
-  const fs = yield* FileSystem.FileSystem
-  const text = yield* fs.readFileString(file).pipe(Effect.option)
+/** How much of a spool is decoded before the server's other work gets its turn: a few milliseconds of it. */
+const spoolPieceBytes = 512 * 1024
+/** One piece at a time in this process: the pieces of turns that start together would make one long stop again. */
+const spoolPieces = processState({ key: '@notrecode/agent-runtimes/keeper/client#spoolPieces', make: () => Semaphore.makeUnsafe(1) })
 
-  if (Option.isNone(text)) return Option.none<Spooled>()
-  const lines: Array<{ readonly seq: number; readonly text: string }> = []
+/**
+ * Reads a spool piece by piece up to its end, which moves while its keeper prints, and gives `onLine` each line in order,
+ * once. Read and decoded whole, a long session's file stopped the server for a tenth of a second at every turn start.
+ * None when unreadable.
+ */
+const scanSpoolFile = Effect.fn('keeper spool file read')(function* (file: string, onLine: (line: SpooledLine) => void) {
+  const fs = yield* FileSystem.FileSystem
+  let count = 0
   let acked = 0
   let exit: Spooled['exit'] = null
-  for (const raw of text.value.split('\n')) {
+  const take = (raw: string) => {
     // A torn last line (the keeper died mid-write) is not an entry: what precedes it still is.
-    const entry = decodeSpoolEntry(raw)
-    if (Option.isNone(entry)) continue
-    const each = entry.value
-    if (each._tag === 'Line' && each.seq === lines.length + 1) lines.push({ seq: each.seq, text: each.text })
-    if (each._tag === 'Ack') acked = Math.max(acked, each.seq)
-    if (each._tag === 'Exit') exit = { exitCode: each.exitCode, signal: each.signal, stderr: each.stderr.join('\n') }
+    const entry = Option.getOrUndefined(decodeSpoolEntry(raw))
+    if (entry?._tag === 'Line' && entry.seq === count + 1) {
+      count += 1
+      onLine({ seq: entry.seq, text: entry.text })
+    }
+    if (entry?._tag === 'Ack') acked = Math.max(acked, entry.seq)
+    if (entry?._tag === 'Exit') exit = { exitCode: entry.exitCode, signal: entry.signal, stderr: entry.stderr.join('\n') }
   }
-  return Option.some<Spooled>({ lines, acked, exit })
+
+  return yield* Effect.gen(function* () {
+    const opened = yield* fs.open(file, { flag: 'r' })
+    // One decoder for the whole file: a piece may end inside a character.
+    const decoder = new TextDecoder()
+    /** The start of a line whose end is in a later piece. */
+    let begun = ''
+    const takePiece = Effect.map(
+      opened.readAlloc(spoolPieceBytes),
+      Option.map(piece => {
+        const [first = '', ...rest] = decoder.decode(piece, { stream: true }).split('\n')
+        begun += first
+        for (const next of rest) {
+          take(begun)
+          begun = next
+        }
+      }),
+    )
+    while (Option.isSome(yield* spoolPieces.withPermits(1)(takePiece))) continue
+    take(begun + decoder.decode())
+
+    return { acked, exit }
+  }).pipe(Effect.scoped, Effect.option)
+})
+
+/** A spool read from any file: a keeper's own, or a copy kept after its keeper and home were gone. None when unreadable. */
+const readSpoolFile = (file: string) =>
+  Effect.suspend(() => {
+    const lines: Array<SpooledLine> = []
+
+    return scanSpoolFile(file, line => void lines.push(line)).pipe(Effect.map(Option.map((end): Spooled => ({ lines, ...end }))))
+  })
+
+/** `readSpool` for a caller that keeps only what it needs of each line: a long session's file is tens of megabytes. */
+const scanSpool = Effect.fnUntraced(function* (options: { readonly home: string; readonly runId: string }, onLine: (line: SpooledLine) => void) {
+  const path = yield* Path.Path
+  return yield* scanSpoolFile(spoolOf({ path, home: options.home, runId: options.runId }), onLine)
 })
 
 /**
@@ -610,6 +660,7 @@ export const KeeperClient = {
   reap,
   readSpool,
   readSpoolFile,
+  scanSpool,
   recordOf,
   spoolOf,
   reportOf,
