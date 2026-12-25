@@ -812,7 +812,14 @@ export const memoryPlugin = (options: MemoryOptions = {}) =>
                 symbols: [...new Set(texts.flatMap(text => Purify.namedSymbols(text).map(symbol => symbol.name)))],
                 scripts: [...new Set(texts.flatMap(text => Purify.namedCommands(text)))],
                 sha256,
-              })
+              }).pipe(Effect.catchTag('RepositoryListCut', cut => Effect.succeed(cut)))
+              if ('subject' in state) {
+                return {
+                  proposal: null,
+                  hint: `Git printed more than the 4 MiB purify reads for ${state.subject} of ${root}, so the list is incomplete and no note was judged. Check fewer notes at a time: pass kinds, or exclude the notes that name whole folders.`,
+                  modelPass: emptyPreview,
+                }
+              }
               if (Option.isNone(state)) {
                 return { proposal: null, hint: `${root} is not a git working tree git can read; nothing was checked.`, modelPass: emptyPreview }
               }

@@ -92,7 +92,10 @@ export class RepositoryVcs {
       return commit === undefined ? Option.none() : Option.some(commit)
     })
 
-  /** What the default branch holds at `row.path`, or `None` when the path is absent or the repository unreadable. */
+  /**
+   * What the default branch holds at `row.path`, or `None` when the path is absent or the repository unreadable. Of a file
+   * longer than the limit this is the end: a moved text found there has landed, and one not found only keeps its note.
+   */
   static readonly mainContent = (input: {
     readonly spawner: ChildProcessSpawner.ChildProcessSpawner['Service'] | undefined
     readonly row: MovingNote

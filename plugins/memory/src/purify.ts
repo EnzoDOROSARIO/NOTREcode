@@ -186,11 +186,14 @@ const renameHistory = 5_000
 
 const output = boundedOutput({ maxBytes: 4 * 1024 * 1024 })
 
+/** Git printed more than purify reads for one list: what the lost part names would read as deleted, so nothing is judged. */
+class RepositoryListCut extends Schema.TaggedError<RepositoryListCut>()('RepositoryListCut', { subject: Schema.String }) {}
+
 /**
  * Reads the default branch (`origin/HEAD`, else `HEAD`) of the repository at `root` with the installed `git`, never a
  * shell: the commit, its top-level entries, which of `paths` it holds, its renames, the symbols `git grep -w` cannot
  * find and the root package scripts that are absent. `None` when `root` is not a git working tree or git fails, so
- * purify proposes nothing rather than calling every path deleted.
+ * purify proposes nothing rather than calling every path deleted. A list longer than what is read fails for the same reason.
  */
 const readRepository = (input: {
   readonly spawner: ChildProcessSpawner.ChildProcessSpawner['Service']
@@ -199,24 +202,35 @@ const readRepository = (input: {
   readonly symbols: ReadonlyArray<string>
   readonly scripts: ReadonlyArray<string>
   readonly sha256: (text: string) => Effect.Effect<string>
-}): Effect.Effect<Option.Option<RepositoryState>> => {
-  const run = (args: ReadonlyArray<string>): Effect.Effect<Option.Option<{ readonly exitCode: number; readonly stdout: string }>> =>
+}): Effect.Effect<Option.Option<RepositoryState>, RepositoryListCut> => {
+  interface Answer {
+    readonly exitCode: number
+    readonly stdout: string
+    readonly truncated: boolean
+  }
+  const run = (args: ReadonlyArray<string>): Effect.Effect<Option.Option<Answer>> =>
     Effect.scoped(
       Effect.gen(function* () {
         const handle = yield* input.spawner.spawn(
           ChildProcess.make('git', args, { cwd: input.root, extendEnv: true, stdin: 'ignore', forceKillAfter: '1 second' }),
         )
-        const [exitCode, stdout] = yield* Effect.all([handle.exitCode, output.capture(handle.stdout)], { concurrency: 'unbounded' })
+        const [exitCode, stdout] = yield* Effect.all([handle.exitCode, output.captureTail(handle.stdout)], { concurrency: 'unbounded' })
 
-        return { exitCode: Number(exitCode), stdout }
+        return { exitCode: Number(exitCode), stdout: stdout.text, truncated: stdout.truncated }
       }),
     ).pipe(
       Effect.timeoutOption(Duration.seconds(30)),
-      Effect.orElseSucceed(() => Option.none<{ readonly exitCode: number; readonly stdout: string }>()),
+      Effect.orElseSucceed(() => Option.none<Answer>()),
       Effect.withSpan('memory purify git', { attributes: { command: args[0] ?? 'git' } }),
     )
   const git = (args: ReadonlyArray<string>): Effect.Effect<Option.Option<string>> =>
     run(args).pipe(Effect.map(result => (Option.isSome(result) && result.value.exitCode === 0 ? Option.some(result.value.stdout) : Option.none<string>())))
+  /** A list whose absences are read as deletions: whole, or the read fails. */
+  const list = (subject: string, args: ReadonlyArray<string>): Effect.Effect<Option.Option<string>, RepositoryListCut> =>
+    Effect.flatMap(run(args), result => {
+      if (Option.isNone(result) || result.value.exitCode !== 0) return Effect.succeed(Option.none<string>())
+      return result.value.truncated ? Effect.fail(new RepositoryListCut({ subject })) : Effect.succeed(Option.some(result.value.stdout))
+    })
   const fields = (text: string) => text.split('\u0000').filter(field => field !== '')
 
   return Effect.gen(function* () {
@@ -224,8 +238,8 @@ const readRepository = (input: {
     const head = Option.isSome(fromRemote) ? fromRemote : yield* git(['rev-parse', '--verify', '--quiet', 'HEAD^{commit}'])
     if (Option.isNone(head)) return Option.none()
     const commit = head.value.trim()
-    const top = yield* git(['ls-tree', '-z', '--name-only', commit])
-    const log = yield* git(['log', '-z', '-M', '--diff-filter=R', '--name-status', '--format=', `--max-count=${renameHistory}`, commit])
+    const top = yield* list('the top-level entries', ['ls-tree', '-z', '--name-only', commit])
+    const log = yield* list('the renamed files', ['log', '-z', '-M', '--diff-filter=R', '--name-status', '--format=', `--max-count=${renameHistory}`, commit])
     if (Option.isNone(top) || Option.isNone(log)) return Option.none()
     // -z rename records are `R<score>`, old path, new path; the log runs newest first, so the first rename of a path wins.
     const renames = new Map<string, string>()
@@ -235,15 +249,18 @@ const readRepository = (input: {
       if (from !== undefined && to !== undefined && !renames.has(from)) renames.set(from, to)
     }
     const asked = [...new Set([...input.paths, ...input.paths.flatMap(path => chain(path, renames))])]
-    const present = asked.length === 0 ? Option.some('') : yield* git(['ls-tree', '-z', '-r', '--name-only', commit, '--', ...asked])
+    const present =
+      asked.length === 0 ? Option.some('') : yield* list('the files the notes name', ['ls-tree', '-z', '-r', '-t', '--name-only', commit, '--', ...asked])
     if (Option.isNone(present)) return Option.none()
+    // `-t` also lists the folders: a note naming a folder with a dot in it names something that is still there.
+    const presentPaths = new Set(fields(present.value))
     const hashes = new Map<string, string>()
     const hashed = yield* Effect.forEach(
-      [...new Set(fields(present.value))],
+      asked.filter(path => presentPaths.has(path)),
       path =>
         Effect.gen(function* () {
           const blob = yield* run(['cat-file', 'blob', `${commit}:${path}`])
-          if (Option.isNone(blob) || blob.value.exitCode !== 0) return undefined
+          if (Option.isNone(blob) || blob.value.exitCode !== 0 || blob.value.truncated) return undefined
           const sha256 = yield* input.sha256(blob.value.stdout)
 
           return { path, sha256 }
@@ -276,7 +293,7 @@ const readRepository = (input: {
     return Option.some({
       commit,
       top: new Set(fields(top.value)),
-      present: new Set(fields(present.value)),
+      present: presentPaths,
       renames,
       missingSymbols,
       missingScripts,

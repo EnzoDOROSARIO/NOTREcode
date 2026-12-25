@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { makeKernel } from '@notrecode/kernel/kernel'
-import { Effect, FileSystem, Path } from 'effect'
+import { Effect, FileSystem, Path, Stream } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { TestClock } from 'effect/testing'
@@ -78,6 +78,53 @@ describe('memory.purify', () => {
       const again = yield* kernel.invoke(memoryPurify, {}).pipe(withInvocation(as))
       assert.isNull(again.proposal, 'a note already in an open proposal is not proposed twice')
     }).pipe(Effect.scoped, Effect.provide(database), Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('a list of files longer than what is read proposes nothing, and a folder a note names is not called gone', () =>
+    Effect.gen(function* () {
+      const root = yield* repository
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+      const git = (args: ReadonlyArray<string>, input = '') =>
+        Effect.map(
+          spawner.string(
+            ChildProcess.make('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', ...args], {
+              cwd: root,
+              extendEnv: true,
+              stdin: Stream.encodeText(Stream.make(input)),
+            }),
+          ),
+          text => text.trim(),
+        )
+      const blob = yield* git(['rev-parse', 'HEAD:src/kept.ts'])
+      /** Commits `count` files of long names under `folder`, in git alone: the file system takes no such name. */
+      const commitFolder = (folder: string, count: number) =>
+        Effect.gen(function* () {
+          const names = Array.from({ length: count }, (_, index) => `100644 ${blob}\t${folder}/${String(index).padStart(4, '0')}${'x'.repeat(60_000)}\n`)
+          yield* git(['update-index', '--add', '--index-info'], names.join(''))
+          const tree = yield* git(['write-tree'])
+          const commit = yield* git(['commit-tree', tree, '-p', 'HEAD', '-m', folder])
+          yield* git(['update-ref', 'HEAD', commit])
+        })
+      yield* commitFolder('src/few.d', 1)
+      yield* commitFolder('src/many.d', 80)
+      const kernel = yield* makeKernel([memoryPlugin()])
+      const as = alice(root)
+      yield* addNote(kernel, { scope: 'personal', kind: 'feedback', text: 'I maintain src/kept.ts.' }, as)
+      yield* addNote(kernel, { scope: 'personal', kind: 'feedback', text: 'The samples live in src/few.d here.' }, as)
+
+      const whole = yield* kernel.invoke(memoryPurify, {}).pipe(withInvocation(as))
+      assert.isNull(whole.proposal, JSON.stringify(whole.proposal?.items.map(item => item.reason)))
+      assert.notInclude(whole.hint, 'incomplete')
+
+      // Git lists src/kept.ts before src/many.d, so it is in the part that is cut away; src/gone.ts really is gone.
+      yield* addNote(kernel, { scope: 'personal', kind: 'feedback', text: 'The recordings live in src/many.d here.' }, as)
+      yield* addNote(kernel, { scope: 'personal', kind: 'feedback', text: 'Run the checks in `src/gone.ts` first.' }, as)
+      const cut = yield* kernel.invoke(memoryPurify, {}).pipe(withInvocation(as))
+      assert.isNull(cut.proposal, JSON.stringify(cut.proposal?.items.map(item => item.reason)))
+      assert.include(cut.hint, 'more than the 4 MiB purify reads for the files the notes name')
+      assert.include(cut.hint, 'exclude the notes that name whole folders')
+      assert.notInclude(cut.hint, 'xxx')
+    }).pipe(Effect.provide(database), Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
   it.live('a pinned note says so and unpinning brings it back into purify', () =>
