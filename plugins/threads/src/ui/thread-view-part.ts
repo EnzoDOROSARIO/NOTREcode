@@ -3559,10 +3559,11 @@ const joinedEarlier = (model: ThreadViewModel, page: ReadonlyArray<ThreadMessage
 /** The page after the window joins it. */
 const joinedLater = (model: ThreadViewModel, page: ReadonlyArray<ThreadMessage>, next: number | null): ThreadViewStep => {
   const later = page.length === 0 ? null : next === null ? gapAfter(page, model.latest) : newestIn(page)
-  const loaded = withThumbs(
-    { ...answeredPage(model, 'later'), messages: upsertAll(model.messages, page), later, shown: model.shown + timelinePage, error: '' },
-    page,
-  )
+  const joined = { ...answeredPage(model, 'later'), messages: upsertAll(model.messages, page), later, error: '' }
+  // The rows drawn are counted from the end, and a page of messages with tool calls is more rows than messages: a fixed
+  // step would take the difference from the top, where the reader of a jump stands.
+  const added = rowsOf(joined).length - rowsOf(model).length
+  const loaded = withThumbs({ ...joined, shown: model.shown + Math.max(timelinePage, added) }, page)
   const seen = reportSeen(loaded.model)
   return bounded({ ...seen, commands: [...loaded.commands, ...seen.commands, ...wholeBodies(loaded.model)] })
 }

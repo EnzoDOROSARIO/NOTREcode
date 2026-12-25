@@ -3,7 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import type { Message as ThreadMessage, MessagesEvent, TurnSummary } from '@notrecode/threads/contracts'
 import { Schema } from 'effect'
 import { openThread, Recording, SteerAnswer, ThreadViewMessage, type ThreadViewModel, ThreadViewPart } from '@notrecode/threads/web/thread-view-part'
-import { timelinePage } from '@notrecode/threads/timeline'
+import { timelinePage, windowItems } from '@notrecode/threads/timeline'
 
 const threadViewInitial = (threadId: string, title: string) => openThread(ThreadViewPart.init().model, threadId, title, undefined)
 
@@ -1303,6 +1303,24 @@ describe('thread view "Since you left" line', () => {
     const there = send(beside.model, ThreadViewMessage.RevealSettled({ found: true }))
     assert.deepStrictEqual(reads(there), ['LoadLater'], 'one more is read ahead once the message is in view')
     assert.deepStrictEqual(reads(send(there.model, ThreadViewMessage.ShowedLater())), [], 'and once')
+  })
+
+  it('the page read after a jump leaves the message jumped to drawn, however many rows its messages take', () => {
+    const working = (from: number, to: number) =>
+      range(from, to).map(item => ({
+        ...item,
+        parts: [...item.parts, { _tag: 'ToolCall' as const, callId: `c${String(item.seq)}`, tool: 'fs.read', input: { path: 'shop/page.ts' } }],
+      }))
+    const drawn = (model: ThreadViewModel) => windowItems({ items: ThreadViewPart.rows(model), shown: model.shown }).items
+    const open = tailOf({ ...threadViewInitial('t1', 'Fix login'), me: 'alice' }, 4_921, 5_000).model
+    const target = fromAgent(1).id
+    const asked = send(open, ThreadViewMessage.RevealedMessage({ messageId: target, root: 'thread-scroll' }))
+    const landed = around(asked.model, { messageId: target, seq: 0 }, working(1, 80), 80).model
+    const first = drawn(landed)[0]
+    assert.isAbove(ThreadViewPart.rows(landed).length, timelinePage, 'a message with a tool call takes more than one row')
+    const there = send(landed, ThreadViewMessage.RevealSettled({ found: true })).model
+    const page = ThreadViewMessage.ReceivedLater({ threadId: 't1', opened: there.opened, cursor: 80, messages: working(81, 160), next: 160 })
+    assert.deepStrictEqual(drawn(send(there, page).model)[0], first)
   })
 
   it('a jump to a message the thread no longer holds ends, and leaves the reader where they are', () => {
