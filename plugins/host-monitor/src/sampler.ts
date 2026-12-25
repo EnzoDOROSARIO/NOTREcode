@@ -17,6 +17,8 @@ export interface ProcessReading {
   readonly at: number
   readonly rows: ReadonlyArray<PsRow>
   readonly owners: ReadonlyMap<number, ProcessOwner>
+  /** The agents among them and what they run under: `host.endSurplus` leaves these alone. */
+  readonly agents: ReadonlySet<number>
   /** Why the table is empty when it could not be read: unknown processes, never "no process". */
   readonly unread: ProbeFailure | undefined
 }
@@ -44,6 +46,8 @@ export interface SamplerOptions<R> {
   readonly fs: FileSystem.FileSystem
   readonly platform: string
   readonly selfPid: number
+  /** This installation's home, which its session helpers name; null where none is known (a fleet worker). */
+  readonly home: Effect.Effect<string | null, never, R>
   /** The volume whose space the Disk tile shows: the installation home's. */
   readonly diskPath: string
   /** Two reads closer than this share one reading. */
@@ -55,6 +59,9 @@ export interface SamplerOptions<R> {
   /** The harness CLIs the agent runtimes run, with their threads; empty when no runtime is loaded. */
   readonly harnesses: Effect.Effect<ReadonlyArray<RecordedHarness>, never, R>
 }
+
+/** How long a process's own memory is reused on macOS; a process started since then shows what `ps` counts until the next one. */
+const ownMemoryMs = 10_000
 
 const psArgs = ['-Aww', '-o', 'pid=,ppid=,pcpu=,rss=,time=,stat=,args=']
 
@@ -68,10 +75,10 @@ const unreadable = (probe: string, program: string): ProbeFailure => ({
 export const makeSampler = Effect.fn('host sampler make')(function* <R>(options: SamplerOptions<R>) {
   const { run, read } = makeProbes(options)
 
-  /** A probe's text, or nothing and one line in `unavailable`. */
-  const attempt = (failures: Array<ProbeFailure>, effect: Effect.Effect<string, ProbeFailure>) =>
+  /** A probe's answer, or nothing and one line in `unavailable`. */
+  const attempt = <A>(failures: Array<ProbeFailure>, effect: Effect.Effect<A, ProbeFailure>) =>
     effect.pipe(
-      Effect.map((text): string | undefined => text),
+      Effect.map((answer): A | undefined => answer),
       Effect.catch(failure => Effect.sync(() => (failures.push(failure), undefined))),
     )
 
@@ -88,6 +95,33 @@ export const makeSampler = Effect.fn('host sampler make')(function* <R>(options:
         onFailure: (unread): ProcessTable => ({ rows: [], unread }),
       }),
     )
+
+  /** The last own-memory reading, reused for `ownMemoryMs`: `top` costs 0.15 s of CPU, five times what `ps` does (M4, 740 processes). */
+  const ownKept = yield* Ref.make<{ readonly at: number; readonly own: ReadonlyMap<number, number> } | undefined>(undefined)
+
+  /** macOS: each process's own memory. Without it a row keeps what `ps` counts, and the reading says that is too much. */
+  const readOwnMemory = (probes: Set<number>) =>
+    run(probes, 'process memory', 'top', ['-l', '1', '-stats', 'pid,mem']).pipe(
+      Effect.flatMap(text => {
+        const own = HostParse.topMemory(text)
+        return own === undefined ? Effect.fail(unreadable('process memory', 'top')) : Effect.succeed(own)
+      }),
+      Effect.mapError(failure => ({
+        ...failure,
+        hint: `Check that \`top -l 1\` answers in a shell on this machine (it ships with macOS); until then memory that processes share counts in each of them.`,
+      })),
+    )
+
+  const ownMemory = (probes: Set<number>) =>
+    Effect.gen(function* () {
+      const now = yield* Clock.currentTimeMillis
+      const kept = yield* Ref.get(ownKept)
+      if (kept !== undefined && now - kept.at < ownMemoryMs) return kept.own
+      const own = yield* readOwnMemory(probes)
+      yield* Ref.set(ownKept, { at: now, own })
+
+      return own
+    })
 
   const previous = yield* Ref.make<Previous | undefined>(undefined)
   const history = yield* Ref.make<ReadonlyArray<HostSample>>([])
@@ -114,9 +148,12 @@ export const makeSampler = Effect.fn('host sampler make')(function* <R>(options:
       })
       const supervised = yield* options.supervised
       const harnesses = yield* options.harnesses
-      const owners = HostOwners.attribute({ rows, selfPid: options.selfPid, supervised, probes: input.probes, harnesses })
+      const home = yield* options.home
+      const owners = HostOwners.attribute({ rows, selfPid: options.selfPid, home, supervised, probes: input.probes, harnesses })
 
-      return { at, before, elapsedMs, rows, owners, unread: input.table.unread, cpuTimes: new Map(parsed.map(row => [row.pid, row.cpuTimeMs])) }
+      const agents = HostOwners.agents({ rows, owners, harnesses })
+
+      return { at, before, elapsedMs, rows, owners, agents, unread: input.table.unread, cpuTimes: new Map(parsed.map(row => [row.pid, row.cpuTimeMs])) }
     })
 
   const take = Effect.gen(function* () {
@@ -124,7 +161,7 @@ export const makeSampler = Effect.fn('host sampler make')(function* <R>(options:
     // The probes this reading runs, so the server's own sampling counts as the server in the reading it takes.
     const probes = new Set<number>()
     const linux = options.platform === 'linux'
-    const [processTable, dfText, machineText, memoryText, loadText, netText, nameText] = yield* Effect.all(
+    const [processTable, dfText, machineText, memoryText, loadText, netText, nameText, own] = yield* Effect.all(
       [
         table(probes),
         attempt(failures, run(probes, 'disk', 'df', ['-P', '-k', options.diskPath])),
@@ -133,11 +170,15 @@ export const makeSampler = Effect.fn('host sampler make')(function* <R>(options:
         linux ? attempt(failures, read('load', '/proc/loadavg')) : Effect.succeed(undefined),
         attempt(failures, linux ? read('network', '/proc/net/dev') : run(probes, 'network', 'netstat', ['-ibn'])),
         linux ? attempt(failures, read('name', '/proc/sys/kernel/hostname')) : Effect.succeed(undefined),
+        linux ? Effect.succeed(undefined) : attempt(failures, ownMemory(probes)),
       ],
       { concurrency: 'unbounded' },
     )
-    const process = yield* processesOf({ table: processTable, probes })
-    const { at, before, elapsedMs, rows, owners, unread } = process
+    const process = yield* processesOf({
+      table: { ...processTable, rows: processTable.rows.map(row => ({ ...row, memoryBytes: own?.get(row.pid) ?? row.memoryBytes })) },
+      probes,
+    })
+    const { at, before, elapsedMs, rows, owners, agents, unread } = process
     if (unread !== undefined) failures.push(unread)
     /** What a probe's text says; a text that says nothing this build reads is one more line in `unavailable`. */
     const parsed = <A>(probe: string, program: string, text: string | undefined, parse: (text: string) => A | undefined): A | undefined => {
@@ -215,6 +256,7 @@ export const makeSampler = Effect.fn('host sampler make')(function* <R>(options:
       at,
       rows,
       owners,
+      agents,
       unread,
       metrics: {
         host: { name: (linux ? nameText : darwinLines[2])?.trim() || 'this machine', platform: options.platform, cores: coreCount },
@@ -254,7 +296,7 @@ export const makeSampler = Effect.fn('host sampler make')(function* <R>(options:
       const probes = new Set<number>()
       const read = yield* processesOf({ table: yield* table(probes), probes })
 
-      return { at: read.at, rows: read.rows, owners: read.owners, unread: read.unread } satisfies ProcessReading
+      return { at: read.at, rows: read.rows, owners: read.owners, agents: read.agents, unread: read.unread } satisfies ProcessReading
     }),
   )
 

@@ -10,12 +10,12 @@ import { Schema } from 'effect'
 
 const measured = Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0))
 
-export const OwnerKind = Schema.Literals(['server', 'supervisor', 'supervised', 'harness', 'test', 'worker', 'notre', 'child'])
+export const OwnerKind = Schema.Literals(['server', 'supervisor', 'supervised', 'harness', 'helper', 'test', 'worker', 'notre', 'child'])
 export type OwnerKind = typeof OwnerKind.Type
 
 export const HostOwner = Schema.Struct({
   kind: OwnerKind,
-  /** In the person's words: `NOTREcode server`, a supervised process's name, `claude`, `vitest`, a `notre` title. */
+  /** In the person's words: `NOTREcode server`, a supervised process's name, `claude`, `vitest`, a worker's title. */
   label: Schema.String,
   /** The thread whose call started it, when its starter recorded one; null is unknown, not "no thread". */
   thread: Schema.NullOr(Schema.String),
@@ -99,12 +99,16 @@ export const HostProcess = Schema.Struct({
 })
 export type HostProcess = typeof HostProcess.Type
 
-/** One configured spawn limit against this machine's attributed processes. `surplus` holds the older processes past `max`. */
+/**
+ * One configured spawn limit against this machine's attributed processes. `surplus` holds the newer processes past `max`
+ * that `host.endSurplus` ends; `leftAlone` the ones past it that hold an agent, which may be working: only `host.kill` ends one.
+ */
 export const HostLimitStatus = Schema.Struct({
   command: Schema.String,
   max: Schema.Int,
   running: Schema.Int,
   surplus: Schema.Array(HostProcess),
+  leftAlone: Schema.Array(HostProcess),
 })
 export type HostLimitStatus = typeof HostLimitStatus.Type
 
@@ -224,7 +228,7 @@ export const hostLimits = defineOperation({
   id: 'host.limits',
   kind: 'query',
   description:
-    'The configured per-command spawn limits (processes plugin `limits`) against the processes attributed to notrecode on this machine: how many run, and the older surplus past `max`. Read-only.',
+    'The configured per-command spawn limits (processes plugin `limits`) against the processes attributed to notrecode on this machine: how many run, the newer `surplus` past `max`, and the agents past it that `host.endSurplus` leaves alone (`leftAlone`). Read-only.',
   input: Schema.Struct({}),
   output: Schema.Struct({ limits: Schema.Array(HostLimitStatus) }),
   error: HostMonitorFailure,
@@ -267,14 +271,14 @@ export const hostEndSurplus = defineOperation({
   id: 'host.endSurplus',
   kind: 'mutation',
   description:
-    'Ends every process past a configured spawn limit on this machine (SIGTERM), re-reading ownership first: never the server, the supervisor, or a process notrecode did not start. One `command` limits it to that limit; omitted, every limit with surplus. Only a person may run it, with `confirm: true` (`--yes` on the CLI). Runs only when the user asked.',
+    'Ends every process past a configured spawn limit on this machine (SIGTERM), re-reading ownership first: never the server, the supervisor, an agent (it may be working; `host.kill` ends one), or a process notrecode did not start. One `command` limits it to that limit; omitted, every limit with surplus. Only a person may run it, with `confirm: true` (`--yes` on the CLI). Runs only when the user asked.',
   input: Schema.Struct({
     command: Schema.optionalKey(Schema.String).annotate({ description: 'The limit command to clean up, as `host.limits` names it; every limit when omitted.' }),
     confirm: Schema.Literal(true).annotate({ description: 'Must be true: ending processes cannot be undone.' }),
   }),
   output: Schema.Struct({
     ended: Schema.Array(Schema.Struct({ pid: Schema.Int, name: Schema.String })),
-    skipped: Schema.Array(Schema.Struct({ pid: Schema.Int, name: Schema.String, reason: Schema.Literals(['not-owned', 'protected', 'failed']) })),
+    skipped: Schema.Array(Schema.Struct({ pid: Schema.Int, name: Schema.String, reason: Schema.Literals(['not-owned', 'protected', 'agent', 'failed']) })),
   }),
   error: SurplusRefused,
 })

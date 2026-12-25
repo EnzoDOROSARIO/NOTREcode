@@ -9,7 +9,7 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { processesPlugin } from '@notrecode/processes'
 import { processesList } from '@notrecode/processes/contracts'
 import { Effect, Exit, FileSystem, Option, Path, Ref, Schema, Stream } from 'effect'
-import { ChildProcess } from 'effect/process'
+import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { HostMonitorFailure, KillRefused, SurplusRefused } from '../src/contracts.ts'
 import { hostEndSurplus, hostKill, hostLimits, hostMetrics, hostProcesses, hostStatus, hostTargets, makeHostMonitorPlugin } from '../src/index.ts'
 
@@ -164,6 +164,48 @@ const fleetReader = (asks: Ref.Ref<ReadonlyArray<string>>) =>
           }),
       }),
     ]),
+  })
+
+/** The runtime's own answer to `runtime.info`: the home this installation's session helpers name in their titles. */
+const runtimeInfo = defineOperation({ id: 'runtime.info', kind: 'query', input: Schema.Struct({}), output: Schema.Json })
+const runtimeAt = (home: string) =>
+  definePlugin({
+    id: 'runtime-stand-in',
+    version: '1.0.0',
+    operations: [runtimeInfo],
+    setup: Effect.succeed([contribute(runtimeInfo).impl({ name: 'home', run: () => Effect.succeed({ home }) })]),
+  })
+
+/**
+ * A session helper as a server restart leaves it: titled for `home`, keeping `agent` alive, its starter gone. Answers the
+ * agent's pid once it runs. The helper takes its script on stdin, so its title is its whole command line.
+ */
+const orphanedHelper = (input: { readonly home: string; readonly agent: string; readonly session: string }) =>
+  Effect.gen(function* () {
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+    const script = [
+      // The helper gets a process group of its own, as the real one does: the spawner ends this script's group with its scope.
+      'set -m',
+      'mkfifo "$HOME_DIR/$SESSION"',
+      '(exec -a "notre keeper $SESSION for $HOME_DIR" /bin/bash <<\'END\' >"$HOME_DIR/$SESSION" 2>/dev/null',
+      '"$AGENT" 30 </dev/null >/dev/null 2>&1 &',
+      'echo $!',
+      'exec >/dev/null',
+      'wait',
+      'END',
+      ') &',
+      'read -r agent <"$HOME_DIR/$SESSION"',
+      'echo "$agent"',
+    ].join('\n')
+    const answer = yield* spawner.string(
+      ChildProcess.make('/bin/bash', ['-c', script], {
+        env: { HOME_DIR: input.home, AGENT: input.agent, SESSION: input.session },
+        extendEnv: true,
+        stderr: 'ignore',
+      }),
+    )
+
+    return Number(answer.trim())
   })
 
 describe('host-monitor', () => {
@@ -394,6 +436,41 @@ describe('host-monitor', () => {
           const again = yield* kernel.invoke(hostEndSurplus, { command: probeName, confirm: true }).pipe(Effect.flip)
           assert.isTrue(again instanceof SurplusRefused)
           if (again instanceof SurplusRefused) assert.strictEqual(again.reason, 'nothing')
+        }),
+        cleanup,
+      )
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('End surplus leaves every agent alone after a server restart, says so, and a person still ends one by hand', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: 'host-agents-home-' })
+      const bin = yield* fs.makeTempDirectoryScoped({ prefix: 'host-agents-bin-' })
+      // No name NOTREcode knows: what a session helper keeps is an agent, whatever its program is called.
+      const agentName = `nagent-${selfPid}`
+      const agent = path.join(bin, agentName)
+      yield* fs.symlink((yield* fs.exists('/bin/sleep')) ? '/bin/sleep' : '/usr/bin/sleep', agent)
+      const kernel = yield* makeKernel(
+        [makeHostMonitorPlugin({ intervalMs: 0, historySize: 5 }), runtimeAt(home), processesPlugin({ home, limits: [{ command: agentName, max: 1 }] })],
+        {},
+      )
+      const pids = yield* Effect.forEach(['session-1', 'session-2'], session => orphanedHelper({ home, agent, session }))
+      const newest = Math.max(...pids)
+      const cleanup = Effect.forEach(pids, pid => kernel.invoke(hostKill, { pid, confirm: true }).pipe(Effect.ignore), { discard: true })
+      yield* Effect.ensuring(
+        Effect.gen(function* () {
+          const { limits } = yield* kernel.invoke(hostLimits, {})
+          const status = limits.find(limit => limit.command === agentName)
+          assert.strictEqual(status?.running, 2, 'both agents count against the limit')
+
+          const answer = yield* kernel.invoke(hostEndSurplus, { command: agentName, confirm: true })
+          assert.deepStrictEqual(answer, { ended: [], skipped: [{ pid: newest, name: agentName, reason: 'agent' }] })
+          assert.deepStrictEqual([status?.surplus.map(row => row.pid), status?.leftAlone.map(row => row.pid)], [[], [newest]])
+
+          const killed = yield* kernel.invoke(hostKill, { pid: newest, confirm: true })
+          assert.strictEqual(killed.owner.kind, 'harness')
         }),
         cleanup,
       )

@@ -71,6 +71,8 @@ const ProcessRecord = Schema.Struct({
   /** Set for a process on another machine: its pid is a number of that machine and says nothing about this one. */
   worker: Schema.optionalKey(Schema.String),
 })
+const RuntimeHome = Schema.Struct({ home: Schema.String })
+const decodeRuntimeHome = Schema.decodeUnknownOption(RuntimeHome)
 const decodeRecords = Schema.decodeUnknownOption(Schema.Array(ProcessRecord))
 
 /** Federation's held capabilities and the fleet's roster, read by id so this plugin loads without either. */
@@ -164,11 +166,20 @@ export const makeHostMonitorPlugin = (options: HostMonitorOptions = {}) =>
         return yield* kernel.invoke(harnessProcesses, {}).pipe(Effect.orElseSucceed(() => []))
       })
 
+      // The home the session helpers name in their titles: the runtime's own, unknown in a kernel without the runtime.
+      const runtimeHome = Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const info = yield* kernel.invokeEncoded('runtime.info', {}).pipe(Effect.option)
+
+        return Option.getOrNull(Option.map(Option.flatMap(info, decodeRuntimeHome), found => found.home))
+      })
+
       const sampler = yield* makeSampler({
         spawner,
         fs,
         platform: host.platform,
         selfPid: host.pid,
+        home: runtimeHome,
         diskPath: options.diskPath ?? home,
         intervalMs: options.intervalMs ?? 1000,
         historySize: options.historySize ?? 120,
@@ -427,7 +438,7 @@ export const makeHostMonitorPlugin = (options: HostMonitorOptions = {}) =>
                 return yield* new HostMonitorFailure({ message: `the processes here could not be read: ${reading.unread.reason}`, hint: reading.unread.hint })
               const limits = yield* configuredLimits
 
-              return { limits: surplusOf({ rows: processRows(reading), limits }) }
+              return { limits: surplusOf({ rows: processRows(reading), agents: reading.agents, limits }) }
             }),
         }),
         contribute(hostQueue).impl({
@@ -478,17 +489,21 @@ export const makeHostMonitorPlugin = (options: HostMonitorOptions = {}) =>
               if (reading.unread !== undefined)
                 return yield* surplusRefuse('failed', `the processes here could not be read: ${reading.unread.reason}`, reading.unread.hint)
               const limits = yield* configuredLimits
-              const statuses = surplusOf({ rows: processRows(reading), limits }).filter(
+              const statuses = surplusOf({ rows: processRows(reading), agents: reading.agents, limits }).filter(
                 status => input.command === undefined || status.command === input.command,
               )
               const surplus = statuses.flatMap(status => status.surplus)
-              if (surplus.length === 0)
+              // An agent may be in a turn or have background work, which nobody here can rule out: a person ends one by its pid.
+              const agents = statuses
+                .flatMap(status => status.leftAlone)
+                .map(row => ({ _tag: 'Skipped' as const, pid: row.pid, name: row.name, reason: 'agent' as const }))
+              if (surplus.length === 0 && agents.length === 0)
                 return yield* surplusRefuse(
                   'nothing',
                   input.command === undefined ? 'no process is over a configured spawn limit now' : `no ${input.command} process is over its spawn limit now`,
                   'Run `notre host limits` to see the configured limits and running counts.',
                 )
-              const outcomes = yield* Effect.forEach(
+              const signalled = yield* Effect.forEach(
                 surplus,
                 row =>
                   Effect.gen(function* () {
@@ -501,6 +516,7 @@ export const makeHostMonitorPlugin = (options: HostMonitorOptions = {}) =>
                   }),
                 { concurrency: 1 },
               )
+              const outcomes = [...signalled, ...agents]
 
               return {
                 ended: outcomes.flatMap(outcome => (outcome._tag === 'Ended' ? [{ pid: outcome.pid, name: outcome.name }] : [])),

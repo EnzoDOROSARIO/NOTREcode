@@ -69,7 +69,7 @@ const loadedSurplus = HostMessage.Loaded({
   processes: [claude, server, zed],
   matched: 3,
   scope: 'notrecode',
-  limits: [{ command: 'tsrs', max: 1, running: 3, surplus: [tsrs(951), tsrs(952)] }],
+  limits: [{ command: 'tsrs', max: 1, running: 3, surplus: [tsrs(951), tsrs(952)], leftAlone: [] }],
 })
 
 const studio = 'notre://z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK/host/studio'
@@ -382,6 +382,32 @@ describe('Host panel', () => {
         .expect(Locator.attr('id', 'host-notice'))
         .toHaveText('Ended 2 surplus processes.')
         .resolve(LoadHost, loadedSurplus)
+    }),
+  )
+
+  it.effect('scene: an agent over a limit is left alone, its row says why, and End there still asks first', () =>
+    Effect.gen(function* () {
+      const s = yield* openedOn(
+        HostMessage.Loaded({
+          metrics,
+          processes: [claude, server, zed],
+          matched: 3,
+          scope: 'notrecode',
+          limits: [{ command: 'claude', max: 1, running: 2, surplus: [], leftAlone: [claude] }],
+        }),
+      )
+      s.expect(Locator.attr('data-surplus-notice', 'claude'))
+        .toHaveText('2 claude running · limit 1 · 1 left alone, an agent may be working in it')
+        .expect(Locator.attr('data-surplus-end', 'claude'))
+        .toBeAbsent()
+        .expect(inProcess(900, Locator.attr('data-left-alone', '900')))
+        .toHaveText('End surplus leaves this one alone: an agent may be working in it. You can still end it here.')
+        .expect(Locator.attr('data-left-alone', '812'))
+        .toBeAbsent()
+        .click(inProcess(900, Locator.attr('data-process-end', '900')))
+        .expectNone()
+        .expect(Locator.attr('data-end-confirm', '900'))
+        .toExist()
     }),
   )
 

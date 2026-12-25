@@ -242,6 +242,7 @@ const ownerWords = {
   supervisor: 'Supervisor',
   supervised: 'Process',
   harness: 'Agent CLI',
+  helper: 'Helper',
   test: 'Tests',
   worker: 'Worker',
   notre: 'NOTREcode',
@@ -254,6 +255,7 @@ const ownerTones = {
   supervisor: panelClasses.chipAccent,
   notre: panelClasses.chipAccent,
   harness: panelClasses.chipSuccess,
+  helper: panelClasses.chip,
   test: panelClasses.chipWarning,
   supervised: panelClasses.chip,
   worker: panelClasses.chip,
@@ -399,6 +401,7 @@ const styles = {
   wide: css.class({ paneNarrow: { display: 'none' }, phone: { display: 'none' } }),
   narrowOnly: css.class({ display: 'none', paneNarrow: { display: 'flex' }, phone: { display: 'flex' } }),
   narrowMeta: css.class({ flexWrap: 'wrap', alignItems: 'center', gap: 0.75, color: 'fg-subtle', fontSize: 'xs' }),
+  leftAlone: css.class({ paddingInline: 1.5, paddingBottom: 1, color: 'fg-subtle', fontSize: 'xs', overflowWrap: 'anywhere' }),
   confirm: css.class({
     display: 'flex',
     alignItems: 'center',
@@ -779,6 +782,7 @@ const openThread = HostDef.fragment((h, input: { readonly thread: string; readon
 )
 
 const processRow = HostDef.fragment((h, model: HostModel, row: HostProcess) => {
+  const leftAlone = model.target === '' && model.limits.some(status => status.leftAlone.some(agent => agent.pid === row.pid))
   // host.kill refuses a paired host's process: End is offered on the machine it runs on, never through the peer.
   const end =
     row.killable && model.target === ''
@@ -824,6 +828,12 @@ const processRow = HostDef.fragment((h, model: HostModel, row: HostProcess) => {
           h.span.class(classes(styles.number, styles.wide)).children(String(row.pid)),
           h.span.class(styles.number).children(end),
         ),
+      leftAlone
+        ? h.div
+            .attr('data-left-alone', String(row.pid))
+            .class(styles.leftAlone)
+            .children('End surplus leaves this one alone: an agent may be working in it. You can still end it here.')
+        : [],
       model.confirming === row.pid
         ? h.div
             .attr('data-end-confirm', String(row.pid))
@@ -851,7 +861,7 @@ const processRow = HostDef.fragment((h, model: HostModel, row: HostProcess) => {
 })
 
 const surplusView = HostDef.fragment((h, model: HostModel) => {
-  const surplus = model.target === '' ? model.limits.filter(status => status.surplus.length > 0) : []
+  const surplus = model.target === '' ? model.limits.filter(status => status.surplus.length + status.leftAlone.length > 0) : []
   if (surplus.length === 0) return null
   return h.ul
     .attr('data-host-surplus', '')
@@ -859,6 +869,8 @@ const surplusView = HostDef.fragment((h, model: HostModel) => {
     .children(
       ...surplus.map(status => {
         const killable = status.surplus.filter(row => row.killable).length
+        const agents = status.leftAlone.length
+        const left = agents === 0 ? '' : ` · ${agents} left alone, an agent may be working in ${agents === 1 ? 'it' : 'each'}`
         return h.li
           .key(status.command)
           .attr('data-surplus-limit', status.command)
@@ -867,15 +879,17 @@ const surplusView = HostDef.fragment((h, model: HostModel) => {
             h.span
               .attr('data-surplus-notice', status.command)
               .class(styles.surplusText)
-              .children(`${status.running} ${status.command} running · limit ${status.max}`),
-            h.button
-              .attr('type', 'button')
-              .attr('data-surplus-end', status.command)
-              .attr('aria-label', `End ${killable} surplus ${status.command}`)
-              .class(buttonClasses.dangerGhost)
-              .disabled(model.busy || killable === 0)
-              .on('click', () => HostMessage.ClickedEndSurplus({ command: status.command }))
-              .children(`End ${killable} surplus`),
+              .children(`${status.running} ${status.command} running · limit ${status.max}${left}`),
+            status.surplus.length === 0
+              ? []
+              : h.button
+                  .attr('type', 'button')
+                  .attr('data-surplus-end', status.command)
+                  .attr('aria-label', `End ${killable} surplus ${status.command}`)
+                  .class(buttonClasses.dangerGhost)
+                  .disabled(model.busy || killable === 0)
+                  .on('click', () => HostMessage.ClickedEndSurplus({ command: status.command }))
+                  .children(`End ${killable} surplus`),
           )
       }),
     )

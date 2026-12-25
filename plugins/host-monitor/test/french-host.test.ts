@@ -41,6 +41,7 @@ const recorded = {
       'Name       Mtu   Network       Address            Ipkts Ierrs     Ibytes    Opkts Oerrs     Obytes  Coll',
       'lo0        16384 <Link#1>                      16424186     0 67574675707 16424186     0 67574675707     0',
     ],
+    top: ['Processes: 3 total, 1 running, 2 sleeping, 9 threads ', '', 'PID    MEM  ', '397    912K ', '361    9M+  ', '1      2048B'],
     df: ['Filesystem     1024-blocks      Used Available Capacity  Mounted on', '/dev/disk3s1s1   971350180  12272068 194359700     6%    /'],
   },
 }
@@ -83,6 +84,7 @@ const samplerOf = (platform: string) =>
       fs: yield* FileSystem.FileSystem,
       platform,
       selfPid: 1,
+      home: Effect.succeed(null),
       diskPath: '/',
       intervalMs: 0,
       historySize: 3,
@@ -110,6 +112,11 @@ describe('a machine set to French', () => {
           [361, 0.8],
           [397, 0],
         ],
+      )
+      assert.deepStrictEqual(
+        reading.rows.map(row => row.memoryBytes),
+        [2048, 9 * 1024 ** 2, 912 * 1024],
+        'each process’s own memory, not what `ps` counts with the pages it shares',
       )
       assert.closeTo(reading.metrics.cpuPercent ?? -1, 0.25, 0.001)
       assert.deepStrictEqual(reading.metrics.load, { one: 15.11, five: 20.2, fifteen: 21.11 })
@@ -140,6 +147,7 @@ describe('an answer this version cannot read', () => {
         vm_stat: { french: ['rien'] },
         netstat: { french: ['rien'] },
         df: { french: ['rien'] },
+        top: { french: ['rien'] },
         ps: { french: recorded.french.ps },
         sysctl: { french: recorded.french.sysctl },
       })
@@ -151,7 +159,7 @@ describe('an answer this version cannot read', () => {
       assert.isNull(sample?.notrecodeMemoryBytes)
       assert.sameMembers(
         metrics.unavailable.map(entry => entry.probe),
-        ['processes', 'load', 'memory', 'disk', 'network'],
+        ['processes', 'process memory', 'load', 'memory', 'disk', 'network'],
       )
       assert.include(metrics.unavailable.find(entry => entry.probe === 'processes')?.reason, 'cannot read')
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),

@@ -17,8 +17,8 @@ temperatures, disk I/O and per-process network need per-platform tools the sampl
 | `host.processes`       | query    | Every process with CPU (htop's delta of CPU time over the interval), memory, CPU time and its owner; `scope: notrecode`, `sort`, `query`, `limit`.                                             |
 | `host.targets`         | query    | The machines the two readings can read: this one, each paired host it holds a grant for, and each fleet worker with what it last reported.                                                     |
 | `host.kill`            | mutation | SIGTERM to one process notrecode owns, checked again against a fresh reading; never the server or the supervisor. Person-only, `confirm: true`. Not offered for a paired host.                 |
-| `host.limits`          | query    | The processes plugin's per-command limits against this machine's attributed processes: running count and the older `surplus` past `max`. Read-only.                                            |
-| `host.endSurplus`      | mutation | SIGTERM to the killable surplus past one limit (or every limit), re-reading ownership first; person-only, `confirm: true`.                                                                     |
+| `host.limits`          | query    | The processes plugin's per-command limits against this machine's attributed processes: running count, the newer `surplus` past `max` and the agents past it (`leftAlone`). Read-only.          |
+| `host.endSurplus`      | mutation | SIGTERM to the killable surplus past one limit (or every limit), never an agent, re-reading ownership first; person-only, `confirm: true`.                                                     |
 | `peers.host.metrics`   | query    | Internal: answers `host.metrics` for this machine to a peer holding a `host` grant.                                                                                                            |
 | `peers.host.processes` | query    | Internal: the same for `host.processes`.                                                                                                                                                       |
 
@@ -39,10 +39,14 @@ read with the poll only while limits are configured.
 ## Owners
 
 `attributeOwners` walks the process tree from what notrecode is known to start: this server (`server`), the processes
-supervisor (`supervisor`) and each process it records with its thread (`supervised`), fleet workers (`worker`), other
-`notre` titles (`notre`), and, anywhere under them, harness CLIs (`harness`: claude, codex, opencode) and test runners
+supervisor (`supervisor`) and each process it records with its thread (`supervised`), this installation's session helpers
+(`helper`), fleet workers (`worker`), other `notre` titles (`notre`), and, anywhere under the first four, harness CLIs (`harness`: claude, codex, opencode) and test runners
 (`test`: vitest, playwright, jest). A plain child of the server is `child`. Everything else is the person's own and has no
-owner. A harness CLI's thread is unknown (null) until the runtime that starts it records one.
+owner. A harness CLI's thread is unknown (null) until the runtime that starts it records one, and between two turns.
+
+A session helper keeps an agent CLI alive across server restarts, so after one its parent is no longer the server: its title
+names its home, and that says whose it is. Another installation's helper, a terminal UI or a REPL share the row
+"Other notrecode processes". A helper cannot be ended from here; ending its CLI ends it.
 
 ## Surplus over a spawn limit
 
@@ -52,11 +56,17 @@ to `max`, the newer ones are `surplus`. The Host panel shows a notice per limit 
 `host.endSurplus` re-reads the machine before ending only the killable ones (never the server, the supervisor or a
 process notrecode did not start); it is person-only and requires `confirm: true`.
 
+An agent past the limit counts, but End surplus leaves it alone and its row says why: it may be in a turn or have background
+work, and after a server restart nobody here can tell at once. This holds for the agent's CLI, however it was started, and for
+every process it runs under; a surplus tool an agent started (a second `tsrs`) is still ended. End on the row asks first and
+ends one agent.
+
 ## Sampling
 
 No background work: a reading is taken when somebody asks and shared for `intervalMs` (default 1 s); the history (default
 120 points) grows only while somebody reads. macOS reads `ps`, `sysctl`, `vm_stat`, `netstat -ibn`, `df`; Linux reads
-`ps`, `/proc/stat`, `/proc/meminfo`, `/proc/loadavg`, `/proc/net/dev`, `df`. A probe that does not answer is listed in
+`ps`, `/proc/stat`, `/proc/meminfo`, `/proc/loadavg`, `/proc/net/dev`, `df`. On macOS a process's memory is its own (`top -l 1 -stats pid,mem`, read at most every 10 s, as
+Activity Monitor shows it); on Linux it is `rss`, which counts shared pages in every process. A probe that does not answer is listed in
 `unavailable` with the step that would make it answer.
 
 ## Not yet

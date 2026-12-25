@@ -238,6 +238,7 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
     fs,
     platform: host.platform,
     selfPid: host.pid,
+    home: Effect.succeed(null),
     diskPath: options.homeDirectory,
     intervalMs: 1000,
     historySize: 120,

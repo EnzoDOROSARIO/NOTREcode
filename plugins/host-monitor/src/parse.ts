@@ -10,7 +10,7 @@ export interface PsRow {
   readonly ppid: number
   /** What `ps` reports: a decaying average on macOS, the lifetime average on Linux; the sampler replaces it with a delta. */
   readonly cpuPercent: number
-  /** Resident memory in bytes (`rss` is KiB). */
+  /** Resident memory in bytes (`rss` is KiB); on macOS the sampler replaces it with the process's own memory (`topMemory`). */
   readonly memoryBytes: number
   /** CPU time used since it started. */
   readonly cpuTimeMs: number
@@ -53,6 +53,25 @@ const ps = (text: string): ReadonlyArray<PsRow> =>
     if (cpuTimeMs === undefined) return []
     return [{ pid: Number(pid), ppid: Number(ppid), cpuPercent: Number(cpu), memoryBytes: Number(rss) * kib, cpuTimeMs, command: command.trim() }]
   })
+
+const topLine = /^\s*(\d+)\s+(\d+)([BKMG])[+-]?\s*$/u
+const topUnits = 'BKMG'
+
+/**
+ * `top -l 1 -stats pid,mem`: each process's own memory (its footprint, what Activity Monitor's Memory column shows).
+ * `rss` counts the pages processes share once in each of them, so twenty `claude` add up to almost three times what they
+ * take.
+ */
+const topMemory = (text: string): ReadonlyMap<number, number> | undefined => {
+  const found = new Map(
+    text.split('\n').flatMap(line => {
+      const [, pid = '', size = '', unit = ''] = topLine.exec(line) ?? []
+      const bytes = Number(size) * kib ** topUnits.indexOf(unit)
+      return pid === '' ? [] : [[Number(pid), bytes] as const]
+    }),
+  )
+  return found.size === 0 ? undefined : found
+}
 
 /**
  * What a person calls the process: a notrecode process keeps its whole title (`notre serve :7340`, `notre worker emi-1`),
@@ -159,4 +178,4 @@ const df = (text: string): Volume | undefined => {
   return totalBytes === undefined || availableBytes === undefined ? undefined : { totalBytes, availableBytes }
 }
 
-export const HostParse = { ps, cpuTime, programName, vmStatUsed, meminfo, loadavg, procStat, netDev, netstat, df }
+export const HostParse = { ps, topMemory, cpuTime, programName, vmStatUsed, meminfo, loadavg, procStat, netDev, netstat, df }
