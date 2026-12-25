@@ -107,14 +107,21 @@ const firstPaint = (page: Page) =>
     return JSON.parse((await recorded.jsonValue()) ?? 'null')
   })
 
-/** Picks a theme row of the palette's Change theme…, and waits until this browser keeps it. */
-const choose = (page: Page, options: { readonly row: string; readonly kept: string }) =>
+/**
+ * Picks a theme row of the palette's Change theme…, and waits until this browser keeps it: its name at once, the colours of
+ * a plugin's theme (`rulesOf`) a moment later, once they are painted.
+ */
+const choose = (page: Page, options: { readonly row: string; readonly kept: string; readonly rulesOf?: string }) =>
   Effect.promise(async () => {
     await page.keyboard.press(`${modKey}+k`)
     await page.locator('#palette-input').fill('theme')
     await page.locator('[data-value="action:theme.choose:page:pick"]').click({ timeout: 20_000 })
     await page.locator(`[data-value="action:theme.choose:${options.row}"]`).click({ timeout: 20_000 })
     await page.waitForFunction(({ key, kept }) => localStorage.getItem(key) === kept, { key: 'notrecode.theme', kept: options.kept }, { timeout: 10_000 })
+    if (options.rulesOf === undefined) return
+    await page.waitForFunction(selector => localStorage.getItem('notrecode.theme.css')?.includes(selector) === true, `[data-theme="${options.rulesOf}"]`, {
+      timeout: 10_000,
+    })
   })
 
 describe('a reload before the plugins’ UI registered', () => {
@@ -162,7 +169,7 @@ describe('a reload before the plugins’ UI registered', () => {
           assert.deepStrictEqual(yield* firstPaint(themed), { scheme: 'light', style: false }, 'light, on a dark system')
           // A plugin's theme comes with rules of its own.
           yield* loaded(themed)
-          yield* choose(themed, { row: 'theme:koi-pond', kept: JSON.stringify({ mode: 'light', name: 'koi-pond' }) })
+          yield* choose(themed, { row: 'theme:koi-pond', kept: JSON.stringify({ mode: 'light', name: 'koi-pond' }), rulesOf: 'koi-pond' })
           yield* Effect.promise(() => themed.reload())
           assert.deepInclude(yield* firstPaint(themed), { theme: 'koi-pond', style: true })
         }).pipe(Effect.scoped),
