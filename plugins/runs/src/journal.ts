@@ -750,7 +750,8 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
     const since = newestRuns.size === 0 ? null : newestReadAt
     if (since !== null) {
       const moved = yield* decodeMoved(
-        yield* sql`SELECT DISTINCT thread_id, kind FROM runs WHERE updated_at >= ${since - commitSlackMillis} AND thread_id IS NOT NULL`,
+        // By time: left to choose, SQLite walks the whole index of threads and kinds, which spares it the sort.
+        yield* sql`SELECT DISTINCT thread_id, kind FROM runs INDEXED BY runs_newest WHERE updated_at >= ${since - commitSlackMillis} AND thread_id IS NOT NULL`,
       )
       for (const run of moved) for (const kind of ['', run.kind]) newestRuns.get(kind)?.delete(run.thread_id)
     }

@@ -128,6 +128,19 @@ describe('reads of the runs table that name threads', () => {
     }).pipe(Effect.scoped, Effect.provide(platform)),
   )
 
+  // 2026-12-25: each ask of the thread list walked the whole index of threads and kinds to find the runs of the last minute.
+  it.live('the threads whose runs moved since the last ask are found by time', () =>
+    Effect.gen(function* () {
+      const { db } = yield* scratch
+      const kernel = yield* bootKernel({ db })
+      const newest = kernel.invoke(runsList, { threadIds: ['a', 'b'], perThread: 1 })
+
+      // The first ask remembers, the second looks for what moved since.
+      const plan = yield* planOf({ db, read: Effect.andThen(newest, newest), like: /SELECT DISTINCT thread_id, kind FROM runs/u })
+      assert.deepStrictEqual(plan, ['SEARCH runs USING INDEX runs_newest (updated_at>?)', 'USE TEMP B-TREE FOR DISTINCT'])
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+
   // 2026-12-24: the thread meter listed up to 1,000 runs, whole rows, only to count them.
   it.live("a thread's runs are counted from the index, without reading a run", () =>
     Effect.gen(function* () {
