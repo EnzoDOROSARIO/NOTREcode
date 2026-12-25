@@ -212,7 +212,8 @@ const parseLint = (text: string, root: string): Parsed => {
         pending = { rule: finding[1], message: finding[2] ?? '' }
         continue
       }
-      const location = /^\s*(?:,-\[|-->)\s*(.+?):(\d+):(\d+)\]?\s*$/u.exec(line)
+      // With colours on, oxlint draws the same frame in other characters.
+      const location = /^\s*(?:,-\[|╭─\[|-->)\s*(.+?):(\d+):(\d+)\]?\s*$/u.exec(line)
       if (location?.[1] !== undefined && pending !== undefined) {
         rows.push(...rowOf(location[1], pending.rule, pending.message, '', root))
         pending = undefined

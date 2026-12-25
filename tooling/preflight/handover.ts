@@ -233,21 +233,10 @@ const run = Effect.fn('handover check')(function* (input: {
   }
 }, Effect.scoped)
 
-export const Handover = { reachOf, stepsOf, judge, report, run }
-
-const program = Effect.gen(function* () {
-  const path = yield* Path.Path
-  const args = yield* (yield* Stdio.Stdio).args
-  const value = (name: string) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined)
-  const base = value('--base')
-  if (!args.includes('--lane') || base === undefined)
-    return yield* new HandoverRed({
-      message: 'this runs in a checkout of its own on a fleet host, because it puts main into it. Run `node --run test:remote -- handover`',
-      code: 2,
-    })
+/** The whole check: runs the steps, prints what each red one said and the verdict, and fails with the verdict's exit code. */
+const check = Effect.fn('handover verdict')(function* (input: Parameters<typeof run>[0]) {
   const started = yield* Clock.currentTimeMillis
-  const concurrency = Math.max(1, Number(value('--concurrency') ?? 3) || 1)
-  const { changed, outcomes, judged } = yield* run({ root: path.resolve(import.meta.dirname, '../..'), base, concurrency })
+  const { changed, outcomes, judged } = yield* run(input)
   for (const outcome of outcomes) {
     const found = judged.find(each => each.step === outcome.name)
     // The tree rules answer in one line for programs; the reds below spell it out.
@@ -261,6 +250,22 @@ const program = Effect.gen(function* () {
   )
   for (const line of said) yield* Console.error(line)
   if (code !== 0) return yield* new HandoverRed({ message: said.at(-1) ?? 'handover: red', code })
+})
+
+export const Handover = { reachOf, stepsOf, judge, report, run, check }
+
+const program = Effect.gen(function* () {
+  const path = yield* Path.Path
+  const args = yield* (yield* Stdio.Stdio).args
+  const value = (name: string) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined)
+  const base = value('--base')
+  if (!args.includes('--lane') || base === undefined)
+    return yield* new HandoverRed({
+      message: 'this runs in a checkout of its own on a fleet host, because it puts main into it. Run `node --run test:remote -- handover`',
+      code: 2,
+    })
+  const concurrency = Math.max(1, Number(value('--concurrency') ?? 3) || 1)
+  yield* check({ root: path.resolve(import.meta.dirname, '../..'), base, concurrency })
 }).pipe(Effect.tapErrorTag('HandoverRed', error => (error.message.startsWith('handover: ') ? Effect.void : Console.error(`handover: ${error.message}`))))
 
 if (import.meta.main) program.pipe(Effect.provide(NodeServices.layer), NodeRuntime.runMain)

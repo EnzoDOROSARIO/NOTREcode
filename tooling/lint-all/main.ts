@@ -17,7 +17,8 @@ import { Orchestrator } from '../test-remote/orchestrator.ts'
 
 const steps: ReadonlyArray<LintStep> = [
   // Every rule is error or off (rule-severity.test.ts), so a finding of any kind fails; --deny-warnings is the backstop.
-  { name: 'oxlint', command: ['node_modules/.bin/oxlint', '--deny-warnings'], mustReadFiles: true },
+  // The format is named: in an agent's shell oxlint picks another one, which neither the file count nor `static-diff.ts` reads.
+  { name: 'oxlint', command: ['node_modules/.bin/oxlint', '--deny-warnings', '--format=default'], mustReadFiles: true },
   { name: 'cycles', command: ['node', '--run', 'lint:cycles'] },
   { name: 'unused', command: ['node', '--run', 'lint:unused'] },
   { name: 'boundaries', command: ['node', '--run', 'lint:boundaries'] },

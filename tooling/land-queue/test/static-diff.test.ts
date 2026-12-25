@@ -195,6 +195,19 @@ describe('M3 static diff', () => {
     assert.match(other.difference.new.map(row => row.message).join('\n'), /@notrecode\/e/u)
   })
 
+  it('oxlint names the same finding with its colours on and off', () => {
+    const log = (mark: string, frame: string) =>
+      [
+        `  ${mark} eslint(no-debugger): \`debugger\` statement is not allowed`,
+        `   ${frame}[plugins/fleet/src/line.ts:1:1]`,
+        'Found 0 warnings and 1 error.',
+        "lint: 1 of 8 steps red: oxlint. Each red step's own findings are above; fix them all before landing.",
+      ].join('\n')
+    const plain = StaticDiff.scanOf('lint', log('x', ',-'))
+    assert.lengthOf(plain.fingerprints, 1)
+    assert.deepStrictEqual(StaticDiff.scanOf('lint', log('\u001b[31;1m×\u001b[0m', '╭─')), plain)
+  })
+
   it('a lint log cut shorter than the errors oxlint counted is unknown, never a pass (#2874: 3 errors, the log kept 1)', () => {
     const text = [
       '  x effect-traits-ui(render-optional-children-with-and): Write `!condition && child` instead of a ternary with an empty branch.',

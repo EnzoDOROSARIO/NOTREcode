@@ -121,7 +121,9 @@ export const checkTree = Effect.fn('tree check')(function* (options: Range & { r
 /** The command: prints the report and fails on a red. */
 export const treeCheck = Effect.fn('tree check command')(function* (options: { readonly root: string; readonly args: ReadonlyArray<string> }) {
   const report = yield* checkTree({ root: options.root, ...(yield* parse(options.args)) })
-  yield* Console.log(yield* Schema.encodeEffect(Schema.fromJsonString(TreeReport))(report))
+  // Written through the pipe before the exit: `Console.log` lost all after 64 KB of a red report on macOS.
+  const line = yield* Schema.encodeEffect(Schema.fromJsonString(TreeReport))(report)
+  yield* Stream.make(`${line}\n`).pipe(Stream.run((yield* Stdio.Stdio).stdout({ endOnDone: false })))
   if (!report.green) return yield* new TreeRed({ message: `tree rules: ${report.reds.length} red(s)` })
 })
 

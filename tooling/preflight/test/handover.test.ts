@@ -1,7 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, FileSystem, Path, Stream } from 'effect'
+import { Effect, FileSystem, Path, Runtime, Stream } from 'effect'
 import { ChildProcess } from 'effect/process'
+import * as TestConsole from 'effect/testing/TestConsole'
 import type { StepOutcome } from '../../lint-all/main.ts'
 import { Handover } from '../handover.ts'
 
@@ -111,7 +112,7 @@ echo "{\\"rulesRun\\":1,\\"reds\\":[$reds]}"; git rev-parse HEAD >>.git/asked; [
   )
   const asked = fs.readFileString(path.join(at, '.git/asked')).pipe(Effect.map(text => text.trim().split('\n')))
 
-  return { base, commit, check, asked, head: git('rev-parse', 'HEAD') }
+  return { at, base, commit, check, asked, head: git('rev-parse', 'HEAD') }
 })
 
 describe('the handover check on a real checkout', () => {
@@ -156,5 +157,42 @@ describe('the handover check on a real checkout', () => {
       assert.isTrue(lines.some(each => each.includes('pnpm-lock.yaml')))
       assert.deepStrictEqual(yield* asked, [line])
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  // The real commands on a small repository: a step that ends red but whose findings nobody reads would be no refusal.
+  it.live('ends red and names the step for a red of the real lint and of the real tree rules', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const tools = path.resolve(import.meta.dirname, '../../..')
+      const { at, commit } = yield* repository
+      yield* fs.makeDirectory(path.join(at, 'node_modules/.bin'), { recursive: true })
+      yield* fs.symlink(path.join(tools, 'node_modules/.bin/oxlint'), path.join(at, 'node_modules/.bin/oxlint'))
+      const files = path.join(at, '.git/files')
+      yield* fs.writeFileString(files, 'line.ts')
+      const treeRules = `import { treeCheck } from '${path.join(tools, 'tooling/tree-rules/main.ts')}'
+import { Effect } from 'effect'
+import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
+import * as NodeServices from '@effect/platform-node/NodeServices'
+NodeRuntime.runMain(treeCheck({ root: process.argv[1], args: [] }).pipe(Effect.provide(NodeServices.layer)))`
+      const base = yield* commit({ '.gitignore': 'node_modules\n', '.oxlintrc.json': '{"rules":{"no-debugger":"error"}}', 'line.ts': 'export const a = 1\n' })
+      yield* commit({ 'line.ts': 'debugger\n', 'NOTES.md': '<<<<<<< mine\n' })
+
+      const red = yield* Handover.check({
+        root: at,
+        base,
+        concurrency: 2,
+        steps: [
+          { step: 'lint', command: ['node', path.join(tools, 'tooling/lint-all/main.ts'), '--allow-local', '--steps', 'oxlint', '--oxlint-files', files] },
+          { step: 'tree', command: ['sh', '-c', 'cd "$0" && exec node --input-type=module -e "$1" "$2"', tools, treeRules, at] },
+        ],
+      }).pipe(Effect.flip)
+      const said = (yield* TestConsole.errorLines).join('\n')
+      assert.strictEqual(red._tag === 'HandoverRed' ? red[Runtime.errorExitCode] : 0, 1, said)
+      assert.include(said, 'red: lint line.ts')
+      assert.include(said, 'red: tree NOTES.md conflict-markers')
+      // The rules that count the files they read are red here too: this repository holds three.
+      assert.match(said, /^handover: \d+ red from this line/mu)
+    }).pipe(Effect.scoped, Effect.provide([NodeServices.layer, TestConsole.layer])),
   )
 })
