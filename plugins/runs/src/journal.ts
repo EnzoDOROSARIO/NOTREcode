@@ -290,6 +290,14 @@ export const migrations: ReadonlyArray<Migration> = [
               AND r.rowid > ${after} AND r.rowid <= ${upTo} AND a.compensable = 1`.pipe(Effect.asVoid),
       ),
   }),
+  {
+    // A list of the newest runs of some states and kinds chooses them here alone: from `runs_state` it read every finished run
+    // whole, 30 MB, to keep 25, and held the server for 5.7 s. The thread and the project are here because in the row
+    // the project lies behind the run's input and snapshot, and a list may ask for the newest run of each thread.
+    // migration-guard-allow: on 19,424 runs the index is 3.2 MB and its build takes 0.15 s warm (2026-12-25); from a cold disk the smaller one of 022 took 3.6 s, once
+    id: '026-runs-listed',
+    run: statements('CREATE INDEX runs_listed ON runs (state, kind, updated_at DESC, run_id, thread_id, project)'),
+  },
 ]
 
 const RunRow = Schema.Struct({
@@ -537,13 +545,11 @@ const asksNewest = (filter: RunFilter): filter is NewestFilter =>
   filter.runIds === undefined &&
   filter.scope === undefined
 
-/** A list that names a kind of run and nothing else that narrows it. */
-const onlyKind = (filter: RunFilter): boolean =>
+/** A list over every run of the home, narrowed by state, kind or project at most. */
+const namesNoRun = (filter: RunFilter): boolean =>
   filter.threadId === undefined &&
   filter.threadIds === undefined &&
-  filter.states === undefined &&
   filter.compensations === undefined &&
-  filter.project === undefined &&
   filter.runIds === undefined &&
   filter.scope === undefined
 
@@ -563,6 +569,8 @@ const keptLists = 16
  */
 const threadsAtOnce = 40
 const runsAtOnce = 8
+
+const allStates = [...unsettledStates, ...RunStates.terminal]
 
 const isTerminal = (state: string): boolean => RunStates.terminal.some(each => each === state)
 
@@ -596,8 +604,32 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
   )
   /** Narrows a timer's query on `runs r` to those runs. */
   const amongRuns = (among: Among) => (among === undefined ? sql`1 = 1` : sql`r.run_id IN (SELECT value FROM json_each(${JSON.stringify(among)}))`)
+  /**
+   * The newest runs of the home for a mix of states, kinds and a project, chosen from the indexes: only the runs listed are
+   * read whole. No index has the newest run of several states first, so each state (of each kind) gives its own newest
+   * `limit`, and the newest of those are kept. `RANK` keeps runs of one instant together; the list then orders them by id.
+   */
+  const newestOfHome = (filter: RunFilter) => {
+    const states = [...new Set(filter.states ?? allStates)]
+    const named = filter.kind === undefined ? filter.kinds : filter.kinds === undefined || filter.kinds.includes(filter.kind) ? [filter.kind] : []
+    const kinds = named === undefined ? undefined : [...new Set(named)]
+    const ofProject = filter.project === undefined ? [] : [sql`project = ${filter.project}`]
+    if (filter.perThread !== undefined)
+      return sql`SELECT rowid FROM (SELECT rowid, run_id, updated_at, ROW_NUMBER() OVER (PARTITION BY thread_id ORDER BY updated_at DESC, run_id) AS place
+          FROM runs INDEXED BY runs_listed WHERE ${sql.and([sql.in('state', states), ...(kinds === undefined ? [] : [sql.in('kind', kinds)]), ...ofProject, sql`thread_id IS NOT NULL`])})
+        WHERE place <= ${filter.perThread} ORDER BY updated_at DESC, run_id LIMIT ${filter.limit}`
+    const index = sql.literal(kinds !== undefined ? 'runs_listed' : filter.project !== undefined ? 'runs_project' : 'runs_state')
+    const each = sql.and([sql`state = s.value`, ...(kinds === undefined ? [] : [sql`kind = k.value`]), ...ofProject])
+    return sql`SELECT rowid FROM (SELECT p.rowid, RANK() OVER (ORDER BY p.updated_at DESC) AS place
+        FROM json_each(${JSON.stringify(states)}) AS s CROSS JOIN json_each(${JSON.stringify(kinds ?? [''])}) AS k CROSS JOIN runs AS p INDEXED BY ${index}
+        WHERE ${each} AND p.updated_at >= COALESCE((SELECT updated_at FROM runs INDEXED BY ${index} WHERE ${each} ORDER BY updated_at DESC LIMIT 1 OFFSET ${filter.limit - 1}), 0))
+      WHERE place <= ${filter.limit}`
+  }
   const selectRuns = (columns: ReturnType<typeof sql.literal>, filter: RunFilter) => {
-    // Known threads each seek their own newest runs on the thread index; ranking every run of the table is for a list that names none.
+    const narrowed = filter.states ?? filter.kind ?? filter.kinds ?? filter.project ?? filter.perThread
+    if (namesNoRun(filter) && narrowed !== undefined)
+      return sql`SELECT ${columns} FROM runs WHERE rowid IN (${newestOfHome(filter)}) ORDER BY +updated_at DESC, run_id LIMIT ${filter.limit}`
+    // Named threads each seek their own newest runs on the thread index.
     // Nearly every run ends `completed`, so a list that leaves those out starts from the few others instead.
     const few = filter.perThread !== undefined && filter.states !== undefined && !filter.states.includes('completed')
     const seeks = !few && filter.perThread !== undefined && (filter.threadId !== undefined || filter.threadIds !== undefined)
@@ -610,15 +642,10 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
     // Nearly no run has a saga: without the name SQLite walks every run of the project, or all of them by age, to find none.
     const source = sql.literal(filter.compensations === undefined ? 'runs' : 'runs INDEXED BY runs_compensation')
     const ofKind = [...(filter.kind === undefined ? [] : [sql`kind = ${filter.kind}`]), ...(filter.kinds === undefined ? [] : [sql.in('kind', filter.kinds)])]
-    // No index starts with the kind: a list of a rare one walked every run by age, and the newest of a common one per thread
-    // read each of its rows. The thread index holds all that decides, so the rows are picked there. `RANK` keeps runs of one instant together.
-    const byKindAlone = ofKind.length > 0 && onlyKind(filter)
-    const nearest = sql`rowid IN (SELECT rowid FROM (SELECT rowid, RANK() OVER (${sql.literal(filter.perThread === undefined ? '' : 'PARTITION BY thread_id')} ORDER BY updated_at DESC) AS near
-        FROM runs INDEXED BY runs_thread_kind WHERE ${sql.and([...ofKind, ...(filter.perThread === undefined ? [] : [sql`thread_id IS NOT NULL`])])}) WHERE near <= ${filter.perThread ?? filter.limit})`
     const where = sql.and([
       ...(filter.states === undefined ? [] : [sql.in('state', filter.states)]),
       ...(filter.compensations === undefined ? [] : [sql.in('compensation', filter.compensations)]),
-      ...(byKindAlone ? [nearest] : ofKind),
+      ...ofKind,
       ...(seeks || filter.threadId === undefined ? [] : [sql`${threadColumn} = ${filter.threadId}`]),
       ...(filter.threadIds === undefined || (seeks && filter.threadId === undefined) ? [] : [sql`${threadColumn} IN ${sql.in(filter.threadIds)}`]),
       ...(filter.project === undefined ? [] : [sql`project = ${filter.project}`]),
@@ -633,7 +660,7 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
     return filter.perThread !== undefined
       ? sql`SELECT ${columns} FROM runs WHERE run_id IN (SELECT run_id FROM (SELECT run_id, ROW_NUMBER() OVER (PARTITION BY thread_id ORDER BY updated_at DESC, run_id) AS thread_rank FROM runs WHERE ${where})
           WHERE thread_rank <= ${filter.perThread}) ORDER BY updated_at DESC, run_id LIMIT ${filter.limit}`
-      : sql`SELECT ${columns} FROM ${source} WHERE ${where} ORDER BY ${sql.literal(byKindAlone ? '+updated_at' : 'updated_at')} DESC, run_id LIMIT ${filter.limit}`
+      : sql`SELECT ${columns} FROM ${source} WHERE ${where} ORDER BY updated_at DESC, run_id LIMIT ${filter.limit}`
   }
   const query =
     (operation: string) =>

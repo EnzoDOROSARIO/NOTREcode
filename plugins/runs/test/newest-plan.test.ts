@@ -374,7 +374,7 @@ describe('the turns at work', () => {
             plan.join('\n'),
           )
           assert.isTrue(
-            reads.some(step => step.startsWith('SEARCH runs USING INDEX runs_state (state=?')),
+            reads.some(step => step.startsWith('SEARCH runs USING INDEX runs_listed (state=? AND kind=?)')),
             plan.join('\n'),
           )
         }
