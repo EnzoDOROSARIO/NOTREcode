@@ -249,6 +249,7 @@
       "summary": "An `.html` path an answer names opens in a new browser tab on a press, with Copy link beside it; any other file has the same kind of address for a modified press. It is served by the installation, so it works from a phone, and only from the folders the thread's reads reach. The page runs its own scripts on an opaque origin with no network: it reaches neither the session nor an operation. A file that cannot be shown says why in one line, with the whole path to copy and the step that helps: Try again, Download, or the setting that opens its folder.",
       "surfaces": ["web", "server"],
       "operations": [],
+      "tags": ["shell"],
       "proof": [
         {
           "kind": "system",
@@ -264,8 +265,27 @@
           "kind": "unit",
           "file": "plugins/tools-core/test/files-panel.effect.test.ts",
           "test": "opens a named page in a new tab, pinned to a revision or held by none"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/file-tab/desktop-01-message.webp",
+          "phone": "apps/web/artifacts/file-tab/phone-01-message.webp"
         }
-      ]
+      ],
+      "evidence": {
+        "web": {
+          "scenes": ["tools-core-files-populated", "tools-core-files-phone"],
+          "screenshots": [
+            "apps/web/artifacts/file-tab/desktop-01-message.webp",
+            "apps/web/artifacts/file-tab/phone-01-message.webp",
+            "apps/web/artifacts/file-tab/desktop-02-page.webp",
+            "apps/web/artifacts/file-tab/phone-02-page.webp",
+            "apps/web/artifacts/file-tab/desktop-03-refused.webp",
+            "apps/web/artifacts/file-tab/phone-03-refused.webp"
+          ],
+          "recordings": []
+        }
+      }
     },
     {
       "id": "download-files",
