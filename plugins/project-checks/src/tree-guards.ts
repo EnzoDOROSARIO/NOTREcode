@@ -1,7 +1,6 @@
 /**
  * Tests that compare what the plugins declare with a list somebody recorded: a registration, an operation, a flag, a
- * setting or a feature added without its row turns one red. The small check before the queue runs the ones a change
- * reaches (`tooling/preflight/recorded-lists.ts`). A new test of this kind goes in this group, or in the one below.
+ * setting or a feature added without its row turns one red. A new test of this kind goes in this group, or in the one below.
  */
 const guardedLists: ReadonlyArray<string> = [
   'apps/cli/test/cli-output-inventory.test.ts',
@@ -26,12 +25,11 @@ const guardedLists: ReadonlyArray<string> = [
 ]
 
 /**
- * Every recorded list the small check knows: the guards above, then the ones an import or a recorded read selects, so no
- * landing runs them for nothing. Two slow ones stay with the gate (2026-12-25): `render-parity` (57 recorded seconds)
- * and `docs/test/catalog-projection-generator` (27 s).
+ * The recorded lists no guard names: an import or a recorded read selects them, so no landing runs them for nothing. The
+ * small check before the queue runs the ones a declaring change reaches (`tooling/preflight/recorded-lists.ts`). A slow one
+ * stays with the gate (2026-12-25): `docs/test/catalog-projection-generator` (27 recorded seconds).
  */
 export const recordedLists: ReadonlyArray<string> = [
-  ...guardedLists,
   'apps/cli/test/command-budget.test.ts',
   'apps/cli/test/exposure-audiences.test.ts',
   'apps/web/test/setting-kinds.test.ts',
@@ -44,9 +42,6 @@ export const recordedLists: ReadonlyArray<string> = [
   'tooling/composition/test/core-split.test.ts',
   'tooling/plugin-contracts/test/generate.test.ts',
 ]
-
-/** How every SQL statement of the sources searches: one that reads a whole growing table is refused. */
-export const growingTablesTest = 'tooling/sql-plans/test/sql-plans.test.ts'
 
 /**
  * The `unit` files every selection runs, because they check the tree by reading it — a glob over the sources, a scan of
@@ -129,7 +124,8 @@ export const treeGuards: ReadonlyArray<string> = [
   // plugin boundaries, glyphs, notices, hover and pane styles, URL state, owner names, heavy migrations, the
   // scripted jj flags (owner, 2026-12-07), conflict markers in Markdown, the test free-disk floor, watch tails, Node imports, the one highlighter, the words of a view, clickable rows and the
   // composition guards G1, G2, G4, G5, G6, G8, G10, G12, G14, G15 and G16, and the god-plugin ranking.
-  growingTablesTest,
+  // How every SQL statement of the sources searches: one that reads a whole growing table is refused.
+  'tooling/sql-plans/test/sql-plans.test.ts',
   'tooling/tree-rules/test/tree-rules.test.ts',
   // A ui-kit or ui-devtools user declares @effect/ui: its npm peer 404s and breaks lockfile regeneration (2026-12-19).
   'tooling/workspace-cycles/test/ui-peer-declared.test.ts',

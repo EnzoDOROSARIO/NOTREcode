@@ -40,7 +40,7 @@ describe('the quick preflight', () => {
     assert.deepStrictEqual(steps.find(step => step.name === 'rules')?.command, ['node', 'rules.ts'])
   })
 
-  it('runs the unit files it is given instead of the rule tests, and names their reds, one out of time too', () => {
+  it('runs the unit files it is given beside the rule tests, none twice, and names their reds, one out of time too', () => {
     const steps = (nearby: ReadonlyArray<string>) => QuickPreflight.steps({ changed: ['plugins/x/src/a.ts'], deleted: [], nearby })
     const small = steps(['plugins/x/test/a.test.ts'])
     assert.include(small.find(step => step.name === 'tests')?.command ?? [], 'plugins/x/test/a.test.ts')
@@ -49,11 +49,12 @@ describe('the quick preflight', () => {
         small.map(each => each.name),
         step,
       )
-    for (const list of [small, steps([])])
-      assert.notInclude(
-        list.map(step => step.name),
-        'rules',
-      )
+    // A landing batch was refused after nine minutes for one stale path in a Markdown file, which only these tests read (2026-12-25).
+    for (const list of [small, steps([]), QuickPreflight.steps({ changed: ['plans/README.md'], deleted: [], nearby: [] })])
+      assert.include(list.find(step => step.name === 'rules')?.command ?? [], 'tooling/agents-md/test/')
+    const guard = 'tooling/agents-md/test/agents-md.test.ts'
+    assert.notInclude(steps([guard, 'plugins/x/test/a.test.ts']).find(step => step.name === 'tests')?.command ?? [], guard)
+    assert.isUndefined(steps([guard]).find(step => step.name === 'tests'))
     assert.notInclude(
       steps([]).map(step => step.name),
       'tests',
@@ -151,7 +152,10 @@ describe('the quick preflight', () => {
     assert.isFalse(stale.green)
     assert.deepStrictEqual(stale.reds, [`generated: ${files} outdated; run \`node --run regen\` and commit what it wrote`])
     assert.match(judged('could not check: packages/sdk\n').reds.join(), /could not run/u)
-    assert.match(QuickPreflight.uncovered([outcome('tests'), outcome('generated')]).join('\n'), /tests, the other generated files, map; the landing gate/u)
+    assert.match(
+      QuickPreflight.uncovered([outcome('tests'), outcome('generated')]).join('\n'),
+      /not checked: the other generated files, map \(generated files\); the landing gate/u,
+    )
   })
 
   it('runs the guards of what the web page downloads in the small check, when the change can move it, and names their reds', () => {
@@ -202,10 +206,8 @@ describe('the quick preflight', () => {
     assert.match(generated, /^not checked: regen, map /u)
     assert.match(slow, /^not checked: .*render-parity/u)
     assert.deepStrictEqual(QuickPreflight.uncovered([outcome('rules'), outcome('regen'), outcome('map')]), [slow])
-    assert.match(
-      QuickPreflight.uncovered([outcome('tests')]).join('\n'),
-      /^not checked: every other test, .*regen, map; the landing gate runs its whole selection$/u,
-    )
+    assert.include(slow, 'boot-preload')
+    assert.notInclude(QuickPreflight.uncovered([outcome('rules'), outcome('web')]).join('\n'), 'boot-preload')
     const rules = QuickPreflight.steps({ changed: ['plans/README.md'], deleted: [] }).find(step => step.name === 'rules')?.command ?? []
     for (const part of ['render-parity', 'render-parity-runs', 'render-parity-triggers']) assert.notInclude(rules, `apps/cli/test/${part}.test.ts`)
     assert.include(rules, 'plugins/ui-kit/test/kit-reuse.test.ts')

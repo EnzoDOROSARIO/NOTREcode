@@ -18,8 +18,8 @@ import { RecordedLists } from './recorded-lists.ts'
  * red `features` needs them: the lander repairs an operation the feature map does not list yet, and nothing else in it.
  *
  * `--small` is what `node --run test:remote -- preflight` runs on a fleet host before a line is queued: the same static
- * steps, at most ten unit files (`nearby.ts`) instead of the source-rule tests, and, when the change can move them, the
- * operation tables, what the web page downloads and the recorded lists (`recorded-lists.ts`). The gate runs all of it in full.
+ * steps and source-rule tests, at most ten unit files (`nearby.ts`), and, when the change can move them, the operation
+ * tables, what the web page downloads and the recorded lists (`recorded-lists.ts`). The gate runs all of it in full.
  *
  * `--base <rev>` names the revision the change is read against (default: where HEAD left origin/main); `--json <file>`
  * writes the verdict for the enqueue; `--concurrency <n>` bounds the steps running at once (default 3); `--only <a,b>`
@@ -44,7 +44,9 @@ const slowGuards: ReadonlySet<string> = new Set([
 
 /** Its rules are what the `tree-rules` step prints, without a test runner around them. */
 const treeRulesTest = 'tooling/tree-rules/test/tree-rules.test.ts'
+/** The guards every gate runs first, without the slow ones: a folder stands for the files in it. */
 const ruleTests = treeGuards.filter(file => !slowGuards.has(file) && file !== treeRulesTest).map(file => file.replace(/\/\*\.test\.ts$/u, '/'))
+const isRuleTest = (file: string) => ruleTests.some(rule => (rule.endsWith('/') ? file.startsWith(rule) : file === rule))
 
 const oxfmtReads = /\.(?:[cm]?[jt]sx?|jsonc?|md|ya?ml|css|html|toml)$/u
 const oxfmtTrees = /^(?:(?:packages|plugins|apps|verification|poc|tooling|plans|deploy)\/|README\.md$|AGENTS\.md$)/u
@@ -89,7 +91,7 @@ const quickSteps = (input: {
   readonly deleted: ReadonlyArray<string>
   readonly oxlintMoved?: boolean | undefined
   readonly rules?: ReadonlyArray<string> | undefined
-  /** `--small`: these unit files instead of the rule tests; none is no test step. */
+  /** `--small`: these unit files beside the rule tests, which run in their own step; none is no test step. */
   readonly nearby?: ReadonlyArray<string> | undefined
   /** `--small`: the revision the related tests are read against. */
   readonly base?: string | undefined
@@ -115,9 +117,9 @@ const quickSteps = (input: {
       )
     : []
 
-  const nearby: ReadonlyArray<LintStep> =
-    // A quarantined file is in no project, so a list of only those is no test and no red.
-    (input.nearby ?? []).length === 0 ? [] : [{ name: 'tests', command: [...vitest, '--maxWorkers=2', '--passWithNoTests', ...(input.nearby ?? [])] }]
+  const own = (input.nearby ?? []).filter(file => !isRuleTest(file))
+  // A quarantined file is in no project, so a list of only those is no test and no red.
+  const nearby: ReadonlyArray<LintStep> = own.length === 0 ? [] : [{ name: 'tests', command: [...vitest, '--maxWorkers=2', '--passWithNoTests', ...own] }]
   const web: ReadonlyArray<LintStep> =
     input.nearby !== undefined && input.changed.some(reachesWeb) ? [{ name: 'web', command: [...vitest, '--maxWorkers=2', ...webGuards] }] : []
   // A minute each instead of ten seconds: these read the whole tree, and one that runs out of time on a busy host hides its red.
@@ -128,7 +130,8 @@ const quickSteps = (input: {
     ...(reached('typecheck') ? step('typecheck') : []),
     ...(input.nearby !== undefined && reached('regen') ? [operationTables] : []),
     ...(input.base !== undefined && reached('typecheck') ? [relatedTime(input.base)] : []),
-    ...(input.nearby === undefined ? [rules] : nearby),
+    rules,
+    ...nearby,
     ...web,
     ...lint,
     ...(reached('features') ? step('features') : []),
@@ -269,13 +272,10 @@ const late = (verdict: typeof Verdict.Type) => (verdict.unchecked.length === 0 ?
 const uncovered = (steps: ReadonlyArray<{ readonly name: string }>) => {
   const ran = (name: string) => steps.some(step => step.name === name)
   const missing = ['regen', 'map'].filter(name => !ran(name)).map(name => (name === 'regen' && ran(operationTables.name) ? 'the other generated files' : name))
-  if (!ran('rules'))
-    return [
-      `not checked: every other test, the source-rule tests${missing.length === 0 ? '' : `, ${missing.join(', ')}`}; the landing gate runs its whole selection`,
-    ]
+  const slow = [...slowGuards].filter(file => !ran('web') || !webGuards.includes(file))
   return [
     ...(missing.length === 0 ? [] : [`not checked: ${missing.join(', ')} (generated files); the landing gate checks and repairs them`]),
-    `not checked: ${slowGuards.size} slow tests (${[...slowGuards].map(file => file.split('/').at(-1)?.replace('.test.ts', '')).join(', ')}); the landing gate runs them`,
+    `not checked: ${slow.length} slow tests (${slow.map(file => file.split('/').at(-1)?.replace('.test.ts', '')).join(', ')}) and every other test the change reaches; the landing gate runs them`,
   ]
 }
 

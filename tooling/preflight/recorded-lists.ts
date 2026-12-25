@@ -1,4 +1,4 @@
-import { growingTablesTest, recordedLists } from '@notrecode/project-checks/tree-guards'
+import { recordedLists } from '@notrecode/project-checks/tree-guards'
 
 /**
  * Which recorded lists the small check runs for a change: two lines of 2026-12-25 added a contribution to the agent loop
@@ -16,9 +16,6 @@ const isRecording = (file: string) => /\.gen\.ts$|\/generated\/|(?:^|\/)features
 /** A registration, an operation, a flag or a setting, their names and their words. */
 const declaration =
   /\b(?:contribute|contributeEach|whenLoaded|define[A-Z]\w*)\b|\bSchema\.[a-zA-Z]|\.annotate\(|\bexposure\s*:|\b(?:id|name|band|strength|description)\s*:\s*['"`]/u
-
-/** A statement over a table, as the rule on growing tables reads it. */
-const statement = /\bsql(?:<[^`]*>)?`|\b(?:SELECT|FROM|JOIN|WHERE|UPDATE|DELETE|CREATE)\b/u
 
 const comment = /^\s*(?:\/\/|\/?\*)/u
 
@@ -42,16 +39,15 @@ const movedLines = (diff: string) => {
 const candidates = (input: { readonly changed: ReadonlyArray<string>; readonly diff: string }): ReadonlyArray<string> => {
   const lines = movedLines(input.diff).filter(each => isSource(each.file) && !comment.test(each.line))
   const declares = input.changed.some(isRecording) || lines.some(each => declaration.test(each.line))
-  const queries = lines.some(each => statement.test(each.line))
 
-  return [...(declares ? recordedLists : []), ...(queries ? [growingTablesTest] : [])]
+  return declares ? recordedLists : []
 }
 
 const reachedLabel = 'recorded lists this change reaches: '
 
 /** The line the selection step prints for the lists among the files it picked. */
 const reachedLine = (selected: ReadonlyArray<string>) => {
-  const reached = [...recordedLists, growingTablesTest].filter(file => selected.includes(file))
+  const reached = recordedLists.filter(file => selected.includes(file))
   return `${reachedLabel}${reached.length === 0 ? 'none' : reached.join(' ')}`
 }
 

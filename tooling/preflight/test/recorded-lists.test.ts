@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { growingTablesTest, recordedLists } from '@notrecode/project-checks/tree-guards'
+import { recordedLists } from '@notrecode/project-checks/tree-guards'
 import { RecordedLists } from '../recorded-lists.ts'
 
 const loopList = 'plugins/agent-loop/test/contributions-snapshot.test.ts'
@@ -39,10 +39,6 @@ describe('the recorded lists of the small check', () => {
     // The place a hunk names is not a line of the change.
     const at = diff('plugins/x/src/a.ts', '+  return 1').replace('const queue = {', 'export const a = defineOperation({')
     assert.deepStrictEqual(RecordedLists.candidates({ changed: ['plugins/x/src/a.ts'], diff: at }), [])
-  })
-
-  it('reads the statements again when one moved, without the lists', () => {
-    assert.deepStrictEqual(candidates('plugins/x/src/a.ts', '+    const rows = yield* sql<Row>`SELECT id FROM runs`'), [growingTablesTest])
   })
 
   it('runs the candidates the selection reaches, all of them when it cannot say, and none twice', () => {

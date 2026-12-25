@@ -7,9 +7,9 @@ runs. With no worker answering, the run refuses and names the workers it tried a
 on this machine without an explicit `--allow-local` (or `NOTRECODE_TEST_REMOTE_ALLOW_LOCAL=1`), and `preflight` never
 does. A `system` run drives browsers and served processes, so allow it here only for a file you name. `node --run test:remote -- preflight` is the small check
 for a line whose handover needs one ([when](../../AGENTS.md#before-you-push-or-open-a-pull-request)), one run on one host's queue ([below](#a-run-that-outlives-its-caller)) and never on this machine: the typecheck, the lint of the changed
-files and at most ten unit files, the ones the change touches, then the ones beside it (`tooling/preflight/nearby.ts`; the output names
+files, the source-rule tests every landing gate starts with (`treeGuards` in `plugins/project-checks/src/tree-guards.ts`, read by both; the slow ones stay with the gate and are named), and at most ten unit files, the ones the change touches, then the ones beside it (`tooling/preflight/nearby.ts`; the output names
 the ones it leaves out). A change that writes a registration, an operation, a flag, a setting, a feature entry or a generated file also runs the
-recorded lists it reaches (`recordedLists` in `plugins/project-checks/src/tree-guards.ts`, chosen by `tooling/preflight/recorded-lists.ts`); any other change skips them. It is red when an operation table the change can move (`packages/sdk`, `cli-exposed`) is outdated, naming the
+other recorded lists it reaches (`recordedLists` in the same file, chosen by `tooling/preflight/recorded-lists.ts`); any other change skips them. It is red when an operation table the change can move (`packages/sdk`, `cli-exposed`) is outdated, naming the
 file and `node --run regen`, and when a change to a package turns one of the three tests of what the web page downloads red (bundle size,
 chunks of the first screen, package entries a browser may load). Its last lines say how many recorded seconds the related tests take and how long that is on each lander the
 host knows; for a line too long for one, which areas of the change bring the most. That is advice, never a red. The landing gate runs its whole selection whatever this check says. Green writes
