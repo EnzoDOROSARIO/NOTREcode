@@ -240,6 +240,14 @@ describe('M3 static diff', () => {
     }).pipe(Effect.provide(layer)),
   )
 
+  it('the tree rules answer in one JSON line: the reds are read from it, and no line, or no rule run, is unknown', () => {
+    const report = (rulesRun: number) => JSON.stringify({ rulesRun, reds: [{ rule: 'node-imports', file: 'plugins/a/src/b.ts', message: 'imports node:fs' }] })
+    const scan = StaticDiff.scanOf('tree', `${report(4)}\n`)
+    assert.isTrue(scan.complete)
+    assert.deepStrictEqual(keys(scan.fingerprints), ['<ws>/plugins/a/src/b.ts|node-imports|imports node:fs|'])
+    for (const text of ['', 'Killed\n', report(0)]) assert.isFalse(StaticDiff.scanOf('tree', text).complete, text)
+  })
+
   it('multiset counts: a diagnostic the base shows once and the line shows twice is one new finding', () => {
     const one: Fingerprint = { file: '<ws>/tooling/a.ts', rule: 'TS2322', message: 'wrong type', symbol: '' }
     const diff = StaticDiff.newOnly([one], [one, one])

@@ -52,6 +52,19 @@ describe('what a test:remote run asks for', () => {
     assert.equal(parseRequest(['preflight', 'a.ts'])._tag, 'Usage')
   })
 
+  it('takes the handover check with nothing but --fresh, sends it as one run, and never runs it here', () => {
+    const request = { project: 'handover', typecheck: false, changed: false, files: [] } as const
+    assert.deepEqual(parseRequest(['handover']), { _tag: 'Request', ...request })
+    assert.deepEqual(parseRequest(['handover', '--fresh']), { _tag: 'Request', ...request, fresh: true })
+    for (const refused of [['a.ts'], ['--full']]) assert.equal(parseRequest(['handover', ...refused])._tag, 'Usage')
+    assert.deepEqual(queuedRuns(request), [['handover']])
+    assert.deepEqual(queuedRuns({ ...request, fresh: true }), [['handover', '--fresh']])
+    const route = routeWithoutWorkers({ request, reason: 'no worker connected', allowLocal: true })
+    assert.equal(route._tag, 'Refuse')
+    assert.include(route._tag === 'Refuse' ? route.message : '', 'the handover check never runs on this machine')
+    assert.deepEqual(localSteps(request), [])
+  })
+
   it('never runs the preflight on this machine, even with local fallback allowed', () => {
     const route = routeWithoutWorkers({ request: { project: 'preflight', typecheck: false, files: [] }, reason: 'no worker connected', allowLocal: true })
     assert.equal(route._tag, 'Refuse')

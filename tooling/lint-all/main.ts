@@ -62,14 +62,14 @@ const checkFilesRead = (outcome: StepOutcome): StepOutcome => {
   return { ...outcome, filesRead, code: outcome.code === 0 ? 1 : outcome.code, stderr: [noFilesRead, outcome.stderr].filter(text => text !== '').join('\n') }
 }
 
-const runStep = (step: LintStep) =>
+const runStep = (step: LintStep, cwd?: string) =>
   Effect.scoped(
     Effect.gen(function* () {
       const started = yield* Clock.currentTimeMillis
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
       const [command = 'node', ...args] = step.command
-      const direct = yield* ChildEnd.direct({ command, args, cwd: '.' })
-      const handle = yield* spawner.spawn(ChildProcess.make(direct.command, direct.args))
+      const direct = yield* ChildEnd.direct({ command, args, cwd: cwd ?? '.' })
+      const handle = yield* spawner.spawn(ChildProcess.make(direct.command, direct.args, cwd === undefined ? {} : { cwd }))
       const [code, stdout, stderr] = yield* Effect.all(
         [ChildEnd.code(handle), Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr))],
         { concurrency: 'unbounded' },
@@ -81,9 +81,9 @@ const runStep = (step: LintStep) =>
     }),
   )
 
-/** Every step to its end, `concurrency` at a time, outcomes in step order. The preflight runs its steps through it too. */
-const runAll = (input: { readonly steps: ReadonlyArray<LintStep>; readonly concurrency: number }) =>
-  Effect.forEach(input.steps, runStep, { concurrency: input.concurrency })
+/** Every step to its end, `concurrency` at a time, outcomes in step order; `cwd` is this directory unless given. The preflight runs its steps through it too. */
+const runAll = (input: { readonly steps: ReadonlyArray<LintStep>; readonly concurrency: number; readonly cwd?: string | undefined }) =>
+  Effect.forEach(input.steps, step => runStep(step, input.cwd), { concurrency: input.concurrency })
 
 /** The last line of the run: `lint: 2 of 6 steps red: oxlint, unused`, or the all-green count. */
 const summaryLine = (outcomes: ReadonlyArray<StepOutcome>): string => {

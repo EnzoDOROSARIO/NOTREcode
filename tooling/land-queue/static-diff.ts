@@ -17,9 +17,9 @@ import { ChildEnd } from '../land/child-end.ts'
  */
 
 /** The static steps whose output this comparison reads. */
-export type StaticStep = 'lint' | 'typecheck' | 'fmt' | 'regen' | 'map' | 'features'
+export type StaticStep = 'lint' | 'typecheck' | 'fmt' | 'regen' | 'map' | 'features' | 'tree'
 
-const steps: ReadonlyArray<StaticStep> = ['lint', 'typecheck', 'fmt', 'regen', 'map', 'features']
+const steps: ReadonlyArray<StaticStep> = ['lint', 'typecheck', 'fmt', 'regen', 'map', 'features', 'tree']
 
 /** One diagnostic, with everything that moves between edits removed. */
 export interface Fingerprint {
@@ -366,6 +366,22 @@ const parseFeatures = (text: string, root: string): Parsed => {
   }
 }
 
+/** What `node --run tree:check` prints: one JSON object. The gate runs these rules as a test, the handover check as this command. */
+const TreeReport = Schema.Struct({
+  rulesRun: Schema.Number,
+  reds: Schema.Array(Schema.Struct({ rule: Schema.String, file: Schema.String, message: Schema.String })),
+})
+const decodeTree = Schema.decodeUnknownOption(Schema.fromJsonString(TreeReport))
+
+const parseTree = (text: string, root: string): Parsed => {
+  const report = text.split('\n').flatMap(line => (line.startsWith('{') ? Option.toArray(decodeTree(line)) : []))[0]
+  if (report === undefined) return { fingerprints: [], red: false, complete: false, why: 'the tree rules printed no report: the check may have been killed' }
+  const rows = report.reds.flatMap(red => rowOf(red.file, red.rule, red.message, '', root))
+  const judged = report.rulesRun > 0
+
+  return { fingerprints: sorted(rows), red: report.reds.length > 0, complete: judged, why: judged ? '' : 'the tree rules judged nothing' }
+}
+
 const parsers = {
   lint: parseLint,
   typecheck: parseTypecheck,
@@ -373,6 +389,7 @@ const parsers = {
   regen: parseRegen,
   map: parseMap,
   features: parseFeatures,
+  tree: parseTree,
 } satisfies Record<StaticStep, StepParser>
 
 /** The step a record's rule belongs to: the rule token is what makes a flat `file rule message` record attributable. */

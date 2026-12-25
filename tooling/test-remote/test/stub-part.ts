@@ -87,6 +87,7 @@ const slow = new Set([
   'preflight',
   'newest',
   'preflight-small',
+  'handover',
   'one-tree',
 ])
 

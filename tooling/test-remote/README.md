@@ -4,9 +4,18 @@
 project (and the typecheck) on other machines. This directory is
 that harness; [verification/README.md](../../verification/README.md#run-heavy-tests-on-a-remote-worker) is what a user
 runs. With no worker answering, the run refuses and names the workers it tried and how to retry; nothing runs
-on this machine without an explicit `--allow-local` (or `NOTRECODE_TEST_REMOTE_ALLOW_LOCAL=1`), and `preflight` never
-does. A `system` run drives browsers and served processes, so allow it here only for a file you name. `node --run test:remote -- preflight` is the small check
-for a line whose handover needs one ([when](../../AGENTS.md#before-you-push-or-open-a-pull-request)), one run on one host's queue ([below](#a-run-that-outlives-its-caller)) and never on this machine: the typecheck, the lint of the changed
+on this machine without an explicit `--allow-local` (or `NOTRECODE_TEST_REMOTE_ALLOW_LOCAL=1`), and `preflight` and
+`handover` never do. A `system` run drives browsers and served processes, so allow it here only for a file you name.
+
+`node --run test:remote -- handover` is the one check of a line with code before its handover
+([the rule](../../AGENTS.md#before-you-push-or-open-a-pull-request)): the typecheck of what the line can reach, oxlint on its changed files, the
+unused exports and the tree rules, side by side in one run on one host, on the line merged onto main@origin (`tooling/preflight/handover.ts`). A red
+step runs once more on main in the same checkout, compared as the landing gate compares (`tooling/land-queue/static-diff.ts`): only what main does
+not have refuses, and main's own reds are named. A line that changes `pnpm-lock.yaml` or `pnpm-workspace.yaml` is not compared, because the packages
+installed there are not main's: all its reds count, and the output says so. Exit 0 green, 1 red, 2 not checked. It leaves no stamp.
+
+`node --run test:remote -- preflight` is the small check
+for a line that changes a registration, an operation, a flag, a setting, a feature entry or a generated file, one run on one host's queue ([below](#a-run-that-outlives-its-caller)) and never on this machine: the typecheck, the lint of the changed
 files, the source-rule tests every landing gate starts with (`treeGuards` in `plugins/project-checks/src/tree-guards.ts`, read by both; the slow ones stay with the gate and are named), and at most ten unit files, the ones the change touches, then the ones beside it (`tooling/preflight/nearby.ts`; the output names
 the ones it leaves out). A change that writes a registration, an operation, a flag, a setting, a feature entry or a generated file also runs the
 other recorded lists it reaches (`recordedLists` in the same file, chosen by `tooling/preflight/recorded-lists.ts`); any other change skips them. It is red when an operation table the change can move (`packages/sdk`, `cli-exposed`) is outdated, naming the
@@ -18,7 +27,7 @@ the lead's bypass; see [the integration-queue README](../../plugins/integration-
 `preflight --full`, only by name, runs `node --run preflight` (every static landing check at once, each red step named, the steps the
 lander regenerates reported apart) and beside it the gate's test plan: the unit files `checks.select` picks since
 `fork_point(@ | main@origin)` plus every tree guard (`tooling/preflight/stamp.ts`). That is hundreds of files on every host, and the gate runs them again.
-Two rules keep the queue short: a new preflight of a workspace replaces its older one that still waits, and files that a run on its way
+Two rules keep the queue short: a new preflight or handover check of a workspace replaces its older one that still waits, and files that a run on its way
 already holds for the same tree are not sent again to any host (between the commands of one machine).
 Either check runs on that merged tree, not on the workspace's own: a line that is green alone and red on today's main gets no stamp. The output
 names the line and the main@origin it was merged onto. A line that conflicts with main stops before anything is sent, with the files and the
@@ -26,28 +35,28 @@ rebase to run, and when the line changed meanwhile no stamp is written. When onl
 last line says the checks were green, on which main, and that it need not run again. The typecheck
 covers the packages the line can reach, as the landing gate's does.
 
-| File                   | What it owns                                                                                                                                                                                                                       |
-| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `main.ts`              | what a command asks for, its test plan, and the local opt-in when no host takes it                                                                                                                                                 |
-| `route.ts`             | the options (`unit --changed`, `--typecheck`, `--allow-local`), how many files one run takes, and what happens when no worker answers: refuses by default naming the workers tried; the local opt-in runs anything but `preflight` |
-| `changed.ts`           | the unit files a change needs, for `unit --changed` and the preflight: what `checks.select` picked, or the landing gate's cut when the record cannot answer                                                                        |
-| `worker.ts`            | the worker list from the env vars, else workspace `.notrecode/test-workers.json`, else user `$NOTRECODE_HOME/test-workers.json`, and which of them are paused; no machine is named in the repository                               |
-| `detached-main.ts`     | the client: the snapshot as one commit, submit, wait, log, stop, ls, recordings brought back                                                                                                                                       |
-| `hold.pl`              | the small program that stands in for a `wait` while there is nothing to do                                                                                                                                                         |
-| `again.ts`             | starts the client again after `hold.pl`                                                                                                                                                                                            |
-| `connection.ts`        | the ssh options of every call to a host: one shared connection per host, kept for ten idle minutes                                                                                                                                 |
-| `detached.ts`          | the split of a run over the hosts, what a host answers, and the verdict                                                                                                                                                            |
-| `host.sh`              | what runs on a host: the queue, its lanes, the time limit and the kept results                                                                                                                                                     |
-| `detached-reporter.ts` | the line each finished file writes                                                                                                                                                                                                 |
-| `nightly.ts`           | the report of the nightly system run on main ([below](#every-system-file-on-main))                                                                                                                                                 |
-| `durations.ts`         | recorded seconds per file from a Vitest `results.json`, for `tooling/land-shard`                                                                                                                                                   |
-| `inventory.ts`         | the files a workspace holds, from jj or git, for the old-name rule                                                                                                                                                                 |
-| `snapshot.ts`          | a workspace's tracked files as one `ustar` archive, the payload a paired server receives instead of an SSH run; its deny-list also holds for the queue                                                                             |
-| `test/`                | the tests for those pieces                                                                                                                                                                                                         |
+| File                   | What it owns                                                                                                                                                                                                                                      |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `main.ts`              | what a command asks for, its test plan, and the local opt-in when no host takes it                                                                                                                                                                |
+| `route.ts`             | the options (`unit --changed`, `--typecheck`, `--allow-local`), how many files one run takes, and what happens when no worker answers: refuses by default naming the workers tried; the local opt-in runs anything but `preflight` and `handover` |
+| `changed.ts`           | the unit files a change needs, for `unit --changed` and the preflight: what `checks.select` picked, or the landing gate's cut when the record cannot answer                                                                                       |
+| `worker.ts`            | the worker list from the env vars, else workspace `.notrecode/test-workers.json`, else user `$NOTRECODE_HOME/test-workers.json`, and which of them are paused; no machine is named in the repository                                              |
+| `detached-main.ts`     | the client: the snapshot as one commit, submit, wait, log, stop, ls, recordings brought back                                                                                                                                                      |
+| `hold.pl`              | the small program that stands in for a `wait` while there is nothing to do                                                                                                                                                                        |
+| `again.ts`             | starts the client again after `hold.pl`                                                                                                                                                                                                           |
+| `connection.ts`        | the ssh options of every call to a host: one shared connection per host, kept for ten idle minutes                                                                                                                                                |
+| `detached.ts`          | the split of a run over the hosts, what a host answers, and the verdict                                                                                                                                                                           |
+| `host.sh`              | what runs on a host: the queue, its lanes, the time limit and the kept results                                                                                                                                                                    |
+| `detached-reporter.ts` | the line each finished file writes                                                                                                                                                                                                                |
+| `nightly.ts`           | the report of the nightly system run on main ([below](#every-system-file-on-main))                                                                                                                                                                |
+| `durations.ts`         | recorded seconds per file from a Vitest `results.json`, for `tooling/land-shard`                                                                                                                                                                  |
+| `inventory.ts`         | the files a workspace holds, from jj or git, for the old-name rule                                                                                                                                                                                |
+| `snapshot.ts`          | a workspace's tracked files as one `ustar` archive, the payload a paired server receives instead of an SSH run; its deny-list also holds for the queue                                                                                            |
+| `test/`                | the tests for those pieces                                                                                                                                                                                                                        |
 
 ## A run that outlives its caller
 
-`unit`, `system` and `acceptance` with files, `unit --changed`, `typecheck` and `preflight` all run this way: the command submits, waits
+`unit`, `system` and `acceptance` with files, `unit --changed`, `typecheck`, `handover` and `preflight` all run this way: the command submits, waits
 until every run has ended and exits with the first red. If it is cut, the same command again joins the runs it left. A
 batch of unit files over 400 recorded seconds, or of more than 12 system files (36 s each on average), becomes several runs, so none meets
 the time limit; a file with no recorded time counts 8 s. A shorter batch stays one run, which never waits for its own second half. A single
@@ -85,12 +94,12 @@ Two reads answer what an agent otherwise opens an ssh session for:
   goes before both, the oldest first. `echo 1800 > ~/.cache/notrecode/test-remote/detached/overtake-seconds` on a host makes that 30 there, at the next pick. On a host with no room, one unit run of at most 240 seconds
   (`NOTRECODE_TEST_DETACHED_SEAT_SECONDS`) at a time still starts,
   with one worker, beside the long ones but not beside a gate, and only while its memory is free. The nightly run never goes ahead this way.
-- **A run starts only in memory that is free for it.** A worker counts as 900 MB (`NOTRECODE_TEST_DETACHED_WORKER_MB`), a typecheck, a preflight
+- **A run starts only in memory that is free for it.** A worker counts as 900 MB (`NOTRECODE_TEST_DETACHED_WORKER_MB`), a typecheck, a handover check, a preflight
   and a system or acceptance run as at least 3 GB (`NOTRECODE_TEST_DETACHED_HEAVY_MB`), and 1.5 GB always stay free
   (`NOTRECODE_TEST_DETACHED_RESERVE_MB`). In a run's first 60 s (`NOTRECODE_TEST_DETACHED_GROW_SECONDS`) the memory it has not taken yet is
   kept for it. When only other programs' memory is in the way, unit runs go on past a heavy one that waits.
 - **At most N heavy runs at a time**, on a host that cannot carry more: `echo 2 > ~/.cache/notrecode/test-remote/detached/heavy-limit`
-  there. Heavy is a preflight, a system or an acceptance run. Typechecks are counted apart, up to N of them beside those, and unit files
+  there. Heavy is a preflight, a system or an acceptance run. Typechecks and handover checks are counted apart, up to N of them beside those, and unit files
   still run beside both. Without the file only the memory and the lanes decide. The queue reads it each time it picks a run, so no restart is needed, and `rm` ends it.
   The wait a host reports leaves out runs this limit holds back, so unit files are still sent to it.
   A file that holds no whole number from 1 counts as 1. On `emi` (20 GB, shared with Windows) it is 1 since 2026-12-24.
@@ -109,7 +118,7 @@ Two reads answer what an agent otherwise opens an ssh session for:
   recorded. While a run waits, `run` and the older verbs look again after 3, 5, 10, 20 and then every 30 s, and send it to a host that would start it at
   least 5 s sooner. The first host gives it back with the same rename that starts a run, so it never runs twice. A run sent with
   `submit` stays where it was sent: nobody is there to look.
-- **The output arrives while the run runs**, each line with its host's name when several are configured. A typecheck and a preflight still
+- **The output arrives while the run runs**, each line with its host's name when several are configured. A typecheck, a handover check and a preflight still
   print theirs at the end.
 - **Ctrl-C at a terminal stops the run on the hosts too.** A command without a terminal, such as an agent's, that is cut leaves its run
   to be collected.
@@ -134,9 +143,8 @@ Two reads answer what an agent otherwise opens an ssh session for:
   host, also when `NOTRECODE_TEST_REMOTE_WORKERS` limits the new one to another. `wait` on the replaced id names the new one and
   exits 2. A run that has started, that asked for other files or that may be running on a host that did not answer stays;
   `--keep-older` on `submit` and `run` keeps both, for a proof on two versions.
-- **A typecheck or a preflight says first that a handover does not need it**, in one line with the three cases that do (a changed shared
-  type or contract, a rebase with conflicts in code, the final version of a change to a registration, operation, flag, setting, feature
-  entry or generated file), and then runs as asked. A landing run is not told (`wholeTreeNotice`, `detached.ts`).
+- **A typecheck or a preflight says first that `handover` is the check before a handover**, in one line, a preflight with the lines it is
+  for (the final version of a change to a registration, operation, flag, setting, feature entry or generated file), and then runs as asked. A landing run is not told (`wholeTreeNotice`, `detached.ts`).
 - **Landing runs go first**, in the order they were sent, and are not counted. A workspace is the landing one when it holds the
   untracked file `.notrecode/landing-runs`; `ls` ends their lines with `landing`. How many runs a host does at once does not change.
   `submit` and `run` with `--main-red` put one command among them, for the fix of a test that is red on main.
@@ -168,7 +176,7 @@ Two reads answer what an agent otherwise opens an ssh session for:
     `land-shard/host-slice.ts` puts its shards there. A Mac has no such weights: there a run has the lowest priority.
   - No new run starts, with three exceptions, each only while no other run is there. One is a gate whose every part is in
     `gate.slice`: one run with one worker beside it, ended as a whole at 3 GB without swap (`NOTRECODE_TEST_DETACHED_BESIDE_MB`),
-    a typecheck at 4 GB (`NOTRECODE_TEST_DETACHED_BESIDE_TYPECHECK_MB`), and only while 1.5 GB more are free for the gate. A run
+    a typecheck or a handover check at 4 GB (`NOTRECODE_TEST_DETACHED_BESIDE_TYPECHECK_MB`), and only while 1.5 GB more are free for the gate. A run
     at that limit that reads its own dropped file pages again, 10,000 a second for 30 s (`NOTRECODE_TEST_DETACHED_CRAWL_PAGES`,
     `NOTRECODE_TEST_DETACHED_CRAWL_SECONDS`), is ended and says that it needs more. A run
     that cannot be put under its limit does not start. The other: after each gate that ended while runs waited, one of them

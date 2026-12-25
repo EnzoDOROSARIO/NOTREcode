@@ -36,7 +36,7 @@ command again to join them. The command ends with one verdict line for each run,
 their output, and returns the first red's exit code. With `NOTRECODE_SCREENSHOTS=1` or `NOTRE_COMMAND_BUDGET=write` the
 files a run records come back into this workspace. When no worker answers the run refuses and names the workers it tried; nothing
 runs on this machine without an explicit `--allow-local` (or `NOTRECODE_TEST_REMOTE_ALLOW_LOCAL=1`). A `system` or
-`acceptance` run drives browsers and served processes, so allow it here only for a file you name; `preflight` never runs here.
+`acceptance` run drives browsers and served processes, so allow it here only for a file you name; `preflight` and `handover` never run here.
 
 ### Unit batches off a loaded machine
 
@@ -44,6 +44,7 @@ runs on this machine without an explicit `--allow-local` (or `NOTRECODE_TEST_REM
 node --run test:remote -- unit --changed --typecheck   # what checks.select picks for the stack, plus the typecheck
 node --run test:remote -- unit plugins/fleet/test/planner.test.ts
 node --run test:remote -- typecheck
+node --run test:remote -- handover                     # once before a line with code is handed over
 ```
 
 `--changed` asks `checks.select` (the selector the landing's affected gate uses) which unit files the stack since

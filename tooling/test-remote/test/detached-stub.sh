@@ -1019,7 +1019,7 @@ printf 'case "$*" in *root) echo "%s";; *diff*) printf "A t/new.test.ts\\nA mod.
 out=$(remote unit --changed); rc=$?; id=$(echo "$out" | head -1); later=$(remote wait "$id" 20)
 check "a change no record can answer for runs the new test alone, and the last line counts the rest, also for a later wait" '[ $rc = 0 ] && echo "$out" | grep -q "^Green (narrowed): 1 files" && echo "$out" | tail -1 | grep -q "^Narrowed: 1 unit files in this run, 5 left" && [ "$(echo "$later" | tail -1)" = "$(echo "$out" | tail -1)" ] && [ "$(ran new.test)" = 1 ]'
 fi
-if want preflight || want preflight-red || want preflight-small; then
+if want preflight || want preflight-red || want preflight-small || want handover; then
 hosts a=a; mkdir -p node_modules/vitest && cp "$T/vitest.mjs" node_modules/vitest/; mkdir -p .jj plugins/integration-queue/src tooling/preflight; echo .jj >>.git/info/exclude; : >.node-version
 printf 'case "$*" in *root) echo "%s";; *diff*) printf "A t/new.test.ts\\nA mod.ts\\n";; *main@origin*) git rev-parse refs/remotes/origin/main;; *) git rev-parse HEAD;; esac\n' "$T/w" | fake_command "$T/bin" jj
 # The static checks: red when the tree holds both the line and what main got since, two changes that only break together.
@@ -1096,6 +1096,21 @@ check "and the new one runs, answers and stamps" '[ $rc = 0 ] && [ "$(stamps)" =
 name=full; echo '// v4' >t/new.test.ts; git commit -qam v4; ask --full & full=$!; sent_by full >/dev/null
 for _ in $(seq 1 400); do grep -q "this waits until it ends" "$T/full.err" && break; sleep 0.05; done; waiting=$(cat "$T"/a/d/runs/*/state | grep -c waiting); serve; wait $full; rc=$?
 check "the runs of one full preflight never replace each other" '[ $waiting = 2 ] && [ $rc = 0 ]'
+fi
+if want handover; then
+# The one check before a handover: red on the same two changes as the small check.
+sed 's#/small`#/handed`#; s#^console.error(red.*#console.error(red ? "red: tree mod.ts" : "handover: green")#' tooling/preflight/quick.ts >tooling/preflight/handover.ts
+git add -A && git commit -qm handover-tool && git update-ref refs/remotes/origin/main HEAD && echo '// handed' >mod.ts && git add -A && git commit -qm line; line=$(git rev-parse HEAD); before=$(stamps)
+handed() { wc -l <"$T/handed" | tr -d ' '; }
+out=$(remote handover); rc=$?
+check "the handover check is one run on the line merged onto main, reads what the line changed, and leaves no stamp" '[ $rc = 0 ] && [ "$(handed)" = 1 ] && grep -q "^--lane --base HEAD^ --concurrency [1-9] mod.ts$" "$T/handed" && echo "$out" | grep -q "handover: green" && grep -q "name the run id" "$T/err" && [ "$(stamps)" = "$before" ]'
+remote handover >/dev/null; once=$(handed); remote handover --fresh >/dev/null
+check "the same command again takes the answer, and --fresh repeats it" '[ $once = 1 ] && [ "$(handed)" = 2 ]'
+git checkout -q --detach refs/remotes/origin/main && : >main-only && git add -A && git commit -qm main && git update-ref refs/remotes/origin/main HEAD && git checkout -q "$line"
+out=$(remote handover); rc=$?
+check "red: its lines and the exit code" '[ $rc = 1 ] && echo "$out" | grep -q "red: tree mod.ts" && grep -q "not green on line" "$T/err"'
+touch "$T/off-a"; count=$(handed); remote handover --fresh >/dev/null; rc=$?; rm "$T/off-a"
+check "no host answers: refused, and it never runs here" '[ $rc != 0 ] && grep -q "never runs on this machine" "$T/err" && [ "$(handed)" = "$count" ]'
 fi
 if want one-tree; then
 hosts a=a,b=b

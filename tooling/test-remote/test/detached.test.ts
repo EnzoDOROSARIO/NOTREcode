@@ -140,24 +140,19 @@ describe('a run that still waits', () => {
 })
 
 describe('a check of the whole tree before a handover', () => {
-  it('is told that the gate runs it, with the two cases that still need it', () => {
+  it('is told the shorter check that does, and which lines the preflight is for', () => {
     // The small check is asked for as `preflight` too: its own name would tell the reader nothing.
-    for (const [project, called] of [
-      ['typecheck', 'typecheck'],
-      ['precheck', 'preflight'],
-      ['preflight', 'preflight'],
-    ] as const) {
+    for (const project of ['typecheck', 'precheck', 'preflight']) {
       const notice = wholeTreeNotice({ project, landing: false }) ?? ''
-      assert.include(notice, `needs no ${called}`)
-      assert.include(notice, 'type or contract other packages use')
-      assert.include(notice, 'rebase with conflicts in code')
-      assert.include(notice, 'registration, operation, flag, setting, feature entry or generated file')
+      assert.include(notice, 'node --run test:remote -- handover')
+      assert.notInclude(notice, 'precheck')
       assert.notInclude(notice, '\n')
+      if (project !== 'typecheck') assert.include(notice, 'registration, operation, flag, setting, feature entry or generated file')
     }
   })
 
   it('is told nothing for test files, or when the run is part of a landing', () => {
-    assert.isUndefined(wholeTreeNotice({ project: 'unit', landing: false }))
+    for (const project of ['unit', 'handover']) assert.isUndefined(wholeTreeNotice({ project, landing: false }))
     assert.isUndefined(wholeTreeNotice({ project: 'typecheck', landing: true }))
   })
 })
@@ -356,6 +351,7 @@ stubRows('the client and its verdicts', {
   killed: 2,
   edited: 1,
   changed: 1,
+  handover: 4,
 })
 
 describe('the list of runs', () => {

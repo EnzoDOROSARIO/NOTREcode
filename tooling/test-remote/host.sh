@@ -26,7 +26,7 @@ cap=${NOTRECODE_TEST_DETACHED_CAP_SECONDS:-600}
 lock_wait_seconds=${NOTRECODE_TEST_DETACHED_LOCK_WAIT_SECONDS:-1200}
 worker_mb=${NOTRECODE_TEST_DETACHED_WORKER_MB:-900}
 reserve_mb=${NOTRECODE_TEST_DETACHED_RESERVE_MB:-1500}
-# What a typecheck, a precheck, a preflight or a run with browsers and servers takes at its height, whatever its workers.
+# What a typecheck, a handover check, a precheck, a preflight or a run with browsers and servers takes at its height, whatever its workers.
 heavy_mb=${NOTRECODE_TEST_DETACHED_HEAVY_MB:-3000}
 # So long the memory a run has not taken yet is kept for it: it installs and starts before it grows.
 grow_seconds=${NOTRECODE_TEST_DETACHED_GROW_SECONDS:-60}
@@ -234,7 +234,7 @@ sample_cpu() {
 # Workers of the runs and jobs too young to show in a measurement.
 young() { taken_workers "$root" "$jobs" 6 "$(ids running)"; }
 is_heavy() { [[ $1 != unit ]]; } # PROJECT
-heavy_kind() { case $1 in unit | typecheck) got=$1;; *) got=tests;; esac; } # PROJECT; answers in `got`
+heavy_kind() { case $1 in unit) got=unit;; typecheck | handover) got=typecheck;; *) got=tests;; esac; } # PROJECT; answers in `got`
 # The free memory nothing else needs: less the reserve, and less what the runs that just started have yet to take.
 spare_mb() {
   local id start now need has kept=0
@@ -536,6 +536,8 @@ run_one() { # ID LANE WORKERS, in its own session
       local lander=${LANDER_CONFIG:-$HOME/.config/notrecode/lander.conf}
       command=(env "NOTRECODE_TEST_MAP=$(sed -n 's/^LANDER_TEST_MAP=//p' "$lander" 2>/dev/null)" "SHARD_HOSTS_FILE=$(sed -n 's/^LANDER_SHARD_HOSTS=//p' "$lander" 2>/dev/null)" "${command[@]}")
     fi
+    # It puts main into the checkout to compare a red with it, and a lane is this run's alone.
+    [[ $project = handover ]] && command=(node tooling/preflight/handover.ts --lane --base 'HEAD^' --concurrency "$workers")
     [[ $project = preflight ]] && command=(node tooling/preflight/main.ts --at-once "$workers")
     local -a limited; limited=()
     limits_memory && limited=(bash "$0" _limited "$(cat "$dir/limit" 2>/dev/null || echo 0)")
@@ -570,7 +572,7 @@ run_one() { # ID LANE WORKERS, in its own session
       return
     fi
     # These have no reporter: the exit code is the one result. Any other code than 0 and 1 says it did not finish.
-    if [[ $project = typecheck || $project = precheck || $project = preflight ]] && [[ $rc = [01] ]]; then
+    if [[ $project = typecheck || $project = handover || $project = precheck || $project = preflight ]] && [[ $rc = [01] ]]; then
       printf '\n@@notre-file {"file":"%s","state":"%s","at":%s,"ms":%s}\n' "$project" "$([[ $rc = 0 ]] && echo passed || echo failed)" "$began" "$(($(now_ms) - began))" || rc=73
     fi
   fi
@@ -736,7 +738,7 @@ drain() {
         last_gate=
         if [[ -n $gate ]] && limits_memory; then
           line_of "$runs/$id/project"
-          if [[ $got = typecheck ]]; then echo "$beside_typecheck_mb"; else echo "$beside_mb"; fi >"$runs/$id/limit"
+          if [[ $got = typecheck || $got = handover ]]; then echo "$beside_typecheck_mb"; else echo "$beside_mb"; fi >"$runs/$id/limit"
         fi
         echo "$free" >"$runs/$id/workers"; echo "$lane" >"$runs/$id/lane"; date +%s >"$runs/$id/start"; uptime >"$runs/$id/load"
         echo "idle $(paste -sd' ' "$root/idle" 2>/dev/null) free-mb $(free_mb) $(gate_runs && echo gate || echo no-gate)" >"$runs/$id/measured"
@@ -848,9 +850,9 @@ report() { # ID
   sed 's/^/want /' "$dir/files"
   [[ -s $dir/recorded ]] && echo "recorded $(grep -a -c '^diff --git ' "$dir/recorded")"
   grep -a -o '@@notre-file .*' "$dir/log" 2>/dev/null
-  # A preflight says what each step answered: up to 40 lines for each of its eight when red, one for each when green.
+  # A preflight or a handover check says what each step answered: up to 40 lines for each of its eight when red, one for each when green.
   local tail=120
-  [[ $(cat "$dir/project") = pre* ]] && tail=400
+  case $(cat "$dir/project") in pre* | handover) tail=400;; esac
   if [[ -f $dir/rc && $(cat "$dir/rc") = 0 ]]; then if [[ $tail = 400 ]]; then tail=10; else tail=0; fi; fi
   if [[ -f $dir/rc && $tail != 0 ]]; then echo '@@log'; grep -a -v -E '@@(notre|ended)-file' "$dir/log" | tail -n "$tail" | cut -c1-400; fi
   # An empty log is an answer too, not a failed command.
@@ -961,7 +963,7 @@ case $verb in
     [[ $(state_of "$1") = done ]] || start_drain
     # A run still waiting may have been submitted to a process that has ended since, or that is of an older version.
     before=$(state_of "$1")
-    if [[ ${3:-} = live && $before != done && $(cat "$runs/$1/project") != typecheck && $(cat "$runs/$1/project") != pre* ]]; then
+    if [[ ${3:-} = live && $before != done && $(cat "$runs/$1/project") != typecheck && $(cat "$runs/$1/project") != handover && $(cat "$runs/$1/project") != pre* ]]; then
       [[ $(state_of "$1") != waiting ]] || watch_state "$1" "$end" '^waiting$'
       # Whole lines only. `rc` is looked at before the read, so the lines written up to it are never missed.
       perl -MTime::HiRes=sleep -e "$reader"' $| = 1; my ($dir, $end, $shown) = @ARGV; open(my $log, "<", "$dir/log") or exit; my $rest = "";

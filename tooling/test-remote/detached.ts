@@ -21,11 +21,16 @@ interface OlderPart {
   readonly whole: number
 }
 
-/** What a submit says to someone about to check the whole tree before a handover: the landing gate does that anyway. It refuses nothing. */
-export const wholeTreeNotice = (input: { readonly project: string; readonly landing: boolean }): string | undefined =>
-  !input.landing && ['typecheck', 'precheck', 'preflight'].includes(input.project)
-    ? `[remote] a handover needs no ${input.project === 'typecheck' ? 'typecheck' : 'preflight'}: the landing gate runs it. Run it only after a change to a type or contract other packages use, after a rebase with conflicts in code, or once on the final version of a change to a registration, operation, flag, setting, feature entry or generated file (a preflight)`
-    : undefined
+/** What a submit says to someone about to check the whole tree before a handover, where the shorter check does. It refuses nothing. */
+export const wholeTreeNotice = (input: { readonly project: string; readonly landing: boolean }): string | undefined => {
+  if (input.landing) return undefined
+  const handover = '`node --run test:remote -- handover`'
+  if (input.project === 'typecheck')
+    return `[remote] before a handover run ${handover} instead: it holds the typecheck, the lint, the unused exports and the tree rules`
+  if (input.project !== 'precheck' && input.project !== 'preflight') return undefined
+
+  return `[remote] a handover needs no preflight: ${handover} is enough. The preflight is for the final version of a change to a registration, operation, flag, setting, feature entry or generated file, and then replaces it`
+}
 
 /** What one host answered to `status`: its room now, what it already has, and the times it recorded. */
 export interface HostStatus {
@@ -436,7 +441,7 @@ const lostResults: ReadonlyMap<number | undefined, string> = new Map([
 /** Why an ended part says nothing about the change, or `undefined` when its exit code is that of the tests. */
 export const withoutResult = (part: PartReport): string | undefined => (part.state === 'done' ? lostResults.get(part.exitCode) : undefined)
 
-/** Vitest reports a count of tests for each file, a typecheck, a precheck and a preflight do not. Files with counts and no test that ran prove nothing. */
+/** Vitest reports a count of tests for each file, a typecheck, a handover check, a precheck and a preflight do not. Files with counts and no test that ran prove nothing. */
 const ranNoTest = (finished: ReadonlyArray<FileReport>): boolean => {
   const counted = finished.filter(result => result.passed !== undefined)
 

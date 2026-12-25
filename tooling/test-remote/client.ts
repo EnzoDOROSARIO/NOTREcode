@@ -112,6 +112,29 @@ const preflight = Effect.fn('remote tests preflight')(function* (input: { readon
   return code
 })
 
+/**
+ * The one check of a line with code before its handover (`tooling/preflight/handover.ts`), on the line merged onto
+ * main@origin as the preflight is. It leaves no stamp: the stamp vouches for the preflight's plan.
+ */
+const handover = Effect.fn('remote tests handover')(function* (input: { readonly request: TestRequest; readonly root: string }) {
+  const { request, root } = input
+  const line = yield* PreflightStamp.merge(root)
+  const tested = `line ${line.commit.slice(0, 12)} merged onto main@origin ${line.base.slice(0, 12)}`
+  yield* Console.error(`[handover] testing ${tested}`)
+  const code = yield* detached({ runs: queuedRuns(request), merged: line }).pipe(
+    Effect.catchTag('NoHostTakesIt', none =>
+      runHere({ request, reason: none.message, workersTried: none.tried, contextHint: none.hint, allowLocal: false, root }),
+    ),
+  )
+  yield* Console.error(
+    code === 0
+      ? `[handover] green on ${tested}: name the run id above in the handover mail`
+      : `[handover] not green on ${tested}. After a fix run the same command again; to repeat it on this same tree add --fresh`,
+  )
+
+  return code
+})
+
 const run = Effect.fn('test:remote')(function* (words: ReadonlyArray<string>) {
   const args = words.filter((arg, at) => !(at === 0 && arg === '--'))
   if (detachedVerbs.includes(args[0] ?? '')) return yield* detached(args)
@@ -122,6 +145,7 @@ const run = Effect.fn('test:remote')(function* (words: ReadonlyArray<string>) {
   const root = path.resolve('.')
   const { changed, ...asked } = parsedRequest
   if (asked.report !== undefined) return yield* detached({ report: asked.report, fresh: asked.fresh === true })
+  if (asked.project === 'handover') return yield* handover({ request: asked, root })
   if (asked.project === 'preflight') return yield* preflight({ request: asked, root })
   const { request, left, seconds } = changed ? yield* selectChanged({ request: asked, root }) : { request: asked, left: undefined, seconds: {} }
   if (request.project === 'none' && !request.typecheck) return 0

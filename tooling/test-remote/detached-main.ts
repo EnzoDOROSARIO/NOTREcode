@@ -138,9 +138,10 @@ const silentRounds = 3
 /** So long one command of this machine waits for another that sends the same tree. After it, it sends: twice the work, never none. */
 const sendingLimit = '1 minute'
 /** One job over the whole tree: the name stands where a test run lists its files. */
-const wholeTree: ReadonlySet<string> = new Set(['typecheck', 'precheck', 'preflight'])
-/** `preflight` for the small check too: the word the reader typed, with what makes it the full one. */
+const wholeTree: ReadonlySet<string> = new Set(['typecheck', 'handover', 'precheck', 'preflight'])
+/** The word the reader typed, for the runs asked for by a command of their own: `preflight` for the small check too. */
 const preflightWords: ReadonlyMap<string, string> = new Map([
+  ['handover', 'handover'],
   ['precheck', 'preflight'],
   ['preflight', 'preflight --full'],
 ])
@@ -510,7 +511,7 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
       yield* Console.error(
         `[${part.workerId}] ${part.state} rc=${String(part.exitCode ?? '-')} ${String(part.wanted.length)} files, ${String(part.workers)} workers; queued ${span(at('submitted'), at('picked'))}, sync ${span(at('picked'), at('synced'))}, first file ${span(at('synced'), first)}, tests ${span(first, at('ended'))}; load ${part.load}${part.repeated === '' ? '' : `; ${part.repeated}`}`,
       )
-      // A green preflight still says which steps the lander will regenerate.
+      // A green preflight still says which steps the lander will regenerate, and a green handover check what is red on main.
       if (verdict._tag === 'Red' || verdict._tag === 'Incomplete' || (verdict._tag === 'Green' && preflightWords.has(part.project)))
         for (const line of shown.has(shownAs(id, part.workerId)) ? [] : part.log) yield* Console.log(line)
     }
@@ -712,8 +713,8 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
         `[remote] ${host.workerId}: ${String(part.files.length)} files on up to ${String(part.workers)} workers, done in about ${part.expectedSeconds.toFixed(0)}s, waiting included (${(pack.length / 1024).toFixed(0)} KB sent; room ${String(host.room)}, ${String(host.queued)} queued)`,
       )
     })
-  /** What a workspace's preflight is a newer version of: its last one, whatever change it stood on then. */
-  const versionOf = 'runs' in asked && asked.merged !== undefined ? 'preflight' : line
+  /** What a workspace's preflight or handover check is a newer version of: its last one, whatever change it stood on then. */
+  const versionOf = 'runs' in asked && asked.merged !== undefined ? (asked.runs[0]?.[0] === 'handover' ? 'handover' : 'preflight') : line
   const { pid } = yield* Host
   /**
    * One command of this machine at a time asks the hosts about a tree and sends it: two that asked together would both hear

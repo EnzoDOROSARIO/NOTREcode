@@ -4,7 +4,7 @@ import { Array } from 'effect'
 /**
  * What one `test:remote` run asks for and where it runs when no worker answers: it refuses by default, naming the
  * workers it tried, and runs here only when `--allow-local` or `NOTRECODE_TEST_REMOTE_ALLOW_LOCAL` explicitly asks for a
- * run. Only the preflight never runs on this machine, whatever was allowed.
+ * run. Only the preflight and the handover check never run on this machine, whatever was allowed.
  */
 
 export const usage = [
@@ -12,6 +12,7 @@ export const usage = [
   '       node --run test:remote -- <system|acceptance> [--typecheck] [--allow-local] <file filters>',
   '       node --run test:remote -- unit --changed [--typecheck] [--allow-local]',
   '       node --run test:remote -- typecheck [--allow-local]',
+  '       node --run test:remote -- handover [--fresh]',
   '       node --run test:remote -- preflight [--full] [--fresh]',
   '',
   "--changed      the unit files checks.select picks for the stack since fork_point(@ | main@origin), from main's test map:",
@@ -19,25 +20,29 @@ export const usage = [
   '               name what is left to the landing gate',
   '--typecheck    the whole-repository typecheck too, beside the tests',
   '--allow-local  run the batch on this machine when no worker answers, or when every worker stays busy (also NOTRECODE_TEST_REMOTE_ALLOW_LOCAL=1)',
-  'Test files, the typecheck and the preflight wait in a queue on the hosts (`run`, below) and survive a cut command; the same',
-  'command joins them. preflight --fresh repeats one that ended on the same tree.',
+  'Test files, the typecheck, the handover check and the preflight wait in a queue on the hosts (`run`, below) and survive a cut',
+  'command; the same command joins them. --fresh repeats a handover check or a preflight that ended on the same tree.',
   'NOTRECODE_SCREENSHOTS=1  record on the worker: the screenshots and CLI recordings a run rewrites come back into this workspace',
   'NOTRE_COMMAND_BUDGET=write  record on the worker: the command-budget rows a run rewrites come back the same way',
-  'preflight    before you queue a line: the typecheck, the lint of the changed files and at most ten unit files, the ones the',
-  '             change touches and the ones beside it, on the line merged onto main@origin; one run on one host. The landing gate',
+  'handover     once, on the final version of every line with code: the typecheck, oxlint on the changed files, the unused exports and',
+  '             the tree rules, on the line merged onto main@origin. Only what the line itself turned red fails it; what is red on main',
+  '             already is named. Give the run id in the handover mail',
+  'preflight    instead of it, for a line that changes a registration, an operation, a flag, a setting, a feature entry or a generated file,',
+  '             and before you queue a line: the typecheck, the lint of the changed files, the source-rule tests and at',
+  '             most ten unit files, the ones the change touches and the ones beside it, on the line merged onto main@origin; one run on one host. The landing gate',
   '             runs its whole selection whatever this says. Green writes .notrecode/preflight/<merged tree>.json, the stamp',
   "             notre landing enqueue asks for (LANDQ_PREFLIGHT_STAMP=0 skips it: the lead's bypass)",
   "--full       preflight only: every static landing check (node --run preflight) and the gate's test plan instead, hundreds of",
   '             files on every host; the gate runs them all again',
-  'A new preflight of a workspace replaces its older one that still waits.',
+  'A new preflight or handover check of a workspace replaces its older one that still waits.',
   '',
-  'With no worker answering a run refuses and names the workers it tried; the preflight never runs here.',
+  'With no worker answering a run refuses and names the workers it tried; the preflight and the handover check never run here.',
   'A unit, system or acceptance run needs file filters (or unit --changed): a whole-project run is a full gate and is refused.',
   'system --nightly-main --report <file> [--fresh]  every system file of the commit checked out here, for the nightly run on main',
   '               (tooling/land-queue/main-system.ts): short runs in the same queue fill in the report, and a cut command goes on from it',
 ].join('\n')
 
-type Project = 'unit' | 'system' | 'acceptance' | 'preflight' | 'none'
+type Project = 'unit' | 'system' | 'acceptance' | 'handover' | 'preflight' | 'none'
 
 export interface TestRequest {
   readonly project: Project
@@ -49,7 +54,7 @@ export interface TestRequest {
   readonly report?: string | undefined
   /** `preflight --full`: every static check and the gate's test plan, instead of the small check. */
   readonly full?: boolean | undefined
-  /** `--fresh`, for the preflight and the nightly run: run it again on a tree that already has an answer. */
+  /** `--fresh`, for the handover check, the preflight and the nightly run: run it again on a tree that already has an answer. */
   readonly fresh?: boolean | undefined
 }
 
@@ -75,6 +80,12 @@ export const parseRequest = (argv: ReadonlyArray<string>): ParsedRequest => {
       }
     return { _tag: 'Usage', message: `typecheck takes no argument besides --allow-local: got ${invalid}` }
   }
+  if (first === 'handover') {
+    const invalid = rest.find(arg => arg !== '--fresh')
+    if (invalid !== undefined)
+      return { _tag: 'Usage', message: `handover takes no argument besides --fresh: got ${invalid}. It reads what the line changed itself` }
+    return { _tag: 'Request', project: 'handover', typecheck: false, changed: false, files: [], ...(rest.length > 0 ? { fresh: true } : {}) }
+  }
   if (first === 'preflight') {
     const invalid = rest.find(arg => arg !== '--fresh' && arg !== '--full')
     if (invalid !== undefined) return { _tag: 'Usage', message: `preflight takes no argument besides --full and --fresh: got ${invalid}` }
@@ -88,7 +99,7 @@ export const parseRequest = (argv: ReadonlyArray<string>): ParsedRequest => {
       ...(rest.includes('--fresh') ? { fresh: true } : {}),
     }
   }
-  if (first === undefined || !projects.has(first)) return { _tag: 'Usage', message: 'choose unit, system, acceptance, typecheck or preflight' }
+  if (first === undefined || !projects.has(first)) return { _tag: 'Usage', message: 'choose unit, system, acceptance, typecheck, handover or preflight' }
   const files: Array<string> = []
   let changed = false
   let typecheck = false
@@ -200,6 +211,7 @@ const testRuns = (request: TestRequest, seconds: Seconds): ReadonlyArray<Readonl
 export const queuedRuns = (request: TestRequest, seconds: Seconds = {}): ReadonlyArray<ReadonlyArray<string>> => {
   const whole = [
     ...(request.typecheck ? ['typecheck'] : []),
+    ...(request.project === 'handover' ? ['handover'] : []),
     // The small check picks its own few files on the host, so it is one run in one place of the queue.
     ...(request.project === 'preflight' ? [request.full === true ? 'preflight' : 'precheck'] : []),
   ]
@@ -230,10 +242,10 @@ export const routeWithoutWorkers = (input: {
   const named = tried.length === 0 ? '' : ` (workers tried: ${tried.join(', ')})`
   const prefix = `${input.reason}${named}`
   const baseHint = input.contextHint === undefined ? retryHint : `${input.contextHint}\n${retryHint}`
-  if (input.request.project === 'preflight')
+  if (input.request.project === 'preflight' || input.request.project === 'handover')
     return {
       _tag: 'Refuse',
-      message: `${prefix}; the preflight never runs on this machine`,
+      message: `${prefix}; the ${input.request.project === 'handover' ? 'handover check' : 'preflight'} never runs on this machine`,
       hint: baseHint,
     }
   if (input.request.project === 'system' || input.request.project === 'acceptance') {
@@ -263,7 +275,7 @@ interface LocalStep {
 /** The fallback runs what `node --run check` would: the typecheck of what changed, then the selected unit files. */
 export const localSteps = (request: TestRequest): ReadonlyArray<LocalStep> => [
   ...(request.typecheck ? [{ label: 'typecheck', binary: 'node', args: ['tooling/typecheck/main.ts', '--allow-local'] }] : []),
-  ...(request.project === 'none' || request.project === 'preflight'
+  ...(request.project === 'none' || request.project === 'preflight' || request.project === 'handover'
     ? []
     : [{ label: request.project, binary: 'node', args: ['node_modules/vitest/vitest.mjs', 'run', '--project', request.project, ...request.files] }]),
 ]

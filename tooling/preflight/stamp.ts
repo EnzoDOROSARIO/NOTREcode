@@ -58,7 +58,7 @@ const merge = Effect.fn('preflight merge')(function* (root: string) {
         code === 1
           ? `line ${head.commit.slice(0, 12)} conflicts with main@origin ${base.slice(0, 12)} in: ${conflicts.join(', ')}`
           : `git merge-tree exited ${String(code)}`,
-      hint: `Rebase it (\`jj rebase -b @ -d main@origin\`), resolve the conflict, then run \`${command}\` again.`,
+      hint: `Rebase it (\`jj rebase -b @ -d main@origin\`), resolve the conflict, then run the same command again.`,
     })
 
   return { commit: head.commit, head: head.tree, base, tree }
