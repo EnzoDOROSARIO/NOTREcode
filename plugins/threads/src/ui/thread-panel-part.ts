@@ -347,7 +347,10 @@ class PauseQueue extends Command.Service<PauseQueue>()('PauseQueue', {
 const ScrollToBottom = Command.make('ScrollToBottom', { args: { elementId: Schema.String } }, ({ elementId }) =>
   Effect.sync(() => {
     const box = document.getElementById(elementId)
-    if (box !== null) MessageWindow.showNewest(box)
+    if (box !== null) {
+      ScrollPlace.sent(box)
+      MessageWindow.showNewest(box)
+    }
     return ThreadPanelMessage.ScrolledToTurn()
   }),
 )
@@ -424,8 +427,9 @@ const seenAttribute = 'data-seen'
 /**
  * Discord's new-messages line, Zulip's "where you land": once the reader's place is read (`data-seen="read"`), the pane
  * scrolls its "Since you left" line to the top as soon as the timeline draws it, once per thread it shows, and keeps it
- * there while later rows draw or grow (older pages, a plugin's row at the foot). The reader scrolling, tapping or
- * pressing a key ends both the wait and the hold; no line by then, the pane stays at its newest message.
+ * there while later rows draw or grow (older pages, a plugin's row at the foot). The reader scrolling, tapping,
+ * pressing a key or being sent elsewhere (`ScrollPlace.sent`: an agent's jump comes with none of the three) ends both the
+ * wait and the hold; no line by then, the pane stays at its newest message.
  */
 const landOnSince = (scroller: Element, saved: ReadingPlace | null, movedOn: () => void) =>
   Effect.acquireRelease(
@@ -475,6 +479,7 @@ const landOnSince = (scroller: Element, saved: ReadingPlace | null, movedOn: () 
       if (scroller.firstElementChild !== null) resized.observe(scroller.firstElementChild)
       const acts = ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const
       for (const act of acts) document.addEventListener(act, release, { passive: true, capture: true })
+      scroller.addEventListener(ScrollPlace.sentEvent, release)
       land()
       return {
         /** Whether a scroll is the reader's; one the restore did not make ends the restore. */
@@ -486,6 +491,7 @@ const landOnSince = (scroller: Element, saved: ReadingPlace | null, movedOn: () 
           observer.disconnect()
           resized.disconnect()
           for (const act of acts) document.removeEventListener(act, release, { capture: true })
+          scroller.removeEventListener(ScrollPlace.sentEvent, release)
         },
       }
     }),

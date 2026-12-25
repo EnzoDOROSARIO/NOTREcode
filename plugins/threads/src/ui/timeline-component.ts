@@ -515,11 +515,13 @@ export const LaterReserve = Mount.makeStream('TimelineLaterReserve', { args: { s
               if (row === null) return
               if (to === undefined) delete node.dataset.placed
               else node.dataset.placed = to
-              if (row !== undefined)
+              if (row !== undefined) {
+                ScrollPlace.sent(row)
                 unanchored(box, () => {
                   row.scrollIntoView({ block: 'center' })
                   settle()
                 })
+              }
             }
             const scrolled = () => {
               // Heights are fractions of a pixel, so a scroll to the end can rest one past it. Only at 0 does the browser

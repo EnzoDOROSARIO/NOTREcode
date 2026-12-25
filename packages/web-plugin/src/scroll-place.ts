@@ -14,8 +14,20 @@ export class ScrollPlace {
     ScrollPlace.told(box, () => box.scrollBy({ top, behavior: 'instant' }))
   }
 
-  /** Scrolls the box `row` is read in; a smooth scroll tells of itself, frame by frame. */
+  /**
+   * The event that says the reader was sent somewhere (a jump, "Newest"), whoever asked: a person's press, an agent's command
+   * or a script, which come with no wheel, touch or key. Whatever still holds the box at a place lets go of it.
+   */
+  static readonly sentEvent = 'notrecode-reader-sent'
+
+  /** Tells the boxes around `from`, itself included, that the reader was sent somewhere. */
+  static readonly sent = (from: Element): void => {
+    from.dispatchEvent(new Event(ScrollPlace.sentEvent, { bubbles: true }))
+  }
+
+  /** Sends the reader to `row` in the box it is read in; a smooth scroll tells of itself, frame by frame. */
   static readonly show = (row: Element, options: ScrollIntoViewOptions): void => {
+    ScrollPlace.sent(row)
     const box = ScrollPlace.boxOf(row)
     if (box === null) row.scrollIntoView(options)
     else ScrollPlace.told(box, () => row.scrollIntoView(options))
