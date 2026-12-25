@@ -909,14 +909,14 @@ describe('web: reading older messages', () => {
                 const list = document.querySelector('#messages')
                 const insert = Node.prototype.insertBefore
                 Node.prototype.insertBefore = function <T extends Node>(this: Node, node: T, before: Node | null) {
-                  const inserted = insert.call(this, node, before)
-                  if (list?.contains(this) !== true) return inserted
+                  insert.call(this, node, before)
+                  if (list?.contains(this) !== true) return node
                   if (reading.grows) {
                     reading.grows = false
                     grow(under())
                   }
                   list.getBoundingClientRect()
-                  return inserted
+                  return node
                 }
                 const look = () => {
                   requestAnimationFrame(look)
