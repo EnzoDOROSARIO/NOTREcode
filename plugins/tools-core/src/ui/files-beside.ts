@@ -7,7 +7,7 @@ import { Effect, Result } from 'effect'
  */
 
 /** One file the page asked for and did not get: its path or address as the page names it, and why. */
-export interface MissingFile {
+interface MissingFile {
   readonly kind: 'picture' | 'style' | 'other'
   readonly path: string
   readonly reason: string
