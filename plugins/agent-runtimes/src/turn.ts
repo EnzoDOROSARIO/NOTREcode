@@ -2289,6 +2289,30 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         return { ...result, ranOn: 'local', account, failedAccounts: [] }
       }).pipe(Effect.scoped)
 
+    /** Records that the provider refused this account, and answers whether another one may be tried. */
+    const accountRefused = (refused: { readonly account: string; readonly reason: 'quota' | 'auth'; readonly message: string }) =>
+      kernel.invoke(agentExternalAccountFailed, { ...refused, agent: input.agent, threadId: input.threadId, message: refused.message.slice(0, 500) }).pipe(
+        withInvocation(as),
+        // No plugin records refusals for this agent (a keyed runtime such as Command Code): the CLI's own failure stands.
+        Effect.catchTag('ResolutionError', () => Effect.succeed({ retry: false })),
+      )
+    /**
+     * What a turn this drive followed instead of launching (a wake, a turn found again after a restart) ended on. Its account
+     * is judged as a launched turn's is: ten wake turns stopped by a spent plan never went on by themselves (2026-12-25).
+     */
+    const followedEnd = (followed: RanProcess) =>
+      Effect.gen(function* () {
+        const account = yield* Ref.get(currentAccount)
+        if (account === null) return followed
+        if (followed.planStop !== undefined) return { ...followed, account, failedAccounts: [account], refusal: 'quota' as const }
+        // Only the CLI's own report counts: a working turn's stderr can say anything.
+        const reported = yield* Ref.get(failure)
+        const refusal = followed.signal === null && reported !== null ? refusalOf(reported) : null
+        if (reported === null || refusal === null) return followed
+        yield* accountRefused({ account, reason: refusal, message: reported })
+
+        return { ...followed, account, failedAccounts: [account], refusal }
+      })
     /**
      * One CLI process per account, until one is not refused or the attempts run out. A warm session whose CLI ended by
      * itself mid-turn (a crash, an out-of-memory kill) runs once more on the account it lives in, with the whole launch
@@ -2769,19 +2793,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           continue
         }
         if (ranAccount === null || refusal === null) return { ...result, account: ranAccount, failedAccounts: failed }
-        const answer = yield* kernel
-          .invoke(agentExternalAccountFailed, {
-            agent: input.agent,
-            threadId: input.threadId,
-            account: ranAccount,
-            reason: refusal,
-            message: (reported ?? result.stderr).slice(0, 500),
-          })
-          .pipe(
-            withInvocation(as),
-            // No plugin records refusals for this agent (a keyed runtime such as Command Code): the CLI's own failure stands.
-            Effect.catchTag('ResolutionError', () => Effect.succeed({ retry: false })),
-          )
+        const answer = yield* accountRefused({ account: ranAccount, reason: refusal, message: reported ?? result.stderr })
         // A strict turn keeps the account it proved: another CLI attempt inside this same started effect would spend an
         // account nobody checked. The refusal is still recorded, so routing knows the account it proved is spent.
         if (!answer.retry || refusedMidway !== null || failed.length + 1 >= attemptLimit || pinned !== null || cut !== null)
@@ -3035,7 +3047,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
       () =>
         Effect.gen(function* () {
           const followed: RanProcess | null = Option.getOrNull(yield* reattached)
-          const ran: RanProcess = followed === null || followed.cut !== undefined ? yield* attempts(followed) : followed
+          const ran: RanProcess = followed === null || followed.cut !== undefined ? yield* attempts(followed) : yield* followedEnd(followed)
           const { cut: _cut, ...result } = ran
 
           return ExternalReceipt.of({

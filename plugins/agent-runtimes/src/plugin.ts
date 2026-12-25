@@ -193,6 +193,10 @@ const freshCauseOf = (input: { readonly neverResumes: boolean; readonly asked: b
   return undefined
 }
 
+/** What the follow-up of a stopped wake tells its CLI, whose session holds what the wake had read and done. */
+const wakeGoesOnText =
+  'Your last turn stopped because its account reached its limit, not because of the task. It was reading what a background task reported. Continue where it stopped; do not start over or repeat what is already done.'
+
 /** Follow-ups in a row that got nothing done; one that worked, or a turn a person starts, begins a new chain. */
 const maxQuotaResumes = 3
 
@@ -934,16 +938,26 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           if (failed.state !== 'failed') return
           const turn = decodeTurnInput(failed.input)
           const { model, reasoningEffort } = Option.getOrElse(turn, (): Partial<typeof ExternalTurnInput.Type> => ({}))
+          const goesOn = (asks: Pick<typeof agentRun.input.Type, 'message' | 'retry'>) =>
+            kernel.invoke(agentRun, {
+              threadId: spent.threadId,
+              agent: definition.id,
+              runId,
+              ...asks,
+              ...profileOf(turn),
+              ...(model === undefined ? {} : { model }),
+              ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
+            })
           // `retry`: a turn stopped after it answered has read its message, so nothing is pending and its input goes again.
-          yield* kernel.invoke(agentRun, {
-            threadId: spent.threadId,
-            agent: definition.id,
-            runId,
-            retry: true,
-            ...profileOf(turn),
-            ...(model === undefined ? {} : { model }),
-            ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
-          })
+          if (Option.isNone(turn) || turn.value.wake === undefined) return yield* goesOn({ retry: true })
+          // A wake read no message of its own: the thread's latest input was answered before it, and would be done twice.
+          yield* goesOn({ message: { parts: [{ _tag: 'Text', text: wakeGoesOnText }], postWhenJoined: false } }).pipe(
+            withInvocation({
+              participant: { id: `limit:${definition.id}`, kind: 'automation', onBehalfOf: turn.value.user },
+              scope: { thread: spent.threadId },
+              correlationId: runId,
+            }),
+          )
         }).pipe(Effect.catchCause(cause => Effect.logWarning('the follow-up of a turn its account ended did not start', { cause })))
       /** Starts that follow-up beside the failing turn, and answers whether one starts. */
       const followQuota = (spent: { readonly runId: string; readonly threadId: string; readonly worked: boolean }) =>

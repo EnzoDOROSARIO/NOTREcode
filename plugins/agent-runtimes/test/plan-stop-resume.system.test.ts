@@ -19,6 +19,7 @@ import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Clock, Effect, Ref, Schedule, type Scope, Stream } from 'effect'
 import { messagesOf, scratch, type Scratch, session, textOf } from './harness.ts'
 import { configSet, threadSettings } from './thread-settings.ts'
+import { countOf, eventually, threadSaying, turnHome, turnsOf } from './turn-home.ts'
 
 /** Two fake CLI starts and up to two SQLite boots per test. */
 const timeout = 30_000
@@ -320,5 +321,43 @@ describe.concurrent('a turn stopped after it began, because its plan is spent', 
         }),
       )
     }),
+  )
+
+  // Ten wake turns stopped by a spent plan stayed stopped until somebody wrote to their thread (2026-12-23 to 2026-12-25).
+  it.live(
+    'goes on by itself when it was started by a background task, and does not do the last message again',
+    () =>
+      Effect.gen(function* () {
+        const home = yield* turnHome
+        const plans = yield* plansOf(home.dirs, { order: ['first', 'ok'], resetAfter: 600_000 })
+        yield* session(
+          { ...home.options, runtimeOptions: { claudeSessions: true, quotaResume: true }, plugins: [threadSettings(), planAccounts(plans)] },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const threadId = yield* threadSaying('start a BACKGROUND task')
+            const asked = yield* kernel.invoke(agentRun, { threadId, agent: 'claude-code', wait: true })
+            assert.strictEqual(asked.state, 'completed')
+            yield* Ref.update(plans.spent, spent => new Set([...spent, 'first']))
+            yield* home.endTask
+            const runs = yield* eventually('the wake ended', turnsOf(threadId), all =>
+              all.some(run => run.runId.startsWith('wake-') && RunStates.isTerminal(run.state)),
+            )
+            const wake = yield* kernel.invoke(runsGet, { runId: runs.find(run => run.runId.startsWith('wake-'))?.runId ?? '' })
+            assert.strictEqual(wake.state, 'failed')
+            assert.match(wake.reason ?? '', /plan spent/u)
+            assert.match(wake.reason ?? '', /goes on by itself/u)
+            const done = yield* settled((yield* followUpOf(wake.runId)).runId)
+            assert.strictEqual(done.state, 'completed', done.reason ?? '')
+            assert.deepInclude(done.output, { account: 'ok' })
+            const messages = yield* messagesOf(threadId)
+            assert.strictEqual(countOf(messages, 'echo: start a BACKGROUND task'), 1, 'the answered message is not done twice')
+            assert.strictEqual(countOf(messages, 'echo: Your last turn stopped because its account reached its limit'), 1)
+            const read = yield* home.read
+            assert.strictEqual(new Set(read).size, read.length, 'the CLI read no message twice')
+          }),
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // A real CLI under a real keeper, started twice: as in session-between-turns.system.test.ts.
+    90_000,
   )
 })
