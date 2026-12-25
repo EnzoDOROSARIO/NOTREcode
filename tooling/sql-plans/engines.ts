@@ -3,7 +3,7 @@ import { Data, Effect, Predicate } from 'effect'
 import { SqlClient } from 'effect/sql'
 
 /** What SQLite says about a statement it cannot run or plan. */
-export class Refused extends Data.TaggedError('sql-plans/Refused')<{ readonly message: string }> {}
+class Refused extends Data.TaggedError('sql-plans/Refused')<{ readonly message: string }> {}
 
 type Row = Readonly<Record<string, string | number | bigint | Uint8Array | Int8Array | ArrayBuffer | null>>
 
