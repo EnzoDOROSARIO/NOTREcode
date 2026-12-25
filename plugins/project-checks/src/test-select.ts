@@ -1459,8 +1459,10 @@ const ruled = Effect.fn('test-select rules')(function* (input: {
     { concurrency: 8 },
   )
   const commentInert = inertChanges.map(change => ({ path: change.path, why: 'comment-only' as const }))
-  // A system test file is no unit file and no unit file loads it: the system gate runs the ones a change touched.
-  const changes = input.changes.filter(change => !change.path.endsWith('.system.test.ts') && !inertChanges.includes(change))
+  // A system test file is no unit file and no unit file loads it: the system gate runs the ones a change touched. A unit
+  // file that reads one as text is reached through the trace below.
+  const systemTests = input.changes.filter(change => change.path.endsWith('.system.test.ts'))
+  const changes = input.changes.filter(change => !systemTests.includes(change) && !inertChanges.includes(change))
   // A path the record lists as the unit project's config or global setup decides which files run, which no path shape
   // (`toolchain`) can tell: those modules live wherever the project puts them.
   const inputs: ReadonlySet<string> = Option.isSome(records) ? records.value.inputs : new Set<string>()
@@ -1590,7 +1592,7 @@ const ruled = Effect.fn('test-select rules')(function* (input: {
   if (Option.isSome(traced)) {
     if (changes.length > 0) because(traced.value.unplaced, 'unplaced-link')
     const through = throughChanged({ traces: traced.value, changes })
-    for (const change of [...changes, ...inertChanges]) {
+    for (const change of [...changes, ...inertChanges, ...systemTests]) {
       const readers = tracedReaders({ traces: traced.value, change, existed: folder => knownFolders.has(folder) })
       for (const file of through.get(change.path) ?? []) readers.add(file)
       for (const file of readers) if (!reaches(file, change.path)) readers.delete(file)

@@ -29,6 +29,8 @@ const files = {
   'plugins/beta/test/beta.test.ts': `import { plugin } from '../src/builtin.ts'\nexport const name = plugin.name\n`,
   'plans/ledger.md': `| CP1 | open |\n`,
   'tooling/ledger/test/ledger.test.ts': `export const ledger = new URL('../../../plans/ledger.md', import.meta.url)\n`,
+  'apps/page/test/page.system.test.ts': `export const screens = ['empty', 'full']\n`,
+  'verification/test/screens.test.ts': `export const screens = new URL('../../apps/page/test/page.system.test.ts', import.meta.url)\n`,
   'tooling/queue/land.sh': `exit 124\n`,
   'tooling/queue/test/stub.sh': `. "$(dirname "$0")/../land.sh"\n`,
   'tooling/queue/test/land.test.ts': `import { ChildProcess } from 'effect/process'\nChildProcess.make('bash', [new URL('./stub.sh', import.meta.url).pathname])\n`,
@@ -68,6 +70,7 @@ const tests = {
   'plugins/beta/test/beta.test.ts': { loaded: ['plugins/beta/src/builtin.ts'], seconds: 3 },
   'tooling/ledger/test/ledger.test.ts': { loaded: [], seconds: 3, reads: ['plans/ledger.md'] },
   'tooling/queue/test/land.test.ts': { loaded: [], seconds: 3 },
+  'verification/test/screens.test.ts': { loaded: [], seconds: 3, reads: ['apps/page/test/page.system.test.ts'] },
 } satisfies Readonly<Record<string, Recorded>>
 
 interface Scenario {
@@ -118,6 +121,7 @@ const scenarios: ReadonlyArray<Scenario> = [
   },
   { edit: 'a type', file: 'packages/lib/src/add.ts', old: 'count: number }', now: 'total: number }', needed: [], surplus: [] },
   { edit: 'a document a test reads', file: 'plans/ledger.md', old: 'CP1', now: 'CP2', needed: ['ledger'], surplus: [] },
+  { edit: 'a system test a unit test reads', file: 'apps/page/test/page.system.test.ts', old: 'full', now: 'busy', needed: ['screens'], surplus: [] },
   { edit: 'a script a test starts through a stub', file: 'tooling/queue/land.sh', old: '124', now: '125', needed: ['land'], surplus: [] },
 ]
 
