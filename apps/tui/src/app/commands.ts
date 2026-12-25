@@ -106,6 +106,27 @@ const driftedScreen = (command: Extract<Command, { _tag: 'LoadScreen' }>, output
   }
 }
 
+/** Per connection: how many screen reads began, and the latest of them that answered. */
+const screenReads = new WeakMap<Connection, { begun: number; answered: number }>()
+
+/**
+ * `emit` for one screen read that begins now. Opening a screen, an action's reload and a plugin change each start a
+ * read, and the answers arrive in whatever order they take: one that began before a read already answered is dropped,
+ * or it would put back what the person just changed. A read still on its way holds nothing up, so a screen whose
+ * plugins keep changing still draws.
+ */
+const newestRead = (connection: Connection, emit: Emit): Emit => {
+  const reads = screenReads.get(connection) ?? { begun: 0, answered: 0 }
+  screenReads.set(connection, reads)
+  const read = ++reads.begun
+  return message =>
+    Effect.suspend(() => {
+      if (read < reads.answered) return Effect.void
+      reads.answered = read
+      return emit(message)
+    })
+}
+
 /** A missing plugin (not loaded locally, not exposed remotely) hides the feature; anything else is a banner with the hint. */
 const isMissing = (error: unknown) => error instanceof ResolutionError || (error instanceof OperationDenied && error.by === 'transport')
 const failure = (error: unknown, feature: Feature | undefined): Msg =>
@@ -468,23 +489,24 @@ const body = (connection: Connection, command: Command, emit: Emit, settings: Co
       }),
     LoadScreen: (command): Effect.Effect<void, unknown> =>
       Effect.gen(function* () {
+        const answer = newestRead(connection, emit)
         const result = yield* connection.invokeEncoded(command.operation, command.input).pipe(Effect.result)
-        if (result._tag === 'Failure') return yield* emit({ _tag: 'ScreenFailed', id: command.id, query: command.query, message: describe(result.failure) })
+        if (result._tag === 'Failure') return yield* answer({ _tag: 'ScreenFailed', id: command.id, query: command.query, message: describe(result.failure) })
         const at = yield* Clock.currentTimeMillis
         const output = yield* Schema.decodeUnknownEffect(Schema.Json)(result.success)
         const also = command.also
         if (also === undefined)
-          return yield* emit(driftedScreen(command, output, undefined) ?? { _tag: 'ScreenLoaded', id: command.id, query: command.query, at, output })
+          return yield* answer(driftedScreen(command, output, undefined) ?? { _tag: 'ScreenLoaded', id: command.id, query: command.query, at, output })
         // A second read that the first's output rules out (no team, so no feed) is skipped, not failed.
         if (also.when !== undefined && !also.when(output))
-          return yield* emit(driftedScreen(command, output, undefined) ?? { _tag: 'ScreenLoaded', id: command.id, query: command.query, at, output })
+          return yield* answer(driftedScreen(command, output, undefined) ?? { _tag: 'ScreenLoaded', id: command.id, query: command.query, at, output })
         const second = yield* connection.invokeEncoded(also.operation, also.input).pipe(Effect.result)
         // An optional second read only words the rows: without it they read the first answer alone.
         if (second._tag === 'Failure' && also.optional === true)
-          return yield* emit(driftedScreen(command, output, undefined) ?? { _tag: 'ScreenLoaded', id: command.id, query: command.query, at, output })
-        if (second._tag === 'Failure') return yield* emit({ _tag: 'ScreenFailed', id: command.id, query: command.query, message: describe(second.failure) })
+          return yield* answer(driftedScreen(command, output, undefined) ?? { _tag: 'ScreenLoaded', id: command.id, query: command.query, at, output })
+        if (second._tag === 'Failure') return yield* answer({ _tag: 'ScreenFailed', id: command.id, query: command.query, message: describe(second.failure) })
         const extra = yield* Schema.decodeUnknownEffect(Schema.Json)(second.success)
-        yield* emit(driftedScreen(command, output, extra) ?? { _tag: 'ScreenLoaded', id: command.id, query: command.query, at, output, extra })
+        yield* answer(driftedScreen(command, output, extra) ?? { _tag: 'ScreenLoaded', id: command.id, query: command.query, at, output, extra })
       }),
     ScreenAction: (command): Effect.Effect<void, unknown> =>
       Effect.gen(function* () {
