@@ -391,7 +391,7 @@ export const builtinContributors: Contributors = {
   "memory.search": ["agent-loop"],
   "memory.unarchive": ["mcp","self-improve"],
   "messages.list": ["members"],
-  "messages.send": ["annotations","artifacts","drafts","inbox","mcp","members","notreui","reviews","self-improve","skills","thread-notify","workspace"],
+  "messages.send": ["agent-mail","annotations","artifacts","drafts","inbox","mcp","members","notreui","reviews","self-improve","skills","thread-notify","workspace"],
   "messages.watch": ["members"],
   "models.account": ["models"],
   "models.catalog.refresh": ["mcp","self-improve"],

@@ -1886,7 +1886,7 @@
     "memory.search": ["agent-loop","policies","relay","tracing"],
     "memory.unarchive": ["mcp","policies","relay","self-improve","tracing"],
     "messages.list": ["federation","members","policies","relay","tracing"],
-    "messages.send": ["annotations","artifacts","backlog","chat-bridge","drafts","federation","inbox","mcp","members","notreui","policies","relay","reviews","self-improve","skills","thread-notify","thread-titles","tracing","workspace"],
+    "messages.send": ["agent-mail","annotations","artifacts","backlog","chat-bridge","drafts","federation","inbox","mcp","members","notreui","policies","relay","reviews","self-improve","skills","thread-notify","thread-titles","tracing","workspace"],
     "messages.watch": ["federation","members","policies","relay","team","tracing"],
     "models.account": ["ai-accounts","policies","tracing"],
     "models.catalog.refresh": ["mcp","policies","relay","self-improve","tracing"],
