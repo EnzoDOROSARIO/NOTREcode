@@ -107,13 +107,16 @@ const iconButton = <M>(h: Html.H<M>, spec: ButtonSpec, wrap: (message: ThreadVie
       spec.words === undefined ? h.span.class(srOnly).children(spec.label) : h.span.attr('aria-hidden', 'true').class(styles.sendWord).children(spec.words),
     )
 
+/** Enter puts the message in the queue: by `web.busyEnter`, or because the turn has no id yet, so nothing can be steered. */
+const enterQueues = (model: ThreadViewModel) => model.busyEnter === 'queue' || model.runId === ''
+
 /**
  * The queue control names who the message waits for (multiplayer M9, Sol's "Queue for Finch"): the agent the page sends
  * to, or the thread's own when it names none (a guest's page), by the name the agent directory gives it, or its id.
  */
 const queueLabel = (model: ThreadViewModel) => {
   const target = model.agent.id === '' ? model.threadAgent : model.agent.id
-  return `Queue for ${model.agentNames[target] ?? (target === '' ? 'the agent' : target)} (${model.busyEnter === 'queue' ? 'Enter' : 'Alt+Enter'})`
+  return `Queue for ${model.agentNames[target] ?? (target === '' ? 'the agent' : target)} (${enterQueues(model) ? 'Enter' : 'Alt+Enter'})`
 }
 
 /** Words written while a turn works: Stop, Steer and Queue stand side by side on a phone, and the model chip gives them its name's room. */
@@ -170,8 +173,8 @@ const send = <M>(h: Html.H<M>, model: ThreadViewModel, wrap: (message: ThreadVie
         message: model.answering === '' ? ThreadViewMessage.Submitted({}) : null,
       }),
     ]
-  // The seat does what Enter does (`web.busyEnter`): DSH's queue icon by default, the steer arrow when Enter steers.
-  const queues = model.busyEnter === 'queue'
+  // The seat does what Enter does: DSH's queue icon by default, the steer arrow when Enter steers.
+  const queues = enterQueues(model)
   const queue: ButtonSpec = {
     id: queues ? 'send' : 'queue',
     label: spoken(queueLabel(model)),
@@ -202,7 +205,7 @@ const send = <M>(h: Html.H<M>, model: ThreadViewModel, wrap: (message: ThreadVie
   if (!drawsEverySend(model)) return [seat(stop)]
   const steer: ButtonSpec = {
     id: queues ? 'steer' : 'send',
-    label: spoken(`Steer now (${queues ? (model.modifierHeld ? '⌘/Ctrl+Enter' : 'Alt+Enter') : 'Enter'})`),
+    label: spoken(noRun ? 'Steer now, once the turn has started' : `Steer now (${queues ? (model.modifierHeld ? '⌘/Ctrl+Enter' : 'Alt+Enter') : 'Enter'})`),
     busy: preparing,
     icon: iconMasks.steer,
     tone: queues ? styles.alternative : styles.send,
@@ -212,8 +215,9 @@ const send = <M>(h: Html.H<M>, model: ThreadViewModel, wrap: (message: ThreadVie
   return [
     iconButton(h, forced ? stop : { ...stop, tone: styles.alternative }, wrap),
     iconButton(h, queues ? steer : queue, wrap),
-    // Holding Cmd/Ctrl over a queueing seat previews the steer it sends, and releasing it restores Queue.
-    seat(queues && model.modifierHeld ? { ...steer, id: 'send', tone: styles.send } : queues ? queue : steer),
+    // Holding Cmd/Ctrl over a queueing seat previews the steer it sends, and releasing it restores Queue. With no turn to
+    // steer yet, that press queues too.
+    seat(queues && model.modifierHeld && !noRun ? { ...steer, id: 'send', tone: styles.send } : queues ? queue : steer),
   ]
 }
 

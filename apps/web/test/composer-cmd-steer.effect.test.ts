@@ -112,4 +112,37 @@ describe('holding Cmd/Ctrl while a turn runs', () => {
       assert.isFalse(restored.modifierHeld)
     }),
   )
+
+  it.effect('with Enter set to steer, the seat queues until the turn has its id, then steers', () =>
+    Effect.gen(function* () {
+      const starting = running({ busyEnter: 'steer', runId: '' })
+      for (const model of [starting, { ...starting, modifierHeld: true }]) {
+        const s = yield* HtmlScene.make(SeatHost(model), {})
+        s.expect(Locator.attr('id', 'send')).toHaveAttribute('aria-label', 'Queue for the agent (Enter)')
+        s.expect(Locator.attr('id', 'steer')).toHaveAttribute('aria-label', 'Steer now, once the turn has started')
+        s.click(Locator.attr('id', 'send'))
+        s.expect(Locator.attr('id', 'send')).toBeAbsent()
+      }
+
+      const pressed = ThreadViewPart.update(starting, ThreadViewMessage.SubmittedQueue()).model
+      assert.deepStrictEqual(
+        pressed.queuing.map(entry => entry.text),
+        ['more'],
+      )
+      assert.strictEqual(pressed.draft, '')
+
+      const started = yield* HtmlScene.make(SeatHost({ ...starting, runId: 'run-1' }), {})
+      started.expect(Locator.attr('id', 'send')).toHaveAttribute('aria-label', 'Steer now (Enter)')
+      started.expect(Locator.attr('id', 'queue')).toHaveAttribute('aria-label', 'Queue for the agent (Alt+Enter)')
+    }),
+  )
+
+  it.effect('with Enter set to steer, the empty field says queue until the turn has its id', () =>
+    Effect.gen(function* () {
+      const starting = yield* opened('p-steer-starting', { busy: true, busyEnter: 'steer', runId: '' })
+      starting.expect(field).toHaveAttribute('placeholder', 'Queue a message for after this turn')
+      const started = yield* opened('p-steer-started', { busy: true, busyEnter: 'steer', runId: 'r1' })
+      started.expect(field).toHaveAttribute('placeholder', 'Steer the turn now')
+    }),
+  )
 })
