@@ -81,6 +81,14 @@
       "since": "2026-12-23",
       "reason": "red once in 4 runs alone on cachyos on 2026-12-23 and once in a fresh worker: after the press on the parent's chevron the waiting subagent's row does not show within 30 s, the parent reads \"Done, 4 subagents\" with no \"Show 2 finished\", so its row is folded; 3 more runs with a probe were green and a stored fold did not reproduce it; the assertions stay",
       "issue": "plans/17-verification-debt.md Q23"
+    },
+    {
+      "file": "apps/tui/test/screen-setup.test.ts",
+      "name": "the setup screen > lists the steps the installation still owes, runs the trust step in place, and skips then offers a step again",
+      "owner": "scene-rest lead",
+      "since": "2026-12-25",
+      "reason": "red on some runs of main: landing 3941 was refused by it, landing 3943 had it red once and green on the repeat, and one run of main dc93e3a58d14 alone on cachyos was red (306f6105bb76b6a5). After the trust step, s on Add an API-key model account does not turn the row to skipped within 10 s; whether the key is lost or the skip itself fails is not known yet. The assertions stay",
+      "issue": "plans/17-verification-debt.md Q24"
     }
   ]
 }
