@@ -70,8 +70,11 @@ const readsUnseenOnDemand = new RegExp(String.raw`\bimport\(\s*(['"])(?:${bundle
  */
 const pinned = { CI: '1', NOTRECODE_HEAVY_QUEUE: 'off' }
 
-/** Vite looks for these files in its main process: a new one that matches reaches the test, and no trace sees the folders. */
-const globs = /\bimport\.meta\.glob\b/u
+/**
+ * Vite looks for these files in its main process: a new one that matches reaches the test, and no trace sees the folders.
+ * Only a call counts: a comment naming it in `test-select.ts` made 199 files of one gate readers of every folder (2026-12-25).
+ */
+const globs = /\bimport\.meta\.glob\s*[(<]/u
 
 /** `node_modules` itself, a scope or `.bin` in it: listing one says which names it holds. */
 const holdsPackages = /(?:^|\/)node_modules(?:\/(?:@[^/]+|\.bin))?$/u

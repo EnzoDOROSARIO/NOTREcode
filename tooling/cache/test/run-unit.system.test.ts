@@ -508,6 +508,31 @@ describe('unit verdicts', () => {
     120_000,
   )
 
+  it.live(
+    'count every folder for a test that calls import.meta.glob, and not for one that only names it',
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const test = `import { expect, test } from 'vitest'\n`
+          const repo = yield* fixture({
+            'docs/a.ts': 'export {}\n',
+            'calls.test.ts': `${test}const found = import.meta.glob('./docs/*.ts')\ntest('calls', () => expect(Object.keys(found)).toEqual(['./docs/a.ts']))\n`,
+            'typed.test.ts': `${test}const found = import.meta.glob<object>(\n  './docs/*.ts',\n)\ntest('typed', () => expect(Object.keys(found)).toEqual(['./docs/a.ts']))\n`,
+            'src/names.ts': '/** A folder `import.meta.glob` finds is listed by Vite. */\nexport const value = 1\n',
+            'names.test.ts': `${test}import { value } from './src/names.ts'\ntest('names', () => expect(value).toBe(1))\n`,
+          })
+          const first = yield* runVitest({ context: repo.context, filters: [] })
+          assert.deepStrictEqual([first.failed, first.ran, first.stored], [[], 3, 3], first.notes.join(' | '))
+          assert.deepStrictEqual(yield* missing(repo.context), [])
+
+          yield* repo.write('docs/b.ts', 'export {}\n')
+          assert.deepStrictEqual(yield* missing(repo.context), ['calls.test.ts', 'typed.test.ts'])
+        }),
+      ).pipe(Effect.provide(layer)),
+    // A real Vitest run.
+    120_000,
+  )
+
   it.effect(
     'leave out a quarantined file and one of another project somebody names, and still call an unreported one red',
     () =>
