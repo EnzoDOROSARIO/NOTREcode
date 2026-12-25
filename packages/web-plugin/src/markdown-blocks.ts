@@ -36,6 +36,9 @@ export const codeFrame = css.class({
 /** The bar's end: the plugins' buttons (`CodeBlockAction`), then Copy. */
 export const codeActions = css.class({ display: 'flex', alignItems: 'center', gap: 1 })
 
+/** What a copy says to a screen reader: it stays after the copy, and a passage selected later must not hold it. */
+export const codeStatus = css.class({ userSelect: 'none', $raw: { WebkitUserSelect: 'none' } })
+
 /** The bar over a code block: its language on the left, its buttons and Copy on the right. */
 export const codeBar = css.class({
   display: 'flex',

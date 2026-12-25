@@ -3,7 +3,7 @@
  * `src/annotate-selection.ts`, MIT): what a selection covers, where a quoted passage lives again, and the marks a page
  * paints on it. The timeline draws every posted message under an element carrying `data-message-id`; a quote names that
  * message and its text, and is found again whitespace-blind (rendered Markdown and a selection's text differ in line
- * breaks).
+ * breaks) and without the words a selection cannot hold (a button's label).
  *
  * Marks are CSS Custom Highlights, never wrapping elements: the timeline's DOM stays the timeline's, so a redraw cannot
  * lose or duplicate one. Their look is the design preset's (`::highlight(notre-quote)` and its siblings).
@@ -58,15 +58,40 @@ const textNodes = (block: Element): ReadonlyArray<Text> => {
   return nodes
 }
 
-/** The range `text` covers inside `block`, ignoring whitespace; undefined when the block does not hold it. */
-const rangeOf = (input: { readonly block: Element; readonly text: string }): Range | undefined => {
+/**
+ * The text nodes of `block` a selection's text holds: `Selection.toString()` leaves out what is not drawn and what
+ * cannot be selected (a code block's Copy, a file name drawn as a button), while `textContent` keeps both.
+ */
+const selectableNodes = (block: Element): ReadonlyArray<Text> => {
+  const nodes: Array<Text> = []
+  const read = (element: Element, inherited: boolean) => {
+    const style = getComputedStyle(element)
+    if (style.display === 'none') return
+    const select = style.getPropertyValue('user-select') || style.getPropertyValue('-webkit-user-select')
+    const selectable = select === '' || select === 'auto' ? inherited : select !== 'none'
+    // Highlighted code is hundreds of spans that select as their block does: their styles are not asked for.
+    if (element.localName === 'code') {
+      if (selectable) nodes.push(...textNodes(element))
+      return
+    }
+    for (const child of element.childNodes) {
+      if (child instanceof Element) read(child, selectable)
+      else if (child instanceof Text && selectable) nodes.push(child)
+    }
+  }
+  read(block, true)
+  return nodes
+}
+
+/** The range `text` covers in `among`, a block's text nodes in order, ignoring whitespace; undefined when they do not hold it. */
+const rangeOf = (input: { readonly among: ReadonlyArray<Text>; readonly text: string }): Range | undefined => {
   const needle = squash(input.text)
   if (needle === '') return undefined
   // Where each text node's characters start among the block's, whitespace left out: the text is searched whole and only
   // the two nodes that hold its ends are read character by character, so a very long passage costs no more to place.
   const nodes: Array<{ readonly node: Text; readonly start: number }> = []
   let flat = ''
-  for (const node of textNodes(input.block)) {
+  for (const node of input.among) {
     nodes.push({ node, start: flat.length })
     flat += squash(node.data)
   }
@@ -86,7 +111,7 @@ const rangeOf = (input: { readonly block: Element; readonly text: string }): Ran
   const from = locate(at)
   const last = locate(at + needle.length - 1)
   if (from === undefined || last === undefined) return undefined
-  const range = input.block.ownerDocument.createRange()
+  const range = from.node.ownerDocument.createRange()
   range.setStart(from.node, from.offset)
   range.setEnd(last.node, last.offset + 1)
   return range
@@ -112,30 +137,44 @@ const finder = (root: Element) => {
     texts.set(element, text)
     return text
   }
+  const selectable = new Map<Element, ReadonlyArray<Text>>()
+  const selectableOf = (message: Element) => {
+    const known = selectable.get(message)
+    if (known !== undefined) return known
+    const nodes = selectableNodes(message)
+    selectable.set(message, nodes)
+    return nodes
+  }
   let messages: ReadonlyArray<Element> | undefined
   const drawn = () => (messages ??= [...root.querySelectorAll(messageSelector)])
 
+  /** The smallest block of `message` that holds the text, or the message itself when the text crosses blocks. */
+  const blockOf = (message: Element, holds: (element: Element) => boolean): Element =>
+    [...message.querySelectorAll(blockSelector)]
+      .filter(holds)
+      .reduce<Element>((best, block) => (textOf(block).length < textOf(best).length ? block : best), message)
+
   /**
-   * The element a quote points at: the smallest block of its message that holds the text, or the message itself when the
-   * text crosses blocks. The message is the one `messageId` names while it is drawn, else the first that holds the text.
+   * The range a quote covers, in the message `messageId` names while it is drawn, else in the first that holds the text.
+   * Only the named message is read a second time, as a selection reads it: that asks the page for styles, too dear for
+   * every message a quote is not in.
    */
-  const targetOf = (quote: QuotePlace): Element | undefined => {
+  const locate = (quote: QuotePlace): Range | undefined => {
     const needle = squash(quote.text)
     if (needle === '') return undefined
     const holds = (element: Element) => textOf(element).includes(needle)
-    const named = quote.messageId === '' ? undefined : drawn().find(each => each.getAttribute('data-message-id') === quote.messageId && holds(each))
-    const message = named ?? drawn().find(holds)
-    if (message === undefined) return undefined
-    return [...message.querySelectorAll(blockSelector)]
-      .filter(holds)
-      .reduce<Element>((best, block) => (textOf(block).length < textOf(best).length ? block : best), message)
-  }
-
-  /** The range a quote covers: its own text when the target holds it, else the whole target. */
-  const locate = (quote: QuotePlace): Range | undefined => {
-    const target = targetOf(quote)
-    if (target === undefined) return undefined
-    const found = rangeOf({ block: target, text: quote.text })
+    const named = quote.messageId === '' ? [] : drawn().filter(each => each.getAttribute('data-message-id') === quote.messageId)
+    const message = named.find(holds)
+    if (message === undefined) {
+      for (const each of named) {
+        const across = rangeOf({ among: selectableOf(each), text: quote.text })
+        if (across !== undefined) return across
+      }
+    }
+    const holder = message ?? drawn().find(holds)
+    if (holder === undefined) return undefined
+    const target = blockOf(holder, holds)
+    const found = rangeOf({ among: textNodes(target), text: quote.text })
     if (found !== undefined) return found
     const range = target.ownerDocument.createRange()
     range.selectNodeContents(target)

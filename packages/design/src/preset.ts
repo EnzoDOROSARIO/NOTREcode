@@ -390,6 +390,12 @@ export const notrecodePreset = define.preset(
       },
       '::highlight(notre-quote-active)': { backgroundColor: 'accent-subtle', color: 'fg' },
       '::highlight(notre-quote-flash)': { backgroundColor: 'accent-subtle', color: 'fg' },
+      // A code block's buttons (Copy, Run in terminal) sit inside a passage that runs across the block, but no selection
+      // holds them: they take no mark. Each element is named, since the rules above match every one of them.
+      ':is([data-markdown-code] button, [data-markdown-code] button *)::highlight(notre-quote)': { textDecorationLine: 'none' },
+      ':is([data-markdown-code] button, [data-markdown-code] button *)::highlight(notre-quote-saving)': { textDecorationLine: 'none' },
+      ':is([data-markdown-code] button, [data-markdown-code] button *)::highlight(notre-quote-active)': { backgroundColor: 'transparent' },
+      ':is([data-markdown-code] button, [data-markdown-code] button *)::highlight(notre-quote-flash)': { backgroundColor: 'transparent' },
       // Find in thread (`@notrecode/web-plugin/find-marks`, CSS Custom Highlights): every occurrence of the query in a soft
       // amber, the one the bar points at in the accent, as a browser's find bar marks its matches.
       '::highlight(notre-find)': { backgroundColor: 'warning-subtle', color: 'warning-ink' },

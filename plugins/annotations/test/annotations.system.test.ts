@@ -66,6 +66,39 @@ const selectAsBoxCloses = (page: Page, words: string) =>
     }, words),
   )
 
+/** Everything the last answer draws from the words `from` to the words `to`, selected at once, as a long drag leaves it. */
+const selectAcross = (page: Page, from: string, to: string) =>
+  Effect.promise(() =>
+    page.evaluate(
+      ends => {
+        const holder = [...document.querySelectorAll('#messages [data-turn="agent"][data-message-id]')].at(-1)
+        if (holder === undefined) throw new Error('No answer to select in')
+        const place = (words: string) => {
+          const walker = document.createTreeWalker(holder, NodeFilter.SHOW_TEXT)
+          const nodes: Array<{ readonly node: Node; readonly start: number }> = []
+          let flat = ''
+          for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+            nodes.push({ node, start: flat.length })
+            flat += node.textContent ?? ''
+          }
+          const at = flat.indexOf(words)
+          if (at < 0) throw new Error(`The answer does not hold ${words}`)
+          const inNode = (position: number) => {
+            const found = nodes.findLast(each => each.start <= position)
+            if (found === undefined) throw new Error('No text before the words')
+            return { node: found.node, offset: position - found.start }
+          }
+          const last = inNode(at + words.length - 1)
+          return { start: inNode(at), end: { node: last.node, offset: last.offset + 1 } }
+        }
+        const { start } = place(ends.from)
+        const { end } = place(ends.to)
+        window.getSelection()?.setBaseAndExtent(start.node, start.offset, end.node, end.offset)
+      },
+      { from, to },
+    ),
+  )
+
 /** The Context panel reads the thread again a moment after a change: a picture waits until it says what the page holds. */
 const seeInContext = (page: Page, viewport: { readonly touch?: boolean }, text: string) => (viewport.touch === true ? Effect.void : seeText(page, 'body', text))
 
@@ -269,6 +302,89 @@ describe('web: annotations', () => {
           assert.deepStrictEqual(pageErrors, [], 'no page or console error')
         }).pipe(Effect.scoped),
       // Justified: one dev process, two pages, four scripted turns and the plugin's island chunks' first compile.
+      240_000,
+    )
+
+    // Owner 2026-12-25: a passage over a list and its code blocks was saved, and nothing was highlighted in the message.
+    it.effect(
+      'a passage over a list and its code blocks, one across a file name and one that ends inside a list item are each marked where they were selected',
+      () =>
+        Effect.gen(function* () {
+          const steps = [
+            '**To try it on m1:**',
+            '',
+            '1. In the menu bar, click "NF", then Quit.',
+            '2. In Terminal, run the line below and allow the microphone.',
+            '   ```sh',
+            '   open "$HOME/Trial.app"',
+            '   ```',
+            '3. Tell me "mic trial started", then speak for up to 18 seconds. Then stop.',
+            '4. To go back, run this:',
+            '   ```',
+            '   open "$HOME/Fast.app"',
+            '   ```',
+            '',
+            'The numbers are in `docs/notes.md` when it is over.',
+          ].join('\n')
+          const { paths, open, pageErrors } = yield* openSession(JSON.stringify([{ text: [steps] }, { text: [steps] }]), { artifacts })
+          if (globalThis.process?.env.NOTRECODE_SCREENSHOTS === '1')
+            yield* (yield* FileSystem.FileSystem).makeDirectory(`${paths.artifacts}/annotations`, { recursive: true })
+          for (const viewport of viewports) {
+            const page = yield* open(pinViewport(viewport))
+            yield* fill(page, '#message-draft', `How do I try it (${viewport.name})?`)
+            yield* press(page, '#message-draft', 'Enter')
+            yield* seeText(page, '#messages [data-turn="agent"][data-message-id]', 'when it is over')
+            yield* Effect.promise(() => page.locator('#thread-working').waitFor({ state: 'detached', timeout: 30_000 }))
+            yield* Effect.promise(() => page.locator('[data-annotations="layer"]').waitFor({ state: 'attached', timeout: 30_000 }))
+            const passages = [
+              { from: 'To try it on m1:', to: 'open "$HOME/Fast.app"', holds: 'mic trial started' },
+              { from: 'Tell me', to: '18 seconds. T', holds: 'mic trial started' },
+              { from: 'The numbers', to: 'when it is', holds: 'docs/notes.md' },
+            ]
+            for (const [index, { from, to, holds }] of passages.entries()) {
+              yield* selectAcross(page, from, to)
+              yield* seeVisible(page, '[data-annotations="annotate"]', 30_000)
+              yield* Effect.promise(() => page.locator('[data-annotations="annotate"]').click())
+              yield* fill(page, '[data-annotations="comment-field"]', `Note ${String(index + 1)}`)
+              yield* press(page, '[data-annotations="comment-field"]', 'Enter')
+              yield* seeText(page, '[data-annotations="open"]', `${String(index + 1)} annotation`)
+              yield* Effect.promise(() =>
+                page.waitForFunction(
+                  ends => {
+                    let found = false
+                    CSS.highlights.get('notre-quote')?.forEach(range => {
+                      const text = range instanceof Range ? range.toString() : ''
+                      if (text.startsWith(ends.from) && text.endsWith(ends.to) && text.includes(ends.holds)) found = true
+                    })
+                    return found
+                  },
+                  { from, to, holds },
+                  { timeout: 20_000 },
+                ),
+              )
+              if (viewport.touch !== true) yield* seeVisible(page, `[data-annotation-pin="${String(index + 1)}"]`)
+            }
+            // The code blocks' buttons lie inside the passage and are not part of it: they are not underlined.
+            const underlined = yield* Effect.promise(() =>
+              page.evaluate(() =>
+                [
+                  ...document.querySelectorAll(
+                    '#messages [data-markdown-code] button, #messages [data-markdown-code] button *, #messages [data-message-id] li',
+                  ),
+                ].map(element => [element.closest('button') === null, getComputedStyle(element, '::highlight(notre-quote)').textDecorationLine]),
+              ),
+            )
+            assert.isAbove(underlined.filter(([words]) => words === false).length, 0)
+            for (const [words, line] of underlined) assert.strictEqual(line, words === true ? 'underline' : 'none')
+            yield* paths.shoot(page, `annotations/14-over-blocks-${viewport.name}.png`)
+            // What the agent is sent names the file too.
+            yield* Effect.promise(() => page.locator('[data-annotations="open"]').click())
+            yield* seeText(page, '[data-annotations="popover"] [data-annotation-quote="3"]', 'docs/notes.md')
+            yield* Effect.promise(() => page.close())
+          }
+          assert.deepStrictEqual(pageErrors, [], 'no page or console error')
+        }).pipe(Effect.scoped),
+      // Justified: as above, one dev process and two pages, each with an answer and three annotations.
       240_000,
     )
 

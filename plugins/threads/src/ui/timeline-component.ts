@@ -1310,7 +1310,11 @@ const styles = {
   }),
   menuLabel: css.class({ flex: 1, minWidth: 0 }),
   // A linked file a plugin opens: code, in the link colour, underlined on hover, as VS Code's terminal draws a path.
+  // The name is part of the sentence, so a selection holds it although a button's label is not content: a quote or a copy
+  // of the passage named no file.
   pathOpen: css.class({
+    userSelect: 'text',
+    $raw: { WebkitUserSelect: 'text' },
     borderWidth: 0,
     color: 'accent-ink',
     lineHeight: 'inherit',

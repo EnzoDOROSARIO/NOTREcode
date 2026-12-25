@@ -5,7 +5,7 @@ import { Effect, Match, Schema } from 'effect'
 import { Mentions, type MentionSpan } from '@notrecode/runtime-contracts/mention-tokens'
 import { type Block, parseBlocks } from '@notrecode/runtime-contracts/markdown'
 import { copyText } from './clipboard.ts'
-import { srOnly } from './design.ts'
+import { classes, srOnly } from './design.ts'
 import { type Embed, type InlineRef, InlineRefs } from './inline-refs.ts'
 import {
   cell,
@@ -15,6 +15,7 @@ import {
   codeFrame,
   codePath,
   codeSpan,
+  codeStatus,
   diffBlock,
   diffRow,
   headerCell,
@@ -317,7 +318,7 @@ const codeFrameOf = <Msg>(h: Html.H<Msg>, item: Extract<Block, { _tag: 'Code' }>
                   .onMount(CodeHighlight({ code: item.text, language: item.language }).pipe(Mount.map(() => Component.noop)))
                   .children(item.text),
         ),
-      h.span.class(srOnly).attr('role', 'status').attr('aria-live', 'polite').attr('data-copy-status', '').children(''),
+      h.span.class(classes(srOnly, codeStatus)).attr('role', 'status').attr('aria-live', 'polite').attr('data-copy-status', '').children(''),
     )
   return drawn.length === 0 ? frame : frame.key(key)
 }

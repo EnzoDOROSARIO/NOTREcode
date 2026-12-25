@@ -46,4 +46,30 @@ describe('finding the quotes a page marks', () => {
     }
     assert.deepStrictEqual(reads, [1, 0, 0])
   })
+
+  // Owner 2026-12-25: a passage over a list and its code blocks was saved, and nothing was highlighted. A selection's
+  // text leaves out what cannot be selected (a code block's Copy, a file name's button), the message's own text does not.
+  it('finds a passage across a code block, a file name and part of a list item, though its buttons are not in the quote', () => {
+    const root = document.createElement('div')
+    root.innerHTML = [
+      '<article data-message-id="m0">',
+      '<p><strong>To try it on m1:</strong></p>',
+      '<ol><li>In the menu bar, quit it.</li><li>Run the line below.',
+      '<div><div><span>sh</span><span><button style="user-select: none">Copy</button></span></div><pre><code>open "Trial.app"</code></pre></div>',
+      '</li><li>Tell me "mic trial started", see <button style="user-select: none"><span>notes.md</span></button> for more.</li></ol>',
+      '<p style="display: none">not drawn</p><p>Then wait up to 18 seconds. Then stop.</p>',
+      '</article>',
+    ].join('')
+    document.body.append(root)
+    const covered = (text: string) => QuoteMarks.finder(root).locate({ text, messageId: 'm0' })?.toString().replace(/\s+/gu, ' ')
+    const code = covered('To try it on m1:\n\nIn the menu bar, quit it.\nRun the line below.\nsh\nopen "Trial.app"\nTell me "mic')
+    assert.isTrue(code?.startsWith('To try it on m1:'), code)
+    assert.isTrue(code?.endsWith('Tell me "mic'), code)
+    const file = covered('started", see  for more.\n\nThen wait up to 18 seconds. T')
+    assert.isTrue(file?.startsWith('started", see'), file)
+    assert.isTrue(file?.endsWith('18 seconds. T'), file)
+    assert.strictEqual(covered('Run the li'), 'Run the li')
+    assert.isUndefined(covered('Run the line above'))
+    root.remove()
+  })
 })
