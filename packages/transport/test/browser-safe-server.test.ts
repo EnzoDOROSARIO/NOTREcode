@@ -61,6 +61,8 @@ describe('transport server entry', () => {
         )
         assert.deepStrictEqual(manifest.exports, {
           '.': './src/index.ts',
+          // How a built file is answered (gzip, validator, caching): the page route and the tests' page server share it; no Node binding.
+          './built-file': './src/built-file.ts',
           // How a command names the agent it runs for: the CLI writes the claim, the server reads it. No Node binding.
           './caller-claim': './src/caller-claim.ts',
           // What a page passes as `ConnectOptions.loadCode`; kept out of `./client` so servers and the SDK bundle do not carry it.
