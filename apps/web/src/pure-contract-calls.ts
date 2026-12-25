@@ -69,7 +69,7 @@ const importsABuilder = (module: string, name: string) =>
  * `treeshake.manualPureFunctions` cannot say this for `Schema.Struct`: with Effect bundled in, Rolldown turns the call into one of a
  * plain name before it compares, and no `Schema.…` entry matches.
  */
-export const markPureContractCalls = (code: string, id: string): string | undefined => {
+const markPureContractCalls = (code: string, id: string): string | undefined => {
   const parsed = parseSync(id, code, { lang: 'ts', sourceType: 'module' })
   if (parsed.errors.length > 0) return undefined
   const imported = new Map<string, string>()
