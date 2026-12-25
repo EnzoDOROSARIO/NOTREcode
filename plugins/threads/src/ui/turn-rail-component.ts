@@ -4,7 +4,7 @@ import { MenuTrigger } from '@effect/ui-kit'
 import { Menu } from '@notrecode/web-plugin/menu'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { TurnScope, turnScopeLabels } from './turn-scope.ts'
-import { Effect, Schema, Stream } from 'effect'
+import { Duration, Effect, Queue, Schema, Stream } from 'effect'
 import { classes } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { registryVersions, slotItems } from '@notrecode/web-plugin/slot-items'
@@ -12,7 +12,7 @@ import { iconMasks } from '@notrecode/web-plugin/icons'
 import { watchInView } from '@notrecode/web-plugin/in-view'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { TurnSummary } from '../contracts.ts'
-import { railCountsOf, railMarksOf } from './rail-marks.ts'
+import { railCountsOf, railOf } from './rail-marks.ts'
 
 /**
  * DSH's minimap as an Effect UI component (owner round 3, r3-img14), covering the whole thread (owner, 2026-12-22): the
@@ -37,11 +37,32 @@ const TurnRailProps = Schema.Struct({
   rowSuffix: Schema.String,
 })
 
-const marksOf = ({ failedLatest, rowSuffix, turnScope, turns }: typeof TurnRailProps.Type) => railMarksOf({ turns, scope: turnScope, failedLatest, rowSuffix })
+/** What a rail drew its marks from (`rail-marks.ts`). */
+const RailSpan = Schema.Struct({ from: Schema.Number, to: Schema.Number, slot: Schema.Number })
+
+const TurnRailModel = Schema.Struct({
+  current: Schema.String,
+  menu: Schema.Boolean,
+  registry: Schema.Number,
+  now: Schema.Number,
+  /** The marks a hand is on, kept as drawn; of one thread and scope, since another one's marks are not these. */
+  held: Schema.NullOr(Schema.Struct({ threadId: Schema.String, scope: TurnScope, span: RailSpan })),
+})
+
+/** The held span, while the rail still shows the thread and the scope it was drawn for. */
+const heldOf = (props: typeof TurnRailProps.Type, { held }: typeof TurnRailModel.Type) =>
+  held !== null && held.threadId === props.threadId && held.scope === props.turnScope ? held.span : null
+
+const drawnOf = (props: typeof TurnRailProps.Type, model: typeof TurnRailModel.Type) =>
+  railOf({ turns: props.turns, scope: props.turnScope, failedLatest: props.failedLatest, rowSuffix: props.rowSuffix, held: heldOf(props, model) })
 
 const TurnRailMessage = UiSchema.TaggedEnum({
   Pressed: { messageId: Schema.String, seq: Schema.Number },
   Scrolled: { current: Schema.String },
+  /** The pointer, a finger or the keyboard focus is in the rail: its marks stay as they were drawn. */
+  Held: {},
+  /** None of them is any more: the marks are made from every turn again. */
+  Released: {},
   ScopePicked: { scope: TurnScope },
   MessagesPicked: {},
   MenuToggled: {},
@@ -58,9 +79,78 @@ const TurnRailEvents = UiSchema.TaggedEnum({
   OpenedMessages: {},
 })
 
+/** How long after the last hand left the rail lets its marks go: a finger's click comes after the finger lifted. */
+const releaseAfter = Duration.millis(350)
+
 /**
- * The mark in view, and the rail's keyboard: the last mark whose turn's row has passed the middle of the transcript,
- * where a pressed mark's row is put (`call-reveal.ts`), read on scroll once per frame from the scroll box the rail sits beside, so a mark whose turn the page has not loaded is
+ * Whether a hand is in the rail: a mouse or pen over it, a finger on it, or the keyboard's focus in it. Older turns of a
+ * long thread arrive after the newest ones, and a rail that regroups under a hand opens another turn than the mark showed
+ * (2026-12-25). This stream lets the marks go, and holds them again after a change of thread or scope; the first hold is
+ * the rail's own event handlers', since on a busy page a stream's message waits behind the drawing of the late turns.
+ */
+const watchHands = (rail: HTMLElement): Stream.Stream<typeof TurnRailMessage.Type> =>
+  Stream.callback<() => boolean>(queue =>
+    Effect.acquireRelease(
+      Effect.sync(() => {
+        let pointer = false
+        let fingers = 0
+        const listening = new AbortController()
+        const { signal } = listening
+        // A click gives its mark the focus too, but not the keyboard's: that one must not keep the marks for good.
+        const inside = () => pointer || fingers > 0 || rail.querySelector(':focus-visible') !== null
+        const tell = () => {
+          Queue.offerUnsafe(queue, inside)
+        }
+        // A finger's pointer is cancelled as soon as it scrolls the rail, so fingers are counted by their touches.
+        const pointed = (over: boolean) => (event: PointerEvent) => {
+          if (event.pointerType === 'touch') return
+          pointer = over
+          tell()
+        }
+        const touched = (event: TouchEvent) => {
+          fingers = [...event.touches].filter(touch => touch.target instanceof Node && rail.contains(touch.target)).length
+          tell()
+        }
+        rail.addEventListener('pointerover', pointed(true), { signal })
+        rail.addEventListener('pointerdown', pointed(true), { signal })
+        rail.addEventListener('pointerleave', pointed(false), { signal })
+        rail.addEventListener(
+          'touchstart',
+          event => {
+            touched(event)
+            // On the pressed element itself: a lift is reported there even when it was taken out of the rail meanwhile.
+            if (!(event.target instanceof HTMLElement)) return
+            event.target.addEventListener('touchend', touched, { signal })
+            event.target.addEventListener('touchcancel', touched, { signal })
+          },
+          { passive: true, signal },
+        )
+        // A tap sends a mouse's enter too, and nothing when it is over: what the rail held for it is let go from here.
+        rail.addEventListener('mouseenter', tell, { signal })
+        rail.addEventListener('focusin', tell, { signal })
+        // The focus has moved on only after this event.
+        rail.addEventListener('focusout', () => queueMicrotask(tell), { signal })
+        return listening
+      }),
+      listening => Effect.sync(() => listening.abort()),
+    ).pipe(Effect.andThen(Effect.never)),
+  ).pipe(
+    Stream.switchMap(inside =>
+      inside()
+        ? Stream.succeed(TurnRailMessage.Held())
+        : // Asked again when the time is up: a hand may be back before this stream has heard of it.
+          Stream.fromEffect(
+            Effect.delay(
+              Effect.sync(() => (inside() ? TurnRailMessage.Held() : TurnRailMessage.Released())),
+              releaseAfter,
+            ),
+          ),
+    ),
+  )
+
+/**
+ * The mark in view, the hands in the rail (`watchHands`), and the rail's keyboard. In view is the last mark whose turn's
+ * row has passed the middle of the transcript, where a pressed mark's row is put (`call-reveal.ts`), read on scroll once per frame from the scroll box the rail sits beside, so a mark whose turn the page has not loaded is
  * simply skipped and the nearest loaded one is marked. ↑ ↓ Home End walk the marks from the one in the tab order — the
  * roving tabindex VS Code's and GitHub's mark lists use, so a thread of hundreds of marks is one Tab stop, not hundreds.
  */
@@ -73,30 +163,33 @@ export const WatchTurns = Mount.makeStream('WatchTurns', { args: {} }, (rail: HT
       idOf: m => m.dataset['turnMark'] ?? '',
       line: s => s.getBoundingClientRect().top + s.clientHeight / 2,
       atEnd: s => !s.hasAttribute('data-has-later'),
-    }),
-    Stream.callback<string>(() =>
-      Effect.acquireRelease(
-        Effect.sync(() => {
-          const onKey = (event: KeyboardEvent) => {
-            const mark = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-turn-mark]') : null
-            if (mark === null || mark === undefined) return
-            const marks = [...rail.querySelectorAll<HTMLElement>('[data-turn-mark]')]
-            const at = marks.indexOf(mark)
-            let target: HTMLElement | undefined
-            if (event.key === 'Home') target = marks[0]
-            else if (event.key === 'End') target = marks.at(-1)
-            else if (event.key === 'ArrowDown' || event.key === 'ArrowRight') target = marks[at + 1]
-            else if (event.key === 'ArrowUp' || event.key === 'ArrowLeft') target = marks[at - 1]
-            if (target === undefined) return
-            event.preventDefault()
-            for (const other of marks) other.tabIndex = other === target ? 0 : -1
-            target.focus()
-          }
-          rail.addEventListener('keydown', onKey)
-          return () => rail.removeEventListener('keydown', onKey)
-        }),
-        remove => Effect.sync(remove),
-      ).pipe(Effect.andThen(Effect.never)),
+    }).pipe(Stream.map(current => TurnRailMessage.Scrolled({ current }))),
+    Stream.merge(
+      watchHands(rail),
+      Stream.callback<never>(() =>
+        Effect.acquireRelease(
+          Effect.sync(() => {
+            const onKey = (event: KeyboardEvent) => {
+              const mark = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-turn-mark]') : null
+              if (mark === null || mark === undefined) return
+              const marks = [...rail.querySelectorAll<HTMLElement>('[data-turn-mark]')]
+              const at = marks.indexOf(mark)
+              let target: HTMLElement | undefined
+              if (event.key === 'Home') target = marks[0]
+              else if (event.key === 'End') target = marks.at(-1)
+              else if (event.key === 'ArrowDown' || event.key === 'ArrowRight') target = marks[at + 1]
+              else if (event.key === 'ArrowUp' || event.key === 'ArrowLeft') target = marks[at - 1]
+              if (target === undefined) return
+              event.preventDefault()
+              for (const other of marks) other.tabIndex = other === target ? 0 : -1
+              target.focus()
+            }
+            rail.addEventListener('keydown', onKey)
+            return () => rail.removeEventListener('keydown', onKey)
+          }),
+          remove => Effect.sync(remove),
+        ).pipe(Effect.andThen(Effect.never)),
+      ),
     ),
   ),
 )
@@ -318,24 +411,31 @@ export const PlaceCard = Mount.makeStream('PlaceTurnCard', { args: {} }, (rail: 
 const TurnRailDef = Html.component({
   name: 'TurnRail',
   props: TurnRailProps,
-  model: Schema.Struct({ current: Schema.String, menu: Schema.Boolean, registry: Schema.Number, now: Schema.Number }),
+  model: TurnRailModel,
   message: TurnRailMessage,
   events: TurnRailEvents,
 })
 
 export const TurnRail = TurnRailDef.make({
-  init: $ => $.set({ current: '', menu: false, registry: 0, now: WallClock.currentTimeMillis() }),
+  init: $ => $.set({ current: '', menu: false, registry: 0, now: WallClock.currentTimeMillis(), held: null }),
   subscriptions: () => [Subscription.make('registry', registryVersions.pipe(Stream.map(version => TurnRailMessage.RegistryChanged({ version }))))],
   update: {
     RegistryChanged: ($, { version }) => $.evolve({ registry: version }),
     Pressed: ($, { messageId, seq }) => $.emit(TurnRailEvents.Pressed({ messageId, seq })),
     Scrolled: ($, { current }) => $.evolve({ current }),
+    // A hold that still counts is kept: the hand that rests in the rail meets the marks it came to.
+    Held: $ => {
+      if (heldOf($.props, $.model) !== null) return $
+      const { span } = drawnOf($.props, $.model)
+      return span === null ? $ : $.evolve({ held: { threadId: $.props.threadId, scope: $.props.turnScope, span } })
+    },
+    Released: $ => $.evolve({ held: null }),
     ScopePicked: ($, { scope }) => $.evolve({ menu: false }).emit(TurnRailEvents.ScopePicked({ scope })),
     MessagesPicked: $ => $.evolve({ menu: false }).emit(TurnRailEvents.OpenedMessages()),
     MenuToggled: $ => $.evolve({ menu: !$.model.menu }),
     MenuClosed: $ => $.evolve({ menu: false }),
     Stepped: ($, { delta }) => {
-      const marks = marksOf($.props)
+      const { marks } = drawnOf($.props, $.model)
       const at = marks.findIndex(mark => mark.elementId === $.model.current)
       // From the mark in view; with none (or one the filter hides), ↑ goes to the last and ↓ to the first.
       const next = at === -1 ? (delta < 0 ? marks.at(-1) : marks[0]) : marks[at + delta]
@@ -344,7 +444,7 @@ export const TurnRail = TurnRailDef.make({
   },
   view: (h, model) => {
     const scope = h.props.turnScope
-    const marks = marksOf(h.props)
+    const { marks } = drawnOf(h.props, model)
     const counts = railCountsOf(h.props.turns)
     const menuId = `turn-scopes-${h.props.panel}`
     const triggerId = `turn-scopes-trigger-${h.props.panel}`
@@ -357,182 +457,188 @@ export const TurnRail = TurnRailDef.make({
     }))
     // The mark in the tab order: the turn in view, else the first. ↑ ↓ move from it (`WatchTurns`' keys).
     const step = marks.findIndex(mark => mark.elementId === model.current)
-    return h.nav
-      .class(styles.rail)
-      .attr('aria-label', 'Turns')
-      .attr('data-part', 'turn-rail')
-      .onMount(WatchTurns({}).pipe(Mount.map(current => TurnRailMessage.Scrolled({ current }))))
-      .children(
-        h.div.class(classes(styles.filters, styles.wide)).children(
-          MenuTrigger(h, {
-            element: h.button
-              .attr('id', triggerId)
-              .attr('type', 'button')
-              .class(classes(styles.control, styles.scopeControl))
-              .attr('data-part', 'turn-scopes')
-              .attr('data-final-focus', menuId)
-              .attr('aria-label', `Turn scopes: ${turnScopeLabels[scope]}`)
-              .attr('data-tip', `Turn scopes: ${turnScopeLabels[scope]}`)
-              .attr('data-active', scope !== 'all' ? '' : undefined),
-            props: { open: model.menu, popupId: menuId },
-            onPress: TurnRailMessage.MenuToggled(),
-          }).children(h.span.class(iconMasks.filter).attr('aria-hidden', 'true'), h.span.class(styles.phoneLabel).children(turnScopeLabels[scope])),
-        ),
-        Menu(h, {
-          key: 'turn-scopes',
-          props: { open: model.menu, id: menuId, triggerId, side: 'bottom', align: 'end', items: [...choices, messagesChoice] },
-          onEmit: {
-            Picked: ({ value }) => {
-              if (value === messagesChoice.value) return TurnRailMessage.MessagesPicked()
-              const picked = choices.find(choice => choice.value === value)
-              return picked === undefined ? undefined : TurnRailMessage.ScopePicked({ scope: picked.value })
-            },
-            RequestedClose: ({ reason }) => (reason === 'item-press' ? undefined : TurnRailMessage.MenuClosed()),
-            Highlighted: () => undefined,
-            RequestedQuery: () => undefined,
-            Settled: () => undefined,
-            RequestedOpen: () => undefined,
-          },
-          view: menu =>
-            menu.positioner(h.div.class(styles.menuPositioner)).children(
-              menu
-                .popup(h.div.class(styles.menuPopup))
-                .attr('aria-label', 'Turn filters')
-                .children(
-                  ...choices.map(choice =>
-                    menu
-                      .item({ element: h.div, value: choice.value })
-                      .class(styles.menuItem)
-                      .attr('data-turn-scope', choice.value)
-                      .attr('role', 'menuitemradio')
-                      .attr('aria-checked', String(scope === choice.value))
-                      .children(
-                        h.span.children(
-                          h.span
-                            .class(styles.check)
-                            .attr('aria-hidden', 'true')
-                            .children(scope === choice.value ? '✓' : ''),
-                          choice.label,
-                        ),
-                        h.span.class(styles.count).children(String(choice.count)),
-                      ),
-                  ),
-                  h.div.class(styles.menuRule).attr('role', 'separator'),
-                  menu
-                    .item({ element: h.div, value: messagesChoice.value })
-                    .class(styles.menuItem)
-                    .attr('data-part', 'turn-messages')
-                    .children(
-                      h.span.children(h.span.class(styles.check).attr('aria-hidden', 'true'), messagesChoice.label),
-                      h.span.class(styles.count).attr('aria-hidden', 'true').children('G M'),
-                    ),
-                ),
-            ),
-        }),
-        h.button
-          .attr('type', 'button')
-          .class(classes(styles.control, styles.wide))
-          .disabled(marks.length === 0)
-          .attr('data-part', 'turn-previous')
-          .attr('aria-label', 'Previous turn')
-          .attr('data-tip', 'Previous turn')
-          .on('click', TurnRailMessage.Stepped({ delta: -1 }))
-          .children(h.span.class(classes(iconMasks.chevronDown, styles.up)).attr('aria-hidden', 'true')),
-        h.div
-          .class(styles.track)
-          .style(marks.length === 0 ? { display: 'none' } : {})
-          .attr('inert', model.menu ? '' : undefined)
-          .onMount(PlaceCard({}).pipe(Mount.map(() => Component.noop)))
-          .children(
-            ...marks.flatMap((mark, index) => {
-              const changesDay = index === 0 || mark.day !== marks[index - 1]?.day
-              return [
-                // The day's first mark carries a line: the rail reads as days, which is how a reader finds "1am" again.
-                changesDay && index > 0
-                  ? h.span.key(`day:${mark.key}`).class(styles.dayRule).attr('data-rail-day', mark.day).attr('aria-hidden', 'true')
-                  : null,
-                h.button
-                  .key(mark.key)
-                  .attr('type', 'button')
-                  .class(styles.mark)
-                  .attr('data-turn-mark', mark.elementId)
-                  .attr('data-turn-seq', String(mark.seq))
-                  .attr('data-turn-day', mark.day)
-                  .attr('data-turns', String(mark.turns))
-                  .attr('data-current', mark.elementId === model.current ? '' : undefined)
-                  .attr('data-changed', mark.changed ? '' : undefined)
-                  .attr('tabindex', index === (step === -1 ? 0 : step) ? '0' : '-1')
-                  .attr('aria-label', scope === 'users' ? mark.title : `${mark.kind}: ${mark.title}`)
-                  .attr('aria-description', mark.at > 0 ? TextKit.fullDate({ at: mark.at }) : undefined)
-                  .attr('aria-current', mark.elementId === model.current ? 'true' : undefined)
-                  .on('click', TurnRailMessage.Pressed({ messageId: mark.messageId, seq: mark.seq }))
-                  .children(
-                    h.span
-                      .class(styles.card)
-                      .attr('data-part', 'turn-card')
-                      .attr('aria-hidden', 'true')
-                      .children(
-                        h.span.class(styles.cardHead).children(
-                          // Long work of its own has a part of the card below: its head stays the person's message.
-                          h.span.children(scope === 'users' || mark.work?.own === true ? 'User message' : mark.kind),
-                          ...slotItems(h, {
-                            slot: 'timeline.rail.meta',
-                            params: { threadId: h.props.threadId, at: String(mark.at) },
-                            key: `rail-meta:${mark.key}`,
-                            inline: true,
-                          }),
-                          // The day only where it changes: a card otherwise names the time alone, as DSH's did. A mark that
-                          // joins several turns names its days in the range below.
-                          ...(changesDay && mark.turns === 1
-                            ? [
-                                h.span
-                                  .key('day')
-                                  .class(styles.cardWhen)
-                                  .children(TextKit.day({ at: mark.at, now: model.now })),
-                              ]
-                            : []),
-                          ...(mark.turns > 1
-                            ? [
-                                h.span
-                                  .key('turns')
-                                  .class(styles.cardRange)
-                                  .children(
-                                    `${String(mark.turns)} turns · ${TextKit.clock({ at: mark.at, now: model.now })}–${TextKit.clock({ at: mark.to, now: model.now })}`,
-                                  ),
-                              ]
-                            : []),
-                        ),
-                        h.span.class(styles.cardTitle).children(mark.title),
-                        ...(scope === 'users' || mark.preview === '' ? [] : [h.span.class(styles.cardPreview).children(mark.preview)]),
-                        ...(scope === 'users' || mark.work === null
-                          ? []
-                          : [
-                              h.span
-                                .key('work')
-                                .class(styles.cardWork)
-                                .attr('data-part', 'turn-work')
-                                .children(
-                                  h.span
-                                    .class(styles.cardWorked)
-                                    .children(h.span.class(styles.cardSaid).children(mark.work.said), h.span.children(mark.work.hours)),
-                                  h.span.children(mark.work.counts),
-                                  ...(mark.work.last === '' ? [] : [h.span.class(styles.cardPreview).children(mark.work.last)]),
-                                ),
-                            ]),
-                      ),
-                  ),
-              ]
-            }),
+    return (
+      h.nav
+        .class(styles.rail)
+        .attr('aria-label', 'Turns')
+        .attr('data-part', 'turn-rail')
+        // Handled within the event itself, before anything else can be drawn. A finger's press is a `pointerdown` as well.
+        .on('mouseenter', TurnRailMessage.Held())
+        .on('pointerdown', TurnRailMessage.Held())
+        .on('focusin', TurnRailMessage.Held())
+        .onMount(WatchTurns({}))
+        .children(
+          h.div.class(classes(styles.filters, styles.wide)).children(
+            MenuTrigger(h, {
+              element: h.button
+                .attr('id', triggerId)
+                .attr('type', 'button')
+                .class(classes(styles.control, styles.scopeControl))
+                .attr('data-part', 'turn-scopes')
+                .attr('data-final-focus', menuId)
+                .attr('aria-label', `Turn scopes: ${turnScopeLabels[scope]}`)
+                .attr('data-tip', `Turn scopes: ${turnScopeLabels[scope]}`)
+                .attr('data-active', scope !== 'all' ? '' : undefined),
+              props: { open: model.menu, popupId: menuId },
+              onPress: TurnRailMessage.MenuToggled(),
+            }).children(h.span.class(iconMasks.filter).attr('aria-hidden', 'true'), h.span.class(styles.phoneLabel).children(turnScopeLabels[scope])),
           ),
-        h.button
-          .attr('type', 'button')
-          .class(classes(styles.control, styles.wide))
-          .disabled(marks.length === 0)
-          .attr('data-part', 'turn-next')
-          .attr('aria-label', 'Next turn')
-          .attr('data-tip', 'Next turn')
-          .on('click', TurnRailMessage.Stepped({ delta: 1 }))
-          .children(h.span.class(iconMasks.chevronDown).attr('aria-hidden', 'true')),
-      )
+          Menu(h, {
+            key: 'turn-scopes',
+            props: { open: model.menu, id: menuId, triggerId, side: 'bottom', align: 'end', items: [...choices, messagesChoice] },
+            onEmit: {
+              Picked: ({ value }) => {
+                if (value === messagesChoice.value) return TurnRailMessage.MessagesPicked()
+                const picked = choices.find(choice => choice.value === value)
+                return picked === undefined ? undefined : TurnRailMessage.ScopePicked({ scope: picked.value })
+              },
+              RequestedClose: ({ reason }) => (reason === 'item-press' ? undefined : TurnRailMessage.MenuClosed()),
+              Highlighted: () => undefined,
+              RequestedQuery: () => undefined,
+              Settled: () => undefined,
+              RequestedOpen: () => undefined,
+            },
+            view: menu =>
+              menu.positioner(h.div.class(styles.menuPositioner)).children(
+                menu
+                  .popup(h.div.class(styles.menuPopup))
+                  .attr('aria-label', 'Turn filters')
+                  .children(
+                    ...choices.map(choice =>
+                      menu
+                        .item({ element: h.div, value: choice.value })
+                        .class(styles.menuItem)
+                        .attr('data-turn-scope', choice.value)
+                        .attr('role', 'menuitemradio')
+                        .attr('aria-checked', String(scope === choice.value))
+                        .children(
+                          h.span.children(
+                            h.span
+                              .class(styles.check)
+                              .attr('aria-hidden', 'true')
+                              .children(scope === choice.value ? '✓' : ''),
+                            choice.label,
+                          ),
+                          h.span.class(styles.count).children(String(choice.count)),
+                        ),
+                    ),
+                    h.div.class(styles.menuRule).attr('role', 'separator'),
+                    menu
+                      .item({ element: h.div, value: messagesChoice.value })
+                      .class(styles.menuItem)
+                      .attr('data-part', 'turn-messages')
+                      .children(
+                        h.span.children(h.span.class(styles.check).attr('aria-hidden', 'true'), messagesChoice.label),
+                        h.span.class(styles.count).attr('aria-hidden', 'true').children('G M'),
+                      ),
+                  ),
+              ),
+          }),
+          h.button
+            .attr('type', 'button')
+            .class(classes(styles.control, styles.wide))
+            .disabled(marks.length === 0)
+            .attr('data-part', 'turn-previous')
+            .attr('aria-label', 'Previous turn')
+            .attr('data-tip', 'Previous turn')
+            .on('click', TurnRailMessage.Stepped({ delta: -1 }))
+            .children(h.span.class(classes(iconMasks.chevronDown, styles.up)).attr('aria-hidden', 'true')),
+          h.div
+            .class(styles.track)
+            .style(marks.length === 0 ? { display: 'none' } : {})
+            .attr('inert', model.menu ? '' : undefined)
+            .onMount(PlaceCard({}).pipe(Mount.map(() => Component.noop)))
+            .children(
+              ...marks.flatMap((mark, index) => {
+                const changesDay = index === 0 || mark.day !== marks[index - 1]?.day
+                return [
+                  // The day's first mark carries a line: the rail reads as days, which is how a reader finds "1am" again.
+                  changesDay && index > 0
+                    ? h.span.key(`day:${mark.key}`).class(styles.dayRule).attr('data-rail-day', mark.day).attr('aria-hidden', 'true')
+                    : null,
+                  h.button
+                    .key(mark.key)
+                    .attr('type', 'button')
+                    .class(styles.mark)
+                    .attr('data-turn-mark', mark.elementId)
+                    .attr('data-turn-seq', String(mark.seq))
+                    .attr('data-turn-day', mark.day)
+                    .attr('data-turns', String(mark.turns))
+                    .attr('data-current', mark.elementId === model.current ? '' : undefined)
+                    .attr('data-changed', mark.changed ? '' : undefined)
+                    .attr('tabindex', index === (step === -1 ? 0 : step) ? '0' : '-1')
+                    .attr('aria-label', scope === 'users' ? mark.title : `${mark.kind}: ${mark.title}`)
+                    .attr('aria-description', mark.at > 0 ? TextKit.fullDate({ at: mark.at }) : undefined)
+                    .attr('aria-current', mark.elementId === model.current ? 'true' : undefined)
+                    .on('click', TurnRailMessage.Pressed({ messageId: mark.messageId, seq: mark.seq }))
+                    .children(
+                      h.span
+                        .class(styles.card)
+                        .attr('data-part', 'turn-card')
+                        .attr('aria-hidden', 'true')
+                        .children(
+                          h.span.class(styles.cardHead).children(
+                            // Long work of its own has a part of the card below: its head stays the person's message.
+                            h.span.children(scope === 'users' || mark.work?.own === true ? 'User message' : mark.kind),
+                            ...slotItems(h, {
+                              slot: 'timeline.rail.meta',
+                              params: { threadId: h.props.threadId, at: String(mark.at) },
+                              key: `rail-meta:${mark.key}`,
+                              inline: true,
+                            }),
+                            // The day only where it changes: a card otherwise names the time alone, as DSH's did. A mark that
+                            // joins several turns names its days in the range below.
+                            ...(changesDay && mark.turns === 1
+                              ? [
+                                  h.span
+                                    .key('day')
+                                    .class(styles.cardWhen)
+                                    .children(TextKit.day({ at: mark.at, now: model.now })),
+                                ]
+                              : []),
+                            ...(mark.turns > 1
+                              ? [
+                                  h.span
+                                    .key('turns')
+                                    .class(styles.cardRange)
+                                    .children(
+                                      `${String(mark.turns)} turns · ${TextKit.clock({ at: mark.at, now: model.now })}–${TextKit.clock({ at: mark.to, now: model.now })}`,
+                                    ),
+                                ]
+                              : []),
+                          ),
+                          h.span.class(styles.cardTitle).children(mark.title),
+                          ...(scope === 'users' || mark.preview === '' ? [] : [h.span.class(styles.cardPreview).children(mark.preview)]),
+                          ...(scope === 'users' || mark.work === null
+                            ? []
+                            : [
+                                h.span
+                                  .key('work')
+                                  .class(styles.cardWork)
+                                  .attr('data-part', 'turn-work')
+                                  .children(
+                                    h.span
+                                      .class(styles.cardWorked)
+                                      .children(h.span.class(styles.cardSaid).children(mark.work.said), h.span.children(mark.work.hours)),
+                                    h.span.children(mark.work.counts),
+                                    ...(mark.work.last === '' ? [] : [h.span.class(styles.cardPreview).children(mark.work.last)]),
+                                  ),
+                              ]),
+                        ),
+                    ),
+                ]
+              }),
+            ),
+          h.button
+            .attr('type', 'button')
+            .class(classes(styles.control, styles.wide))
+            .disabled(marks.length === 0)
+            .attr('data-part', 'turn-next')
+            .attr('aria-label', 'Next turn')
+            .attr('data-tip', 'Next turn')
+            .on('click', TurnRailMessage.Stepped({ delta: 1 }))
+            .children(h.span.class(iconMasks.chevronDown).attr('aria-hidden', 'true')),
+        )
+    )
   },
 })

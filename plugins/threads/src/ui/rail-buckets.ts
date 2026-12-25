@@ -115,14 +115,19 @@ export class RailTurns {
     return `${String(date.getFullYear())}-${month}-${day}`
   }
 
+  /** The time slot these turns are grouped by, `0` for a mark per turn: a thread the rail carries whole draws each, as DSH's pill did. */
+  static slotOf(turns: ReadonlyArray<TurnSummary>, most: number = RailTurns.marks): number {
+    return turns.length <= most ? 0 : slotFor(turns, most)
+  }
+
   /**
-   * The rail's marks for these turns, oldest first. Every turn falls in exactly one group: a group is one time slot of
-   * turns, or a turn of its own, so a jump always lands on a turn and no turn is left out of the rail.
+   * The rail's marks for these turns, oldest first, in the slot `slotOf` picks or in the one a rail already drew. Every
+   * turn falls in exactly one group: a group is one time slot of turns, or a turn of its own, so a jump always lands on a turn and no turn is left out of the rail.
    */
-  static groupsOf(turns: ReadonlyArray<TurnSummary>, options: { readonly most?: number } = {}): ReadonlyArray<RailGroup> {
-    const most = options.most ?? RailTurns.marks
-    // A thread the rail carries whole draws one mark per turn, as DSH's pill did: two turns a minute apart stay two marks.
-    if (turns.length <= most)
+  static groupsOf(turns: ReadonlyArray<TurnSummary>, options: { readonly most?: number; readonly slot?: number } = {}): ReadonlyArray<RailGroup> {
+    const slot = options.slot ?? RailTurns.slotOf(turns, options.most)
+    // Two turns a minute apart stay two marks.
+    if (slot === 0)
       return turns.map(turn => ({
         key: turn.id,
         day: RailTurns.dayKey(turn.at),
@@ -133,6 +138,6 @@ export class RailTurns {
         failed: turn.failed,
         worked: longer(null, turn),
       }))
-    return grouped(turns, slotFor(turns, most))
+    return grouped(turns, slot)
   }
 }

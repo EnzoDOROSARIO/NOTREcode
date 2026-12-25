@@ -61,6 +61,20 @@ describe('the turn rail’s time groups', () => {
     )
   })
 
+  it('older turns regroup a rail, and keep every mark of the slot it already drew', () => {
+    // The thread of the report (2026-12-25): the newest turns alone draw fewer turns to a mark than the whole thread does.
+    const whole = turnsOf(1500, 2 * minute, Date.UTC(2026, 11, 19, 7, 30))
+    const late = whole.filter(turn => turn.seq >= 2279)
+    const drawn = RailTurns.groupsOf(late)
+    const slot = RailTurns.slotOf(late)
+    assert.isAbove(RailTurns.slotOf(whole), slot, 'the whole thread needs a coarser slot')
+    assert.deepStrictEqual(
+      RailTurns.groupsOf(late, { slot }).map(group => group.first.seq),
+      drawn.map(group => group.first.seq),
+    )
+    assert.strictEqual(RailTurns.slotOf(turnsOf(6, minute)), 0, 'a short thread draws each turn')
+  })
+
   it('names the reader’s own day, so a mark’s day matches the clock around it', () => {
     const midnight = new Date(2026, 11, 22, 0, 30)
     assert.strictEqual(RailTurns.dayKey(midnight.getTime()), '2026-12-22')

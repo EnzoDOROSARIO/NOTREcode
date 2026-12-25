@@ -33,6 +33,19 @@ export interface RailMark {
   readonly work: { readonly own: boolean; readonly said: string; readonly hours: string; readonly counts: string; readonly last: string } | null
 }
 
+/** What a rail drew its marks from: the seqs of its first and last turn, and the slot that groups them (`RailTurns.slotOf`). */
+export interface RailSpan {
+  readonly from: number
+  readonly to: number
+  readonly slot: number
+}
+
+/** The rail as it is drawn: its marks, and what they were made from (null while there are none). */
+interface DrawnRail {
+  readonly marks: ReadonlyArray<RailMark>
+  readonly span: RailSpan | null
+}
+
 /** The turns a scope keeps: a question, a failure, an edit, every turn, or a person's messages only. */
 const matches = (turn: TurnSummary, scope: TurnScope) => {
   switch (scope) {
@@ -64,17 +77,24 @@ const workOf = ({ first, worked }: RailGroup, runFailed: boolean): Pick<RailMark
  * What the rail draws: the turns a scope keeps, grouped by time, and the turn's own row and message so a press can land on
  * it. `failedLatest` marks the newest turn when the run that answered it failed (`model.runControl`), which the turns read
  * cannot know. `rowSuffix` is what the panel adds to its rows' ids (`scopedId`).
+ *
+ * With `held`, the span a rail already drew, the marks are made from those turns in that slot alone: turns that arrive
+ * before or after them change no mark.
  */
-export const railMarksOf = (input: {
+export const railOf = (input: {
   readonly turns: ReadonlyArray<TurnSummary>
   readonly scope: TurnScope
   readonly failedLatest: boolean
   readonly rowSuffix: string
-}): ReadonlyArray<RailMark> => {
+  readonly held: RailSpan | null
+}): DrawnRail => {
+  const { held } = input
   const kept = input.turns.filter(turn => matches(turn, input.scope))
   const last = kept.at(-1)
-  const turns = input.failedLatest && last !== undefined ? [...kept.slice(0, -1), { ...last, failed: true }] : kept
-  return RailTurns.groupsOf(turns).map(group => ({
+  const known = input.failedLatest && last !== undefined ? [...kept.slice(0, -1), { ...last, failed: true }] : kept
+  const turns = held === null ? known : known.filter(turn => turn.seq >= held.from && turn.seq <= held.to)
+  const slot = held?.slot ?? RailTurns.slotOf(turns)
+  const marks = RailTurns.groupsOf(turns, { slot }).map(group => ({
     elementId: `msg-${group.first.id}${input.rowSuffix}`,
     messageId: group.first.id,
     seq: group.first.seq,
@@ -90,6 +110,9 @@ export const railMarksOf = (input: {
     failed: group.failed,
     question: group.first.question,
   }))
+  const from = turns[0]?.seq
+  const to = turns.at(-1)?.seq
+  return { marks, span: held ?? (from === undefined || to === undefined ? null : { from, to, slot }) }
 }
 
 /** The turns each scope keeps, for the filter's counts: the whole thread's, not the loaded page's. */

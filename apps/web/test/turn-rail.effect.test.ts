@@ -134,6 +134,40 @@ describe('the turn rail', () => {
       s.expect(Locator.inside(Locator.attr('data-turn-mark', 'msg-t0--p2'), Locator.attr('data-part', 'turn-card'))).toHaveText(/turns[\s\S]*Ask t0/u)
     }),
   )
+
+  it.effect('older turns that arrive while a hand is in the rail change no mark, and the marks regroup once it is gone', () =>
+    Effect.gen(function* () {
+      const start = Date.UTC(2026, 11, 21, 9)
+      // Three hundred turns two minutes apart, of which the page first has the newest sixty: finer marks than the whole draws.
+      const whole = Array.from({ length: 300 }, (_, index) => turn(`t${String(index)}`, index + 1, { at: start + index * 2 * 60_000 }))
+      const late = whole.slice(240)
+      const s = yield* HtmlScene.make(TurnRail, { ...railOf('all'), turns: late })
+      s.expectMount(WatchTurns({}))
+      s.expectMount(PlaceCard({}))
+      const drawn = RailTurns.groupsOf(late).map(group => group.first)
+      const marks = Locator.attr('data-part', 'turn-card')
+      const mark = drawn[5]
+      if (mark === undefined) throw new Error('the late turns draw six marks')
+
+      s.mounted(WatchTurns, { _tag: 'Held' })
+      s.props(props => ({ ...props, turns: [...whole, turn('new', 301, { at: start + 301 * 2 * 60_000 })] }))
+      s.expect(marks).toHaveCount(drawn.length)
+      for (const first of drawn) s.expect(Locator.attr('data-turn-seq', String(first.seq))).toExist()
+      s.expect(Locator.inside(Locator.attr('data-turn-seq', String(mark.seq)), marks)).toHaveText(new RegExp(mark.label, 'u'))
+      s.click(Locator.attr('data-turn-seq', String(mark.seq))).emitted({ _tag: 'Pressed', messageId: mark.id, seq: mark.seq })
+      // The arrows step over the marks drawn, not over those to come.
+      s.click(Locator.attr('data-part', 'turn-next')).emitted({ _tag: 'Pressed', messageId: 't240', seq: 241 })
+
+      // Another scope is the person's own choice: its marks are the whole thread's.
+      s.props(props => ({ ...props, turnScope: 'users' }))
+      s.expect(Locator.attr('data-turn-seq', '1')).toExist()
+      s.props(props => ({ ...props, turnScope: 'all' }))
+      s.expect(Locator.attr('data-turn-seq', '1')).toBeAbsent()
+
+      s.mounted(WatchTurns, { _tag: 'Released' })
+      s.expect(Locator.attr('data-turn-seq', '1')).toExist()
+    }),
+  )
 })
 
 const assertAtMost = (value: number, most: number) => {
