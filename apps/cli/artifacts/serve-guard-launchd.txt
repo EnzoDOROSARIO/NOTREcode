@@ -1,0 +1,6 @@
+$ NOTRECODE_SERVE_INSTALL_LIVE=1 pnpm exec vitest run apps/cli/test/serve-guard-launchd.system.test.ts
+kill -9 of a real `notre serve`, with the guard loaded in the real launchd under a label of its own
+a new server answered on the same address after 96 s
+its priority (nice): 0; not in the background class, its disk reads and writes not throttled
+the guard was installed from a login shell with an emptied environment, and its PATH finds `notre` and `node`
+it still answered after the job ended, and after the job was taken out of launchd
