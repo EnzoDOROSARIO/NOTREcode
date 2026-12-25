@@ -1,0 +1,66 @@
+import { settled } from '@notrecode/runtime-contracts/settled'
+import { Duration, Effect, Schema, Stream } from 'effect'
+import { PageVisibility } from './visibility.ts'
+
+/** A read the server never answered: it counts as failed, so the reads after it still run. */
+class ReadTimedOut extends Schema.TaggedError<ReadTimedOut>()('ReadTimedOut', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+/** A read that takes longer than this has lost its answer: the slowest page reads take a few seconds. */
+const longestRead = Duration.seconds(15)
+
+/**
+ * A read a view keeps up to date: once at the start, then once more after each burst of `changes`. A running read always
+ * finishes, and what changed meanwhile brings one more read after it, once the changes are quiet for 150 ms or 2 s after
+ * the first. Restarting the read on each change instead never answers while changes come faster than the read.
+ *
+ * Give it to a `Subscription` keyed by what the read is for (a filter, a file, a thread): another key ends this read, so
+ * its late answer is never shown. A counter in the key reads at once for a person's own action (Retry). A hidden browser
+ * tab reads nothing, and once when it is shown again.
+ *
+ * A failed read becomes `failed`'s message, or none: the view keeps what it shows, and the next change reads again.
+ */
+const followLiveRead = <A, E, R, E2, R2, F = never>(options: {
+  readonly changes: Stream.Stream<unknown, E, R>
+  readonly read: Effect.Effect<A, E2, R2>
+  readonly failed?: (error: E | E2 | ReadTimedOut) => F
+}): Stream.Stream<A | F, never, R | R2> => {
+  const { failed } = options
+  const answersTo = (error: E | E2 | ReadTimedOut): ReadonlyArray<F> => (failed === undefined ? [] : [failed(error)])
+  const answers = options.read.pipe(
+    Effect.timeoutOrElse({
+      duration: longestRead,
+      orElse: () =>
+        Effect.fail(
+          new ReadTimedOut({
+            message: `the server did not answer within ${Duration.toSeconds(longestRead)} seconds`,
+            hint: 'try again in a moment',
+          }),
+        ),
+    }),
+    Effect.match({ onSuccess: (answer): ReadonlyArray<A | F> => [answer], onFailure: answersTo }),
+  )
+
+  return PageVisibility.follow(
+    Stream.unwrap(
+      Effect.gen(function* () {
+        // Followed before the first read starts, so a change during that read is not missed.
+        const changed = yield* Stream.toQueue(options.changes, { capacity: 1, strategy: 'sliding' })
+        const again = Stream.fromQueue(changed).pipe(settled({ quiet: '150 millis', atMost: '2 seconds' }))
+
+        return Stream.concat(Stream.succeed<unknown>(undefined), again).pipe(
+          Stream.mapEffect(() => answers),
+          Stream.catch(error => Stream.succeed(answersTo(error))),
+          Stream.flattenIterable,
+        )
+      }),
+    ),
+  )
+}
+
+/** The reads of a live view, each finished before the next. */
+export class LiveRead {
+  static readonly follow = followLiveRead
+}

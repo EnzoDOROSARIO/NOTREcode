@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { chromium } from '@playwright/test'
-import { Component } from '@effect/ui'
+import { Component, Subscription } from '@effect/ui'
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
@@ -13,7 +13,10 @@ import { SceneKernel } from '@notrecode/web-testing/scenes/kernel'
 import { Link } from '../sandbox/model.ts'
 import { KernelClient } from '../src/web/kernel-client.ts'
 import { NavigateListRows } from '@notrecode/web-plugin/list-keys'
-import { Decide, InboxMessage, Load, NotificationInboxNoDeps } from '@notrecode/inbox/ui/notifications'
+import { Decide, InboxMessage, NotificationInboxNoDeps, panelDrawn } from '@notrecode/inbox/ui/notifications'
+
+/** The rows' live read by its key: the first view; `asked` counts the reads a person's action asked for. */
+const readKey = (asked = 0) => Subscription.keyOf('notification-inbox', ['for-you', asked])
 
 /**
  * The Notifications panel as a person meets it: one head per row that names what the row asks of them, the evidence in a
@@ -39,7 +42,7 @@ const kernelFor = (id: string) => Effect.runSync(SceneKernel.make({ scene: id, f
 
 /** The panel as the page mounts it: the real island, reading a scene's fake kernel as its connection. */
 const inboxOn = (scene: string) =>
-  NotificationInboxNoDeps.pipe(Component.provide([Load.layer, Decide.layer, Layer.succeed(KernelClient, KernelClient.of(kernelFor(scene).client))]))
+  NotificationInboxNoDeps.pipe(Component.provide([Decide.layer, Layer.succeed(KernelClient, KernelClient.of(kernelFor(scene).client))]))
 
 const listInput: typeof inboxList.input.Type = { limit: 50 }
 
@@ -86,7 +89,8 @@ describe('the Notifications panel', () => {
       assert.isDefined(signIn, 'the populated scene opens with the sign-in request')
       const panel = yield* HtmlScene.make(inboxOn('inbox-populated'), {})
       panel
-        .resolve(Load, InboxMessage.Loaded({ items: [...rows] }))
+        .expectMount(panelDrawn)
+        .subscription(readKey(), InboxMessage.Loaded({ items: [...rows] }))
         .expectMount(NavigateListRows({ row: '[data-inbox-row-focus]' }))
         // One head per row: the title is drawn there, and nowhere again.
         .expect(Locator.attr('data-part', 'head'))
@@ -121,7 +125,8 @@ describe('the Notifications panel', () => {
       const rows = rowsOf('inbox-populated')
       const panel = yield* HtmlScene.make(inboxOn('inbox-populated'), {})
       panel
-        .resolve(Load, InboxMessage.Loaded({ items: [...rows] }))
+        .expectMount(panelDrawn)
+        .subscription(readKey(), InboxMessage.Loaded({ items: [...rows] }))
         .expectMount(NavigateListRows({ row: '[data-inbox-row-focus]' }))
         // A failure is a run to inspect, not a decision: its row says which, never "Needs you"..
         .expect(Locator.inside(failed, Locator.attr('data-part', 'state')))
@@ -143,14 +148,15 @@ describe('the Notifications panel', () => {
       assert.isDefined(call, 'the sign-in request offers Approve as one press')
       const panel = yield* HtmlScene.make(inboxOn('inbox-populated'), {})
       panel
-        .resolve(Load, InboxMessage.Loaded({ items: [...rows] }))
+        .expectMount(panelDrawn)
+        .subscription(readKey(), InboxMessage.Loaded({ items: [...rows] }))
         .expectMount(NavigateListRows({ row: '[data-inbox-row-focus]' }))
         .click(Locator.inside(request, Locator.attr('data-decision', 'approve')))
         // One press, one invocation: the decision is not drawn twice beside itself.
         .expectExact(Decide.make({ ...call, notice: 'Approved.' }))
         .resolve(Decide, InboxMessage.Decided({ notice: 'Approved.' }))
         // Deciding reads the inbox again: the row it decided is gone from the next answer.
-        .resolve(Load, InboxMessage.Loaded({ items: rows.slice(1) }))
+        .subscription(readKey(1), InboxMessage.Loaded({ items: rows.slice(1) }))
         .expectMount(NavigateListRows({ row: '[data-inbox-row-focus]' }))
         .expect(HtmlLocator.role('status'))
         .toHaveText('Approved.')
@@ -162,10 +168,11 @@ describe('the Notifications panel', () => {
       const failure = failureOf(kernelFor('inbox-error').client.invoke(inboxList, listInput))
       const panel = yield* HtmlScene.make(inboxOn('inbox-error'), {})
       panel
-        .resolve(Load, InboxMessage.LoadFailed({ message: SceneKernel.textOf(failure) }))
+        .expectMount(panelDrawn)
+        .subscription(readKey(), InboxMessage.LoadFailed({ message: SceneKernel.textOf(failure) }))
         .expect(HtmlLocator.role('alert'))
         .toHaveText(/database is locked/u)
-        .expect(Locator.attr('data-part', 'retry'))
+        .expect(HtmlLocator.role('button', { name: 'Retry' }))
         .toHaveText('Retry')
         // Loading, empty and failed are exclusive: nothing else describes the inbox while the read is broken.
         .expect(Locator.attr('id', 'inbox-empty'))
@@ -181,7 +188,8 @@ describe('the Notifications panel', () => {
     Effect.gen(function* () {
       const empty = yield* HtmlScene.make(inboxOn('inbox-empty'), {})
       empty
-        .resolve(Load, InboxMessage.Loaded({ items: [] }))
+        .expectMount(panelDrawn)
+        .subscription(readKey(), InboxMessage.Loaded({ items: [] }))
         .expect(Locator.attr('id', 'inbox-empty'))
         // The shared empty state: the open tab's one line, as the bell says it.
         .toHaveText('You’re all caught up.')

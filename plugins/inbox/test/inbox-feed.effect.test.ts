@@ -1,8 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { Effect, Ref, Stream } from 'effect'
-import { bellChanges } from '../src/ui/bell.ts'
-import { panelChanges } from '../src/ui/notifications.ts'
+import { inboxChanged } from '../src/ui/inbox-feed.ts'
 import { rowCounts } from '../src/ui/row-badge.ts'
 
 /**
@@ -38,12 +37,12 @@ const recording = (opened: Ref.Ref<ReadonlyArray<string>>): KernelClient['Servic
 })
 
 describe("the page's inbox counts", () => {
-  it.effect('the bell and the row badges follow inbox.changes and read counts, never the inbox.watch snapshot', () =>
+  it.effect('the feed of the bell and the open panel, and the row badges, follow inbox.changes and read counts, never the inbox.watch snapshot', () =>
     Effect.gen(function* () {
       const opened = yield* Ref.make<ReadonlyArray<string>>([])
       const collect = <A, E>(stream: Stream.Stream<A, E, KernelClient>) =>
         Stream.runCollect(stream).pipe(Effect.map(Array.from<A>), Effect.provideService(KernelClient, recording(opened)))
-      const [bell, first, second] = yield* Effect.all([collect(bellChanges), collect(rowCounts('t1')), collect(rowCounts('t2'))])
+      const [bell, first, second] = yield* Effect.all([collect(inboxChanged), collect(rowCounts('t1')), collect(rowCounts('t2'))])
       assert.strictEqual(bell.length, 0)
       assert.deepStrictEqual(
         first.map(message => message._tag === 'Received' && message.badge),
@@ -55,15 +54,6 @@ describe("the page's inbox counts", () => {
         'a thread with no unread row counts none',
       )
       assert.deepStrictEqual(new Set(yield* Ref.get(opened)), new Set(['stream inbox.changes {}', 'read inbox.threadBadges {}']))
-    }),
-  )
-
-  it.effect('the open Notifications panel reads its rows again on inbox.changes, never on the inbox.watch snapshot', () =>
-    Effect.gen(function* () {
-      const opened = yield* Ref.make<ReadonlyArray<string>>([])
-      const cues = yield* Stream.runCollect(panelChanges).pipe(Effect.provideService(KernelClient, recording(opened)))
-      assert.strictEqual(Array.from(cues).length, 0)
-      assert.deepStrictEqual(yield* Ref.get(opened), ['stream inbox.changes {}'])
     }),
   )
 })

@@ -1,16 +1,23 @@
+import { Subscription } from '@effect/ui'
 import { NavigateListRows } from '@notrecode/web-plugin/list-keys'
-import { HtmlScene } from '@effect/ui/html/testing'
+import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
 import { type InboxItem, RepeatedAsks } from '../src/contracts.ts'
 import { IslandEvents } from '@notrecode/web-plugin'
-import Island, { InboxMessage, Load, NotificationInboxEvents, NotificationInboxNoDeps, RunAnswer, Write } from '../src/ui/notifications.ts'
+import Island, { InboxMessage, NotificationInboxEvents, NotificationInboxNoDeps, panelDrawn, RunAnswer, Write } from '../src/ui/notifications.ts'
 import { RepeatedRows } from '../src/ui/inbox-rows.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { notificationsPanel } from '../src/ui-metadata.ts'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { ProfilePictures } from '@notrecode/web-plugin/profile-pictures'
+
+/** The rows' live read by its key: one view; `asked` counts the reads a person's action asked for. */
+const readKey = (view = 'for-you', asked = 0) => Subscription.keyOf('notification-inbox', [view, asked])
+
+/** The panel on screen, as it opens. */
+const openPanel = Effect.map(HtmlScene.make(NotificationInboxNoDeps, {}), s => s.expectMount(panelDrawn))
 
 const holding = (className: string) => new RegExp(className.replaceAll(/[.*+?^${}()|[\]\\]/gu, '\\$&'), 'u')
 
@@ -21,7 +28,7 @@ const holding = (className: string) => new RegExp(className.replaceAll(/[.*+?^${
  */
 
 const empty = Locator.attr('id', 'inbox-empty')
-const retry = Locator.attr('data-part', 'retry')
+const retry = HtmlLocator.role('button', { name: 'Retry' })
 
 describe('the Notifications panel', () => {
   it('is the inbox plugin’s panel kind, drawn by its own island, drawing what waits on the person', () => {
@@ -40,12 +47,33 @@ describe('the Notifications panel', () => {
   // Writing-plugins rule 7: two panels of the kind (two windows) keep their own read and their own failure.
   it.effect('two panels keep their own state: a failed read in one leaves the other empty', () =>
     Effect.gen(function* () {
-      const first = yield* HtmlScene.make(NotificationInboxNoDeps, {})
-      const second = yield* HtmlScene.make(NotificationInboxNoDeps, {})
-      first.resolve(Load, InboxMessage.LoadFailed({ message: 'The inbox could not be read.' }))
-      second.resolve(Load, InboxMessage.Loaded({ items: [] }))
+      const first = yield* openPanel
+      const second = yield* openPanel
+      first.subscription(readKey(), InboxMessage.LoadFailed({ message: 'The inbox could not be read.' }))
+      second.subscription(readKey(), InboxMessage.Loaded({ items: [] }))
       first.expect(retry).toExist().expect(empty).toBeAbsent()
       second.expect(empty).toExist().expect(retry).toBeAbsent()
+      // Another tab and a panel put away are one panel's own too.
+      first.click(Locator.attr('data-inbox-view', 'agents')).mounted(panelDrawn, false)
+      assert.deepStrictEqual(first.subscriptions, [], 'a panel nobody sees reads nothing')
+      assert.deepStrictEqual(second.subscriptions, [readKey()])
+      first.mounted(panelDrawn, true)
+      assert.deepStrictEqual(first.subscriptions, [readKey('agents')], 'shown again, it reads its own tab')
+    }),
+  )
+
+  it.effect('a read that fails later keeps the rows on screen under what went wrong, and Retry reads at once', () =>
+    Effect.gen(function* () {
+      const s = yield* openPanel
+      s.subscription(readKey(), InboxMessage.Loaded({ items: [ask] }))
+      s.expectMount(NavigateListRows({ row: '[data-inbox-row-focus]' }))
+      s.subscription(readKey(), InboxMessage.LoadFailed({ message: 'The inbox could not be read.' }))
+      s.expect(HtmlLocator.role('alert')).toHaveText(/Couldn’t refresh\. This list may be old\./u)
+      s.expect(Locator.attr('data-inbox-item', 'row-1')).toExist()
+      s.click(retry)
+      assert.include(s.subscriptions, readKey('for-you', 1))
+      s.subscription(readKey('for-you', 1), InboxMessage.Loaded({ items: [ask] }))
+      s.expect(retry).toBeAbsent().expect(Locator.attr('data-inbox-item', 'row-1')).toExist()
     }),
   )
 
@@ -94,8 +122,8 @@ describe('the Notifications panel', () => {
 
   it.effect('an ask reads its question, then where and who asked, and answers in place with one choice, never a dumped body', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(NotificationInboxNoDeps, {})
-      s.resolve(Load, InboxMessage.Loaded({ items: [ask] }))
+      const s = yield* openPanel
+      s.subscription(readKey(), InboxMessage.Loaded({ items: [ask] }))
       s.expectMount(NavigateListRows({ row: '[data-inbox-row-focus]' }))
       const row = Locator.attr('data-inbox-item', 'row-1')
       s.expect(Locator.inside(row, Locator.attr('data-part', 'title'))).toHaveText('Which style should the docs use?')
@@ -111,7 +139,7 @@ describe('the Notifications panel', () => {
       s.click(Locator.attr('data-choice', 'Concise'))
       s.expectHas(RunAnswer.make({ operation: 'questions.answer', input: { id: 'q-1', selected: ['Concise'] }, notice: '' }))
       s.resolve(RunAnswer, InboxMessage.Decided({ notice: '' }))
-      s.resolve(Load, InboxMessage.Loaded({ items: [] }))
+      s.subscription(readKey('for-you', 1), InboxMessage.Loaded({ items: [] }))
     }),
   )
 
@@ -120,13 +148,13 @@ describe('the Notifications panel', () => {
   it.effect('an ask answered here keeps its row with its status in place of its chips, uncounted', () =>
     Effect.gen(function* () {
       const other: InboxItem = { ...ask, id: 'row-9', thread: 'thread-9', title: 'Group the changelog by?' }
-      const s = yield* HtmlScene.make(NotificationInboxNoDeps, {})
-      s.resolve(Load, InboxMessage.Loaded({ items: [ask, other] }))
+      const s = yield* openPanel
+      s.subscription(readKey(), InboxMessage.Loaded({ items: [ask, other] }))
       s.expectMount(NavigateListRows({ row: '[data-inbox-row-focus]' }))
       const row = Locator.attr('data-inbox-item', 'row-1')
       s.click(Locator.inside(row, Locator.attr('data-choice', 'Concise')))
       s.resolve(RunAnswer, InboxMessage.Decided({ notice: '' }))
-      s.resolve(Load, InboxMessage.Loaded({ items: [other] }))
+      s.subscription(readKey('for-you', 1), InboxMessage.Loaded({ items: [other] }))
       s.expect(Locator.inside(row, Locator.attr('data-part', 'settled'))).toHaveText('✓ Answered · Concise')
       s.expect(Locator.inside(row, Locator.attr('data-part', 'choices'))).toBeAbsent()
       s.expect(Locator.inside(row, Locator.attr('data-part', 'unread'))).toHaveAttribute('data-dot', 'read')
@@ -136,8 +164,7 @@ describe('the Notifications panel', () => {
       s.expect(Locator.tag('ul')).toHaveText(/^Which style should the docs use\?.*Group the changelog by\?/u)
       s.click(Locator.inside(Locator.attr('data-inbox-item', 'row-9'), Locator.attr('data-answer', 'Skip')))
       s.resolve(RunAnswer, InboxMessage.Refused({ message: 'run-1 is not waiting' }))
-      s.resolve(Load, InboxMessage.Loaded({ items: [other] }))
-      s.expectMount(NavigateListRows({ row: '[data-inbox-row-focus]' }))
+      s.subscription(readKey('for-you', 2), InboxMessage.Loaded({ items: [other] }))
       s.expect(Locator.inside(Locator.attr('data-inbox-item', 'row-9'), Locator.attr('data-part', 'settled'))).toBeAbsent()
       s.expect(Locator.inside(Locator.attr('data-inbox-item', 'row-9'), Locator.attr('data-choice', 'Concise'))).toExist()
     }),
@@ -146,8 +173,8 @@ describe('the Notifications panel', () => {
   // Codex-ask13: a chip keeps its hint under its label and says what a press does; the dot and who asks lead the row.
   it.effect('an ask chip keeps its hint under its label, names its answer to a reader with no tooltip, and the unread dot and avatar lead', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(NotificationInboxNoDeps, {})
-      s.resolve(Load, InboxMessage.Loaded({ items: [ask] }))
+      const s = yield* openPanel
+      s.subscription(readKey(), InboxMessage.Loaded({ items: [ask] }))
       s.expectMount(NavigateListRows({ row: '[data-inbox-row-focus]' }))
       const concise = Locator.attr('data-choice', 'Concise')
       s.expect(Locator.inside(concise, Locator.attr('data-part', 'choice-label'))).toHaveText('Concise')
@@ -167,8 +194,8 @@ describe('the Notifications panel', () => {
 
   it.effect('the title of an ask opens its thread', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(NotificationInboxNoDeps, {})
-      s.resolve(Load, InboxMessage.Loaded({ items: [ask] }))
+      const s = yield* openPanel
+      s.subscription(readKey(), InboxMessage.Loaded({ items: [ask] }))
       s.expectMount(NavigateListRows({ row: '[data-inbox-row-focus]' }))
       s.click(Locator.inside(Locator.attr('data-inbox-item', 'row-1'), Locator.attr('data-part', 'title'))).emitted(
         IslandEvents.RunCommand({ command: 'thread.open', input: { threadId: 'thread-1' } }),
@@ -189,8 +216,8 @@ describe('the Notifications panel', () => {
         answers: [],
         anchor: { kind: 'message', id: 'm1' },
       }
-      const s = yield* HtmlScene.make(NotificationInboxNoDeps, {})
-      s.resolve(Load, InboxMessage.Loaded({ items: [reply] }))
+      const s = yield* openPanel
+      s.subscription(readKey(), InboxMessage.Loaded({ items: [reply] }))
       s.expectMount(NavigateListRows({ row: '[data-inbox-row-focus]' }))
       const title = Locator.inside(Locator.attr('data-inbox-item', 'reply-1'), Locator.attr('data-part', 'title'))
       const pointer = { button: 0, shift: false, ctrl: false, alt: false, meta: false, pointerType: 'mouse' }
@@ -222,9 +249,9 @@ describe('the Notifications panel', () => {
       })
       const sam = { id: 'sam', kind: 'human' as const, installation: 'did:key:zSam' }
       const lee = { id: 'lee', kind: 'human' as const, installation: null }
-      const s = yield* HtmlScene.make(NotificationInboxNoDeps, {})
-      s.resolve(
-        Load,
+      const s = yield* openPanel
+      s.subscription(
+        readKey(),
         InboxMessage.Loaded({
           items: [
             row('mention-1', 'mentioned', sam),
@@ -240,7 +267,7 @@ describe('the Notifications panel', () => {
         { id: 'lee', installation: null },
       ]
       const read = ProfilePictures.watch(people, pictures => InboxMessage.Faces({ pictures })).key
-      assert.deepStrictEqual(s.subscriptions, ['notification-inbox:"unread"', read], 'one read for the people the rows name, never an agent')
+      assert.deepStrictEqual(s.subscriptions, [readKey(), read], 'one read for the people the rows name, never an agent')
       const inRow = (id: string, locator: Locator.Locator) => Locator.inside(Locator.attr('data-inbox-item', id), locator)
       s.expect(inRow('mention-1', Locator.attr('data-part', 'photo'))).toBeAbsent()
       s.expect(inRow('mention-1', Locator.attr('data-part', 'kind'))).toExist()
@@ -258,8 +285,8 @@ describe('the Notifications panel', () => {
   // and runs on one press, unconfirmed.
   it.effect('an ask with chips ends their row with a ghost Skip, its consequence in its tooltip, answered on one press', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(NotificationInboxNoDeps, {})
-      s.resolve(Load, InboxMessage.Loaded({ items: [ask] }))
+      const s = yield* openPanel
+      s.subscription(readKey(), InboxMessage.Loaded({ items: [ask] }))
       s.expectMount(NavigateListRows({ row: '[data-inbox-row-focus]' }))
       const row = Locator.attr('data-inbox-item', 'row-1')
       s.expect(Locator.inside(row, Locator.attr('data-part', 'answers'))).toBeAbsent()
@@ -271,7 +298,7 @@ describe('the Notifications panel', () => {
       s.click(Locator.attr('data-answer', 'Skip'))
       s.expectHas(RunAnswer.make({ operation: 'runs.approve', input: { runId: 'run-1' }, notice: '' }))
       s.resolve(RunAnswer, InboxMessage.Decided({ notice: '' }))
-      s.resolve(Load, InboxMessage.Loaded({ items: [] }))
+      s.subscription(readKey('for-you', 1), InboxMessage.Loaded({ items: [] }))
       s.expect(Locator.inside(row, Locator.attr('data-part', 'settled'))).toHaveText('✓ Skipped')
     }),
   )
@@ -280,8 +307,8 @@ describe('the Notifications panel', () => {
   // leads the row: the waiting colour while the ask waits, read or not.
   it.effect("an ask leads with one dot in the waiting colour, and Skip's consequence is its tooltip, not a line", () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(NotificationInboxNoDeps, {})
-      s.resolve(Load, InboxMessage.Loaded({ items: [{ ...ask, status: 'read' }] }))
+      const s = yield* openPanel
+      s.subscription(readKey(), InboxMessage.Loaded({ items: [{ ...ask, status: 'read' }] }))
       s.expectMount(NavigateListRows({ row: '[data-inbox-row-focus]' }))
       const row = Locator.attr('data-inbox-item', 'row-1')
       s.expect(Locator.inside(row, Locator.attr('data-part', 'skip-hint'))).toBeAbsent()
@@ -289,8 +316,8 @@ describe('the Notifications panel', () => {
       s.expect(Locator.inside(row, Locator.attr('data-part', 'waiting-badge'))).toBeAbsent()
       const dot = Locator.inside(Locator.inside(row, Locator.attr('data-part', 'lead')), Locator.attr('data-part', 'unread'))
       s.expect(dot).toHaveAttribute('data-dot', 'waiting')
-      const settled = yield* HtmlScene.make(NotificationInboxNoDeps, {})
-      settled.resolve(Load, InboxMessage.Loaded({ items: [{ ...ask, status: 'read', resolvedAt: 5 }] }))
+      const settled = yield* openPanel
+      settled.subscription(readKey(), InboxMessage.Loaded({ items: [{ ...ask, status: 'read', resolvedAt: 5 }] }))
       settled.expectMount(NavigateListRows({ row: '[data-inbox-row-focus]' }))
       settled.expect(Locator.attr('data-part', 'unread')).toHaveAttribute('data-dot', 'read')
     }),
@@ -301,8 +328,8 @@ describe('the Notifications panel', () => {
     Effect.gen(function* () {
       const again: InboxItem = { ...ask, id: 'row-2', createdAt: 660_000 }
       const elsewhere: InboxItem = { ...ask, id: 'row-3', thread: 'thread-2' }
-      const s = yield* HtmlScene.make(NotificationInboxNoDeps, {})
-      s.resolve(Load, InboxMessage.Loaded({ items: [ask, again, elsewhere] }))
+      const s = yield* openPanel
+      s.subscription(readKey(), InboxMessage.Loaded({ items: [ask, again, elsewhere] }))
       s.expectMount(NavigateListRows({ row: '[data-inbox-row-focus]' }))
       s.expect(Locator.attr('data-inbox-item', 'row-1')).toBeAbsent()
       const repeats = Locator.inside(Locator.attr('data-inbox-item', 'row-2'), Locator.attr('data-part', 'repeats'))
@@ -328,9 +355,9 @@ describe('the Notifications panel', () => {
 
   it.effect('reads the bell’s three tabs with their counts, and a tab press reads that tab', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(NotificationInboxNoDeps, {})
-      s.resolve(
-        Load,
+      const s = yield* openPanel
+      s.subscription(
+        readKey(),
         InboxMessage.Loaded({
           items: [ask],
           counts: { unread: 6, forYou: 2, needsAction: 4, agents: 0, badge: 6, badgeTabs: ['for-you', 'needs-action'] },
@@ -341,8 +368,7 @@ describe('the Notifications panel', () => {
       s.expect(Locator.attr('data-inbox-view', 'needs-action')).toHaveText('Needs action4')
       s.expect(Locator.attr('data-inbox-view', 'agents')).toHaveText('Agents')
       s.click(Locator.attr('data-inbox-view', 'needs-action'))
-      s.expectHas(Load.make({ view: 'needs-action' }))
-      s.resolve(Load, InboxMessage.Loaded({ items: [] }))
+      s.subscription(readKey('needs-action'), InboxMessage.Loaded({ items: [] }))
       s.expect(Locator.attr('data-inbox-view', 'needs-action')).toHaveAttribute('aria-selected', 'true')
       s.expect(Locator.text('Nothing needs you.')).toExist()
     }),
@@ -385,11 +411,10 @@ describe('the Notifications panel', () => {
   // M68 (D162): the panel says who answered a request, as `notre inbox list --view all` does, for every manager who heard of it.
   it.effect('Needs action lists the requests someone answered under Answered, each saying who, uncounted and with nothing to press', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(NotificationInboxNoDeps, {})
-      s.resolve(Load, InboxMessage.Loaded({ items: [] }))
+      const s = yield* openPanel
+      s.subscription(readKey(), InboxMessage.Loaded({ items: [] }))
       s.click(Locator.attr('data-inbox-view', 'needs-action'))
-      s.expectHas(Load.make({ view: 'needs-action' }))
-      s.resolve(Load, InboxMessage.Loaded({ items: [], answered: [answeredAsk] }))
+      s.subscription(readKey('needs-action'), InboxMessage.Loaded({ items: [], answered: [answeredAsk] }))
       s.expectMount(NavigateListRows({ row: '[data-inbox-row-focus]' }))
       s.expect(Locator.text('Nothing needs you.')).toExist()
       s.expect(Locator.attr('data-inbox-day', 'Answered')).toHaveText('Answered')
@@ -410,8 +435,8 @@ describe('the Notifications panel', () => {
         failure({ id: 'f-3', thread: 'thread-1', runId: 'run-33333333', createdAt: 1, updatedAt: 1, status: 'read' }),
         failure({ id: 'f-4', body: 'ExternalAgentFailure: the external agent exited with code 143', createdAt: 0, updatedAt: 0 }),
       ]
-      const s = yield* HtmlScene.make(NotificationInboxNoDeps, {})
-      s.resolve(Load, InboxMessage.Loaded({ items, titles: { 'thread-1': 'Fix login', 'thread-2': 'Docs' } }))
+      const s = yield* openPanel
+      s.subscription(readKey(), InboxMessage.Loaded({ items, titles: { 'thread-1': 'Fix login', 'thread-2': 'Docs' } }))
       s.expectMount(NavigateListRows({ row: '[data-inbox-row-focus]' }))
       s.expect(Locator.attr('data-inbox-item')).toHaveCount(2)
       const row = Locator.attr('data-inbox-item', 'f-1')
@@ -436,9 +461,9 @@ describe('the Notifications panel', () => {
   it.effect('a long error is clamped until Show more, and the row names its thread and links its run', () =>
     Effect.gen(function* () {
       const long = failure({ id: 'f-9', body: `${'ModelError: no anthropic account is configured. '.repeat(8)}\nSecond line` })
-      const s = yield* HtmlScene.make(NotificationInboxNoDeps, {})
-      s.resolve(
-        Load,
+      const s = yield* openPanel
+      s.subscription(
+        readKey(),
         InboxMessage.Loaded({ items: [long, failure({ id: 'f-10', body: 'Short error.', title: 'Other' })], titles: { 'thread-1': 'Fix login' } }),
       )
       s.expectMount(NavigateListRows({ row: '[data-inbox-row-focus]' }))
@@ -461,13 +486,12 @@ describe('the Notifications panel', () => {
         failure({ id: 'f-2', title: 'Old', createdAt: today - 3 * 86_400_000, updatedAt: today - 3 * 86_400_000 }),
         failure({ id: 'f-3', title: 'Older', createdAt: today - 5 * 86_400_000, updatedAt: today - 5 * 86_400_000, status: 'read' }),
       ]
-      const s = yield* HtmlScene.make(NotificationInboxNoDeps, {})
-      s.resolve(Load, InboxMessage.Loaded({ items }))
+      const s = yield* openPanel
+      s.subscription(readKey(), InboxMessage.Loaded({ items }))
       s.expectMount(NavigateListRows({ row: '[data-inbox-row-focus]' }))
       s.click(Locator.attr('data-inbox-view', 'agents'))
-      s.expectHas(Load.make({ view: 'agents' }))
-      s.resolve(
-        Load,
+      s.subscription(
+        readKey('agents'),
         InboxMessage.Loaded({ items, counts: { unread: 2, forYou: 0, needsAction: 0, agents: 2, badge: 0, badgeTabs: ['for-you', 'needs-action'] } }),
       )
       s.expectMount(NavigateListRows({ row: '[data-inbox-row-focus]' }))

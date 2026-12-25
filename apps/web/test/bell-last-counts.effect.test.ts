@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
+import { Subscription } from '@effect/ui'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { BellMessage, Configure, Count, InboxBellNoDeps, rememberCounts } from '@notrecode/inbox/ui/bell'
+import { BellMessage, Configure, InboxBellNoDeps, rememberCounts } from '@notrecode/inbox/ui/bell'
 
 /**
  * Owner r70 #3: the bell's pill came 1–2 s after the bell, once `inbox.counts` answered. The bell draws the counts this
@@ -11,6 +12,7 @@ import { BellMessage, Configure, Count, InboxBellNoDeps, rememberCounts } from '
  * number the server names (`badge`, `inbox.badge`), with the tabs it counts.
  */
 describe('the bell’s first frame', () => {
+  const countsRead = Subscription.keyOf('inbox-counts', 0)
   const countsKey = 'notrecode.inbox.bell-counts'
   const counted = { unread: 3, forYou: 2, needsAction: 0, agents: 1, badge: 2, badgeTabs: ['for-you', 'needs-action'] as const }
 
@@ -24,17 +26,17 @@ describe('the bell’s first frame', () => {
       s.resolve(Configure, BellMessage.Configured({ compact: true }))
         .expect(Locator.attr('data-badge', 'open-notifications'))
         .toHaveText('31')
-        .resolve(Count, BellMessage.Counted({ ...counted, badgeTabs: [...counted.badgeTabs] }))
+        .subscription(countsRead, BellMessage.Counted({ ...counted, badgeTabs: [...counted.badgeTabs] }))
         .expect(Locator.attr('data-badge', 'open-notifications'))
         .toHaveText('2')
-      // The Count command keeps each answer it reads for the next load.
+      // The counts' read keeps each answer it reads for the next load.
       yield* rememberCounts({ ...counted, badgeTabs: [...counted.badgeTabs] })
       const next = yield* HtmlScene.make(InboxBellNoDeps, {})
       next
         .resolve(Configure, BellMessage.Configured({ compact: true }))
         .expect(Locator.attr('data-badge', 'open-notifications'))
         .toHaveText('2')
-        .resolve(Count, BellMessage.Counted({ ...counted, badgeTabs: [...counted.badgeTabs] }))
+        .subscription(countsRead, BellMessage.Counted({ ...counted, badgeTabs: [...counted.badgeTabs] }))
       globalThis.localStorage.removeItem(countsKey)
     }),
   )
@@ -48,7 +50,10 @@ describe('the bell’s first frame', () => {
       s.resolve(Configure, BellMessage.Configured({ compact: true }))
         .expect(Locator.attr('data-badge', 'open-notifications'))
         .toBeAbsent()
-        .resolve(Count, BellMessage.Counted({ unread: 123, forYou: 0, needsAction: 0, agents: 123, badge: 0, badgeTabs: ['for-you', 'needs-action'] }))
+        .subscription(
+          countsRead,
+          BellMessage.Counted({ unread: 123, forYou: 0, needsAction: 0, agents: 123, badge: 0, badgeTabs: ['for-you', 'needs-action'] }),
+        )
         .expect(Locator.attr('data-badge', 'open-notifications'))
         .toBeAbsent()
       globalThis.localStorage.removeItem(countsKey)

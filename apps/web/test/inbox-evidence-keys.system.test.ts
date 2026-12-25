@@ -2,7 +2,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { chromium, type Page } from '@playwright/test'
 import { makeNodeHttpServer } from '@notrecode/transport'
-import { Component } from '@effect/ui'
+import { Component, Subscription } from '@effect/ui'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
@@ -14,10 +14,13 @@ import scenes from '../../../plugins/inbox/ui/scenes.ts'
 import { SceneIndex, type SceneIndexEntry } from '@notrecode/web-testing/scenes/discovery'
 import { SceneKernel } from '@notrecode/web-testing/scenes/kernel'
 import { KernelClient } from '../src/web/kernel-client.ts'
-import { Decide, InboxMessage, Load, NotificationInboxNoDeps } from '@notrecode/inbox/ui/notifications'
+import { Decide, InboxMessage, NotificationInboxNoDeps, panelDrawn } from '@notrecode/inbox/ui/notifications'
 import { Link } from '../sandbox/model.ts'
 import { sandboxViteConfig } from '../sandbox/vite-config.ts'
 import { writeScreenshotReported } from '@notrecode/web-testing'
+
+/** The rows' live read by its key: the first view; `asked` counts the reads a person's action asked for. */
+const readKey = Subscription.keyOf('notification-inbox', ['for-you', 0])
 
 /**
  * The evidence well of a Notifications row (work order G4): the block a row's body scrolls in keeps its evidence reachable
@@ -233,7 +236,6 @@ const shoot = (page: Page, name: string) => {
 const inboxOn = () =>
   NotificationInboxNoDeps.pipe(
     Component.provide([
-      Load.layer,
       Decide.layer,
       Layer.succeed(
         KernelClient,
@@ -250,7 +252,8 @@ describe('the Notifications evidence well', () => {
     // `start` is `make` without the end check: this case is about the markup a row draws, not about work it started.
     const panel = HtmlScene.start(inboxOn(), {})
     panel
-      .resolve(Load, InboxMessage.Loaded({ items: [...rows] }))
+      .expectMount(panelDrawn)
+      .subscription(readKey, InboxMessage.Loaded({ items: [...rows] }))
       // The well is a region a reader can be told they are in, and the name it reads is the row's own title.
       .expect(Locator.inside(Locator.attr('data-inbox-item', signIn.id), Locator.attr('data-part', 'evidence')))
       .toHaveAccessibleName(signIn.title)

@@ -9,10 +9,11 @@ import { KernelClient } from '@notrecode/web-plugin/client'
 import { CountBadge } from '@notrecode/web-plugin/count-badge'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { iconMasks } from '@notrecode/web-plugin/icons'
+import { LiveRead } from '@notrecode/web-plugin/live-read'
 import { ProfilePictures } from '@notrecode/web-plugin/profile-pictures'
-import { Clock, Effect, Option, Schema, Stream } from 'effect'
+import { Clock, Effect, Option, Schema } from 'effect'
 import { inboxCounts, InboxItem, inboxList } from '../contracts.ts'
-import { inboxSettled } from './inbox-feed.ts'
+import { inboxChanged } from './inbox-feed.ts'
 import { revealOf } from './row-anchor.ts'
 import { emptyNotes, InboxFilter, InboxRows, InboxWrite, kinds, TabCounts } from './inbox-rows.ts'
 
@@ -37,7 +38,6 @@ type Row = typeof Row.Type
 
 export const BellMessage = UiSchema.TaggedEnum({
   Configured: { compact: Schema.Boolean },
-  Changed: {},
   Counted: {
     unread: Schema.Number,
     forYou: Schema.Number,
@@ -50,9 +50,11 @@ export const BellMessage = UiSchema.TaggedEnum({
   Toggled: { open: Schema.Boolean },
   Filtered: { filter: InboxFilter },
   /** `now` is when the list was read: the day headings count from it, so a redraw never moves a row to another day. */
-  Listed: { filter: InboxFilter, rows: Schema.Array(Row), now: Schema.Number },
+  Listed: { rows: Schema.Array(Row), now: Schema.Number },
   Failed: { message: Schema.String },
-  /** A read or archive the server refused: the counts read again, as the rows will on the next list. */
+  /** Retry pressed after a failed read. */
+  Retried: {},
+  /** A read or archive the server refused: the counts and the open list read again, so neither keeps what was not written. */
   Unwritten: { message: Schema.String },
   Picked: { value: Schema.String },
   PressedRead: { ids: Schema.Array(Schema.String) },
@@ -101,64 +103,49 @@ export class Configure extends Command.Service<Configure>()('inbox-bell/Configur
   )
 }
 
-export class Count extends Command.Service<Count>()('inbox-bell/Count', { args: {}, success: BellMessage, mode: 'switch' }) {
-  static readonly layer = this.toLayer(
-    Effect.map(
-      KernelClient,
-      client => () =>
-        client.invoke(inboxCounts, {}).pipe(
-          Effect.map(counts => ({
-            unread: counts.unread,
-            forYou: counts.forYou,
-            needsAction: counts.needsAction,
-            agents: counts.agents,
-            // The number the pill draws, and the tabs it counts: the server decides both (`inbox.counts`).
-            badge: counts.badge,
-            badgeTabs: counts.badgeTabs,
-          })),
-          Effect.tap(rememberCounts),
-          Effect.map(counts => BellMessage.Counted(counts)),
-          Effect.orElseSucceed(() => BellMessage.Counted(noCounts)),
-        ),
+/** The counts, read again as the inbox changes; a failed read keeps the ones on screen. */
+const countsRead = () =>
+  LiveRead.follow({
+    changes: inboxChanged,
+    read: KernelClient.use(client => client.invoke(inboxCounts, {})).pipe(
+      Effect.map(counts => ({
+        unread: counts.unread,
+        forYou: counts.forYou,
+        needsAction: counts.needsAction,
+        agents: counts.agents,
+        // The number the pill draws, and the tabs it counts: the server decides both (`inbox.counts`).
+        badge: counts.badge,
+        badgeTabs: counts.badgeTabs,
+      })),
+      Effect.tap(rememberCounts),
+      Effect.map(counts => BellMessage.Counted(counts)),
     ),
-  )
-}
+  })
 
 /** The newest rows of one filter, read and unread, each with its thread's title (one read per thread, at most a page). */
-export class List extends Command.Service<List>()('inbox-bell/List', { args: { filter: InboxFilter }, success: BellMessage, mode: 'switch' }) {
-  static readonly layer = this.toLayer(
-    Effect.map(
-      KernelClient,
-      client =>
-        ({ filter }) =>
-          client.invoke(inboxList, { status: 'all', view: filter, limit: 30 }).pipe(
-            Effect.flatMap(page => {
-              const threads = [...new Set(page.items.flatMap(item => (item.thread === null ? [] : [item.thread])))]
-              return Effect.forEach(
-                threads,
-                thread =>
-                  client.invoke(threadsGet, { thread }).pipe(
-                    Effect.map(found => [thread, found.title] as const),
-                    Effect.orElseSucceed(() => [thread, null] as const),
-                  ),
-                { concurrency: 4 },
-              ).pipe(
-                Effect.flatMap(titles =>
-                  Effect.map(Clock.currentTimeMillis, now => {
-                    const titleOf = new Map(titles)
-                    const rows = page.items.map(item => ({ item, threadTitle: item.thread === null ? null : (titleOf.get(item.thread) ?? null) }))
-                    return BellMessage.Listed({ filter, rows, now })
-                  }),
-                ),
-              )
-            }),
-            Effect.catch(error =>
-              Effect.succeed(BellMessage.Failed({ message: `The inbox could not be read (${describeError(error)}). Open it again to retry.` })),
-            ),
+const listRead = (filter: InboxFilter) =>
+  LiveRead.follow({
+    changes: inboxChanged,
+    read: Effect.gen(function* () {
+      const client = yield* KernelClient
+      const page = yield* client.invoke(inboxList, { status: 'all', view: filter, limit: 30 })
+      const threads = [...new Set(page.items.flatMap(item => (item.thread === null ? [] : [item.thread])))]
+      const titles = yield* Effect.forEach(
+        threads,
+        thread =>
+          client.invoke(threadsGet, { thread }).pipe(
+            Effect.map(found => [thread, found.title] as const),
+            Effect.orElseSucceed(() => [thread, null] as const),
           ),
-    ),
-  )
-}
+        { concurrency: 4 },
+      )
+      const titleOf = new Map(titles)
+      const rows = page.items.map(item => ({ item, threadTitle: item.thread === null ? null : (titleOf.get(item.thread) ?? null) }))
+
+      return BellMessage.Listed({ rows, now: yield* Clock.currentTimeMillis })
+    }),
+    failed: error => BellMessage.Failed({ message: describeError(error) }),
+  })
 
 /** The person's own writes: read some rows (one, or a day's), archive one, or read them all. Each answers Done; the watch redraws the rest. */
 export class Write extends Command.Service<Write>()('inbox-bell/Write', {
@@ -177,12 +164,6 @@ export class Write extends Command.Service<Write>()('inbox-bell/Write', {
     ),
   )
 }
-
-/** Any burst of changes to the person's inbox, settled as the Notifications badge settles it: the pill and an open list read again, once. */
-export const bellChanges = inboxSettled.pipe(
-  Stream.map(() => BellMessage.Changed()),
-  Stream.catchCause(() => Stream.empty),
-)
 
 const styles = {
   host: css.class({ display: 'contents' }),
@@ -321,7 +302,12 @@ const Model = Schema.Struct({
   filter: InboxFilter,
   rows: Schema.NullOr(Schema.Array(Row)),
   now: Schema.Number,
+  /** The last read of the list, when it failed. */
   error: Schema.String,
+  /** The last write, when the server refused it: it stays beside the rows read after it. */
+  refusal: Schema.String,
+  /** Counted up to read at once: the counts and the open list are keyed by it. */
+  asked: Schema.Number,
   /** The rows' writers' pictures from the last read, by `ProfilePictures.keyOf`; a row without one keeps its mark. */
   faces: Schema.Record(Schema.String, Schema.String),
 })
@@ -360,15 +346,19 @@ const actionsOf = (h: BellH, row: Row) =>
     archive: BellMessage.PressedArchive({ id: row.item.id }),
   })
 
-/** The list's body: its day groups, or the read in flight, the failure or the empty inbox, one at a time. */
+/** The list's body: its day groups, the read in flight or the empty inbox, under what failed; a failure keeps the rows. */
 const listBody = <A>(h: BellH, model: Model, entry: (row: Row) => A) => {
-  if (model.error !== '') return [h.div.class(styles.note).attr('role', 'alert').children(model.error)]
-  if (model.rows === null) return [h.div.class(styles.note).attr('aria-busy', 'true').children('Reading your inbox…')]
-  if (model.rows.length === 0) return [h.div.class(styles.note).children(emptyNotes[model.filter])]
-  return InboxRows.byDay(model.rows, { at: row => row.item.updatedAt, now: model.now }).flatMap(([label, rows]) => {
+  const alerts = [
+    ...(model.refusal === '' ? [] : [h.div.key('refusal').class(styles.note).attr('role', 'alert').children(model.refusal)]),
+    ...(model.error === '' ? [] : [InboxRows.failedRead(h, { reason: model.error, stale: (model.rows ?? []).length > 0, retry: BellMessage.Retried() })]),
+  ]
+  if (model.rows === null) return model.error === '' ? [...alerts, h.div.class(styles.note).attr('aria-busy', 'true').children('Reading your inbox…')] : alerts
+  if (model.rows.length === 0) return model.error === '' ? [...alerts, h.div.class(styles.note).children(emptyNotes[model.filter])] : alerts
+  const days = InboxRows.byDay(model.rows, { at: row => row.item.updatedAt, now: model.now }).flatMap(([label, rows]) => {
     const unread = rows.filter(row => row.item.status === 'unread').map(row => row.item.id)
     return [InboxRows.dayHeading(h, { label, unread: unread.length > 0, read: BellMessage.PressedRead({ ids: unread }) }), ...rows.map(entry)]
   })
+  return [...alerts, ...days]
 }
 
 const head = (h: BellH, model: Model) => [
@@ -401,11 +391,13 @@ const readNow = (model: Model, ids: ReadonlyArray<string> | 'all') => {
 
 export const InboxBellNoDeps = Def.make({
   init: $ =>
-    $.set({ compact: null, ...lastCounts(), open: false, filter: 'for-you', rows: null, now: 0, error: '', faces: {} })
-      .run(Configure.make())
-      .run(Count.make()),
+    $.set({ compact: null, ...lastCounts(), open: false, filter: 'for-you', rows: null, now: 0, error: '', refusal: '', asked: 0, faces: {} }).run(
+      Configure.make(),
+    ),
   subscriptions: ({ model }) => [
-    Subscription.make('inbox', bellChanges),
+    Subscription.make('inbox-counts', model.asked, countsRead),
+    // Opening reads the list again: a notice may have landed since the last look.
+    model.open && Subscription.make('inbox-list', [model.filter, model.asked], ([filter]) => listRead(filter)),
     model.open &&
       model.rows !== null &&
       InboxRows.writersOf(model.rows.map(row => row.item)).length !== 0 &&
@@ -417,15 +409,13 @@ export const InboxBellNoDeps = Def.make({
   ],
   update: {
     Configured: ($, { compact }) => $.evolve({ compact }),
-    Changed: $ => ($.model.open ? $.run(Count.make()).run(List.make({ filter: $.model.filter })) : $.run(Count.make())),
     Counted: ($, { unread, forYou, needsAction, agents, badge, badgeTabs }) => $.evolve({ unread, forYou, needsAction, agents, badge, badgeTabs }),
-    // Opening reads the list again: a notice may have landed since the last look.
-    Toggled: ($, { open }) => (open ? $.evolve({ open, error: '' }).run(List.make({ filter: $.model.filter })) : $.evolve({ open })),
-    Filtered: ($, { filter }) => ($.model.filter === filter ? $ : $.evolve({ filter, rows: null, error: '' }).run(List.make({ filter }))),
-    // A late answer for the filter the person left is dropped.
-    Listed: ($, { filter, rows, now }) => (filter === $.model.filter ? $.evolve({ rows, now, error: '' }) : $),
+    Toggled: ($, { open }) => (open ? $.evolve({ open, error: '', refusal: '' }) : $.evolve({ open })),
+    Filtered: ($, { filter }) => ($.model.filter === filter ? $ : $.evolve({ filter, rows: null, error: '', refusal: '' })),
+    Listed: ($, { rows, now }) => $.evolve({ rows, now, error: '' }),
     Failed: ($, { message }) => $.evolve({ error: message }),
-    Unwritten: ($, { message }) => $.evolve({ error: message }).run(Count.make()),
+    Retried: $ => $.evolve({ asked: $.model.asked + 1 }),
+    Unwritten: ($, { message }) => $.evolve({ refusal: message, asked: $.model.asked + 1 }),
     Picked: ($, { value }) => {
       if (value === 'read-all') return $.evolve(readNow($.model, 'all')).run(Write.make({ write: 'readAll', ids: [] }))
       if (value === 'open-tab') return $.evolve({ open: false }).emit(IslandEvents.OpenPanel({ kind: 'notification-inbox', params: {} }))
@@ -579,6 +569,6 @@ export const InboxBellNoDeps = Def.make({
 })
 
 /** The bell on Effect UI: each placement (rail, phone menu) reads its own params and keeps its own list (`local`). */
-export const InboxBell = InboxBellNoDeps.pipe(Component.provide([Configure.layer, Count.layer, List.layer, Write.layer], { local: true }))
+export const InboxBell = InboxBellNoDeps.pipe(Component.provide([Configure.layer, Write.layer], { local: true }))
 
 export default { component: InboxBell, events: IslandEvents } satisfies IslandModule

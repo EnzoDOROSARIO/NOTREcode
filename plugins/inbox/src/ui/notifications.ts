@@ -1,14 +1,16 @@
-import { Command, Component, Subscription, UiSchema } from '@effect/ui'
+import { Command, Component, Mount, Subscription, UiSchema } from '@effect/ui'
 import { InlineMarkdown } from '@notrecode/web-plugin/markdown'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
-import { Effect, Option, Schema, Stream } from 'effect'
+import { Effect, Option, Schema } from 'effect'
 import { panelClasses, panelIcons, PanelParts } from '@notrecode/web-plugin/panel'
 import { css } from '@notrecode/design/css'
 import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { NavigateListRows } from '@notrecode/web-plugin/list-keys'
 import { Link } from '@notrecode/web-plugin/link'
+import { LiveRead } from '@notrecode/web-plugin/live-read'
+import { PanelDrawn } from '@notrecode/web-plugin/panel-drawn'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { BrandMarks } from '@notrecode/web-plugin/provider-icon'
 import { Identity } from '@notrecode/web-plugin/identity'
@@ -16,7 +18,7 @@ import { describeError } from '@notrecode/web-plugin/errors'
 import { threadsGet } from '@notrecode/threads/contracts'
 import { inboxAct, InboxActions, inboxCounts, InboxItem, inboxList } from '../contracts.ts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
-import { inboxSettled } from './inbox-feed.ts'
+import { inboxChanged } from './inbox-feed.ts'
 import { revealOf } from './row-anchor.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { countOf, emptyNotes, InboxFilter, InboxRows, InboxWrite, RepeatedRows, TabCounts } from './inbox-rows.ts'
@@ -28,7 +30,10 @@ const noCounts: TabCounts = { unread: 0, forYou: 0, needsAction: 0, agents: 0, b
 const answeredShown = 20
 
 export const InboxMessage = UiSchema.TaggedEnum({
-  Changed: {},
+  /** Retry pressed after a failed read. */
+  Retried: {},
+  /** Whether the panel is on screen: behind another tab or folded away it reads nothing. */
+  Drawn: { drawn: Schema.Boolean },
   /** A tab pressed: the rows of that view, read again. */
   Viewed: { view: InboxFilter },
   /**
@@ -64,67 +69,58 @@ export const InboxMessage = UiSchema.TaggedEnum({
   Faces: { pictures: Schema.Record(Schema.String, Schema.String) },
 })
 
-/** The open panel's cue to read its rows again. */
-export const panelChanges = inboxSettled.pipe(
-  Stream.map(() => InboxMessage.Changed()),
-  Stream.catch(error => Stream.succeed(InboxMessage.LoadFailed({ message: describeError(error) }))),
-)
+export const panelDrawn = PanelDrawn({}).pipe(Mount.map(drawn => InboxMessage.Drawn({ drawn })))
 
-export class Load extends Command.Service<Load>()('notification-inbox/Load', { args: { view: InboxFilter }, success: InboxMessage, mode: 'switch' }) {
-  static readonly layer = this.toLayer(
-    Effect.map(
-      KernelClient,
-      client =>
-        ({ view }) =>
-          // The tab counts are a nicety beside the rows: a kernel that cannot count still lists. So are the answered
-          // requests under Needs action (M68): an older inbox without that view still lists what waits.
-          Effect.all([
-            client.invoke(inboxList, { status: 'all', view, limit: 100 }),
-            Effect.option(client.invoke(inboxCounts, {})),
-            view === 'needs-action'
-              ? Effect.orElseSucceed(
-                  Effect.map(client.invoke(inboxList, { status: 'all', view: 'answered', limit: answeredShown }), answered => answered.items),
-                  () => [],
-                )
-              : Effect.succeed([]),
-          ]).pipe(
-            Effect.flatMap(([page, counts, answered]) =>
-              Effect.forEach(
-                [...new Set([...page.items, ...answered].flatMap(item => (item.thread === null || item.threadTitle !== undefined ? [] : [item.thread])))],
-                thread =>
-                  client.invoke(threadsGet, { thread }).pipe(
-                    Effect.map(found => (found.title === null ? [] : [[thread, found.title] as const])),
-                    Effect.orElseSucceed(() => []),
-                  ),
-                { concurrency: 4 },
-              ).pipe(
-                Effect.map(titles =>
-                  InboxMessage.Loaded({
-                    items: page.items,
-                    answered,
-                    titles: Object.fromEntries(titles.flat()),
-                    ...Option.match(counts, {
-                      onNone: () => ({}),
-                      onSome: found => ({
-                        counts: {
-                          unread: found.unread,
-                          forYou: found.forYou,
-                          needsAction: found.needsAction,
-                          agents: found.agents,
-                          badge: found.badge,
-                          badgeTabs: found.badgeTabs,
-                        },
-                      }),
-                    }),
-                  }),
-                ),
-              ),
-            ),
-            Effect.catch(error => Effect.succeed(InboxMessage.LoadFailed({ message: describeError(error) }))),
+/** One view's rows with their tabs' counts and thread titles, read again as the inbox changes. */
+const rowsRead = (view: InboxFilter) =>
+  LiveRead.follow({
+    changes: inboxChanged,
+    read: Effect.gen(function* () {
+      const client = yield* KernelClient
+      // The tab counts are a nicety beside the rows: a kernel that cannot count still lists. So are the answered
+      // requests under Needs action (M68): an older inbox without that view still lists what waits.
+      const [page, counts, answered] = yield* Effect.all([
+        client.invoke(inboxList, { status: 'all', view, limit: 100 }),
+        Effect.option(client.invoke(inboxCounts, {})),
+        view === 'needs-action'
+          ? Effect.orElseSucceed(
+              Effect.map(client.invoke(inboxList, { status: 'all', view: 'answered', limit: answeredShown }), found => found.items),
+              () => [],
+            )
+          : Effect.succeed([]),
+      ])
+      const untitled = [...page.items, ...answered].flatMap(item => (item.thread === null || item.threadTitle !== undefined ? [] : [item.thread]))
+      const titles = yield* Effect.forEach(
+        [...new Set(untitled)],
+        thread =>
+          client.invoke(threadsGet, { thread }).pipe(
+            Effect.map(found => (found.title === null ? [] : [[thread, found.title] as const])),
+            Effect.orElseSucceed(() => []),
           ),
-    ),
-  )
-}
+        { concurrency: 4 },
+      )
+
+      return InboxMessage.Loaded({
+        items: page.items,
+        answered,
+        titles: Object.fromEntries(titles.flat()),
+        ...Option.match(counts, {
+          onNone: () => ({}),
+          onSome: found => ({
+            counts: {
+              unread: found.unread,
+              forYou: found.forYou,
+              needsAction: found.needsAction,
+              agents: found.agents,
+              badge: found.badge,
+              badgeTabs: found.badgeTabs,
+            },
+          }),
+        }),
+      })
+    }),
+    failed: error => InboxMessage.LoadFailed({ message: describeError(error) }),
+  })
 
 export class Decide extends Command.Service<Decide>()('notification-inbox/Decide', {
   args: { id: Schema.String, eventId: Schema.String, action: Schema.String, notice: Schema.String },
@@ -395,8 +391,8 @@ const separator = <M>(h: Html.H<M>) => h.span.attr('aria-hidden', 'true').class(
 const Definition = Html.component({
   name: 'NotificationInbox',
   /**
-   * `error` is a read that failed and `refusal` a decision or write the kernel refused: only the first replaces the inbox,
-   * because a refused decision still leaves rows to decide.
+   * `error` is a read that failed and `refusal` a decision or write the kernel refused: both leave the rows already read
+   * in place.
    */
   model: Schema.Struct({
     items: Schema.Array(InboxItem),
@@ -414,6 +410,10 @@ const Definition = Html.component({
     /** Folded rows whose runs are listed. */
     unfolded: Schema.Array(Schema.String),
     view: InboxFilter,
+    /** Whether the panel is on screen. */
+    drawn: Schema.Boolean,
+    /** Counted up to read at once: the rows' read is keyed by it. */
+    asked: Schema.Number,
     /** The rows' writers' pictures from the last read, by `ProfilePictures.keyOf`; a row without one keeps its mark. */
     faces: Schema.Record(Schema.String, Schema.String),
     /** Under Needs action, the requests someone already answered, each titled with who did (M68, D162). */
@@ -432,6 +432,9 @@ const readNow = (model: { items: ReadonlyArray<InboxItem>; counts: TabCounts }, 
   return { items, counts: InboxRows.countsAfterReading({ counts: model.counts, read: model.items.filter(reads) }) }
 }
 
+/** Reads the rows at once, for a person's own action: the read in flight may be older than it. */
+const readAgain = (model: { readonly asked: number }) => ({ asked: model.asked + 1 })
+
 export const NotificationInboxNoDeps = Definition.make({
   init: $ =>
     $.set({
@@ -447,12 +450,15 @@ export const NotificationInboxNoDeps = Definition.make({
       expanded: [],
       unfolded: [],
       view: 'for-you',
+      drawn: true,
+      asked: 0,
       faces: {},
       answered: [],
-    }).run(Load.make({ view: 'for-you' })),
+    }),
   update: {
-    Changed: $ => $.run(Load.make({ view: $.model.view })),
-    Viewed: ($, { view }) => ($.model.view === view ? $ : $.evolve({ view, items: [], answered: [], loaded: false, error: '' }).run(Load.make({ view }))),
+    Retried: $ => $.evolve(readAgain($.model)),
+    Drawn: ($, { drawn }) => $.evolve({ drawn }),
+    Viewed: ($, { view }) => ($.model.view === view ? $ : $.evolve({ view, items: [], answered: [], loaded: false, error: '' })),
     Loaded: ($, { items, titles, counts, answered }) =>
       $.evolve({
         items: keepSettled({ previous: $.model.items, next: items, settled: $.model.settled }),
@@ -462,19 +468,19 @@ export const NotificationInboxNoDeps = Definition.make({
         loaded: true,
         error: '',
       }),
-    LoadFailed: ($, { message }) => $.evolve({ loaded: true, error: message }),
+    LoadFailed: ($, { message }) => $.evolve({ error: message }),
     Chose: ($, { item, action }) => {
       if ($.model.busy) return $.evolve({})
       const selected = $.model.items.find(candidate => candidate.id === item)
       const call = selected === undefined ? undefined : InboxActions.call(selected, action, WallClock.currentTimeMillis())
-      if (call === undefined) return $.run(Load.make({ view: $.model.view }))
+      if (call === undefined) return $.evolve(readAgain($.model))
       const notice = action === 'approve' ? 'Approved.' : action === 'deny' ? 'Denied.' : 'Action complete.'
       return $.evolve({ busy: true, notice: '', refusal: '' }).run(Decide.make({ ...call, notice }))
     },
     Answered: ($, { item, index }) => {
       if ($.model.busy) return $.evolve({})
       const answer = $.model.items.find(candidate => candidate.id === item)?.answers?.[index]
-      if (answer === undefined) return $.run(Load.make({ view: $.model.view }))
+      if (answer === undefined) return $.evolve(readAgain($.model))
       if (answer.command.startsWith('page.')) return $.emit(IslandEvents.RunCommand({ command: answer.command.slice('page.'.length), input: answer.input }))
       // An ask's Skip settles its row in place, as a chip does.
       if (answer.quiet && isAsk($.model.items.find(candidate => candidate.id === item)))
@@ -516,19 +522,19 @@ export const NotificationInboxNoDeps = Definition.make({
     ChoseAnswer: ($, { item, index }) => {
       if ($.model.busy) return $.evolve({})
       const choice = $.model.items.find(candidate => candidate.id === item)?.choices?.[index]
-      if (choice === undefined) return $.run(Load.make({ view: $.model.view }))
+      if (choice === undefined) return $.evolve(readAgain($.model))
       return $.evolve({ busy: true, notice: '', refusal: '', settled: [...$.model.settled, { item, status: `Answered · ${choice.label}` }] }).run(
         RunAnswer.make({ operation: choice.command, input: choice.input, notice: '' }),
       )
     },
-    Decided: ($, { notice }) => $.evolve({ notice, busy: false }).run(Load.make({ view: $.model.view })),
+    Decided: ($, { notice }) => $.evolve({ notice, busy: false, ...readAgain($.model) }),
     // The answer in flight did not land: its row asks again (one decision runs at a time, so it is the last settled).
-    Refused: ($, { message }) => $.evolve({ refusal: message, busy: false, settled: $.model.settled.slice(0, -1) }).run(Load.make({ view: $.model.view })),
+    Refused: ($, { message }) => $.evolve({ refusal: message, busy: false, settled: $.model.settled.slice(0, -1), ...readAgain($.model) }),
     // Each read is the whole answer for the people shown: a picture removed since the last one goes.
     Faces: ($, { pictures }) => $.evolve({ faces: pictures }),
   },
   subscriptions: ({ model }) => [
-    Subscription.make('notification-inbox', 'unread', () => panelChanges),
+    model.drawn && Subscription.make('notification-inbox', [model.view, model.asked], ([view]) => rowsRead(view)),
     // The writers' faces, read again when the rows name other people or a picture may have changed (M37).
     InboxRows.writersOf(model.items).length !== 0 && ProfilePictures.watch(InboxRows.writersOf(model.items), pictures => InboxMessage.Faces({ pictures })),
   ],
@@ -538,19 +544,9 @@ export const NotificationInboxNoDeps = Definition.make({
     const statusOf = (item: InboxItem) => model.settled.find(each => each.item === item.id)?.status
     const threadTitleOf = (item: InboxItem) => item.threadTitle ?? (item.thread === null ? undefined : model.titles[item.thread])
     const unreadOf = (members: ReadonlyArray<InboxItem>) => members.filter(member => member.status === 'unread').map(member => member.id)
-    /** The read that broke and the one way back: the inbox is unread, never empty. */
+    /** The read that broke and the one way back, above the rows of the last read that answered. */
     const failedRead = () =>
-      model.error === ''
-        ? undefined
-        : [
-            PanelParts.error(h, { message: model.error }),
-            h.div.class(styles.actions).children(
-              Button(h, { props: { type: 'button' }, onPress: InboxMessage.Changed() })
-                .attr('data-part', 'retry')
-                .class(buttonClasses.secondarySm, styles.touch)
-                .children('Retry'),
-            ),
-          ]
+      model.error === '' ? undefined : InboxRows.failedRead(h, { reason: model.error, stale: model.items.length > 0, retry: InboxMessage.Retried() })
 
     /** The read still in flight: what the panel has to show is that it is waiting. */
     const waitingForRows = () =>
@@ -825,6 +821,8 @@ export const NotificationInboxNoDeps = Definition.make({
     /** The rows under their day, as the bell lists them; a day's Mark read reads its unread rows. */
     const rows = () =>
       h.div
+        // Keyed, so an error that appears above keeps the list, and the focus in it, in place.
+        .key('waiting-rows')
         .class(styles.days)
         .onMount(NavigateListRows({ row: '[data-inbox-row-focus]' }))
         .children(
@@ -838,9 +836,10 @@ export const NotificationInboxNoDeps = Definition.make({
         )
     /** Needs action's answered requests, under their own heading below what still waits: read, never decided again. */
     const answered = () =>
-      model.answered.length === 0 || model.error !== '' || !model.loaded
+      model.answered.length === 0 || !model.loaded
         ? []
         : h.div
+            .key('answered-rows')
             .attr('data-part', 'answered')
             .class(styles.days)
             .onMount(NavigateListRows({ row: '[data-inbox-row-focus]' }))
@@ -855,14 +854,14 @@ export const NotificationInboxNoDeps = Definition.make({
     return h.section
       .attr('id', 'notification-inbox')
       .attr('data-panel-page', '')
+      .onMount(panelDrawn)
       .class(panelClasses.pageLane)
       .children(
         PanelParts.header(h, {
           title: 'Notifications',
-          count:
-            model.loaded && model.error === ''
-              ? drawn.filter(each => statusOf(each.item) === undefined && each.members.some(member => member.status === 'unread')).length
-              : undefined,
+          count: model.loaded
+            ? drawn.filter(each => statusOf(each.item) === undefined && each.members.some(member => member.status === 'unread')).length
+            : undefined,
           actions: anyUnread
             ? [
                 h.button
@@ -878,14 +877,15 @@ export const NotificationInboxNoDeps = Definition.make({
         model.notice === '' ? [] : h.p.attr('role', 'status').class(panelClasses.notice).children(model.notice),
         // A decision the kernel refused leaves the rows in place: it is not a read that failed.
         model.refusal === '' ? [] : PanelParts.error(h, { message: model.refusal }),
-        failedRead() ?? waitingForRows() ?? noRows() ?? rows(),
+        failedRead() ?? [],
+        waitingForRows() ?? noRows() ?? (model.items.length === 0 ? [] : rows()),
         answered(),
       )
   },
 })
 
-/** Notifications on Effect UI: its Commands read the inbox, decide or write rows and run a row's declared answer through the page's connection. */
-export const NotificationInbox = NotificationInboxNoDeps.pipe(Component.provide([Load.layer, Decide.layer, RunAnswer.layer, Write.layer]))
+/** Notifications on Effect UI: it reads the inbox, and its Commands decide or write rows and run a row's declared answer through the page's connection. */
+export const NotificationInbox = NotificationInboxNoDeps.pipe(Component.provide([Decide.layer, RunAnswer.layer, Write.layer]))
 
 export const NotificationInboxEvents = IslandEvents
 

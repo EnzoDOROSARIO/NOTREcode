@@ -1,0 +1,195 @@
+// @vitest-environment happy-dom
+import { Component } from '@effect/ui'
+import { BrowserHost } from '@effect/ui/html'
+import { assert, describe, it } from '@effect/vitest'
+import type { ConnectionStatus } from '@notrecode/transport/client'
+import { IslandParams } from '@notrecode/web-plugin'
+import { KernelClient } from '@notrecode/web-plugin/client'
+import { Effect, Layer, Queue, Scheduler, Schema, Stream, SubscriptionRef } from 'effect'
+import { TestClock } from 'effect/testing'
+import { inboxCounts, type InboxItem, inboxList } from '../src/contracts.ts'
+import { InboxBell } from '../src/ui/bell.ts'
+import { NotificationInbox } from '../src/ui/notifications.ts'
+
+/**
+ * The bell and the Notifications panel mounted in a page, against an inbox that keeps changing. Each change used to
+ * restart the read in flight: with a change every 200 ms and a count that takes 300 ms, the server got 51 reads in 10 s,
+ * answered one, and the pill never came. A page cut off meanwhile kept the count it drew before, as `inbox.changes`
+ * replays nothing.
+ */
+
+const row = (title: string): InboxItem => ({
+  id: title,
+  participant: { id: 'alice', kind: 'human', installation: null },
+  thread: null,
+  runId: null,
+  kind: 'finished',
+  needsYou: false,
+  title,
+  body: '',
+  url: null,
+  source: null,
+  status: 'unread',
+  createdAt: 0,
+  updatedAt: 0,
+  seenAt: null,
+  archivedAt: null,
+  snooze: null,
+  expiresAt: null,
+  resolvedAt: null,
+  resolution: null,
+  notification: null,
+})
+
+const ViewInput = Schema.Struct({ view: Schema.String })
+
+/** A server whose inbox has as many unread rows as it had changes; a read takes `takes` milliseconds, by its number. */
+const inbox = (takes: (read: number, view: string) => number) =>
+  Effect.gen(function* () {
+    const events = yield* Queue.unbounded<object>()
+    const status = yield* SubscriptionRef.make<ConnectionStatus>('connected')
+    const streams: Array<string> = []
+    const seen = { changes: 0, asked: 0, answered: 0, streams }
+    const client = KernelClient.of({
+      participant: { id: 'alice', kind: 'human' },
+      invoke: (operation, input) =>
+        Effect.gen(function* () {
+          const badge = seen.changes
+          const view = Schema.is(ViewInput)(input) ? input.view : ''
+          if (operation.id === inboxCounts.id) seen.asked += 1
+          yield* Effect.delay(
+            Effect.sync(() => {
+              if (operation.id === inboxCounts.id) seen.answered += 1
+            }),
+            takes(seen.asked, view),
+          )
+          const answer =
+            operation.id === inboxList.id
+              ? { items: [row(`${view} ${badge}`)] }
+              : { unread: badge, needsYou: 0, forYou: badge, needsAction: 0, agents: 0, badge, byKind: [], badgeTabs: ['for-you'] }
+
+          return yield* Schema.decodeUnknownEffect(operation.output)(answer).pipe(Effect.orDie)
+        }),
+      invokeById: () => Effect.succeed({}),
+      stream: operation => {
+        streams.push(operation.id)
+
+        return Stream.fromQueue(events).pipe(Stream.mapEffect(event => Schema.decodeUnknownEffect(operation.output)(event).pipe(Effect.orDie)))
+      },
+      generations: Stream.empty,
+      status: SubscriptionRef.changes(status),
+      nextAttempt: Stream.empty,
+      retryNow: Effect.void,
+      protocol: Effect.succeed(2),
+      backlog: Effect.succeed({ streams: 0, queued: 0 }),
+    })
+    const element = yield* Effect.acquireRelease(
+      Effect.sync(() => document.body.appendChild(document.createElement('div'))),
+      created => Effect.sync(() => created.remove()),
+    )
+
+    return {
+      seen,
+      status,
+      client,
+      element,
+      pill: () => element.querySelector('[data-badge="open-notifications"]')?.textContent ?? 'no pill',
+      change: Effect.suspend(() => {
+        seen.changes += 1
+        return Queue.offer(events, {})
+      }),
+    }
+  })
+
+/**
+ * Lets `millis` pass in steps, each once the page is done with the one before: a page's fibers take several turns to
+ * reach their next timer, and a clock that jumps ahead of them starts that timer late.
+ */
+const pass = (millis: number) =>
+  Effect.repeat(Effect.andThen(Effect.repeat(Effect.yieldNow, { times: 19 }), TestClock.adjust('10 millis')), { times: millis / 10 - 1 })
+
+/** Runs a page's mount on the test's own scheduler, so `pass` waits for the page's work too. */
+const onTestScheduler = <A, E, R>(mount: Effect.Effect<A, E, R>) =>
+  Effect.flatMap(Scheduler.Scheduler, scheduler => Effect.provideService(mount, Scheduler.Scheduler, scheduler))
+
+const bell = InboxBell.pipe(Component.provide(Layer.succeed(IslandParams, IslandParams.of({ compact: 'true' }))))
+
+const freshBell = (takes: (read: number) => number) =>
+  Effect.gen(function* () {
+    globalThis.localStorage.clear()
+    const page = yield* inbox(takes)
+    yield* BrowserHost.mountEffect(bell, {}, page.element, { head: false }).pipe(Effect.provideService(KernelClient, page.client), onTestScheduler)
+    yield* pass(1_000)
+
+    return page
+  })
+
+describe('the bell in a page', () => {
+  it.effect('shows newer counts while the inbox never stops changing, with fewer than half the reads, then the last one', () =>
+    Effect.gen(function* () {
+      const page = yield* freshBell(() => 300)
+      yield* Effect.repeat(Effect.andThen(page.change, pass(200)), { times: 49 })
+      const during = `${page.pill()} after ${page.seen.changes} changes in 10 s; ${page.seen.asked} reads asked, ${page.seen.answered} answered`
+      assert.isAtLeast(Number(page.pill()), 45, during)
+      // One read of 300 ms and its 150 ms of quiet at a time: 10 s hold 22 of them, after the first.
+      assert.isAtMost(page.seen.asked, 24, during)
+      assert.isAtLeast(page.seen.answered, page.seen.asked - 1, during)
+      yield* pass(2300)
+      assert.strictEqual(page.pill(), '50', during)
+      assert.deepStrictEqual(page.seen.streams, ['inbox.changes'], 'the slim signal, never the inbox.watch snapshot')
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect('reads once per burst of changes', () =>
+    Effect.gen(function* () {
+      const page = yield* freshBell(() => 10)
+      yield* page.change
+      yield* page.change
+      yield* pass(50)
+      yield* page.change
+      yield* pass(1_000)
+      assert.deepStrictEqual([page.seen.asked, page.pill()], [2, '3'], 'the first read, then one for the three changes')
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect('reads once when a dropped connection is back, also when the cut left a read without an answer', () =>
+    Effect.gen(function* () {
+      const page = yield* freshBell(read => (read === 2 ? 3_600_000 : 10))
+      yield* SubscriptionRef.set(page.status, 'reconnecting')
+      yield* pass(1_000)
+      assert.strictEqual(page.seen.asked, 1, 'nothing to read while no server answers')
+      yield* SubscriptionRef.set(page.status, 'connected')
+      yield* pass(1_000)
+      assert.strictEqual(page.seen.asked, 2, 'one read once the server is back')
+      // The connection drops under that read, which never answers; what changed meanwhile sent no event.
+      page.seen.changes = 7
+      yield* SubscriptionRef.set(page.status, 'reconnecting')
+      yield* pass(1_000)
+      yield* SubscriptionRef.set(page.status, 'connected')
+      yield* pass(15_000)
+      assert.deepStrictEqual([page.seen.asked, page.pill()], [3, '7'])
+    }).pipe(Effect.scoped),
+  )
+})
+
+describe('the Notifications panel in a page', () => {
+  it.effect('never shows the late answer of a tab the person left', () =>
+    Effect.gen(function* () {
+      const page = yield* inbox((_, view) => (view === 'for-you' ? 3000 : 500))
+      const text = () => page.element.textContent ?? ''
+      yield* BrowserHost.mountEffect(NotificationInbox, {}, page.element, { head: false }).pipe(
+        Effect.provideService(KernelClient, page.client),
+        onTestScheduler,
+      )
+      yield* pass(1_000)
+      const tab = page.element.querySelector<HTMLElement>('[data-inbox-view="agents"]')
+      assert.isNotNull(tab)
+      tab?.click()
+      yield* pass(1_000)
+      assert.include(text(), 'agents 0')
+      yield* pass(10_000)
+      assert.include(text(), 'agents 0')
+      assert.notInclude(text(), 'for-you 0')
+    }).pipe(Effect.scoped),
+  )
+})
