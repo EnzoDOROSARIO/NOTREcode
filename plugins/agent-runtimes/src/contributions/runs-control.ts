@@ -1,4 +1,4 @@
-import { BackgroundCommands } from '@notrecode/agent-loop'
+import { BackgroundCommands } from '@notrecode/agent-loop/background-commands'
 import { AgentLoopFailure, agentBackgroundCommands, agentInterrupt, agentRun, agentsGet, deliveryUncertain } from '@notrecode/agent-loop/contracts'
 import { agentTurnEnding, agentTurnRoom, QueueFailure } from '@notrecode/agent-loop/queue'
 import { ThreadSettings } from '@notrecode/agent-loop/thread-settings'
