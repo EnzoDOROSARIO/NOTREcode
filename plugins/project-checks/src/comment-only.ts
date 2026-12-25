@@ -1,5 +1,5 @@
 import { Array, Effect, Option } from 'effect'
-import type { ParseResult } from 'oxc-parser'
+import type { ParseResult, Visitor } from 'oxc-parser'
 
 /**
  * Whether a modified TypeScript source only moved comments or whitespace: both sides parse, their syntax trees are equal
@@ -45,9 +45,27 @@ const lang = (path: string) => (path.endsWith('.tsx') ? 'tsx' : 'ts')
 const scriptFile = /\.(?:ts|tsx|mts|cts|js|mjs|cjs)$/u
 
 /**
- * A source's code without its comments, for a reader mark: a module that cites `plans/03-harness.md` in a doc comment
- * reads no plan (2026-12-13: `apps/cli/src/shared-server/attach.ts` did, and its 158 loaders ran for every plan edit). A
- * file that is not a script, or that does not parse, is returned whole: a mark then matches more, never less.
+ * Where a parsed source's hints are written: the text of a `hint` field tells a person what to run and starts nothing.
+ * What a template puts between its text stays, because it is code.
+ */
+const hintsOf = (parsed: ParseResult, visitor: typeof Visitor) => {
+  const spans: Array<{ readonly start: number; readonly end: number }> = []
+  new visitor({
+    Property: ({ key, value }) => {
+      if (key.type !== 'Identifier' || key.name !== 'hint') return
+      if (value.type === 'Literal') spans.push(value)
+      if (value.type === 'TemplateLiteral') spans.push(...value.quasis)
+    },
+  }).visit(parsed.program)
+
+  return spans
+}
+
+/**
+ * A source's code without its comments and its hints (`hintsOf`), for a reader mark: a module that cites
+ * `plans/03-harness.md` in a doc comment reads no plan (2026-12-13: `apps/cli/src/shared-server/attach.ts` did, and its
+ * 158 loaders ran for every plan edit). A file that is not a script, or that does not parse, is returned whole: a mark
+ * then matches more, never less.
  */
 export const codeOf = Effect.fn('test-select code')(function* (input: { readonly path: string; readonly text: string }) {
   if (!scriptFile.test(input.path)) return input.text
@@ -58,9 +76,10 @@ export const codeOf = Effect.fn('test-select code')(function* (input: { readonly
 
   let code = ''
   let at = 0
-  for (const comment of parsed.value.comments) {
-    code += input.text.slice(at, comment.start)
-    at = comment.end
+  const told = input.text.includes('hint') ? hintsOf(parsed.value, parser.value.Visitor) : []
+  for (const { start, end } of [...parsed.value.comments, ...told].toSorted((left, right) => left.start - right.start)) {
+    code += input.text.slice(at, start)
+    at = end
   }
   return code + input.text.slice(at)
 })

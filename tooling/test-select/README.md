@@ -119,8 +119,10 @@ A changed `.sh`, `.bash`, `.zsh` or `.py` also selects the files that run it at 
 (`plugins/project-checks/src/program-readers.ts`): a module they loaded names it, or names a program that names it, and
 anything they loaded can start a process.
 With a trace, a reader mark counts only in a source that reads out of the trace's sight (it spawns a process, starts a
-worker, or bundles with Vite, Rolldown or esbuild), and only in its code: comments are stripped before any mark is
-matched. Without that, on the 2026-12-13 research fold, a plugin scaffold spelling `README.md` (299 loaders) and a module
+worker, or bundles with Vite, Rolldown or esbuild), and only in its code: comments and the texts of `hint` fields are
+stripped before any mark is matched. A `main.ts` has some fifty namesakes, so its reader must spell the program's folder
+too, or lie in it; for a `main.ts` in `src` that folder is the package's (`cli` for `apps/cli/src/main.ts`). Without the
+stripping, on the 2026-12-13 research fold, a plugin scaffold spelling `README.md` (299 loaders) and a module
 citing `plans/03-harness.md` in a doc comment (158 loaders) put 365 unit files behind a docs move. An added module's
 folder loaders are, with a trace, the files that loaded an `import.meta.glob(…)` whose pattern matches it, also when its
 folder is new: Vite expands the glob in the main process, where no trace sees it. A glob that is not plain literals from

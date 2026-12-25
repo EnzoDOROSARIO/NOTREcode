@@ -49,6 +49,16 @@ const sources = {
   // Starts another folder's `main.ts`, and a program whose name only ends like it.
   'queue/test/elsewhere.test.ts': `import { ChildProcess } from 'effect/process'\nChildProcess.make('node', ['queue/serve/main.ts', process.cwd()])\n`,
   'queue/test/longer.test.ts': `import { ChildProcess } from 'effect/process'\nChildProcess.make('node', ['queue/pick/agent-main.ts', process.cwd()])\n`,
+  // A program in a folder many packages have: named with its package, from inside the package, and one of another package.
+  'queue/app/src/main.ts': `export const app = 1\n`,
+  'queue/app/build.ts': `import { ChildProcess } from 'effect/process'\nexport const built = ChildProcess.make('node', [join(import.meta.dirname, 'src/main.ts')])\n`,
+  'queue/test/packaged.test.ts': `import { ChildProcess } from 'effect/process'\nChildProcess.make('node', [join(process.cwd(), 'queue', 'app', 'src', 'main.ts')])\n`,
+  'queue/test/built.test.ts': `import { built } from '../app/build.ts'\nexport const child = built\n`,
+  'queue/test/neighbour.test.ts': `import { ChildProcess } from 'effect/process'\nChildProcess.make('node', ['queue/docs/src/main.ts', process.cwd()])\n`,
+  // Tells a person to run the program, and starts another one; the second also runs what stands beside its hint.
+  'queue/told.ts': `import { ChildProcess } from 'effect/process'\nexport const told = { hint: 'Run \`node queue/app/src/main.ts\`.', child: ChildProcess.make('true', [import.meta.dirname]) }\n`,
+  'queue/test/told.test.ts': `import { told } from '../told.ts'\nexport const { hint } = told\n`,
+  'queue/test/both.test.ts': `import { ChildProcess } from 'effect/process'\nexport const both = { hint: \`Run \${process.cwd()} again.\`, child: ChildProcess.make('node', ['queue/app/src/main.ts']) }\n`,
   // Starts something else.
   'queue/test/other.test.ts': `import { start } from '../runner.ts'\nstart(['true', import.meta.dirname])\n`,
 }
@@ -69,13 +79,19 @@ const loaded = {
   'queue/test/escaped.test.ts': [],
   'queue/test/elsewhere.test.ts': [],
   'queue/test/longer.test.ts': [],
+  'queue/test/packaged.test.ts': [],
+  'queue/test/built.test.ts': ['queue/app/build.ts'],
+  'queue/test/neighbour.test.ts': [],
+  'queue/test/told.test.ts': ['queue/told.ts'],
+  'queue/test/both.test.ts': [],
 }
 
 const texts = new Map(Object.entries(sources))
-const read = Object.keys(sources).filter(file => !file.endsWith('.ts') || file === 'queue/pick/main.ts')
+const entries = new Set(['queue/pick/main.ts', 'queue/app/src/main.ts'])
+const read = Object.keys(sources).filter(file => !file.endsWith('.ts') || entries.has(file))
 
 // No test loads the program itself, as no record in the real tree names one that only a child process runs.
-const modules = Object.keys(sources).filter(file => file.endsWith('.ts') && file !== 'queue/pick/main.ts')
+const modules = Object.keys(sources).filter(file => file.endsWith('.ts') && !entries.has(file))
 const record = JSON.stringify({
   projects: {
     unit: {
@@ -137,6 +153,14 @@ describe('the unit files a changed program reaches', () => {
   it.effect('follows a main.ts to the tests that name its folder or sit beside it, not to those that start another one', () =>
     Effect.gen(function* () {
       assert.deepStrictEqual((yield* selected('queue/pick/main.ts')).toSorted(), ['beside', 'escaped', 'joined', 'pathed', 'tree'])
+    }),
+  )
+
+  // 2026-12-25: 91 of the tests a gate left out hung on `apps/cli/src/main.ts` alone. Its folder is called `src`, like the one
+  // of `docs/src/main.ts`, and a hint that tells a person to run the CLI counted as a module that starts it.
+  it.effect('follows a main.ts in src to the tests that name its package or load a module of it, not to a hint', () =>
+    Effect.gen(function* () {
+      assert.deepStrictEqual((yield* selected('queue/app/src/main.ts')).toSorted(), ['both', 'built', 'packaged', 'tree'])
     }),
   )
 })

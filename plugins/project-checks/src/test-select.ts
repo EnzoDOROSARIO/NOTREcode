@@ -842,12 +842,14 @@ type Marked = { readonly path: string; readonly marks: ReadonlyArray<Mark>; read
  * A data path's own name as a reader mark, unless every folder has one (`README.md`, `package.json`, `index.ts`).
  * `main.ts` is the entry of some fifty programs: whoever starts one from another folder spells the program's folder too.
  * Without it an edit of `tooling/test-select/main.ts` had 631 of 728 left-out files behind it, for the name alone (2026-12-24).
+ * `src` tells no program from another: there the package's folder is spelled, and any source of the package is beside it.
  */
 const namedMark = (path: string): Marked => {
   const base = path.slice(path.lastIndexOf('/') + 1)
   if (genericNames.has(base) || base === 'package.json' || base === 'index.ts') return { path, marks: [] }
   const mark: Mark = [wholeName(base), readsCheckout]
-  const folder = folderOf(path)
+  const nearest = folderOf(path)
+  const folder = nearest.endsWith('/src') ? folderOf(nearest) : nearest
   if (base !== 'main.ts' || folder === '.') return { path, marks: [mark] }
   const own = folder.slice(folder.lastIndexOf('/') + 1)
   return { path, marks: [[...mark, new RegExp(`['"\`/]${escaped(own)}['"\`/]`, 'u')]], beside: { folder, mark } }
