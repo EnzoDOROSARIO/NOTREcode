@@ -12,19 +12,24 @@ reports, the fix is a security disclosure) is not filed: put it through `questio
 
 ## 1. Prove it is upstream
 
-1. Reproduce on the latest release and on the default branch of the project, not only on our pinned version. Name both
+1. Before asking the owner for a yes, and before any other work, read the project's contribution and AI rules: `AI_POLICY.md`,
+   `CONTRIBUTING*`, `docs/contributing*` and the issue template. A project that forbids AI-written or AI-posted issues gets
+   none from us, with or without the disclosure line: tell the owner, who may write it in their own words
+   (jj-vcs/jj has this rule).
+2. Reproduce on the latest release and on the default branch of the project, not only on our pinned version. Name both
    versions (and the commit) in the issue.
-2. A bug that disappears without our code is ours: stop here and fix it in notrecode.
+3. A bug that disappears without our code is ours: stop here and fix it in notrecode.
 
 ## 2. Search for a duplicate
 
 ```sh
-gh search issues --repo <owner>/<repo> --state all "<the symptom in the project's own words>"
-gh search prs --repo <owner>/<repo> --state all "<the function or file name>"
+gh search issues --repo <owner>/<repo> "<the symptom in the project's own words>"
+gh search prs --repo <owner>/<repo> "<the function or file name>"
 ```
 
-Try two or three phrasings and the function names. An open duplicate gets a comment with the new repro or a 👍 only when
-the repro adds something; a closed one that was fixed means upgrade, not a new issue.
+Without `--state` both open and closed ones are listed (`--state all` is an error). Try two or three phrasings and the
+function names. An open duplicate gets a comment with the new repro or a 👍 only when the repro adds something; a closed
+one that was fixed means upgrade, not a new issue.
 
 ## 3. Write the minimal standalone repro
 
