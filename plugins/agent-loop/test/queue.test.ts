@@ -1501,6 +1501,114 @@ describe('a turn that was cut off', () => {
   )
 })
 
+describe('a turn that ends while its message is still being sent', () => {
+  /**
+   * A turn may be over before `agent.run` answers the queue that started it. The first turn of the thread under test holds
+   * that answer until the queue has seen the turn end: it handles ends in order, so once it sent the message behind a
+   * second thread's turn, which ends later, it is done with this one.
+   */
+  const within = (signal: Deferred.Deferred<void>, what: string) =>
+    Effect.map(Effect.timeoutOption(Deferred.await(signal), '2 seconds'), came => assert.isTrue(Option.isSome(came), what))
+
+  live('sends the next message too, though the queue saw the end before the send was over', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const kind = 'fixture.short.turn'
+      const gate = Effect.all({ reached: Deferred.make<void>(), release: Deferred.make<void>(), followed: Deferred.make<void>() })
+      const short = yield* gate
+      const other = yield* gate
+      const otherThread = yield* Ref.make('')
+      const seen = yield* Ref.make<ReadonlyArray<string>>([])
+      const runtime = definePlugin({
+        id: 'fixture-short-turns',
+        version: '1.0.0',
+        setup: Effect.succeed([
+          ...runKind({
+            kind,
+            description: 'A fixture turn that ends before its start is answered.',
+            input: Schema.Struct({ threadId: Schema.String }),
+            output: Schema.Struct({}),
+            startOperation: agentRun.id,
+            run: ({ threadId }) =>
+              Effect.gen(function* () {
+                const gates = threadId === (yield* Ref.get(otherThread)) ? other : short
+                if ((yield* Ref.getAndUpdate(seen, threads => [...threads, threadId])).includes(threadId))
+                  return yield* Deferred.succeed(gates.followed, undefined).pipe(Effect.as({}))
+                yield* Deferred.succeed(gates.reached, undefined)
+                yield* Deferred.await(gates.release)
+
+                return {}
+              }),
+          }),
+          // Around, not an implementation of its own: the queue names no agent on a thread that never ran a turn.
+          contribute(agentRun).around({
+            name: 'ext',
+            band: 'policy',
+            wrap:
+              () =>
+              ({ threadId }) =>
+                Effect.gen(function* () {
+                  const kernel = yield* Kernel
+                  const turn = kernel.invoke(runsStart, { kind, input: { threadId }, threadId })
+                  const first = !(yield* Ref.get(seen)).includes(threadId)
+                  if (threadId === (yield* Ref.get(otherThread)) || !first) yield* Effect.forkDetach(turn)
+                  else {
+                    yield* turn.pipe(Effect.orDie)
+                    yield* Deferred.succeed(other.release, undefined)
+                    yield* Deferred.await(other.followed)
+                  }
+
+                  return { runId: 'pending', started: true, state: 'queued' as const }
+                }),
+          }),
+          // The message behind a turn that ended is sent as a steer on it: posted, and the next turn starts.
+          contribute(agentSteer).around({
+            name: 'ext',
+            band: 'policy',
+            wrap: () => input =>
+              Effect.gen(function* () {
+                const kernel = yield* Kernel
+                const run = yield* kernel.invoke(runsGet, { runId: input.runId }).pipe(Effect.orDie)
+                const threadId = run.threadId ?? ''
+                const message = yield* kernel.invoke(messagesSend, { thread: threadId, parts: [{ _tag: 'Text', text: input.text }] })
+                yield* Effect.forkDetach(kernel.invoke(runsStart, { kind, input: { threadId }, threadId }))
+
+                return { runId: 'pending', messageSeq: message.seq, delivered: 'new-run' as const }
+              }),
+          }),
+        ]),
+      })
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          agentLoop: { defaultAgent: 'ext', agents: [{ id: 'ext', model: 'ext/unservable' }] },
+          plugins: [runtime],
+          turns: [],
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const second = yield* kernel.invoke(threadsCreate, { title: 'ends later' })
+          yield* Ref.set(otherThread, second.id)
+          yield* kernel.invoke(agentQueueAdd, { threadId: second.id, text: 'other one' })
+          yield* within(other.reached, 'the second thread’s turn runs')
+          yield* kernel.invoke(agentQueueAdd, { threadId: second.id, text: 'other two' })
+
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'short turn' })
+          yield* kernel.invoke(agentQueueAdd, { threadId: thread.id, text: 'one' })
+          yield* within(short.reached, 'the short turn runs')
+          yield* kernel.invoke(agentQueueAdd, { threadId: thread.id, text: 'two' })
+          yield* Deferred.succeed(short.release, undefined)
+          yield* within(other.followed, 'the queue handled the end of both first turns')
+
+          yield* within(short.followed, 'the message behind the short turn was sent')
+          assert.deepStrictEqual(yield* messagesOf(thread.id), ['human:one', 'human:two'])
+        }),
+      )
+    }),
+  )
+})
+
 describe('moving a queued message to another thread', () => {
   live('moves queued messages to a busy thread with their sender and attachments, and posts them once its gate opens', () =>
     Effect.gen(function* () {

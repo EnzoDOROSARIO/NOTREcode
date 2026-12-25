@@ -339,6 +339,8 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
   const proofMillis = settings.proofMillis ?? defaultProofMillis
   /** Threads whose last turn was cut off and whose old process may still work: looked at again until it is gone or the wait is over. */
   const proving = new Set<string>()
+  /** By thread, the last turn whose end this server saw: a send still at work then refused the next row, and looks again itself. */
+  const ended = new Map<string, string>()
   /** Rows this server's own handover refused, and when it may try them again: its successor goes first. */
   const yielded = new Map<string, number>()
   /** The plugin's lifetime: a message added to an idle thread is sent on it, after its add answered. */
@@ -597,7 +599,7 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
    * A send cut short (its server stops) ends its claim at once: the next server need not wait for the time to pass. One
    * that hit a defect waits for the next start instead, or it would be sent again and again.
    */
-  const send = (row: Row, once: string = row.id) =>
+  const sendClaimed = (row: Row, once: string) =>
     Effect.gen(function* () {
       const claimed: Claim = { until: row.sending_until ?? 0 }
       const sent = yield* deliver(row, once).pipe(
@@ -622,6 +624,35 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
       yield* sql`DELETE FROM message_queue WHERE id = ${row.id} AND thread_id = ${row.thread_id} AND (state != 'sending' OR sending_until = ${claimed.until})`
 
       return sent
+    })
+
+  /**
+   * `sendClaimed`, then the end of a turn that came meanwhile: a very short turn ends before its row is gone, and the
+   * follower then finds the thread still sending and leaves the next row in line, with no later end to send it. A turn
+   * that had ended before this send started is not looked at again, or the next row would go out beside this one's turn.
+   */
+  const send = (row: Row, once: string = row.id) =>
+    Effect.gen(function* () {
+      const threadId = row.thread_id
+      const before = Option.getOrUndefined(yield* LastTurn.of(threadId))
+      const over = before === undefined || activeStates.includes(before.state) ? undefined : before.runId
+      ended.delete(threadId)
+      const goesOn: Effect.Effect<void, never, Kernel> = Effect.suspend(() => {
+        const runId = ended.get(threadId)
+        if (runId === undefined || runId === over) return Effect.void
+
+        return Effect.forkIn(
+          sendAfter(threadId, runId).pipe(
+            Effect.catchCause(cause => Effect.logWarning(`a queued message was not sent after turn ${runId}: ${Cause.pretty(cause)}`)),
+          ),
+          scope,
+        ).pipe(Effect.asVoid)
+      })
+
+      return yield* sendClaimed(row, once).pipe(
+        Effect.tap(() => goesOn),
+        Effect.tapError(() => goesOn),
+      )
     })
 
   /**
@@ -1156,6 +1187,7 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
         Effect.gen(function* () {
           const run = yield* kernel.invoke(runsGet, { runId: event.runId })
           if (run.threadId === null || !(yield* LastTurn.kinds).includes(run.kind)) return
+          ended.set(run.threadId, run.runId)
           yield* sendAfter(run.threadId, run.runId)
         }).pipe(
           Effect.provideService(Kernel, kernel),
