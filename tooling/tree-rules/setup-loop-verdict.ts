@@ -19,6 +19,7 @@ const stayingLoops: ReadonlyMap<string, readonly [count: number, reason: string]
   ['plugins/chat-slack/src/adapter.ts', [2, 'read and answer one connection, and end with it']],
   ['plugins/code-intel/src/lsp/servers.ts', [1, 'stops the idle language servers this generation started']],
   ['plugins/decisions/src/decisions-sql.ts', [1, 'writes the decisions this generation queued']],
+  ['plugins/delegation/src/shared-subagents.ts', [1, 'reads the subagents of the pages this generation still serves, and ends with the last page']],
   ['plugins/fleet/src/coordinator.ts', [1, 'watches the lease of one connected worker, and ends with its session']],
   ['plugins/fleet/src/worker.ts', [5, 'run in the worker process, for one connection']],
   ['plugins/keep-awake/src/sleep-resume.ts', [1, 'tells the running turns of this generation that the machine slept']],

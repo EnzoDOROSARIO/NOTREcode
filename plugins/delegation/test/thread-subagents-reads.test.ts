@@ -8,8 +8,8 @@ import { human } from '@notrecode/kernel-test/invocation'
 import { local } from '@notrecode/runtime'
 import { agentRedactionPlugin } from '@notrecode/threads'
 import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
-import { ConfigProvider, Effect, FileSystem, Layer, Ref, type Schema } from 'effect'
-import { delegationPageTurnChildren, delegationThreadBackgroundJobs, delegationThreadSubagents } from '../src/contracts.ts'
+import { ConfigProvider, Deferred, Effect, FileSystem, Layer, Ref, type Schema, Stream } from 'effect'
+import { delegationPageTurnChildren, delegationSubagentsWatch, delegationThreadBackgroundJobs, delegationThreadSubagents } from '../src/contracts.ts'
 import { delegationPlugin } from '../src/plugin.ts'
 
 /** Counts the messages every `messages.list` hands out. */
@@ -73,6 +73,37 @@ describe("a thread's subagent list", () => {
           assert.strictEqual(listed.count, 0)
           assert.isAtMost(yield* Ref.get(read), 1)
         }),
+      ),
+    // Boots the local runtime.
+    15_000,
+  )
+})
+
+describe('the subagents of the threads several pages show', () => {
+  // 2026-12-25: every open page read the same threads for itself, 472 thread state reads in 45 minutes.
+  it.live(
+    'a second page on a thread gets its answer without a read of its own',
+    () =>
+      withDelegation(read =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const threadId = yield* plainThread(5)
+          const page = Effect.gen(function* () {
+            const first = yield* Deferred.make<number>()
+            yield* kernel.stream(delegationSubagentsWatch, { threads: [threadId] }).pipe(
+              Stream.runForEach(event => Deferred.succeed(first, event.answer.count)),
+              Effect.forkScoped,
+            )
+
+            return yield* Deferred.await(first)
+          })
+          yield* Ref.set(read, 0)
+          assert.strictEqual(yield* page, 0)
+          const alone = yield* Ref.get(read)
+          assert.isAbove(alone, 0, 'the first page reads the thread')
+          assert.strictEqual(yield* page, 0)
+          assert.strictEqual(yield* Ref.get(read), alone, 'the second page, open beside it, reads nothing')
+        }).pipe(Effect.scoped),
       ),
     // Boots the local runtime.
     15_000,

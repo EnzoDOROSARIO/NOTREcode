@@ -30,7 +30,7 @@ import {
 import { MessagePages } from '@notrecode/threads/message-pages'
 import { type PlacementFacts, threadsPlacementFacts } from '@notrecode/threads/facts'
 import { triggersCreate, triggersDisable, triggersGet, triggersUpdate } from '@notrecode/triggers/contracts'
-import { Cache, Cause, Clock, Duration, Effect, Option, RcMap, Result, Schema, Semaphore, Stream } from 'effect'
+import { Cache, Cause, Clock, Duration, Effect, Option, RcMap, Result, Schedule, Schema, Semaphore, Stream } from 'effect'
 import { SqlClient, type Statement } from 'effect/sql'
 import { BackgroundJobs } from './background-jobs.ts'
 import { childSettled } from './child-settled.ts'
@@ -71,6 +71,7 @@ import {
 import { ChildOutcome, cliTurnChildren, maxTurnChildDepth, oneLine } from './turn-children.ts'
 import { CallSubagents } from './call-subagents.ts'
 import { planFill } from './fill.ts'
+import { type Followed, SharedSubagents } from './shared-subagents.ts'
 import { Redos } from './redos.ts'
 import {
   callSubagentItems,
@@ -1886,7 +1887,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           return { active, settled: settledAll.slice(0, recentSettled), settledCount }
         }).pipe(Effect.scoped)
       /**
-       * Concurrent reads of one thread for one viewer share a single read (the card, its expanded list and
+       * Concurrent reads of one thread by callers with the same rights share a single read (the card, its expanded list and
        * `ui.contextCards` all ask at once on every change); a read that ends is not kept, so the next call is fresh.
        */
       const inFlight = yield* Cache.make({
@@ -1897,8 +1898,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
       })
       const threadSubagents = (threadId: string) =>
         Effect.gen(function* () {
-          const viewer = (yield* CurrentInvocation).participant.id
-          return yield* Cache.get(inFlight, `${viewer}\u0000${threadId}`)
+          return yield* Cache.get(inFlight, `${yield* SharedSubagents.viewerKey}\u0000${threadId}`)
         })
 
       /** One thread's answer for its card, its expanded list and its row's running lines. */
@@ -1938,44 +1938,29 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
        * watch, a message watch and a poll per row). A thread reads again when it or one of its children changes (a message
        * republishes its thread) or a run of a child starts, parks or ends, listed or not (a child past the recent settled
        * ones that a message woke), when any run does while it has live subagents, and every 30 s while one is live (a CLI
-       * subagent that settles quietly). An answer goes out only when it
-       * differs from the last one sent.
+       * subagent that settles quietly). An answer goes out only when it differs from the last one sent. The pages of one
+       * viewer share the reads (`SharedSubagents`); a feed that ends is followed again, as the reader outlives a page.
        */
-      const subagentsWatch = (input: typeof delegationSubagentsWatch.input.Type) =>
+      const subagentsMoves = (followed: Followed<typeof delegationThreadSubagents.output.Type>) =>
         Stream.unwrap(
           Effect.gen(function* () {
             const kernel = yield* Kernel
-            const threads = [...new Set(input.threads)]
-            const answers = new Map<string, typeof delegationThreadSubagents.output.Type>()
-            const sent = new Map<string, string>()
-
             const touched = (changed: ReadonlySet<string>) =>
-              threads.filter(threadId => changed.has(threadId) || (answers.get(threadId)?.rows.some(row => changed.has(row.openThreadId)) ?? false))
-            const busy = () => threads.filter(threadId => answers.get(threadId)?.rows.some(row => row.state === 'running') ?? false)
-            const read = (ids: ReadonlyArray<string>) =>
-              Effect.forEach(
-                ids,
-                threadId =>
-                  Effect.map(Effect.option(threadSubagentsAnswer(threadId)), found =>
-                    Option.flatMap(found, answer => {
-                      answers.set(threadId, answer)
-                      const text = JSON.stringify(answer)
-                      if (sent.get(threadId) === text) return Option.none()
-                      sent.set(threadId, text)
-                      return Option.some({ threadId, answer })
-                    }),
-                  ),
-                { concurrency: 4 },
-              ).pipe(Effect.map(found => found.flatMap(Option.toArray)))
+              followed
+                .threads()
+                .filter(threadId => changed.has(threadId) || (followed.answer(threadId)?.rows.some(row => changed.has(row.openThreadId)) ?? false))
+            const busy = () => followed.threads().filter(threadId => followed.answer(threadId)?.rows.some(row => row.state === 'running') ?? false)
             const upserted = kernel.stream(threadsWatch, { limit: 0 }).pipe(
               Stream.filterMap(event => (event._tag === 'Upserted' ? Result.succeed(event.thread.id) : Result.failVoid)),
               Stream.catchCause(() => Stream.empty),
+              Stream.repeat(Schedule.spaced('30 seconds')),
             )
             const settling = kernel.stream(runsWatch, { fromNow: true }).pipe(
               Stream.filter(entry => entry.event._tag === 'Lifecycle'),
               Stream.tap(entry => Effect.sync(() => movedRuns.add(entry.runId))),
               Stream.as(null),
               Stream.catchCause(() => Stream.empty),
+              Stream.repeat(Schedule.spaced('30 seconds')),
             )
             /** The followed threads whose own child moved: by the threads that changed and those of the runs that did. */
             const parentsOf = (ids: ReadonlySet<string>, runIds: ReadonlyArray<string>) =>
@@ -1986,7 +1971,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
                 const parents = yield* sql<{ readonly parent_thread: string }>`
                   SELECT DISTINCT parent_thread FROM delegations WHERE ${sql.in('child_thread', children)}`
 
-                return parents.map(row => row.parent_thread).filter(parent => threads.includes(parent))
+                return parents.map(row => row.parent_thread).filter(parent => followed.threads().includes(parent))
               }).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
             const movedRuns = new Set<string>()
             const changed = new Set<string>()
@@ -2014,15 +1999,14 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
                 return Effect.map(parentsOf(ids, runIds), parents => [...new Set([...due, ...parents])])
               }),
             )
-            const changes = Stream.merge(flushes, noted)
 
-            return Stream.concat(Stream.make(threads), changes).pipe(
-              Stream.filter(ids => ids.length > 0),
-              Stream.mapEffect(read),
-              Stream.flatMap(Stream.fromIterable),
-            )
+            return Stream.merge(flushes, noted)
           }),
-        ).pipe(Stream.withSpan('subagents watch', { attributes: { threads: input.threads.length } }))
+        )
+      const subagents = yield* SharedSubagents.make({
+        read: (threadId: string) => Effect.option(threadSubagentsAnswer(threadId)),
+        moves: subagentsMoves,
+      })
 
       /**
        * The subagent calls of a thread's newest 1 000 messages, as their timeline rows read them: an older call's row keeps
@@ -2479,7 +2463,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
         contribute(delegationFill).impl({ name: 'threads', run: fill }),
         contribute(delegationRunning).impl({ name: 'threads', run: running }),
         contribute(delegationThreadSubagents).impl({ name: 'threads', run: input => threadSubagentsAnswer(input.threadId) }),
-        contribute(delegationSubagentsWatch).impl({ name: 'threads', run: subagentsWatch }),
+        contribute(delegationSubagentsWatch).impl({ name: 'threads', run: input => subagents.watch(input.threads) }),
         contribute(delegationThreadBackgroundJobs).impl({
           name: 'threads',
           run: input =>
