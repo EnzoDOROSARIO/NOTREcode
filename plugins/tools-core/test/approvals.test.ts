@@ -5,8 +5,9 @@ import { makeKernel } from '@notrecode/kernel/kernel'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Option, Schema } from 'effect'
-import { ApprovalModeNotSaved, type ApprovalMode, approvalsGetMode, approvalsSetMode, fsEdit, fsRead, fsWrite, shellKill, shellRun } from '../src/contracts.ts'
+import { type ApprovalMode, approvalsGetMode, approvalsSetMode, fsEdit, fsRead, fsWrite, shellKill, shellRun } from '../src/contracts.ts'
 import { approvalsPlugin } from '../src/index.ts'
+import { ModeNotSaved } from '../src/mode-not-saved.ts'
 import { agentIn, alice, workspace } from './harness.ts'
 
 /** Stands in for the processes plugin's operation: the approval policy guards it by id. */
@@ -106,7 +107,7 @@ describe('approvals', () => {
     Effect.gen(function* () {
       const threadModes = {
         of: (thread: string) => Effect.succeed(thread === 'yolo' ? Option.some<ApprovalMode>('full-access') : Option.none<ApprovalMode>()),
-        save: () => Effect.fail(ApprovalModeNotSaved.from({ message: 'the disk is full' })),
+        save: () => Effect.fail(ModeNotSaved.from({ message: 'the disk is full' })),
       }
       const { kernel } = yield* workspace({ approvals: { projects: { web: 'ask' }, threadModes } })
       assert.isTrue((yield* kernel.invoke(fsWrite, { path: 'y.txt', content: 'y' }).pipe(withInvocation(agentIn('yolo', 'web')))).created)

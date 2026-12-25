@@ -20,6 +20,7 @@ import {
   toolOperations,
 } from './contracts.ts'
 import { entries as catalogRows } from './exposures.ts'
+import { ModeNotSaved } from './mode-not-saved.ts'
 import { processEnvironment, toolsCorePlugin, type ToolsCoreOptions } from './plugin.ts'
 import { makeProjectModes } from './project-modes.ts'
 import { ShellJobs } from './shell.ts'
