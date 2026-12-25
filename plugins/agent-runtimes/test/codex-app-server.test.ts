@@ -62,7 +62,8 @@ const serverOf = (
       permissions: options.permissions,
       question: options.question,
       register: options.register,
-      environment: options.environment ?? {},
+      // A home of its own: the fakes all name their session `thr_1`, so cases sharing the host's `CODEX_HOME` read each other's half-written file.
+      environment: { CODEX_HOME: cwd, ...options.environment },
     })
   })
 
