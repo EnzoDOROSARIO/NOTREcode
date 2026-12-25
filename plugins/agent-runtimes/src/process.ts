@@ -556,8 +556,8 @@ export const makeTracker = Effect.fn('claude session tracker')(function* (uuids:
   readonly editsAllowed?: boolean
   /** What the turn is kept away from (`ExternalProtocolArgs.isolation`); nothing when null or absent. */
   readonly isolation?: ExternalProtocolArgs['isolation']
-  /** The thread only reads: the CLI starts held to it (`readingHold`), or not at all. */
-  readonly onlyReads?: { readonly threadId: string } | undefined
+  /** The thread only reads: the CLI starts held to it (`readingHold`), or not at all. `by`: the thread whose setting says so. */
+  readonly onlyReads?: { readonly threadId: string; readonly by: string } | undefined
   /** The way out a turn names when its CLI died while it waited on an answer: the fresh turn on this thread and agent. */
   readonly freshTurnHint?: string | undefined
   /** The reasoning effort the turn asks for (`ExternalProtocolArgs.effort`); the CLI's own default when null or absent. */
@@ -731,8 +731,7 @@ export const runExternalProcess = <E>(
         terminal: base,
         gateway: { ...request.turnEnvironment, ...gateway },
       })
-      const hold =
-        request.onlyReads === undefined ? null : yield* readingHold({ threadId: request.onlyReads.threadId, protocol: request.protocol, environment })
+      const hold = request.onlyReads === undefined ? null : yield* readingHold({ ...request.onlyReads, protocol: request.protocol, environment })
       const args = request.protocol.args({
         prompt: request.prompt,
         sessionId: request.sessionId,

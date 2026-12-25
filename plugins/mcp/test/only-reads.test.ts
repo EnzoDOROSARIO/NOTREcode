@@ -5,6 +5,7 @@ import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { ConfigResolveFailed, configResolve } from '@notrecode/runtime-contracts/config-resolve'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
+import { threadsAncestry } from '@notrecode/threads/ancestry'
 import { Effect, Schema } from 'effect'
 import { McpProtocol, type McpSchema, McpTest } from 'effect/ai'
 import { mcpPlugin, mcpRegistrations } from '../src/index.ts'
@@ -45,12 +46,16 @@ const deploys = (ran: Array<string>) =>
     ]),
   })
 
-/** Answers `config.resolve` as the runtime does: `held` only reads, `broken` has settings nobody can read. */
+/** Answers `config.resolve` as the runtime does: `held` only reads, `broken` has settings nobody can read. `below` was started from `held`. */
 const settings = definePlugin({
   id: 'fixture-settings',
   version: '1.0.0',
-  operations: [configResolve],
+  operations: [configResolve, threadsAncestry],
   setup: Effect.succeed([
+    contribute(threadsAncestry).impl({
+      name: 'one-level',
+      run: input => Effect.succeed({ ancestors: input.threadId === 'below' ? [{ threadId: 'held', project: null, kind: 'delegation' }] : [] }),
+    }),
     contribute(configResolve).impl({
       name: 'threads',
       run: input =>
@@ -97,6 +102,16 @@ describe('MCP calls from a thread that only reads', () => {
       assert.include(textOf(meta), 'this thread only reads')
       assert.isNotTrue((yield* client.callTool({ name: status.id, arguments: {} })).isError)
       assert.deepStrictEqual(ran, [status.id])
+    }).pipe(Effect.scoped, Effect.provide(services())),
+  )
+
+  it.live('refuses a change from a thread started from it', () =>
+    Effect.gen(function* () {
+      const { client, ran } = yield* setup('below')
+      const refused = yield* client.callTool({ name: release.id, arguments: {} })
+      assert.isTrue(refused.isError)
+      assert.include(textOf(refused), 'false --thread held')
+      assert.lengthOf(ran, 0)
     }).pipe(Effect.scoped, Effect.provide(services())),
   )
 

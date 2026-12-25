@@ -17,10 +17,11 @@ const shellFor = Effect.fn('reading hold shell')(function* (named: string | unde
   return present[0]
 })
 
-const refused = (threadId: string, reason: string, hint: string) =>
+/** `by` is the thread whose setting says so: this one, or one above it. */
+const refused = (by: string, reason: string, hint: string) =>
   new ExternalAgentFailure({
     message: `this thread only reads, and ${reason}, so the turn was not started`,
-    hint: `${hint} Or let the thread write: \`notre config set ${OnlyReads.key} false --thread ${threadId}\`.`,
+    hint: `${hint} Or let the thread write: \`notre config set ${OnlyReads.key} false --thread ${by}\`.`,
   })
 
 /**
@@ -28,20 +29,16 @@ const refused = (threadId: string, reason: string, hint: string) =>
  * that runs a tool without NOTREcode being able to stop it never answers in such a thread.
  */
 export const cannotHold = (turn: {
-  readonly threadId: string
+  readonly by: string
   readonly protocol: Pick<ExternalProtocol, 'id' | 'holdsToReading'>
   readonly local: boolean
   readonly isolated: boolean
 }) => {
-  if (turn.isolated) return refused(turn.threadId, 'an isolated turn edits its own folder', 'Run it from a thread that may write.')
+  if (turn.isolated) return refused(turn.by, 'an isolated turn edits its own folder', 'Run it from a thread that may write.')
   if (turn.protocol.holdsToReading === undefined)
-    return refused(turn.threadId, `NOTREcode cannot keep ${turn.protocol.id} from writing`, 'Pick a Claude, Codex or API model for this thread.')
+    return refused(turn.by, `NOTREcode cannot keep ${turn.protocol.id} from writing`, 'Pick a Claude, Codex or API model for this thread.')
   if (!turn.local)
-    return refused(
-      turn.threadId,
-      'NOTREcode cannot keep a CLI on another machine from writing',
-      'Use an account signed in on the machine that serves notrecode.',
-    )
+    return refused(turn.by, 'NOTREcode cannot keep a CLI on another machine from writing', 'Use an account signed in on the machine that serves notrecode.')
 
   return undefined
 }
@@ -49,6 +46,7 @@ export const cannotHold = (turn: {
 /** What the CLI is started with so the turn only reads, or a failure: such a turn never starts without it. */
 export const readingHold = Effect.fn('reading hold')(function* (turn: {
   readonly threadId: string
+  readonly by: string
   readonly protocol: Pick<ExternalProtocol, 'id' | 'holdsToReading'>
   readonly environment: Record.ReadonlyRecord<string, string>
 }): Effect.fn.Return<ReadingHold, ExternalAgentFailure, FileSystem.FileSystem> {
@@ -58,15 +56,15 @@ export const readingHold = Effect.fn('reading hold')(function* (turn: {
   const kernel = yield* Effect.serviceOption(Kernel)
   const shell = yield* shellFor(turn.environment['SHELL'])
   if (Option.isNone(kernel) || shell === undefined)
-    return yield* refused(turn.threadId, 'no shell here can be kept from writing', 'Install zsh or bash, and load the tools-core plugin.')
+    return yield* refused(turn.by, 'no shell here can be kept from writing', 'Install zsh or bash, and load the tools-core plugin.')
 
   return {
     shell: yield* kernel.value.invoke(shellReadingProgram, { threadId: turn.threadId, shell }).pipe(
       withInvocation({ participant: { id: 'agent-runtimes', kind: 'service' }, scope: {}, correlationId: `reading-hold:${turn.threadId}` }),
       Effect.mapError(error =>
         error._tag === 'ShellFailure'
-          ? refused(turn.threadId, `its commands cannot be kept from writing (${error.message})`, error.hint)
-          : refused(turn.threadId, `its commands cannot be kept from writing (${error._tag})`, 'Load the tools-core plugin in this runtime.'),
+          ? refused(turn.by, `its commands cannot be kept from writing (${error.message})`, error.hint)
+          : refused(turn.by, `its commands cannot be kept from writing (${error._tag})`, 'Load the tools-core plugin in this runtime.'),
       ),
     ),
   }

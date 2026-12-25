@@ -11,6 +11,7 @@
     "@notrecode/cli-testing": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/storage": "workspace:*",
+    "@notrecode/threads": "workspace:*",
     "@notrecode/tools-core": "workspace:*",
     "@notrecode/web-testing": "workspace:*",
     "@notrecode/webmcp": "workspace:*",

@@ -105,11 +105,15 @@ const ancestryWithin = Effect.fn('threads lineage ancestry within')(function* (s
 /** Every thread above this one, whoever asks: a rule read from the parents must not end at one the caller cannot see. */
 const ancestors = Effect.fn('threads lineage ancestors')(function* (store: ThreadsStore, threadId: string) {
   const chain = yield* ancestryWithin(store, threadId, { visible: () => Effect.succeed(true) })
-  const above = chain.slice(1).map(({ linked }) => ({ threadId: linked.thread.id, project: linked.thread.project }))
-  const next = chain.at(-1)?.parent
-  const gone = next != null && chain.every(({ linked }) => linked.thread.id !== next.threadId)
+  const projects = new Map(chain.map(({ linked }) => [linked.thread.id, linked.thread.project]))
+  // Each link names the one after it. The last names a parent that is gone, or closes a cycle written by hand.
+  const above = chain.flatMap(({ parent }, index) =>
+    parent === null || (index === chain.length - 1 && projects.has(parent.threadId))
+      ? []
+      : [{ threadId: parent.threadId, project: projects.get(parent.threadId) ?? null, kind: parent.kind }],
+  )
 
-  return { ancestors: gone ? [...above, { threadId: next.threadId, project: null }] : above }
+  return { ancestors: above }
 })
 
 const tree = Effect.fn('threads tree')(function* (store: ThreadsStore, input: { readonly threadId: string; readonly limit?: number | undefined }) {

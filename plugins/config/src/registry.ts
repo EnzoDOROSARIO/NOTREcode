@@ -146,7 +146,7 @@ const coreSettings: ReadonlyArray<CoreSetting> = [
   {
     path: ['approvals', 'onlyReads'],
     description:
-      'The thread only reads: its agent answers from what it can read, and every change it tries is refused, whatever the approval mode. A fork of the thread only reads too. Only a person changes it.',
+      'The thread only reads: its agent answers from what it can read, and every change it tries is refused, whatever the approval mode. Its subagents and side chats, at any depth, only read as long as it does, also those already running; a command already running finishes, and a Claude or Codex turn already running keeps its own tools until it ends. A fork of the thread only reads too. Only a person changes it.',
     default: false,
     jsonSchema: { type: 'boolean' },
     // A thread's own: an installation or a project where nothing can write is what `approvals.mode ask` is for.

@@ -3,7 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { configSet } from '@notrecode/config'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { runsApprove } from '@notrecode/runs'
-import { type Message, messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
+import { type Message, messagesList, messagesSend, threadsCreate, threadsLink } from '@notrecode/threads/contracts'
 import { Effect, Ref } from 'effect'
 import { agentRun } from '../src/index.ts'
 import { fixtureApproval, type RecordedCall, scratch, session } from './harness.ts'
@@ -94,6 +94,47 @@ describe('a thread that only reads', () => {
             assert.strictEqual((yield* kernel.invoke(agentRun, { threadId: thread.id, wait: true })).state, 'completed')
             assert.include((yield* resultsIn(thread.id)).get('write')?.output ?? '', 'this thread only reads')
             assert.isFalse(yield* dirs.exists('new.txt'))
+          }),
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    kernelBoot,
+  )
+
+  it.live(
+    'a subagent already in its turn is refused its next change once the thread above it only reads',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const calls = yield* Ref.make<ReadonlyArray<RecordedCall>>([])
+        const record = (id: string) => ({ toolCalls: [{ id, name: 'fixture_record', params: { note: id, count: 1 } }] })
+        yield* session(
+          {
+            home: dirs.home,
+            workspace: dirs.workspace,
+            config: true,
+            plugins: [fixtureApproval(calls)],
+            agentLoop: { defaultModel: model, agents: [{ id: 'default', model, tools: ['fixture.record'], approvalMode: 'inherit' }] },
+            turns: [record('before'), record('after'), { text: ['done'] }],
+          },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const lead = yield* kernel.invoke(threadsCreate, { title: 'lead' })
+            const sub = yield* kernel.invoke(threadsCreate, { title: 'sub' })
+            const below = yield* kernel.invoke(threadsCreate, { title: 'below' })
+            yield* kernel.invoke(threadsLink, { threadId: sub.id, parentId: lead.id, kind: 'delegation' })
+            yield* kernel.invoke(threadsLink, { threadId: below.id, parentId: sub.id, kind: 'delegation' })
+            yield* say(below.id, 'write twice')
+            // The turn is under way, parked on its first change, when the person switches the thread at the top.
+            const parked = yield* kernel.invoke(agentRun, { threadId: below.id, wait: true })
+            assert.strictEqual(parked.state, 'waitingApproval')
+            yield* hold(lead.id, true)
+            yield* kernel.invoke(runsApprove, { runId: parked.runId, remember: 'thread' })
+            const results = yield* resultsIn(below.id)
+            for (const id of ['before', 'after']) {
+              assert.include(results.get(id)?.output ?? '', 'this thread only reads')
+              assert.include(results.get(id)?.output ?? '', lead.id)
+            }
+            assert.lengthOf(yield* Ref.get(calls), 0)
           }),
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),

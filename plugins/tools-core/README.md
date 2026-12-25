@@ -110,7 +110,12 @@ program.pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, Wo
    Every change is then refused before it runs, in every mode and despite remembered approvals, and nobody is asked;
    queries run. `shell.run` runs in the sandbox of item 7 even with `mode: off`, with no network and no writes but to the
    thread's temporary folder, whatever the sandbox setting grants; without a sandbox on this machine it is refused.
-   Only a person changes the setting. If the setting cannot be read, changes are refused.
+   The threads below it (subagents and side chats, at any depth) are held too, read from the threads above at each call as
+   the mode is. Nothing is copied: switching it off gives each one back what it had itself, and one a person set to only
+   read stays so. `false` on a subagent does not free it while a thread above only reads; on a fork, a copy, it does. The
+   refusal names the thread that decides, while `notre config get approvals.onlyReads --thread <subagent>` shows only the
+   subagent's own value. A command already running finishes.
+   Only a person changes the setting. If the setting cannot be read, on the thread or on one above it, changes are refused.
    `shell.readingProgram` gives an external CLI the same shell.
 7. **The OS sandbox is a contribution, not a fork of the spawn.** `sandboxContributions` rewrites `shell.run`'s input in
    the `prepare` phase (`band: 'policy'`) into that platform's mechanism, so `shell.ts` is untouched and a third-party

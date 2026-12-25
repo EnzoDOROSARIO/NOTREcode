@@ -386,7 +386,7 @@ export const entries: ReadonlyArray<Exposure> = [
   {
     _tag: 'Internal',
     operation: 'threads.ancestry',
-    reason: 'Internal to the approval mode, which a thread takes from the threads above it; threads.tree is the exposed read',
+    reason: 'Internal to the approval mode and to only reads, which a thread takes from the threads above it; threads.tree is the exposed read',
   },
 
   {

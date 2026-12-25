@@ -154,12 +154,13 @@ describe('Codex in a thread that only reads', () => {
 })
 
 describe('a CLI NOTREcode cannot hold', () => {
-  const turn = { threadId: 't', local: true, isolated: false }
+  const turn = { by: 'lead', local: true, isolated: false }
 
   it('never starts a turn in a thread that only reads', () => {
     for (const protocol of [claudeCodeProtocol, codexProtocol, codexAppServerProtocol]) assert.isUndefined(cannotHold({ ...turn, protocol }), protocol.id)
     for (const protocol of [opencodeProtocol, piProtocol, antigravityProtocol]) assert.include(cannotHold({ ...turn, protocol })?.message, protocol.id)
     assert.include(cannotHold({ ...turn, protocol: claudeCodeProtocol, local: false })?.message, 'another machine')
     assert.include(cannotHold({ ...turn, protocol: claudeCodeProtocol, isolated: true })?.message, 'isolated')
+    assert.include(cannotHold({ ...turn, protocol: piProtocol })?.hint, '--thread lead', 'the way out names the thread that decides')
   })
 })

@@ -856,6 +856,9 @@ turn that had opened a new session would have posted a second marker with anothe
     A thread that only reads (`approvals.onlyReads`) keeps these modes, so its cached context stays valid, and is held by
     hooks that refuse every tool not known to read and by a sandboxed shell. A `claude` started before the switch is
     replaced on the next turn; while a command it started still runs, the turn is refused and says so.
+    The same holds, on Claude and Codex, for a thread below one that only reads (a subagent, at any depth). A turn already
+    running when the switch is made keeps the CLI's own tools (its edits and its shell) until it ends: only NOTREcode's own
+    tools refuse at once. To end it sooner, stop the run.
 11. **One CLI process per turn.** No streaming input for follow-ups inside a running turn, no parallel external turns on
     the same thread, and the per-thread lock is process-local.
 12. **Cost precision.** Claude's cost is the conversation total the CLI reports (not just this turn) and Codex's is 0;

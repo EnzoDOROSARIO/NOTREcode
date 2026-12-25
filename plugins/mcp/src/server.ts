@@ -2,6 +2,7 @@ import { type ApprovalIssuerShape, withApproval } from '@notrecode/kernel/approv
 import { OperationDenied, WireError } from '@notrecode/kernel/errors'
 import { CallerGrant, CallerOwner, type Invocation, type Participant, type ScopeChain, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
+import { threadsAncestry } from '@notrecode/threads/ancestry'
 import { Authenticate, type Authenticated } from '@notrecode/transport'
 import { OnlyReads } from '@notrecode/runtime-contracts/only-reads'
 import { errorHint } from '@notrecode/runtime-contracts/error-hints'
@@ -255,6 +256,7 @@ const callTool = (options: McpServeOptions, tool: ToolDescriptor, payload: Schem
       operationId: tool.operation,
       input: payload,
       apart: { sandboxed: 'shell.run', forwards: toolsCall.id },
+      above: threadsAncestry,
     }).pipe(Effect.provideService(Kernel, options.kernel))
     if (onlyReads !== undefined)
       return errorResult(

@@ -3,7 +3,7 @@ import { assert, describe } from '@effect/vitest'
 import { agentRun } from '@notrecode/agent-loop'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { runsGet } from '@notrecode/runs'
-import { messagesSend, threadsFork } from '@notrecode/threads/contracts'
+import { messagesSend, threadsFork, threadsLink } from '@notrecode/threads/contracts'
 import { Effect, FileSystem, Option, Path, Schedule, type Scope } from 'effect'
 import { KeeperClient } from '../src/keeper/client.ts'
 import { live, scratch, type Scratch, session, spawns, threadWith } from './harness.ts'
@@ -106,6 +106,41 @@ describe('a thread that only reads, on a wrapped CLI', () => {
         assert.include(line ?? '', 'CLAUDE_CODE_SHELL')
         assert.include(line ?? '', 'bypassPermissions', 'the thread keeps its mode, and with it the parent’s cached context')
       }
+    }),
+  )
+
+  gated('a subagent’s next turn leaves the claude that could write once the thread above it only reads', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* reapedAtEnd(dirs.home)
+      const claude = yield* warmClaude(dirs)
+      yield* warm(
+        dirs,
+        claude.binary,
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const lead = yield* threadWith('lead')
+          const middle = yield* threadWith('middle')
+          const below = yield* threadWith('first')
+          yield* kernel.invoke(threadsLink, { threadId: middle, parentId: lead, kind: 'delegation' })
+          yield* kernel.invoke(threadsLink, { threadId: below, parentId: middle, kind: 'delegation' })
+          for (const [text, onlyReads] of [
+            ['second', true],
+            ['third', false],
+          ] as const) {
+            const before = yield* run(below)
+            assert.strictEqual(before.state, 'completed', before.reason ?? '')
+            yield* hold(lead, onlyReads)
+            yield* say(below, text)
+          }
+          const last = yield* run(below)
+          assert.strictEqual(last.state, 'completed', last.reason ?? '')
+        }),
+      )
+      const [free, held] = yield* claude.started
+      assert.notInclude(free ?? '', 'CLAUDE_CODE_SHELL')
+      assert.include(held ?? '', '--resume warm-1')
+      assert.include(held ?? '', 'CLAUDE_CODE_SHELL')
     }),
   )
 

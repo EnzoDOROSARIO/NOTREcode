@@ -265,6 +265,7 @@ export const approvalsPlugin = (options: ApprovalsOptions = {}) =>
             operationId,
             input: call,
             apart: { sandboxed: shellRun.id, forwards: 'tools.call' },
+            above: threadsAncestry,
           })
           if (onlyReads !== undefined) return Verdict.deny(onlyReads)
           const mode = (yield* modeOf(invocation.scope)).mode

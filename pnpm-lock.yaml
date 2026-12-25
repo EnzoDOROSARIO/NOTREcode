@@ -7088,6 +7088,9 @@ importers:
       '@notrecode/storage':
         specifier: workspace:*
         version: link:../../packages/storage
+      '@notrecode/threads':
+        specifier: workspace:*
+        version: link:../threads
       '@notrecode/transport':
         specifier: workspace:*
         version: link:../../packages/transport
@@ -7118,6 +7121,9 @@ importers:
       '@notrecode/storage':
         specifier: workspace:*
         version: link:../../../packages/storage
+      '@notrecode/threads':
+        specifier: workspace:*
+        version: link:../../threads
       '@notrecode/tools-core':
         specifier: workspace:*
         version: link:../../tools-core
