@@ -69,6 +69,7 @@ decides on K2 to K4.
 | D28 | A call that deletes, publishes or makes new credentials needs a person's yes, given as in D21.                                                                                                                                         | PREFERRED |
 | D29 | While agents share the person's OS user, any program of that user can make the calls a grant allows. The page says so. Agents and server under their own user end that; a run token comes only then.                                      | PREFERRED |
 | D30 | Each machine has its own holder and its own list. With the second machine the lists move to a machine-secrets product with one machine account each, so one machine can be cut off alone.                                              | PREFERRED |
+| D31 | Only the owner at the machine and the agents that run on it may use, list or stop its keys: a paired device, another client and another installation are refused, whatever they were granted. Whether to open this to paired devices is the owner's to decide. | PREFERRED |
 
 | Step | What                                                                                   | A person does by hand                                   | State       |
 | ---- | -------------------------------------------------------------------------------------- | ------------------------------------------------------- | ----------- |

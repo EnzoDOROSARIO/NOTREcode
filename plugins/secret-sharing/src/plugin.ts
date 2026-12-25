@@ -22,6 +22,7 @@ import {
   secretsStop,
   sharingOperations,
 } from './contracts.ts'
+import { usedOnThisMachine } from './holder/callers.ts'
 import { makeHolderCalls } from './holder/calls.ts'
 import { ownerMachineStore } from './owner-backend.ts'
 import { makeRun } from './run.ts'
@@ -33,6 +34,8 @@ import { secretsPanel } from './ui-metadata.ts'
 export interface SecretSharingPluginOptions extends SecretSharingOptions {
   /** The clock grants and leases are stamped with; tests pass their own. */
   readonly now?: Effect.Effect<number>
+  /** The participant this installation's local calls run as (default `local`): the one person who may use its keys. */
+  readonly machineOwner?: string
 }
 
 const InstallationDid = Schema.decodeUnknownOption(Schema.Struct({ did: Schema.String }))
@@ -79,6 +82,7 @@ export const makeSecretSharingPlugin = (options: SecretSharingPluginOptions = {}
         leaseCheckMs: options.leaseCheckMs ?? 30_000,
       })
       const holder = makeHolderCalls(options.keyHolder)
+      const keyCaller = { name: 'this-machine', guard: () => usedOnThisMachine(options.machineOwner ?? 'local') }
       const ownerMachine = options.ownerMachine
       return [
         ...(ownerMachine === undefined
@@ -109,6 +113,9 @@ export const makeSecretSharingPlugin = (options: SecretSharingPluginOptions = {}
           strength: 'default',
           run: input => run(input).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner)),
         }),
+        contribute(secretsRequest).admit(keyCaller),
+        contribute(secretsKeys).admit(keyCaller),
+        contribute(secretsStop).admit(keyCaller),
         contribute(secretsRequest).impl({ name: 'holder', strength: 'default', run: holder.request }),
         contribute(secretsKeys).impl({ name: 'holder', strength: 'default', run: holder.keys }),
         contribute(secretsStop).impl({ name: 'holder', strength: 'default', run: holder.stop }),

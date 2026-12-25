@@ -39,9 +39,9 @@ Share a `secret:ALIAS` with another of the owner's machines for one kind of run.
 | `secrets.share.resolve`  | mutation | internal, peer-facing (federation allowlist)                       |
 | `secrets.share.lease`    | query    | internal, peer-facing                                              |
 | `secrets.run`            | mutation | worker: run one program with the shared secrets in its env, masked |
-| `secrets.request`        | mutation | anyone: one HTTPS request with a key of the key holder             |
-| `secrets.keys`           | query    | anyone: the holder's keys by name, what each allows, their use     |
-| `secrets.stop`           | mutation | anyone: stop all use of the holder's keys; only a person resumes   |
+| `secrets.request`        | mutation | this machine: one HTTPS request with a holder's key                |
+| `secrets.keys`           | query    | this machine: the holder's keys by name, limits and use            |
+| `secrets.stop`           | mutation | this machine: stop all use of the keys; only a person resumes      |
 
 ## Security
 
@@ -70,6 +70,8 @@ node plugins/secret-sharing/src/holder/holder-main.ts serve --state <folder> --s
 4. Each request is written down before it leaves, and each refusal with its reason: key, run, method, host, path without
    the query. What cannot be written down is not sent.
 5. `secrets.stop` or the `stop` command stops all use, also after a restart, until a person runs `resume`.
+6. `secrets.request`, `secrets.keys` and `secrets.stop` answer the owner at this machine and the agents that run on it. A
+   paired device, also one named the owner's own, a client with its own token and another installation are refused.
 
 What it does not do:
 

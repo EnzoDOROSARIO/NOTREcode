@@ -260,6 +260,8 @@ export const processReaders: ReadonlyArray<string> = [
   'packages/host/src/node.ts',
   // The name every process notrecode starts gives itself: `process.title` and, on Linux, `/proc/self/comm`.
   'packages/host/src/process-name.ts',
+  // The key holder compares who owns its folder with the user it runs as: neither Effect nor the Host adapter names that user.
+  'plugins/secret-sharing/src/holder/state.ts',
   // The CLI entry answers `notre --version` from argv before it loads any chunk or Effect runtime (warm start).
   'apps/cli/src/main.ts',
   // The systemd unit handoff moves `NOTIFY_SOCKET` in this process's own environment before any Effect runtime exists.

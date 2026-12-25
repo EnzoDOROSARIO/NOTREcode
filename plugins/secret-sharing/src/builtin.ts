@@ -1,6 +1,7 @@
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
+import { RuntimeConfig } from '@notrecode/runtime-contracts/services'
 import { Effect } from 'effect'
 import { SecretSharingOptions } from './settings.ts'
 
@@ -37,7 +38,6 @@ export const secretSharingBuiltin = {
   load: async (config: SecretSharingOptions) => {
     const { makeSecretSharingPlugin } = await import('./plugin.ts')
     const contracts = await import('./contracts.ts')
-    const plugin = makeSecretSharingPlugin(config)
     const exposure = whenLoaded(
       exposeTools({
         name: 'secret-sharing',
@@ -145,6 +145,15 @@ export const secretSharingBuiltin = {
         ],
       }),
     )
-    return [definePlugin({ ...plugin, setup: plugin.setup.pipe(Effect.map(contributions => [...contributions, exposure])) })]
+    return [
+      definePlugin({
+        ...makeSecretSharingPlugin(config),
+        setup: Effect.gen(function* () {
+          const machineOwner = (yield* RuntimeConfig).participant.id
+
+          return [...(yield* makeSecretSharingPlugin({ ...config, machineOwner }).setup), exposure]
+        }),
+      }),
+    ]
   },
 }
