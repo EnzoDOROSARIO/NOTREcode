@@ -25,7 +25,10 @@ export const entries: ReadonlyArray<Exposure> = [
     operation: 'approvals.setMode',
     render: {
       _tag: 'Text',
-      lines: ['{level} {id}  →  {mode|default:no explicit mode: it inherits again}', 'next: `notre config set approvals.mode <mode>` keeps it past this run'],
+      lines: [
+        '{level} {id}  →  {mode|default:no explicit mode: it inherits again}',
+        'it holds until you change it; `notre config set approvals.mode <mode>` sets the default for everything else',
+      ],
     },
   },
 

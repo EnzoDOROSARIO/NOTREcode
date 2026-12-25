@@ -260,25 +260,37 @@ describe('a browser guest on a real notre serve', () => {
             // grant serves them. One thread's mode must move without touching another's, and clearing it inherits again.
             const a = yield* kernel.invoke(threadsCreate, { title: 'A' }).pipe(withInvocation(owner))
             const b = yield* kernel.invoke(threadsCreate, { title: 'B' }).pipe(withInvocation(owner))
-            const readMode = (thread: string, token: string) => postInvoke({ url: running.url, operation: 'approvals.getMode', token, body: { thread } })
-            const writeMode = (thread: string, mode: 'auto-edit' | null, token: string) =>
-              postInvoke({ url: running.url, operation: 'approvals.setMode', token, body: { level: 'thread', id: thread, mode } })
+            const readMode = (thread: string, token: string, project?: string) =>
+              postInvoke({ url: running.url, operation: 'approvals.getMode', token, body: { thread, ...(project === undefined ? {} : { project }) } })
+            const writeMode = (target: { readonly level: 'thread' | 'project'; readonly id: string }, mode: 'auto-edit' | null, token: string) =>
+              postInvoke({ url: running.url, operation: 'approvals.setMode', token, body: { ...target, mode } })
+            const project = { level: 'project', id: '/work/b' } as const
 
             const opened = yield* readMode(b.id, ownerSession.token)
             assert.strictEqual(opened.status, 200, `approvals.getMode over the owner’s browser session: ${opened.body}`)
             assert.deepInclude(modeOf(opened), { mode: 'ask', source: 'default' }, 'a fresh thread inherits the default')
 
-            const set = yield* writeMode(b.id, 'auto-edit', ownerSession.token)
+            const set = yield* writeMode(project, 'auto-edit', ownerSession.token)
             assert.strictEqual(set.status, 200, `approvals.setMode over the owner’s browser session: ${set.body}`)
-            assert.deepStrictEqual(modeOf(yield* readMode(b.id, ownerSession.token)), { mode: 'auto-edit', source: 'thread' })
-            assert.deepStrictEqual(modeOf(yield* readMode(a.id, ownerSession.token)), { mode: 'ask', source: 'default' }, 'another thread keeps its own mode')
-
-            assert.strictEqual((yield* writeMode(b.id, null, ownerSession.token)).status, 200, 'the owner clears it again')
+            assert.deepStrictEqual(modeOf(yield* readMode(b.id, ownerSession.token, project.id)), { mode: 'auto-edit', source: 'project' })
             assert.deepStrictEqual(
-              modeOf(yield* readMode(b.id, ownerSession.token)),
+              modeOf(yield* readMode(a.id, ownerSession.token, '/work/a')),
               { mode: 'ask', source: 'default' },
-              'clearing inherits the project, then the default',
+              'another project keeps its own mode',
             )
+
+            assert.strictEqual((yield* writeMode(project, null, ownerSession.token)).status, 200, 'the owner clears it again')
+            assert.deepStrictEqual(
+              modeOf(yield* readMode(b.id, ownerSession.token, project.id)),
+              { mode: 'ask', source: 'default' },
+              'clearing inherits the default',
+            )
+
+            // A thread's own mode is one of its settings, and this server runs without the plugin that keeps them.
+            const unsaved = yield* writeMode({ level: 'thread', id: b.id }, 'auto-edit', ownerSession.token)
+            assert.strictEqual(unsaved.status, 422, unsaved.body)
+            assert.include(unsaved.body, 'notre plugins enable config', unsaved.body)
+            assert.deepStrictEqual(modeOf(yield* readMode(b.id, ownerSession.token)), { mode: 'ask', source: 'default' }, 'nothing changed')
 
             // A guest invited to one thread stays outside approval mode on it, and an ordinary browser token gets neither.
             const { invited, minted } = yield* invitation({ origin: running.url })
@@ -291,12 +303,12 @@ describe('a browser guest on a real notre serve', () => {
             )
             for (const [name, answer] of [
               ['approvals.getMode', yield* readMode(invited.id, guestSession.token)],
-              ['approvals.setMode', yield* writeMode(invited.id, 'auto-edit', guestSession.token)],
+              ['approvals.setMode', yield* writeMode({ level: 'thread', id: invited.id }, 'auto-edit', guestSession.token)],
             ] as const)
               assert.strictEqual(answer.status, 403, `${name} over a guest session: ${answer.body}`)
             for (const [name, answer] of [
               ['approvals.getMode', yield* readMode(b.id, aliceToken)],
-              ['approvals.setMode', yield* writeMode(b.id, 'auto-edit', aliceToken)],
+              ['approvals.setMode', yield* writeMode({ level: 'thread', id: b.id }, 'auto-edit', aliceToken)],
             ] as const)
               assert.strictEqual(answer.status, 403, `${name} over an ordinary browser token: ${answer.body}`)
           }).pipe(

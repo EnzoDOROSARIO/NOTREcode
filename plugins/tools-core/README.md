@@ -232,8 +232,9 @@ arrive, a sequence split across chunks included, and records each one through `n
 
 ## Open
 
-1. Receipts and runtime approval-mode changes live in plugin setup: a reload of the plugin forgets them (safe: a
-   re-read, and a fall back to configured modes). Persisting modes belongs to a storage-backed contribution.
+1. A mode a person sets is kept: a thread's as its own `approvals.mode` setting, a project's in the installation's
+   database (`project_approval_modes`), so neither a reload nor a restart forgets it. Without storage (a bare kernel) a
+   project's mode lasts as long as the plugin.
 2. `.gitignore` support is the common subset (no `**` edge cases beyond `Glob`, no `.git/info/exclude`, no global
    excludes); `node_modules`, `.git`, `.jj`, `.hg`, `.svn` are always skipped.
 3. `fs.glob` sorts by path, not by modification time.

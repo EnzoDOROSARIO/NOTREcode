@@ -654,15 +654,34 @@ export const approvalsGetMode = defineOperation({
   output: Schema.Struct({ mode: ApprovalMode, source: Schema.Literals(['thread', 'parent', 'project', 'default']) }),
 })
 
+/** A mode a person chose could not be written, so nothing changed: the one in effect before still is. */
+export class ApprovalModeNotSaved extends Schema.TaggedError<ApprovalModeNotSaved>()('ApprovalModeNotSaved', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {
+  static readonly from = (error: { readonly message: string }) =>
+    new ApprovalModeNotSaved({
+      message: `the approval mode was not saved, and the one before still holds: ${error.message}`,
+      hint: 'Run `notre doctor` to check the installation folder, then set the mode again.',
+    })
+
+  /** A thread's own mode is one of its settings, and the plugin that keeps those is off. */
+  static readonly withoutSettings = new ApprovalModeNotSaved({
+    message: 'the approval mode was not saved, and the one before still holds: the settings plugin, which keeps a thread’s own mode, is off',
+    hint: 'Run `notre plugins enable config`, then set the mode again. A project’s mode can be set without it.',
+  })
+}
+
 export const approvalsSetMode = defineOperation({
   id: 'approvals.setMode',
   kind: 'mutation',
   personOnly: 'change the approval mode themselves: `notre approvals set-mode`',
   ownerOnly: true,
   description:
-    'Sets or clears (`mode: null`) the approval mode of a thread or project. Only a human participant can change it, so an agent cannot widen its own permissions. Runs only when the user asked.',
+    'Sets or clears (`mode: null`) the approval mode of a thread or project. It holds until a person changes it, also after a restart. Only a human participant can change it, so an agent cannot widen its own permissions. Runs only when the user asked.',
   input: Schema.Struct({ level: Schema.Literals(['thread', 'project']), id: Schema.String, mode: Schema.NullOr(ApprovalMode) }),
   output: Schema.Struct({ level: Schema.Literals(['thread', 'project']), id: Schema.String, mode: Schema.NullOr(ApprovalMode) }),
+  error: ApprovalModeNotSaved,
 })
 
 /** File tools that change the workspace: `auto-edit` lets them run. */

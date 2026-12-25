@@ -8,6 +8,7 @@ import { threadsAncestry, threadsGet } from '@notrecode/threads/contracts'
 import { Effect, Option, Schema } from 'effect'
 import {
   type ApprovalMode,
+  type ApprovalModeNotSaved,
   approvalOperations,
   approvalsGetMode,
   approvalsSetMode,
@@ -17,10 +18,42 @@ import {
   shellMutations,
 } from './contracts.ts'
 
+/** Where a thread's own mode is kept. `null` clears it, so the thread inherits again. */
+export interface ThreadModes {
+  readonly of: (thread: string) => Effect.Effect<Option.Option<ApprovalMode>, never, Kernel>
+  readonly save: (thread: string, mode: ApprovalMode | null) => Effect.Effect<void, ApprovalModeNotSaved, Kernel>
+}
+
+/** Where the modes of projects are kept, read together: a call may need two of them, and mostly there are none. */
+export interface ProjectModes {
+  readonly all: Effect.Effect<ReadonlyMap<string, ApprovalMode>>
+  readonly save: (project: string, mode: ApprovalMode | null) => Effect.Effect<void, ApprovalModeNotSaved>
+}
+
+const assign = (modes: Map<string, ApprovalMode>, id: string, mode: ApprovalMode | null) =>
+  Effect.sync(() => {
+    if (mode === null) modes.delete(id)
+    else modes.set(id, mode)
+  })
+
+/** Modes that last as long as the plugin: a kernel without configuration or storage has nowhere else to keep them. */
+const inMemory = (options: Pick<ApprovalsOptions, 'threads' | 'projects'>) => {
+  const threads = new Map<string, ApprovalMode>(Object.entries(options.threads ?? {}))
+  const projects = new Map<string, ApprovalMode>(Object.entries(options.projects ?? {}))
+
+  return {
+    threads: {
+      of: thread => Effect.sync(() => Option.fromUndefinedOr(threads.get(thread))),
+      save: (thread, mode) => assign(threads, thread, mode),
+    } satisfies ThreadModes,
+    projects: { all: Effect.succeed(projects), save: (project, mode) => assign(projects, project, mode) } satisfies ProjectModes,
+  }
+}
+
 export interface ApprovalsOptions {
   /** Mode where neither the thread nor its project sets one. Defaults to `ask`. */
   readonly defaultMode?: ApprovalMode
-  /** Configured modes per project and thread id; approvals.setMode overrides them at runtime. */
+  /** The modes to start from per project and thread id, where they are kept in memory only. */
   readonly projects?: Readonly<Record<string, ApprovalMode>>
   readonly threads?: Readonly<Record<string, ApprovalMode>>
   /** Participant kinds never asked: a human calling a tool directly is the approver. Defaults to `['human']`. */
@@ -33,11 +66,11 @@ export interface ApprovalsOptions {
    */
   readonly commands?: ReadonlyArray<string>
   /**
-   * A thread's configured mode (`approvals.mode` set with `config.set --thread`), read per guarded call. It sits under
-   * `approvals.setMode` for the thread and above the project and default. The policy stays config-free: the entry point
-   * that knows where configuration lives passes it.
+   * Where a person's choices outlive this plugin, read per guarded call. The policy stays config-free: the entry point
+   * that knows where configuration and storage live passes them. Default: in memory, gone with the next reload.
    */
-  readonly threadMode?: (thread: string) => Effect.Effect<Option.Option<ApprovalMode>, never, Kernel>
+  readonly threadModes?: ThreadModes | undefined
+  readonly projectModes?: ProjectModes | undefined
   /**
    * A second opinion on each parked call. `off` (default) parks it exactly as the mode decided. `decide` asks the
    * `decide.ask` seam — by operation id, so this policy depends on no judge package — whether the described call is low
@@ -151,10 +184,9 @@ export const approvalsPlugin = (options: ApprovalsOptions = {}) =>
     version: '1.0.0',
     operations: approvalOperations,
     setup: Effect.sync(() => {
-      const modes = {
-        thread: new Map<string, ApprovalMode>(Object.entries(options.threads ?? {})),
-        project: new Map<string, ApprovalMode>(Object.entries(options.projects ?? {})),
-      }
+      const memory = inMemory(options)
+      const threads = options.threadModes ?? memory.threads
+      const projects = options.projectModes ?? memory.projects
       const exempt = new Set<ParticipantKind>(options.exempt ?? ['human'])
       const edits = new Set(options.edits ?? fileMutations.map(operation => operation.id))
       const commands = new Set(options.commands ?? [...shellMutations.map(operation => operation.id), ...processCommandIds])
@@ -165,36 +197,31 @@ export const approvalsPlugin = (options: ApprovalsOptions = {}) =>
        * The mode of the project a thread was made in. A call names the folder it works in, which for a thread with a
        * worktree is not that project. Read only while some project has a mode; a thread that cannot be read asks.
        */
-      const recordedMode = (scope: { readonly project?: string | undefined; readonly thread?: string | undefined }) =>
-        scope.thread === undefined || modes.project.size === 0
+      const recordedMode = (
+        scope: { readonly project?: string | undefined; readonly thread?: string | undefined },
+        ofProjects: ReadonlyMap<string, ApprovalMode>,
+      ) =>
+        scope.thread === undefined || ofProjects.size === 0
           ? Effect.succeed(undefined)
           : invoke(threadsGet, { thread: scope.thread }).pipe(
-              Effect.map(thread => (thread.project === null || thread.project === scope.project ? undefined : modes.project.get(thread.project))),
+              Effect.map(thread => (thread.project === null || thread.project === scope.project ? undefined : ofProjects.get(thread.project))),
               Effect.catchTag(['ThreadNotFound', 'ResolutionError'], () => Effect.succeed(undefined)),
               Effect.orElseSucceed((): ApprovalMode => 'ask'),
             )
-
-      /** The mode a person gave this one thread, if any. */
-      const ownMode = (thread: string) =>
-        Effect.gen(function* () {
-          const set = modes.thread.get(thread)
-          if (set !== undefined) return Option.some(set)
-          return options.threadMode === undefined ? Option.none<ApprovalMode>() : yield* options.threadMode(thread)
-        })
 
       /**
        * The strictest mode of the threads this one was made from, read at each call: a parent set to `ask` later asks for
        * its running subagents too, on every level. A thread a person gave its own mode ends the walk, because that mode
        * holds for the ones below it as well. Parents that cannot be read ask.
        */
-      const parentMode = (thread: string) =>
+      const parentMode = (thread: string, ofProjects: ReadonlyMap<string, ApprovalMode>) =>
         Effect.gen(function* () {
           const { ancestors } = yield* invoke(threadsAncestry, { threadId: thread })
           let mode: ApprovalMode = 'full-access'
           for (const above of ancestors) {
-            const own = yield* ownMode(above.threadId)
+            const own = yield* threads.of(above.threadId)
             if (Option.isSome(own)) return ApprovalModes.stricter(mode, own.value)
-            mode = ApprovalModes.stricter(mode, (above.project === null ? undefined : modes.project.get(above.project)) ?? installation.mode)
+            mode = ApprovalModes.stricter(mode, (above.project === null ? undefined : ofProjects.get(above.project)) ?? installation.mode)
             if (mode === 'ask') return mode
           }
 
@@ -207,12 +234,13 @@ export const approvalsPlugin = (options: ApprovalsOptions = {}) =>
 
       const modeOf = (scope: { readonly project?: string | undefined; readonly thread?: string | undefined }) =>
         Effect.gen(function* () {
-          const own = scope.thread === undefined ? Option.none<ApprovalMode>() : yield* ownMode(scope.thread)
+          const own = scope.thread === undefined ? Option.none<ApprovalMode>() : yield* threads.of(scope.thread)
           if (Option.isSome(own)) return { mode: own.value, source: 'thread' } as const
 
-          const project = scope.project === undefined ? undefined : modes.project.get(scope.project)
+          const ofProjects = yield* projects.all
+          const project = scope.project === undefined ? undefined : ofProjects.get(scope.project)
           const named = project === undefined ? installation : ({ mode: project, source: 'project' } as const)
-          const recorded = yield* recordedMode(scope)
+          const recorded = yield* recordedMode(scope, ofProjects)
           const set =
             recorded === undefined || ApprovalModes.stricter(named.mode, recorded) === named.mode ? named : ({ mode: recorded, source: 'project' } as const)
           // A command-line agent's own calls follow the rule of its turn: a project never lets it do more than the installation.
@@ -221,7 +249,7 @@ export const approvalsPlugin = (options: ApprovalsOptions = {}) =>
           const base = ofCli && ApprovalModes.stricter(set.mode, installation.mode) !== set.mode ? installation : set
           // Nothing is stricter than `ask`, so the parents are read only when they can change the answer.
           if (scope.thread === undefined || base.mode === 'ask') return base
-          const above = yield* parentMode(scope.thread)
+          const above = yield* parentMode(scope.thread, ofProjects)
 
           return ApprovalModes.stricter(base.mode, above) === base.mode ? base : ({ mode: above, source: 'parent' } as const)
         })
@@ -273,10 +301,10 @@ export const approvalsPlugin = (options: ApprovalsOptions = {}) =>
         name: 'set-mode',
         strength: 'default',
         run: input =>
-          Effect.sync(() => {
-            if (input.mode === null) modes[input.level].delete(input.id)
-            else modes[input.level].set(input.id, input.mode)
-            return { level: input.level, id: input.id, mode: input.mode }
+          Effect.as(input.level === 'thread' ? threads.save(input.id, input.mode) : projects.save(input.id, input.mode), {
+            level: input.level,
+            id: input.id,
+            mode: input.mode,
           }),
       })
 

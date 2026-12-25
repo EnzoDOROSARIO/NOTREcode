@@ -1,15 +1,27 @@
 import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
-import { resolveSetting } from '@notrecode/runtime-contracts/config-resolve'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { configResolve } from '@notrecode/runtime-contracts/config-resolve'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { RuntimeLocations } from '@notrecode/runtime-contracts/profile'
 import { RuntimeDefaults } from '@notrecode/runtime-contracts/services'
-import { Effect, Layer, Option, type Types } from 'effect'
-import { type ApprovalsOptions, approvalsPlugin } from './approvals.ts'
+import { Effect, Layer, Option, Schema, type Types } from 'effect'
+import { SqlClient } from 'effect/sql'
+import { type ApprovalsOptions, approvalsPlugin, type ThreadModes } from './approvals.ts'
 import type { ToolsConfig } from './builtin.ts'
-import { anyPathOperations, ApprovalMode, downloadOperations, approvalOperations, shellGuardOperations, shellMutations, toolOperations } from './contracts.ts'
+import {
+  anyPathOperations,
+  ApprovalMode,
+  ApprovalModeNotSaved,
+  downloadOperations,
+  approvalOperations,
+  shellGuardOperations,
+  shellMutations,
+  toolOperations,
+} from './contracts.ts'
 import { entries as catalogRows } from './exposures.ts'
 import { processEnvironment, toolsCorePlugin, type ToolsCoreOptions } from './plugin.ts'
+import { makeProjectModes } from './project-modes.ts'
 import { ShellJobs } from './shell.ts'
 import { shellGuardContribution } from './shell-guard.ts'
 import { Workspace } from './workspace.ts'
@@ -30,6 +42,36 @@ const withCatalog = <R>(plugin: Plugin<R>): Plugin<R> => ({
 
 /** Starting or stopping a long-running process is a command like `shell.run`: only `full-auto` lets an agent do it unasked. */
 const commandOperations = [...shellMutations.map(operation => operation.id), 'processes.start', 'processes.stop', 'processes.restart', 'processes.input']
+
+const modeSetting = 'approvals.mode'
+
+/**
+ * A thread's mode is its own `approvals.mode` setting, whichever way a person sets it: the panel, `approvals set-mode` or
+ * `config set --thread`. One that is there but cannot be read asks.
+ */
+const threadModes: ThreadModes = {
+  of: thread =>
+    Effect.gen(function* () {
+      const kernel = yield* Kernel
+      // Without the configuration no thread has a mode of its own, and the ones below it still decide.
+      if (Option.isNone(yield* Effect.option(kernel.operation(configResolve.id)))) return Option.none<ApprovalMode>()
+      const resolved = yield* kernel.invoke(configResolve, { key: modeSetting, threadId: thread })
+      if (resolved.value === null || resolved.source !== 'thread') return Option.none<ApprovalMode>()
+
+      return Option.some(yield* Schema.decodeUnknownEffect(ApprovalMode)(resolved.value))
+    }).pipe(
+      Effect.catchCause(cause =>
+        Effect.as(Effect.logWarning(`the approval mode of thread ${thread} could not be read, so it asks`, cause), Option.some<ApprovalMode>('ask')),
+      ),
+    ),
+  save: (thread, mode) =>
+    Effect.gen(function* () {
+      const kernel = yield* Kernel
+      if (Option.isNone(yield* Effect.option(kernel.operation('config.set')))) return yield* ApprovalModeNotSaved.withoutSettings
+      const where = { key: modeSetting, scope: 'thread', thread } as const
+      yield* mode === null ? kernel.invokeEncoded('config.unset', where) : kernel.invokeEncoded('config.set', { ...where, value: mode })
+    }).pipe(Effect.mapError(error => (error instanceof ApprovalModeNotSaved ? error : ApprovalModeNotSaved.from(error)))),
+}
 
 /**
  * The `tools` entry's plugins. The tools read the project and the installation's participant from the runtime at setup,
@@ -74,9 +116,11 @@ export const toolsPlugins = (config: ToolsConfig) => {
       const options: Types.Mutable<ApprovalsOptions> = {
         commands: commandOperations,
         riskAdvice: config.riskAdvice,
-        threadMode: thread => resolveSetting({ key: 'approvals.mode', threadId: thread, schema: ApprovalMode, threadOnly: true }),
       }
       if (defaultMode !== undefined) options.defaultMode = defaultMode
+      const sql = yield* Effect.serviceOption(SqlClient.SqlClient)
+      if (Option.isSome(sql)) options.projectModes = yield* makeProjectModes(sql.value)
+      options.threadModes = threadModes
 
       return yield* approvalsPlugin(options).setup
     }),
