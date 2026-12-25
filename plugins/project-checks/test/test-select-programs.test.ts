@@ -59,6 +59,9 @@ const sources = {
   'queue/told.ts': `import { ChildProcess } from 'effect/process'\nexport const told = { hint: 'Run \`node queue/app/src/main.ts\`.', child: ChildProcess.make('true', [import.meta.dirname]) }\n`,
   'queue/test/told.test.ts': `import { told } from '../told.ts'\nexport const { hint } = told\n`,
   'queue/test/both.test.ts': `import { ChildProcess } from 'effect/process'\nexport const both = { hint: \`Run \${process.cwd()} again.\`, child: ChildProcess.make('node', ['queue/app/src/main.ts']) }\n`,
+  // Says so in a sentence outside a `hint` field: a constant, and an argument between whose text a value stands.
+  'queue/said.ts': `import { ChildProcess } from 'effect/process'\nconst rerun = 'Run node queue/app/src/main.ts once more.'\nexport const said = (name) => [ChildProcess.make('true', [import.meta.dirname]), fail(rerun, \`Name \${name} in queue/app/src/main.ts.\`)]\n`,
+  'queue/test/said.test.ts': `import { said } from '../said.ts'\nsaid('x')\n`,
   // Says the program's name in a title, from a folder it is nowhere near, and starts something else.
   'lane/test/titled.test.ts': `import { start } from '../../queue/runner.ts'\nit('answers land.sh', () => start(['true', import.meta.dirname]))\n`,
   // Starts something else.
@@ -87,6 +90,7 @@ const loaded = {
   'queue/test/neighbour.test.ts': [],
   'queue/test/told.test.ts': ['queue/told.ts'],
   'queue/test/both.test.ts': [],
+  'queue/test/said.test.ts': ['queue/said.ts'],
 }
 
 const texts = new Map(Object.entries(sources))
@@ -184,7 +188,9 @@ describe('the unit files a changed program reaches', () => {
 
   // 2026-12-25: 91 of the tests a gate left out hung on `apps/cli/src/main.ts` alone. Its folder is called `src`, like the one
   // of `docs/src/main.ts`, and a hint that tells a person to run the CLI counted as a module that starts it.
-  it.effect('follows a main.ts in src to the tests that name its package or load a module of it, not to a hint', () =>
+  // The same day `plugins/plugin-manager/src/marketplace.ts`, which starts git and names `features.json` in two sentences
+  // that tell a person what to do, had 292 and 324 left-out tests of two gates count as readers of any plugin's list.
+  it.effect('follows a main.ts in src to the tests that name its package or load a module of it, not to a hint or a sentence', () =>
     Effect.gen(function* () {
       assert.deepStrictEqual((yield* selected('queue/app/src/main.ts')).toSorted(), ['both', 'built', 'packaged', 'tree'])
     }),

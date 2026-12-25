@@ -44,11 +44,14 @@ const lang = (path: string) => (path.endsWith('.tsx') ? 'tsx' : 'ts')
 
 const scriptFile = /\.(?:ts|tsx|mts|cts|js|mjs|cjs)$/u
 
+/** A sentence: it opens with a capitalised word and ends with a full stop. A path, a command line or a query does not. */
+const sentence = /^[A-Z][a-z]* .*\.$/u
+
 /**
- * Where a parsed source's hints are written: the text of a `hint` field tells a person what to run and starts nothing.
- * What a template puts between its text stays, because it is code.
+ * Where a parsed source talks to a person, which starts and reads nothing: the text of a `hint` field, and any string that
+ * is a sentence. What a template puts between its text stays, because it is code.
  */
-const hintsOf = (parsed: ParseResult, visitor: typeof Visitor) => {
+const toldOf = (parsed: ParseResult, visitor: typeof Visitor) => {
   const spans: Array<{ readonly start: number; readonly end: number }> = []
   new visitor({
     Property: ({ key, value }) => {
@@ -56,13 +59,19 @@ const hintsOf = (parsed: ParseResult, visitor: typeof Visitor) => {
       if (value.type === 'Literal') spans.push(value)
       if (value.type === 'TemplateLiteral') spans.push(...value.quasis)
     },
+    Literal: literal => {
+      if (typeof literal.value === 'string' && sentence.test(literal.value)) spans.push(literal)
+    },
+    TemplateLiteral: ({ quasis }) => {
+      if (sentence.test(quasis.map(quasi => quasi.value.raw).join('_'))) spans.push(...quasis)
+    },
   }).visit(parsed.program)
 
   return spans
 }
 
 /**
- * A source's code without its comments and its hints (`hintsOf`), for a reader mark: a module that cites
+ * A source's code without its comments and what it tells a person (`toldOf`), for a reader mark: a module that cites
  * `plans/03-harness.md` in a doc comment reads no plan (2026-12-13: `apps/cli/src/shared-server/attach.ts` did, and its
  * 158 loaders ran for every plan edit). A file that is not a script, or that does not parse, is returned whole: a mark
  * then matches more, never less.
@@ -76,10 +85,10 @@ export const codeOf = Effect.fn('test-select code')(function* (input: { readonly
 
   let code = ''
   let at = 0
-  const told = input.text.includes('hint') ? hintsOf(parsed.value, parser.value.Visitor) : []
+  const told = toldOf(parsed.value, parser.value.Visitor)
   for (const { start, end } of [...parsed.value.comments, ...told].toSorted((left, right) => left.start - right.start)) {
-    code += input.text.slice(at, start)
-    at = end
+    code += input.text.slice(at, Math.max(at, start))
+    at = Math.max(at, end)
   }
   return code + input.text.slice(at)
 })
