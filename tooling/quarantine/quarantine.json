@@ -89,6 +89,14 @@
       "since": "2026-12-25",
       "reason": "red once in two runs of main 9685a12a07ed on m1 on 2026-12-25, and in all five runs of the web changes behind it: the test drops every ui.contextCards read, yet the column does not stay in its loading state, and Retry is never offered. Seen in two shapes: data-loading never attached in 45 s, or attached and gone with no failure after 30 s. Why cards are drawn without that read is not explained; the assertions stay",
       "issue": "plans/17-verification-debt.md Q25"
+    },
+    {
+      "file": "plugins/annotations/test/annotations.system.test.ts",
+      "name": "web: annotations > select text, Annotate with a comment, the chip counts it, the sent message quotes it and its quote shows the passage",
+      "owner": "landing lead",
+      "since": "2026-12-25",
+      "reason": "red in 3 of 4 runs that reached it on m1, on 2026-12-26 also on main f752a225d12f alone: Escape pressed as soon as the list of annotations shows its row does not close it, so the wait for the list to go ends after 30 s. Read from the code, not proven: the list hears keys only once it is mounted; the assertions stay",
+      "issue": "plans/17-verification-debt.md Q26"
     }
   ]
 }
