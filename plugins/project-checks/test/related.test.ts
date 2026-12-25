@@ -250,7 +250,7 @@ describe('the files a change reaches by name', () => {
       const loaded = { add: [`${lib}/lazy.ts`], remove: [`${lib}/lazy.ts`] }
       const why = { add: [`imports ${lib}/lazy.ts`, 'joins lib.list'], remove: [`imports ${lib}/lazy.ts`] }
       const answer = yield* answered(edit(`${lib}/lazy.ts`, `'late'`, `'later'`), { loaded, why })
-      assert.strictEqual(answer.close['add'], 2)
+      assert.strictEqual(answer.close['add'], 3)
       assert.notInclude([...answer.out, ...answer.far], 'add')
       assert.notProperty(answer.close, 'remove')
     }).pipe(Effect.provide(NodeServices.layer)),

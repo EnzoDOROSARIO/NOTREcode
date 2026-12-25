@@ -301,7 +301,7 @@ const ChecksError = Schema.Union([
  * They are neither in `files` nor in `deferred`; main's full run after the push runs them.
  * `far`: the files that stay although no written import, however long the chain, connects them to the change: they loaded it
  * through a computed `import()`, as every test that boots the built-in plugins does. A budget runs them last.
- * `close`: the direct tests, whatever else selected them: 1 or 2 written imports from a changed module, and 2 for one that
+ * `close`: the direct tests, whatever else selected them: 1 or 2 written imports from a changed module, or 3 for one that only
  * calls an operation the change starts or stops contributing to. A budget runs them before everything with a weaker link.
  * `direct`: what a budgeted answer did with them: how many the change has, their recorded seconds, the ones left out
  * (nearest first) and the ones whose recorded time nobody knows, which `seconds` leaves out.
@@ -347,7 +347,7 @@ export const Selection = Schema.Union([
     ),
     unrelated: Schema.optionalKey(Schema.Struct({ files: Schema.Array(Schema.String), seconds: Schema.Number })),
     far: Schema.optionalKey(Schema.Array(Schema.String)),
-    close: Schema.optionalKey(Schema.Record(Schema.String, Schema.Literals([1, 2]))),
+    close: Schema.optionalKey(Schema.Record(Schema.String, Schema.Literals([1, 2, 3]))),
     direct: Schema.optionalKey(
       Schema.Struct({
         count: Schema.Number,

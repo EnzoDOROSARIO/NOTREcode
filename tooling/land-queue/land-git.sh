@@ -1833,9 +1833,11 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
   UNTESTEDNOTE="$UNTESTEDNOTE$(lost_note)"
   # One sum, first: the ledger cuts a long verdict, and line 3291 (2026-12-24) read as 251 untested files of 1,606.
   [[ "$SELECTNOTE" =~ \;\ (deferred|untested)\ ([0-9]+)\ \( ]] && over=${BASH_REMATCH[2]}
-  [ $((late + over)) = 0 ] || UNTESTEDNOTE="; untested $((late + over)) unit file(s), main-check owns them: $late not finished after ${CUTAT}s, $over over the budget$UNTESTEDNOTE"
+  local cutlog linked direct; [ ! -f "$G/tests.untested" ] || cutlog="$G/tests.log"
+  linked=$(lander linked-note "$G" ${cutlog:-} 2>>"$G/direct.err")
+  [ $((late + over)) = 0 ] || UNTESTEDNOTE="; untested $((late + over)) unit file(s), main-check owns them: $late not finished after ${CUTAT}s, $over over the budget${linked:+, $linked}$UNTESTEDNOTE"
   # Before the sum: a landing that left a direct test out must never read as "everything related passed".
-  local direct; direct=$(lander direct-note "$G" $([ ! -f "$G/tests.untested" ] || echo "$G/tests.log") 2>>"$G/direct.err")
+  direct=$(lander direct-note "$G" ${cutlog:-} 2>>"$G/direct.err")
   [ -z "$direct" ] || UNTESTEDNOTE="; $direct$UNTESTEDNOTE"
   GATETIME="gate $(secs $(($(date +%s) - GATESTART))) (${UNTESTEDNOTE#; }${UNTESTEDNOTE:+; }install $(cat "$G/install.secs") $(for n in typecheck lint fmt regen map features tests system; do printf '%s %s ' $n "$(cat "$G/$n.secs" 2>/dev/null)"; done)s; $REUSE$(cache_note); unit $SELECTNOTE$BUDGETNOTE$LOADNOTE$FMTNOTE$DERIVEDNOTE$STOPNOTE$MAPNOTE${REGATENOTE:-}${STEPSNOTE:-}$(cat "$G/system.plan-note" 2>/dev/null)${excused:+; static red already on main: $excused})"
   # Every red step is named in one refusal (2026-12-13, land-10x): naming the first one only cost l-comp-w2 eight queue
@@ -1916,7 +1918,7 @@ keep_deferred() { # keep_deferred <target file> [branch...]: copies $G/system.de
 # keep_gate_logs <refused|ready|host|batch> → the folder: every gate's logs and what it chose to run, under
 # LANDER_GATE_LOGS. A refusal keeps its plain `<time>-<line>` name for 7 days; any other verdict is suffixed and kept
 # 24 h. 2026-12-19 (#2044): a pushed gate kept nothing, so "why did it pass" needed a replay instead of a grep.
-GATE_KEEP_FILES='guards.txt direct.files direct.unrun direct.err floor.cache.json steps.tsv steps.sh steps.err regate.err changed.files oxlint.files select.json select.note selected.files phases.tsv floor.early away.files floor.files floor.moved moved.untested extra.files slow.files deferred.full deferred.unknown cache-plan.json tests.failing tests.new tests.flaky tests.hostred tests.rerunwhere tests.refused tests.notrun floor.failing floor.new floor.flaky floor.hostred floor.rerunwhere floor.cache.err red-first.err system.failing system.deferred reds.main main-record.txt tests.host shards.out red-before.files red-before.err'
+GATE_KEEP_FILES='guards.txt direct.files direct.unrun linked.unrun direct.err floor.cache.json steps.tsv steps.sh steps.err regate.err changed.files oxlint.files select.json select.note selected.files phases.tsv floor.early away.files floor.files floor.moved moved.untested extra.files slow.files deferred.full deferred.unknown cache-plan.json tests.failing tests.new tests.flaky tests.hostred tests.rerunwhere tests.refused tests.notrun floor.failing floor.new floor.flaky floor.hostred floor.rerunwhere floor.cache.err red-first.err system.failing system.deferred reds.main main-record.txt tests.host shards.out red-before.files red-before.err'
 keep_gate_logs() {
   local a=$LANDER_GATE_LOGS/$(date +%Y%m%d-%H%M%S)-${MEMBERS[0]//\//-} f
   [ "$1" = refused ] || a=$a-$1

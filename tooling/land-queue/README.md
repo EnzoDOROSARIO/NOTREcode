@@ -788,8 +788,11 @@ Every verdict carries these clauses, all advice and never a refusal (after land'
 
 - `untested N unit file(s), main-check owns them: L not finished after 300s, O over the budget`, first in the detail: every
   selected test file the gate did not run. The ledger cuts a long detail, so the sum comes before its parts.
-- `NOT every related test ran: N of M test files that import a changed file, or a file that imports one, did not (…)`,
-  before that sum: the direct tests no result came from (`direct.unrun` in the gate's logs has them all). A gate runs its
+- `, of them N with a known link to this change (…), T that only share a text with it`, right after that sum: the files
+  left out for time that the selector tied to the change by more than an import (`joins`, `traced`, `marks`…), strongest
+  link first with its reason; `linked.unrun` in the gate's logs has them all. Run those by hand before you call it safe.
+- `NOT every related test ran: N of M test files that import a changed file, or a file that imports one, or call an operation the change joins or leaves, did not (…)`,
+  before that sum: the direct tests no result came from, each with its known link (`direct.unrun` in the gate's logs has them all). A gate runs its
   direct tests first, on this host and in the shards, and goes on past `LAND_GATE_DEADLINE` (300 s) while one of them has
   not ended, until `LAND_DIRECT_DEADLINE` (600 s) or the queue's own limit.
 - `untested N (<paths>)`: the changed files no selected unit file read, from main-check's traced-reader record

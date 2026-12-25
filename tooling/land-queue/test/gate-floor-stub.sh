@@ -162,7 +162,7 @@ LAND_GATE_DEADLINE=2 run_gate
 check "the rest runs on past the deadline until its direct test ended" '[ "$GATERV" = 0 ] && ! echo "$GATETIME" | grep -qE "untested|NOT every"'
 set_case 0 0 0 40; direct_sel extra1.test.ts '"far.test.ts"'
 LAND_GATE_DEADLINE=2 LAND_DIRECT_DEADLINE=4 run_gate
-check "past the direct tests' own limit it is cut, and the verdict starts with the direct tests that did not run" '[ "$GATERV" = 0 ] && echo "$GATETIME" | grep -q "^gate [^(]*(NOT every related test ran: 2 of 3 .*(extra1.test.ts far.test.ts); untested "'
+check "past the direct tests' own limit it is cut, and the verdict starts with the direct tests that did not run" '[ "$GATERV" = 0 ] && echo "$GATETIME" | grep -q "^gate [^(]*(NOT every related test ran: 2 of 3 .*(extra1.test.ts, far.test.ts); untested "'
 echo "$SEL" >"$T/selection"
 fi
 
@@ -179,6 +179,11 @@ echo "${SEL%\}},\"deferred\":{\"files\":[\"o1.test.ts\",\"o2.test.ts\",\"o3.test
 set_case 0 0 0 30
 LAND_GATE_DEADLINE=2 run_gate
 check "the detail starts with every file left untested: the ones the time cut and the ones over the budget" 'echo "$GATETIME" | grep -q "^gate [^(]*(untested 5 unit file(s), main-check owns them: 2 not finished after 2s, 3 over the budget;"'
+# 028eaecdad6f (2026-12-25): a test left out for time turned main red, and the verdict had only counted it.
+echo "${SEL%\}},\"deferred\":{\"files\":[\"o1.test.ts\",\"o2.test.ts\",\"o3.test.ts\"],\"seconds\":30,\"slow\":[],\"budgetSeconds\":900},\"why\":{\"o1.test.ts\":[\"imports x.ts\"],\"o2.test.ts\":[\"traced y.json\"],\"o3.test.ts\":[\"spells 'a'\"]}}" >"$T/selection"
+set_case 0 0 0 0
+run_gate
+check "a file left out over the budget is named when its link to the change is known" 'echo "$GATETIME" | grep -q "3 over the budget, of them 1 with a known link to this change (o2.test.ts traced y.json), 1 that only share a text with it;"'
 echo "$SEL" >"$T/selection"
 
 # 5. A red floor refuses at tests: it is never excused as untested.

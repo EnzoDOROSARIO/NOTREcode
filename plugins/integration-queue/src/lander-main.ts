@@ -744,14 +744,21 @@ const selectFiles = Effect.fn('lander select files')(function* (input: {
   return files
 })
 
-/** The direct tests of a gate's rest that no log in `logs` shows ended: what its deadline waits for. */
+/** The files of a gate's rest that no log in `logs` shows ended. */
+const restWaiting = Effect.fn('lander rest waiting')(function* (input: { readonly gates: string; readonly logs: ReadonlyArray<string> }) {
+  const rest = yield* readLines(yield* gateFile({ gates: input.gates, name: cutFiles.tests.extra }))
+  const ran = new Set(LanderTestLog.ranFiles((yield* Effect.forEach(input.logs, readLog)).join('\n')))
+
+  return rest.filter(file => !ran.has(file))
+})
+
+/** The direct tests among them: what the gate's deadline waits for. */
 const directWaiting = Effect.fn('lander direct waiting')(function* (input: { readonly gates: string; readonly logs: ReadonlyArray<string> }) {
   const direct = yield* readLines(yield* gateFile({ gates: input.gates, name: 'direct.files' }))
   if (direct.length === 0) return []
-  const rest = new Set(yield* readLines(yield* gateFile({ gates: input.gates, name: cutFiles.tests.extra })))
-  const ran = new Set(LanderTestLog.ranFiles((yield* Effect.forEach(input.logs, readLog)).join('\n')))
+  const waiting = new Set(yield* restWaiting(input))
 
-  return direct.filter(file => rest.has(file) && !ran.has(file))
+  return direct.filter(file => waiting.has(file))
 })
 
 /** `LanderSelection.directNote` of a finished gate, with the whole list in `direct.unrun`; `logs` are those of a rest that was cut. */
@@ -763,7 +770,21 @@ const directNote = Effect.fn('lander direct note')(function* (input: { readonly 
   const unrun = [...cut, ...(selection.value.direct?.left ?? [])]
   yield* fs.writeFileString(`${input.gates}/direct.unrun`, unrun.map(file => `${file}\n`).join(''))
 
-  return LanderSelection.directNote({ count: selection.value.direct?.count ?? unrun.length, unrun })
+  return LanderSelection.directNote({ count: selection.value.direct?.count ?? unrun.length, unrun, why: selection.value.why })
+})
+
+/** `LanderSelection.linkedNote` of the other files the gate left out for time, with the whole list and its reasons in `linked.unrun`. */
+const linkedNote = Effect.fn('lander linked note')(function* (input: { readonly gates: string; readonly logs: ReadonlyArray<string> }) {
+  const fs = yield* FileSystem.FileSystem
+  const selection = LanderSelection.decode(yield* readLog(`${input.gates}/select.json`))
+  if (selection._tag === 'None' || selection.value._tag === 'Full') return ''
+  const cut = input.logs.length === 0 ? [] : yield* restWaiting(input)
+  const close = selection.value.close ?? {}
+  const unrun = [...new Set([...cut, ...(selection.value.deferred?.files ?? [])])].filter(file => close[file] === undefined)
+  const linked = LanderSelection.linked({ unrun, why: selection.value.why })
+  yield* fs.writeFileString(`${input.gates}/linked.unrun`, linked.files.map(({ file, reason }) => `${file}\t${reason}\n`).join(''))
+
+  return LanderSelection.linkedNote(linked)
 })
 
 const printLines = (lines: ReadonlyArray<string>) => (lines.length === 0 ? Effect.void : Console.log(lines.join('\n')))
@@ -942,11 +963,16 @@ export const program = Effect.gen(function* () {
 
     return yield* printLines(note === '' ? [] : [note])
   }
+  if (command === 'linked-note') {
+    const note = yield* linkedNote({ gates: first, logs: logs.slice(1) })
+
+    return yield* printLines(note === '' ? [] : [note])
+  }
   if (command === 'ended-files') return yield* printLines(LanderTestLog.endedFiles(yield* readLog(first)))
   if (command === 'ran-files') return yield* printLines(LanderTestLog.ranFiles((yield* Effect.forEach(logs, readLog)).join('\n')))
   if (command !== 'complete')
     return yield* new LanderUsage({
-      message: `unknown command ${command ?? ''} (failing-ids, finished-red-ids, test-times, ended-files, ran-files, deadline-cut, direct-waiting, direct-note, complete, kr-drop-passed, kr-reds, kr-for-main, kr-unchecked, kr-record, kr-rerun, kr-main-reds, known-flaky, triage-new, triage-rerun, triage-flakes, triage-verdict, triage-early, triage-skip, host-death, host-retry-steps, host-verdict, static-shadow-steps, static-shadow-record, map-age-note, carry-change-ids, rebase-resolve, clean-checkout, derived-commit, derived-rerun-files, record-answer, select-files, select-reason, shard-work, cache-hits, reuse, listed-files, derived-owned, budget-slow, budget-full, budget-note, floor-split, red-before, red-first, red-line, repro, log-tail)`,
+      message: `unknown command ${command ?? ''} (failing-ids, finished-red-ids, test-times, ended-files, ran-files, deadline-cut, direct-waiting, direct-note, linked-note, complete, kr-drop-passed, kr-reds, kr-for-main, kr-unchecked, kr-record, kr-rerun, kr-main-reds, known-flaky, triage-new, triage-rerun, triage-flakes, triage-verdict, triage-early, triage-skip, host-death, host-retry-steps, host-verdict, static-shadow-steps, static-shadow-record, map-age-note, carry-change-ids, rebase-resolve, clean-checkout, derived-commit, derived-rerun-files, record-answer, select-files, select-reason, shard-work, cache-hits, reuse, listed-files, derived-owned, budget-slow, budget-full, budget-note, floor-split, red-before, red-first, red-line, repro, log-tail)`,
       hint: 'Run it as land-git.sh does.',
     })
   if (LanderTestLog.complete(yield* readLog(first))) return

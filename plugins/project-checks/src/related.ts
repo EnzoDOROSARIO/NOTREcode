@@ -248,13 +248,15 @@ const split = (input: RelatedInput) => {
     const reach = reachOf(file)
     return imports.some(path => reach.has(path)) || [...lost].some(path => reach.has(path)) ? [] : [file]
   })
-  // 1: the test file imports a changed module by a written path; 2: it imports a module that does.
+  // 1: the test file imports a changed module by a written path; 2: it imports a module that does; 3: it only calls an
+  // operation the change joins or leaves. A widely called one links a hundred files, which must not push out a 1 or a 2.
   const changed = new Set([...input.candidates.values()].flatMap(candidate => candidate.imports))
   const beside = new Set([...loads].flatMap(([path, targets]) => (targets.some(target => changed.has(target)) ? [path] : [])))
-  const close = [...input.candidates.keys()].toSorted().flatMap((file): readonly (readonly [string, 1 | 2])[] => {
+  const close = [...input.candidates.keys()].toSorted().flatMap((file): readonly (readonly [string, 1 | 2 | 3])[] => {
     const targets = unreached.has(file) ? [] : (loads.get(file) ?? [])
     if (targets.some(path => changed.has(path))) return [[file, 1]]
-    return targets.some(path => beside.has(path)) || input.candidates.get(file)?.joins === true ? [[file, 2]] : []
+    if (targets.some(path => beside.has(path))) return [[file, 2]]
+    return input.candidates.get(file)?.joins === true ? [[file, 3]] : []
   })
   return { unrelated: [...out].toSorted(), far: far.toSorted(), close: Object.fromEntries(close) }
 }

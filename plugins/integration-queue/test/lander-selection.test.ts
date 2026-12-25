@@ -53,8 +53,42 @@ describe('LanderSelection', () => {
     assert.strictEqual(LanderSelection.directNote({ count: 9, unrun: [] }), '')
     assert.strictEqual(
       LanderSelection.directNote({ count: 9, unrun: ['1.test.ts', '2.test.ts', '3.test.ts', '4.test.ts'] }),
-      'NOT every related test ran: 4 of 9 test files that import a changed file, or a file that imports one, did not (1.test.ts 2.test.ts 3.test.ts and 1 more in direct.unrun)',
+      'NOT every related test ran: 4 of 9 test files that import a changed file, or a file that imports one, or call an operation the change joins or leaves, did not (1.test.ts, 2.test.ts, 3.test.ts and 1 more in direct.unrun)',
     )
+  })
+
+  it('names a direct test that did not run with its known link, joined operations first', () => {
+    assert.strictEqual(
+      LanderSelection.directNote({
+        count: 2,
+        unrun: ['a.test.ts', 'b.test.ts'],
+        why: { 'a.test.ts': ['imports x.ts'], 'b.test.ts': ['imports x.ts', 'joins shell.run'] },
+      }),
+      'NOT every related test ran: 2 of 2 test files that import a changed file, or a file that imports one, or call an operation the change joins or leaves, did not (b.test.ts joins shell.run, a.test.ts)',
+    )
+  })
+
+  it('names the files left out for time that more than an import ties to the change, and counts those that share a text', () => {
+    const why = {
+      'i.test.ts': ['imports x.ts'],
+      'm.test.ts': ['marks plans/x.md'],
+      's.test.ts': ["spells ' has a '"],
+      't.test.ts': ['imports x.ts', 'traced x.json'],
+    }
+    const linked = LanderSelection.linked({ unrun: ['i.test.ts', 'm.test.ts', 's.test.ts', 't.test.ts', 'gone.test.ts'], why })
+    assert.deepStrictEqual(linked, {
+      files: [
+        { file: 't.test.ts', reason: 'traced x.json' },
+        { file: 'm.test.ts', reason: 'marks plans/x.md' },
+      ],
+      textOnly: 1,
+    })
+    assert.strictEqual(
+      LanderSelection.linkedNote(linked),
+      'of them 2 with a known link to this change (t.test.ts traced x.json, m.test.ts marks plans/x.md), 1 that only share a text with it',
+    )
+    assert.strictEqual(LanderSelection.linkedNote({ files: [], textOnly: 0 }), '')
+    assert.deepStrictEqual(LanderSelection.linked({ unrun: ['a.test.ts'] }), { files: [], textOnly: 0 })
   })
 
   it('notes how many deferred files the budget had room for', () => {

@@ -160,7 +160,7 @@ describe('a budgeted landing run', () => {
       const times = new Map([...seconds, [one, 20], [two, 10], [late, 30]])
       const run = (input: { readonly wall?: number; readonly times?: ReadonlyMap<string, number> }) =>
         budgeted({
-          selection: { ...selection, files: [...selection.files, one, two, late].sort(), close: { [two]: 2, [late]: 2, [one]: 1 } },
+          selection: { ...selection, files: [...selection.files, one, two, late].sort(), close: { [two]: 2, [late]: 3, [one]: 1 } },
           changed: ['plugins/a/src/thing.ts'],
           durations: { seconds: input.times ?? times, unknownSeconds: 3 },
           budgetSeconds: 5,
@@ -220,7 +220,7 @@ describe('a budgeted landing run', () => {
 
   it.effect('runs a file that reads the changed file, or is two imports from it, before a shorter file far from it', () =>
     Effect.gen(function* () {
-      const cutTo = (linked: Partial<typeof selection & { why: Record<string, ReadonlyArray<string>>; close: Record<string, 1 | 2> }>) =>
+      const cutTo = (linked: Partial<typeof selection & { why: Record<string, ReadonlyArray<string>>; close: Record<string, 1 | 2 | 3> }>) =>
         budgeted({
           selection: { ...selection, ...linked },
           changed: ['scripts/run.sh'],
