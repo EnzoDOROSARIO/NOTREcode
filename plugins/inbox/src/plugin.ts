@@ -797,7 +797,7 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
           addRef(message.author)
           addRef(message.onBehalfOf)
           addRef(thread?.createdBy ?? undefined)
-          const recent = yield* invoke(messagesList, { thread: message.thread, limit: 100, order: 'desc' }).pipe(
+          const recent = yield* invoke(messagesList, { thread: message.thread, limit: 100, order: 'desc', view: 'authors' }).pipe(
             Effect.catch(error =>
               Effect.map(Effect.logDebug('inbox: thread messages unreadable for mentions', { error: String(error) }), () => ({ messages: [] })),
             ),

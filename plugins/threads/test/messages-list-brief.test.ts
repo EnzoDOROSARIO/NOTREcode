@@ -44,7 +44,7 @@ describe('messages.list in its brief view', () => {
       const store = makeStore({ sql: yield* SqlClient.SqlClient })
       const page = { thread: thread.id, cursor: undefined, order: 'asc', limit: 500 } as const
       const whole = yield* store.listMessages(page)
-      const cut = yield* store.listMessages({ ...page, brief: true })
+      const cut = yield* store.listMessages({ ...page, only: 'brief' })
       assert.lengthOf(whole, bodies.length)
       assert.deepStrictEqual(cut, whole.map(MessageViews.brief))
       assert.deepStrictEqual(cut[4]?.parts, [
@@ -55,6 +55,24 @@ describe('messages.list in its brief view', () => {
 
       const answered = yield* kernel.invoke(messagesList, { thread: thread.id, view: 'brief' })
       assert.deepStrictEqual(answered.messages, cut)
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('the authors view names who wrote each message and carries no part', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
+      const thread = yield* createThread(kernel)
+      yield* Effect.forEach(bodies, parts => kernel.invoke(messagesSend, { thread: thread.id, parts }).pipe(withInvocation(agent)))
+
+      const store = makeStore({ sql: yield* SqlClient.SqlClient })
+      const page = { thread: thread.id, cursor: undefined, order: 'desc', limit: 500 } as const
+      const whole = yield* store.listMessages(page)
+      const authors = yield* store.listMessages({ ...page, only: 'authors' })
+      assert.deepStrictEqual(
+        authors,
+        whole.map(message => ({ ...message, parts: [] })),
+      )
+      assert.deepStrictEqual((yield* kernel.invoke(messagesList, { thread: thread.id, order: 'desc', view: 'authors' })).messages, authors)
     }).pipe(Effect.provide(database)),
   )
 

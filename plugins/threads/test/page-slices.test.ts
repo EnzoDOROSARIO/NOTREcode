@@ -99,7 +99,7 @@ describe('a page of messages is read a few at a time', () => {
     Effect.gen(function* () {
       const { sql, store, thread } = yield* longThread
       yield* sql`UPDATE messages SET parts = json_array(json_object('_tag', 'Text', 'text', ${'x'.repeat(briefText + 500)}))`
-      const page = yield* store.listMessages({ thread, cursor: undefined, order: 'desc', limit: 90, brief: true })
+      const page = yield* store.listMessages({ thread, cursor: undefined, order: 'desc', limit: 90, only: 'brief' })
       const lengths = page.flatMap(({ parts }) => parts.map(part => (part._tag === 'Text' ? part.text.length : 0)))
       assert.lengthOf(lengths, 90)
       assert.deepStrictEqual([...new Set(lengths)], [briefText])

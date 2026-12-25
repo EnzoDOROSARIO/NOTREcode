@@ -1558,7 +1558,7 @@ export const makePortableThreadsPlugin = (
                 author: input.author,
                 notBy: input.notBy,
                 within: input.within,
-                brief: input.view === 'brief',
+                only: input.view === 'brief' || input.view === 'authors' ? input.view : undefined,
                 endsEarly: at => {
                   goesOn = at
                 },

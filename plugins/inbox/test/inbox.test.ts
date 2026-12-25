@@ -5,7 +5,7 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { runsCancel, runsPlugin } from '@notrecode/runs'
-import { messagesSend, threadsCreate, threadsGet, threadsMany } from '@notrecode/threads/contracts'
+import { messagesList, messagesSend, threadsCreate, threadsGet, threadsMany } from '@notrecode/threads/contracts'
 import { agent } from '@notrecode/kernel-test/invocation'
 import { threadsFacts } from '@notrecode/threads/facts'
 import { threadsPlugin } from '@notrecode/threads'
@@ -429,6 +429,37 @@ describe('attention inbox', () => {
 
       // The author is never notified of their own mention; nobody else in the thread gets a row.
       assert.deepStrictEqual((yield* listInbox(kernel, { status: 'all' })).items, [])
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.live('a mention finds who wrote in the thread without reading what they wrote', () =>
+    Effect.gen(function* () {
+      const read = yield* Ref.make<ReadonlyArray<number>>([])
+      const partsRead = definePlugin({
+        id: 'fixture-parts-read',
+        version: '1.0.0',
+        setup: Effect.succeed([
+          contribute(messagesList).finalize({
+            name: 'count-parts',
+            band: 'outermost',
+            map: page =>
+              Effect.as(
+                Ref.update(read, before => [...before, page.messages.flatMap(message => message.parts).length]),
+                page,
+              ),
+          }),
+        ]),
+      })
+      const kernel = yield* makeKernelWithBus([threadsPlugin, runsPlugin(), makeInboxPlugin(), partsRead])
+      const thread = yield* createThread(kernel)
+      yield* send(kernel, thread.id, 'starting context', bob)
+      const bobInbox = yield* watchInbox(kernel, {}, bob)
+
+      yield* send(kernel, thread.id, 'hey @bob', alice)
+
+      const mention = yield* takeUntil(bobInbox.next, upsertedByKind('mentioned')).pipe(Effect.map(openedOf))
+      assert.deepInclude(mention.item, { participant: bobRef, title: 'Mentioned in Fix login' })
+      assert.deepStrictEqual(yield* Ref.get(read), [0])
     }).pipe(Effect.provide(database)),
   )
 

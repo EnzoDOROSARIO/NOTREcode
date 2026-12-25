@@ -538,6 +538,7 @@ export const makeStore = (options: {
   const joinedThreadFields = sql.literal(qualifiedThreadColumns)
   const messageFields = sql.literal(messageColumns)
   const briefFields = sql.literal(messageColumns.replace('parts', () => briefParts))
+  const authorFields = sql.literal(messageColumns.replace('parts', () => `'[]' AS parts`))
   /** The extra `AND` a page filtered by correlation id adds, or nothing when it asks for the whole thread. */
   const correlationKey = (correlationId: string | undefined) => (correlationId === undefined ? sql.literal('') : sql`AND correlation_id = ${correlationId}`)
   // `+seq` keeps SQLite from walking the whole thread by `seq` to find one correlation id: it takes `messages_by_correlation`
@@ -1418,13 +1419,13 @@ export const makeStore = (options: {
       readonly author?: string | undefined
       readonly notBy?: string | undefined
       readonly within?: number | undefined
-      /** Only what `MessageViews.brief` keeps of each message. */
-      readonly brief?: boolean | undefined
+      /** Only what the view of this name in `MessageViews` keeps of each message. */
+      readonly only?: 'brief' | 'authors' | undefined
       /** Called when a page of what people wrote ended before it was full or done, with the cursor that goes on. */
       readonly endsEarly?: ((next: number) => void) | undefined
     }) => {
       if (input.limit < 1) return Effect.die(new Error(`a page of messages takes a limit of 1 or more, not ${input.limit}`))
-      const fields = input.brief === true ? briefFields : messageFields
+      const fields = input.only === undefined ? messageFields : input.only === 'brief' ? briefFields : authorFields
       const others = [input.correlationId, input.extension, input.comment, input.notBy, input.within]
       const filtered = others.some(filter => filter !== undefined)
       if (input.author === 'human' && !filtered) return writtenByPeople({ ...input, fields })

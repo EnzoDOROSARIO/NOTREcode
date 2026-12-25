@@ -171,11 +171,14 @@ const brief = (message: Message): Message => ({
   }),
 })
 
+/** Who wrote a message and when. The statement leaves the parts out too; this is for the implementations that answer whole messages. */
+const authors = (message: Message): Message => ({ ...message, parts: [] })
+
 export class MessageViews {
   static readonly text = text
   static readonly brief = brief
   /** The views `messages.list` answers, by the name a caller gives; a view answers null for a message it leaves out. */
-  static readonly byName = { full: (message: Message): Message | null => message, text, page, brief }
+  static readonly byName = { full: (message: Message): Message | null => message, text, page, brief, authors }
 
   /**
    * `page` cut to `maxBytes`: it always keeps one message, and the last one kept is where the reader continues, so a

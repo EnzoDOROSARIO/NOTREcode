@@ -980,9 +980,9 @@ export const messagesList = defineOperation({
     within: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 10_000 }))).annotate({
       description: "Look only among the thread's newest messages, this many: a filter that matches nothing stops there instead of reading the whole thread.",
     }),
-    view: Schema.optionalKey(Schema.Literals(['full', 'text', 'page', 'brief'])).annotate({
+    view: Schema.optionalKey(Schema.Literals(['full', 'text', 'page', 'brief', 'authors'])).annotate({
       description:
-        '`text`: text, quotes and attachments whole, tool inputs and results cut to one line, for reading a long thread back. `page`: everything the timeline draws, with a tool payload body over `pageBodyBytes` cut and counted (`dropped`): read that message again for all of it. `brief`: author and time of each message, the start of its text, its tool names and run. Default `full`.',
+        '`text`: text, quotes and attachments whole, tool inputs and results cut to one line, for reading a long thread back. `page`: everything the timeline draws, with a tool payload body over `pageBodyBytes` cut and counted (`dropped`): read that message again for all of it. `brief`: author and time of each message, the start of its text, its tool names and run. `authors`: only the author and time of each message. Default `full`.',
     }),
   }),
   output: Schema.Struct({
