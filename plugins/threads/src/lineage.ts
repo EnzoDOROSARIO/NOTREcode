@@ -268,11 +268,12 @@ const byProgram = ({ participant }: Pick<Invocation, 'participant'>) => particip
 
 /**
  * A new thread asks a person what the threads above it ask, so whoever picks its parent picks that too: an agent names its
- * own thread or one started from it, and only a person puts a thread anywhere else.
+ * own thread or one started from it, and only a person puts a thread anywhere else. A fork hangs under its source, so the
+ * source is held to the same rule.
  */
 const refuseParentElsewhere = Effect.fn('refuse parent elsewhere')(function* (
   store: ThreadsStore,
-  input: { readonly caller: Pick<Invocation, 'participant' | 'scope'>; readonly parent: string },
+  input: { readonly caller: Pick<Invocation, 'participant' | 'scope'>; readonly parent: string; readonly hint?: string },
 ) {
   const own = input.caller.scope.thread
   if (!byProgram(input.caller) || input.parent === own) return
@@ -280,8 +281,19 @@ const refuseParentElsewhere = Effect.fn('refuse parent elsewhere')(function* (
   if (above.some(({ threadId }) => threadId === own)) return
   return yield* new ThreadParentRefused({
     message: `thread ${input.parent} is neither the calling thread nor one below it`,
-    hint: 'Leave out `parent` to start the thread below your own, or ask a person to start it there.',
+    hint: input.hint ?? 'Leave out `parent` to start the thread below your own, or ask a person to start it there.',
   })
+})
+
+/** The same rule for a fork's source. `stored`: false for a thread another installation hosts, which is never below the caller's. */
+const refuseForkElsewhere = Effect.fn('refuse fork elsewhere')(function* (
+  store: ThreadsStore,
+  input: { readonly caller: Pick<Invocation, 'participant' | 'scope'>; readonly source: string; readonly stored: boolean },
+) {
+  const hint = `To work with it, send that thread a message (agents.send { to: "thread:${input.source}" }), or ask a person to fork it.`
+  if (input.stored) return yield* refuseParentElsewhere(store, { caller: input.caller, parent: input.source, hint })
+  if (!byProgram(input.caller)) return
+  return yield* new ThreadParentRefused({ message: `thread ${input.source} belongs to another installation`, hint })
 })
 
 /** Lineage reads over the store: the tree a thread belongs to, and the diff of two branches after their fork point. */
@@ -293,4 +305,5 @@ export class ThreadLineage {
   static readonly byProgram = byProgram
   static readonly refuseCycle = refuseCycle
   static readonly refuseParentElsewhere = refuseParentElsewhere
+  static readonly refuseForkElsewhere = refuseForkElsewhere
 }

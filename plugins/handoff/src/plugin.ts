@@ -10,6 +10,7 @@ import { contributeUi, type UiContribution } from '@notrecode/runtime-contracts/
 import { modelsInvoke } from '@notrecode/models/contracts'
 import { runsList } from '@notrecode/runs/contracts'
 import { type Migration, migrate } from '@notrecode/storage'
+import { threadsAncestry } from '@notrecode/threads/ancestry'
 import { type Message, messagesList, messagesSend, type Thread, threadsCreate, threadsGet, threadsLink } from '@notrecode/threads/contracts'
 import { MessagePages } from '@notrecode/threads/message-pages'
 import { Clock, Effect, Option, Schema, Stream } from 'effect'
@@ -327,6 +328,22 @@ export const handoffPlugin = (options: HandoffOptions = {}) =>
           })
         })
 
+      /** Whoever runs a thread runs with what it may do: an agent hands over its own thread or one below it, a person any. */
+      const refuseElsewhere = (threadId: string) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const { participant, scope } = yield* CurrentInvocation
+          if ((participant.kind !== 'agent' && participant.kind !== 'mcp') || threadId === scope.thread) return
+          const { ancestors } = yield* kernel
+            .invoke(threadsAncestry, { threadId })
+            .pipe(Effect.mapError(failure('threads.ancestry', 'Check the threads plugin, then hand off again.')))
+          if (ancestors.some(above => above.threadId === scope.thread)) return
+          return yield* new HandoffRefused({
+            message: `thread ${threadId} is neither the calling thread nor one below it`,
+            hint: `To work with it, send that thread a message (agents.send { to: "thread:${threadId}" }), or ask a person to hand it off.`,
+          })
+        })
+
       const handoff = (input: typeof threadsHandoff.input.Type) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
@@ -337,6 +354,7 @@ export const handoffPlugin = (options: HandoffOptions = {}) =>
               message: `thread ${source.id} is archived`,
               hint: `Unarchive it (\`notre threads unarchive ${source.id}\`), or hand off with mode "summarize" to continue in a new thread.`,
             })
+          if (input.mode === 'continue') yield* refuseElsewhere(source.id)
           yield* checkAgent(input.to.agent)
           const messages = yield* messagesOf(source.id)
           const from = yield* fromOf(source.id, messages)

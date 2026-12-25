@@ -1267,6 +1267,9 @@ export const makePortableThreadsPlugin = (
               const vouched = yield* ForkSource
               const foreign = vouched !== undefined && vouched.thread.id === input.threadId ? vouched : undefined
               const source = foreign?.thread ?? (yield* store.getThread(input.threadId))
+              // A named identity is a request the host route authorized already; every other caller is checked here.
+              if (identity === undefined)
+                yield* ThreadLineage.refuseForkElsewhere(store, { caller: invocation, source: source.id, stored: foreign === undefined })
               const all = foreign?.messages ?? (yield* readableMessages(source.id, input.atSeq))
               const atSeq = input.atSeq
               const kept = atSeq === undefined ? all : all.filter(message => message.seq <= atSeq)

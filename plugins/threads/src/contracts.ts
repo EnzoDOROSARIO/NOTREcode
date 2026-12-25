@@ -595,10 +595,10 @@ export const threadsFork = defineOperation({
   kind: 'mutation',
   exposure: ['ui'],
   description:
-    'Fork a thread: a new thread with the messages up to `atSeq` (default all), recording `forkedFrom { threadId, seq }`. A retry with the same `requestId` answers the child already made. Runs only when the user asked.',
+    'Fork a thread: a new thread with the messages up to `atSeq` (default all), recording `forkedFrom { threadId, seq }`. A retry with the same `requestId` answers the child already made. An agent forks its own thread or one below it. Runs only when the user asked.',
   input: Schema.Struct({ threadId: Schema.String, atSeq: Schema.optionalKey(Seq), requestId: Schema.optionalKey(RequestId) }),
   output: Thread,
-  error: ReadError,
+  error: Schema.Union([ThreadNotFound, ThreadsStorageFailure, ThreadParentRefused]),
 })
 
 /** The thread a fork copies when this store does not hold it: its row and the messages its reader may read. */

@@ -119,6 +119,15 @@ export const scratch = Effect.gen(function* () {
   }
 }).pipe(Effect.provide(NodeServices.layer))
 
+/** The installation asks for nothing: written before the runtime starts, because this session runs without the settings plugin. */
+export const fullAccess = (home: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    yield* fs.makeDirectory(home, { recursive: true })
+    yield* fs.writeFileString(path.join(home, 'config.json'), JSON.stringify({ approvals: { mode: 'full-access' } }))
+  }).pipe(Effect.provide(NodeServices.layer))
+
 export const threadWith = (kernel: KernelShape, text: string) =>
   Effect.gen(function* () {
     const thread = yield* kernel.invoke(threadsCreate, { title: 'Fix the login bug' })

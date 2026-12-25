@@ -12,6 +12,7 @@ import {
   messagesList,
   threadsArchive,
   threadsCreate,
+  threadsFork,
   threadsGet,
   threadsLink,
   threadsList,
@@ -144,6 +145,27 @@ describe('threads', () => {
       const unreadable = yield* Effect.flip(create({ title: 'Peeking', parent: secret.id }))
       assert.strictEqual(unreadable._tag, 'ThreadNotFound', 'an unreadable parent reads as missing, never as denied')
       assert.strictEqual((yield* kernel.invoke(threadsList, {})).threads.length, before, 'a refused parent creates no thread')
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('an agent forks its own thread or one below it; any other is refused and leaves no thread behind', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
+      const lead = yield* createThread(kernel, { title: 'Lead' })
+      const own = yield* createThread(kernel, { title: 'Own' })
+      yield* send(kernel, lead.id, 'the lead’s plan')
+      for (const participant of [{ id: 'agent:claude-code', kind: 'agent' } as const, { id: 'mcp:claude-code', kind: 'mcp' } as const]) {
+        const from = withInvocation({ participant, scope: { thread: own.id }, correlationId: 'fork-1' })
+        const below = yield* kernel.invoke(threadsCreate, { title: 'Below' }).pipe(from)
+        assert.strictEqual((yield* kernel.invoke(threadsFork, { threadId: own.id }).pipe(from)).forkedFrom?.threadId, own.id)
+        assert.strictEqual((yield* kernel.invoke(threadsFork, { threadId: below.id }).pipe(from)).forkedFrom?.threadId, below.id)
+        const held = (yield* kernel.invoke(threadsList, {})).threads.length
+        const refused = yield* Effect.flip(kernel.invoke(threadsFork, { threadId: lead.id }).pipe(from))
+        assert.strictEqual(refused._tag, 'ThreadParentRefused', `${participant.kind}: a fork hangs under its source, so the same rule holds`)
+        assert.include('hint' in refused ? refused.hint : '', 'send that thread a message')
+        assert.strictEqual((yield* kernel.invoke(threadsList, {})).threads.length, held)
+      }
+      assert.strictEqual((yield* kernel.invoke(threadsFork, { threadId: lead.id })).forkedFrom?.threadId, lead.id, 'a person forks any thread')
     }).pipe(Effect.provide(database)),
   )
 

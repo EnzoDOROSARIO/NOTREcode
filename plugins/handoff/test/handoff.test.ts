@@ -11,7 +11,7 @@ import type { ToolExposure } from '@notrecode/runtime-contracts/exposure'
 import { handoffBrief, handoffList, threadsHandoff } from '../src/index.ts'
 import { handoffExposures } from '../src/exposures.ts'
 import { renderOutput } from '@notrecode/runtime-contracts/render'
-import { agentOfRequest, lastUserText, messagesOf, scratch, session, settled, textsOf, threadWith } from './harness.ts'
+import { agentOfRequest, fullAccess, lastUserText, messagesOf, scratch, session, settled, textsOf, threadWith } from './harness.ts'
 
 /** Real SQLite boots and up to three scripted turns; the 2 s default is too tight for a cold runtime boot. */
 const timeout = 8_000
@@ -60,6 +60,8 @@ describe('threads.handoff', () => {
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
+        // Under the other modes a command-line agent's call already waits for a person before this rule is reached.
+        yield* fullAccess(dirs.home)
         yield* session(
           { home: dirs.home, script: recorder().script },
           Effect.gen(function* () {
@@ -71,6 +73,19 @@ describe('threads.handoff', () => {
                 .invoke(threadsHandoff, { threadId, to: { agent: 'reviewer' }, mode: 'summarize', run: false })
                 .pipe(withInvocation({ participant: { id: 'agent:default', kind: 'agent' }, scope: { thread: own.id }, correlationId: 'handoff-by-agent' }))
             assert.notStrictEqual((yield* byAgent(own.id)).handoff.threadId, own.id)
+            for (const participant of [{ id: 'agent:default', kind: 'agent' } as const, { id: 'mcp:claude-code', kind: 'mcp' } as const]) {
+              const inPlace = (threadId: string) =>
+                kernel
+                  .invoke(threadsHandoff, { threadId, to: { agent: 'reviewer' }, mode: 'continue', run: false })
+                  .pipe(withInvocation({ participant, scope: { thread: own.id }, correlationId: 'handoff-in-place' }))
+              const held = (yield* messagesOf(kernel, other.id)).length
+              const taken = yield* Effect.flip(inPlace(other.id))
+              assert.strictEqual(taken._tag, 'HandoffRefused', `${participant.kind}: another thread is not its to hand over`)
+              assert.include('hint' in taken ? taken.hint : '', 'send that thread a message')
+              assert.strictEqual((yield* messagesOf(kernel, other.id)).length, held, 'nothing is posted there')
+              assert.isNull((yield* kernel.invoke(handoffList, { threadId: other.id })).owner)
+              assert.strictEqual((yield* inPlace(own.id)).handoff.threadId, own.id)
+            }
             const before = (yield* kernel.invoke(threadsList, {})).threads.length
             const refused = yield* Effect.flip(byAgent(other.id))
             assert.strictEqual(refused._tag, 'HandoffFailure')
