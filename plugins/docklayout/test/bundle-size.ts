@@ -326,9 +326,8 @@ const pureCalls = [
 // 43 100 → 43 900 on 2026-12-25 for the layout's own lazy code loading through the page's retries (`pageCode`): a press on a
 // tab while the server was away emptied the page. What says that a file could not load cannot itself load later. On the M4
 // main is 43 088 B gz and this 43 777, m1 reads 43 785; ~100 B over that for the lander's next host.
-// 43 900 → 44 603 on 2026-12-25 for `besideSameKind`: on an M2 Pro (macOS) main at 6808b74845 is 43 604 B gz and this
-// 44 307. The budget grows by that difference, 703 B, so the margin stays what it was. Which group an open joins is
-// decided in the update that places it, so it cannot load later.
+// m1: 43 719 B gz on 186276d3, 44 434 with besideSameKind after stopping at the first matching group.
+// The synchronous open update needs the target before placing the panel. Keep the 44 603 B ceiling.
 export const layoutBudgets = { eagerGzipBytes: 44_603 } as const
 
 const gzipBytes = (text: string) =>
