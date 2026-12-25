@@ -19,6 +19,7 @@ import { ShellMessage, type ShellModel, type ToastAction } from './shell-model.t
 
 /** What a raise says: what happened, and the action it declared (`null`: Dismiss alone). */
 export interface ToastRaise {
+  readonly aboveSheet?: boolean
   readonly message: string
   readonly action: ToastAction | null
 }
@@ -28,7 +29,7 @@ export class ShellToast {
   /** The toast a raise makes current, with the next id so an older timer never takes a newer toast away. */
   static readonly start = (model: ShellModel, input: ToastRaise): Pick<ShellModel, 'toast' | 'toastSeq'> => {
     const id = model.toastSeq + 1
-    return { toast: { id, message: input.message, action: input.action, held: false }, toastSeq: id }
+    return { toast: { id, ...(input.aboveSheet ? { aboveSheet: true } : {}), message: input.message, action: input.action, held: false }, toastSeq: id }
   }
 
   /** How long a toast stays: five seconds, eight when it offers something to press. */
@@ -69,6 +70,9 @@ const styles = {
     boxShadow: 'popover',
     color: 'fg',
     fontSize: 'sm',
+    // A notice raised over thread context must join the top layer without dimming the sheet again.
+    '&[popover]': { position: 'fixed', inset: 'auto 0 0', width: 'auto' },
+    '&:is(:root:has(#phone-nav) *)[popover]:popover-open::backdrop': { backgroundColor: 'transparent', backdropFilter: 'none' },
     animation: 'rise 160ms var(--notre-ease-out) both',
     phone: { position: 'static', right: 'auto', bottom: 'auto', maxWidth: 'none', marginBlock: 1, marginInline: 2 },
   }),
@@ -85,7 +89,7 @@ export const toastView = (h: Html.H<ShellMessage>, model: ShellModel) => {
   const toast = model.toast
   if (toast === null) return null
   const action = toast.action
-  return h.div
+  return (toast.aboveSheet ? h.div.popover('manual', true) : h.div)
     .attr('id', 'toast')
     .class(styles.toast)
     .attr('role', 'status')

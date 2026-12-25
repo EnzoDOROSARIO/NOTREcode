@@ -790,7 +790,16 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
           Effect.gen(function* () {
             yield* Effect.acquireRelease(
               Effect.sync(() =>
-                toasts.subscribe(input => Queue.offerUnsafe(queue, ShellMessage.Toasted({ message: input.message, action: input.action ?? null }))),
+                toasts.subscribe(input =>
+                  Queue.offerUnsafe(
+                    queue,
+                    ShellMessage.Toasted({
+                      message: input.message,
+                      action: input.action ?? null,
+                      aboveSheet: document.querySelector('[data-part="context-sheet-layer"][popover]') !== null,
+                    }),
+                  ),
+                ),
               ),
               unsubscribe => Effect.sync(unsubscribe),
             )

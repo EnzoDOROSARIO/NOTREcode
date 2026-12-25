@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
+import '@notrecode/web-plugin/testing-popover-api'
 import { Subscription } from '@effect/ui'
 import { HtmlCommand } from '@effect/ui/html'
-import { HtmlScene } from '@effect/ui/html/testing'
+import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, beforeEach, describe, it } from '@effect/vitest'
 import { Menu, MenuEvents } from '@effect/ui-kit'
@@ -1016,6 +1017,7 @@ describe("a phone's context strip", () => {
         .expectExact(HtmlCommand.Focus.make({ ref: SheetCloseButton }))
       scene.resolve(HtmlCommand.Focus, { found: true })
       scene.expect(Locator.attr('data-part', 'context-sheet-layer')).toHaveAttribute('popover', 'manual')
+      assert.strictEqual(HtmlLocator.popoverState(Locator.all(scene.root, Locator.attr('data-part', 'context-sheet-layer'))[0]), 'open')
       scene.expect(Locator.attr('data-part', 'context-sheet')).toExist()
       scene.expect(Locator.attr('data-part', 'context-sheet-title')).toHaveText('Context')
       assert.deepStrictEqual(cardIds(scene), ['workspace.changes', 'host-open.where', 'delegation.subagents'])

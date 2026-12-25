@@ -375,49 +375,6 @@ const ContextColumnRoom = Html.component({
       .onMount(MeasureRoom({}).pipe(Mount.map(widest => RoomMessage.Measured({ widest })))),
 })
 
-/**
- * Promotes the mobile context sheet wrapper (`popover="manual"`) into the browser top layer while mounted, so iOS Safari's
- * `overflow-y: auto` (`styles.dock`) and `position: sticky` (`styles.contextStrip`) never clip the fixed sheet into a 44 px slit.
- */
-const ShowSheetTopLayer = Mount.makeStream('ContextSheetTopLayer', { args: {} }, (marker: HTMLElement) =>
-  Stream.callback<never>(() =>
-    Effect.acquireRelease(
-      Effect.sync(() => {
-        let frame = 0
-        const open = () => {
-          frame = 0
-          const layer = marker.parentElement
-          if (layer !== null && layer.isConnected && typeof layer.showPopover === 'function' && !layer.matches(':popover-open')) layer.showPopover()
-        }
-        if (marker.isConnected) open()
-        else if (typeof requestAnimationFrame === 'function') frame = requestAnimationFrame(open)
-        return () => {
-          if (frame !== 0 && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(frame)
-          const layer = marker.parentElement
-          if (layer !== null && layer.isConnected && typeof layer.hidePopover === 'function' && layer.matches(':popover-open')) layer.hidePopover()
-        }
-      }),
-      cleanup => Effect.sync(cleanup),
-    ).pipe(Effect.andThen(Effect.never)),
-  ),
-)
-
-const ContextSheetTopLayer = Html.component({
-  name: 'ContextSheetTopLayer',
-  props: Schema.Struct({}),
-  model: Schema.Null,
-  message: UiSchema.TaggedEnum({}),
-  events: UiSchema.TaggedEnum({}),
-}).make({
-  init: $ => $.set(null),
-  update: {},
-  view: h =>
-    h.span
-      .attr('aria-hidden', 'true')
-      .style({ display: 'none' })
-      .onMount(ShowSheetTopLayer({}).pipe(Mount.map(() => Component.noop))),
-})
-
 const ticks = wallSeconds.pipe(Stream.map(now => ContextColumnMessage.Ticked({ now })))
 
 /** The new order: the ids already shown keep their place, new ones join in the answer's order (needs first). */
@@ -2386,12 +2343,10 @@ const stripView = (h: H, model: ContextColumnModel, props: Props) => {
           h.span.class(classes(styles.icon, iconMasks.chevronDown)).style({ transform: 'rotate(-90deg)' }).attr('aria-hidden', 'true'),
         ),
       model.sheet &&
-        h.div
+        (typeof HTMLElement !== 'undefined' && typeof HTMLElement.prototype.showPopover !== 'function' ? h.div : h.div.popover('manual', true))
           .class(styles.sheetLayer)
-          .attr('popover', 'manual')
           .attr('data-part', 'context-sheet-layer')
           .children(
-            ContextSheetTopLayer(h, { key: 'sheet-top-layer', props: {} }),
             h.div
               .class(styles.scrim)
               .attr('aria-hidden', 'true')

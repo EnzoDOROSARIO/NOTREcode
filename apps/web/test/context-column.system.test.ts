@@ -5,7 +5,8 @@ import { Effect, FileSystem, Path, Schema } from 'effect'
 import { contextColumnKey } from '../src/web/shell/context-column-state.ts'
 import { railOfferedKey } from '@notrecode/web-plugin/rail-offers'
 import { openStatus, platform, seeAttached, seeText, seeVisible, type Viewport } from '@notrecode/web-testing'
-import { liveTimeout } from '@notrecode/web-testing/live'
+import { toasts } from '@notrecode/web-plugin/toast'
+import { inBrowser, liveTimeout } from '@notrecode/web-testing/live'
 import { openLiveSession } from './fixtures/live-app.ts'
 
 /**
@@ -226,6 +227,18 @@ describe("web: the thread's context column", () => {
               yield* Effect.promise(() => page.locator(strip).click())
               yield* seeAttached(page, '[data-part="context-sheet"] [data-context-card="workspace.changes"]')
               yield* paths.shoot(page, 'context-column/phone-02-sheet.png')
+              yield* seeAttached(page, '[data-part="context-sheet-close"]:focus')
+              yield* seeAttached(page, '[data-part="context-sheet-layer"]:popover-open')
+              if (!inBrowser) {
+                toasts.show({ message: 'Link copied' })
+                yield* seeAttached(page, '#toast')
+                assert.isTrue(yield* Effect.promise(() => page.locator('#toast').evaluate(node => node.matches(':popover-open'))))
+              }
+              yield* Effect.promise(() =>
+                page.locator('[data-part="context-sheet-layer"] > [aria-hidden="true"]').click(inBrowser ? { position: { x: 10, y: 10 } } : {}),
+              )
+              yield* seeAttached(page, strip + ':focus')
+              yield* Effect.promise(() => page.locator(strip).click())
               yield* seeAttached(page, '[data-part="context-sheet-close"]:focus')
               // Escape before the sheet takes the focus (a loaded machine, a frame late): it still closes.
               yield* Effect.promise(() => page.locator(`[data-thread-panel="${thread}"] [data-context-strip]`).focus())

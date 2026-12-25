@@ -163,7 +163,15 @@ export const ShellModel = Schema.Struct({
    * The page's one toast (`toasts.show`), drawn by the shell so a plugin's notice is visible wherever the page is: what
    * happened, the action it declared (`null`: Dismiss alone), and `held` while the pointer or the focus rests on it.
    */
-  toast: Schema.NullOr(Schema.Struct({ id: Schema.Int, message: Schema.String, action: Schema.NullOr(ToastAction), held: Schema.Boolean })),
+  toast: Schema.NullOr(
+    Schema.Struct({
+      id: Schema.Int,
+      aboveSheet: Schema.optionalKey(Schema.Boolean),
+      message: Schema.String,
+      action: Schema.NullOr(ToastAction),
+      held: Schema.Boolean,
+    }),
+  ),
   /** The next toast's number: an older timer never takes a newer toast away. */
   toastSeq: Schema.Int,
   /** The page's number for the question an island asked: each answer names the one it settles. */
@@ -356,7 +364,7 @@ export const ShellMessage = UiSchema.TaggedEnum({
   /** The page could not ask (another question was open): `message` says why, and the question is dropped. */
   AskRefused: { message: Schema.String },
   /** A toast was raised (`toasts.show`): the page's one, drawn by the shell. */
-  Toasted: { message: Schema.String, action: Schema.NullOr(ToastAction) },
+  Toasted: { aboveSheet: Schema.optionalKey(Schema.Boolean), message: Schema.String, action: Schema.NullOr(ToastAction) },
   /** A toast's time ran out: `id` names the toast the timer was started for. */
   ToastExpired: { id: Schema.Int },
   DismissedToast: {},
