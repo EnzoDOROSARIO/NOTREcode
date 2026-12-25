@@ -154,6 +154,8 @@ interface HashedFile {
 interface Hashed {
   readonly previous: ReadonlyMap<string, HashedFile>
   readonly next: Map<string, HashedFile>
+  /** How many files were read and hashed instead of reused. */
+  read: number
 }
 
 /** One thing the fingerprint covers: a regular file, a file over the cap, or a symbolic link's target path. */
@@ -230,6 +232,7 @@ export const makeProjectTrust = Effect.fn('project trust store')(function* (opti
         hashed.next.set(absolute, known)
         return known.hash
       }
+      hashed.read += 1
       const digested = yield* hashBytes(yield* fs.readFile(absolute))
       if (Option.isSome(stamp)) {
         const now = yield* Clock.currentTimeNanos
@@ -358,7 +361,8 @@ export const makeProjectTrust = Effect.fn('project trust store')(function* (opti
 
   /**
    * What a project would load, and the content hash that names it. The `.notrecode/` walk includes hooks and plugin
-   * files; plugin files in directories the config declares outside `.notrecode/` are hashed too.
+   * files; plugin files in directories the config declares outside `.notrecode/` are hashed too. One span per reading:
+   * a turn's start waited 11 s here and its trace showed only a gap (2026-12-25).
    */
   const inspect = (project: string) =>
     Effect.gen(function* () {
@@ -428,10 +432,11 @@ export const makeProjectTrust = Effect.fn('project trust store')(function* (opti
           reason: `${notrecode} and the plugin directories its config declares hold ${totalFiles} files, above the ${maxFingerprintFiles}-file limit the trust fingerprint reads`,
           hint: `Remove generated files and caches from the project's .notrecode/ and from those plugin directories, or move them outside the project, then trust it again.`,
         })
-      const hashed: Hashed = { previous: hashes.get(project) ?? new Map(), next: new Map() }
+      const hashed: Hashed = { previous: hashes.get(project) ?? new Map(), next: new Map(), read: 0 }
       const externalParts = yield* Effect.forEach(externalEntries, entry => fingerprintOf(entry, hashed), { concurrency: fingerprintConcurrency })
       const walkedParts = yield* Effect.forEach(walked, entry => fingerprintOf(entry, hashed), { concurrency: fingerprintConcurrency })
       hashes.set(project, hashed.next)
+      yield* Effect.annotateCurrentSpan({ 'files.found': totalFiles, 'files.read': hashed.read })
 
       const hookTexts = yield* Effect.forEach(
         hookFiles,
@@ -465,7 +470,7 @@ export const makeProjectTrust = Effect.fn('project trust store')(function* (opti
         hooks: hookSources.map(entry => entry.absolute),
       }
       return { fingerprint: yield* hash(parts.join('\n')), loads }
-    })
+    }).pipe(Effect.withSpan('project trust inspect', { attributes: { project } }))
 
   /** Maps filesystem and decode failures to the operation's own error, so every caller sees one type with a recovery hint. */
   const guarded = <A>(effect: Effect.Effect<A, PlatformError.PlatformError | Schema.SchemaError | TrustError>): Effect.Effect<A, TrustError> =>

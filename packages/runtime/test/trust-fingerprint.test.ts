@@ -3,7 +3,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { FileStamp, FileStamps } from '@notrecode/host'
-import { Effect, FileSystem, Layer, Option, Path, Schema, Stream } from 'effect'
+import { Effect, FileSystem, Layer, Option, Path, Schema, Stream, Tracer } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import { makeProjectTrust } from '../src/index.ts'
 import { environment } from './harness.ts'
@@ -128,6 +128,29 @@ describe('project trust fingerprint', () => {
       assert.strictEqual(reads, names.length * 2, 'a caller after the shared one finished reads the files again')
     }).pipe(Effect.provide(environment({}))),
   )
+
+  it.effect('each reading of a project is one "project trust inspect" span: which project, how many files, how many read again', () => {
+    const spans: Array<Tracer.NativeSpan> = []
+    const tracer = Tracer.make({
+      span: options => {
+        const span = new Tracer.NativeSpan(options)
+        spans.push(span)
+        return span
+      },
+    })
+    return Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const dirs = yield* scratch
+      yield* Effect.forEach(['config.json', 'a.txt', 'b.txt'], name => fs.writeFileString(path.join(dirs.notrecode, name), '{}'), { discard: true })
+      const trust = yield* makeProjectTrust({ home: dirs.home, policy: { default: 'ask', reaskOnChange: true } }).pipe(Effect.provide(Digest.layerWebCrypto))
+      const reported = yield* trust.status(dirs.project)
+
+      const inspected = spans.filter(span => span.name === 'project trust inspect')
+      assert.strictEqual(inspected.length, 1, spans.map(span => span.name).join(', '))
+      assert.deepStrictEqual(Object.fromEntries(inspected[0]?.attributes ?? []), { project: reported.project, 'files.found': 3, 'files.read': 3 })
+    }).pipe(Effect.provideService(Tracer.Tracer, tracer), Effect.provide(environment({})))
+  })
 
   describe('file hash memo', () => {
     /** A project of four files, a trust store that counts each read of them, and the files' fixed mtime. */
