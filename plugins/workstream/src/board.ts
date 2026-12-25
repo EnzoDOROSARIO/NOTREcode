@@ -25,6 +25,7 @@ export interface BoardRevision {
 }
 
 interface ThreadRef {
+  readonly at?: number
   readonly id: string
   readonly title: string
 }
@@ -53,12 +54,11 @@ const fleetPlaces = (input: {
   return places
 }
 
-const askStage = (ask: AskLine, commits: ReadonlyArray<{ readonly onTrunk: boolean }>, threaded: boolean): BoardStage => {
+const askStage = (ask: AskLine, commits: ReadonlyArray<{ readonly onTrunk: boolean }>, active: boolean): BoardStage => {
   if (ask.state === 'closed-by-owner' || ask.state === 'declined') return 'closed'
   if (commits.some(commit => commit.onTrunk)) return 'landed'
   if (commits.length > 0 || ask.state === 'built' || ask.state === 'landed') return 'built'
-  if (ask.state === 'answered' || ask.state === 'decided' || threaded) return 'in-progress'
-  return 'queued'
+  return active ? 'in-progress' : 'queued'
 }
 
 const itemStage = (input: { readonly doneOnTrunk: boolean; readonly built: boolean; readonly started: boolean }): BoardStage => {
@@ -128,6 +128,8 @@ const compute = (input: {
   readonly files: ReadonlyArray<WorkFile>
   readonly revisions: ReadonlyArray<BoardRevision>
   readonly threads: ReadonlyMap<string, ReadonlyArray<ThreadRef>>
+  readonly active?: ReadonlySet<string>
+  readonly landed?: ReadonlyMap<string, string>
   readonly queue: ReadonlyMap<string, QueuePlace>
   /** The stopped landing line of each thread that main does not have, by thread id. */
   readonly stopped?: ReadonlyMap<string, number> | undefined
@@ -242,11 +244,28 @@ const compute = (input: {
         .map(each => ({ id: each.commit, onTrunk: onTrunk.get(each.commit)?.onTrunk === true, at: onTrunk.get(each.commit)?.at ?? null }))
       const commits = [...written, ...done]
       const threads = threadsOf(ask.id)
-      const stage = askStage(ask, commits, threads.length > 0)
+      if (ask.state === 'built' && commits.length === 0) {
+        const advanced = links.get(ask.id)?.advanced ?? []
+        for (const each of advanced) {
+          const revision = onTrunk.get(each.commit)
+          if (revision?.onTrunk) commits.push({ id: revision.commit, onTrunk: true, at: revision.at })
+        }
+        for (const thread of threads) {
+          const id = input.landed?.get(thread.id)
+          const revision = id === undefined ? undefined : revisionOf(id)
+          if (revision?.onTrunk && thread.at !== undefined && revision.at >= thread.at && !commits.some(commit => commit.id === revision.commit))
+            commits.push({ id: revision.commit, onTrunk: true, at: revision.at })
+        }
+      }
+      const stage = askStage(
+        ask,
+        commits,
+        threads.some(thread => input.active?.has(thread.id) || input.queue.has(thread.id)),
+      )
       // A landed ask is done for the person (owner, 2026-12-18): only an open decision of theirs needs them.
       const attention =
         stage !== 'landed' && ask.owner === 'person' && (ask.state === 'open' || ask.state === 'answered') ? { action: 'decide' as const } : null
-      const queue = stage === 'built' ? queueOf(threads) : null
+      const queue = stage === 'built' || stage === 'in-progress' ? queueOf(threads) : null
       const stopped = stoppedOf(stage, queue, threads)
       rows.push({
         key: `${input.project}:${ask.id}`,

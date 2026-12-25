@@ -457,6 +457,29 @@ const rootOf = Effect.fn('workstream root resolve')(function* (named: string | u
 })
 
 /** The answers of other plugins the board reads, decoded once; a plugin that is off reads as empty. */
+const decodeFacts = Schema.decodeUnknownOption(
+  Schema.Struct({
+    facts: Schema.Array(
+      Schema.Struct({
+        thread: Schema.String,
+        state: Schema.String,
+        backgroundJobs: Schema.Int,
+        wake: Schema.NullOr(Schema.Struct({ dead: Schema.optionalKey(Schema.String) })),
+      }),
+    ),
+  }),
+)
+const decodeLandings = Schema.decodeUnknownOption(
+  Schema.Struct({
+    rows: Schema.Array(
+      Schema.Struct({
+        by: Schema.NullOr(Schema.String),
+        sha: Schema.NullOr(Schema.String),
+        verdict: Schema.String,
+      }),
+    ),
+  }),
+)
 const ThreadPage = Schema.Struct({ threads: Schema.Array(Schema.Struct({ id: Schema.String, title: Schema.String, project: Schema.NullOr(Schema.String) })) })
 const ThreadTitles = Schema.Struct({ threads: Schema.Array(Schema.Struct({ id: Schema.String, title: Schema.String })) })
 const ProjectList = Schema.Struct({ projects: Schema.Array(Schema.Struct({ path: Schema.String })) })
@@ -1444,7 +1467,8 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
           const captured = yield* capturedPath(input.root)
           // The captured file lives outside the checkout, so trunk never annotates it: its own last write dates its asks.
           const capturedAt = captured === null ? null : yield* capturedWriteTime(captured)
-          const revs = files.flatMap(file => file.asks.flatMap(ask => ask.revs))
+          // A built request with no commit of its own is proven by what its threads landed (`landed`, at most one per thread).
+          const revs = [...files.flatMap(file => file.asks.flatMap(ask => ask.revs)), ...(input.landed ?? [])]
           const paths = files.filter(file => file.asks.length > 0 && !path.isAbsolute(file.path)).map(file => file.path)
           // The jj parts are held per repository and read side by side: each answers at once with how current it is.
           const [held, found] = yield* Effect.all(
@@ -1574,7 +1598,43 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
             }
             return threads
           }
-          const queued = Option.flatMap(yield* readOptional('integrations.list', { status: ['queued', 'running'], limit: 500 }), decodeQueueList)
+          const ids = new Set(links.map(link => link.threadId))
+          const [queued, pages, history] = yield* Effect.all(
+            [
+              Effect.map(readOptional('integrations.list', { status: ['queued', 'running'], limit: 500 }), result => Option.flatMap(result, decodeQueueList)),
+              Effect.forEach(
+                Array.chunksOf([...ids], 1000),
+                threads => Effect.map(readOptional('threads.placementFacts', { threads }), result => Option.flatMap(result, decodeFacts)),
+                { concurrency: 4 },
+              ),
+              ids.size === 0
+                ? Effect.succeed(decodeLandings({ rows: [] }))
+                : Effect.map(readOptional('landing.history', { limit: 200 }), result => Option.flatMap(result, decodeLandings)),
+            ],
+            { concurrency: 3 },
+          )
+          const active = new Set<string>()
+          for (const page of pages) {
+            if (Option.isNone(page)) continue
+            for (const fact of page.value.facts)
+              if (fact.state === 'working' || fact.backgroundJobs > 0 || (fact.wake !== null && fact.wake.dead === undefined)) active.add(fact.thread)
+          }
+          // The ledger is newest first. A shared thread's push alone cannot say which request it finished.
+          const shared = new Set<string>()
+          const owner = new Map<string, string>()
+          for (const link of links) {
+            if (owner.has(link.threadId) && owner.get(link.threadId) !== link.nodeId) shared.add(link.threadId)
+            owner.set(link.threadId, link.nodeId)
+          }
+          const landed = new Map<string, string>()
+          if (Option.isSome(history))
+            for (const row of history.value.rows) {
+              const id = row.by?.replace(/^thread-/u, '')
+              if (id && ids.has(id) && !shared.has(id) && !landed.has(id) && row.verdict === 'pushed' && row.sha && /^[a-f0-9]{7,64}$/u.test(row.sha))
+                landed.set(id, row.sha)
+            }
+          /** The landed commits of the threads linked in one project, sorted so the shared read keys on what changed. */
+          const landedIn = (project: string) => [...new Set([...threadsIn(project).values()].flat().flatMap(thread => landed.get(thread.id) ?? []))].toSorted()
           const queue = new Map<string, { position: number; status: string }>()
           const perTarget = new Map<string, number>()
           for (const entry of Option.getOrElse(queued, () => [])) {
@@ -1588,7 +1648,9 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
           // A wider changelog can refresh commits without touching bookmarks, so these marks can differ.
           const asked = { commits: boardHistory.mark(), bookmarks: bookmarksHistory.mark() }
           const readSources = (askedAt: BoardSourceInput['asked']) =>
-            Effect.forEach(unique, each => boardSourceOf({ root: each.root, jj: each.jj, since, changelog, asked: askedAt }), { concurrency: 4 })
+            Effect.forEach(unique, each => boardSourceOf({ root: each.root, jj: each.jj, since, changelog, asked: askedAt, landed: landedIn(each.root) }), {
+              concurrency: 4,
+            })
           let sources = yield* readSources(undefined)
           // A short process (the CLI, which ends after its answer) has no server to finish a refresh: it waits by default.
           const waitMs = input.waitMs ?? ((yield* HostLifetime).submitOnly === true ? shortProcessWaitMs : 0)
@@ -1624,6 +1686,8 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
                 files: source.files,
                 revisions: source.revisions,
                 threads: threadsIn(source.root),
+                active,
+                landed,
                 queue,
                 stopped,
                 now,
@@ -1635,20 +1699,28 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
           if (Option.isSome(fleet)) for (const line of fleet.value.open) if (line.thread !== null) stopped.set(line.thread, line.seq)
           let boards = projected()
           // The fleet's landing queue fills the same field when it is visible: a built row whose thread workspace carries
-          // the queued bookmark gets that line's place. It reads only the rows already built, so a project with none
+          // the queued bookmark gets that line's place. It reads built rows and requests that may be waiting for a landing, so a project with none
           // costs one encode and no jj call, and any number of them costs one; `integrations.list` wins when both name a thread, since that queue lands it.
-          if (Option.isSome(fleet) && fleet.value.entries.length > 0) {
+          // Only a line that can still land is waiting: a landed or refused one proves no work.
+          const lines = Option.isSome(fleet) ? fleet.value.entries.filter(entry => ['queued', 'running', 'held', 'waiting'].includes(entry.status)) : []
+          if (lines.length > 0) {
             const branches = (yield* Effect.forEach(
               boards,
               (board, index) => {
-                const threads = [...new Set(board.rows.filter(row => row.stage === 'built').flatMap(row => row.threads.map(thread => thread.id)))]
+                const threads = [
+                  ...new Set(
+                    board.rows
+                      .filter(row => row.stage === 'built' || (row.kind === 'ask' && unique[index]?.jj && row.stage === 'queued'))
+                      .flatMap(row => row.threads.map(thread => thread.id)),
+                  ),
+                ]
                 const project = unique[index]
                 const found = sources[index]?.bookmarks ?? new Map<string, string | null>()
                 return threads.length === 0 || project === undefined ? Effect.succeed([]) : branchesOf({ ...project, threads, found })
               },
               { concurrency: 4 },
             )).flat()
-            const places = WorkstreamBoard.fleetPlaces({ queue: fleet.value.entries, branches })
+            const places = WorkstreamBoard.fleetPlaces({ queue: lines, branches })
             let added = false
             for (const [thread, place] of places) {
               if (queue.has(thread)) continue
