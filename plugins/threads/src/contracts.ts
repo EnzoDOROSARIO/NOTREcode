@@ -432,7 +432,7 @@ export const threadsSearch = defineOperation({
   kind: 'query',
   exposure: ['ui'],
   description:
-    'Full-text search over thread titles and message text, best match first; a query that is a thread id, its unique prefix or a link carrying `thread=<id>` lists that thread first, archived or not. Each hit carries a snippet, the id of the `message` it is from, the number of matched entries and the thread. Archived threads are left out unless `includeArchived` is true. With `thread`, it searches that one thread and the hit lists the messages that match (id, time, author, snippet), also those a summary replaced: use a few distinctive words, then open one with `messages.list` { thread, around: <id>, limit: 4, view: "text" }. Tool calls and their output are not searched yet, so nothing found does not mean it never happened.',
+    'Full-text search over thread titles and message text, best match first; a thread id, its unique prefix or a link with `thread=<id>` lists that thread first, archived or not. Each hit carries the thread, a snippet, the id of its `message` and the number of matches. Archived threads need `includeArchived`. With `thread`, the hit lists the matching messages of that thread, also those a summary replaced: use a few distinctive words, then open one with `messages.list` { thread, around: <id>, limit: 4, view: "text" }. Tool calls and their output are not searched, so nothing found does not mean it never happened.',
   input: Schema.Struct({
     query: Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(200)),
     project: Schema.optionalKey(Schema.String),
@@ -440,8 +440,7 @@ export const threadsSearch = defineOperation({
     limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100 }))),
     startedBy: Schema.optionalKey(StartedByInput),
     thread: Schema.optionalKey(Schema.String.check(Schema.isNonEmpty())).annotate({
-      description:
-        'Search the messages of this one thread, archived or not; the filters that choose among threads do not apply. `limit` then counts messages (default 12).',
+      description: 'Search this one thread, archived or not, without the thread filters. `limit` then counts messages (default 12).',
     }),
   }),
   output: Schema.Struct({
