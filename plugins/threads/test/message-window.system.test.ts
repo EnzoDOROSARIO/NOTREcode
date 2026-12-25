@@ -102,6 +102,9 @@ const walk = (page: import('@playwright/test').Page, direction: -1 | 1) =>
         const before = scroller.scrollTop
         scroller.scrollTop += direction * 240
         const moved = scroller.scrollTop - before
+        // As every scroll the page writes (`ScrollPlace`): the box is told at once. The browser tells of a write only in the
+        // next frame, where it tells of a wheel, a finger, a key and the scrollbar before anything else can run.
+        scroller.dispatchEvent(new Event('scroll'))
         // A range of fractional height lets the box go one pixel past its end, and the timeline puts it back.
         still = Math.abs(moved) < 2 ? still + 1 : 0
         for (let index = 0; index < 2; index += 1) {

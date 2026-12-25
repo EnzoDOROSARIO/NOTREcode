@@ -91,6 +91,12 @@ interface Link {
   lost: number
   /** The watches changed that way: none means the restart was never played. */
   hits: number
+  /**
+   * Set, the answers to the pages beside a jump wait here by the way they read, for a test that says when each lands. The
+   * page asks again after 8 s without an answer, so every answer of a way waits until that way was `sent`: the last one is kept.
+   */
+  beside: { readonly held: Map<'asc' | 'desc', string | Buffer>; readonly sent: Set<'asc' | 'desc'> } | undefined
+  besideAsked: Map<string, 'asc' | 'desc'>
   /** The snapshots the server sent, those that hold no message included: one opens every message stream it starts again. */
   snapshots: number
   client: WebSocketRoute | undefined
@@ -129,9 +135,18 @@ const proxied = (page: Page, link: Link) =>
             if (link.pages === 'lose one') link.pages = 'pass'
             return
           }
+          // A page of the window the jump leaves is not beside the message jumped to.
+          const cursor = Number(/"cursor":"?(\d+)/u.exec(text)?.[1])
+          if (link.beside !== undefined && text.includes('"messages.list"') && cursor < messages / 2)
+            link.besideAsked.set(/"id":"?(\w+)"?/u.exec(text)?.[1] ?? '', text.includes('"asc"') ? 'asc' : 'desc')
           server.send(message)
         })
         server.onMessage(message => {
+          const way = link.besideAsked.get(/"id":"?(\w+)"?/u.exec(message.toString())?.[1] ?? 'none')
+          if (link.beside !== undefined && way !== undefined && !link.beside.sent.has(way)) {
+            link.beside.held.set(way, message)
+            return
+          }
           ws.send(message)
           if (message.toString().includes('"_tag":"Snapshot"')) link.snapshots += 1
           if (/"_tag":"Snapshot".*"messages":\[\{/u.test(message.toString())) link.onSnapshot()
@@ -174,6 +189,17 @@ const scrollTo = (page: Page, top: number) =>
     }, top),
   )
 
+/** An empty page of its own, which draws while `page` is held. */
+const aside = (page: Page) =>
+  Effect.gen(function* () {
+    const browser = page.context().browser()
+    assert.isNotNull(browser)
+    return yield* Effect.acquireRelease(
+      Effect.promise(() => browser.newPage()),
+      each => Effect.promise(() => each.close()),
+    )
+  })
+
 /** The thread open on its newest message, its socket proxied. */
 const openedOn = Effect.fn('thread opened')(function* (viewport: Viewport, layout = evenRows(0)) {
   const session = yield* openSession('[]', { artifacts: new URL('../artifacts', import.meta.url).pathname })
@@ -191,6 +217,8 @@ const openedOn = Effect.fn('thread opened')(function* (viewport: Viewport, layou
     lost: 0,
     hits: 0,
     snapshots: 0,
+    beside: undefined,
+    besideAsked: new Map(),
     client: undefined,
     onSnapshot: () => undefined,
   }
@@ -813,6 +841,270 @@ describe('web: reading older messages', () => {
             assert.deepStrictEqual(pageErrors, [], 'no page errors')
           }).pipe(Effect.scoped),
         240_000,
+      )
+
+    // The thread changes around a reader in any order: the page before, the page after, heights that come late (a picture, a
+    // highlighted code block) and a new message. These orders differ most; each takes long (^prmslw4q), so not all 24 are here.
+    // `follows`: whether the browser itself follows a row that grows (scroll anchoring). Safari before 27 does not.
+    const readers = [
+      { viewport: desktop, follows: true, on: 'a desktop', order: ['older', 'newer', 'late', 'new'] },
+      { viewport: desktop, follows: true, on: 'a desktop', order: ['newer', 'older', 'new', 'late'] },
+      { viewport: phone, follows: true, on: 'a phone', order: ['newer', 'late', 'older', 'new'] },
+      { viewport: phone, follows: false, on: 'a phone without scroll anchoring', order: ['newer', 'older', 'late', 'new'] },
+    ]
+    for (const { viewport, follows, on, order } of readers)
+      it.effect(
+        `the message jumped to stays where it is while the thread changes around it, ${order.join(', ')}, on ${on}`,
+        () =>
+          Effect.gen(function* () {
+            const own = 1000
+            const layout = unevenRows(own)
+            const { id, page, link, invoke, pageErrors } = yield* openedOn(viewport, layout)
+            const send = (way: 'asc' | 'desc') =>
+              Effect.sync(() => {
+                const message = link.beside?.held.get(way)
+                link.beside?.sent.add(way)
+                if (message !== undefined) link.client?.send(message)
+              })
+            const wrong: Array<string> = []
+            const anchoring = yield* Effect.promise(() =>
+              page.evaluate(on => {
+                const sheet = new CSSStyleSheet()
+                if (!on) sheet.replaceSync('* { overflow-anchor: none !important }')
+                document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet]
+                const scroller = document.querySelector('[id^="thread-scroll"]')
+                return scroller === null ? '' : getComputedStyle(scroller).overflowAnchor
+              }, follows),
+            )
+            assert.strictEqual(anchoring, follows ? 'auto' : 'none')
+            yield* frames(page, 10)
+            yield* scrollTo(page, -4000)
+            yield* Effect.promise(() => page.locator('[data-part="thread-own"]').waitFor({ state: 'visible' }))
+            yield* Effect.promise(() => page.mouse.move(viewport.width / 2, viewport.height / 2))
+            link.besideAsked.clear()
+            const beside = { held: new Map<'asc' | 'desc', string | Buffer>(), sent: new Set<'asc' | 'desc'>() }
+            link.beside = beside
+            yield* Effect.promise(() =>
+              page.evaluate(row => {
+                const scroller = document.querySelector<HTMLElement>('[id^="thread-scroll"]')
+                const places: Array<number> = []
+                const reading = { places, grows: false, grown: 0 }
+                const drawn = () => [...document.querySelectorAll<HTMLElement>('#messages [data-message-id]')]
+                const under = () => drawn().find(each => scroller !== null && each.getBoundingClientRect().top > scroller.getBoundingClientRect().bottom)
+                const grow = (element: HTMLElement | undefined) => {
+                  if (element === undefined) return
+                  element.style.paddingBottom = '240px'
+                  reading.grown += 1
+                }
+                Object.assign(globalThis, {
+                  reading,
+                  heightsCome: () => {
+                    const above = drawn().filter(each => scroller !== null && each.getBoundingClientRect().bottom < scroller.getBoundingClientRect().top)
+                    grow(above.at(-1))
+                    grow(under())
+                  },
+                })
+                // Rows are drawn one by one, and what draws one may read the layout: the browser then follows the rows
+                // drawn so far, before the timeline has seen any of them.
+                const list = document.querySelector('#messages')
+                const insert = Node.prototype.insertBefore
+                Node.prototype.insertBefore = function <T extends Node>(this: Node, node: T, before: Node | null) {
+                  const inserted = insert.call(this, node, before)
+                  if (list?.contains(this) !== true) return inserted
+                  if (reading.grows) {
+                    reading.grows = false
+                    grow(under())
+                  }
+                  list.getBoundingClientRect()
+                  return inserted
+                }
+                const look = () => {
+                  requestAnimationFrame(look)
+                  const message = drawn().find(each => each.textContent?.includes(`${row}.`))
+                  if (message !== undefined && scroller !== null)
+                    reading.places.push(Math.round(message.getBoundingClientRect().top - scroller.getBoundingClientRect().top))
+                }
+                look()
+                document.querySelector<HTMLElement>('[data-part="thread-own"]')?.click()
+              }, `Row ${own}`),
+            )
+            yield* Effect.promise(() => page.waitForFunction('globalThis.reading.places.length > 10', undefined, { timeout: 20_000 }))
+            for (let count = 0; count < 600 && beside.held.size < 2; count += 1) yield* frames(page, 1)
+            assert.sameMembers([...beside.held.keys()], ['asc', 'desc'], `the pages on both sides were asked for: ${order.join(', ')}`)
+            const place = Effect.promise(() => page.evaluate('globalThis.reading.places')).pipe(
+              Effect.map(Schema.decodeUnknownSync(Schema.Array(Schema.Number))),
+            )
+            const places = yield* place
+            let expected = places[0] ?? Number.NaN
+            const check = Effect.fn('place checked')(function* (after: string) {
+              const now = (yield* place).at(-1) ?? Number.NaN
+              if (!(Math.abs(now - expected) <= 2)) wrong.push(`${order.join(', ')}: ${now - expected} px after ${after}`)
+              // Each step is judged on its own.
+              expected = now
+            })
+            yield* check('the jump')
+            for (const happening of order) {
+              if (happening === 'older') {
+                // A turn's clock times come with the page before it, so rows under the reader grow in the same change.
+                yield* Effect.promise(() => page.evaluate('globalThis.reading.grows = true'))
+                yield* send('desc')
+              }
+              if (happening === 'newer') yield* send('asc')
+              if (happening === 'late') yield* Effect.promise(() => page.evaluate('globalThis.heightsCome()'))
+              if (happening === 'new') yield* invoke('messages.send', { thread: id, parts: [{ _tag: 'Text', text: 'One more.' }] })
+              yield* frames(page, 8)
+              yield* check(happening)
+              yield* Effect.promise(() => page.mouse.wheel(0, -30))
+              expected += 30
+              yield* frames(page, 6)
+              yield* check(`the scroll after ${happening}`)
+            }
+            // One row under the reader grew with the older page, and one above and one under when the late heights came:
+            // fewer means a change landed outside its step, and the order was not the one named.
+            const grown = yield* Effect.promise(() => page.evaluate('globalThis.reading.grown'))
+            if (grown !== 3) wrong.push(`${order.join(', ')}: ${String(grown)} rows grew instead of 3`)
+            yield* Console.log(`PROMISE ${on}, ${order.join(', ')}: ${JSON.stringify(wrong)}`)
+            assert.deepStrictEqual(wrong, [], 'the text moves by what the reader scrolls, and by nothing else')
+            assert.deepStrictEqual(pageErrors, [], 'no page errors')
+          }).pipe(Effect.scoped),
+        120_000,
+      )
+
+    for (const viewport of [desktop, phone])
+      it.effect(
+        `keeps the text in place when a new message comes while the reader is scrolled up, on a ${viewport.name}`,
+        () =>
+          Effect.gen(function* () {
+            const { id, page, invoke, pageErrors } = yield* openedOn(viewport, unevenRows(1000))
+            yield* Effect.promise(() => page.mouse.move(viewport.width / 2, viewport.height / 2))
+            const wrong: Array<string> = []
+            let come = 0
+            for (const up of [600, 4000])
+              for (const lines of [0, 40])
+                for (const turning of [false, true]) {
+                  come += 1
+                  yield* scrollTo(page, -up)
+                  yield* frames(page, 20)
+                  const read = yield* Effect.promise(() =>
+                    page.evaluateHandle(() => {
+                      const scroller = document.querySelector<HTMLElement>('[id^="thread-scroll"]')
+                      const rows = [...document.querySelectorAll<HTMLElement>('#messages [data-message-id]')]
+                      const row = rows.find(each => scroller !== null && each.getBoundingClientRect().bottom > scroller.getBoundingClientRect().top + 100)
+                      if (row === undefined) throw new Error('no row in the pane')
+                      const from = row.getBoundingClientRect().top
+                      return () => Math.round(row.getBoundingClientRect().top - from)
+                    }),
+                  )
+                  const text = `New ${come}.${'\n\nmore'.repeat(lines)}`
+                  yield* Effect.all(
+                    [
+                      invoke('messages.send', { thread: id, parts: [{ _tag: 'Text', text }] }),
+                      turning ? Effect.promise(() => page.mouse.wheel(0, -30)) : Effect.void,
+                    ],
+                    { concurrency: 'unbounded' },
+                  )
+                  yield* seeAttached(page, `#messages [data-message-id]:has-text("New ${come}.")`)
+                  yield* frames(page, 20)
+                  const by = yield* Effect.promise(() => read.evaluate(moved => moved()))
+                  const off = by - (turning ? 30 : 0)
+                  const named = `${up} px up, ${lines === 0 ? 'one line' : 'taller than the pane'}${turning ? ', the wheel turning' : ''}`
+                  yield* Console.log(`NEW ${viewport.name}, ${named}: ${off} px`)
+                  if (Math.abs(off) > 2) wrong.push(`${named}: ${off} px`)
+                }
+            assert.deepStrictEqual(wrong, [], 'the text moves by what the reader scrolls, and by nothing else')
+            assert.deepStrictEqual(pageErrors, [], 'no page errors')
+          }).pipe(Effect.scoped),
+        120_000,
+      )
+
+    // The browser scrolls beside the page's own work. A turn it has made and the page has not drawn yet is read back against
+    // the new height of the list, too far by all that rows drawn above in between are high.
+    for (const viewport of [desktop, phone])
+      it.effect(
+        `a turn of the wheel the page has not drawn yet moves the text by what it turned when rows change, on a ${viewport.name}`,
+        () =>
+          Effect.gen(function* () {
+            const { page, pageErrors } = yield* openedOn(viewport, unevenRows(1000))
+            yield* Effect.promise(() => page.mouse.move(viewport.width / 2, viewport.height / 2))
+            const clock = yield* aside(page)
+            // Answered once the browser has drawn, which it does while the page is held on the request.
+            yield* Effect.promise(() =>
+              page.route('**/browser-drew', async route => {
+                await clock.evaluate(async () => {
+                  for (let count = 0; count < 3; count += 1) await new Promise(resolve => requestAnimationFrame(resolve))
+                })
+                await route.fulfill({ body: '' })
+              }),
+            )
+            yield* Effect.promise(() =>
+              page.evaluate(() => {
+                const scroller = document.querySelector<HTMLElement>('[id^="thread-scroll"]')
+                const older = document.querySelector('[data-part="timeline-history-reserve"]')
+                if (older === null || scroller === null) throw new Error('the timeline drew no scroll box')
+                const drawn = () => [...document.querySelectorAll<HTMLElement>('#messages [data-message-id]')]
+                const top = (element: Element | undefined) => element?.getBoundingClientRect().top ?? Number.NaN
+                let read: HTMLElement | undefined
+                let from = 0
+                const changes = {
+                  'an older page': () =>
+                    older.after(
+                      ...drawn()
+                        .slice(0, 5)
+                        .map(row => row.cloneNode(true)),
+                    ),
+                  'a row above grows': () => {
+                    const late = document.createElement('div')
+                    late.style.height = '120px'
+                    drawn()
+                      .findLast(each => each.getBoundingClientRect().bottom < top(scroller))
+                      ?.append(late)
+                  },
+                  'a new message': () => {
+                    const last = drawn().at(-1)
+                    last?.after(last.cloneNode(true))
+                  },
+                }
+                Object.assign(globalThis, {
+                  readFrom: () => {
+                    read = drawn().find(each => each.getBoundingClientRect().bottom > top(scroller) + 100)
+                    from = top(read)
+                  },
+                  moved: () => Math.round(top(read) - from),
+                  // Whether the change came before the page drew the turn.
+                  change: (what: keyof typeof changes) => {
+                    if (Math.abs(top(read) - from) > 1) return false
+                    const held = new XMLHttpRequest()
+                    held.open('GET', '/browser-drew', false)
+                    held.send()
+                    const height = scroller.scrollHeight
+                    changes[what]()
+                    if (scroller.scrollHeight === height) throw new Error(`the list is as high as before: ${what}`)
+                    return true
+                  },
+                })
+              }),
+            )
+            yield* scrollTo(page, -4000)
+            const wrong: Array<string> = []
+            for (const what of ['an older page', 'a row above grows', 'a new message'])
+              for (const time of [1, 2, 3]) {
+                let before = false
+                for (let tries = 0; tries < 20 && !before; tries += 1) {
+                  yield* frames(page, 20)
+                  yield* Effect.promise(() => page.evaluate('readFrom()'))
+                  yield* Effect.promise(() => page.mouse.wheel(0, -30))
+                  before = (yield* Effect.promise(() => page.evaluate(`change(${JSON.stringify(what)})`))) === true
+                }
+                assert.isTrue(before, `the turn came before the change: ${what}`)
+                yield* frames(page, 20)
+                const by = Number(yield* Effect.promise(() => page.evaluate('moved()')))
+                yield* Console.log(`TURN ${viewport.name}, ${what} ${String(time)}: ${String(by)} px`)
+                if (!(Math.abs(by - 30) <= 2)) wrong.push(`${what} ${String(time)}: ${String(by)} px instead of 30`)
+              }
+            assert.deepStrictEqual(wrong, [], 'the text moves by what the reader scrolls, and by nothing else')
+            assert.deepStrictEqual(pageErrors, [], 'no page errors')
+          }).pipe(Effect.scoped),
+        120_000,
       )
 
     it.effect(

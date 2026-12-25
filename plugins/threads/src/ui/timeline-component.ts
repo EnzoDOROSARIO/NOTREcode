@@ -48,6 +48,7 @@ import { TextKit, wallSeconds } from '@notrecode/runtime-contracts/text'
 import { type MessageAnchor, Quotes } from '@notrecode/threads/contracts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { sinceFactsChannels } from '@notrecode/web-plugin/since-facts'
+import { ScrollPlace } from '@notrecode/web-plugin/scroll-place'
 import { pagePart } from '@notrecode/web-plugin/page-part'
 
 /** Loaded with the first turn that waits in line for a slot. */
@@ -380,9 +381,12 @@ export const LaterReserve = Mount.makeStream('TimelineLaterReserve', { args: { s
             let through = node.dataset.later
             let space = 0
             let anchors: ReadonlyArray<Anchor> = []
+            /** The scroll offset the anchors were measured at. */
+            let offset = box.scrollTop
             let asked = ''
             const gap = () => Number.parseFloat(getComputedStyle(column).rowGap) || 0
             const settle = () => {
+              offset = box.scrollTop
               const pane = box.getBoundingClientRect()
               // The column's end, not the last row's: the thread's one line stands under the rows, or comes with the change.
               const end = column.getBoundingClientRect().bottom
@@ -399,25 +403,42 @@ export const LaterReserve = Mount.makeStream('TimelineLaterReserve', { args: { s
                 .toSorted((one, other) => Number(one.above > starting) - Number(other.above > starting))
             }
             /**
+             * The one write that keeps the text in place: `by` counts from where the anchors were measured, never from the
+             * offset now. Something that reads the layout while a page is drawn makes the browser follow the rows drawn so
+             * far, and what it already made up for would be made up for twice. A subpixel remainder is the measure's own,
+             * not a move: writing the offset would cut a phone's momentum.
+             */
+            const keep = (by: number) => {
+              if (Math.abs(offset + by - box.scrollTop) > 1) box.scrollTop = offset + by
+            }
+            /**
              * What the rows under the reader gained or lost as a page landed above: that page tells more of the turns
              * below, so their rows change too. The anchor's own growth is above its end, where it moves nothing.
              */
             const hold = () => {
               const anchor = anchors.find(({ row }) => column.contains(row))
               // At the newest message the end itself is what stays in view, as an answer grows.
-              if (anchor === undefined || box.scrollTop > -1) return
-              const moved = column.getBoundingClientRect().bottom - anchor.row.getBoundingClientRect().bottom - anchor.under
-              if (Math.abs(moved) > 1) box.scrollTop -= moved
+              if (anchor === undefined || offset > -1) return
+              keep(anchor.under - (column.getBoundingClientRect().bottom - anchor.row.getBoundingClientRect().bottom))
+            }
+            /**
+             * The browser follows a row that gets its height late (scroll anchoring); Safari before 27 does not. There the
+             * anchor's top is kept, as the browser would, except at the newest message, whose end stays in view. It comes
+             * before each measure outside a change of the rows: a height that came since the last one would be taken for the
+             * place to keep.
+             */
+            const follow = () => {
+              offset = box.scrollTop
+              const anchor = getComputedStyle(box).overflowAnchor === 'auto' || offset > -1 ? undefined : anchors.find(({ row }) => column.contains(row))
+              if (anchor !== undefined) keep(anchor.above - (column.getBoundingClientRect().bottom - anchor.row.getBoundingClientRect().top))
             }
             const limit = () => (node.dataset.later === undefined ? 0 : Math.max(greyRoom(box, node.dataset.below), gap() + 1))
             /** The block takes `wanted`, or no more than its limit (`cut`); the scroll offset takes what the block does not. */
             const resize = (wanted: number, cut: boolean) => {
               space = cut || node.dataset.later === undefined ? limit() : Math.max(wanted, limit())
-              const top = box.scrollTop
               node.style.display = space > 0 ? '' : 'none'
               node.style.height = `${String(space > 0 ? space - gap() : 0)}px`
-              // Subpixel remainders are the measure's own, not a move: writing the offset would cut a phone's momentum.
-              if (Math.abs(wanted - space) > 1) box.scrollTop = top + wanted - space
+              keep(wanted - space)
             }
             const ask = () => {
               const pane = box.getBoundingClientRect()
@@ -437,13 +458,16 @@ export const LaterReserve = Mount.makeStream('TimelineLaterReserve', { args: { s
             /** The reader's scroll has not rested yet. */
             let moving = false
             const cut = () => {
-              if (space > limit() + 1) unanchored(box, () => resize(space, true))
+              if (space <= limit() + 1) return
+              offset = box.scrollTop
+              unanchored(box, () => resize(space, true))
             }
             const near = () => node.getBoundingClientRect().top < box.getBoundingClientRect().bottom + cutWithin * box.clientHeight
             const pressed = (event: KeyboardEvent) => {
               const editing = event.target instanceof HTMLElement && event.target.matches('input, textarea, [contenteditable="true"]')
               if (event.key === 'End' && through !== undefined && !editing) Queue.offerUnsafe(queue, TimelineMessage.ReturnedToNewest())
             }
+            /** The rows after the last drawn one may be others than before. */
             const changed = () => {
               if (node.dataset.later === through) return
               through = node.dataset.later
@@ -451,8 +475,10 @@ export const LaterReserve = Mount.makeStream('TimelineLaterReserve', { args: { s
               // The range must not be too short for the offset meanwhile: a block taller than any window, up to the layout
               // with the real height.
               unanchored(box, () => {
-                if (anchor === undefined) resize(0, true)
-                else {
+                if (anchor === undefined) {
+                  offset = box.scrollTop
+                  resize(0, true)
+                } else {
                   node.style.display = ''
                   node.style.height = `${String(measuringRoom)}px`
                   const now = column.getBoundingClientRect().bottom - anchor.row.getBoundingClientRect().top
@@ -484,6 +510,7 @@ export const LaterReserve = Mount.makeStream('TimelineLaterReserve', { args: { s
               // keep the end in view as the answer grows.
               if (box.scrollTop > 0) box.scrollTop = 0
               moving = true
+              follow()
               // In the frame of the scroll itself, before it is painted.
               if (near()) cut()
               settle()
@@ -504,11 +531,16 @@ export const LaterReserve = Mount.makeStream('TimelineLaterReserve', { args: { s
                   settle()
                 })
               jumped()
+              // Any row above may have grown, not only a page's. At the newest message there is nothing to keep, and no layout is asked.
+              if (offset < 0 && ScrollPlace.leaps()) ScrollPlace.pin(box)
             })
             windowed.observe(node, { attributes: true, attributeFilter: ['data-later', 'data-jumped-to'] })
             // Down to the boxes' rows: an older page of a turn already drawn lands inside its box.
             windowed.observe(column, { childList: true, subtree: true })
-            const resized = new ResizeObserver(settle)
+            const resized = new ResizeObserver(() => {
+              follow()
+              settle()
+            })
             resized.observe(column)
             box.addEventListener('scroll', scrolled, { passive: true })
             box.addEventListener('keydown', pressed)
@@ -518,6 +550,7 @@ export const LaterReserve = Mount.makeStream('TimelineLaterReserve', { args: { s
             jumped()
             const rested = () => {
               moving = false
+              follow()
               cut()
               settle()
             }

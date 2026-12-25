@@ -22,6 +22,7 @@ import { oldProductName } from './rules/old-product-name.ts'
 import { ownerNames } from './rules/owner-names.ts'
 import { readMarks, unmarkedReads } from './rules/read-marks.ts'
 import { conflictMarkers, jjSpawns, shellPolls } from './rules/scripts.ts'
+import { scrollWrites } from './rules/scroll-writes.ts'
 import { ownerVariable, serveOwner } from './rules/serve-owner.ts'
 import { askingGuards } from './rules/asking-guards.ts'
 import { setupLoops } from './rules/setup-loops.ts'
@@ -70,6 +71,7 @@ const floors: ReadonlyArray<readonly [Pick<TreeRule, 'id' | 'reads'>, number]> =
   [oldProductName, 8000],
   [ownerNames, 1000],
   [paneRecipes, 1],
+  [scrollWrites, 50],
   [serveOwner, 100],
   [askingGuards, 500],
   [setupLoops, 500],
@@ -266,6 +268,11 @@ const verdicts: ReadonlyArray<TreeVerdict> = [
     clickable,
     'every clickable row or card is a link, a native control or a dismiss backdrop',
     'use Link.on from @notrecode/web-plugin/link, or a native button',
+  ),
+  lineVerdict(
+    scrollWrites,
+    'only the timeline writes the scroll position of a thread',
+    'scroll through ScrollPlace from @notrecode/web-plugin/scroll-place, which tells the timeline at once',
   ),
   lineVerdict(conflictMarkers, 'no Markdown file holds a conflict marker line', 'keep one side and delete the marker lines'),
   lineVerdict(

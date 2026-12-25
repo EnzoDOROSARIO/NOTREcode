@@ -9,6 +9,8 @@
  * lose or duplicate one. Their look is the design preset's (`::highlight(notre-quote)` and its siblings).
  */
 
+import { ScrollPlace } from './scroll-place.ts'
+
 const messageSelector = '[data-message-id]'
 const blockSelector = 'p, li, blockquote, h1, h2, h3, h4, h5, h6, td, th, pre'
 
@@ -218,7 +220,7 @@ const reveal = (input: { readonly root: Element; readonly text: string; readonly
   const range = locate(input)
   if (range === undefined) return false
   const anchor = elementOf(range.startContainer)
-  anchor?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  if (anchor !== null) ScrollPlace.show(anchor, { block: 'center', behavior: 'smooth' })
   washRange(range)
   return true
 }

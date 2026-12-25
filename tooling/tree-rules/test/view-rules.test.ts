@@ -1,6 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { clickable } from '../rules/clickable.ts'
 import { CopyScan } from '../rules/copy.ts'
+import { scrollWrites } from '../rules/scroll-writes.ts'
 
 const rowsIn = (path: string, text: string) => clickable.scan({ path, text })
 
@@ -55,5 +56,17 @@ describe('clickable links', () => {
     assert.deepStrictEqual(rowsIn('good.ts', `Link.on(h.div.class('row'), { activate: () => Message.Opened() })`), undefined)
     assert.deepStrictEqual(rowsIn('good.ts', `h.div.attr('role', 'link').attr('tabindex', '0').on('click', Message.Opened())`), undefined)
     assert.deepStrictEqual(rowsIn('good.ts', `h.div.attr('aria-hidden', 'true').class('scrim').on('click', Message.Closed())`), undefined)
+  })
+})
+
+describe('who writes the scroll position of a thread', () => {
+  it('flags every way to write it past the timeline, and reads a comparison, the helper and the timeline itself as clean', () => {
+    const path = 'plugins/threads/src/ui/new-view.ts'
+    const written = (text: string) => scrollWrites.scan({ path, text })
+    for (const line of ['box.scrollTop = 0', 'box.scrollTop += 4', 'box?.scrollBy({ top: 4 })', 'row.scrollIntoView()', 'box.scrollTo({ top: 0 })'])
+      assert.deepStrictEqual(written(line), [`${path}:1 ${line}`])
+    for (const line of ['if (box.scrollTop === 0) return', 'const from = box.scrollTop', 'ScrollPlace.to(box, 0)']) assert.isUndefined(written(line))
+    assert.isFalse(scrollWrites.reads('plugins/threads/src/ui/timeline-component.ts'))
+    assert.isTrue(scrollWrites.reads(path))
   })
 })

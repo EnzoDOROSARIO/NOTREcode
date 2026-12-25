@@ -1,4 +1,5 @@
 import { QuoteMarks } from '@notrecode/web-plugin/quote-marks'
+import { ScrollPlace } from '@notrecode/web-plugin/scroll-place'
 import { Effect } from 'effect'
 
 /** How long a reveal waits for the opened row to be drawn: the row opens through the timeline's facts, a frame or two. */
@@ -75,7 +76,8 @@ const wash = (input: {
   readonly root: string
 }): boolean => {
   if (input.row === undefined) return false
-  if (input.placed !== true) input.row.scrollIntoView({ block: 'center', behavior: input.glide !== false && glides(input.row, input.root) ? 'smooth' : 'auto' })
+  if (input.placed !== true)
+    ScrollPlace.show(input.row, { block: 'center', behavior: input.glide !== false && glides(input.row, input.root) ? 'smooth' : 'auto' })
   const element = input.row.querySelector(input.part) ?? input.row
   if (input.as === 'words') QuoteMarks.flash({ element })
   if (input.as === 'message') mark(element)

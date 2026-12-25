@@ -38,6 +38,7 @@ import { ThreadReplayEvent, type ThreadReplayState } from '@notrecode/threads/we
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import type { TurnsRead } from './message-rows.ts'
 import { registerReloadSave } from '@notrecode/web-plugin/reload-save'
+import { ScrollPlace } from '@notrecode/web-plugin/scroll-place'
 import { isFollowing, ReadingPlace, ReloadScroll, tellPlaces } from './reload-scroll.ts'
 import {
   decodeRoutePick,
@@ -161,13 +162,13 @@ const read = new WeakSet<Element>()
 const restoreReading = (scroller: Element, saved: ReadingPlace) => {
   if (isFollowing(saved) || saved.messageId === null) {
     const top = isFollowing(saved) ? 0 : saved.top
-    scroller.scrollTop = top
+    ScrollPlace.to(scroller, top)
     return Math.abs(scroller.scrollTop - top) <= 1
   }
   const message = scroller.querySelector(`[data-message-id="${CSS.escape(saved.messageId)}"]`)
   if (message === null) return false
   const offset = () => message.getBoundingClientRect().top - scroller.getBoundingClientRect().top
-  scroller.scrollBy({ top: offset() - saved.offset })
+  ScrollPlace.by(scroller, offset() - saved.offset)
   return Math.abs(offset() - saved.offset) <= 1
 }
 
@@ -440,7 +441,7 @@ const landOnSince = (scroller: Element, saved: ReadingPlace | null, movedOn: () 
       const toLine = () => {
         const line = scroller.querySelector('[data-part="since"]')
         if (line === null) return false
-        scroller.scrollBy({ top: line.getBoundingClientRect().top - scroller.getBoundingClientRect().top - sincePeek })
+        ScrollPlace.by(scroller, line.getBoundingClientRect().top - scroller.getBoundingClientRect().top - sincePeek)
         return true
       }
       const land = () => {
@@ -511,7 +512,7 @@ const FollowTail = Mount.makeStream(
         // rows arrive: that pane finds the place here.
         if (reloaded !== null) rememberReading(threadId, reloaded)
         const saved = reloaded ?? (!read.has(element) && element.scrollTop !== 0 ? readingPlace(element) : (reading ?? leftAt.get(threadId) ?? null))
-        if (saved === null) element.scrollTop = 0
+        if (saved === null) ScrollPlace.to(element, 0)
         const restores = yield* Queue.unbounded<Followed>()
         if (saved !== null && saved.messageId !== null && !isFollowing(saved)) Queue.offerUnsafe(restores, { _tag: 'Restoring', messageId: saved.messageId })
         const movedOn = () => void Queue.offerUnsafe(restores, { _tag: 'Restoring', messageId: null })

@@ -1,5 +1,6 @@
 import { Command } from '@effect/ui'
 import { Effect, Schema } from 'effect'
+import { ScrollPlace } from './scroll-place.ts'
 
 /**
  * Scrolls the timeline row a turn's mark points at to the top of its pane, as the turn rail's own marks do: DSH's
@@ -12,6 +13,7 @@ import { Effect, Schema } from 'effect'
  */
 export const ScrollToTurn = Command.make('ScrollToTurn', { args: { elementId: Schema.String } }, ({ elementId }) =>
   Effect.sync(() => {
-    document.getElementById(elementId)?.scrollIntoView({ block: 'start' })
+    const row = document.getElementById(elementId)
+    if (row !== null) ScrollPlace.show(row, { block: 'start' })
   }),
 )

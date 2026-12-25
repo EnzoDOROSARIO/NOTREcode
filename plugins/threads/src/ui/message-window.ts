@@ -1,4 +1,5 @@
 import type { Message as ThreadMessage } from '@notrecode/threads/contracts'
+import { ScrollPlace } from '@notrecode/web-plugin/scroll-place'
 
 /**
  * How many messages a tab holds before the ones far from the reader are let go. A reader who scrolled a whole day of
@@ -95,8 +96,8 @@ export class MessageWindow {
    */
   static readonly showNewest = (scroller: HTMLElement): void => {
     const space = scroller.querySelector(`[data-part="${laterPart}"]`)?.getBoundingClientRect()
-    if (space === undefined || space.height === 0) scroller.scrollTop = 0
-    else scroller.scrollTop += space.top + newestLineRoom - scroller.getBoundingClientRect().bottom
+    if (space === undefined || space.height === 0) ScrollPlace.to(scroller, 0)
+    else ScrollPlace.by(scroller, space.top + newestLineRoom - scroller.getBoundingClientRect().bottom)
   }
 
   /**
