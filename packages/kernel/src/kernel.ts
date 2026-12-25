@@ -1,4 +1,4 @@
-import { Context, Deferred, Duration, Effect, Exit, Fiber, Layer, Option, Scope, Semaphore, Stream, SubscriptionRef } from 'effect'
+import { Context, Deferred, Duration, Effect, Exit, Fiber, identity, Layer, Option, Scope, Semaphore, Stream, SubscriptionRef } from 'effect'
 import { type ApprovalIssuerShape, makeApprovalIssuer } from './approval.ts'
 import { IssuerClaimRef, makeIssuerClaim } from './approval-claim.ts'
 import { ArrangementSlotRef, type ArrangementSpec, rearrangeSpec } from './arrangement.ts'
@@ -489,32 +489,40 @@ export const makeKernel = Effect.fn('kernel make')(function* <const P extends Re
   let nextId = 1
   /**
    * A build that does not finish (interrupted by a closing scope, or a defect) closes every setup scope it opened: a
-   * setup's forked fibers and timers would otherwise outlive it and keep the process alive.
+   * setup's forked fibers and timers would otherwise outlive it and keep the process alive. A caller that masks interruption
+   * passes its `restore`: only the setups can then be interrupted, never the step that hands the generation over.
    */
-  const build = (next: ReadonlyArray<Plugin<unknown>>, previous: GenerationInfo | undefined, activated: Deferred.Deferred<KernelShape>) => {
+  const build = (
+    next: ReadonlyArray<Plugin<unknown>>,
+    previous: GenerationInfo | undefined,
+    activated: Deferred.Deferred<KernelShape>,
+    restore: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R> = identity,
+  ) => {
     const id = nextId++
     const opened: Array<Scope.Closeable> = []
     const replaced = Deferred.makeUnsafe<void>()
     const named = Deferred.makeUnsafe<PinRef>()
-    return buildGeneration(
-      id,
-      next,
-      previous,
-      {
-        ...settings,
-        replaced,
-        services: Context.add(
-          Context.add(settings.services, KernelHandle, {
-            ...handle,
-            ready: Deferred.await(activated),
-            own: Effect.andThen(Deferred.await(activated), Deferred.await(named)),
-            retired: Deferred.await(replaced),
-          }),
-          SetupGeneration,
-          id,
-        ),
-      },
-      opened,
+    return restore(
+      buildGeneration(
+        id,
+        next,
+        previous,
+        {
+          ...settings,
+          replaced,
+          services: Context.add(
+            Context.add(settings.services, KernelHandle, {
+              ...handle,
+              ready: Deferred.await(activated),
+              own: Effect.andThen(Deferred.await(activated), Deferred.await(named)),
+              retired: Deferred.await(replaced),
+            }),
+            SetupGeneration,
+            id,
+          ),
+        },
+        opened,
+      ),
     ).pipe(
       Effect.tap(({ generation }) => Deferred.succeed(named, { identity: generation.info.identity, plugins: generation.pluginKeys })),
       Effect.onExit(exit => (Exit.isSuccess(exit) ? Effect.void : Effect.forEach(opened, scope => Scope.close(scope, Exit.void), { discard: true }))),
@@ -674,56 +682,61 @@ export const makeKernel = Effect.fn('kernel make')(function* <const P extends Re
       return generation instanceof PlanDrift ? Effect.fail(generation) : lookupIn(generation, operationId)
     })
 
-  /** Make-before-break: builds and validates the next generation, then swaps; the old one closes once drained. */
+  /**
+   * Make-before-break: builds and validates the next generation, then swaps; the old one closes once drained. Only the
+   * waits and the setups can be interrupted: a built generation goes live or closes whole, else its loops run on unowned.
+   */
   const swap = (nextPlugins: ReadonlyArray<Plugin<unknown>>, options: ReloadOptions | undefined) =>
-    Effect.gen(function* () {
-      // A plugin that leaves and comes back re-acquires what it held (a port, a file lock): the generation it left
-      // finishes closing first, within the close bound.
-      yield* awaitClosing
-      if (closed) return yield* Effect.interrupt
-      const activated = yield* Deferred.make<KernelShape>()
-      const built = yield* build(nextPlugins, current.info, activated)
-      const missingFrom = (generation: Generation) => {
-        const served = new Set(generation.info.plugins.map(plugin => plugin.id))
-        return generation.plugins.filter(plugin => !served.has(plugin.id))
-      }
-      const failingBefore = new Set(missingFrom(current).map(plugin => plugin.id))
-      const failedSetups = options?.strict ? missingFrom(built.generation).filter(plugin => !failingBefore.has(plugin.id)) : []
-      for (const plugin of failedSetups) {
-        built.errors.push(
-          resolutionError({
-            operationId: '*',
-            kind: 'SetupFailed',
-            involved: [plugin.id],
-            message: built.generation.info.diagnostics.find(line => line.includes(plugin.id)) ?? `${plugin.id} failed to set up`,
-          }),
-        )
-      }
-      if (built.errors.length > 0) {
-        yield* closeGeneration(built.generation, closeTimeout)
-        return yield* new GenerationRejected({
-          message: generationRejectedMessage(built.errors),
-          errors: built.errors,
-          hint: errorHints.rejected,
-        })
-      }
-      if (closed) {
-        yield* closeGeneration(built.generation, closeTimeout)
-        return yield* Effect.interrupt
-      }
-      // oxlint-disable-next-line antislop/no-passthrough-variable -- snapshot: `current` is reassigned below
-      const previous = current
-      current = built.generation
-      retained.set(current.id, current)
-      previous.retired = true
-      yield* Deferred.succeed(previous.replaced, undefined)
-      yield* SubscriptionRef.set(infoRef, current.info)
-      yield* Deferred.succeed(activated, kernel)
-      yield* maybeClose(previous)
-      if (options?.awaitRetired) yield* awaitClosing
+    Effect.uninterruptibleMask(restore =>
+      Effect.gen(function* () {
+        // A plugin that leaves and comes back re-acquires what it held (a port, a file lock): the generation it left
+        // finishes closing first, within the close bound.
+        yield* restore(awaitClosing)
+        if (closed) return yield* Effect.interrupt
+        const activated = yield* Deferred.make<KernelShape>()
+        const built = yield* build(nextPlugins, current.info, activated, restore)
+        const missingFrom = (generation: Generation) => {
+          const served = new Set(generation.info.plugins.map(plugin => plugin.id))
+          return generation.plugins.filter(plugin => !served.has(plugin.id))
+        }
+        const failingBefore = new Set(missingFrom(current).map(plugin => plugin.id))
+        const failedSetups = options?.strict ? missingFrom(built.generation).filter(plugin => !failingBefore.has(plugin.id)) : []
+        for (const plugin of failedSetups) {
+          built.errors.push(
+            resolutionError({
+              operationId: '*',
+              kind: 'SetupFailed',
+              involved: [plugin.id],
+              message: built.generation.info.diagnostics.find(line => line.includes(plugin.id)) ?? `${plugin.id} failed to set up`,
+            }),
+          )
+        }
+        if (built.errors.length > 0) {
+          yield* closeGeneration(built.generation, closeTimeout)
+          return yield* new GenerationRejected({
+            message: generationRejectedMessage(built.errors),
+            errors: built.errors,
+            hint: errorHints.rejected,
+          })
+        }
+        if (closed) {
+          yield* closeGeneration(built.generation, closeTimeout)
+          return yield* Effect.interrupt
+        }
+        // oxlint-disable-next-line antislop/no-passthrough-variable -- snapshot: `current` is reassigned below
+        const previous = current
+        current = built.generation
+        retained.set(current.id, current)
+        previous.retired = true
+        yield* Deferred.succeed(previous.replaced, undefined)
+        yield* SubscriptionRef.set(infoRef, current.info)
+        yield* Deferred.succeed(activated, kernel)
+        yield* maybeClose(previous)
+        if (options?.awaitRetired) yield* restore(awaitClosing)
 
-      return current.info
-    })
+        return current.info
+      }),
+    )
 
   /**
    * The plan `operation` would get if `arrangement` replaced every arrangement of the current generation, compiled from

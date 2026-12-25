@@ -137,6 +137,60 @@ describe('refresh', () => {
       assert.strictEqual(setups, 2, 'a closed kernel sets nothing up again')
     }),
   )
+
+  it.live('a rebuild interrupted while it closes the generation it may not put live still closes every plugin of it', () =>
+    Effect.gen(function* () {
+      const closed: Array<string> = []
+      const rebuilding = yield* Deferred.make<void>()
+      const go = yield* Deferred.make<void>()
+      const closing = yield* Deferred.make<void>()
+      const finish = yield* Deferred.make<void>()
+      const setups = { slow: 0, last: 0 }
+      const slow = definePlugin({
+        id: 'slow',
+        version: '1.0.0',
+        setup: Effect.gen(function* () {
+          const setup = ++setups.slow
+          yield* Effect.addFinalizer(() =>
+            Effect.gen(function* () {
+              if (setup === 2) {
+                yield* Deferred.succeed(closing, undefined)
+                yield* Deferred.await(finish)
+              }
+              closed.push(`slow ${setup}`)
+            }),
+          )
+          if (setup === 2) {
+            yield* Deferred.succeed(rebuilding, undefined)
+            yield* Deferred.await(go)
+          }
+
+          return []
+        }),
+      })
+      const last = definePlugin({
+        id: 'last',
+        version: '1.0.0',
+        setup: Effect.gen(function* () {
+          const setup = ++setups.last
+          yield* Effect.addFinalizer(() => Effect.sync(() => closed.push(`last ${setup}`)))
+
+          return []
+        }),
+      })
+      const scope = yield* Scope.make()
+      const kernel = yield* makeKernel([slow, last]).pipe(Scope.provide(scope))
+      const rebuild = yield* Effect.forkChild(kernel.refresh())
+      yield* Deferred.await(rebuilding)
+      yield* Scope.close(scope, Exit.void)
+      yield* Deferred.succeed(go, undefined)
+      yield* Deferred.await(closing)
+      const stop = yield* Effect.forkChild(Fiber.interrupt(rebuild), { startImmediately: true })
+      yield* Deferred.succeed(finish, undefined)
+      yield* Fiber.join(stop)
+      assert.deepStrictEqual(closed, ['slow 1', 'last 1', 'slow 2', 'last 2'])
+    }),
+  )
 })
 
 describe('KernelHandle', () => {
