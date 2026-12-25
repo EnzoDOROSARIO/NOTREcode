@@ -27,6 +27,7 @@ const row = (id: string, over: Partial<ThreadSubagent> = {}): ThreadSubagent => 
   model: 'claude-code/claude-opus-5-5',
   account: 'Claude Alex',
   startedAt: 1_000,
+  stateSince: 1_000,
   finishedAt: null,
   threadId: `child-${id}`,
   callId: null,
@@ -105,6 +106,21 @@ describe('the Subagents card body', () => {
       s.click(Locator.inside(Locator.attr('data-subagent', 'a'), Locator.attr('data-part', 'subagent-open'))).emitted(
         IslandEvents.OpenPanel({ kind: 'thread', params: { threadId: 'child-a' } }),
       )
+    }),
+  )
+
+  // Owner 2026-12-24: "a lot of seemingly stuck subagents". The card drew a waiting one as running, with its whole age.
+  it.effect('a waiting subagent names what it waits for and since when, and one nothing says the start of gives no time', () =>
+    Effect.gen(function* () {
+      const { stateSince: _, ...unknown } = row('unknown', { startedAt: 0, since: null })
+      const waits = row('waits', { startedAt: 0, stateSince: 7_000, current: null, waitingOn: 'Run the unit tests' })
+      const s = yield* loaded('waits', [waits, unknown], 0)
+      const part = (id: string, name: string) => Locator.inside(Locator.attr('data-subagent', id), Locator.attr('data-part', name))
+      s.expect(Locator.attr('data-subagent', 'waits')).toHaveAttribute('data-state', 'waiting')
+      s.expect(part('waits', 'subagent-outcome')).toHaveText('Waiting · Run the unit tests')
+      s.expect(part('waits', 'subagent-time')).toHaveText('3s')
+      s.expect(Locator.attr('data-subagent', 'unknown')).toHaveAttribute('data-state', 'running')
+      s.expect(part('unknown', 'subagent-time')).toHaveText('')
     }),
   )
 

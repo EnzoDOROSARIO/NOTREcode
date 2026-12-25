@@ -22,6 +22,7 @@ const child = (id: string, over: Partial<TurnChild>): TurnChild => ({
   state: 'running',
   model: null,
   startedAt: 1_000,
+  stateSince: over.startedAt ?? 1_000,
   threadId: `child-${id}`,
   callId: null,
   ...over,

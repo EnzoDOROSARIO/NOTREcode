@@ -181,6 +181,8 @@ describe('the subagents under a turn', () => {
       // Owner 2026-12-24: "36h 57m" beside a turn minutes old read as stuck.
       const again: TurnChild = { ...cli, startedAt: 0, stateSince: 133_020_000 }
       assert.strictEqual(SubagentLabels.elapsed(again, 133_260_000), '4m 00s', 'the present state, not the age since its first turn')
+      const { stateSince: _, ...unknown } = again
+      assert.strictEqual(SubagentLabels.elapsed({ ...unknown, source: 'notrecode' }, 133_260_000), '', 'not known: no time, never the whole age')
       assert.strictEqual(SubagentLabels.elapsed({ ...again, finishedAt: 60_000 }, 133_260_000), '1m 00s', 'a settled one: all it took')
       assert.strictEqual(TurnSubagentRows.total([delegated, crashed], 66_000), '8s', 'the list: first start to last end')
       assert.strictEqual(TurnSubagentRows.total([delegated, cli], 66_500), '1m 05s', 'up to now while one runs')

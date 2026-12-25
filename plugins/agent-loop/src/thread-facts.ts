@@ -112,11 +112,35 @@ const newestRuns = Effect.fn('thread facts newest runs')(function* (threads: Rea
   return runs.flat()
 })
 
+const backgroundSuffix = '.background'
+
+/**
+ * The CLI turn behind each thread's newest run when that run is the CLI's background work: the background run is written
+ * last, so it hid the turn, and the row had no time of its own (owner 2026-12-25: a subagent's row gave its whole age).
+ */
+const turnsBehind = Effect.fn('thread facts turns behind background work')(function* (newest: typeof runsList.output.Type) {
+  const byKind = Map.groupBy(
+    newest.filter(run => run.kind.endsWith(backgroundSuffix)),
+    run => run.kind.slice(0, -backgroundSuffix.length),
+  )
+  const turns = yield* Effect.forEach(
+    byKind,
+    ([kind, runs]) =>
+      newestRuns(
+        runs.flatMap(run => run.threadId ?? []),
+        kind,
+      ),
+    { concurrency: 3 },
+  )
+
+  return new Map(turns.flat().flatMap(run => (run.threadId === null ? [] : [[run.threadId, run] as const])))
+})
+
 /**
  * The runs a page's facts are placed by, read in a fixed handful of bulk calls for the whole page (the same reading as
  * `threads.placementFacts`): each thread's last turn, the runs still going (the ones waiting on the person among them), and
  * each thread's newest run of any kind (whether it ever ran, and the model an external CLI's turn ran). A page of a hundred
- * rows costs three reads, never one per row. The newest runs are asked for by thread: each is found on the index, whatever the history holds.
+ * rows costs three reads, never one per row, and one more per CLI whose background work was written last (`turnsBehind`). The newest runs are asked for by thread: each is found on the index, whatever the history holds.
  */
 const bulkRuns = Effect.fn('thread facts runs')(function* (threads: ReadonlyArray<string>) {
   const kernel = yield* Kernel
@@ -129,9 +153,11 @@ const bulkRuns = Effect.fn('thread facts runs')(function* (threads: ReadonlyArra
     ],
     { concurrency: 3 },
   )
+  const behindOf = yield* turnsBehind(anyRuns)
 
   return {
     waits: waitsIn(going),
+    behindOf,
     lastOf: new Map(lastTurns.flatMap(run => (run.threadId === null ? [] : [[run.threadId, run] as const]))),
     goingOf: Map.groupBy(going, run => run.threadId ?? ''),
     used: new Set(anyRuns.flatMap(run => (run.threadId === null ? [] : [run.threadId]))),
@@ -180,7 +206,7 @@ const placedOf = (base: RowFacts, runs: RunsRead) => {
   const waitingOn = runs.waits.get(base.thread)
   // The thread's last turn, an external CLI's included (owner 2026-12-20: a subagent whose Vibe turn failed read idle).
   const turn = runs.lastOf.get(base.thread)
-  const newest = runs.latestOf.get(base.thread)
+  const newest = runs.behindOf.get(base.thread) ?? runs.latestOf.get(base.thread)
   const last =
     newest !== undefined && newest.kind !== turnRunKind && ThreadSections.isTurnKind(newest.kind) && (turn === undefined || newest.createdAt > turn.createdAt)
       ? newest

@@ -114,6 +114,9 @@ export const subagentsCard = {
     label: ['{name}'],
     // The row's value slot holds its live time, so its model and login lead the detail line.
     detail: [
+      '{modelName} · {account} · Waiting · {waitingOn}',
+      '{modelName} · Waiting · {waitingOn}',
+      'Waiting · {waitingOn}',
       '{modelName} · {account} · {current}',
       '{modelName} · {current}',
       '{current}',

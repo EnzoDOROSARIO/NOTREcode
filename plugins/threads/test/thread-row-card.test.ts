@@ -226,6 +226,9 @@ describe('the thread row hover card lines', () => {
     // One on a later turn: the time in its present state, then how long ago it was first started.
     const later = rowCardLines({ ...base, live: { ...live, task: '', startedAt: now - 7_200_000 } })[0]
     assert.strictEqual(later?.value, 'Running · Read routes.ts · 5s · started 2h ago')
+    // One whose present state has no known start: no time for it, only when it was first started.
+    const unknown = rowCardLines({ ...base, live: { ...live, task: '', startedAt: now - 7_200_000, since: null } })[0]
+    assert.strictEqual(unknown?.value, 'Running · Read routes.ts · started 2h ago')
     // With a thread, the line's newer step wins over the facts, and the thread still says where it lives.
     const own = parts(rowCardLines({ ...base, thread: thread(), facts: fact({ state: 'working', activity: 'Older step' }), usage: usage(), live }))
     assert.strictEqual(own['state'], 'Running · Read routes.ts · 5s')

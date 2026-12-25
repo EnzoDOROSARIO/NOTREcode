@@ -145,6 +145,13 @@ describe('web: a waiting subagent names its background job', () => {
           yield* Effect.promise(() => line.scrollIntoViewIfNeeded())
           yield* paths.shoot(wide, 'row-subagents/wide-08-under-the-turn.png')
           assert.isTrue(yield* Effect.promise(() => line.locator('[data-part="model"]').isVisible()), 'a wide row keeps its model')
+          // The context column's card: the row waits, names the job and says since when (it read "Running", or no time, before).
+          yield* Effect.promise(() => wide.locator('[data-context-card="delegation.subagents"] [data-part="context-card-head"][aria-expanded="false"]').click())
+          const carded = wide.locator('[data-part="subagents-card"] [data-part="subagent-row"][data-state="waiting"]').filter({ hasText: job })
+          yield* Effect.promise(() => carded.waitFor())
+          assert.match(yield* Effect.promise(() => carded.locator('[data-part="subagent-time"]').innerText()), /^\d+[smh]/)
+          yield* Effect.promise(() => carded.scrollIntoViewIfNeeded())
+          yield* paths.shoot(wide, 'row-subagents/wide-09-subagents-card.png')
           yield* fs.writeFileString(gate, '')
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),

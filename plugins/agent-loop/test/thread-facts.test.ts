@@ -620,6 +620,9 @@ describe('threads.facts', () => {
           })
           const placed = (yield* kernel.invoke(threadsPlacementFacts, {})).facts.find(each => each.thread === thread.id)
           assert.deepInclude(placed, { state: 'waiting', waitReason: 'Run the unit tests and 1 more background job' })
+          // Owner 2026-12-25: the background run is written last and hid the turn, so the row had no time of its own.
+          const turn = yield* kernel.invoke(runsGet, { runId: 'fixture-bg-turn' })
+          for (const read of [facts[0], placed]) assert.deepInclude(read, { startedAt: turn.createdAt, endedAt: turn.updatedAt })
           const counts = yield* kernel.invoke(threadsCounts, {})
           assert.deepInclude(counts.sections, { active: 1 })
           assert.strictEqual(counts.working, 0, 'its row says it waits, so the Working filter leaves it out')

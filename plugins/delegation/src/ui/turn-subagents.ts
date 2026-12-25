@@ -1088,7 +1088,7 @@ const rowView = Def.fragment((h, model: Model, row: TurnChild, place: 'alone' | 
           .attr('data-depth', String(row.depth))
           .attr('aria-expanded', open ? 'true' : 'false')
           .attr('aria-controls', bodyId)
-          .attr('aria-label', [`${row.name}: ${row.task}`, outcome, nested, duration].filter(part => part !== null).join(', '))
+          .attr('aria-label', [`${row.name}: ${row.task}`, outcome, nested, duration].filter(part => part !== null && part !== '').join(', '))
           .on('click', TurnSubagentsMessage.RowToggled({ key }))
           .children(
             glyphOf(h, row),

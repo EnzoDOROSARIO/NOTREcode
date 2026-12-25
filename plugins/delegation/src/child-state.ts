@@ -14,7 +14,7 @@ interface Reading {
   readonly waitingOn?: string
   /** Its wait ends without anyone doing something: a timer, its place in line, its quota or a background job. */
   readonly resumesItself?: boolean
-  /** Since when it works, or waits; absent once it ended and when no turn of it says. */
+  /** Since when it works, or waits; absent once it ended, and when nothing says: never its whole age instead. */
   readonly since?: number
   readonly finishedAt: number | null
   /** The delegated turn went well and a later one failed: `runs.retry` on the delegated run would do nothing. */
@@ -50,12 +50,22 @@ const resumesItself = (input: { readonly run: ChildRun | undefined; readonly pla
   return placed.wake !== null && placed.wake.at !== null
 }
 
-/** The start of the present state: a working child's turn began then, a waiting one's last turn ended then. */
+/**
+ * The start of the present state: a working child's turn began then, a waiting one's last turn ended then. Undefined when
+ * nothing says it (orchestrator, 2026-12-25): a time that belongs to an earlier state reads as a subagent that hangs.
+ */
 const sinceOf = (input: { readonly waits: boolean; readonly run: ChildRun | undefined; readonly placed: Placed | undefined }): number | undefined => {
   const { run, placed } = input
-  if (!input.waits) return placed?.startedAt ?? run?.createdAt
+  const turnGoes = placed !== undefined && placed.endedAt === null
+  if (!input.waits) {
+    if (turnGoes && placed.startedAt !== null) return placed.startedAt
+    // Another run of it works, or the facts have no turn: the delegated run speaks only while it goes.
+    return run !== undefined && !RunStates.isTerminal(run.state) ? run.createdAt : undefined
+  }
   // A turn that waits itself has not ended: its run was last written when it began to wait.
-  return placed?.endedAt ?? (run?.state === 'waiting' ? run.updatedAt : undefined) ?? placed?.startedAt ?? undefined
+  if (run?.state === 'waiting' || run?.state === 'waitingApproval') return run.updatedAt
+  // A turn in line waits since it was asked for; a newer turn that waits for anything else does not say since when.
+  return placed?.endedAt ?? (placed?.inLine === true ? placed.startedAt : null) ?? undefined
 }
 
 /**

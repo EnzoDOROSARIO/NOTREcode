@@ -40,7 +40,20 @@ describe('what a live subagent says of itself', () => {
     assert.deepStrictEqual([reading.since, reading.waitingOn], [now - 30_000, 'Its run gives no reason'])
   })
 
-  it('one whose turn to start has not come has no such time: its row counts from its start', () => {
+  // Orchestrator 2026-12-25: rows whose facts had no turn fell back to their whole age, hours beside a turn minutes old.
+  it('one nothing says the start of has no such time, never the start of an ended turn', () => {
+    const since = (over: Partial<PlacementFacts>, turn = run()) => ChildState.of({ run: turn, placed: placed(over), now }).since
+    assert.strictEqual(since({ state: 'working', startedAt: null }), undefined, 'its delegated run ended, and no newer turn is known')
+    assert.strictEqual(since({ state: 'working', startedAt: now - 9 * hour, endedAt: now - 8 * hour }), undefined, 'another run of it works')
+    assert.strictEqual(since({ state: 'waiting', startedAt: now - hour, waitingOn: 'an approval' }), undefined, 'its turn began before it asked')
+    const going = run({ state: 'running', createdAt: now - 60_000, updatedAt: now })
+    assert.strictEqual(since({ state: 'working', startedAt: null }, going), now - 60_000, 'the delegated turn itself still runs')
+    assert.strictEqual(since({ state: 'waiting', inLine: true }), now - 5 * 60_000, 'in line since it was asked for')
+    const asks = run({ state: 'waitingApproval', createdAt: now - hour, updatedAt: now - 30_000 })
+    assert.strictEqual(since({ state: 'waiting', startedAt: now - hour, waitingOn: 'an approval' }, asks), now - 30_000, 'it asked just now')
+  })
+
+  it('one whose turn to start has not come has no such time', () => {
     const reading = ChildState.of({
       run: Option.none(),
       placed: placed({ state: 'waiting', startedAt: null, wake: { on: 'Its turn to start', at: null } }),

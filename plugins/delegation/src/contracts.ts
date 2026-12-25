@@ -270,7 +270,10 @@ export const TurnChild = Schema.Struct({
   account: Schema.optionalKey(Schema.String),
   /** When it was first started: its whole age, however many turns it has run since. */
   startedAt: Schema.Number,
-  /** Since when a live child works, or waits (its present turn's start, or the end of the turn before the wait); absent when that is its start. */
+  /**
+   * Since when a live child works, or waits (its present turn's start, or the end of the turn before the wait). Absent on a
+   * notrecode child when nothing says it: its row then gives no time. A CLI subagent works from its start, so it has none.
+   */
   stateSince: Schema.optionalKey(Schema.Number),
   finishedAt: Schema.NullOr(Schema.Number),
   /** The child's own thread (notrecode); null for a CLI subagent. */
@@ -400,7 +403,7 @@ export const ThreadSubagent = Schema.Struct({
   mark: Schema.Literals(['running', 'passed', 'failed']),
   /** The model without its runtime prefix (`claude-opus-5-5`); null when unknown. */
   modelName: Schema.NullOr(Schema.String),
-  /** When it started while it runs (a live timer), null once settled. */
+  /** Since when a live one works, or waits (a live timer); null once settled, and when nothing says it. */
   since: Schema.NullOr(Schema.Number),
 })
 export type ThreadSubagent = typeof ThreadSubagent.Type

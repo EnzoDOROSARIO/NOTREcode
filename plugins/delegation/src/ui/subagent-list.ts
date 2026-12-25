@@ -44,6 +44,7 @@ const styles = {
   glyph: css.class({ gridArea: 'glyph', justifySelf: 'center', width: '14px', height: '14px' }),
   // A still accent dot while a subagent runs (no spinner anywhere).
   running: css.class({ gridArea: 'glyph', justifySelf: 'center', width: '7px', height: '7px', borderRadius: 'full', backgroundColor: 'accent' }),
+  waiting: css.class({ color: 'fg-subtle' }),
   finished: css.class({ color: 'success-ink' }),
   failed: css.class({ color: 'danger-ink' }),
   heading: css.class({ gridArea: 'heading', display: 'flex', alignItems: 'baseline', gap: 1, minWidth: 0 }),
@@ -149,8 +150,12 @@ const styles = {
   sep: css.class({ flex: 'none', paddingInline: 0.5 }),
 }
 
-/** A running row says what it does now; a settled one its result, a failed one how it failed. */
+/** A live one parked on something waits: its row never reads as running (owner 2026-12-24: "seemingly stuck subagents"). */
+const stateOf = (row: ThreadSubagent) => (row.mark === 'running' && row.waitingOn !== undefined ? ('waiting' as const) : row.mark)
+
+/** A running row says what it does now, a waiting one what it waits for; a settled one its result, a failed one how it failed. */
 const outcomeOf = (row: ThreadSubagent): string => {
+  if (row.waitingOn !== undefined) return `Waiting · ${row.waitingOn}`
   if (row.mark === 'running') return ['Running', row.current].filter(part => part !== null && part !== '').join(' · ')
   if (row.mark === 'failed') return row.result ?? 'Failed'
   return row.result ?? 'done'
@@ -159,8 +164,15 @@ const outcomeOf = (row: ThreadSubagent): string => {
 const elapsedOf = (row: ThreadSubagent, now: number): string =>
   SubagentLabels.elapsed(row.mark === 'running' ? row : { ...row, finishedAt: row.finishedAt ?? row.startedAt }, now)
 
-/** What a stacked row's second line leads with: the step it runs now (its dot already says it runs), else how it ended. */
-const stepOf = (row: ThreadSubagent): string => (row.mark === 'running' ? (row.current ?? '') : outcomeOf(row))
+/** What a stacked row's second line leads with: the step it runs now (its dot already says it runs), else what it waits for or how it ended. */
+const stepOf = (row: ThreadSubagent): string => (stateOf(row) === 'running' ? (row.current ?? '') : outcomeOf(row))
+
+const glyphs = {
+  waiting: classes(iconMasks.clock, styles.glyph, styles.waiting),
+  failed: classes(iconMasks.alert, styles.glyph, styles.failed),
+  passed: classes(iconMasks.circleCheck, styles.glyph, styles.finished),
+  running: styles.running,
+}
 
 /** One row: its glyph, name, live step or outcome, model, time, and the ↗ that opens it. */
 const SubagentRow = <Msg>(
@@ -175,15 +187,8 @@ const SubagentRow = <Msg>(
   const row = options.row
   const press = options.onOpen(row)
   const model = row.modelName ?? (row.model === null ? '' : SubagentLabels.shortModel(row.model))
-  const glyph =
-    row.mark === 'running'
-      ? h.span.class(styles.running).attr('data-part', 'subagent-glyph').attr('aria-hidden', 'true')
-      : h.span
-          .class(
-            classes(row.mark === 'failed' ? iconMasks.alert : iconMasks.circleCheck, styles.glyph, row.mark === 'failed' ? styles.failed : styles.finished),
-          )
-          .attr('data-part', 'subagent-glyph')
-          .attr('aria-hidden', 'true')
+  const state = stateOf(row)
+  const glyph = h.span.class(glyphs[state]).attr('data-part', 'subagent-glyph').attr('aria-hidden', 'true')
   const time = h.span.class(styles.time).attr('data-part', 'subagent-time').children(elapsedOf(row, options.now))
   const open =
     press === undefined
@@ -202,7 +207,7 @@ const SubagentRow = <Msg>(
       .key(row.id)
       .class(styles.line)
       .attr('data-part', 'subagent-row')
-      .attr('data-state', row.mark)
+      .attr('data-state', state)
       .attr('data-subagent', row.id)
       .children(
         h.div.class(styles.stacked).children(
@@ -219,7 +224,7 @@ const SubagentRow = <Msg>(
               h.span
                 .class(styles.step)
                 .attr('data-part', 'subagent-outcome')
-                .attr('data-state', row.mark)
+                .attr('data-state', state)
                 .attr('data-tip', step)
                 .attr('data-tip-when', 'cut')
                 .children(step),
@@ -240,7 +245,7 @@ const SubagentRow = <Msg>(
     .key(row.id)
     .class(styles.line)
     .attr('data-part', 'subagent-row')
-    .attr('data-state', row.mark)
+    .attr('data-state', state)
     .attr('data-subagent', row.id)
     .children(
       h.div.class(styles.row).children(
@@ -249,7 +254,7 @@ const SubagentRow = <Msg>(
           .class(styles.heading)
           .children(
             h.span.class(classes(styles.name, truncate)).attr('data-part', 'subagent-name').children(row.name),
-            h.span.class(styles.outcome).attr('data-part', 'subagent-outcome').attr('data-state', row.mark).children(outcomeOf(row)),
+            h.span.class(styles.outcome).attr('data-part', 'subagent-outcome').attr('data-state', state).children(outcomeOf(row)),
           ),
         h.span
           .class(styles.model)

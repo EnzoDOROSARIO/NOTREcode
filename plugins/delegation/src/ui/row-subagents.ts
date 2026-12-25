@@ -153,8 +153,12 @@ const followed = (before: HoveredRow | null, after: HoveredRow | null) => {
   return sameHovered(before, after) ? [] : [IslandEvents.RowHovered({ phase: 'changed', row: after })]
 }
 
-/** How long it has worked, or waited, as a thread row gives an age: `now`, then `1m`, `12m`, `3h`. */
-const age = (row: TurnChild, now: number) => TextKit.age({ now, at: SubagentLabels.since(row), style: 'row' })
+/** How long it has worked, or waited, as a thread row gives an age: `now`, then `1m`, `12m`, `3h`; `''` when that is not known. */
+const age = (row: TurnChild, now: number) => {
+  const since = SubagentLabels.since(row)
+
+  return since === null ? '' : TextKit.age({ now, at: since, style: 'row' })
+}
 
 const Def = Html.component({ name: 'RowSubagents', model: Model, message: RowSubagentsMessage, events: IslandEvents })
 
@@ -226,7 +230,7 @@ export const RowSubagentsNoDeps = Def.make({
                   .attr('data-state', row.waitingOn === undefined ? row.state : 'waiting')
                   .attr(
                     'aria-label',
-                    `${row.name}, ${waitOf(row) || row.state}${row.model === null ? '' : `, ${SubagentLabels.shortModel(row.model)}`}, ${age(row, model.now)}: open it in a tab`,
+                    `${[row.name, waitOf(row) || row.state, row.model === null ? '' : SubagentLabels.shortModel(row.model), age(row, model.now)].filter(part => part !== '').join(', ')}: open it in a tab`,
                   )
                   .on('click', RowSubagentsMessage.Pressed({ id: row.id }))
                   .on('focus', ({ focusVisible }) => (focusVisible ? RowSubagentsMessage.Pointed({ id: rowId(row) }) : undefined))

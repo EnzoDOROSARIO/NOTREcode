@@ -83,6 +83,7 @@ import {
   turnSubagentsItem,
   threadSubagentsItem,
 } from './ui-metadata.ts'
+import { SubagentLabels } from './ui/subagent-labels.ts'
 import { type RunDetail, RunStates } from '@notrecode/runs/contracts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
@@ -1899,7 +1900,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
               openThreadId: child.threadId ?? threadId,
               mark: child.state === 'running' ? ('running' as const) : child.state === 'failed' ? ('failed' as const) : ('passed' as const),
               modelName: child.model === null ? null : child.model.slice(child.model.lastIndexOf('/') + 1),
-              since: child.state === 'running' ? (child.stateSince ?? child.startedAt) : null,
+              since: child.state === 'running' ? SubagentLabels.since(child) : null,
             })
             const rows = [...active, ...settled].map(listed)
             // A child parked on a wake, a person or its background jobs is live but does not work.

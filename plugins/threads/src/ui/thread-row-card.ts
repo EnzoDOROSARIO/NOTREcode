@@ -46,9 +46,9 @@ const liveLine = (live: HoveredRow, now: number): RowCardLine => ({
   tone: live.waitsFor === '' ? 'running' : 'waiting',
   value: [
     ...(live.waitsFor === '' ? ['Running', ...(live.doing === '' ? [] : [live.doing])] : ['Waiting', live.waitsFor]),
-    TextKit.elapsed({ since: live.since, now }),
+    ...(live.since === null ? [] : [TextKit.elapsed({ since: live.since, now })]),
     // Its age, only where it differs: a subagent on its tenth turn was first started long before the present state.
-    ...(live.since - live.startedAt < 60_000 ? [] : [`started ${TextKit.age({ at: live.startedAt, now, style: 'detail' })}`]),
+    ...(live.since !== null && live.since - live.startedAt < 60_000 ? [] : [`started ${TextKit.age({ at: live.startedAt, now, style: 'detail' })}`]),
   ].join(' · '),
   tip: `Started ${TextKit.timestamp({ at: live.startedAt })}`,
 })
