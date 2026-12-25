@@ -5,7 +5,7 @@ import { type RailGroup, RailTurns } from './rail-buckets.ts'
 import { turnKind } from './turn-kind.ts'
 
 /** A mark, as the rail draws it. */
-export interface RailMark {
+interface RailMark {
   /** The oldest turn of the mark, as a row id (`msg-<id>`, scoped to its panel): what a press lands on. */
   readonly elementId: string
   /** The same turn as `messages.list` names it: what the panel reads around when the page does not hold it. */
