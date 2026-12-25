@@ -95,6 +95,8 @@ export const turnHome = Effect.gen(function* () {
     endTask: fs.writeFileString(beside('tasks'), ''),
     endSecondTask: fs.writeFileString(beside('tasks-2'), ''),
     report: fs.writeFileString(beside('report'), ''),
+    /** The next background task runs and is held as the first one was. */
+    holdAgain: Effect.andThen(fs.remove(beside('tasks')), fs.remove(beside('report'))),
     endCall: fs.writeFileString(beside('call'), ''),
   }
 })

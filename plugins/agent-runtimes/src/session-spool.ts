@@ -59,8 +59,8 @@ const claimOf = (options: { readonly spool: Spooled; readonly start: ExternalWar
 /** How many settled turns are looked at for lines they already posted: only the newest settled since the keeper died. */
 const settledLimit = 20
 
-/** The spool without the lines the thread's live turns post themselves: what is left is a wake's to post. */
-const withoutLiveTurns = Effect.fn('session spool claims')(function* (turn: SpoolTurn, spool: Spooled, history: ReadonlyArray<Message>) {
+/** Whether a line is posted by none of the thread's live turns: such a line is a wake's to post. */
+const unclaimed = Effect.fn('session spool claims')(function* (turn: SpoolTurn, spool: Spooled, history: ReadonlyArray<Message>) {
   const runs = (yield* otherRuns(turn)).filter(run => !WarmSpool.isWakeOf(turn.keeperId, run.runId))
   const unsettled = runs.filter(run => !RunStates.isTerminal(run.state))
   const settled = runs.filter(run => run.state === 'completed').slice(0, settledLimit)
@@ -74,10 +74,10 @@ const withoutLiveTurns = Effect.fn('session spool claims')(function* (turn: Spoo
   )
   const claimed = claims.flatMap(Option.toArray)
 
-  return { ...spool, lines: spool.lines.filter(line => !claimed.some(claim => line.seq > claim.after && line.seq <= claim.through)) }
+  return (seq: number) => !claimed.some(claim => seq > claim.after && seq <= claim.through)
 })
 
-/** The runs of wakes still written down for this session, whose task end the spool holds: each posts it from there. */
+/** The runs of wakes still written down for this session, whose task end or unstored text the spool holds: each posts it from there. */
 const pendingWakes = Effect.fn('session spool pending wakes')(function* (turn: SpoolTurn) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
@@ -85,12 +85,12 @@ const pendingWakes = Effect.fn('session spool pending wakes')(function* (turn: S
   const names = yield* fs.readDirectory(directory).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
   const spool = yield* KeeperClient.readSpool({ home: turn.home, runId: turn.keeperId })
   if (Option.isNone(spool)) return []
+  const unstored = WarmSpool.recoveredOf(spool.value).length > 0
 
   return names.flatMap(name => {
-    if (!name.startsWith(`${turn.keeperId}.`) || !name.endsWith('.wake.json')) return []
-    const after = Number(name.slice(turn.keeperId.length + 1, -'.wake.json'.length))
-    return Number.isInteger(after) && WarmSpool.wokenOf(spool.value, after).taskIds.length > 0
-      ? [WarmSpool.wakeRunIdOf({ keeperId: turn.keeperId, after })]
+    const place = WarmSpool.wakePlaceOf(turn.keeperId, name)
+    return Option.isSome(place) && (unstored || WarmSpool.wokenOf(spool.value, place.value.after).taskIds.length > 0)
+      ? [WarmSpool.wakeRunIdOf(place.value)]
       : []
   })
 })
@@ -118,4 +118,4 @@ const release = (turn: SpoolTurn) =>
   }).pipe(Effect.catchCause(cause => Effect.logWarning('a dead session spool was kept: its other turns could not be read', { keeperId: turn.keeperId, cause })))
 
 /** What several turns of one warm session share once its keeper is gone: the spool they each settle from. */
-export const SessionSpool = { withoutLiveTurns, release } as const
+export const SessionSpool = { unclaimed, release } as const

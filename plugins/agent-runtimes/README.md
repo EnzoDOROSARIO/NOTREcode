@@ -345,16 +345,30 @@ are still running", so the thread list shows the thread working; it is not a tur
 it records where it starts in the session's lines (`external-warm`: keeper, line, message ids). A drive that resumes the
 run after its server died re-attaches to the session's keeper and reads from that line to the result that answers them;
 a keeper that died too is read from its spool, and only a spool without that result leaves the turn "delivery
-uncertain". Every message a line posts is keyed by its line, so nothing is posted twice. A pending wake is written down
-(`<keeper>.<line>.wake.json`) and followed again after `runs.recover` at boot; the wake run's id is fixed by the session
-line, so it never starts twice. A turn counts the session's background tasks wherever they started (its spool before
+uncertain". Every message a line posts is keyed by its line, so nothing is posted twice. A text posted from the
+spool takes the same name as the turn's own message of that line: the spool's first entry holds the keeper's token. A pending wake is written down
+(`<keeper>.<keeper process>.<line>.wake.json`) and followed again after `runs.recover` at boot; the wake run's id is fixed
+by the keeper process and the session line, so it never starts twice, and the session's next CLI, which counts its lines
+from 1 again, gets ids of its own. A turn counts the session's background tasks wherever they started (its spool before
 the turn, `background_tasks_changed` listing them all), so each turn the CLI starts on its own while any task still runs
-is followed by its own wake run. A session whose own answers no run read (incident 2026-12-12-warm-unposted) lists them
+is followed by its own wake run.
+
+What a session prints is stored once, whoever reads it. The keeper keeps one mark, the last line stored in the thread. Only
+a reader that stores lines moves it, one line at a time without a gap; a watcher reads without moving it, and the next turn
+starts from it. A session with no task running is still watched, quietly: no run shows, the session may end when it idles,
+and a text it prints then starts a wake run, also after a person stopped the turn. The spool is removed only once every
+text in it is stored, also when the session was killed: the turn, wake or boot that finds it stores the rest first.
+A subagent's text goes to that subagent's thread, whoever reads it.
+A turn that settles from the file of a dead session writes the mark into that file itself, so the turn that follows a
+failed one stores nothing again.
+
+A session whose own answers no run read (incident 2026-12-12-warm-unposted) lists them
 with `notre ops run --remote agent.external.sessions.unposted '{}'` (read-only, from the keepers' spools, or from the one
 `spool` file named); `agent.external.sessions.wake` with the thread, the keeper and `confirm: true` starts a wake run from
 the last line a server read, which posts them in order (`confirm: false` previews it). When the keeper is gone, the
 session ended or only a copy of its spool is left (`"spool": "<path>/session-….spool.jsonl"`), the wake posts each unread
-answer as the agent's message instead, keyed by its line so a repeat posts nothing twice, and starts no model turn. Both
+answer as the agent's message instead, keyed by its line so a repeat posts nothing twice, and starts no model turn; texts
+of subagents stay in the file for the thread's next turn, and the answer says how many. Both
 are `@admin` on a server: they read a file the caller names and post as the agent.
 
 Not under a keeper: a turn on a fleet worker, a CLI that writes a report file (Vibe: the file lives in a directory the

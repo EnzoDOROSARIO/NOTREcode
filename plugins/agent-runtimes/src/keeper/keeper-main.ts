@@ -158,6 +158,7 @@ const program = Effect.gen(function* () {
   )
   titleProcess(`notre keeper ${spec.runId} for ${spec.owner.home}`)
 
+  const token = globalThis.crypto.randomUUID()
   const lines: Array<string> = []
   const printed = yield* SubscriptionRef.make(0)
   const stderr: Array<string> = []
@@ -196,7 +197,12 @@ const program = Effect.gen(function* () {
         const before = lines.length
         for (const line of arrived) lines.push(line)
         return (spec.session === null ? Effect.void : Effect.forEach(arrived, (line, i) => countTurn(line, before + i + 1, now), { discard: true })).pipe(
-          Effect.andThen(appendSpool(...arrived.map((text, i): SpoolEntry => ({ _tag: 'Line', seq: before + i + 1, text })))),
+          Effect.andThen(
+            appendSpool(
+              ...(before === 0 ? [{ _tag: 'Opened' as const, token }] : []),
+              ...arrived.map((text, i): SpoolEntry => ({ _tag: 'Line', seq: before + i + 1, text })),
+            ),
+          ),
           Effect.andThen(SubscriptionRef.set(printed, lines.length)),
           Effect.andThen(Effect.flatMap(Clock.currentTimeMillis, at => Ref.set(lastSeen, at))),
         )
@@ -514,7 +520,6 @@ const program = Effect.gen(function* () {
     const child = yield* Deferred.await(spawned)
     if (child !== null) yield* stopCli(child)
   })
-  const token = globalThis.crypto.randomUUID()
 
   const session = (socket: Socket.Socket) =>
     Effect.scoped(
@@ -801,8 +806,9 @@ const program = Effect.gen(function* () {
     if (how === 'killed') yield* logEnd({ cause: 'kill' })
     else if (idleCause !== undefined) yield* logEnd({ cause: idleCause })
     else yield* logEnd({ cause: endInputBy === undefined ? 'cli-exit' : 'end-input' })
+    // Also after a kill: what no server stored is only here.
     const settled = idleCause !== 'unanswered' && (yield* Ref.get(acked)) >= lines.length
-    if (how === 'killed' || settled) yield* spoolLock.withPermits(1)(fs.remove(spec.spool)).pipe(Effect.ignore)
+    if (settled) yield* spoolLock.withPermits(1)(fs.remove(spec.spool)).pipe(Effect.ignore)
     return yield* leave
   }
 

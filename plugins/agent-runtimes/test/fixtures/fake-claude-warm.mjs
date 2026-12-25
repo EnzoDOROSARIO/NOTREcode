@@ -318,7 +318,8 @@ const reportLater = async (task, { asks, calls }) => {
     write({ type: 'user', session_id: session, message: { content } })
   }
   const noted = task === 'task-1' ? 'noted the background result' : 'noted the second background result'
-  write({ type: 'assistant', session_id: session, message: { content: [{ type: 'text', text: noted }] } })
+  // As claude does, each printed line has an id of its own.
+  write({ type: 'assistant', uuid: `report-${process.pid}-${task}`, session_id: session, message: { content: [{ type: 'text', text: noted }] } })
   write({
     type: 'result',
     subtype: 'success',

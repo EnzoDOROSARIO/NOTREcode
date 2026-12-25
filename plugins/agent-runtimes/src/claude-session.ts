@@ -61,7 +61,8 @@ const sessionIds = Effect.fn('claude session ids')(function* (home: string) {
   const directory = path.dirname(KeeperClient.recordOf({ path, home, runId: 'any' }))
   const names = yield* fs.readDirectory(directory).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
 
-  return names.filter(name => name.startsWith(prefix) && name.endsWith('.json')).map(name => name.slice(0, -'.json'.length))
+  // A session's pending wakes are written down beside its record.
+  return names.filter(name => name.startsWith(prefix) && name.endsWith('.json') && !name.endsWith('.wake.json')).map(name => name.slice(0, -'.json'.length))
 })
 
 /**

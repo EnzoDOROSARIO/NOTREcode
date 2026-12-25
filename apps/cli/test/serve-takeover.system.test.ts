@@ -599,7 +599,7 @@ const restartAcrossAWarmTurn = (options: { readonly bundle: string }) =>
     const cliPid = Number((yield* fs.readFileString(dirs.cliPid)).trim())
     const keepers = path.join(dirs.home, 'agent-runtimes', 'keepers')
     const keeperRecords = Effect.map(fs.readDirectory(keepers).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => [])), names =>
-      names.filter(name => name.startsWith('session-') && name.endsWith('.json')),
+      names.filter(name => name.startsWith('session-') && name.endsWith('.json') && !name.endsWith('.wake.json')),
     )
 
     const restarted = yield* notre({ bundle: options.bundle, home: dirs.home, cwd: dirs.project, args: ['serve', '--restart', '--json'], env: dirs.env })
@@ -641,7 +641,7 @@ const restartAcrossAWarmTurn = (options: { readonly bundle: string }) =>
     )
     // The warm session this case started is nobody's when it ends (golden rule 13): remove it and let its CLI go.
     const records = yield* fs.readDirectory(keepers).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
-    for (const name of records.filter(name => name.startsWith('session-') && name.endsWith('.json'))) {
+    for (const name of records.filter(name => name.startsWith('session-') && name.endsWith('.json') && !name.endsWith('.wake.json'))) {
       const record = Schema.decodeUnknownSync(KeeperSchema)(yield* fs.readFileString(path.join(keepers, name)).pipe(Effect.orElseSucceed(() => '{}')))
       yield* host.signal({ pid: record.pid, signal: 'SIGKILL' }).pipe(Effect.ignore)
       if (record.childPid !== null) yield* host.signalGroup({ pid: record.childPid, signal: 'SIGKILL' }).pipe(Effect.ignore)
@@ -663,7 +663,7 @@ const interruptAcrossAWarmTurn = (options: { readonly bundle: string }) =>
     const dirs = yield* warmScratch
     const keepers = path.join(dirs.home, 'agent-runtimes', 'keepers')
     const keeperRecords = Effect.map(fs.readDirectory(keepers).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => [])), names =>
-      names.filter(name => name.startsWith('session-') && name.endsWith('.json')),
+      names.filter(name => name.startsWith('session-') && name.endsWith('.json') && !name.endsWith('.wake.json')),
     )
     const served = yield* startOwnedServe({ bundle: options.bundle, home: dirs.home, cwd: dirs.project, env: dirs.env })
     const token = (yield* fs.readFileString(path.join(dirs.home, 'secrets', 'SERVER_OWNER'))).trim()
@@ -714,7 +714,7 @@ const interruptAcrossAWarmTurn = (options: { readonly bundle: string }) =>
 
     // Nothing outlives its owner: stop the keeper this case started and let its CLI go.
     const records = yield* fs.readDirectory(keepers).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
-    for (const name of records.filter(name => name.startsWith('session-') && name.endsWith('.json'))) {
+    for (const name of records.filter(name => name.startsWith('session-') && name.endsWith('.json') && !name.endsWith('.wake.json'))) {
       const record = Schema.decodeUnknownSync(KeeperSchema)(yield* fs.readFileString(path.join(keepers, name)).pipe(Effect.orElseSucceed(() => '{}')))
       yield* host.signal({ pid: record.pid, signal: 'SIGKILL' }).pipe(Effect.ignore)
       if (record.childPid !== null) yield* host.signalGroup({ pid: record.childPid, signal: 'SIGKILL' }).pipe(Effect.ignore)
@@ -786,7 +786,9 @@ const warmTurnAfterUpdates = (options: { readonly built: string }) =>
     // The warm session outlives its turn: this case stops the keeper and the CLI it started, also when it fails.
     yield* Effect.addFinalizer(() =>
       Effect.gen(function* () {
-        for (const name of (yield* fs.readDirectory(keepers)).filter(name => name.startsWith('session-') && name.endsWith('.json'))) {
+        for (const name of (yield* fs.readDirectory(keepers)).filter(
+          name => name.startsWith('session-') && name.endsWith('.json') && !name.endsWith('.wake.json'),
+        )) {
           const record = yield* Schema.decodeUnknownEffect(KeeperSchema)(yield* fs.readFileString(path.join(keepers, name)))
           yield* host.signal({ pid: record.pid, signal: 'SIGKILL' }).pipe(Effect.ignore)
           if (record.childPid !== null) yield* host.signalGroup({ pid: record.childPid, signal: 'SIGKILL' }).pipe(Effect.ignore)

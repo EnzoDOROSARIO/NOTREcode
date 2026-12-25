@@ -15,7 +15,6 @@ import {
   type ModelChange,
   modelChangePartKind,
   type ModelRef,
-  messagesList,
   messagesSend,
   remoteStallPartKind,
   threadsCreate,
@@ -470,6 +469,8 @@ export interface TurnDeps {
     /** The run of the turn that armed this watcher: it is not another live turn of the session. */
     readonly runId: string
     readonly keeperId: string
+    /** The keeper process of the session's CLI. */
+    readonly cli: number
     readonly after: number
     readonly taskIds: ReadonlyArray<string>
     /** What those tasks are, for the ones the CLI named. */
@@ -1894,6 +1895,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               asksAgain: input.asksAgain === true || options.again,
               onBackground: (at: {
                 readonly keeperId: string
+                readonly cli: number
                 readonly after: number
                 readonly taskIds: ReadonlyArray<string>
                 readonly names: ReadonlyArray<string>
@@ -1901,6 +1903,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               // The late output a wake turn posts is tied to the tasks whose end it reported.
               onTasks: (taskIds: ReadonlyArray<string>) => scope.record('external-wake', { keeperId: input.wake?.keeperId ?? '', taskIds: [...taskIds] }),
               onStart: recordWarm,
+              storeLeft: deps.keeperHome === null ? undefined : storeLeftHere(deps.keeperHome),
               adopt: adoptWarm,
             }
       return {
@@ -1919,6 +1922,70 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
       }
     }
 
+    const spoolTurnOf = (home: string, keeperId: string) => ({ home, keeperId, runId, threadId: input.threadId, kind: externalTurnKindOf(input.agent) })
+    /**
+     * Posts what a session whose keeper is gone printed and no turn stored: every text past the mark (up to `through`),
+     * without the lines the thread's other turns settle from themselves. Each is posted under its line, once, a subagent's
+     * in that subagent's thread. One that cannot be stored fails this: the mark stays and the file is kept.
+     */
+    const storeLeft = Effect.fnUntraced(function* (
+      home: string,
+      at: { readonly keeperId: string; readonly through?: number | undefined; readonly wake?: { readonly after: number } | undefined },
+    ) {
+      const spool = yield* KeeperClient.readSpool({ home, runId: at.keeperId }).pipe(withPlatform)
+      if (Option.isNone(spool)) return
+      const through = at.through ?? Number.POSITIVE_INFINITY
+      const left = { ...spool.value, lines: spool.value.lines.filter(line => line.seq <= through) }
+      // Told apart from the turn before as a live wake turn is: its trigger on the first answer, its tasks recorded.
+      const woken = at.wake === undefined ? { taskIds: [], trigger: null } : WarmSpool.wokenOf(left, Math.max(left.acked, at.wake.after))
+      if (woken.taskIds.length > 0) yield* scope.record('external-wake', { keeperId: at.keeperId, taskIds: [...woken.taskIds] })
+      const unstored = WarmSpool.recoveredOf(left)
+      if (unstored.length === 0) return
+      const unclaimed = yield* SessionSpool.unclaimed(spoolTurnOf(home, at.keeperId), left, yield* wholeRange).pipe(withInvocation(as))
+      const own = unstored.filter(answer => unclaimed(answer.seq))
+      const ofMain = own.filter(answer => answer.parent === undefined)
+      // The main thread first: a subagent whose thread cannot be made does not keep the agent's own words from it.
+      yield* Effect.forEach(ofMain, (answer, index) => {
+        const said: MessagePart = { _tag: 'Text', text: answer.text }
+        const parts: readonly [MessagePart, ...MessagePart[]] =
+          index === 0 && woken.trigger !== null
+            ? [{ _tag: 'Extension', kind: turnTriggerPartKind, data: { source: 'task', text: woken.trigger } }, said]
+            : [said]
+        return postOnce({ threadId: input.threadId, parts, ...WarmSpool.postedAs(at.keeperId, left, answer), as })
+      })
+      if (ofMain.length === own.length) return
+      yield* launchedBefore
+      // A launch no turn stored either is known from the file alone.
+      for (const event of left.lines.flatMap(line => Option.getOrElse(deps.protocol.parseLine(line.text), () => []))) {
+        if (event._tag === 'ToolCall') launches.noteCall(event.callId, event.tool, event.input)
+        if (event._tag === 'ToolResult') launches.noteResult(event.callId, event.output)
+      }
+      yield* Effect.forEach(own, answer =>
+        Effect.gen(function* () {
+          if (answer.parent === undefined) return
+          const named = WarmSpool.postedAs(at.keeperId, left, answer)
+          const launch = launches.launchOf(answer.parent)
+          const said: MessagePart = { _tag: 'Text', text: answer.text }
+          const child = yield* subagentThread(launch, null, [said])
+          // The main thread names the thread it made, as a turn that reads the line does.
+          if (child.made) {
+            const link: MessagePart = { _tag: 'Extension', kind: subagentThreadPartKind, data: { parent: launch, threadId: child.threadId } }
+            yield* postOnce({ threadId: input.threadId, parts: [link], key: `${named.key}/thread`, once: undefined, as })
+          }
+          yield* postOnce({ threadId: child.threadId, parts: [said], ...named, as })
+        }),
+      )
+    })
+    /** `storeLeft` for a turn that goes on when it fails: the file then goes with the next keeper, so it is said. */
+    const storeLeftHere = (home: string) => (at: { readonly keeperId: string; readonly through?: number | undefined }) =>
+      storeLeft(home, at).pipe(
+        Effect.provideService(Kernel, kernel),
+        Effect.as(true),
+        Effect.catchCause(cause =>
+          Effect.as(Effect.logWarning('what an ended Claude Code session printed last could not be stored', { keeperId: at.keeperId, cause }), false),
+        ),
+      )
+
     /**
      * The keeper a previous server left for this run, when one still runs: this drive re-attaches to it instead of
      * starting a CLI. The lines that server already applied are replayed to rebuild the turn's state, the rest are live.
@@ -1926,7 +1993,6 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     const reattached = Effect.gen(function* () {
       const home = deps.keeperHome
       if (home === null) return Option.none<RanProcess>()
-      const spoolTurn = (keeperId: string) => ({ home, keeperId, runId, threadId: input.threadId, kind: externalTurnKindOf(input.agent) })
       // A warm-session turn whose server died (S11): read it again from where it started in its session's lines.
       const warmTurn = (yield* dispatchRecord).warm
       if (Option.isSome(warmTurn)) return Option.some(yield* resumedWarm(home, warmTurn.value))
@@ -1939,32 +2005,8 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           )
         // The keeper is gone too: post what its spool still holds for this wake and settle quietly, never a failure for
         // a background notification.
-        const spool = yield* KeeperClient.readSpool({ home, runId: input.wake.keeperId }).pipe(withPlatform)
-        if (Option.isSome(spool)) {
-          const from = Math.max(spool.value.acked, input.wake.after)
-          const own = yield* SessionSpool.withoutLiveTurns(spoolTurn(input.wake.keeperId), spool.value, yield* wholeRange).pipe(withInvocation(as))
-          const answers = WarmSpool.recoveredOf({ ...own, lines: own.lines.filter(line => line.seq > from) })
-          // Told apart from the turn before as a live wake turn is: its trigger on the first answer, its tasks recorded.
-          const woken = WarmSpool.wokenOf(spool.value, from)
-          if (woken.taskIds.length > 0) yield* scope.record('external-wake', { keeperId: input.wake.keeperId, taskIds: [...woken.taskIds] })
-          yield* Effect.forEach(answers, (answer, index) =>
-            Effect.gen(function* () {
-              const key = WarmSpool.recoveredKeyOf({ keeperId: input.wake?.keeperId ?? '', seq: answer.seq })
-              const existing = yield* kernel
-                .invoke(messagesList, { thread: input.threadId, correlationId: key, order: 'desc', limit: 1 })
-                .pipe(withInvocation(as))
-              if (existing.messages.length > 0) return
-              const trigger =
-                index === 0 && woken.trigger !== null
-                  ? [{ _tag: 'Extension' as const, kind: turnTriggerPartKind, data: { source: 'task' as const, text: woken.trigger } }]
-                  : []
-              yield* kernel
-                .invoke(messagesSend, { thread: input.threadId, parts: [...trigger, { _tag: 'Text', text: answer.text }] })
-                .pipe(withInvocation({ ...as, correlationId: key }))
-            }),
-          )
-        }
-        yield* SessionSpool.release(spoolTurn(input.wake.keeperId)).pipe(withInvocation(as), withPlatform)
+        yield* storeLeft(home, { keeperId: input.wake.keeperId, wake: input.wake })
+        yield* SessionSpool.release(spoolTurnOf(home, input.wake.keeperId)).pipe(withInvocation(as), withPlatform)
 
         return Option.some({ exitCode: 0, signal: null, unhandledLines: 0, events: 0, stderr: '', ranOn: 'local', account: null, failedAccounts: [] })
       }
@@ -2145,14 +2187,13 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
                   .filter(message => withdrawn.includes(message.id))
                   .map(message => ({ uuid: message.id, text: ExternalThreadHistory.steerLine(message, false) })),
                 onStart: recordWarm,
+                storeLeft: storeLeftHere(home),
                 // The wakes of this session post what is left of its spool: it stays until the last of them settled.
-                releaseSpool: SessionSpool.release({
-                  home,
-                  keeperId: start.keeperId,
-                  runId,
-                  threadId: input.threadId,
-                  kind: externalTurnKindOf(input.agent),
-                }).pipe(Effect.provideService(Kernel, kernel), withInvocation(as), withPlatform),
+                releaseSpool: SessionSpool.release(spoolTurnOf(home, start.keeperId)).pipe(
+                  Effect.provideService(Kernel, kernel),
+                  withInvocation(as),
+                  withPlatform,
+                ),
                 ...(wake === undefined
                   ? {}
                   : {
@@ -2161,6 +2202,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
                     }),
                 onBackground: (at: {
                   readonly keeperId: string
+                  readonly cli: number
                   readonly after: number
                   readonly taskIds: ReadonlyArray<string>
                   readonly names: ReadonlyArray<string>

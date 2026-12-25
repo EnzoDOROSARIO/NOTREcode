@@ -220,8 +220,12 @@ export const socketLines = Effect.fn('keeper socket open')(function* (socket: So
   }
 })
 
-/** One line of a keeper's spool: a CLI stdout line, the highest line a server acknowledged, or how the CLI ended. */
+/**
+ * One entry of a keeper's spool: which keeper prints it (its token, before the first line), a CLI stdout line, the highest
+ * line a server acknowledged, or how the CLI ended.
+ */
 export const SpoolEntry = Schema.Union([
+  Schema.TaggedStruct('Opened', { token: Schema.String }),
   Schema.TaggedStruct('Line', { seq: Schema.Int, text: Schema.String }),
   Schema.TaggedStruct('Ack', { seq: Schema.Int }),
   Schema.TaggedStruct('Exit', { exitCode: Schema.NullOr(Schema.Int), signal: Schema.NullOr(Schema.String), stderr: Schema.Array(Schema.String) }),

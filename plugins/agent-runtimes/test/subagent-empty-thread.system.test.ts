@@ -19,7 +19,7 @@ const sessionsOf = (home: string) =>
     const path = yield* Path.Path
     const names = yield* fs.readDirectory(path.join(home, 'agent-runtimes', 'keepers')).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
 
-    return names.filter(name => name.startsWith('session-') && name.endsWith('.json'))
+    return names.filter(name => name.startsWith('session-') && name.endsWith('.json') && !name.endsWith('.wake.json'))
   })
 
 /** Stops every warm session this home still has once the case ends. */

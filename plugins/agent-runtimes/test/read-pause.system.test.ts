@@ -103,7 +103,11 @@ const racing = (at: Held) =>
         yield* read.go
 
         const runs = yield* eventually('every turn ended', turnsOf(threadId), all => all.every(run => RunStates.isTerminal(run.state)))
-        assert.deepStrictEqual(runs.map(run => [run.runId === reading[0], run.state]).toSorted(), [
+        // What the session printed after the stop is stored by a run of its own.
+        const others = runs.filter(run => run.runId === reading[0] || !run.runId.startsWith('wake-'))
+        assert.isTrue(runs.every(run => others.includes(run) || run.state === 'completed'))
+        assert.lengthOf(runs, others.length + (stopped ? 1 : 0))
+        assert.deepStrictEqual(others.map(run => [run.runId === reading[0], run.state]).toSorted(), [
           [false, 'completed'],
           [false, 'completed'],
           [true, stopped ? 'cancelled' : 'completed'],
@@ -116,11 +120,9 @@ const racing = (at: Held) =>
           'noted the background result',
           'echo: a question meanwhile',
         ]
-        // A stopped turn says nothing more: its report may be missing, and is never there twice.
-        const kept = stopped && !history.includes('noted the background result') ? said.filter(text => text !== 'noted the background result') : said
         assert.deepStrictEqual(
           history.filter(text => said.includes(text)),
-          kept,
+          said,
           'each message once, in order',
         )
         assert.strictEqual(ClaudeSessions.startingIn(threadId), 0, 'no turn holds the lock or waits for it')

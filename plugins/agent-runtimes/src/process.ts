@@ -123,15 +123,22 @@ interface WarmSession {
   readonly maxWarmIdle: number
   /** A wake turn: no message, it reads the session `keeperId` printed after line `after`, up to its next result. */
   readonly wake?: { readonly keeperId: string; readonly after: number; readonly armedBy?: string | undefined } | undefined
-  /** The turn settled with background tasks of its CLI still running: their late output is read from line `after`. */
+  /**
+   * The turn leaves a session that may still print: what it says from line `after` on is read by a wake. `taskIds` are the
+   * background tasks of its CLI that still run, none when it only idles.
+   */
   readonly onBackground?:
     | ((at: {
         readonly keeperId: string
+        /** The keeper process of its CLI. */
+        readonly cli: number
         readonly after: number
         readonly taskIds: ReadonlyArray<string>
         readonly names: ReadonlyArray<string>
       }) => Effect.Effect<void>)
     | undefined
+  /** Stores what the session's last keeper, which is gone, printed and no turn stored: its file is about to be removed. False when it could not. */
+  readonly storeLeft?: ((at: { readonly keeperId: string; readonly through?: number | undefined }) => Effect.Effect<boolean>) | undefined
   /** The background tasks a wake turn saw end (`task_notification`), by task id. */
   readonly onTasks?: ((taskIds: ReadonlyArray<string>) => Effect.Effect<void>) | undefined
   /**
@@ -1083,10 +1090,13 @@ export const runExternalProcess = <E>(
             ClaudeSessions.foldWakes(keeperId, 0)
           if (replaced) {
             yield* KeeperClient.stop(found.value).pipe(Effect.timeout('15 seconds'), Effect.ignore)
+            yield* session?.storeLeft?.({ keeperId }) ?? Effect.void
             yield* KeeperClient.finish({ home: keeper.home, runId: keeperId })
           }
           const warm = replaced ? Option.none<KeeperRecord>() : found
           if (Option.isSome(warm)) printedBy = `${keeperId}:${warm.value.token}`
+          /** The keeper process of the session's CLI, once known. */
+          let cli = Option.getOrUndefined(warm)?.pid
           if (session !== undefined) askSession = Option.getOrUndefined(warm)?.token
           // A wake turn reads a session that still runs: one that ended took its late output with it (S11 keeps it).
           if (wake !== undefined && Option.isNone(warm))
@@ -1102,21 +1112,33 @@ export const runExternalProcess = <E>(
           // to the result that answers its messages. A spool without that result leaves the turn cut: the caller resumes
           // the CLI's session once, if the spool named one; else the turn is uncertain.
           if (resume !== undefined && tracker !== undefined && Option.isNone(warm)) {
+            const mark = yield* KeeperClient.openMark({ home: keeper.home, runId: resume.keeperId }).pipe(Effect.orElseSucceed(() => Option.none()))
             // A line may ask the person: no other turn of the thread waits for that.
             yield* started
+            // What the session said by itself before this turn started, and no turn stored.
+            const stored = yield* session?.storeLeft?.({ keeperId: resume.keeperId, through: resume.after }) ?? Effect.succeed(true)
             const spool = yield* KeeperClient.readSpool({ home: keeper.home, runId: resume.keeperId })
             const left = yield* KeeperClient.recorded({ home: keeper.home, runId: resume.keeperId })
             if (Option.isSome(left)) printedBy = `${resume.keeperId}:${left.value.token}`
             const spooledLines = Option.match(spool, { onNone: () => [], onSome: each => each.lines.filter(line => line.seq > resume.after) })
             let answeredAll = false
-            // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- lines are applied in stream order
-            for (const line of spooledLines) {
-              yield* keptLine({ ...line, replay: false })
-              lastSeq = line.seq
-              tracker.catchUp(line !== spooledLines.at(-1))
-              answeredAll = yield* tracker.observe(line.text)
-              if (answeredAll) break
-            }
+            yield* Effect.gen(function* () {
+              // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- lines are applied in stream order
+              for (const line of spooledLines) {
+                yield* keptLine({ ...line, replay: false })
+                lastSeq = line.seq
+                tracker.catchUp(line !== spooledLines.at(-1))
+                answeredAll = yield* tracker.observe(line.text)
+                if (answeredAll) break
+              }
+            }).pipe(
+              // Also for a turn that fails or is stopped here: the next one of the session would store the same lines again.
+              Effect.ensuring(
+                Effect.suspend(() => (stored && Option.isSome(mark) && lastSeq > resume.after ? mark.value(lastSeq) : Effect.void)).pipe(
+                  Effect.catchCause(cause => Effect.logWarning('the mark of an ended session could not be written', { keeperId: resume.keeperId, cause })),
+                ),
+              ),
+            )
             // The session is gone: this turn is done with its spool, which another turn of the session may still settle from.
             if (answeredAll) {
               yield* session?.releaseSpool ?? KeeperClient.finish({ home: keeper.home, runId: resume.keeperId })
@@ -1149,7 +1171,9 @@ export const runExternalProcess = <E>(
                 : resumedAt !== undefined && handed?.token === warm.value.token
                   ? handed.reading
                   : Option.getOrUndefined(yield* SessionReadings.read({ home: keeper.home, runId: keeperId, uuids: tracked, through: resumedAt?.after }))
-            if (reading === undefined || tracker === undefined) return { taken: new Set<string>(), readThrough: null, answered: false }
+            if (reading === undefined || tracker === undefined)
+              return { taken: new Set<string>(), acked: null, ownFrom: null, readThrough: null, answered: false }
+            const read = { taken: reading.taken, acked: reading.acked, ownFrom: reading.own[0]?.seq ?? null }
             // The lines this turn does not read itself: up to its wake line, or up to the first one that took its messages.
             const before = wake?.after ?? (reading.own[0]?.seq ?? Number.POSITIVE_INFINITY) - 1
             tracker.seed(reading.tasks.flatMap(task => (task.seq <= before ? [task.line] : [])))
@@ -1160,16 +1184,25 @@ export const runExternalProcess = <E>(
             for (const line of reading.own) {
               yield* keptLine({ ...line, replay: line.seq <= reading.acked })
               readThrough = line.seq
-              if (yield* tracker.observe(line.text)) return { taken: reading.taken, readThrough, answered: true }
+              if (yield* tracker.observe(line.text)) return { ...read, readThrough, answered: true }
             }
 
-            return { taken: reading.taken, readThrough, answered: false }
+            return { ...read, readThrough, answered: false }
           })
           const taken = spoolRead.taken
           /** The last spool line this turn already read: a live attach goes on from it, so no line falls in between. */
           const readThrough = spoolRead.readThrough
           if (readThrough !== null) lastSeq = readThrough
-          if (spoolRead.answered) return answeredOr({ exitCode: 0, signal: null })
+          /** From here the session prints with no turn reading it: what it says goes to a wake. */
+          const watched = Effect.suspend(() =>
+            session?.onBackground === undefined || tracker === undefined || cli === undefined
+              ? Effect.void
+              : session.onBackground({ keeperId, cli, after: lastSeq, taskIds: tracker.running(), names: tracker.runningNames() }),
+          )
+          if (spoolRead.answered) {
+            yield* watched
+            return answeredOr({ exitCode: 0, signal: null })
+          }
           // A warm CLI already running takes this turn's lines on its stdin; a new one gets them with its launch.
           const reused = Option.exists(warm, each => each.childPid !== null)
           const unsent = session === undefined ? [] : session.messages.filter(message => !taken.has(message.uuid))
@@ -1188,6 +1221,8 @@ export const runExternalProcess = <E>(
           // CLI the next server re-attaches to (#58).
           KeeperTurns.hold({ keeperId, runId: keeper.runId, session: session !== undefined, live: wake === undefined })
           yield* Effect.addFinalizer(() => Effect.sync(() => KeeperTurns.release({ keeperId, runId: keeper.runId })))
+          // The new keeper takes the name, and the file, of the thread's last one.
+          if (session !== undefined && Option.isNone(warm)) yield* session.storeLeft?.({ keeperId }) ?? Effect.void
           const record =
             keeper.existing ??
             Option.getOrUndefined(warm) ??
@@ -1223,13 +1258,18 @@ export const runExternalProcess = <E>(
                 : { leftover: { notice: request.protocol.leftoverNotice, waitMs: keeper.leftoverWaitMs ?? 0 } }),
             }))
           printedBy = `${keeperId}:${record.token}`
+          cli = record.pid
           if (session !== undefined) askSession = record.token
-          // A turn on a session already running reads it from the last line a turn of this server read: what the session's
-          // subagents printed in between reaches their threads (incident 2026-12-14, sub-thread 1ce3d28e).
-          const unread =
-            session !== undefined && reused && wake === undefined && resumedAt === undefined && readThrough === null
-              ? ClaudeSessions.lastRead({ keeperId, token: record.token })
-              : undefined
+          /** Where this turn's own lines start: null when that is the line the session printed last, known once connected. */
+          let ownAfter = wake?.after ?? resumedAt?.after ?? (reused ? readThrough : 0)
+          // Every reader of a running session starts at the mark, never past it: what the session said before this turn and
+          // no turn stored (a report after its wake left, a subagent's text: incidents 2026-12-14 and 2026-12-25) is stored now.
+          const after = session === undefined || spoolRead.acked === null ? ownAfter : Math.min(ownAfter ?? spoolRead.acked, spoolRead.acked)
+          /** A line before this turn's own: its text is stored, it starts, asks and ends nothing here. */
+          const isEarlier = (seq: number) => session !== undefined && ownAfter !== null && seq <= ownAfter
+          /** One of them this turn already applied from the session's file. */
+          const isApplied = (seq: number) =>
+            resumedAt === undefined && readThrough !== null && spoolRead.ownFrom !== null && seq >= spoolRead.ownFrom && seq <= readThrough
           /** The last line that says something: a CLI with nothing to do still prints a keep-alive every half minute. */
           let saidSeq = lastSeq
           /** The last line printed before this turn: a line up to it is one no turn read. */
@@ -1246,10 +1286,14 @@ export const runExternalProcess = <E>(
           // connection's own scope, before that scope closes the socket: a Kill written after it is never delivered.
           /** Set when a wake turn leaves its CLI unanswered on purpose: the warm session keeps running for the next turn. */
           let leftQuietly = false
+          /** This wake left for a live turn, which reads on and leaves a watch of its own. */
+          let joinedAnother = false
+          let stoppedHere = false
           const stopUnlessHandedOver = Effect.gen(function* () {
             if (KeeperTurns.keepAlive(keeperId, keeper.runId) || leftQuietly) return
             // The new drive reads this same CLI: a Kill from here would end its turn.
             if (keeper.takenOver !== undefined && (yield* keeper.takenOver)) return
+            stoppedHere = true
             yield* Effect.flatten(Ref.get(kill))
           }).pipe(
             // A keeper that died with its socket never answers the write: leaving the turn must not wait on it.
@@ -1269,7 +1313,6 @@ export const runExternalProcess = <E>(
           // A new session's CLI gets this turn's lines with its launch: they start at line 0.
           if (session?.onStart !== undefined && resumedAt === undefined && wake === undefined && !reused)
             yield* session.onStart({ keeperId, after: 0, uuids: turnUuids, retry: recovering })
-          const after = wake?.after ?? resumedAt?.after ?? (reused ? (readThrough ?? unread ?? null) : 0)
           /**
            * The requests this turn's own lines will not bring: the CLI asked while no turn read it, or a wake turn that
            * folded into this one had asked. Until each is answered the CLI reads nothing more, this turn's message included
@@ -1277,10 +1320,8 @@ export const runExternalProcess = <E>(
            */
           const missedAsks = (controls: { readonly printed: number; readonly asks: ReadonlyArray<OpenAsk> }) => {
             if (prompt === undefined || wake !== undefined) return []
-            // Lines up to `printed` are only backfilled when they start at the last one read.
-            const readFrom = unread !== undefined ? controls.printed : (after ?? controls.printed)
             return controls.asks
-              .filter(each => each.seq <= readFrom)
+              .filter(each => each.seq <= (ownAfter ?? controls.printed))
               .flatMap(each => Option.toArray(prompt.request(each.text)))
               .filter(asked => !handledAsks.has(asked.id))
               .map(asked => ClaudeSessions.answerOnce(`${record.token}:${asked.id}`, answerAsk(prompt, asked, true)))
@@ -1301,6 +1342,8 @@ export const runExternalProcess = <E>(
               tracker === undefined
                 ? undefined
                 : text => {
+                    // Its tasks are known from the session's file (`seed`), and an old answer must not end this turn.
+                    if (isEarlier(lastSeq) && (wake !== undefined || resumedAt !== undefined || readThrough !== null)) return Effect.succeed(false)
                     tracker.catchUp(lastSeq < printedBefore)
                     return Effect.tap(tracker.observe(text), () => Effect.sync(() => fold?.applied(lastSeq)))
                   },
@@ -1310,6 +1353,7 @@ export const runExternalProcess = <E>(
                 yield* Ref.set(kill, controls.kill)
                 yield* Effect.forkScoped(Effect.andThen(controls.ended, Deferred.succeed(cliGone, undefined)))
                 printedBefore = controls.printed
+                ownAfter ??= controls.printed
                 yield* Deferred.succeed(writer, controls.write)
                 if (lines !== null && reused && wake === undefined && resumedAt === undefined) {
                   // What the CLI said by itself before this turn is a wake's to store: this turn passes over those lines, and
@@ -1393,13 +1437,16 @@ export const runExternalProcess = <E>(
                       const readByAnother = wake === undefined ? undefined : ClaudeSessions.lastRead({ keeperId, token: record.token })
                       readLine(line.seq)
                       if (!SessionLines.keepsAlive(line.text)) saidSeq = line.seq
-                      return keptLine(
-                        { ...line, replay: readByAnother !== undefined && line.seq <= readByAnother },
-                        unread !== undefined && line.seq <= printedBefore,
-                      )
+                      if (isApplied(line.seq)) return Effect.void
+                      const earlier = isEarlier(line.seq)
+
+                      return keptLine({ ...line, replay: !earlier && readByAnother !== undefined && line.seq <= readByAnother }, earlier)
                     }),
           }).pipe(
-            Effect.onExit(exit => (Exit.isSuccess(exit) ? Effect.void : stopUnlessHandedOver)),
+            // Stopped by a person: what the CLI still printed while it ended has no turn to store it.
+            Effect.onExit(exit =>
+              Exit.isSuccess(exit) ? Effect.void : Effect.andThen(stopUnlessHandedOver, stoppedHere && Exit.hasInterrupts(exit) ? watched : Effect.void),
+            ),
             Effect.scoped,
           )
           /**
@@ -1432,6 +1479,7 @@ export const runExternalProcess = <E>(
             if (fold === undefined) return yield* Effect.never
             yield* fold.folded
             leftQuietly = true
+            joinedAnother = true
             yield* Ref.set(sawResult, true)
             yield* Ref.set(answered, true)
 
@@ -1466,11 +1514,11 @@ export const runExternalProcess = <E>(
           if (tracker?.foreign() === true && result.exitCode === 0) {
             yield* Ref.set(sawResult, true)
             yield* Ref.set(answered, true)
+            yield* watched
             return { exitCode: 0, signal: null }
           }
-          // Background tasks outlive the turn on a warm CLI: their late output is read by a wake turn (S10).
-          if (session !== undefined && tracker !== undefined && tracker.running().length > 0 && session.onBackground !== undefined && result.exitCode === 0)
-            yield* session.onBackground({ keeperId, after: lastSeq, taskIds: tracker.running(), names: tracker.runningNames() })
+          // The CLI outlives the turn, and its background tasks too: what it says later is read by a wake turn (S10).
+          if (result.exitCode === 0 && !joinedAnother) yield* watched
 
           return answeredOr({ exitCode: result.exitCode, signal: result.signal })
         })

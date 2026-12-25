@@ -79,3 +79,4 @@ server, not in it.
 
 - [ ] Make the disk scan several times faster in TypeScript: read each folder synchronously in a process or worker of its own instead of one Effect per file; same answer on a tree with shared files, and measure a Mac ^dsk5cnfs
 - [x] A command that waits for a fleet run holds no Node process: a small program stands in for it (instead of the watcher in the server first planned here) ^fwt4chrs
+- [ ] The native keeper writes the `Opened` entry (its token) before the first line of its spool, as the built-in one does since 25 December 2026: without it a text recovered from a dead native session is only checked against other recoveries, so it can be stored a second time beside the one a stopped turn posted; write it in `append_spool`, compile, and run the shared keeper tests on it ^nkpn4t7x

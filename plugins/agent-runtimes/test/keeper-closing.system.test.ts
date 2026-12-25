@@ -90,7 +90,7 @@ const threadOf = (dirs: Scratch, options: { readonly idleMs: number; readonly ho
         .readDirectory(path.dirname(KeeperClient.recordOf({ path, home: dirs.workspace, runId: 'any' })))
         .pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
       const found = yield* Effect.forEach(
-        names.filter(name => name.startsWith('session-') && name.endsWith('.json')),
+        names.filter(name => name.startsWith('session-') && name.endsWith('.json') && !name.endsWith('.wake.json')),
         name => KeeperClient.find({ home: dirs.workspace, runId: name.slice(0, -'.json'.length) }),
       )
 

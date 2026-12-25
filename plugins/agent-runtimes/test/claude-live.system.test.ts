@@ -116,7 +116,7 @@ const sessionsOf = (home: string) =>
     const path = yield* Path.Path
     const names = yield* fs.readDirectory(path.join(home, 'agent-runtimes', 'keepers')).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
 
-    return names.filter(name => name.startsWith('session-') && name.endsWith('.json'))
+    return names.filter(name => name.startsWith('session-') && name.endsWith('.json') && !name.endsWith('.wake.json'))
   })
 
 describe('warm Claude Code sessions', () => {
@@ -380,7 +380,7 @@ describe('a background subagent between two turns of a warm Claude Code session'
           assert.strictEqual(first.state, 'completed', first.reason ?? '')
           yield* fs.writeFileString(gate, '')
           // The subagent's line is in the session's spool: printed after the first turn settled, before the second.
-          const [name] = (yield* sessionsOf(dirs.home)).filter(each => !each.endsWith('.wake.json'))
+          const [name] = yield* sessionsOf(dirs.home)
           yield* KeeperClient.readSpool({ home: dirs.home, runId: (name ?? '').slice(0, -'.json'.length) }).pipe(
             Effect.map(spool => Option.exists(spool, each => each.lines.some(line => line.text.includes('between turns')))),
             Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: printed => printed }),
@@ -1681,7 +1681,7 @@ describe('a permission request no turn was there to answer', () => {
           // The request is on the keeper's record of open ones before the next turn joins.
           const printed = yield* Effect.gen(function* () {
             // The refused wake keeps its own file beside the session's record.
-            const name = (yield* sessionsOf(dirs.home)).find(each => !each.endsWith('.wake.json'))
+            const name = (yield* sessionsOf(dirs.home))[0]
             const spool = yield* KeeperClient.readSpool({ home: dirs.home, runId: (name ?? '').slice(0, -'.json'.length) })
 
             return Option.isSome(spool) && spool.value.lines.some(line => line.text.includes('can_use_tool'))
@@ -2000,7 +2000,6 @@ const sessionKeeper = (home: string) =>
   Effect.gen(function* () {
     // The record appears once the session's keeper bound: wait for it, and never take a pending wake's file for it.
     const [name] = yield* sessionsOf(home).pipe(
-      Effect.map(names => names.filter(each => !each.endsWith('.wake.json'))),
       Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: names => names.length > 0 }),
       Effect.timeout('10 seconds'),
     )
@@ -2613,16 +2612,19 @@ describe('a warm Claude Code turn across a server crash', () => {
         Effect.map(names => names.filter(name => name.endsWith('.wake.json'))),
         Effect.orElseSucceed((): ReadonlyArray<string> => []),
       )
-      const threadId = yield* session(
+      const { threadId, pending } = yield* session(
         options,
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const thread = yield* kernel.invoke(threadsCreate, { title: 'wake' })
           assert.strictEqual((yield* turn(thread.id, 'start a BACKGROUND task')).state, 'completed')
           // The pending wake is written down before this server stops.
-          yield* wakesOf.pipe(Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: names => names.length > 0 }), Effect.timeout('10 seconds'))
+          const pending = yield* wakesOf.pipe(
+            Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: names => names.length > 0 }),
+            Effect.timeout('10 seconds'),
+          )
 
-          return thread.id
+          return { threadId: thread.id, pending }
         }),
       )
       // The task reports while no server runs.
@@ -2640,7 +2642,10 @@ describe('a warm Claude Code turn across a server crash', () => {
         }),
       )
       assert.include(posted, 'background done')
-      assert.lengthOf(yield* wakesOf, 0, 'the followed wake is no longer pending')
+      assert.isFalse(
+        (yield* wakesOf).some(name => pending.includes(name)),
+        'the followed wake is no longer pending',
+      )
     }),
   )
 
@@ -4425,7 +4430,7 @@ const afterRestart = (admits: ReadonlyArray<string>) =>
         return { run: yield* kernel.invoke(runsGet, { runId }), accounts: usage.groups.map(group => group.key) }
       }),
     )
-    const names = (yield* sessionsOf(dirs.home)).filter(name => !name.endsWith('.wake.json'))
+    const names = yield* sessionsOf(dirs.home)
     const keepers = yield* Effect.forEach(names, name => KeeperClient.find({ home: dirs.home, runId: name.replace(/\.json$/, '') }))
 
     return { ...after, keepers: keepers.flatMap(record => (Option.isSome(record) ? [record.value.account] : [])), names, spawns: yield* spawnsOf(files.spawns) }
@@ -4467,7 +4472,7 @@ const driftingLaunch = Effect.gen(function* () {
     runtimeOptions: { claudeSessions: true, claudePruneTools },
   })
   const liveKeepers = Effect.gen(function* () {
-    const names = (yield* sessionsOf(dirs.home)).filter(name => !name.endsWith('.wake.json'))
+    const names = yield* sessionsOf(dirs.home)
     const found = yield* Effect.forEach(names, name => KeeperClient.find({ home: dirs.home, runId: name.replace(/\.json$/, '') }))
 
     return { names, live: found.filter(Option.isSome).length }

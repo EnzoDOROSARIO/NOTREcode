@@ -290,6 +290,8 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 
 33. ◐ An idle Claude Code session closes after the configured time even when two servers share an installation and one took a turn over from the other: the server that lost the turn lets go of the session without stopping it, and the next message starts a closed session again where it was. missing: memory measured before and after on a live installation.
 
+34. ◐ Everything a Claude Code session prints reaches its thread exactly once, also when it comes after the turn ended, after the person stopped it, or while the server restarts, and nobody has to write again for it to appear. missing: a count over an hour on a live installation, and the texts lost before this version.
+
 ## 8. Work management
 
 1. ✓ A backlog board shared by people and agents: columns and claims, and each item flows from a thread with its workspace and run, to review, to done.
@@ -595,9 +597,9 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 194. ◐ A file an answer names or the Files panel shows downloads to the person's own device: a link to an archive, installer, document or recording downloads on a click, Files has a Download button, and the browser saves the file itself whatever its size. The link lives five minutes, a folder is refused with a hint to ask for an archive, `.env` files and hidden folders of home stay closed, and only the owner downloads from outside the workspace. missing: a whole folder as one archive, a pinned link downloading the file as its revision held it, a workspace placed on another machine.
 195. ◐ When a turn fails, the messages that wait behind it say why in one line (the limit, the login, the turn's own error) with Send now beside it, on the page and in the CLI, and none is sent by itself. missing: after a server restart or a closed session the waiting messages go on by themselves once the old worker is proven gone, with one line that says the last turn was cut off.
 
-194. ◐ What I paste shows at once: a picture, a file or a long text has its tile above the message box with the paste, before the page has read it and whatever the server does, and several pastes keep the order and the numbers they came in. missing: a measurement by hand on a phone.
+196. ◐ What I paste shows at once: a picture, a file or a long text has its tile above the message box with the paste, before the page has read it and whatever the server does, and several pastes keep the order and the numbers they came in. missing: a measurement by hand on a phone.
 
-196. ◐ A message leaves the composer whole: its words, pictures and annotations go in one step at the press and come back together when the send is refused, also when it is sent into a running turn or queued; Annotate appears from the selection alone, and an annotation is kept on the page at once and reads as one thing at a time, saving, saved, or not saved with Retry, which never makes a second one. missing: an annotation not saved yet is lost when the page reloads.
+197. ◐ A message leaves the composer whole: its words, pictures and annotations go in one step at the press and come back together when the send is refused, also when it is sent into a running turn or queued; Annotate appears from the selection alone, and an annotation is kept on the page at once and reads as one thing at a time, saving, saved, or not saved with Retry, which never makes a second one. missing: an annotation not saved yet is lost when the page reloads.
 
 ## 11. Distribution: federation, fleet, relay and pools
 
@@ -648,7 +650,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 43. ✓ A machine I share takes fleet work only in the hours I allow, with days and a time zone, set on the Fleet page or with `notre fleet hours`. Outside them the page says "Allowed 00:00–08:00" instead of Offline, work that could run past the end is not started there, and what still runs at the end stops. missing: none.
 44. ◐ After I connect a machine, work goes there without my asking whenever that is faster, and I can see what goes and why. The Fleet page says in one line what a machine gets today and which commands send work to it. missing: tests, type checks and lint an agent starts still run on the server's machine; sending them by themselves needs a project folder that stays ready on the worker.
 45. ◐ A thread that waits for its change to land always hears how it ended: when the change lands inside another line, when its line is cancelled, or when no line has it any more. A wait on a name nobody knows is refused at once with what to do instead. missing: a mark in the thread list on a wait nobody will answer.
-196. ◐ When more turns want to run than this server allows, each waiting thread says how many are ahead of it and how many slots are taken, a press on that says what a slot is, why it waits and how to change it, and I can mark a thread, such as a landing lead or a coordinator, to go first without stopping anyone; "20 at work · 7 in line" says the same numbers in the status bar, the thread list and a parent's row. missing: the thread list's Running section still draws a thread that only waits.
+46. ◐ When more turns want to run than this server allows, each waiting thread says how many are ahead of it and how many slots are taken, a press on that says what a slot is, why it waits and how to change it, and I can mark a thread, such as a landing lead or a coordinator, to go first without stopping anyone; "20 at work · 7 in line" says the same numbers in the status bar, the thread list and a parent's row. missing: the thread list's Running section still draws a thread that only waits.
 
 ## 12. Deployment and storage
 

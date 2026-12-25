@@ -29,7 +29,7 @@ const reapedAtEnd = (home: string) =>
       const path = yield* Path.Path
       const names = yield* fs.readDirectory(path.join(home, 'agent-runtimes', 'keepers')).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
       yield* Effect.forEach(
-        names.filter(name => name.startsWith('session-') && name.endsWith('.json')).map(name => name.slice(0, -'.json'.length)),
+        names.filter(name => name.startsWith('session-') && name.endsWith('.json') && !name.endsWith('.wake.json')).map(name => name.slice(0, -'.json'.length)),
         runId => Effect.flatMap(KeeperClient.find({ home, runId }), record => (Option.isSome(record) ? KeeperClient.reap(record.value) : Effect.void)),
         { discard: true },
       )

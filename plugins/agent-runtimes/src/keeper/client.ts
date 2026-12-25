@@ -8,6 +8,7 @@ import {
   decodeKeeperFrame,
   decodeKeeperRecord,
   decodeSpoolEntry,
+  encodeSpoolEntry,
   encodeClientFrame,
   encodeKeeperSpec,
   type KeeperFrame,
@@ -93,6 +94,8 @@ export interface SpooledLine {
 
 /** What a keeper's spool holds: its CLI's lines, the highest one a server acknowledged, and how the CLI ended if it did. */
 export interface Spooled {
+  /** The token of the keeper that printed the lines, also once its record is gone. Null from one that does not write it. */
+  readonly token: string | null
   readonly lines: ReadonlyArray<SpooledLine>
   readonly acked: number
   readonly exit: { readonly exitCode: number | null; readonly signal: string | null; readonly stderr: string } | null
@@ -270,8 +273,9 @@ const startOne = Effect.fn('keeper start one')(function* (
  * Attaches to a keeper and reads its CLI's lines in order. A keeper whose CLI has not started yet starts it on this
  * server's `Launch`, sent only after `authorize` committed that it may (so a turn whose record holds no launch never ran
  * one); `onAttached` then gets the CLI's pid. `onLine` gets each line with `replay: true` when an earlier server already
- * acknowledged it (rebuild state, repeat nothing) and `false` when it is new; each is acknowledged once handled, and
- * handling is uninterruptible, so a server that is handing over stops between two lines. `kill` asks the keeper to stop
+ * acknowledged it (rebuild state, repeat nothing) and `false` when it is new; each is acknowledged once handled (the mark
+ * "stored up to here", moved only over an unbroken row of handled lines, and never by a `watch`), and handling is
+ * uninterruptible, so a server that is handing over stops between two lines. `kill` asks the keeper to stop
  * the CLI; leaving the scope without it only detaches. The CLI's end returns without `Done`: the keeper keeps its spool
  * until the turn stored its receipt and calls `finish`.
  */
@@ -293,6 +297,11 @@ const attach = Effect.fn('keeper attach')(function* <E, F>(options: {
   readonly until?: ((text: string) => Effect.Effect<boolean>) | undefined
   /** False for a reader that never writes to the CLI's stdin (a wake turn, a background watcher), so it takes no control. */
   readonly control?: boolean | undefined
+  /**
+   * This reader stores nothing (a background watcher): it leaves the mark where it is, so what it saw is still there for
+   * the turn that stores it. `quiet` also leaves the session free to end: the keeper does not count it as a user.
+   */
+  readonly watch?: 'working' | 'quiet' | undefined
   /** Whether a message of this reader's own waits for its answer (a steer that joined a wake turn), so it may stop the CLI. */
   readonly answersOwed?: (() => boolean) | undefined
   /** The longest a closed connection's keeper goes unlooked at, so how soon its death ends this attach. Default 5 s. */
@@ -318,6 +327,8 @@ const attach = Effect.fn('keeper attach')(function* <E, F>(options: {
   let attached = false
   let child: number | null = null
   let cursor: number | null = options.after === undefined ? 0 : options.after
+  /** The last line of the unbroken row a server stored: one Ack covers every line before it, so a gap must not be passed. */
+  let marked = 0
   const orphaned = Effect.suspend(() => (child === null ? Effect.void : Effect.ignore(host.signalGroup({ pid: child, signal: 'SIGKILL' }))))
   while (true) {
     const outcome = yield* Effect.scoped(
@@ -365,6 +376,7 @@ const attach = Effect.fn('keeper attach')(function* <E, F>(options: {
             token: options.record.token,
             after: cursor,
             ...(options.control === false ? { control: false } : {}),
+            ...(options.watch === 'quiet' ? { reap: true } : {}),
             pid: process.pid,
           }),
         )
@@ -375,6 +387,7 @@ const attach = Effect.fn('keeper attach')(function* <E, F>(options: {
         const w = welcome.value
         if (w.leaving === true && !started && options.mayLeave === true) return leftBefore
         if (cursor === null) cursor = w.printed
+        marked = Math.max(marked, w.acked)
         // Kill on a fresh connection: an interrupted drive's own connection may close before its finalizer sends this.
         const kill = Effect.suspend(() =>
           Effect.scoped(
@@ -438,7 +451,12 @@ const attach = Effect.fn('keeper attach')(function* <E, F>(options: {
                   Effect.sync(() => {
                     cursor = Math.max(cursor ?? 0, frame.seq)
                   }),
-                  conn.write(encodeClientFrame({ _tag: 'Ack', seq: frame.seq })),
+                  Effect.suspend(() => {
+                    if (options.watch !== undefined || frame.seq !== marked + 1) return Effect.void
+                    marked = frame.seq
+
+                    return conn.write(encodeClientFrame({ _tag: 'Ack', seq: frame.seq }))
+                  }),
                 ),
               ),
             )
@@ -509,6 +527,22 @@ const readSpool = Effect.fn('keeper spool read')(function* (options: { readonly 
   return yield* readSpoolFile(spoolOf({ path, home: options.home, runId: options.runId }))
 })
 
+/**
+ * Writes the mark "stored up to here" into the spool of a keeper that is gone, which can no longer take it. The file is
+ * opened now, while the caller still keeps others from starting a keeper under this name: a new one removes the file
+ * and makes its own, so a mark written later never lands in that one. None when there is no spool.
+ */
+const openMark = Effect.fn('keeper spool mark open')(function* (options: { readonly home: string; readonly runId: string }) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const file = spoolOf({ path, home: options.home, runId: options.runId })
+  if (!(yield* fs.exists(file))) return Option.none()
+  const opened = yield* fs.open(file, { flag: 'a' })
+
+  // On a line of its own: the keeper may have died in the middle of one.
+  return Option.some((seq: number) => opened.writeAll(new TextEncoder().encode(`\n${encodeSpoolEntry({ _tag: 'Ack', seq })}\n`)))
+})
+
 /** How much of a spool is decoded before the server's other work gets its turn: a few milliseconds of it. */
 const spoolPieceBytes = 512 * 1024
 /** One piece at a time in this process: the pieces of turns that start together would make one long stop again. */
@@ -523,6 +557,7 @@ const scanSpoolFile = Effect.fn('keeper spool file read')(function* (file: strin
   const fs = yield* FileSystem.FileSystem
   let count = 0
   let acked = 0
+  let token: Spooled['token'] = null
   let exit: Spooled['exit'] = null
   const take = (raw: string) => {
     // A torn last line (the keeper died mid-write) is not an entry: what precedes it still is.
@@ -531,6 +566,7 @@ const scanSpoolFile = Effect.fn('keeper spool file read')(function* (file: strin
       count += 1
       onLine({ seq: entry.seq, text: entry.text })
     }
+    if (entry?._tag === 'Opened') token = entry.token
     if (entry?._tag === 'Ack') acked = Math.max(acked, entry.seq)
     if (entry?._tag === 'Exit') exit = { exitCode: entry.exitCode, signal: entry.signal, stderr: entry.stderr.join('\n') }
   }
@@ -555,7 +591,7 @@ const scanSpoolFile = Effect.fn('keeper spool file read')(function* (file: strin
     while (Option.isSome(yield* spoolPieces.withPermits(1)(takePiece))) continue
     take(begun + decoder.decode())
 
-    return { acked, exit }
+    return { token, acked, exit }
   }).pipe(Effect.scoped, Effect.option)
 })
 
@@ -663,6 +699,7 @@ export const KeeperClient = {
   scanSpool,
   recordOf,
   spoolOf,
+  openMark,
   reportOf,
   endLogOf,
   pruneEndLogs,

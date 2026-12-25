@@ -106,11 +106,17 @@ describe('a session file read in pieces', () => {
     Effect.gen(function* () {
       // Three bytes each: 512 KiB is no multiple of three, so some border falls inside one. The second line spans pieces.
       const texts = ['€'.repeat(mebibyte / 3), '€'.repeat(mebibyte), 'the last whole line']
-      const whole = spoolText([...linesOf(texts), { _tag: 'Ack', seq: 2 }, { _tag: 'Exit', exitCode: 0, signal: null, stderr: ['a', 'b'] }])
+      const whole = spoolText([
+        { _tag: 'Opened', token: 'printer' },
+        ...linesOf(texts),
+        { _tag: 'Ack', seq: 2 },
+        { _tag: 'Exit', exitCode: 0, signal: null, stderr: ['a', 'b'] },
+      ])
       const torn = encodeSpoolEntry({ _tag: 'Line', seq: 4, text: 'never finished' }).slice(0, -5)
       const { home } = yield* homeWith(`${whole}${torn}`)
       assert.deepStrictEqual(Option.getOrThrow(yield* KeeperClient.readSpool({ home, runId })), {
         lines: texts.map((text, index) => ({ seq: index + 1, text })),
+        token: 'printer',
         acked: 2,
         exit: { exitCode: 0, signal: null, stderr: 'a\nb' },
       })

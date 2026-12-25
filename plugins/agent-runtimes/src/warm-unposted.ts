@@ -58,7 +58,7 @@ export const agentExternalSessionsWake = defineOperation({
     started: Schema.Boolean,
     /** Answers posted by this call when recovering (a repeat posts none twice). */
     recovered: Schema.Int,
-    /** Why nothing was done, with the next step; null when it ran or would run. */
+    /** Why nothing was done, or what was left out, with the next step; null when all of it ran or would run. */
     reason: Schema.NullOr(Schema.String),
   }),
 })
@@ -67,14 +67,19 @@ export const agentExternalSessionsWake = defineOperation({
 export const warmUnpostedOperations = [agentExternalSessionsUnposted, agentExternalSessionsWake] as const
 
 const decodeResult = Schema.decodeUnknownOption(
-  Schema.fromJsonString(Schema.Struct({ type: Schema.Literal('result'), result: Schema.optionalKey(Schema.String) })),
+  Schema.fromJsonString(Schema.Struct({ type: Schema.Literal('result'), result: Schema.optionalKey(Schema.String), uuid: Schema.optionalKey(Schema.String) })),
 )
 
 const decodeAssistant = Schema.decodeUnknownOption(
   Schema.fromJsonString(
     Schema.Struct({
       type: Schema.Literal('assistant'),
-      message: Schema.Struct({ content: Schema.Array(Schema.Struct({ type: Schema.String, text: Schema.optionalKey(Schema.String) })) }),
+      uuid: Schema.optionalKey(Schema.String),
+      parent_tool_use_id: Schema.optionalKey(Schema.NullOr(Schema.String)),
+      message: Schema.Struct({
+        model: Schema.optionalKey(Schema.String),
+        content: Schema.Array(Schema.Struct({ type: Schema.String, text: Schema.optionalKey(Schema.String) })),
+      }),
     }),
   ),
 )
@@ -87,27 +92,47 @@ const unpostedOf = (spool: Spooled): ReadonlyArray<typeof UnpostedResult.Type> =
     return Option.isSome(result) ? [{ seq: line.seq, preview: (result.value.result ?? '').slice(0, 160) }] : []
   })
 
+interface RecoveredText {
+  readonly seq: number
+  readonly text: string
+  readonly uuid?: string
+  /** The call that started the subagent whose text this is: it belongs in that subagent's thread, never in the main one. */
+  readonly parent?: string
+}
+
 /**
- * Each unposted turn as the message recovery posts: the assistant text the CLI printed after the acknowledged line, up to
- * and including its result, or the result's own text when the turn printed none. `seq` is the result's line.
+ * The texts recovery posts, one per line the CLI printed after the acknowledged one, as a turn that reads the session
+ * posts them; the result's own text when its turn printed none. Text the CLI ended behind counts too. `seq` is the text's
+ * own line, so two readers that leave out different lines still name each text alike and post it once, and `uuid` the id
+ * the CLI gave that line: the next CLI of the session counts its lines from 1 again.
+ *
+ * The lines up to the mark are read too, though never posted: a result is left out when its answer was stored before the
+ * mark. The keeper only ever adds to its file or removes it whole, so those lines are there.
  */
-const recoveredOf = (spool: Spooled): ReadonlyArray<{ readonly seq: number; readonly text: string }> => {
-  const turns: Array<{ readonly seq: number; readonly text: string }> = []
-  let texts: Array<string> = []
+const recoveredOf = (spool: Spooled): ReadonlyArray<RecoveredText> => {
+  const turns: Array<RecoveredText> = []
+  let said = false
+  const add = (text: RecoveredText) => {
+    if (text.seq > spool.acked) turns.push(text)
+  }
   for (const line of spool.lines) {
-    if (line.seq <= spool.acked) continue
     const assistant = decodeAssistant(line.text)
-    if (Option.isSome(assistant))
-      texts.push(
-        ...assistant.value.message.content.flatMap(block =>
-          block.type === 'text' && block.text !== undefined && block.text.trim() !== '' ? [block.text] : [],
-        ),
-      )
+    const named = (uuid: string | undefined) => (uuid === undefined ? {} : { uuid })
+    const texts = Option.isNone(assistant)
+      ? []
+      : assistant.value.message.content.flatMap(block => (block.type === 'text' && block.text !== undefined && block.text.trim() !== '' ? [block.text] : []))
+    if (texts.length > 0) {
+      const { uuid, parent_tool_use_id: parent = null, message } = Option.getOrThrow(assistant)
+      // The CLI's own notice (a spent plan, a refused account) is no answer: a turn that reads it posts nothing either.
+      if (message.model !== '<synthetic>') add({ seq: line.seq, text: texts.join('\n\n'), ...named(uuid), ...(parent === null ? {} : { parent }) })
+      // What a subagent said does not answer for the session.
+      if (parent === null) said = true
+    }
     const result = decodeResult(line.text)
     if (Option.isNone(result)) continue
-    const text = texts.length > 0 ? texts.join('\n\n') : (result.value.result ?? '')
-    if (text.trim() !== '') turns.push({ seq: line.seq, text })
-    texts = []
+    const text = result.value.result ?? ''
+    if (!said && text.trim() !== '') add({ seq: line.seq, text, ...named(result.value.uuid) })
+    said = false
   }
   return turns
 }
@@ -154,14 +179,51 @@ const spoolSuffix = '.spool.jsonl'
 const keeperIdOfSpool = (fileName: string): Option.Option<string> =>
   fileName.startsWith('session-') && fileName.endsWith(spoolSuffix) ? Option.some(fileName.slice(0, -spoolSuffix.length)) : Option.none()
 
-/** A wake run's id: fixed by the session line it starts after, so it never starts twice. */
-const wakeRunIdOf = (wake: { readonly keeperId: string; readonly after: number }) => `wake-${wake.keeperId}-${String(wake.after)}`
+/**
+ * A wake's place: the session, the keeper process of its CLI (`cli`) and the line it starts after. The next CLI of the
+ * session counts from line 1 again, so without the process its wake would pass for one that already ran.
+ */
+interface WakePlace {
+  readonly keeperId: string
+  /** Absent on a wake left by a build that kept none. */
+  readonly cli?: number | undefined
+  readonly after: number
+}
+const placeOf = (wake: WakePlace, mark: string) => [wake.keeperId, ...(wake.cli === undefined ? [] : [wake.cli]), wake.after].join(mark)
+
+/** A wake run's id: fixed by its place, so it never starts twice. */
+const wakeRunIdOf = (wake: WakePlace) => `wake-${placeOf(wake, '-')}`
+
+const wakeFileSuffix = '.wake.json'
+/** The file a pending wake is written down in, and the place its name holds (None for another session's file). */
+const wakeFileOf = (wake: WakePlace) => `${placeOf(wake, '.')}${wakeFileSuffix}`
+const wakePlaceOf = (keeperId: string, name: string): Option.Option<WakePlace> => {
+  if (!name.startsWith(`${keeperId}.`) || !name.endsWith(wakeFileSuffix)) return Option.none()
+  const numbers = name
+    .slice(keeperId.length + 1, -wakeFileSuffix.length)
+    .split('.')
+    .map(Number)
+  const [first, second] = numbers
+  if (first === undefined || numbers.length > 2 || !numbers.every(Number.isInteger)) return Option.none()
+
+  return Option.some(second === undefined ? { keeperId, after: first } : { keeperId, cli: first, after: second })
+}
 
 /** The key a recovered answer is posted under, so a repeated recovery finds it instead of posting it twice. */
-const recoveredKeyOf = (answer: { readonly keeperId: string; readonly seq: number }) => `recover:${answer.keeperId}:${String(answer.seq)}`
+const recoveredKeyOf = (keeperId: string, answer: RecoveredText) =>
+  ['recover', keeperId, answer.seq, ...(answer.uuid === undefined ? [] : [answer.uuid])].join(':')
+
+/**
+ * How a text posted from the spool is named. `once` is the name a turn reading the same line gives its message
+ * (`process.ts` `position`), so whichever comes second stores nothing; absent when the keeper did not write its token.
+ */
+const postedAs = (keeperId: string, spool: Spooled, answer: RecoveredText) => ({
+  key: recoveredKeyOf(keeperId, answer),
+  once: spool.token === null ? undefined : `${keeperId}:${spool.token}:${String(answer.seq)}.0/${answer.parent === undefined ? 'parts' : 'subagent'}`,
+})
 
 /** Whether a run is one of this session's wakes, whichever line it reads from. */
 const isWakeOf = (keeperId: string, runId: string) => runId.startsWith(`wake-${keeperId}-`)
 
 /** Reading a warm session's spool for what no run read, and the ids its wake or recovery is keyed by. */
-export const WarmSpool = { unpostedOf, recoveredOf, wokenOf, keeperIdOfSpool, wakeRunIdOf, isWakeOf, recoveredKeyOf } as const
+export const WarmSpool = { unpostedOf, recoveredOf, wokenOf, keeperIdOfSpool, wakeRunIdOf, wakeFileOf, wakePlaceOf, isWakeOf, postedAs } as const
