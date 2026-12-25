@@ -33,6 +33,12 @@ const Newest = Schema.Struct({ messages: Schema.Array(Schema.Struct({ seq: Schem
 
 const script = JSON.stringify([{ text: ['First answer.'] }, { text: ['Second answer.'] }])
 
+/** A second answer several screens long, so its end is out of sight until somebody scrolls. */
+const longScript = JSON.stringify([
+  { text: ['First answer.'] },
+  { text: [`${Array.from({ length: 120 }, (_, line) => `Line ${line + 1} of the report.`).join('\n\n')}\n\nThe report ends here.`] },
+])
+
 /** The page's socket, proxied so a test can cut it the moment the page reports a place at or past the seq `cutFrom`. */
 interface Link {
   cutFrom: number
@@ -135,6 +141,30 @@ const noSinceYouLeft = (page: Page, where: string) =>
     assert.strictEqual(yield* Effect.promise(() => page.locator('[data-catch-up="bar"]').count()), 0, `${where}: no recap row`)
   })
 
+/**
+ * Turns the mouse wheel over the thread, up until its end is out of sight and then down until nothing is left below. The
+ * list counts from its end: `scrollTop` is 0 there and negative above it.
+ */
+const scrollToEnd = (page: Page, whose: string) =>
+  Effect.gen(function* () {
+    yield* seeText(page, '#messages', 'The report ends here.')
+    const scroller = page.locator('[id^="thread-scroll"]')
+    const wheelUntil = (by: number, reached: (below: number) => boolean, step: string) => {
+      let below = Number.NaN
+      return Effect.promise(async () => {
+        await page.mouse.wheel(0, by)
+        below = await scroller.evaluate(node => Math.abs(node.scrollTop))
+        return below
+      }).pipe(
+        Effect.repeat({ until: reached, schedule: Schedule.spaced('50 millis') }),
+        Effect.timeoutOrElse({ duration: '15 seconds', orElse: () => Effect.die(new Error(`${whose}: ${step}; ${below} px are below what it shows`)) }),
+      )
+    }
+    yield* Effect.promise(() => scroller.hover())
+    yield* wheelUntil(-600, below => below > 1000, 'the wheel did not take the page away from the end')
+    yield* wheelUntil(600, below => below <= 1, 'the wheel did not take the page to the end')
+  })
+
 /** A tab the person switched away from: the page reads hidden and is told so, as Chromium does for a background tab. */
 const setVisibility = (page: Page, state: 'hidden' | 'visible') =>
   Effect.promise(() =>
@@ -226,10 +256,10 @@ describe('web: no "Since you left" while the reader stays', () => {
     )
 
     it.effect(
-      "an agent's page shows the thread to its end and the reader's place stays; the reader's own page moves it",
+      "an agent's page scrolls the thread to its end and the reader's place stays; the reader's own page moves it",
       () =>
         Effect.gen(function* () {
-          const { open, openAt, pageErrors } = yield* openLiveSession(script, { artifacts })
+          const { open, openAt, pageErrors } = yield* openSession(longScript, { artifacts })
           const page = yield* open(desktop)
           const thread = yield* firstTurn(page)
           const place = yield* thread.newest
@@ -237,28 +267,35 @@ describe('web: no "Since you left" while the reader stays', () => {
 
           const path = `/?panel=p1&view=thread&thread=${thread.thread}`
           const driven = yield* openAt(desktop, path)
+          const address = driven.url()
           // What a browser a program drives says of itself, which the harness hides from every other page.
           yield* Effect.promise(() =>
             driven.addInitScript(() => {
               Object.defineProperty(Object.getPrototypeOf(globalThis.navigator), 'webdriver', { configurable: true, get: () => true })
             }),
           )
-          const answered = yield* answeredReport(driven, place)
-          yield* Effect.promise(() => driven.reload())
-          yield* seeText(driven, '#messages', 'First answer.')
+          yield* Effect.promise(() => driven.goto('about:blank'))
           yield* thread.turn('Keep going')
-          yield* seeText(driven, '#messages', 'Second answer.')
-          yield* seeAttached(driven, '[id^="thread-scroll"][data-seen="read"]')
-          yield* Deferred.await(answered).pipe(Effect.timeout('15 seconds'))
+          assert.strictEqual(yield* thread.seen, place, 'nobody has the thread open while the long answer comes')
+
+          const answered = yield* answeredReport(driven, place)
+          yield* Effect.promise(() => driven.goto(address))
+          assert.isTrue(yield* Effect.promise(() => driven.evaluate(() => navigator.webdriver)), 'the page says a program drives it')
+          yield* scrollToEnd(driven, "the agent's page")
+          yield* Deferred.await(answered).pipe(
+            Effect.timeoutOrElse({ duration: '15 seconds', orElse: () => Effect.die(new Error("the server answered no report of the agent's page")) }),
+          )
           assert.strictEqual(yield* thread.seen, place, "the agent's page moved nothing")
+          yield* Effect.promise(() => driven.close())
 
           const back = yield* openAt(desktop, path)
-          yield* seeText(back, '#messages', 'Second answer.')
           yield* seeAttached(back, '[data-part="since"]')
+          yield* scrollToEnd(back, "the reader's page")
           yield* thread.caughtUp
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
-      liveTimeout,
+      // Justified: one dev process and Chromium, four page loads and two scripted turns; only a browser scrolls.
+      180_000,
     )
   })
 })
