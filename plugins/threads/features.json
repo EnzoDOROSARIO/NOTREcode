@@ -536,7 +536,7 @@
         {
           "kind": "system",
           "file": "plugins/threads/test/jump-fills.system.test.ts",
-          "test": "lands on a full screen, with half a screen more on both sides, before any other page is answered, on a desktop"
+          "test": "lands on a full screen, with half a screen more on both sides, before any other page is answered, on a ${viewport.name}"
         },
         {
           "kind": "screenshot",
