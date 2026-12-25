@@ -40,12 +40,10 @@ export const serveRestart = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    "Restarts this installation's `notre serve` on the build installed now, interrupting nothing: a new server boots, takes the same port over, and the old one stops accepting, finishes the turns it drives (external CLI turns included, up to its drain cap) and exits, while open pages reconnect and resume their streams. Answers once the new server is started; `notre serve --restart` waits until it serves. Who asked and `reason` are written to the server's log. Runs only when the user asked.",
+    "Restarts this installation's `notre serve` on the build installed now, interrupting nothing: a new server takes the port over, the old one finishes its turns (external CLI ones too, up to its drain cap) and exits, and open pages reconnect. Answers once the new server is started; `notre serve --restart` waits until it serves. Who asked and `reason` go to the server's log. Runs only when the user asked.",
   input: Schema.Struct({
     /** Why, in one plain sentence part, for the server's log (`because …`): `the checkout moved to a8b5ed16`. */
-    reason: Schema.optionalKey(
-      Schema.String.check(Schema.isMaxLength(300)).annotate({ description: 'Why the server restarts, in a few words; shown with who asked for it.' }),
-    ),
+    reason: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(300)).annotate({ description: 'Why, in a few words; shown with who asked.' })),
   }),
   output: ServeRestarted,
   error: ServeRestartFailed,
@@ -78,7 +76,7 @@ export const serveRestartFailure = defineOperation({
   id: 'serve.restartFailure',
   kind: 'query',
   description:
-    "The last restart of this installation's `notre serve` whose next server stopped before it served: when, the build it would have run, the error and hint it printed and its log; null when the last restart served. Changes nothing.",
+    'The last `notre serve` restart whose next server stopped before it served: when, its build, the error and hint it printed and its log; null when the last restart served. Changes nothing.',
   input: Schema.Struct({}),
   output: Schema.NullOr(RestartFailure),
 })
@@ -140,7 +138,7 @@ export const serveHot = defineOperation({
   kind: 'subscription',
   exposure: ['default', 'guest'],
   description:
-    "Whether this installation's `notre serve` runs with `--hot`, then each step of its web rebuilds and the last hot change it handled: updating while a save builds, idle once the build is served, failed with the reason when the open pages keep the build they have, with the last plugin, core or web change, when it happened and its result. Null when the server is not hot. Read-only.",
+    "Whether this installation's `notre serve` runs with `--hot`, then each step of its web rebuilds: updating, idle once the build is served, or failed with the reason while open pages keep their build; with the last plugin, core or web change, its time and result. Null when the server is not hot. Read-only.",
   input: Schema.Struct({}),
   output: Schema.NullOr(HotUpdate),
 })
