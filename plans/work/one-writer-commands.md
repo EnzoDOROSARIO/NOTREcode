@@ -6,16 +6,21 @@ the work item is ^dbwrt5k2 in [database-speed](database-speed.md).
 A changing `notre` command writes to the database in its own process while the server runs. It should go to the server by itself. Two
 faults found on the way are repaired first.
 
-## Until the second repair is live
+## What an agent may do with `--remote`
 
-Agents use the notrecode MCP tools, not `notre … --remote`. Today an agent's `--remote` command reaches the server as the owner.
-Tried on a scratch home: from an agent's shell it could approve, answer a question and send in the owner's name. The MCP tools do not
-have this gap.
+Decided 2026-12-25 by the orchestrator, after both repairs went live at 04:37 and one read on the live server was recorded as the agent
+that sent it:
+
+- The notrecode MCP tools stay the first choice. `--remote` is allowed for reads and for actions on the agent's own thread.
+- Before the first `--remote`, check that both `NOTRE_THREAD_ID` and `NOTRE_AGENT_ID` are set. If one is missing, use only MCP tools:
+  agent programs started before 24 December 21:48 do not have them and arrive as the owner.
+- An agent never approves, answers or sends in the owner's name, and never removes or changes `NOTRE_THREAD_ID` or `NOTRE_AGENT_ID`.
+- A plain `notre` command without `--remote` stays off the live installation.
 
 ## Order
 
-- [ ] (a) Beside a running server a command never changes the database's layout; it stops before it does anything and gives one command to go on. A plugin's first steps are allowed when they touch only its own new tables. Written on `fix/no-migration-beside-server`, not landed (from y842dsy5) ^cmdhd4x7 state:open owner:agent #internal
-- [ ] (b) A `--remote` command from an agent's shell arrives as that agent. The names it carries can only narrow what the owner's token allows; a token that is not the owner's may name nobody. A security fault, so it does not wait for (a). Written on `fix/remote-caller-claim`, not landed (from y842dsy5) ^cmdca6r3 state:open owner:agent #internal
+- [x] (a) Beside a running server a command never changes the database's layout; it stops before it does anything and gives one command to go on. A plugin's first steps are allowed when they touch only its own new tables. On main and live since 2026-12-25 04:37 (95f5c4751589) (from y842dsy5) ^cmdhd4x7 state:done owner:agent #internal
+- [x] (b) A `--remote` command from an agent's shell arrives as that agent. The names it carries can only narrow what the owner's token allows; a token that is not the owner's may name nobody. A security fault, so it does not wait for (a). On main and live since 2026-12-25 04:37 (b656fedfb0ea) (from y842dsy5) ^cmdca6r3 state:done owner:agent #internal
 - [ ] (c) Every changing operation goes to the server unless its own definition says "local". Only after (a) and (b) have been live for a day without a surprise, in groups, the ones agents use most first (from y842dsy5) ^cmdrt9w5 state:open owner:agent #internal
 - [ ] `notre doctor` refuses beside a server of another version, which is when a person needs it. It asks the server instead, or runs the checks that need no database and says which it left out (from y842dsy5) ^cmddc8k2 state:open owner:agent #internal
 
@@ -23,7 +28,7 @@ have this gap.
 
 1. (b) is tested with an approval, a question's answer and a send in the owner's name, each through `--remote` from an agent's shell:
    allowed before the repair, refused after it.
-2. The rule about the MCP tools above holds until (b) is live.
+2. The rule for agents above holds until an agent has to prove who it is (^agntkn8q).
 3. An agent that removes the names from its shell counts as the person. That is ^agntkn8q in [disk-writes](disk-writes.md), not part of this.
 4. What writes the live database goes to a server that answers. It runs locally only without a live server or with `--local`. Secret
    values never appear in traces, logs or errors on either way.
