@@ -1,14 +1,14 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page, WebSocketRoute } from '@playwright/test'
 import { Console, Effect, FileSystem, Path, Schedule, Schema } from 'effect'
-import { closeStatus, fill, openQueue, openSession, platform, press, seeGone, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
+import { fill, openSession, platform, press, seeGone, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * A person writes to a Claude Code turn that sits in a long command, in the real page. The `claude-code` runtime runs the
  * stand-in `fake-claude-warm.mjs`, whose every turn starts a command that never ends by itself, so each answer below
  * proves that the command was moved to the background, and the interrupt log proves that none was cut.
  *
- * 1. Queued, then steered in at the next step (Enter, then Mod+Enter on the empty composer): nobody presses Send now, and
+ * 1. Sent for the turn's next step from outside the page, whose own presses all send at once: nobody presses Send now, and
  *    the message is answered.
  * 2. Steered in now (Alt+Enter): answered as well, and nothing is cut.
  * 3. Send now: "Sending…" by the next frame, gone once the message is delivered, and the page never says "Stopping".
@@ -199,17 +199,9 @@ describe('web: a person writes to Claude Code while it runs a long command', () 
             yield* watchStopping(page)
             const shoot = (name: string) => paths.shoot(page, `claude-command-makes-way/${name}-${viewport.name}.png`)
 
-            /** Puts a message behind the command: queued, then steered in at the turn's next step. */
+            /** Puts a message behind the command, for the turn's next step: what `notre` or another client of this person does. */
             const steerIn = (text: string) =>
-              Effect.gen(function* () {
-                yield* fill(page, '#message-draft', text)
-                yield* press(page, '#message-draft', 'Enter')
-                // The queue is one folded line: its rows are read once it is open, and a phone's sheet lies over the message box.
-                yield* openQueue(page)
-                yield* seeVisible(page, `[data-queued]:has-text("${text}")`)
-                if (viewport.touch === true) yield* closeStatus(page)
-                yield* press(page, '#message-draft', 'ControlOrMeta+Enter')
-              })
+              invoke('agent.queue.add', { threadId: thread, text }).pipe(Effect.andThen(invoke('agent.queue.sendAll', { threadId: thread })))
 
             // 1. Nobody presses Send now: the command makes way.
             yield* steerIn(waits)
@@ -226,8 +218,8 @@ describe('web: a person writes to Claude Code while it runs a long command', () 
             assert.isAbove((yield* linesOf(backgrounds)).length, before, 'the command was asked to move')
 
             // 3. Send now, with everything the server says held back: the page answers the press by itself.
-            yield* steerIn(pressed)
-            const answer = yield* pressOnceThere(page, pressed)
+            // The page watches for the button before the message is sent: it stands for 2 s only.
+            const [answer] = yield* Effect.all([pressOnceThere(page, pressed), steerIn(pressed)], { concurrency: 'unbounded' })
             yield* Console.log(`claude-command-makes-way ${viewport.name}: "${answer.word}"`)
             assert.deepStrictEqual(answer, { word: 'Sending…', buttons: 0 }, 'the press is answered by the next frame')
             yield* shoot('sending')
