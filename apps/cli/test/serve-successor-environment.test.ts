@@ -68,6 +68,8 @@ describe('a server the guard started', () => {
     Effect.gen(function* () {
       assert.isFalse(yield* unattended)
       yield* withVariable('NOTRECODE_SERVE_STARTED_BY', 'guard')
+      // Held in memory that the next test files of this worker share: their servers are a person's again.
+      yield* Effect.addFinalizer(() => Effect.andThen(withVariable('NOTRECODE_SERVE_STARTED_BY', ''), holdStarter).pipe(Effect.scoped))
       yield* holdStarter
       assert.isTrue(yield* unattended)
       assert.strictEqual(yield* startedBy, 'guard')

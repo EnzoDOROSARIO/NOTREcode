@@ -440,7 +440,7 @@ describe('notre serve install', () => {
         const builtin = yield* install('--profile', 'full')
         assert.isTrue(builtin.success, builtin.output)
         const rebuilt = yield* fs.readFileString(file)
-        assert.include(rebuilt, '--port 9000 --profile full')
+        assert.include(rebuilt, '--port 9000 --hot --profile full')
 
         // An unknown name would make every start fail: refuse it here, and leave the unit as it was.
         const unknown = yield* install('--profile', 'nope')

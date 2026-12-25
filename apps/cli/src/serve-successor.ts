@@ -85,7 +85,7 @@ let starter: string | undefined
  */
 export const holdStarter = Effect.sync(() => {
   const by = takeVariable(starterVariable)
-  if (by !== undefined && by !== '') starter = by
+  if (by !== undefined) starter = by === '' ? undefined : by
 })
 export const startedBy = Effect.sync(() => starter)
 /** No person typed this start: a service unit or the guard did, and its output goes to a log file. */
