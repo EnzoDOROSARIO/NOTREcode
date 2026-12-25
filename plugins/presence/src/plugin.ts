@@ -936,12 +936,19 @@ const makePresence = (options: {
     Effect.gen(function* () {
       const thread = yield* threadOf(input.thread)
       const threadsLoaded = yield* guard(thread)
-      const participant = (yield* CurrentInvocation).participant
+      const invocation = yield* CurrentInvocation
+      const participant = invocation.participant
       const kind = kindOf(participant)
       const now = yield* Clock.currentTimeMillis
       const session = input.session ?? defaultSession
       yield* sweepIfDue(now)
       yield* expireThread(thread, now)
+      // Nobody is in front of a page a program drives: it is told who is here and is never shown as the person.
+      if (invocation.channel === 'automation') {
+        const view = yield* read(thread, now, threadsLoaded)
+
+        return { ...view, joined: false, self: { participant: presenceIdOf(participant), session, presenting: false } }
+      }
       const presenting = yield* presentingOf(input, { thread, participant, kind, now })
       // Another installation's person (M75): its Invisible outlives this lease, for the thread its hidden tab keeps open.
       const id = presenceIdOf(participant)
@@ -979,7 +986,9 @@ const makePresence = (options: {
     Effect.gen(function* () {
       const thread = yield* threadOf(input.thread)
       yield* guard(thread)
-      const participant = (yield* CurrentInvocation).participant
+      const { channel, participant } = yield* CurrentInvocation
+      // A page a program drives never had a lease, so it ends none: the one it could name is the person's.
+      if (channel === 'automation') return { thread, left: false }
       const left = yield* store.leave({ thread, participant: presenceIdOf(participant), session: input.session ?? defaultSession })
       if (left) yield* announce(thread)
 
@@ -989,16 +998,17 @@ const makePresence = (options: {
   /**
    * The caller types in a thread's composer, or stopped (a send): one short-lived row, renewed by each keystroke the
    * composer reports and lapsing `typingMillis` after the last. Only a start or a stop announces; a renewal is quiet.
-   * An agent is never typing (plan §8.1): its words arrive as its turn, so its call records nothing.
+   * An agent is never typing (plan §8.1): its words arrive as its turn, so its call records nothing. Nor does a page a
+   * program drives, whose keystrokes are not the person's.
    */
   const typing = (input: typeof presenceTyping.input.Type) =>
     Effect.gen(function* () {
       const thread = yield* threadOf(input.thread)
       yield* guard(thread)
-      const participant = (yield* CurrentInvocation).participant
+      const { channel, participant } = yield* CurrentInvocation
       const kind = kindOf(participant)
       const answer = { thread, typingMillis: settings.typingMillis }
-      if (kind === 'agent') return { ...answer, typing: false }
+      if (kind === 'agent' || channel === 'automation') return { ...answer, typing: false }
       const now = yield* Clock.currentTimeMillis
       const changed = input.typing
         ? yield* store.startTyping({ thread, participant: presenceIdOf(participant), kind, now, until: now + settings.typingMillis })

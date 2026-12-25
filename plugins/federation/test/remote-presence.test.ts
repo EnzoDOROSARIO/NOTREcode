@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { builtin } from '@notrecode/runtime'
 import { threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, Option, Queue, Schema, Stream } from 'effect'
@@ -74,6 +74,24 @@ describe('federation: people co-editing a shared thread see each other on its ho
         assert.strictEqual(left.thread, shared.resource)
         const after = yield* shared.a.kernel.invoke(presenceList, { thread: shared.thread.id }).pipe(as(shared.alice))
         assert.notInclude(watching(after), presenceIdOf(shared.bob), 'leaving on B ends the lease on A')
+      }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
+    20_000,
+  )
+
+  it.live(
+    "a page a program drives on B under bob's sign-in never shows bob on A; his own page still does, with both open",
+    () =>
+      Effect.gen(function* () {
+        const shared = yield* startShared(['messages.list', 'messages.watch', 'messages.send'])
+        const driven = withInvocation({ ...invocationOf(shared.bob), channel: 'automation' })
+        const onHost = shared.a.kernel.invoke(presenceList, { thread: shared.thread.id }).pipe(as(shared.alice), Effect.map(watching))
+        yield* shared.b.kernel.invoke(presenceWatch, { thread: shared.resource, via: 'web', session: 'driven-tab' }).pipe(driven)
+        assert.deepStrictEqual(yield* onHost, [], 'the driven page keeps no lease on A')
+
+        yield* shared.b.kernel.invoke(presenceWatch, { thread: shared.resource, via: 'web', session: 'bob-tab' }).pipe(as(shared.bob))
+        yield* shared.b.kernel.invoke(presenceWatch, { thread: shared.resource, via: 'web', session: 'driven-tab' }).pipe(driven)
+        yield* shared.b.kernel.invoke(presenceLeave, { thread: shared.resource, session: 'bob-tab' }).pipe(driven)
+        assert.deepStrictEqual(yield* onHost, [presenceIdOf(shared.bob)], "bob's own page is still there")
       }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
     20_000,
   )

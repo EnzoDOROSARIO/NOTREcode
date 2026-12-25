@@ -47,6 +47,27 @@ const typingOf = (overview: typeof presenceOverview.output.Type): Typing =>
   })
 
 describe('presence.typing: who is typing in a thread', () => {
+  it.effect('a page a program drives neither starts nor stops the person’s typing', () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(10_000)
+      const kernel = yield* makeKernelWithBus([makePresencePlugin({ typingMillis: 4_000 })])
+      const onPage = withInvocation({ ...bob, channel: 'web' })
+      const driven = withInvocation({ ...bob, channel: 'automation' })
+      yield* kernel.invoke(presenceWatch, { thread: 't1' }).pipe(onPage)
+      const seenByAlice = Stream.runHead(kernel.stream(presenceOverview, {}).pipe(Stream.provideService(CurrentInvocation, alice))).pipe(
+        Effect.map(overview => typingOf(Option.getOrThrow(overview))),
+      )
+
+      const started = yield* kernel.invoke(presenceTyping, { thread: 't1', typing: true }).pipe(driven)
+      assert.isFalse(started.typing)
+      assert.deepStrictEqual(yield* seenByAlice, [], 'nobody types')
+
+      yield* kernel.invoke(presenceTyping, { thread: 't1', typing: true }).pipe(onPage)
+      yield* kernel.invoke(presenceTyping, { thread: 't1', typing: false }).pipe(driven)
+      assert.deepStrictEqual(yield* seenByAlice, [['t1', ['bob'], 1]], 'the person still types')
+    }).pipe(Effect.provide(database)),
+  )
+
   it.effect('a keystroke puts the typist on the row, a few seconds of quiet or a send takes them off', () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(10_000)

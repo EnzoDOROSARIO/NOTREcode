@@ -8,7 +8,7 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { makeMembersPlugin } from '@notrecode/members'
 import { membersAdd, orgsCreate, threadsUnshare } from '@notrecode/members/contracts'
 import { makeParticipantsPlugin } from '@notrecode/participants'
-import { makePresencePlugin, presenceHere, presenceOverview, presenceSetVisibility, presenceWatch } from '@notrecode/presence'
+import { makePresencePlugin, presenceHere, presenceLeave, presenceList, presenceOverview, presenceSetVisibility, presenceWatch } from '@notrecode/presence'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { threadsPlugin } from '@notrecode/threads'
 import { threadsCreate } from '@notrecode/threads/contracts'
@@ -130,6 +130,47 @@ describe('presence.here: who else is where, for the sidebar and the terminal (M1
         ['alice', 'bob', 'agent:coder'],
         'carol hides herself, not the others',
       )
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('a page a program drives is never the person: absent alone, and the person’s own page stays when both are open', () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(10_000)
+      const kernel = yield* makeKernelWithBus([makePresencePlugin()])
+      const onPage = withInvocation({ ...alice, channel: 'web' })
+      const driven = withInvocation({ ...alice, channel: 'automation' })
+      const seenByBob = Effect.gen(function* () {
+        const { here } = yield* kernel.invoke(presenceHere, {}).pipe(withInvocation(bob))
+        const { watchers } = yield* kernel.invoke(presenceList, { thread: 't1' }).pipe(withInvocation(bob))
+
+        return { here: here.map(entry => [entry.participant, entry.place]), tabs: watchers.map(watcher => watcher.session) }
+      })
+      const nobody = { here: [], tabs: [] }
+      const readingInOwnTab = { here: [['alice', 'reading']], tabs: ['own-tab'] }
+
+      const answer = yield* kernel
+        .invoke(presenceWatch, { thread: 't1', via: 'web', session: 'driven-tab', focus: { panel: 'replay', anchor: '3' }, presenting: true })
+        .pipe(driven)
+      assert.deepStrictEqual([answer.joined, answer.self], [false, { participant: 'alice', session: 'driven-tab', presenting: false }])
+      assert.deepStrictEqual(yield* seenByBob, nobody, 'the driven page alone shows nobody')
+
+      yield* kernel.invoke(presenceWatch, { thread: 't1', via: 'web', session: 'own-tab', focus: { panel: 'thread', anchor: 'm-12' } }).pipe(onPage)
+      assert.deepStrictEqual(yield* seenByBob, readingInOwnTab, 'the person’s own page still shows them')
+
+      yield* TestClock.adjust(500)
+      const both = yield* kernel
+        .invoke(presenceWatch, { thread: 't1', via: 'web', session: 'driven-tab', focus: { panel: 'replay', anchor: '3' } })
+        .pipe(driven)
+      assert.deepStrictEqual(
+        both.watchers.map(watcher => watcher.session),
+        ['own-tab'],
+        'the driven page is still told who is there',
+      )
+      assert.deepStrictEqual(yield* seenByBob, readingInOwnTab, 'and moves nobody while both are open')
+
+      const left = yield* kernel.invoke(presenceLeave, { thread: 't1', session: 'own-tab' }).pipe(driven)
+      assert.isFalse(left.left, 'nor does it end the person’s own lease')
+      assert.deepStrictEqual(yield* seenByBob, readingInOwnTab)
     }).pipe(Effect.provide(database)),
   )
 

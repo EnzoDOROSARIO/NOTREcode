@@ -1,5 +1,6 @@
 import { contributeEach, type EachContribution } from '@notrecode/kernel/contribution'
 import type { OperationDenied } from '@notrecode/kernel/errors'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import type { AnyOperation } from '@notrecode/kernel/operation'
 import { Effect, Option, Schema, Stream } from 'effect'
@@ -159,6 +160,9 @@ export const remotePresenceContributions = (options: PresenceRouteOptions): Read
             Effect.gen(function* () {
               // SAFETY: every presence operation but a subscription is unary, so the kernel hands its around an effect.
               const local = () => next(input) as Effect.Effect<unknown, unknown, Kernel>
+              // The host cannot tell a page a program drives from the person's own (every peer call reads the same there),
+              // so its heartbeat, leave and typing stay here, where the presence plugin records none of them.
+              if ((yield* CurrentInvocation).channel === 'automation') return yield* local()
               const resource = yield* resourceOf(Option.getOrUndefined(decodeThreadInput(input))?.thread)
               if (resource === undefined) return yield* local()
               const forwarded = yield* forwardedInput(operation, input)
