@@ -5302,9 +5302,10 @@ const watchMessages = (threadId: string, opened: number, replay: boolean, since:
         // What the page draws around the messages waits for them; a kept page or a replay has them already.
         yield* replay || since > 0 ? line.shown(key) : line.opens(key)
 
-        return line.messages(
-          key,
-          client.stream(
+        line.threads.add(key)
+
+        return client
+          .stream(
             messagesWatch,
             replay
               ? { thread: threadId }
@@ -5312,8 +5313,19 @@ const watchMessages = (threadId: string, opened: number, replay: boolean, since:
                 ? { thread: threadId, cursor: since, view: 'page' }
                 : { thread: threadId, tail: timelinePage, view: 'page' },
             lingerFor(replay, `${prefix}messages:${opened}:${restarts}`),
-          ),
-        )
+          )
+          .pipe(
+            Stream.map(event => {
+              line.release(key)
+              return event
+            }),
+            Stream.ensuring(
+              Effect.sync(() => {
+                line.threads.delete(key)
+                line.release(key)
+              }),
+            ),
+          )
       }),
     ),
   ).pipe(

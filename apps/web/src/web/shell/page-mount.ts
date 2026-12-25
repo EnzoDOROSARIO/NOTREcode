@@ -60,7 +60,7 @@ export class PageMount {
       // The page's views of the plugins a thread panel may not name (`shell/page-views.ts`) are a chunk of their own, fetched
       // here and landed before the shell draws: a detached page (`?gallery`, a pairing link) never mounts it.
       const views = yield* Effect.orDie(chunkTries(() => import('./page-views.ts')))
-      views.providePageViews()
+      yield* views.providePageViews
       // The Settings part loads beside the connection, so it adds no round trip before connecting; only the mount waits.
       const settingsPart = yield* Effect.forkChild(views.SettingsPartLoad.effect(), { startImmediately: true })
       if (yield* PageMount.#taken({ container: options.container, address: options.address, resources })) return

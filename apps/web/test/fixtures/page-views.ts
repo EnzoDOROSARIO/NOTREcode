@@ -1,6 +1,6 @@
 import { agentReads } from '@notrecode/web-plugin/agent-reads'
 import { agentReadViews } from '../../src/web/shell/agent-reads.ts'
-import { providePageViews as provideThreadPanelViews } from '../../src/web/shell/page-views.ts'
+import { provideViews as provideThreadPanelViews } from '../../src/web/shell/page-views.ts'
 import { provideAttachmentReads } from '../../src/web/shell/attachment-reads.ts'
 import { provideFleetLink } from '../../src/web/shell/fleet-link.ts'
 

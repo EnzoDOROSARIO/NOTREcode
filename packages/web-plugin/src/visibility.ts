@@ -133,5 +133,4 @@ export class PageVisibility {
   static readonly follow = whileVisible
   static readonly shown = shown
   static readonly whenShown = whenShown
-  static readonly changes = pageVisibility
 }

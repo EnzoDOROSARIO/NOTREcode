@@ -4,6 +4,7 @@ import { pageAddFlow } from '@notrecode/web-plugin/add-flow'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import type { PresenceReads } from '@notrecode/web-plugin/presence-reads'
 import { presenceReads } from '@notrecode/web-plugin/presence-reads'
+import { pageSignalTiming } from '@notrecode/web-plugin/page-signal-timing'
 import type { ThreadViews } from '@notrecode/web-plugin/thread-views'
 import { pageThreadViews } from '@notrecode/web-plugin/thread-views'
 import { Effect, Stream } from 'effect'
@@ -69,13 +70,28 @@ const presence: PresenceReads = {
     ),
 }
 
-/** Writes the page's views for every panel that reads them; awaited by the entry before the shell mounts. */
-export const providePageViews = (): void => {
+/** What a hidden view and a lost connection need: behind the first paint, and here before a connection drops. */
+const signalTimingLater = Effect.sleep('1 second').pipe(
+  Effect.andThen(pageCode(() => import('@notrecode/web-plugin/signal-timing'))),
+  Effect.map(chunk => {
+    pageSignalTiming.now = chunk.signalTiming
+  }),
+)
+
+/** Writes the page's views for every panel that reads them. */
+export const provideViews = (): void => {
   pageAddFlow.provide(addFlow)
   pageThreadViews.provide(threadViews)
   presenceReads.provide(presence)
   registerQuickActionsControl(pageRegistry)
 }
+
+/** Writes them for the page's lifetime, awaited by the entry before the shell mounts, and loads what comes after its first paint. */
+export const providePageViews = Effect.suspend(() => {
+  provideViews()
+
+  return Effect.forkScoped(signalTimingLater)
+})
 
 /** Loads the Settings part from the config plugin's own chunk; a failed load logs once and leaves the seam's unavailable Settings. */
 export class SettingsPartLoad {

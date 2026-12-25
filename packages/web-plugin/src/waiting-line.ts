@@ -10,13 +10,13 @@ import { Connection, KernelClient } from './client.ts'
 const places = { textMissing: 4, textShown: 12 }
 
 /** How long the line waits for a thread's first messages, and how long one read without an answer keeps its place. */
-const patience = 2_000
+export const patience = 2_000
 
 /** A subscription that says nothing yet (`fromNow`) has been sent all the same: it gives its place back this soon. */
 const quietWatch = 250
 
 /** The hold a page starts with, until its first thread says it opens or the shell says there is none. */
-const pageOpens = 'page'
+export const pageOpens = 'page'
 
 interface Waiter {
   readonly turn: Latch.Latch
@@ -25,7 +25,7 @@ interface Waiter {
   state: 'waits' | 'placed' | 'left'
 }
 
-const makeLine = (page: TransportClient) => {
+const makeLine = () => {
   const holds = new Map<string, number | undefined>([[pageOpens, undefined]])
   const waiting: Array<Waiter> = []
   /** The reads that hold a place. */
@@ -33,8 +33,7 @@ const makeLine = (page: TransportClient) => {
   let taken = 0
   /** The threads whose first messages were not here in time. */
   const overdue = new Set<string>()
-  /** The threads on the page, whose messages the server sends again after a lost connection. */
-  const followed = new Set<string>()
+  const threads = new Set<string>()
 
   /** Lets go without a place of their own the reads that a read with one answers as well. */
   const joinThose = (same: string): void => {
@@ -73,13 +72,12 @@ const makeLine = (page: TransportClient) => {
     Effect.gen(function* () {
       while (waiter.state === 'waits') {
         const now = yield* Clock.currentTimeMillis
-        // The page's own hold and a lost connection's count from the first read that waits.
+        // The page's own hold counts from the first read that waits, not from when this module loaded.
+        if (holds.has(pageOpens) && holds.get(pageOpens) === undefined) holds.set(pageOpens, now + patience)
         for (const [key, until] of holds) {
-          if (until === undefined) holds.set(key, now + patience)
-          else if (until <= now) {
-            holds.delete(key)
-            overdue.add(key)
-          }
+          if (until === undefined || until > now) continue
+          holds.delete(key)
+          overdue.add(key)
         }
         advance()
         const latest = Math.max(...[...holds.values()].map(until => (until ?? now) - now))
@@ -104,6 +102,7 @@ const makeLine = (page: TransportClient) => {
       return left
     })
 
+  /** `shown`, for a view that says it with each message: after a lost connection the line waits for the thread's next one. */
   const release = (key: string): void => {
     for (const each of [pageOpens, key]) {
       holds.delete(each)
@@ -115,11 +114,11 @@ const makeLine = (page: TransportClient) => {
   /** The thread's first messages are here, it has none, or they failed: nothing waits for it any more. */
   const shown = (key: string): Effect.Effect<void> => Effect.sync(() => release(key))
 
-  /** Waits for a place for as long as `call` takes; `same` names the read with its input. */
-  const read = <A, E, R>(call: Effect.Effect<A, E, R>, same: string): Effect.Effect<A, E, R> =>
-    Effect.scopedWith(scope => Effect.andThen(Scope.provide(place(patience, same), scope), call))
-
   return {
+    /** What the line waits for, and the threads on the page: it waits for them again after a lost connection (`signal-timing.ts`). */
+    holds,
+    threads,
+    release,
     /** A thread opens (`key`: its panel and its id): the line waits for `shown`. */
     opens: (key: string): Effect.Effect<void> =>
       Effect.map(Clock.currentTimeMillis, now => {
@@ -128,38 +127,11 @@ const makeLine = (page: TransportClient) => {
         holds.set(key, now + patience)
       }),
     shown,
-    /** The opened thread's messages: the line waits for the first ones, and after a lost connection for the next ones. */
-    messages: <A, E, R>(key: string, events: Stream.Stream<A, E, R>): Stream.Stream<A, E, R> =>
-      Stream.suspend(() => {
-        followed.add(key)
-
-        return events.pipe(
-          Stream.map(event => {
-            release(key)
-            return event
-          }),
-          Stream.ensuring(
-            Effect.sync(() => {
-              followed.delete(key)
-              release(key)
-            }),
-          ),
-        )
-      }),
-    /** A lost connection is back and it is the turn of the reads around the messages: the page's threads have theirs again. */
-    returns: Connection.returns(page).pipe(
-      Stream.tap(() =>
-        Effect.suspend(() => {
-          holds.delete(pageOpens)
-          overdue.delete(pageOpens)
-          for (const key of followed) holds.set(key, undefined)
-          return read(Effect.void, 'returns')
-        }),
-      ),
-    ),
     /** The page shows no thread. */
     noThread: shown(pageOpens),
-    read,
+    /** `same` names the read with its input. */
+    read: <A, E, R>(call: Effect.Effect<A, E, R>, same: string): Effect.Effect<A, E, R> =>
+      Effect.scopedWith(scope => Effect.andThen(Scope.provide(place(patience, same), scope), call)),
     watch: <A, E, R>(events: Stream.Stream<A, E, R>): Stream.Stream<A, E, R> =>
       Stream.unwrap(Effect.map(place(quietWatch), left => events.pipe(Stream.onFirst(() => left)))),
   }
@@ -172,7 +144,7 @@ const lines = new WeakMap<TransportClient, ReturnType<typeof makeLine>>()
 /** The page's one line, whichever copy of its connection asks. */
 const lineOf = (client: TransportClient) => {
   const page = Connection.of(client)
-  const line = lines.get(page) ?? makeLine(page)
+  const line = lines.get(page) ?? makeLine()
   lines.set(page, line)
 
   return line

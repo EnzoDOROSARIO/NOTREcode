@@ -4,6 +4,8 @@ import type { ConnectionStatus, TransportClient } from '@notrecode/transport/cli
 import { Deferred, Effect, Fiber, Queue, Schema, Stream, SubscriptionRef } from 'effect'
 import { TestClock } from 'effect/testing'
 import { changeEvents } from '../src/change-signals.ts'
+import { pageSignalTiming } from '../src/page-signal-timing.ts'
+import { signalTiming } from '../src/signal-timing.ts'
 import { KernelClient } from '../src/client.ts'
 import { WaitingLine } from '../src/waiting-line.ts'
 
@@ -216,12 +218,15 @@ describe('WaitingLine', () => {
   )
 
   const reconnecting = Effect.gen(function* () {
+    pageSignalTiming.now = signalTiming
     const t = page()
     const status = yield* SubscriptionRef.make<ConnectionStatus>('connected')
     const client: TransportClient = { ...t.client, status: SubscriptionRef.changes(status) }
     const messages = yield* Queue.unbounded<string>()
     const readAgain: Array<string> = []
-    yield* Effect.forkScoped(Stream.runDrain(WaitingLine.of(client).messages('thread', Stream.fromQueue(messages))))
+    const line = WaitingLine.of(client)
+    line.threads.add('thread')
+    yield* Effect.forkScoped(Stream.runForEach(Stream.fromQueue(messages), () => line.shown('thread')))
     yield* changeEvents({}).pipe(
       Stream.runForEach(() => Effect.sync(() => readAgain.push('read'))),
       Effect.provideService(KernelClient, KernelClient.of(client)),

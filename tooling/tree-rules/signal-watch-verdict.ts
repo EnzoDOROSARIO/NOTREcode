@@ -9,8 +9,7 @@ import type { TreeVerdict } from './verdict.ts'
  */
 const leftToMove: ReadonlyMap<string, number> = new Map([
   ['apps/web/src/web/views/context-column-component.ts', 1],
-  ['plugins/agent-loop/src/ui/question-card.ts', 1],
-  ['plugins/agent-loop/src/ui/questions.ts', 1],
+  ['plugins/agent-loop/src/ui/question-changes.ts', 1],
   ['plugins/ai-accounts/src/ui/settings-accounts.ts', 1],
   ['plugins/inbox/src/ui/inbox-feed.ts', 1],
   ['plugins/processes/src/ui/process-changes.ts', 1],

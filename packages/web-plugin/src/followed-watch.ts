@@ -1,12 +1,9 @@
 import { Codecs } from '@notrecode/kernel/codecs'
-import { Option, Schema } from 'effect'
+import { encodedOperation, type TransportClient } from '@notrecode/transport/client'
+import { Option, Schema, Stream } from 'effect'
 
-/** A followed subscription, by operation id, and which of its events count when not every one does. */
-export interface FollowedWatch {
-  readonly id: string
-  readonly input?: Schema.Json
-  readonly about?: (event: Schema.Json) => boolean
-}
+/** A followed subscription on the page's connection: each event that counts is a change. */
+export type FollowedWatch = (client: TransportClient) => Stream.Stream<unknown, unknown>
 
 /** One operation's watch as `changeSignals` follows it: its input, and which of its events count, in the operation's own types. */
 export const watchOf = <I, O>(
@@ -14,10 +11,8 @@ export const watchOf = <I, O>(
   options: { readonly input?: I; readonly about?: (event: O) => boolean } = {},
 ): FollowedWatch => {
   const { input, about } = options
+  const asked = input === undefined ? {} : Schema.encodeSync(Codecs.json(operation.input))(input)
   const read = Schema.decodeUnknownOption(Codecs.json(operation.output))
-  return {
-    id: operation.id,
-    ...(input === undefined ? {} : { input: Schema.encodeSync(Codecs.json(operation.input))(input) }),
-    ...(about === undefined ? {} : { about: event => Option.exists(read(event), about) }),
-  }
+  const counts = about === undefined ? () => true : (event: Schema.Json) => Option.exists(read(event), about)
+  return client => client.stream(encodedOperation(operation.id, 'subscription'), asked).pipe(Stream.filter(counts))
 }
