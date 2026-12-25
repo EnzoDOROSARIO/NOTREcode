@@ -6,6 +6,7 @@ import { Cause, Deferred, Duration, Effect, Fiber, FiberMap, Latch, Match, Optio
 import { HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { Socket } from 'effect/socket'
 import { Authenticate, type Authenticated, type Presentation } from './authenticate.ts'
+import { CallerClaims, type ClaimedCaller } from './caller-claim.ts'
 import { type ConnectionHandle, type ConnectionRegistry, httpClientKey, type SessionTransport, type TrackedCall } from './connections.ts'
 import { Unauthenticated } from './errors.ts'
 import { encodeStopped, makeStreamHub, StreamConsumerLagged, streamKey, type StreamHubShape, type SharedElement } from './stream-hub.ts'
@@ -141,7 +142,13 @@ const helloTimeoutCloseCode = 4400
 interface Dispatch {
   readonly kernel: KernelShape
   readonly exposure: Exposure
+  /** The credential: what may be called (exposure, ceiling, grant, recheck), whoever the calls run as. */
   readonly authenticated: Authenticated
+  /**
+   * The agent the calls run as, when a command from an agent's shell presented the owner's token (`./caller-claim.ts`):
+   * they carry neither the owner flag nor a live session, which would both answer for the person.
+   */
+  readonly claimed?: ClaimedCaller | undefined
   readonly session?: CallerSessionShape
   /** What the connection said it is, when it said anything: the `channel` every call it dispatches carries. */
   readonly client?: ClientInfo | undefined
@@ -155,10 +162,18 @@ interface Request {
   readonly pin: PinRef | undefined
 }
 
+/** Who a dispatched call runs as: the claimed agent, else the credential's own participant. */
+const runsAs = (dispatch: Dispatch) => {
+  if (dispatch.claimed !== undefined) return { ...dispatch.claimed, owner: false }
+  const { participant, scope, owner } = dispatch.authenticated
+  return { participant, scope, owner: owner === true }
+}
+
 const invocationOf = (dispatch: Dispatch, request: Request): Invocation => {
+  const { participant, scope } = runsAs(dispatch)
   const base = {
-    participant: dispatch.authenticated.participant,
-    scope: dispatch.authenticated.scope,
+    participant,
+    scope,
     correlationId: request.correlationId,
   }
   // The client kind is the surface (`cli`, `web`, `tui`): a record the call writes says where it came from.
@@ -180,6 +195,12 @@ const exposed = (dispatch: Dispatch, operationId: string) =>
       ceiling: dispatch.authenticated.ceiling,
       owner: dispatch.authenticated.owner,
     }),
+  ).pipe(Effect.andThen(dispatch.claimed === undefined ? Effect.void : refuseOwnerOnly(dispatch, operationId)))
+
+/** An owner-only operation is the person's own decision: the owner's token opens it, an agent holding that token does not. */
+const refuseOwnerOnly = (dispatch: Dispatch, operationId: string) =>
+  Effect.flatMap(dispatch.kernel.operation(operationId), operation =>
+    reachableBy(operation, runsAs(dispatch).owner) ? Effect.void : Effect.fail(CallerClaims.ownerOnly(operationId)),
   )
 
 const stillAuthenticated = (dispatch: Dispatch, operationId: string): Effect.Effect<void, OperationDenied> =>
@@ -244,10 +265,10 @@ const grantStream = <A, E, R>(dispatch: Dispatch, stream: Stream.Stream<A, E, R>
 
 /** The owner flag, for the reads that only the installation owner at their own machine may have. */
 const ownerEffect = <A, E, R>(dispatch: Dispatch, effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
-  dispatch.authenticated.owner === true ? Effect.provideService(effect, CallerOwner, true) : effect
+  runsAs(dispatch).owner ? Effect.provideService(effect, CallerOwner, true) : effect
 
 const ownerStream = <A, E, R>(dispatch: Dispatch, stream: Stream.Stream<A, E, R>): Stream.Stream<A, E, R> =>
-  dispatch.authenticated.owner === true ? Stream.provideService(stream, CallerOwner, true) : stream
+  runsAs(dispatch).owner ? Stream.provideService(stream, CallerOwner, true) : stream
 
 const invalidResume = (operationId: string, step: 'decode' | 'encode', message: string) =>
   new InvalidInput({
@@ -335,7 +356,7 @@ const invoke = (dispatch: Dispatch, request: Request) =>
         Effect.andThen(dispatch.kernel.invokeEncoded(request.operation, request.input, pinOf(request))),
         Effect.provideService(CurrentInvocation, invocationOf(dispatch, request)),
         Effect.provideService(CallerSession, dispatch.session),
-        Effect.withSpan('operation invoke', { attributes: { operation: request.operation, participant: dispatch.authenticated.participant.id } }),
+        Effect.withSpan('operation invoke', { attributes: { operation: request.operation, participant: runsAs(dispatch).participant.id } }),
       ),
     ),
   )
@@ -409,13 +430,13 @@ const sourceOf = (options: {
         whileCredentialHolds(options.dispatch, options.request.operation, options.credentialRecheck, source)
       if (prepared.operation.fanout !== true || options.request.pin !== undefined || options.cursor !== undefined)
         return held(elementsOf('private', options.dispatch, options.request, prepared))
-      const { participant, scope, owner } = options.dispatch.authenticated
+      const { participant, scope, owner } = runsAs(options.dispatch)
       const key = streamKey({
         operation: options.request.operation,
         input: prepared.input,
         participant,
         scope,
-        owner: owner === true,
+        owner,
         grant: callerGrantOf(options.dispatch.authenticated),
       })
       // Wrapped per subscriber, after `subscribe`: a revoked subscriber is cut alone and the shared run keeps serving the rest.
@@ -481,7 +502,7 @@ const exposedContracts = Effect.fn('exposed contracts')(function* (dispatch: Dis
   const operations = (yield* dispatch.kernel.operations).filter(
     operation =>
       (ceiling === undefined || ceiling.has(operation.id)) &&
-      reachableBy(operation, dispatch.authenticated.owner === true) &&
+      reachableBy(operation, runsAs(dispatch).owner) &&
       (typeof exposure === 'function' ? exposure(operation, participant) : exposure.includes(operation.id)),
   )
   const entries = yield* Effect.forEach(operations, operation =>
@@ -577,6 +598,17 @@ const flowControlled = <E>(options: {
     )
   }).pipe(Effect.scoped)
 
+/** A socket's credential with the agent its address names; a claim that does not hold ends the connection as a refused token does. */
+const claimedOn =
+  (url: string | undefined) =>
+  (authenticated: Authenticated): Effect.Effect<{ readonly authenticated: Authenticated; readonly claimed: ClaimedCaller | undefined }, Unauthenticated> =>
+    url === undefined
+      ? Effect.succeed({ authenticated, claimed: undefined })
+      : Effect.fromResult(CallerClaims.of({ url, authenticated })).pipe(
+          Effect.mapError(reason => new Unauthenticated({ reason })),
+          Effect.map(claimed => ({ authenticated, claimed: Option.getOrUndefined(claimed) })),
+        )
+
 const serveConnection = (options: {
   readonly socket: Socket.Socket
   readonly connectionId: string
@@ -595,6 +627,8 @@ const serveConnection = (options: {
   readonly transport?: SessionTransport | undefined
   /** The upgrade request's `Host`: every check on this connection presents the token there. */
   readonly host?: string | undefined
+  /** The upgrade request's address, which may name the agent that calls; a relay channel or a pipe has none. */
+  readonly url?: string | undefined
 }) =>
   Effect.gen(function* () {
     const authenticate = presentedAt(options.authenticate, { host: options.host })
@@ -615,8 +649,9 @@ const serveConnection = (options: {
       Effect.mapError(error => new Unauthenticated({ reason: `undecodable first frame: ${error.message}` })),
       Effect.flatMap(readHello),
       Effect.flatMap(hello =>
-        Effect.map(authenticate.authenticate(hello.token), authenticated => ({
+        Effect.map(Effect.flatMap(authenticate.authenticate(hello.token), claimedOn(options.url)), ({ authenticated, claimed }) => ({
           authenticated,
+          claimed,
           token: hello.token,
           rest,
           client: hello.protocol,
@@ -646,11 +681,11 @@ const serveConnection = (options: {
         connection.active = false
       }),
     )
-    const starting: Dispatch = { kernel: options.kernel, exposure: options.exposure, authenticated, client: opening.info }
-    const dispatch: Dispatch = {
-      ...starting,
-      session: liveSession({ dispatch: starting, authenticate, source: options.authenticate, token: opening.token, connection }),
-    }
+    const starting: Dispatch = { kernel: options.kernel, exposure: options.exposure, authenticated, claimed: opening.claimed, client: opening.info }
+    const dispatch: Dispatch =
+      opening.claimed === undefined
+        ? { ...starting, session: liveSession({ dispatch: starting, authenticate, source: options.authenticate, token: opening.token, connection }) }
+        : starting
     const flow = version >= flowControlVersion
     yield* Effect.annotateCurrentSpan('participant', authenticated.participant.id)
     yield* Effect.annotateCurrentSpan('protocol', version)
@@ -662,7 +697,7 @@ const serveConnection = (options: {
     const contractsEtag = opening.contractsEtag !== undefined && welcomeContracts !== undefined ? yield* etagOf(JSON.stringify(welcomeContracts)) : undefined
     const welcomeFrame = encodeServerFrame({
       _tag: 'Welcome',
-      participant: authenticated.participant,
+      participant: runsAs(dispatch).participant,
       generation: welcome,
       protocol: version,
       contracts: contractsEtag !== undefined && contractsEtag === opening.contractsEtag ? undefined : welcomeContracts,
@@ -1017,10 +1052,14 @@ const serveHttp = (options: {
       remoteAddress,
       login: authenticated.login,
     })
-    const dispatch: Dispatch = { kernel: options.kernel, exposure: options.exposure, authenticated, client }
-    const session = liveSession({ dispatch, authenticate: options.authenticate, token })
+    const claim = CallerClaims.of({ url: request.url, authenticated })
+    if (Result.isFailure(claim)) return yield* CallerClaims.refused(operation, claim.failure)
+    const claimed = Option.getOrUndefined(claim.success)
+    const starting: Dispatch = { kernel: options.kernel, exposure: options.exposure, authenticated, claimed, client }
+    const dispatch: Dispatch =
+      claimed === undefined ? { ...starting, session: liveSession({ dispatch: starting, authenticate: options.authenticate, token }) } : starting
     // POST /invoke carries no options envelope, so an HTTP call runs current behavior: a durable caller pins over the frames.
-    const run = invoke({ ...dispatch, session }, { operation, input, correlationId, pin: undefined })
+    const run = invoke(dispatch, { operation, input, correlationId, pin: undefined })
     const output = yield* handle === undefined ? run : tracked(handle, { requestId: correlationId, operation, kind: 'invoke', input }, run)
 
     return toJsonResponse(200, output)
@@ -1079,6 +1118,7 @@ export const makeTransportApp = Effect.fn('transport app')(function* (options: T
       remoteAddress: Option.getOrUndefined(request.remoteAddress),
       transport: 'websocket',
       host: request.headers.host,
+      url: request.url,
     })
 
     return HttpServerResponse.empty()

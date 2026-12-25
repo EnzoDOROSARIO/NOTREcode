@@ -3,7 +3,7 @@ import { Notices } from '@notrecode/kernel/notices'
 import { type Plugin } from '@notrecode/kernel/plugin'
 import { pluginManagerBuiltin } from '@notrecode/plugin-manager/builtin'
 import { Runtime, Secrets, type BuiltinPlugin, local, serverEntries, withLocalParticipant, type RuntimeServices, type ServerHandoff } from '@notrecode/runtime'
-import { Config, Context, Effect, FileSystem, Option, type Path, Schema, Stdio, type Stream, type Terminal } from 'effect'
+import { Config, Context, Effect, FileSystem, Option, type Path, Stdio, type Stream, type Terminal } from 'effect'
 import type { ServeRestarted, ServeRestartFailed } from '@notrecode/runtime-contracts/serve-restart'
 import { cliErrors } from './errors.ts'
 import { diskConfig } from './disk-config.ts'
@@ -19,6 +19,7 @@ import { capabilities, type Capability, entriesOf } from './capabilities.ts'
 import type { PlatformServices, ProfileLayer } from './profile.ts'
 import { projectPath } from './project.ts'
 import { installationHome, served } from './served.ts'
+import { TurnClaim } from './turn-claim.ts'
 import { loadScriptedModel } from '@notrecode/runtime/scripted'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { HostLifetime, PluginControl } from '@notrecode/runtime-contracts/services'
@@ -97,33 +98,17 @@ const oneShotPluginLoad = <R>(project: string, options: { readonly withPluginHos
     return holdsPlugins.some(Boolean) || (yield* options.withPluginHost) ? ('once' as const) : ('off' as const)
   }).pipe(Effect.mapError(cliErrors.renderError))
 
-const turnVariable = (name: string) => Config.option(Config.String(name)).pipe(Effect.orElseSucceed(() => Option.none<string>()))
-
-const ThreadAgent = Schema.Struct({ id: Schema.String })
-
 /**
- * The agent turn whose shell runs this command (`NOTRE_THREAD_ID`): the agent a native turn exports (`NOTRE_AGENT_ID`),
- * else the thread's own agent (`agents.ofThread`). A boot that loads no agents cannot name one, and the command keeps the
- * configured participant. So does a command on another home than the turn's (`NOTRE_HOME`): in the scratch installation
- * an agent starts for a check, that thread and agent are nobody.
+ * The agent turn whose shell runs this command (`./turn-claim.ts`): the agent a native turn exports, else the thread's
+ * own agent. A boot that loads no agents cannot name one, and the command keeps the configured participant.
  */
 const turnCaller = Effect.fn('cli turn caller')(function* (kernel: KernelShape, home: string) {
-  const thread = yield* turnVariable('NOTRE_THREAD_ID')
-  if (Option.isNone(thread)) return undefined
-  const turnHome = yield* turnVariable('NOTRE_HOME')
-  if (Option.isSome(turnHome)) {
-    const fs = yield* FileSystem.FileSystem
-    // Two spellings of one folder (a link in the path) are the same home.
-    const real = (folder: string) => fs.realPath(folder).pipe(Effect.orElseSucceed(() => folder))
-    if ((yield* real(turnHome.value)) !== (yield* real(home))) return undefined
-  }
-  const exported = yield* turnVariable('NOTRE_AGENT_ID')
-  if (Option.isSome(exported)) return { agent: exported.value, thread: thread.value }
-  const ofThread = yield* kernel
-    .invokeEncoded('agents.ofThread', { thread: thread.value })
-    .pipe(Effect.flatMap(Schema.decodeUnknownEffect(ThreadAgent)), Effect.option)
+  const turn = yield* TurnClaim.turn(home)
+  if (turn === undefined) return undefined
+  if (turn.agent !== undefined) return { agent: turn.agent, thread: turn.thread }
+  const ofThread = yield* TurnClaim.agentOf(turn.thread, kernel.invokeEncoded)
 
-  return Option.getOrUndefined(Option.map(ofThread, agent => ({ agent: `agent:${agent.id}`, thread: thread.value })))
+  return Option.getOrUndefined(Option.map(ofThread, agent => ({ agent, thread: turn.thread })))
 })
 
 /** Runs `use` inside `layer`, under the configured participant, and renders an expected failure as `CliFailure`. */

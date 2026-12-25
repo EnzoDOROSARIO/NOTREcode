@@ -66,7 +66,8 @@ const startUnderUnit = Effect.fn('serve replace unit')(function* (options: { rea
       `could not resolve credentials for the \`notre serve\` ${options.unit} runs at ${options.live.url}`,
       `Check this home's server.tokens, or restart the unit with \`systemctl --user restart ${options.unit}\`.`,
     )
-  return yield* ServerCalls.rendered(target.value, serveRestart, {})
+  // The installation replaces its own server, whoever's shell typed the command: the other two ways above ask no server at all.
+  return yield* ServerCalls.rendered({ ...target.value, caller: undefined }, serveRestart, {})
 })
 
 const serverVersion = Effect.fn('serve restart version')(function* (server: LiveServer) {
@@ -75,7 +76,7 @@ const serverVersion = Effect.fn('serve restart version')(function* (server: Live
     Effect.gen(function* () {
       const target = yield* thinServerTarget({ url: server.url })
       if (Option.isNone(target)) return undefined
-      return yield* ServerHttp.post(target.value, 'installation.version', {})
+      return yield* ServerHttp.post({ ...target.value, caller: undefined }, 'installation.version', {})
     }),
   )
 

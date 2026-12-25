@@ -1,5 +1,6 @@
 import { WireError } from '@notrecode/kernel/errors'
 import { type AnyOperation } from '@notrecode/kernel/operation'
+import { type CallerClaim, CallerClaims } from '@notrecode/transport/caller-claim'
 import { ClientInfo } from '@notrecode/transport/client'
 import { Effect, Option, Schema } from 'effect'
 import * as NodeHttpClient from '@effect/platform-node/NodeHttpClient'
@@ -37,6 +38,12 @@ export interface ServerTarget {
    * checked. Set whenever `addressFrom` is.
    */
   readonly home?: string | undefined
+  /**
+   * The agent turn whose shell runs this command (`./turn-claim.ts`), sent with every call and every stream: the token is
+   * the owner's, so without it the server would take an agent's command for the person's. Absent for a person, and for a
+   * call the installation makes for itself (`notre serve` replacing its own server).
+   */
+  readonly caller?: Effect.Effect<CallerClaim> | undefined
 }
 
 const decodeWireError = Schema.decodeUnknownOption(WireError)
@@ -87,17 +94,21 @@ const toJson = (operationId: string, value: unknown): Effect.Effect<Schema.Json,
  * `POST /invoke/<id>` on the target's address, keeping its query: a shared daemon scopes its runtime with `?project=`, so
  * the project must survive the path join instead of landing after the operation id.
  */
-const invokeAddress = (target: ServerTarget, operationId: string) => {
-  const address = new URL(target.url)
+const invokeAddress = (url: string, operationId: string) => {
+  const address = new URL(url)
   address.pathname = `${address.pathname.replace(/\/+$/u, '')}/invoke/${operationId}`
   return address.toString()
 }
+
+/** The target's address, naming the agent that calls when one does. */
+const addressOf = (target: ServerTarget): Effect.Effect<string> =>
+  target.caller === undefined ? Effect.succeed(target.url) : Effect.map(target.caller, claim => CallerClaims.at(target.url, claim))
 
 /** One `POST /invoke/<id>` with an already-encoded body: a non-200 answer fails with the wire error. */
 const post = (target: ServerTarget, operationId: string, input: Schema.Json): Effect.Effect<Schema.Json, WireError | CliFailure> =>
   Effect.gen(function* () {
     const client = yield* HttpClient.HttpClient
-    const request = HttpClientRequest.post(invokeAddress(target, operationId)).pipe(
+    const request = HttpClientRequest.post(invokeAddress(yield* addressOf(target), operationId)).pipe(
       HttpClientRequest.setHeader('authorization', `Bearer ${target.token}`),
       HttpClientRequest.setHeader('x-notrecode-client', encodeClient(target.client)),
       HttpClientRequest.bodyJsonUnsafe(input),
@@ -120,6 +131,7 @@ export class ServerHttp {
   static readonly unreachable = unreachable
   static readonly toJson = toJson
   static readonly post = post
+  static readonly addressOf = addressOf
 }
 
 /**

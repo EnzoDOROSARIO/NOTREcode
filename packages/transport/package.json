@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./caller-claim": "./src/caller-claim.ts",
     "./client": "./src/client.ts",
     "./conditional-reads": "./src/conditional-reads.ts",
     "./contracts": "./src/contracts.ts",

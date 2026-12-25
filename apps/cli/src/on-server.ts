@@ -1,8 +1,10 @@
-import { Effect, Option, Schema } from 'effect'
+import { Config, Effect, Option, Path, Schema } from 'effect'
+import { installationHomeOf } from '@notrecode/runtime-contracts/cli-settings'
 import type { CliServerRoute } from '@notrecode/runtime-contracts/exposure-presentation'
 import type { CliFailure } from './errors.ts'
 import type { CliRequirements } from './runtime.ts'
-import type { ServerTarget } from './server-call.ts'
+import { ServerHttp, type ServerTarget } from './server-call.ts'
+import { TurnClaim } from './turn-claim.ts'
 import { version } from './version.ts'
 
 /**
@@ -16,8 +18,7 @@ type InputFields = typeof InputFields.Type
 /**
  * Whether this home's running server must receive a local call, as its exposure declares (`CliNaming.server`). A landing
  * is a durable run plus a claimed target: forked into a one-shot `notre` it dies with the process, and the entry it claimed
- * waits for a restart that may never come. An operation that declares nothing stays in this process: a call sent to the
- * server carries no caller thread, so a fleet ledger row would lose `by=thread-<id>`.
+ * waits for a restart that may never come. An operation that declares nothing stays in this process.
  */
 export const ownedCall = (call: { readonly route: CliServerRoute | undefined; readonly input: unknown }) => {
   if (call.route === undefined) return false
@@ -40,11 +41,27 @@ export type RemoteCallTarget = {
   readonly token?: string | undefined
 }
 
+const homeVariable = (name: string) =>
+  Config.option(Config.String(name)).pipe(
+    Effect.orElseSucceed(() => Option.none<string>()),
+    Effect.map(Option.getOrUndefined),
+  )
+
 /** The server an explicit target names, built without a runtime: a thin client has none to resolve the installation's. */
-const explicitServer = (target: { readonly url: string; readonly token: string }): ServerTarget => ({
-  url: target.url.replace(/\/$/u, ''),
-  token: target.token,
-  client: { kind: 'cli', name: 'notre', version },
+const explicitServer = Effect.fn('explicit server')(function* (target: { readonly url: string; readonly token: string }) {
+  const server: ServerTarget = { url: target.url.replace(/\/$/u, ''), token: target.token, client: { kind: 'cli', name: 'notre', version } }
+  const env = { NOTRECODE_HOME: yield* homeVariable('NOTRECODE_HOME'), HOME: yield* homeVariable('HOME') }
+  const home = installationHomeOf({ env, path: yield* Path.Path })
+  const turn = yield* TurnClaim.turn(home ?? '')
+  if (turn === undefined) return server
+  const caller = yield* TurnClaim.claim({
+    turn,
+    elsewhere: false,
+    askAs: as => (operation, input) => ServerHttp.post({ ...server, caller: Effect.succeed(as) }, operation, input),
+  })
+  const claimed: ServerTarget = { ...server, caller }
+
+  return claimed
 })
 
 /**
@@ -57,7 +74,7 @@ export const onServer = <A, E = never>(
   target: RemoteCallTarget,
   use: (server: ServerTarget) => Effect.Effect<A, CliFailure | E, CliRequirements>,
 ): Effect.Effect<A, CliFailure | E, CliRequirements> => {
-  if (target.token !== undefined) return use(explicitServer({ url: target.url ?? '', token: target.token }))
+  if (target.token !== undefined) return Effect.flatMap(explicitServer({ url: target.url ?? '', token: target.token }), use)
   const booted = Effect.flatMap(
     Effect.promise(() => import('./runtime.ts')),
     runtime =>

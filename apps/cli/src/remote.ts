@@ -18,6 +18,7 @@ import { projectPath } from './project.ts'
 import { serversOf } from './servers-config.ts'
 import { invokeServer, ServerHttp, type ServerTarget } from './server-call.ts'
 import { served } from './served.ts'
+import { TurnClaim } from './turn-claim.ts'
 import { version } from './version.ts'
 
 const localHost = (host: string) => (host === '0.0.0.0' || host === '::' ? '127.0.0.1' : host)
@@ -82,6 +83,20 @@ export const serverTarget = (options: {
 const recordedOrigin = (home: string): Effect.Effect<Option.Option<string>, CliFailure> =>
   Effect.promise(() => import('@effect/platform-node/NodeServices')).pipe(Effect.flatMap(node => served.liveOrigin(home).pipe(Effect.provide(node.layer))))
 
+/** `target` naming the agent turn whose shell runs this command, as is in a person's (`./turn-claim.ts`). */
+const calledBy = Effect.fn('target caller')(function* (target: ServerTarget, home: string) {
+  const node = yield* Effect.promise(() => import('@effect/platform-node/NodeServices'))
+  const turn = yield* TurnClaim.turn(home).pipe(Effect.provide(node.layer))
+  if (turn === undefined) return target
+  const caller = yield* TurnClaim.claim({
+    turn,
+    elsewhere: target.server !== undefined,
+    askAs: as => (operation, input) => ServerHttp.post({ ...target, caller: Effect.succeed(as) }, operation, input),
+  })
+
+  return { ...target, caller }
+})
+
 /** The address and the token for one target, from a configuration and a secret store the caller already holds. */
 const targetFrom = Effect.fn('target from')(function* (options: {
   readonly url?: string | undefined
@@ -113,7 +128,7 @@ const targetFrom = Effect.fn('target from')(function* (options: {
       )
     }
     const token = yield* options.secrets.resolve(paired.token)
-    return {
+    const target: ServerTarget = {
       url: paired.url.replace(/\/$/, ''),
       token: Redacted.value(token),
       server: paired.name,
@@ -121,6 +136,7 @@ const targetFrom = Effect.fn('target from')(function* (options: {
       addressFrom: 'flag',
       home: config.home,
     }
+    return yield* calledBy(target, config.home)
   }
   const first = config.server.tokens[0]
   if (first === undefined) {
@@ -146,13 +162,14 @@ const targetFrom = Effect.fn('target from')(function* (options: {
   const recorded = options.url === undefined ? yield* recordedOrigin(config.home) : Option.none<string>()
 
   const url = options.url ?? Option.getOrElse(recorded, () => `http://${localHost(config.server.host)}:${config.server.port}`)
-  return {
+  const target: ServerTarget = {
     url: url.replace(/\/$/, ''),
     token: Redacted.value(token),
     client: yield* clientIdentity,
     addressFrom: options.url !== undefined ? 'flag' : Option.isSome(recorded) ? 'recorded' : 'config',
     home: config.home,
   }
+  return yield* calledBy(target, config.home)
 })
 
 /**
@@ -253,7 +270,7 @@ const overSocket = <A>(target: ServerTarget, open: (connection: Connection) => S
     Effect.gen(function* () {
       const sdk = yield* Effect.promise(() => import('@notrecode/sdk/client'))
       const connection = yield* sdk
-        .remoteConnection(ServerCalls.webSocketUrl(target.url), { token: target.token, client: target.client })
+        .remoteConnection(ServerCalls.webSocketUrl(yield* ServerHttp.addressOf(target)), { token: target.token, client: target.client })
         .pipe(Effect.mapError(error => (error._tag === 'Disconnected' ? ServerHttp.unreachable(target)(error) : cliErrors.renderError(error))))
 
       return open(connection)

@@ -61,6 +61,8 @@ describe('transport server entry', () => {
         )
         assert.deepStrictEqual(manifest.exports, {
           '.': './src/index.ts',
+          // How a command names the agent it runs for: the CLI writes the claim, the server reads it. No Node binding.
+          './caller-claim': './src/caller-claim.ts',
           './client': './src/client.ts',
           // The page's socket wrapper that revalidates reads; kept out of `./client` so the SDK bundle does not carry it.
           './conditional-reads': './src/conditional-reads.ts',
