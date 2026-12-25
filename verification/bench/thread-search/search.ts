@@ -14,14 +14,15 @@ import { makeKernelWithBus } from '../../../packages/events-bus/src/testing.ts'
 import { SqlitePlatform } from '../../../packages/kernel/test/database.ts'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { human } from '../../../packages/kernel/test/invocation.ts'
-import { Console, Effect, FileSystem, Layer } from 'effect'
+import { Console, Effect, FileSystem, Layer, Stdio } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { threadsSearch } from '../../../plugins/threads/src/contracts.ts'
 import { makeThreadsPlugin } from '../../../plugins/threads/src/index.ts'
 
+const argv = await Effect.runPromise(Effect.flatMap(Stdio.Stdio, stdio => stdio.args).pipe(Effect.provide(NodeServices.layer)))
 const option = (name: string, fallback: string): string => {
-  const at = globalThis.process.argv.indexOf(`--${name}`)
-  return at < 0 ? fallback : (globalThis.process.argv[at + 1] ?? fallback)
+  const at = argv.indexOf(`--${name}`)
+  return at < 0 ? fallback : (argv[at + 1] ?? fallback)
 }
 const file = option('file', '')
 const entries = Number(option('entries', '300000'))
