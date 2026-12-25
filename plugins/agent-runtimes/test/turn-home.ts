@@ -93,6 +93,7 @@ export const turnHome = Effect.gen(function* () {
     starts: linesOf(beside('spawns')),
     answerLate: fs.writeFileString(beside('late'), ''),
     endTask: fs.writeFileString(beside('tasks'), ''),
+    endSecondTask: fs.writeFileString(beside('tasks-2'), ''),
     report: fs.writeFileString(beside('report'), ''),
     endCall: fs.writeFileString(beside('call'), ''),
   }

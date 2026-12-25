@@ -779,10 +779,13 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
         const open = yield* kernel.invoke(runsList, { kind, threadId: turn.threadId, states: [...activeStates], limit: 1000 })
         const reading = open.find(run => run.runId !== runId && WarmSpool.isWakeOf(wake.keeperId, run.runId))
         if (reading !== undefined) return Option.some(reading.runId)
+        // Noted before the run exists, so before anything can be steered into it. A wake already written down keeps its own.
+        const newest = yield* kernel.invoke(messagesList, { thread: turn.threadId, order: 'desc', limit: 1 })
+        const from = newest.messages[0]?.seq
         const written = yield* kernel.invoke(runsStart, {
           kind,
           runId,
-          input: turn,
+          input: from === undefined ? turn : { ...turn, wake: { ...wake, ...turn.wake, from } },
           threadId: turn.threadId,
           exclusiveKey: wakeKeyOf(wake.keeperId),
           deferDrive: true,

@@ -563,15 +563,25 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     // Only what the prompt reads: a turn's closures outlive it in a warm session's registration, and a whole thread held
     // there per turn grew the serve by hundreds of MB.
     // The agent's own messages since then are its last turn, tool results whole, and no prompt holds them.
-    const history = yield* ExternalThreadHistory.since({ threadId: input.threadId, after: input.after, notBy: input.agent }).pipe(
-      Effect.flatMap(messages => ExternalThreadHistory.withTexts(messages, readArtifactText(as))),
-    )
+    const othersSince = (after: number) =>
+      ExternalThreadHistory.since({ threadId: input.threadId, after, notBy: input.agent }).pipe(
+        Effect.flatMap(messages => ExternalThreadHistory.withTexts(messages, readArtifactText(as))),
+      )
+    /**
+     * Where this turn's own part of the thread starts. A wake keeps the range of the turn it came from, whose prompt was
+     * answered long ago, and sends its CLI none of it: 741 of 1,896 turns were wakes, and walked 60 % of the messages turns
+     * walked (2026-12-25). What is steered into it and what it posts come after it was claimed.
+     */
+    const from = input.wake?.from ?? input.after
+    const history = yield* othersSince(from)
+    /** What others wrote since the prompt the turn answers: read again only by a wake, for the few cases that look that far back. */
+    const wholeRange = from === input.after ? Effect.succeed(history) : othersSince(input.after)
     const liveHistory = yield* liveGoalRounds(history)
     const range = { after: input.after, through: input.through, agent: input.agent }
     let prompt = ExternalThreadHistory.promptOf(liveHistory, range)
     /** The pictures this CLI receives itself; a text-only CLI is told about each one in the prompt instead. */
     const pictures = deps.protocol.images === true ? ExternalThreadHistory.imagesOf(liveHistory, range) : []
-    if (prompt.trim() === '')
+    if (input.wake === undefined && prompt.trim() === '')
       return yield* new ExternalAgentFailure({
         message: `no pending messages for ${input.agent} on thread ${input.threadId}`,
         hint: 'Post a message with messages.send, then call agent.run.',
@@ -1922,7 +1932,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         const spool = yield* KeeperClient.readSpool({ home, runId: input.wake.keeperId }).pipe(withPlatform)
         if (Option.isSome(spool)) {
           const from = Math.max(spool.value.acked, input.wake.after)
-          const own = yield* SessionSpool.withoutLiveTurns(spoolTurn(input.wake.keeperId), spool.value, history).pipe(withInvocation(as))
+          const own = yield* SessionSpool.withoutLiveTurns(spoolTurn(input.wake.keeperId), spool.value, yield* wholeRange).pipe(withInvocation(as))
           const answers = WarmSpool.recoveredOf({ ...own, lines: own.lines.filter(line => line.seq > from) })
           // Told apart from the turn before as a live wake turn is: its trigger on the first answer, its tasks recorded.
           const woken = WarmSpool.wokenOf(spool.value, from)
@@ -2029,7 +2039,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
       if (Option.isNone(reading)) return { handed: {}, steered: [], withdrawn: [], sessionId: undefined, stored: null }
       const withdrawn = yield* withdrawals.left(spool).pipe(withPlatform)
       // `history` is what others wrote. Where this run stopped is in its own messages, which only a resumed turn reads.
-      const messages = yield* ExternalThreadHistory.since({ threadId: input.threadId, after: input.after }).pipe(withInvocation(as))
+      const messages = yield* ExternalThreadHistory.since({ threadId: input.threadId, after: from }).pipe(withInvocation(as))
       const stored = Option.getOrNull(lastStoredLine({ runId, prefix: start.retry === true ? 'retry:' : '', messages, lines }))
 
       /** What the turn reads of the session's lines, only until it took them: the caller's frame lives as long as the turn. */
@@ -2068,6 +2078,8 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         const resume = steered.length === 0 ? start : { ...start, uuids: [...start.uuids, ...steered] }
         lastStored = stored
         const finishedBefore = lastStored?.seq
+        // A wake sends nothing; one that ran its session again, and the messages the CLI gave back, look at the whole range.
+        const others = wake === undefined || withdrawn.length > 0 ? yield* wholeRange : history
         const result = yield* insidePlan(register =>
           runExternalProcess(deps.spawner, {
             binary: deps.binary,
@@ -2107,7 +2119,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
                 // A resumed turn's messages were written by the drive that started it: none goes out again. A wake turn
                 // wrote none at all.
                 messages:
-                  wake === undefined ? ExternalThreadHistory.linesOf(history, range).map(line => ({ uuid: line.uuid, text: line.text, images: [] })) : [],
+                  wake === undefined ? ExternalThreadHistory.linesOf(others, range).map(line => ({ uuid: line.uuid, text: line.text, images: [] })) : [],
                 ...limits,
                 asksAgain: input.asksAgain,
                 resume,
@@ -2119,7 +2131,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
 
                   return taken
                 },
-                withdrawn: history
+                withdrawn: others
                   .filter(message => withdrawn.includes(message.id))
                   .map(message => ({ uuid: message.id, text: ExternalThreadHistory.steerLine(message, false) })),
                 onStart: recordWarm,

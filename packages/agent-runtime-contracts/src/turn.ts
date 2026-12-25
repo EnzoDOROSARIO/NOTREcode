@@ -117,6 +117,11 @@ export const ExternalTurnInput = Schema.Struct({
       after: Count,
       /** The run of the turn that armed the watcher: the wake folds only into another live turn, not that one. */
       armedBy: Schema.optionalKey(Schema.String),
+      /**
+       * The thread's newest message when the wake was claimed: what is steered into it, and what it posts, comes later, so it
+       * reads the thread from here. `after` stays the prompt its turn answered. Absent on a wake an earlier build started.
+       */
+      from: Schema.optionalKey(Count),
     }),
   ),
   /** The account that session was created under; a different account starts a fresh session (its profile lacks it). */
