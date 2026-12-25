@@ -9,6 +9,8 @@ import {
   LeftoverFailure,
   type PreviewItem,
 } from './contracts.ts'
+import { CleanupPlan } from './plan.ts'
+import { SavedFiles } from './saved.ts'
 import { Reasons } from './reason.ts'
 
 /**
@@ -32,6 +34,9 @@ const stableFacts = (item: Leftover) =>
     item.blocker ?? '',
   ].join(':')
 
+/** One row's part of the token. */
+const segmentOf = (item: Leftover, outcome: PreviewItem['outcome']) => `${item.id}:${stableFacts(item)}:${outcome}`
+
 /** One receipt over a selection, by action, from the list as it is now. */
 const receiptOf = (input: {
   readonly action: LeftoverAction
@@ -39,6 +44,8 @@ const receiptOf = (input: {
   readonly items: ReadonlyArray<Leftover>
   /** What each kind reported, so a copy under an owner that is off says which plugin to enable. */
   readonly kinds?: ReadonlyArray<{ readonly kind: string; readonly state: string }> | undefined
+  /** The person's home, written `~` in the notes. */
+  readonly userHome?: string | undefined
 }): LeftoverPreview => {
   const byId = new Map(input.items.map(item => [item.id, item]))
   const planned: Array<{ item: Leftover; outcome: PreviewItem['outcome']; note: string | null }> = []
@@ -55,7 +62,7 @@ const receiptOf = (input: {
       })
       continue
     }
-    planned.push({ item, ...judgeOf(input.action, item) })
+    planned.push({ item, ...judgeOf(input.action, item, input.userHome) })
   }
   const will = planned.filter(entry => entry.outcome === 'will')
   const blocked = planned.filter(entry => entry.outcome === 'blocked')
@@ -82,7 +89,7 @@ const receiptOf = (input: {
     })),
     bytes,
     counts: { will: will.length, blocked: blocked.length, skipped: skipped.length },
-    token: planned.map(entry => `${entry.item.id}:${stableFacts(entry.item)}:${entry.outcome}`).join('|'),
+    token: planned.map(entry => segmentOf(entry.item, entry.outcome)).join('|'),
     blocked: will.length === 0 ? (blocked[0]?.note ?? null) : null,
   }
 }
@@ -107,7 +114,7 @@ const gone = (id: string): Leftover => ({
 })
 
 /** Whether one action can act on one leftover now, and why not: the one place every write re-checks it. */
-const judgeOf = (action: LeftoverAction, item: Leftover): Judgement => {
+const judgeOf = (action: LeftoverAction, item: Leftover, userHome?: string): Judgement => {
   const reasons = Reasons.of(item)
   const commits = item.commits ?? 0
   const files = item.ignoredFiles ?? 0
@@ -127,19 +134,41 @@ const judgeOf = (action: LeftoverAction, item: Leftover): Judgement => {
     case 'rescue':
       if (files === 0) return { outcome: 'blocked', note: 'It holds no ignored file to save.' }
       if (item.path === null || item.path === undefined) return { outcome: 'blocked', note: 'Its folder is already gone.' }
-      return { outcome: 'will', note: null }
+      return { outcome: 'will', note: item.brief ?? null }
     case 'remove':
       if (held !== null) return { outcome: 'blocked', note: `${held}: remove it when the turn stops.` }
       if (reasons.includes('unlanded')) return { outcome: 'blocked', note: `It holds ${commits} commit(s) nothing durable keeps: land or abandon them first.` }
       if (reasons.includes('ignored-files')) return { outcome: 'blocked', note: `It holds ${files} ignored file(s): save them first.` }
       if (reasons.includes('pictures')) return { outcome: 'blocked', note: item.blocker ?? 'It holds files to look at: look at them, then delete it yourself.' }
       if (reasons.includes('unreadable')) return { outcome: 'blocked', note: item.blocker ?? 'Its owner could not read it: remove it after reading it again.' }
-      return { outcome: 'will', note: null }
+      return { outcome: 'will', note: CleanupPlan.savedOf(item, userHome) }
   }
 }
 
 /** What a write answers when the receipt it was handed no longer matches the world. */
-export const staleMessage = 'The world changed since the preview: review it again and confirm.'
+const staleMessage = 'Nothing was done: something changed after you were asked. Check the list and try again.'
+
+/** The same answer, naming the row that no longer goes as the receipt said, and the files that would have been lost with it. */
+const staleOf = (input: {
+  readonly expected: string
+  readonly action: LeftoverAction
+  readonly ids: ReadonlyArray<string>
+  readonly items: ReadonlyArray<Leftover>
+}): string => {
+  const asked = new Set(input.ids)
+  const stopped = input.items
+    .filter(item => asked.has(item.id))
+    .map(item => ({ item, ...judgeOf(input.action, item) }))
+    .find(({ item, outcome }) => outcome === 'blocked' && !input.expected.includes(segmentOf(item, outcome)))
+  if (stopped === undefined) return staleMessage
+  const { item, note } = stopped
+  const files = item.ignoredFiles ?? 0
+  if (input.action !== 'remove' || files === 0 || !(note ?? '').includes('save them first'))
+    return `Nothing was done: “${item.title}” changed after you were asked: ${note ?? 'it cannot be acted on now.'}`
+  const them = files === 1 ? 'it' : 'them'
+
+  return `Nothing was deleted, and nothing else was changed. “${item.title}” now holds ${files === 1 ? '1 unsaved file' : `${String(files)} unsaved files`}${item.brief === undefined ? '' : `: ${item.brief}`}. Save ${them}, then try again.`
+}
 
 /** What a write answers when the caller is not a person. */
 export const refusedToAgent = new LeftoverFailure({
@@ -185,8 +214,7 @@ const rescueFiles = (input: {
 }) =>
   Effect.gen(function* () {
     const stamp = yield* Clock.currentTimeMillis
-    const safeId = input.id.replace(/[^a-zA-Z0-9._-]+/gu, '_')
-    const destination = input.destination ?? input.path.join(input.home, 'leftovers', 'rescued', `${safeId}-${String(stamp)}`)
+    const destination = input.destination ?? SavedFiles.folderOf(input.path, { home: input.home, id: input.id, at: stamp })
     yield* input.fs.makeDirectory(destination, { recursive: true })
     const saved = yield* Effect.forEach(
       input.files,
@@ -234,6 +262,7 @@ const groupIdsByKind = (ids: ReadonlyArray<string>): ReadonlyMap<string, Readonl
 export class Actions {
   static readonly receiptOf = receiptOf
   static readonly judgeOf = judgeOf
+  static readonly staleOf = staleOf
   static readonly detailsOf = detailsOf
   static readonly rescueFiles = rescueFiles
   static readonly resultsOf = resultsOf

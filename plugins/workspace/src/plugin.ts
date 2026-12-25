@@ -98,6 +98,8 @@ export interface WorkspaceOptions {
    * temporary directory.
    */
   readonly trailerDirectory?: string
+  /** The installation home: a file "Save files" copied there no longer keeps its workspace. */
+  readonly home?: string | undefined
   /** The installation home and the user's `HOME`: a shell command that removes one of the home's live stores is refused. */
   readonly liveStores?: { readonly home: string; readonly userHome: string } | undefined
   /**
@@ -284,6 +286,7 @@ export const workspacePlugin = (options: WorkspaceOptions = {}) =>
           spawner,
           fs,
           path,
+          home: options.home,
           base: options.base ?? 'main',
           workspacesDirectory: options.workspacesDirectory,
           autoWorkspace: options.autoWorkspace,
@@ -312,11 +315,11 @@ export const workspacePlugin = (options: WorkspaceOptions = {}) =>
         // An agent's message carries the revision it was written against, so a file it names opens as it read then.
         ...messageAnchors.map(whenLoaded),
         // Its leftover kinds: contributed only when the leftovers plugin is in the generation too.
-        ...jjWorkspaceLeftovers({ jj, fs, path, spawner }),
+        ...jjWorkspaceLeftovers({ jj, fs, path, spawner, home: options.home }),
         ...gitLockLeftovers({ jj, fs, path, spawner }),
         // `notre doctor` warns when a fetch in a known repository would drop commits agents still hold.
         jjFetchGuard({ jj, fs }),
-        ...WorkspaceLeftovers.detail({ jj, git, fs, path }),
+        ...WorkspaceLeftovers.detail({ jj, git, fs, path, home: options.home }),
         ...WorkspaceLeftovers.land({ jj }),
         ...WorkspaceLeftovers.abandon({ jj }),
         // The VCS graph: one repository's history and its writes, through git, or jj when the repository is jj's.

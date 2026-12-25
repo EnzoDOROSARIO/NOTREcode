@@ -11,6 +11,7 @@ import {
   leftoversPreview,
   leftoversReap,
   leftoversRemove,
+  leftoversRescue,
 } from '@notrecode/leftovers/contracts'
 import { messagesSend, threadsAdopt, threadsArchive, threadsCreate, threadsExport, threadsPurge } from '@notrecode/threads/contracts'
 import { makeThreadsPlugin, threadsPlugin } from '@notrecode/threads'
@@ -49,6 +50,7 @@ const environment = { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@notrecode.local
 const kernelWith = (
   options: {
     readonly jj?: string
+    readonly home?: string
     readonly kinds?: ReadonlyArray<string>
     readonly settleAfter?: Duration.Input
     readonly queue?: boolean
@@ -61,10 +63,11 @@ const kernelWith = (
     const git = yield* executable('git')
     return yield* makeKernelWithBus([
       options.settleAfter === undefined ? threadsPlugin : makeThreadsPlugin({ settleAfter: options.settleAfter }),
-      workspacePlugin({ command: jj, git: { command: git }, environment }),
+      workspacePlugin({ command: jj, git: { command: git }, environment, home: options.home }),
       toolsCorePlugin(),
       leftoversPlugin({
         kinds: options.kinds ?? ['workspace', 'jj-workspace'],
+        ...(options.home === undefined ? {} : { home: options.home }),
         ...(options.sweepMinutes === undefined ? {} : { autoReap: true, autoScanIntervalMinutes: options.sweepMinutes }),
       }),
       ...(options.queue === true ? [runsPlugin(), integrationQueuePlugin()] : []),
@@ -495,7 +498,7 @@ describe.concurrent('leftovers kind workspace', () => {
         const open = yield* kernel.invoke(leftoversList, { kinds: ['workspace'], thread: thread.id })
         assert.deepStrictEqual(
           open.items.map(item => [item.id, item.removable, item.plan?.verb, item.plan?.why]),
-          [[id, false, 'keep', '2 uncommitted files: 1 report; .tmp/notes.md, draft.txt']],
+          [[id, false, 'keep', '2 unsaved files: notes.md, draft.txt. Save them and the folder can be deleted']],
         )
         assert.strictEqual(yield* head, before, 'the card beside a working agent records nothing')
         yield* fs.remove(`${workspace.path}/draft.txt`)
@@ -504,7 +507,7 @@ describe.concurrent('leftovers kind workspace', () => {
         const archived = yield* kernel.invoke(leftoversList, { kinds: ['workspace'], thread: thread.id })
         assert.deepStrictEqual(
           archived.items.map(item => [item.id, item.removable, item.plan?.verb, item.plan?.why]),
-          [[id, false, 'keep', '1 uncommitted file: .tmp/notes.md']],
+          [[id, false, 'keep', '1 unsaved file: notes.md. Save it and the folder can be deleted']],
         )
         assert.strictEqual(archived.plan?.ready, false, 'nothing here to confirm')
         const [outcome] = yield* kernel.invoke(leftoversReap, { kind: 'workspace', ids: [id], olderThanDays: 0, project: null, thread: thread.id })
@@ -690,7 +693,7 @@ describe.concurrent('leftovers kind workspace', () => {
           [listed?.id, listed?.removable, listed?.gone, listed?.ignoredFiles, listed?.reasons],
           [id, false, undefined, 3, ['ignored-files']],
         )
-        assert.strictEqual(listed?.brief, '1 picture, 1 page, 1 report; build/page.html, report.md, shot.png')
+        assert.strictEqual(listed?.brief, 'page.html, report.md, shot.png')
         const [detail] = (yield* kernel.invoke(leftoversInspect, { ids: [id] })).details
         assert.deepStrictEqual([detail?.error, detail?.files.map(file => file.path)], [null, files], 'what "Save files" copies')
 
@@ -1262,12 +1265,13 @@ describe.concurrent('leftovers kind jj-workspace sees ignored files', () => {
   )
 
   it.live(
-    'a stale workspace holding ignored files is blocked, names up to five of them, and survives removal',
+    'a stale workspace holding ignored files is blocked, names up to five of them, survives removal, and goes once they are saved',
     () =>
       Effect.gen(function* () {
         const { root, jj } = yield* initRepo
-        const kernel = yield* kernelWith()
         const fs = yield* FileSystem.FileSystem
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-saved-home-' })
+        const kernel = yield* kernelWith({ home })
         const path = yield* Path.Path
         yield* ignoreInBase(jj, root, ['node_modules/', '.env', '.env.*', 'config/', 'data/', 'local.json'])
         yield* kernel.invoke(workspacesCreate, { thread: 't-known', project: root })
@@ -1298,6 +1302,30 @@ describe.concurrent('leftovers kind jj-workspace sees ignored files', () => {
         assert.include(removed.outcomes[0]?.message ?? '', 'save them first')
         assert.isTrue(yield* fs.exists(holding), 'a workspace holding ignored files is never removed')
         assert.strictEqual(yield* fs.readFileString(path.join(holding, '.env')), 'copied\n')
+
+        // "Save files" reads the copy's own folder, not the project it came from; then the copy may go.
+        const id = listed.items[0]?.id ?? ''
+        const [detail] = (yield* kernel.invoke(leftoversInspect, { ids: [id], olderThanDays: 0 })).details
+        assert.strictEqual(detail?.path, yield* fs.realPath(holding))
+        assert.deepStrictEqual(detail?.files.map(file => file.path).toSorted(), copied.toSorted())
+        const person = withInvocation({ participant: { id: 'test-person', kind: 'human' }, scope: {}, correlationId: 'click' })
+        const rescued = yield* kernel.invoke(leftoversRescue, { ids: [id], confirm: true, olderThanDays: 0 }).pipe(person)
+        assert.lengthOf(rescued.saved, copied.length, rescued.results[0]?.message)
+        const [after] = (yield* kernel.invoke(leftoversList, { kinds: ['jj-workspace'], olderThanDays: 0 })).items
+        assert.deepStrictEqual([after?.removable, after?.blocker], [true, null])
+        assert.include(after?.detail ?? '', `7 files no commit carries are also in ${rescued.results[0]?.savedTo ?? 'nowhere'}`)
+        assert.deepStrictEqual(after?.saved, { count: 7, places: [rescued.results[0]?.savedTo ?? 'nowhere'] })
+        // The save loses a file after the list was read: the removal looks again and refuses.
+        const lost = rescued.saved.find(copy => copy.to.endsWith('local.db'))?.to ?? ''
+        yield* fs.remove(lost)
+        const refused = yield* kernel.invoke(leftoversRemove, { ids: [id], confirm: true, olderThanDays: 0 }).pipe(person)
+        assert.isFalse(refused.outcomes[0]?.removed)
+        assert.strictEqual(yield* fs.readFileString(path.join(holding, 'data/local.db')), 'copied\n')
+        yield* fs.writeFileString(lost, 'copied\n')
+        const gone = yield* kernel.invoke(leftoversRemove, { ids: [id], confirm: true, olderThanDays: 0 }).pipe(person)
+        assert.isTrue(gone.outcomes[0]?.removed, gone.outcomes[0]?.message)
+        assert.isFalse(yield* fs.exists(holding))
+        for (const copy of rescued.saved) assert.strictEqual(yield* fs.readFileString(copy.to), 'copied\n')
       }).pipe(Effect.provide(services)),
     30_000,
   )

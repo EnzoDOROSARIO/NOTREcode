@@ -3,14 +3,14 @@ $ notre leftovers --thread <thread>
 trigger:<trigger>
 owned:step/remove-label
 owned:bookmark/share-notes
-owned:tmp/<project>/.tmp/share-links
 workspace:<thread>
 owned:bookmark/share-links
+owned:tmp/<project>/.tmp/share-links
 next: notre leftovers remove <id> --yes
-1 turn off · 1 run · 2 delete · 2 keep · After you archive and confirm
-  Wake-up: check the build
+1 turn off · 1 run · 1 delete · 3 keep · After you archive and confirm
+  Automation: check the build
   after 30 minutes; disable trigger wake <thread> on timer 30m
-  Turn off: will not fire again
+  Turn off: can be turned on again
   blocked: Thread <thread> is not gone (thread <thread> is open): archive it first; nothing of an open or unreadable thread is released.
   Save the findings as a space
   kept after the thread — started by thread <thread>; calls spaces.create {"title":"Share dialog findings","scope":{"kind":"team"}}
@@ -18,19 +18,20 @@ next: notre leftovers remove <id> --yes
   blocked: Thread <thread> is not gone (thread <thread> is open): archive it first; nothing of an open or unreadable thread is released.
   Branch share-notes
   notes — started by thread <thread>
-  Delete: commit afc9814 stays on main
-  blocked: Thread <thread> is not gone (thread <thread> is open): archive it first; nothing of an open or unreadable thread is released.
-  Scratch folder .tmp/share-links
-  captures of the share dialog — started by thread <thread>
-  Delete: dialog.txt, 8 B, gone for good
+  Delete: already on main
   blocked: Thread <thread> is not gone (thread <thread> is open): archive it first; nothing of an open or unreadable thread is released.
   This thread’s workspace
   its thread is still open; removing forgets the workspace and deletes <workspace>
-  Keep: 1 uncommitted file: .tmp/findings.md
+  Keep: 1 unsaved file: findings.md. Save it and the folder can be deleted
   blocked: Thread <thread> is not gone (thread <thread> is open): archive it first; nothing of an open or unreadable thread is released.
   Branch share-links
   holds the share dialog — started by thread <thread>
-  Keep: Not known if it is on main: its last commit was not recorded. Compare it with main, then delete it yourself
+  Keep: Not known if it is on main. Compare them, then delete it yourself
+  blocked: Thread <thread> is not gone (thread <thread> is open): archive it first; nothing of an open or unreadable thread is released.
+  Scratch folder .tmp/share-links
+  captures of the share dialog — started by thread <thread>
+  size 8 B
+  Keep: 1 file to look at first
   blocked: Thread <thread> is not gone (thread <thread> is open): archive it first; nothing of an open or unreadable thread is released.
 
 $ notre threads archive <thread>
@@ -40,28 +41,30 @@ $ notre leftovers --thread <thread>
 trigger:<trigger>
 owned:step/remove-label
 owned:bookmark/share-notes
-owned:tmp/<project>/.tmp/share-links
 workspace:<thread>
 owned:bookmark/share-links
+owned:tmp/<project>/.tmp/share-links
 next: notre leftovers remove <id> --yes
-1 turn off · 1 run · 2 delete · 2 keep · After you confirm
-  Wake-up: check the build
+1 turn off · 1 run · 1 delete · 3 keep · After you confirm
+  Automation: check the build
   after 30 minutes; disable trigger wake <thread> on timer 30m
-  Turn off: will not fire again
+  Turn off: can be turned on again
   Save the findings as a space
   kept after the thread — started by thread <thread>, which is gone (thread <thread> was archived on <time>); calls spaces.create {"title":"Share dialog findings","scope":{"kind":"team"}}
   Run: Create a space: title "Share dialog findings", scope "team"
   Branch share-notes
   notes — started by thread <thread>, which is gone (thread <thread> was archived on <time>); delete bookmark share-notes: it holds no commit beyond refs/remotes/origin/main
-  Delete: commit afc9814 stays on main
-  Scratch folder .tmp/share-links
-  captures of the share dialog — started by thread <thread>, which is gone (thread <thread> was archived on <time>); removing deletes <project>/.tmp/share-links once its marker <project>/.tmp/share-links/.owner still names this record
-  Delete: dialog.txt, 8 B, gone for good
+  Delete: already on main
   This thread’s workspace
   its thread <thread> was archived on <time>; removing forgets the workspace and deletes <workspace>
-  Keep: 1 uncommitted file: .tmp/findings.md
-  blocked: Its folder holds 1 ignored file no commit carries, so deleting it would lose it: .tmp/findings.md. Move or delete it first, then run leftovers.list again.
+  Keep: 1 unsaved file: findings.md. Save it and the folder can be deleted
+  blocked: Its folder holds 1 ignored file no commit carries (1 report), so deleting it would lose it: .tmp/findings.md. Move or delete it first, then run leftovers.list again.
   Branch share-links
   holds the share dialog — started by thread <thread>, which is gone (thread <thread> was archived on <time>); nothing
-  Keep: Not known if it is on main: its last commit was not recorded. Compare it with main, then delete it yourself
-  blocked: Not known if it is on main: its last commit was not recorded. Compare it with main, then delete it yourself.
+  Keep: Not known if it is on main. Compare them, then delete it yourself
+  blocked: Not known if it is on main. Compare them, then delete it yourself.
+  Scratch folder .tmp/share-links
+  captures of the share dialog — started by thread <thread>, which is gone (thread <thread> was archived on <time>); removing deletes <project>/.tmp/share-links once its marker <project>/.tmp/share-links/.owner still names this record
+  size 8 B
+  Keep: 1 file to look at first
+  blocked: <project>/.tmp/share-links holds 1 data file (dialog.txt). No clean-up deletes pictures, pages, reports, patches or data files: look at it, then delete that folder yourself.

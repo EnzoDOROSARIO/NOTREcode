@@ -24,6 +24,7 @@ export const workspaceEntryPlugin = (config: WorkspaceConfig) =>
         pullRequests: config.pullRequests,
         trailerDirectory: `${home}/shell-trailers`,
         landedVerdictsFile: `${home}/cache/landed-copies.json`,
+        home,
         liveStores: Option.getOrUndefined(Option.map(userHome, found => ({ home, userHome: found }))),
         autoWorkspace:
           project === null

@@ -176,6 +176,11 @@ interface DevServerOptions {
    * of its own, for a test about the process itself: its pid, its command line, its end. A `vite` page has its own always.
    */
   readonly server?: 'warm' | 'own'
+  /**
+   * Keep the installation in the scratch `HOME` (`~/.notrecode`), as on a person's machine, so the paths a page shows read
+   * `~/…`. Default: beside it, so nothing passes by reading the wrong one of the two.
+   */
+  readonly homeInside?: boolean
   /** Where screenshots go (`paths.artifacts` and `paths.shoot`); absent means the app's own `apps/web/artifacts`. A plugin's test passes its `artifacts/`. */
   readonly artifacts?: string
 }
@@ -190,13 +195,13 @@ export const devServer = Effect.fn('dev server session')(function* (script: stri
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-web-' })
-  const home = path.join(scratch, 'home')
+  const userHome = path.join(scratch, 'user-home')
+  const home = options.homeInside === true ? path.join(userHome, '.notrecode') : path.join(scratch, 'home')
   const scriptFile = path.join(scratch, 'turns.json')
   yield* fs.makeDirectory(home, { recursive: true })
   yield* stopSupervisorOnClose({ home })
   yield* fs.writeFileString(scriptFile, script)
   if (screenshots) yield* fs.makeDirectory(paths.artifacts, { recursive: true })
-  const userHome = path.join(scratch, 'user-home')
   yield* fs.makeDirectory(userHome, { recursive: true })
   const env = {
     ...sealedEnv(userHome),

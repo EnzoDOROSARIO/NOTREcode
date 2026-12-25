@@ -1,11 +1,11 @@
 import { Host } from '@notrecode/host'
+import { Reveal } from '@notrecode/host/reveal'
 import { contribute } from '@notrecode/kernel/contribution'
 import { CurrentInvocation, localParticipant, type Participant } from '@notrecode/kernel/invocation'
 import { Effect, FileSystem, Path } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { FileNotFound, fsReveal, RevealRefused } from './contracts.ts'
 import { toFsFailure } from './fs-errors.ts'
-import { Reveal } from './reveal.ts'
 import type { Resolver } from './workspace.ts'
 
 /**
@@ -41,7 +41,16 @@ export const revealFile = Effect.fn('fs reveal setup')(function* (options: {
             path: target.relative,
             hint: `Nothing exists at ${target.relative}: it was moved or removed since it was mentioned.`,
           })
-        yield* Reveal.run(spawner, Reveal.command({ platform, file: target.absolute, folder: path.dirname(target.absolute) }))
+        yield* Reveal.run(spawner, Reveal.command({ platform, file: target.absolute, folder: path.dirname(target.absolute) })).pipe(
+          Effect.mapError(
+            failure =>
+              new RevealRefused({
+                reason: 'no-file-manager',
+                message: failure.message,
+                hint: 'Open the folder yourself; the message names the program that failed.',
+              }),
+          ),
+        )
 
         return { path: target.absolute }
       }).pipe(Effect.withSpan('fs reveal')),

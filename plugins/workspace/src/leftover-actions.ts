@@ -10,11 +10,12 @@ import {
   leftoversDetail,
   leftoversLandWork,
 } from '@notrecode/leftovers/contracts'
-import { Effect, type FileSystem, Option, type Path, Schema } from 'effect'
+import { Effect, Option, Schema } from 'effect'
 import type { Workspace } from './contracts.ts'
 import { workspacesList } from './contracts.ts'
 import type { Git } from './git.ts'
-import { Ignored, type IgnoredFiles } from './ignored-files.ts'
+import { type FolderDeps, Ignored, type IgnoredFiles } from './ignored-files.ts'
+import { jjWorkspacesIn } from './jj-leftovers.ts'
 import type { Jj } from './jj.ts'
 import { vcsAbandon, vcsBookmarkSet } from './vcs-contracts.ts'
 
@@ -142,7 +143,7 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
 /** The detail of one id: a thread workspace's, or a stray JJ workspace's; a doubt is a word, never an empty list. */
 
 const detailOfOne = Effect.fn('leftover detail one')(function* (
-  deps: { readonly jj: Jj; readonly git: Git; readonly fs: FileSystem.FileSystem; readonly path: Path.Path },
+  deps: FolderDeps & { readonly jj: Jj; readonly git: Git },
   workspaces: ReadonlyArray<Workspace>,
   id: string,
 ) {
@@ -184,11 +185,16 @@ const detailOfOne = Effect.fn('leftover detail one')(function* (
     } satisfies LeftoverDetail
   }
   const commits = yield* heldChanges(deps.jj, target.project, target.name)
-  const files = filesOf(yield* Ignored.inFolder(deps, target.project))
+  // The workspace's own folder, never the project's: the files to save are the ones its removal would delete.
+  const root = (yield* jjWorkspacesIn(deps.jj, target.project)).find(entry => entry.name === target.name)?.root
+  const files =
+    root === undefined
+      ? { files: [], error: 'Its workspace is no longer listed in the repository, so there is nothing left to read.' }
+      : filesOf(yield* Ignored.inFolder(deps, root, { origin: { id, project: target.project } }))
 
   return {
     id,
-    path: target.project,
+    path: root ?? null,
     target: commits.length === 0 ? null : landTargetOf(target.name),
     commits: [...commits],
     ...files,
@@ -206,7 +212,7 @@ const resultsFor = (id: string, results: ReadonlyArray<ActionResult>): ActionRes
  */
 export class WorkspaceLeftovers {
   /** `leftovers.detail`: the commits, the files and the bookmark a row would land on. */
-  static readonly detail = (deps: { readonly jj: Jj; readonly git: Git; readonly fs: FileSystem.FileSystem; readonly path: Path.Path }) => {
+  static readonly detail = (deps: FolderDeps & { readonly jj: Jj; readonly git: Git }) => {
     const run = (input: SeamInput) =>
       Effect.gen(function* () {
         const workspaces = yield* readsWorkspaces
@@ -285,9 +291,9 @@ export class WorkspaceLeftovers {
             const root = workspace?.path ?? project
             const name = workspace === undefined ? (target._tag === 'jj-workspace' ? target.name : '') : nameOfWorkspace(workspace)
             return heldChanges(deps.jj, project, name).pipe(
-              Effect.flatMap(commits =>
+              Effect.flatMap((commits): Effect.Effect<ReadonlyArray<ActionResult>> =>
                 commits.length === 0
-                  ? Effect.succeed<ReadonlyArray<ActionResult>>([{ id, done: false, message: 'It holds no change to abandon.' }])
+                  ? Effect.succeed([{ id, done: false, message: 'It holds no change to abandon.' }])
                   : Effect.forEach(
                       commits,
                       commit =>

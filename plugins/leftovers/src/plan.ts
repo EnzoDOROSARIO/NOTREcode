@@ -25,12 +25,32 @@ const actionOf = (item: Leftover): Exclude<Verb, 'keep'> => {
 
 const counted = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`
 
+/** A path as a person reads it: their own home is `~`. */
+const pathWords = (path: string, userHome: string | undefined): string =>
+  userHome !== undefined && userHome !== '' && userHome !== '/' && path.startsWith(`${userHome}/`) ? `~${path.slice(userHome.length)}` : path
+
+/** Where a row's copied files lie. The project's own checkout holds the file it was copied from: nobody saved it there. */
+const placedIn = (item: Leftover, places: ReadonlyArray<string>, userHome: string | undefined) =>
+  `${places.includes(item.project ?? '') ? 'also' : 'saved'} in ${places.map(place => pathWords(place, userHome)).join(' and ')}`
+
+/** `Deletes its folder; its 5 files are saved in <folder>`: what a delete takes and what it leaves, or null when no file is copied. */
+const savedOf = (item: Leftover, userHome?: string): string | null =>
+  item.saved === undefined
+    ? null
+    : `Deletes its folder; its ${counted(item.saved.count, 'file', 'files')} ${item.saved.count === 1 ? 'is' : 'are'} ${placedIn(item, item.saved.places, userHome)}`
+
 /** Why the row stays, or null when the clean-up takes it. A thread that is still open is never the reason: it is what the card waits for. */
-const keptBecause = (item: Leftover): string | null => {
+const keptBecause = (item: Leftover, userHome: string | undefined): string | null => {
   const commits = item.commits ?? 0
   if (commits > 0) return `holds ${counted(commits, 'unlanded change', 'unlanded changes')}`
   const files = item.ignoredFiles ?? 0
-  if (files > 0) return `${counted(files, 'uncommitted file', 'uncommitted files')}${item.brief === undefined ? '' : `: ${item.brief}`}`
+  if (files > 0) {
+    const named = `${counted(files, 'unsaved file', 'unsaved files')}${item.brief === undefined ? '' : `: ${item.brief}`}`
+    if (item.saved === undefined) return `${named}. Save ${files === 1 ? 'it' : 'them'} and the folder can be deleted`
+    // The files a person saved before stay in the sentence, so one file left does not read as four lost.
+    const { count, places } = item.saved
+    return `${named}. ${count === 1 ? 'The other one is' : `The other ${String(count)} are`} ${placedIn(item, places, userHome)}`
+  }
   const pictures = item.pictures ?? 0
   if (pictures > 0) return `${counted(pictures, 'file', 'files')} to look at first`
   if (!item.ownerGone) return item.keptAfter ?? null
@@ -47,19 +67,39 @@ const starterOf = (item: Leftover): string | null => {
   return name === 'default' ? 'the agent' : name
 }
 
-/** A branch whose commit is on main, or a workspace with nothing unlanded, can be made again; anything else cannot. */
-const remakeable = (item: Leftover): boolean => isReleasedThroughOwner(item.id) || item.commits === 0
+/** A branch whose commit is on main, or a workspace whose owner found nothing only it holds, loses nothing; anything else may. */
+const remakeable = (item: Leftover): boolean => isReleasedThroughOwner(item.id) || item.commits === 0 || item.gone === true
 
 /** The rows nothing brings back once the clean-up took them: a call that was made, and a delete nothing can remake. */
 const finalOf = (items: ReadonlyArray<Leftover>): ReadonlyArray<Leftover> =>
   items.filter(item => item.plan?.verb === 'run' || (item.plan?.verb === 'delete' && !remakeable(item)))
 
-const steps = { 'turn-off': 'turning off', run: 'a run', stop: 'a stop' } as const
+/** A folder whose files have a copy: the files come back from it, what else is in the folder does not. */
+const emptiedOf = (items: ReadonlyArray<Leftover>): ReadonlyArray<Leftover> =>
+  items.filter(item => item.plan?.verb === 'delete' && item.saved !== undefined && remakeable(item))
+
+/** The most names the line above the button holds; the list over it has them all. */
+const namedFinal = 3
+
+/** What confirming cannot take back, by name, for the line a person reads right above the button; null when all of it can be. */
+const finalWords = (items: ReadonlyArray<Leftover>): string | null => {
+  const said = [
+    ...finalOf(items).map(item => `${item.plan?.verb === 'run' ? 'running' : 'deleting'} “${item.title}”`),
+    ...emptiedOf(items).map(item => `deleting the folder of “${item.title}”, with any build output and caches in it`),
+  ]
+  if (said.length === 0) return null
+  return `${said.slice(0, namedFinal).join(', ')}${said.length > namedFinal ? ` and ${String(said.length - namedFinal)} more` : ''}.`
+}
+
+const steps = { run: 'a run', stop: 'a stop' } as const
 
 /** What a failure does to the rest, naming only the verbs these rows have; null when there is nothing to skip. */
-const failureOf = (items: ReadonlyArray<Planned>): string | null => {
+const failureOf = (items: ReadonlyArray<Planned & { readonly id: string }>): string | null => {
   const counts = countsOf(items).filter(({ verb }) => verb !== 'keep')
-  const before = counts.flatMap(({ verb }) => (verb === 'keep' || verb === 'delete' ? [] : [steps[verb]]))
+  const before = counts.flatMap(({ verb, count }) => {
+    if (verb === 'keep' || verb === 'delete') return []
+    return [verb === 'turn-off' ? `turning off ${count === 1 ? 'the automation' : 'an automation'}` : steps[verb]]
+  })
   const deletes = counts.find(({ verb }) => verb === 'delete')?.count ?? 0
   const total = counts.reduce((sum, { count }) => sum + count, 0)
   const said = [
@@ -71,32 +111,37 @@ const failureOf = (items: ReadonlyArray<Planned>): string | null => {
   return said.length === 0 ? null : said.join(' ')
 }
 
+/** What turning an automation off costs: it stays in the Automations list, where a person turns it on again. */
+const turnedOff = 'can be turned on again'
+
 /** The least size worth a word: "8 B" beside a deleted folder only makes a person wonder what it means. */
 const worthSaying = 1024
 
 /** What makes deleting it safe, and what it weighs: a folder nobody measured says so. */
-const deletedBecause = (item: Leftover): string | null => {
+const deletedBecause = (item: Leftover, userHome: string | undefined): string | null => {
   const safe = item.brief ?? (item.commits === 0 ? 'no unlanded change' : null)
   const folder = item.path != null && !isReleasedThroughOwner(item.id)
   const weight = item.sizeBytes == null || item.sizeBytes < worthSaying ? null : TextKit.bytes(item.sizeBytes)
   const size = item.sizeBytes == null && folder ? 'size not measured' : weight
   const final = remakeable(item) ? null : 'gone for good'
+  const saved = savedOf(item, userHome)
+  if (saved !== null) return [saved, weight].filter(part => part !== null).join(' · ')
   const said = [safe, size, final].filter(part => part !== null)
   return said.length === 0 ? null : said.join(', ')
 }
 
-const whyOf = (item: Leftover, verb: Exclude<Verb, 'keep'>): string | null => {
+const whyOf = (item: Leftover, verb: Exclude<Verb, 'keep'>, userHome: string | undefined): string | null => {
   if (verb === 'run') return item.brief ?? item.action ?? null
-  if (verb === 'turn-off') return 'will not fire again'
-  return verb === 'delete' ? deletedBecause(item) : null
+  if (verb === 'turn-off') return turnedOff
+  return verb === 'delete' ? deletedBecause(item, userHome) : null
 }
 
-const planOf = (item: Leftover): LeftoverPlan => {
+const planOf = (item: Leftover, userHome: string | undefined): LeftoverPlan => {
   const by = starterOf(item)
-  const kept = keptBecause(item)
+  const kept = keptBecause(item, userHome)
   if (kept !== null) return { verb: 'keep', label: labels.keep, why: kept.replace(/\.$/u, ''), tone: tones.keep, by, credit: null }
   const verb = actionOf(item)
-  return { verb, label: labels[verb], why: whyOf(item, verb), tone: tones[verb], by, credit: null }
+  return { verb, label: labels[verb], why: whyOf(item, verb, userHome), tone: tones[verb], by, credit: null }
 }
 
 /** One row per thing: its live record wins over the ledger's note of it, and a declared trigger over the one found by itself. */
@@ -127,9 +172,12 @@ const creditOfAll = (items: ReadonlyArray<Planned>): string | null => {
 /** What a row says after its verb: why, and who started it when the rows do not share one starter. */
 const detailOf = (plan: LeftoverPlan): string | null => [plan.why, plan.credit].filter(part => part !== null).join(' · ') || null
 
-/** Every row with its plan, in the order the clean-up runs. */
-const rowsOf = (items: ReadonlyArray<Leftover>): ReadonlyArray<Leftover & { readonly plan: LeftoverPlan }> => {
-  const planned = distinct(items).map(item => ({ ...item, plan: planOf(item) }))
+/** Every row with its plan, in the order the clean-up runs; `userHome` is what its sentences write as `~`. */
+const rowsOf = (
+  items: ReadonlyArray<Leftover>,
+  options: { readonly userHome?: string | undefined } = {},
+): ReadonlyArray<Leftover & { readonly plan: LeftoverPlan }> => {
+  const planned = distinct(items).map(item => ({ ...item, plan: planOf(item, options.userHome) }))
   const shared = starterOfAll(planned) !== null
   return planned
     .map(item => ({ ...item, plan: { ...item.plan, credit: shared || item.plan.by === null ? null : `started by ${item.plan.by}` } }))
@@ -150,7 +198,7 @@ const summaryOf = (items: ReadonlyArray<Planned>): string =>
     .map(({ verb, count }) => `${count} ${labels[verb].toLowerCase()}`)
     .join(' · ')
 
-/** What a row is called when every row of the answer is the same thing; anything else is an item. */
+/** What rows are called when all of them are the same thing; anything else is an item. */
 const nouns: ReadonlyArray<readonly [prefix: string, one: string, many: string]> = [
   ['owned:bookmark/', 'branch', 'branches'],
   ['owned:remote-branch/', 'branch', 'branches'],
@@ -158,9 +206,15 @@ const nouns: ReadonlyArray<readonly [prefix: string, one: string, many: string]>
   ['owned:trigger/', 'automation', 'automations'],
   ['owned:step/', 'step', 'steps'],
   ['owned:tmp/', 'scratch folder', 'scratch folders'],
-  ['workspace:', 'workspace', 'workspaces'],
+  ['owned:scratch/', 'scratch home', 'scratch homes'],
+  // What the press deletes is the folder: the thread and its landed work stay.
+  ['workspace:', 'folder', 'folders'],
+  ['jj-workspace:', 'folder', 'folders'],
   ['process:', 'process', 'processes'],
   ['owned:process/', 'process', 'processes'],
+  ['owned:server/', 'server', 'servers'],
+  ['owned:job/', 'job', 'jobs'],
+  ['run:', 'run', 'runs'],
 ]
 
 /** `3 branches`, or `3 items` when they are not all the same thing. */
@@ -170,20 +224,15 @@ const namedCount = (items: ReadonlyArray<{ readonly id: string }>): string => {
   return counted(items.length, noun?.[1] ?? 'item', noun?.[2] ?? 'items')
 }
 
-/** `Turn off 1, run 1, delete 2`: every number counts one kind of thing. */
-const perVerb = (items: ReadonlyArray<Planned>, separator: string): string => {
-  const said = countsOf(items)
-    .map(({ verb, count }) => `${labels[verb].toLowerCase()} ${count}`)
-    .join(separator)
-  return said.charAt(0).toUpperCase() + said.slice(1)
-}
+const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1)
 
-/** What the confirm button says it does: `Turn off 1, run 1, delete 2`, or `Delete 4 branches` when one verb takes them all. */
-const answerOf = (items: ReadonlyArray<Planned & { readonly id: string }>): string => {
-  const counts = countsOf(items)
-  const [only] = counts
-  return counts.length !== 1 || only === undefined ? perVerb(items, ', ') : `${labels[only.verb]} ${namedCount(items)}`
-}
+/** What the confirm button says it does, with the thing each number counts: `Turn off 1 automation, delete 1 folder`. */
+const answerOf = (items: ReadonlyArray<Planned & { readonly id: string }>): string =>
+  capital(
+    countsOf(items)
+      .map(({ verb }) => `${labels[verb].toLowerCase()} ${namedCount(items.filter(item => item.plan?.verb === verb))}`)
+      .join(', '),
+  )
 
 /** `, 1.2 GiB`, `, at least 1.2 GiB` when some were not measured, or that none was; nothing when it is not worth a word. */
 const weightOf = (items: ReadonlyArray<Leftover>): string => {
@@ -198,24 +247,46 @@ const weightOf = (items: ReadonlyArray<Leftover>): string => {
 const finalLineOf = (items: ReadonlyArray<Leftover>): string | null => {
   const final = finalOf(items)
   const runs = final.filter(item => item.plan?.verb === 'run')
-  const deletes = final.filter(item => item.plan?.verb === 'delete')
+  const deletes = [...final.filter(item => item.plan?.verb === 'delete'), ...emptiedOf(items)]
   const said = [
     runs.length === 0 ? null : `runs ${namedCount(runs)}`,
     deletes.length === 0 ? null : `deletes ${namedCount(deletes)} for good${weightOf(deletes)}`,
   ].filter(part => part !== null)
   const line = said.join(' and ')
-  return line === '' ? null : line.charAt(0).toUpperCase() + line.slice(1)
+  return line === '' ? null : capital(line)
+}
+
+/** `1 automation, by turning it on again; 5 files, from their copies`: what a person can get back after the press, and how; null when nothing. */
+const backLineOf = (items: ReadonlyArray<Leftover>): string | null => {
+  const off = items.filter(item => item.plan?.verb === 'turn-off')
+  const files = items.reduce((sum, item) => sum + (item.plan?.verb === 'delete' ? (item.saved?.count ?? 0) : 0), 0)
+  const said = [
+    off.length === 0 ? null : `${namedCount(off)}, by turning ${off.length === 1 ? 'it' : 'them'} on again`,
+    files === 0 ? null : `${counted(files, 'file', 'files')}, from ${files === 1 ? 'its copy' : 'their copies'}`,
+  ].filter(part => part !== null)
+  return said.length === 0 ? null : said.join('; ')
 }
 
 /** A kept branch whose repository is known: its commits can be read against main, so its reason is not the last word. */
 const comparable = (item: Leftover): boolean =>
   (item.id.startsWith('owned:bookmark/') || item.id.startsWith('owned:remote-branch/')) && item.plan?.verb === 'keep' && item.path != null
 
-/** `Turn off 1 · delete 2 · keep 2`: what the card and the review say first, in the confirm button's words. */
+/** `Turn off 1 · delete 2 · keep 2`: what the card and the review say first, in the confirm button's verbs. */
 const headOf = (items: ReadonlyArray<Planned>): string => {
   const kept = items.filter(item => item.plan?.verb === 'keep').length
-  if (kept < items.length) return perVerb(items, ' · ')
+  if (kept < items.length)
+    return capital(
+      countsOf(items)
+        .map(({ verb, count }) => `${labels[verb].toLowerCase()} ${count}`)
+        .join(' · '),
+    )
   return ['Nothing to clean up', kept === 0 ? null : `keep ${kept}`].filter(part => part !== null).join(' · ')
+}
+
+/** The same line with the thing each number counts, where there is room for it: `Turn off 1 automation · keep 1 folder`. */
+const reviewOf = (items: ReadonlyArray<Planned & { readonly id: string }>): string => {
+  const said = countsOf(items).map(({ verb }) => `${labels[verb].toLowerCase()} ${namedCount(items.filter(item => item.plan?.verb === verb))}`)
+  return items.every(item => item.plan?.verb === 'keep') ? ['Nothing to clean up', ...said].join(' · ') : capital(said.join(' · '))
 }
 
 const noteOf = (input: { readonly archived: boolean; readonly cleanup: number; readonly automatic: boolean }) => {
@@ -252,12 +323,19 @@ export class CleanupPlan {
   static readonly rowsOf = rowsOf
   static readonly summaryOf = summaryOf
   static readonly headOf = headOf
+  static readonly reviewOf = reviewOf
+  static readonly namedCount = namedCount
   static readonly answerOf = answerOf
   static readonly comparable = comparable
   static readonly labels = labels
   static readonly creditOfAll = creditOfAll
   static readonly detailOf = detailOf
   static readonly finalOf = finalOf
+  static readonly finalWords = finalWords
+  static readonly savedOf = savedOf
+  static readonly pathWords = pathWords
+  static readonly turnedOff = turnedOff
+  static readonly backLineOf = backLineOf
   static readonly finalLineOf = finalLineOf
   static readonly failureOf = failureOf
   static readonly inRunOrder = inRunOrder

@@ -30,6 +30,9 @@ const viewports: ReadonlyArray<Viewport> = [
   { name: 'phone', width: 390, height: 844, touch: true },
 ]
 
+/** The clean-up of a thread's folder is what the owner decides on, so its pictures come in both colour schemes. */
+const cleanups: ReadonlyArray<Viewport> = viewports.flatMap(viewport => [viewport, { ...viewport, name: `${viewport.name}-dark`, colorScheme: 'dark' }])
+
 const script = JSON.stringify([{ text: ['Nothing to run here.'] }])
 
 /** Stores one artifact that expires in a second, so the artifacts owner lists it as a leftover once it has. */
@@ -109,7 +112,11 @@ describe('web: the Leftovers panel', () => {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
           const project = yield* makeProject
-          const { paths, open, pageErrors, home } = yield* openSession(script, { devArgs: ['--project', project], env: { NOTRECODE_WEB_OWNER: '1' } })
+          const { paths, open, pageErrors, home } = yield* openSession(script, {
+            devArgs: ['--project', project],
+            env: { NOTRECODE_WEB_OWNER: '1' },
+            homeInside: true,
+          })
           yield* seedExpiredArtifact({ home, project })
 
           for (const viewport of viewports) {
@@ -148,44 +155,75 @@ describe('web: the Leftovers panel', () => {
           }
 
           // The clean-up of a thread whose folder lost its checkout: kept, counted, and saved from the dialog.
-          let seeded: { readonly thread: string; readonly folder: string } | undefined
-
-          for (const viewport of viewports) {
+          for (const viewport of cleanups) {
             const page = yield* open(viewport)
             const attribute = (name: string) => Effect.promise(() => page.locator(`meta[name="${name}"]`).getAttribute('content'))
             const server = yield* attribute('notrecode-server')
             const token = yield* attribute('notrecode-token')
             assert.isNotNull(server)
             assert.isNotNull(token)
-            seeded ??= yield* seedLostFolder({ project, call: (operation, input) => invokeOperation({ server, token, operation, input }) })
-            const { thread, folder } = seeded
+            // Its own folder per viewport: files that are saved no longer keep theirs.
+            const { thread, folder } = yield* seedLostFolder({ project, call: (operation, input) => invokeOperation({ server, token, operation, input }) })
             yield* runPageCommand({ page, command: 'page.panel.open', input: { kind: 'leftovers', params: { thread } } })
             yield* seeVisible(page, '[data-leftovers-action="clean-up"]', 30_000)
             yield* Effect.promise(() => page.locator('[data-leftovers-action="clean-up"]').click())
             const kept = '[role="alertdialog"] [data-receipt-section="keep"] [data-receipt-kept]'
             yield* seeVisible(page, kept, 15_000)
-            yield* seeText(page, kept, '5 uncommitted files: 2 pictures, 2 pages, 1 report')
+            yield* seeText(page, kept, '5 unsaved files: ')
             yield* seeVisible(page, `${kept} [data-row-action="rescue"]`)
             yield* paths.shoot(page, `leftovers-${viewport.name}-03-files-kept.png`)
             yield* Effect.promise(() => page.locator(`${kept} [data-row-action="rescue"]`).click())
             yield* seeVisible(page, '[role="alertdialog"] [data-receipt="rescue"]', 15_000)
+            yield* seeText(page, '[role="alertdialog"] [data-receipt="rescue"]', 'Save these 5 files?')
+            yield* seeText(page, '[data-receipt-saves-to]', 'in ~/.notrecode/leftovers/rescued.')
             yield* paths.shoot(page, `leftovers-${viewport.name}-04-save-files.png`)
             yield* Effect.promise(() => page.locator('[data-receipt-run="rescue"]').click())
             yield* seeGone(page, '[role="alertdialog"]')
             for (const file of reading) assert.isTrue(yield* fs.exists(path.join(folder, file)), `${file} left the folder`)
-            const copies = (yield* fs.readDirectory(path.join(home, 'leftovers', 'rescued'), { recursive: true })).toSorted()
+            const rescued = path.join(home, 'leftovers', 'rescued')
+            const save = (yield* fs.readDirectory(rescued)).find(name => name.startsWith(`${thread.slice(0, 8)}-`)) ?? ''
+            const copies = (yield* fs.readDirectory(path.join(rescued, save), { recursive: true })).toSorted()
             for (const file of reading)
               assert.isTrue(
                 copies.some(copy => copy.endsWith(file)),
                 `${file} was not saved: ${copies.join(', ')}`,
               )
+            yield* seeText(page, '[data-leftovers-notice]', 'Saved 5 files.')
+            // The list is read again, and the saved files no longer keep the folder.
+            yield* seeText(
+              page,
+              '[data-leftovers-panel] [data-leftover-why]',
+              `Deletes its folder; its 5 files are saved in ~/.notrecode/leftovers/rescued/${save}`,
+            )
+            yield* paths.shoot(page, `leftovers-${viewport.name}-05-saved.png`)
+            // Not pressed: it opens a window on the machine that runs this test (`saved-open.test.ts` covers what it opens and refuses).
+            yield* seeText(page, '[data-leftovers-open-saved]', 'Open saved files')
+            // Deleting now says the same as the row, and calls final only what no copy holds.
+            yield* Effect.promise(() => page.locator('[data-leftovers-action="clean-up"]').click())
+            const deleting = '[role="alertdialog"] [data-receipt-section="delete"]'
+            yield* seeText(page, deleting, `Deletes its folder; its 5 files are saved in ~/.notrecode/leftovers/rescued/${save}`)
+            yield* seeText(page, '[role="alertdialog"] [data-receipt-final]', 'with any build output and caches in it.')
+            yield* seeText(page, '[role="alertdialog"] [data-receipt-back]', '1 automation, by turning it on again; 5 files, from their copies.')
+            yield* seeText(page, '[role="alertdialog"] [data-receipt-run="remove"]', 'Turn off 1 automation, delete 1 folder')
+            yield* paths.shoot(page, `leftovers-${viewport.name}-07-delete-saved.png`)
+            // Edited while the question is open: the press on the button looks again, and nothing happens.
+            yield* fs.writeFileString(path.join(folder, '.tmp/report.md'), 'edited after the save')
+            yield* Effect.promise(() => page.locator('[role="alertdialog"] [data-receipt-run="remove"]').click())
+            yield* seeGone(page, '[role="alertdialog"]')
+            yield* seeText(page, '[data-leftovers-notice]', 'now holds 1 unsaved file: report.md (no longer matches its saved copy). Save it, then try again.')
+            for (const file of reading) assert.isTrue(yield* fs.exists(path.join(folder, file)), `${file} was deleted`)
+            // The whole clean-up was refused, the automation too, and the list says why without another press.
+            yield* seeText(page, '[data-leftovers-panel]', 'Turn off')
+            yield* seeText(page, '[data-leftovers-panel]', '1 unsaved file: report.md (no longer matches its saved copy). The other 4 are saved in')
+            yield* seeVisible(page, '[data-leftovers-panel] [data-leftover] [data-row-action="rescue"]')
+            yield* paths.shoot(page, `leftovers-${viewport.name}-08-edited.png`)
             yield* Effect.promise(() => page.close())
           }
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
       // One session for both stories (`system-boots`): dev server and Chromium, an artifact through the CLI, a jj project and a
-      // thread's workspace, then two viewports each.
-      150_000,
+      // thread's workspace, then two viewports and four.
+      240_000,
     )
   })
 })

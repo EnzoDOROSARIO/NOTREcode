@@ -16,7 +16,7 @@ is the one place this package ends a process or deletes a folder itself, and onl
 | `leftovers.preview`   | query    | The receipt of `land`, `abandon`, `rescue` or `remove`: items, counts, bytes, the token a write takes back                                                                                                      |
 | `leftovers.land`      | mutation | Person-only: integrates the work onto a durable ref through each owner's `leftovers.landWork` seam                                                                                                              |
 | `leftovers.abandon`   | mutation | Person-only: drops the held commits through each owner's `leftovers.abandonWork` (reversible with `vcs.undo`)                                                                                                   |
-| `leftovers.rescue`    | mutation | Person-only: copies the ignored files out into `<home>/leftovers/rescued/<id>`                                                                                                                                  |
+| `leftovers.rescue`    | mutation | Person-only: copies the ignored files into a new folder in `<home>/leftovers/rescued`, which clean-up never touches                                                                                             |
 | `leftovers.remove`    | mutation | `confirm: true` and the receipt's `expectedToken`; only the ids the receipt said would act are touched, and a person must have asked                                                                            |
 | `leftovers.scan`      | query    | Internal seam: owners contribute an impl matched on the kind                                                                                                                                                    |
 | `leftovers.reap`      | mutation | Internal seam: owners remove only the ids a fresh scan lists as removable                                                                                                                                       |
@@ -191,7 +191,8 @@ only asked about the folders nothing else measured.
 
 Four verbs, each behind a receipt (`leftovers.preview`): **land** (a thread workspace through `workspaces.integrate`, a
 stray JJ workspace through a `leftovers/<name>` bookmark), **abandon** (through `vcs.abandon`, which Undo brings back),
-**save files** (copies the ignored files out before a removal) and **remove** (through each owner's own reap). A write
+**save files** (copies the ignored files out before a removal; a file whose save, or the project's own checkout, still
+holds the same bytes no longer keeps the folder, compared again at each removal, while unlanded commits still do) and **remove** (through each owner's own reap). A write
 takes the receipt's token back, so a selection that moved returns a fresh receipt and changes nothing. A receipt folds
 identical items into one `×N` row (a scan lists `system-prompt.md` once per run), prints a fact only when it is not zero
 and names the bytes it frees only when its owner measured them. `j`/`k` walk the
@@ -204,16 +205,22 @@ happens to them, and says whether each stays, waits for the archive or is ready.
 opens the receipt of every row that is not kept; one row's own verb is in its drawer. A kept branch whose
 repository is known has `Compare with main`, here and in the receipt: it lists the commits main lacks, read from the refs as
 last fetched, or says that deleting the branch loses none (`leftovers.inspect` answers the same), and scrolls that answer into view.
-The summary and the card count per kind, in the button's words (`Turn off 1 · delete 2 · keep 2`).
+The summary counts the things per kind, in the button's verbs (`Turn off 1 automation · delete 2 branches · keep 2 folders`); the card, which
+has less room, only the numbers (`Turn off 1 · delete 2 · keep 2`).
 
 Every receipt is the page's modal dialog. Its rows stand under what happens to them, in the order they run, kept rows last,
-and scroll. Under them, always in view: what cannot be undone, what a failure skips, why a run was refused, `Cancel` (which
+and scroll. Under them, always in view: what cannot be undone, what can be got back and how, what a failure skips, why a run was refused, `Cancel` (which
 has the focus) and the confirm button. The confirm button
-of a thread's clean-up says what it does to each kind (`Turn off 1, run 1, delete 2`), or names the things when one verb takes
-them all (`Delete 4 branches`). In a very low window the list still scrolls above
+of a thread's clean-up says what it does and to which things (`Turn off 1 automation, delete 1 folder`). In a very low window the list still scrolls above
 the two buttons, and one line beside them says what is gone for good (`Deletes 3 scratch folders for good, 1.2 GiB`), so nobody
-confirms without having seen it. A row kept for the uncommitted files in its folder counts the pictures, pages, reports,
-patches and tables among them and has `Save files`, which opens the receipt of that copy. A thread's folder that lost its `.jj` or `.git` is kept the same way
+confirms without having seen it. A row kept for the unsaved files in its folder names them, or counts the pictures, pages, reports,
+patches and tables among them when there are more than five, says which folder, and has `Save 5 files`, which opens the receipt of that copy. Once saved, the row and the question before deleting say where the files are
+(`Deletes its folder; its 5 files are saved in ~/…`), the row has `Open saved files`, and only the folder with its build output and caches is called final.
+That button opens the folder in the machine's file manager (`leftovers.openSaved`, `notre leftovers open-saved <path>`), because the file
+tools keep the installation's home closed. It opens nothing but a folder a save made, only for the person at that machine, and names
+what the file manager hides (`.tmp`); on a phone or another computer the button is `Copy folder path`.
+A file that differs from its saved copy keeps the folder (`1 unsaved file: report.md (no longer matches its saved copy). The other 4 are saved in …`), with `Save files` on the row. When that
+happens while the question is open, the press does nothing and the answer names the file. A thread's folder that lost its `.jj` or `.git` is kept the same way
 while files are left in it, for a person's forced removal too; an empty one can go. `More below` stays on the list's edge until its end is in view. A press outside it answers nothing; `Esc` cancels.
 
 `Leftovers from all threads` leaves the thread. The thread lives in the address

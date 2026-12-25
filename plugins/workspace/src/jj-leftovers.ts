@@ -9,7 +9,7 @@ import type { ChildProcessSpawner } from 'effect/process'
 import type { Workspace } from './contracts.ts'
 import { workspacesList, workspaceRepos } from './contracts.ts'
 import { removeFolder } from './folder-removal.ts'
-import { Ignored, type IgnoredFiles } from './ignored-files.ts'
+import { type FolderDeps, Ignored, type IgnoredFiles } from './ignored-files.ts'
 import { commandText, type Jj } from './jj.ts'
 import { jjContentReachedBase } from './vcs-jj.ts'
 
@@ -81,7 +81,7 @@ interface JjWorkspaceEntry {
  * One project's `jj workspace list`, minus the repository's own `default` working copy: forgetting that one would delete
  * the checkout the person uses. A path that is not a JJ repository (a folder of them, a `.code-workspace` file) has none.
  */
-const listIn = (jj: Jj, project: string) =>
+export const jjWorkspacesIn = (jj: Jj, project: string) =>
   jj.text(['workspace', 'list', '-T', listTemplate], { cwd: project, ignoreWorkingCopy: true }).pipe(
     Effect.map(output =>
       parseLines(output)
@@ -106,8 +106,12 @@ type Inspection =
       readonly present: boolean
       readonly held: ReadonlyArray<string>
       readonly ignored: ReadonlyArray<string>
+      /** The files that do not count because the same bytes lie elsewhere, and where; absent when there is none. */
+      readonly saved?: Leftover['saved']
     }
   | { readonly _tag: 'Doubt'; readonly reason: string }
+
+const idOf = (project: string, name: string) => `jj-workspace:${project}|${name}`
 
 /** No folder left, no file to lose there. */
 const nothingIgnored: IgnoredFiles = { _tag: 'Checked', ignored: [] }
@@ -117,17 +121,13 @@ const nothingIgnored: IgnoredFiles = { _tag: 'Checked', ignored: [] }
  * from the project does not see an edit the other working copy has not recorded yet, and would call it empty. The ignored
  * files are the ones that snapshot never records and `jj log` never sees: deleting the folder would still lose them.
  */
-const inspect = Effect.fn('workspace inspect')(function* (
-  deps: { readonly jj: Jj; readonly fs: FileSystem.FileSystem; readonly path: Path.Path },
-  project: string,
-  entry: JjWorkspaceEntry,
-) {
+const inspect = Effect.fn('workspace inspect')(function* (deps: FolderDeps & { readonly jj: Jj }, project: string, entry: JjWorkspaceEntry) {
   const present = yield* Effect.result(deps.fs.exists(entry.root))
   if (Result.isFailure(present))
     return { _tag: 'Doubt', reason: `Could not check whether ${entry.root} exists: ${present.failure.message}` } satisfies Inspection
   // The file list below is this scan's one snapshotting read: it records the edits the folder holds before comparing
   // them, so a separate `jj status` (or `jj util snapshot`) would only be a second process.
-  const ignored = present.success ? yield* Ignored.inFolder(deps, entry.root) : nothingIgnored
+  const ignored = present.success ? yield* Ignored.inFolder(deps, entry.root, { origin: { id: idOf(project, entry.name), project } }) : nothingIgnored
   if (ignored._tag === 'Doubt') return { _tag: 'Doubt', reason: ignored.reason } satisfies Inspection
   const held = yield* Effect.result(heldOf(deps.jj, project, entry.name))
 
@@ -144,7 +144,13 @@ const inspect = Effect.fn('workspace inspect')(function* (
       Effect.orElseSucceed(() => false),
     ))
 
-  return { _tag: 'Read', present: present.success, held: landed ? [] : held.success, ignored: ignored.ignored } satisfies Inspection
+  return {
+    _tag: 'Read',
+    present: present.success,
+    held: landed ? [] : held.success,
+    ignored: ignored.ignored,
+    ...Ignored.savedFact(ignored),
+  } satisfies Inspection
 })
 
 /**
@@ -153,10 +159,7 @@ const inspect = Effect.fn('workspace inspect')(function* (
  * `agent-<name>` workspaces, and anything else added by hand). One still holding commits nothing else keeps, or files
  * `jj` ignores that deleting the folder would lose, is listed with a blocker rather than called removable.
  */
-const scanStale = Effect.fn('stale scan')(function* (
-  deps: { readonly jj: Jj; readonly fs: FileSystem.FileSystem; readonly path: Path.Path },
-  criteria: Criteria,
-) {
+const scanStale = Effect.fn('stale scan')(function* (deps: FolderDeps & { readonly jj: Jj }, criteria: Criteria) {
   const now = yield* Clock.currentTimeMillis
   const cutoff = now - criteria.olderThanDays * dayMillis
   const kernel = yield* Kernel
@@ -166,7 +169,7 @@ const scanStale = Effect.fn('stale scan')(function* (
   const projects = [...new Set(recorded.map(workspace => workspace.project))]
   const perProject = yield* Effect.forEach(
     projects,
-    project => Effect.map(listIn(deps.jj, project), entries => ({ project, entries: entries.filter(entry => !owned.has(entry.name)) })),
+    project => Effect.map(jjWorkspacesIn(deps.jj, project), entries => ({ project, entries: entries.filter(entry => !owned.has(entry.name)) })),
     { concurrency: 2 },
   )
   // A time that cannot be parsed says nothing about age, but a folder that is gone is stale at any age: nothing works in
@@ -192,7 +195,7 @@ const scanStale = Effect.fn('stale scan')(function* (
         // A JJ workspace no thread record owns names no thread: its owner is the pid that made it (left unknown here).
         const ownership = { thread: null, by: null, test: false, pid: null, since: entry.at ?? 0 }
         const leftover = {
-          id: `jj-workspace:${project}|${entry.name}`,
+          id: idOf(project, entry.name),
           kind: 'jj-workspace',
           title: entry.name,
           since: entry.at ?? null,
@@ -222,7 +225,7 @@ const scanStale = Effect.fn('stale scan')(function* (
         ].filter((note): note is string => note !== null)
         const detail =
           notes.length === 0
-            ? `${entry.root}${inspection.present ? '' : ' (its folder is already gone)'}; removing forgets the workspace and deletes the folder`
+            ? `${entry.root}${inspection.present ? '' : ' (its folder is already gone)'}; removing forgets the workspace and deletes the folder${Ignored.savedNote(inspection.saved)}`
             : `${entry.root}; ${notes.join(', and ')}`
         const blockers = [
           held.length === 0 ? null : 'Land those changes (integrate them onto a bookmark) or abandon them, then run leftovers.list again.',
@@ -238,6 +241,7 @@ const scanStale = Effect.fn('stale scan')(function* (
             blocker,
             commits: held.length,
             ignoredFiles: ignored.length,
+            ...(inspection.saved === undefined ? {} : { saved: inspection.saved }),
             blockers: [
               ...(held.length === 0
                 ? []
@@ -275,12 +279,7 @@ const deleteFolder = Effect.fn('folder delete')(function* (
  * their folder is gone or their `@` is older than the grace period, and any other workspace no thread record owns. Reap
  * runs `jj workspace forget`, then deletes the folder when it exists and holds a `.jj` directory.
  */
-export const jjWorkspaceLeftovers = (deps: {
-  readonly jj: Jj
-  readonly fs: FileSystem.FileSystem
-  readonly path: Path.Path
-  readonly spawner: ChildProcessSpawner.ChildProcessSpawner['Service']
-}) => {
+export const jjWorkspaceLeftovers = (deps: FolderDeps & { readonly jj: Jj; readonly spawner: ChildProcessSpawner.ChildProcessSpawner['Service'] }) => {
   // These copies belong to a repository, not to a recorded thread: a thread's own list has none.
   const scan = (criteria: Criteria) =>
     ((criteria.thread ?? null) === null ? scanStale(deps, criteria) : Effect.succeed([])).pipe(

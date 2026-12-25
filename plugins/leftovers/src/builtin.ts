@@ -19,7 +19,16 @@ export const leftoversBuiltin = {
     tags: ['storage', 'observability'] as const,
     area: 'data' as const,
     capabilities: {
-      operations: ['leftovers.list', 'leftovers.preview', 'leftovers.inspect', 'leftovers.land', 'leftovers.abandon', 'leftovers.rescue', 'leftovers.remove'],
+      operations: [
+        'leftovers.list',
+        'leftovers.preview',
+        'leftovers.inspect',
+        'leftovers.land',
+        'leftovers.abandon',
+        'leftovers.rescue',
+        'leftovers.openSaved',
+        'leftovers.remove',
+      ],
       permissions: ['fs'] as const,
     },
   },

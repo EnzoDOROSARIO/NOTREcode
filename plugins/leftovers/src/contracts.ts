@@ -101,7 +101,7 @@ export const Leftover = Schema.Struct({
   reasons: Schema.optionalKey(Schema.Array(Schema.Literals(['in-use', 'unlanded', 'ignored-files', 'pictures', 'unreadable']))).annotate({
     description: 'Every reason this leftover needs a decision; empty means safe. Derived by `leftovers.list`, never by an owner.',
   }),
-  /** True when its checkout is already gone and its folder holds no file: removing forgets a record and loses nothing. */
+  /** True when its checkout is already gone and its folder holds no file that lies nowhere else: removing it loses nothing. */
   gone: Schema.optionalKey(Schema.Boolean),
   /** The project the leftover belongs to (its absolute path), when its owner knows one. */
   project: Schema.optionalKey(Schema.NullOr(Schema.String)),
@@ -111,6 +111,11 @@ export const Leftover = Schema.Struct({
   commits: Schema.optionalKey(Schema.Int),
   /** How many ignored files a delete would destroy. */
   ignoredFiles: Schema.optionalKey(Schema.Int),
+  /**
+   * Files it holds that no commit carries but that lie, byte for byte, in a folder outside it too: a save, or the project.
+   * They keep nothing from being removed; `places` are those folders, saves first. Read again when it is removed.
+   */
+  saved: Schema.optionalKey(Schema.Struct({ count: Schema.Int, places: Schema.Array(Schema.String) })),
   /** How many pictures, recordings, pages, reports, patches and data files a delete would destroy: a clean-up never deletes one, reviewed or not is not recorded. */
   pictures: Schema.optionalKey(Schema.Int),
   /** What holds it right now (a turn, a supervised process), or null: fail-closed, an unknown holder is never null. */
@@ -717,11 +722,19 @@ export const LeftoverPreview = Schema.Struct({
   token: Schema.String,
   /** Why nothing can run, when the whole receipt is blocked (a live copy in a remove selection, say). */
   blocked: Schema.NullOr(Schema.String),
+  /** For `rescue`: the folder the copies go into, which clean-up never touches, with the person's home as `~`; absent when the installation names no home. */
+  savesTo: Schema.optionalKey(Schema.String),
 })
 export type LeftoverPreview = typeof LeftoverPreview.Type
 
 /** What one write did to one id: `done: false` always says why, and what to do next. */
-export const ActionResult = Schema.Struct({ id: LeftoverId, done: Schema.Boolean, message: Schema.String })
+export const ActionResult = Schema.Struct({
+  id: LeftoverId,
+  done: Schema.Boolean,
+  message: Schema.String,
+  /** For `rescue`: the folder that now holds the copies. */
+  savedTo: Schema.optionalKey(Schema.String),
+})
 export type ActionResult = typeof ActionResult.Type
 
 /** The ids, the confirmation and the receipt's token: one object every write takes. */
@@ -842,17 +855,34 @@ export const leftoversRescue = defineOperation({
   id: 'leftovers.rescue',
   kind: 'mutation',
   ownerOnly: true,
-  description: `Copies the ignored files a leftover holds (a .env, a local config, downloaded data) into a folder the caller names, so removing the copy cannot destroy them; answers each file it saved. ${humanOnly}`,
+  description: `Copies the ignored files a leftover holds (a .env, a local config, downloaded data) into a folder the caller names, so removing the copy cannot destroy them; answers each file it saved. A file saved to the default folder no longer keeps its copy from being removed, as long as both still hold the same bytes. ${humanOnly}`,
   input: Schema.Struct({
     ...confirmed,
     destination: Schema.optionalKey(Schema.String).annotate({
-      description: 'The folder to copy the files into; omitted uses `<home>/leftovers/rescued/<id>`.',
+      description:
+        'The folder to copy the files into; omitted makes a new folder in `<home>/leftovers/rescued`, the only place a removal looks for saved files.',
     }),
   }),
   output: Schema.Struct({
     results: Schema.Array(ActionResult),
     /** The files it wrote, with where each one went. */
     saved: Schema.Array(Schema.Struct({ path: Schema.String, to: Schema.String, sizeBytes: Schema.Int })),
+  }),
+  error: LeftoverFailure,
+})
+
+/** The way to what "Save files" kept: a window on this machine, never a read, so the file tools keep the hidden home closed. */
+export const leftoversOpenSaved = defineOperation({
+  id: 'leftovers.openSaved',
+  kind: 'mutation',
+  ownerOnly: true,
+  description:
+    "Opens one folder of saved files (`saved.places` in leftovers.list) in the file manager of the machine notrecode runs on. Only the installation's own user may run it, and only for a folder leftovers.rescue made in `<home>/leftovers/rescued`; it opens a window on that machine's screen, reads no file and changes nothing. Runs only when the user asked.",
+  input: Schema.Struct({ path: Schema.String.annotate({ description: 'The absolute path of the saved folder.' }) }),
+  output: Schema.Struct({
+    path: Schema.String,
+    /** Names at its top that a file manager hides (`.tmp`): the folder would look emptier than it is. */
+    hidden: Schema.Array(Schema.String),
   }),
   error: LeftoverFailure,
 })

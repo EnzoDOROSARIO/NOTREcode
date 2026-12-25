@@ -330,6 +330,7 @@ describe('leftovers', () => {
         'Tool:leftovers.land',
         'Tool:leftovers.abandon',
         'Tool:leftovers.rescue',
+        'Tool:leftovers.openSaved',
         'Tool:leftovers.declare',
         'Tool:leftovers.undeclare',
         'Internal:leftovers.known',

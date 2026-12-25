@@ -1,8 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
+import { Reveal } from '@notrecode/host/reveal'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { Effect } from 'effect'
 import { fsReveal } from '../src/contracts.ts'
-import { Reveal } from '../src/reveal.ts'
 import { agentIn, alice, workspace } from './harness.ts'
 
 /**

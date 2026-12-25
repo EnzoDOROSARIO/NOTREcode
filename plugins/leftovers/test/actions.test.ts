@@ -95,6 +95,24 @@ describe('the receipt', () => {
     assert.notStrictEqual(before.token, wider.token)
   })
 
+  it('a refused receipt names the row that changed, and the files that would have been lost', () => {
+    const wake = leftover({ id: 'trigger:w', kind: 'trigger', title: 'Check the build' })
+    const saved = leftover({ id: 'workspace:t4', title: 'Compare', path: '/dev/w/t4', saved: { count: 5, places: ['/s'] } })
+    const ids = [wake.id, saved.id]
+    const expected = Actions.receiptOf({ action: 'remove', ids, items: [wake, saved] }).token
+    const said = (now: Partial<Leftover>) => Actions.staleOf({ expected, action: 'remove', ids, items: [wake, { ...saved, ...now }] })
+    assert.strictEqual(
+      said({ removable: false, ignoredFiles: 1, brief: 'report.md (no longer matches its saved copy)' }),
+      'Nothing was deleted, and nothing else was changed. “Compare” now holds 1 unsaved file: report.md (no longer matches its saved copy). Save it, then try again.',
+    )
+    assert.strictEqual(
+      said({ removable: false, commits: 2 }),
+      'Nothing was done: “Compare” changed after you were asked: It holds 2 commit(s) nothing durable keeps: land or abandon them first.',
+    )
+    // A change that keeps nothing back (another size) names no row.
+    assert.strictEqual(said({ sizeBytes: 1 }), 'Nothing was done: something changed after you were asked. Check the list and try again.')
+  })
+
   it('sums the bytes of the items it will act on, and says unknown rather than zero', () => {
     const unknown = Actions.receiptOf({
       action: 'remove',

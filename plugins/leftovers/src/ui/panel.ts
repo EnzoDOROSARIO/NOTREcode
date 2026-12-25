@@ -12,6 +12,7 @@ import { iconMasks } from '@notrecode/web-plugin/icons'
 import { PanelParts, panelClasses } from '@notrecode/web-plugin/panel'
 import { SelectField } from '@notrecode/web-plugin/select-field'
 import { PanelUrl, type PanelUrlValues } from '@notrecode/web-plugin/url-state'
+import { onServerMachine, viewer } from '@notrecode/web-plugin/viewer'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { Clock, Effect, Option, Schema, Stream } from 'effect'
 import {
@@ -30,6 +31,7 @@ import {
   leftoversInspect,
   leftoversLand,
   leftoversList,
+  leftoversOpenSaved,
   leftoversPreview,
   leftoversRemove,
   leftoversRescue,
@@ -97,7 +99,7 @@ export const PanelMessage = UiSchema.TaggedEnum({
   },
   Failed: { message: Schema.String },
   /** The panel is mounted and knows what it shows: the address bar's values, else the ones it was opened with. */
-  Opened: PanelState,
+  Opened: { ...PanelState, here: Schema.optionalKey(Schema.Boolean) },
   ReadUrl: PanelState,
   LoadedDetail: { id: Schema.String, detail: Schema.NullOr(LeftoverDetail) },
   Previewed: { receipt: LeftoverPreview },
@@ -122,6 +124,11 @@ export const PanelMessage = UiSchema.TaggedEnum({
   Refreshed: {},
   Copied: { text: Schema.String },
   CopiedDone: {},
+  /** Shows the project's own checkout, which holds the same files, in the Files panel. */
+  OpenedProject: { thread: Schema.String, path: Schema.String },
+  /** Opens a folder of saved files in this machine's file manager: the file tools keep the installation's home closed. */
+  AskedSaved: { path: Schema.String },
+  OpenedSaved: { hidden: Schema.Array(Schema.String) },
   /** The opened comparison was brought into view. */
   Shown: {},
   /** Leaves one thread's clean-up for the whole installation. */
@@ -139,6 +146,26 @@ export class CopyPath extends Command.Service<CopyPath>()('leftovers/CopyPath', 
   success: PanelMessage,
 }) {
   static readonly layer = this.toLayer(Effect.succeed(({ text }: { readonly text: string }) => Effect.map(copyText(text), () => PanelMessage.CopiedDone())))
+}
+
+export class OpenSaved extends Command.Service<OpenSaved>()('leftovers/OpenSaved', {
+  args: { path: Schema.String },
+  success: PanelMessage,
+  mode: 'switch',
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ path }: { readonly path: string }) =>
+        client.invoke(leftoversOpenSaved, { path }).pipe(
+          Effect.match({
+            onSuccess: ({ hidden }) => PanelMessage.OpenedSaved({ hidden: [...hidden] }),
+            onFailure: error => PanelMessage.Failed({ message: `The saved files could not be opened (${describeError(error)}).` }),
+          }),
+        )
+    }),
+  )
 }
 
 const OpenedWith = Schema.Struct({ path: Schema.optionalKey(Schema.String), thread: Schema.optionalKey(Schema.String) })
@@ -164,7 +191,7 @@ export class OpenLeftovers extends Command.Service<OpenLeftovers>()('leftovers/O
           }
           if (opened.path !== carried.path || opened.thread !== carried.thread) yield* url.write(opened)
 
-          return PanelMessage.Opened({ ...carried, ...opened })
+          return PanelMessage.Opened({ ...carried, ...opened, here: !viewer.remote && onServerMachine(globalThis.location?.hostname ?? '') })
         })
     }),
   )
@@ -342,6 +369,9 @@ const styles = {
     fontSize: 'sm',
     fontVariantNumeric: 'tabular-nums',
   }),
+  noticeText: css.class({ minWidth: 0, overflowWrap: 'anywhere' }),
+  /** A refused press: it must not read like the line that says a thing is done. */
+  noticeRefused: css.class({ margin: 0, padding: 1.25, borderRadius: 'md', backgroundColor: 'warning-subtle', color: 'warning-ink', fontSize: 'base' }),
   sep: css.class({ color: 'fg-subtle' }),
   asOf: css.class({ paneNarrow: { display: 'none' }, phone: { display: 'none' } }),
   search: css.class({
@@ -450,9 +480,10 @@ const styles = {
   }),
   fewGrid: css.class({
     gridTemplateColumns: fewColumns,
+    rowGap: 0.25,
     // A narrow row keeps what happens to it beside its name; a phone's buttons are tall, so all three start on one line.
-    paneTable: { gridTemplateColumns: '4rem minmax(0, 1fr) auto', gridTemplateAreas: '"verb name actions"', alignItems: 'start' },
-    phone: { gridTemplateColumns: '4rem minmax(0, 1fr) auto', gridTemplateAreas: '"verb name actions"', alignItems: 'start' },
+    paneTable: { gridTemplateColumns: '5.25rem minmax(0, 1fr) auto', gridTemplateAreas: '"verb name actions"', alignItems: 'start' },
+    phone: { gridTemplateColumns: '5.25rem minmax(0, 1fr) auto', gridTemplateAreas: '"verb name actions"', alignItems: 'start' },
   }),
   row: css.class({
     boxSizing: 'border-box',
@@ -476,6 +507,19 @@ const styles = {
       minHeight: '64px',
     },
   }),
+  // Under the name on a desktop; a phone gives the sentence the row's whole width.
+  fewBody: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'flex-start',
+    gap: 0.5,
+    minWidth: 0,
+    gridColumn: '2 / -1',
+    paneTable: { gridColumn: '1 / -1' },
+    phone: { gridColumn: '1 / -1' },
+  }),
+  folder: css.class({ color: 'fg-muted', fontFamily: 'mono', fontSize: 'xs', fontWeight: 'normal', overflowWrap: 'anywhere' }),
+  saves: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1, minWidth: 0, marginTop: 0.5 }),
   checkCell: css.class({
     display: 'flex',
     alignItems: 'center',
@@ -507,7 +551,7 @@ const styles = {
     backgroundColor: 'transparent',
     color: 'fg',
     fontFamily: 'inherit',
-    fontSize: 'sm',
+    fontSize: 'base',
     fontWeight: 'medium',
     textAlign: 'start',
     cursor: 'pointer',
@@ -550,7 +594,7 @@ const styles = {
   }),
   chevronOpen: css.class({ transform: 'rotate(90deg)' }),
   nameLine: css.class({ display: 'flex', alignItems: 'center', gap: 0.5, minWidth: 0, maxWidth: '100%' }),
-  why: css.class({ minWidth: 0, color: 'fg-muted', fontSize: 'sm', overflowWrap: 'anywhere' }),
+  why: css.class({ minWidth: 0, color: 'fg', fontSize: 'base', overflowWrap: 'anywhere' }),
   where: css.class({
     maxWidth: '100%',
     minWidth: 0,
@@ -685,16 +729,17 @@ const styles = {
   blocked: css.class({ margin: 0, color: 'danger-ink', fontSize: 'sm', overflowWrap: 'anywhere' }),
   note: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm', overflowWrap: 'anywhere' }),
   /** What a person reads right before the press that cannot be undone. */
-  warning: css.class({ margin: 0, color: 'fg', fontSize: 'sm', overflowWrap: 'anywhere' }),
+  warning: css.class({ margin: 0, color: 'fg', fontSize: 'base', overflowWrap: 'anywhere' }),
   warningLead: css.class({ color: 'danger-ink', fontWeight: 'semibold' }),
+  receiptBackLead: css.class({ fontWeight: 'semibold' }),
   kept: css.class({ color: 'warning-ink', fontSize: 'xs', fontWeight: 'medium', whiteSpace: 'nowrap' }),
   verb: css.class({
-    fontSize: 'sm',
+    fontSize: 'base',
     fontWeight: 'medium',
     whiteSpace: 'nowrap',
     paneTable: { gridArea: 'verb' },
     // As tall as the name's button beside it, so both words stand on one line.
-    phone: { gridArea: 'verb', lineHeight: 3.385 },
+    phone: { gridArea: 'verb', lineHeight: 3.143 },
   }),
   verbTone: css.class({
     color: 'fg',
@@ -763,7 +808,7 @@ const styles = {
     phone: { paddingInline: 2 },
   }),
   receiptTitle: css.class({ margin: 0, fontSize: 'lg', fontWeight: 'semibold' }),
-  receiptBody: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm', overflowWrap: 'anywhere' }),
+  receiptBody: css.class({ margin: 0, color: 'fg-muted', fontSize: 'base', overflowWrap: 'anywhere' }),
   receiptList: css.class({
     display: 'flex',
     flexDirection: 'column',
@@ -813,9 +858,17 @@ const styles = {
   compared: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, margin: 0, padding: 0, listStyle: 'none' }),
   comparedCommit: css.class({ display: 'flex', flexDirection: 'column', minWidth: 0, fontSize: 'sm', overflowWrap: 'anywhere' }),
   receiptSection: css.class({ display: 'flex', flexDirection: 'column', minWidth: 0 }),
-  receiptSectionHead: css.class({ display: 'flex', alignItems: 'baseline', gap: 0.75, margin: 0, paddingBottom: 0.5, fontSize: 'sm', fontWeight: 'semibold' }),
-  receiptSectionNote: css.class({ color: 'fg-muted', fontSize: 'sm', fontWeight: 'normal' }),
-  receiptCount: css.class({ color: 'fg-muted', fontSize: 'sm', fontWeight: 'normal', fontVariantNumeric: 'tabular-nums' }),
+  receiptSectionHead: css.class({
+    display: 'flex',
+    alignItems: 'baseline',
+    gap: 0.75,
+    margin: 0,
+    paddingBottom: 0.5,
+    fontSize: 'base',
+    fontWeight: 'semibold',
+  }),
+  receiptSectionNote: css.class({ color: 'fg-muted', fontSize: 'base', fontWeight: 'normal' }),
+  receiptCount: css.class({ color: 'fg-muted', fontSize: 'base', fontWeight: 'normal', fontVariantNumeric: 'tabular-nums' }),
   receiptRow: css.class({
     display: 'flex',
     flexDirection: 'column',
@@ -825,8 +878,13 @@ const styles = {
     borderTopWidth: '1px',
     borderTopStyle: 'solid',
     borderTopColor: 'border',
-    fontSize: 'sm',
+    fontSize: 'base',
   }),
+  /** What happens to a row, and what stays of it: read as closely as its name. */
+  receiptWhy: css.class({ color: 'fg', overflowWrap: 'anywhere' }),
+  receiptBlocked: css.class({ color: 'danger-ink', overflowWrap: 'anywhere' }),
+  /** A long answer wraps inside its button: it is never cut, and never wider than a phone. */
+  receiptAnswer: css.class({ whiteSpace: 'normal', lineHeight: 'snug', paddingBlock: 0.5 }),
   receiptName: css.class({ display: 'flex', alignItems: 'baseline', gap: 0.75, minWidth: 0, fontWeight: 'medium' }),
   receiptFoot: css.class({
     display: 'flex',
@@ -865,7 +923,6 @@ const styles = {
     '@media (max-width: 767px) and (min-height: 521px)': { flexDirection: 'column-reverse', '& > button': { width: '100%' } },
   }),
   danger: css.class({ color: 'danger-ink' }),
-  wraps: css.class({ overflowWrap: 'anywhere' }),
   /** The loading rows share the loaded table's columns, so data landing never resizes the box around them. */
   skeletonRow: css.class({
     boxSizing: 'border-box',
@@ -919,6 +976,8 @@ const PanelModel = Schema.Struct({
   details: Schema.Record(Schema.String, Schema.NullOr(LeftoverDetail)),
   receipt: Schema.NullOr(LeftoverPreview),
   results: Schema.Array(ActionResult),
+  /** This page is the server's own (loopback): anywhere else a folder would open on a screen nobody sees. */
+  here: Schema.Boolean,
 })
 
 const PanelDef = Html.component({ name: 'LeftoversPanel', model: PanelModel, message: PanelMessage, events: IslandEvents })
@@ -1096,14 +1155,14 @@ const verbLabels = { land: 'Land', abandon: 'Abandon', rescue: 'Save files', rem
 const verbConsequences = {
   land: 'keeps the commits on a bookmark',
   abandon: 'drops the commits; Undo brings them back',
-  rescue: 'copies the ignored files out',
+  rescue: 'copies the files no commit carries',
   remove: 'deletes the folder; cannot be undone',
 } as const
 
 /** What confirming one row of a thread's clean-up does, beside the verb the card gives it: "Remove" on a step would read as dropping the step, and it runs it. */
 const planConsequences = {
   run: 'happens right away',
-  'turn-off': 'will not fire again',
+  'turn-off': CleanupPlan.turnedOff,
   stop: 'ends it',
   delete: 'cannot be undone',
 } as const
@@ -1111,11 +1170,15 @@ const planConsequences = {
 /** What a section of the confirmation says beside its verb; a delete says it on each row, since some can be made again. */
 const verbNotes = {
   run: 'happens right away',
-  'turn-off': 'will not fire again',
+  'turn-off': CleanupPlan.turnedOff,
   stop: 'ends it now',
   delete: null,
   keep: 'left as it is',
 } as const satisfies Record<LeftoverPlan['verb'], string | null>
+
+/** `Save 5 files`: how many files the press copies, wherever one row's files are meant. */
+const verbLabelOf = (item: Leftover, verb: Exclude<LeftoverAction, 'remove'>): string =>
+  verb === 'rescue' && (item.ignoredFiles ?? 0) > 0 ? `Save ${TextKit.plural({ count: item.ignoredFiles ?? 0, one: 'file' })}` : verbLabels[verb]
 
 const removeWords = (item: Leftover): { readonly label: string; readonly consequence: string } =>
   item.plan === undefined || item.plan.verb === 'keep'
@@ -1157,10 +1220,10 @@ const verbButton = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelMode
         )
     : Button(h, { props: { type: 'button', disabled: model.busy }, onPress: PanelMessage.AskedFor({ action: verb, ids: [item.id] }) })
         .attr('data-row-action', verb)
-        .attr('aria-label', `${verbLabels[verb]} ${item.title}: ${verbConsequences[verb]}; opens a preview first`)
-        .attr('data-tip', `${verbLabels[verb]} · ${verbConsequences[verb]}`)
+        .attr('aria-label', `${verbLabelOf(item, verb)} ${item.title}: ${verbConsequences[verb]}; opens a preview first`)
+        .attr('data-tip', `${verbLabelOf(item, verb)} · ${verbConsequences[verb]}`)
         .class(classes(buttonClasses.secondarySm, phoneTargets))
-        .children(verbLabels[verb])
+        .children(verbLabelOf(item, verb))
 
 const commitRows = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelModel.Type, detail: LeftoverDetail) =>
   h.div.class(styles.block).children(
@@ -1245,6 +1308,45 @@ const compareView = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelMod
   )
 }
 
+/** Whether a thread's row offers `Save files` itself: files are what keeps it, and the drawer then need not repeat it. */
+const savesOnRow = (model: typeof PanelModel.Type, item: Leftover) => model.thread !== '' && verbFor(item, Reasons.of(item)) === 'rescue'
+
+/** A file manager hides `.tmp`, where most saved files lie: without this line the folder looks as if files were missing. */
+const openedNotice = (hidden: ReadonlyArray<string>) => {
+  if (hidden.length === 0) return 'Opened the saved files.'
+  const how = globalThis.navigator?.platform.startsWith('Mac') === true ? 'press ⌘⇧. in Finder' : 'turn on hidden files'
+  return `Opened the saved files. ${hidden.join(', ')} ${hidden.length === 1 ? 'is' : 'are'} hidden there: ${how}.`
+}
+
+/** What a person does about a row's files: save those that keep it, and open the folders that hold copies. */
+const savedView = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelModel.Type, item: Leftover) => {
+  const thread = model.thread === '' ? (item.owner?.thread ?? '') : model.thread
+  const places = thread === '' ? [] : (item.saved?.places ?? [])
+  const saves = savesOnRow(model, item)
+  if (!saves && places.length === 0) return null
+  return h.div.class(styles.saves).children(
+    saves && verbButton(h, model, item, 'rescue'),
+    ...places.map(place => {
+      const project = place === item.project
+      const label = project ? 'Open project folder' : model.here ? 'Open saved files' : 'Copy folder path'
+      const pressed = project
+        ? PanelMessage.OpenedProject({ thread, path: place })
+        : model.here
+          ? PanelMessage.AskedSaved({ path: place })
+          : PanelMessage.Copied({ text: place })
+      return h.button
+        .key(place)
+        .attr('type', 'button')
+        .attr('data-leftovers-open-saved', place)
+        .attr('aria-label', `${label}: ${place}`)
+        .attr('data-tip', place)
+        .class(classes(saves ? buttonClasses.ghostSm : buttonClasses.secondarySm, phoneTargets))
+        .on('click', pressed)
+        .children(label)
+    }),
+  )
+}
+
 /** How many ignored files a drawer lists before "Show all": a build cache holds thousands nobody reads one by one. */
 const filesShown = 8
 
@@ -1284,7 +1386,7 @@ const detailView = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelMode
   const others = (['abandon', 'remove'] as const).filter(
     verb => verb !== primary && (verb === 'abandon' ? reasons.includes('unlanded') : reasons.includes('ignored-files') && !reasons.includes('unlanded')),
   )
-  const alone = model.thread === '' ? undefined : primary
+  const alone = model.thread === '' || savesOnRow(model, item) ? undefined : primary
   return h.div
     .key(`${item.id}-detail`)
     .attr('data-leftover-detail', item.id)
@@ -1316,6 +1418,12 @@ const detailView = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelMode
     )
 }
 
+/** Whether a row is a thread's folder: its title is the thread's, so its path says that the folder is meant. */
+const isFolder = (item: { readonly id: string }) => item.id.startsWith('workspace:') || item.id.startsWith('jj-workspace:')
+
+const folderLine = (h: Html.H<typeof PanelMessage.Type>, item: { readonly id: string; readonly path?: string | null | undefined }) =>
+  isFolder(item) && item.path != null && h.span.key('folder').attr('data-leftover-folder', '').class(styles.folder).children(`Folder ${item.path}`)
+
 /** `few`: a short clean-up, drawn without boxes to tick, sizes nobody measured or ages that are all alike. */
 const rowView = (
   h: Html.H<typeof PanelMessage.Type>,
@@ -1330,6 +1438,19 @@ const rowView = (
   const open = model.expanded === item.id
   const selected = model.selected.includes(item.id)
   const share = hasSize && largest > 0 ? Math.max(4, Math.round(((item.sizeBytes ?? 0) / largest) * 100)) : 0
+  // Why the clean-up keeps it, or what it runs, is what a person decides on: it wraps instead of ending in dots.
+  const body = [
+    plan === null || plan.why === null
+      ? h.span
+          .key('where')
+          .class(styles.where)
+          .attr('data-tip', item.path ?? item.detail)
+          .children(`${kindLabels.get(item.kind) ?? item.kind} · ${item.path ?? item.detail}`)
+      : h.span.key('why').class(styles.why).attr('data-leftover-why', '').children(plan.why),
+    plan !== null && plan.why !== null && folderLine(h, item),
+    savedView(h, model, item),
+    CleanupPlan.comparable(item) && compareView(h, model, item, ComparedRow),
+  ]
   return [
     h.div
       .key(item.id)
@@ -1357,7 +1478,7 @@ const rowView = (
             .attr('data-leftover-verb', item.plan.verb)
             .attr('data-tone', item.plan.tone)
             .class(classes(styles.verb, styles.verbTone))
-            .children(item.plan.label),
+            .children(item.plan.verb === 'keep' ? item.plan.label : `Will ${item.plan.label.toLowerCase()}`),
         h.div.class(styles.name).children(
           h.div.class(styles.nameLine).children(
             h.button
@@ -1378,18 +1499,11 @@ const rowView = (
               Button(h, { props: { type: 'button' }, onPress: PanelMessage.Copied({ text: item.path }) })
                 .attr('data-row-action', 'copy-name')
                 .attr('aria-label', `Copy the path of ${item.title}`)
-                .attr('data-tip', 'Copy path')
+                .attr('data-tip', 'Copy folder path')
                 .class(classes(buttonClasses.iconSm, styles.copyIcon))
                 .children(h.span.attr('aria-hidden', 'true').class(iconMasks.copy)),
           ),
-          // Why the clean-up keeps it, or what it runs, is what a person decides on: it wraps instead of ending in dots.
-          plan === null || plan.why === null
-            ? h.span
-                .class(styles.where)
-                .attr('data-tip', item.path ?? item.detail)
-                .children(`${kindLabels.get(item.kind) ?? item.kind} · ${item.path ?? item.detail}`)
-            : h.span.class(styles.why).attr('data-leftover-why', '').children(plan.why),
-          CleanupPlan.comparable(item) && compareView(h, model, item, ComparedRow),
+          !few && body,
         ),
         !few &&
           h.div.class(styles.facts).children(
@@ -1421,6 +1535,7 @@ const rowView = (
               ),
           ),
         rowActions(h, model, item),
+        few && h.div.class(styles.fewBody).children(body),
       ),
     // A branch's comparison stands under its own button.
     open && !CleanupPlan.comparable(item) ? detailView(h, model, item) : null,
@@ -1452,6 +1567,7 @@ interface ReceiptRow {
   readonly key: string
   readonly title: string
   readonly ids: ReadonlyArray<string>
+  readonly path: string | null
   readonly outcome: PreviewItem['outcome']
   readonly note: string | null
   readonly commits: number
@@ -1484,6 +1600,8 @@ const receiptRows = (items: ReadonlyArray<PreviewItem>, frees: boolean, plans: R
     key,
     title: entry.first.title,
     ids: entry.ids,
+    // Folded rows lie in several places: none of them speaks for the others.
+    path: entry.ids.length === 1 ? entry.first.path : null,
     outcome: entry.first.outcome,
     note: entry.first.note,
     commits: entry.commits,
@@ -1500,9 +1618,10 @@ const holdsWords = (row: ReceiptRow): string =>
     .filter((part): part is string => part !== null)
     .join(' · ')
 
-const receiptRowView = (h: Html.H<typeof PanelMessage.Type>, row: ReceiptRow) => {
-  const holds = row.plan === null ? holdsWords(row) : ''
-  const freed = row.note ?? row.plan?.why ?? (row.bytes === null ? '' : `frees ${bytes(row.bytes)}`)
+/** `counted` says the question already counts what this row holds. */
+const receiptRowView = (h: Html.H<typeof PanelMessage.Type>, row: ReceiptRow, counted: boolean) => {
+  const holds = row.plan === null && !counted ? holdsWords(row) : ''
+  const freed = (row.outcome === 'will' ? row.plan?.why : null) ?? row.note ?? row.plan?.why ?? (row.bytes === null ? '' : `frees ${bytes(row.bytes)}`)
   return h.div
     .key(row.key)
     .attr('data-receipt-group', row.title)
@@ -1526,8 +1645,9 @@ const receiptRowView = (h: Html.H<typeof PanelMessage.Type>, row: ReceiptRow) =>
       freed !== '' &&
         h.span
           .attr('data-receipt-freed', '')
-          .class(classes(row.outcome === 'blocked' ? styles.danger : styles.note, styles.wraps))
+          .class(row.outcome === 'blocked' ? styles.receiptBlocked : styles.receiptWhy)
           .children(freed),
+      row.plan !== null && folderLine(h, { id: row.ids[0] ?? '', path: row.path }),
     )
 }
 
@@ -1560,29 +1680,18 @@ const receiptSections = (rows: ReadonlyArray<ReceiptRow>, action: string): Reado
 
 const sectionHead = (
   h: Html.H<typeof PanelMessage.Type>,
-  section: { readonly label: string; readonly note: string | null; readonly danger: boolean; readonly count: number },
+  section: { readonly label: string; readonly note: string | null; readonly danger: boolean; readonly count: string },
 ) =>
   h.h3
     .class(styles.receiptSectionHead)
     .children(
       h.span.class(section.danger ? styles.danger : '').children(section.label),
-      h.span.class(styles.receiptCount).children(String(section.count)),
+      h.span.class(styles.receiptCount).children(section.count),
       section.note !== null && h.span.class(styles.receiptSectionNote).children(`· ${section.note}`),
     )
 
 /** The least a clean-up says it frees: under a mebibyte the number is noise beside what it deletes. */
 const worthSaying = 1_048_576
-
-/** The most names the line above the button holds; the list under it has them all. */
-const namedFinal = 3
-
-/** What confirming cannot take back, by name, for the line a person reads right above the button; null when all of it can be. */
-const finalWords = (pressed: ReadonlyArray<Leftover>): string | null => {
-  const final = CleanupPlan.finalOf(pressed)
-  if (final.length === 0) return null
-  const named = final.slice(0, namedFinal).map(item => `${item.plan?.verb === 'run' ? 'running' : 'deleting'} “${item.title}”`)
-  return `${named.join(', ')}${final.length > namedFinal ? ` and ${String(final.length - namedFinal)} more` : ''}.`
-}
 
 /** The confirmation's content: what happens in its list, and under it, always in view, what is final and the two answers. */
 const receiptView = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelModel.Type, receipt: LeftoverPreview, dialog: AlertDialogParts) => {
@@ -1592,13 +1701,15 @@ const receiptView = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelMod
   // What stays is part of the answer: a person confirming a clean-up sees what it leaves behind, and why.
   const listed = new Set(receipt.items.map(item => item.id))
   const kept = cleanup ? model.items.filter(item => item.plan?.verb === 'keep' && !listed.has(item.id)) : []
-  const final = cleanup ? finalWords(pressed) : null
+  const final = cleanup ? CleanupPlan.finalWords(pressed) : null
+  const back = cleanup ? CleanupPlan.backLineOf(pressed) : null
   const failure = cleanup ? CleanupPlan.failureOf(pressed) : null
+  const saving = receipt.items.filter(item => item.outcome === 'will').reduce((sum, item) => sum + item.files, 0)
   const verb = { land: 'Land', abandon: 'Abandon', remove: 'Remove', rescue: 'Save files' }[receipt.action]
   const primary = {
     land: `Land ${String(receipt.counts.will)} commit${receipt.counts.will === 1 ? '' : 's'}`,
     abandon: `Abandon ${String(receipt.counts.will)} commit${receipt.counts.will === 1 ? '' : 's'}`,
-    rescue: `Save ${String(receipt.counts.will)} file set${receipt.counts.will === 1 ? '' : 's'}`,
+    rescue: `Save ${TextKit.plural({ count: saving, one: 'file', many: 'files' })}`,
     // A thread's rows are runs, wakes and folders alike, so the receipt names the clean-up and not copies.
     remove: model.thread === '' ? `Remove ${String(receipt.counts.will)} ${receipt.counts.will === 1 ? 'copy' : 'copies'}` : 'Clean up',
   }[receipt.action]
@@ -1606,7 +1717,13 @@ const receiptView = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelMod
     cleanup && pressed.length > 0 && pressed.every(item => item.plan !== undefined && item.plan.verb !== 'keep') ? CleanupPlan.answerOf(pressed) : primary
   // The question names the clean-up, or the one thing it is asked about; the button says what it does to each kind.
   const whole = cleanup && pressed.length > 0 && model.items.every(item => item.plan?.verb === 'keep' || acting.has(item.id))
-  const question = whole ? 'Clean up this thread' : answer
+  const question = whole
+    ? 'Clean up this thread'
+    : receipt.action === 'rescue'
+      ? saving === 1
+        ? 'Save this file'
+        : `Save these ${String(saving)} files`
+      : answer
   const short = cleanup ? CleanupPlan.finalLineOf(pressed) : `Deletes ${TextKit.plural({ count: receipt.counts.will, one: 'copy', many: 'copies' })} for good`
   // A row being read while the question is open is not the clean-up running.
   const reading = model.expanded !== '' && detailOf(model, model.expanded) === undefined
@@ -1621,10 +1738,11 @@ const receiptView = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelMod
         })
       : [],
   )
-  const sections = receiptSections(receiptRows(ordered, receipt.action === 'remove' || receipt.action === 'rescue', plans), verb)
+  const sections = receiptSections(receiptRows(ordered, receipt.action === 'remove', plans), verb)
+  const countOf = (ids: ReadonlyArray<string>) => (cleanup ? CleanupPlan.namedCount(ids.map(id => ({ id }))) : String(ids.length))
   const facts = [
-    cleanup ? CleanupPlan.creditOfAll(model.items) : null,
-    receipt.bytes === null || (cleanup && receipt.bytes < worthSaying) ? null : `frees ${bytes(receipt.bytes)} of disk`,
+    // A save copies: it frees nothing.
+    receipt.action === 'rescue' || receipt.bytes === null || (cleanup && receipt.bytes < worthSaying) ? null : `frees ${bytes(receipt.bytes)} of disk`,
     receipt.counts.blocked === 0 ? null : `${String(receipt.counts.blocked)} blocked`,
     receipt.counts.skipped === 0 ? null : `${String(receipt.counts.skipped)} already gone`,
   ].filter(fact => fact !== null)
@@ -1653,8 +1771,8 @@ const receiptView = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelMod
               .attr('data-receipt-section', section.key)
               .class(styles.receiptSection)
               .children(
-                (cleanup || sections.length > 1) && sectionHead(h, { ...section, count: section.rows.reduce((sum, row) => sum + row.ids.length, 0) }),
-                ...section.rows.map(row => receiptRowView(h, row)),
+                (cleanup || sections.length > 1) && sectionHead(h, { ...section, count: countOf(section.rows.flatMap(row => row.ids)) }),
+                ...section.rows.map(row => receiptRowView(h, row, receipt.action === 'rescue' && receipt.items.length === 1)),
               ),
           ),
           kept.length > 0 &&
@@ -1663,7 +1781,7 @@ const receiptView = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelMod
               .attr('data-receipt-section', 'keep')
               .class(styles.receiptSection)
               .children(
-                sectionHead(h, { label: CleanupPlan.labels.keep, note: verbNotes.keep, danger: false, count: kept.length }),
+                sectionHead(h, { label: CleanupPlan.labels.keep, note: verbNotes.keep, danger: false, count: countOf(kept.map(item => item.id)) }),
                 ...kept.map(item =>
                   h.div
                     .key(`kept-${item.id}`)
@@ -1671,7 +1789,8 @@ const receiptView = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelMod
                     .class(styles.receiptRow)
                     .children(
                       h.span.class(styles.receiptName).children(h.span.class(styles.wholeText).children(item.title)),
-                      h.span.class(classes(styles.note, styles.wraps)).children(item.plan === undefined ? '' : (CleanupPlan.detailOf(item.plan) ?? '')),
+                      h.span.class(styles.receiptWhy).children(item.plan === undefined ? '' : (CleanupPlan.detailOf(item.plan) ?? '')),
+                      folderLine(h, item),
                       CleanupPlan.comparable(item) && compareView(h, model, item, ComparedInReceipt),
                       // Files keep it here: saving them is offered where they are counted.
                       Reasons.of(item).includes('ignored-files') && h.div.class(styles.compare).children(verbButton(h, model, item, 'rescue')),
@@ -1692,8 +1811,23 @@ const receiptView = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelMod
               h.span.class(styles.warningLead).children(cleanup ? 'Cannot be undone: ' : 'Cannot be undone. '),
               final ?? 'A copy that still holds work cannot run this: land or abandon it first.',
             ),
+        // Beside it, what a person still has afterwards: the two lines together answer "what do I lose?".
+        back !== null &&
+          h.p
+            .attr('data-receipt-back', '')
+            .class(classes(styles.warning, styles.receiptTall))
+            .children(h.span.class(styles.receiptBackLead).children('What you can recover: '), `${back}.`),
         receipt.action === 'abandon' && h.p.class(styles.note).children('Reversible: the repository’s own operation log brings these commits back with Undo.'),
-        receipt.action === 'rescue' && h.p.class(styles.note).children('Copies the ignored files to the installation’s rescued folder, keeping their paths.'),
+        receipt.action === 'rescue' &&
+          receipt.counts.will > 0 &&
+          h.p
+            .attr('data-receipt-saves-to', '')
+            .class(styles.warning)
+            .children(
+              `${saving === 1 ? 'A copy goes' : 'Copies go'} to a new folder that clean-up never touches${receipt.savesTo === undefined ? '' : ', in '}`,
+              receipt.savesTo !== undefined && h.span.class(styles.folder).children(receipt.savesTo),
+              `. ${saving === 1 ? 'The original stays where it is.' : 'The originals stay where they are.'}`,
+            ),
         failure !== null && h.p.attr('data-receipt-failure', '').class(classes(styles.note, styles.receiptTall)).children(failure),
         // The page's own error line lies behind the dialog: a refusal is said where the button was pressed.
         model.error !== '' &&
@@ -1718,7 +1852,7 @@ const receiptView = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelMod
             Button(h, { props: { type: 'button', disabled: model.busy }, onPress: PanelMessage.Confirmed() })
               .attr('data-receipt-run', receipt.action)
               .class(classes(receipt.action === 'remove' && (!cleanup || pressed.some(deletes)) ? buttonClasses.danger : buttonClasses.primarySm, phoneTargets))
-              .children(model.busy && !reading ? 'Working…' : answer),
+              .children(h.span.class(styles.receiptAnswer).children(model.busy && !reading ? 'Working…' : answer)),
         ),
       ),
     )
@@ -1945,12 +2079,13 @@ export const PanelNoDeps = PanelDef.make({
       details: {},
       receipt: null,
       results: [],
+      here: false,
     }).run(OpenLeftovers.make({})),
   update: {
     Loaded: ($, { items, kinds, overBudget, asOf, cached, now, title }) =>
       $.evolve({ threadTitle: title ?? null, items, kinds, overBudget, asOf, cached, now, loaded: true, busy: false, error: '' }),
     Failed: ($, { message }) => $.evolve({ error: message, busy: false }),
-    Opened: ($, values) => $.evolve(shownBy(values)).run(LoadLeftovers.make({ refresh: false, thread: values.thread })),
+    Opened: ($, values) => $.evolve({ ...shownBy(values), here: values.here ?? false }).run(LoadLeftovers.make({ refresh: false, thread: values.thread })),
     ReadUrl: ($, values) => {
       if (values.thread === $.model.thread) return $.evolve(shownBy(values))
       // Another thread's rows never stay on screen under this one's name while its own are read.
@@ -1973,19 +2108,25 @@ export const PanelNoDeps = PanelDef.make({
         : next
     },
     Previewed: ($, { receipt }) => $.evolve({ receipt, busy: false, error: '' }),
-    Ran: ($, { results, freedBytes }) =>
-      $.evolve({
+    Ran: ($, { results, freedBytes }) => {
+      return $.evolve({
         results,
         receipt: null,
-        busy: false,
+        // The rows still show what was there before: the page says it is scanning until the new list is in.
+        busy: true,
         selected: [],
         notice: [
-          results.every(result => result.done) ? `${String(results.length)} done.` : (results.find(result => !result.done)?.message ?? ''),
+          results.every(result => result.done)
+            ? results.length === 1 && results[0]?.savedTo !== undefined
+              ? `${results[0]?.message ?? ''}${$.model.thread === '' ? '' : ' The folder is still here: it is deleted when you confirm the clean-up.'}`
+              : `${String(results.length)} done.`
+            : (results.find(result => !result.done)?.message ?? ''),
           freedBytes === undefined || freedBytes === 0 ? '' : `Freed ${bytes(freedBytes)}.`,
         ]
           .filter(part => part !== '')
           .join(' '),
-      }).run(LoadLeftovers.make({ refresh: true, thread: $.model.thread })),
+      }).run(LoadLeftovers.make({ refresh: true, thread: $.model.thread }))
+    },
     PickedGroup: ($, { value }) => {
       const group = oneOf(groups, value, 'reason')
       return $.evolve({ group }).run(url.save({ group }))
@@ -2035,6 +2176,9 @@ export const PanelNoDeps = PanelDef.make({
     Refreshed: $ => $.evolve({ busy: true, error: '' }).run(LoadLeftovers.make({ refresh: true, thread: $.model.thread })),
     Copied: ($, { text }) => $.evolve({ notice: '' }).run(CopyPath.make({ text })),
     CopiedDone: $ => $.evolve({ notice: 'Path copied.' }),
+    AskedSaved: ($, { path }) => $.evolve({ notice: '', error: '' }).run(OpenSaved.make({ path })),
+    OpenedSaved: ($, { hidden }) => $.evolve({ notice: openedNotice(hidden) }),
+    OpenedProject: ($, { thread, path }) => $.emit(IslandEvents.OpenPanel({ kind: 'files', params: { threadId: thread, path } })),
     Shown: $ => $.evolve({}),
     Key: $ => $.evolve({}),
   },
@@ -2088,6 +2232,9 @@ export const PanelNoDeps = PanelDef.make({
 
     // A first read that failed is over: the panel says so and draws no rows that would never fill.
     const reading = !model.loaded && model.error === ''
+    const failed = model.results.find(result => !result.done)
+    // The notice may have moved on, to "Path copied." for one: only the refusal's own words are drawn as one.
+    const refused = failed !== undefined && model.notice.startsWith(failed.message)
     const listed = () => {
       if (!model.loaded) return []
       if (rows.length > 0) return listView()
@@ -2128,7 +2275,7 @@ export const PanelNoDeps = PanelDef.make({
                         h.span
                           .key('plan')
 
-                          .children([CleanupPlan.headOf(model.items), CleanupPlan.creditOfAll(model.items)].filter(part => part !== null).join(' · ')),
+                          .children([CleanupPlan.reviewOf(model.items), CleanupPlan.creditOfAll(model.items)].filter(part => part !== null).join(' · ')),
                       ]
                     : [
                         h.span.key('decide').children(`${String(model.items.length - safe.length)} to decide`),
@@ -2140,7 +2287,7 @@ export const PanelNoDeps = PanelDef.make({
                     ? null
                     : h.span
                         .key('asof')
-                        .class(classes(styles.sep, styles.asOf))
+                        .class(classes(styles.sep, narrowed ? false : styles.asOf))
                         .children(
                           ` · ${narrowed ? 'checked' : 'read'} ${TextKit.age({ now: model.now, at: model.asOf, style: 'detail' })}${model.cached ? ' (cached)' : ''}`,
                         ),
@@ -2150,7 +2297,13 @@ export const PanelNoDeps = PanelDef.make({
                 : 'Press Rescan to try again.',
           ),
         model.error === '' ? [] : h.p.attr('role', 'alert').class(classes(settingsNote, inlineError)).children(model.error),
-        model.notice === '' ? [] : h.p.attr('data-leftovers-notice', '').attr('role', 'status').class(settingsNote).children(model.notice),
+        model.notice === ''
+          ? []
+          : h.p
+              .attr('data-leftovers-notice', '')
+              .attr('role', 'status')
+              .class(classes(refused ? styles.noticeRefused : settingsNote, styles.noticeText))
+              .children(model.notice),
         model.thread === ''
           ? []
           : h.div
@@ -2298,7 +2451,16 @@ export const PanelNoDeps = PanelDef.make({
 // `local`: opening reads this instance's `IslandParams` (its thread), never the panel's beside it.
 export const LeftoversPanel = PanelNoDeps.pipe(
   Component.provide(
-    [CopyPath.layer, OpenLeftovers.layer, LeaveThread.layer, LoadLeftovers.layer, InspectLeftovers.layer, PreviewLeftovers.layer, RunLeftovers.layer],
+    [
+      CopyPath.layer,
+      OpenSaved.layer,
+      OpenLeftovers.layer,
+      LeaveThread.layer,
+      LoadLeftovers.layer,
+      InspectLeftovers.layer,
+      PreviewLeftovers.layer,
+      RunLeftovers.layer,
+    ],
     { local: true },
   ),
 )

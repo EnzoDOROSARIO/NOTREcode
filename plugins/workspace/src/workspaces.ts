@@ -125,6 +125,8 @@ export interface WorkspaceDependencies {
   readonly spawner: ChildProcessSpawner.ChildProcessSpawner['Service']
   readonly fs: FileSystem.FileSystem
   readonly path: Path.Path
+  /** The installation home, where "Save files" puts its copies; without it a saved file still keeps its folder. */
+  readonly home?: string | undefined
   /** Revision a new workspace branches from unless the caller names one. */
   readonly base: string
   /** Where `thread-<id>` directories go; `undefined` means `<project>/../<project name>-threads`. */
@@ -193,6 +195,7 @@ export const workspaceContributions = ({
   spawner,
   fs,
   path,
+  home,
   base,
   workspacesDirectory,
   autoWorkspace,
@@ -936,7 +939,7 @@ export const workspaceContributions = ({
   return [
     unlandedHold,
     // Its leftover kinds count unlanded work as auto-archive does: contributed only when the leftovers plugin is loaded too.
-    ...workspaceLeftovers({ jj, git, fs, path, unlanded: unlandedCount }),
+    ...workspaceLeftovers({ jj, git, fs, path, home, unlanded: unlandedCount }),
     // Opt-in: a thread that has no workspace gets one before its first turn runs, so `threads.create` stays instant and a
     // failure surfaces in the thread instead of archiving it.
     ...(autoWorkspace === undefined
@@ -1853,7 +1856,7 @@ export const workspaceContributions = ({
           }
           if (exists && !discards) {
             // Read first: listing jj's files records the folder's edits, so the revisions counted next include them.
-            const ignored = yield* Ignored.inWorkspace({ fs, path, jj, git }, workspace)
+            const ignored = yield* Ignored.inWorkspace({ fs, path, home, jj, git }, workspace)
             const pending = yield* pendingRevisions(workspace)
             const changed = pending.flatMap(entry => entry.revisions.map(revision => `${entry.repo.name}: ${revision.changeId} ${revision.description}`.trim()))
             if (changed.length > 0)
@@ -1875,7 +1878,7 @@ export const workspaceContributions = ({
           // A folder that is there and no longer a checkout cannot say what it holds. `force` does not discard it either, for
           // a person too: "the folder is gone" is what they were told, not that files in it would go.
           if (present && !exists) {
-            const loss = Ignored.loss(workspace.path, yield* Ignored.inWorkspace({ fs, path, jj, git }, workspace))
+            const loss = Ignored.loss(workspace.path, yield* Ignored.inWorkspace({ fs, path, home, jj, git }, workspace))
             if (loss !== null)
               return yield* new WorkspaceHasIgnoredFiles({
                 thread: workspace.thread,

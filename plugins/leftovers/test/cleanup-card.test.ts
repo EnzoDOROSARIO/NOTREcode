@@ -78,11 +78,11 @@ describe('the Clean-up card', () => {
   it('says what happens to each thing and who started it, in the order it runs, what is kept last', () => {
     const view = cardOf([scratch, server, step, wake, workspace])
     assert.strictEqual(view?.title, 'Clean-up')
-    assert.strictEqual(view?.summary, 'Turn off 1 · run 1 · stop 1 · delete 1 · keep 1', 'each number counts one kind of thing, in the button’s words')
+    assert.strictEqual(view?.summary, 'Turn off 1 · run 1 · stop 1 · delete 1 · keep 1', 'each number counts one kind of thing, in the button’s verbs')
     assert.deepStrictEqual(
       view?.rows.map(each => [each.label, each.value, each.detail]),
       [
-        ['Check the deploy', 'Turn off', 'will not fire again'],
+        ['Check the deploy', 'Turn off', 'can be turned on again'],
         ['Close the draft', 'Run', 'Close a pull request: id 7'],
         ['web server', 'Stop', null],
         ['scratch folder', 'Delete', 'scratch files, gone for good'],
@@ -140,16 +140,20 @@ describe('the Clean-up card', () => {
       ['Close the draft', 'scratch folder'],
       'a landed branch and an empty workspace can be made again, a call and a scratch folder cannot',
     )
-    assert.strictEqual(CleanupPlan.failureOf(rows), 'If turning off, a run or a stop fails, nothing is deleted. A failed delete does not stop the others.')
-    assert.strictEqual(CleanupPlan.failureOf(CleanupPlan.rowsOf([wake, scratch])), 'If turning off fails, nothing is deleted.')
+    assert.strictEqual(
+      CleanupPlan.failureOf(rows),
+      'If turning off the automation, a run or a stop fails, nothing is deleted. A failed delete does not stop the others.',
+    )
+    assert.strictEqual(CleanupPlan.failureOf(CleanupPlan.rowsOf([wake, scratch])), 'If turning off the automation fails, nothing is deleted.')
     assert.isNull(CleanupPlan.failureOf(CleanupPlan.rowsOf([scratch, workspace])), 'one delete has nothing after it')
   })
 
-  it('says on the confirm button what happens to each kind, and names the things when one verb takes them all', () => {
+  it('says on the confirm button what happens to which things, whatever the number of verbs', () => {
     const gone = (over: Parameters<typeof row>[0]) => row({ removable: true, blocker: null, ownerGone: true, ...over })
     const branch = (name: string) => gone({ id: `owned:bookmark/${name}`, kind: 'owned', title: name, path: '/repo' })
     const answer = (...rows: ReadonlyArray<Leftover>) => CleanupPlan.answerOf(CleanupPlan.rowsOf(rows.map(gone)))
-    assert.strictEqual(answer(scratch, branch('a'), step, wake), 'Turn off 1, run 1, delete 2')
+    assert.strictEqual(answer(scratch, branch('a'), step, wake), 'Turn off 1 automation, run 1 step, delete 2 items')
+    assert.strictEqual(answer(wake, row({ id: 'workspace:t2', kind: 'workspace', title: 'b', commits: 0 })), 'Turn off 1 automation, delete 1 folder')
     assert.strictEqual(answer(branch('a'), branch('b'), branch('c'), branch('d')), 'Delete 4 branches')
     assert.strictEqual(answer(branch('a')), 'Delete 1 branch')
     // One verb over different things has no shared name.
@@ -167,6 +171,61 @@ describe('the Clean-up card', () => {
     assert.strictEqual(line(folder('a')), 'Deletes 1 scratch folder for good, size not measured')
     assert.strictEqual(line(folder('a', 8), step), 'Runs 1 step and deletes 1 scratch folder for good')
     assert.isNull(line(branch, wake), 'a landed branch can be made again')
+  })
+
+  it('says where the files of a deleted folder are saved, and calls it final only while something is lost', () => {
+    const save = '/home/leftovers/rescued/t1-1'
+    const folder = (over: Partial<Leftover>) =>
+      row({
+        id: 'workspace:t1',
+        kind: 'workspace',
+        title: 'Compare',
+        path: '/dev/thread-t1',
+        project: '/dev/app',
+        removable: true,
+        blocker: null,
+        gone: true,
+        ...over,
+      })
+    const planned = (over: Partial<Leftover>) => CleanupPlan.rowsOf([folder(over)])
+    const saved = planned({ saved: { count: 5, places: [save] }, sizeBytes: 2048 })
+    assert.deepStrictEqual([saved[0]?.plan.verb, saved[0]?.plan.why], ['delete', `Deletes its folder; its 5 files are saved in ${save} · 2.0 KiB`])
+    // The files come back from their copies; what else the folder held does not, and is said.
+    assert.deepStrictEqual(CleanupPlan.finalOf(saved), [])
+    assert.strictEqual(CleanupPlan.finalWords(saved), 'deleting the folder of “Compare”, with any build output and caches in it.')
+    assert.strictEqual(CleanupPlan.finalLineOf(saved), 'Deletes 1 folder for good, 2.0 KiB')
+    // A copy the project's checkout holds was not saved by anyone.
+    assert.include(planned({ saved: { count: 1, places: ['/dev/app'] } })[0]?.plan.why ?? '', 'its 1 file is also in /dev/app')
+    assert.notInclude(planned({})[0]?.plan.why ?? '', 'gone for good')
+    // What would be lost keeps the folder, and is what the row names first.
+    const kept = planned({
+      removable: false,
+      gone: false,
+      ignoredFiles: 1,
+      brief: 'report.md (no longer matches its saved copy)',
+      saved: { count: 4, places: [save] },
+    })
+    assert.deepStrictEqual(
+      [kept[0]?.plan.verb, kept[0]?.plan.why],
+      ['keep', `1 unsaved file: report.md (no longer matches its saved copy). The other 4 are saved in ${save}`],
+    )
+  })
+
+  it('writes the person’s home as ~ in a path, and no other folder that starts alike', () => {
+    const why = (place: string) =>
+      CleanupPlan.rowsOf(
+        [row({ id: 'workspace:t1', kind: 'workspace', title: 'Compare', removable: true, blocker: null, gone: true, saved: { count: 2, places: [place] } })],
+        { userHome: '/home/ada' },
+      )[0]?.plan.why
+    assert.strictEqual(why('/home/ada/.notrecode/leftovers/rescued/t1-1'), 'Deletes its folder; its 2 files are saved in ~/.notrecode/leftovers/rescued/t1-1')
+    assert.strictEqual(why('/home/adams/t1-1'), 'Deletes its folder; its 2 files are saved in /home/adams/t1-1')
+  })
+
+  it('says what can be got back after the press, and how', () => {
+    const saved = row({ id: 'workspace:t1', kind: 'workspace', title: 'a', removable: true, blocker: null, gone: true, saved: { count: 5, places: ['/s'] } })
+    const line = (...rows: ReadonlyArray<Leftover>) => CleanupPlan.backLineOf(CleanupPlan.rowsOf(rows))
+    assert.strictEqual(line(wake, saved, scratch), '1 automation, by turning it on again; 5 files, from their copies')
+    assert.isNull(line(scratch, step), 'a scratch folder and a call are gone for good')
   })
 
   it('leaves out a size too small to mean anything', () => {
@@ -218,8 +277,8 @@ describe('the Clean-up card', () => {
     assert.deepStrictEqual(
       view?.rows.map(each => [each.value, each.detail]),
       [
-        ['Keep', '1 uncommitted file: .tmp/notes.md'],
-        ['Keep', '2 uncommitted files'],
+        ['Keep', '1 unsaved file: .tmp/notes.md. Save it and the folder can be deleted'],
+        ['Keep', '2 unsaved files. Save them and the folder can be deleted'],
         ['Keep', '2 files to look at first'],
         ['Keep', 'It comes from a file'],
         ['Keep', 'in use by node'],
@@ -263,7 +322,7 @@ describe('the Clean-up card', () => {
     const text = (renderOutput({ spec, output: { items, plan, kinds: [], overBudget: [] } })?.lines ?? []).map(line => line.text.trim())
     assert.deepStrictEqual(
       text.filter(line => /^(Keep|Run|Turn off|Stop|Delete)/u.test(line)),
-      ['Turn off: will not fire again', 'Run: Close a pull request: id 7', 'Stop', 'Delete: scratch files, gone for good', 'Keep: holds 2 unlanded changes'],
+      ['Turn off: can be turned on again', 'Run: Close a pull request: id 7', 'Stop', 'Delete: scratch files, gone for good', 'Keep: holds 2 unlanded changes'],
     )
   })
 

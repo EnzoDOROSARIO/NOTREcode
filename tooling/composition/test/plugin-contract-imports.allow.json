@@ -35,7 +35,6 @@
     "plugins/ai-accounts/src/ui/add-account.ts → @notrecode/models/providers-contracts",
     "plugins/artifacts/src/local-source.ts → @notrecode/tools-core/workspace",
     "plugins/artifacts/src/message-media.ts → @notrecode/tools-core/workspace",
-    "plugins/artifacts/src/plugin.ts → @notrecode/tools-core/reveal",
     "plugins/artifacts/src/plugin.ts → @notrecode/web-tools/address-guard",
     "plugins/artifacts/src/plugin.ts → @notrecode/web-tools/pinned-lookup",
     "plugins/assist/src/cli/assist.ts → @notrecode/relay/client",

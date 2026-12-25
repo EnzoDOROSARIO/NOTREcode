@@ -115,20 +115,19 @@ describe('removing a thread whose folder holds something to read', () => {
           assert.strictEqual(afterPurge?.removed, false)
           assert.deepStrictEqual(yield* kept(purged.folder, reading), reading)
 
-          // Save files, then the way to an empty folder a person has: the notes moved out, the commit landed on main.
+          // Save files, then the commit landed on main: the copies count, the commit still blocks until it has landed.
           const saved = yield* seed('saved', reading, true)
           const { saved: copies } = Schema.decodeUnknownSync(Rescued)(
             yield* invoke('leftovers.rescue', { ids: [`workspace:${saved.id}`], confirm: true, olderThanDays: 0 }),
           )
           assert.deepStrictEqual(copies.map(copy => copy.path).sort(), [...reading].sort())
           const afterSave = yield* cleanUp(saved.id)
-          yield* fs.remove(path.join(saved.folder, '.tmp'), { recursive: true })
           yield* jj.text(['bookmark', 'create', 'kept-work', '-r', saved.revision], { cwd: root })
           const onBookmark = yield* cleanUp(saved.id)
           yield* jj.text(['bookmark', 'set', 'main', '-r', saved.revision], { cwd: root })
           const last = yield* cleanUp(saved.id)
           const copy = copies.find(entry => entry.path.endsWith('index.html'))?.to ?? ''
-          assert.strictEqual(afterSave?.removed, false, 'the originals are still in the folder')
+          assert.strictEqual(afterSave?.removed, false, 'its commit is not landed')
           assert.strictEqual(onBookmark?.removed, false, 'a bookmark alone is not landed')
           assert.strictEqual(last?.removed, true, last?.message ?? '')
           assert.isFalse(yield* fs.exists(saved.folder))

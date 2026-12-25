@@ -93,7 +93,6 @@ describe('toolsCoreFsPlugin', () => {
           // `/?file=<path>`: one file as a browser tab of its own.
           './page/file': './src/ui/file-route.ts',
           './patch': './src/patch.ts',
-          './reveal': './src/reveal.ts',
           './sandbox-settings': './src/sandbox-settings.ts',
           './secret-files': './src/secret-files.ts',
           './spawn-guard': './src/spawn-guard.ts',

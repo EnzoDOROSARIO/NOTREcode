@@ -1,5 +1,6 @@
 import type { Leftover } from '@notrecode/leftovers/contracts'
 import { ReadingFiles } from '@notrecode/leftovers/pictures'
+import { SavedFiles } from '@notrecode/leftovers/saved'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { Effect, type FileSystem, type Path, Result } from 'effect'
 import { type Workspace, workspaceRepos } from './contracts.ts'
@@ -90,7 +91,17 @@ type Walked =
   | { readonly _tag: 'TooMany'; readonly limit: number }
 
 /** The ignored files of one folder, or why the walk and the file list could not settle them. */
-export type IgnoredFiles = { readonly _tag: 'Checked'; readonly ignored: ReadonlyArray<string> } | { readonly _tag: 'Doubt'; readonly reason: string }
+export type IgnoredFiles =
+  | {
+      readonly _tag: 'Checked'
+      /** The files deleting the folder would lose. */
+      readonly ignored: ReadonlyArray<string>
+      /** The files left out of `ignored` because the same bytes lie elsewhere, and where; absent when there is none. */
+      readonly saved?: { readonly count: number; readonly places: ReadonlyArray<string> }
+      /** The files among `ignored` whose save holds other bytes: edited since, or the save was. */
+      readonly differing?: ReadonlySet<string>
+    }
+  | { readonly _tag: 'Doubt'; readonly reason: string }
 
 /**
  * Every file in a workspace folder, skipping the regenerable folders and stopping on a folder it cannot read or once it
@@ -138,7 +149,38 @@ const walk = Effect.fn('workspace walk')(function* (
   return stopped ?? ({ _tag: 'Walked', paths, inBuild } satisfies Walked)
 })
 
-type FolderDeps = { readonly fs: FileSystem.FileSystem; readonly path: Path.Path }
+export interface FolderDeps {
+  readonly fs: FileSystem.FileSystem
+  readonly path: Path.Path
+  /** The installation home "Save files" copies into. Without it no saved copy counts, so every file keeps its folder. */
+  readonly home?: string | undefined
+}
+
+/** Whose folder it is: the leftover's id names its saves, and the project's own checkout may hold the file it was copied from. */
+interface Origin {
+  readonly id: string
+  readonly project: string
+}
+
+/**
+ * Leaves out the files whose bytes a save or the project's checkout still holds, compared now and not remembered: a file
+ * changed after its save blocks again.
+ */
+const withoutCopies = Effect.fn('ignored files without-copies')(function* (deps: FolderDeps, root: string, origin: Origin, found: IgnoredFiles) {
+  if (found._tag === 'Doubt' || found.ignored.length === 0) return found
+  const saves = deps.home === undefined ? [] : yield* SavedFiles.foldersOf(deps, { home: deps.home, id: origin.id })
+  const copied = yield* SavedFiles.copiedOf(deps, { root, files: found.ignored, places: [...saves, origin.project] })
+  const ignored = found.ignored.filter(file => !copied.files.has(file))
+  // The project's own version of a file was never a save of it.
+  const differing = new Set(ignored.filter(file => (copied.differing.get(file) ?? origin.project) !== origin.project))
+
+  return {
+    _tag: 'Checked',
+    ignored,
+    ...(copied.files.size === 0 ? {} : { saved: { count: copied.files.size, places: copied.places } }),
+    ...(differing.size === 0 ? {} : { differing }),
+  } satisfies IgnoredFiles
+})
 
 /** The files one repository's version control accounts for, and the words a doubt names it with. */
 interface Listing {
@@ -218,9 +260,15 @@ const gitListing = (git: Git, root: string): Listing => ({
     .pipe(Effect.map(output => output.split('\0').filter(file => file.length > 0))),
 })
 
-/** The files one JJ workspace folder holds that `jj` ignores. */
-const ignoredFilesIn = (deps: FolderDeps & { readonly jj: Jj }, root: string, options: { readonly maxFiles: number } = { maxFiles: walkFileLimit }) =>
-  unaccounted(deps, { root, listings: [jjListing(deps.jj, root)], maxFiles: options.maxFiles })
+/** The files one JJ workspace folder holds that `jj` ignores, without the ones a copy still holds when `origin` says whose they are. */
+const ignoredFilesIn = (
+  deps: FolderDeps & { readonly jj: Jj },
+  root: string,
+  options: { readonly maxFiles?: number; readonly origin?: Origin } = {},
+): Effect.Effect<IgnoredFiles> =>
+  unaccounted(deps, { root, listings: [jjListing(deps.jj, root)], maxFiles: options.maxFiles ?? walkFileLimit }).pipe(
+    Effect.flatMap(found => (options.origin === undefined ? Effect.succeed(found) : withoutCopies(deps, root, options.origin, found))),
+  )
 
 /** Whether a workspace's checkout is on disk: its folder with the `.jj` or `.git` every version control call inside it needs. */
 const checkoutIn = (deps: FolderDeps, workspace: Workspace) =>
@@ -238,23 +286,29 @@ const ignoredFilesOf = Effect.fn('ignored files of workspace')(function* (
   reading: Reading = {},
 ): Effect.fn.Return<IgnoredFiles> {
   const root = workspace.path
+  const origin = { id: `workspace:${workspace.thread}`, project: workspace.project }
   if (!(yield* checkoutIn(deps, workspace))) {
     // A folder nobody can look at may be there: the walk then says why it could not be read.
     if (!(yield* deps.fs.exists(root).pipe(Effect.orElseSucceed(() => true)))) return { _tag: 'Checked', ignored: [] }
-    return yield* unaccounted(deps, { root, listings: [], maxFiles: walkFileLimit, passesBy: isInstalled })
+    return yield* withoutCopies(deps, root, origin, yield* unaccounted(deps, { root, listings: [], maxFiles: walkFileLimit, passesBy: isInstalled }))
   }
 
-  return yield* unaccounted(deps, {
+  const found = yield* unaccounted(deps, {
     root,
     listings: workspaceRepos(workspace).map(repo => (repo.vcs === 'jj' ? jjListing(deps.jj, repo.path, reading) : gitListing(deps.git, repo.path))),
     maxFiles: walkFileLimit,
   })
+
+  return yield* withoutCopies(deps, root, origin, found)
 })
+
+/** The most files a sentence names. */
+const maxNamed = 5
 
 /** Up to five of the ignored paths, the rest counted: a blocker stays readable. */
 const namedFiles = (files: ReadonlyArray<string>) => {
-  const shown = files.slice(0, 5).join(', ')
-  return files.length > 5 ? `${shown} and ${files.length - 5} more` : shown
+  const shown = files.slice(0, maxNamed).join(', ')
+  return files.length > maxNamed ? `${shown} and ${files.length - maxNamed} more` : shown
 }
 
 /** ` (2 pictures, 1 page, 1 report)`: what a person may still want to read among the files, when it is any. */
@@ -263,11 +317,32 @@ const readingIn = (files: ReadonlyArray<string>) => {
   return said === null ? '' : ` (${said})`
 }
 
-/** `2 pictures, 1 page; .tmp/a.png, .tmp/b.png …`: a row's evidence. One file's name says what it is. */
-const briefOf = (files: ReadonlyArray<string>) => {
-  const said = files.length === 1 ? null : ReadingFiles.said(files)
-  return said === null ? namedFiles(files) : `${said}; ${namedFiles(files)}`
+/** The files by name, for a row a person scans: the folder only where two of them have the same name. */
+const shortNames = (files: ReadonlyArray<string>) => {
+  const counts = new Map<string, number>()
+  for (const file of files) counts.set(baseName(file), (counts.get(baseName(file)) ?? 0) + 1)
+  return files.map(file => (counts.get(baseName(file)) === 1 ? baseName(file) : file))
 }
+
+/** `a.png, b.png`: a row's evidence. The kinds are counted only when there are more files than names: a name says what it is. */
+const briefOf = ({ ignored, differing }: Extract<IgnoredFiles, { readonly _tag: 'Checked' }>) => {
+  const said = ignored.length <= maxNamed ? null : ReadingFiles.said(ignored)
+  const names = namedFiles(shortNames(ignored))
+  const brief = said === null ? names : `${said}; ${names}`
+  if (differing === undefined) return brief
+  if (ignored.length === 1) return `${brief} (no longer matches its saved copy)`
+
+  return `${brief} (${differing.size === 1 ? '1 no longer matches its saved copy' : `${String(differing.size)} no longer match their saved copies`})`
+}
+
+/** `; 5 files no commit carries are also in <folder>`: what a row that may go says about the files it holds. */
+const savedNote = (saved: Leftover['saved']) =>
+  saved === undefined
+    ? ''
+    : `; ${saved.count === 1 ? '1 file no commit carries is' : `${String(saved.count)} files no commit carries are`} also in ${saved.places.join(' and ')}`
+
+/** The same as a row's own field, absent when no such file is there. */
+const savedFactOf = (found: IgnoredFiles): Pick<Leftover, 'saved'> => (found._tag === 'Doubt' || found.saved === undefined ? {} : { saved: found.saved })
 
 /** Why ignored files keep a folder: the sentence a refused removal answers, and the decision the panel offers. */
 const blockerOf = (files: ReadonlyArray<string>) => {
@@ -307,6 +382,8 @@ export class Ignored {
   static readonly checkoutIn = checkoutIn
   static readonly named = namedFiles
   static readonly brief = briefOf
+  static readonly savedNote = savedNote
+  static readonly savedFact = savedFactOf
   static readonly loss = lossOf
   static readonly blocker = blockerOf
   static readonly lostBlocker = lostBlockerOf

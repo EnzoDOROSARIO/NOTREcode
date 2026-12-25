@@ -351,6 +351,7 @@ export const builtinContributors: Contributors = {
   "leftovers.disown": ["mcp","self-improve"],
   "leftovers.land": ["mcp","self-improve"],
   "leftovers.landWork": null,
+  "leftovers.openSaved": ["mcp","self-improve"],
   "leftovers.own": ["mcp","self-improve"],
   "leftovers.ownerGone": null,
   "leftovers.reap": null,

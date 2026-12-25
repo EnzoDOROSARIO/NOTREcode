@@ -123,6 +123,13 @@ export const leftoversExposureEntries = [
     cli: { path: ['leftovers', 'rescue'], positional: ['ids'] },
     render: { _tag: 'Text', lines: [{ each: 'saved', lines: ['{path} → {to}'], empty: 'nothing saved' }] },
   },
+  {
+    _tag: 'Tool',
+    operation: 'leftovers.openSaved',
+    title: 'Open saved files',
+    cli: { path: ['leftovers', 'open-saved'], positional: ['path'] },
+    render: { _tag: 'Text', lines: ['opened {path}', { each: 'hidden', lines: ['  {.} is hidden there'] }] },
+  },
   { _tag: 'Tool', operation: 'leftovers.declare', title: 'Declare a leftover', render: { _tag: 'Text', lines: ['declared {id} ({kind})'] } },
   {
     _tag: 'Tool',

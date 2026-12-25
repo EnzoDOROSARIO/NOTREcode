@@ -1,6 +1,7 @@
 import { Host } from '@notrecode/host'
+import { Reveal } from '@notrecode/host/reveal'
 import { contribute, contributeEach } from '@notrecode/kernel/contribution'
-import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
+import { CurrentInvocation, localParticipant, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
 import { repeatWhileCurrent } from '@notrecode/kernel/repeat-while-current'
 import { definePlugin } from '@notrecode/kernel/plugin'
@@ -35,6 +36,7 @@ import {
   leftoversRelease,
   leftoversReleaseCheck,
   leftoversRemove,
+  leftoversOpenSaved,
   leftoversRescue,
   leftoversScan,
   leftoversUndeclare,
@@ -44,7 +46,7 @@ import {
   type OverBudget,
   type OwnerState,
 } from './contracts.ts'
-import { Actions, refusedToAgent, staleMessage } from './actions.ts'
+import { Actions, refusedToAgent } from './actions.ts'
 import { leftoversExposureEntries } from './exposures.ts'
 import { branchReleaser, remotesOverBudget } from './branch-release.ts'
 import { makeKnownLooks } from './known.ts'
@@ -55,6 +57,7 @@ import { leftoversPanel, leftoversSettingsSection, leftoversStatusItem, threadCl
 import { CleanupPlan } from './plan.ts'
 import { Reasons } from './reason.ts'
 import { CleanupSteps } from './steps.ts'
+import { SavedFiles } from './saved.ts'
 
 export interface LeftoversOptions {
   /** The kinds to fan out over. Default: every kind this installation can list. */
@@ -200,6 +203,7 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
       leftoversLand,
       leftoversAbandon,
       leftoversRescue,
+      leftoversOpenSaved,
       leftoversRemove,
       leftoversOwn,
       leftoversDeclare,
@@ -213,6 +217,7 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
       const configured = [...new Set(options.kinds ?? leftoverKinds)]
       const threshold = options.olderThanDays ?? defaultOlderThanDays
       const home = yield* resolveHome(options.home)
+      const userHome = Option.getOrUndefined(yield* Config.option(Config.String('HOME')))
       // An operation implementation may only reach `Kernel`, so every other service is resolved once, here.
       const fs = yield* Effect.serviceOption(FileSystem.FileSystem)
       const path = yield* Effect.serviceOption(Path.Path)
@@ -435,7 +440,7 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
           const sizes = yield* sizesOf(judged)
           const read = yield* Effect.forEach(judged, item => enriched(item, sizes), { concurrency: 6 })
           const reports = buckets.map(({ kind, state, count, message }) => ({ kind, state, count, message }))
-          const planned = criteria.thread === null ? null : CleanupPlan.rowsOf(read)
+          const planned = criteria.thread === null ? null : CleanupPlan.rowsOf(read, { userHome })
           const title = criteria.thread === null ? null : yield* titleOf(criteria.thread)
           const items = planned === null ? read : [...planned]
           // The remotes come from the ledger's branch records, so only a read that lists the ledger's kind counts them.
@@ -534,7 +539,10 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
           const criteria = criteriaOf(input)
           const { items, kinds } = yield* list(wire(criteria))
 
-          return Actions.receiptOf({ action: input.action, ids: [...input.ids], items, kinds })
+          const receipt = Actions.receiptOf({ action: input.action, ids: [...input.ids], items, kinds, userHome })
+          if (input.action !== 'rescue' || home === undefined || Option.isNone(path)) return receipt
+
+          return { ...receipt, savesTo: CleanupPlan.pathWords(SavedFiles.rootOf(path.value, home), userHome) }
         }).pipe(Effect.withSpan('leftovers preview', { attributes: { action: input.action, count: input.ids.length } }))
 
       /** One row's detail from its owner's seam; a kind with no owner says so on that row. */
@@ -569,7 +577,8 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
               skipped: [],
             } satisfies Gated
           const criteria = criteriaOf(input)
-          const receipt = yield* preview({ action, ids: [...input.ids], ...wire(criteria) })
+          const { items, kinds } = yield* list(wire(criteria))
+          const receipt = Actions.receiptOf({ action, ids: input.ids, items, kinds, userHome })
 
           const bound = input.thread !== undefined || input.ids.some(isReleasedThroughOwner)
           if (bound && input.expectedToken === undefined)
@@ -581,7 +590,11 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
               skipped: [],
             } satisfies Gated
           if (input.expectedToken !== undefined && input.expectedToken !== receipt.token)
-            return { ready: new Map<string, string>(), refused: new Map(input.ids.map(id => [id, staleMessage])), skipped: [] } satisfies Gated
+            return {
+              ready: new Map<string, string>(),
+              refused: new Map(input.ids.map(id => [id, Actions.staleOf({ expected: input.expectedToken ?? '', action, ids: input.ids, items })])),
+              skipped: [],
+            } satisfies Gated
           const refused = new Map(receipt.items.filter(item => item.outcome === 'blocked').map(item => [item.id, item.note ?? 'It cannot be acted on now.']))
           const skipped = receipt.items
             .filter(item => item.outcome === 'skipped')
@@ -679,13 +692,47 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
                   return
                 }
                 saved.push(...outcome.success.saved)
-                answered.set(id, { id, done: true, message: `Saved ${outcome.success.saved.length} file(s) to ${outcome.success.destination}.` })
+                answered.set(id, {
+                  id,
+                  done: true,
+                  message: `Saved ${TextKit.plural({ count: outcome.success.saved.length, one: 'file', many: 'files' })}.`,
+                  savedTo: outcome.success.destination,
+                })
               }),
             { concurrency: 2 },
           ).pipe(Effect.withSpan('leftovers rescue', { attributes: { count: ready.size } }))
 
           return { ...Actions.resultsOf(input.ids, answered), saved }
         })
+
+      /** A window opens on the server's screen: only the person sitting at it may ask, and only for a folder a save made. */
+      const openSaved = (input: typeof leftoversOpenSaved.input.Type) =>
+        Effect.gen(function* () {
+          const caller = (yield* CurrentInvocation).participant
+          if (caller.id !== localParticipant.id || caller.kind !== localParticipant.kind)
+            return yield* new LeftoverFailure({
+              message: `${caller.kind} caller ${caller.id} is not this machine's own user, so no folder opens for it`,
+              hint: 'Copy the path instead, and open it on the machine notrecode runs on.',
+            })
+          if (Option.isNone(fs) || Option.isNone(path) || Option.isNone(spawner) || Option.isNone(host) || home === undefined)
+            return yield* new LeftoverFailure({
+              message: 'this host has no file manager to open',
+              hint: `Open ${input.path} yourself on the machine that holds it.`,
+            })
+          const deps = { fs: fs.value, path: path.value }
+          const made = yield* SavedFiles.madeBySave(deps, { home, asked: input.path }).pipe(Effect.orElseSucceed(() => false))
+          if (!made)
+            return yield* new LeftoverFailure({
+              message: `${input.path} is not a folder of saved files, or it is no longer there`,
+              hint: 'Refresh the list: it names the folder each row’s files are saved in.',
+            })
+          const names = yield* fs.value.readDirectory(input.path).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
+          yield* Reveal.run(spawner.value, Reveal.folderCommand({ platform: host.value.platform, folder: input.path })).pipe(
+            Effect.mapError(failure => new LeftoverFailure({ message: failure.message, hint: `Open ${input.path} yourself.` })),
+          )
+
+          return { path: input.path, hidden: names.filter(name => name.startsWith('.')).toSorted() }
+        }).pipe(Effect.withSpan('leftovers open-saved'))
 
       /** Reaps one kind's ids through its owner; every id the owner refuses still gets an outcome. */
       const reapKind = (kind: string, ids: ReadonlyArray<string>, criteria: { readonly olderThanDays: number; readonly project: string | null }) =>
@@ -892,7 +939,8 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
         contribute(leftoversKnown).impl({ name: 'last look', strength: 'default', run: known }),
         contribute(leftoversLand).impl({ name: 'fan-out', strength: 'default', run: input => changing(land(input)) }),
         contribute(leftoversAbandon).impl({ name: 'fan-out', strength: 'default', run: input => changing(abandon(input)) }),
-        contribute(leftoversRescue).impl({ name: 'fan-out', strength: 'default', run: rescue }),
+        contribute(leftoversRescue).impl({ name: 'fan-out', strength: 'default', run: input => changing(rescue(input)) }),
+        contribute(leftoversOpenSaved).impl({ name: 'file-manager', strength: 'default', run: openSaved }),
         contribute(leftoversRemove).impl({ name: 'fan-out', strength: 'default', run: remove }),
         contribute(leftoversOwn).impl({ name: 'ledger', strength: 'default', run: own }),
         contribute(leftoversDeclare).impl({ name: 'ledger', strength: 'default', run: declare }),

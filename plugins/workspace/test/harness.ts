@@ -89,6 +89,8 @@ esac
 export const workspaceKernel = (
   options: {
     readonly environment?: Readonly<Record<string, string | undefined>>
+    /** The installation home "Save files" copies into; absent, no saved copy counts. */
+    readonly home?: string | undefined
     /** thread.pullRequest.*: absent keeps publishing off, as an installation without the config has it. */
     readonly pullRequests?: { readonly secret: string; readonly apiBase?: string | undefined; readonly http?: HttpClient.HttpClient | undefined } | undefined
     /** The VCS graph's jj backend; off reads a colocated checkout through git. */
@@ -108,6 +110,7 @@ export const workspaceKernel = (
         command: jj,
         git: { command: git },
         environment: options.environment ?? gitEnvironment,
+        home: options.home,
         pullRequests: options.pullRequests,
         vcsJj: options.vcsJj,
       }),

@@ -10,6 +10,7 @@
     "./contracts": "./src/contracts.ts",
     "./pictures": "./src/pictures.ts",
     "./reason": "./src/reason.ts",
+    "./saved": "./src/saved.ts",
     "./settings": "./src/settings.ts",
     "./tui/leftovers": "./src/tui/leftovers.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
@@ -35,7 +36,8 @@
     "id": "leftovers",
     "extends": [
       "./pictures",
-      "./reason"
+      "./reason",
+      "./saved"
     ],
     "tui": [
       {

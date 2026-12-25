@@ -25,6 +25,8 @@ type Deps = {
   readonly git: Git
   readonly fs: FileSystem.FileSystem
   readonly path: Path.Path
+  /** The installation home, where "Save files" puts its copies. */
+  readonly home: string | undefined
   /** How many revisions the workspace holds that auto-archive and `workspaces.remove` count as unlanded. */
   readonly unlanded: (workspace: Workspace) => Effect.Effect<number, JjCommandFailed | GitCommandFailed>
 }
@@ -118,46 +120,54 @@ const scan = (deps: Deps) => (criteria: Criteria) =>
                 removable: false,
                 ...Ignored.lostBlocker(files.ignored),
                 ignoredFiles: files.ignored.length,
-                brief: Ignored.brief(files.ignored),
+                ...Ignored.savedFact(files),
+                brief: Ignored.brief(files),
               } satisfies Leftover
 
             const forgotten: Leftover = {
               ...base,
-              detail: `its checkout at ${workspace.path} is gone and no file is left there; forgetting drops the record`,
+              detail:
+                files.saved === undefined
+                  ? `its checkout at ${workspace.path} is gone and no file is left there; forgetting drops the record`
+                  : `its checkout at ${workspace.path} is gone${Ignored.savedNote(files.saved)}; removing drops the record and deletes what is left of the folder`,
               removable: true,
               blocker: null,
+              ...Ignored.savedFact(files),
               gone: true,
             }
             return forgotten
           }
-          if (Option.isNone(thread))
+          if (Option.isNone(thread)) {
+            const removal = yield* folderRemovalOf(deps, workspace)
             return {
               id: `workspace:${workspace.thread}`,
               kind: 'workspace',
               title: `thread workspace ${workspace.name}`,
-              detail: `its thread ${workspace.thread} no longer exists; removing forgets the workspace and deletes ${workspace.path}`,
+              detail: `its thread ${workspace.thread} no longer exists; removing forgets the workspace and deletes ${workspace.path}${Ignored.savedNote(removal.saved)}`,
               since: null,
               owner: { thread: workspace.thread, by: null, test: false, pid: null, since: workspace.createdAt },
               ownerGone: true,
               project: workspace.project,
               path: workspace.path,
-              ...(yield* folderRemovalOf(deps, workspace)),
+              ...removal,
             }
+          }
           const archivedAt = thread.value.archivedAt
           // Asked for one thread, its workspace is listed at any age, open or not.
           if (only === null && (archivedAt === null || !(yield* pastGrace({ thread: thread.value, archivedAt, now, cutoff })))) return undefined
+          const removal = archivedAt === null ? yield* openRemovalOf(deps, workspace) : yield* folderRemovalOf(deps, workspace)
 
           return {
             id: `workspace:${workspace.thread}`,
             kind: 'workspace',
             title: only === null ? `thread workspace ${workspace.name}` : 'This thread’s workspace',
-            detail: `${archivedAt === null ? 'its thread is still open' : `its thread ${workspace.thread} was archived on ${new Date(archivedAt).toISOString()}`}; removing forgets the workspace and deletes ${workspace.path}`,
+            detail: `${archivedAt === null ? 'its thread is still open' : `its thread ${workspace.thread} was archived on ${new Date(archivedAt).toISOString()}`}; removing forgets the workspace and deletes ${workspace.path}${Ignored.savedNote(removal.saved)}`,
             since: archivedAt,
             owner: { thread: workspace.thread, by: null, test: false, pid: null, since: workspace.createdAt },
             ownerGone: archivedAt !== null,
             project: workspace.project,
             path: workspace.path,
-            ...(archivedAt === null ? yield* openRemovalOf(deps, workspace) : yield* folderRemovalOf(deps, workspace)),
+            ...removal,
           }
         }),
       { concurrency: 4 },
@@ -232,16 +242,18 @@ const removalOf = (deps: Deps, workspace: Workspace) =>
  * Whether deleting a present copy's folder loses something: its unlanded revisions, then the files no commit carries (an
  * agent's `.tmp` notes, a copied `.env`). The file list comes first because it records the folder's edits on its way in,
  * so the revisions counted after it include them. A folder nobody could settle is a blocker with the reason. A `recorded`
- * reading takes no snapshot; it only informs, never clears a folder for deletion.
+ * reading takes no snapshot; it only informs, never clears a folder for deletion. `saved` says where the files that do
+ * not count lie.
  */
 const folderRemovalOf = Effect.fn('workspace folder-removal')(function* (deps: Deps, workspace: Workspace, reading: { readonly recorded?: boolean } = {}) {
   const files = yield* Ignored.inWorkspace(deps, workspace, reading)
   const removal = yield* removalOf(deps, workspace)
-  if (removal.blocker !== null) return removal
-  if (files._tag === 'Doubt') return { ...removal, removable: false, blocker: files.reason, blockers: [{ message: files.reason, action: null }] }
-  if (files.ignored.length === 0) return { ...removal, ignoredFiles: 0 }
+  const saved = Ignored.savedFact(files)
+  if (removal.blocker !== null) return { ...removal, ...saved }
+  if (files._tag === 'Doubt') return { ...removal, ...saved, removable: false, blocker: files.reason, blockers: [{ message: files.reason, action: null }] }
+  if (files.ignored.length === 0) return { ...removal, ...saved, ignoredFiles: 0 }
 
-  return { ...removal, removable: false, ...Ignored.blocker(files.ignored), ignoredFiles: files.ignored.length, brief: Ignored.brief(files.ignored) }
+  return { ...removal, ...saved, removable: false, ...Ignored.blocker(files.ignored), ignoredFiles: files.ignored.length, brief: Ignored.brief(files) }
 })
 
 /**
