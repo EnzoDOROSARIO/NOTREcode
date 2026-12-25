@@ -51,6 +51,32 @@ describe('dependencies', () => {
     }),
   )
 
+  live('a dependency on an item the body already names is stored and holds the item back', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* session(
+        { home: dirs.home, workspace: dirs.workspace },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const blocker = yield* kernel.invoke(backlogCreate, { title: 'Blocker', status: 'todo' })
+          const item = yield* kernel.invoke(backlogCreate, { title: 'Waits', body: `after b:${blocker.id}`, status: 'todo' })
+          assert.deepStrictEqual(
+            item.links.map(link => [link.target, link.relation]),
+            [[blocker.id, 'related']],
+            'the body alone only relates them',
+          )
+
+          const waits = yield* kernel.invoke(backlogUpdate, { id: item.id, addLinks: [{ type: 'item', target: blocker.id, relation: 'depends-on' }] })
+          assert.deepStrictEqual(
+            waits.links.map(link => [link.target, link.relation]),
+            [[blocker.id, 'depends-on']],
+          )
+          assert.deepInclude((yield* kernel.invoke(backlogReady, { id: item.id }))[0], { ready: false, dependsOn: [blocker.id] })
+        }),
+      )
+    }),
+  )
+
   live('ready says why an item is not ready, answers for one item, refuses an unknown id and lists ready items first', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch

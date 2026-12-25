@@ -127,8 +127,19 @@ const dependencyCycle = (items: ReadonlyArray<Item>): ReadonlyArray<string> | un
 
 const hasLink = (item: Item, type: LinkType, target: string) => item.links.some(link => link.type === type && link.target === target)
 
-const withLink = (item: Item, link: { readonly type: LinkType; readonly target: string; readonly relation: LinkRelation; readonly at: number }): Item =>
-  hasLink(item, link.type, link.target) ? item : { ...item, links: [...item.links, link satisfies Link] }
+/** What the board notes by itself when a message or a body names something; every other relation is stated by a caller. */
+const isNoticed = (relation: LinkRelation) => relation === 'discussed-in' || relation === 'related'
+
+/**
+ * One link per target. A stated relation takes the place of a noticed one: a start's prompt names its item, so the
+ * mention can be noted before the start links the same thread as its attempt. Any other second link changes nothing.
+ */
+const withLink = (item: Item, link: { readonly type: LinkType; readonly target: string; readonly relation: LinkRelation; readonly at: number }): Item => {
+  const present = item.links.find(each => each.type === link.type && each.target === link.target)
+  if (present === undefined) return { ...item, links: [...item.links, link satisfies Link] }
+  if (!isNoticed(present.relation) || isNoticed(link.relation)) return item
+  return { ...item, links: [...item.links.filter(each => each !== present), link satisfies Link] }
+}
 
 const withoutLink = (item: Item, type: LinkType, target: string): Item => ({
   ...item,

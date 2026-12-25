@@ -1,12 +1,14 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { contribute } from '@notrecode/kernel/contribution'
 import { type Participant } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
-import { threadsList } from '@notrecode/threads/contracts'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { messagesSend, threadsCreate, threadsList } from '@notrecode/threads/contracts'
 import { runsGet } from '@notrecode/runs'
 import { Deferred, Effect, Fiber, type Scope } from 'effect'
 import { backlogClaim, backlogCreate, backlogGet, backlogStart, type Item } from '../src/contracts.ts'
-import { as, scratch, session } from './harness.ts'
+import { as, scratch, session, untilItem } from './harness.ts'
 
 const live = <A, E>(name: string, body: () => Effect.Effect<A, E, Scope.Scope | NodeServices.NodeServices>) =>
   it.live(name, () => Effect.scoped(Effect.provide(body(), NodeServices.layer)))
@@ -15,7 +17,55 @@ const alice: Participant = { id: 'agent:alice', kind: 'agent' }
 
 const attemptsOf = (item: Item, type: 'thread' | 'run') => item.links.filter(link => link.type === type && link.relation === 'attempt').map(link => link.target)
 
+/**
+ * A message that names the item reaches the attempt's thread, and the board notes the mention, before `threads.create`
+ * answers the start. It is the order the start's own prompt (`b:<id>`) runs into when its observer wins the write lock.
+ */
+const mentionedFirst = definePlugin({
+  id: 'fixture-mentioned-first',
+  version: '1.0.0',
+  setup: Effect.succeed([
+    contribute(threadsCreate).around({
+      name: 'mention',
+      band: 'policy',
+      wrap: next => input =>
+        Effect.gen(function* () {
+          const thread = yield* next(input)
+          const id = /^b:(\w+)/u.exec(thread.title)?.[1]
+          if (id === undefined) return thread
+          const kernel = yield* Kernel
+          yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: `about b:${id}` }] }).pipe(Effect.orDie)
+          yield* untilItem(id, item => item.links.some(link => link.type === 'thread' && link.target === thread.id)).pipe(Effect.orDie)
+
+          return thread
+        }),
+    }),
+  ]),
+})
+
 describe('backlog.start runs one attempt per item', () => {
+  live('a thread the item was already mentioned in still becomes its attempt', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* session(
+        { home: dirs.home, workspace: dirs.workspace, turns: [{ text: ['done'] }], plugins: [mentionedFirst] },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const item = yield* kernel.invoke(backlogCreate, { title: 'Mentioned first', status: 'todo' })
+          const attempt = yield* kernel.invoke(backlogStart, { id: item.id }).pipe(as(alice))
+          const linked = (yield* kernel.invoke(backlogGet, { id: item.id })).item
+          assert.deepStrictEqual(attemptsOf(linked, 'thread'), [attempt.threadId], 'the attempt thread')
+          assert.deepStrictEqual(attemptsOf(linked, 'run'), [attempt.runId], 'the attempt run')
+          assert.lengthOf(
+            linked.links.filter(link => link.type === 'thread'),
+            1,
+            'the mention became the attempt: one link per thread',
+          )
+        }),
+      )
+    }),
+  )
+
   live('concurrent starts by one agent produce one attempt', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch

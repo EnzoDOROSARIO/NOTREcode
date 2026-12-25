@@ -111,3 +111,23 @@ describe('dependency cycles', () => {
     assert.isUndefined(BoardRules.cycle(items))
   })
 })
+
+describe('one link per target', () => {
+  const thread = (relation: LinkRelation, at = now) => ({ type: 'thread' as const, target: 't1', relation, at })
+  const other = (relation: LinkRelation, at = now) => ({ type: 'item' as const, target: 'b', relation, at })
+
+  it('a stated relation replaces a noticed one', () => {
+    const attempt = BoardRules.withLink(item('a', { links: [thread('discussed-in')] }), thread('attempt', now + 1))
+    assert.deepStrictEqual(attempt.links, [thread('attempt', now + 1)])
+    const waits = BoardRules.withLink(item('a', { links: [other('related')] }), other('depends-on', now + 1))
+    assert.deepStrictEqual(waits.links, [other('depends-on', now + 1)])
+  })
+
+  it('a noticed relation never replaces a link that is there, nor does a stated one another stated one', () => {
+    const attempt = item('a', { links: [thread('attempt')] })
+    assert.strictEqual(BoardRules.withLink(attempt, thread('discussed-in', now + 1)), attempt)
+    const waits = item('a', { links: [other('depends-on')] })
+    assert.strictEqual(BoardRules.withLink(waits, other('related', now + 1)), waits)
+    assert.strictEqual(BoardRules.withLink(waits, other('blocks', now + 1)), waits)
+  })
+})
