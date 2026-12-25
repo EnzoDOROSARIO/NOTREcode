@@ -16,6 +16,7 @@ const ofKind = (filter: string, perThread = false) =>
   `rowid IN (SELECT rowid FROM (SELECT rowid, RANK() OVER (${perThread ? 'PARTITION BY thread_id ' : ''}ORDER BY updated_at DESC) AS near FROM runs INDEXED BY runs_thread_kind WHERE (${filter}${perThread ? ' AND thread_id IS NOT NULL' : ''})) WHERE near <= ?)`
 // The list without a filter is not among them: it walks the index of the newest and stops at its limit (newest-plan.test.ts).
 const lists = 'The filters come from the caller of runs.list or from recovery. These are the ones callers send; a new one gets its text here.'
+const askedTitle = "(CASE WHEN notice_kind = 'questions.asked' THEN title END)"
 const sharing = 'It counts the tables that hold other people, when somebody asks whether the server can go back to one user.'
 
 export const unread: ReadonlyArray<Unread> = [
@@ -66,6 +67,14 @@ export const unread: ReadonlyArray<Unread> = [
     sent: [
       'UPDATE inbox_items SET seen_at = ?, updated_at = ? WHERE participant_id = ? AND installation IS ? AND "id" IN (?, ?) AND seen_at IS NULL',
       `UPDATE inbox_items SET status = 'read', updated_at = ? WHERE participant_id = ? AND installation IS ? AND "id" IN (?, ?) AND status = 'unread'`,
+    ],
+  },
+  {
+    file: 'plugins/inbox/src/store.ts',
+    begins: 'SELECT thread, kind, notice_kind',
+    why: 'The groups are spelled with the literals of their index; both callers count the whole inbox of one person.',
+    sent: [
+      `SELECT thread, kind, notice_kind, ${askedTitle} AS ask, (status = 'unread') AS unread, (seen_at IS NULL) AS unseen, COUNT(*) AS count, MAX(created_at) AS newest FROM inbox_items INDEXED BY inbox_items_pending WHERE (participant_id = ? AND installation IS ? AND archived_at IS NULL AND resolved_at IS NULL AND (expires_at IS NULL OR expires_at > ?) AND (snooze IS NULL OR snoozed_until <= ?) AND (status = 'unread' OR seen_at IS NULL)) GROUP BY thread, kind, notice_kind, ${askedTitle}, (status = 'unread'), (seen_at IS NULL)`,
     ],
   },
   {

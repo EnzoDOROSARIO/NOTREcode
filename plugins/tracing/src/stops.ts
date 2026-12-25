@@ -174,6 +174,7 @@ export const makeStops = Effect.fn('server stops make')(function* (options: Stop
     yield* write
     const until = yield* Clock.currentTimeMillis
     const since = input.since ?? Math.max(0, until - 3_600_000)
+    // whole-table-read: the table keeps `maxStops` at most, and only `traces.stops` asks. An index would add a write to every stop.
     const rows = yield* sql<StopRow>`SELECT at_ms, ms, load, pid, work, used FROM server_stops WHERE at_ms >= ${since} ORDER BY id DESC`
     const stops = yield* Effect.forEach(rows, row =>
       Effect.gen(function* () {
