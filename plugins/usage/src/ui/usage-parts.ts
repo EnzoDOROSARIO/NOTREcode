@@ -161,7 +161,7 @@ const segmentStyles = {
     _hover: { color: 'fg', backgroundColor: 'bg-hover' },
     _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '-2px' },
     '&[aria-pressed="true"]': { backgroundColor: 'bg-active', color: 'fg', fontWeight: 'medium' },
-    phone: { height: '38px' },
+    phone: { height: '44px', minWidth: '44px' },
   }),
 }
 

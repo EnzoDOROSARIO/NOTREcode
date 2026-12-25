@@ -52,6 +52,8 @@ const styles = {
     $raw: { backgroundImage: 'linear-gradient(to bottom, var(--notre-color-border) 1px, transparent 1px)', backgroundSize: '100% 25%' },
   }),
   columns: css.class({ position: 'absolute', inset: 0, display: 'flex', alignItems: 'flex-end', gap: 0.25 }),
+  // Hundreds of columns: a gap between each would take more room than a phone's plot has, and leave the bars none.
+  denseColumns: css.class({ position: 'absolute', inset: 0, display: 'flex', alignItems: 'flex-end' }),
   column: css.class({
     display: 'flex',
     flexDirection: 'column-reverse',
@@ -63,6 +65,7 @@ const styles = {
     _hover: { backgroundColor: 'bg-hover' },
   }),
   stackWrap: css.class({ display: 'flex', flexDirection: 'column-reverse', width: '72%', maxWidth: '56px', minWidth: '2px', height: '100%' }),
+  denseStackWrap: css.class({ display: 'flex', flexDirection: 'column-reverse', width: '100%', height: '100%' }),
   segment: css.class({
     width: '100%',
     backgroundColor: 'currentColor',
@@ -71,6 +74,8 @@ const styles = {
   }),
   labels: css.class({ gridColumn: '2', display: 'flex', gap: 0.25, paddingTop: 0.5, color: 'fg-subtle', fontSize: 'xs', minWidth: 0 }),
   label: css.class({ flex: '1 1 0', minWidth: 0, overflow: 'hidden', textAlign: 'center', whiteSpace: 'nowrap', textOverflow: 'clip' }),
+  groupLabels: css.class({ gridColumn: '2', display: 'flex', paddingTop: 0.5, color: 'fg-subtle', fontSize: 'xs', minWidth: 0 }),
+  groupLabel: css.class({ flexBasis: 0, minWidth: 0, overflow: 'hidden', whiteSpace: 'nowrap' }),
   legend: css.class({
     gridColumn: '1 / -1',
     display: 'flex',
@@ -115,10 +120,14 @@ interface Line {
   readonly values: ReadonlyArray<number | null>
 }
 
-/** At most this many axis labels under a chart: past it, every n-th column is named. */
+/** Up to this many columns, each has its own label under it. */
 const maxLabels = 8
 
-const labelled = (columns: number, index: number) => columns <= maxLabels || index % Math.ceil(columns / maxLabels) === 0
+/** Past `maxLabels`, this many labels at most share the axis, so a date stays whole on a 390 px screen. */
+const maxGroups = 5
+
+/** Past this many columns the bars touch, without a gap. */
+const maxSpaced = 60
 
 const legend = <M>(h: Html.H<M>, items: ReadonlyArray<{ readonly key: string; readonly label: string; readonly tone: string }>) =>
   h.ul
@@ -142,18 +151,24 @@ const axis = <M>(h: Html.H<M>, top: number, format: (value: number) => string) =
     .class(styles.axis)
     .children([4, 3, 2, 1, 0].map(step => h.span.key(String(step)).children(format((top * step) / 4))))
 
-const xLabels = <M>(h: Html.H<M>, columns: ReadonlyArray<string>) =>
-  h.div
-    .attr('aria-hidden', 'true')
-    .class(styles.labels)
-    .children(
-      columns.map((label, index) =>
-        h.span
-          .key(String(index))
-          .class(styles.label)
-          .children(labelled(columns.length, index) ? label : ''),
-      ),
-    )
+/** The names under a chart: one per column, or one per group of neighbours, starting where the group's first column does. */
+const xLabels = <M>(h: Html.H<M>, columns: ReadonlyArray<string>) => {
+  const row = h.div.attr('aria-hidden', 'true').attr('data-part', 'chart-labels')
+  if (columns.length <= maxLabels)
+    return row.class(styles.labels).children(columns.map((label, index) => h.span.key(String(index)).class(styles.label).children(label)))
+  const groups = Math.min(maxGroups, Math.floor(columns.length / 2))
+  const startOf = (group: number) => Math.floor((group * columns.length) / groups)
+
+  return row.class(styles.groupLabels).children(
+    Array.from({ length: groups }, (_, group) =>
+      h.span
+        .key(String(group))
+        .class(styles.groupLabel)
+        .style({ flexGrow: String(startOf(group + 1) - startOf(group)) })
+        .children(columns[startOf(group)] ?? ''),
+    ),
+  )
+}
 
 /**
  * Stacked bars, one column per bucket, the first stack at the bottom (dshfiles' "Usage over time", "Tokens", "Requests
@@ -171,6 +186,7 @@ const barChart = <M>(
 ) => {
   const totals = options.columns.map((_, index) => options.stacks.reduce((total, stack) => total + (stack.values[index] ?? 0), 0))
   const top = UsageFormat.niceMax(Math.max(0, ...totals))
+  const dense = options.columns.length > maxSpaced
   return h.figure
     .attr('id', options.id)
     .attr('role', 'img')
@@ -179,7 +195,7 @@ const barChart = <M>(
     .children(
       axis(h, top, options.format),
       h.div.class(styles.plot).children(
-        h.div.class(styles.columns).children(
+        h.div.class(dense ? styles.denseColumns : styles.columns).children(
           options.columns.map((column, index) =>
             h.div
               .key(String(index))
@@ -193,7 +209,7 @@ const barChart = <M>(
               )
               .class(styles.column)
               .children(
-                h.div.class(styles.stackWrap).children(
+                h.div.class(dense ? styles.denseStackWrap : styles.stackWrap).children(
                   options.stacks.map(stack => {
                     const value = stack.values[index] ?? 0
                     return value <= 0

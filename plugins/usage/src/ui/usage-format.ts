@@ -58,15 +58,18 @@ const weekday = new Intl.DateTimeFormat(undefined, { weekday: 'narrow' })
 const fullDay = new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
 
 /**
- * A bar's label for its grain: `14:00`, `Nov 2026`, and for days the day of the month, its month named on the first bar
- * and on the 1st (`Nov 29`, `30`, `Dec 1`, `2`), so seven labels fit a phone's chart.
+ * Each bar's label for its grain: `14:00`, `Nov 2026`, and for days the day of the month, its month named on the first
+ * bar and on the 1st (`Nov 29`, `30`, `Dec 1`, `2`), so seven labels fit a phone's chart. Past eight days a chart names
+ * only some of its bars, so every day carries its month there: `Feb 24`, never a bare `24` in the middle of a year.
  */
-const bucketLabel = (start: number, grain: UsageGrain, first: boolean): string => {
-  if (grain === 'hour') return hourLabel.format(start)
-  if (grain === 'month') return monthLabel.format(start)
-  const date = new Date(start)
-  return first || date.getDate() === 1 || grain === 'week' ? dayLabel.format(start) : String(date.getDate())
-}
+const bucketLabels = (buckets: ReadonlyArray<{ readonly start: number }>, grain: UsageGrain): ReadonlyArray<string> =>
+  buckets.map(({ start }, index) => {
+    if (grain === 'hour') return hourLabel.format(start)
+    if (grain === 'month') return monthLabel.format(start)
+    const date = new Date(start)
+    const withMonth = grain === 'week' || buckets.length > 8 || index === 0 || date.getDate() === 1
+    return withMonth ? dayLabel.format(start) : String(date.getDate())
+  })
 
 /** `29 Nov – 5 Dec`: the window, its last day inclusive. */
 const windowLabel = (from: number, to: number): string => `${dayLabel.format(from)} – ${dayLabel.format(Math.max(from, to - 1))}`
@@ -113,7 +116,7 @@ export class UsageFormat {
   static readonly bytes = bytes
   static readonly percent = percent
   static readonly delta = delta
-  static readonly bucketLabel = bucketLabel
+  static readonly bucketLabels = bucketLabels
   static readonly windowLabel = windowLabel
   static readonly spanLabel = spanLabel
   static readonly utcDay = (at: number) => utcDay.format(at)

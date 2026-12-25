@@ -172,7 +172,7 @@ const totalsCard = (h: Html.H<UsageMsg>, model: UsageModel, dashboard: UsageDash
 }
 
 const overTimeCard = (h: Html.H<UsageMsg>, model: UsageModel, dashboard: UsageDashboard) => {
-  const columns = dashboard.buckets.map((bucket, index) => UsageFormat.bucketLabel(bucket.start, dashboard.grain, index === 0))
+  const columns = UsageFormat.bucketLabels(dashboard.buckets, dashboard.grain)
   const names = dashboard.series.map(key => ({ key: key ?? '(none)', label: UsageParts.nameOf(dashboard.group, key) }))
   const keys = dashboard.other ? [...names, { key: '(other)', label: 'Other' }] : names
   // `Other` takes the quiet tone whatever its index, so it never reads as one more model.
@@ -223,7 +223,7 @@ const shownRises = 10
 /** The chosen account's quota windows over the same buckets as usage over time, and each rise with what NOTREcode recorded. */
 const quotaCard = (h: Html.H<UsageMsg>, dashboard: UsageDashboard, history: QuotaHistory) => {
   const readings = history.readings ?? []
-  const columns = dashboard.buckets.map((bucket, index) => UsageFormat.bucketLabel(bucket.start, dashboard.grain, index === 0))
+  const columns = UsageFormat.bucketLabels(dashboard.buckets, dashboard.grain)
   const ends = dashboard.buckets.map((bucket, index) => dashboard.buckets[index + 1]?.start ?? Math.max(bucket.start, dashboard.to))
   const windows = new Map(readings.flatMap(reading => reading.windows.map(window => [window.id, window.label] as const)))
   const outside = history.rises.filter(rise => rise.requests === 0).length
@@ -590,7 +590,7 @@ const calendarCard = (h: Html.H<UsageMsg>, model: UsageModel, dashboard: UsageDa
 const tokenTones = [UsageCharts.toneOf(0), UsageCharts.toneOf(1), UsageCharts.toneOf(2), UsageCharts.toneOf(3)] as const
 
 const chartsCards = (h: Html.H<UsageMsg>, model: UsageModel, dashboard: UsageDashboard) => {
-  const columns = dashboard.buckets.map((bucket, index) => UsageFormat.bucketLabel(bucket.start, dashboard.grain, index === 0))
+  const columns = UsageFormat.bucketLabels(dashboard.buckets, dashboard.grain)
   const buckets = dashboard.buckets
   const timedSince = dashboard.latenciesUncountedBefore
   return [

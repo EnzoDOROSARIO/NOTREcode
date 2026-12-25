@@ -1,9 +1,13 @@
 import { defineScenes } from '@notrecode/ui-scenes/contracts'
+import type { UsageBucket, UsageDashboard, UsageTotals } from '../src/usage-contracts.ts'
 
 /**
  * The Usage plugin's meter line scenes (`src/ui/thread-meter.ts`, owner round 38): dshfiles' two pills, Thread
  * statistics and Token usage opened, and a phone. The thread-meter feature in `features.json` names them; the file lives
  * in the usage plugin folder that owns them.
+ *
+ * The `usage-chart-*` scenes are the Usage page over 30 days and over a year, one bar a day: the two lengths whose bars
+ * and dates `test/usage-charts.system.test.ts` measures in a real browser.
  */
 
 const threadUsage = {
@@ -28,6 +32,94 @@ const meterFixtures = [
     },
   },
 ]
+
+const day = 86_400_000
+
+/** The days end on 5 December 2026, the day a scene's clock stands at. */
+const lastDay = Date.UTC(2026, 11, 5)
+
+/** One day's calls on one model: busier in the week than at its end, and never none, so every column has a bar. */
+const bucketOf = (start: number): UsageBucket => {
+  const weekday = new Date(start).getUTCDay()
+  const requests = (weekday === 0 || weekday === 6 ? 4 : 14) + (new Date(start).getUTCDate() % 7)
+  const tokens = { uncachedTokens: requests * 9_000, cachedTokens: requests * 80_000, cacheWriteTokens: requests * 6_000, outputTokens: requests * 3_000 }
+  return {
+    start,
+    series: [{ requests, tokens: requests * 98_000, costMicros: requests * 160_000 }],
+    ...tokens,
+    requests,
+    failures: 0,
+    ttftP50: 900,
+    ttftP90: 2_100,
+    durationP50: 9_000,
+    durationP90: 21_000,
+  }
+}
+
+/** The page's answers for the last `days` days, every figure added up from the bars. */
+const chartFixtures = (days: number) => {
+  const from = lastDay - (days - 1) * day
+  const buckets = Array.from({ length: days }, (_, index) => bucketOf(from + index * day))
+  const sum = (of: (bucket: UsageBucket) => number) => buckets.reduce((total, bucket) => total + of(bucket), 0)
+  const requests = sum(bucket => bucket.requests)
+  const cachedTokens = sum(bucket => bucket.cachedTokens)
+  const cacheWriteTokens = sum(bucket => bucket.cacheWriteTokens)
+  const inputTokens = sum(bucket => bucket.uncachedTokens) + cachedTokens + cacheWriteTokens
+  const outputTokens = sum(bucket => bucket.outputTokens)
+  const costMicros = requests * 160_000
+  const totals: UsageTotals = {
+    requests,
+    failures: 0,
+    threads: 1,
+    inputTokens,
+    cachedTokens,
+    cacheWriteTokens,
+    outputTokens,
+    costMicros,
+    estimatedCalls: 0,
+  }
+  const none: UsageTotals = {
+    requests: 0,
+    failures: 0,
+    threads: 0,
+    inputTokens: 0,
+    cachedTokens: 0,
+    cacheWriteTokens: 0,
+    outputTokens: 0,
+    costMicros: 0,
+    estimatedCalls: 0,
+  }
+  const noMisses = { newText: 0, compaction: 0, expired: 0, rewritten: 0, firstCall: 0, switched: 0, unclassified: 0 }
+  const amount = { requests, tokens: inputTokens + outputTokens, costMicros }
+  const dashboard: UsageDashboard = {
+    from,
+    to: lastDay + day,
+    previousFrom: from - days * day,
+    grain: 'day',
+    group: 'model',
+    totals,
+    previous: none,
+    cacheMisses: { current: { ...noMisses, newText: inputTokens - cachedTokens }, previous: noMisses },
+    series: ['anthropic/claude-opus-4.5'],
+    other: false,
+    buckets,
+    rows: [{ key: 'anthropic/claude-opus-4.5', ...totals }],
+    shares: {
+      model: [{ key: 'anthropic/claude-opus-4.5', ...amount }],
+      account: [{ key: 'claude-work', ...amount }],
+      project: [{ key: '/home/me/dev/site', ...amount }],
+      purpose: [{ key: 'agent', ...amount }],
+    },
+    days: buckets.map(bucket => ({ start: bucket.start, requests: bucket.requests, tokens: bucket.requests * 98_000, costMicros: bucket.requests * 160_000 })),
+    topThreads: [{ thread: 't1', project: '/home/me/dev/site', ...amount }],
+  }
+  return [
+    { operation: 'usage.dashboard', reply: { ok: true as const, output: dashboard } },
+    { operation: 'usage.report', reply: { ok: true as const, output: { groups: [] } } },
+    { operation: 'threads.list', reply: { ok: true as const, output: { threads: [], next: null, empty: [] } } },
+    { operation: 'accounts.list', reply: { ok: true as const, output: [] } },
+  ]
+}
 
 export default defineScenes({
   plugin: 'usage',
@@ -105,6 +197,20 @@ export default defineScenes({
       state: 'phone',
       viewport: 'phone',
       fixtures: meterFixtures,
+    },
+    {
+      id: 'usage-chart-month',
+      label: 'The Usage page over 30 days: a bar a day, and whole dates under them',
+      state: 'populated',
+      viewport: 'desktop',
+      fixtures: chartFixtures(30),
+    },
+    {
+      id: 'usage-chart-year',
+      label: 'The Usage page over a year on a phone: 365 bars that touch, and whole dates under them',
+      state: 'phone',
+      viewport: 'phone',
+      fixtures: chartFixtures(365),
     },
   ],
 })

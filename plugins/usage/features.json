@@ -90,6 +90,11 @@
           "test": "draws the totals against the previous week, the charts, the table, the calendar and the costliest threads"
         },
         {
+          "kind": "system",
+          "file": "plugins/usage/test/usage-charts.system.test.ts",
+          "test": "shows every bar and every whole date of a month and of a year, at 1280 and 390"
+        },
+        {
           "kind": "unit",
           "file": "plugins/usage/test/ui-usage.effect.test.ts",
           "test": "\u201cWhere it went\u201d splits the same window by account and by purpose without another read"

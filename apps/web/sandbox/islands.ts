@@ -167,10 +167,21 @@ const drawn = {
         if (scene === 'health-populated-doctor') yield* pressWhenDrawn(element, '[data-action="doctor"]')
       }),
   },
-  // The usage plugin's meter line (`plugins/usage/ui/scenes.ts`): the composer pills and their popovers.
+  // The usage plugin's meter line (`plugins/usage/ui/scenes.ts`): the composer pills and their popovers; the Usage page for the `-chart-` scenes.
   usage: {
     draw: ({ element, client, scene }: SceneDraw) =>
       Effect.gen(function* () {
+        if (scene.startsWith('usage-chart-')) {
+          const page = yield* loading(() => import('@notrecode/usage/ui/usage'))
+          const layer = Layer.merge(kernelLayer(client), Layer.succeed(IslandParams, {}))
+          yield* mountIsland({ component: page.default.component, events: page.default.events, props: {}, element, layer, onEvent: () => {} })
+          // The range the scene's days span, picked as a person would, so the page names what its chart draws.
+          const range = `[data-usage-range="${scene === 'usage-chart-year' ? '1y' : '30d'}"]`
+          const chart = '#usage-chart [data-part="chart-column"]'
+          // A press before the first answer can be lost, and the chart stands before the press too: only the pressed range over a drawn chart says the page took it.
+          yield* whenDrawn(element, chart, 'show')
+          return yield* pressUntilShown(element, { press: range, shows: `:has(${range}[aria-pressed="true"]) ${chart}` })
+        }
         const meter = yield* loading(() => import('@notrecode/usage/ui/thread-meter'))
         yield* mountIsland({
           component: meter.default.component,
