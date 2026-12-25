@@ -117,6 +117,12 @@ export const migrations: ReadonlyArray<Migration> = [
     id: '007-trigger-fires-going',
     run: statements(`CREATE INDEX trigger_fires_going ON trigger_fires (id) WHERE outcome = 'firing'`),
   },
+  {
+    // A server start lists the triggers that came from a file; without this it read every trigger ever kept (6,671 for 2).
+    // migration-guard-allow: it reads the triggers table once, as each server start did before it
+    id: '008-triggers-origin',
+    run: statements(`CREATE INDEX triggers_origin ON triggers (origin, created_at)`),
+  },
 ]
 
 const json = <A, I>(schema: Schema.Codec<A, I>) => Schema.fromJsonString(Schema.toCodecJson(schema))
