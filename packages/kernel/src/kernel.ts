@@ -565,12 +565,15 @@ export const makeKernel = Effect.fn('kernel make')(function* <const P extends Re
         })
       : Effect.void
 
-  yield* Effect.addFinalizer(() =>
-    Effect.andThen(
+  /** Set once the kernel's scope closes: a generation built meanwhile is closed instead of going live, as nothing would close it later. */
+  let closed = false
+  yield* Effect.addFinalizer(() => {
+    closed = true
+    return Effect.andThen(
       Effect.forEach([...retained.values()], generation => closeGeneration(generation, closeTimeout), { discard: true }),
       awaitClosing,
-    ),
-  )
+    )
+  })
 
   const resolve = (generation: Generation, operation: AnyOperation, invocation: Invocation, input: unknown): CompiledPlan | ResolutionError => {
     const contributions = generation.contributions.get(operation.id) ?? emptyList
@@ -677,6 +680,7 @@ export const makeKernel = Effect.fn('kernel make')(function* <const P extends Re
       // A plugin that leaves and comes back re-acquires what it held (a port, a file lock): the generation it left
       // finishes closing first, within the close bound.
       yield* awaitClosing
+      if (closed) return yield* Effect.interrupt
       const activated = yield* Deferred.make<KernelShape>()
       const built = yield* build(nextPlugins, current.info, activated)
       const missingFrom = (generation: Generation) => {
@@ -702,6 +706,10 @@ export const makeKernel = Effect.fn('kernel make')(function* <const P extends Re
           errors: built.errors,
           hint: errorHints.rejected,
         })
+      }
+      if (closed) {
+        yield* closeGeneration(built.generation, closeTimeout)
+        return yield* Effect.interrupt
       }
       // oxlint-disable-next-line antislop/no-passthrough-variable -- snapshot: `current` is reassigned below
       const previous = current

@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Deferred, Effect, Fiber, Schema, Stream } from 'effect'
+import { Deferred, Effect, Exit, Fiber, Schema, Scope, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
 import { contribute } from '../src/contribution.ts'
 import { makeKernel } from '../src/kernel.ts'
@@ -101,6 +101,41 @@ describe('refresh', () => {
         assert.deepStrictEqual(closed, [2], 'the half-built generation closed; the serving one stays open')
       }),
     ),
+  )
+
+  it.live('a kernel that closes during a rebuild closes the generation that rebuild made too, and starts no later one', () =>
+    Effect.gen(function* () {
+      const closed: Array<number> = []
+      const rebuilding = yield* Deferred.make<void>()
+      const go = yield* Deferred.make<void>()
+      let setups = 0
+      const holder = definePlugin({
+        id: 'holder',
+        version: '1.0.0',
+        setup: Effect.gen(function* () {
+          const setup = ++setups
+          yield* Effect.addFinalizer(() => Effect.sync(() => closed.push(setup)))
+          if (setup === 2) {
+            yield* Deferred.succeed(rebuilding, undefined)
+            yield* Deferred.await(go)
+          }
+
+          return []
+        }),
+      })
+      const scope = yield* Scope.make()
+      const kernel = yield* makeKernel([holder]).pipe(Scope.provide(scope))
+      const rebuild = yield* Effect.forkChild(kernel.refresh())
+      yield* Deferred.await(rebuilding)
+      yield* Scope.close(scope, Exit.void)
+      assert.deepStrictEqual(closed, [1], 'the serving generation closed with the kernel')
+      yield* Deferred.succeed(go, undefined)
+      const ended = yield* Fiber.await(rebuild)
+      assert.deepStrictEqual(closed, [1, 2], 'the generation built meanwhile closed as well')
+      assert.isTrue(Exit.hasInterrupts(ended), 'the rebuild did not go live')
+      yield* Effect.exit(kernel.refresh())
+      assert.strictEqual(setups, 2, 'a closed kernel sets nothing up again')
+    }),
   )
 })
 
