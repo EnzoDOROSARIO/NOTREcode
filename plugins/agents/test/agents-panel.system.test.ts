@@ -146,6 +146,8 @@ describe('web: the Agents panel', () => {
           // References only: no key exists behind them, and nothing here calls a provider.
           yield* invoke('accounts.add', { id: 'go-1', kind: 'api', provider: 'opencode-go', displayName: 'OpenCode Go', secret: 'secret:SCRATCH_GO_KEY' })
           yield* invoke('accounts.add', { id: 'mistral-1', kind: 'api', provider: 'mistral', displayName: 'Mistral API', secret: 'secret:SCRATCH_MISTRAL_KEY' })
+          // Off, the row would name the credit switch, not the missing sign-in.
+          yield* invoke('accounts.update', { account: 'mistral-1', spendCredit: true })
           yield* invoke('accounts.add', { id: 'vibe-cli-1', kind: 'vibe', displayName: 'Mistral plan' })
           // What a turn reports when the CLI's sign-in ended: a page may not call it.
           yield* notreCli(home, ['ops', 'run', 'accounts.markRefused', JSON.stringify({ account: 'vibe-cli-1', refusal: 'auth', message: 'sign in again' })])

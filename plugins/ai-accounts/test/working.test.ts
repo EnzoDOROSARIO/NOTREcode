@@ -5,6 +5,7 @@ import { awaitEvent, runKind, runsPlugin, runsSignal, runsStart, WaitOutcome } f
 import { emptyFacts, threadsPlacementFacts } from '@notrecode/threads/facts'
 import { Effect, Schema } from 'effect'
 import { accountsAdd, accountsSelect, accountsWorking } from '../src/contracts.ts'
+import { accountsUpdate } from '../src/panel-contracts.ts'
 import { accountsKernel, withEnv } from './harness.ts'
 
 /** A turn that parks until its thread's `done` event: a run still going, as a working thread's is. */
@@ -115,6 +116,7 @@ describe('accounts.working', () => {
       const { kernel } = yield* accountsKernel({ plugins: [runsPlugin(), ownTurnsPlugin] })
       yield* kernel.invoke(accountsAdd, { id: 'claude-a', kind: 'claude' })
       yield* kernel.invoke(accountsAdd, { id: 'mistral-a', kind: 'api', provider: 'mistral', secret: 'secret:MISTRAL_A' })
+      yield* kernel.invoke(accountsUpdate, { account: 'mistral-a', spendCredit: true })
       for (const thread of ['served', 'unserved']) {
         yield* kernel.invoke(accountsSelect, { kind: 'claude', thread })
         yield* kernel.invoke(accountsSelect, { kind: 'api', provider: 'mistral', thread }).pipe(withEnv({ MISTRAL_A: 'unused' }))

@@ -3,6 +3,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Clock, Effect } from 'effect'
 import { HttpClient, HttpClientResponse } from 'effect/http'
 import { type Quota, accountsAdd, accountsQuota, accountsRefresh, accountsSelect } from '../src/contracts.ts'
+import { accountsUpdate } from '../src/panel-contracts.ts'
 import { accountsKernel, sentinel, withEnv, withStore } from './harness.ts'
 
 /**
@@ -29,6 +30,7 @@ describe('a quota window gates the routes it declares', () => {
     Effect.gen(function* () {
       const { kernel } = yield* billing({ api_budget: api, vibe_budget: vibe })
       yield* kernel.invoke(accountsAdd, { id: 'mistral-1', kind: 'api', provider: 'mistral', secret: 'secret:MISTRAL_KEY' })
+      yield* kernel.invoke(accountsUpdate, { account: 'mistral-1', spendCredit: true })
       const quota = yield* kernel.invoke(accountsQuota, { account: 'mistral-1' })
 
       // Each window names the lane it gates: API credit the `mistral/*` models, the allowance the Vibe lane.
@@ -55,6 +57,7 @@ describe('a quota window gates the routes it declares', () => {
     Effect.gen(function* () {
       const { kernel } = yield* billing({ api_budget: api, vibe_budget: vibe })
       yield* kernel.invoke(accountsAdd, { id: 'mistral-1', kind: 'api', provider: 'mistral', secret: 'secret:MISTRAL_KEY' })
+      yield* kernel.invoke(accountsUpdate, { account: 'mistral-1', spendCredit: true })
       yield* kernel.invoke(accountsAdd, { id: 'vibe-cli-1', kind: 'vibe' })
       yield* kernel.invoke(accountsQuota, { account: 'mistral-1' })
 
@@ -70,6 +73,7 @@ describe('a quota window gates the routes it declares', () => {
     Effect.gen(function* () {
       const { kernel, database } = yield* billing({ api_budget: api, vibe_budget: vibe })
       yield* kernel.invoke(accountsAdd, { id: 'mistral-1', kind: 'api', provider: 'mistral', secret: 'secret:MISTRAL_KEY' })
+      yield* kernel.invoke(accountsUpdate, { account: 'mistral-1', spendCredit: true })
       const now = yield* Clock.currentTimeMillis
       const resetsAt = now + 9 * day
       const beforeLanes: Quota = {
