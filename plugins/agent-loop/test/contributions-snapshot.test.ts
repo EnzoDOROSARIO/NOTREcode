@@ -73,6 +73,7 @@ describe('the registrations of agent-loop, unchanged by the split of plugin.ts i
         '(when loaded) finalize decision-callers-agent-loop',
         '(when loaded) finalize ui-agent-loop-questions',
         '(when loaded) finalize expose-questions',
+        'agent.steer around agent-queue-left-behind band=outermost',
         'agent.queue.list impl native strength=default',
         'agent.queue.add impl native strength=default',
         'agent.queue.remove impl native strength=default',
