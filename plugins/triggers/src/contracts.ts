@@ -458,7 +458,7 @@ export const WakeInput = Schema.Struct({
       'What a repeating wake (`every`, `cron`) does with instants it missed while nothing ran: `latest` (default) wakes once for the newest, `skip` moves on to now.',
   }),
   context: Schema.optionalKey(Schema.Literals(['continue', 'fresh'])).annotate({
-    description: '`continue` (default) re-enters the thread on each wake; `fresh` starts each wake in a new thread, naming the previous one.',
+    description: '`continue` (default) re-enters the thread on each wake; `fresh` starts each wake in a new thread below this one, naming the previous one.',
   }),
 })
 export type WakeInput = typeof WakeInput.Type

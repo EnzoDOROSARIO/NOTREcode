@@ -419,26 +419,31 @@ export const sessionsPlugin = (options: SessionsSettings = {}) =>
             correlationId: `sessions.import:${summary.id}`,
             at: turn.at ?? startedAt,
           }))
-          const thread = yield* kernel.invoke(threadsImport, {
-            asNew: true,
-            document: {
-              format: threadExportFormat,
-              version: 1,
-              exportedAt: now,
-              thread: {
-                id: threadId,
-                title: summary.title.slice(0, 200),
-                project: null,
-                createdBy: me,
-                createdAt: startedAt,
-                updatedAt: summary.updatedAt,
-                archivedAt: null,
-                forkedFrom: null,
-                importedFrom: null,
+          const thread = yield* kernel
+            .invoke(threadsImport, {
+              asNew: true,
+              document: {
+                format: threadExportFormat,
+                version: 1,
+                exportedAt: now,
+                thread: {
+                  id: threadId,
+                  title: summary.title.slice(0, 200),
+                  project: null,
+                  createdBy: me,
+                  createdAt: startedAt,
+                  updatedAt: summary.updatedAt,
+                  archivedAt: null,
+                  forkedFrom: null,
+                  importedFrom: null,
+                },
+                messages,
               },
-              messages,
-            },
-          })
+            })
+            .pipe(
+              // The document names no thread stored here (`imported:<session>`), the one thing an import is refused for.
+              Effect.catchTag('ThreadParentRefused', Effect.die),
+            )
           yield* store.recordImport(summary.id, thread.id, now)
 
           return thread

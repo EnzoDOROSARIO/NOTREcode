@@ -9,6 +9,7 @@ import type { ModelRequest } from '@notrecode/models/contracts'
 import { runsGet } from '@notrecode/runs'
 import { builtin, local } from '@notrecode/runtime'
 import { onlyBuiltins } from '@notrecode/runtime/testing'
+import { threadsAncestry } from '@notrecode/threads/ancestry'
 import { type Message, messagesList, threadsCreate, threadsList } from '@notrecode/threads/contracts'
 import { human } from '@notrecode/kernel-test/invocation'
 import { ConfigProvider, Effect, FileSystem, Layer, Queue, Schema, type Scope, Stream } from 'effect'
@@ -83,16 +84,18 @@ describe('wake context', () => {
             const fire = yield* Queue.take(fires)
             const threads = (yield* kernel.invoke(threadsList, { limit: 50 })).threads
             const opened = threads.find(each => each.id !== thread.id)
-            if (opened === undefined) return { fire, opened: null, messages: [], original: [] }
+            if (opened === undefined) return { fire, opened: null, messages: [], original: [], above: [], woken: thread.id }
+            const above = (yield* kernel.invoke(threadsAncestry, { threadId: opened.id })).ancestors.map(({ threadId }) => threadId)
             const messages = (yield* kernel.invoke(messagesList, { thread: opened.id })).messages
             const original = (yield* kernel.invoke(messagesList, { thread: thread.id })).messages
 
-            return { fire, opened, messages, original }
+            return { fire, opened, messages, original, above, woken: thread.id }
           }),
         )
         assert.strictEqual(result.fire.outcome, 'fired')
         assert.isDefined(result.opened, 'the fresh wake opened a thread of its own')
         if (result.opened === undefined) return
+        assert.deepStrictEqual(result.above, [result.woken], 'it hangs under the woken thread, so it asks what that one asks')
         const notice = result.messages.find(message => textOf(message).includes('Check the deploy.'))
         assert.isDefined(notice, 'the wake message landed in the new thread')
         const text = notice === undefined ? '' : textOf(notice)

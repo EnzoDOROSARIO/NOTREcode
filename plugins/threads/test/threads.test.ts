@@ -12,8 +12,10 @@ import {
   messagesList,
   threadsArchive,
   threadsCreate,
+  threadsExport,
   threadsFork,
   threadsGet,
+  threadsImport,
   threadsLink,
   threadsList,
   threadsRename,
@@ -166,6 +168,34 @@ describe('threads', () => {
         assert.strictEqual((yield* kernel.invoke(threadsList, {})).threads.length, held)
       }
       assert.strictEqual((yield* kernel.invoke(threadsFork, { threadId: lead.id })).forkedFrom?.threadId, lead.id, 'a person forks any thread')
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('a thread an agent imports hangs under its own thread, whatever the document names', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
+      const lead = yield* createThread(kernel, { title: 'Lead' })
+      const own = yield* createThread(kernel, { title: 'Own' })
+      const document = yield* kernel.invoke(threadsExport, { threadId: lead.id })
+      const elsewhere = { ...document, thread: { ...document.thread, id: 'from-another-installation' } }
+      const parentOf = (threadId: string) =>
+        Effect.map(kernel.invoke(threadsTree, { threadId }), tree => tree.nodes.find(node => node.thread.id === threadId)?.parent?.threadId ?? null)
+      for (const participant of [{ id: 'agent:claude-code', kind: 'agent' } as const, { id: 'mcp:claude-code', kind: 'mcp' } as const]) {
+        const from = withInvocation({ participant, scope: { thread: own.id }, correlationId: 'import-1' })
+        const copy = yield* kernel.invoke(threadsImport, { document, asNew: true }).pipe(from)
+        assert.strictEqual(yield* parentOf(copy.id), own.id, `${participant.kind}: the copy of a thread stored here`)
+        assert.strictEqual(copy.importedFrom?.threadId, lead.id, 'the source stays visible')
+        const foreign = yield* kernel.invoke(threadsImport, { document: elsewhere, asNew: true }).pipe(from)
+        assert.strictEqual(yield* parentOf(foreign.id), own.id, `${participant.kind}: and one from another installation`)
+      }
+      // A program with no thread of its own has nothing to hang it under: it cannot pick a thread stored here either.
+      const outside = withInvocation({ participant: { id: 'mcp:outside', kind: 'mcp' }, scope: {}, correlationId: 'import-2' })
+      const held = (yield* kernel.invoke(threadsList, {})).threads.length
+      assert.strictEqual((yield* Effect.flip(kernel.invoke(threadsImport, { document, asNew: true }).pipe(outside)))._tag, 'ThreadParentRefused')
+      assert.strictEqual((yield* kernel.invoke(threadsList, {})).threads.length, held, 'a refused import leaves no thread behind')
+      assert.isNull(yield* parentOf((yield* kernel.invoke(threadsImport, { document: elsewhere, asNew: true }).pipe(outside)).id))
+      const byPerson = yield* kernel.invoke(threadsImport, { document, asNew: true })
+      assert.strictEqual(yield* parentOf(byPerson.id), lead.id, 'a person’s copy keeps its place under the source')
     }).pipe(Effect.provide(database)),
   )
 

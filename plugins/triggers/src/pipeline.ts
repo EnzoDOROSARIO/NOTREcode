@@ -79,11 +79,12 @@ const onThreadRuntime = Effect.fn('trigger wake runtime')(
 
 /**
  * A fresh run's thread inherits the woken thread's agent and route, field by field: whatever the wake names wins and
- * the rest is copied, so a wake naming no agent or model neither refuses the fresh thread nor switches its agent.
+ * the rest is copied, so a wake naming no agent or model neither refuses the fresh thread nor switches its agent. It is
+ * started below the woken thread, so it asks a person what that one asks.
  */
 const openFreshThread = Effect.fn('trigger fresh thread')(function* (trigger: Trigger, wake: Extract<StepAction, { _tag: 'Wake' }>) {
   const kernel = yield* Kernel
-  const opened = yield* kernel.invoke(threadsCreate, { title: `Scheduled run of ${trigger.name}`.slice(0, 120) })
+  const opened = yield* kernel.invoke(threadsCreate, { title: `Scheduled run of ${trigger.name}`.slice(0, 120), parent: wake.threadId })
   if (wake.agent === undefined) {
     const carried = yield* kernel.invokeEncoded('config.resolve', { key: 'agent-loop.agent', threadId: wake.threadId }).pipe(
       Effect.flatMap(decodeResolvedSetting),

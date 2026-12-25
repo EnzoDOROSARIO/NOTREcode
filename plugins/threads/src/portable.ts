@@ -1223,6 +1223,8 @@ export const makePortableThreadsPlugin = (
           run: input =>
             Effect.gen(function* () {
               const document = input.document
+              const names = [document.thread.id, ...(document.thread.forkedFrom === null ? [] : [document.thread.forkedFrom.threadId])]
+              const parent = yield* ThreadLineage.importParent(store, { caller: yield* CurrentInvocation, names })
               const thread: Thread = {
                 id: WallClock.randomId(),
                 title: document.thread.title,
@@ -1249,6 +1251,11 @@ export const makePortableThreadsPlugin = (
                   at: message.at,
                 })),
               })
+              // Both threads were found or written under this write permit: a missing one is a defect, not the caller's mistake.
+              if (parent !== undefined)
+                yield* store
+                  .link({ thread: created.id, parent, kind: 'subagent', seq: null, at: yield* Clock.currentTimeMillis })
+                  .pipe(Effect.catchTag('ThreadNotFound', Effect.die))
               return yield* publishThread(created)
             }).pipe(Semaphore.withPermit(live.writes)),
         }),

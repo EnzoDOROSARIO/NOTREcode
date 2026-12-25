@@ -296,6 +296,27 @@ const refuseForkElsewhere = Effect.fn('refuse fork elsewhere')(function* (
   return yield* new ThreadParentRefused({ message: `thread ${input.source} belongs to another installation`, hint })
 })
 
+/**
+ * The thread an imported copy hangs under: an agent's own, since the document names whatever thread its writer chose. An
+ * agent with no thread stored here has none, so a document naming a stored thread is refused. A person's copy follows it.
+ */
+const importParent = Effect.fn('import parent')(function* (
+  store: ThreadsStore,
+  input: { readonly caller: Pick<Invocation, 'participant' | 'scope'>; readonly names: ReadonlyArray<string> },
+) {
+  if (!byProgram(input.caller)) return undefined
+  const own = input.caller.scope.thread
+  if (own !== undefined && (yield* store.linkedThread(own)) !== undefined) return own
+  for (const parent of input.names)
+    if ((yield* store.linkedThread(parent)) !== undefined)
+      return yield* new ThreadParentRefused({
+        message: `the document names thread ${parent}, which is stored here, and the caller has no thread of its own`,
+        hint: 'Ask a person to import it: `notre threads import <file>`.',
+      })
+
+  return undefined
+})
+
 /** Lineage reads over the store: the tree a thread belongs to, and the diff of two branches after their fork point. */
 export class ThreadLineage {
   static readonly parentOf = parentOf
@@ -306,4 +327,5 @@ export class ThreadLineage {
   static readonly refuseCycle = refuseCycle
   static readonly refuseParentElsewhere = refuseParentElsewhere
   static readonly refuseForkElsewhere = refuseForkElsewhere
+  static readonly importParent = importParent
 }
