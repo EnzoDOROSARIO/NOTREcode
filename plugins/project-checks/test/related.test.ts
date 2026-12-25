@@ -212,6 +212,42 @@ describe('the files a change reaches by name', () => {
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 
+  /** The runner loads `tools/setup.ts` before every test file, so the record names what it imports for each of them. */
+  const besideSetup = (setup: string) => ({
+    ...edit(`${lib}/list.ts`, 'list.slice(1)', 'list.slice(2)'),
+    [`${lib}/boot.ts`]: `export const version = 1\n`,
+    'vitest.config.ts': `export default { test: { setupFiles: ['./tools/setup.ts'] } }\n`,
+    'tools/setup.ts': setup,
+    [`${lib}/seam.ts`]: `export const seam: { open?: () => unknown } = { open: undefined }\nexport const other = 1\n`,
+    'packages/lib/test/add.test.ts': `import { late } from '../src/lazy.ts'\nlate()\n`,
+    'packages/lib/test/boot.test.ts': `import { seam } from '../src/seam.ts'\nseam.open?.()\n`,
+    'packages/lib/test/version.test.ts': `import { other } from '../src/seam.ts'\nother.toFixed()\n`,
+  })
+  const setupLoaded = ['tools/setup.ts', `${lib}/seam.ts`, `${lib}/list.ts`, `${lib}/names.ts`]
+  const besideOptions = {
+    why: Object.fromEntries(tests.map(file => [short(file), [`imports ${lib}/list.ts`]])),
+    loaded: Object.fromEntries(tests.map(file => [short(file), setupLoaded])),
+  }
+
+  it.effect('leaves out a file that loaded the changed module only because the runner sets up every file with it', () =>
+    Effect.gen(function* () {
+      const answer = yield* leftOut(besideSetup(`import { size } from '../packages/lib/src/list.ts'\nexport const largest = () => size\n`), besideOptions)
+      // `remove` calls what moved; `computed` may have loaded it itself, by a name no import shows.
+      assert.deepStrictEqual(answer, ['add', 'boot', 'version'])
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('follows a function the setup hands to another module to those who read it there', () =>
+    Effect.gen(function* () {
+      const handed = `import { seam } from '../packages/lib/src/seam.ts'\nseam.open = async () => (await import('../packages/lib/src/list.ts')).remove([])\n`
+      assert.deepStrictEqual(yield* leftOut(besideSetup(handed), besideOptions), ['add', 'version'], '`boot` opens the seam')
+      // Called at load, or handed to something nothing here can name: every file that loads the setup may observe it.
+      const [called, unnamed] = [handed.replace('async () => (', '('), handed.replace('seam.open', 'globalThis.open')]
+      assert.deepStrictEqual(yield* leftOut(besideSetup(called), besideOptions), [])
+      assert.deepStrictEqual(yield* leftOut(besideSetup(unnamed), besideOptions), [])
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
   it.effect('names the files only a computed import connects to the change, and no file it left out', () =>
     Effect.gen(function* () {
       const loaded = { add: [`${lib}/lazy.ts`], remove: [`${lib}/lazy.ts`] }

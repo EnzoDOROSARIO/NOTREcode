@@ -1,7 +1,7 @@
 import { Array, Effect, FileSystem, Option, Path, Record, Schema } from 'effect'
 import type { Selection } from './contracts.ts'
 import { FunctionCarry } from './function-carry.ts'
-import { ModuleCut, type ModuleUnits, type Outline, type Taken } from './module-units.ts'
+import { ModuleCut, type ModuleUnits, type Outline, type Taken, type Unit } from './module-units.ts'
 
 /**
  * Which selected test files a change can reach by name. The record says a test file loaded a changed module; most of a
@@ -15,9 +15,9 @@ import { ModuleCut, type ModuleUnits, type Outline, type Taken } from './module-
  *
  * - the change touched something it loaded that is not a module (`.css`, `.json`, `?raw`), or a module added, deleted or
  *   unreadable on one side, or a statement that runs at load and names nothing (`register(…)`);
- * - a statement like that, in a module it loaded, reads what moved;
- * - it loaded a moved module through a path its imports do not show (a computed `import()`), or a module this could not
- *   read or resolve.
+ * - a statement like that, in a module it loaded, reads what moved (`seam.open = () => …` counts as `seam` moving);
+ * - it loaded a moved module through a path neither its imports nor the runner's setup show (a computed `import()`), or a
+ *   module this could not read or resolve.
  *
  * What it takes away is `unrelated` in the selection, never silent: main-check runs it after the push. What stays only
  * because of a computed `import()` is `far`: the budget runs it last. What is at most two imports away is `close`: the
@@ -116,6 +116,8 @@ interface RelatedInput {
   readonly before: (path: string) => ModuleUnits | undefined
   readonly after: (path: string) => ModuleUnits | undefined
   readonly resolve: (from: string, source: string) => Resolved
+  /** The modules the runner's configuration names: a test file loads those it lists as setup before its own imports. */
+  readonly setup: ReadonlyArray<string>
   /** Recorded seconds, for the one file kept to load a module whose load-time code moved. */
   readonly secondsOf: (file: string) => number
 }
@@ -148,12 +150,14 @@ const takersOf = ({ outlines, resolve }: Pick<RelatedInput, 'outlines' | 'resolv
  * Follows moved names outward, one module at a time: a statement that reads one is reached, so is every name it declares,
  * and every module that takes such a name. Only the modules on the way are cut into statements.
  */
-const follow = (input: { readonly after: RelatedInput['after']; readonly takers: ReturnType<typeof takersOf>['takers'] }) => {
+const follow = (input: Pick<RelatedInput, 'after' | 'resolve'> & { readonly takers: ReturnType<typeof takersOf>['takers'] }) => {
   const seen = new Set<string>()
   const pending: Array<() => void> = []
-  /** The statements reached, by module, and the modules that hold one but could not be cut. */
-  const reached = new Map<string, Set<string>>()
+  /** The modules with a statement reached, and those that hold one but could not be cut. */
+  const reached = new Set<string>()
   const uncut = new Set<string>()
+  /** The modules with a reached statement that runs at load, names nothing and hands nothing on. */
+  const observed = new Set<string>()
   const once = (key: string, next: () => void) => {
     if (seen.has(key)) return
     seen.add(key)
@@ -169,10 +173,24 @@ const follow = (input: { readonly after: RelatedInput['after']; readonly takers:
     for (const unit of module.units.values()) if ([...names].some(name => unit.reads.has(name))) moveUnit(path, unit)
     for (const [exported, entry] of module.exports) if ('local' in entry && names.has(entry.local)) moveExport(path, exported)
   }
-  const moveUnit = (path: string, unit: { readonly key: string; readonly names: ReadonlyArray<string> }) =>
+  /** Where the object `name` of `path` is declared: the statement a function handed to it moves with. */
+  const declared = (path: string, name: string) => {
+    const from = input.after(path)?.imports.get(name)
+    const target = from === undefined ? undefined : input.resolve(path, from.source)
+    if (from === undefined || target?._tag !== 'Path') return undefined
+    const module = input.after(target.path)
+    const entry = module?.exports.get(from.name)
+    const unit = entry !== undefined && 'local' in entry ? [...(module?.units.values() ?? [])].find(each => each.names.includes(entry.local)) : undefined
+    return unit === undefined ? undefined : { path: target.path, unit }
+  }
+  const moveUnit = (path: string, unit: Pick<Unit, 'key' | 'names' | 'handsTo'>): void =>
     once(node(path, unit.key), () => {
-      reached.set(path, (reached.get(path) ?? new Set()).add(unit.key))
+      reached.add(path)
       moveLocal(path, new Set(unit.names))
+      if (!unit.key.startsWith('#')) return
+      const receiver = unit.handsTo === undefined ? undefined : declared(path, unit.handsTo)
+      if (receiver === undefined) observed.add(path)
+      else moveUnit(receiver.path, receiver.unit)
     })
   const moveExport = (path: string, name: string) =>
     once(node(path, `export ${name}`), () => {
@@ -187,7 +205,7 @@ const follow = (input: { readonly after: RelatedInput['after']; readonly takers:
     moveUnit,
     done: () => {
       for (let next = pending.pop(); next !== undefined; next = pending.pop()) next()
-      return { reached, uncut }
+      return { reached, uncut, observed }
     },
   }
 }
@@ -201,7 +219,7 @@ const follow = (input: { readonly after: RelatedInput['after']; readonly takers:
  */
 const split = (input: RelatedInput) => {
   const { takers, loads, lost } = takersOf(input)
-  const names = follow({ after: input.after, takers })
+  const names = follow({ after: input.after, resolve: input.resolve, takers })
   // Whoever loaded one of these stays: what moved in them has no name to follow.
   const unnamed = new Set(lost)
   const loadMoved: Array<string> = []
@@ -219,23 +237,37 @@ const split = (input: RelatedInput) => {
       if (unit.names.some(name => moved.names.has(name)) || [...unit.reads].some(name => after.imports.has(name) && moved.names.has(name)))
         names.moveUnit(path, unit)
   }
-  const { reached, uncut } = names.done()
+  const { reached, uncut, observed } = names.done()
   for (const path of uncut) unnamed.add(path)
   // A statement that names nothing, run at load: whoever loads its module may observe it.
-  for (const [path, units] of reached) if (!input.candidates.has(path) && [...units].some(unit => unit.startsWith('#'))) unnamed.add(path)
+  for (const path of observed) if (!input.candidates.has(path)) unnamed.add(path)
   const reachOf = (file: string) => {
     const seen = new Set([file])
     for (const path of seen) for (const next of loads.get(path) ?? []) seen.add(next)
     return seen
   }
+  const setups = new Map(input.setup.map(path => [path, reachOf(path)]))
+  /**
+   * A file loads what the runner's setup names whether it uses it or not. That explains a module only when nothing else
+   * can have brought it in: neither the file nor a module it loaded beside the setup has a computed `import()`.
+   */
+  const setupReach = (loaded: ReadonlySet<string>, reach: ReadonlySet<string>) => {
+    const brought = new Set([...setups].flatMap(([path, modules]) => (loaded.has(path) ? [...modules] : [])))
+    const own = [...reach, ...[...loaded].filter(path => !brought.has(path))]
+    return own.some(path => input.outlines.get(path)?.computed === true) ? new Set<string>() : brought
+  }
   const unreached = new Set<string>()
   for (const [file, { loaded }] of input.candidates) {
     if (reached.has(file) || uncut.has(file) || lost.has(file) || !input.outlines.has(file)) continue
     if ([...unnamed].some(path => loaded.has(path))) continue
-    const hidden = [...reached.keys()].filter(path => loaded.has(path))
+    const hidden = [...reached].filter(path => loaded.has(path))
     if (hidden.length > 0) {
       const reach = reachOf(file)
-      if (hidden.some(path => !reach.has(path))) continue
+      const beyond = hidden.filter(path => !reach.has(path))
+      if (beyond.length > 0) {
+        const brought = setupReach(loaded, reach)
+        if (beyond.some(path => !brought.has(path))) continue
+      }
     }
     unreached.add(file)
   }
@@ -280,6 +312,9 @@ const importReason = 'imports '
 const joinReason = 'joins '
 /** A file that runs a changed program, itself or through one that names it (`program-readers.ts`). */
 const runReason = 'runs '
+
+/** A module of the checkout named in `vitest.config.ts`, such as `'./tooling/vitest/reset-url.ts'`. */
+const namedModule = /'\.\/([^'\s]+\.ts)'/gu
 
 /** How many modules are parsed between two collections. */
 const parseBatch = 200
@@ -378,7 +413,11 @@ const withoutUnrelated = Effect.fn('test-select unrelated')(function* <R>(input:
       return done.get(file)
     }
   }
-  const { unrelated: out, far, close } = split({ candidates, outlines, before: cutOf(before), after: cutOf(texts), resolve, secondsOf: input.secondsOf })
+  const setup = Option.match(yield* read('vitest.config.ts'), {
+    onNone: () => [],
+    onSome: text => [...text.matchAll(namedModule)].flatMap(([, name]) => (name === undefined ? [] : [name])),
+  })
+  const { unrelated: out, far, close } = split({ candidates, outlines, before: cutOf(before), after: cutOf(texts), resolve, setup, secondsOf: input.secondsOf })
   const ranked = {
     ...selection,
     ...(Array.isReadonlyArrayEmpty(far) ? {} : { far }),

@@ -20,12 +20,14 @@ interface Imported {
  * `inert` runs nothing, `value` runs code to compute the names it declares, `effect` runs code and declares none.
  * `reads` holds every identifier in it, functions included, and `import:<source>` for a dynamic import.
  */
-interface Unit {
+export interface Unit {
   readonly key: string
   readonly names: ReadonlyArray<string>
   readonly kind: 'inert' | 'value' | 'effect'
   readonly text: string
   readonly reads: ReadonlySet<string>
+  /** `seam.open = () => …` runs nothing but hands a function to `seam`: whoever reads that name may call it. */
+  readonly handsTo?: string
 }
 
 export interface ModuleUnits {
@@ -62,6 +64,8 @@ export interface Outline {
   readonly taken: ReadonlyArray<Taken>
   /** Every source it loads at run time, static and literal dynamic. */
   readonly sources: ReadonlySet<string>
+  /** It has an `import()` whose source is computed, so what it loads is not all in `sources`. */
+  readonly computed: boolean
 }
 
 const typeOnly = (statement: Statement | Directive): boolean => {
@@ -104,6 +108,14 @@ const inert = (expression: Expression | null): boolean => {
     default:
       return false
   }
+}
+
+/** The object a statement hands a function to, `seam` in `seam.open = () => …`. */
+const receiverOf = (statement: Statement | Directive): string | undefined => {
+  if (statement.type !== 'ExpressionStatement' || statement.expression.type !== 'AssignmentExpression') return undefined
+  const { operator, left, right } = statement.expression
+  if (operator !== '=' || left.type !== 'MemberExpression' || left.computed || left.object.type !== 'Identifier') return undefined
+  return right.type === 'ArrowFunctionExpression' || right.type === 'FunctionExpression' ? left.object.name : undefined
 }
 
 const declaredBy = (pattern: BindingPattern): ReadonlyArray<string> => {
@@ -189,13 +201,17 @@ const outline = (parser: Parser, path: string, text: string): Outline | undefine
     const exported = exportName.name ?? (String(exportName.kind) === 'Default' ? 'default' : undefined)
     taken.push({ source, name: importName.name ?? (String(importName.kind) === 'Default' ? 'default' : '*'), ...(exported === undefined ? {} : { exported }) })
   }
+  let computed = false
   for (const { moduleRequest } of dynamicImports) {
     const source = literal.exec(text.slice(moduleRequest.start, moduleRequest.end))?.[2]
-    if (source === undefined) continue
+    if (source === undefined) {
+      computed = true
+      continue
+    }
     sources.add(source)
     taken.push({ source, name: '*', local: `import:${source}` })
   }
-  return { taken, sources }
+  return { taken, sources, computed }
 }
 
 /** A module's statements, or `undefined` when it does not parse. */
@@ -295,6 +311,7 @@ const cut = (parser: Parser, path: string, text: string): ModuleUnits | undefine
       continue
     }
     const { names, kind } = declares(statement)
+    const handsTo = receiverOf(statement)
     if (statement.type === 'ExportNamedDeclaration' || statement.type === 'ExportDefaultDeclaration')
       for (const name of statement.type === 'ExportDefaultDeclaration' ? ['default'] : names) exports.set(name, { local: name })
     // A statement that names nothing is told apart by its place, so one more before it moves the rest: they run in order.
@@ -305,6 +322,7 @@ const cut = (parser: Parser, path: string, text: string): ModuleUnits | undefine
       kind,
       text: textOf(statement.start, statement.end),
       reads: new Set(reads.flatMap(([at, name]) => (at >= statement.start && at < statement.end && !names.includes(name) ? [name] : []))),
+      ...(handsTo === undefined ? {} : { handsTo }),
     })
   }
   return { units, imports, exports, stars, sources: [...new Set([...sources, ...dynamic])] }
