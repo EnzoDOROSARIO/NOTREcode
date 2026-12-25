@@ -33,7 +33,7 @@ const gitEnvironment = {
   GIT_ALLOW_PROTOCOL: 'file',
 }
 
-/** Where `workspace.root` falls back when the calling thread has no workspace. */
+/** The default for standalone calls. */
 export const installationRoot = '/notrecode-installation'
 
 /** Everything the kernel and the plugins need, provided once per test. */
@@ -119,7 +119,7 @@ export const workspaceKernel = (
     ])
   })
 
-/** What a server started without `--project` loads: threads and the VCS graph alone, no file tools or workspaces. */
+/** A fixture with threads and the VCS graph alone, no file tools or workspaces. */
 export const vcsGraphKernel = Effect.gen(function* () {
   const jj = yield* executable('jj')
   const git = yield* executable('git')

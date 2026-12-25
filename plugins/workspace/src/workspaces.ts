@@ -6,8 +6,8 @@ import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { threadsArchiveHolds, threadsGet, ThreadsStorageFailure } from '@notrecode/threads/contracts'
 import { agentRun } from '@notrecode/agent-loop/contracts'
 import { runsList } from '@notrecode/runs/contracts'
-import { workspaceReadRoots, workspaceRoot } from '@notrecode/tools-core/contracts'
-import { Clock, Config, Effect, Exit, FileSystem, Match, Option, Path, Schema } from 'effect'
+import { WorkspaceRootMissing, workspaceReadRoots, workspaceRoot } from '@notrecode/tools-core/contracts'
+import { Clock, Config, Effect, Exit, FileSystem, Match, Option, Path } from 'effect'
 import type { HttpClient } from 'effect/http'
 import type { ChildProcessSpawner } from 'effect/process'
 import { removeFolder } from './folder-removal.ts'
@@ -84,14 +84,6 @@ import type { VcsFileChange } from './vcs-contracts.ts'
 import { JjState } from '@notrecode/runtime-contracts/jj-state'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 
-/** A thread has no workspace and the installation has no default one: both ways to find a root are gone. */
-class WorkspaceRootMissing extends Schema.TaggedError<WorkspaceRootMissing>()('WorkspaceRootMissing', {
-  message: Schema.String,
-  hint: Schema.String.pipe(
-    Schema.withConstructorDefault(Effect.succeed('Create a workspace for this thread (`workspace.create`), or register an installation default workspace.')),
-  ),
-}) {}
-
 /**
  * Which project a `workspaces.create` or `workspaces.recipe` call acts on, and where that answer came from: a refusal
  * names the way out only when the caller did not name the path, because only the caller can point at this machine.
@@ -106,7 +98,7 @@ const reasonOfStorage = (error: unknown): string => (error instanceof Error ? er
 
 export interface AutoWorkspace {
   /** Absolute path of the project new threads get a workspace in (a repository, a folder of repositories, or a .code-workspace file). */
-  readonly projectRoot: string
+  readonly projectRoot?: string
   /** Revision the workspace branches from; defaults to the plugin's `base`. */
   readonly base?: string
   /**
@@ -297,8 +289,8 @@ export const workspaceContributions = ({
    * machine, else the installation's own root. Never a relative label, and never the caller's project: a thread started
    * in another repository (or a subagent sub-thread) gets its workspace in that thread's repository.
    */
-  const autoWorkspaceProject = (recorded: string | null | undefined): string =>
-    recorded !== null && recorded !== undefined && path.isAbsolute(recorded) ? recorded : (autoWorkspace?.projectRoot ?? '')
+  const autoWorkspaceProject = (recorded: string | null | undefined): string | undefined =>
+    recorded !== null && recorded !== undefined && path.isAbsolute(recorded) ? recorded : autoWorkspace?.projectRoot
 
   /** A recorded workspace with its member repositories: the single-repo case still pays no extra query. */
   const load = (thread: string): Effect.Effect<Workspace, WorkspaceNotFound | WorkspaceStorageFailure> =>
@@ -961,6 +953,7 @@ export const workspaceContributions = ({
                   const kernel = yield* Kernel
                   const found = yield* kernel.invoke(threadsGet, { thread: input.threadId }).pipe(Effect.orElseSucceed(() => null))
                   const project = autoWorkspaceProject(found?.project)
+                  if (project === undefined) return yield* next(input)
                   const request =
                     autoWorkspace.base === undefined ? { thread: input.threadId, project } : { thread: input.threadId, project, base: autoWorkspace.base }
                   yield* kernel.invoke(workspacesCreate, request).pipe(
@@ -1996,14 +1989,9 @@ export const workspaceContributions = ({
               if (Option.isSome(workspace)) return { root: workspace.value.path }
             }
             if (Option.isSome(previous)) return yield* previous.value(input)
-            // On a server booted with project = null (e.g. from $HOME), tools-core declares workspace.root without
-            // registering an installation-wide default. A thread that names an absolute project folder (propagated into
-            // scope.project by threads' thread-project-root wrapper) still resolves to that folder.
             const project = invocation.scope.project
             if (project !== undefined && project.startsWith('/')) return { root: project }
-            return yield* Effect.die(
-              new WorkspaceRootMissing({ message: 'workspace.root: no workspace for this thread and no installation default is registered' }),
-            )
+            return yield* Effect.die(new WorkspaceRootMissing({ message: 'No workspace or project folder. Run notre threads set-project <thread> <folder>.' }))
           }),
       }),
     ),

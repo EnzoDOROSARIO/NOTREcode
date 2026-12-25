@@ -1,6 +1,6 @@
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { resolveSetting } from '@notrecode/runtime-contracts/config-resolve'
-import { RuntimeLocations, runtimeHome } from '@notrecode/runtime-contracts/profile'
+import { runtimeHome } from '@notrecode/runtime-contracts/profile'
 import { Config, Effect, Option, Schema } from 'effect'
 import type { WorkspaceConfig } from './builtin.ts'
 import { workspaceOperations } from './contracts.ts'
@@ -18,7 +18,6 @@ export const workspaceEntryPlugin = (config: WorkspaceConfig) =>
     operations: workspaceOperations,
     setup: Effect.gen(function* () {
       const home = yield* runtimeHome
-      const project = Option.getOrNull(yield* Effect.serviceOption(RuntimeLocations))?.project ?? null
       const userHome = yield* Config.option(Config.String('HOME')).pipe(Effect.orElseSucceed(() => Option.none<string>()))
       return yield* workspacePlugin({
         pullRequests: config.pullRequests,
@@ -26,19 +25,15 @@ export const workspaceEntryPlugin = (config: WorkspaceConfig) =>
         landedVerdictsFile: `${home}/cache/landed-copies.json`,
         home,
         liveStores: Option.getOrUndefined(Option.map(userHome, found => ({ home, userHome: found }))),
-        autoWorkspace:
-          project === null
-            ? undefined
-            : {
-                projectRoot: project,
-                when: scope =>
-                  scope.thread === undefined
-                    ? Effect.succeed(config.autoWorkspace ?? false)
-                    : Effect.map(
-                        resolveSetting({ key: 'workspace.autoWorkspace', threadId: scope.thread, schema: Schema.Boolean, threadOnly: true }),
-                        Option.getOrElse(() => config.autoWorkspace ?? false),
-                      ),
-              },
+        autoWorkspace: {
+          when: scope =>
+            scope.thread === undefined
+              ? Effect.succeed(config.autoWorkspace ?? false)
+              : Effect.map(
+                  resolveSetting({ key: 'workspace.autoWorkspace', threadId: scope.thread, schema: Schema.Boolean, threadOnly: true }),
+                  Option.getOrElse(() => config.autoWorkspace ?? false),
+                ),
+        },
       }).setup
     }),
   })
