@@ -6,6 +6,8 @@ import { ToolViews } from '@notrecode/runtime-contracts/tool-view'
 import { runsGet, runsWatch } from '@notrecode/runs/contracts'
 import { messagesList } from '@notrecode/threads/contracts'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
+import { changeEvents } from '@notrecode/web-plugin/change-signals'
+import { watchOf } from '@notrecode/web-plugin/followed-watch'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { classes, phoneTargets, srOnly } from '@notrecode/web-plugin/design'
 import { CommandLines } from '@notrecode/web-plugin/command-line'
@@ -389,11 +391,7 @@ const hostProcessesEvery = Duration.seconds(15)
 const workChanges = (client: KernelClient['Service'], threadId: string) =>
   Stream.mergeAll(
     [
-      client.stream(runsWatch, { threadId, fromNow: true }).pipe(
-        Stream.filter(entry => entry.event._tag === 'Lifecycle'),
-        Stream.as(undefined),
-        Stream.catch(() => Stream.empty),
-      ),
+      changeEvents({ watch: [watchOf(runsWatch, { input: { threadId, fromNow: true }, about: entry => entry.event._tag === 'Lifecycle' })] }),
       Stream.unwrap(Effect.map(threadStarts.reading(threadId), options => client.stream(agentEvents, { threadId }, options))).pipe(
         Stream.filter(isAgentProgress),
         Stream.filter(delivery => delivery.event._tag === 'ToolCalled' || delivery.event._tag === 'ToolFinished'),

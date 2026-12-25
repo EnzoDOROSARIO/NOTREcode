@@ -166,6 +166,7 @@
     "./settings-panel-link": "./src/settings-panel-link.ts",
     "./context-column": "./src/context-column.ts",
     "./page-settings": "./src/page-settings.ts",
+    "./followed-watch": "./src/followed-watch.ts",
     "./followed-reads": "./src/followed-reads.ts",
     "./fleet-link": "./src/fleet-link.ts",
     "./add-machine-draft": "./src/add-machine-draft.ts",

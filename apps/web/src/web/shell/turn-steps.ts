@@ -1,7 +1,7 @@
 import { agentEvents, isAgentProgress, type AgentEvent } from '@notrecode/agent-loop/contracts'
 import { type RunEvent, RunStates, runsGet, runsWatch } from '@notrecode/runs/contracts'
 import { webServerTurns } from '@notrecode/paired-servers/contracts'
-import { KernelClient } from '@notrecode/web-plugin/client'
+import { Connection, KernelClient } from '@notrecode/web-plugin/client'
 import { pageTurns, type TurnStep } from '@notrecode/web-plugin/page-sources'
 import { Effect, Result, Stream } from 'effect'
 
@@ -46,25 +46,33 @@ interface RunStep {
   readonly step: TurnStep
 }
 
+/** The connection is back after a drop: a turn may have ended meanwhile, and a paired server's turns are not said again. */
+const returned = 'returned' as const
+
 /**
  * The steps as the rows take them: a run that ends clears its row only when no other run on that thread moved it since.
  * A CLI session's background run that ends mid-turn would otherwise drop a working lead to Idle until its next step.
+ * When the connection is back every held row is let go: its row reads the facts again, which say what still works.
  */
-const heldSteps = <E, R>(steps: Stream.Stream<RunStep, E, R>): Stream.Stream<TurnStep, E, R> =>
+const heldSteps = <E, R>(steps: Stream.Stream<RunStep | typeof returned, E, R>): Stream.Stream<TurnStep, E, R> =>
   Stream.suspend(() => {
     const movedBy = new Map<string, string>()
-    return steps.pipe(
-      Stream.filterMap(entry => {
-        const threadId = entry.step.threadId
-        if (entry.step.state !== null) {
-          movedBy.set(threadId, entry.runId)
-          return Result.succeed(entry.step)
-        }
-        if ((movedBy.get(threadId) ?? entry.runId) !== entry.runId) return Result.failVoid
-        movedBy.delete(threadId)
-        return Result.succeed(entry.step)
-      }),
-    )
+    const taken = (entry: RunStep | typeof returned): ReadonlyArray<TurnStep> => {
+      if (entry === returned) {
+        const held = [...movedBy.keys()]
+        movedBy.clear()
+        return held.map(threadId => ({ threadId, state: null }))
+      }
+      const threadId = entry.step.threadId
+      if (entry.step.state !== null) {
+        movedBy.set(threadId, entry.runId)
+        return [entry.step]
+      }
+      if ((movedBy.get(threadId) ?? entry.runId) !== entry.runId) return []
+      movedBy.delete(threadId)
+      return [entry.step]
+    }
+    return steps.pipe(Stream.flatMap(entry => Stream.fromIterable(taken(entry))))
   })
 
 /** Whether a lifecycle change moves a row: the run ended, a run parked (not a background wait), or someone answered its approval. */
@@ -105,6 +113,7 @@ export class TurnSteps {
   static readonly ofLifecycle = lifecycleStepOf
   static readonly ofLifecycles = lifecycleSteps
   static readonly held = heldSteps
+  static readonly returned = returned
 }
 
 /**
@@ -136,7 +145,8 @@ export const turnSteps = Stream.unwrap(
         Stream.map(event => ({ runId: event.runId, step: turnStepOf(event) })),
         Stream.catch(() => Stream.empty),
       )
-      return Stream.merge(heldSteps(Stream.merge(Stream.merge(turns, answers), fleet)), pageTurns.answeredHere)
+      const returns = Connection.returns(client).pipe(Stream.as(returned))
+      return Stream.merge(heldSteps(Stream.merge(Stream.merge(Stream.merge(turns, answers), fleet), returns)), pageTurns.answeredHere)
     }),
   ),
 )

@@ -1,7 +1,7 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
-import { configChanges, configGet, configSchema, configSet, configUnset, EffectiveSetting, PluginSettings, SettingInfo } from '@notrecode/config/contracts'
+import { configGet, configSchema, configSet, configUnset, EffectiveSetting, PluginSettings, SettingInfo } from '@notrecode/config/contracts'
 import { Effect, Option, Record, Schema, Stream } from 'effect'
 import { InstallationVersion, installationVersion, type PluginDetail, pluginsConfigure, pluginsInfo } from '@notrecode/plugin-manager/contracts'
 import { PluginVersions } from '@notrecode/plugin-manager/plugin-versions'
@@ -12,6 +12,7 @@ import { registryVersions } from '@notrecode/web-plugin/slot-items'
 import { classes, inlineError, settingsNote, settingsPanel } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { describeError } from '@notrecode/web-plugin/errors'
+import { changeSignals } from '@notrecode/web-plugin/change-signals'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { settingLabel } from '@notrecode/web-plugin/settings-form/labels'
@@ -367,7 +368,7 @@ const ConfigModel = Schema.Struct({
   errors: Schema.Record(Schema.String, Schema.String),
   /** A setting's whole value as the form last edited it, until the next read: a second edit builds on the first. */
   pending: Schema.Record(Schema.String, Schema.Json),
-  /** The outside plugins' settings with a save on its way, one entry per save. */
+  /** The settings with a save on its way, one entry per save. */
   saving: Schema.Array(Schema.String),
   notice: Schema.String,
   /** What the last write replaced, for the notice's Undo: its value, or none when it was the default. */
@@ -495,8 +496,8 @@ const writeOf = (model: ConfigModel, key: string, value: Schema.Json | undefined
   return value === undefined ? UnsetConfigValue.make({ key, scope }) : SetConfigValue.make({ key, value, scope })
 }
 
-/** The saves on their way once `key` is written: only an outside plugin's are counted. */
-const savingWith = (model: ConfigModel, key: string) => (model.outside.includes(infoOf(model, key)?.plugin ?? '') ? [...model.saving, key] : model.saving)
+/** The saves on their way once `key` is written. */
+const savingWith = (model: ConfigModel, key: string) => [...model.saving, key]
 
 /** The saves still on their way once one of `key` was answered. */
 const savingWithout = (saving: ReadonlyArray<string>, key: string) => {
@@ -1362,6 +1363,8 @@ export const ConfigNoDeps = ConfigDef.make({
           $.model.pending,
           (value, key) =>
             $.model.errors[key] !== undefined ||
+            // A read that comes back before the save (both wait out a lost connection) still has the old value.
+            $.model.saving.includes(key) ||
             // An outside plugin's edit stays shown until `plugins.info` reads it back.
             outside.some(id => key.startsWith(`${id}.`)) ||
             (key === themeKey && JSON.stringify(value) !== JSON.stringify(settings.find(setting => setting.key === key)?.value ?? null)),
@@ -1425,13 +1428,7 @@ export const ConfigNoDeps = ConfigDef.make({
   },
   subscriptions: () => [
     // Another client's write (the CLI over the transport, an agent) reloads the page's view of the settings.
-    Subscription.make(
-      'configChanges',
-      Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(configChanges, {})))).pipe(
-        Stream.map(() => ConfigMessage.Changed()),
-        Stream.catch(() => Stream.empty),
-      ),
-    ),
+    Subscription.make('configChanges', changeSignals({ settings: () => true }).pipe(Stream.map(() => ConfigMessage.Changed()))),
     Subscription.make('registry', registryVersions.pipe(Stream.map(version => ConfigMessage.RegistryChanged({ version })))),
   ],
   view: (h, model) => {

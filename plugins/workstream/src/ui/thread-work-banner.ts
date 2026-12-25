@@ -4,6 +4,8 @@ import { InlineMarkdown } from '@notrecode/web-plugin/markdown'
 import { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
+import { changeEvents } from '@notrecode/web-plugin/change-signals'
+import { watchOf } from '@notrecode/web-plugin/followed-watch'
 import { isNotExposed, KernelClient } from '@notrecode/web-plugin/client'
 import { classes, inlineError, phoneTargets } from '@notrecode/web-plugin/design'
 import { describeError } from '@notrecode/web-plugin/errors'
@@ -102,11 +104,16 @@ export class LoadThreadWork extends Command.Service<LoadThreadWork>()('thread-wo
  * five seconds, so a thread that never pauses is still read.
  */
 export const threadWorkChanges = (threadId: string) =>
-  Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(agentEvents, { threadId })))).pipe(
-    Stream.filter(delivery => isAgentProgress(delivery) && (delivery.event._tag === 'ToolFinished' || delivery.event._tag === 'TurnFinished')),
+  changeEvents({
+    watch: [
+      watchOf(agentEvents, {
+        input: { threadId },
+        about: delivery => isAgentProgress(delivery) && (delivery.event._tag === 'ToolFinished' || delivery.event._tag === 'TurnFinished'),
+      }),
+    ],
+  }).pipe(
     Stream.groupedWithin(Number.MAX_SAFE_INTEGER, '5 seconds'),
     Stream.map(() => ThreadWorkBannerMessage.Refresh()),
-    Stream.catch(() => Stream.empty),
   )
 
 const every30s = Stream.tick('30 seconds').pipe(

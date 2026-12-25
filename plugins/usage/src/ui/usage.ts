@@ -1,12 +1,11 @@
 import { Component, Subscription } from '@effect/ui'
 import { Html } from '@effect/ui/html'
-import { runsWatch } from '@notrecode/runs/contracts'
-import { Effect, Stream } from 'effect'
+import { runsWatchLifecycle } from '@notrecode/runs/contracts'
+import { Stream } from 'effect'
 import { css } from '@notrecode/design/css'
 import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
-import { KernelClient } from '@notrecode/web-plugin/client'
-import { describeError } from '@notrecode/web-plugin/errors'
+import { changeEvents } from '@notrecode/web-plugin/change-signals'
 import { Link } from '@notrecode/web-plugin/link'
 import { tabStrip } from '@notrecode/web-plugin/tab-strip'
 import { panelClasses, PanelParts } from '@notrecode/web-plugin/panel'
@@ -419,9 +418,7 @@ export const UsageNoDeps = UsageDef.make({
     Subscription.make(
       'turns',
       // A run that changed state (a turn finished) is what records usage: the page reads it again.
-      usageReloads(Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(runsWatch, { fromNow: true }))))).pipe(
-        Stream.catch(error => Stream.make(UsageMessage.FailedLoad({ part: 'dashboard', key: '', message: describeError(error) }))),
-      ),
+      usageReloads(changeEvents({ watch: [runsWatchLifecycle.id] })),
     ),
   ],
   view: (h, model) =>

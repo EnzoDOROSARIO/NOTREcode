@@ -6,6 +6,8 @@ import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-pl
 import { askPerson } from '@notrecode/web-plugin/ask-person'
 import { composerDrafted, PluginComposer } from '@notrecode/web-plugin/composer'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
+import { changeSignals } from '@notrecode/web-plugin/change-signals'
+import { watchOf } from '@notrecode/web-plugin/followed-watch'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { classes, inlineError, phoneTargets, srOnly, truncate } from '@notrecode/web-plugin/design'
 import { headerChip } from '@notrecode/web-plugin/header-chip'
@@ -3363,11 +3365,7 @@ export const BacklogNoDeps = BacklogDef.make({
     // Runs, reviews and syncs move items on the server: the watch is the signal to read the board again.
     Subscription.make(
       'boardChanges',
-      Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(backlogWatch, {})))).pipe(
-        Stream.filter(change => change._tag === 'Changed'),
-        Stream.map(() => BacklogMessage.Refresh()),
-        Stream.catch(() => Stream.empty),
-      ),
+      changeSignals({ watch: [watchOf(backlogWatch, { about: change => change._tag === 'Changed' })] }).pipe(Stream.map(() => BacklogMessage.Refresh())),
     ),
   ],
   // Nothing until the first read answers, so the panel never flashes an empty board before the columns arrive.

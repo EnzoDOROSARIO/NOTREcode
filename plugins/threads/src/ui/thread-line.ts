@@ -3,6 +3,8 @@ import { Html } from '@effect/ui/html'
 import { Codecs } from '@notrecode/kernel/codecs'
 import { settled } from '@notrecode/runtime-contracts/settled'
 import { ThreadBands, ThreadBandView, uiThreadBands, uiThreadBandsChanges } from '@notrecode/runtime-contracts/thread-bands'
+import { changeEvents } from '@notrecode/web-plugin/change-signals'
+import { watchOf } from '@notrecode/web-plugin/followed-watch'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { composerAnswers } from '@notrecode/web-plugin/composer-answers'
 import { classes, truncate } from '@notrecode/web-plugin/design'
@@ -216,10 +218,9 @@ const drawn = (threadId: string) =>
 
 /** The changes the bands watch, once they pause for half a second, and at least every two while they keep coming. */
 const watched = (threadId: string) =>
-  Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(uiThreadBandsChanges, { threadId })))).pipe(
+  changeEvents({ watch: [watchOf(uiThreadBandsChanges, { input: { threadId } })] }).pipe(
     settled({ quiet: '500 millis', atMost: '2 seconds' }),
     Stream.map(() => ThreadLineMessage.Refresh()),
-    Stream.catch(() => Stream.empty),
   )
 
 /** What changed elsewhere and no band watches (an automation another page armed). */

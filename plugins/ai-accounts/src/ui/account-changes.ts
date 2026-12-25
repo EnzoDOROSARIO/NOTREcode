@@ -1,16 +1,11 @@
-import { Codecs } from '@notrecode/kernel/codecs'
 import { changeSignals } from '@notrecode/web-plugin/change-signals'
+import { watchOf } from '@notrecode/web-plugin/followed-watch'
 import type { KernelClient } from '@notrecode/web-plugin/client'
-import { Option, Schema, type Stream } from 'effect'
+import type { Stream } from 'effect'
 import { type AccountChange, accountsWatch } from '../contracts.ts'
 
-const changeOf = Schema.decodeUnknownOption(Codecs.json(accountsWatch.output))
-
 /** The `accounts.watch` changes `accept` names, as `changeSignals` follows them. */
-export const accountWatch = (accept: (change: AccountChange['change']) => boolean) => ({
-  id: accountsWatch.id,
-  about: (event: Schema.Json) => Option.exists(changeOf(event), ({ change }) => accept(change)),
-})
+export const accountWatch = (accept: (change: AccountChange['change']) => boolean) => watchOf(accountsWatch, { about: ({ change }) => accept(change) })
 
 /**
  * One signal per burst of the `accounts.watch` changes a view draws, and one when the connection is back after a drop

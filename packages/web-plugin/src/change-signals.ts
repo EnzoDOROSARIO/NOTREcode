@@ -2,17 +2,11 @@ import { encodedOperation } from '@notrecode/transport/client'
 import { settled } from '@notrecode/runtime-contracts/settled'
 import { Effect, Option, Schema, Stream } from 'effect'
 import { Connection, KernelClient } from './client.ts'
+import type { FollowedWatch } from './followed-watch.ts'
 import { viewShown } from './panel-shown.ts'
 
 /** A view reads again once a burst of writes (a reorder, a refresh that records every account) is quiet, and at the latest 2 s after its first. */
 const settle = { quiet: '150 millis', atMost: '2 seconds' } as const
-
-/** A followed subscription, by operation id, and which of its events count when not every one does. */
-interface FollowedWatch {
-  readonly id: string
-  readonly input?: Schema.Json
-  readonly about?: (event: Schema.Json) => boolean
-}
 
 interface Followed {
   readonly watch?: ReadonlyArray<string | FollowedWatch> | undefined
@@ -53,6 +47,7 @@ export const changeEvents = (input: Followed): Stream.Stream<void, never, Kernel
         return client.stream(encodedOperation(id, 'subscription'), asked).pipe(
           Stream.catch(() => Stream.empty),
           Stream.filter(about),
+          Stream.as(undefined),
         )
       }
       const accepts = input.settings

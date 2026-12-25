@@ -1,5 +1,6 @@
 import type { TransportClient } from '@notrecode/transport/client'
 import { loadChunk } from '@notrecode/web-plugin/chunk-load'
+import { changeSignals } from '@notrecode/web-plugin/change-signals'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { followRead } from '@notrecode/web-plugin/followed-reads'
 import { pageSettings } from '@notrecode/web-plugin/page-settings'
@@ -29,7 +30,7 @@ const follow = (client: TransportClient): Stream.Stream<WebSettings> =>
         const read = client
           .invoke(contracts.configGet, { plugin: 'web' })
           .pipe(Effect.map((result): WebSettings => new Map(result.settings.map(setting => [setting.key, setting.value]))))
-        const webChanges = client.stream(contracts.configChanges, {}).pipe(Stream.filter(change => change.key.startsWith('web.')))
+        const webChanges = changeSignals({ settings: key => key.startsWith('web.') }).pipe(Stream.provideService(KernelClient, client))
         // A failed read keeps the last values.
         return Stream.concat(Stream.make(undefined), webChanges).pipe(Stream.flatMap(() => Stream.fromEffect(read).pipe(Stream.catch(() => Stream.empty))))
       }),

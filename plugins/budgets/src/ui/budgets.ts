@@ -14,7 +14,7 @@ import {
   budgetsSet,
   HeldRun,
 } from '../contracts.ts'
-import { runsResume, runsRetry, runsWatch } from '@notrecode/runs/contracts'
+import { runsResume, runsRetry } from '@notrecode/runs/contracts'
 import { Context, Effect, Layer, Schema, Stream } from 'effect'
 import { askPerson } from '@notrecode/web-plugin/ask-person'
 import { PageDialog } from '@notrecode/web-plugin/dialog'
@@ -31,6 +31,7 @@ import { amount } from '../amount.ts'
 import { resumedNote, resumedRunNote } from './budget-notes.ts'
 import { SpendChanges } from './spend-changes.ts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
+import { spendSignals } from './spend-signals.ts'
 
 /** The form's draft, and the field a `Drafted` message moves; the shell has no copy of it. */
 const Draft = Schema.Struct({ id: Schema.String, scope: BudgetScope, metric: BudgetMetric, window: BudgetWindow, limit: Schema.String })
@@ -756,22 +757,7 @@ export const BudgetsNoDeps = BudgetsDef.make({
     AddCancelled: $ => $.evolve({ adding: false, formName: false, draft: draftInitial, error: '' }),
     FormFocused: $ => $,
   },
-  subscriptions: () => [
-    // Spend lands with each model step a run commits; that, and every state a run reaches (a pause), is the signal
-    // to read the statuses again.
-    Subscription.make(
-      'budgetRefresh',
-      Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(runsWatch, { fromNow: true })))).pipe(
-        Stream.filter(
-          watched =>
-            watched.event._tag === 'Lifecycle' ||
-            (watched.event._tag === 'Activity' && watched.event.status === 'committed' && watched.event.name.endsWith(':model')),
-        ),
-        Stream.map(() => BudgetsMessage.Refresh()),
-        Stream.catch(() => Stream.empty),
-      ),
-    ),
-  ],
+  subscriptions: () => [Subscription.make('budgetRefresh', spendSignals.pipe(Stream.map(() => BudgetsMessage.Refresh())))],
   view: (h, model) => {
     const byId = new Map(model.entries.map(entry => [entry.budget.id, entry] as const))
     const shown = new Set(model.statuses.map(status => status.id))

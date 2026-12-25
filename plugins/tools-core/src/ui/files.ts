@@ -6,6 +6,8 @@ import { ColumnHandle } from '@notrecode/web-plugin/column-handle'
 import { type MarkdownRefs, markdownNodes } from '@notrecode/web-plugin/markdown'
 import { prose } from '@notrecode/web-plugin/markdown-blocks'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
+import { changeSignals } from '@notrecode/web-plugin/change-signals'
+import { watchOf } from '@notrecode/web-plugin/followed-watch'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { classes, phoneTargets, truncate } from '@notrecode/web-plugin/design'
 import { describeError } from '@notrecode/web-plugin/errors'
@@ -19,20 +21,7 @@ import { pagePathOpeners } from '@notrecode/web-plugin/path-openers'
 import { SelectField } from '@notrecode/web-plugin/select-field'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
 import { Effect, Match as EffectMatch, Option, Schema, Stream } from 'effect'
-import {
-  AnyEntry,
-  FsEntry,
-  fsBrowseRoots,
-  fsDownload,
-  fsList,
-  fsMentions,
-  fsOpen,
-  fsReadImage,
-  fsReadText,
-  FsWatchEvent,
-  fsWatch,
-  fsWrite,
-} from '../contracts.ts'
+import { AnyEntry, FsEntry, fsBrowseRoots, fsDownload, fsList, fsMentions, fsOpen, fsReadImage, fsReadText, fsWatch, fsWrite } from '../contracts.ts'
 import { FileIcons } from './file-icons.ts'
 import { FilesPackage } from './files-package.ts'
 import { type ChangeBlock, type ChangedFolder, type DeletedLine, FilesText, type Match } from './files-text.ts'
@@ -349,8 +338,7 @@ export const FilesMessage = UiSchema.TaggedEnum({
   /** The highlighter's lines for `text` of `path`, or null when the file stays plain (unknown language, too large). */
   Highlighted: { path: Schema.String, text: Schema.String, lines: Schema.NullOr(HighlightedLines) },
   /** `fs.watch` on the open file or an open folder: `Changed` reloads it in place. */
-  Watched: { path: Schema.String, event: FsWatchEvent },
-  WatchFailed: {},
+  Watched: { path: Schema.String },
   /** A folder outside the workspace opened (`fs.open` on a directory): the tree shows it, one level. */
   Browsed: { path: Schema.String, parent: Schema.NullOr(Schema.String), home: Schema.String, entries: Schema.Array(AnyEntry), truncated: Schema.Boolean },
   /** A file outside the workspace opened: read-only unless it lives inside it. */
@@ -735,17 +723,13 @@ const watchedPaths = (model: FilesModel): ReadonlyArray<string> =>
     ? []
     : [...new Set([...model.expanded.filter(folder => model.dirs[folder]?.status === 'loaded'), ...(model.file === '' ? [] : [model.file])])]
 
-const watching = ([thread, path]: ReadonlyArray<string | number | boolean | null>) =>
-  Stream.unwrap(
-    Effect.gen(function* () {
-      const client = yield* KernelClient
-
-      const watched = String(path)
-      return client
-        .stream(fsWatch, watched === '' ? { thread: String(thread) } : { thread: String(thread), path: watched })
-        .pipe(Stream.map(event => FilesMessage.Watched({ path: watched, event })))
-    }),
-  ).pipe(Stream.catchCause(() => Stream.make(FilesMessage.WatchFailed())))
+const watching = ([thread, path]: ReadonlyArray<string | number | boolean | null>) => {
+  const watched = String(path)
+  const input = watched === '' ? { thread: String(thread) } : { thread: String(thread), path: watched }
+  return changeSignals({ watch: [watchOf(fsWatch, { input, about: event => event._tag === 'Changed' })] }).pipe(
+    Stream.map(() => FilesMessage.Watched({ path: watched })),
+  )
+}
 
 /**
  * The thread's change against its base, by operation id (`reviews.threadDiff`): the reviews plugin builds on tools-core,
@@ -3672,14 +3656,12 @@ export const FilesNoDeps = FilesDef.make({
     ClickedOverwrite: $ =>
       $.evolve({ saving: true, conflict: false }).run(SaveFile.make({ thread: $.model.thread, path: $.model.file, text: $.model.draft, overwrite: true })),
     Scrolled: $ => $,
-    Watched: ($, { path, event }) => {
-      if (event._tag === 'Ready') return $
+    Watched: ($, { path }) => {
       const relisted = $.model.dirs[path]?.status === 'loaded' ? $.run(listFolder($.model, path)) : $
       // A draft stays the person's: Save finds the change on disk and offers Reload or Overwrite.
       if (path !== $.model.file || $.model.editing || $.model.revision !== '' || $.model.doc === 'loading' || $.model.doc === 'none') return relisted
       return relisted.evolve({ reloading: true }).run(openFileAt({ thread: $.model.thread, path, revision: '' }), LoadChanges.make({ thread: $.model.thread }))
     },
-    WatchFailed: $ => $,
     // A folder on the machine (`fs.open` on a directory): the tree shows it, one level, and it joins Recent.
     Browsed: ($, { path, parent, home, entries, truncated }) => {
       // The path opened as a file is this folder (or a folder pressed while the file still loaded): no file is open.

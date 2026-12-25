@@ -366,14 +366,14 @@ const hintPresses: Stream.Stream<ShellMessage> = Stream.fromEventListener<MouseE
 
 const configContracts = loadChunk(() => import('@notrecode/config/contracts'))
 
-/** A read now and after every settings change; a page without the config plugin reads nothing. */
+/** A read now, after every settings change and when a lost connection is back; a page without the config plugin reads nothing. */
 const onConfig = <A>(read: (client: TransportClient, contracts: typeof import('@notrecode/config/contracts')) => Effect.Effect<A, unknown>) =>
   Stream.unwrap(
     configContracts.pipe(
       Effect.flatMap(contracts =>
         KernelClient.use(client =>
           Effect.succeed(
-            Stream.concat(Stream.make(undefined), client.stream(contracts.configChanges, {})).pipe(
+            Stream.concat(Stream.make(undefined), changeSignals({ settings: () => true })).pipe(
               Stream.mapEffect(() => read(client, contracts).pipe(Effect.option)),
               Stream.flatMap(answered => Option.match(answered, { onNone: () => Stream.empty, onSome: value => Stream.make(value) })),
             ),

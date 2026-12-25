@@ -23,6 +23,13 @@ describe('signal watches', () => {
     })
   })
 
+  it('lets the thread list turn steps follow directly only while they correct their rows on a reconnect', () => {
+    const steps = (text: string) => signalWatches.scan({ path: 'apps/web/src/web/shell/turn-steps.ts', text })
+    assert.isUndefined(steps('client.stream(webServerTurns, {})\nConnection.returns(client)'))
+    assert.deepStrictEqual(steps('client.stream(webServerTurns, {})'), { direct: 1, unmarked: [] })
+    assert.deepStrictEqual(scan('client.stream(webServerTurns, {})\nConnection.returns(client)'), { direct: 1, unmarked: [] })
+  })
+
   it('names a watch nobody marked', () => {
     assert.deepStrictEqual(scan('client.stream(newWatch, {})'), { direct: 0, unmarked: ['newWatch'] })
   })

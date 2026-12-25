@@ -142,6 +142,24 @@ describe('the rows the runs’ lifecycle moves', () => {
     }),
   )
 
+  // 2026-12-25: a paired server's turn that ended while the connection was lost left its row on Working until a reload.
+  it.effect('lets every held row go once the connection is back, and holds the next turn again', () =>
+    Effect.gen(function* () {
+      const running = (runId: string, threadId: string) => ({ runId, step: { threadId, state: 'running' as const } })
+      const steps = yield* TurnSteps.held(
+        Stream.make(running('r1', 'server:vps/t1'), running('r2', 'mine'), TurnSteps.returned, running('r2', 'mine'), TurnSteps.returned),
+      ).pipe(Stream.runCollect)
+      assert.deepStrictEqual(Array.from(steps), [
+        { threadId: 'server:vps/t1', state: 'running' },
+        { threadId: 'mine', state: 'running' },
+        { threadId: 'server:vps/t1', state: null },
+        { threadId: 'mine', state: null },
+        { threadId: 'mine', state: 'running' },
+        { threadId: 'mine', state: null },
+      ])
+    }),
+  )
+
   it.effect('a run on no thread moves nothing', () =>
     Effect.gen(function* () {
       const steps = yield* TurnSteps.ofLifecycles({ entries: Stream.make(answered), threads: new Map(), threadOf: () => Effect.succeed(null) }).pipe(

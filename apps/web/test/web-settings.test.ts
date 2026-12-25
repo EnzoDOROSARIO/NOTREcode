@@ -6,6 +6,7 @@ import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import type { TransportClient } from '@notrecode/transport/client'
 import { Deferred, Effect, PubSub, Queue, Ref, type Schema, Stream } from 'effect'
+import { TestClock } from 'effect/testing'
 import { KernelClient } from '../src/web/kernel-client.ts'
 import { followWebSettings } from '../src/web/web-settings.ts'
 
@@ -137,10 +138,14 @@ describe("the page's web settings", () => {
 
       yield* Deferred.await(config.subscribed)
       yield* config.write('server.port', 8081)
+      yield* Effect.repeat(TestClock.adjust('1 second'), { times: 20 })
+      assert.strictEqual(countOf(yield* Ref.get(calls), 'config.get'), 1, 'server.port read nothing')
       yield* config.write('web.toolCalls', 'open')
-      assert.deepStrictEqual(yield* Queue.take(preferences), ['open', 'queue', 14])
+      // The shared feed settles a burst of writes into one read: time passes until the write has reached it.
+      const passing = Effect.forever(TestClock.adjust('1 second'))
+      assert.deepStrictEqual(yield* Effect.raceFirst(Queue.take(preferences), passing), ['open', 'queue', 14])
       const after = yield* Ref.get(calls)
-      assert.strictEqual(countOf(after, 'config.get'), 2, 'the web.* change read once for every follower; server.port read nothing')
+      assert.strictEqual(countOf(after, 'config.get'), 2, 'the web.* change read once for every follower')
       assert.strictEqual(countOf(after, 'config.changes'), 1, 'one change stream for every follower')
       assert.strictEqual(yield* Queue.size(placement), 0, 'a follower whose key did not change hears nothing')
       assert.strictEqual(yield* Queue.size(theme), 0)

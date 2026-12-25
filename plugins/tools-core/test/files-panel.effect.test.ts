@@ -1167,7 +1167,7 @@ describe('the Files panel', () => {
   it.effect('follows the open file and the open folders on disk, reloading in place and never over a draft', () =>
     Effect.gen(function* () {
       const fileKey = Subscription.keyOf('files-watch', ['t1', 'src/index.ts'])
-      const changed = (path: string) => FilesMessage.Watched({ path, event: { _tag: 'Changed' } })
+      const changed = (path: string) => FilesMessage.Watched({ path })
       const s = yield* HtmlScene.make(FilesNoDeps, {})
       s.resolve(StartFiles, FilesMessage.Started({ thread: 't1', file: 'src/index.ts', line: 2, diff: false, view: 'preview', changesAs: 'list' }))
         .resolve(LoadDrafts, FilesMessage.DraftsUnavailable())
@@ -1179,9 +1179,7 @@ describe('the Files panel', () => {
         .resolve(HighlightFile, FilesMessage.Highlighted({ path: 'src/index.ts', text: 'a\nb\nc\n', lines: null }))
         .resolve(HtmlCommand.ScrollIntoView, { found: true })
       assert.includeMembers([...s.subscriptions], [fileKey, Subscription.keyOf('files-watch', ['t1', '']), Subscription.keyOf('files-watch', ['t1', 'src'])])
-      s.subscription(fileKey, FilesMessage.Watched({ path: 'src/index.ts', event: { _tag: 'Ready' } }))
-        .expectNone()
-        .subscription(fileKey, changed('src/index.ts'))
+      s.subscription(fileKey, changed('src/index.ts'))
         .expectExact(OpenFile.make({ thread: 't1', path: 'src/index.ts' }), LoadChanges.make({ thread: 't1' }))
         .resolve(LoadChanges, unchanged)
         .resolve(OpenFile, FilesMessage.Opened({ path: 'src/index.ts', text: 'a\nB\nc\n', bytes: 6 }))

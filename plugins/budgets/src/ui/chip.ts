@@ -1,13 +1,13 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
-import { runsWatch } from '@notrecode/runs/contracts'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { Effect, Schema, Stream } from 'effect'
 import { amount } from '../amount.ts'
 import { BudgetStatus, budgetsStatus } from '../contracts.ts'
 import { SpendChanges } from './spend-changes.ts'
+import { spendSignals } from './spend-signals.ts'
 
 /**
  * The thread header's budget chip (a `thread.header` item at the place the shell's own chip held): the fullest budget a
@@ -81,17 +81,6 @@ const face = css.class({
   '&[data-state="exhausted"]': { borderColor: 'danger', color: 'danger-ink' },
 })
 
-/** Spend lands with each model step a run commits; that, and every state a run reaches (a pause), reads again. */
-const runSteps = Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(runsWatch, { fromNow: true })))).pipe(
-  Stream.filter(
-    watched =>
-      watched.event._tag === 'Lifecycle' ||
-      (watched.event._tag === 'Activity' && watched.event.status === 'committed' && watched.event.name.endsWith(':model')),
-  ),
-  Stream.map(() => ChipMessage.Refresh()),
-  Stream.catchCause(() => Stream.empty),
-)
-
 const Model = Schema.Struct({ fullest: Schema.NullOr(BudgetStatus) })
 
 const Def = Html.component({ name: 'BudgetChip', model: Model, message: ChipMessage, events: IslandEvents })
@@ -99,7 +88,7 @@ const Def = Html.component({ name: 'BudgetChip', model: Model, message: ChipMess
 export const BudgetChipNoDeps = Def.make({
   init: $ => $.set({ fullest: null }).run(LoadChip.make()),
   subscriptions: () => [
-    Subscription.make('run-steps', runSteps),
+    Subscription.make('run-steps', spendSignals.pipe(Stream.map(() => ChipMessage.Refresh()))),
     Subscription.make('spend-changes', SpendChanges.changes.pipe(Stream.map(() => ChipMessage.Refresh()))),
   ],
   update: {

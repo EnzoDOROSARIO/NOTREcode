@@ -32,7 +32,8 @@ forget it. `changeEvents`, `queryAnswers`, the bell's feed, the account changes,
 background jobs move onto it.
 
 - [x] First commit: the shared feed signals a reconnect itself, and waits for a view behind a tab to be shown. Agents, Models, the model choice and the account chips are on it. The `signal-watches` tree rule fails for an unmarked watch and for a view following an "only signals" one directly; the 19 files left are a list that may only get shorter. The "no event yet" group is not free, so it moves to the second commit (ask n31anv3z) ^rcnfeed1
-- [ ] Second commit: the other views of the list, until the rule's list (`tooling/tree-rules/signal-watch-verdict.ts`) is empty, with the "no event yet" group (ask n31anv3z) ^rcnvws2k
+- [x] Second commit: settings page and search, `web.*` settings, backlog, Files, budget chip, Budgets, Usage, subagent rows, turn progress, running work, thread line and work banner are on the shared feed; an edited setting and typed text survive the new read (ask n31anv3z) ^rcnvws2k
+- [ ] Third commit: the last six files of the rule's list. Four (question form, Questions panel, bell feed, process rows) wait for thread 611cf21a to land its starving-reads work, two (thread view, context cards) for the sync line. With it, the test that a half-answered question form survives the new read (ask n31anv3z) ^rcnqst3d
 - [ ] Terminal: agent progress of a thread that had sent no event yet is right after a reconnect (ask n31anv3z) ^rcnterm3
 
 ## Conditions

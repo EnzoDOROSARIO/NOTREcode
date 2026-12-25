@@ -438,9 +438,8 @@ export type UsageMsg = typeof UsageMessage.Type
  * a busy installation changes some run every few seconds: the changes of each 30 s are read once, and a quiet
  * installation is not read at all.
  */
-export const usageReloads = <A extends { readonly event: { readonly _tag: string } }, E, R>(watched: Stream.Stream<A, E, R>) =>
-  watched.pipe(
-    Stream.filter(item => item.event._tag === 'Lifecycle'),
+export const usageReloads = <E, R>(changes: Stream.Stream<unknown, E, R>) =>
+  changes.pipe(
     Stream.groupedWithin(Number.MAX_SAFE_INTEGER, '30 seconds'),
     Stream.map(() => UsageMessage.TurnFinished()),
   )

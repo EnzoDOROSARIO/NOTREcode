@@ -8,26 +8,13 @@ import type { TreeVerdict } from './verdict.ts'
  * item rcnvws2k). Never add a file or raise a count.
  */
 const leftToMove: ReadonlyMap<string, number> = new Map([
-  ['apps/web/src/web/shell/shell-subscriptions.ts', 1],
-  ['apps/web/src/web/shell/turn-steps.ts', 3],
   ['apps/web/src/web/views/context-column-component.ts', 1],
-  ['apps/web/src/web/web-settings.ts', 1],
-  ['plugins/agent-loop/src/ui/live-work.ts', 1],
   ['plugins/agent-loop/src/ui/question-card.ts', 1],
   ['plugins/agent-loop/src/ui/questions.ts', 1],
   ['plugins/ai-accounts/src/ui/settings-accounts.ts', 1],
-  ['plugins/backlog/src/ui/board.ts', 1],
-  ['plugins/budgets/src/ui/budgets.ts', 1],
-  ['plugins/budgets/src/ui/chip.ts', 1],
-  ['plugins/config/src/ui/settings-form.ts', 1],
-  ['plugins/delegation/src/ui/thread-changes.ts', 1],
   ['plugins/inbox/src/ui/inbox-feed.ts', 1],
   ['plugins/processes/src/ui/process-changes.ts', 1],
-  ['plugins/threads/src/ui/thread-line.ts', 1],
   ['plugins/threads/src/ui/thread-view-part.ts', 1],
-  ['plugins/tools-core/src/ui/files.ts', 1],
-  ['plugins/usage/src/ui/usage.ts', 1],
-  ['plugins/workstream/src/ui/thread-work-banner.ts', 1],
 ])
 
 const verdictFile = 'tooling/tree-rules/signal-watch-verdict.ts'

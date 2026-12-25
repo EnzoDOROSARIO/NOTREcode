@@ -71,6 +71,15 @@ const passes: ReadonlySet<string> = new Set([
   'plugins/replay/src/web/transport.ts',
 ])
 
+/**
+ * A view that draws what the events themselves say has no answer to read again, so a signal is no use to it: it follows
+ * its watches directly and corrects what it holds on `Connection.returns` itself. Only while the file does so.
+ */
+const drawsEvents: ReadonlySet<string> = new Set([
+  // The thread list's working rows: held rows are let go, and each reads its thread's facts again.
+  'apps/web/src/web/shell/turn-steps.ts',
+])
+
 const call = /\.stream\(\s*(?:([A-Za-z_$][\w$.]*)|encodedOperation\(\s*'([^']+)'[^)]*\))\s*,/gu
 
 /** `ui.threadBandsChanges` as its constant is named: `uiThreadBandsChanges`. */
@@ -90,7 +99,8 @@ export const signalWatches = treeRule({
       const watch = match[2] === undefined ? (match[1]?.split('.').at(-1) ?? '') : constantOf(match[2])
       return { watch, sends: byCall(watch, file.text.slice(match.index + match[0].length)) ?? marks.get(watch) }
     })
-    const direct = follows.filter(({ sends }) => sends === 'signals').length
+    const corrects = drawsEvents.has(file.path) && file.text.includes('Connection.returns(')
+    const direct = corrects ? 0 : follows.filter(({ sends }) => sends === 'signals').length
     const unmarked = follows.filter(({ sends }) => sends === undefined).map(({ watch }) => watch)
     return direct === 0 && unmarked.length === 0 ? undefined : { direct, unmarked }
   },
