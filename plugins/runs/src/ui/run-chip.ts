@@ -11,7 +11,7 @@ import { chipStyles } from '@notrecode/web-plugin/reference-chip'
 import { Clock, Effect, Option, Schema } from 'effect'
 import { RunState, runsGet } from '../contracts.ts'
 import { runsPanel } from '../ui-metadata.ts'
-import { runShortId, runStateMarks } from './run-states.ts'
+import { runReasonTone, runShortId, runStateMarks } from './run-states.ts'
 
 /**
  * A run id an answer writes as inline code (a bare UUID no thread answered), drawn as Linear draws an issue mention and
@@ -114,7 +114,7 @@ const styles = {
   }),
   line: css.class({ margin: 0 }),
   meta: css.class({ margin: 0, color: 'fg-muted' }),
-  reason: css.class({ margin: 0, color: 'danger-ink', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
+  reason: css.class({ margin: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
 }
 
 const Model = Schema.Struct({ runId: Schema.String, reading: Schema.String, found: Schema.NullOr(Found), open: Schema.Boolean })
@@ -131,7 +131,11 @@ const cardBody = <M>(h: Html.H<M>, model: Model, found: Found) => {
   return [
     h.p.class(classes(styles.line, idText)).attr('data-run-card-id', '').children(model.runId),
     h.p.class(styles.meta).children(`${found.kind} · ${mark.word} · ${TextKit.age({ now: found.readAt, at: found.updatedAt, style: 'detail' })}`),
-    reason !== '' && h.p.class(styles.reason).attr('data-run-card-reason', '').children(reason),
+    reason !== '' &&
+      h.p
+        .class(classes(styles.reason, runReasonTone(found.state)))
+        .attr('data-run-card-reason', '')
+        .children(reason),
   ]
 }
 

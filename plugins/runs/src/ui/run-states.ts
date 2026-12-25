@@ -16,5 +16,11 @@ export const runStateMarks = {
   cancelled: { glyph: '⊘', word: 'Cancelled', tone: css.class({ color: 'fg-subtle' }) },
 } satisfies Record<RunSummary['state'], { readonly glyph: string; readonly word: string; readonly tone: string }>
 
+const failedReason = css.class({ color: 'danger-ink' })
+const quietReason = css.class({ color: 'fg-muted' })
+
+/** The colour of a run's reason: red is a failure's alone; a place in line, a pause or a stop reads as quiet text. */
+export const runReasonTone = (state: RunSummary['state']): string => (state === 'failed' ? failedReason : quietReason)
+
 /** The id's first 8 hex digits (a UUID's head, wherever it sits), else its last segment: what a person can compare. */
 export const runShortId = (runId: string): string => /[0-9a-f]{8}/u.exec(runId)?.[0] ?? (runId.split(':').at(-1) ?? runId).slice(0, 12)

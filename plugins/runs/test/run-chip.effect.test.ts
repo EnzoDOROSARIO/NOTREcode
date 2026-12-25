@@ -3,6 +3,7 @@ import { HtmlScene } from '@effect/ui/html/testing'
 import { PreviewCard, PreviewCardEvents } from '@effect/ui-kit'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
+import { css } from '@notrecode/design/css'
 import { slotWhenHolds } from '@notrecode/runtime-contracts/slot-when'
 import { IslandEvents } from '@notrecode/web-plugin'
 import { Effect } from 'effect'
@@ -16,6 +17,10 @@ import { LoadRuns, RunsMessage, RunsNoDeps, runsUrl } from '../src/ui/runs.ts'
  * offers a UUID no thread answered to `markdown.inline:code`; the run chip there reads `runs.get` and links to the run
  * in the Runs panel, or stays code when no run answers (DSH's resolve-then-draw code references).
  */
+const red = css.class({ color: 'danger-ink' })
+const isRed = new RegExp(`(^| )${red}( |$)`, 'u')
+const isNotRed = new RegExp(`^(?!.*(^| )${red}( |$))`, 'u')
+
 describe('a run id in inline code', () => {
   it('is offered to the chip only when it is a bare UUID', () => {
     assert.strictEqual(runChip.slot, 'markdown.inline:code')
@@ -58,6 +63,7 @@ describe('a run id in inline code', () => {
       s.expect(Locator.attr('data-run-chip', id)).toHaveText('✕Fix the login flow')
       s.expect(Locator.attr('data-run-card', id)).toHaveText(new RegExp(`${id}agent\\.turn · Failed · 2m ago`, 'u'))
       s.expect(Locator.attr('data-run-card-reason')).toHaveText('Tests failed')
+      s.expect(Locator.attr('data-run-card-reason')).toHaveAttribute('class', isRed)
       s.click(Locator.attr('data-run-chip', id)).emitted(IslandEvents.OpenPanel({ kind: 'runs', params: { runId: id } }))
     }),
   )
@@ -68,6 +74,10 @@ describe('a run id in inline code', () => {
       s.resolve(ReadParams, Message.Params({ runId: id, reading: 't-here' }))
       s.resolve(Resolve, Message.Resolved({ found: found({ state: 'queued' }) }))
       s.expect(Locator.attr('data-run-chip', id)).toHaveAttribute('aria-label', 'Fix the login flow, In line run: open in Runs')
+      s.childEmit(PreviewCard, 'run-card', hover)
+      s.resolve(Resolve, Message.Resolved({ found: found({ state: 'queued', reason: 'Waiting to start: 5 ahead, 1 of 1 slot taken' }) }))
+      s.expect(Locator.attr('data-run-card-reason')).toHaveText('Waiting to start: 5 ahead, 1 of 1 slot taken')
+      s.expect(Locator.attr('data-run-card-reason')).toHaveAttribute('class', isNotRed)
     }),
   )
 
@@ -116,6 +126,20 @@ describe('the Runs panel opened on one run', () => {
       s.resolve(runsUrl.reading, runsUrl.defaults)
       s.expect(Locator.attr('data-run')).toHaveCount(1)
       s.expect(Locator.attr('data-run', 'run-bbbb')).toExist()
+    }),
+  )
+
+  it.effect('draws a failure in red and a place in line as quiet text', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(RunsNoDeps, {})
+      const rows = [
+        { ...row('run-aaaa'), state: 'failed' as const, reason: 'Tests failed' },
+        { ...row('run-bbbb'), state: 'queued' as const, reason: 'Waiting to start: 5 ahead, 1 of 1 slot taken' },
+      ]
+      s.resolve(LoadRuns, RunsMessage.Loaded({ rows, titles: [], now: 1_700_000_062_400, focus: '' }))
+      s.resolve(runsUrl.reading, runsUrl.defaults)
+      s.expect(Locator.attr('data-run-reason', 'run-aaaa')).toHaveAttribute('class', isRed)
+      s.expect(Locator.attr('data-run-reason', 'run-bbbb')).toHaveAttribute('class', isNotRed)
     }),
   )
 

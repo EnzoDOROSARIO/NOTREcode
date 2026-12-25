@@ -9,7 +9,7 @@ import { openPanel, openSession, platform, seeCount, seeGone, seeText, seeVisibl
  * status bar counts them apart from the one at work, the Runs panel says "In line" for each, and the line empties without a
  * reload once the slot frees.
  *
- * `NOTRECODE_SCREENSHOTS=1` writes `plugins/threads/artifacts/run-slot-line/{desktop,phone}{,-why,-runs}.png`.
+ * `NOTRECODE_SCREENSHOTS=1` writes `plugins/threads/artifacts/run-slot-line/{desktop,phone}{,-why,-runs}.png` and `desktop-dark-runs.png`.
  */
 
 const artifacts = `${import.meta.dirname}/../artifacts`
@@ -18,6 +18,9 @@ const viewports: ReadonlyArray<Viewport> = [
   { name: 'desktop', width: 1280, height: 800 },
   { name: 'phone', width: 390, height: 844, touch: true },
 ]
+
+/** The Runs panel is looked at in the dark as well: its reasons and its states are told apart by colour. */
+const panelViewports: ReadonlyArray<Viewport> = [...viewports, { name: 'desktop-dark', width: 1280, height: 800, colorScheme: 'dark' }]
 
 const Created = Schema.Struct({ id: Schema.String })
 const Rows = Schema.Struct({ rows: Schema.Array(Schema.Struct({ name: Schema.String, openThreadId: Schema.String })) })
@@ -122,7 +125,7 @@ describe('web: a turn in line says its place', () => {
               yield* seeGone(page, '[data-slot-wait="why"]')
             }
           }
-          for (const viewport of viewports) {
+          for (const viewport of panelViewports) {
             const page = yield* openAt(viewport, '/', { navigationTimeout: 90_000 })
             yield* openPanel({ page, kind: 'runs' })
             const inLine = '#runs-panel [data-run]:has([data-run-state="queued"])'
@@ -142,7 +145,7 @@ describe('web: a turn in line says its place', () => {
           }
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }).pipe(Effect.scoped),
-      // Justified: one dev server and Chromium, four pages, and eight turns that run one after another.
+      // Justified: one dev server and Chromium, five pages, and eight turns that run one after another.
       180_000,
     )
   })

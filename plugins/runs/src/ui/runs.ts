@@ -12,7 +12,7 @@ import { PanelUrl } from '@notrecode/web-plugin/url-state'
 import { readThreadTitles, ThreadTitle, titleOfThread } from '@notrecode/web-plugin/thread-titles'
 import { Clock, Effect, Option, Schema, Stream } from 'effect'
 import { RunSummary, RunWaits, runsList } from '../contracts.ts'
-import { runShortId, runStateMarks } from './run-states.ts'
+import { runReasonTone, runShortId, runStateMarks } from './run-states.ts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 
 /**
@@ -220,7 +220,7 @@ const styles = {
   main: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, minWidth: 0, flex: '1 1 0', phone: { flexBasis: 'calc(100% - 32px)' } }),
   title: css.class({ fontWeight: 'medium', fontSize: 'md', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
   meta: css.class({ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 0.75, color: 'fg-muted', fontSize: 'sm' }),
-  reason: css.class({ margin: 0, color: 'danger-ink', fontSize: 'sm', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
+  reason: css.class({ margin: 0, fontSize: 'sm', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
   aside: css.class({
     display: 'flex',
     flexDirection: 'column',
@@ -333,7 +333,7 @@ const rowView = RunsDef.fragment((h, model: RunsModel, row: RunRow) => {
               ? []
               : h.span
                   .attr('data-run-reason', row.runId)
-                  .class(styles.reason)
+                  .class(classes(styles.reason, runReasonTone(row.state)))
                   .attr('data-tip', row.reason ?? '')
                   .children(reason),
             waiting === undefined ? [] : h.span.class(panelClasses.note).children(waiting),
