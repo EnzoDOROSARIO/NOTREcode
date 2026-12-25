@@ -1,7 +1,7 @@
 import { assert, describe } from '@effect/vitest'
 import { agentRun } from '@notrecode/agent-loop'
 import { contribute, Verdict } from '@notrecode/kernel/contribution'
-import { localParticipant, withInvocation } from '@notrecode/kernel/invocation'
+import { localParticipant, type Participant, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { runsList, runsRecover, runsStart } from '@notrecode/runs'
@@ -100,7 +100,7 @@ const say = (thread: string, text: string) =>
   Effect.flatMap(Effect.service(Kernel), kernel => kernel.invoke(messagesSend, { thread, parts: [{ _tag: 'Text', text }] }))
 
 /** Posts `text` while the thread's first turn runs, past the prompt it reads, and calls `settled` before its follow-up starts. */
-const joinsFirstTurn = (text: string, settled: (threadId: string) => void) => {
+const joinsFirstTurn = (text: string, settled: (threadId: string) => void, participant: Participant = localParticipant) => {
   let joined = false
 
   return definePlugin({
@@ -114,10 +114,7 @@ const joinsFirstTurn = (text: string, settled: (threadId: string) => void) => {
             const { threadId } = input
             if (joined || input.kind !== claudeTurnKind || threadId === undefined || input.deferDrive === true) return yield* next(input)
             joined = true
-            yield* say(threadId, text).pipe(
-              withInvocation({ participant: localParticipant, scope: { thread: threadId }, correlationId: 'joins' }),
-              Effect.orDie,
-            )
+            yield* say(threadId, text).pipe(withInvocation({ participant, scope: { thread: threadId }, correlationId: 'joins' }), Effect.orDie)
             const run = yield* next(input)
             settled(threadId)
 
@@ -167,6 +164,44 @@ describe('a follow-up turn that is refused', () => {
           {
             plugins: [threadRoutes(routes), joinsFirstTurn('sent meanwhile', threadId => routes.set(threadId, foreignModel))],
             runtimeOptions: { unreadRetryMs: 100 },
+          },
+        )
+      }),
+    spawns(2),
+  )
+
+  live(
+    'runs on the model the thread is set to when an agent’s mail waits, and leaves nothing for a person to do',
+    () =>
+      Effect.gen(function* () {
+        const routes = new Map<string, string>()
+        yield* withSession(
+          'both',
+          () =>
+            Effect.gen(function* () {
+              const kernel = yield* Kernel
+              const threadId = yield* threadWith('first task')
+              yield* kernel.invoke(agentRun, { threadId, agent: 'claude-code', wait: true })
+              const settled = yield* messagesOf(threadId).pipe(
+                Effect.repeat({
+                  schedule: Schedule.spaced('50 millis'),
+                  until: messages => messages.some(message => message.author.id === 'agent:codex') || textOf(messages).includes('have not been read'),
+                }),
+                Effect.timeout('10 seconds'),
+              )
+              const byCodex = settled.filter(message => message.author.id === 'agent:codex')
+              assert.include(textOf(byCodex), 'mailed meanwhile')
+              assert.notInclude(textOf(settled), 'have not been read')
+            }),
+          {
+            plugins: [
+              threadRoutes(routes),
+              joinsFirstTurn('mailed meanwhile', threadId => routes.set(threadId, codexModel), {
+                id: 'mail:thread-sender',
+                kind: 'automation',
+                onBehalfOf: localParticipant,
+              }),
+            ],
           },
         )
       }),

@@ -1,16 +1,7 @@
 import { Context, Effect, Layer, Option, Schema } from 'effect'
 import type { ExternalRateLimitWindow } from '@notrecode/agent-runtime-contracts/accounts'
 import type { ExternalEvent } from '@notrecode/agent-runtime-contracts/events'
-import {
-  antigravityAgentId,
-  claudeCodeAgentId,
-  claudeCodeProtocolId,
-  codexAgentId,
-  codexProtocolId,
-  copilotAgentId,
-  opencodeAgentId,
-  vibeAgentId,
-} from '@notrecode/agent-runtime-contracts/ids'
+import { claudeCodeProtocolId, codexProtocolId, opencodeAgentId } from '@notrecode/agent-runtime-contracts/ids'
 import type {
   ExternalImage,
   ExternalPermissionPrompt,
@@ -19,6 +10,7 @@ import type {
   McpGatewayServer,
 } from '@notrecode/agent-runtime-contracts/protocol'
 import { claudeBackgroundPinDefaultMs } from '@notrecode/agent-runtime-contracts/runtime-options'
+import { RoutePick } from '@notrecode/runtime-contracts/route-pick'
 import { antigravityProtocol } from './protocol-antigravity.ts'
 import { codexAppServerProtocol } from './protocol-codex-app-server.ts'
 import { codexConfigArgs } from './codex-config.ts'
@@ -635,9 +627,6 @@ const codexEvents = (line: string): Option.Option<ReadonlyArray<ExternalEvent>> 
   return Option.some([])
 }
 
-/** The built-ins whose CLI takes one of its provider's own model ids, never a `provider/model` pair (OpenCode's does). */
-const nativeModelAgents: ReadonlySet<string> = new Set([claudeCodeAgentId, codexAgentId, copilotAgentId, vibeAgentId, antigravityAgentId])
-
 /**
  * The model id a runtime's CLI takes, from the id `agent.run` was asked for: a picker names a model by its runtime
  * (`claude-code/claude-opus-4-1`), and only that runtime's own namespace is removed. OpenCode's CLI takes a
@@ -646,9 +635,9 @@ const nativeModelAgents: ReadonlySet<string> = new Set([claudeCodeAgentId, codex
  */
 export const cliModel = (agent: string, model: string): Option.Option<string> => {
   if (agent === opencodeAgentId) return Option.some(model)
+  if (!RoutePick.runtimeTakes(agent, model)) return Option.none()
   const own = `${agent}/`
-  const rest = model.startsWith(own) ? model.slice(own.length) : model
-  return nativeModelAgents.has(agent) && rest.includes('/') ? Option.none() : Option.some(rest)
+  return Option.some(model.startsWith(own) ? model.slice(own.length) : model)
 }
 
 /**

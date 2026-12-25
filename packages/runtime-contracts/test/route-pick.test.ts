@@ -5,6 +5,15 @@ const model = 'claude-code/opus'
 const named = { model, account: 'spent', effort: null }
 const picked = { ...named, pickedBy: 'person' } as const
 
+describe('which model a runtime takes', () => {
+  it('refuses another provider’s model where the CLI takes only its own ids', () => {
+    assert.isTrue(RoutePick.runtimeTakes('claude-code', model))
+    assert.isTrue(RoutePick.runtimeTakes('claude-code', 'opus'))
+    assert.isFalse(RoutePick.runtimeTakes('claude-code', 'codex/gpt-5.5'))
+    assert.isTrue(RoutePick.runtimeTakes('opencode', 'opencode-go/kimi-k2'))
+  })
+})
+
 describe('who picked the account of a route', () => {
   it('lets go of an account nobody picked, and keeps a person’s', () => {
     assert.deepStrictEqual(RoutePick.free(named), { model, account: null, effort: null })

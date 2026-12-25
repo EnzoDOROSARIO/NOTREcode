@@ -6,6 +6,7 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { resolveSetting } from '@notrecode/runtime-contracts/config-resolve'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
+import { RoutePick } from '@notrecode/runtime-contracts/route-pick'
 import { contributeUi, type UiContribution } from '@notrecode/runtime-contracts/ui'
 import { modelsInvoke } from '@notrecode/models/contracts'
 import { runsList } from '@notrecode/runs/contracts'
@@ -111,6 +112,32 @@ const decodeRunOutput = Schema.decodeUnknownEffect(AgentRunOutput)
 
 const InnerFailure = Schema.Struct({ _tag: Schema.String, message: Schema.optionalKey(Schema.String), hint: Schema.optionalKey(Schema.String) })
 const decodeInner = Schema.decodeUnknownOption(InnerFailure)
+
+/** What this plugin reads of a thread's stored route, and of the listed agents, without depending on the agent loop's package. */
+const StoredRoute = Schema.Struct({ model: Schema.String })
+const decodeRoute = Schema.decodeUnknownOption(StoredRoute)
+const ListedAgents = Schema.Array(
+  Schema.Struct({ id: Schema.String, external: Schema.optionalKey(Schema.Boolean), harness: Schema.optionalKey(Schema.NullOr(Schema.String)) }),
+)
+const decodeAgents = Schema.decodeUnknownEffect(ListedAgents)
+
+const routeSetting = 'agent-loop.modelRoute'
+
+/** The CLI runtime that runs an agent, `null` for a native agent, `undefined` for one nobody lists. */
+const runtimeOf = (agents: typeof ListedAgents.Type, id: string | null) => {
+  const agent = agents.find(entry => entry.id === id)
+  if (agent === undefined) return undefined
+  const runtime = agent.harness ?? agent.id
+  return agents.some(entry => entry.id === runtime && entry.external === true) ? runtime : null
+}
+
+/** Whether the target can run the model a thread is set to; a target nobody lists is left to `agent.run` to judge. */
+const targetTakes = (agents: typeof ListedAgents.Type, runtime: string | null | undefined, model: string) => {
+  if (runtime === undefined) return true
+  const namespace = model.split('/', 1)[0]
+  if (namespace !== runtime && agents.some(entry => entry.external === true && entry.id === namespace)) return false
+  return runtime === null || RoutePick.runtimeTakes(runtime, model)
+}
 
 /** A by-id call fails with `OperationFailed` wrapping the operation's own error: name that one and keep its hint. */
 const describe = (what: string, fallbackHint: string) => (error: { readonly _tag: string; readonly error?: unknown }) => {
@@ -275,6 +302,38 @@ export const handoffPlugin = (options: HandoffOptions = {}) =>
           return yield* send.pipe(withInvocation({ ...invocation, participant: onBehalf }))
         })
 
+      const listedAgents = Effect.gen(function* () {
+        const kernel = yield* Kernel
+        if (Option.isNone(yield* Effect.option(kernel.operation('agents.list')))) return []
+        return yield* kernel.invokeEncoded('agents.list', {}).pipe(
+          Effect.flatMap(decodeAgents),
+          Effect.orElseSucceed(() => []),
+        )
+      })
+
+      const storedRoute = (thread: string) => resolveSetting({ key: routeSetting, threadId: thread, schema: Schema.Json, threadOnly: true })
+
+      /**
+       * The model the thread is set to moves with its new owner. A model left from the owner before refuses each turn
+       * the new one starts, and its messages stay unread (2026-12-25: six threads moved from Codex to Claude Code).
+       */
+      const moveRoute = (thread: string, to: AgentRef) =>
+        Effect.gen(function* () {
+          const stored = Option.flatMap(yield* storedRoute(thread), decodeRoute)
+          if (Option.isNone(stored)) return
+          const agents = yield* listedAgents
+          const runtime = runtimeOf(agents, to.agent)
+          const named = to.model === null || to.model.includes('/') || runtime == null ? to.model : `${runtime}/${to.model}`
+          if (named === null ? targetTakes(agents, runtime, stored.value.model) : named === stored.value.model) return
+          const kernel = yield* Kernel
+          const at = { key: routeSetting, scope: 'thread', thread }
+          const write =
+            named?.includes('/') === true
+              ? kernel.invokeEncoded('config.set', { ...at, value: { model: named, account: null, effort: null } })
+              : kernel.invokeEncoded('config.unset', at)
+          yield* write.pipe(Effect.mapError(describe('moving the thread to the new model', 'Pick a model in the composer of the thread, then hand off again.')))
+        })
+
       /**
        * Starts the target's turn. A handoff naming an agent but no model runs on the route the source thread picked, so
        * a new summarize thread never starts on a model nobody chose (plans/09-decisions.md).
@@ -287,7 +346,10 @@ export const handoffPlugin = (options: HandoffOptions = {}) =>
           if (to.agent !== null) input.agent = to.agent
           if (to.model !== null) input.model = to.model
           if (to.model === null && thread !== source) {
-            const route = yield* resolveSetting({ key: 'agent-loop.modelRoute', threadId: source, schema: Schema.Json, threadOnly: true })
+            const agents = yield* listedAgents
+            const route = Option.filter(yield* storedRoute(source), value =>
+              Option.match(decodeRoute(value), { onNone: () => true, onSome: stored => targetTakes(agents, runtimeOf(agents, to.agent), stored.model) }),
+            )
             const model = yield* resolveSetting({ key: 'agent-loop.defaultModel', threadId: source, schema: Schema.String, threadOnly: true })
             if (Option.isSome(route)) input.route = route.value
             else if (Option.isSome(model)) input.model = model.value
@@ -381,6 +443,7 @@ export const handoffPlugin = (options: HandoffOptions = {}) =>
               by: invocation.participant.id,
               at,
             }
+            yield* moveRoute(source.id, to)
             yield* record(handoff)
             const text =
               input.note ??

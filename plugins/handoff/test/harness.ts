@@ -13,6 +13,7 @@ import { builtin, local, type RuntimeServices } from '@notrecode/runtime'
 import { messagesList, messagesSend, type Message, threadsCreate } from '@notrecode/threads/contracts'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema, type Scope, Stream } from 'effect'
+import { threadSettings } from '../../agent-runtimes/test/thread-settings.ts'
 import { handoffPlugin, type HandoffOptions } from '../src/index.ts'
 import { RunStates } from '@notrecode/runs/contracts'
 
@@ -98,7 +99,7 @@ export const session = <A, E>(input: SessionInput, use: Effect.Effect<A, E, Kern
     project: null,
     pluginLoad: 'off',
     builtins: distribution => [...distribution.filter(entry => entry.id !== 'handoff'), ...extra],
-    plugins: [...external, handoffPlugin(input.handoff)],
+    plugins: [threadSettings(), ...external, handoffPlugin(input.handoff)],
   })
   const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: input.home } })))
   return use.pipe(Effect.provideService(CurrentInvocation, alice), Effect.scoped, Effect.provide(runtime.pipe(Layer.provide(environment))))

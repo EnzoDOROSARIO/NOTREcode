@@ -1147,6 +1147,20 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           if (model !== undefined && (yield* modelVerdict({ threadId: latest.threadId, model }))._tag === 'Deny') {
             const unread = ExternalThreadHistory.pending(messages, { after, through, agent: definition.id })
             if (yield* UnreadNotice.readElsewhere({ threadId: latest.threadId, kind, unread })) return yield* settled
+            // An agent's mail does not wait for a person: the turn that reads it runs on the thread's own model, as for a
+            // mail that meets an idle thread (2026-12-25: a moved thread left four mails unread).
+            if (unread.some(message => message.author.id.startsWith('mail:'))) {
+              const moved = yield* Effect.exit(kernel.invoke(agentRun, { threadId: latest.threadId }))
+              if (Exit.isSuccess(moved)) {
+                yield* settled
+                return moved.value.started
+              }
+              yield* Effect.logWarning(
+                'a mail a turn never read could not start one on the model of its thread',
+                { threadId: latest.threadId, model },
+                moved.cause,
+              )
+            }
             yield* lockFor(latest.threadId).withPermit(UnreadNotice.post({ turn: turn.value, agent: definition.id, model, unread }))
             yield* UnreadRetry.keep({ agent: definition.id, threadId: latest.threadId, reason: `the thread is set to ${model}`, model })
             return false

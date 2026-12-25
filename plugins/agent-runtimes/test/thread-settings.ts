@@ -12,19 +12,35 @@ export const configSet = defineOperation({
   output: Schema.Null,
 })
 
+const configUnset = defineOperation({
+  id: 'config.unset',
+  kind: 'mutation',
+  description: 'Forgets a setting of one thread.',
+  input: Schema.Struct({ key: Schema.String, scope: Schema.String, thread: Schema.String }),
+  output: Schema.Null,
+})
+
 /** The settings of each thread, kept in memory: what the config plugin does for `agent-loop.modelRoute`. */
 export const threadSettings = () => {
   const kept = new Map<string, Schema.Json>()
   return definePlugin({
     id: 'fixture-thread-settings',
     version: '1.0.0',
-    operations: [configResolve, configSet],
+    operations: [configResolve, configSet, configUnset],
     setup: Effect.succeed([
       contribute(configSet).impl({
         name: 'memory',
         run: input =>
           Effect.sync(() => {
             kept.set(`${input.thread} ${input.key}`, input.value)
+            return null
+          }),
+      }),
+      contribute(configUnset).impl({
+        name: 'memory',
+        run: input =>
+          Effect.sync(() => {
+            kept.delete(`${input.thread} ${input.key}`)
             return null
           }),
       }),

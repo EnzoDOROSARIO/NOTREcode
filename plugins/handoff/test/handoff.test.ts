@@ -7,6 +7,7 @@ import type { ModelRequest } from '@notrecode/models/contracts'
 import { runsGet } from '@notrecode/runs'
 import { messagesSend, threadsArchive, threadsDiff, threadsList, threadsTree } from '@notrecode/threads/contracts'
 import { Effect, Schema } from 'effect'
+import { configResolve } from '@notrecode/runtime-contracts/config-resolve'
 import type { ToolExposure } from '@notrecode/runtime-contracts/exposure'
 import { handoffBrief, handoffList, threadsHandoff } from '../src/index.ts'
 import { handoffExposures } from '../src/exposures.ts'
@@ -205,6 +206,40 @@ describe('threads.handoff', () => {
             const detail = yield* kernel.invoke(runsGet, { runId: run.runId })
             assert.strictEqual(Schema.decodeUnknownSync(TurnInput)(detail.input).agent, 'default', 'handing back reverses the switch')
             assert.deepStrictEqual((yield* kernel.invoke(handoffList, { threadId: thread.id })).owner, { agent: 'default', model: null })
+          }),
+        )
+      }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+    timeout,
+  )
+
+  it.live(
+    'continue: the model the thread is set to moves with it; one the new agent can run stays as the person picked it',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* session(
+          { home: dirs.home, script: recorder().script, external: { fakeCli: dirs.fakeCli, workspace: dirs.workspace } },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const codex = { model: 'codex/gpt-5.5', account: 'codex-1', effort: null }
+            /** The route a thread set to `route` keeps once it went to `to`. */
+            const after = (route: Schema.Json, to: typeof threadsHandoff.input.Type.to) =>
+              Effect.gen(function* () {
+                const thread = yield* threadWith(kernel, 'Rename the config key.')
+                yield* kernel.invokeEncoded('config.set', { key: 'agent-loop.modelRoute', value: route, scope: 'thread', thread: thread.id })
+                yield* kernel.invoke(threadsHandoff, { threadId: thread.id, to, mode: 'continue', run: false })
+                const kept = yield* kernel.invoke(configResolve, { key: 'agent-loop.modelRoute', threadId: thread.id })
+
+                return kept.source === 'thread' ? kept.value : null
+              })
+            const opus = { model: 'claude-code/opus', account: null, effort: null }
+            assert.deepStrictEqual(yield* after(codex, { agent: 'claude-code', model: 'opus' }), opus, 'a bare name gets its runtime')
+            assert.deepStrictEqual(yield* after(codex, { agent: 'claude-code', model: 'claude-code/opus' }), opus)
+            assert.isNull(yield* after(codex, { agent: 'claude-code' }), 'Claude Code cannot run it, so its own default counts')
+            assert.isNull(yield* after(codex, { agent: 'reviewer' }), 'a native agent cannot run it either')
+            const picked = { ...opus, account: 'work', pickedBy: 'person' }
+            assert.deepStrictEqual(yield* after(picked, { agent: 'claude-code' }), picked)
+            assert.deepStrictEqual(yield* after(picked, { agent: 'claude-code', model: 'opus' }), picked)
           }),
         )
       }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),

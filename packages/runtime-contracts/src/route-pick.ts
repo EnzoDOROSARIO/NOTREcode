@@ -26,8 +26,14 @@ const sameChoice = (left: PayingRoute, right: PayingRoute) => left.model === rig
 
 const unmarked = ({ model, account, effort }: PayingRoute): PayingRoute => ({ model, account, effort })
 
+/** The built-in runtimes whose CLI takes one of its provider's own model ids, never a `provider/model` pair (OpenCode's does). */
+const nativeModelRuntimes: ReadonlySet<string> = new Set(['claude-code', 'codex', 'copilot', 'vibe', 'antigravity'])
+
 export const RoutePick = {
   unmarked,
+  /** Whether a runtime's CLI can take a model id: its own namespace always fits, another provider's only where the CLI takes pairs. */
+  runtimeTakes: (runtime: string, model: string) =>
+    !nativeModelRuntimes.has(runtime) || !(model.startsWith(`${runtime}/`) ? model.slice(runtime.length + 1) : model).includes('/'),
   /** The route without an account nobody picked. */
   free: (route: PayingRoute): PayingRoute => (route.pickedBy === 'person' || route.account === null ? route : { ...route, account: null }),
   /**
