@@ -2217,7 +2217,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     },
   }),
   action({
-    name: 'thread.queue.sendAll',
+    name: 'thread.queue.sendall',
     // Every row says it goes, then the queue card reads the queue again without them.
     affects: ['thread.queue', WebPaths.composer],
     when: WebWhen.focused,
@@ -2225,10 +2225,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     description:
       "Sends the focused thread's whole queue now, in order, each message whole with its pictures and annotations, as ⌘/Ctrl+Enter in an empty message box does. A turn that reads nothing until it ends keeps them queued, and the row says so. Run only when the user asked.",
     input: noInput,
-    palette: query =>
-      query.threadId === '' || !query.busy
-        ? []
-        : [{ label: 'Send all queued messages', icon: 'send', keywords: 'queue flush steer every message now', input: empty }],
+    paletteless: 'it needs queued messages, which the palette’s query does not know: ⌘/Ctrl+Enter in the empty message box runs it',
     run: call => {
       const thread = currentThread(call.model)
       if (typeof thread === 'string') return thread
