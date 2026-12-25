@@ -1952,12 +1952,12 @@ export const PanelNoDeps = PanelDef.make({
     ReadUrl: ($, values) => {
       if (values.thread === $.model.thread) return $.evolve(shownBy(values))
       // Another thread's rows never stay on screen under this one's name while its own are read.
-      return $.evolve({ ...shownBy(values), items: [], loaded: false, expanded: '', receipt: null }).run(
+      return $.evolve({ ...shownBy(values), items: [], loaded: false, error: '', expanded: '', receipt: null }).run(
         LoadLeftovers.make({ refresh: false, thread: values.thread }),
       )
     },
     ClearedThread: $ =>
-      $.evolve({ thread: '', threadTitle: null, items: [], loaded: false, expanded: '', receipt: null, selected: [] }).run(
+      $.evolve({ thread: '', threadTitle: null, items: [], loaded: false, error: '', expanded: '', receipt: null, selected: [] }).run(
         LeaveThread.make({}),
         LoadLeftovers.make({ refresh: false, thread: '' }),
       ),
@@ -2084,11 +2084,22 @@ export const PanelNoDeps = PanelDef.make({
             )
         : [columnHeader(h, { narrowed, few }), ...groups.map(group => sectionView(h, model, group, largest))]
 
+    // A first read that failed is over: the panel says so and draws no rows that would never fill.
+    const reading = !model.loaded && model.error === ''
+    const listed = () => {
+      if (!model.loaded) return []
+      if (rows.length > 0) return listView()
+      return PanelParts.empty(h, {
+        title: !empty ? 'No leftovers match.' : model.thread === '' ? 'Nothing left over.' : 'This thread has nothing to clean up.',
+        text: empty ? undefined : 'Clear the filters to see the rest.',
+        action: empty ? undefined : { label: 'Clear filters', onPress: PanelMessage.PickedReason({ value: '' }) },
+      })
+    }
     return h.section
       .attr('data-panel-page', '')
       .attr('data-leftovers-panel', '')
       .attr('aria-label', 'Leftovers')
-      .attr('aria-busy', String(!model.loaded || model.busy))
+      .attr('aria-busy', String(reading || model.busy))
       .class(classes(panelClasses.page, styles.board))
       .on('keydown', ({ key, editable }) => keyOf(model, rows, key, editable))
       .children(
@@ -2132,7 +2143,9 @@ export const PanelNoDeps = PanelDef.make({
                           ` · ${narrowed ? 'checked' : 'read'} ${TextKit.age({ now: model.now, at: model.asOf, style: 'detail' })}${model.cached ? ' (cached)' : ''}`,
                         ),
                 ]
-              : 'Reading what the installation no longer needs…',
+              : reading
+                ? 'Reading what the installation no longer needs…'
+                : 'Press Rescan to try again.',
           ),
         model.error === '' ? [] : h.p.attr('role', 'alert').class(classes(settingsNote, inlineError)).children(model.error),
         model.notice === '' ? [] : h.p.attr('data-leftovers-notice', '').attr('role', 'status').class(settingsNote).children(model.notice),
@@ -2232,7 +2245,7 @@ export const PanelNoDeps = PanelDef.make({
             .class(classes(settingsNote, inlineError))
             .children(`${remote.remote} holds ${String(remote.branches)} branches, over the budget of ${String(remote.budget)}.`),
         ),
-        !model.loaded
+        reading
           ? [
               columnHeader(h, { narrowed, few: false }),
               // The skeleton keeps the loaded table's shape: the same header over cards of row-shaped bars, so the
@@ -2261,13 +2274,7 @@ export const PanelNoDeps = PanelDef.make({
                   ),
                 ),
             ]
-          : rows.length === 0
-            ? PanelParts.empty(h, {
-                title: !empty ? 'No leftovers match.' : model.thread === '' ? 'Nothing left over.' : 'This thread has nothing to clean up.',
-                text: empty ? undefined : 'Clear the filters to see the rest.',
-                action: empty ? undefined : { label: 'Clear filters', onPress: PanelMessage.PickedReason({ value: '' }) },
-              })
-            : listView(),
+          : listed(),
         unread.length === 0
           ? []
           : h.div.children(

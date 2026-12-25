@@ -595,6 +595,15 @@ describe('the Leftovers panel', () => {
         .resolve(LoadLeftovers, PanelMessage.Failed({ message: 'Leftovers could not be read (KernelClientError: server restarted).' }))
         .expect(Locator.attr('role', 'alert'))
         .toExist()
+      // Nothing is being read any more: the panel names the next step instead of drawing rows that will never fill.
+      failed.expect(Locator.attr('data-leftovers-summary', '')).toHaveText('Press Rescan to try again.')
+      failed.expect(Locator.attr('data-leftover-skeleton', '')).toBeAbsent()
+      failed.expect(Locator.attr('data-leftovers-panel', '')).toHaveAttribute('aria-busy', 'false')
+      failed.click(Locator.attr('data-leftovers-action', 'refresh'))
+      failed.expect(Locator.attr('data-leftovers-panel', '')).toHaveAttribute('aria-busy', 'true')
+      failed.expect(Locator.attr('role', 'alert')).toBeAbsent()
+      failed.resolve(LoadLeftovers, loaded(items))
+      failed.expect(Locator.attr('data-leftovers-panel', '')).toHaveAttribute('aria-busy', 'false')
       const empty = yield* opened([])
       empty.expect(Locator.text('Nothing left over.')).toExist()
     }),

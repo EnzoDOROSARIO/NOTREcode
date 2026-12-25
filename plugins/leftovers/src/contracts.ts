@@ -860,5 +860,6 @@ export const leftoversDetail = defineOperation({
     project: confirmed.project,
   }),
   output: Schema.Array(LeftoverDetail),
+  error: LeftoverFailure,
   matchKey: input => input.ids.map(id => id.slice(0, id.indexOf(':'))).join(','),
 })
