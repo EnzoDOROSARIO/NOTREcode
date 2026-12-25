@@ -103,14 +103,18 @@ describe('a login that would bill extra usage nobody allowed', () => {
             Effect.map(answer => answer.waitsUntil),
             Effect.provideService(Tracer.Tracer, tracer),
           )
+      const proven = () => Effect.map(kernel.invoke(agentExternalRoom, { agent: 'claude-code', threadId: 't1', model: null }), answer => answer.proven)
       assert.isNull(yield* room(), 'no account: nothing to wait for')
+      assert.isFalse(yield* proven())
       yield* kernel.invoke(accountsAdd, { id: 'cc-one', kind: 'claude' })
       assert.isNull(yield* room(), 'an account nobody read proves nothing')
+      assert.isFalse(yield* proven(), 'work is moved only to an account that is known to have room')
       yield* record(database, reading({ account: 'cc-one', now, session: 100 }))
       assert.strictEqual(yield* room(), now + 4 * hour, 'the only account is full')
       yield* kernel.invoke(accountsAdd, { id: 'cc-two', kind: 'claude' })
       yield* record(database, reading({ account: 'cc-two', now, session: 20 }))
       assert.isNull(yield* room(), 'another account has room')
+      assert.isTrue(yield* proven(), 'by its own reading')
       assert.strictEqual(yield* room('cc-one'), now + 4 * hour, 'the thread runs as the full one only')
       yield* record(database, reading({ account: 'cc-two', now, session: 20, weekly: 100 }))
       assert.strictEqual(yield* room(), now + 4 * hour, 'both are full: the earlier refill')

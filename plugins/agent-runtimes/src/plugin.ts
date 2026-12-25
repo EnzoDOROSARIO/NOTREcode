@@ -10,7 +10,7 @@ import {
   publishAgentEvent,
 } from '@notrecode/agent-loop'
 import { liveGoalRounds, nothingToRunHint, ThreadModelRoute } from '@notrecode/agent-loop/contracts'
-import { agentQueueAdd, quotaResumePrefix } from '@notrecode/agent-loop/queue'
+import { agentQueueAdd } from '@notrecode/agent-loop/queue'
 import { EventBus } from '@notrecode/events-bus'
 import { Host, LaunchPriority } from '@notrecode/host'
 import { contribute, Verdict } from '@notrecode/kernel/contribution'
@@ -35,6 +35,7 @@ import {
 import { type MessagePart, messagesList, messagesSend, ThreadArchived, threadsGet } from '@notrecode/threads/contracts'
 import { ChildProcessSpawner } from 'effect/process'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
+import { QuotaWait } from '@notrecode/runtime-contracts/quota-wait'
 import { resolveSetting } from '@notrecode/runtime-contracts/config-resolve'
 import { Cause, Clock, Config, Deferred, Duration, Effect, Exit, FiberSet, FileSystem, Option, Path, Queue, Result, Schema, Semaphore, Stream } from 'effect'
 import { agentCodexGuardHook } from '@notrecode/agent-runtime-contracts/accounts'
@@ -59,7 +60,7 @@ import { PiCommandLimit, piDefaultCommandLimitMs } from './pi-command-limit.ts'
 import { ClaudeCliPolicy, cliModel, codexAppServerProtocol, Protocols } from './protocols.ts'
 import { McpGateway, PlainChatRoot } from './mcp-gateway.ts'
 import { codexGuardHook } from './codex-hook-trust.ts'
-import { artifactScheme, decodeArtifactBytes, externalTurnBody, quotaResetWait, type TurnDeps } from './turn.ts'
+import { artifactScheme, decodeArtifactBytes, externalTurnBody, type TurnDeps } from './turn.ts'
 import { ExternalReceipt, warmStep } from './external-receipt.ts'
 import { cliInstalled } from './cli-installed.ts'
 import { CliLedger, makeCliLedger } from './cli-ledger.ts'
@@ -206,11 +207,11 @@ const maxQuotaResumes = 3
  */
 const quotaResumeOf = (failedRunId: string, worked: boolean) => {
   // A long job may cross more plans than the cap: it only ends a chain that gets nowhere.
-  if (worked) return `${quotaResumePrefix}1-${failedRunId}`
+  if (worked) return `${QuotaWait.resumePrefix}1-${failedRunId}`
   const chained = /^quota-resume-(?<depth>\d+)-(?<root>.+)$/u.exec(failedRunId)?.groups
   const depth = chained?.depth === undefined ? 0 : Number(chained.depth)
   const root = chained?.root ?? failedRunId
-  return depth >= maxQuotaResumes ? null : `${quotaResumePrefix}${depth + 1}-${root}`
+  return depth >= maxQuotaResumes ? null : `${QuotaWait.resumePrefix}${depth + 1}-${root}`
 }
 
 /**
@@ -223,7 +224,7 @@ const parkedOnQuota = Effect.fn('turns parked on quota')(function* (threadId: st
     .invoke(runsList, { threadId, states: ['waiting'], limit: 50 })
     .pipe(Effect.catchTag(runErrorTags, error => Effect.fail(runsFailure(error))))
 
-  return waiting.flatMap(run => (run.runId.startsWith(quotaResumePrefix) || run.pendingWait?.key.startsWith(quotaResetWait) === true ? [run.runId] : []))
+  return waiting.flatMap(run => (QuotaWait.holds(run) ? [run.runId] : []))
 })
 
 const activeRun = Effect.fn('active run')(function* (threadId: string, agent: string) {
@@ -1263,7 +1264,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
             Config.withDefault(false),
             Effect.orElseSucceed(() => false),
           )
-          const followsUp = input.runId?.startsWith(quotaResumePrefix) === true
+          const followsUp = QuotaWait.followsUp(input.runId)
           const strictQuota = installationStrict || followsUp
           // The role this turn carries (`profile`, the composer's agent select): its brief and the accounts it may run as,
           // frozen with the turn so a replay keeps what it was claimed with.
@@ -1300,7 +1301,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
               // provider's: the turn it starts reads the same messages, and a refusal of it starts a chain of its own.
               // Joining the parked one would leave the switch waiting for a reset it no longer needs.
               const asksNow = !followsUp && (input.message !== undefined || input.retry === true || input.freshSession === true)
-              // Send now on such a wait starts a follow-up of its own (`quotaResumePrefix`), which replaces the one still waiting:
+              // Send now on such a wait starts a follow-up of its own (`QuotaWait.resumePrefix`), which replaces the one still waiting:
               // under this lock, so what follows the ended turn joins this one instead of starting an ordinary turn first.
               const parked = asksNow || followsUp ? (yield* parkedOnQuota(thread.id)).filter(runId => runId !== input.runId) : []
               yield* Effect.forEach(

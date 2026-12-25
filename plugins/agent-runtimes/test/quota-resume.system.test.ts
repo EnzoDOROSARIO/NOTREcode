@@ -69,7 +69,9 @@ const spentAccounts = (input: {
         name: 'room',
         run: () =>
           Effect.gen(function* () {
-            return { waitsUntil: (yield* Ref.get(input.spent)) ? yield* Ref.get(input.resetAt) : null }
+            const spent = yield* Ref.get(input.spent)
+
+            return { waitsUntil: spent ? yield* Ref.get(input.resetAt) : null, proven: !spent }
           }),
       }),
       contribute(agentExternalAccountFailed).impl({ name: 'refused', run: () => Effect.succeed({ retry: true }) }),

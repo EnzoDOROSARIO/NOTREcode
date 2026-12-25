@@ -31,9 +31,9 @@ import {
   type QueuedMessage,
   QueuedState,
   QueueFailure,
-  quotaResumePrefix,
 } from './queue-contracts.ts'
 import { participantIdOf } from './settings.ts'
+import { QuotaWait } from '@notrecode/runtime-contracts/quota-wait'
 import { drainGateContribution } from '@notrecode/runtime-contracts/serve-restart'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
@@ -167,13 +167,13 @@ const refillOf = (run: {
   readonly state: string
   readonly pendingWait?: { readonly key: string; readonly until: number | null } | null
 }): Option.Option<number> =>
-  run.state === 'waiting' && run.runId.startsWith(quotaResumePrefix) && run.pendingWait?.key.startsWith('quota-reset:') === true
+  run.state === 'waiting' && QuotaWait.followsUp(run.runId) && run.pendingWait?.key.startsWith(QuotaWait.resetKey) === true
     ? Option.fromNullishOr(run.pendingWait.until)
     : Option.none()
 
 /** Whether a turn is a follow-up that waits for its account: for the refill of a spent limit, or for a sign-in. */
 const waitsForAccount = (run: Parameters<typeof refillOf>[0]) =>
-  Option.isSome(refillOf(run)) || (run.state === 'waiting' && run.runId.startsWith(quotaResumePrefix) && run.pendingWait?.key.startsWith('sign-in:') === true)
+  Option.isSome(refillOf(run)) || (run.state === 'waiting' && QuotaWait.followsUp(run.runId) && run.pendingWait?.key.startsWith('sign-in:') === true)
 
 /** One send's hold on its row: the end it last wrote, which is how it knows the row is still its own. */
 interface Claim {
@@ -578,7 +578,7 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
           // under the thread's own lock: ended here, its follow-up started an ordinary turn first, on the spent account. It
           // passes the same account check: with no account proven to have room it waits like the one before.
           const turn = nextTurnOf(row.thread_id, Option.getOrUndefined(previous))
-          const refill = refilling === undefined ? {} : { runId: `${quotaResumePrefix}1-${row.id}` }
+          const refill = refilling === undefined ? {} : { runId: `${QuotaWait.resumePrefix}1-${row.id}` }
 
           return { runId: (yield* kernel.invoke(agentRun, { ...turn, ...refill }).pipe(posted)).runId }
         })

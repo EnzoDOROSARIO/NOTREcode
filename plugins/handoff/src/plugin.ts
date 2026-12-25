@@ -6,10 +6,11 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { resolveSetting } from '@notrecode/runtime-contracts/config-resolve'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
+import { QuotaWait } from '@notrecode/runtime-contracts/quota-wait'
 import { RoutePick } from '@notrecode/runtime-contracts/route-pick'
 import { contributeUi, type UiContribution } from '@notrecode/runtime-contracts/ui'
 import { modelsInvoke } from '@notrecode/models/contracts'
-import { runsList } from '@notrecode/runs/contracts'
+import { runsCancel, runsList } from '@notrecode/runs/contracts'
 import { type Migration, migrate } from '@notrecode/storage'
 import { threadsAncestry } from '@notrecode/threads/ancestry'
 import { type Message, messagesList, messagesSend, type Thread, threadsCreate, threadsGet, threadsLink } from '@notrecode/threads/contracts'
@@ -106,6 +107,8 @@ interface RunRequest {
   agent?: string
   model?: string
   route?: unknown
+  /** Replaces the turns that wait for a limit of the same agent. */
+  retry?: boolean
 }
 const AgentRunOutput = Schema.Struct({ runId: Schema.String, started: Schema.Boolean })
 const decodeRunOutput = Schema.decodeUnknownEffect(AgentRunOutput)
@@ -113,9 +116,19 @@ const decodeRunOutput = Schema.decodeUnknownEffect(AgentRunOutput)
 const InnerFailure = Schema.Struct({ _tag: Schema.String, message: Schema.optionalKey(Schema.String), hint: Schema.optionalKey(Schema.String) })
 const decodeInner = Schema.decodeUnknownOption(InnerFailure)
 
+/** The turns read when a thread moves: what still waits for the agent before. */
+const parkedLimit = 50
+
 /** What this plugin reads of a thread's stored route, and of the listed agents, without depending on the agent loop's package. */
-const StoredRoute = Schema.Struct({ model: Schema.String })
+const StoredRoute = Schema.Struct({
+  model: Schema.String,
+  account: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  pickedBy: Schema.optionalKey(Schema.String),
+})
 const decodeRoute = Schema.decodeUnknownOption(StoredRoute)
+
+/** A stored route with its account given back to account routing, everything else as it was. */
+const withoutAccount = (route: Schema.Json) => (typeof route === 'object' && route !== null && !Array.isArray(route) ? { ...route, account: null } : {})
 const ListedAgents = Schema.Array(
   Schema.Struct({ id: Schema.String, external: Schema.optionalKey(Schema.Boolean), harness: Schema.optionalKey(Schema.NullOr(Schema.String)) }),
 )
@@ -316,33 +329,78 @@ export const handoffPlugin = (options: HandoffOptions = {}) =>
       /**
        * The model the thread is set to moves with its new owner. A model left from the owner before refuses each turn
        * the new one starts, and its messages stay unread (2026-12-25: six threads moved from Codex to Claude Code).
+       * Answers how to put it back, for a move whose turn does not start.
        */
       const moveRoute = (thread: string, to: AgentRef) =>
         Effect.gen(function* () {
-          const stored = Option.flatMap(yield* storedRoute(thread), decodeRoute)
-          if (Option.isNone(stored)) return
+          const kept = yield* storedRoute(thread)
+          const stored = Option.flatMap(kept, decodeRoute)
+          if (Option.isNone(kept) || Option.isNone(stored)) return Effect.void
           const agents = yield* listedAgents
           const runtime = runtimeOf(agents, to.agent)
           const named = to.model === null || to.model.includes('/') || runtime == null ? to.model : `${runtime}/${to.model}`
-          if (named === null ? targetTakes(agents, runtime, stored.value.model) : named === stored.value.model) return
+          const stays = named === null ? targetTakes(agents, runtime, stored.value.model) : named === stored.value.model
+          // An account nobody picked goes: the new owner's turn takes one that has room.
+          const bound = (stored.value.account ?? null) !== null && stored.value.pickedBy !== 'person'
+          if (stays && !bound) return Effect.void
           const kernel = yield* Kernel
           const at = { key: routeSetting, scope: 'thread', thread }
-          const write =
-            named?.includes('/') === true
+          const write = stays
+            ? kernel.invokeEncoded('config.set', { ...at, value: { model: stored.value.model, effort: null, ...withoutAccount(kept.value) } })
+            : named?.includes('/') === true
               ? kernel.invokeEncoded('config.set', { ...at, value: { model: named, account: null, effort: null } })
               : kernel.invokeEncoded('config.unset', at)
           yield* write.pipe(Effect.mapError(describe('moving the thread to the new model', 'Pick a model in the composer of the thread, then hand off again.')))
+
+          return kernel.invokeEncoded('config.set', { ...at, value: kept.value }).pipe(Effect.asVoid)
+        })
+
+      /** The turns of a thread that wait for a spent limit of the agent before. */
+      const parkedTurns = (thread: string) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          if (Option.isNone(yield* Effect.option(kernel.operation(runsList.id)))) return []
+          const waiting = yield* kernel
+            .invoke(runsList, { threadId: thread, states: ['waiting'], limit: parkedLimit })
+            .pipe(Effect.mapError(failure('runs.list', 'Hand off again.')))
+
+          return waiting.flatMap(run => (QuotaWait.holds(run) ? [run.runId] : []))
+        })
+
+      /**
+       * Starts the new owner's turn on the thread itself. Its turn reads what the one before was cut off in, so a turn that
+       * still waits for the old owner's limit is ended once the new one runs, never before: a start that fails leaves it
+       * waiting. An owner of the same agent joins that waiting turn instead of starting; `retry` replaces it.
+       */
+      const takeOver = (thread: string, to: AgentRef) =>
+        Effect.gen(function* () {
+          const parked = yield* parkedTurns(thread)
+          const first = yield* startRun(thread, to, thread)
+          if (first === null) return null
+          const run = !first.started && parked.includes(first.runId) ? yield* startRun(thread, to, thread, { retry: true }) : first
+          const kernel = yield* Kernel
+          const reason = `the thread went on with ${to.agent ?? to.model ?? 'another agent'}`
+          yield* Effect.forEach(
+            run === null ? [] : parked.filter(runId => runId !== run.runId),
+            runId =>
+              kernel
+                .invoke(runsCancel, { runId, reason })
+                .pipe(Effect.catch(error => Effect.logWarning('handoff: a turn that waited for the agent before could not be ended', { runId, error }))),
+            { discard: true },
+          )
+
+          return run
         })
 
       /**
        * Starts the target's turn. A handoff naming an agent but no model runs on the route the source thread picked, so
        * a new summarize thread never starts on a model nobody chose (plans/09-decisions.md).
        */
-      const startRun = (thread: string, to: AgentRef, source: string) =>
+      const startRun = (thread: string, to: AgentRef, source: string, extra: { readonly retry?: boolean } = {}) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
           if (Option.isNone(yield* Effect.option(kernel.operation('agent.run')))) return null
-          const input: RunRequest = { threadId: thread }
+          const input: RunRequest = { threadId: thread, ...extra }
           if (to.agent !== null) input.agent = to.agent
           if (to.model !== null) input.model = to.model
           if (to.model === null && thread !== source) {
@@ -366,6 +424,21 @@ export const handoffPlugin = (options: HandoffOptions = {}) =>
         sql`INSERT INTO handoffs (id, mode, source_thread, target_thread, from_agent, from_model, to_agent, to_model, through_seq, by_participant, at)
           VALUES (${handoff.id}, ${handoff.mode}, ${handoff.sourceThreadId}, ${handoff.threadId}, ${handoff.from?.agent ?? null}, ${handoff.from?.model ?? null},
             ${handoff.to.agent}, ${handoff.to.model}, ${handoff.throughSeq}, ${handoff.by}, ${handoff.at})`.pipe(Effect.mapError(storage('record handoff')))
+
+      /** A move whose turn did not start is no move: the thread keeps its owner and model, and says why. */
+      const undo = (move: { readonly handoff: Handoff; readonly putRouteBack: Effect.Effect<void, unknown, Kernel>; readonly reason: string }) =>
+        Effect.all(
+          [
+            sql`DELETE FROM handoffs WHERE id = ${move.handoff.id}`,
+            move.putRouteBack,
+            post(
+              move.handoff.threadId,
+              [{ _tag: 'Text', text: `The handoff did not happen, the thread stays with ${move.handoff.from?.agent ?? 'its agent'}: ${move.reason}` }],
+              move.handoff.threadId,
+            ),
+          ].map(step => Effect.catchCause(step, cause => Effect.logWarning('handoff: a failed move was not put back whole', cause))),
+          { discard: true },
+        )
 
       const briefFor = (input: {
         readonly thread: Thread
@@ -443,13 +516,14 @@ export const handoffPlugin = (options: HandoffOptions = {}) =>
               by: invocation.participant.id,
               at,
             }
-            yield* moveRoute(source.id, to)
+            const putRouteBack = yield* moveRoute(source.id, to)
             yield* record(handoff)
             const text =
               input.note ??
               `Handoff: ${to.agent ?? 'the agent'}${to.model === null ? '' : ` (${to.model})`} continues this thread from here. The messages above are the history so far.`
             const message = yield* post(source.id, [{ _tag: 'Text', text }, marker], source.id)
-            const run = input.run === false ? null : yield* startRun(source.id, to, source.id)
+            const run =
+              input.run === false ? null : yield* takeOver(source.id, to).pipe(Effect.tapError(error => undo({ handoff, putRouteBack, reason: error.message })))
             return {
               handoff,
               messageSeq: message.seq,

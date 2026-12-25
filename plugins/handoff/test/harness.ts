@@ -52,7 +52,10 @@ export interface SessionInput {
   readonly script: (request: ModelRequest) => ScriptedTurn
   readonly handoff?: HandoffOptions
   /** The fake Claude Code and Codex CLIs (`plugins/agent-runtimes/test/fixtures/fake-cli.mjs`), run in `workspace`. */
-  readonly external?: { readonly fakeCli: string; readonly workspace: string }
+  readonly external?: { readonly fakeCli: string; readonly workspace: string; readonly quotaResume?: boolean }
+  /** Runs beside the distribution, in place of the entries `without` names. */
+  readonly plugins?: ReadonlyArray<Plugin<RuntimeServices>>
+  readonly without?: ReadonlyArray<string>
   /** No model for new threads: a turn nothing picked a model for is refused. */
   readonly unrouted?: boolean
 }
@@ -62,7 +65,11 @@ export interface SessionInput {
  * optionally the external runtimes on the fake CLI, and the handoff plugin under test.
  */
 export const session = <A, E>(input: SessionInput, use: Effect.Effect<A, E, Kernel | Scope.Scope>) => {
-  const fake = (extra: ReadonlyArray<string>) => ({ binary: process.execPath, args: [input.external?.fakeCli ?? '', ...extra] })
+  const fake = (extra: ReadonlyArray<string>) => ({
+    binary: process.execPath,
+    args: [input.external?.fakeCli ?? '', ...extra],
+    quotaResume: input.external?.quotaResume ?? false,
+  })
   const extra = [
     builtin({
       id: 'models',
@@ -98,8 +105,8 @@ export const session = <A, E>(input: SessionInput, use: Effect.Effect<A, E, Kern
   const runtime = local({
     project: null,
     pluginLoad: 'off',
-    builtins: distribution => [...distribution.filter(entry => entry.id !== 'handoff'), ...extra],
-    plugins: [threadSettings(), ...external, handoffPlugin(input.handoff)],
+    builtins: distribution => [...distribution.filter(entry => entry.id !== 'handoff' && input.without?.includes(entry.id) !== true), ...extra],
+    plugins: [threadSettings(), ...external, handoffPlugin(input.handoff), ...(input.plugins ?? [])],
   })
   const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: input.home } })))
   return use.pipe(Effect.provideService(CurrentInvocation, alice), Effect.scoped, Effect.provide(runtime.pipe(Layer.provide(environment))))

@@ -169,7 +169,11 @@ export const agentExternalRoom = defineOperation({
     /** The one account the turn may run as, when the thread names it. */
     requiredAccount: Schema.optionalKey(Schema.String),
   }),
-  output: Schema.Struct({ waitsUntil: Schema.NullOr(Schema.Finite) }),
+  output: Schema.Struct({
+    waitsUntil: Schema.NullOr(Schema.Finite),
+    /** Whether a current reading of one of those accounts shows room inside its plan: `waitsUntil: null` alone also stands for "nobody can say". */
+    proven: Schema.Boolean,
+  }),
   matchKey: input => input.agent,
 })
 

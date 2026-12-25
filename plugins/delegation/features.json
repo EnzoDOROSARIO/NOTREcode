@@ -2,6 +2,21 @@
   "plugin": "delegation",
   "features": [
     {
+      "id": "spent-children",
+      "title": "A subagent whose CLI has no account with room goes on elsewhere",
+      "summary": "Once a minute delegation looks at the subagents a spent plan limit stopped. One whose account and model no person picked moves to the first program with room that `delegation.goesOnWith` names, in the same thread, and the turn that waited for the reset ends. The coordinator reads one message for all of them: what each goes on with, or until when it waits and the command that moves it. The list is empty by default.",
+      "surfaces": ["agent"],
+      "operations": ["threads.handoff"],
+      "settings": ["delegation.goesOnWith"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/delegation/test/spent-children.system.test.ts",
+          "test": "go on with the next program one after another, once each, and their coordinator reads one message"
+        }
+      ]
+    },
+    {
       "id": "fan-out",
       "title": "Fan work out to subagents, wake once with every result",
       "summary": "agent.delegate turns each task into a child thread with its own agent turn, started in the background with one trigger created before any child runs; the coordinator's turn ends instead of waiting. When every child reports (or each one, with `wake: each`), delegation.report posts one results message and runs the coordinator again, so a fast child can never race the wake. The web timeline draws each child under its coordinator and the CLI shows the delegation chain. A child's system prompt ends with a lineage block naming the threads it comes from, so a child running the same agent and tools repeats every byte of that agent's prompt and tool list while keeping a prefix of its own; the children of a batch of two or more start staggered, each sibling as soon as the previous one's first model response is in (at most `stagger.maxWaitMs`, 3 s), so their cold first calls do not all miss the provider's prompt cache at once.",

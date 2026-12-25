@@ -823,7 +823,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
           const views = listed.flat().filter(view => required === undefined || view.account.id === required)
           const verdict = strictQuota(views.map(view => ({ view, now, ...weighed, model: input.model })))
 
-          return { waitsUntil: verdict.eligible.length + verdict.unproven.length > 0 ? null : verdict.resetAt }
+          return { waitsUntil: verdict.eligible.length + verdict.unproven.length > 0 ? null : verdict.resetAt, proven: verdict.proven }
         })
 
       /** `agent.external.account`: one named account, an agent's own set, or any usable account of the kind. */
@@ -1231,6 +1231,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
               Effect.catch(error =>
                 Effect.as(Effect.logWarning('could not read whether an account has room; nothing is claimed about it', { agent, error: error._tag }), {
                   waitsUntil: null,
+                  proven: false,
                 }),
               ),
             ),

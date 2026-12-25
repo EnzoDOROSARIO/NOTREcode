@@ -47,6 +47,15 @@ export class SettledTurn {
   static stoppedOnLimit(this: void, run: { readonly state: RunState; readonly reason: string | null }): boolean {
     return run.state === 'failed' && run.reason !== null && RunReason.namesLimit(run.reason)
   }
+
+  /** When the failure says the limit resets, in the order the provider wrote it. */
+  static statedReset(input: { readonly reason: string; readonly failedAt: number }): number | null {
+    const stamp = resetStamp.exec(input.reason)
+    if (stamp?.[1] !== undefined) return utcOf(stamp[1])
+    const asked = askedWait.exec(input.reason)
+    if (asked?.[1] !== undefined) return input.failedAt + Number(asked[1]) * 60_000
+    return null
+  }
 }
 
 /** `until 2026-12-21T00:00:00.000Z`, and the hour-only `until 2026-12-21T00` a routing refusal writes. */
@@ -66,15 +75,6 @@ const utcOf = (stamp: string): number | null => {
   return Number.isNaN(millis) ? null : millis
 }
 
-/** When the failure says the limit resets, in the order the provider wrote it. */
-const statedReset = (input: { readonly reason: string; readonly failedAt: number }): number | null => {
-  const stamp = resetStamp.exec(input.reason)
-  if (stamp?.[1] !== undefined) return utcOf(stamp[1])
-  const asked = askedWait.exec(input.reason)
-  if (asked?.[1] !== undefined) return input.failedAt + Number(asked[1]) * 60_000
-  return null
-}
-
 /**
  * What to do with one failed turn: start it again at `resumeAt` (the reset it or its account named, else the configured
  * wait), or leave it for the coordinator's report. A cancelled turn is somebody's decision, an account a person turned
@@ -90,7 +90,8 @@ export const limitResumeOf = (question: LimitResumeQuestion): LimitResume => {
   const known = account === null ? undefined : question.accounts.find(each => each.id === account)
   if (known !== undefined && !known.enabled) return { _tag: 'skip', why: 'account-disabled' }
 
-  const resumeAt = statedReset({ reason: question.reason, failedAt: question.failedAt }) ?? known?.exhaustedUntil ?? question.failedAt + question.afterMillis
+  const resumeAt =
+    SettledTurn.statedReset({ reason: question.reason, failedAt: question.failedAt }) ?? known?.exhaustedUntil ?? question.failedAt + question.afterMillis
   return { _tag: 'resume', resumeAt, account }
 }
 

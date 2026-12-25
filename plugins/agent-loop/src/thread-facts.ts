@@ -1,3 +1,4 @@
+import { QuotaWait } from '@notrecode/runtime-contracts/quota-wait'
 import { contribute } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
@@ -52,7 +53,7 @@ const backgroundOf = (runs: ReadonlyArray<BackgroundRun>): BackgroundWait => {
  * turn, or the follow-up `agent-runtimes.quotaResume` starts). `null` for any other run.
  */
 const quotaResetOf = (run: { readonly state: string; readonly pendingWait?: { readonly key: string; readonly until: number | null } | null } | undefined) =>
-  run !== undefined && run.state === 'waiting' && run.pendingWait?.key.startsWith('quota-reset:') === true ? run.pendingWait.until : null
+  run === undefined ? null : QuotaWait.until(run)
 
 /** `Using fs.read` while a tool call has no result yet, `Thinking` otherwise. */
 const activityOf = (threadId: string) =>

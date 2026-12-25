@@ -200,12 +200,14 @@ const roomFor = Effect.fnUntraced(function* (sources: RuntimeSources, threadId: 
     requested === undefined && sources.definition.resume !== false ? yield* ExternalThreadHistory.latestSession({ threadId, read: [], agent }) : null
   const account = kept?.account ?? null
 
-  return yield* kernel.invoke(agentExternalRoom, {
+  const room = yield* kernel.invoke(agentExternalRoom, {
     agent,
     threadId,
     model: requested ?? session?.model ?? sources.definition.model ?? null,
     ...(account === null ? {} : { requiredAccount: account }),
   })
+
+  return { waitsUntil: room.waitsUntil }
 })
 
 /** The runs of this runtime, as the plugin that owns them sees them: retried, cancelled, recovered, interrupted. */

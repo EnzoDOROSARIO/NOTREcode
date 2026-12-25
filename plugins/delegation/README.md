@@ -53,6 +53,21 @@ dependency on the models plugin and a kernel without it simply never staggers. S
 built-in `delegation` (`plugins.builtin.delegation.config`). The supervisor (`triggers.run`) must run for the wake: `notre serve` or
 `notre triggers run`.
 
+## A child whose program is spent goes on elsewhere (`goesOnWith`, empty by default)
+
+When no account of a child's agent CLI has room, the limit sweep (every minute) looks for the first with room inside its
+plan: another account of the same program, then the entries of `goesOnWith` (`<program>/<model>`, such as
+`claude-code/claude-opus-5-6`). It moves the thread there with `threads.handoff` in mode `continue`: same thread, project
+and workspace, a new session that reads the thread's messages as text (not the old program's tool results). The turn that
+waited for the reset ends once the new one runs. Moves of one sweep go one after another, spaced like a batch (`stagger`).
+
+- An account or model a person picked stays; one an agent named in `agent.delegate` may move. Who picked it unknown: stays.
+- A reset less than 15 minutes away is waited for. A child moves once per stop and does not move back after the reset.
+- The coordinator reads one message for all children of a sweep: moved, failed to move and why, or waiting until when, with
+  the full command that moves it (`notre threads handoff …`, and the `threads.handoff` input for an agent).
+
+The rule is `src/spent-children.ts`, the reads and moves `src/spent-sweep.ts`.
+
 ## A settled child reaches its coordinator's context (`injectSettled`, off by default)
 
 With `injectSettled` on, every child run that reached `completed`, `failed` or `cancelled` becomes one

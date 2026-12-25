@@ -128,6 +128,8 @@ export interface StrictVerdict {
    * whose headroom a reading proves come first: an `unknown` one is picked only when no proven one is left.
    */
   readonly eligible: ReadonlyArray<string>
+  /** Whether one of them has room by a current reading of its own; false where the eligible ones are only not known to be spent. */
+  readonly proven: boolean
   /** Every account that is not eligible, with the reason a refusal lists. */
   readonly skipped: ReadonlyArray<Skipped>
   /** The accounts a new reading could make eligible (`Unproven`); they are listed in `skipped` too. */
@@ -148,6 +150,7 @@ export const strictQuota = (readings: ReadonlyArray<StrictReading>): StrictVerdi
   const proven = states.flatMap(state => (state._tag === 'Eligible' && state.quota !== 'unknown' ? [state.id] : []))
   return {
     eligible: proven.length > 0 ? proven : states.flatMap(state => (state._tag === 'Eligible' ? [state.id] : [])),
+    proven: states.some(state => state._tag === 'Eligible' && state.quota === 'known'),
     skipped: states.flatMap(state =>
       state._tag === 'Ineligible' ? [state.skipped] : state._tag === 'Held' || state._tag === 'Unproven' ? [{ account: state.id, reason: state.reason }] : [],
     ),

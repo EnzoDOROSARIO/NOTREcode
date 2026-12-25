@@ -1,12 +1,12 @@
 import { Host } from '@notrecode/host'
 import { type AgentEvent, postOnce } from '@notrecode/agent-loop'
-import { quotaResumePrefix } from '@notrecode/agent-loop/queue'
 import { AskedForCall, AskedOnRunCard, questionsAsk, questionsList, QuestionStored, questionsWithdraw } from '@notrecode/agent-loop/questions'
 import { type InvokeError } from '@notrecode/kernel/errors'
 import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import type { TerminalNotification } from '@notrecode/inbox/osc'
 import { accountsSignedInEvent } from '@notrecode/runtime-contracts/accounts-sign-in'
+import { QuotaWait } from '@notrecode/runtime-contracts/quota-wait'
 import { usageRecord } from '@notrecode/runtime-contracts/usage'
 import { ApprovalModes } from '@notrecode/runtime-contracts/approvals'
 import { reportHealth } from '@notrecode/health/contracts'
@@ -299,9 +299,6 @@ const spentPlans = (input: SpentTurn) =>
   input.only.length === 0
     ? `every ${input.agent} account this turn could use is spent`
     : `the account${input.only.length === 1 ? '' : 's'} ${input.only.join(', ')} ${input.only.length === 1 ? 'is' : 'are'} spent, and this turn may run only as ${input.only.join(' or ')} (its route, its agent or its caller names ${input.only.length === 1 ? 'it' : 'them'})`
-
-/** The key of every wait on a spent plan's reset starts so: a retry replaces the turns that hold one. */
-export const quotaResetWait = 'quota-reset:'
 
 /** The key of every wait for an account to be signed in starts so. */
 const signInWait = 'sign-in:'
@@ -2870,7 +2867,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           if (
             admission.reason === 'no-account' &&
             // A follow-up exists to outlast its account, so it waits whatever the setting says for a turn a person starts.
-            (runId.startsWith(quotaResumePrefix)
+            (QuotaWait.followsUp(runId)
               ? signedOutIn(admission.message)
               : deps.waitForSignIn &&
                 /signed[ -]?out|not signed in|sign (?:it|the skipped accounts|an account|in)|accounts\.login/iu.test(
@@ -2902,7 +2899,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           holds.add(admission.until)
           // An open page follows the wait from here: without this it stays on the turn that failed, whose text knows no refill.
           if (scope.mode !== 'replay') yield* deps.publish({ _tag: 'StepStarted', runId, threadId: input.threadId, step: (yield* Ref.get(step)) + 1 })
-          yield* scope.wait(`${quotaResetWait}${check}`, quotaWaitSpec({ ...spentTurnOf(input), until: admission.until }))
+          yield* scope.wait(`${QuotaWait.resetKey}${check}`, quotaWaitSpec({ ...spentTurnOf(input), until: admission.until }))
           check += 1
         }
       }

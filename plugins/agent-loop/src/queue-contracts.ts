@@ -42,12 +42,6 @@ export const QueuedMessage = Schema.Struct({
 export type QueuedMessage = typeof QueuedMessage.Type
 
 /**
- * How the id of a turn that waits for a spent limit to refill starts (agent-runtimes `quotaResume`). A turn with such an id
- * runs only on an account whose own reading proves room, and waits for the refill otherwise: it never spends extra usage.
- */
-export const quotaResumePrefix = 'quota-resume-'
-
-/**
  * The turn a thread's queue waits behind, and why in one line: a failed one, or one that waits for a spent limit to
  * refill. `continuesAt` is that refill, when the queue goes on by itself; null when it is unknown or a person decides.
  * `limit` tells a spent or rate limit, which another account gets past, from any other failure. `sendWaitsUntil` is when a

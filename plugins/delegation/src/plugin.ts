@@ -39,6 +39,9 @@ import { keepFollowing } from './follow-loop.ts'
 import { SweepOwner } from './sweep-owner.ts'
 import { type FollowedChild, settledSteps } from './settled.ts'
 import { openFailures, openFailuresText, TurnRuns } from './open-failures.ts'
+import { SpentSweep } from './spent-sweep.ts'
+import { QuotaWait } from '@notrecode/runtime-contracts/quota-wait'
+import { SpentChildren } from './spent-children.ts'
 import { type AccountLimit, limitResumeOf, resumeText, SettledTurn } from './limit-resume.ts'
 import { HandbackAdvice, type HandbackAdviceMode } from './handback-advice.ts'
 import {
@@ -144,6 +147,12 @@ export interface DelegationOptions {
     readonly afterMinutes?: number
     readonly checkEveryMillis?: number
   }
+  /**
+   * What a child of an agent CLI goes on with once no account of its CLI has room, in order, as `<program>/<model>`
+   * (`claude-code/claude-opus-5-6`): the first with proven room inside its plan takes the thread over. Default empty:
+   * the child waits for the reset, and its coordinator is told the command that moves it.
+   */
+  readonly goesOnWith?: ReadonlyArray<string>
 }
 
 const migrations: ReadonlyArray<Migration> = [
@@ -246,6 +255,13 @@ const migrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  {
+    // The spent limit a CLI child was last moved or reported for, and the turn it was moved to: one move per stop.
+    id: '012-delegations-spent',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.andThen(sql`ALTER TABLE delegations ADD COLUMN spent_stop TEXT`, sql`ALTER TABLE delegations ADD COLUMN spent_moved_run TEXT`),
+    ),
+  },
 ]
 
 /** A delegation without its task text: every field `delegations_facts` holds, so a read of these alone never opens a row. */
@@ -342,6 +358,12 @@ const LimitRow = Schema.Struct({
   parent_thread: Schema.String,
   agent: Schema.NullOr(Schema.String),
   limit_resumed_run: Schema.NullOr(Schema.String),
+  title: Schema.String,
+  trigger_id: Schema.NullOr(Schema.String),
+  run_id: Schema.String,
+  reported_at: Schema.NullOr(Schema.Number),
+  spent_stop: Schema.NullOr(Schema.String),
+  spent_moved_run: Schema.NullOr(Schema.String),
 })
 const decodeLimitRows = Schema.decodeUnknownEffect(Schema.Array(LimitRow))
 
@@ -432,6 +454,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
       const limitResume = options.limitResume ?? {}
       const limitResumeAfterMillis = (limitResume.afterMinutes ?? 30) * 60_000
       const limitResumeEveryMillis = limitResume.checkEveryMillis ?? 60_000
+      const tellsSpent = limitResume.enabled ?? true
       const fillLock = yield* Semaphore.make(1)
       const storage = (what: string) => (cause: unknown) =>
         new DelegationFailure({ message: `${what}: ${String(cause)}`, hint: 'Check the installation database, then retry.' })
@@ -1143,7 +1166,10 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
               }),
             { discard: true },
           )
-          const announced = working.filter(child => child.waitingAt === null)
+          // A child parked on a spent limit is told by the spent sweep, in one message for all of them, with what to do.
+          const parkedOnLimit = (live: (typeof working)[number]['live']) =>
+            tellsSpent && live.kind.startsWith(SpentChildren.externalKind) && QuotaWait.holds(live)
+          const announced = working.filter(child => child.waitingAt === null && !parkedOnLimit(child.live))
           const waitingOn = (live: (typeof working)[number]['live']) => live.pendingWait?.reason?.label ?? `${live.kind} ${live.state}`
           /**
            * Only a child that finished is reported as a result. A child resumed by this wave hands its task back, so the
@@ -1180,7 +1206,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
             resumed: settled.filter(child => resumedRuns.has(child.runId)).map(child => ({ threadId: child.threadId, title: child.title })),
           } satisfies DelegationResults
           const results: DelegationResults = turnRunId === undefined ? reported : { ...reported, turnRunId }
-          const told = settled.filter(child => Option.isNone(child.live) || child.waitingAt === null)
+          const told = settled.filter(child => Option.isNone(child.live) || (child.waitingAt === null && !parkedOnLimit(child.live.value)))
           const toldThreads = new Set(told.map(child => child.threadId))
           const stillOpen = yield* openFailures({ sql, parentThreadId: input.parentThreadId }).pipe(
             Effect.map(open => open.filter(child => !toldThreads.has(child.threadId))),
@@ -2204,6 +2230,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           { discard: true },
         )
       }).pipe(Effect.withSpan('delegation stalled sweep'))
+      const spent = new SpentSweep({ sql, stagger, reportTrigger, deliver, wakeReader, goesOnWith: options.goesOnWith ?? [] })
       /**
        * A child whose turn stopped on a spend or a rate limit is started again once the limit resets, or at once when its
        * agent has a CLI account with room (owner, 2026-12-20):
@@ -2218,7 +2245,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
         const invocation = yield* CurrentInvocation
         const now = yield* Clock.currentTimeMillis
         const rows = yield* Effect.flatMap(
-          sql`SELECT child_thread, parent_thread, agent, limit_resumed_run FROM delegations
+          sql`SELECT child_thread, parent_thread, agent, limit_resumed_run, title, trigger_id, run_id, reported_at, spent_stop, spent_moved_run FROM delegations
             WHERE resolved_at IS NULL ORDER BY created_at, child_thread`,
           decodeLimitRows,
         ).pipe(Effect.mapError(storage('read delegations')))
@@ -2231,6 +2258,13 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           // Most children that ever failed did so on something no wait fixes: their turns are not read every minute.
           worth: SettledTurn.stoppedOnLimit,
         })
+        const moved = yield* spent
+          .sweep({ rows, turns, turnKinds })
+          .pipe(
+            Effect.catchCause(cause =>
+              Effect.as(Effect.logWarning('delegation: children stopped by a spent limit were not looked at', { cause }), new Set<string>()),
+            ),
+          )
         const waitsForLimit = (row: (typeof rows)[number]) => {
           const latest = turns.get(row.child_thread)
           return latest !== undefined && row.limit_resumed_run === null && SettledTurn.stoppedOnLimit(latest)
@@ -2254,7 +2288,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           row =>
             Effect.gen(function* () {
               const latest = turns.get(row.child_thread)
-              if (latest === undefined) return
+              if (latest === undefined || moved.has(row.child_thread)) return
               // Its own work succeeded since the resume, so a later limit failure may be started again.
               if (latest.state === 'completed') {
                 if (row.limit_resumed_run === null) return
@@ -2281,9 +2315,12 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
               if (verdict._tag === 'skip') return
               // Before the reset, only an agent whose next turn moves to a CLI with room starts now (work item v7k3h8mq).
               const elsewhere = now < verdict.resumeAt
+              // A child moved to another CLI since it was delegated goes on with the one that ran last.
+              const external = latest.kind.startsWith(SpentChildren.externalKind) ? latest.kind.slice(SpentChildren.externalKind.length) : null
+              const agent = external !== null && row.agent !== null && turnKinds.has(`${SpentChildren.externalKind}${row.agent}`) ? external : row.agent
               if (elsewhere) {
                 const move = yield* kernel
-                  .invokeEncoded('agent.cliFallback', { threadId: row.child_thread, ...(row.agent === null ? {} : { agent: row.agent }) })
+                  .invokeEncoded('agent.cliFallback', { threadId: row.child_thread, ...(agent === null ? {} : { agent }) })
                   .pipe(Effect.orElseSucceed(() => null))
                 if (move === null) return
               }
@@ -2293,7 +2330,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
               // Read before the claim, so a read that fails leaves the row for the next sweep.
               const first = (yield* tasksOf([row.child_thread])).get(row.child_thread)
               if (first === undefined) return
-              const order = yield* lastOrder({ thread: row.child_thread, agent: ran?.agent ?? row.agent ?? undefined })
+              const order = yield* lastOrder({ thread: row.child_thread, agent: ran?.agent ?? agent ?? undefined })
               const task = Option.getOrElse(order, () => first)
               // Claimed before anything starts: every server on this database sweeps the same rows, and only the one whose
               // write still finds the row as it read it starts the child.
@@ -2326,7 +2363,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
                     participant: { id: `delegation:${row.parent_thread}`, kind: 'automation', onBehalfOf: invocation.participant },
                   }),
                 )
-              yield* kernel.invokeEncoded('agent.run', { threadId: row.child_thread, runId, ...(row.agent === null ? {} : { agent: row.agent }) }).pipe(
+              yield* kernel.invokeEncoded('agent.run', { threadId: row.child_thread, runId, ...(agent === null ? {} : { agent }) }).pipe(
                 Effect.flatMap(decodeAgentRun),
                 // The row already names the new run: a resume that could not start leaves the child's failure as it was.
                 Effect.ignore,
@@ -2369,6 +2406,11 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           const row = found.value
           // An unreported row is the report trigger's (or the stalled sweep's) to tell; an archived child is closed for good.
           if (row.reported_at === null || row.run_id === runId || row.late_run === runId) return
+          // Another turn of the child took its place (a move to another CLI ends the one that waited): nothing ended.
+          if (run.state === 'cancelled') {
+            const live = yield* kernel.invoke(runsList, { threadId: run.threadId, states: ['queued', 'running', 'waiting', 'waitingApproval'], limit: 1 })
+            if (live.length > 0) return
+          }
           // `late_run` alone cannot claim it: once a later failure took its place, a slower server would tell this one again.
           const claimed = yield* sql`UPDATE delegations SET late_run = ${runId}, late_after = ${cursor}, woken_at = NULL
             WHERE child_thread = ${row.child_thread} AND (late_after IS NULL OR late_after < ${cursor}) RETURNING child_thread`.pipe(
