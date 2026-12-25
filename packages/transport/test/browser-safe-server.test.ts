@@ -78,6 +78,8 @@ describe('transport server entry', () => {
           './node-server': './src/node-server.ts',
           // The line a page's joined background reads wait in; kept out of `./client` so the SDK bundle does not carry it.
           './read-line': './src/read-line.ts',
+          // The pauses between attempts to reach a server again, tested on their own; no Node binding.
+          './reconnect': './src/reconnect.ts',
           './server': './src/server-entry.ts',
           // `packages/replay` digests a recording's footer with this module rather than a second copy of SHA-256.
           './sha256': './src/sha256.ts',

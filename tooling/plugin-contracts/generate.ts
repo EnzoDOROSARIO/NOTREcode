@@ -83,6 +83,7 @@ export const contractModules: ReadonlyArray<ContractModule> = [
   { package: '@notrecode/comments', subpath: 'contracts' },
   { package: '@notrecode/agent-loop', subpath: 'context' },
   { package: '@notrecode/agent-loop', subpath: 'modes' },
+  { package: '@notrecode/agent-loop', subpath: 'prompt' },
   { package: '@notrecode/federation', subpath: 'contracts' },
   { package: '@notrecode/fleet', subpath: 'contracts' },
   { package: '@notrecode/compute', subpath: 'contracts', array: 'clientOperations' },

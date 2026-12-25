@@ -57,3 +57,6 @@ export const agentPrompt = defineOperation({
   error: Schema.Union([TurnNotStarted, ThreadNotFound, ThreadArchived, ThreadsStorageFailure, MessageAttachmentFailed]),
   idempotencyKey: input => input.idempotencyKey,
 })
+
+/** The send operation in a list: what `notre ops list` shows for this module. */
+export const operations = [agentPrompt] as const
