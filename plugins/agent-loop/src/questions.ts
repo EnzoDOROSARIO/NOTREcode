@@ -2229,7 +2229,7 @@ export const questionContributions = Effect.fn('question contributions')(functio
     })
 
   return [
-    answerTitles,
+    whenLoaded(answerTitles),
     contribute(questionsAsk).impl({ name: 'sqlite', strength: 'default', run: ask }),
     contribute(questionsAnswer).impl({ name: 'sqlite', strength: 'default', run: answer }),
     contribute(questionsAnswerMany).impl({ name: 'sqlite', strength: 'default', run: answerMany }),
