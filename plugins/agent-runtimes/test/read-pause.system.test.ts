@@ -5,7 +5,7 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { runsCancel } from '@notrecode/runs'
 import { RunStates } from '@notrecode/runs/contracts'
 import { messagesSend } from '@notrecode/threads/contracts'
-import { Deferred, Effect, FileSystem, Path } from 'effect'
+import { Deferred, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { ClaudeSessions } from '../src/claude-session.ts'
 import { KeeperClient } from '../src/keeper/client.ts'
 import { firstBootInSetup, messagesOf, session, textOf } from './harness.ts'
@@ -131,10 +131,66 @@ const racing = (at: Held) =>
     )
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
 
+/** The number of a line in a session's file. */
+const decodeSeq = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({ seq: Schema.Int })))
+
+/** The message's own turn is held in its read, after it took the session over, while the CLI prints its report. */
+const reportMeanwhile = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const home = yield* turnHome
+  const read = yield* heldRead('before the first piece')
+  yield* session(
+    { ...home.options, files: read.files },
+    Effect.gen(function* () {
+      const kernel = yield* Kernel
+      const threadId = yield* threadSaying('start a BACKGROUND task')
+      assert.strictEqual((yield* kernel.invoke(agentRun, { threadId, agent: 'claude-code', wait: true })).state, 'completed')
+      const keeperId = (yield* sessionsOf(home.dirs.home))[0] ?? ''
+      yield* home.endTask
+      yield* eventually('the turn that started by itself runs', turnsOf(threadId), all =>
+        all.some(run => run.runId.startsWith('wake-') && run.state === 'running'),
+      )
+      const spool = KeeperClient.spoolOf({ path, home: home.dirs.home, runId: keeperId })
+      const token = Option.getOrUndefined(yield* KeeperClient.find({ home: home.dirs.home, runId: keeperId }))?.token ?? ''
+      // The last line the CLI prints before its report: a turn that read it over its connection reads the file no more.
+      yield* eventually(
+        'it reads the session as it is printed',
+        Effect.map(fs.readFileString(spool), text => {
+          const [, ...after] = text.split('task_notification')
+          const last = after
+            .join('')
+            .split('\n')
+            .find(line => line.includes('background_tasks_changed'))
+          return { seq: last === undefined ? undefined : decodeSeq(last).seq, read: ClaudeSessions.lastRead({ keeperId, token }) }
+        }),
+        ({ seq, read: at }) => seq !== undefined && at !== undefined && at >= seq,
+      )
+
+      yield* read.arm
+      yield* kernel.invoke(messagesSend, { thread: threadId, parts: [{ _tag: 'Text', text: 'a question meanwhile' }] })
+      yield* kernel.invoke(agentRun, { threadId, agent: 'claude-code' })
+      yield* read.reached.pipe(Effect.timeout('20 seconds'))
+      yield* home.report
+      yield* eventually('the report is printed', fs.readFileString(spool), text => text.includes('noted the background result'))
+      yield* read.go
+
+      yield* eventually('every turn ended', turnsOf(threadId), all => all.every(run => RunStates.isTerminal(run.state)))
+      const said = ['a question meanwhile', 'noted the background result', 'echo: a question meanwhile']
+      assert.deepStrictEqual(
+        (yield* messagesOf(threadId)).map(message => textOf([message]).trim()).filter(text => said.includes(text)),
+        said,
+        'the report is stored once, before the answer',
+      )
+    }).pipe(Effect.scoped),
+  )
+}).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
+
 describe('a message that arrives while a turn that started by itself reads the session', () => {
   // A boot of the built-in plugins and three turns.
   it.live('before the first piece', () => racing('before the first piece'), 60_000)
   it.live('between two pieces', () => racing('between two pieces'), 60_000)
   it.live('and is stopped there', () => racing('stopped between two pieces'), 60_000)
   it.live('and finds its file gone', () => racing('its file is gone'), 60_000)
+  it.live('and the report is printed as the next turn reads', () => reportMeanwhile, 60_000)
 })

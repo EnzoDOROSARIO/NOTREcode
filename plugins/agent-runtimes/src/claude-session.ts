@@ -320,11 +320,26 @@ const readNow = Effect.fn('message is read now')(function* (input: { readonly wa
   if (yield* input.warm.holds(input.messageId)) yield* input.warm.take(input.messageId, input.line)
 })
 
+/** A wake turn that reads a session, as a live turn that takes the session over sees it. */
+interface FoldSignal {
+  readonly folded: Deferred.Deferred<void>
+  /** The wake left the session. */
+  readonly gone: Deferred.Deferred<void>
+  applied: number
+  asking: boolean
+  /** The last line the live turn leaves to the wake; undefined while no live turn takes over. */
+  through: number | undefined
+}
+
+const foldWhenRead = (signal: FoldSignal) => {
+  if (signal.through !== undefined && (signal.asking || signal.applied >= signal.through)) Deferred.doneUnsafe(signal.folded, Effect.void)
+}
+
 /**
  * Wake turns reading a warm session now, by keeper: a live turn attaching to the same session folds them, so they settle
  * quietly and the live turn, which already reads the session, posts what is left once.
  */
-const foldSignals = processState({ key: '@notrecode/agent-runtimes/claude-session#foldSignals', make: () => new Map<string, Set<Deferred.Deferred<void>>>() })
+const foldSignals = processState({ key: '@notrecode/agent-runtimes/claude-session#foldSignals', make: () => new Map<string, Set<FoldSignal>>() })
 /** The live turns reading each warm session now, by run: a wake run never attaches beside another one. */
 const liveTurns = processState({ key: '@notrecode/agent-runtimes/claude-session#liveTurns', make: () => new Map<string, Set<string>>() })
 
@@ -457,23 +472,44 @@ export const ClaudeSessions = {
   },
   follow: (runId: string, turn: WarmTurn) => void turns.set(runId, turn),
   unfollow: (runId: string) => void turns.delete(runId),
-  /** A wake turn's stop signal: `folded` completes when a live turn takes the session over. */
-  wakeFold: (id: string) => {
-    const deferred = Deferred.makeUnsafe<void>()
-    const signals = foldSignals.get(id) ?? new Set<Deferred.Deferred<void>>()
-    signals.add(deferred)
+  /** The stop signal of a wake turn that reads from line `after`: `folded` completes when a live turn takes over (`foldWakes`). */
+  wakeFold: (id: string, after: number) => {
+    const signal: FoldSignal = { folded: Deferred.makeUnsafe<void>(), gone: Deferred.makeUnsafe<void>(), applied: after, asking: false, through: undefined }
+    const signals = foldSignals.get(id) ?? new Set<FoldSignal>()
+    signals.add(signal)
     foldSignals.set(id, signals)
     return {
-      folded: Deferred.await(deferred),
+      folded: Deferred.await(signal.folded),
+      /** The wake did all it does for the session's lines up to `seq`. */
+      applied: (seq: number) => {
+        signal.applied = seq
+        foldWhenRead(signal)
+      },
+      /** The wake waits for a person's answer, or no longer does. */
+      asking: (asking: boolean) => {
+        signal.asking = asking
+        foldWhenRead(signal)
+      },
       end: () => {
-        signals.delete(deferred)
+        signals.delete(signal)
         if (signals.size === 0) foldSignals.delete(id)
+        Deferred.doneUnsafe(signal.gone, Effect.void)
       },
     }
   },
-  /** A live turn is attaching to the session: every wake turn reading it folds into it. */
-  foldWakes: (id: string) => {
-    for (const signal of foldSignals.get(id) ?? []) Deferred.doneUnsafe(signal, Effect.void)
+  /**
+   * A live turn takes the session over: every wake turn reading it folds once it did its work for the lines up to
+   * `through`, which the live turn leaves to it. One that waits for a person folds at once: the live turn asks again.
+   * The effect ends when they left.
+   */
+  foldWakes: (id: string, through: number): Effect.Effect<void> => {
+    const signals = [...(foldSignals.get(id) ?? [])]
+    for (const signal of signals) {
+      signal.through = Math.min(signal.through ?? through, through)
+      foldWhenRead(signal)
+    }
+
+    return Effect.forEach(signals, signal => Deferred.await(signal.gone), { discard: true })
   },
   /** A live turn of the session starts reading it, so a wake run must fold instead of attaching beside it. */
   liveBegin: (id: string, runId: string) => {

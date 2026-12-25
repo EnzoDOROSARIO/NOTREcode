@@ -757,6 +757,14 @@ export const runExternalProcess = <E>(
       const cliGone = yield* Deferred.make<void>()
       /** The warm session whose CLI asks, once this turn has its keeper: another turn of the thread may find the same request. */
       let askSession: string | undefined
+      /** Tells the live turn that takes this wake's session over whether a person is asked here. */
+      let foldAsking: ((asking: boolean) => void) | undefined
+      /** A wait for a person, which a server handing over or a live turn taking over may end. */
+      const waitForPerson = <A, E, R>(answer: Effect.Effect<A, E, R>) =>
+        Effect.suspend(() => {
+          foldAsking?.(true)
+          return Effect.interruptible(answer)
+        }).pipe(Effect.ensuring(Effect.sync(() => foldAsking?.(false))))
       /** The requests this turn's own lines brought. */
       const handledAsks = new Set<string>()
       /**
@@ -779,7 +787,7 @@ export const runExternalProcess = <E>(
           // the CLI's call id, so its timeline row finds them whether it was posted before or after this ask.
           const questionAsk = prompt.question === undefined ? Option.none() : prompt.question(asked)
           if (Option.isSome(questionAsk) && askQuestion !== undefined && prompt.answerQuestion !== undefined) {
-            const decided = yield* Effect.interruptible(askQuestion(questionAsk.value.questions, asked.callId, Deferred.await(cliGone)))
+            const decided = yield* waitForPerson(askQuestion(questionAsk.value.questions, asked.callId, Deferred.await(cliGone)))
             if (yield* Deferred.isDone(cliGone)) return yield* cut()
             yield* Queue.offer(answers, prompt.answerQuestion(asked, decided))
             return
@@ -794,7 +802,7 @@ export const runExternalProcess = <E>(
           // The CLI waits on this answer: the person decides on the run's approval card. A keeper line is handled
           // uninterruptibly, but this wait is on a person: a server handing over leaves it unacknowledged, and its
           // successor asks on the same card.
-          const allowed = yield* Effect.interruptible(person({ callId: asked.callId, tool: asked.tool, input: asked.input, gone: Deferred.await(cliGone) }))
+          const allowed = yield* waitForPerson(person({ callId: asked.callId, tool: asked.tool, input: asked.input, gone: Deferred.await(cliGone) }))
           // The CLI died while it waited (its keeper was killed): nothing reads an answer, and a write to that
           // connection never returns, so the turn ends here instead of driving a run nobody can finish.
           if (yield* Deferred.isDone(cliGone)) return yield* cut()
@@ -1047,9 +1055,9 @@ export const runExternalProcess = <E>(
             yield* Ref.set(answered, true)
             return { exitCode: 0, signal: null }
           }
-          const fold = wake === undefined ? undefined : ClaudeSessions.wakeFold(keeperId)
+          const fold = wake === undefined ? undefined : ClaudeSessions.wakeFold(keeperId, wake.after)
           if (fold !== undefined) yield* Effect.addFinalizer(() => Effect.sync(fold.end))
-          if (session !== undefined && wake === undefined) ClaudeSessions.foldWakes(keeperId)
+          foldAsking = fold?.asking
           const running = session === undefined ? Option.none<KeeperRecord>() : yield* KeeperClient.find({ home: keeper.home, runId: keeperId })
           // The keeper whose CLI ended leaves first: this turn read every line it had, and the new one takes its name.
           // Another turn of the session may have resumed it already: this one then joins that CLI.
@@ -1065,6 +1073,13 @@ export const runExternalProcess = <E>(
             session?.adopt !== undefined &&
             found.value.account !== keeper.account &&
             !(yield* session.adopt(found.value.account))
+          // A turn that joins a running CLI says how far the wakes read once it is connected; any other takes over at once.
+          if (
+            session !== undefined &&
+            wake === undefined &&
+            (replaced || session.resume !== undefined || !Option.exists(found, each => each.childPid !== null))
+          )
+            ClaudeSessions.foldWakes(keeperId, 0)
           if (replaced) {
             yield* KeeperClient.stop(found.value).pipe(Effect.timeout('15 seconds'), Effect.ignore)
             yield* KeeperClient.finish({ home: keeper.home, runId: keeperId })
@@ -1286,7 +1301,7 @@ export const runExternalProcess = <E>(
                 ? undefined
                 : text => {
                     tracker.catchUp(lastSeq < printedBefore)
-                    return tracker.observe(text)
+                    return Effect.tap(tracker.observe(text), () => Effect.sync(() => fold?.applied(lastSeq)))
                   },
             mayLeave: session !== undefined && keeper.existing === undefined && Option.isSome(warm),
             onConnected: controls =>
@@ -1296,6 +1311,9 @@ export const runExternalProcess = <E>(
                 printedBefore = controls.printed
                 yield* Deferred.succeed(writer, controls.write)
                 if (lines !== null && reused && wake === undefined && resumedAt === undefined) {
+                  // What the CLI said by itself before this turn is a wake's to store: this turn passes over those lines, and
+                  // its message goes out after them. A wake that needs longer still reads them, only later.
+                  yield* ClaudeSessions.foldWakes(keeperId, controls.printed).pipe(Effect.timeout('5 seconds'), Effect.ignore)
                   // A warm CLI's turn starts after the lines it printed so far: recorded before its messages go out.
                   if (session?.onStart !== undefined) yield* session.onStart({ keeperId, after: controls.printed, uuids: turnUuids, retry: recovering })
                   if (lines !== '') yield* controls.write(lines)
