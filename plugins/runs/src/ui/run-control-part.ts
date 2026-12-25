@@ -264,7 +264,7 @@ export const trustHeldProject = (client: Pick<KernelClient['Service'], 'invokeBy
     ),
   )
 
-export class TrustHeldProject extends Command.Service<TrustHeldProject>()('TrustHeldProject', {
+class TrustHeldProject extends Command.Service<TrustHeldProject>()('TrustHeldProject', {
   args: { project: Schema.String },
   success: RunControlMessage,
 }) {
