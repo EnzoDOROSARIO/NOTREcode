@@ -176,6 +176,22 @@ describe('a sent message settles in place', () => {
     })
   })
 
+  // The page keeps its copy of a sent message after the send settled; that copy hid the line for the rest of the visit.
+  it('says that subagents still work after the message was sent and its turn ended', () => {
+    const works = ThreadViewMessage.ReceivedMirroredWork({ thread: 't1', work: { state: 'working', since: base } })
+    const working = (model: ThreadViewModel) => frame(model).filter(row => row.tag === 'Working').length
+    const start = send(idle({ draft: 'Fix the banner' }), works)
+    assert.strictEqual(working(start), 1, 'before the send')
+    const pressed = send(start, ThreadViewMessage.Submitted({}))
+    assert.strictEqual(working(pressed), 0, 'not under a message on its way')
+    const stored = [
+      ThreadViewMessage.PostedMessage({ seq: 3 }),
+      arrived(message(3, base + 2 * minute, 'alice', [{ _tag: 'Text', text: 'Fix the banner' }])),
+      arrived(message(4, base + 3 * minute, 'agent:default', [{ _tag: 'Text', text: 'Done' }])),
+    ].reduce(send, pressed)
+    assert.strictEqual(working({ ...stored, busy: false, runId: '' }), 1, 'after it')
+  })
+
   it('a send that did not post leaves no bubble behind', () => {
     const start = idle({ draft: 'Fix the banner' })
     const pressed = send(start, ThreadViewMessage.Submitted({}))

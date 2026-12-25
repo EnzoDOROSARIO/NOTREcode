@@ -833,7 +833,7 @@ export const timelineItems = (input: TimelineInput, posted: PostedRows = postedR
     const thought = lastLine(input.live.reasoning ?? '')
     if (since > 0 || thought !== '')
       shown.push({ _tag: 'Working', key: 'working', since, thought, runId: running, ...(inFlight === undefined ? {} : { tool: inFlight }) })
-  } else if (!input.busy && sending === undefined && input.subagentSince !== undefined)
+  } else if (!input.busy && !pending && input.subagentSince !== undefined)
     shown.push({ _tag: 'Working', key: 'working', since: input.subagentSince, thought: '', runId: '' })
   const pinned = input.pinned ?? (() => false)
   const grouped = groupCalls({
