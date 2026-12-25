@@ -48,7 +48,7 @@
     {
       "id": "humans-only",
       "title": "Only a person can widen the rules",
-      "summary": "`approvals.setMode` refuses a caller that is not a human, so an agent can never widen its own permissions; clearing a mode falls back to the level under it. A mode configured on a thread sits under the stored per-thread setting and over the project one.",
+      "summary": "`approvals.setMode` refuses a caller that is not a human, so an agent can never widen its own permissions; clearing a mode falls back to the level under it. A thread’s own mode is one of its settings and wins over its project’s; a mode that could not be saved changes nothing.",
       "surfaces": ["agent", "mcp", "server"],
       "operations": ["approvals.setMode"],
       "proof": [
@@ -60,7 +60,7 @@
         {
           "kind": "unit",
           "file": "plugins/tools-core/test/approvals.test.ts",
-          "test": "a thread's configured mode (threadMode) sits under approvals.setMode for the thread and over the project"
+          "test": "a thread’s kept mode wins over its project, and one that could not be written changes nothing"
         }
       ]
     },
