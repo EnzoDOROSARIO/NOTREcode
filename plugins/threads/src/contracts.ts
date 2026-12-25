@@ -705,7 +705,7 @@ export const threadsModel = defineOperation({
   kind: 'query',
   exposure: ['default'],
   description:
-    "The model a thread runs on (model, provider, reasoning effort) and its history: every change with old → new, why (initial, selected, effort, failover, restored), who chose it and when. Works for every thread kind: a delegated subagent, a side chat, a best-of attempt, a handoff, and a shared thread on another installation (by its resource id). For a child thread, also the parent's model and whether the child inherited or overrode it. Read-only.",
+    "The model a thread runs on (model, provider, reasoning effort) and its history: every change with old → new, why (initial, selected, effort, failover, restored), who chose it and when. Works for every thread kind, also a shared thread on another installation (by its resource id). For a child thread, also the parent's model and whether the child inherited or overrode it. Read-only.",
   input: Schema.Struct({ thread: Schema.String.annotate({ description: 'Thread id, as `notre threads list` prints it, or a shared thread’s resource id.' }) }),
   output: ThreadModel,
   error: ReadError,
@@ -918,7 +918,7 @@ export const messagesSend = defineOperation({
   kind: 'mutation',
   exposure: ['default', 'guest'],
   description:
-    'Post a message to a thread as the calling participant, with optional `attachments` (paths, URLs, base64 or text) stored as artifacts. For plain text pass parts: [{ "_tag": "Text", "text": "…" }]. To name a thread in a Text part, write `thread:<id>` (a run: `run:<id>`) draws its chip; a bare id becomes one only when it resolves. Runs only when the participant asked to post.',
+    'Post a message to a thread as the calling participant, with optional `attachments` (paths, URLs, base64 or text) stored as artifacts. For plain text pass parts: [{ "_tag": "Text", "text": "…" }]. In a Text part, `thread:<id>` or `run:<id>` draws a chip; a bare id only when it resolves. Runs only when the participant asked to post.',
   input: Schema.Struct({
     thread: Schema.String,
     parts: Schema.Array(MessagePart),
