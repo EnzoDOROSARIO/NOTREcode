@@ -685,6 +685,11 @@ describe('delete-landed', () => {
           assert.deepStrictEqual(yield* names, all)
           assert.strictEqual(yield* forgotten, '')
 
+          const tooMany = yield* run(['origin', 'l-gone'], { env: { ...remove, DELETE_LANDED_LOCAL_LIMIT: '0' } })
+          assert.match(tooMany.stdout, /LOCAL_STAY no local name was removed: 1 could go, over 0 at once/u, tooMany.stderr)
+          assert.deepStrictEqual(yield* names, all)
+          assert.strictEqual(yield* forgotten, '')
+
           const removed = yield* run(['origin', 'l-gone'], { env: remove })
           assert.match(removed.stdout, /FORGOT 1 local names: l-done@\w+; back: jj -R .* bookmark create <name> -r <commit>/u, removed.stderr)
           assert.deepStrictEqual(

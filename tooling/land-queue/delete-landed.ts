@@ -41,7 +41,8 @@ import { ReplacedRules, type JudgedBranch } from './replaced.ts'
  * commit the base lacks has a namesake there with the same patch, all of it is this clone's own author's, its tip is a day
  * old and has not moved for a day (`DELETE_LANDED_LOCAL_SETTLED_SECONDS`), and nothing uses it: no workspace, open plan row or
  * open line, and nothing in the name that could be a thread's id. Name and commit are written to `delete-landed-forgotten.tsv`
- * in this clone first, and the commit stays: jj holds it by a ref of its own, and a name whose commit has none stays.
+ * in this clone first, and the commit stays: jj holds it by a ref of its own, and a name whose commit has none stays. A run
+ * that would remove more than `DELETE_LANDED_LOCAL_LIMIT` (100) removes none.
  *
  * `delete-landed.ts --preview <remote>` only says what all of them would delete now, name by name, and deletes and keeps nothing.
  *
@@ -450,6 +451,7 @@ const forgetLandedNames = Effect.fn('delete-landed local names')(function* (inpu
   const mode = yield* Config.Literals(['preview', 'delete', 'off'], 'DELETE_LANDED_LOCAL').pipe(Config.withDefault('preview' as const))
   if (jjRepo === '' || mode === 'off') return
   const settled = yield* Config.Int('DELETE_LANDED_LOCAL_SETTLED_SECONDS').pipe(Config.withDefault(86_400))
+  const limit = yield* Config.Int('DELETE_LANDED_LOCAL_LIMIT').pipe(Config.withDefault(100))
   const open = new Set([
     ...words(yield* Config.String('DELETE_LANDED_KEEP').pipe(Config.withDefault(''))),
     ...words(yield* Config.String('DELETE_LANDED_UNTOUCHED').pipe(Config.withDefault(''))),
@@ -551,6 +553,11 @@ const forgetLandedNames = Effect.fn('delete-landed local names')(function* (inpu
     yield* Console.log(`WOULD_FORGET ${String(going.length)} local names; the list: delete-landed.ts --preview ${remote}`)
     return
   }
+
+  if (going.length > limit)
+    return yield* Console.log(
+      `LOCAL_STAY no local name was removed: ${String(going.length)} could go, over ${String(limit)} at once. Read the list: delete-landed.ts --preview ${remote}; to allow it once, run it by hand with DELETE_LANDED_LOCAL_LIMIT=${String(going.length)}`,
+    )
 
   // Read again right before: a name that moved, or that a workspace came to stand on, stays.
   const again = yield* list

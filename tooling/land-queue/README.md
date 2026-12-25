@@ -417,6 +417,7 @@ whose commit has none is left, and without `git.abandon-unreachable-commits = fa
 | `DELETE_LANDED_REFUSED`               | `?`       | The refused lines, handed over by the lane, `-` for none; `?` is not known, and then no replaced version goes         |
 | `DELETE_LANDED_LOCAL`                 | `preview` | Local names of landed work: `preview` counts them, `delete` forgets them, `off` does not look; from landq.conf        |
 | `DELETE_LANDED_LOCAL_SETTLED_SECONDS` | `86400`   | How long a local name's commit must have been in place before the name goes                                           |
+| `DELETE_LANDED_LOCAL_LIMIT`           | `100`     | A run that would remove more local names than this removes none and says so                                           |
 | `DELETE_LANDED_UNTOUCHED`             | none      | Branch names, separated by spaces, that neither sweep deletes                                                         |
 
 A fleet test run never adds a branch: `test:remote` sends its commit to the host's own store as `refs/runs/<id>`.
