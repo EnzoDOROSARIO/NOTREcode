@@ -28,20 +28,20 @@ Share a `secret:ALIAS` with another of the owner's machines for one kind of run.
 
 ## Operations
 
-| Operation                | Kind     | Who                                                                |
-| ------------------------ | -------- | ------------------------------------------------------------------ |
-| `secrets.grants.list`    | query    | owner machine                                                      |
-| `secrets.grants.propose` | mutation | anyone; waits for a person                                         |
-| `secrets.grants.approve` | mutation | a person who owns the installation                                 |
-| `secrets.grants.revoke`  | mutation | a person; without `confirm: true` it previews                      |
-| `secrets.audit`          | query    | owner machine: one row per secret asked for, never the value       |
-| `secrets.machines`       | query    | owner machine: fleet workers and federation peers to pick from     |
-| `secrets.share.resolve`  | mutation | internal, peer-facing (federation allowlist)                       |
-| `secrets.share.lease`    | query    | internal, peer-facing                                              |
-| `secrets.run`            | mutation | worker: run one program with the shared secrets in its env, masked |
-| `secrets.request`        | mutation | this machine: one HTTPS request with a holder's key                |
-| `secrets.keys`           | query    | this machine: the holder's keys by name, limits and use            |
-| `secrets.stop`           | mutation | this machine: stop all use of the keys; only a person resumes      |
+| Operation                | Kind     | Who                                                                  |
+| ------------------------ | -------- | -------------------------------------------------------------------- |
+| `secrets.grants.list`    | query    | owner machine                                                        |
+| `secrets.grants.propose` | mutation | anyone; waits for a person                                           |
+| `secrets.grants.approve` | mutation | a person who owns the installation                                   |
+| `secrets.grants.revoke`  | mutation | a person; without `confirm: true` it previews                        |
+| `secrets.audit`          | query    | owner machine: one row per secret asked for, never the value         |
+| `secrets.machines`       | query    | owner machine: fleet workers and federation peers to pick from       |
+| `secrets.share.resolve`  | mutation | internal, peer-facing (federation allowlist)                         |
+| `secrets.share.lease`    | query    | internal, peer-facing                                                |
+| `secrets.run`            | mutation | this machine: run one program with shared secrets in its env, masked |
+| `secrets.request`        | mutation | this machine: one HTTPS request with a holder's key                  |
+| `secrets.keys`           | query    | this machine: the holder's keys by name, limits and use              |
+| `secrets.stop`           | mutation | this machine: stop all use of the keys; only a person resumes        |
 
 ## Security
 
@@ -50,6 +50,7 @@ Share a `secret:ALIAS` with another of the owner's machines for one kind of run.
    `test/owner-backend.test.ts` does the same for an owner-machine read, and a revoked grant fails the next read.
 2. No transitive grants: the machine is the installation that signed the request, and federation refuses a forged hop.
 3. Owner-rooted is the worker's own statement about who started the run: the grant already trusts that machine.
+4. `secrets.run` answers the owner at that machine and the agents that run on it, like the calls of the key holder below.
 
 ## The key holder
 

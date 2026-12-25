@@ -7,6 +7,7 @@ import { Clock, Context, Effect, Layer, Option, Schema } from 'effect'
 import { SecureRandom } from 'effect/crypto'
 import { ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'
+import { usedOnThisMachine } from './callers.ts'
 import {
   secretsAudit,
   secretsGrantsApprove,
@@ -22,7 +23,6 @@ import {
   secretsStop,
   sharingOperations,
 } from './contracts.ts'
-import { usedOnThisMachine } from './holder/callers.ts'
 import { makeHolderCalls } from './holder/calls.ts'
 import { ownerMachineStore } from './owner-backend.ts'
 import { makeRun } from './run.ts'
@@ -34,7 +34,7 @@ import { secretsPanel } from './ui-metadata.ts'
 export interface SecretSharingPluginOptions extends SecretSharingOptions {
   /** The clock grants and leases are stamped with; tests pass their own. */
   readonly now?: Effect.Effect<number>
-  /** The participant this installation's local calls run as (default `local`): the one person who may use its keys. */
+  /** The participant this installation's local calls run as (default `local`): the one person who may use its keys and shared secrets. */
   readonly machineOwner?: string
 }
 
@@ -82,7 +82,8 @@ export const makeSecretSharingPlugin = (options: SecretSharingPluginOptions = {}
         leaseCheckMs: options.leaseCheckMs ?? 30_000,
       })
       const holder = makeHolderCalls(options.keyHolder)
-      const keyCaller = { name: 'this-machine', guard: () => usedOnThisMachine(options.machineOwner ?? 'local') }
+      const onlyHere = (use: string) => ({ name: 'this-machine', guard: () => usedOnThisMachine(options.machineOwner ?? 'local', use) })
+      const keyCaller = onlyHere('the keys on this machine can be used')
       const ownerMachine = options.ownerMachine
       return [
         ...(ownerMachine === undefined
@@ -108,6 +109,7 @@ export const makeSecretSharingPlugin = (options: SecretSharingPluginOptions = {}
         }),
         contribute(secretsShareResolve).impl({ name: 'sqlite', strength: 'default', run: sharing.resolve }),
         contribute(secretsShareLease).impl({ name: 'sqlite', strength: 'default', run: sharing.lease }),
+        contribute(secretsRun).admit(onlyHere('a program with shared secrets can be started on this machine')),
         contribute(secretsRun).impl({
           name: 'peer',
           strength: 'default',

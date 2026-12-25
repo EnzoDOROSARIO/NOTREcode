@@ -159,7 +159,9 @@ describe('secret sharing between two machines', () => {
     onNode(
       Effect.scoped(
         Effect.gen(function* () {
-          const { store, worker } = yield* pair
+          const store = yield* start('owner', {}, { NOTRECODE_SECRET_DISCORD_TOKEN: sentinel })
+          // A machine of somebody else's, who may run there: the owner's machine still refuses them the secret.
+          const worker = yield* start('worker', { machineOwner: 'mallory', waitMs: 1_000 })
           yield* approved(store, worker)
           const refused = yield* worker.kernel
             .invoke(secretsRun, { owner: store.url, scope: 'bridge', secrets: [{ secret: 'DISCORD_TOKEN' }], command: node('0') })

@@ -13,7 +13,7 @@ import { serveRelay } from '@notrecode/relay/node'
 import { exposureOf } from '@notrecode/runtime-contracts/exposure-groups'
 import { layerEnvSecrets } from '@notrecode/runtime-contracts/secrets'
 import { makeSecretSharingPlugin } from '@notrecode/secret-sharing'
-import { secretsKeys, secretsRequest, secretsStop, sharingOperations } from '@notrecode/secret-sharing/contracts'
+import { secretsAudit, secretsKeys, secretsRequest, secretsRun, secretsStop, sharingOperations } from '@notrecode/secret-sharing/contracts'
 import { connect } from '@notrecode/transport/client'
 import { ConfigProvider, Deferred, Effect, FileSystem, Layer, Option, Path, Stream } from 'effect'
 import { Socket } from 'effect/socket'
@@ -21,6 +21,7 @@ import { Socket } from 'effect/socket'
 /**
  * Who may use the keys of a machine: its owner and the agents that run on it. The devices here are really paired, over a
  * relay on this machine. No key holder runs, so a caller who gets past the guard is told that the machine has none.
+ * `secrets.run` has the same callers; the address it names is a second installation, whose audit shows who asked it.
  */
 
 const keyOperations = [secretsRequest.id, secretsKeys.id, secretsStop.id]
@@ -35,6 +36,21 @@ const environment = Layer.mergeAll(
   relayCryptoLayer,
   layerEnvSecrets().pipe(Layer.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} })))),
 )
+
+/** An installation of somebody else's, with the plugin on. */
+const elsewhere = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const sharing = makeSecretSharingPlugin()
+  const services = yield* Effect.context<Layer.Success<typeof environment>>()
+
+  return yield* startInstallation({
+    databasePath: path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'nkc-' }), 'elsewhere.sqlite'),
+    plugins: [
+      definePlugin({ id: sharing.id, version: sharing.version, operations: sharing.operations ?? [], setup: Effect.provideContext(sharing.setup, services) }),
+    ],
+  })
+})
 
 const installation = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
@@ -79,7 +95,7 @@ const refused = (error: unknown) => {
   assert.instanceOf(error, OperationDenied)
   if (!(error instanceof OperationDenied)) return
   assert.include(error.by, 'this-machine')
-  assert.include(error.reason, 'only by its owner and the agents that run on it')
+  assert.include(error.reason, 'only by its owner and the agents that run on it, not from a paired device')
 }
 
 const passed = (error: { readonly _tag: string; readonly reason?: unknown }) =>
@@ -124,6 +140,37 @@ describe('who may use the keys of this machine', () => {
 
         const device: Participant = { id: listed.did, kind: 'human' }
         refused(yield* Effect.flip(kernel.invoke(secretsRequest, request).pipe(as({ id: 'claude', kind: 'agent', onBehalfOf: device }))))
+      }).pipe(Effect.scoped, Effect.provide(environment)),
+    15_000,
+  )
+
+  it.live(
+    'refuses a paired administrator device a run with shared secrets, before the address it names is asked',
+    () =>
+      Effect.gen(function* () {
+        const { kernel, pair } = yield* installation
+        const other = yield* elsewhere
+        const run = { owner: other.url, scope: 'bridge', secrets: [{ secret: 'INVENTED' }], command: ['node', '-e', '0'], waitMs: 0 } as const
+        const asked = Effect.map(other.kernel.invoke(secretsAudit, {}).pipe(withInvocation(owner)), audit => audit.entries.length)
+        const credentials = yield* pair
+        const refusesRun = Effect.gen(function* () {
+          const device = yield* clientOf(credentials)
+          refused(yield* Effect.flip(device.invoke(secretsRun, run)))
+          assert.strictEqual(yield* asked, 0)
+        })
+        yield* refusesRun
+
+        const listed = (yield* kernel.invoke(devicesList, {})).devices[0]
+        assert.isDefined(listed)
+        yield* kernel.invoke(devicesTrust, { id: listed.id, owner: true, confirm: true }).pipe(withInvocation(owner))
+        yield* refusesRun
+
+        // The owner here gets as far as the other installation, which has no grant for this machine.
+        for (const caller of [local, { id: 'claude', kind: 'agent', onBehalfOf: local } as const]) {
+          const answer = yield* Effect.flip(kernel.invoke(secretsRun, run).pipe(as(caller)))
+          assert.strictEqual(answer._tag, 'SharingFailure')
+        }
+        assert.strictEqual(yield* asked, 2)
       }).pipe(Effect.scoped, Effect.provide(environment)),
     15_000,
   )
