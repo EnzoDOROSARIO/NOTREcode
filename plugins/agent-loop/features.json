@@ -507,8 +507,13 @@
       "title": "A turn records each model pick and failover",
       "summary": "The agent loop records the first model of a thread, a pick and an effort change as old → new with who chose, and a fallback chain answering on another model as a failover with its reason.",
       "surfaces": [],
-      "operations": [],
+      "operations": ["agent.cliFallback"],
       "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/model-runtime.test.ts",
+          "test": "agent.cliFallback answers what the next turn would do, before anything starts it"
+        },
         {
           "kind": "unit",
           "file": "plugins/agent-loop/test/model-visibility.test.ts",
