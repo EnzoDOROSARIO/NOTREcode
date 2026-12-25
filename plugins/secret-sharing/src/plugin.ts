@@ -13,12 +13,16 @@ import {
   secretsGrantsList,
   secretsGrantsPropose,
   secretsGrantsRevoke,
+  secretsKeys,
   secretsMachines,
+  secretsRequest,
   secretsRun,
   secretsShareLease,
   secretsShareResolve,
+  secretsStop,
   sharingOperations,
 } from './contracts.ts'
+import { makeHolderCalls } from './holder/calls.ts'
 import { ownerMachineStore } from './owner-backend.ts'
 import { makeRun } from './run.ts'
 import type { SecretSharingOptions } from './settings.ts'
@@ -74,6 +78,7 @@ export const makeSecretSharingPlugin = (options: SecretSharingPluginOptions = {}
         defaultWaitMs: options.waitMs ?? 600_000,
         leaseCheckMs: options.leaseCheckMs ?? 30_000,
       })
+      const holder = makeHolderCalls(options.keyHolder)
       const ownerMachine = options.ownerMachine
       return [
         ...(ownerMachine === undefined
@@ -104,6 +109,9 @@ export const makeSecretSharingPlugin = (options: SecretSharingPluginOptions = {}
           strength: 'default',
           run: input => run(input).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner)),
         }),
+        contribute(secretsRequest).impl({ name: 'holder', strength: 'default', run: holder.request }),
+        contribute(secretsKeys).impl({ name: 'holder', strength: 'default', run: holder.keys }),
+        contribute(secretsStop).impl({ name: 'holder', strength: 'default', run: holder.stop }),
         // Reachable from another installation only through these two resource-free allowlist entries.
         contributeEach({
           select: operation => operation.id === 'peers.operations',

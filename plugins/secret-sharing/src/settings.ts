@@ -16,6 +16,10 @@ export const SecretSharingOptions = Schema.Struct({
   leaseCheckMs: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 10, maximum: 3_600_000 }))).annotate({
     description: 'How often a running process checks that its lease is still live; a revoked grant stops it at the next check. Default: 30 seconds.',
   }),
+  keyHolder: Schema.optionalKey(Schema.String.check(Schema.isNonEmpty())).annotate({
+    description:
+      'The socket file of this machine’s key holder, the program that sends requests with keys agents never see (`secrets.request`). Unset: no key can be used that way.',
+  }),
   ownerMachine: Schema.optionalKey(
     Schema.Struct({
       url: Schema.String.check(Schema.isNonEmpty()).annotate({ description: 'The owner machine’s peer URL, as `notre federation peers` lists it.' }),

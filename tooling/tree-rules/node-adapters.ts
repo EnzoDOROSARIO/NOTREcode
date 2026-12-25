@@ -129,6 +129,8 @@ export const adapters: ReadonlyArray<string> = [
   "plugins/processes/test/processes-watch.system.test.ts: from 'node:fs",
   // The reclaim step's free-space check before it rewrites pages: `statfs` again, which Effect's `FileSystem` lacks.
   "plugins/runs/src/database-vacuum.ts: import('node:fs/promises",
+  // The key holder sends to https only, and Effect's HTTP server has no TLS listener: its test service is a real one.
+  "plugins/secret-sharing/test/fixtures/test-service.ts: from 'node:https",
   // The keychain-write test's stand-in for `/usr/bin/security` is a node program the backend spawns: it keeps items in
   // a JSON file beside itself, so `require('node:fs')` and `require('node:path')` are the child's imports, not this file's.
   "plugins/secret-stores/test/keychain-write.test.ts: require('node:fs",

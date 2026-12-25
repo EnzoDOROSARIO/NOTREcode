@@ -247,6 +247,10 @@
       // The permission-limited QuickJS child imports this variant by its resolved ESM file URL from sandbox.ts.
       "ignoreDependencies": ["@jitl/quickjs-wasmfile-release-sync"],
     },
+    "plugins/secret-sharing": {
+      // The key holder a person starts by path, as its own OS user (README, "The key holder").
+      "entry": ["src/holder/holder-main.ts"],
+    },
     "plugins/compute-microvm": {
       // The relay process the micro-VM boots by path (options.ts `relayMain`).
       "entry": ["src/relay-main.ts"],

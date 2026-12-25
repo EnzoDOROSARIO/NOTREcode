@@ -55,8 +55,8 @@ for good). None of them answers "this run, on that machine, may read this key, a
 ## Slice 3: keys agents can use and never read
 
 Asked by the owner on 2026-12-25: usable by our own agents at any time, locked for everyone else. Research and council:
-[agent-secrets](../../research/agent-secrets-2026-12-25.md). Nothing here is built or switched on; the owner decides
-whether step 1 starts.
+[agent-secrets](../../research/agent-secrets-2026-12-25.md). Step K1 is built and off, for an invented key only; the owner
+decides on K2 to K4.
 
 | #   | Decision                                                                                                                                                                                                                                | Status    |
 | --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- |
@@ -72,9 +72,13 @@ whether step 1 starts.
 
 | Step | What                                                                                   | A person does by hand                                   | State       |
 | ---- | -------------------------------------------------------------------------------------- | ------------------------------------------------------- | ----------- |
-| K1   | Holder, `request`, log and switch, tested with an invented key against a local server  | nothing                                                 | not started |
+| K1   | Holder, `request`, log and switch, tested with an invented key against a local server  | nothing                                                 | built, off  |
 | K2   | One real key of little worth on one machine                                            | installs the holder once, types the key, approves it    | not started |
 | K3   | Short-lived tokens for git and cloud tools; the other machines                         | makes the GitHub App and one machine account per machine | not started |
 | K4   | Agents and server under their own OS user                                              | moves them once                                         | not started |
+
+K1 keeps its list and log in the holder's own folder, not in this plugin's tables: that database belongs to the agents'
+user. So D23's shared grants, audit and page are still open. A holder under its own OS user is not proven either: the
+tests run it under one user, and K2 first has to open the socket to the agents' user ([README](../../plugins/secret-sharing/README.md#the-key-holder)).
 
 After a restart nobody does anything. D21 (approval in person) comes before K2.

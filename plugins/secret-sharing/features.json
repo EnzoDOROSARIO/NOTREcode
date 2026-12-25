@@ -175,6 +175,46 @@
           "test": "a revoked grant fails the next read with the owner refusal: no value was kept from the first one"
         }
       ]
+    },
+    {
+      "id": "key-holder",
+      "title": "Use a key without reading it",
+      "summary": "`secrets.request` sends one HTTPS request with a key that a separate program holds: only to the host, methods and paths a person listed, with the key taken out of the answer. Every use and refusal is written down, and one stop holds across a restart. Off until `secret-sharing.keyHolder` names the holder's socket.",
+      "surfaces": ["agent", "server"],
+      "operations": ["secrets.request", "secrets.keys", "secrets.stop"],
+      "settings": ["secret-sharing.keyHolder"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/secret-sharing/test/holder.system.test.ts",
+          "test": "gets the answer, finds the key nowhere, is refused elsewhere, and a stop holds across a restart"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/secret-sharing/test/holder.test.ts",
+          "test": "sends the request with the key and answers without it, also when the service repeats it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/secret-sharing/test/holder.test.ts",
+          "test": "never follows a redirect"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/secret-sharing/test/holder.test.ts",
+          "test": "refuses what the list does not cover, sends nothing and writes it down"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/secret-sharing/test/holder.test.ts",
+          "test": "writes a use down before it sends, and sends nothing it cannot write down"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/secret-sharing/test/holder.test.ts",
+          "test": "stops all use, and a holder that starts again is still stopped until a person resumes"
+        }
+      ]
     }
   ]
 }

@@ -18,6 +18,10 @@ an audit row without the value. Off by default: enable it with `notre plugins en
    one stops at its next lease check. Rotating the key (`notre secrets set --replace`) keeps every grant.
 4. **The owner machine is asleep**: the worker waits ("waiting for owner machine") and retries; it never falls back to a
    cached value.
+5. **An agent needs an API and must not see its key**: a person gives the key to the key holder with the host, methods and
+   paths it is for; the agent runs `notre secrets request TOKEN GET https://api.example.com/v1/me` and gets the answer
+   without the key. `notre secrets keys` lists every use, `notre secrets stop` ends all use. The key is only safe from
+   agents when the holder runs as an OS user of its own.
 
 ## Key settings
 
@@ -27,3 +31,4 @@ an audit row without the value. Off by default: enable it with `notre plugins en
 4. `secret-sharing.waitMs` and `secret-sharing.retryMs`: how long and how often a worker waits for an unreachable owner.
 5. `secret-sharing.ownerMachine`: `{ url, secrets, scope }`, read the listed aliases from the owner machine when no local
    store holds them (a chat bridge's bot token); scope defaults to `bridge`.
+6. `secret-sharing.keyHolder`: the socket file of this machine's key holder. Unset: `secrets.request` is refused.

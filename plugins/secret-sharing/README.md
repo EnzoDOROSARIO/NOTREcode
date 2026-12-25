@@ -39,6 +39,9 @@ Share a `secret:ALIAS` with another of the owner's machines for one kind of run.
 | `secrets.share.resolve`  | mutation | internal, peer-facing (federation allowlist)                       |
 | `secrets.share.lease`    | query    | internal, peer-facing                                              |
 | `secrets.run`            | mutation | worker: run one program with the shared secrets in its env, masked |
+| `secrets.request`        | mutation | anyone: one HTTPS request with a key of the key holder             |
+| `secrets.keys`           | query    | anyone: the holder's keys by name, what each allows, their use     |
+| `secrets.stop`           | mutation | anyone: stop all use of the holder's keys; only a person resumes   |
 
 ## Security
 
@@ -47,6 +50,37 @@ Share a `secret:ALIAS` with another of the owner's machines for one kind of run.
    `test/owner-backend.test.ts` does the same for an owner-machine read, and a revoked grant fails the next read.
 2. No transitive grants: the machine is the installation that signed the request, and federation refuses a forged hop.
 3. Owner-rooted is the worker's own statement about who started the run: the grant already trusts that machine.
+
+## The key holder
+
+A program of its own keeps keys that agents may use and never read. It is not started by notrecode, and without
+`secret-sharing.keyHolder` (its socket file) `secrets.request` is refused with the setting to make. A person runs:
+
+```sh
+node plugins/secret-sharing/src/holder/holder-main.ts add --state <folder> --name TOKEN \
+  --origin https://api.example.com --method GET --path '/v1/*'   # reads the key from standard input
+node plugins/secret-sharing/src/holder/holder-main.ts serve --state <folder> --socket <file>
+```
+
+1. A key goes to one origin, with the methods and paths its list names (`*` is one segment) and at most `--per-minute`
+   requests. DELETE cannot be allowed yet. An address written in another way (`//`, `%2f`, `..`, a user name) is refused.
+2. The socket has no call that answers a key, adds one or ends a stop. Those are commands of the holder's own user.
+3. The key is taken out of the answer in every spelling `src/holder/redact.ts` knows. A redirect, a packed answer, one
+   that is not text and one over 1 MB are refused, because a part of the key could pass in them.
+4. Each request is written down before it leaves, and each refusal with its reason: key, run, method, host, path without
+   the query. What cannot be written down is not sent.
+5. `secrets.stop` or the `stop` command stops all use, also after a restart, until a person runs `resume`.
+
+What it does not do:
+
+1. **It protects a key only when it runs as an OS user of its own.** Under the agents' user, a program there can open the
+   holder's folder, end a stop or change the log. The tests run it under one user, so that part is not proven, and one
+   piece is missing for it: the socket opens for the holder's own user only, so agents of another user cannot ask yet.
+2. Any program that may open the socket can make the requests a key allows. The run in the log is what the caller says.
+3. The query and the body are not checked: give a key only paths whose every request is acceptable.
+4. A service that answers the key in a spelling of its own (reversed, encrypted) gives it away.
+5. A request on its way, or leaving in the same instant as a stop, still finishes. The rate starts again with the holder,
+   and the log has no size limit.
 
 ## Not yet
 

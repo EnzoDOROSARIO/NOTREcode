@@ -1,5 +1,6 @@
 import { defineOperation } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
+import { KeyAnswer, KeyOverview, KeyRequest, KeyRequestRefused } from './holder/shapes.ts'
 
 /**
  * Sharing a `secret:ALIAS` with another of the owner's machines, one run at a time. A grant is secret × machine ×
@@ -246,6 +247,39 @@ export const secretsRun = defineOperation({
   error: SharingFailure,
 })
 
+export const secretsRequest = defineOperation({
+  id: 'secrets.request',
+  kind: 'mutation',
+  exposure: ['admin'],
+  description:
+    'Send one HTTPS request with a key you never see: name the key and the address, and this machine’s key holder adds the key, sends the request and answers the status and the text with the key taken out. Works only for the host, paths and methods a person allowed for that key (`secrets.keys` lists them); anything else is refused and written down. A redirect is refused, never followed. Sends real requests: use one that changes something only when the user asked.',
+  input: KeyRequest,
+  output: KeyAnswer,
+  error: KeyRequestRefused,
+})
+
+export const secretsKeys = defineOperation({
+  id: 'secrets.keys',
+  kind: 'query',
+  exposure: ['admin'],
+  description:
+    'The keys `secrets.request` can use on this machine: for each its name, host, methods, paths and rate, whether all use is stopped, and the latest uses and refusals, newest first. Never a value. Read-only.',
+  input: Schema.Struct({ limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 500 }))) }),
+  output: KeyOverview,
+  error: KeyRequestRefused,
+})
+
+export const secretsStop = defineOperation({
+  id: 'secrets.stop',
+  kind: 'mutation',
+  exposure: ['admin'],
+  description:
+    'Stop all use of keys on this machine at once. It stays stopped across restarts, and only a person can end it, with the key holder’s own `resume` command. A request already sent finishes. Runs only when the user asked.',
+  input: Schema.Struct({}),
+  output: Schema.Struct({ stopped: Schema.Literal(true) }),
+  error: KeyRequestRefused,
+})
+
 export const sharingOperations = [
   secretsGrantsList,
   secretsGrantsPropose,
@@ -256,4 +290,7 @@ export const sharingOperations = [
   secretsShareResolve,
   secretsShareLease,
   secretsRun,
+  secretsRequest,
+  secretsKeys,
+  secretsStop,
 ] as const

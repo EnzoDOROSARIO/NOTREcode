@@ -87,7 +87,7 @@ export const builtinPlacements: ReadonlyArray<BuiltinPlacement> = [
   {"id":"secrets","enabled":true,"conditional":false,"people":false,"operations":["secrets.list"]},
   {"id":"secret-stores","enabled":true,"conditional":false,"people":false,"operations":["secrets.backends","secrets.set","secrets.remove","secrets.lookup","secrets.backend.*"]},
   {"id":"secret-vaults","enabled":false,"conditional":false,"people":false,"operations":[]},
-  {"id":"secret-sharing","enabled":false,"conditional":false,"people":false,"operations":["secrets.grants.*","secrets.share.*","secrets.audit","secrets.machines","secrets.run"]},
+  {"id":"secret-sharing","enabled":false,"conditional":false,"people":false,"operations":["secrets.grants.*","secrets.share.*","secrets.audit","secrets.machines","secrets.run","secrets.request","secrets.keys","secrets.stop"]},
   {"id":"pr-steward","enabled":false,"conditional":false,"people":false,"operations":["prSteward.*"]},
   {"id":"pools","enabled":false,"conditional":false,"people":false,"operations":["pools.*"]},
   {"id":"federation-discovery","enabled":false,"conditional":false,"people":false,"operations":["discovery.*"]},
