@@ -6,9 +6,10 @@ import { StatementCounts } from '@notrecode/storage/statement-counts'
 import { Clock, Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import type { ServerStop, StopCause, StopsAnswer, StopsQuery } from './stops-contracts.ts'
-import { Stop, StopUsed, StopWork } from './stops-contracts.ts'
+import { Stop, StopSeen, StopUsed, StopWork } from './stops-contracts.ts'
 import { causeOf, collectedWithin, type Collection, useBetween } from './stop-causes.ts'
 import { makeRunningWork } from './running-work.ts'
+import { makeStopSampler, type SamplerCommand, samplerFor, type StopSampler } from './stop-sampler.ts'
 import { TraceStoreError } from './traces-contracts.ts'
 
 const migrations: ReadonlyArray<Migration> = [
@@ -41,6 +42,13 @@ const migrations: ReadonlyArray<Migration> = [
       yield* sql`ALTER TABLE server_stops ADD COLUMN server INTEGER`
     }),
   },
+  {
+    id: '005_what_a_second_thread_saw',
+    run: Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      yield* sql`ALTER TABLE server_stops ADD COLUMN seen TEXT`
+    }),
+  },
 ]
 
 export interface StopsOptions {
@@ -50,6 +58,10 @@ export interface StopsOptions {
   readonly maxStops?: number
   /** Whether this process is the server: every `notre` program on the home writes its stops to the same table. Default true. */
   readonly server?: boolean
+  /** Watch the server from a second thread, which takes one picture of the calls it is in during a stop. Never done in another program. Default false. */
+  readonly nameBlockedCall?: boolean
+  /** The program that takes the picture. Default the system's own; `null` for none. */
+  readonly sampler?: SamplerCommand | null
   /** The clock work is timed with. Default the platform's `performance.now`. */
   readonly now?: () => number
 }
@@ -60,6 +72,10 @@ const tickMillis = 100
 const writeEveryMillis = 5_000
 /** Pieces of work named per stop, longest first. */
 const maxWork = 5
+/** A stop is at least this long when the second thread takes its picture. */
+const pictureAfterMillis = 300
+const picturesPerHour = 5
+const picturesKept = 50
 
 /**
  * Work as the table keeps it. At a restart the older server still writes its stops while the new one reads them, so a
@@ -75,6 +91,9 @@ const encodeWork = Schema.encodeEffect(Work)
 const Use = Schema.fromJsonString(StopUsed)
 const encodeUse = Schema.encodeEffect(Use)
 const decodeUse = Schema.decodeUnknownEffect(Use)
+const Seen = Schema.fromJsonString(StopSeen)
+const encodeSeen = Schema.encodeEffect(Seen)
+const decodeSeen = Schema.decodeUnknownEffect(Seen)
 const { fields } = Stop
 const StopRow = Schema.Struct({
   at_ms: fields.at,
@@ -84,14 +103,24 @@ const StopRow = Schema.Struct({
   work: Work,
   used: Schema.NullOr(Schema.String),
   server: Schema.NullOr(Schema.BooleanFromBit),
+  seen: Schema.NullOr(Schema.String),
 })
 const decodeRow = Schema.decodeUnknownEffect(StopRow)
 
 const toStoreError = (error: { readonly message: string }) => new TraceStoreError({ reason: `server stops query failed: ${error.message}` })
 
+/** Whether the picture shows the stop: one asked for in time can still be taken after its end. */
+const takenIn = (ms: number, { sample }: StopSeen) => {
+  if (sample === null) return null
+  if (sample.afterMs >= ms) return 'after'
+
+  return sample.afterMs + sample.tookMs <= ms ? 'during' : 'unclear'
+}
+
 const stopOf = Effect.fnUntraced(function* (row: typeof StopRow.Type) {
   // Another version may read other things of the process; the stop itself still counts, its cause is then unknown.
   const used = row.used === null ? null : yield* decodeUse(row.used).pipe(Effect.orElseSucceed(() => null))
+  const seen = row.seen === null ? null : yield* decodeSeen(row.seen).pipe(Effect.orElseSucceed(() => null))
   const stop: ServerStop = {
     at: row.at_ms,
     ms: row.ms,
@@ -101,13 +130,15 @@ const stopOf = Effect.fnUntraced(function* (row: typeof StopRow.Type) {
     cause: causeOf({ ms: row.ms, used }),
     used,
     work: row.work,
+    seen: seen === null ? null : { ...seen, taken: takenIn(row.ms, seen) },
   }
 
   return stop
 })
 
 /** A stop not yet written: collections of memory are heard of only after it, so theirs is added when it is written. */
-interface PendingStop extends Omit<ServerStop, 'cause'> {
+interface PendingStop extends Omit<ServerStop, 'cause' | 'seen'> {
+  readonly key: number
   readonly from: number
   readonly to: number
 }
@@ -166,6 +197,11 @@ export const makeStops = Effect.fn('server stops make')(function* (options: Stop
   const collections: Array<Collection> = []
   yield* host.onCollection(collection => void collections.push(collection))
   let last = { at: now(), used: yield* host.processUse }
+  let sampler: StopSampler | undefined
+  let stopsSeen = 0
+  /** What the second thread saw arrives after the stop, before or after it is written. */
+  const seen = new Map<number, StopSeen>()
+  const rows = new Map<number, number>()
 
   const look = Effect.gen(function* () {
     const at = now()
@@ -174,11 +210,18 @@ export const makeStops = Effect.fn('server stops make')(function* (options: Stop
     // Read at every look, so that what ordinary work used is not counted for the next stop.
     const after = yield* host.processUse
     last = { at, used: after }
-    if (ms < minMillis) return running.clear()
+    if (ms < minMillis) {
+      sampler?.look()
+
+      return running.clear()
+    }
+    const key = (stopsSeen += 1)
+    sampler?.look(what => void seen.set(key, what))
     const work = running.take().flatMap(piece => (piece.ms < 1 ? [] : [{ ...piece, ms: Math.round(piece.ms), longestMs: Math.round(piece.longestMs) }]))
     const load = yield* host.loadAverage
     const ended = yield* Clock.currentTimeMillis
     pending.push({
+      key,
       at: Math.max(0, ended - ms),
       ms,
       load: load?.[0] ?? null,
@@ -191,22 +234,49 @@ export const makeStops = Effect.fn('server stops make')(function* (options: Stop
     })
   })
 
+  const writeSeen = Effect.gen(function* () {
+    const known = [...seen].flatMap(([key, what]) => {
+      const id = rows.get(key)
+      return id === undefined ? [] : [{ key, what, id }]
+    })
+    yield* Effect.forEach(known, ({ key, what, id }) =>
+      Effect.gen(function* () {
+        yield* sql`UPDATE server_stops SET seen = ${yield* encodeSeen(what)} WHERE id = ${id}`
+        seen.delete(key)
+        rows.delete(key)
+      }),
+    )
+    // A second thread that failed answers no more.
+    for (const key of [...rows.keys()].slice(0, -1_000)) rows.delete(key)
+    // whole-table-read: the table keeps `maxStops` at most, and a picture is written five times an hour at most.
+    if (known.some(({ what }) => what.sample !== null))
+      yield* sql`UPDATE server_stops SET seen = json_set(seen, '$.sample', NULL) WHERE id IN (
+        SELECT id FROM server_stops WHERE json_extract(seen, '$.sample') IS NOT NULL ORDER BY id DESC LIMIT -1 OFFSET ${picturesKept})`
+  })
+
   const write = Effect.gen(function* () {
     const heard = collections.splice(0)
     // One that ended after the last look may belong to a stop nobody has seen yet.
     collections.push(...heard.filter(({ startMs, ms }) => startMs + ms > last.at))
-    if (pending.length === 0) return
+    if (pending.length === 0) return yield* writeSeen
     // Taken here, because a stop may arrive while these are written.
     const stops = pending.splice(0).map(stop => withCollections(stop, heard))
     yield* Effect.gen(function* () {
-      for (const stop of stops)
-        yield* sql`INSERT INTO server_stops (at_ms, ms, load, pid, server, work, used) VALUES (${stop.at}, ${stop.ms}, ${stop.load}, ${stop.pid}, ${stop.server === true ? 1 : 0}, ${yield* encodeWork(stop.work)}, ${stop.used === null ? null : yield* encodeUse(stop.used)})`
+      yield* Effect.forEach(stops, stop =>
+        Effect.gen(function* () {
+          const [row] = yield* sql<{
+            readonly id: number
+          }>`INSERT INTO server_stops (at_ms, ms, load, pid, server, work, used) VALUES (${stop.at}, ${stop.ms}, ${stop.load}, ${stop.pid}, ${stop.server === true ? 1 : 0}, ${yield* encodeWork(stop.work)}, ${stop.used === null ? null : yield* encodeUse(stop.used)}) RETURNING id`
+          if (sampler !== undefined && row !== undefined) rows.set(stop.key, row.id)
+        }),
+      )
       yield* sql`DELETE FROM server_stops WHERE id <= (SELECT MAX(id) FROM server_stops) - ${maxStops}`
     }).pipe(
       sql.withTransaction,
       // Kept for the next turn; a database that stays away must not grow this for ever.
       Effect.tapError(() => Effect.sync(() => void pending.splice(0, pending.length, ...[...stops, ...pending].slice(-1_000)))),
     )
+    yield* writeSeen
   })
 
   const read = Effect.fn('server stops read')(function* (input: StopsQuery) {
@@ -214,7 +284,7 @@ export const makeStops = Effect.fn('server stops make')(function* (options: Stop
     const until = yield* Clock.currentTimeMillis
     const since = input.since ?? Math.max(0, until - 3_600_000)
     // whole-table-read: the table keeps `maxStops` at most, and only `traces.stops` asks. An index would add a write to every stop.
-    const rows = yield* sql`SELECT at_ms, ms, load, pid, server, work, used FROM server_stops WHERE at_ms >= ${since} ORDER BY id DESC`
+    const rows = yield* sql`SELECT at_ms, ms, load, pid, server, work, used, seen FROM server_stops WHERE at_ms >= ${since} ORDER BY id DESC`
     const [kept, unreadable] = yield* Effect.partition(rows, row => Effect.flatMap(decodeRow(row), stopOf))
     // One nobody says is another program's counts as the server's: at a restart the older server still writes such ones.
     const stops = kept.filter(stop => stop.server !== false)
@@ -238,11 +308,35 @@ export const makeStops = Effect.fn('server stops make')(function* (options: Stop
     return answer
   }, Effect.mapError(toStoreError))
 
+  /** The second thread, for as long as this recorder looks: once it does not, silence means nothing. */
+  const beWatched = Effect.gen(function* () {
+    // A command writes its stops here too; a thread and pictures for each would cost it more than they tell.
+    if (options.nameBlockedCall !== true || !server) return
+    const time = yield* Clock.currentTimeMillis
+    // whole-table-read: once, when the recorder starts.
+    const taken = yield* sql<{
+      readonly at_ms: number
+    }>`SELECT at_ms FROM server_stops WHERE at_ms > ${time - 3_600_000} AND json_extract(seen, '$.sample') IS NOT NULL`
+    sampler = yield* makeStopSampler({
+      pid: host.pid,
+      sampler: options.sampler === undefined ? samplerFor(host.platform) : options.sampler,
+      tickMillis,
+      silenceMillis: tickMillis + Math.max(minMillis, pictureAfterMillis),
+      agesMillis: taken.map(row => Math.max(0, time - row.at_ms)),
+      perHour: picturesPerHour,
+    })
+    yield* Effect.addFinalizer(() => Effect.sync(() => void (sampler = undefined)))
+  }).pipe(
+    // Node throws where a thread cannot start; stops are recorded without it.
+    Effect.catchCause(cause => Effect.logWarning('the calls the server stands in are not named: the second thread did not start', cause)),
+  )
+
   /** Looks and writes until a newer generation does, which would count each stop twice; what is left is written when the scope closes. */
   const watch = Effect.fn('server stops watch')(function* (handle: Pick<KernelHandleShape, 'retired'>) {
     const end = Effect.sync(running.end)
     yield* Effect.addFinalizer(() => Effect.andThen(end, Effect.ignore(write)))
-    yield* look.pipe(repeatWhileCurrent(handle, tickMillis, { waitFirst: true }), Effect.ensuring(end), realTime, Effect.forkScoped)
+    const looks = look.pipe(repeatWhileCurrent(handle, tickMillis, { waitFirst: true }))
+    yield* Effect.andThen(beWatched, looks).pipe(Effect.scoped, Effect.ensuring(end), realTime, Effect.forkScoped)
     yield* Effect.ignore(write).pipe(repeatWhileCurrent(handle, writeEveryMillis, { waitFirst: true }), realTime, Effect.forkScoped)
   })
 

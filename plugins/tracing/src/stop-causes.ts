@@ -28,6 +28,7 @@ export const collectedWithin = (collections: ReadonlyArray<Collection>, from: nu
 /**
  * Why a stop happened, from what was read around it. macOS counts no disk reads, and an ordinary file read is no page fault,
  * so waits stand for the disk there: 2,000 in a quarter of a second of reading, none in a sleep. They are the whole process's.
+ * macOS counts a wait for a lock inside the system as `takenOff`, not as a wait, so `waiting` there can also be such a lock.
  */
 export const causeOf = ({ ms, used }: Pick<ServerStop, 'ms' | 'used'>): StopCause | null => {
   if (used === null) return null

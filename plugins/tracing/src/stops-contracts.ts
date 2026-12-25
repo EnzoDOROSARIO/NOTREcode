@@ -43,6 +43,31 @@ export type StopUse = typeof StopUsed.Type
 const Cause = Schema.Literals(['computing', 'memory', 'disk', 'waiting'])
 export type StopCause = typeof Cause.Type
 
+/** What a second thread saw of a stop, while `stops.nameBlockedCall` is on. */
+export const StopSeen = Schema.Struct({
+  /** How much of the stop the second thread was not running either. Close to `ms`: the whole machine stood still, not just the server. */
+  lateMs: Count,
+  /** No picture was taken, because the most for one hour were. */
+  limited: Schema.Boolean,
+  /** One picture of the calls the process was in. `null` where none was taken or none could be read. */
+  sample: Schema.NullOr(
+    Schema.Struct({
+      /** From the beginning of the stop until the picture was asked for. */
+      afterMs: Count,
+      /** From then until it was taken at the latest. */
+      tookMs: Count,
+      /** The calls the server's one thread was in, innermost first: names only. */
+      inside: Schema.Array(Schema.String),
+      /** The innermost calls of each other thread that was not idle. */
+      others: Schema.Array(Schema.String),
+    }),
+  ),
+})
+export type StopSeen = typeof StopSeen.Type
+
+/** `during`: the picture was taken before the stop ended. `after`: it says nothing about the stop. `unclear`: the end fell in between. */
+const Taken = Schema.Literals(['during', 'unclear', 'after'])
+
 export const Stop = Schema.Struct({
   /** Epoch milliseconds it began, to about 0.1 s. */
   at: Count,
@@ -57,6 +82,8 @@ export const Stop = Schema.Struct({
   used: Schema.NullOr(StopUsed),
   /** What ran, longest first, five at most. What is missing up to `ms` had no name. */
   work: Schema.Array(StopWork),
+  /** `null` where no second thread watched. */
+  seen: Schema.NullOr(Schema.Struct({ ...StopSeen.fields, taken: Schema.NullOr(Taken) })),
 })
 export type ServerStop = typeof Stop.Type
 
@@ -100,7 +127,7 @@ export const tracesStops = defineOperation({
   kind: 'query',
   exposure: ['admin'],
   description:
-    'When the server answered nobody, and what it was running then: each stretch of 250 ms or more in which its one thread was held, with the operations and database statements that held it, their own time without waiting, how many of each there were and the longest one, the load of the machine, and the likely cause: `computing`, `memory` (collecting it), `disk`, or `waiting` (no processor given, or blocked by one thing). Stops of other `notre` programs, such as commands, are counted apart in `others`. Use it first when pages are slow or empty. Kept for days, unlike traces. Needs the tracing plugin with its store.',
+    'When the server answered nobody, and what it was running then: each stretch of 250 ms or more in which its one thread was held, with the operations and database statements that held it, their own time without waiting, how many of each there were and the longest one, the load of the machine, and the likely cause: `computing`, `memory` (collecting it), `disk`, or `waiting` (no processor given, or blocked by one thing). Stops of other `notre` programs, such as commands, are counted apart in `others`. With `stops.nameBlockedCall` on, `seen` names the system call a stop stood in (macOS) and says whether the whole machine stood still. Use it first when pages are slow or empty. Kept for days, unlike traces. Needs the tracing plugin with its store.',
   input: Query,
   output: Answer,
   error: TraceStoreError,

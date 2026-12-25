@@ -58,6 +58,7 @@ export const tracingBuiltin = {
               server: isServer,
               ...(config.stops?.minMillis === undefined ? {} : { minMillis: config.stops.minMillis }),
               ...(config.stops?.maxStops === undefined ? {} : { maxStops: config.stops.maxStops }),
+              ...(config.stops?.nameBlockedCall === undefined ? {} : { nameBlockedCall: config.stops.nameBlockedCall }),
             },
           }),
       ...(config.otlp === undefined
