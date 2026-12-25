@@ -137,11 +137,11 @@ describe('Approval mode on Effect UI', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ApprovalModeNoDeps, {})
       s.resolve(LoadMode, loaded('ask', 'default'))
-        // The mode governs the native agent's guarded tools; a runtime that cannot park a call for a person runs read-only
-        // and refuses the write, and the note names the native agent as the route instead of widening anything.
+        // Claude Code and Codex ask on the approval card too; a CLI that cannot ask refuses the write, and the note names
+        // the native agent as the route instead of widening anything.
         .expect(Locator.attr('data-approval-mode-scope', ''))
         .toHaveText(
-          'This mode governs the native agent’s guarded tools. A subscription CLI runtime (Codex, Claude Code, Vibe…) does not park an action for approval: it runs read-only and refuses the write, so ask the native agent to run it instead.',
+          'This mode covers the native agent, Claude Code and Codex: what must be asked waits on the run’s approval card. Other subscription CLIs (Copilot, Vibe, pi…) cannot ask, so they refuse the write; ask the native agent to run it instead. In a turn already running, a CLI’s own tools keep the mode it started with; a change reaches them from the next turn.',
         )
     }),
   )

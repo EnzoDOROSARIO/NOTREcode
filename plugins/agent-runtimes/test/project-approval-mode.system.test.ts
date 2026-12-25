@@ -17,6 +17,8 @@ interface Modes {
   readonly project: ApprovalMode
   /** Set by a person for the thread itself. */
   readonly thread?: ApprovalMode
+  /** Set by a person for the thread this one was started from. */
+  readonly parent?: ApprovalMode
 }
 
 const approvals = (modes: Modes, dirs: Scratch) => approvalsPlugin({ defaultMode: modes.installation, projects: { [dirs.workspace]: modes.project } })
@@ -25,7 +27,14 @@ const approvals = (modes: Modes, dirs: Scratch) => approvalsPlugin({ defaultMode
 const answerOf = (input: { readonly agent: string; readonly modes: Modes; readonly dirs: Scratch }) =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
-    const thread = yield* kernel.invoke(threadsCreate, { title: 'of a project', project: input.dirs.workspace })
+    const above = input.modes.parent === undefined ? undefined : yield* kernel.invoke(threadsCreate, { title: 'above', project: input.dirs.workspace })
+    if (above !== undefined && input.modes.parent !== undefined)
+      yield* kernel.invoke(approvalsSetMode, { level: 'thread', id: above.id, mode: input.modes.parent }).pipe(withInvocation(alice))
+    const thread = yield* kernel.invoke(threadsCreate, {
+      title: 'of a project',
+      project: input.dirs.workspace,
+      ...(above === undefined ? {} : { parent: above.id }),
+    })
     if (input.modes.thread !== undefined)
       yield* kernel.invoke(approvalsSetMode, { level: 'thread', id: thread.id, mode: input.modes.thread }).pipe(withInvocation(alice))
     yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'read the readme' }] })
@@ -70,4 +79,12 @@ describe.concurrent.each([
   live('runs unasked when both allow it', () => turn({ installation: 'full-access', project: 'full-access' }, true), spawns(1))
 
   live("follows the thread's own mode above both", () => turn({ installation: 'ask', project: 'ask', thread: 'full-access' }, true), spawns(1))
+
+  live('asks when the thread it was started from asks', () => turn({ installation: 'full-access', project: 'full-access', parent: 'ask' }, false), spawns(1))
+
+  live(
+    'asks when the installation asks, whatever the thread it was started from allows',
+    () => turn({ installation: 'ask', project: 'full-access', parent: 'auto-edit' }, false),
+    spawns(1),
+  )
 })

@@ -517,6 +517,7 @@ tests.run
 thread.pullRequest.list
 thread.pullRequest.open
 threads.adopt
+threads.ancestry
 threads.archive
 threads.archiveHolds
 threads.create

@@ -100,6 +100,16 @@ const ancestryWithin = Effect.fn('threads lineage ancestry within')(function* (s
   return chain
 })
 
+/** Every thread above this one, whoever asks: a rule read from the parents must not end at one the caller cannot see. */
+const ancestors = Effect.fn('threads lineage ancestors')(function* (store: ThreadsStore, threadId: string) {
+  const chain = yield* ancestryWithin(store, threadId, { visible: () => Effect.succeed(true) })
+  const above = chain.slice(1).map(({ linked }) => ({ threadId: linked.thread.id, project: linked.thread.project }))
+  const next = chain.at(-1)?.parent
+  const gone = next != null && chain.every(({ linked }) => linked.thread.id !== next.threadId)
+
+  return { ancestors: gone ? [...above, { threadId: next.threadId, project: null }] : above }
+})
+
 const tree = Effect.fn('threads tree')(function* (store: ThreadsStore, input: { readonly threadId: string; readonly limit?: number | undefined }) {
   const visibility = yield* LineageVisibility
   const limit = input.limit ?? defaultTreeLimit
@@ -254,6 +264,7 @@ const refuseCycle = Effect.fn('refuse cycle')(function* (store: ThreadsStore, in
 /** Lineage reads over the store: the tree a thread belongs to, and the diff of two branches after their fork point. */
 export class ThreadLineage {
   static readonly parentOf = parentOf
+  static readonly ancestors = ancestors
   static readonly tree = tree
   static readonly diff = diff
   static readonly refuseCycle = refuseCycle

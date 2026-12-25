@@ -32,7 +32,7 @@ const choices = [
   { mode: 'full-access', label: 'Full access', hint: 'Nothing asks: file tools, processes, code mode and MCP callers’ writes run unasked.' },
 ] as const satisfies ReadonlyArray<{ readonly mode: Mode; readonly label: string; readonly hint: string }>
 
-const ModeSource = Schema.Literals(['thread', 'project', 'default'])
+const ModeSource = Schema.Literals(['thread', 'parent', 'project', 'default'])
 type ModeSource = typeof ModeSource.Type
 
 export const ApprovalModeMessage = UiSchema.TaggedEnum({
@@ -187,8 +187,12 @@ const ApprovalModeDef = Html.component({ name: 'ApprovalMode', model: ApprovalMo
 /** The mode in the user's words, with the older name of `full-access` named as such rather than silently renamed. */
 const modeName = (mode: Mode): string => (mode === 'full-auto' ? 'full-access (older name `full-auto`)' : mode)
 
-const sourceText = (source: ModeSource): string =>
-  source === 'thread' ? 'set for this thread' : source === 'project' ? 'from this project’s setting' : 'the installation default'
+const sourceText = {
+  thread: 'set for this thread',
+  parent: 'from the thread it was started from',
+  project: 'from this project’s setting',
+  default: 'the installation default',
+} as const satisfies Record<ModeSource, string>
 
 /** The read the controls start from: the mode in effect, with the older `full-auto` shown as the mode it means. */
 const choiceOf = (mode: Mode): Mode => (mode === 'full-auto' ? 'full-access' : mode)
@@ -196,12 +200,12 @@ const choiceOf = (mode: Mode): Mode => (mode === 'full-auto' ? 'full-access' : m
 const choiceFor = (mode: Mode) => choices.find(choice => choice.mode === mode)
 
 /**
- * What this mode governs: the native agent's guarded tools. A subscription runtime cannot park a call for a person, so it
- * runs read-only and refuses the write — saying so here keeps the panel's promise honest (quality-web-real finding 3), and
- * the way through is the native agent, never a wider mode.
+ * What this mode covers, said as it is (quality-web-real finding 3). Claude Code and Codex ask mid-turn on the run's own
+ * approval card, as the native agent does; the other CLIs have no way to ask, so they refuse the write, and the way
+ * through is the native agent, never a wider mode. A CLI reads its mode once, when its turn starts.
  */
 const scopeNote =
-  'This mode governs the native agent’s guarded tools. A subscription CLI runtime (Codex, Claude Code, Vibe…) does not park an action for approval: it runs read-only and refuses the write, so ask the native agent to run it instead.'
+  'This mode covers the native agent, Claude Code and Codex: what must be asked waits on the run’s approval card. Other subscription CLIs (Copilot, Vibe, pi…) cannot ask, so they refuse the write; ask the native agent to run it instead. In a turn already running, a CLI’s own tools keep the mode it started with; a change reaches them from the next turn.'
 
 export const ApprovalModeNoDeps = ApprovalModeDef.make({
   init: $ =>
@@ -284,7 +288,7 @@ export const ApprovalModeNoDeps = ApprovalModeDef.make({
           : h.p
               .attrs({ 'data-approval-mode-effective': model.mode, 'data-approval-mode-source': model.source })
               .class(styles.effective)
-              .children(`Now: ${modeName(model.mode)} — ${sourceText(model.source)}.`),
+              .children(`Now: ${modeName(model.mode)} — ${sourceText[model.source]}.`),
         model.loaded ? h.p.attr('data-approval-mode-scope', '').class(styles.scope).children(scopeNote) : [],
         model.loaded
           ? h.div

@@ -649,9 +649,9 @@ export const approvalsGetMode = defineOperation({
   kind: 'query',
   ownerOnly: true,
   description:
-    "The approval mode for tools: `ask` (every change asks), `auto-edit` (file changes run, shell asks), `full-access` (nothing asks: tools, processes, code mode and MCP callers' writes; `full-auto` is its older name). A thread setting wins over a project setting, which wins over the default. Without input it resolves the calling scope.",
+    "The approval mode for tools: `ask` (every change asks), `auto-edit` (file changes run, shell asks), `full-access` (nothing asks: tools, processes, code mode and MCP callers' writes; `full-auto` is its older name). A thread setting wins over a project setting, which wins over the default; a thread without its own setting is never looser than the thread it was made from (`source: parent`). Without input it resolves the calling scope.",
   input: ModeScope,
-  output: Schema.Struct({ mode: ApprovalMode, source: Schema.Literals(['thread', 'project', 'default']) }),
+  output: Schema.Struct({ mode: ApprovalMode, source: Schema.Literals(['thread', 'parent', 'project', 'default']) }),
 })
 
 export const approvalsSetMode = defineOperation({

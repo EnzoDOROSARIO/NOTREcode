@@ -40,7 +40,17 @@ import {
   type RunState,
   type RunSummary,
 } from '@notrecode/runs'
-import { type Message, messagesList, messagesSend, ParticipantRef, presenceGet, type Thread, threadsGet, threadsMany } from '@notrecode/threads/contracts'
+import {
+  type Message,
+  messagesList,
+  messagesSend,
+  ParticipantRef,
+  presenceGet,
+  type Thread,
+  threadsAncestry,
+  threadsGet,
+  threadsMany,
+} from '@notrecode/threads/contracts'
 import { EventBus, type EventBusShape, EventTopic } from '@notrecode/events-bus'
 import { Array, Clock, Effect, Option, Queue, Ref, Result, Schema, Semaphore, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
@@ -287,11 +297,10 @@ const toRef = (participant: Participant): ParticipantRef => ({
   installation: participant.installation ?? null,
 })
 
-/** The human a participant acts for: a human itself, or the human an agent/service runs on behalf of. */
+/** The human a participant acts for: itself, or the one its `onBehalfOf` chain reaches (a subagent's subagent has two agents before). */
 const humanBehind = (participant: Participant): ParticipantRef | undefined => {
   if (participant.kind === 'human') return toRef(participant)
-  if (participant.onBehalfOf?.kind === 'human') return toRef(participant.onBehalfOf)
-  return undefined
+  return participant.onBehalfOf === undefined ? undefined : humanBehind(participant.onBehalfOf)
 }
 
 const directHuman = (participant: Participant): ParticipantRef | undefined => (participant.kind === 'human' ? toRef(participant) : undefined)
@@ -322,8 +331,11 @@ interface RunRecipient {
   readonly seen?: boolean
 }
 
-const runBody = (kind: AttentionKind, run: RunSummary, thread: Thread | undefined): string => {
-  if (kind === 'needsApproval') return run.pendingApproval?.reason ?? `Run ${run.runId} is waiting for an approval.`
+const runBody = (kind: AttentionKind, run: RunSummary, thread: Thread | undefined, parent: Thread | undefined): string => {
+  if (kind === 'needsApproval') {
+    const reason = run.pendingApproval?.reason ?? `Run ${run.runId} is waiting for an approval.`
+    return parent === undefined ? reason : `${reason}\nIn a thread started from “${parent.title}”.`
+  }
   if (kind === 'failed') return run.reason ?? `Run ${run.runId} (${run.kind}) failed; retry it with runs.retry.`
   return thread === undefined ? `Run ${run.runId} completed.` : `Completed in “${thread.title}”.`
 }
@@ -580,6 +592,13 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
               Effect.catch(error => Effect.map(Effect.logDebug('inbox: thread unreadable', { error: String(error) }), () => undefined)),
             )
 
+      /** The thread this one was started from: what a person knows it by, when an agent started it. */
+      const parentOf = (thread: string) =>
+        invoke(threadsAncestry, { threadId: thread }).pipe(
+          Effect.flatMap(({ ancestors }) => threadOf(ancestors[0]?.threadId ?? null)),
+          Effect.catch(error => Effect.map(Effect.logDebug('inbox: parent thread unreadable', { error: String(error) }), () => undefined)),
+        )
+
       /** Presence is a per-process query; a failure means "nobody is watching", never a broken inbox. */
       const watcherIds = (thread: string) =>
         invoke(presenceGet, { thread }).pipe(
@@ -616,7 +635,8 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
         Effect.gen(function* () {
           const thread = yield* threadOf(run.threadId)
           const title = RunTitles.of(kind, run.kind)
-          const body = runBody(kind, run, thread)
+          const parent = kind === 'needsApproval' && thread !== undefined ? yield* parentOf(thread.id) : undefined
+          const body = runBody(kind, run, thread, parent)
           if (kind === 'needsApproval' && thread !== undefined) {
             const deciders = yield* decidersOf(run, thread, humanBehind(invocation.participant), invocation)
             if (deciders !== undefined && deciders.length > 0)

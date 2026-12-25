@@ -50,6 +50,7 @@ import {
   threadsDiff,
   threadsLink,
   threadsTree,
+  threadsAncestry,
   threadsModel,
   threadsReplay,
   threadsTurns,
@@ -1328,6 +1329,7 @@ export const makePortableThreadsPlugin = (
               return { threadId: input.parentId, kind: input.kind, seq }
             }),
         }),
+        contribute(threadsAncestry).impl({ name: 'sqlite', strength: 'default', run: input => ThreadLineage.ancestors(store, input.threadId) }),
         contribute(threadsTree).impl({ name: 'sqlite', strength: 'default', run: input => ThreadLineage.tree(store, input) }),
         contribute(threadsModel).impl({ name: 'messages', strength: 'default', run: input => ThreadModels.report(store, input) }),
         contribute(threadsReplay).impl({ name: 'messages', strength: 'default', run: ReplayIndex.read }),

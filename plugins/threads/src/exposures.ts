@@ -385,6 +385,12 @@ export const entries: ReadonlyArray<Exposure> = [
 
   {
     _tag: 'Internal',
+    operation: 'threads.ancestry',
+    reason: 'Internal to the approval mode, which a thread takes from the threads above it; threads.tree is the exposed read',
+  },
+
+  {
+    _tag: 'Internal',
     operation: 'threads.placementFacts',
     reason:
       'Internal to `threads.counts`: every unarchived thread’s placement facts in one read per plugin; threads.counts and threads.facts are the exposed reads',

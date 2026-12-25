@@ -4,7 +4,7 @@ import { invoke, Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { ApprovalModes } from '@notrecode/runtime-contracts/approvals'
 import { DecisionAdvice, DecisionCallers } from '@notrecode/runtime-contracts/decision-advice'
-import { threadsGet } from '@notrecode/threads/contracts'
+import { threadsAncestry, threadsGet } from '@notrecode/threads/contracts'
 import { Effect, Option, Schema } from 'effect'
 import {
   type ApprovalMode,
@@ -142,7 +142,7 @@ const riskAdvice = (described: string) =>
 
 /**
  * The default approval policy: an admit guard on every workspace-changing tool, resolving the mode from the calling
- * thread, then its project (the stricter, when the call names another folder than the thread's own project), then the default. `ask` asks for every change, `auto-edit` lets file edits run and asks
+ * thread (its own mode, else never looser than the threads it was made from), then its project (the stricter, when the call names another folder than the thread's own project), then the default. `ask` asks for every change, `auto-edit` lets file edits run and asks
  * for commands and for edits of a project's own `.notrecode` settings, `full-access` (alias `full-auto`) asks for nothing.
  */
 export const approvalsPlugin = (options: ApprovalsOptions = {}) =>
@@ -174,14 +174,41 @@ export const approvalsPlugin = (options: ApprovalsOptions = {}) =>
               Effect.orElseSucceed((): ApprovalMode => 'ask'),
             )
 
+      /** The mode a person gave this one thread, if any. */
+      const ownMode = (thread: string) =>
+        Effect.gen(function* () {
+          const set = modes.thread.get(thread)
+          if (set !== undefined) return Option.some(set)
+          return options.threadMode === undefined ? Option.none<ApprovalMode>() : yield* options.threadMode(thread)
+        })
+
+      /**
+       * The strictest mode of the threads this one was made from, read at each call: a parent set to `ask` later asks for
+       * its running subagents too, on every level. A thread a person gave its own mode ends the walk, because that mode
+       * holds for the ones below it as well. Parents that cannot be read ask.
+       */
+      const parentMode = (thread: string) =>
+        Effect.gen(function* () {
+          const { ancestors } = yield* invoke(threadsAncestry, { threadId: thread })
+          let mode: ApprovalMode = 'full-access'
+          for (const above of ancestors) {
+            const own = yield* ownMode(above.threadId)
+            if (Option.isSome(own)) return ApprovalModes.stricter(mode, own.value)
+            mode = ApprovalModes.stricter(mode, (above.project === null ? undefined : modes.project.get(above.project)) ?? installation.mode)
+            if (mode === 'ask') return mode
+          }
+
+          return mode
+        }).pipe(
+          // A thread nobody recorded has no parents, and neither has any without the threads plugin.
+          Effect.catchTag(['ThreadNotFound', 'ResolutionError'], () => Effect.succeed<ApprovalMode>('full-access')),
+          Effect.orElseSucceed((): ApprovalMode => 'ask'),
+        )
+
       const modeOf = (scope: { readonly project?: string | undefined; readonly thread?: string | undefined }) =>
         Effect.gen(function* () {
-          const thread = scope.thread === undefined ? undefined : modes.thread.get(scope.thread)
-          if (thread !== undefined) return { mode: thread, source: 'thread' } as const
-          if (scope.thread !== undefined && options.threadMode !== undefined) {
-            const configured = yield* options.threadMode(scope.thread)
-            if (Option.isSome(configured)) return { mode: configured.value, source: 'thread' } as const
-          }
+          const own = scope.thread === undefined ? Option.none<ApprovalMode>() : yield* ownMode(scope.thread)
+          if (Option.isSome(own)) return { mode: own.value, source: 'thread' } as const
 
           const project = scope.project === undefined ? undefined : modes.project.get(scope.project)
           const named = project === undefined ? installation : ({ mode: project, source: 'project' } as const)
@@ -191,8 +218,12 @@ export const approvalsPlugin = (options: ApprovalsOptions = {}) =>
           // A command-line agent's own calls follow the rule of its turn: a project never lets it do more than the installation.
           const { participant } = yield* Effect.service(CurrentInvocation)
           const ofCli = participant.kind === 'mcp' && scope.thread !== undefined
+          const base = ofCli && ApprovalModes.stricter(set.mode, installation.mode) !== set.mode ? installation : set
+          // Nothing is stricter than `ask`, so the parents are read only when they can change the answer.
+          if (scope.thread === undefined || base.mode === 'ask') return base
+          const above = yield* parentMode(scope.thread)
 
-          return ofCli && ApprovalModes.stricter(set.mode, installation.mode) !== set.mode ? installation : set
+          return ApprovalModes.stricter(base.mode, above) === base.mode ? base : ({ mode: above, source: 'parent' } as const)
         })
 
       const verdictFor = (operationId: string, call: CallDescription, invocation: Invocation) =>

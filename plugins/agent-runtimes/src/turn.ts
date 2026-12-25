@@ -652,13 +652,14 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     // Only a full-access thread lets the CLI pass its own auto-approve flag. Without the approvals plugin nothing is
     // approved, so a turn that needs a tool is refused instead of running unasked.
     const approvalsLoaded = Option.isSome(yield* Effect.option(kernel.operation(approvalsGetMode.id)))
-    // The thread's own mode stands. A project's counts too, and never lets a CLI do more unasked than the installation does:
+    // The thread's own mode stands. A project's and a parent thread's count too, and never let a CLI do more unasked than the installation does:
     // asked without a thread and a project, the answer is the installation's.
     const threadMode = approvalsLoaded
       ? yield* Effect.gen(function* () {
           const project = input.project === undefined ? {} : { project: input.project }
           const set = yield* kernel.invoke(approvalsGetMode, { ...project, thread: input.threadId }).pipe(withInvocation(as))
-          const installed = set.source === 'project' ? yield* kernel.invoke(approvalsGetMode, {}).pipe(withInvocation({ ...as, scope: {} })) : set
+          const installed =
+            set.source === 'project' || set.source === 'parent' ? yield* kernel.invoke(approvalsGetMode, {}).pipe(withInvocation({ ...as, scope: {} })) : set
 
           return ApprovalModes.stricter(installed.mode, set.mode)
         })
