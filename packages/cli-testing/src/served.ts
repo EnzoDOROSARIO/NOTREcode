@@ -92,6 +92,15 @@ export const sharedByRun = Effect.fn('run share')(function* <E, R>(options: {
   )
 })
 
+/**
+ * Where a test builds the web UI its bundle embeds (`--web-dir`), kept from run to run so an unchanged UI is not built
+ * again. Never `apps/web/dist`: a gate runs these proofs beside tests that list the checkout, and new files under those
+ * cost their passes (22 of 71 guards in one gate, 2026-12-25). No listing counts `.runtime`.
+ */
+export const testWebDirectory = Effect.gen(function* () {
+  return (yield* Path.Path).join((yield* checkout).root, 'apps', 'web', '.runtime', 'dist')
+})
+
 /** The bundle build itself, into the run's claimed directory. */
 const buildInto = (run: string, flags: ReadonlyArray<string>) =>
   Effect.gen(function* () {
@@ -100,12 +109,8 @@ const buildInto = (run: string, flags: ReadonlyArray<string>) =>
     const home = path.join(run, 'home')
     const bundle = path.join(run, 'bundle')
     yield* fs.makeDirectory(home)
-    const { cli } = yield* checkout
-    // The UI of these proofs has a folder of its own, kept for the next run: a gate runs them beside tests that list the
-    // checkout, and a new `apps/web/dist` under those cost their passes (22 of 71 guards in one gate, 2026-12-25).
-    const web = path.join(cli, '..', 'web', '.runtime', 'dist')
     const child = yield* spawnNode({
-      args: [path.join(cli, 'build.ts'), '--no-binaries', ...flags, '--web-dir', web, '--out-dir', bundle],
+      args: [path.join((yield* checkout).cli, 'build.ts'), '--no-binaries', ...flags, '--web-dir', yield* testWebDirectory, '--out-dir', bundle],
       cwd: home,
       env: { HOME: home, NOTRECODE_HOME: home, NOTRECODE_OPEN: '0' },
     })
@@ -120,7 +125,7 @@ const buildInto = (run: string, flags: ReadonlyArray<string>) =>
 /**
  * The bundle every served proof of this run serves, built once (`sharedByRun`): `--no-web` would drop the UI, so a passing
  * serve proves the assets rode along. Each file used to build its own copy, and every build embeds the web UI behind the
- * one `apps/web/dist` lock (`apps/cli/web-assets.ts`): two files in parallel queued on it, and a loaded machine ran the
+ * one web build lock (`apps/cli/web-assets.ts`): two files in parallel queued on it, and a loaded machine ran the
  * second past the lock's minute and failed it. Answers the directory that holds `notre.mjs`.
  */
 export const servedBundle = sharedByRun({ name: 'build', make: run => buildInto(run, []) })

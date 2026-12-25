@@ -1,5 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { testWebDirectory } from '@notrecode/cli-testing/served'
 import { Deferred, Effect, FileSystem, Option, Path, PlatformError, Schedule, Schema, Stream } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
@@ -143,9 +144,13 @@ describe.skipIf(!hostIsReleaseTarget)('apps/cli/build.ts --targets: the release 
           const dist = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-release-assets-' }), 'dist')
           const asset = `notre-${hostTarget}`
 
-          const built = yield* run('node', [path.join(project, 'apps/cli/build.ts'), '--out-dir', dist, '--targets', hostTarget], {
-            cwd: project,
-          })
+          const built = yield* run(
+            'node',
+            [path.join(project, 'apps/cli/build.ts'), '--web-dir', yield* testWebDirectory, '--out-dir', dist, '--targets', hostTarget],
+            {
+              cwd: project,
+            },
+          )
           const unavailable = built.exitCode === 0 ? null : bunRuntimeNetworkFailure.exec(built.stderr)
           if (unavailable !== null) return context.skip(`environment: Bun cannot download ${unavailable[1]} (${unavailable[2]})`)
           assert.strictEqual(built.exitCode, 0, built.stderr)
@@ -303,7 +308,7 @@ describe.skipIf(!hostIsReleaseTarget)('apps/cli/build.ts --targets: the release 
   )
 
   it.live(
-    'refuses an unknown target and --no-binaries instead of shipping a partial set',
+    'refuses an unknown target, --no-binaries with targets and --web-dir without a directory',
     () =>
       Effect.gen(function* () {
         const path = yield* Path.Path
@@ -319,6 +324,12 @@ describe.skipIf(!hostIsReleaseTarget)('apps/cli/build.ts --targets: the release 
         const conflicting = yield* build('--targets', hostTarget, '--no-binaries')
         assert.strictEqual(conflicting.exitCode, 1, conflicting.stderr)
         assert.include(conflicting.stdout + conflicting.stderr, 'cannot be combined with --no-binaries')
+
+        for (const args of [['--web-dir'], ['--web-dir', '--no-binaries']]) {
+          const unnamed = yield* build(...args)
+          assert.strictEqual(unnamed.exitCode, 1, unnamed.stderr)
+          assert.include(unnamed.stdout + unnamed.stderr, '--web-dir needs a directory')
+        }
       }).pipe(Effect.provide(NodeServices.layer)),
     60_000,
   )
@@ -336,7 +347,9 @@ describe('apps/cli/build.ts: the iroh native addon stays out of the bundle', () 
 
         // pnpm installs the host's iroh prebuild (`@number0/iroh-linux-x64-gnu` on the release runner), so a bundler
         // that resolves `require('@number0/iroh-…')` hits its `.node` file and stops with UNLOADABLE_DEPENDENCY.
-        const built = yield* run('node', [path.join(project, 'apps/cli/build.ts'), '--out-dir', dist, '--no-binaries'], { cwd: project })
+        const built = yield* run('node', [path.join(project, 'apps/cli/build.ts'), '--web-dir', yield* testWebDirectory, '--out-dir', dist, '--no-binaries'], {
+          cwd: project,
+        })
         assert.strictEqual(built.exitCode, 0, built.stderr)
         assert.notInclude(built.stderr, 'UNLOADABLE_DEPENDENCY')
 

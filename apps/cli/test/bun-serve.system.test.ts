@@ -7,6 +7,7 @@ import { Config, Duration, Effect, Fiber, FileSystem, Layer, Option, Path, Queue
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { writeRecording } from '@notrecode/cli-testing/scrub'
+import { testWebDirectory } from '@notrecode/cli-testing/served'
 
 const root = new URL('../../../', import.meta.url)
 
@@ -94,7 +95,11 @@ describe('bun dist/notre.mjs serve', () => {
           )
           const env = { NOTRECODE_HOME: home, NOTRECODE_PROJECT: home, NOTRECODE_SECRET_T: 'token' }
 
-          const built = yield* run('node', [path.join(project, 'apps/cli/build.ts'), '--no-binaries', '--out-dir', dist], { cwd: project })
+          const built = yield* run(
+            'node',
+            [path.join(project, 'apps/cli/build.ts'), '--no-binaries', '--web-dir', yield* testWebDirectory, '--out-dir', dist],
+            { cwd: project },
+          )
           assert.strictEqual(built.exitCode, 0, built.stderr)
           assert.isTrue(yield* fs.exists(bundle), 'the build wrote the Node bundle Bun runs')
 

@@ -1,5 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { testWebDirectory } from '@notrecode/cli-testing/served'
 import { Duration, Effect, Fiber, FileSystem, Option, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
@@ -83,7 +84,10 @@ describe('a narrowed one-shot query resolves the paired server token', () => {
           for (const directory of [serverHome, clientHome, serverProject]) yield* fs.makeDirectory(directory, { recursive: true })
 
           // The artifact a user gets, so the snapshot's boot sets are the shipped ones.
-          const built = yield* ran([process.execPath, path.join(project, 'apps/cli/build.ts'), '--out-dir', dist], { env: {}, cwd: project })
+          const built = yield* ran([process.execPath, path.join(project, 'apps/cli/build.ts'), '--web-dir', yield* testWebDirectory, '--out-dir', dist], {
+            env: {},
+            cwd: project,
+          })
           assert.isTrue(built.success, `the build succeeds: ${built.output.slice(-2000)}`)
           const bundle = path.join(dist, 'notre.mjs')
           const base = { PATH: process.env.PATH ?? '', HOME: work }

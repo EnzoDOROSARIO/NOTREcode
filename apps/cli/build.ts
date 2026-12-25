@@ -71,7 +71,13 @@ const buildCli = Effect.fn('cli build')(function* () {
   const plainBinary = argv.includes('--plain-binary')
   const web = !argv.includes('--no-web')
   const webDirFlag = argv.indexOf('--web-dir')
-  const webDirectory = webDirFlag === -1 ? undefined : path.resolve(argv[webDirFlag + 1] ?? 'web')
+  const webDirValue = webDirFlag === -1 ? undefined : argv[webDirFlag + 1]
+  if (webDirFlag !== -1 && (webDirValue === undefined || webDirValue === '' || webDirValue.startsWith('--')))
+    return yield* new BuildFailed({
+      message: '--web-dir needs a directory',
+      hint: 'Name the directory to build the web UI into, or drop the flag to build it into apps/web/dist.',
+    })
+  const webDirectory = webDirValue === undefined ? undefined : path.resolve(webDirValue)
   const targetsFlag = argv.indexOf('--targets')
   const targets = yield* parseTargets(targetsFlag === -1 ? undefined : argv[targetsFlag + 1])
   if (targets !== undefined && !binaries)

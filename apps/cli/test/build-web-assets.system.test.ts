@@ -1,5 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { testWebDirectory } from '@notrecode/cli-testing/served'
 import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { build } from 'rolldown'
@@ -113,8 +114,13 @@ describe('apps/cli/build.ts: the binary carries the web UI', () => {
           const project = yield* path.fromFileUrl(root)
           const work = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-build-web-assets-' })
           const buildScript = path.join(project, 'apps', 'cli', 'build.ts')
+          const dist = yield* testWebDirectory
 
-          const withWeb = yield* run({ command: 'node', args: [buildScript, '--no-binaries', '--out-dir', path.join(work, 'dist')], cwd: work })
+          const withWeb = yield* run({
+            command: 'node',
+            args: [buildScript, '--no-binaries', '--web-dir', dist, '--out-dir', path.join(work, 'dist')],
+            cwd: work,
+          })
           assert.strictEqual(withWeb.exitCode, 0, withWeb.stderr)
           const logged = /^web assets\t(\d+) files\t(\d+) KiB gz$/mu.exec(withWeb.stdout)
           assert.isNotNull(logged, withWeb.stdout)
@@ -131,7 +137,7 @@ describe('apps/cli/build.ts: the binary carries the web UI', () => {
           assert.notInclude(withoutWeb.stdout, 'plugin ui', '--no-web has no page, so it embeds no plugin view')
 
           const noWebBundle = yield* readTree(path.join(work, 'dist-no-web'))
-          const uiPaths = yield* servedPaths(path.join(project, 'apps', 'web', 'dist'))
+          const uiPaths = yield* servedPaths(dist)
           assert.isAbove(uiPaths.length, 50, 'the UI build holds every file of the page')
           assert.deepStrictEqual(
             uiPaths.filter(asset => noWebBundle.includes(`"${asset}"`)),
@@ -145,10 +151,9 @@ describe('apps/cli/build.ts: the binary carries the web UI', () => {
           if (withWebBundle.includes('notrecode-served')) assert.include(withWebBundle, '"/index.html"')
 
           // The dist is built once here and read once, so the probe embeds exactly what the last build wrote.
-          const prepared = yield* prepareWebAssets({ root: project })
+          const prepared = yield* prepareWebAssets({ root: project, directory: dist })
           assert.isAbove(prepared.files, 50)
           assert.isAbove(prepared.gzipBytes, 0)
-          const dist = path.join(project, 'apps', 'web', 'dist')
           const expected = yield* servedPaths(dist)
           assert.include(expected, '/index.html')
 
@@ -173,7 +178,7 @@ describe('apps/cli/build.ts: the binary carries the web UI', () => {
           yield* fs.copy(built, away)
           const probeFile = path.join(away, 'probe.mjs')
           const fallback = yield* path.fromFileUrl(new URL('../../../apps/web/dist', yield* path.toFileUrl(probeFile)))
-          assert.notStrictEqual(fallback, dist, 'the copied bundle sits where the disk fallback would reach the repo')
+          assert.notStrictEqual(fallback, path.join(project, 'apps', 'web', 'dist'), 'the copied bundle sits where the disk fallback would reach the repo')
           assert.isFalse(yield* fs.exists(fallback), `the probe bundle can read ${fallback}; the test would prove nothing`)
 
           const loader = yield* fs.stat(probeFile)

@@ -1,5 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { testWebDirectory } from '@notrecode/cli-testing/served'
 import { runChild } from '@notrecode/kernel-test/child'
 import { ChildProcessSpawner } from 'effect/process'
 import { Effect, FileSystem, Path, Schema } from 'effect'
@@ -57,7 +58,10 @@ describe('notre bundle', () => {
           // The test owns its bundle (`--out-dir`), so it never races another build writing `apps/cli/dist`.
           const dist = path.join(home, 'dist')
 
-          const built = yield* node([path.join(project, 'apps/cli/build.ts'), '--out-dir', dist], { cwd: project, env: {} })
+          const built = yield* node([path.join(project, 'apps/cli/build.ts'), '--web-dir', yield* testWebDirectory, '--out-dir', dist], {
+            cwd: project,
+            env: {},
+          })
           assert.strictEqual(built.exitCode, 0, built.stderr)
           assert.isTrue(yield* fs.exists(path.join(dist, 'notre.mjs')))
           assert.isTrue(yield* fs.exists(path.join(dist, 'chunks')), 'dynamic imports are separate chunks, so lazy commands stay lazy')

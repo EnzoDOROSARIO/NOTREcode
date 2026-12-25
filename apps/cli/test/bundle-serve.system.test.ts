@@ -1,5 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { testWebDirectory } from '@notrecode/cli-testing/served'
 import { Deferred, Duration, Effect, Fiber, FileSystem, Option, Path, Ref, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
@@ -71,7 +72,11 @@ describe('notre serve from the build', () => {
           const env = { NOTRECODE_HOME: home, NOTRECODE_SECRET_SERVE_TEST: 'serve-test-only' }
 
           const built = yield* spawner.exitCode(
-            ChildProcess.make('node', [path.join(project, 'apps/cli/build.ts'), '--out-dir', dist], { cwd: project, stdout: 'ignore', stderr: 'inherit' }),
+            ChildProcess.make('node', [path.join(project, 'apps/cli/build.ts'), '--web-dir', yield* testWebDirectory, '--out-dir', dist], {
+              cwd: project,
+              stdout: 'ignore',
+              stderr: 'inherit',
+            }),
           )
           assert.strictEqual(built, 0)
 
