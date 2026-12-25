@@ -30,7 +30,7 @@ import {
 import { MessagePages } from '@notrecode/threads/message-pages'
 import { type PlacementFacts, threadsPlacementFacts } from '@notrecode/threads/facts'
 import { triggersCreate, triggersDisable, triggersGet, triggersUpdate } from '@notrecode/triggers/contracts'
-import { Cache, Cause, Clock, Duration, Effect, Option, Result, Schema, Semaphore, Stream } from 'effect'
+import { Cache, Cause, Clock, Duration, Effect, Option, RcMap, Result, Schema, Semaphore, Stream } from 'effect'
 import { SqlClient, type Statement } from 'effect/sql'
 import { BackgroundJobs } from './background-jobs.ts'
 import { childSettled } from './child-settled.ts'
@@ -1778,6 +1778,16 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
         if (!oldest.done) finishedChildren.delete(oldest.value)
       }
       /**
+       * The children's runs that ended for good, by viewer and coordinator: a completed or cancelled run never goes on, so
+       * a look reads only the runs that still can (525 children, 416 of them ended for good, 2026-12-25). A failed run can
+       * be retried and is read each time. Whether the child works again is its thread's to say, read on every look. Gone
+       * once nobody looked at the coordinator for ten minutes.
+       */
+      const endedRuns = yield* RcMap.make({
+        lookup: (_viewerAndCoordinator: string) => Effect.sync(() => new Map<string, RunSummary>()),
+        idleTimeToLive: '10 minutes',
+      })
+      /**
        * One thread's subagents for its card and its expanded list: the ones still working first (in start order), then
        * the recent settled ones, newest end first. Every delegation its coordinator recorded — whether it ran inside a
        * turn or outside one — plus a CLI's own Agent calls from the thread's newest 1 000 messages, deduplicated by id.
@@ -1799,10 +1809,12 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
             const known = finishedChildren.get(finishedKey(row.run_id))
             return known !== undefined && ChildState.settledSince({ finishedAt: known.finishedAt, placed: placements.get(row.child_thread) }) ? known : null
           }
-          const runs = yield* summariesOf(rows.filter(row => knownOf(row) === null).map(row => row.run_id))
+          const ended = yield* RcMap.get(endedRuns, `${viewer}\u0000${threadId}`)
+          const read = yield* summariesOf(rows.flatMap(row => (knownOf(row) === null && !ended.has(row.run_id) ? [row.run_id] : [])))
+          for (const run of read.values()) if (run.state === 'completed' || run.state === 'cancelled') ended.set(run.runId, run)
           const states = rows.map(row => {
             const known = knownOf(row)
-            const run = known === null ? Option.fromUndefinedOr(runs.get(row.run_id)) : Option.none<RunSummary>()
+            const run = known === null ? Option.fromUndefinedOr(read.get(row.run_id) ?? ended.get(row.run_id)) : Option.none<RunSummary>()
             return { row, run, known, reading: ChildState.of({ run, placed: placements.get(row.child_thread), now }) }
           })
           const isActive = (state: (typeof states)[number]) => state.known === null && state.reading.state === 'running'
@@ -1872,7 +1884,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           const settledCount = allSettledRows.length + settledAll.filter(child => !listed.has(child.id)).length
 
           return { active, settled: settledAll.slice(0, recentSettled), settledCount }
-        })
+        }).pipe(Effect.scoped)
       /**
        * Concurrent reads of one thread for one viewer share a single read (the card, its expanded list and
        * `ui.contextCards` all ask at once on every change); a read that ends is not kept, so the next call is fresh.
