@@ -3,8 +3,10 @@
 // oxlint-disable-next-line no-restricted-imports -- NodeHttpServer.make/layer/layerConfig all take a node:http server factory; @effect/platform-node 4.1.5 exports no factory-free variant
 import { IncomingMessage, type OutgoingHttpHeader, type OutgoingHttpHeaders, Server, ServerResponse } from 'node:http'
 import type * as NodeHttpServer from '@effect/platform-node/NodeHttpServer'
+import { Host } from '@notrecode/host/host'
 import { Duration, Effect, Option, Schema } from 'effect'
 import { HttpServer } from 'effect/http'
+import { onThisMachine } from './same-machine.ts'
 import { makeTransportApp, type TransportOptions } from './server.ts'
 
 export interface RunningServer {
@@ -18,7 +20,7 @@ export interface RunningServer {
  * The `ws` options every browser-facing Node listener passes: no client tracking (the connection registry owns it) and
  * `permessage-deflate` negotiated on the upgrade, so a browser's large JSON frames travel compressed with no client
  * change. Frames under 1 KiB stay text: below that the codec costs more than it saves. Every browser already offers
- * the extension; a client that does not negotiate it keeps receiving plain text.
+ * the extension; a client that does not negotiate it, or one on this machine (`onThisMachine`), receives plain text.
  */
 export const browserWebSocketOptions = {
   clientTracking: false,
@@ -41,7 +43,21 @@ export const handoverGrace = Duration.seconds(1)
 /** `makeNodeHttpServer`, for a server that may hand its port to a next one. */
 export const makeNodeListener = Effect.fn('transport listen')(function* (options: NodeHttpServer.Options) {
   const module = yield* Effect.promise(() => import('@effect/platform-node/NodeHttpServer'))
+  const host = yield* Host
+  // Read at each upgrade: a tailnet or a Wi-Fi address may come after the server started.
+  const machine = Effect.map(Effect.all([host.networkAddresses, host.hostname]), ([addresses, hostname]) => ({
+    addresses: addresses.map(entry => entry.address),
+    hostname,
+  }))
   const node = stoppableServer()
+  // Registered before the platform's own upgrade listener, which negotiates with the offer this one leaves. One connection
+  // sends its frames strictly in order, and each compressed one waits for a worker thread and then for the event loop, so
+  // on a busy server every answer ahead of a page adds its own wait; on this machine the bytes it saves cost nothing.
+  node.on('upgrade', (request: IncomingMessage) => {
+    // oxlint-disable-next-line effect-antislop/no-domain-effect-run -- Node's upgrade event is a sync callback: `ws` reads the offer as soon as it returns
+    const here = Effect.runSync(machine)
+    if (onThisMachine({ peer: request.socket.remoteAddress, headers: request.headers }, here)) delete request.headers['sec-websocket-extensions']
+  })
   const server = yield* module.make(() => node, options)
 
   return {

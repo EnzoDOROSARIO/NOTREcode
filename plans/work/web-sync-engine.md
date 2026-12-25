@@ -420,6 +420,7 @@ Next, small and paying: the next writes onto the overlay (archive, rename, mark 
 
 - [ ] Finish the comparison: outside rounds, server time per read, and a repeat of the scroll-up case (backlog `fj1z`, ask n31anv3z) ^h4kq7wzt
 - [ ] A plugin stream that fails unexpectedly tells the page instead of leaving it waiting: reproduce it in a test, then fix `packages/transport/src/server.ts` (backlog `r3a8`, ask n31anv3z) ^c9vm3xdp
+- [ ] Compressed answers wait in line on a busy server: a page on another machine still pays one wait per compressed frame (measured 537 ms against 2 ms for ten answers and a page). The cause is the line itself: 35 to 60 answers finished on the connection in the second before most slow live pages. Measure fewer answers, a higher size limit and a larger zlib chunk over a real network, then choose (`packages/transport/src/node-server.ts`) ^z4pdqf7k
 
 ### What settles the three parts (council of 2026-12-24, provisional until measured)
 

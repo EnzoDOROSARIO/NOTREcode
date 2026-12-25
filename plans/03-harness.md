@@ -77,8 +77,18 @@ interned-string columnar is 6.56 MB plain and 837 kB compressed, and leaving the
 with a 5.4–5.7 ms decode. The paging half of this is no longer a candidate — `messages.watch`'s `tail` landed and is
 measured in [`verification/bench/thread-open`](../verification/bench/thread-open/README.md) — so what stays open is narrower: `perMessageDeflate`
 (or a protocol v3 binary codec) for a frame that must stay large, rejected for today's sizes by these numbers, and
-`previews` for a thread that must arrive whole. The transport has no compression in any form today; enabling
-`perMessageDeflate: true` on the Node host (`packages/transport/src/node-server.ts`) is the one-line seam.
+`previews` for a thread that must arrive whole. The Node host has since negotiated `perMessageDeflate` with every browser
+(`packages/transport/src/node-server.ts`).
+
+**No compression on the same machine (`DECIDED`, 2026-12-25).** A page on the server's own machine gets plain text frames.
+One connection sends its frames strictly in order, and each compressed frame waits for a worker thread and then for the
+event loop. Measured on an M1 Pro (load 22, median / worst of 20), a 126 KB answer reached its client after 6.5 / 16 ms
+compressed and 2.3 / 3 ms plain on a quiet server, 102 / 135 ms and 2.4 / 2 ms on a server busy in 20 ms pieces, and
+537 / 586 ms and 2.2 / 3 ms with ten 8 KB answers ahead of it as well. The machine's own name, its network addresses
+and a proxy that forwards one of them (`tailscale serve`, opened on this machine) count as the same machine. A page a proxy
+or a tunnel forwards from another machine keeps the compression, and with it the wait (`^z4pdqf7k` in [the sync
+plan](work/web-sync-engine.md)). Known gap: `ssh -L` looks like localhost, so that page gets plain frames; it is correct,
+only slower over a thin line.
 
 **Event bus wait: one index lookup, not a read (2026-11-29, perf G11).** The `sqlite` backend's follower noticed
 another process's rows by reading `bus_events` every 100 ms: 10 reads and 5 457–5 809 µs of CPU per second for an idle

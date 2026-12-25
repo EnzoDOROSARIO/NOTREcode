@@ -372,7 +372,8 @@ describe('the client merges identical calls in flight', () => {
         const first = yield* Effect.forkScoped(t.client.invoke(read, { key: 'a' }))
         yield* Queue.take(t.readStarted)
         yield* Fiber.interrupt(first)
-        const again = yield* Effect.forkScoped(t.client.invoke(read, { key: 'a' }))
+        // Started at once: a fork that waits its turn can ask after the answer came, and then there is nothing to join.
+        const again = yield* Effect.forkScoped(t.client.invoke(read, { key: 'a' }), { startImmediately: true })
         yield* Deferred.succeed(t.release, undefined)
         assert.strictEqual(yield* Fiber.join(again), 'value of a')
         assert.strictEqual(yield* Ref.get(t.reads), 1, 'the read asked again joined the one still in flight')

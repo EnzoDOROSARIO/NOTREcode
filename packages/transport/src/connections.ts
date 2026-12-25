@@ -121,7 +121,7 @@ const decodeThread = (input: unknown): string | null => {
   return Option.isSome(decoded) ? decoded.value.thread : null
 }
 
-const loopback = (address: string) => address === '::1' || address === 'localhost' || address.startsWith('127.') || address.startsWith('::ffff:127.')
+export const loopback = (address: string) => address === '::1' || address === 'localhost' || address.startsWith('127.') || address.startsWith('::ffff:127.')
 
 const remoteOf = (transport: SessionTransport, remoteAddress: string | undefined): boolean => {
   if (transport === 'relay') return true
