@@ -33,6 +33,12 @@ const isPage = (name: string) => endsIn(pages, name)
 /** A drawing counts where a folder is kept for what a person looks at; it is no sign that a build folder holds evidence. */
 const isDrawing = (name: string) => name.toLowerCase().endsWith('.svg')
 
+/**
+ * A file in a server's own file store (`…/sha256/ab/abcdef…`, as `plugins/artifacts/src/blob-store.ts` lays it out). Its
+ * name is a digest, so nobody can tell a picture from a prompt: unknown is kept.
+ */
+const isStored = (file: string) => /(?:^|[\\/])sha256[\\/][\da-f]{2}[\\/][\da-f]{64}$/u.test(file)
+
 /** What a person looks at on a screen: a picture, a recording, a drawing or a page. */
 const isLookedAt = (name: string) => isPictureFile(name) || isDrawing(name) || isPage(name)
 
@@ -137,6 +143,7 @@ const countsOf = (names: ReadonlyArray<string>, isData: (name: string) => boolea
     { count: names.filter(name => endsIn(reports, name)).length, one: 'report' },
     { count: names.filter(name => endsIn(patches, name)).length, one: 'patch', many: 'patches' },
     { count: names.filter(isData).length, one: 'data file' },
+    { count: names.filter(isStored).length, one: 'stored file of unknown kind', many: 'stored files of unknown kind' },
   ].filter(({ count }) => count > 0)
 
 const isTable = (name: string) => endsIn(tables, name)
@@ -145,10 +152,11 @@ const isData = (name: string) => isTable(name) || endsIn(loose, name)
 /**
  * What `root` holds that a person may still want to look at, in the words a clean-up shows. `made` names the paths in it
  * its starter writes itself (a scratch server's home, its state file): a JSON, text or log file there is the server's own.
+ * A file in the server's file store is not: an agent there may have stored a picture or a report.
  */
 const inFolder = Effect.fn('leftovers pictures in folder')(function* (deps: Deps, root: string, made: ReadonlyArray<string>): Effect.fn.Return<Found> {
   const isMade = (file: string) => made.some(own => file === own || file.startsWith(`${own}${deps.path.sep}`))
-  const matches = (file: string) => isLookedAt(file) || isWritten(file) || (endsIn(loose, file) && !isMade(file))
+  const matches = (file: string) => isLookedAt(file) || isWritten(file) || isStored(file) || (endsIn(loose, file) && !isMade(file))
   const { names, doubt: why } = yield* listWhere(deps, root, { limit: maxEntries, matches })
   if (names === null) return doubt(root, why)
   const [first] = names

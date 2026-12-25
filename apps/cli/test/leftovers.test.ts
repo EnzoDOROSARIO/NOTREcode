@@ -130,6 +130,11 @@ describe('notre leftovers: preview and removal', () => {
         const waiting = yield* transcript.run(['leftovers'])
         assert.include(waiting.stdout, '✓ nothing left over')
 
+        // Nor is it due for the automatic clean-up, which is off: the list says so and removes nothing.
+        const automatic = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['leftovers', '--automatic'] })
+        assert.isTrue(automatic.success, automatic.output)
+        assert.include(automatic.stdout, 'automatic clean-up: 0 would go now')
+
         const preview = yield* transcript.run(['leftovers', '--older-than-days', '0'])
         assert.isTrue(preview.success, preview.output)
         assert.include(preview.stdout, `workspace:${thread}`)

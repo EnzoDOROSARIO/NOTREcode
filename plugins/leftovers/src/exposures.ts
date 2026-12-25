@@ -23,6 +23,7 @@ export const leftoversExposureEntries = [
             '{id}',
             { status: '  {title}' },
             { status: '  {detail}' },
+            { status: '[[  size {sizeBytes|bytes}]]' },
             // Only a thread's list says what its clean-up does to a row (`--thread`).
             { status: '[[  {plan.label}[[: {plan.why}]]]]' },
             { status: '[[  blocked: {blocker}]]' },
@@ -31,7 +32,13 @@ export const leftoversExposureEntries = [
         },
         // `map:0=,*=1` inverts the count: a line of a `when` block prints when its template renders something, and an
         // empty list must not offer the command that removes what is not there.
-        { when: '{items|count|map:0=,*=1}', lines: ['next: notre leftovers remove <id> --yes'] },
+        { when: '{items|count|map:0=,*=1}', lines: [{ when: '{automatic|missing:1}', lines: ['next: notre leftovers remove <id> --yes'] }] },
+        {
+          when: '{automatic|present:1}',
+          lines: [
+            'automatic clean-up: {automatic.count} would go now, {automatic.bytes|bytes} measured, {automatic.unmeasured} not measured. Nothing was removed.',
+          ],
+        },
         { when: '{plan.note}', lines: ['{plan.summary} · {plan.note}'] },
         // Past the budget, the lines nobody cleaned: worth a line even when nothing else is left over.
         { each: 'overBudget', lines: ['{remote}: {branches} branches, over the budget of {budget} ({gitDir})'] },

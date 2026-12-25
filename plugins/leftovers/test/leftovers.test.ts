@@ -283,11 +283,18 @@ describe('leftovers', () => {
     Effect.gen(function* () {
       const reaped = yield* Ref.make<ReadonlyArray<string>>([])
       const reaps = yield* Queue.unbounded<ReadonlyArray<string>>()
-      yield* makeKernel([
+      const kernel = yield* makeKernel([
         runtimeFixture,
         fixturePlugin(reaped, { kinds: ['workspace', 'jj-workspace', 'fixture'], reaps, archived: true }),
         leftoversPlugin({ kinds: ['workspace', 'jj-workspace', 'fixture'], autoReap: true, autoScanIntervalMinutes: 5 }),
       ]).pipe(Effect.provide(NodeServices.layer))
+      const listed = yield* kernel.invoke(leftoversList, { automatic: true })
+      assert.deepStrictEqual(
+        listed.items.map(item => item.id),
+        ['workspace:a'],
+        'the list of what a sweep would remove names the same one',
+      )
+      assert.deepStrictEqual(yield* Ref.get(reaped), [], 'and removes nothing')
       yield* TestClock.adjust('5 minutes')
       assert.deepStrictEqual(
         yield* Queue.take(reaps),

@@ -555,6 +555,10 @@ export const leftoversList = defineOperation({
     refresh: Schema.optionalKey(Schema.Boolean).annotate({
       description: 'Scan now instead of answering the last scan while it is fresh (`leftovers.autoScan`). The panel’s Rescan sends it.',
     }),
+    automatic: Schema.optionalKey(Schema.Boolean).annotate({
+      description:
+        'Only what the automatic clean-up (`leftovers.autoReap`) would remove if it ran now, read by its own rules, also while it is off. Every other filter is ignored. The clean-up checks each one again before it deletes it, so it may keep more.',
+    }),
   }),
   output: Schema.Struct({
     items: Schema.Array(Leftover),
@@ -563,6 +567,8 @@ export const leftoversList = defineOperation({
     overBudget: Schema.Array(OverBudget),
     /** What the cleanup of `thread` comes to, when the list was narrowed to one: its rows are in the order it runs them, kept ones first. */
     plan: Schema.optionalKey(ThreadPlan),
+    /** What the rows come to when `automatic` was asked: how many, the bytes measured, and how many have no size. */
+    automatic: Schema.optionalKey(Schema.Struct({ count: Schema.Int, bytes: Schema.Int, unmeasured: Schema.Int })),
     asOf: Schema.Int,
     cached: Schema.Boolean,
   }),

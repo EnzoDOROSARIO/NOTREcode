@@ -392,6 +392,13 @@ describe.concurrent('leftovers kind workspace', () => {
             Effect.forEach(evidence, name => fs.writeFileString(`${folder}/.tmp/proof/${name}`, name)),
           ),
         )
+        // No picture, page or report among them: a measurement and a council round often are just these.
+        yield* kept('only data in .tmp', folder =>
+          Effect.andThen(
+            fs.makeDirectory(`${folder}/.tmp/build`, { recursive: true }),
+            Effect.forEach(['numbers.json', 'round.txt', 'run.log'], name => fs.writeFileString(`${folder}/.tmp/build/${name}`, name)),
+          ),
+        )
         yield* kept('a page in build', folder =>
           Effect.andThen(fs.makeDirectory(`${folder}/build`), fs.writeFileString(`${folder}/build/page.html`, '<p>look at me</p>')),
         )
@@ -432,7 +439,7 @@ describe.concurrent('leftovers kind workspace', () => {
         assert.match(refused.get(session) ?? '', /still in use: run /u)
         assert.match(refused.get(worked) ?? '', /still in use: .*process \d+/u)
       }).pipe(Effect.provide(services)),
-    // Seven real jj workspaces are made before the sweep that decides.
+    // Eight real jj workspaces are made before the sweep that decides.
     60_000,
   )
 

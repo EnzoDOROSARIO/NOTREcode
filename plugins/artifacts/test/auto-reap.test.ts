@@ -6,9 +6,10 @@ import { leftoversPlugin, type LeftoversOptions } from '@notrecode/leftovers'
 import { leftoversList, leftoversOwn } from '@notrecode/leftovers/contracts'
 import { runRecorder } from '@notrecode/runtime-contracts/run-recorder'
 import { threadsArchive, threadsCreate, threadsPurge } from '@notrecode/threads/contracts'
-import { Effect, FileSystem, Logger, Path, Queue, Schema } from 'effect'
+import { Effect, FileSystem, Logger, Option, Path, Queue, Schema } from 'effect'
 import { ChildProcess } from 'effect/process'
 import { TestClock } from 'effect/testing'
+import { ArtifactStore, filesystemArtifactStore } from '../src/blob-store.ts'
 import { artifactsGet, artifactsPut } from '../src/contracts.ts'
 import { alice, artifactsKernel, pngBase64, pngBytes, scratch, type Scratch } from './harness.ts'
 
@@ -226,6 +227,73 @@ describe('leftovers auto-reap of scratch homes and artifacts', () => {
         }).pipe(withInvocation(alice), Effect.scoped, Effect.provide(NodeServices.layer)),
       15_000,
     )
+
+  it.effect(
+    'keeps a scratch home whose own file store holds a file, whose name says nothing of what it is, and says so',
+    () =>
+      Effect.gen(function* () {
+        const dir = yield* scratch
+        const fs = yield* FileSystem.FileSystem
+        const { kernel, sweeps } = yield* reapKernel(dir, { autoReap: true, autoReapAfterDays: 7, autoScanIntervalMinutes: sweepMinutes })
+        const old = yield* kernel.invoke(threadsCreate, { title: 'Archived long ago' })
+        const storing = yield* scratchHome(kernel, dir, 'storing', old.id)
+        const empty = yield* scratchHome(kernel, dir, 'empty', old.id)
+        yield* fs.makeDirectory(`${empty.root}/home/artifacts/sha256`, { recursive: true })
+        // The scratch server's own store writes the picture, so this test follows the store wherever it puts its files.
+        const stored = yield* Effect.gen(function* () {
+          const store = yield* ArtifactStore
+          const key = `sha256:${'ab12'.repeat(16)}`
+          yield* store.write(key, Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a))
+
+          return Option.getOrThrow(yield* store.locate(key))
+        }).pipe(Effect.provide(filesystemArtifactStore({ root: `${storing.root}/home/artifacts` })))
+        yield* kernel.invoke(threadsArchive, { thread: old.id })
+        yield* TestClock.adjust('8 days')
+        yield* Queue.take(sweeps)
+
+        assert.isFalse(yield* fs.exists(empty.root), 'the sweep ran: a home with an empty store goes')
+        assert.isTrue(yield* fs.exists(stored), 'the picture in the store stays')
+        const { items } = yield* kernel.invoke(leftoversList, { kinds: ['owned'], refresh: true })
+        assert.match(items.find(item => item.id === storing.id)?.blocker ?? '', /1 stored file of unknown kind/u)
+      }).pipe(withInvocation(alice), Effect.scoped, Effect.provide(NodeServices.layer)),
+    15_000,
+  )
+
+  it.effect(
+    'the list of what the automatic clean-up would remove is what the next sweep removes, and removes nothing itself',
+    () =>
+      Effect.gen(function* () {
+        const dir = yield* scratch
+        const fs = yield* FileSystem.FileSystem
+        const { kernel, sweeps } = yield* reapKernel(dir, { autoReap: true, autoReapAfterDays: 7, autoScanIntervalMinutes: sweepMinutes })
+        const old = yield* kernel.invoke(threadsCreate, { title: 'Archived long ago' })
+        const young = yield* kernel.invoke(threadsCreate, { title: 'Archived recently' })
+        const open = yield* kernel.invoke(threadsCreate, { title: 'Still open' })
+        const output = yield* kernel.invoke(artifactsPut, { text: 'old output', thread: old.id })
+        yield* kernel.invoke(artifactsPut, { text: '# found it', name: 'report.md', thread: old.id })
+        yield* kernel.invoke(artifactsPut, { text: 'young output', thread: young.id })
+        yield* kernel.invoke(artifactsPut, { text: 'open output', thread: open.id })
+        const home = yield* scratchHome(kernel, dir, 'old', old.id)
+        yield* scratchHome(kernel, dir, 'open', open.id)
+        yield* kernel.invoke(threadsArchive, { thread: old.id })
+        yield* TestClock.adjust('5 days')
+        yield* kernel.invoke(threadsArchive, { thread: young.id })
+        assert.deepStrictEqual((yield* kernel.invoke(leftoversList, { automatic: true })).items, [], 'nothing is due after 5 days')
+
+        // The only sweep runs on day 8, so on day 7 and a half everything due is still there to be listed.
+        yield* TestClock.adjust('60 hours')
+        const listed = yield* kernel.invoke(leftoversList, { automatic: true })
+        const ids = listed.items.map(item => item.id).toSorted()
+        assert.deepStrictEqual(ids, [`artifact:${output.id}`, home.id].toSorted())
+        assert.strictEqual(listed.automatic?.count, 2)
+        assert.isTrue(yield* fs.exists(home.root), 'the list removes nothing')
+        assert.isTrue(yield* exists(kernel, output.id))
+
+        yield* TestClock.adjust('12 hours')
+        assert.deepInclude((yield* Queue.take(sweeps))[1], { removed: ids, refused: [] })
+      }).pipe(withInvocation(alice), Effect.scoped, Effect.provide(NodeServices.layer)),
+    15_000,
+  )
 
   it.effect(
     'dates a purged thread from its purge: removes what it left once the grace period passed, keeps it before',

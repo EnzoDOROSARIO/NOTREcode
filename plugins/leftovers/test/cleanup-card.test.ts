@@ -266,4 +266,24 @@ describe('the Clean-up card', () => {
       ['Turn off: will not fire again', 'Run: Close a pull request: id 7', 'Stop', 'Delete: scratch files, gone for good', 'Keep: holds 2 unlanded changes'],
     )
   })
+
+  it('prints what the automatic clean-up would remove with each size and the total, and no command that removes it', () => {
+    const spec = leftoversExposureEntries.find(each => each.operation === 'leftovers.list')?.render
+    assert.isDefined(spec)
+    const items = [
+      { ...scratch, sizeBytes: 2048 },
+      { ...workspace, sizeBytes: null },
+    ]
+    const linesOf = (output: { readonly items: ReadonlyArray<Leftover>; readonly automatic?: { count: number; bytes: number; unmeasured: number } }) =>
+      (renderOutput({ spec, output: { kinds: [], overBudget: [], ...output } })?.lines ?? []).map(line => line.text.trim())
+    const listed = linesOf({ items, automatic: { count: 2, bytes: 2048, unmeasured: 1 } })
+    assert.deepStrictEqual(
+      listed.filter(line => line.startsWith('size ')),
+      ['size 2.0 KiB'],
+      'a folder nobody measured prints no size',
+    )
+    assert.strictEqual(listed.at(-1), 'automatic clean-up: 2 would go now, 2.0 KiB measured, 1 not measured. Nothing was removed.')
+    assert.notInclude(listed.join('\n'), 'leftovers remove')
+    assert.include(linesOf({ items }), 'next: notre leftovers remove <id> --yes', 'the plain list still names the next step')
+  })
 })

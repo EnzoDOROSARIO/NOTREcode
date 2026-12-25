@@ -456,6 +456,58 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
           return { ...answer, asOf: now, cached: false }
         }).pipe(Effect.withSpan('leftovers list', { attributes: { kinds: (input.kinds ?? configured).length } }))
 
+      const graceDays = options.autoReapAfterDays ?? defaultAutoReapAfterDays
+
+      /** The rows a person's removal would act on, of the ones the unattended sweep may take. */
+      const ready = (scan: { readonly items: ReadonlyArray<Leftover>; readonly kinds: ReadonlyArray<KindReport> }) => {
+        const { items } = Actions.receiptOf({ action: 'remove', ids: scan.items.map(item => item.id), items: scan.items, kinds: scan.kinds })
+        const will = new Set(items.filter(item => item.outcome === 'will').map(item => item.id))
+
+        return scan.items.filter(item => will.has(item.id))
+      }
+
+      /** The workspaces the unattended sweep takes now: the sweep and `leftovers.list { automatic }` read this one answer. */
+      const dueWorkspaces = Effect.gen(function* () {
+        const scan = yield* list({ kinds: autoReapKinds.filter(kind => configured.includes(kind)), refresh: true })
+
+        return { listed: scan.items.length, kinds: scan.kinds, items: ready({ ...scan, items: scan.items.filter(item => item.ownerGone) }) }
+      })
+
+      const archivedBefore = (cutoff: number) => (item: Leftover) =>
+        Effect.gen(function* () {
+          if (!isThreadBoundReapable(item) || item.owner === null || item.owner.thread === null) return false
+          const kernel = yield* Kernel
+          const state = yield* kernel.invoke(leftoversOwnerGone, item.owner).pipe(Effect.option)
+
+          return Option.isSome(state) && state.value.state === 'gone' && state.value.since !== null && state.value.since <= cutoff
+        })
+
+      /** The scratch homes and artifacts the unattended sweep takes now, read the same way by both. */
+      const dueOfThreads = Effect.gen(function* () {
+        const scan = yield* list({ kinds: threadBoundReapKinds.filter(kind => configured.includes(kind)), olderThanDays: graceDays, refresh: true })
+        const cutoff = (yield* Clock.currentTimeMillis) - graceDays * dayMillis
+        const due = yield* Effect.filter(scan.items, archivedBefore(cutoff), { concurrency: 8 })
+
+        return { listed: scan.items.length, due: due.length, kinds: scan.kinds, items: ready({ items: due, kinds: scan.kinds }) }
+      })
+
+      /** What the unattended sweep would remove if it ran now, whether it is on or not. Removes nothing. */
+      const automatic = Effect.gen(function* () {
+        const workspaces = yield* dueWorkspaces
+        const bound = yield* dueOfThreads
+        const items = [...workspaces.items, ...bound.items]
+        const sizes = items.flatMap(item => item.sizeBytes ?? [])
+
+        return {
+          items,
+          kinds: [...workspaces.kinds, ...bound.kinds],
+          overBudget: [],
+          automatic: { count: items.length, bytes: sizes.reduce((sum, size) => sum + size, 0), unmeasured: items.length - sizes.length },
+          asOf: yield* Clock.currentTimeMillis,
+          cached: false,
+        }
+      }).pipe(Effect.withSpan('leftovers automatic list'))
+
       /** The last look at one thread: what the card beside it shows, without searching. */
       const known = (input: typeof leftoversKnown.input.Type) =>
         Effect.gen(function* () {
@@ -721,41 +773,25 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
        * sweep carries the counts and ids.
        */
       if (options.autoReap === true) {
-        const workspaceKinds = autoReapKinds.filter(kind => configured.includes(kind))
-        const threadKinds = threadBoundReapKinds.filter(kind => configured.includes(kind))
-        const graceDays = options.autoReapAfterDays ?? defaultAutoReapAfterDays
         const handle = yield* KernelHandle
-        const ready = (scan: { readonly items: ReadonlyArray<Leftover>; readonly kinds: ReadonlyArray<KindReport> }) =>
-          Actions.receiptOf({ action: 'remove', ids: scan.items.map(item => item.id), items: scan.items, kinds: scan.kinds })
-            .items.filter(item => item.outcome === 'will')
-            .map(item => item.id)
-        const archivedBefore = (cutoff: number) => (item: Leftover) =>
-          Effect.gen(function* () {
-            if (!isThreadBoundReapable(item) || item.owner === null || item.owner.thread === null) return false
-            const kernel = yield* Kernel
-            const state = yield* kernel.invoke(leftoversOwnerGone, item.owner).pipe(Effect.option)
-
-            return Option.isSome(state) && state.value.state === 'gone' && state.value.since !== null && state.value.since <= cutoff
-          })
         const reapAll = (ids: ReadonlyArray<string>, criteria: { readonly olderThanDays: number; readonly project: string | null }) =>
           Effect.map(
             Effect.forEach(Actions.groupIdsByKind(ids), ([kind, kindIds]) => reapKind(kind, kindIds, criteria), { concurrency: 2 }),
             outcomes => outcomes.flat(),
           )
+        const idsOf = (items: ReadonlyArray<Leftover>) => items.map(item => item.id)
         const sweep = Effect.gen(function* () {
-          const workspaces = yield* list({ kinds: [...workspaceKinds], refresh: true })
-          const workspaceOutcomes = yield* reapAll(ready({ ...workspaces, items: workspaces.items.filter(item => item.ownerGone) }), criteriaOf({}))
-          const bound = yield* list({ kinds: [...threadKinds], olderThanDays: graceDays, refresh: true })
-          const cutoff = (yield* Clock.currentTimeMillis) - graceDays * dayMillis
-          const due = yield* Effect.filter(bound.items, archivedBefore(cutoff), { concurrency: 8 })
-          const boundOutcomes = yield* reapAll(ready({ items: due, kinds: bound.kinds }), { olderThanDays: graceDays, project: null })
+          const workspaces = yield* dueWorkspaces
+          const workspaceOutcomes = yield* reapAll(idsOf(workspaces.items), criteriaOf({}))
+          const bound = yield* dueOfThreads
+          const boundOutcomes = yield* reapAll(idsOf(bound.items), { olderThanDays: graceDays, project: null })
           const outcomes = [...workspaceOutcomes, ...boundOutcomes]
           const removed = outcomes
             .filter(outcome => outcome.removed)
             .map(outcome => outcome.id)
             .toSorted()
           const refused = outcomes.filter(outcome => !outcome.removed).map(outcome => ({ id: outcome.id, message: outcome.message }))
-          const counts = { listed: workspaces.items.length + bound.items.length, due: due.length, removed: removed.length, refused: refused.length }
+          const counts = { listed: workspaces.listed + bound.listed, due: bound.due, removed: removed.length, refused: refused.length }
           yield* Effect.annotateCurrentSpan(counts)
           yield* Effect.logInfo('leftovers: auto-reap swept', { ...counts, graceDays, removed, refused })
         }).pipe(Effect.withSpan('leftovers auto-reap'))
@@ -850,7 +886,7 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
       const branches = branchReleaser({ spawner, trunk: options.trunk ?? 'main' })
 
       return [
-        contribute(leftoversList).impl({ name: 'fan-out', strength: 'default', run: list }),
+        contribute(leftoversList).impl({ name: 'fan-out', strength: 'default', run: input => (input.automatic === true ? automatic : list(input)) }),
         contribute(leftoversPreview).impl({ name: 'receipt', strength: 'default', run: preview }),
         contribute(leftoversInspect).impl({ name: 'fan-out', strength: 'default', run: inspect }),
         contribute(leftoversKnown).impl({ name: 'last look', strength: 'default', run: known }),
