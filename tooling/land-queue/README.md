@@ -365,7 +365,7 @@ deleted on origin, like GitHub's "delete branch on merge" (owner, 2026-12-07). A
 The line reads `pushed` while this runs, so a branch pushed again under the same name in between stays (`KEPT …`).
 Branches origin no longer has are skipped, `main` never goes, and a failure is logged in
 `$NOTRECODE_FLEET_DIR/delete-landed.log` without touching the verdict. `test/delete-landed.system.test.ts` drives it
-against a scratch bare origin; deploy the script beside `landq.sh`. With `delete_landed_jj=<jj checkout>` in landq.conf
+against a scratch bare origin; deploy the script beside `landq.sh`, with `replaced.ts` and `local-names.ts`. With `delete_landed_jj=<jj checkout>` in landq.conf
 (`node tooling/land-queue/setup-lander.ts --queue --delete-landed-jj <dir>`, or `LANDQ_DELETE_LANDED_JJ`), the same names' local bookmarks in that
 checkout are forgotten once origin no longer has them (`FORGOT …` in the log); unset, local bookmarks are left alone.
 
@@ -389,15 +389,35 @@ By default the proven ones are only named (`WOULD_SWEEP <branch>@<sha>: replaced
 the command that brings it back from the local branch `keep/<branch>` in the queue host's clone. `node delete-landed.ts --preview origin`
 prints what both sweeps would delete and deletes nothing.
 
-| Variable                        | Default   | What it does                                                                                                          |
-| ------------------------------- | --------- | --------------------------------------------------------------------------------------------------------------------- |
-| `DELETE_LANDED_SWEEP_SECONDS`   | `30`      | How long one sweep may judge branches; the next push goes on elsewhere. `0` turns it off                              |
-| `DELETE_LANDED_BRANCH_BUDGET`   | `20`      | Past this many branches the log names them (`OVER_BUDGET …`) and `land-queue.log` points there                        |
-| `DELETE_LANDED_REPLACED`        | `preview` | Replaced versions: `preview` names them, `delete` deletes them, `off` does not look; the lane sets it from landq.conf |
-| `DELETE_LANDED_REPLACED_LIMIT`  | `25`      | How many replaced versions go in one run                                                                              |
-| `DELETE_LANDED_SETTLED_SECONDS` | `3600`    | How long a tip must have been in place before a replaced version goes                                                 |
-| `DELETE_LANDED_REFUSED`         | `?`       | The refused lines, handed over by the lane, `-` for none; `?` is not known, and then no replaced version goes         |
-| `DELETE_LANDED_UNTOUCHED`       | none      | Branch names, separated by spaces, that neither sweep deletes                                                         |
+The last look is at the local names in the `delete_landed_jj` checkout that no remote has any more (`local-names.ts`): a branch
+deleted on origin left its name there for good (1,771 on 2026-12-25). A name goes only when each commit main lacks has one on main
+with the same title and the same patch. These never go: `keep/…`, a name with several versions, another author's work, one a
+workspace stands on, one an open plan row names, one that holds what may be a thread's id, and one written or moved within a day.
+Whatever cannot be read keeps all of them. A trigger or a question that waits on a name is not looked at.
+
+Nobody has to start it: the hook runs after every push of the queue, on the queue host, and looks at the checkout `delete_landed_jj`
+names there. For NOTREcode that is the Mac whose shared repository the threads use (landq.conf, read on 2026-12-25). A queue host
+elsewhere never sees that Mac's names: then run `DELETE_LANDED_JJ_REPO=<dir> node tooling/land-queue/delete-landed.ts --preview origin`
+on the Mac once a week, and to remove, the same with `DELETE_LANDED_LOCAL=delete DELETE_LANDED_SWEEP_SECONDS=0` in front (without the second it also deletes landed
+branches on origin) and `origin none` instead of `--preview origin`.
+
+By default the log only counts them (`WOULD_FORGET <n> local names`); `--preview origin` names each one. With
+`delete_landed_local=delete` in landq.conf (`setup-lander.ts --queue --delete-landed-local delete`, or `LANDQ_DELETE_LANDED_LOCAL`)
+they are forgotten, after name and commit are written to `delete-landed-forgotten.tsv` in the git folder of the queue host's clone.
+To put one back: `jj -R <dir> bookmark create <name> -r <commit>`. The commits stay: jj holds each by a ref of its own, a name
+whose commit has none is left, and without `git.abandon-unreachable-commits = false` in that checkout nothing is touched.
+
+| Variable                              | Default   | What it does                                                                                                          |
+| ------------------------------------- | --------- | --------------------------------------------------------------------------------------------------------------------- |
+| `DELETE_LANDED_SWEEP_SECONDS`         | `30`      | How long one sweep may judge branches; the next push goes on elsewhere. `0` turns it off                              |
+| `DELETE_LANDED_BRANCH_BUDGET`         | `20`      | Past this many branches the log names them (`OVER_BUDGET …`) and `land-queue.log` points there                        |
+| `DELETE_LANDED_REPLACED`              | `preview` | Replaced versions: `preview` names them, `delete` deletes them, `off` does not look; the lane sets it from landq.conf |
+| `DELETE_LANDED_REPLACED_LIMIT`        | `25`      | How many replaced versions go in one run                                                                              |
+| `DELETE_LANDED_SETTLED_SECONDS`       | `3600`    | How long a tip must have been in place before a replaced version goes                                                 |
+| `DELETE_LANDED_REFUSED`               | `?`       | The refused lines, handed over by the lane, `-` for none; `?` is not known, and then no replaced version goes         |
+| `DELETE_LANDED_LOCAL`                 | `preview` | Local names of landed work: `preview` counts them, `delete` forgets them, `off` does not look; from landq.conf        |
+| `DELETE_LANDED_LOCAL_SETTLED_SECONDS` | `86400`   | How long a local name's commit must have been in place before the name goes                                           |
+| `DELETE_LANDED_UNTOUCHED`             | none      | Branch names, separated by spaces, that neither sweep deletes                                                         |
 
 A fleet test run never adds a branch: `test:remote` sends its commit to the host's own store as `refs/runs/<id>`.
 

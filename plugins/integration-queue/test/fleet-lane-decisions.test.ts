@@ -48,7 +48,7 @@ describe('fleet lane decisions', () => {
           const script = path.join(root, 'delete-landed.sh')
           yield* fs.writeFileString(script, 'echo "asked: $* in $(basename "$PWD") jj=$DELETE_LANDED_JJ_REPO"\n')
           const log = path.join(root, 'delete-landed.log')
-          yield* (yield* lane({ deleteLanded: { script, repo: lander, base: 'main', log, jjRepo: '/l/jj', replaced: 'preview' } })).land(
+          yield* (yield* lane({ deleteLanded: { script, repo: lander, base: 'main', log, jjRepo: '/l/jj', replaced: 'preview', localNames: 'preview' } })).land(
             'selected',
             batch.branches.map((branch, index) => ({ seq: 9 + index, branch })),
           )
@@ -82,9 +82,10 @@ describe('fleet lane decisions', () => {
             `for _ in $(seq 1 100); do grep -q '\tpushed\t' '${path.join(queue, 'ledger.tsv')}' && { : >'${seen}'; break; }; sleep 0.1; done\n`,
           )
           const log = path.join(root, 'delete-landed.log')
-          yield* (yield* lane({ deleteLanded: { script, repo: lander, base: 'main', log, jjRepo: '', replaced: 'preview' } })).land('selected', [
-            { seq: 9, branch: 'l-a' },
-          ])
+          yield* (yield* lane({ deleteLanded: { script, repo: lander, base: 'main', log, jjRepo: '', replaced: 'preview', localNames: 'preview' } })).land(
+            'selected',
+            [{ seq: 9, branch: 'l-a' }],
+          )
           assert.isTrue(yield* fs.exists(seen), yield* fs.readFileString(log))
         }),
       ),

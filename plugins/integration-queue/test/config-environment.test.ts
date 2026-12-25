@@ -61,12 +61,14 @@ describe('landq.conf environment', () => {
         'delete_landed=/f/delete-landed.ts',
         'delete_landed_jj=/f/jj',
         'delete_landed_replaced=delete',
+        'delete_landed_local=off',
         'host m1,config=/f/lander.conf',
       ].join('\n')
       const decoded = QueueConfigRules.decode('/f/landq.conf', text, () => Option.none())
       if ('message' in decoded) return assert.fail(decoded.message)
       assert.deepStrictEqual(decoded.deleteLandedJj, Option.some('/f/jj'))
       assert.deepStrictEqual(decoded.deleteLandedReplaced, Option.some('delete'))
+      assert.deepStrictEqual(decoded.deleteLandedLocal, Option.some('off'))
     }),
   )
 

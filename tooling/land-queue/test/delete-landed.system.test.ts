@@ -181,6 +181,58 @@ const replacedFixture = Effect.gen(function* () {
   return { ...base, local, line }
 })
 
+/** `replacedFixture`, with names that only the jj repository has and a `main` that took some of their work. */
+const localFixture = Effect.gen(function* () {
+  const base = yield* replacedFixture
+  const { fs, path, root, seed, git, jj, local } = base
+  /** Lets jj keep the commits of a forgotten name in its lists, as the shared repository does. */
+  const keepCommits = fs.writeFileString(path.join(root, 'jj-config.toml'), 'git.abandon-unreachable-commits = false\n')
+  const ok = (cwd: string, args: ReadonlyArray<string>) =>
+    Effect.gen(function* () {
+      const done = yield* jj(cwd, args)
+      assert.strictEqual(done.exitCode, 0, done.stderr)
+
+      return done.stdout.trim()
+    })
+  /** One commit on the first main, titled after its file, months old unless `fresh`. */
+  const written = (input: {
+    readonly file: string
+    readonly text: string
+    readonly names: ReadonlyArray<string>
+    readonly author?: string
+    readonly fresh?: boolean
+  }) =>
+    Effect.gen(function* () {
+      const old = input.fresh === true ? [] : ['--config', 'debug.commit-timestamp="2026-01-01T00:00:00Z"']
+      const by = input.author === undefined ? [] : ['--config', `user.email="${input.author}"`]
+      yield* ok(local, ['new', 'root()+ & ::main', ...by])
+      yield* fs.writeFileString(path.join(local, input.file), input.text)
+      yield* ok(local, ['describe', '-m', `feat: ${input.file}`, ...old, ...by])
+      const sha = yield* ok(local, ['log', '--no-graph', '-r', '@', '-T', 'commit_id'])
+      for (const name of input.names) yield* ok(local, ['bookmark', 'create', name, '-r', sha])
+
+      return sha
+    })
+  /** Lands files on main as commits of their own, and lets the jj repository see it. */
+  const land = (files: Readonly<Record<string, string>>) =>
+    Effect.gen(function* () {
+      for (const [file, text] of Object.entries(files)) {
+        yield* fs.makeDirectory(path.dirname(path.join(seed, file)), { recursive: true })
+        yield* fs.writeFileString(path.join(seed, file), text)
+        yield* git(seed, ['add', '-A'])
+        yield* git(seed, ['commit', '-qm', `feat: ${file}`])
+      }
+      const pushed = yield* git(seed, ['push', '-q', 'origin', 'main'])
+      assert.strictEqual(pushed.exitCode, 0, pushed.stderr)
+      yield* ok(local, ['new', 'root()'])
+      yield* ok(local, ['git', 'fetch', '--remote', 'origin'])
+    })
+  const names = Effect.map(ok(local, ['bookmark', 'list', '-T', 'if(!remote && present, name ++ "\\n")']), text => text.split('\n').toSorted())
+  const forgotten = fs.readFileString(path.join(seed, '.git', 'delete-landed-forgotten.tsv')).pipe(Effect.orElseSucceed(() => ''))
+
+  return { ...base, keepCommits, ok, written, land, names, forgotten }
+})
+
 describe('delete-landed', () => {
   it.effect('deletes the landed line and its companions and skips missing, main and unreachable remotes', () =>
     live(
@@ -259,7 +311,7 @@ describe('delete-landed', () => {
           const created = yield* jj(local, ['bookmark', 'create', bookmark, '-r', '@'])
           assert.strictEqual(created.exitCode, 0, created.stderr)
         }
-        const outcome = yield* run(['origin', 'l-a'], { env: { DELETE_LANDED_JJ_REPO: local } })
+        const outcome = yield* run(['origin', 'l-a'], { env: { DELETE_LANDED_JJ_REPO: local, DELETE_LANDED_LOCAL: 'off' } })
         assert.strictEqual(outcome.exitCode, 0, outcome.stderr)
         assert.deepStrictEqual(outcome.stdout.trim().split('\n'), ['DELETED l-a autofix-l-a', 'FORGOT l-a autofix-l-a'])
         assert.deepStrictEqual(yield* heads(), ['l-other', 'main'])
@@ -578,6 +630,99 @@ describe('delete-landed', () => {
         }),
       ),
     // About 30 starts of jj, git and node: a few seconds on a busy host.
+    40_000,
+  )
+
+  it.live(
+    'local names of landed work are counted by default, and with `delete` they go while whatever is used or unsure stays',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const { path, root, git, jj, run, local, keepCommits, ok, written, land, names, forgotten } = yield* localFixture
+          const done = yield* written({ file: 'done', text: 'done\n', names: ['l-done', 'keep/done', 'l-1278-done', 'l-planned', 'l-pushed', 'l-split'] })
+          yield* written({ file: 'title-only', text: 'one\n', names: ['l-title-only'] })
+          yield* written({ file: 'open', text: 'open\n', names: ['l-open'] })
+          yield* written({ file: 'theirs', text: 'theirs\n', names: ['l-theirs'], author: 'someone@else' })
+          const worked = yield* written({ file: 'worked', text: 'worked\n', names: ['l-worked'] })
+          yield* ok(local, ['workspace', 'add', path.join(root, 'other'), '-r', worked])
+          yield* git(local, ['push', '-q', 'origin', `${done}:refs/heads/l-pushed`])
+          // Two versions of one name, as two agents make them at the same moment.
+          const operation = yield* ok(local, ['op', 'log', '--no-graph', '--limit', '1', '-T', 'id'])
+          yield* ok(local, ['bookmark', 'set', 'l-split', '-B', '-r', 'l-open'])
+          yield* ok(local, ['bookmark', 'set', 'l-split', '-B', '-r', 'l-worked', '--at-op', operation])
+          yield* land({
+            other: 'other\n',
+            done: 'done\n',
+            'title-only': 'two\n',
+            theirs: 'theirs\n',
+            worked: 'worked\n',
+            'plans/a.md': '- [ ] land `l-planned`\n- [x] landed `l-done`\n',
+          })
+          const all = yield* names
+          const env = { DELETE_LANDED_JJ_REPO: local, DELETE_LANDED_SWEEP_SECONDS: '0', DELETE_LANDED_LOCAL_SETTLED_SECONDS: '0' }
+          const remove = { ...env, DELETE_LANDED_LOCAL: 'delete' }
+
+          // Without the setting jj would hide the commits: nothing is touched, and the line names the command.
+          assert.match((yield* run(['origin', 'l-gone'], { env: remove })).stdout, /LOCAL_STAY .*config set --repo git\.abandon-unreachable-commits false/u)
+          yield* keepCommits
+          const counted = yield* run(['origin', 'l-gone'], { env })
+          assert.match(counted.stdout, /WOULD_FORGET 1 local names; the list: delete-landed\.ts --preview origin/u, counted.stderr)
+          for (const why of [
+            'a workspace on it',
+            "a thread's id in the name",
+            'an open plan row names it',
+            "another author's work",
+            'the same title on main, other content',
+          ])
+            assert.include(counted.stdout, `1: ${why}`)
+          const listed = yield* run(['--preview', 'origin'], { env: remove })
+          assert.include(listed.stdout, `WOULD_FORGET l-done@${done}: its work is on main`)
+          assert.notInclude((yield* run(['origin', 'l-gone'], { env: { ...env, DELETE_LANDED_LOCAL: 'off' } })).stdout, 'LOCAL')
+          assert.deepStrictEqual(yield* names, all)
+          assert.strictEqual(yield* forgotten, '')
+
+          const removed = yield* run(['origin', 'l-gone'], { env: remove })
+          assert.match(removed.stdout, /FORGOT 1 local names: l-done@\w+; back: jj -R .* bookmark create <name> -r <commit>/u, removed.stderr)
+          assert.deepStrictEqual(
+            yield* names,
+            all.filter(name => name !== 'l-done'),
+          )
+          assert.notStrictEqual((yield* git(local, ['rev-parse', '--verify', '-q', 'refs/heads/l-done'])).exitCode, 0)
+          const [, name = '', commit = ''] = (yield* forgotten).trim().split('\t')
+          assert.deepStrictEqual([name, commit], ['l-done', done])
+          // The commit is still in jj's lists, and the logged line brings the name back.
+          assert.strictEqual(yield* ok(local, ['log', '--no-graph', '-r', `${done} & ::visible_heads()`, '-T', 'commit_id']), done)
+          yield* ok(local, ['bookmark', 'create', name, '-r', commit])
+          assert.deepStrictEqual(yield* names, all)
+          assert.strictEqual((yield* jj(local, ['status'])).exitCode, 0)
+        }),
+      ),
+    // About 70 starts of jj, git and node: 5 to 15 s on a busy host.
+    60_000,
+  )
+
+  it.live(
+    'a local name written or moved within the last day stays',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const { run, local, keepCommits, ok, written, land, names } = yield* localFixture
+          yield* keepCommits
+          yield* written({ file: 'fresh', text: 'fresh\n', names: ['l-fresh'], fresh: true })
+          yield* written({ file: 'first', text: 'first\n', names: ['l-moved'] })
+          const second = yield* written({ file: 'second', text: 'second\n', names: ['l-old'] })
+          yield* land({ fresh: 'fresh\n', first: 'first\n', second: 'second\n' })
+          const env = { DELETE_LANDED_JJ_REPO: local, DELETE_LANDED_SWEEP_SECONDS: '0' }
+          const counted = yield* run(['origin', 'l-gone'], { env })
+          assert.match(counted.stdout, /WOULD_FORGET 2 local names/u, counted.stderr)
+          // Its new commit is months old: only the hook's own record knows that it moved now.
+          yield* ok(local, ['bookmark', 'set', 'l-moved', '-B', '-r', second])
+          const removed = yield* run(['origin', 'l-gone'], { env: { ...env, DELETE_LANDED_LOCAL: 'delete' } })
+          assert.include(removed.stdout, 'LOCAL_KEPT 2: written or moved too recently')
+          assert.deepStrictEqual(yield* names, ['l-fresh', 'l-moved', 'main'])
+        }),
+      ),
+    // About 35 starts of jj, git and node: a few seconds on a busy host.
     40_000,
   )
 })

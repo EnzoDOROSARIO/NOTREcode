@@ -131,7 +131,8 @@ interface LaneInput {
   readonly spareFailed: Option.Option<(why: string) => Effect.Effect<void>>
   /**
    * `DELETE_LANDED`, `REPO` and `<fleet>/delete-landed.log`, when branches are deleted on merge, and the jj checkout whose
-   * local bookmarks of the line go too (`delete_landed_jj`, empty for none). `replaced` is `delete_landed_replaced`.
+   * local bookmarks of the line go too (`delete_landed_jj`, empty for none). `replaced` is `delete_landed_replaced`, `localNames`
+   * is `delete_landed_local`.
    */
   readonly deleteLanded: Option.Option<{
     readonly script: string
@@ -141,6 +142,7 @@ interface LaneInput {
     readonly log: string
     readonly jjRepo: string
     readonly replaced: string
+    readonly localNames: string
   }>
   /** The ssh client a remote lander is reached through; `ssh` unless a test passes a stand-in that drops the session. */
   readonly ssh?: string | undefined
@@ -172,11 +174,12 @@ export class LaneGate {
     readonly keep: ReadonlyArray<string>
     readonly refused: ReadonlyArray<string>
     readonly replaced: string
+    readonly localNames: string
     readonly branches: ReadonlyArray<string>
   }) {
     return [
       '-c',
-      `out=$(cd "$1" 2>&1 && { if command -v timeout >/dev/null 2>&1; then tm="timeout 120"; else tm=""; fi; DELETE_LANDED_JJ_REPO="$3" DELETE_LANDED_KEEP="$4" DELETE_LANDED_REFUSED="$5" DELETE_LANDED_REPLACED="$6" DELETE_LANDED_BASE="$7" $tm ${HookRules.command(input.script)} origin "\${@:8}"; } 2>&1); rc=$?; printf '%s %s\\n' "$(date "+%F %T")" "$out" >>"$2"; [ "$rc" -eq 0 ] || exit 1; case "$out" in *DELETE_FAILED*|*FORGET_FAILED*) exit 1;; *OVER_BUDGET*) exit ${String(LaneGate.overBudgetExit)};; esac`,
+      `out=$(cd "$1" 2>&1 && { if command -v timeout >/dev/null 2>&1; then tm="timeout 120"; else tm=""; fi; DELETE_LANDED_JJ_REPO="$3" DELETE_LANDED_KEEP="$4" DELETE_LANDED_REFUSED="$5" DELETE_LANDED_REPLACED="$6" DELETE_LANDED_BASE="$7" DELETE_LANDED_LOCAL="$8" $tm ${HookRules.command(input.script)} origin "\${@:9}"; } 2>&1); rc=$?; printf '%s %s\\n' "$(date "+%F %T")" "$out" >>"$2"; [ "$rc" -eq 0 ] || exit 1; case "$out" in *DELETE_FAILED*|*FORGET_FAILED*) exit 1;; *OVER_BUDGET*) exit ${String(LaneGate.overBudgetExit)};; esac`,
       'landq-delete-landed',
       input.repo,
       input.log,
@@ -186,6 +189,7 @@ export class LaneGate {
       input.refused.join(' ') || '-',
       input.replaced,
       input.base,
+      input.localNames,
       ...input.branches,
     ]
   }

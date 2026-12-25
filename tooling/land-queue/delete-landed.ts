@@ -4,6 +4,7 @@ import { landedAmong } from '@notrecode/integration-queue/landed-elsewhere'
 import { captureProcess } from '@notrecode/kernel/bounded-output'
 import { Clock, Config, Console, Duration, Effect, FileSystem, Option, Path, Stdio } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
+import { type LocalName, LocalNameRules } from './local-names.ts'
 import { ReplacedRules, type JudgedBranch } from './replaced.ts'
 
 /**
@@ -35,7 +36,14 @@ import { ReplacedRules, type JudgedBranch } from './replaced.ts'
  * this hook has not seen in place for `DELETE_LANDED_SETTLED_SECONDS` (3600). What only looks replaced is printed as
  * `LISTED <branch>@<sha>: looks replaced by <newer>; stays: <why>`. Whatever could not be read counts against deleting.
  *
- * `delete-landed.ts --preview <remote>` only says what both would delete now, and deletes and keeps nothing.
+ * With `DELETE_LANDED_JJ_REPO`, the last look is at the local names there that no remote has any more (`local-names.ts`).
+ * `DELETE_LANDED_LOCAL` is `preview` (the default: the log says how many could go), `delete` or `off`. A name goes only when each
+ * commit the base lacks has a namesake there with the same patch, all of it is this clone's own author's, its tip is a day
+ * old and has not moved for a day (`DELETE_LANDED_LOCAL_SETTLED_SECONDS`), and nothing uses it: no workspace, open plan row or
+ * open line, and nothing in the name that could be a thread's id. Name and commit are written to `delete-landed-forgotten.tsv`
+ * in this clone first, and the commit stays: jj holds it by a ref of its own, and a name whose commit has none stays.
+ *
+ * `delete-landed.ts --preview <remote>` only says what all of them would delete now, name by name, and deletes and keeps nothing.
  *
  * Past `DELETE_LANDED_BRANCH_BUDGET` branches (20) it prints
  * `OVER_BUDGET <remote> holds <n> branches, over <budget>: <names>`.
@@ -54,13 +62,14 @@ const run = Effect.fn('delete-landed command')(function* (input: {
   readonly args: ReadonlyArray<string>
   readonly cwd: string
   readonly writes?: boolean
+  readonly maxBytes?: number
 }) {
   const captured = yield* captureProcess({
     command: input.command,
     args: input.args,
     cwd: input.cwd,
     timeout: Duration.seconds(60),
-    maxBytes: 1024 * 1024,
+    maxBytes: input.maxBytes ?? 1024 * 1024,
     writes: input.writes,
   }).pipe(Effect.option)
   if (Option.isNone(captured)) return { ok: false, stdout: '', stderr: '' } satisfies Captured
@@ -426,6 +435,144 @@ const sweep = Effect.fn('delete-landed sweep')(function* (input: {
     yield* Console.log(`OVER_BUDGET ${remote} holds ${String(left.size)} branches, over ${String(budget)}: ${[...left.keys()].slice(0, 40).join(' ')}`)
 })
 
+/** The history of a large repository: 13,000 titles are 1.3 MB. An answer over it fails, and then nothing goes. */
+const historyBytes = 32 * 1024 * 1024
+
+/** Names the local bookmarks whose work landed and that nothing uses, and with `delete` forgets them. */
+const forgetLandedNames = Effect.fn('delete-landed local names')(function* (input: {
+  readonly remote: string
+  readonly base: string
+  readonly cwd: string
+  readonly preview: boolean
+}) {
+  const { remote, base, cwd, preview } = input
+  const jjRepo = yield* Config.String('DELETE_LANDED_JJ_REPO').pipe(Config.withDefault(''))
+  const mode = yield* Config.Literals(['preview', 'delete', 'off'], 'DELETE_LANDED_LOCAL').pipe(Config.withDefault('preview' as const))
+  if (jjRepo === '' || mode === 'off') return
+  const settled = yield* Config.Int('DELETE_LANDED_LOCAL_SETTLED_SECONDS').pipe(Config.withDefault(86_400))
+  const open = new Set([
+    ...words(yield* Config.String('DELETE_LANDED_KEEP').pipe(Config.withDefault(''))),
+    ...words(yield* Config.String('DELETE_LANDED_UNTOUCHED').pipe(Config.withDefault(''))),
+  ])
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const jj = (args: ReadonlyArray<string>, writes = false) =>
+    run({ command: 'jj', args: ['--no-pager', '--color=never', '-R', jjRepo, '--ignore-working-copy', ...args], cwd, writes, maxBytes: historyBytes })
+  const stop = (why: string) => Console.log(`LOCAL_STAY no local name was looked at: ${why}`)
+
+  const root = yield* jj(['git', 'root'])
+  const clone = yield* run({ command: 'git', args: ['rev-parse', '--absolute-git-dir'], cwd })
+  const me = yield* jj(['config', 'get', 'user.email'])
+  if (!root.ok || !clone.ok || !me.ok || me.stdout.trim() === '') return yield* stop(`the repository or its author could not be read in ${jjRepo}`)
+  const gitDir = root.stdout.trim()
+  const git = (args: ReadonlyArray<string>) => run({ command: 'git', args: [`--git-dir=${gitDir}`, ...args], cwd, maxBytes: historyBytes })
+  const script = (text: string, args: ReadonlyArray<string>) =>
+    run({ command: 'bash', args: ['-c', `export GIT_DIR=$1; shift; ${text}`, 'bash', gitDir, ...args], cwd, maxBytes: historyBytes })
+  const list = Effect.map(jj(['bookmark', 'list', '--all-remotes', '-T', LocalNameRules.namesTemplate]), listed =>
+    listed.ok ? Option.some(LocalNameRules.parseNames(listed.stdout)) : Option.none<ReadonlyArray<LocalName>>(),
+  )
+  const main = `refs/remotes/${remote}/${base}`
+  const listed = yield* list
+  const titled = yield* git(['log', '--format=%H%x09%s', main])
+  if (Option.isNone(listed) || !titled.ok) return yield* stop('the names or the base could not be read')
+  const names = listed.value.filter(({ name }) => name !== 'main' && name !== base && !name.startsWith('keep/') && !open.has(name))
+  if (names.length === 0) return
+  // Otherwise the next jj command there drops the commits a forgotten name pointed at from every list.
+  const abandons = yield* jj(['config', 'get', 'git.abandon-unreachable-commits'])
+  if (abandons.stdout.trim() !== 'false')
+    return yield* stop(`jj there hides the commits of a forgotten name. Run: jj -R ${jjRepo} config set --repo git.abandon-unreachable-commits false`)
+
+  // A name says nothing about when it moved, only its commit does: later moves are what this hook saw itself.
+  const now = Math.floor((yield* Clock.currentTimeMillis) / 1000)
+  const seenFile = path.join(clone.stdout.trim(), 'delete-landed-seen-local')
+  const before = yield* fs.readFileString(seenFile).pipe(Effect.orElseSucceed(() => ''))
+  const seen = ReplacedRules.tipsSeen({ before, tips: names, now: before === '' ? 0 : now })
+  if (!preview) yield* fs.writeFileString(seenFile, seen.text).pipe(Effect.ignore)
+
+  const tips = [...new Set(names.map(({ sha }) => sha))]
+  const above = yield* git(['log', `--format=${LocalNameRules.commitFormat}`, ...tips, `^${main}`])
+  const dated = yield* git(['log', '--no-walk=unsorted', '--format=%H %ct', ...tips])
+  if (!above.ok || !dated.ok) return yield* stop('the commits of the names could not be read')
+  const outside = LocalNameRules.outsideOf(names, LocalNameRules.parseCommits(above.stdout))
+  const titles = LocalNameRules.parseTitles(titled.stdout)
+  const titledThere = names.filter(({ name }) => LocalNameRules.titled(outside.get(name) ?? [], titles))
+  if (titledThere.length === 0) return
+  // `git grep` answers 1 for no match, which is an answer.
+  const planned = yield* script('git grep -hE "^[[:space:]]*- \\[ \\]" "$1" -- plans; [ $? -le 1 ]', [main])
+  const candidates = new Set(titledThere.map(({ sha }) => sha))
+  const bases = yield* basesIn({ jjRepo, remote, base, cwd, tips: candidates })
+  const held = yield* script('printf "refs/jj/keep/%s\\n" "$@" | git cat-file --batch-check="%(objectname)"', [...candidates])
+  if (!planned.ok || Option.isNone(bases) || !held.ok)
+    return yield* stop('the open plan rows, the workspaces, or the refs that hold the commits, could not be read')
+  const heldTips = new Set(held.stdout.split('\n'))
+  const written = new Map(dated.stdout.split('\n').map(line => [line.split(' ')[0] ?? '', Number(line.split(' ')[1])]))
+  const author = me.stdout.trim()
+  const reasons = new Map<string, number>()
+  const without = (tips: ReadonlyArray<LocalName>, stays: (tip: LocalName) => string | undefined) =>
+    tips.filter(tip => {
+      const why = stays(tip)
+      if (why !== undefined) reasons.set(why, (reasons.get(why) ?? 0) + 1)
+
+      return why === undefined
+    })
+  const free = without(titledThere, ({ name, sha }) => {
+    if (!(outside.get(name) ?? []).every(commit => commit.author === author)) return "another author's work"
+    if (bases.value.has(sha)) return 'a workspace on it'
+    if (LocalNameRules.namedIn(name, planned.stdout)) return 'an open plan row names it'
+    if (LocalNameRules.namesThread(name)) return "a thread's id in the name"
+    if (now - Math.max(written.get(sha) ?? now, seen.since.get(name) ?? now) < settled) return 'written or moved too recently'
+    if (!heldTips.has(sha)) return 'no ref of jj holds the commit'
+
+    return undefined
+  })
+  const other = `the same title on ${base}, other content`
+  const read = (text: string, tips: ReadonlyArray<LocalName>) => {
+    const wanted = LocalNameRules.wanted(new Map(tips.map(({ name }) => [name, outside.get(name) ?? []])), titles)
+
+    return wanted.length === 0 ? Effect.succeed({ ok: true, stdout: '' }) : script(text, wanted)
+  }
+  // The files first, the patches only where those agree: the patches of all of them were 1.4 GB, after every landing.
+  const listedFiles = yield* read(LocalNameRules.filesScript, free)
+  if (!listedFiles.ok) return yield* stop('the changed files could not be read')
+  const files = LocalNameRules.parseFiles(listedFiles.stdout)
+  const near = without(free, ({ name }) => (LocalNameRules.sameFiles({ commits: outside.get(name) ?? [], titles, files }) ? undefined : other))
+  const patched = yield* read(LocalNameRules.patchesScript, near)
+  if (!patched.ok) return yield* stop('the patches could not be read')
+  const patches = LocalNameRules.parsePatches(patched.stdout)
+  const going = without(near, ({ name }) => (LocalNameRules.landed({ commits: outside.get(name) ?? [], titles, patches }) ? undefined : other))
+  if (reasons.size > 0) yield* Console.log(`LOCAL_KEPT ${[...reasons].map(([why, count]) => `${String(count)}: ${why}`).join('; ')}`)
+  if (going.length === 0) return
+  if (preview) {
+    for (const tip of going) yield* Console.log(`WOULD_FORGET ${tip.name}@${tip.sha}: its work is on ${base}`)
+    return
+  }
+  if (mode === 'preview') {
+    yield* Console.log(`WOULD_FORGET ${String(going.length)} local names; the list: delete-landed.ts --preview ${remote}`)
+    return
+  }
+
+  // Read again right before: a name that moved, or that a workspace came to stand on, stays.
+  const again = yield* list
+  const basesNow = yield* basesIn({ jjRepo, remote, base, cwd, tips: candidates })
+  if (Option.isNone(again) || Option.isNone(basesNow)) return yield* stop('the names could not be read a second time')
+  const at = new Map(again.value.map(({ name, sha }) => [name, sha]))
+  const last = going.filter(({ name, sha }) => at.get(name) === sha && !basesNow.value.has(sha))
+  if (last.length === 0) return
+  const log = path.join(clone.stdout.trim(), 'delete-landed-forgotten.tsv')
+  const noted = yield* fs.writeFileString(log, last.map(({ name, sha }) => `${String(now)}\t${name}\t${sha}\n`).join(''), { flag: 'a' }).pipe(Effect.isSuccess)
+  if (!noted) return yield* stop(`${log} could not be written, and it is the way back`)
+  const forgotten = yield* jj(['bookmark', 'forget', ...last.map(({ name }) => `exact:"${name}"`)], true)
+  if (!forgotten.ok) return yield* Console.log(`FORGET_FAILED ${last.map(({ name }) => name).join(' ')}: ${lastLine(forgotten.stderr)}`)
+  // After jj, never before: a jj command in between would take a missing ref for a deletion somebody made. Each only at its commit.
+  yield* updateRefs(
+    { gitDir, cwd },
+    last.map(({ name, sha }) => `delete refs/heads/${name} ${sha}`),
+  )
+  yield* Console.log(
+    `FORGOT ${String(last.length)} local names: ${last.map(short).join(' ')}; back: jj -R ${jjRepo} bookmark create <name> -r <commit>, both in ${log}`,
+  )
+})
+
 const usage = 'delete-landed: usage: delete-landed.ts <remote> <line>... | --preview <remote>'
 
 /** Deletes the landed lines' own branches and answers those pushed again since, which stay. */
@@ -536,7 +683,10 @@ const program = Effect.gen(function* () {
   const cwd = path.resolve('.')
   const args = yield* (yield* Stdio.Stdio).args
   const base = yield* Config.String('DELETE_LANDED_BASE').pipe(Config.withDefault('main'))
-  if (args[0] === '--preview' && args[1] !== undefined) return yield* sweep({ remote: args[1], base, cwd, preview: true, pushedAgain: new Set() })
+  if (args[0] === '--preview' && args[1] !== undefined) {
+    yield* sweep({ remote: args[1], base, cwd, preview: true, pushedAgain: new Set() })
+    return yield* forgetLandedNames({ remote: args[1], base, cwd, preview: true })
+  }
   const [remote, ...lines] = args
   if (remote === undefined || remote === '') {
     process.exitCode = 2
@@ -546,6 +696,7 @@ const program = Effect.gen(function* () {
   if (lines.length === 0) return
   const pushedAgain = yield* deleteNamed({ remote, base, lines, cwd })
   yield* sweep({ remote, base, cwd, preview: false, pushedAgain })
+  yield* forgetLandedNames({ remote, base, cwd, preview: false })
 })
 
 if (import.meta.main) program.pipe(Effect.provide(NodeServices.layer), NodeRuntime.runMain)

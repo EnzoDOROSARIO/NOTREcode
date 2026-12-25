@@ -79,6 +79,7 @@ export const fixture = Effect.gen(function* () {
         readonly log: string
         readonly jjRepo: string
         readonly replaced: string
+        readonly localNames: string
       }
       readonly spareFailed?: (why: string) => Effect.Effect<void>
       /** Its number and what it shares with the other lane; alone on lane 1 without it. */
