@@ -1,10 +1,10 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, Fiber, Schedule, Schema } from 'effect'
-import { processesList, processesStart } from '../src/contracts.ts'
+import { Effect, Fiber, Queue, Schedule, Schema, Stream } from 'effect'
+import { processesInput, processesList, processesRestart, processesStart, processesStop, processesWatch } from '../src/contracts.ts'
 import { supervisorControl } from '../src/control.ts'
 import { processPaths, Registration, supervisorProtocol } from '../src/protocol.ts'
-import { installation, kernelWith, nodeCommand, script, shutdown } from './harness.ts'
+import { installation, kernelWith, nodeCommand, script, shutdown, waitForLog } from './harness.ts'
 
 /**
  * notre-live restarted on a build that speaks supervisor protocol 2 while the protocol-1 supervisor kept running, and every
@@ -142,6 +142,46 @@ describe('a supervisor an older build left running', () => {
         const { file, directory } = yield* script('setInterval(() => {}, 1000)')
         yield* kernel.invoke(processesStart, { name: 'dev', command: nodeCommand(file), cwd: directory })
         assert.strictEqual((yield* registeredPid(home)).pid, older)
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    30_000,
+  )
+
+  // One from before that check may stay for days while a page is open, so all a page does goes through it.
+  it.live(
+    'too old to check for itself that nothing runs still lists, starts, restarts, stops, types and tells of changes',
+    () =>
+      Effect.gen(function* () {
+        const { home } = yield* installation
+        const kernel = yield* kernelWith(home)
+        yield* Effect.addFinalizer(() => shutdown(kernel))
+        const { file, directory } = yield* script("console.log('ready'); setInterval(() => {}, 1000)")
+        yield* kernel.invoke(processesList, {})
+        const older = yield* ageRegistration(home, { build: 'source-0000000000000000', idleShutdown: undefined })
+        const states = Effect.map(kernel.invoke(processesList, {}), listed => listed.map(each => [each.name, each.status]).toSorted())
+        const changes = yield* Queue.unbounded<number>()
+        yield* Effect.forkScoped(Stream.runForEach(kernel.stream(processesWatch, {}), change => Queue.offer(changes, change.at)))
+
+        const dev = yield* kernel.invoke(processesStart, { name: 'dev', command: nodeCommand(file), cwd: directory })
+        yield* Queue.take(changes)
+        yield* kernel.invoke(processesStart, { name: 'shell', command: 'exec sh', cwd: directory, terminal: { cols: 80, rows: 24 } })
+        assert.deepStrictEqual(yield* states, [
+          ['dev', 'running'],
+          ['shell', 'running'],
+        ])
+        assert.isTrue(yield* waitForLog(kernel, 'dev', 'ready'))
+        yield* kernel.invoke(processesInput, { name: 'shell', data: 'echo "ok $((40+2))"\r' })
+        assert.isTrue(yield* waitForLog(kernel, 'shell', 'ok 42'))
+        const restarted = yield* kernel.invoke(processesRestart, { name: 'dev' })
+        assert.strictEqual(restarted.status, 'running')
+        assert.notStrictEqual(restarted.pid, dev.pid)
+        yield* kernel.invoke(processesStop, { name: 'dev' })
+        yield* kernel.invoke(processesStop, { name: 'shell' })
+        assert.deepStrictEqual(yield* states, [
+          ['dev', 'stopped'],
+          ['shell', 'stopped'],
+        ])
+        yield* kernel.invoke(processesStart, { name: 'late', command: nodeCommand(file), cwd: directory })
+        assert.strictEqual((yield* registeredPid(home)).pid, older, 'one supervisor served it all')
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     30_000,
   )
