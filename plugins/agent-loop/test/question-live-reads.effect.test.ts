@@ -41,12 +41,12 @@ const question = (over: Partial<Question>): Question => ({
 /** A form of two: the second question's words carry how many changes there were when the form was read. */
 const form = (changes: number, detached: boolean) => [
   question({ id: 'q-1', ...(detached ? { detached } : {}) }),
-  question({ id: 'q-2', question: `changes ${changes}`, ...(detached ? { detached } : {}) }),
+  question({ id: 'q-2', question: `changes ${changes}.`, ...(detached ? { detached } : {}) }),
 ]
 
 const row = (changes: number): QuestionRow => ({
   id: 'q:q-1',
-  text: `changes ${changes}`,
+  text: `changes ${changes}.`,
   status: 'open',
   detail: '',
   source: 'question',
@@ -178,8 +178,8 @@ const list = opened(page =>
 const composerForm = opened(page => BrowserHost.mountEffect(QuestionCard.pipe(Component.provide(inThread)), {}, page.element, { head: false }))
 const statusForm = opened(page => BrowserHost.mountEffect(questionStatus.component.pipe(Component.provide(inThread)), {}, page.element, { head: false }), true)
 
-/** How many changes the view on screen knows of, or -1 while it draws none. */
-const drawn = (page: Page) => Number(/changes (\d+)/u.exec(page.element.textContent ?? '')?.[1] ?? -1)
+/** How many changes the view on screen knows of, or -1 while it draws none. The full stop parts it from the question's place ("2 of 2") behind it. */
+const drawn = (page: Page) => Number(/changes (\d+)\./u.exec(page.element.textContent ?? '')?.[1] ?? -1)
 
 /** 50 changes, 200 ms apart. */
 const busy = (page: Page) => Effect.repeat(Effect.andThen(page.change, PageTime.pass(200)), { times: 49 })
