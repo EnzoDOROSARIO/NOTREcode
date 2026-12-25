@@ -2,7 +2,7 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { CallerGrant, CurrentInvocation } from '@notrecode/kernel/invocation'
-import { Kernel } from '@notrecode/kernel/kernel-service'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { Clock, Context, Deferred, Effect, FileSystem, Layer, Option, Path, type Schema, Stream } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import { ContextCards } from './context-cards.ts'
@@ -184,6 +184,14 @@ const shareRuns = () => {
       )
 }
 
+/**
+ * How the cards, the bands and the status items read an operation by id. What every plugin declares is taken as it is:
+ * each of them decodes the few entries of its own kind, so writing all of them as JSON first (360 entries, 150 KB with the
+ * built-ins) was a third of what one read of the cards cost, on every read of every open thread.
+ */
+const readBy = (kernel: KernelShape) => (operation: string, payload: Schema.Json) =>
+  operation === uiContributions.id ? kernel.invoke(uiContributions, {}) : kernel.invokeEncoded(operation, payload)
+
 const uiHostOperations = [
   uiContributions,
   uiOperations,
@@ -270,7 +278,7 @@ export const uiHostPlugin = (options: UiHostOptions = {}) =>
           strength: 'default',
           run: input =>
             Effect.flatMap(Kernel, kernel =>
-              StatusItems.read((operation, query) => kernel.invokeEncoded(operation, query), {
+              StatusItems.read(readBy(kernel), {
                 threadId: input.threadId,
                 probe: input.probe === true,
                 includeHidden: input.includeHidden === true,
@@ -283,15 +291,12 @@ export const uiHostPlugin = (options: UiHostOptions = {}) =>
           strength: 'default',
           run: input =>
             Effect.flatMap(Kernel, kernel =>
-              ContextCards.read(
-                shared((operation, payload) => kernel.invokeEncoded(operation, payload)),
-                {
-                  threadId: input.threadId,
-                  since: input.since ?? null,
-                  timeoutMillis: input.timeoutMillis,
-                  cards: input.cards,
-                },
-              ),
+              ContextCards.read(shared(readBy(kernel)), {
+                threadId: input.threadId,
+                since: input.since ?? null,
+                timeoutMillis: input.timeoutMillis,
+                cards: input.cards,
+              }),
             ),
         }),
         contribute(uiContextCardsChanges).impl({
@@ -300,13 +305,9 @@ export const uiHostPlugin = (options: UiHostOptions = {}) =>
           run: input =>
             Stream.unwrap(
               Effect.flatMap(Kernel, kernel =>
-                kernel.invokeEncoded(uiContributions.id, {}).pipe(
+                kernel.invoke(uiContributions, {}).pipe(
                   Effect.map(answer =>
-                    ContextCards.changes(
-                      (operation, payload) => kernel.streamEncoded(operation, payload),
-                      ContextCards.of(Array.isArray(answer) ? answer : []),
-                      input.threadId,
-                    ),
+                    ContextCards.changes((operation, payload) => kernel.streamEncoded(operation, payload), ContextCards.of(answer), input.threadId),
                   ),
                   Effect.catchCause(() => Effect.succeed(Stream.empty)),
                 ),
@@ -316,13 +317,7 @@ export const uiHostPlugin = (options: UiHostOptions = {}) =>
         contribute(uiThreadBands).impl({
           name: 'thread-bands',
           strength: 'default',
-          run: input =>
-            Effect.flatMap(Kernel, kernel =>
-              ThreadBands.read(
-                shared((operation, payload) => kernel.invokeEncoded(operation, payload)),
-                input.threadId,
-              ),
-            ),
+          run: input => Effect.flatMap(Kernel, kernel => ThreadBands.read(shared(readBy(kernel)), input.threadId)),
         }),
         contribute(uiThreadBandsChanges).impl({
           name: 'thread-bands',
@@ -330,13 +325,9 @@ export const uiHostPlugin = (options: UiHostOptions = {}) =>
           run: input =>
             Stream.unwrap(
               Effect.flatMap(Kernel, kernel =>
-                kernel.invokeEncoded(uiContributions.id, {}).pipe(
+                kernel.invoke(uiContributions, {}).pipe(
                   Effect.map(answer =>
-                    ThreadBands.changes(
-                      (operation, payload) => kernel.streamEncoded(operation, payload),
-                      ThreadBands.of(Array.isArray(answer) ? answer : []),
-                      input.threadId,
-                    ),
+                    ThreadBands.changes((operation, payload) => kernel.streamEncoded(operation, payload), ThreadBands.of(answer), input.threadId),
                   ),
                   Effect.catchCause(() => Effect.succeed(Stream.empty)),
                 ),

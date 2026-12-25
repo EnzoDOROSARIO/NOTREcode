@@ -732,6 +732,39 @@ describe('reading the context cards', () => {
     }).pipe(Effect.scoped),
   )
 
+  // 2026-12-25: each read wrote all 360 entries every plugin declares as JSON to find 15 cards, a third of its cost.
+  it.effect('reads the cards and the bands without encoding what other kinds of entries say', () =>
+    Effect.gen(function* () {
+      let ranksRead = 0
+      const fallback: UiDeclaration = {
+        _tag: 'PaletteFallback',
+        plugin: 'demo-fallback',
+        id: 'fallback',
+        get rank() {
+          ranksRead++
+          return 1
+        },
+        when: 'noMatches',
+        label: ['Draft {query}'],
+        command: 'page.thread.new',
+        input: {},
+      }
+      const other = definePlugin({
+        id: 'demo-fallback',
+        version: '1.0.0',
+        setup: Effect.succeed([contributeUi({ plugin: 'demo-fallback', entries: [fallback] })]),
+      })
+      const kernel = yield* makeKernel([uiHostPlugin(), demo, other])
+      ranksRead = 0
+      const cards = yield* kernel.invoke(uiContextCards, { threadId: 't9' })
+      const bands = yield* kernel.invoke(uiThreadBands, { threadId: 't9' })
+      assert.deepStrictEqual([cards.map(card => card.id), bands.map(band => band.id)], [['demo.plan', 'demo.where'], ['demo.plan']])
+      assert.strictEqual(ranksRead, 0)
+      yield* kernel.invokeEncoded('ui.contributions', {})
+      assert.isAbove(ranksRead, 0, 'a page that asks for every entry still gets them encoded')
+    }).pipe(Effect.scoped),
+  )
+
   it.effect('reads only the cards named, so a page asks again for the late ones alone', () =>
     Effect.gen(function* () {
       const kernel = yield* makeKernel([uiHostPlugin(), demo, hanging])
