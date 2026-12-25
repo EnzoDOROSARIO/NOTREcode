@@ -2391,7 +2391,10 @@ class TakeSteer extends Command.Service<TakeSteer>()('TakeSteer', {
   )
 }
 
-/** Tells the server the reader saw the thread up to `seq`; the model asks only while the page is in view (`away`). */
+/**
+ * Tells the server the reader saw the thread up to `seq`; the model asks only while the page is in view (`away`). A page a
+ * program drives is answered the person's unmoved place: it has said what it shows, and does not say it again.
+ */
 class SeeThread extends Command.Service<SeeThread>()('SeeThread', {
   args: { threadId: Schema.String, seq: Schema.Number },
   success: ThreadViewMessage,
@@ -2403,7 +2406,7 @@ class SeeThread extends Command.Service<SeeThread>()('SeeThread', {
       return ({ threadId, seq }) =>
         seenContracts.pipe(
           Effect.flatMap(contracts => client.invoke(contracts.threadsSee, { thread: threadId, seq })),
-          Effect.map(seen => ThreadViewMessage.Saw({ seq: seen.seq })),
+          Effect.map(seen => ThreadViewMessage.Saw({ seq: Math.max(seen.seq, seq) })),
           Effect.catch(() => Effect.succeed(ThreadViewMessage.SeeFailed())),
         )
     }),

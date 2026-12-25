@@ -49,6 +49,8 @@ const surfaceOf = (channel: string): string => {
       return 'the CLI'
     case 'web':
       return 'the web page'
+    case 'automation':
+      return 'a page a program drives'
     case 'tui':
       return 'the TUI'
     case 'mcp':

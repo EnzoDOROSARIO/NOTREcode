@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { invokeOperation } from '@notrecode/kernel-test/child'
 import type { Page, WebSocketRoute } from '@playwright/test'
-import { Effect, Schedule, Schema } from 'effect'
+import { Deferred, Effect, Schedule, Schema } from 'effect'
 import {
   fill,
   liveTimeout,
@@ -68,6 +68,24 @@ const proxied = (page: Page, link: Link) =>
     ),
   )
 
+/** Done once the server answered a `threads.see` this page sent for a seq past `place`. */
+const answeredReport = (page: Page, place: number) =>
+  Effect.gen(function* () {
+    const answered = yield* Deferred.make<void>()
+    const asked = new Set<string>()
+    page.on('websocket', socket => {
+      socket.on('framesent', ({ payload }) => {
+        const id = reportedSeq(payload) > place ? /"id":"([^"]+)"/u.exec(String(payload))?.[1] : undefined
+        if (id !== undefined) asked.add(id)
+      })
+      socket.on('framereceived', ({ payload }) => {
+        if ([...asked].some(id => String(payload).includes(`"${id}"`))) Deferred.doneUnsafe(answered, Effect.void)
+      })
+    })
+
+    return answered
+  })
+
 /** The page's transport, token and thread, and two reads of the thread: its newest seq and the reader's place. */
 const threadOf = (page: Page) =>
   Effect.gen(function* () {
@@ -92,7 +110,7 @@ const threadOf = (page: Page) =>
     const turn = (text: string) =>
       invoke('messages.send', { thread, parts: [{ _tag: 'Text', text }] }).pipe(Effect.andThen(invoke('agent.run', { threadId: thread, wait: true })))
 
-    return { thread, turn, newest, caughtUp }
+    return { thread, turn, newest, seen, caughtUp }
   })
 
 const firstTurn = (page: Page) =>
@@ -188,6 +206,8 @@ describe('web: no "Since you left" while the reader stays', () => {
           const small = yield* openAt(phone, path)
           yield* seeText(second, '#messages', 'First answer.')
           yield* seeText(small, '#messages', 'First answer.')
+          // Both have read the reader's place: a reply that comes before that is one they missed, and draws the line.
+          yield* Effect.forEach([second, small], each => seeAttached(each, '[id^="thread-scroll"][data-seen="read"]'))
           // The sidebar's thread list holds the focus while the thread stays open beside it.
           yield* Effect.promise(() => page.locator('#thread-search').focus())
 
@@ -203,6 +223,42 @@ describe('web: no "Since you left" while the reader stays', () => {
         }).pipe(Effect.scoped),
       // Justified: one dev process and Chromium, a reload, three pages and two scripted turns.
       180_000,
+    )
+
+    it.effect(
+      "an agent's page shows the thread to its end and the reader's place stays; the reader's own page moves it",
+      () =>
+        Effect.gen(function* () {
+          const { open, openAt, pageErrors } = yield* openLiveSession(script, { artifacts })
+          const page = yield* open(desktop)
+          const thread = yield* firstTurn(page)
+          const place = yield* thread.newest
+          yield* Effect.promise(() => page.close())
+
+          const path = `/?panel=p1&view=thread&thread=${thread.thread}`
+          const driven = yield* openAt(desktop, path)
+          // What a browser a program drives says of itself, which the harness hides from every other page.
+          yield* Effect.promise(() =>
+            driven.addInitScript(() => {
+              Object.defineProperty(Object.getPrototypeOf(globalThis.navigator), 'webdriver', { configurable: true, get: () => true })
+            }),
+          )
+          const answered = yield* answeredReport(driven, place)
+          yield* Effect.promise(() => driven.reload())
+          yield* seeText(driven, '#messages', 'First answer.')
+          yield* thread.turn('Keep going')
+          yield* seeText(driven, '#messages', 'Second answer.')
+          yield* seeAttached(driven, '[id^="thread-scroll"][data-seen="read"]')
+          yield* Deferred.await(answered).pipe(Effect.timeout('15 seconds'))
+          assert.strictEqual(yield* thread.seen, place, "the agent's page moved nothing")
+
+          const back = yield* openAt(desktop, path)
+          yield* seeText(back, '#messages', 'Second answer.')
+          yield* seeAttached(back, '[data-part="since"]')
+          yield* thread.caughtUp
+          assert.deepStrictEqual(pageErrors, [])
+        }).pipe(Effect.scoped),
+      liveTimeout,
     )
   })
 })

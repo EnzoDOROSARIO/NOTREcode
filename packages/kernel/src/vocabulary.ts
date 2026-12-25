@@ -17,8 +17,9 @@ export type CoreParticipantKind = (typeof participantKinds)[number]
 /**
  * The surfaces a call can arrive on, as a transport's client kind names them: what a run records as where its stop came
  * from (`stoppedBy.via`), so a reader on a page is never told it stopped something a terminal did.
+ * `automation` is a page a program drives: a person's sign-in, and nobody in front of it.
  */
-export const channels = ['cli', 'web', 'tui', 'mcp', 'worker', 'sdk', 'other'] as const satisfies ReadonlyArray<Channel>
+export const channels = ['cli', 'web', 'automation', 'tui', 'mcp', 'worker', 'sdk', 'other'] as const satisfies ReadonlyArray<Channel>
 export type CoreChannel = (typeof channels)[number]
 
 declare module './invocation.ts' {
@@ -42,6 +43,7 @@ declare module './invocation.ts' {
   interface ChannelRegistry {
     cli: true
     web: true
+    automation: true
     tui: true
     mcp: true
     worker: true

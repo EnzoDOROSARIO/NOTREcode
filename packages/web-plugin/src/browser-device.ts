@@ -1,3 +1,5 @@
+import type { ClientInfo } from '@notrecode/transport/client'
+
 const deviceKey = 'notrecode.device'
 
 /**
@@ -23,7 +25,18 @@ const current = (): string => {
   }
 }
 
+/**
+ * What this page tells the server it is. A browser a program drives says so itself (`navigator.webdriver`), and the
+ * server then takes nothing the page shows as read by the person whose sign-in it uses.
+ */
+const client = (): ClientInfo => ({
+  kind: navigator.webdriver ? 'automation' : 'web',
+  name: 'NOTREcode web',
+  platform: navigator.platform.slice(0, 40),
+})
+
 export class BrowserDevice {
   static readonly idOf = idOf
   static readonly current = current
+  static readonly client = client
 }

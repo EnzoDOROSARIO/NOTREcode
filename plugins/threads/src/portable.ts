@@ -917,8 +917,11 @@ export const makePortableThreadsPlugin = (
               const thread = yield* markedThread(store, input.thread)
               const invocation = yield* CurrentInvocation
               const at = yield* Clock.currentTimeMillis
-              yield* store.see({ thread, participant: invocation.participant.id, seq: input.seq, at })
-              yield* live.bus.publish(marksTopic, invocation.participant.id)
+              // Nobody reads a page a program drives: it moves no one's place, and is answered where the person stands.
+              if (invocation.channel !== 'automation') {
+                yield* store.see({ thread, participant: invocation.participant.id, seq: input.seq, at })
+                yield* live.bus.publish(marksTopic, invocation.participant.id)
+              }
 
               return { thread, ...(yield* store.seenOf({ thread, participant: invocation.participant.id })) }
             }),
@@ -1559,10 +1562,13 @@ export const makePortableThreadsPlugin = (
                 const cursor = Math.max(after, messages.at(-1)?.seq ?? 0)
                 const invocation = yield* CurrentInvocation
                 const watcherId = WallClock.randomId()
-                yield* Effect.acquireRelease(
-                  Effect.sync(() => live.presence.watch(input.thread, { watcherId, participant: toRef(invocation.participant) })),
-                  () => Effect.sync(() => live.presence.unwatch(input.thread, watcherId)),
-                )
+                // A page a program drives has nobody in front of it: counted as watching, it would keep the person's
+                // notifications from them.
+                if (invocation.channel !== 'automation')
+                  yield* Effect.acquireRelease(
+                    Effect.sync(() => live.presence.watch(input.thread, { watcherId, participant: toRef(invocation.participant) })),
+                    () => Effect.sync(() => live.presence.unwatch(input.thread, watcherId)),
+                  )
 
                 // A seq jump means messages this process never saw (another process wrote to the same database without a
                 // shared bus) and a `Lagged` means the bus dropped some for this slow watcher: either way, read them from

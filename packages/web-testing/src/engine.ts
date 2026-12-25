@@ -1,5 +1,6 @@
 import { type Browser, type BrowserType, chromium, firefox, webkit } from '@playwright/test'
 import { Effect, type Scope } from 'effect'
+import { standsForAPerson } from './person-page.ts'
 
 /**
  * The engine every browser test launches: `NOTRECODE_BROWSER=chromium|webkit|firefox`, Chromium when it is unset, so one
@@ -18,13 +19,19 @@ const chosenEngine = engines.get(requestedEngine)
 
 if (chosenEngine === undefined) throw new Error(`NOTRECODE_BROWSER=${requestedEngine} is not one of chromium, webkit, firefox`)
 
+/** Every page of a test's browser stands for a person's (`standsForAPerson`). */
+const asPerson = async (launched: Promise<Browser>): Promise<Browser> => {
+  const browser = await launched
+  return browser.on('context', context => context.addInitScript(standsForAPerson))
+}
+
 /** The engine's name and the Playwright type it launches: a test that must know reads the name, never the env var. */
 export const engine = { name: requestedEngine, type: chosenEngine }
 
 /** The chosen engine, closed with the scope; `args` are the browser's own flags (`webmcpBrowser`, a host resolver rule). */
 export const launchBrowser = (options: { readonly args?: ReadonlyArray<string> | undefined } = {}) =>
   Effect.acquireRelease(
-    Effect.promise(() => engine.type.launch({ args: [...(options.args ?? [])] })),
+    Effect.promise(() => asPerson(engine.type.launch({ args: [...(options.args ?? [])] }))),
     browser => Effect.promise(() => browser.close()),
   )
 
@@ -50,7 +57,7 @@ export const workerBrowser = (options: { readonly args?: ReadonlyArray<string> |
         // oxlint-disable-next-line antislop/no-passthrough-variable -- a snapshot: `kept` is replaced below, `last` is then closed.
         const last = kept
         const usable = last !== undefined && last.flags === flags && (last.holders > 0 || (await last.opened).isConnected()) ? last : undefined
-        const held = usable ?? { flags, opened: engine.type.launch({ args: [...(options.args ?? [])] }), holders: 0 }
+        const held = usable ?? { flags, opened: asPerson(engine.type.launch({ args: [...(options.args ?? [])] })), holders: 0 }
         kept = held
         held.holders += 1
         if (usable === undefined) await last?.opened.then(browser => browser.close())

@@ -8,6 +8,7 @@ import { sessionEnv } from '../session-env.ts'
 import { pageLogs, waitStep } from '../see.ts'
 import type { Viewport } from '../viewports.ts'
 import { touchHolds } from '../act.ts'
+import { standsForAPerson } from '../person-page.ts'
 import { documentInProcess } from './document.ts'
 import { styledAway } from './drawn.ts'
 import { hold } from './input.ts'
@@ -289,6 +290,7 @@ const drawnHere = <R>(app: LiveApp<R>) =>
           // Each page is a browser of its own, as `browser.newPage` gives: nothing of the page before it is remembered.
           globalThis.localStorage.clear()
           globalThis.sessionStorage.clear()
+          standsForAPerson()
           globalThis.history.replaceState(null, '', address)
           controls.setViewport({ width: viewport.width, height: viewport.height })
           controls.settings.device.prefersColorScheme = viewport.colorScheme ?? 'light'

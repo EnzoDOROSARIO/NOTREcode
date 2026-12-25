@@ -229,6 +229,24 @@ describe('messages', () => {
     }).pipe(Effect.provide(database)),
   )
 
+  it.live('presence: a page a program drives is nobody watching, so the person is still notified', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
+      const thread = yield* createThread(kernel)
+      const presence = kernel.invoke(presenceGet, { thread: thread.id })
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const driven = yield* watchMessages(kernel, { thread: thread.id }, { ...alice, channel: 'automation' })
+          assert.deepStrictEqual(yield* presence, { thread: thread.id, state: 'unattended', watchers: [] })
+          yield* send(kernel, thread.id, 'still delivered')
+          assert.deepStrictEqual(seqs(yield* driven.next), [1], 'it reads the thread like any page')
+          yield* watchMessages(kernel, { thread: thread.id }, { ...alice, channel: 'web' })
+          assert.strictEqual((yield* presence).state, 'attended', "the person's own page counts")
+        }),
+      )
+    }).pipe(Effect.provide(database)),
+  )
+
   it.live('a watch fills the gap left by a writer on another connection, so deltas stay contiguous', () =>
     Effect.gen(function* () {
       const [here, there] = yield* twoConnections

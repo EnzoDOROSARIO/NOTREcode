@@ -21,7 +21,7 @@ export const Participant: Schema.Codec<ParticipantType> = Schema.Struct({
   onBehalfOf: Schema.optionalKey(Schema.suspend((): Schema.Codec<ParticipantType> => Participant)),
 })
 
-const clientKinds = ['cli', 'web', 'tui', 'mcp', 'worker', 'sdk', 'other'] as const
+const clientKinds = ['cli', 'web', 'automation', 'tui', 'mcp', 'worker', 'sdk', 'other'] as const
 
 /**
  * What a client says it is, in `Hello` and in the `x-notrecode-client` header. Self-reported and untrusted: it labels a

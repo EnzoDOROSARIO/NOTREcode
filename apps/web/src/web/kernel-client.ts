@@ -4,6 +4,7 @@ import { connect, Disconnected, ProtocolError, type TransportClient, Unauthentic
 import { makeReadLine } from '@notrecode/transport/read-line'
 import { syncProbe } from '@notrecode/transport/sync-probe'
 import { makeConditionalReads } from '@notrecode/transport/conditional-reads'
+import { BrowserDevice } from '@notrecode/web-plugin/browser-device'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { followReads } from '@notrecode/web-plugin/followed-reads'
 import { cacheAnswerStore } from './answer-store.ts'
@@ -126,7 +127,7 @@ export const kernelClientLayer = (options: {
       const socketClient = yield* connect(options.url, {
         token: options.token,
         ...(options.renewToken === undefined ? {} : { renewToken: options.renewToken }),
-        client: { kind: 'web', name: 'NOTREcode web', platform: navigator.platform.slice(0, 40) },
+        client: BrowserDevice.client(),
         // A frozen server keeps the socket open: silence for 20 s brings the reconnect bar instead of a green dot (dogfood
         // 2026-12-04 #11).
         heartbeat: { interval: '10 seconds', timeout: '10 seconds' },

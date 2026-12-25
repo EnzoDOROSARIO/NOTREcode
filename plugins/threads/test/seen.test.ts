@@ -41,4 +41,17 @@ describe("a reader's place in a thread", () => {
       assert.strictEqual(bobs[0]?.seq, 0, "bob's places are his own")
     }).pipe(Effect.provide(database)),
   )
+
+  it.effect('a page a program drives moves nobody, and is answered where the person stands', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
+      const thread = yield* createThread(kernel)
+      const onPage = withInvocation({ ...alice, channel: 'web' })
+      const driven = withInvocation({ ...alice, channel: 'automation' })
+      const place = yield* kernel.invoke(threadsSee, { thread: thread.id, seq: 3 }).pipe(onPage)
+      assert.deepStrictEqual(yield* kernel.invoke(threadsSee, { thread: thread.id, seq: 9 }).pipe(driven), place, 'the answer is the unmoved place')
+      assert.deepStrictEqual(yield* kernel.invoke(threadsSeen, { thread: thread.id }).pipe(onPage), place)
+      assert.strictEqual((yield* kernel.invoke(threadsSee, { thread: thread.id, seq: 9 }).pipe(onPage)).seq, 9, "the person's own page still moves it")
+    }).pipe(Effect.provide(database)),
+  )
 })
