@@ -7,7 +7,7 @@
 # claim about that process. The parts `stop` and `held` are such claims and belong to detached.system.test.ts.
 set -u
 PART=${1:-}
-: "${DETACHED_SERVED:?run it with: pnpm exec vitest run tooling/test-remote/test/detached.test.ts -t \"<part>:\"}"
+: "${DETACHED_SERVED:?run it with: pnpm exec vitest run tooling/test-remote/test/detached -t \"<part>:\"}"
 want() { [ "$PART" = "$1" ]; }
 HERE=$(cd "$(dirname "$0")/../../.." && pwd)
 T=$(cd "$(mktemp -d)" && pwd -P) || exit 1

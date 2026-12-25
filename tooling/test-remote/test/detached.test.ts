@@ -15,7 +15,7 @@ import {
   verdictOf,
   wholeTreeNotice,
 } from '../detached.ts'
-import { stubPart } from './stub-part.ts'
+import { stubRows } from './stub-part.ts'
 
 const status = (id: string, room: number, lines: ReadonlyArray<string> = []) =>
   parseStatus(id, ['cores 10', `room ${String(room)}`, 'free-disk-mb 9000', 'min-disk-mb 3000', 'queued 0', ...lines].join('\n'))
@@ -334,117 +334,28 @@ describe('the verdict of a detached run', () => {
   })
 })
 
-/** The stub's parts and their checks. The parts about processes are in `detached.system.test.ts`. */
-const parts = {
-  killed: 2,
-  orphans: 1,
-  beside: 2,
-  vanishes: 1,
+stubRows('the client and its verdicts', {
   verdict: 8,
-  log: 6,
-  files: 5,
-  whole: 4,
-  lockwait: 2,
-  gate: 5,
-  fenced: 5,
-  crawls: 2,
-  alone: 6,
-  short: 3,
-  once: 5,
-  slowed: 2,
-  leaves: 2,
-  restart: 2,
-  modules: 6,
-  order: 4,
-  places: 2,
-  strangers: 2,
-  turns: 5,
-  'worker-limit': 6,
-  limit: 4,
-  batch: 1,
   newer: 11,
-  edited: 1,
-  landing: 3,
-  urgent: 3,
-  hosts: 9,
-  moves: 7,
-  silent: 4,
-  memory: 6,
-  heavy: 3,
-  outlives: 3,
-  looks: 4,
-  notes: 5,
-  live: 5,
-  workers: 5,
-  takeover: 3,
-  limits: 6,
-  full: 6,
-  verbs: 7,
-  changed: 1,
-  preflight: 4,
-  'preflight-red': 3,
-  'preflight-small': 5,
-  'one-tree': 4,
-  record: 5,
-  nightly: 3,
-  versions: 2,
   newest: 8,
-}
-
-// These get 60 s: over three runs on m1 at load 50 to 60 (2026-12-23) each took 26 to 32 s at least once and five were cut at
-// 30 s, while another run of the same code there was green. On cachyos at load 17 the longest takes 15 s.
-// `newest` took 22 s on the Mac with three more checks (2026-12-24). On m1 at load 33 `preflight-red`, `record` and `nightly` were cut
-// at 30 s that day; on the Mac at load 15 they take 13 to 14 s.
-// `killed` and `orphans` start a second stub inside theirs: 15 s on the Mac at load 20, cut at 30 s at load 40 (2026-12-24).
-const slow = new Set([
-  'killed',
-  'orphans',
-  'preflight-red',
-  'record',
-  'nightly',
-  'verdict',
-  'gate',
-  'fenced',
-  'crawls',
-  'alone',
-  'short',
-  'once',
-  'slowed',
-  'leaves',
-  'restart',
-  'modules',
-  'order',
-  'places',
-  'strangers',
-  'limit',
-  'batch',
-  'newer',
-  'landing',
-  'urgent',
-  'hosts',
-  'moves',
-  'silent',
-  'memory',
-  'full',
-  'heavy',
-  'outlives',
-  'verbs',
-  'preflight',
-  'newest',
-  'preflight-small',
-  'one-tree',
-])
-
-// Three parts at a time: the queue gives this file one worker, and more at once made each part outlast its limit on a loaded host.
-// Three concurrent blocks, each with its parts in turn. Concurrent blocks of three parts do not do it: vitest runs neighbouring
-// concurrent blocks together, so five parts ran at a time (its `maxConcurrency`).
-const names = Object.entries(parts)
-for (const row of [0, 1, 2])
-  describe.concurrent(`the detached client and its host script, row ${String(row + 1)} of 3`, () => {
-    describe('one part after the other', { concurrent: false }, () => {
-      for (const [part, checks] of names.filter((_, at) => at % 3 === row)) stubPart(part, checks, slow.has(part) ? 60_000 : undefined)
-    })
-  })
+  'preflight-small': 5,
+  preflight: 4,
+  whole: 4,
+  modules: 6,
+  verbs: 7,
+  files: 5,
+  vanishes: 1,
+  'preflight-red': 3,
+  log: 6,
+  'one-tree': 4,
+  nightly: 3,
+  orphans: 1,
+  record: 5,
+  versions: 2,
+  killed: 2,
+  edited: 1,
+  changed: 1,
+})
 
 describe('the list of runs', () => {
   const row = (id: string, state: string, owner: string) => `${id.repeat(16)} ${state} ${owner} unit 0/2 files, 0 red, rc=, for 19min`
