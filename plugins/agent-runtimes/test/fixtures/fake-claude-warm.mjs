@@ -10,7 +10,8 @@
 // FAKE_WARM_LATE_GATE=<file> the result of a message containing LATE waits until this file exists, so a turn of several
 //                         messages can stop between two results
 // FAKE_WARM_START_GATE=<file> when set, each read message stays queued until this file exists (nothing printed for it yet)
-// FAKE_WARM_INPUTS=<file> one line per user message read: its uuid, so a test sees nothing was sent twice
+// FAKE_WARM_INPUTS=<file> one line per user message read: its uuid, so a test sees nothing was sent twice; and in
+//                         `<file>.replies` one line per answer read to what the CLI asked
 // FAKE_WARM_SUBAGENT_GATE=<file> a message containing SUBAGENT launches a background subagent (`Agent` call, then its
 //                         `task_started`) before its result; the subagent prints a line of its own once this file exists,
 //                         while no turn of the CLI runs, and keeps running
@@ -380,6 +381,7 @@ process.stdin.on('data', chunk => {
   while ((at = buffer.indexOf('\n')) >= 0) {
     const line = JSON.parse(buffer.slice(0, at))
     buffer = buffer.slice(at + 1)
+    if (line.type === 'control_response' && inputs !== undefined) appendFileSync(`${inputs}.replies`, `${JSON.stringify(line.response)}\n`)
     if (line.type === 'control_request' && line.request?.subtype === 'interrupt') {
       if (interrupts !== undefined) appendFileSync(interrupts, `${line.request_id}\n`)
       interrupt(line)

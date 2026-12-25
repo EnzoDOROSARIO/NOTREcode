@@ -414,7 +414,8 @@ interface ProcessDrivers {
    */
   readonly recovering: Set<string>
   /**
-   * The drive of each run this process drives now, ended by a force stop that took the run from it (`runs.cancel` `force`).
+   * The drive of each run this process drives now, ended by a force stop that took the run from it (`runs.cancel` `force`)
+   * and by a live wait that found another claim on the run.
    */
   readonly forceStops: Map<string, Deferred.Deferred<void>>
   /** The agent turns this process has waiting for one of the installation's slots (`maxRunningTurns`). */
@@ -911,6 +912,21 @@ const makeEngine = (options: {
           Effect.as(Effect.logWarning(`run ${runId} could not read who drives it; its drive leaves as if nobody took it over`, error), false),
         ),
       )
+      /**
+       * A live wait answers a process that outlives this drive (an agent CLI), and any answer lets that process go on. Once
+       * another claim drives the run, the answer is that drive's to give: this one ends without giving any. 2026-12-25: a
+       * server whose claim had lapsed told the CLI "no answer" while the person still read the question.
+       */
+      const leaveToNewerClaim = Effect.logInfo(`run ${runId} is driven by a newer claim; this drive ends without answering what it waited for`).pipe(
+        Effect.annotateLogs({ event: 'runs.drive.superseded', runId, epoch }),
+        Effect.andThen(
+          Effect.suspend(() => {
+            const drive = options.drivers.forceStops.get(runId)
+            return drive === undefined ? Effect.void : Deferred.succeed(drive, undefined)
+          }),
+        ),
+        Effect.andThen(Effect.never),
+      )
       return {
         runId,
         epoch,
@@ -989,7 +1005,7 @@ const makeEngine = (options: {
         liveApproval: (key, reason, request, settledElsewhere) =>
           Effect.gen(function* () {
             const already = yield* decisionOf(key)
-            if (Option.isSome(already)) return already.value
+            if (Option.isSome(already)) return (yield* takenOver) ? yield* leaveToNewerClaim : already.value
             if (mode === 'compensate') return yield* new RunSuspended()
             yield* boundary
             // Subscribed before the wait is persisted, so an answer recorded in between still wakes this drive.
@@ -1034,11 +1050,19 @@ const makeEngine = (options: {
                 yield* Effect.raceFirst(PubSub.take(answered), Effect.sleep(pollInterval))
                 continue
               }
+              if (Option.isSome(decided) && (yield* takenOver)) return yield* leaveToNewerClaim
               yield* tellAsked
 
               return Option.isSome(decided) ? decided.value : yield* new RunSuspended()
             }
-          }).pipe(Effect.scoped),
+          }).pipe(
+            Effect.scoped,
+            Effect.catchTags({
+              StaleEpoch: () => leaveToNewerClaim,
+              // Handed over before it could ask: the next server asks, and this drive stays until its process lets the run go.
+              RunSuspended: suspended => (options.drivers.handingOver && view().state === 'running' ? Effect.never : Effect.fail(suspended)),
+            }),
+          ),
         nextWaitKey: Effect.sync(() => `wait:${++waits}`),
         wait: (key, spec) =>
           Effect.gen(function* () {

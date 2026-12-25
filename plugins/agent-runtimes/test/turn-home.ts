@@ -72,6 +72,8 @@ export const turnHome = Effect.gen(function* () {
       Effect.orElseSucceed((): ReadonlyArray<string> => []),
     )
   const read = linesOf(beside('inputs'))
+  /** Every answer the CLI read to what it asked, as it read it. */
+  const replies = linesOf(beside('inputs.replies'))
   /** How the home's one session was asked to end, and what came of it. */
   const ends = Effect.gen(function* () {
     // Only the end log stays once a session ended.
@@ -86,6 +88,7 @@ export const turnHome = Effect.gen(function* () {
     dirs: { ...dirs, claudeBinary: claude },
     options: { ...dirs, mode: 'claude' as const, keepers: true, claudeBinary: claude, runtimeOptions: { claudeSessions: true } },
     read,
+    replies,
     ends,
     starts: linesOf(beside('spawns')),
     answerLate: fs.writeFileString(beside('late'), ''),
@@ -118,12 +121,13 @@ export const serverProcess = (options: typeof TurnServerOptions.Type) =>
       Stream.runForEach(line => Option.match(serverEvent(line), { onNone: () => Effect.void, onSome: event => Queue.offer(events, event) })),
       Effect.forkScoped,
     )
-    const next = (type: (typeof TurnServerEvent.Type)['type']) =>
+    const next = (type: (typeof TurnServerEvent.Type)['type'], within: '30 seconds' | '60 seconds' = '30 seconds') =>
       Queue.take(events).pipe(
         Effect.repeat({ until: event => event.type === type }),
-        Effect.timeoutOrElse({ duration: '30 seconds', orElse: () => Effect.die(new Error(`the other server never said: ${type}`)) }),
+        Effect.timeoutOrElse({ duration: within, orElse: () => Effect.die(new Error(`the other server never said: ${type}`)) }),
       )
-    yield* next('ready')
+    // It boots every built-in plugin from source: 4 s on a free host, more than 30 s on a crowded one.
+    yield* next('ready', '60 seconds')
 
     return {
       next,

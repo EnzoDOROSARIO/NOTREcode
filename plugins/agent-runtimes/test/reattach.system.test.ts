@@ -8,9 +8,10 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { usageReport } from '@notrecode/runtime-contracts/usage'
 import { runsWatch } from '@notrecode/runs'
-import { RunStates, runsLease } from '@notrecode/runs/contracts'
+import { RunStates, runsDrive, runsLease } from '@notrecode/runs/contracts'
 import { type Message, messagesList, messagesSend } from '@notrecode/threads/contracts'
-import { Effect, Option, Schema, Stream } from 'effect'
+import { Clock, Deferred, Effect, Option, Schema, Stream } from 'effect'
+import { SqlClient } from 'effect/sql'
 import { firstBootInSetup, messagesOf, partsOf, session } from './harness.ts'
 import { countOf, ended, eventually, serverProcess, shortLease, threadSaying, turnHome, turnsOf } from './turn-home.ts'
 import type { TurnServerCommand } from './turn-server.ts'
@@ -101,6 +102,16 @@ const uninterrupted = Effect.runSync(
   ),
 )
 
+/**
+ * The CLI read one answer to its question: the person's, whichever server passed it on. `again`: that server was killed
+ * after it, so the next one, which cannot know the CLI read it, may repeat it word for word; Claude ignores the repeat.
+ */
+const heardOnce = (replies: ReadonlyArray<string>, again = false) => {
+  assert.lengthOf(again ? [...new Set(replies)] : replies, 1, `the CLI got one answer: ${replies.join(' ')}`)
+  assert.isAtMost(replies.length, 2, 'each server passes an answer on once')
+  assert.include(replies[0], '"Which one?":"A"', 'the answer is what the person chose')
+}
+
 type HoldPost = NonNullable<Extract<typeof TurnServerCommand.Type, { readonly _tag: 'ask' }>['holdPost']>
 
 /**
@@ -131,6 +142,7 @@ const interrupted = (options: { readonly hold: HoldPost | null; readonly answere
         yield* finished(threadId)
         assert.deepStrictEqual(yield* leftBy(threadId), whole)
         assert.lengthOf(yield* home.read, 1, 'the CLI read the message once')
+        heardOnce(yield* home.replies, options.answered)
       }).pipe(Effect.scoped),
     )
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
@@ -143,31 +155,76 @@ const takenFrom = (threadId: string) =>
     yield* eventually('this server took the turn', kernel.invoke(runsLease, { runId: run?.runId ?? '' }), lease => lease.epoch > 1 && lease.owner !== null)
   })
 
+/** A server that never learns by itself that its claim is gone; `lapse` ends that claim, however slow the host is. */
+const unaware = { ...shortLease, lease: 120_000, heartbeat: 60_000 }
+
+/**
+ * The server that takes the turn over, seen from inside: `lapse` ends the other server's claim now. With `parks` it stops
+ * once the turn is its own and before it reaches the CLI: `arrived`, then `release`.
+ */
+const successor = (parks: boolean) =>
+  Effect.gen(function* () {
+    const database = yield* Deferred.make<SqlClient.SqlClient>()
+    const arrived = yield* Deferred.make<void>()
+    const released = yield* Deferred.make<void>()
+    if (!parks) yield* Deferred.succeed(released, undefined)
+    const plugin = definePlugin({
+      id: 'test-takes-over',
+      version: '1.0.0',
+      setup: Effect.gen(function* () {
+        yield* Deferred.succeed(database, yield* SqlClient.SqlClient)
+
+        return [
+          contribute(runsDrive).around({
+            name: 'arrives',
+            wrap: next => input => Effect.andThen(Effect.andThen(Deferred.succeed(arrived, undefined), Deferred.await(released)), next(input)),
+          }),
+        ]
+      }),
+    })
+    const lapse = (threadId: string) =>
+      Effect.gen(function* () {
+        const sql = yield* Deferred.await(database)
+        const now = yield* Clock.currentTimeMillis
+        yield* sql`UPDATE runs SET lease_until = ${now} WHERE thread_id = ${threadId}`
+      })
+
+    return { plugin, lapse, arrived: Deferred.await(arrived), release: Deferred.succeed(released, undefined) }
+  })
+
 /** The first server loses its claim on the turn while it still runs, and goes on later: what it then does is `wakes`. */
 const outlived = (options: {
   readonly runs: { readonly lease: number; readonly heartbeat: number; readonly timerPollInterval: number }
   readonly hold: HoldPost | null
   /** `wakes` already waited for it to leave the turn. */
   readonly leavesEarly?: boolean
-  readonly wakes: (at: { readonly threadId: string; readonly first: Effect.Success<ReturnType<typeof serverProcess>> }) => Effect.Effect<void, unknown, Kernel>
+  /** The server that takes the turn over waits to be released before it reaches the CLI. */
+  readonly parks?: boolean
+  readonly wakes: (at: {
+    readonly threadId: string
+    readonly first: Effect.Success<ReturnType<typeof serverProcess>>
+    readonly second: Effect.Success<ReturnType<typeof successor>>
+  }) => Effect.Effect<void, unknown, Kernel>
 }) =>
   Effect.gen(function* () {
     const whole = yield* uninterrupted
     const home = yield* turnHome
+    const second = yield* successor(options.parks === true)
     yield* session(
-      { ...home.options, runs: shortLease },
+      { ...home.options, runs: shortLease, plugins: [second.plugin] },
       Effect.gen(function* () {
         const threadId = yield* threadSaying('take STEPS')
         const first = yield* serverProcess({ ...home.dirs, runs: options.runs })
         yield* first.tell({ _tag: 'ask', threadId, wait: false, ...(options.hold === null ? {} : { holdPost: options.hold }) })
         if (options.hold === null) yield* openQuestion(threadId)
         else yield* first.next('held')
-        yield* options.wakes({ threadId, first })
+        yield* options.wakes({ threadId, first, second })
         yield* home.answerLate
         yield* finished(threadId)
         if (options.leavesEarly !== true) yield* first.next('left')
         assert.deepStrictEqual(yield* leftBy(threadId), whole)
         assert.lengthOf(yield* home.read, 1, 'the CLI read the message once')
+        heardOnce(yield* home.replies)
       }).pipe(Effect.scoped),
     )
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
@@ -240,10 +297,11 @@ describe('a server that wakes up after another one took its turn leaves nothing 
     'about to store a message, and long unaware that its claim is gone',
     () =>
       outlived({
-        runs: { ...shortLease, heartbeat: 60_000 },
+        runs: unaware,
         hold: { text: 'first words', at: 'before' },
-        wakes: ({ threadId, first }) =>
+        wakes: ({ threadId, first, second }) =>
           Effect.gen(function* () {
+            yield* second.lapse(threadId)
             yield* takenFrom(threadId)
             yield* openQuestion(threadId)
             yield* first.tell({ _tag: 'go' })
@@ -256,10 +314,35 @@ describe('a server that wakes up after another one took its turn leaves nothing 
     'waiting on its question, and long unaware that its claim is gone',
     () =>
       outlived({
-        runs: { ...shortLease, heartbeat: 60_000 },
+        runs: unaware,
         hold: null,
-        // It hears the answer too, and leaves when the session is over.
-        wakes: ({ threadId }) => Effect.andThen(takenFrom(threadId), answer(threadId)),
+        // It hears of the answer too, and leaves it to the server that has the turn.
+        wakes: ({ threadId, second }) =>
+          Effect.gen(function* () {
+            yield* second.lapse(threadId)
+            yield* takenFrom(threadId)
+            yield* answer(threadId)
+          }),
+      }),
+    90_000,
+  )
+  it.live(
+    'about to ask its question, while the next server has not reached the CLI yet',
+    () =>
+      outlived({
+        runs: unaware,
+        hold: { text: 'words beside the helper', at: 'after' },
+        leavesEarly: true,
+        parks: true,
+        wakes: ({ threadId, first, second }) =>
+          Effect.gen(function* () {
+            yield* second.lapse(threadId)
+            yield* second.arrived
+            yield* first.tell({ _tag: 'go' })
+            yield* first.next('left')
+            yield* second.release
+            yield* answer(threadId)
+          }),
       }),
     90_000,
   )

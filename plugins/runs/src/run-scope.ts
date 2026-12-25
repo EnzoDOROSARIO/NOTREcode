@@ -99,7 +99,8 @@ export interface RunScopeShape {
    * Persists the same wait without leaving the body: the run shows `waitingApproval` with its card while this drive
    * keeps its lease and waits for `runs.approve` / `runs.reject` here, then journals and returns the decision (a
    * rejection included). For a body that holds something an answer cannot outlive, such as an agent CLI asking for a
-   * permission mid-turn. Cancelled while it waits: `RunSuspended`.
+   * permission mid-turn. Cancelled while it waits: `RunSuspended`. A drive that lost the run to another claim gets no
+   * answer at all: it ends there, and the drive that goes on with the run asks and answers.
    *
    * `settledElsewhere` ends the same wait from another surface the person answered instead (a question the CLI asked):
    * once it succeeds, the wait is approved by whoever it names, exactly as a `runs.approve` would, and the run is back to

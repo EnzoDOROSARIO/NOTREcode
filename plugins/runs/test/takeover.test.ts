@@ -6,7 +6,7 @@ import { human } from '@notrecode/kernel-test/invocation'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { Clock, Deferred, Effect, Fiber, Layer, Option, Schema } from 'effect'
 import { activity, awaitApproval, runKind, RunScope } from '../src/authoring.ts'
-import { runsApprove, runsCancel, runsGet, runsPlugin, runsRecover, runsStart } from '../src/index.ts'
+import { runsApprove, runsCancel, runsGet, runsHandover, runsPlugin, runsRecover, runsStart } from '../src/index.ts'
 import { clockAhead, platform, scratch } from './fixtures.ts'
 
 const Empty = Schema.Struct({})
@@ -43,9 +43,13 @@ const processOn = (db: string, options: { readonly hangs: boolean }) =>
     return { kernel, reached: Deferred.await(reached), cut: Deferred.await(cut) }
   })
 
-/** One process whose body asks a live approval, as a CLI turn does for a question, until what asked is `gone` for it. */
-const askingOn = (db: string, heartbeat: number) =>
+/**
+ * One process whose body asks a live approval once `ready`, as a CLI turn does for a question, until what asked is `gone`
+ * for it. `heard` is what came back to the body: what a CLI turn would tell its CLI.
+ */
+const askingOn = (db: string, heartbeat: number, ready: Effect.Effect<void> = Effect.void) =>
   Effect.gen(function* () {
+    const heard: Array<string> = []
     const waits = yield* Deferred.make<void>()
     const gone = yield* Deferred.make<void>()
     const plugin = definePlugin({
@@ -58,22 +62,29 @@ const askingOn = (db: string, heartbeat: number) =>
           input: Empty,
           output: Schema.Struct({ decision: Schema.String }),
           run: () =>
-            awaitApproval('which one?', {
-              key: 'question',
-              request: { tool: 'Question', input: {}, cwd: '/work/app', agent: 'claude-code' },
-              live: true,
-              settledElsewhere: Deferred.succeed(waits, undefined).pipe(
-                Effect.andThen(Deferred.await(gone)),
-                Effect.as({ by: 'agent-runtimes', rejected: 'the CLI that asked ended' }),
-              ),
-            }).pipe(Effect.map(decision => ({ decision: decision._tag }))),
+            Effect.andThen(
+              ready,
+              awaitApproval('which one?', {
+                key: 'question',
+                request: { tool: 'Question', input: {}, cwd: '/work/app', agent: 'claude-code' },
+                live: true,
+                settledElsewhere: Deferred.succeed(waits, undefined).pipe(
+                  Effect.andThen(Deferred.await(gone)),
+                  Effect.as({ by: 'agent-runtimes', rejected: 'the CLI that asked ended' }),
+                ),
+              }),
+            ).pipe(
+              Effect.tapError(() => Effect.sync(() => heard.push('no answer'))),
+              Effect.map(decision => ({ decision: decision._tag })),
+              Effect.tap(({ decision }) => Effect.sync(() => heard.push(decision))),
+            ),
         }),
       ),
     })
     const services = yield* Layer.build(SqlitePlatform.node({ filename: db }))
     const kernel = yield* makeKernel([runsPlugin({ heartbeat }), plugin]).pipe(Effect.provideContext(services))
 
-    return { kernel, waits: Deferred.await(waits), leave: Deferred.succeed(gone, undefined) }
+    return { kernel, heard, waits: Deferred.await(waits), leave: Deferred.succeed(gone, undefined) }
   })
 
 /**
@@ -124,7 +135,7 @@ describe('a drive whose run another process took', () => {
       const { db } = yield* scratch
       // Its heartbeat comes too late to tell it that its claim is gone, as for a server that was stalled.
       const first = yield* askingOn(db, 60_000)
-      yield* Effect.forkChild(first.kernel.invoke(runsStart, { kind: 'fixture.asks', input: {}, runId: 'asked' }))
+      const driving = yield* Effect.forkChild(first.kernel.invoke(runsStart, { kind: 'fixture.asks', input: {}, runId: 'asked' }))
       yield* first.waits
 
       const second = yield* askingOn(db, 50)
@@ -137,6 +148,49 @@ describe('a drive whose run another process took', () => {
       yield* second.kernel.invoke(runsApprove, { runId: 'asked' }).pipe(withInvocation(human('alice')))
       yield* Fiber.join(recovering)
       assert.deepStrictEqual((yield* read).output, { decision: 'Approved' }, 'the first drive answered for the second')
+      assert.isTrue(Option.isSome(yield* Fiber.join(driving).pipe(Effect.timeoutOption('5 seconds'))), 'the first drive went on waiting')
+      assert.deepStrictEqual([first.heard, second.heard], [[], ['Approved']], 'one drive hands the answer on')
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+
+  // 2026-12-25: it told its CLI "no answer" while the next server still held the question open for the person.
+  it.live('hears nothing when it asks only after the other drive took the run, and ends', () =>
+    Effect.gen(function* () {
+      const { db } = yield* scratch
+      const reached = yield* Deferred.make<void>()
+      const go = yield* Deferred.make<void>()
+      const first = yield* askingOn(db, 60_000, Effect.andThen(Deferred.succeed(reached, undefined), Deferred.await(go)))
+      const driving = yield* Effect.forkChild(first.kernel.invoke(runsStart, { kind: 'fixture.asks', input: {}, runId: 'late' }))
+      yield* Deferred.await(reached)
+
+      const second = yield* askingOn(db, 50)
+      const ahead = yield* clockAhead(60_000)
+      const recovering = yield* Effect.forkChild(second.kernel.invoke(runsRecover, {}).pipe(Effect.provideService(Clock.Clock, ahead)))
+      yield* second.waits
+      yield* Deferred.succeed(go, undefined)
+      assert.isTrue(Option.isSome(yield* Fiber.join(driving).pipe(Effect.timeoutOption('5 seconds'))), 'the first drive went on after it lost the run')
+      assert.deepStrictEqual(first.heard, [], 'the first drive told its body something it could pass on')
+
+      yield* second.kernel.invoke(runsApprove, { runId: 'late' }).pipe(withInvocation(human('alice')))
+      yield* Fiber.join(recovering)
+      assert.deepStrictEqual((yield* second.kernel.invoke(runsGet, { runId: 'late' })).output, { decision: 'Approved' })
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+
+  it.live('hears nothing when it asks after its server began to hand its runs over', () =>
+    Effect.gen(function* () {
+      const { db } = yield* scratch
+      const reached = yield* Deferred.make<void>()
+      const go = yield* Deferred.make<void>()
+      const server = yield* askingOn(db, 50, Effect.andThen(Deferred.succeed(reached, undefined), Deferred.await(go)))
+      yield* Effect.forkChild(server.kernel.invoke(runsStart, { kind: 'fixture.asks', input: {}, runId: 'handed' }))
+      yield* Deferred.await(reached)
+      assert.deepStrictEqual(yield* server.kernel.invoke(runsHandover, {}), { runIds: ['handed'] })
+      yield* Deferred.succeed(go, undefined)
+      const read = server.kernel.invoke(runsGet, { runId: 'handed' })
+      yield* Effect.forEach(Array.from({ length: 50 }), () => read, { discard: true })
+      assert.deepStrictEqual(server.heard, [], 'the body heard something it could pass on')
+      assert.strictEqual((yield* read).state, 'running', 'the next server goes on with it')
     }).pipe(Effect.scoped, Effect.provide(platform)),
   )
 })

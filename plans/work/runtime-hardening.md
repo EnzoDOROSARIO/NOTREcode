@@ -304,5 +304,6 @@ every line is applied again as before, each message still posted once.
   - Handled again even so: approvals and questions, whose answer reaches the CLI only after it is stored.
 - [x] A question answered after a restart closes its row in the thread ^q7hn4vdt
 - [x] A server that stalls and wakes up after another one took its turn leaves nothing in that turn: no doubled line, no wrong end, no question shown as withdrawn while it is open ^s8kf3wqn
+- [x] A server that lost a turn before the next one reached its CLI answers nothing the CLI asks: before, the CLI got an empty answer and went on while the person still read the question ^w5tc8nmq
   - The store refuses run writes made under an older claim and keeps one message and one usage row per line of the session; the CLI's keeper listens to the newest server only. Two holes were left (mail d725caea): the question's row in the thread, and the question itself, which the server that lost the turn withdrew while the next one waited on it.
 - [ ] A turn that starts right after a stopping server handed over its last turn is not cut: today that server stops without handing it over, and the turn goes on by itself once, on the next server ^g4vr9dkt
