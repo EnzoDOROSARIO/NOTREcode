@@ -12,6 +12,9 @@ export type CompactWindowTrial = typeof CompactWindowTrial.Type
 /** How long a background task of Claude Code may run at most when the runtime names no `claudeBackgroundPinMs`: 4 h, as t3code pins. */
 export const claudeBackgroundPinDefaultMs = 4 * 60 * 60 * 1000
 
+/** How often a server looks for background work whose own server has ended, when the runtime names no `claudeWakeCheckMs`. */
+export const claudeWakeCheckDefaultMs = 30_000
+
 /** Plugin options shared by both runtimes. `args` come before the protocol's own flags. */
 export const ExternalRuntimeOptions = Schema.Struct({
   /** The CLI to run. Defaults to the protocol's own CLI name (`claude`, `codex`, …). */
@@ -116,6 +119,8 @@ export const ExternalRuntimeOptions = Schema.Struct({
   antigravityWaitMs: Schema.optionalKey(Schema.Union([Schema.Literal(0), Schema.Int.check(Schema.isGreaterThanOrEqualTo(1_000))])),
   /** How long a background task keeps an idle warm session alive at most. Default 4 h. */
   claudeBackgroundPinMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
+  /** How often a server looks for background work left to another server that has ended since. Default 30 s. */
+  claudeWakeCheckMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
   /** How long a warm session that waits for an answer is kept with no server connected. Default 15 min. */
   claudeUnansweredMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
   /** How long the run of a background task's report waits for a Claude Code that starts no turn for it. Default 10 min. */

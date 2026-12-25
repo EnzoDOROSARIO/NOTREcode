@@ -23,7 +23,7 @@ import { threadsCounts, threadsFacts } from '@notrecode/threads/facts'
 import { approvalsPlugin } from '@notrecode/tools-core'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { Deferred, Effect, Fiber, FileSystem, Option, Path, Ref, Schedule, Schema, type Scope, Stream } from 'effect'
-import { ChildProcessSpawner } from 'effect/process'
+import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { ExternalTurnInput, ExternalTurnOutput } from '@notrecode/agent-runtime-contracts/turn'
 import { KeeperClient } from '../src/keeper/client.ts'
 import { KeeperTurns } from '../src/keeper/turns.ts'
@@ -2843,6 +2843,79 @@ describe('a warm Claude Code turn across a server crash', () => {
       assert.lengthOf(yield* wakesOf, 1, 'the wake stays pending for the process that watches it')
     }),
   )
+
+  // 2026-12-25: a server started while two older ones finished their turns left their wakes to them, and nobody followed
+  // those once they ended: 20 texts of one thread waited half an hour, until the next start.
+  for (const armed of ['before', 'after'] as const)
+    live(`a pending wake of another process is followed once that process ended, armed ${armed} the recovery pass here`, () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* reapedAtEnd(dirs.home)
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const files = yield* filesOf(dirs)
+        const claude = yield* shim(dirs, 'warm', { FAKE_CLI_SPAWNS: files.spawns, FAKE_WARM_TASK_GATE: files.tasks })
+        const options = {
+          ...dirs,
+          mode: 'claude' as const,
+          keepers: true,
+          claudeBinary: claude,
+          runtimeOptions: { claudeSessions: true, claudeWakeCheckMs: 100 },
+        }
+        const keepers = path.join(dirs.home, 'agent-runtimes', 'keepers')
+        const wakesOf = fs.readDirectory(keepers).pipe(Effect.map(names => names.filter(name => name.endsWith('.wake.json'))))
+        const threadId = yield* session(
+          options,
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const thread = yield* kernel.invoke(threadsCreate, { title: 'wake of a server that ended later' })
+            assert.strictEqual((yield* turn(thread.id, 'start a BACKGROUND task')).state, 'completed')
+            yield* wakesOf.pipe(Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: names => names.length > 0 }), Effect.timeout('10 seconds'))
+
+            return thread.id
+          }),
+        )
+        const [name] = yield* wakesOf
+        const file = path.join(keepers, name ?? '')
+        const pending = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)))(yield* fs.readFileString(file))
+        yield* fs.remove(file)
+        // A process of its own stands in for the older server: it ends when this test says so.
+        const older = yield* ChildProcess.make(process.execPath, ['-e', 'setInterval(() => {}, 1000)'])
+        const arm = fs.writeFileString(file, JSON.stringify({ ...pending, armedPid: older.pid }))
+        yield* fs.writeFileString(files.tasks, '')
+        const posted = yield* session(
+          options,
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            if (armed === 'before') yield* arm
+            yield* kernel.invoke(runsRecover, {})
+            if (armed === 'after') yield* arm
+            // The passes end their own look at the wakes after they answered: the older server outlives those, as it did live.
+            const early = yield* messagesOf(threadId).pipe(
+              Effect.repeat({ schedule: Schedule.spaced('100 millis'), until: messages => JSON.stringify(messages).includes('background done') }),
+              Effect.timeoutOption('2 seconds'),
+            )
+            assert.isTrue(Option.isNone(early), 'left to the older server while it runs')
+            yield* older.kill()
+
+            // Followed to its end: its own file is gone and the text is there. The session keeps a quiet watch, with a file of
+            // its own, for as long as it lives.
+            const seen = Effect.all({ pending: wakesOf, text: Effect.map(messagesOf(threadId), textOf) })
+            yield* seen.pipe(
+              Effect.repeat({
+                schedule: Schedule.spaced('100 millis'),
+                until: now => !now.pending.includes(name ?? '') && now.text.includes('noted the background result'),
+              }),
+              Effect.timeoutOption('15 seconds'),
+            )
+
+            return yield* seen
+          }),
+        )
+        assert.notInclude(posted.pending, name, 'the wake is followed to its end without another start')
+        assert.lengthOf(posted.text.split('noted the background result'), 2, 'and its output reaches the thread once')
+      }),
+    )
 
   // Thread 77c9093f (2026-12-15): a message sent while a wake run read the session joined that run, which writes nothing to
   // the CLI: the message was posted and never answered.

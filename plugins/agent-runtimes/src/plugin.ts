@@ -16,6 +16,7 @@ import { Host, LaunchPriority } from '@notrecode/host'
 import { contribute, Verdict } from '@notrecode/kernel/contribution'
 import { callerIsPerson, CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
+import { processState } from '@notrecode/kernel/process-state'
 import { repeatWhileCurrent } from '@notrecode/kernel/repeat-while-current'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import {
@@ -46,6 +47,7 @@ import { accountsOfProfile } from '@notrecode/agent-runtime-contracts/profile-ac
 import { type ExternalProtocol, protocolRegistry, UnknownProtocol } from '@notrecode/agent-runtime-contracts/protocol'
 import {
   claudeBackgroundPinDefaultMs,
+  claudeWakeCheckDefaultMs,
   type ExternalAgentDefinition,
   ExternalAgentDefinition as ExternalAgentDefinitionSchema,
 } from '@notrecode/agent-runtime-contracts/runtime-options'
@@ -159,6 +161,12 @@ const answersMessage = (text: string) =>
  */
 const wakesOn = (taskIds: ReadonlyArray<string>) => (text: string) =>
   !answersMessage(text) && Option.exists(decodeLateLine(text), line => line.type === 'result' || line.task_id === undefined || taskIds.includes(line.task_id))
+
+/**
+ * The homes whose runs this process recovers. Kept outside the plugin's setup: a settings change sets it up again without
+ * another recovery pass.
+ */
+const recoveringHomes = processState({ key: '@notrecode/agent-runtimes/plugin#recoveringHomes', make: () => new Set<string>() })
 
 /** How many idle warm Claude Code sessions this machine keeps by default (`ClaudeSessions.idleCapFor`, D1.6). */
 const warmIdleDefault = Effect.map(
@@ -787,26 +795,44 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
       /** Whether another process that still runs watches this wake: its live turns are the ones the wake must fold into. */
       const watchedElsewhere = (wake: PendingWake) =>
         wake.armedPid === undefined || wake.armedPid === host.pid ? Effect.succeed(false) : host.isAlive(wake.armedPid)
-      /** At boot: every wake a previous server of this home was waiting on, and that no live process watches, is followed again. */
-      const rearmWakes = Effect.gen(function* () {
-        if (keeperHome === null || protocol.id !== claudeCodeProtocolId) return
+      /** The wakes on disk this process does not follow, in the session's order: the newest watch of one replaces those before it. */
+      const unfollowedWakes = Effect.gen(function* () {
+        if (keeperHome === null) return []
         const directory = path.dirname(KeeperClient.recordOf({ path, home: keeperHome, runId: 'any' }))
         const names = yield* fileSystem.readDirectory(directory).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
         const pending = yield* Effect.forEach(
-          names.filter(name => name.endsWith('.wake.json')),
+          names.filter(name => name.endsWith('.wake.json') && !watching.has(path.join(directory, name))),
           name =>
             fileSystem.readFileString(path.join(directory, name)).pipe(
               Effect.map(decodePendingWake),
               Effect.orElseSucceed(() => Option.none<PendingWake>()),
             ),
         )
+
+        return pending.flatMap(each => (Option.isSome(each) ? [each.value] : [])).toSorted((a, b) => a.after - b.after)
+      })
+      const notRearmed = (cause: Cause.Cause<unknown>) => Effect.logWarning('the pending wakes of warm Claude Code sessions were not re-armed', { cause })
+      /**
+       * A server that starts while an older one still finishes its turns leaves that one's wakes to it, those it arms later
+       * too. Once the older one ended nobody follows them, so what they wait for stayed unposted until the next start (20
+       * texts, 2026-12-25). A wake this process armed itself and was refused stays with the recovery passes, and a process
+       * that recovers no runs (a command) follows none.
+       */
+      const followEnded = Effect.gen(function* () {
+        if (keeperHome === null || !recoveringHomes.has(keeperHome)) return
+        for (const wake of yield* unfollowedWakes)
+          if (wake.armedPid !== undefined && wake.armedPid !== host.pid && !(yield* host.isAlive(wake.armedPid))) yield* watchBackground(wake)
+      }).pipe(Effect.catchCause(notRearmed))
+      /** At boot: every wake a previous server of this home was waiting on, and that no live process watches, is followed again. */
+      const rearmWakes = Effect.gen(function* () {
+        if (keeperHome === null || protocol.id !== claudeCodeProtocolId) return
+        recoveringHomes.add(keeperHome)
         yield* Effect.forEach(
-          // In the session's order: the newest watch of one replaces those before it.
-          pending.flatMap(each => (Option.isSome(each) ? [each.value] : [])).toSorted((a, b) => a.after - b.after),
+          yield* unfollowedWakes,
           wake => Effect.flatMap(watchedElsewhere(wake), elsewhere => (elsewhere ? Effect.void : watchBackground(wake))),
           { discard: true },
         )
-      }).pipe(Effect.catchCause(cause => Effect.logWarning('the pending wakes of warm Claude Code sessions were not re-armed', { cause })))
+      }).pipe(Effect.catchCause(notRearmed))
       /** How to stop each CLI this process started, by run. */
       const kills = new Map<string, Effect.Effect<void>>()
       /** Runs cancelled before their CLI registered a way to stop it: that CLI is stopped as soon as it registers. */
@@ -1273,6 +1299,11 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
         UnreadRetry.retryAll({ agent: definition.id, modelOf: threadModel, resume: resumeLatest }).pipe(Effect.provideService(Kernel, kernel)),
       )
       yield* Effect.forkIn(retryUnread.pipe(repeatWhileCurrent(kernelHandle, definition.unreadRetryMs ?? unreadRetryDefaultMs, { waitFirst: true })), forkScope)
+      if (keeperHome !== null && protocol.id === claudeCodeProtocolId)
+        yield* Effect.flatMap(kernelHandle.ready, kernel => Effect.provideService(followEnded, Kernel, kernel)).pipe(
+          repeatWhileCurrent(kernelHandle, definition.claudeWakeCheckMs ?? claudeWakeCheckDefaultMs, { waitFirst: true }),
+          Effect.forkIn(forkScope),
+        )
       /**
        * A handed-off server refuses every `runs.start` while its own turns still settle (serve-handoff's drain gate), so the
        * follow-up of a turn that settled there, or a message sent to it then, was refused and nothing started it again: the
