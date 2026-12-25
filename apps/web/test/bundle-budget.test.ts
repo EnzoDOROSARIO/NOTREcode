@@ -85,6 +85,11 @@ describe('web bundle budget', () => {
           [],
           'a Foldkit module is in the build',
         )
+        assert.deepEqual(
+          initialModules.filter(id => id.endsWith('/plugins/runs/src/contracts.ts')),
+          [],
+          'the page starts with following and answering runs (`follow-contracts.ts`): the rest of the runs contract loads with the screens that use it',
+        )
         // The triggers contract (`wake.me`, `triggers.list`) is Settings › Triggers' own: eager, it was 1 707 B gz of the entry.
         assert.deepStrictEqual(
           initialModules.filter(id => id.endsWith('/plugins/triggers/src/contracts.ts')),

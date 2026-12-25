@@ -11,6 +11,7 @@
     "./authoring": "./src/authoring.ts",
     "./continued-elsewhere": "./src/continued-elsewhere.ts",
     "./contracts": "./src/contracts.ts",
+    "./follow-contracts": "./src/follow-contracts.ts",
     "./run-control": "./src/run-control.ts",
     "./scope": "./src/run-scope.ts",
     "./slot-place": "./src/slot-place.ts",
@@ -51,6 +52,7 @@
     "id": "runs",
     "extends": [
       "./continued-elsewhere",
+      "./follow-contracts",
       "./run-control",
       "./run-states",
       "./slot-place",

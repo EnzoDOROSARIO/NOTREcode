@@ -1,6 +1,6 @@
 import { Command, Subscription, UiSchema } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
-import { PendingApproval, PendingWait, RunEvent, runsApprove, runsGet, runsReject, runsRetry, runsSignal, runsWatch } from '../contracts.ts'
+import { PendingApproval, PendingWait, RunEvent, runsApprove, runsGet, runsReject, runsRetry, runsSignal, runsWatch } from '../follow-contracts.ts'
 import { Effect, Layer, Match, Option, Queue, Schema, Stream } from 'effect'
 import { pageCode, pagePart } from '@notrecode/web-plugin/page-part'
 import { explainError } from '@notrecode/web-plugin/errors'
