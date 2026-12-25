@@ -103,6 +103,16 @@ describe('the setup page opens by itself', () => {
     }),
   )
 
+  // 2026-12-25: the check read the checklist beside the setting, so the first-run card's own read was a second one
+  // whenever a write or a busy server came between the two.
+  it.effect('an installation whose setup was left is asked for that setting, never for its checklist', () =>
+    Effect.gen(function* () {
+      const asked: Array<string> = []
+      assert.isFalse(yield* SetupFirstVisit.check(installation({ threads: [], setting: 'never', asked }), visit))
+      assert.deepStrictEqual(asked, ['threads.list', 'config.get'])
+    }),
+  )
+
   it.effect('a guest’s or another machine’s visit asks nothing', () =>
     Effect.gen(function* () {
       const asked: Array<string> = []

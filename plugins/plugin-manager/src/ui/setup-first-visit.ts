@@ -46,29 +46,20 @@ const opens = (options: {
 
 /**
  * Asks the installation whether this visit opens setup; a refused read keeps the shell, which is never a dead end. One
- * thread, archived or not, settles it, and nearly every page load finds one: the setup state, seconds of work on a busy server, is asked
- * only of an installation that has none.
+ * thread, archived or not, settles it, and nearly every page load finds one. Then the setting does, once setup was left. The
+ * setup state, seconds of work on a busy server, is asked last, so on a page that stays only the first-run card reads it.
  */
 const check = Effect.fn('setup first visit check')(
   function* (client: Kernel, options: { readonly remote: boolean; readonly owner: boolean }) {
     if (options.remote || !options.owner) return false
     const { threads } = yield* client.invoke(threadsList, { limit: 1, includeArchived: true })
     if (threads.length > 0) return false
-    const read = yield* Effect.all(
-      {
-        setting: client.invokeById('config.get', { key }).pipe(Effect.flatMap(Schema.decodeUnknownEffect(SettingRead))),
-        status: report(client),
-      },
-      { concurrency: 'unbounded' },
-    )
+    const read = yield* client.invokeById('config.get', { key }).pipe(Effect.flatMap(Schema.decodeUnknownEffect(SettingRead)))
+    const setting = read.settings[0]?.value
+    if (setting === 'never') return false
+    const { complete } = yield* report(client)
 
-    return opens({
-      setting: read.setting.settings[0]?.value,
-      complete: read.status.complete,
-      remote: options.remote,
-      owner: options.owner,
-      threads: threads.length,
-    })
+    return opens({ setting, complete, remote: options.remote, owner: options.owner, threads: threads.length })
   },
   Effect.orElseSucceed(() => false),
 )
