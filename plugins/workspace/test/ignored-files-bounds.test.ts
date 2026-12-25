@@ -66,13 +66,45 @@ describe('ignored files of a stale workspace', () => {
           .makeDirectory(path.join(root, path.dirname(file)), { recursive: true })
           .pipe(Effect.andThen(fs.writeFileString(path.join(root, file), file.startsWith('.gitignore') ? '.tmp/\nbuild/\nnode_modules/\n' : 'x')))
       yield* Effect.forEach(
-        ['.gitignore', '.tmp/card/build/before.png', '.tmp/coverage/after.png', '.tmp/card/node_modules/icons/logo.png', 'build/logo.png'],
+        ['.gitignore', '.tmp/card/build/before.png', '.tmp/coverage/after.png', '.tmp/card/node_modules/icons/logo.png', 'build/bundle.js'],
         write,
         { discard: true },
       )
 
       const found = yield* Ignored.inFolder({ jj, fs, path }, root)
       assert.deepStrictEqual(found, { _tag: 'Checked', ignored: ['.tmp/card/build/before.png', '.tmp/coverage/after.png'] })
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('a page, a picture or a report in a build folder counts by name, unless a tracked file is its source', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-ignored-builds-' })
+      const jj = yield* makeJj({ environment: { JJ_CONFIG: '/dev/null', JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@notrecode.local' } })
+      yield* jj.text(['git', 'init'], { cwd: root })
+      const tracked = ['app/index.html', 'app/public/icons/logo.png', 'app/src/sum.ts', 'themes/koi.webp']
+      const made = [
+        'app/dist/index.html',
+        'app/dist/icons/logo.png',
+        'app/dist/assets/koi-KT3oNJ2M.webp',
+        'app/dist/assets/index-Ab12Cd34.js',
+        'app/coverage/src/sum.ts.html',
+        'build/node_modules/pkg/readme.md',
+      ]
+      const kept = ['app/coverage/council.pdf', 'app/dist/shots/after.png', 'build/council/index.html', 'build/report.md', 'dist/logo-compare.png']
+      yield* Effect.forEach(
+        ['.gitignore', '.tmp/note.txt', ...tracked, ...made, ...kept],
+        file =>
+          fs
+            .makeDirectory(path.join(root, path.dirname(file)), { recursive: true })
+            .pipe(Effect.andThen(fs.writeFileString(path.join(root, file), file === '.gitignore' ? '.tmp/\nbuild/\ndist/\ncoverage/\nnode_modules/\n' : 'x'))),
+        { discard: true },
+      )
+
+      const found = yield* Ignored.inFolder({ jj, fs, path }, root)
+      assert.deepStrictEqual(found, { _tag: 'Checked', ignored: [...kept, '.tmp/note.txt'] })
+      assert.include(Ignored.loss(root, found)?.reason ?? '', '6 ignored files no commit carries (2 pictures, 1 page, 2 reports): app/coverage/council.pdf')
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 })

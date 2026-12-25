@@ -91,13 +91,16 @@ export class Pictures {
 const pages: ReadonlySet<string> = new Set(['html', 'htm'])
 const reports: ReadonlySet<string> = new Set(['md', 'pdf'])
 
+const endsIn = (kinds: ReadonlySet<string>, name: string) => kinds.has(name.slice(name.lastIndexOf('.') + 1).toLowerCase())
+
+const isPage = (name: string) => endsIn(pages, name)
+
 /** `2 pictures, 1 page, 1 report`: what a person may still want to read among these files, or null when it is none of the three. */
 const said = (names: ReadonlyArray<string>): string | null => {
-  const ends = (kinds: ReadonlySet<string>) => names.filter(name => kinds.has(name.slice(name.lastIndexOf('.') + 1).toLowerCase())).length
   const counts = [
     { count: names.filter(isPictureFile).length, one: 'picture' },
-    { count: ends(pages), one: 'page' },
-    { count: ends(reports), one: 'report' },
+    { count: names.filter(isPage).length, one: 'page' },
+    { count: names.filter(name => endsIn(reports, name)).length, one: 'report' },
   ].filter(({ count }) => count > 0)
 
   return counts.length === 0 ? null : counts.map(TextKit.plural).join(', ')
@@ -105,5 +108,7 @@ const said = (names: ReadonlyArray<string>): string | null => {
 
 /** The files a person reads: every clean-up that names files counts them with the same words. */
 export class ReadingFiles {
+  static readonly is = (name: string) => isPictureFile(name) || isPage(name) || endsIn(reports, name)
+  static readonly isPage = isPage
   static readonly said = said
 }

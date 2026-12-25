@@ -6,7 +6,7 @@ import { type Workspace, workspaceRepos } from './contracts.ts'
 import type { Git } from './git.ts'
 import { commandText, type Jj } from './jj.ts'
 
-/** Folders a workspace regenerates on its next install or build: a stale folder holding only these is still removable. */
+/** Folders a workspace regenerates on its next install or build: a stale folder holding only what they put there is still removable. */
 const regenerableFolders: ReadonlySet<string> = new Set([
   'node_modules',
   'dist',
@@ -30,6 +30,45 @@ const installedFolders: ReadonlySet<string> = new Set(['node_modules', '.venv', 
  */
 const isRegenerable = (prefix: string, name: string) => (prefix.split('/').includes('.tmp') ? installedFolders.has(name) : regenerableFolders.has(name))
 
+const relative = (prefix: string, name: string) => (prefix.length === 0 ? name : `${prefix}/${name}`)
+
+/** Folders a build fills, where agents also put a page or a picture to look at: a file a person reads there is not passed by. */
+const builtFolders: ReadonlySet<string> = new Set(['build', 'dist', 'coverage'])
+
+/** One page, picture or report in a build folder: the folder's own parent, and the file's path inside the folder. */
+interface InBuild {
+  readonly parent: string
+  readonly inside: string
+  readonly file: string
+}
+
+/** `look-natural-KT3oNJ2M.webp` → `look-natural.webp`: a bundler puts eight characters of the content in the name. */
+const bundled = /-[\w-]{8}(?=\.[a-z\d]+$)/iu
+
+const baseName = (file: string) => file.slice(file.lastIndexOf('/') + 1)
+
+/**
+ * Whether the project's own build puts this file back: a tracked file has to be its source. A page's source has the same
+ * path beside the build folder; a coverage page is named after the file it covers; a picture is copied under its own
+ * name, or under a bundled one from anywhere in the project. Everything else may be somebody's only copy, and is kept.
+ */
+const buildSources = (tracked: ReadonlySet<string>) => {
+  const byName = new Map<string, Array<string>>()
+  for (const file of tracked) byName.set(baseName(file), [...(byName.get(baseName(file)) ?? []), file])
+
+  return ({ parent, inside, file }: InBuild) => {
+    if (ReadingFiles.isPage(file))
+      return (
+        ['', 'public/', 'src/', 'static/'].some(folder => tracked.has(relative(parent, `${folder}${inside}`))) ||
+        byName.has(baseName(file).slice(0, -'.html'.length))
+      )
+    const name = baseName(file)
+    const beside = (byName.get(name) ?? []).some(source => parent === '' || source.startsWith(`${parent}/`))
+
+    return beside || (bundled.test(name) && byName.has(name.replace(bundled, '')))
+  }
+}
+
 /** In a folder that lost its checkout nothing says what a build makes, so only installed packages are passed by. */
 const isInstalled = (_prefix: string, name: string) => installedFolders.has(name)
 
@@ -46,18 +85,16 @@ const truncated = '… ('
 const walkFileLimit = 100_000
 
 type Walked =
-  | { readonly _tag: 'Walked'; readonly paths: ReadonlyArray<string> }
+  | { readonly _tag: 'Walked'; readonly paths: ReadonlyArray<string>; readonly inBuild: ReadonlyArray<InBuild> }
   | { readonly _tag: 'Unreadable'; readonly reason: string }
   | { readonly _tag: 'TooMany'; readonly limit: number }
 
 /** The ignored files of one folder, or why the walk and the file list could not settle them. */
 export type IgnoredFiles = { readonly _tag: 'Checked'; readonly ignored: ReadonlyArray<string> } | { readonly _tag: 'Doubt'; readonly reason: string }
 
-const relative = (prefix: string, name: string) => (prefix.length === 0 ? name : `${prefix}/${name}`)
-
 /**
  * Every file in a workspace folder, skipping the regenerable folders and stopping on a folder it cannot read or once it
- * holds `maxFiles` paths. A doubt is returned as one, never as "holds no file": this walk decides what deleting the
+ * holds `maxFiles` paths. Of a build folder it takes only what a person reads, and says so apart. A doubt is returned as one, never as "holds no file": this walk decides what deleting the
  * folder would lose.
  */
 const walk = Effect.fn('workspace walk')(function* (
@@ -65,8 +102,9 @@ const walk = Effect.fn('workspace walk')(function* (
   input: { readonly root: string; readonly maxFiles: number; readonly passesBy: typeof isRegenerable },
 ): Effect.fn.Return<Walked> {
   const paths: Array<string> = []
+  const inBuild: Array<InBuild> = []
   let stopped: Walked | undefined
-  const visit = (directory: string, prefix: string): Effect.Effect<void> =>
+  const visit = (directory: string, prefix: string, build?: { readonly parent: string; readonly folder: string }): Effect.Effect<void> =>
     Effect.gen(function* () {
       if (stopped !== undefined) return
       const listed = yield* Effect.result(deps.fs.readDirectoryEntries(directory))
@@ -75,21 +113,29 @@ const walk = Effect.fn('workspace walk')(function* (
         return
       }
       const entries = listed.success.filter(entry => !jjInternals.has(entry.name))
-      const files = entries.filter(entry => entry.type !== 'Directory')
-      if (paths.length + files.length > input.maxFiles) {
+      const files = entries.filter(entry => entry.type !== 'Directory' && (build === undefined || ReadingFiles.is(entry.name)))
+      if (paths.length + inBuild.length + files.length > input.maxFiles) {
         stopped ??= { _tag: 'TooMany', limit: input.maxFiles }
         return
       }
-      paths.push(...files.map(entry => relative(prefix, entry.name)))
+      const found = files.map(entry => relative(prefix, entry.name))
+      if (build === undefined) paths.push(...found)
+      else inBuild.push(...found.map(file => ({ parent: build.parent, inside: file.slice(build.folder.length + 1), file })))
       yield* Effect.forEach(
-        entries.filter(entry => entry.type === 'Directory' && !input.passesBy(prefix, entry.name)),
-        entry => visit(deps.path.join(directory, entry.name), relative(prefix, entry.name)),
+        entries.filter(entry => entry.type === 'Directory'),
+        entry => {
+          const folder = relative(prefix, entry.name)
+          const inside = deps.path.join(directory, entry.name)
+          if (build !== undefined) return installedFolders.has(entry.name) ? Effect.void : visit(inside, folder, build)
+          if (!input.passesBy(prefix, entry.name)) return visit(inside, folder)
+          return builtFolders.has(entry.name) ? visit(inside, folder, { parent: prefix, folder }) : Effect.void
+        },
         { concurrency: 8, discard: true },
       )
     })
   yield* visit(input.root, '')
 
-  return stopped ?? ({ _tag: 'Walked', paths } satisfies Walked)
+  return stopped ?? ({ _tag: 'Walked', paths, inBuild } satisfies Walked)
 })
 
 type FolderDeps = { readonly fs: FileSystem.FileSystem; readonly path: Path.Path }
@@ -103,7 +149,8 @@ interface Listing {
 
 /**
  * The files of a folder that none of its repositories accounts for. A repository inside another (a submodule, or the
- * members of a multi-repository workspace) lists its own files. Regenerable folders never count, and anything the walk or
+ * members of a multi-repository workspace) lists its own files. Regenerable folders never count, except for a page, a
+ * picture or a report in a build folder that no tracked file is the source of, and anything the walk or
  * a file list cannot settle is a doubt, never "no ignored file".
  */
 const unaccounted = Effect.fn('ignored files in')(function* (
@@ -139,7 +186,11 @@ const unaccounted = Effect.fn('ignored files in')(function* (
     for (const file of files.success) accounted.add(relative(prefix, file))
   }
 
-  return { _tag: 'Checked', ignored: walked.paths.filter(file => !accounted.has(file)).sort() } satisfies IgnoredFiles
+  const isMade = buildSources(accounted)
+  // The ones nobody can be sure of come first: a sentence that names five files then names them.
+  const unsure = walked.inBuild.filter(found => !accounted.has(found.file) && !isMade(found)).map(found => found.file)
+
+  return { _tag: 'Checked', ignored: [...unsure.sort(), ...walked.paths.filter(file => !accounted.has(file)).sort()] } satisfies IgnoredFiles
 })
 
 /** How a listing reads a `jj` folder: `recorded` asks for the last snapshot instead of taking one. */
