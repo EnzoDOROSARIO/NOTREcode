@@ -355,6 +355,7 @@ export const builtinContributors: Contributors = {
   "leftovers.remove": ["disk","mcp","self-improve"],
   "leftovers.rescue": ["mcp","self-improve"],
   "leftovers.scan": null,
+  "leftovers.undeclare": ["mcp","self-improve"],
   "mcp.approvals.grant": ["self-improve"],
   "mcp.approvals.revoke": ["self-improve"],
   "mcp.servers.add": ["self-improve"],
