@@ -1629,7 +1629,7 @@ const styles = {
     marginLeft: 'auto',
     // The row's controls are lazy islands: the row keeps their height while they load, so the card never grows under them.
     minHeight: '32px',
-    // A phone's busy row holds Stop, Send now, Steer and the seat at 44 px each: the model chip gives way, never the seat.
+    // A phone's busy row holds Stop, Steer and the seat at 44 px each: the model chip gives way, never the seat.
     // The gaps fold a step tighter there so the running-tool chip fits beside them.
     phone: { gap: 0.25, minHeight: '44px' },
     paneTight: { gap: 0.5 },
@@ -2137,6 +2137,7 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                                       h.div
                                         .class(styles.bar)
                                         .attr('data-part', 'composer-bar')
+                                        .attr('data-every-send', ComposerBar.drawsEverySend(model.threadView) ? '' : undefined)
                                         .children(
                                           h.div.class(classes(styles.barStart, phoneTargets)).children(
                                             inputs.region(

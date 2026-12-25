@@ -34,15 +34,14 @@ describe('web: the composer is an Effect UI body the thread view hosts', () => {
           yield* seeText(page, '#approval', 'Demo write')
           assert.deepStrictEqual(yield* seatLabels(page), ['Stop'], 'a busy empty draft leaves Stop at the seat, not a disabled Steer')
           assert.strictEqual(yield* Effect.promise(() => page.locator('#send').count()), 0, 'no Steer crowds the seat while there is nothing to steer with')
-          assert.strictEqual(yield* Effect.promise(() => page.locator('#steer-now').count()), 0, 'no send-now crowds the seat either')
 
           // Text arrives: the seat becomes Queue (DSH's Enter, `web.busyEnter`).
           yield* fill(page, '#message-draft', 'and more')
           assert.deepStrictEqual(yield* seatLabels(page), ['Queue for NOTREcode (Enter)'], 'Queue takes the seat once there is text')
-          assert.deepStrictEqual(
-            yield* Effect.promise(() => page.locator('#steer-now').getAttribute('aria-label')),
-            'Interrupt and send now (⌘/Ctrl+Enter)',
-            'send-now stays reachable beside Steer',
+          assert.strictEqual(
+            yield* Effect.promise(() => page.locator('#steer').getAttribute('aria-label')),
+            'Steer now (Alt+Enter)',
+            'steering stays reachable beside Queue',
           )
 
           // The draft empties again: Stop returns to the seat, and no disabled Steer is left crowding it.

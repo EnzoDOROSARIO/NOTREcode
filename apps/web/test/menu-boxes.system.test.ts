@@ -225,34 +225,47 @@ const agentChipIsWhole = (page: Page, viewport: Viewport) =>
     if (viewport.name === 'phone') assert.isAtLeast(chip.least, 44, 'the mark is a 44 px target')
   })
 
+/** What the composer's button row draws past its card's edges. */
+const pastTheCard = (page: Page) =>
+  Effect.promise(() =>
+    page.evaluate(() => {
+      const card = document.querySelector('[data-part="composer-card"]')?.getBoundingClientRect()
+      if (card === undefined) return ['no composer card']
+      return [...document.querySelectorAll<HTMLElement>('[data-part="composer-bar"] *')]
+        .filter(element => element.getClientRects().length > 0)
+        .map(element => ({ element, box: element.getBoundingClientRect() }))
+        .filter(({ box }) => box.width > 0 && box.height > 0 && (box.right > card.right + 1 || box.left < card.left - 1))
+        .map(({ element, box }) => `${element.dataset['part'] ?? element.tagName} from ${box.left} to ${box.right}, card to ${card.right}`)
+    }),
+  )
+
 /** A turn held open by a command, then stopped: its row stays in the card, and only a desk says Force stop in words. */
-const runningRowStaysInTheCard = (page: Page, viewport: Viewport) =>
+const runningRowStaysInTheCard = <E, R>(page: Page, viewport: Viewport, shoot: (name: string) => Effect.Effect<unknown, E, R>) =>
   Effect.gen(function* () {
     yield* seeVisible(page, '[data-part="composer-seat"] button', 30_000)
     const idle = yield* seatInset(page)
     yield* fill(page, '#message-draft', `Hang on ${viewport.name}`)
     yield* press(page, '#message-draft', 'Enter')
     yield* seeVisible(page, '[data-part="calls-head"][data-status="running"]', 60_000)
-    const past = yield* Effect.promise(() =>
-      page.evaluate(() => {
-        const card = document.querySelector('[data-part="composer-card"]')?.getBoundingClientRect()
-        if (card === undefined) return ['no composer card']
-        return [...document.querySelectorAll<HTMLElement>('[data-part="composer-bar"] *')]
-          .filter(element => element.getClientRects().length > 0)
-          .map(element => ({ element, box: element.getBoundingClientRect() }))
-          .filter(({ box }) => box.width > 0 && box.height > 0 && (box.right > card.right + 1 || box.left < card.left - 1))
-          .map(({ element, box }) => `${element.dataset['part'] ?? element.tagName} from ${box.left} to ${box.right}, card to ${card.right}`)
-      }),
-    )
-    assert.deepStrictEqual(past, [], 'nothing passes the composer card’s edge')
+    assert.deepStrictEqual(yield* pastTheCard(page), [], 'nothing passes the composer card’s edge')
     if (viewport.name !== 'phone') {
       assert.closeTo(yield* seatInset(page), idle, 1, 'Stop takes the seat Send held inside the composer')
       // A keyboard has Alt+Enter to steer: the button of a touch screen is not drawn, and Stop waits for an empty draft.
       yield* fill(page, '#message-draft', 'and more')
       yield* seeVisible(page, '[data-part="composer-seat"] button[aria-label^="Queue for"]', 10_000)
       for (const id of ['steer', 'interrupt']) assert.isFalse(yield* Effect.promise(() => page.locator(`#${id}`).isVisible()), `a desk hides ${id}`)
-      yield* fill(page, '#message-draft', '')
+    } else {
+      // Words while the turn runs: a thumb has every way to send, and all of them inside the card.
+      yield* fill(page, '#message-draft', 'and more')
+      yield* seeVisible(page, '#steer', 10_000)
+      yield* shoot('composer-chips/phone-words.png')
+      assert.deepStrictEqual(yield* pastTheCard(page), [], 'nothing passes the card’s edge beside words either')
+      const chip = page.locator('#model-chip')
+      const mark = yield* Effect.promise(() => chip.boundingBox())
+      assert.isAtLeast(mark?.width ?? 0, 44, 'the model chip keeps a thumb’s width')
+      assert.notStrictEqual(yield* Effect.promise(() => chip.locator('[data-part="chip-label"]').textContent()), '', 'and its name for a screen reader')
     }
+    yield* fill(page, '#message-draft', '')
     yield* clickOn(page, '#interrupt[aria-label="Stop"]')
     const force = '#interrupt[aria-label="Force stop"]'
     yield* seeVisible(page, force, 30_000)
@@ -620,7 +633,7 @@ describe('web: the boxes of menus checked in process', () => {
           // A command needs a folder: the held turns run in a thread of the project.
           const { id: held } = Schema.decodeUnknownSync(Created)(yield* invoke('threads.create', { title: 'Held', project }))
           yield* openThread(page, held)
-          yield* runningRowStaysInTheCard(page, desktop)
+          yield* runningRowStaysInTheCard(page, desktop, name => paths.shoot(page, name))
           yield* Effect.promise(() => page.close())
 
           const small = yield* open(phone)
@@ -691,7 +704,7 @@ describe('web: the boxes of menus checked in process', () => {
           // Its own thread: the script answers a thread by its first message.
           const { id: heldOnPhone } = Schema.decodeUnknownSync(Created)(yield* invoke('threads.create', { title: 'Held on a phone', project }))
           yield* openThread(small, heldOnPhone)
-          yield* runningRowStaysInTheCard(small, phone)
+          yield* runningRowStaysInTheCard(small, phone, name => paths.shoot(small, name))
           yield* retryIsUnderOneThumb(small)
           yield* Effect.promise(() => small.close())
 

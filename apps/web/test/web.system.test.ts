@@ -88,9 +88,8 @@ describe('NOTREcode web app', () => {
 
             // Steering posts into the parked turn instead of calling agent.run again.
             yield* fill(page, '#message-draft', 'One more thing')
+            // Beside the seat, the other way to send steers instead of waiting.
             yield* seeAttached(page, '#steer')
-            // Beside the seat, the other actions steer now or interrupt instead of waiting.
-            yield* seeAttached(page, '#steer-now')
             yield* press(page, '#message-draft', 'Alt+Enter')
             yield* seeText(page, '#messages', 'One more thing')
             yield* seeAttached(page, '#interrupt')

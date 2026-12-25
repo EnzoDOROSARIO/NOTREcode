@@ -116,9 +116,12 @@ const queueLabel = (model: ThreadViewModel) => {
   return `Queue for ${model.agentNames[target] ?? (target === '' ? 'the agent' : target)} (${model.busyEnter === 'queue' ? 'Enter' : 'Alt+Enter'})`
 }
 
+/** Words written while a turn works: Stop, Steer and Queue stand side by side on a phone, and the model chip gives them its name's room. */
+const drawsEverySend = (model: ThreadViewModel) => model.busy && !model.answerWait && model.answering === '' && model.draft.trim() !== ''
+
 /**
  * One seat at the row's end, whatever the run is doing: Send while idle, Stop on a busy empty draft, Steer once a busy
- * draft holds text, with Stop and "send now" beside it. The seat never moves, so the hand that pressed Send finds Stop in
+ * draft holds text, with Stop and the other way to send beside it. The seat never moves, so the hand that pressed Send finds Stop in
  * the same place.
  */
 const send = <M>(h: Html.H<M>, model: ThreadViewModel, wrap: (message: ThreadViewMessage) => M) => {
@@ -196,7 +199,7 @@ const send = <M>(h: Html.H<M>, model: ThreadViewModel, wrap: (message: ThreadVie
       }),
     ]
   }
-  if (empty) return [seat(stop)]
+  if (!drawsEverySend(model)) return [seat(stop)]
   const steer: ButtonSpec = {
     id: queues ? 'steer' : 'send',
     label: spoken(`Steer now (${queues ? (model.modifierHeld ? '⌘/Ctrl+Enter' : 'Alt+Enter') : 'Enter'})`),
@@ -208,23 +211,10 @@ const send = <M>(h: Html.H<M>, model: ThreadViewModel, wrap: (message: ThreadVie
   }
   return [
     iconButton(h, forced ? stop : { ...stop, tone: styles.alternative }, wrap),
-    iconButton(
-      h,
-      {
-        id: 'steer-now',
-        label: spoken('Interrupt and send now (⌘/Ctrl+Enter)'),
-        busy: preparing,
-        icon: iconMasks.now,
-        tone: styles.alternative,
-        disabled: noRun,
-        message: ThreadViewMessage.SubmittedNow(),
-      },
-      wrap,
-    ),
     iconButton(h, queues ? steer : queue, wrap),
     // Holding Cmd/Ctrl over a queueing seat previews the steer it sends, and releasing it restores Queue.
     seat(queues && model.modifierHeld ? { ...steer, id: 'send', tone: styles.send } : queues ? queue : steer),
   ]
 }
 
-export const ComposerBar = { send, queueLabel }
+export const ComposerBar = { drawsEverySend, send, queueLabel }

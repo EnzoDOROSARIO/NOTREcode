@@ -402,7 +402,13 @@ const styles = {
     cursor: 'pointer',
     _hover: { backgroundColor: 'bg-hover', color: 'fg', '&[aria-expanded="true"]': { backgroundColor: 'bg-active' } },
     '&[aria-expanded="true"]': { backgroundColor: 'bg-active', color: 'fg' },
-    phone: { height: '44px', maxWidth: '148px', minWidth: '96px !important' },
+    phone: {
+      height: '44px',
+      maxWidth: '148px',
+      minWidth: '96px !important',
+      // Beside Stop, Steer and Queue (`thread-panel-part.ts`) the row has no room for a name: the mark alone, still 44 px.
+      '[data-every-send] &': { minWidth: '44px !important', width: '44px', flex: 'none', justifyContent: 'center', paddingInline: 0 },
+    },
     touch: { minWidth: '96px !important' },
     paneNarrow: { maxWidth: '148px' },
     paneCompact: { maxWidth: '128px' },
@@ -417,8 +423,14 @@ const styles = {
     whiteSpace: 'nowrap',
     color: 'fg',
     paneTight: { display: 'none' },
-    phone: { minWidth: '40px', '&[data-part="chip-label"]': { display: 'inline' } },
+    phone: {
+      minWidth: '40px',
+      '&[data-part="chip-label"]': { display: 'inline' },
+      // Out of sight, not gone: it is the button's name for a screen reader.
+      '[data-every-send] &': { position: 'absolute', width: '1px', minWidth: '1px', height: '1px', clipPath: 'inset(50%)' },
+    },
   }),
+  chipChevron: css.class({ phone: { '[data-every-send] &': { display: 'none' } } }),
   chipAccount: css.class({
     // The account gives way before the model's name.
     flex: '0 10 auto',
@@ -1189,7 +1201,7 @@ export const PickerNoDeps = PickerDef.make({
         // A tight pane swaps in the short name, whole (`paneTight`): the mark and a name, never one letter.
         h.span.class(styles.chipShort).attr('data-part', 'chip-short').children(modelShortName(label)),
         ...(effort === '' ? [] : [h.span.class(styles.chipEffort).children(`· ${effortName(effort)}`)]),
-        h.i.class(iconMasks.chevronDown).attr('aria-hidden', 'true'),
+        h.i.class(classes(iconMasks.chevronDown, styles.chipChevron)).attr('aria-hidden', 'true'),
       )
     if (!model.open) return h.span.class(styles.seat).children(chip)
     const { rows, active, groups } = listed(model)
