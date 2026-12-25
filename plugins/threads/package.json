@@ -87,6 +87,7 @@
     "./web/thread-replay": "./src/ui/thread-replay.ts",
     "./web/scrubber": "./src/ui/scrubber.ts",
     "./web/composer-more-component": "./src/ui/composer-more-component.ts",
+    "./web/find-bar-component": "./src/ui/find-bar-component.ts",
     "./web/image-gallery-component": "./src/ui/image-gallery-component.ts",
     "./web/image-menu-component": "./src/ui/image-menu-component.ts",
     "./web/image-zoom": "./src/ui/image-zoom.ts",

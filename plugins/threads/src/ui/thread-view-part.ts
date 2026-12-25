@@ -1,4 +1,4 @@
-import { Command, Component, Mount, Subscription, UiSchema } from '@effect/ui'
+import { Command, Subscription, UiSchema } from '@effect/ui'
 import { type Html, HtmlFiles } from '@effect/ui/html'
 import { pagePart } from '@notrecode/web-plugin/page-part'
 import { AgentEvent, agentEventsOperation, agentReads, type AccountRow, type AgentRow, ThreadModelRoute } from '@notrecode/web-plugin/agent-reads'
@@ -27,7 +27,6 @@ import { Mentions } from '@notrecode/runtime-contracts/mention-tokens'
 import { changeSignals } from '@notrecode/web-plugin/change-signals'
 import { composerSeat } from '@notrecode/web-plugin/composer-route'
 import { CopiedFile, CopiedMessage } from '@notrecode/web-plugin/copied-message'
-import { iconMasks } from '@notrecode/web-plugin/icons'
 import { Clock, Duration, Effect, Exit, Fiber, Layer, Match, Option, Queue, Record, Schedule, Schema, Stream, type Types } from 'effect'
 import { classes, inlineError } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
@@ -59,7 +58,6 @@ import {
   windowItems,
   type ToolRow,
 } from '@notrecode/threads/timeline'
-import type { MarkOwner } from '@notrecode/web-plugin/find-marks'
 import { FindInThread, FindKind, FindMatch } from '@notrecode/threads/find-in-thread'
 import { Arriving, Attachments, maxBytes, maxPending, Pending, PickedFile } from '@notrecode/threads/web/attachments'
 import type { ComposerEvents } from '@notrecode/threads/web/composer-component'
@@ -165,6 +163,7 @@ const Timeline = pagePart('Timeline', () => import('@notrecode/threads/web/timel
 const SettingsFix = pagePart('SettingsFix', () => import('@notrecode/threads/web/settings-fix-component').then(module => module.SettingsFix))
 const SteerGuard = pagePart('SteerGuard', () => import('@notrecode/threads/web/steer-guard-component').then(module => module.SteerGuard))
 
+const FindBar = pagePart('FindBar', () => import('@notrecode/threads/web/find-bar-component').then(module => module.FindBar))
 const ImageMenu = pagePart('ImageMenu', () => import('@notrecode/threads/web/image-menu-component').then(module => module.ImageMenu))
 
 /**
@@ -5650,258 +5649,40 @@ const filesView = <M>(h: Html.H<M>, inputs: ThreadViewInputs<M>) =>
     .class(noticeStyles.files)
     .children(ComposerTray(h, { key: `files:${inputs.panel}`, props: { panel: inputs.panel }, onEmit: event => inputs.wrap(fromTray(event)) }))
 
-const findStyles = {
-  /** The docked row under the thread's header: the bar sits at its end at 1280, across the pane at 390. */
-  dock: css.class({
-    display: 'flex',
-    flex: 'none',
-    justifyContent: 'flex-end',
-    paddingInline: 1.5,
-    paddingBlock: 0.5,
-    phone: { paddingInline: 0, paddingBlock: 0 },
-  }),
-  /** DSH's find bar, docked: a quiet card, 28 px controls, one row of fields and the scope beside them. */
-  bar: css.class({
-    boxSizing: 'border-box',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 0.5,
-    width: 'min(440px, 100%)',
-    padding: 0.5,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'border',
-    borderRadius: 'lg',
-    backgroundColor: 'bg-raised',
-    // One ring for the whole card while its field has the focus (DESIGN.md, the composer's compound field).
-    '&:has(input:focus-visible)': { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '-2px' },
-    // A phone's full-width sheet under the tab bar: no gutters, the pane's own edges.
-    phone: { width: '100%', borderRadius: 0, borderInlineWidth: 0, borderBlockWidth: '1px' },
-  }),
-  row: css.class({ display: 'flex', alignItems: 'center', gap: 0.25, minWidth: 0 }),
-  icon: css.class({ flex: 'none', width: '14px', height: '14px', marginInlineStart: '6px', marginInlineEnd: '2px', backgroundColor: 'fg-subtle' }),
-  input: css.class({
-    flex: 1,
-    minWidth: 0,
-    height: '28px',
-    paddingInline: 0.5,
-    borderWidth: 0,
-    backgroundColor: 'transparent',
-    color: 'fg',
-    fontSize: 'sm',
-    outline: 'none',
-    // The browser's search decorations duplicate our close button.
-    '&::-webkit-search-cancel-button, &::-webkit-search-decoration': { display: 'none' },
-    phone: { height: '44px', fontSize: 'field' },
-  }),
-  count: css.class({
-    flex: 'none',
-    minWidth: '56px',
-    paddingInline: 0.5,
-    color: 'fg-muted',
-    fontSize: 'xs',
-    fontVariantNumeric: 'tabular-nums',
-    textAlign: 'right',
-    whiteSpace: 'nowrap',
-  }),
-  button: css.class({ display: 'inline-flex', flex: 'none', alignItems: 'center', justifyContent: 'center', phone: { minWidth: '44px', minHeight: '44px' } }),
-  flip: css.class({ transform: 'rotate(180deg)' }),
-  /** DSH's All / User / Agent / Tools scope: a quiet chip per kind, the searched ones filled and bold. */
-  segments: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 0.5, paddingInlineStart: '26px', phone: { paddingInlineStart: '8px' } }),
-  segment: css.class({
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    minHeight: '22px',
-    paddingInline: 1,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'border',
-    borderRadius: 'sm',
-    backgroundColor: 'transparent',
-    color: 'fg-muted',
-    fontSize: 'xs',
-    cursor: 'pointer',
-    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
-    '&[aria-pressed="true"]': { backgroundColor: 'bg-hover', borderColor: 'border-strong', color: 'fg', fontWeight: 'semibold' },
-    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus' },
-    phone: { minWidth: '44px', minHeight: '44px', paddingInline: 1.5 },
-  }),
-  /** Closed, the bar leaves one invisible element behind so its marks are cleared once, without a redraw per keystroke. */
-  cleared: css.class({ display: 'none' }),
-} as const
-
-/** The find field takes the focus and selects its text each time the bar opens (or ⌘F is pressed again). */
-const FindFocus = Mount.make('ThreadFindFocus', { args: { opens: Schema.Int } }, (node: Element) =>
-  Effect.sync(() => {
-    if (node instanceof HTMLInputElement) {
-      node.focus()
-      node.select()
-    }
-  }).pipe(Effect.as(Component.noop)),
-)
-
-/** One owner per thread panel, so a bar's marks are the bar's own and closing it clears only them. */
-const findOwners = new Map<string, MarkOwner>()
-const findOwnerOf = (panel: string): MarkOwner => {
-  const known = findOwners.get(panel)
-  if (known !== undefined) return known
-  const owner: MarkOwner = { mark: Symbol(panel) }
-  findOwners.set(panel, owner)
-  return owner
-}
-
 /**
- * Paints the bar's marks once the row its match names is drawn, as the thread view pages it in: the first paint often runs
- * before the row lands, and the element's key moves to mount again when more rows are drawn.
- */
-const FindMarks = Mount.make(
-  'ThreadFindMarks',
-  { args: { root: Schema.String, query: Schema.String, messageId: Schema.String, occurrence: Schema.Int } },
-  (_node: Element, args) =>
-    Effect.gen(function* () {
-      const { FindMarks: marks } = yield* Effect.promise(() => import('@notrecode/web-plugin/find-marks'))
-      const root = document.getElementById(args.root)
-      if (root === null) return Component.noop
-      const owner = findOwnerOf(args.root)
-      for (let attempt = 0; attempt < 40; attempt += 1) {
-        if (marks.paint({ root, owner, query: args.query, messageId: args.messageId, occurrence: args.occurrence })) break
-        yield* Effect.sleep(Duration.millis(50))
-      }
-
-      return Component.noop
-    }),
-)
-
-/** Closed: drops this tab's marks. */
-const FindCleared = Mount.make('ThreadFindCleared', { args: { root: Schema.String } }, (_node: Element, args) =>
-  Effect.gen(function* () {
-    const { FindMarks: marks } = yield* Effect.promise(() => import('@notrecode/web-plugin/find-marks'))
-    yield* Effect.sync(() => marks.clear(findOwnerOf(args.root)))
-
-    return Component.noop
-  }),
-)
-
-/**
- * Find in thread (DSH's ThreadFindBar): a field over the timeline's top right, `n of N` counted from the newest match,
- * Enter older and Shift+Enter newer, a toggle that also searches tool calls and their output, and Escape. Every action is
- * a typed ThreadViewMessage; the thread view holds the matches over the whole thread, so this draws and reports only.
+ * Find in thread (`find-bar-component.ts`, loaded with the first search). Closed, the bar stays drawn as one empty element
+ * that clears its marks; a thread nobody searched draws none.
  */
 const findView = <M>(h: Html.H<M>, model: ThreadViewModel, inputs: ThreadViewInputs<M>) => {
-  const root = scopedId('thread-scroll')
-  if (!model.find.open) return h.div.key(`find-cleared:${inputs.panel}`).class(findStyles.cleared).onMount(FindCleared({ root }))
-  const find = model.find
-  const count = find.matches.length
-  const label = (() => {
-    if (find.query.trim() === '') return ''
-    if (find.loading) return 'Searching…'
-    if (count === 0) return 'No results'
-    return FindInThread.label({ index: find.index, count, truncated: find.truncated })
-  })()
+  const { find } = model
+  if (!find.open && find.opens === 0) return null
   const match = find.matches[find.index]
-  const typed = (payload: { readonly value: string }) => inputs.wrap(ThreadViewMessage.FindTyped({ value: payload.value }))
-  const keyed = (payload: { readonly key: string; readonly shift: boolean; readonly composing: boolean }) => {
-    if (payload.key === 'Escape') return inputs.wrap(ThreadViewMessage.FindClosed())
-    if (payload.key !== 'Enter' || payload.composing) return undefined
-    return inputs.wrap(ThreadViewMessage.FindStepped({ direction: payload.shift ? 'newer' : 'older' }))
-  }
-  return h.div
-    .key(`find:${inputs.panel}:${String(find.opens)}`)
-    .attr('data-part', 'thread-find-dock')
-    .class(findStyles.dock)
-    .children(
-      h.div
-        .attr('role', 'search')
-        .attr('aria-label', 'Find in thread')
-        .attr('data-part', 'thread-find')
-        .class(findStyles.bar)
-        .on('keydown', payload => (payload.key === 'Escape' ? inputs.wrap(ThreadViewMessage.FindClosed()) : undefined), { preventDefault: true })
-        .children(
-          h.div.class(findStyles.row).children(
-            h.span.class(classes(iconMasks.search, findStyles.icon)).attr('aria-hidden', 'true'),
-            h.input
-              .attr('type', 'search')
-              .attr('data-find-input', '')
-              .attr('aria-label', 'Find in thread')
-              .attr('aria-describedby', scopedId('find-count'))
-              .attr('aria-keyshortcuts', 'Meta+F Control+F')
-              .attr('placeholder', 'Find in thread')
-              .attr('autocomplete', 'off')
-              .attr('spellcheck', 'false')
-              .attr('enterkeyhint', 'search')
-              .class(findStyles.input)
-              .value(find.query)
-              .onMount(FindFocus({ opens: find.opens }))
-              .on('input', typed)
-              .on('keydown', keyed, { preventDefault: true }),
-            h.span
-              .attr('id', scopedId('find-count'))
-              .attr('role', 'status')
-              .attr('aria-live', 'polite')
-              .attr('data-find-count', '')
-              .class(findStyles.count)
-              .children(label),
-            h.button
-              .attr('type', 'button')
-              .attr('data-find-step', 'older')
-              .attr('aria-label', 'Find older match (Enter)')
-              .attr('data-tip', 'Older match (Enter)')
-              .attr('data-tip-side', 'bottom')
-              .class(classes(buttonClasses.iconSm, findStyles.button))
-              .disabled(count === 0)
-              .on('click', inputs.wrap(ThreadViewMessage.FindStepped({ direction: 'older' })))
-              .children(h.span.class(classes(iconMasks.chevronDown, findStyles.flip)).attr('aria-hidden', 'true')),
-            h.button
-              .attr('type', 'button')
-              .attr('data-find-step', 'newer')
-              .attr('aria-label', 'Find newer match (Shift+Enter)')
-              .attr('data-tip', 'Newer match (Shift+Enter)')
-              .attr('data-tip-side', 'bottom')
-              .class(classes(buttonClasses.iconSm, findStyles.button))
-              .disabled(count === 0)
-              .on('click', inputs.wrap(ThreadViewMessage.FindStepped({ direction: 'newer' })))
-              .children(h.span.class(iconMasks.chevronDown).attr('aria-hidden', 'true')),
-            h.button
-              .attr('type', 'button')
-              .attr('data-find-close', '')
-              .attr('aria-label', 'Close find (Esc)')
-              .attr('data-tip', 'Close (Esc)')
-              .attr('data-tip-side', 'bottom')
-              .class(classes(buttonClasses.iconSm, findStyles.button))
-              .on('click', inputs.wrap(ThreadViewMessage.FindClosed()))
-              .children(h.span.class(iconMasks.close).attr('aria-hidden', 'true')),
-          ),
-          h.div
-            .attr('role', 'group')
-            .attr('aria-label', 'Search in')
-            .class(findStyles.segments)
-            .children(
-              ...(
-                [
-                  ['all', 'All'],
-                  ['user', 'User'],
-                  ['agent', 'Agent'],
-                  ['tools', 'Tools'],
-                ] as const
-              ).map(([kind, text]) => {
-                const pressed = kind === 'all' ? find.kinds.length === 3 : find.kinds.includes(kind)
-                return h.button
-                  .attr('type', 'button')
-                  .attr('data-find-scope', kind)
-                  .attr('aria-pressed', pressed ? 'true' : 'false')
-                  .class(findStyles.segment)
-                  .on('click', inputs.wrap(ThreadViewMessage.FindScoped({ kind })))
-                  .children(text)
-              }),
-            ),
-          !(match === undefined || match.callId !== '') &&
-            h.div
-              .key(`find-marks:${inputs.panel}:${String(find.index)}:${String(model.messages.length)}:${String(model.shown)}`)
-              .class(findStyles.cleared)
-              .onMount(FindMarks({ root, query: find.query, messageId: match.messageId, occurrence: match.occurrence })),
-        ),
-    )
+  return FindBar(h, {
+    key: `find:${inputs.panel}`,
+    props: {
+      open: find.open,
+      opens: find.opens,
+      root: scopedId('thread-scroll'),
+      countId: scopedId('find-count'),
+      query: find.query,
+      kinds: find.kinds,
+      index: find.index,
+      count: find.matches.length,
+      truncated: find.truncated,
+      loading: find.loading,
+      match: match === undefined || match.callId !== '' ? null : { messageId: match.messageId, occurrence: match.occurrence },
+      drawn: `${String(model.messages.length)}:${String(model.shown)}`,
+    },
+    onEmit: event =>
+      inputs.wrap(
+        Match.valueTags(event, {
+          Closed: (): ThreadViewMessage => ThreadViewMessage.FindClosed(),
+          Typed: ({ value }): ThreadViewMessage => ThreadViewMessage.FindTyped({ value }),
+          Stepped: ({ direction }): ThreadViewMessage => ThreadViewMessage.FindStepped({ direction }),
+          Scoped: ({ kind }): ThreadViewMessage => ThreadViewMessage.FindScoped({ kind }),
+        }),
+      ),
+  })
 }
 
 const view = <M>(h: Html.H<M>, model: ThreadViewModel, inputs: ThreadViewInputs<M>) => {
