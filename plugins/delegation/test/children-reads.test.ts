@@ -10,9 +10,9 @@ import { runKind, runsGet, runsList, runsPlugin } from '@notrecode/runs'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { threadsPlugin } from '@notrecode/threads'
 import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
-import { Deferred, Effect, Layer, Option, Schema } from 'effect'
+import { Clock, Deferred, Effect, Layer, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { agentChildren, delegationChildThreads, delegationThreadSubagents, delegationUnresolved } from '../src/contracts.ts'
+import { agentChildren, delegationChildThreads, delegationResolve, delegationThreadSubagents, delegationUnresolved } from '../src/contracts.ts'
 import { TurnRuns } from '../src/open-failures.ts'
 import { delegationPlugin } from '../src/plugin.ts'
 
@@ -132,21 +132,77 @@ const withKernel = <A, E>(use: (kernel: KernelShape, calls: Array<string>) => Ef
 
 const anyEnd = ['completed', 'completed', 'failed', 'cancelled', 'running'] as const
 
+/** The open failures, each child's newest turn found among all its runs: one read per child. */
+const openOnItsOwn = (kernel: KernelShape, threads: ReadonlyArray<string>) =>
+  Effect.map(
+    Effect.forEach(threads, thread =>
+      Effect.map(kernel.invoke(runsList, { threadId: thread, limit: 1000 }), runs => {
+        const turn = TurnRuns.latest(runs, turnKinds)
+        return turn !== undefined && (turn.state === 'failed' || turn.state === 'cancelled') && turn.stoppedBy?.thread !== parent
+          ? [`${thread} ${turn.runId}`]
+          : []
+      }),
+    ),
+    found => found.flat().toSorted(),
+  )
+
+const openInBatches = (kernel: KernelShape) =>
+  Effect.map(kernel.invoke(delegationUnresolved, { threadId: parent }), open => open.map(child => `${child.threadId} ${child.runId}`).toSorted())
+
 describe("reading a coordinator's children in batches", () => {
   it.live('finds the same open failures as reading the newest turn of each child on its own', () =>
     withKernel(kernel =>
       Effect.gen(function* () {
         const threads = yield* seed({ children: 60, states: anyEnd, runs: 70 })
-        const latest = yield* Effect.forEach(threads, thread =>
-          Effect.map(kernel.invoke(runsList, { threadId: thread, limit: 1000 }), runs => ({ thread, turn: TurnRuns.latest(runs, turnKinds) })),
-        )
-        const expected = latest.flatMap(({ thread, turn }) =>
-          turn !== undefined && (turn.state === 'failed' || turn.state === 'cancelled') && turn.stoppedBy?.thread !== parent ? [`${thread} ${turn.runId}`] : [],
-        )
-        const open = yield* kernel.invoke(delegationUnresolved, { threadId: parent })
-        assert.deepStrictEqual(open.map(child => `${child.threadId} ${child.runId}`).toSorted(), expected.toSorted())
+        const expected = yield* openOnItsOwn(kernel, threads)
+        assert.deepStrictEqual(yield* openInBatches(kernel), expected)
         assert.isAbove(expected.length, 5, 'the case holds open failures')
         assert.isBelow(expected.length, threads.length, 'and children without one')
+      }),
+    ),
+  )
+
+  it.live('finds the same open failures after children were retried, went on, failed again and were resolved', () =>
+    withKernel(kernel =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient
+        const threads = yield* seed({ children: 60, states: anyEnd, runs: 70 })
+        const before = yield* openInBatches(kernel)
+        const [retried = '', goneOn = '', failedAgain = '', resolved = ''] = before.map(child => child.split(' ')[0] ?? '')
+        const fine = threads.find(thread => !before.some(child => child.startsWith(thread))) ?? ''
+        const turn = (thread: string, state: string) =>
+          Effect.flatMap(Clock.currentTimeMillis, now => {
+            const run_id = `${thread}-later`
+            const context = { runId: run_id, pendingApproval: null, approvalRequests: 0, reason: null }
+            return sql`INSERT INTO runs ${sql.insert({
+              run_id,
+              kind: 'fixture.turn',
+              thread_id: thread,
+              input: '{}',
+              snapshot: JSON.stringify({ value: state, context }),
+              state,
+              pin_identity: 'pin',
+              pin_plugins: '[]',
+              created_at: now,
+              updated_at: now,
+              last_activity_at: 0,
+            })}`
+          })
+        yield* turn(retried, 'completed')
+        yield* turn(goneOn, 'running')
+        yield* turn(failedAgain, 'failed')
+        yield* turn(fine, 'failed')
+        yield* kernel.invoke(delegationResolve, { childThreadId: resolved, note: 'dropped by the owner' })
+
+        const after = yield* openInBatches(kernel)
+        const own = yield* openOnItsOwn(kernel, threads)
+        assert.deepStrictEqual(
+          after,
+          own.filter(child => !child.startsWith(resolved)),
+        )
+        const closed = [retried, goneOn, failedAgain, resolved]
+        const untouched = before.filter(child => !closed.some(thread => child.startsWith(thread)))
+        assert.deepStrictEqual(after, [...untouched, `${failedAgain} ${failedAgain}-later`, `${fine} ${fine}-later`].toSorted())
       }),
     ),
   )

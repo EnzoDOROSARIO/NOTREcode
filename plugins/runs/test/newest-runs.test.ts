@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { migrate } from '@notrecode/storage'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
-import { Effect, Layer } from 'effect'
+import { Effect, Fiber, Layer } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'
 import { type Journal, makeJournal, migrations } from '../src/journal.ts'
@@ -22,9 +22,11 @@ const withJournals = <A, E>(use: (journal: Journal, other: Journal, sql: SqlClie
 const startRun = (journal: Journal, runId: string, threadId: string, kind = 'agent.turn') =>
   journal.createRun({ runId, kind, threadId, input: null, snapshot: RunLifecycle.initial(runId).persisted, pin: { identity: 'x', plugins: [] } })
 
-/** Marks a run completed as its last drive does: its state, its snapshot and its time move together. */
-const finish = (sql: SqlClient.SqlClient, runId: string, at: number) =>
-  sql`UPDATE runs SET state = 'completed', snapshot = json_set(snapshot, '$.value', 'completed'), updated_at = ${at} WHERE run_id = ${runId}`
+/** Ends a run as its last drive does: its state, its snapshot and its time move together. */
+const end = (sql: SqlClient.SqlClient, runId: string, state: 'completed' | 'failed' | 'cancelled', at: number) =>
+  sql`UPDATE runs SET state = ${state}, snapshot = json_set(snapshot, '$.value', ${state}), updated_at = ${at} WHERE run_id = ${runId}`
+
+const finish = (sql: SqlClient.SqlClient, runId: string, at: number) => end(sql, runId, 'completed', at)
 
 const newest = (journal: Journal, threadIds: ReadonlyArray<string>, kind?: string) =>
   Effect.map(journal.listRunSummaries({ threadIds, kind, perThread: 1, limit: 100 }), rows => rows.map(row => row.run_id))
@@ -166,6 +168,71 @@ describe('the newest run of each thread', () => {
         assert.deepStrictEqual(yield* newest(journal, ['a']), ['a-1'])
         yield* other.deleteRun('a-1')
         assert.deepStrictEqual(yield* newest(journal, ['a']), [])
+      }),
+    ),
+  )
+
+  it.effect('remembers the last failed run of each thread too, and follows a retry, a new failure and a deletion', () =>
+    withJournals((journal, other, sql) =>
+      Effect.gen(function* () {
+        const failed = Effect.map(
+          journal.listRunSummaries({ threadIds: ['a', 'b', 'c'], kinds: ['agent.turn', 'other'], states: ['failed', 'cancelled'], perThread: 1, limit: 100 }),
+          rows => rows.map(row => row.run_id),
+        )
+        yield* startRun(journal, 'a-1', 'a')
+        yield* end(sql, 'a-1', 'failed', 0)
+        yield* startRun(journal, 'a-2', 'a')
+        yield* end(sql, 'a-2', 'failed', 1)
+        yield* startRun(journal, 'b-1', 'b')
+        yield* end(sql, 'b-1', 'cancelled', 2)
+        yield* startRun(journal, 'c-1', 'c')
+        yield* finish(sql, 'c-1', 3)
+        yield* TestClock.adjust('5 minutes')
+        assert.deepStrictEqual(yield* failed, ['b-1', 'a-2'])
+
+        // Reading either again would fail: its snapshot is no JSON any more.
+        yield* sql`UPDATE runs SET snapshot = 'unreadable' WHERE run_id = 'b-1'`
+        yield* TestClock.adjust('5 minutes')
+        yield* startRun(other, 'c-2', 'c')
+        yield* end(sql, 'c-2', 'failed', 600_000)
+        assert.deepStrictEqual(yield* failed, ['c-2', 'b-1', 'a-2'])
+
+        yield* sql`UPDATE runs SET state = 'running', snapshot = json_set(snapshot, '$.value', 'running'), updated_at = 600000 WHERE run_id = 'a-2'`
+        assert.deepStrictEqual(yield* failed, ['c-2', 'b-1', 'a-1'])
+        yield* TestClock.adjust('5 minutes')
+        yield* other.deleteRun('b-1')
+        assert.deepStrictEqual(yield* failed, ['c-2', 'a-1'])
+      }),
+    ),
+  )
+
+  it.effect('lets other work run between its reads, and still follows a thread written meanwhile', () =>
+    withJournals((journal, other, sql) =>
+      Effect.gen(function* () {
+        const threadIds = Array.from({ length: 100 }, (_, index) => `thread-${String(index)}`)
+        yield* sql.withTransaction(
+          Effect.forEach(threadIds, thread => Effect.andThen(startRun(journal, `${thread}-1`, thread), end(sql, `${thread}-1`, 'failed', 0))),
+        )
+        yield* TestClock.adjust('5 minutes')
+        const failed = Effect.map(journal.listRunSummaries({ threadIds, kinds: ['agent.turn'], states: ['failed'], perThread: 1, limit: 1000 }), rows =>
+          rows.map(row => row.run_id),
+        )
+        const reading = yield* Effect.forkChild(failed)
+        let turns = 0
+        while (reading.pollUnsafe() === undefined) {
+          turns += 1
+          if (turns === 4) {
+            yield* startRun(other, 'thread-99-2', 'thread-99')
+            yield* end(sql, 'thread-99-2', 'failed', 300_000)
+            // Another list moves the time of the last ask past that write.
+            yield* newest(journal, ['thread-1'])
+          }
+          yield* Effect.yieldNow
+        }
+        assert.lengthOf(yield* Fiber.join(reading), 100)
+        assert.isAbove(turns, 10)
+        yield* TestClock.adjust('5 minutes')
+        assert.include(yield* failed, 'thread-99-2')
       }),
     ),
   )

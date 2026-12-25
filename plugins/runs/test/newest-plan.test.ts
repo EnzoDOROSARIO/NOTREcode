@@ -169,18 +169,19 @@ describe('reads of the runs table that name threads', () => {
     }).pipe(Effect.scoped, Effect.provide(platform)),
   )
 
-  // 2026-12-24: a report to a coordinator with 435 children read all their runs to name the few that failed: 3.4 s on a cold cache.
-  it.live("each thread's newest failed run is found among the failed ones", () =>
+  // 2026-12-25: a report to a coordinator with 442 children read 650 whole failed runs to choose among them: 835 ms on a cold cache.
+  it.live("each thread's newest failed run is chosen from the indexes alone", () =>
     Effect.gen(function* () {
       const { db } = yield* scratch
       const kernel = yield* bootKernel({ db })
 
       const plan = yield* planOf({
         db,
-        read: kernel.invoke(runsList, { threadIds: ['a', 'b'], states: ['failed', 'cancelled'], perThread: 1 }),
-        like: /FROM runs WHERE .*thread_id.*ORDER BY updated_at DESC/su,
+        read: kernel.invoke(runsList, { threadIds: ['a', 'b'], kinds: ['agent.turn', 'other.turn'], states: ['failed', 'cancelled'], perThread: 1 }),
+        like: /RANK\(\)/u,
       })
-      assert.include(plan, 'SEARCH runs USING INDEX runs_state (state=?)')
+      assert.include(plan, 'SEARCH r USING COVERING INDEX runs_thread_kind (thread_id=? AND kind=?)')
+      assert.include(plan, 'SEARCH runs USING COVERING INDEX runs_state (state=?)')
     }).pipe(Effect.scoped, Effect.provide(platform)),
   )
 })

@@ -446,6 +446,7 @@ const decodeEpoch = Schema.decodeUnknownEffect(Schema.NonEmptyArray(Schema.Struc
 const EventKeyRow = Schema.Struct({ seq: Schema.Number, at: Schema.Number, key: Schema.NullOr(Schema.String) })
 const decodeEventKeys = Schema.decodeUnknownEffect(Schema.Array(EventKeyRow))
 const decodeMoved = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ thread_id: Schema.String, kind: Schema.String })))
+const decodePicked = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ at: Schema.Number })))
 const decodeGone = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ at: Schema.Number })))
 const decodeRedrives = Schema.decodeUnknownEffect(Schema.NonEmptyArray(Schema.Struct({ redrives: Schema.Number })))
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Json))
@@ -519,15 +520,18 @@ export interface Snapshot {
 /** The runs a timer looks after: every run of the home, or only those a command beside a live server created. */
 type Among = ReadonlyArray<string> | undefined
 
-/** A list of nothing but the newest run of each named thread, of one kind or of any. */
+/** The end states that few runs reach: a list of them alone finds its runs by their state. */
+const fewEnds = RunStates.terminal.filter(state => state !== 'completed')
+
+/** A list of nothing but the newest run of each named thread: of one kind, of some or of any, whatever its state or only of those that failed or were cancelled. */
 type NewestFilter = RunFilter & { readonly threadIds: ReadonlyArray<string> }
 
 const asksNewest = (filter: RunFilter): filter is NewestFilter =>
   filter.threadIds !== undefined &&
   filter.perThread === 1 &&
-  filter.kinds === undefined &&
+  (filter.kinds === undefined || filter.kind === undefined) &&
   filter.threadId === undefined &&
-  filter.states === undefined &&
+  (filter.states === undefined || filter.states.every(state => fewEnds.some(each => each === state))) &&
   filter.compensations === undefined &&
   filter.project === undefined &&
   filter.runIds === undefined &&
@@ -543,11 +547,22 @@ const onlyKind = (filter: RunFilter): boolean =>
   filter.runIds === undefined &&
   filter.scope === undefined
 
-/** How long after its `updated_at` was taken a write may still become visible: it waits for the database's write lock. */
+/** How long after its `updated_at` was taken a write may still become visible: it waits for the database's write lock, or came while a list was read in pieces. */
 const commitSlackMillis = 60_000
 
-/** The threads whose newest run stays in memory, per kind asked for: past that, they are all read again. */
+/** The threads whose newest run stays in memory, per list asked for: past that, they are all read again. */
 const keptThreads = 5_000
+
+/** The different lists of kinds and states whose newest runs stay in memory: past that, the one asked for first goes. */
+const keptLists = 16
+
+/**
+ * How many threads, and how many whole runs, one statement of a list of newest runs reads before others get their turn.
+ * A run lies behind its input and its snapshot, up to 4 ms each on a busy disk: 650 of them in one statement held the
+ * server for 835 ms (2026-12-25).
+ */
+const threadsAtOnce = 40
+const runsAtOnce = 8
 
 const isTerminal = (state: string): boolean => RunStates.terminal.some(each => each === state)
 
@@ -738,8 +753,8 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
       return known
     })
 
-  /** Each asked thread's newest run (`null`: it has none), by the kind asked for (`''`: any), and when that was last brought up to date. */
-  const newestRuns = new Map<string, Map<string, RunSummaryRow | null>>()
+  /** Each asked thread's newest run (`null`: it has none), by the kinds and states asked for, and when that was last brought up to date. */
+  const newestRuns = new Map<string, { readonly kinds: ReadonlyArray<string> | null; readonly runs: Map<string, RunSummaryRow | null> }>()
   let newestReadAt: number | null = null
 
   /** Forgets the newest runs of the threads whose runs were written since the last ask, whoever wrote them. */
@@ -753,24 +768,67 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
         // By time: left to choose, SQLite walks the whole index of threads and kinds, which spares it the sort.
         yield* sql`SELECT DISTINCT thread_id, kind FROM runs INDEXED BY runs_newest WHERE updated_at >= ${since - commitSlackMillis} AND thread_id IS NOT NULL`,
       )
-      for (const run of moved) for (const kind of ['', run.kind]) newestRuns.get(kind)?.delete(run.thread_id)
+      for (const run of moved) for (const { kinds, runs } of newestRuns.values()) if (kinds === null || kinds.includes(run.kind)) runs.delete(run.thread_id)
     }
     newestReadAt = at
   })
 
+  /** Gives the server's other work its turn between two statements of one list. */
+  const inPieces = <A, B, E, R>(items: ReadonlyArray<A>, size: number, read: (piece: ReadonlyArray<A>) => Effect.Effect<ReadonlyArray<B>, E, R>) =>
+    Effect.forEach(Array.chunksOf(items, size), (piece, index) => (index === 0 ? read(piece) : Effect.andThen(Effect.yieldNow, read(piece)))).pipe(
+      Effect.map(found => found.flat()),
+    )
+
+  /** The newest runs of threads nothing is remembered of: chosen from the indexes alone, then read a few at a time. */
+  const readNewest = (filter: NewestFilter, kinds: ReadonlyArray<string> | null) =>
+    Effect.gen(function* () {
+      const index = sql.literal(kinds === null ? 'runs_thread' : 'runs_thread_kind')
+      const where = sql.and([
+        sql`r.thread_id = named.value`,
+        ...(kinds === null ? [] : [sql.in('r.kind', kinds)]),
+        ...(filter.states === undefined ? [] : [sql`r.rowid IN (SELECT rowid FROM runs INDEXED BY runs_state WHERE ${sql.in('state', filter.states)})`]),
+      ])
+      // `RANK` keeps the runs written at one instant together: the first of them by id is the newest, as in every list.
+      const picked = yield* inPieces(filter.threadIds, threadsAtOnce, threads =>
+        Effect.flatMap(
+          sql`SELECT at FROM (SELECT r.rowid AS at, RANK() OVER (PARTITION BY r.thread_id ORDER BY r.updated_at DESC) AS near
+              FROM json_each(${JSON.stringify(threads)}) AS named CROSS JOIN runs AS r INDEXED BY ${index} WHERE ${where}) WHERE near = 1`,
+          decodePicked,
+        ),
+      )
+      const rows = yield* inPieces(picked, runsAtOnce, runs =>
+        Effect.flatMap(
+          sql`SELECT ${summaryColumns} FROM runs WHERE ${sql.in(
+            'rowid',
+            runs.map(run => run.at),
+          )}`,
+          decodeRunSummaries,
+        ),
+      )
+
+      // A run may have started again since it was picked: then it is no failed run any more.
+      return rows.filter(row => filter.states === undefined || filter.states.includes(row.snapshot.value))
+    })
+
   /**
-   * The newest run of each named thread. The thread list's counts ask for every thread on each change of any run, and
-   * reading them all took most of a count: a remembered run is read again only when its thread's runs were written, when
-   * it can still move, or when its row is no longer the one remembered (deleted, or rolled back).
+   * The newest run of each named thread. The thread list's counts ask for every thread on each change of any run, and each
+   * report to a coordinator asks for the last failed turn and the last turn of every child it ever had: reading them all
+   * took most of either. A remembered run is read again only when its thread's runs were written, when it can still move,
+   * or when its row is no longer the one remembered (deleted, or rolled back).
    */
   const newestOf = (filter: NewestFilter) =>
     Effect.gen(function* () {
       yield* forgetMovedThreads
-      const kind = filter.kind ?? ''
-      let known = newestRuns.get(kind)
+      const kinds = filter.kinds?.toSorted() ?? (filter.kind === undefined ? null : [filter.kind])
+      const list = JSON.stringify([kinds, filter.states?.toSorted() ?? null])
+      let known = newestRuns.get(list)?.runs
       if (known === undefined || known.size > keptThreads) {
         known = new Map<string, RunSummaryRow | null>()
-        newestRuns.set(kind, known)
+        newestRuns.set(list, { kinds, runs: known })
+        for (const oldest of newestRuns.keys()) {
+          if (newestRuns.size <= keptLists) break
+          newestRuns.delete(oldest)
+        }
       }
       const answer = new Map<string, RunSummaryRow | null>()
       for (const thread of filter.threadIds) {
@@ -784,11 +842,18 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
       )
       for (const { at } of gone) answer.delete(remembered[at]?.thread_id ?? '')
 
-      const unread = filter.threadIds.filter(thread => !answer.has(thread))
+      const unread = [...new Set(filter.threadIds)].filter(thread => !answer.has(thread))
       if (unread.length > 0) {
-        const rows = yield* Effect.flatMap(selectRuns(summaryColumns, { ...filter, threadIds: unread, limit: unread.length }), decodeRunSummaries)
+        const missing = { ...filter, threadIds: unread, limit: unread.length }
+        // One kind, or any, is one step down an index for each thread; more kinds or a state are not.
+        const rows = yield* filter.kinds === undefined && filter.states === undefined
+          ? Effect.flatMap(selectRuns(summaryColumns, missing), decodeRunSummaries)
+          : readNewest(missing, kinds)
         for (const thread of unread) answer.set(thread, null)
-        for (const row of rows) if (row.thread_id !== null) answer.set(row.thread_id, row)
+        for (const row of rows) {
+          const other = row.thread_id === null ? null : answer.get(row.thread_id)
+          if (row.thread_id !== null && (other === null || other === undefined || row.run_id < other.run_id)) answer.set(row.thread_id, row)
+        }
         for (const thread of unread) known.set(thread, answer.get(thread) ?? null)
       }
 
