@@ -23,7 +23,7 @@ const invalid = (message: string) =>
 /** Long enough that taking it out of an answer never mangles ordinary text, and safe in a header. */
 const isKeyValue = (value: string) => /^[\x21-\x7e]{12,2048}$/u.test(value)
 
-export const openState = Effect.fn('key holder open')(function* (directory: string) {
+export const openState = Effect.fn('key holder open')(function* (directory: string, user = globalThis.process.getuid?.()) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const files = { keys: path.join(directory, 'keys.json'), uses: path.join(directory, 'uses.jsonl'), stopped: path.join(directory, 'stopped') }
@@ -31,11 +31,12 @@ export const openState = Effect.fn('key holder open')(function* (directory: stri
 
   yield* fs.makeDirectory(directory, { recursive: true, mode: 0o700 }).pipe(Effect.mapError(() => storage('the holder’s folder could not be made')))
 
-  const open = (file: string) => Effect.map(fs.stat(file), info => (info.mode & 0o077) !== 0)
-  const exposed = yield* Effect.all([open(directory), open(files.keys).pipe(Effect.orElseSucceed(() => false))]).pipe(
-    Effect.mapError(() => storage('the holder’s folder could not be read')),
-  )
-  if (exposed.includes(true)) return yield* storage('other users can open the holder’s folder or its key file, so it does not start')
+  const folder = yield* fs.stat(directory).pipe(Effect.mapError(() => storage('the holder’s folder could not be read')))
+  const looked = [folder, ...Option.toArray(yield* Effect.option(fs.stat(files.keys)))]
+  if (looked.some(info => (info.mode & 0o077) !== 0)) return yield* storage('other users can open the holder’s folder or its key file, so it does not start')
+  // Who owns a file can open it again at any time, whatever its mode says now.
+  if (user !== undefined && looked.some(info => Option.getOrElse(info.uid, () => user) !== user))
+    return yield* storage('the holder’s folder or its key file belongs to another user, so it does not start')
 
   const keys = Effect.gen(function* () {
     if (!(yield* fs.exists(files.keys))) return []

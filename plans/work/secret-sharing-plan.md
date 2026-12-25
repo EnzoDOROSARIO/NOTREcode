@@ -78,7 +78,9 @@ decides on K2 to K4.
 | K4   | Agents and server under their own OS user                                              | moves them once                                         | not started |
 
 K1 keeps its list and log in the holder's own folder, not in this plugin's tables: that database belongs to the agents'
-user. So D23's shared grants, audit and page are still open. A holder under its own OS user is not proven either: the
-tests run it under one user, and K2 first has to open the socket to the agents' user ([README](../../plugins/secret-sharing/README.md#the-key-holder)).
+user. So D23's shared grants, audit and page are still open. The holder can now run under its own OS user: `serve
+--shared` lets agents of another user ask, and it refuses a folder that somebody else owns
+([README](../../plugins/secret-sharing/README.md#the-key-holder)). No machine runs it that way yet; the first one is a
+trial with an invented key, and the owner starts it.
 
 After a restart nobody does anything. D21 (approval in person) comes before K2.

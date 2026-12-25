@@ -1,7 +1,7 @@
 import * as NodeHttpClient from '@effect/platform-node/NodeHttpClient'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, FileSystem, Layer, Path } from 'effect'
+import { Effect, FileSystem, Layer, Option, Path } from 'effect'
 import { makeHolder } from '../src/holder/holder.ts'
 import type { KeyGrant } from '../src/holder/shapes.ts'
 import { makeRedactor } from '../src/holder/redact.ts'
@@ -286,6 +286,20 @@ describe('the holder', () => {
             assert.notInclude(JSON.stringify(broken), invented.slice(0, 9))
           }),
         )
+      }),
+    ),
+  )
+
+  it.live('does not start on a folder or a key file that belongs to another user', () =>
+    onNode(
+      Effect.gen(function* () {
+        const { folder } = yield* scene()
+        const fs = yield* FileSystem.FileSystem
+        const own = Option.getOrThrow((yield* fs.stat(folder)).uid)
+        yield* openState(folder, own)
+        const refused = yield* Effect.flip(openState(folder, own + 1))
+        assert.strictEqual(refused.reason, 'storage')
+        assert.include(refused.message, 'another user')
       }),
     ),
   )

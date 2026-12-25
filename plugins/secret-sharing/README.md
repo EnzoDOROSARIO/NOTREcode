@@ -74,8 +74,10 @@ node plugins/secret-sharing/src/holder/holder-main.ts serve --state <folder> --s
 What it does not do:
 
 1. **It protects a key only when it runs as an OS user of its own.** Under the agents' user, a program there can open the
-   holder's folder, end a stop or change the log. The tests run it under one user, so that part is not proven, and one
-   piece is missing for it: the socket opens for the holder's own user only, so agents of another user cannot ask yet.
+   holder's folder, end a stop or change the log. Under a user of its own it needs `serve --shared`, which lets programs
+   of other users ask, and a folder for the socket that only the right ones can enter. It does not start on a folder or
+   a key file that belongs to somebody else. An administrator can still read everything, so the wall holds only against
+   a program that cannot become one.
 2. Any program that may open the socket can make the requests a key allows. The run in the log is what the caller says.
 3. The query and the body are not checked: give a key only paths whose every request is acceptable.
 4. A service that answers the key in a spelling of its own (reversed, encrypted) gives it away.

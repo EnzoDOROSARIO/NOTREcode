@@ -73,10 +73,10 @@ const start = Effect.gen(function* () {
     assert.strictEqual(yield* child.exitCode, 0)
   })
 
-  /** A running holder, stopped when its scope closes. */
-  const serve = Effect.gen(function* () {
+  /** A running holder, stopped when its scope closes, and who may ask on its socket. */
+  const serve = Effect.fnUntraced(function* (...extra: ReadonlyArray<string>) {
     const ready = yield* Deferred.make<void>()
-    const child = yield* spawner.spawn(command(['serve', '--socket', socket]))
+    const child = yield* spawner.spawn(command(['serve', '--socket', socket, ...extra]))
     yield* child.all.pipe(
       Stream.decodeText(),
       Stream.runForEach(text =>
@@ -88,6 +88,8 @@ const start = Effect.gen(function* () {
     const line = yield* processLine(child.pid)
     assert.include(line, 'marker-of-this-test')
     yield* see('process list while the holder runs', line)
+
+    return (yield* fs.stat(socket)).mode & 0o777
   })
 
   const plugin = makeSecretSharingPlugin({ keyHolder: socket })
@@ -137,7 +139,7 @@ describe('an agent uses a key it never sees', () => {
 
           yield* Effect.scoped(
             Effect.gen(function* () {
-              yield* scene.serve
+              assert.strictEqual(yield* scene.serve(), 0o600)
               const answer = yield* ask(`${service.origin}/v1/echo`)
               assert.strictEqual(answer.status, 200)
               assert.include(answer.body, '"hello":"agent"')
@@ -172,7 +174,7 @@ describe('an agent uses a key it never sees', () => {
           const reached = service.received.length
           assert.strictEqual(reasonOf(yield* Effect.flip(ask(`${service.origin}/v1/echo`))), 'holder-missing')
 
-          yield* scene.serve
+          assert.strictEqual(yield* scene.serve('--shared'), 0o666)
           assert.strictEqual(reasonOf(yield* Effect.flip(ask(`${service.origin}/v1/echo`))), 'stopped')
           assert.lengthOf(service.received, reached)
           yield* scene.admin('resume')

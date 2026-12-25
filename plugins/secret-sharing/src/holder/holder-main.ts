@@ -1,7 +1,7 @@
 /**
  * The key holder: a process of its own that keeps keys and sends requests with them for programs that never see them.
  *
- *   node holder-main.ts serve  --state <folder> --socket <file>
+ *   node holder-main.ts serve  --state <folder> --socket <file> [--shared]
  *   node holder-main.ts add    --state <folder> --name TOKEN --origin https://api.example.com --method GET --path '/v1/*'
  *   node holder-main.ts remove --state <folder> --name TOKEN
  *   node holder-main.ts stop   --state <folder>
@@ -27,7 +27,14 @@ const name = Flag.String('name').pipe(Flag.withDescription('What the key is call
 
 const serve = Command.make(
   'serve',
-  { state, socket: Flag.String('socket').pipe(Flag.withDescription('The socket file programs ask on.')) },
+  {
+    state,
+    socket: Flag.String('socket').pipe(Flag.withDescription('The socket file programs ask on.')),
+    shared: Flag.Boolean('shared').pipe(
+      Flag.withDescription('Programs of other users may ask too: each one that can enter the folder of the socket.'),
+      Flag.withDefault(false),
+    ),
+  },
   Effect.fnUntraced(function* (flags) {
     const fs = yield* FileSystem.FileSystem
     const opened = yield* openState(flags.state)
@@ -42,7 +49,7 @@ const serve = Command.make(
       Layer.provide(NodeSocketServer.layer({ path: flags.socket })),
     )
     yield* Layer.build(calls)
-    yield* fs.chmod(flags.socket, 0o600)
+    yield* fs.chmod(flags.socket, flags.shared ? 0o666 : 0o600)
     yield* Console.log('key holder ready')
     return yield* Effect.never
   }, Effect.scoped),
