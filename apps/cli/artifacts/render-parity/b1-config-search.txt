@@ -196,8 +196,8 @@ leftovers.autoReapAfterDays               (plugin default)       default
   With autoReap on, remove a scratch home or an artifact once its thread was
   archived or purged this many days ago. A picture, a recording, a page, a
   report, a patch, a data file, a scratch home that holds one or whose own file
-  store holds anything, a pinned or held artifact, and anything of an open
-  thread, stays. Default 7.
+  store or database holds a stored file, a pinned or held artifact, and anything
+  of an open thread, stays. Default 7.
 memory.redactLiterals                     (plugin default)       default
   Extra literal secrets to redact from notes, on top of the ported credential
   shapes; short literals are ignored.
