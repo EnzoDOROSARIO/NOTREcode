@@ -345,11 +345,6 @@ interface Asked {
   outdated: boolean
 }
 
-interface Answered {
-  readonly value: unknown
-  readonly asked: Asked
-}
-
 /** One request fanned out to identical callers; `history` is `undefined` once it takes no newcomer. */
 interface Shared {
   history: Array<unknown> | undefined
@@ -1028,10 +1023,8 @@ export const connect = Effect.fn('client connect')(function* (
 
   // The reads a view asked to `keep`: reused until an `invalidate` or a recognition names them.
   const keptFresh = new Set<string>()
-  // Bumped by every write, so an answer to a read sent before one is kept as stale rather than fresh; a catalog counts
-  // only the writes that name what they change, since one that names nothing cannot change a kernel generation's catalog.
+  // Bumped by every write, so a guess waits for an answer to a read sent after its write settled.
   let writes = 0
-  let namingWrites = 0
   // A write's guesses per read, oldest first, drawn over that read's last answer until the write fails or, once it
   // succeeded (`settledAt`), until a read sent after that answers.
   const overlays = new Map<string, Array<Overlay>>()
@@ -1068,7 +1061,6 @@ export const connect = Effect.fn('client connect')(function* (
   // write changed: only an `invalidate` naming its operation, or a declaration naming it, drops them.
   const invalidate = (patterns: ReadonlyArray<string> | undefined) => {
     writes += 1
-    if (patterns !== undefined) namingWrites += 1
     for (const key of queries.keys()) if (named(patterns, key)) queries.delete(key)
     staleAnswers(patterns)
   }
@@ -1076,11 +1068,13 @@ export const connect = Effect.fn('client connect')(function* (
     const operation = key.slice(0, key.indexOf('\n'))
     return patterns === undefined ? !isCatalog(operation) : patterns.some(pattern => matches(operation, pattern))
   }
-  /** The reads under way, by sharing key: one an `invalidate` names meanwhile answers its callers and is kept as stale. */
+  /** The reads under way, by sharing key: one a write or an `invalidate` may change meanwhile answers its callers and is kept as stale. */
   const asking = new Map<string, Asked>()
   const staleAnswers = (patterns: ReadonlyArray<string> | undefined, where?: InvalidateWhere) => {
     for (const [key, answer] of answers)
       if (named(patterns, key) && (patterns !== undefined || !keptFresh.has(key)) && holds(answer.input, where)) answer.at = Number.NEGATIVE_INFINITY
+    // Asked before this and answered after it: the server may have read it before the change.
+    for (const [key, asked] of asking) if (named(patterns, key) && holds(asked.input, where)) asked.outdated = true
   }
 
   // A read shared with every identical one in flight, or answered from `answers` while younger than `maxAge` (a
@@ -1101,18 +1095,21 @@ export const connect = Effect.fn('client connect')(function* (
       const sameGeneration = catalogIn !== undefined && answered?.generation === catalogIn
       const maxAge = keptFresh.has(key) || sameGeneration ? Number.POSITIVE_INFINITY : (options.asked?.maxAge ?? 0)
       if (answered !== undefined && (yield* Clock.currentTimeMillis) - answered.at < maxAge) return answered.value
-      // oxlint-disable-next-line antislop/no-passthrough-variable -- a snapshot: a write during the read bumps `writes`.
-      const written = () => (catalogIn === undefined ? writes : namingWrites)
-      const writesBefore = written()
-      // oxlint-disable-next-line antislop/no-passthrough-variable -- a snapshot: a write during the read bumps it.
-      const sent = writes
-      const ask = Effect.suspend(() => {
+      // Kept as it arrives, before the request closes: a view that asks just then, or after the asker has left, takes it.
+      const ask = Effect.gen(function* () {
+        // oxlint-disable-next-line antislop/no-passthrough-variable -- a snapshot: a write during the read bumps it.
+        const sent = writes
         const asked: Asked = { input: options.input, outdated: false }
         asking.set(key, asked)
-        return options.run.pipe(
-          Effect.map((value): Answered => ({ value, asked })),
-          Effect.ensuring(Effect.sync(() => asking.get(key) === asked && asking.delete(key))),
-        )
+        const output = yield* options.run.pipe(Effect.ensuring(Effect.sync(() => asking.get(key) === asked && asking.delete(key))))
+        // SAFETY: a frame's output is the server's own JSON encoding of the result (`frame.output` above), decoded after this.
+        const value = output as Schema.Json
+        // A read that lost a write cannot come back fresh.
+        const answeredAt = asked.outdated ? Number.NEGATIVE_INFINITY : yield* Clock.currentTimeMillis
+        if (options.asked?.keep) keptFresh.add(key)
+        remember({ key, input: options.input, value, at: answeredAt, generation: catalogIn, sent })
+
+        return value
       })
       const received = Option.getOrNull(
         yield* Stream.runHead(
@@ -1126,18 +1123,12 @@ export const connect = Effect.fn('client connect')(function* (
           }),
         ),
       )
-      // SAFETY: `ask` is the one source of a read's shared request, so what it hands over is an `Answered`.
-      const { value: output, asked } = received as Answered
-      // SAFETY: a frame's output is the server's own JSON encoding of the result (`frame.output` above), decoded after this.
-      const value = output as Schema.Json
-      const current = written() === writesBefore && !asked.outdated
-      const answeredAt = current ? yield* Clock.currentTimeMillis : Number.NEGATIVE_INFINITY
       // The newest answer of this read stays in memory (a later `keep` draws it at once, `remembered` reads it); only a read
-      // that asked to keep is reused without asking the server again. A read that lost a write cannot come back fresh.
+      // that asked to keep is reused without asking the server again.
       if (options.asked?.keep) keptFresh.add(key)
-      remember({ key, input: options.input, value, at: answeredAt, generation: catalogIn, sent })
 
-      return value
+      // SAFETY: `ask` is the one source of a read's shared request, so what it hands over is the answer it kept.
+      return received as Schema.Json
     })
 
   const pump = (requests: Map<string, Shared>, key: string, shared: Shared, source: Stream.Stream<unknown, SharedError>) =>
@@ -1283,12 +1274,7 @@ export const connect = Effect.fn('client connect')(function* (
 
   // A view that knows a thread's page changed says so itself: the client cannot see a thread's messages, only the
   // operations a write names.
-  const invalidateReads: NonNullable<TransportClient['invalidate']> = options =>
-    Effect.sync(() => {
-      staleAnswers(options.operations, options.where)
-      // Asked before this and answered after it: the server may have read it before the change.
-      for (const [key, asked] of asking) if (named(options.operations, key) && holds(asked.input, options.where)) asked.outdated = true
-    })
+  const invalidateReads: NonNullable<TransportClient['invalidate']> = options => Effect.sync(() => staleAnswers(options.operations, options.where))
 
   const watch: NonNullable<TransportClient['watch']> = (operation, input) => {
     const key = sharingKey(operation, input)

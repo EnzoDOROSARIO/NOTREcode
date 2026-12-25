@@ -678,6 +678,29 @@ describe('the client merges identical calls in flight', () => {
       }),
     )
 
+    it.effect('a read answered after a write that cannot change it is kept as fresh; after one that can, the next view asks again', () =>
+      Effect.gen(function* () {
+        const t = yield* start
+        const page = { maxAge: 60_000 }
+        const first = yield* Effect.forkScoped(t.client.invoke(read, { key: 'a' }, page))
+        yield* Queue.take(t.readStarted)
+        yield* t.client.invoke(writeElsewhere, { key: 'x' })
+        yield* Deferred.succeed(t.release, undefined)
+        yield* Fiber.join(first)
+        yield* t.client.invoke(read, { key: 'a' }, page)
+        assert.strictEqual(yield* Ref.get(t.reads), 1, 'the write during the read named something else')
+
+        const other = yield* start
+        const second = yield* Effect.forkScoped(other.client.invoke(read, { key: 'a' }, page))
+        yield* Queue.take(other.readStarted)
+        yield* other.client.invoke(writeRead, { key: 'a' })
+        yield* Deferred.succeed(other.release, undefined)
+        yield* Fiber.join(second)
+        yield* other.client.invoke(read, { key: 'a' }, page)
+        assert.strictEqual(yield* Ref.get(other.reads), 2, 'the server may have read it before the write')
+      }),
+    )
+
     it.effect('a catalog is read once per kernel generation by every view, and again after a reload or a write that names it', () =>
       Effect.gen(function* () {
         const t = yield* startWith({ catalogs: ['coalesce.*'] })
@@ -706,6 +729,21 @@ describe('the client merges identical calls in flight', () => {
         yield* t.client.invoke(writeRead, { key: 'a' })
         yield* t.client.invoke(read, { key: 'a' })
         assert.strictEqual(yield* Ref.get(t.reads), 4, 'a write that names it reads it again')
+      }),
+    )
+
+    // Opening a thread read `ui.contributions` twice (2026-12-26): the view that asked was drawn anew before the answer came.
+    it.effect('a catalog whose view is gone when the answer comes is kept for the next view', () =>
+      Effect.gen(function* () {
+        const t = yield* startWith({ catalogs: ['coalesce.*'] })
+        const gone = yield* Effect.forkScoped(t.client.invoke(read, { key: 'a' }))
+        assert.strictEqual(yield* Queue.take(t.readStarted), 'a')
+        yield* Fiber.interrupt(gone)
+        yield* Deferred.succeed(t.release, undefined)
+        // Asked later on the same connection, so its answer comes after the other one's.
+        yield* t.client.invoke(read, { key: 'b' })
+        assert.strictEqual(yield* t.client.invoke(read, { key: 'a' }), 'value of a')
+        assert.strictEqual(yield* Ref.get(t.reads), 2, 'one read of each key')
       }),
     )
 
