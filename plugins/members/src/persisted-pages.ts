@@ -1,10 +1,10 @@
 import { Codecs } from '@notrecode/kernel/codecs'
 import type { Participant } from '@notrecode/kernel/invocation'
-import { Policy } from './policy.ts'
 import { type InvalidateWhere, Invalidation, type RequestOptions, type TransportClient } from '@notrecode/transport/client'
 import { Clock, Duration, Effect, Option, Predicate, Schema, type Scope, Stream } from 'effect'
 import { MembersFailure } from './contracts.ts'
 import type { PageRead, PageSource } from './page-use.ts'
+import { subjectOf } from './subject.ts'
 
 /** One answer on the device: `bytes` is its JSON length, `at` when it was written. */
 export interface DeviceRow {
@@ -120,7 +120,7 @@ export const pageStore = Effect.fn('page store')(function* (options: {
     admits: (read: { readonly participant: Participant; readonly thread: string; readonly fresh?: boolean }) =>
       Effect.gen(function* () {
         const now = yield* Clock.currentTimeMillis
-        const participant = Policy.subjectOf(read.participant).id
+        const participant = subjectOf(read.participant).id
         const verdictKey = `${participant}\u0000${read.thread}`
         const known = verdicts.get(verdictKey)
         if (read.fresh !== true && known !== undefined && now - known.at < Duration.toMillis(verdictFor)) return known.keeps ? 'keeps' : 'drops'
@@ -155,7 +155,7 @@ export const pageStore = Effect.fn('page store')(function* (options: {
     /** Every row whose key starts with `prefix`, whichever tab wrote it, and the thread's verdict with them. */
     removeThread: (options_: { readonly prefix: string; readonly participant: Participant; readonly thread: string }) =>
       Effect.gen(function* () {
-        verdicts.delete(`${Policy.subjectOf(options_.participant).id}\u0000${options_.thread}`)
+        verdicts.delete(`${subjectOf(options_.participant).id}\u0000${options_.thread}`)
         for (const key of pending.keys()) if (key.startsWith(options_.prefix)) pending.delete(key)
         const keys = (yield* options.rows.sizes).flatMap(row => (row.key.startsWith(options_.prefix) ? [row.key] : []))
         if (keys.length > 0) yield* options.rows.write({ put: [], remove: keys })

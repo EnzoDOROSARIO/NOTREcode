@@ -1,7 +1,7 @@
-import type { Participant } from '@notrecode/kernel/invocation'
 import type { ApprovalPolicy, BuiltinRole, Invitation, Membership, Org, OrgProject, ProjectRule, Right, ThreadGrant, Visibility } from './contracts.ts'
 import { builtinRoles, defaultApprovalPolicy, rights } from './contracts.ts'
 import { isGuestSubject } from '@notrecode/runtime-contracts/guests'
+import { subjectOf } from './subject.ts'
 
 /**
  * The access decision as pure data → verdict, so every rule is unit-testable without a kernel. The plugin loads a
@@ -258,14 +258,6 @@ const grantHolds = (snapshot: Snapshot, grant: string, subject: string) => {
   const org = orgOfGrant(grant)
   return org !== undefined && !isGuestSubject(subject) && snapshot.memberships.some(row => row.org === org && row.participant === subject)
 }
-
-/**
- * Rights travel with the person: an agent acting for someone has that person's rights, never more. A participant
- * another installation vouches for (`installation` set) stops the walk: only its own key was verified, so a remote
- * chain can never claim a local member's rights.
- */
-const subjectOf = (participant: Participant): Participant =>
-  participant.onBehalfOf === undefined || participant.installation !== undefined ? participant : subjectOf(participant.onBehalfOf)
 
 /**
  * Membership is on once people made an organization. A team's organization (M39, D104) never turns it on: joining a team
