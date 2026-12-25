@@ -15,6 +15,8 @@ const acquire = Effect.fn('typecheck lock acquire')(function* <A, E, R, Alive>(o
   readonly isAlive: (pid: number) => Effect.Effect<boolean, never, Alive>
   readonly pollEvery: Duration.Input
   readonly onWait: (holder: string) => Effect.Effect<void>
+  /** Is there while this run waits, and names the holder: who limits its time counts the check, not the wait. */
+  readonly waitsFile?: string | undefined
   readonly run: Effect.Effect<A, E, R>
 }) {
   const fs = yield* FileSystem.FileSystem
@@ -33,11 +35,13 @@ const acquire = Effect.fn('typecheck lock acquire')(function* <A, E, R, Alive>(o
     // An empty holder is a lock between its release and the next claim, or one being recovered: nobody new to name.
     if (pid !== '' && who !== announced) {
       announced = who
+      if (options.waitsFile !== undefined) yield* fs.writeFileString(options.waitsFile, `${who}\n`).pipe(Effect.ignore)
       yield* options.onWait(who)
     }
     yield* Effect.sleep(options.pollEvery)
     held = yield* attempt
   }
+  if (options.waitsFile !== undefined) yield* fs.remove(options.waitsFile, { force: true }).pipe(Effect.ignore)
   const release = held.release
   return yield* options.run.pipe(Effect.ensuring(release.pipe(Effect.ignore)))
 })

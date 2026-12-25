@@ -54,6 +54,7 @@ const usage = [
   '  NOTRECODE_TYPECHECK_CHECKERS  tsrs checker threads, 1 to 32 (default: 4)',
   '  NOTRECODE_TYPECHECK_LOCK      off: skip the one-typecheck-per-machine wait (CI, a machine with memory to spare)',
   '  NOTRECODE_TYPECHECK_LOCK_DIR  where that lock lives (default: $XDG_CACHE_HOME/notrecode, then ~/.cache/notrecode)',
+  '  NOTRECODE_TYPECHECK_WAITS_FILE a file that is there while this run waits for that lock (the test queue sets it)',
   '  NOTRECODE_TYPECHECK_STATE_DIR where tsbuildinfo is cached across workspaces (default: $XDG_CACHE_HOME/notrecode/typecheck-state)',
 ].join('\n')
 
@@ -222,6 +223,7 @@ const typecheck = Effect.fn('typecheck run')(function* (options: Parameters<type
     token: `${options.root} since ${since}`,
     isAlive: host.isAlive,
     pollEvery: '1 second',
+    waitsFile: env['NOTRECODE_TYPECHECK_WAITS_FILE'],
     onWait: holder =>
       Console.log(`typecheck: waiting for the typecheck already running on this machine, ${holder} (NOTRECODE_TYPECHECK_LOCK=off skips the wait)`),
     run: tsrs(options),

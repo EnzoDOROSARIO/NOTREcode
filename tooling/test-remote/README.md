@@ -181,7 +181,8 @@ Two reads answer what an agent otherwise opens an ssh session for:
   has no result: its checkout or install failed, its process was lost twice, or its disk was full when the result was to be
   written. A line `No verdict from <host>: …` says which.
   A change that needs no test sends nothing and says `nothing to run`.
-- A run ends after 10 minutes (`NOTRECODE_TEST_DETACHED_CAP_SECONDS`), results go after 3 days
+- A run ends after 10 minutes (`NOTRECODE_TEST_DETACHED_CAP_SECONDS`). The time a typecheck waits for another one on the
+  host is no part of them: it ends after 20 (`NOTRECODE_TEST_DETACHED_LOCK_WAIT_SECONDS`) and names what it waited for. Results go after 3 days
   (`NOTRECODE_TEST_DETACHED_KEEP_DAYS`), a wait looks again every 240 s (`NOTRECODE_TEST_DETACHED_WAIT_SECONDS`), and nothing starts under 10 GB of free disk
   (`NOTRECODE_TEST_DETACHED_MIN_DISK_MB`). A refused submit, and `ls`, name the largest folders under `~/fleet/scratch` with the thread
   in each one's `.owner` file. Runs that already wait stay in the queue until there is room.

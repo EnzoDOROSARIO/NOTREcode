@@ -14,6 +14,7 @@ describe('machine-wide typecheck lock', () => {
       const firstStarted = yield* Deferred.make<void>()
       const firstMayFinish = yield* Deferred.make<void>()
       const waits = yield* Queue.unbounded<string>()
+      const waitsFile = path.join(directory, 'waits')
       const order: Array<string> = []
       const common = { directory, isAlive: () => Effect.succeed(true), pollEvery: Duration.millis(5) }
       const first = yield* MachineLock.hold({
@@ -33,11 +34,16 @@ describe('machine-wide typecheck lock', () => {
         ...common,
         pid: 202,
         token: '/ws/two since 06:01',
+        waitsFile,
         onWait: holder => Queue.offer(waits, holder).pipe(Effect.asVoid),
-        run: Effect.sync(() => order.push('second start')),
+        run: Effect.gen(function* () {
+          order.push('second start')
+          assert.isFalse(yield* fs.exists(waitsFile), 'a run that has the lock waits for nothing')
+        }),
       }).pipe(Effect.forkChild)
       assert.strictEqual(yield* Queue.take(waits), 'pid 101 (/ws/one since 06:00)')
       assert.deepStrictEqual(order, ['first start'])
+      assert.strictEqual(yield* fs.readFileString(waitsFile), 'pid 101 (/ws/one since 06:00)\n')
       yield* Deferred.succeed(firstMayFinish, undefined)
       yield* Fiber.join(first)
       yield* Fiber.join(second)

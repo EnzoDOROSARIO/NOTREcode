@@ -22,6 +22,8 @@ export PATH="$HOME/.nix-profile/bin:/run/current-system/sw/bin:/usr/local/bin:/u
 root=${NOTRECODE_TEST_DETACHED_ROOT:-${XDG_CACHE_HOME:-$HOME/.cache}/notrecode/test-remote/detached}
 lanes=${NOTRECODE_TEST_DETACHED_LANES:-3}
 cap=${NOTRECODE_TEST_DETACHED_CAP_SECONDS:-600}
+# A typecheck waits for another one on this host. That is no part of the cap, and gets twice it: two checks before this one.
+lock_wait_seconds=${NOTRECODE_TEST_DETACHED_LOCK_WAIT_SECONDS:-1200}
 worker_mb=${NOTRECODE_TEST_DETACHED_WORKER_MB:-900}
 reserve_mb=${NOTRECODE_TEST_DETACHED_RESERVE_MB:-1500}
 # What a typecheck, a precheck, a preflight or a run with browsers and servers takes at its height, whatever its workers.
@@ -500,18 +502,22 @@ run_one() { # ID LANE WORKERS, in its own session
     local -a limited; limited=()
     [[ -s $dir/limit ]] && limited=(bash "$0" _limited "$(cat "$dir/limit")")
     local began; began=$(now_ms)
+    local held_up=$dir/held-up; rm -f -- "$held_up"
     # The run is one process group, and what leaves that group still has the mark: the cap, a stop and a normal end all
     # leave nothing of it behind.
     local mark_of_run="NOTRECODE_QUEUE_RUN=$root/$id/$$"
-    ${limited[@]+"${limited[@]}"} env "$mark_of_run" CI=1 NOTRECODE_HOST_SLICES=off NOTRECODE_HEAVY_QUEUE=off NOTRECODE_TYPECHECK_CHECKERS="$workers" ${recording[@]+"${recording[@]}"} nice -n 19 perl -e '
-      my ($m, $stop) = (shift, shift); my ($p, $asked);
+    ${limited[@]+"${limited[@]}"} env "$mark_of_run" CI=1 NOTRECODE_HOST_SLICES=off NOTRECODE_HEAVY_QUEUE=off NOTRECODE_TYPECHECK_CHECKERS="$workers" NOTRECODE_TYPECHECK_WAITS_FILE="$held_up" ${recording[@]+"${recording[@]}"} nice -n 19 perl -e '
+      my ($m, $most, $held, $stop) = (shift, shift, shift, shift); my ($p, $asked); my ($ran, $waited) = (0, 0);
       my $end = sub { kill "TERM", -$p; sleep 2; kill "KILL", -$p; exit shift };
-      $SIG{TERM} = $SIG{INT} = sub { $p ? $end->(143) : ($asked = 1) }; $SIG{ALRM} = sub { $end->(124) };
+      $SIG{TERM} = $SIG{INT} = sub { $p ? $end->(143) : ($asked = 1) };
+      $SIG{ALRM} = sub { -e $held ? $waited++ : $ran++; $end->(124) if $ran >= $m || $waited >= $most; alarm 1 };
       exit 143 if $asked || -e $stop;
       my $child = fork; if (!$child) { setpgrp(0,0); $SIG{$_} = "DEFAULT" for qw(TERM INT ALRM); exec @ARGV; exit 127 }
       $p = $child; $end->(143) if $asked;
-      alarm $m; waitpid $p, 0; my $s = $?; kill "KILL", -$p; exit($s & 127 ? 128 + ($s & 127) : $s >> 8)' "$cap" "$dir/stop" "${command[@]}"
+      alarm 1; waitpid $p, 0; my $s = $?; kill "KILL", -$p; exit($s & 127 ? 128 + ($s & 127) : $s >> 8)' "$cap" "$lock_wait_seconds" "$held_up" "$dir/stop" "${command[@]}"
     rc=$?; end_marked "$mark_of_run"
+    [[ $rc = 124 && -e $held_up ]] && echo "[queue] ended: it waited $lock_wait_seconds s for the typecheck of $(head -n 1 "$held_up"). Nothing was checked: run it again"
+    rm -f -- "$held_up"
     [[ $rc = 137 && -s $dir/limit ]] && echo "[queue] ended: this run needs more than $(cat "$dir/limit") MB, all it may take beside a landing gate. Not a red test: send it to a host without a gate"
     # These have no reporter: the exit code is the one result. Any other code than 0 and 1 says it did not finish.
     if [[ $project = typecheck || $project = precheck || $project = preflight ]] && [[ $rc = [01] ]]; then

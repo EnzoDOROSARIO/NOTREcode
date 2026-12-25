@@ -87,7 +87,7 @@ done
 cd "$T/w" || exit 1
 printf 'node_modules\n.notrecode/\n.tmp/\n' >.gitignore; echo '{}' >package.json; : >pnpm-lock.yaml
 for f in one two three; do echo "// $f" >"t/$f.test.ts"; done; echo '// HOLD' >t/hold.test.ts; echo '// SILENT' >t/silent.test.ts; ln -s t/one.test.ts link
-mkdir -p tooling/typecheck; echo "import fs from 'node:fs'; console.log('error TS1'); process.exit(fs.existsSync('type-error') ? 1 : 0)" >tooling/typecheck/main.ts
+mkdir -p tooling/typecheck; echo "import fs from 'node:fs'; const held = process.env.NOTRECODE_TYPECHECK_WAITS_FILE; const ms = Number(fs.existsSync('lock-held') && fs.readFileSync('lock-held', 'utf8')); if (ms) { if (held) fs.writeFileSync(held, 'pid 7 (/ws/other)'); await new Promise(done => setTimeout(done, ms)); if (held) fs.rmSync(held) } console.log('error TS1'); process.exit(fs.existsSync('type-error') ? 1 : 0)" >tooling/typecheck/main.ts
 git init -q -b main . && git add -A && git commit -qm base && git update-ref refs/remotes/origin/main HEAD
 export PATH=$T/bin:$PATH NOTRECODE_TEST_DETACHED_ROOT='$HOME/d' NOTRECODE_TEST_DETACHED_STARVE_SECONDS=0
 export NOTRECODE_TEST_DETACHED_RESERVE_MB=0 NOTRECODE_TEST_DETACHED_WORKER_MB=1 NOTRECODE_TEST_DETACHED_HEAVY_MB=1 NOTRECODE_TEST_DETACHED_MIN_DISK_MB=1 NOTRECODE_TEST_DETACHED_LANE_DISK_MB=1 NOTRECODE_TEST_DETACHED_GATE_LOCK=$T/gate NOTRECODE_TEST_DETACHED_GATE_SHARDS=$T/shards NOTRECODE_TEST_DETACHED_SLICE=
@@ -177,6 +177,14 @@ check "a stopped run is replaced, not joined" '[ $rc = 0 ] && [ "$again" = "$id"
 echo '// HOLD cap' >t/hold.test.ts; out=$(NOTRECODE_TEST_DETACHED_CAP_SECONDS=1 remote run unit t/hold.test.ts); rc=$?
 touch "$T/go"; again=$(remote run unit t/hold.test.ts); after=$?; rm "$T/go"
 check "a run cut at its time limit is replaced, not joined" '[ $rc = 1 ] && [ $after = 0 ] && echo "$again" | grep -q "^Green"'
+fi
+
+if want lockwait; then
+hosts a=a
+echo 3500 >lock-held; NOTRECODE_TEST_DETACHED_CAP_SECONDS=2 remote run typecheck >/dev/null; rc=$?
+check "the time a typecheck waits for another one is no part of its limit" '[ $rc = 0 ]'
+echo 60000 >lock-held; id=$(NOTRECODE_TEST_DETACHED_LOCK_WAIT_SECONDS=1 remote submit typecheck); remote wait "$id" 20 >/dev/null; rc=$?; rm lock-held
+check "that wait has a limit of its own, and the end names what it waited for" '[ $rc = 1 ] && grep -q "waited 1 s for the typecheck of pid 7 (/ws/other)" "$T/a/d/runs/$id/log"'
 fi
 
 if want held; then

@@ -331,6 +331,7 @@ const parts = {
   log: 6,
   files: 5,
   whole: 4,
+  lockwait: 2,
   gate: 5,
   fenced: 8,
   slowed: 2,
