@@ -1,6 +1,7 @@
 import { Clock, type Duration, Effect, Layer } from 'effect'
 import { SqlClient } from 'effect/sql'
 import type { StorageDriver, StorageOpenOptions } from './index.ts'
+import { runLogCopier } from './log-copier.ts'
 import { StatementCounts, type StatementObserver } from './statement-counts.ts'
 
 /**
@@ -15,6 +16,55 @@ const copyLog = (sql: SqlClient.SqlClient, every: Duration.Input) =>
     Effect.forever,
     Effect.provideService(Clock.Clock, Clock.Clock.defaultValue()),
   )
+
+const ownCopyPages = 8_000
+
+/** SQLite before 3.51.3 can damage a file when two connections write or copy at the same instant (sqlite.org/wal.html, section 11). */
+const copiesBesideWriter = (version: string) => {
+  const [major = 0, minor = 0, patch = 0] = version.split('.').map(Number)
+
+  return major > 3 || (major === 3 && (minor > 51 || (minor === 51 && patch >= 3)))
+}
+
+/**
+ * `copyLog` on a thread of its own, so the server answers while the disk takes the pages. One place copies at a time:
+ * the server's connection stops doing it by size once the thread has the file open, and does both again when the thread
+ * ends. The thread starts at the first copy, so a short command never pays for one.
+ */
+const copyLogOffThread = (sql: SqlClient.SqlClient, filename: string, every: Duration.Input) =>
+  Effect.gen(function* () {
+    yield* Effect.sleep(every)
+    const [sqlite] = yield* sql<{ readonly version: string }>`SELECT sqlite_version() AS version`
+    const why = copiesBesideWriter(sqlite?.version ?? '')
+      ? yield* runLogCopier({ filename, every, onReady: Effect.ignore(sql`PRAGMA wal_autocheckpoint = 0`) })
+      : `SQLite ${sqlite?.version} is older than 3.51.3, which a second connection needs`
+    yield* sql.unsafe(`PRAGMA wal_autocheckpoint = ${ownCopyPages}`)
+    yield* Effect.logWarning(`the database's log is copied by the server itself until its next start: ${why}`)
+  }).pipe(Effect.ignore, Effect.provideService(Clock.Clock, Clock.Clock.defaultValue()), Effect.andThen(copyLog(sql, every)))
+
+/**
+ * `copyLog` in a process that is not the server: while one runs, copying is that server's work and this process does
+ * none, by size or by time. Asked again at each turn, so the last process left on a home copies as before.
+ */
+const copyLogUnlessServed = (sql: SqlClient.SqlClient, every: Duration.Input, besideServer: Effect.Effect<boolean>) => {
+  const settle = Effect.tap(besideServer, served => sql.unsafe(`PRAGMA wal_autocheckpoint = ${served ? 0 : ownCopyPages}`))
+
+  return Effect.andThen(
+    settle,
+    Effect.forkScoped(
+      Effect.sleep(every).pipe(
+        Effect.andThen(settle),
+        Effect.flatMap(served => (served ? Effect.void : sql`PRAGMA wal_checkpoint(PASSIVE)`)),
+        Effect.ignore,
+        Effect.forever,
+        Effect.provideService(Clock.Clock, Clock.Clock.defaultValue()),
+      ),
+    ),
+  )
+}
+
+/** A database with no file, or one named by a URL, cannot be opened a second time by its name. */
+const hasPath = (filename: string) => filename !== '' && filename !== ':memory:' && !filename.startsWith('file:')
 
 /**
  * Foreign keys are off by default in SQLite; plugins that declare them expect them enforced.
@@ -42,9 +92,13 @@ const withPragmas = <E, R>(client: Layer.Layer<SqlClient.SqlClient, E, R>, optio
         yield* sql`PRAGMA foreign_keys = ON`
         yield* options.synchronous === 'full' ? sql`PRAGMA synchronous = FULL` : sql`PRAGMA synchronous = NORMAL`
         yield* sql`PRAGMA journal_size_limit = 67108864`
-        yield* sql`PRAGMA wal_autocheckpoint = 8000`
+        yield* sql.unsafe(`PRAGMA wal_autocheckpoint = ${ownCopyPages}`)
         // FULL has every commit on the disk already, and a read-only connection cannot copy.
-        if (options.synchronous !== 'full' && options.readonly !== true) yield* Effect.forkScoped(copyLog(sql, options.copyLogEvery ?? '30 seconds'))
+        if (options.synchronous === 'full' || options.readonly === true) return
+        const every = options.copyLogEvery ?? '30 seconds'
+        if (options.logCopy === 'thread' && options.besideServer !== undefined) return yield* copyLogUnlessServed(sql, every, options.besideServer)
+        const offThread = options.logCopy === 'thread' && !('Bun' in globalThis) && hasPath(options.filename)
+        yield* Effect.forkScoped(offThread ? copyLogOffThread(sql, options.filename, every) : copyLog(sql, every))
       }),
     ),
     client,

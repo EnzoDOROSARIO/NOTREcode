@@ -361,6 +361,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
         submitOnly: (yield* HostLifetime).submitOnly ?? options.submitOnly ?? false,
         recoverRuns: options.recoverRuns !== false && profile !== 'worker',
         takesRuns: (yield* HostLifetime).takesRuns,
+        besideServer: (yield* HostLifetime).besideServer,
       }
       // One entry per id: a host that lists the distribution's entries and then its own for an id replaces that entry.
       const distribution = yield* BootTrace.phase('distribution entries', distributionBuiltins({ home: paths.home }))
@@ -601,6 +602,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
           drivers: storageDrivers,
           filename,
           settings: config.storage,
+          besideServer: lifetime.besideServer,
           // Before the kernel boots, so a storage token resolves from the environment or the home's secrets directory.
           resolveSecret: ref => Effect.flatMap(Effect.service(Secrets), each => each.resolve(ref)).pipe(Effect.provide(envSecrets)),
         })

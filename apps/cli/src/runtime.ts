@@ -430,8 +430,10 @@ export const withCliRuntime = Effect.fn('with cli runtime')(function* <A, E>(
           : { ...baseOptions, onlyBuiltins: options.onlyBuiltins, recoverRuns: false },
     )
   const derived = pluginLoad === 'off' ? yield* requested : Option.none()
+  const environment = yield* Effect.context<CliRequirements>()
   const lifetime = {
     submitOnly: options.submitOnly ?? false,
+    besideServer: takesOverServer ? undefined : Effect.provideContext(liveServerHoldsHome, environment),
     takesRuns: takesOverServer ? true : options.drivesRuns === true ? undefined : false,
   }
   if (Option.isNone(derived)) return yield* boot(yield* layerOf(undefined), project, use, lifetime)

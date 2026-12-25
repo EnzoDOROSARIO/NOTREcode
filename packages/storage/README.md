@@ -7,7 +7,7 @@ layers sit on entries of their own, and an in-memory or another engine registers
 | Entry                 | What                                                                                                                                                                    |
 | --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `.`                   | `Migration`, `migrate`, `transaction`, `StorageDriver`, `StorageOpenOptions`, `openStorage`, `StorageDriverUnknown`.                                                    |
-| `./settings`          | `StorageSettings` (the `storage` config section: `driver`, `sqlite.synchronous`) and `SqliteSynchronous`.                                                               |
+| `./settings`          | `StorageSettings` (the `storage` config section: `driver`, `sqlite.synchronous`, `sqlite.logCopy`) and `SqliteSynchronous`.                                             |
 | `./platform-sqlite`   | `sqliteDriver`, the default driver (`storage.driver` unset), and the layers behind it, `SqlitePlatform`. Node and Bun.                                                  |
 | `./durable-object`    | `durableObject(ctx.storage)`: SQLite in a Cloudflare Durable Object. Transactions go through the DO storage API, so it is built directly, not offered as a file driver. |
 | `./idempotency-store` | `sqlIdempotencyStore`: the kernel's idempotency answers in the same database, so a repeat after a restart gets the first call's result.                                 |
@@ -64,6 +64,17 @@ file through it without loading `@notrecode/runtime`.
    every commit and pays one fsync per write. It is read at boot.
 3. A writer that finds the file locked waits up to 15 s on Node (retries with sleeps, so the event loop stays free) and 5 s
    on Bun. The WAL file is truncated back to 64 MiB after a burst.
+4. The log is copied into the database file every 30 s, and sooner when 32 MB wait. `storage.sqlite.logCopy` says who does it:
+   `server` (default), on the server's own connection, which answers nothing meanwhile, or `thread`, on a thread of its own.
+   With `thread` one place copies at a time: the server takes over when the thread ends or falls silent, with one line in the
+   log, and a command or the shared terminal daemon copies nothing while `notre serve` runs on the same home. Two servers each
+   have their thread during a handover; SQLite lets one copy run at a time. Compacting the database (`runs.compactDatabase`,
+   `runs.reclaimSpace`) still ends with a full copy on the server's own connection. It is read at boot.
+5. Neither way can copy past a read that is still open, in this process or another. The log then grows until that read ends,
+   **without a limit**. From 16,000 pages (64 MB) one warning says so with `thread`,
+   with the log's size; that number is no ceiling. It does not name the read: SQLite tells nobody which one it is.
+6. `thread` needs SQLite 3.51.3 or newer, where two connections can no longer damage a file by copying at the same instant.
+   Node 24.22.3 (`.node-version`) has 3.54.1. A server started by hand on an older Node, or one on Bun, copies by itself.
 
 ## Testing a driver
 

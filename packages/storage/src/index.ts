@@ -2,7 +2,7 @@ import { Clock, Context, Duration, Effect, type Layer, type Redacted, Schema } f
 import { SqlClient, Statement } from 'effect/sql'
 
 import type { SqlError } from 'effect/sql/SqlError'
-import type { LibsqlSettings, SqliteSynchronous, StorageSettings } from './settings.ts'
+import type { LibsqlSettings, SqliteLogCopy, SqliteSynchronous, StorageSettings } from './settings.ts'
 
 export interface Migration {
   /** Stable and unique within the plugin; applied migrations are recorded by id, so never rename one. */
@@ -342,6 +342,10 @@ export interface StorageOpenOptions {
   readonly busyWait?: Duration.Input | undefined
   /** The longest a commit waits in the log before it is copied into the database and forced to the disk (30 s). */
   readonly copyLogEvery?: Duration.Input | undefined
+  /** Who copies the log into the database: the connection itself (default), or a thread of its own. */
+  readonly logCopy?: SqliteLogCopy | undefined
+  /** Set in a process that is not the server: whether one runs on this database now. With `logCopy: thread` that server alone copies. */
+  readonly besideServer?: Effect.Effect<boolean> | undefined
 }
 
 /**
@@ -379,6 +383,7 @@ export const openStorage = Effect.fn('storage open')(function* (options: {
   readonly filename: string
   readonly settings?: StorageSettings | undefined
   readonly readonly?: boolean | undefined
+  readonly besideServer?: StorageOpenOptions['besideServer']
   readonly resolveSecret?: StorageOpenOptions['resolveSecret']
 }): Effect.fn.Return<Layer.Layer<SqlClient.SqlClient, unknown>, StorageDriverUnknown | StorageDriverAmbiguous> {
   const id = options.settings?.driver ?? 'sqlite'
@@ -401,6 +406,8 @@ export const openStorage = Effect.fn('storage open')(function* (options: {
     filename: options.filename,
     readonly: options.readonly,
     synchronous: options.settings?.sqlite?.synchronous,
+    logCopy: options.settings?.sqlite?.logCopy,
+    besideServer: options.besideServer,
     libsql: options.settings?.libsql,
     resolveSecret: options.resolveSecret,
   })

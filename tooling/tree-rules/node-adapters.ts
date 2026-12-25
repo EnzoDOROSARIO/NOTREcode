@@ -46,6 +46,12 @@ export const adapters: ReadonlyArray<string> = [
   "packages/sdk/test/local-closure-probe.ts: from 'node:module",
   // Cold segments are zstd files: the Web `CompressionStream` has no zstd format and no Effect service compresses.
   "packages/storage/src/cold-segments.ts: from 'node:zlib",
+  // The database's log is copied on a thread of its own: no Effect service starts a worker from text, and the thread loads
+  // nothing but Node's own SQLite.
+  "packages/storage/src/log-copier.ts: from 'node:worker_threads",
+  "packages/storage/src/log-copier.ts: require('node:sqlite",
+  "packages/storage/src/log-copier.ts: require('node:url",
+  "packages/storage/src/log-copier.ts: require('node:worker_threads",
   // `NodeHttpServer.make` needs the `node:http` server factory; every Node HTTP server binds through `makeNodeHttpServer`.
   "packages/transport/src/node-server.ts: from 'node:http",
   // The warm-session system test writes a heap snapshot of its own process to prove a running turn keeps no spool: no

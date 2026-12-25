@@ -301,12 +301,13 @@ export const makeProjectRuntimes = Effect.fn('project runtimes make')(function* 
           Effect.andThen(Effect.logWarning(`shared server: ${error.message} (${error.hint}); booting ${project} without a script`), Effect.succeed(undefined)),
         ),
       )
+      const serveIsLive = served.heldLive(options.home)
       const runtimeLayer = yield* cliRuntimeLayer({
         project,
         pluginLoad: 'config',
         mode: 'local',
         // The daemon is not `notre serve`: behind a live one it would adopt that server's runs on its own plugin set.
-        recoverRuns: !(yield* served.heldLive(options.home)),
+        recoverRuns: !(yield* serveIsLive),
         // The project's own kernel answers `shell.environment` per thread (the tools plugin reads the sessions this boot
         // provides below): the daemon serves many terminals at once.
         plugins: [plugin],
@@ -319,8 +320,10 @@ export const makeProjectRuntimes = Effect.fn('project runtimes make')(function* 
             projectEnv: options.sessions.projectEnv,
           }),
         ),
-        // A server: short commands on this home leave their runs to it.
-        Layer.provide(Layer.succeed(HostLifetime, { takesRuns: true })),
+        // A server: short commands on this home leave their runs to it. The database's log is `notre serve`'s to copy while one runs.
+        Layer.provide(
+          Layer.succeed(HostLifetime, { takesRuns: true, besideServer: Effect.provideContext(serveIsLive, yield* Effect.context<PlatformServices>()) }),
+        ),
       )
       // The daemon is no `notre serve` either: beside a live one it leaves the database's shape alone.
       const held = yield* databaseHold.beside

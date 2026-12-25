@@ -11,6 +11,13 @@ export const SqliteSynchronous = Schema.Literals(['normal', 'full']).annotate({
 })
 export type SqliteSynchronous = typeof SqliteSynchronous.Type
 
+/** Who copies SQLite's write log into the database file. */
+export const SqliteLogCopy = Schema.Literals(['server', 'thread']).annotate({
+  description:
+    'server (default): the server copies new writes from the log into the database file itself, and answers nobody meanwhile. thread: a thread of its own does it (about 12 MB of memory), so a slow disk holds up the server less. Read at start.',
+})
+export type SqliteLogCopy = typeof SqliteLogCopy.Type
+
 /** A remote libSQL database: `libsql://` (Turso), or the `https`/`wss` (`http`/`ws` for a local sqld) URL of a server. */
 const LibsqlUrl = Schema.String.check(
   Schema.isPattern(/^(?:libsql|https?|wss?):\/\/\S+$/u, { message: 'expected a remote libSQL URL such as "libsql://my-db.turso.io"' }),
@@ -43,7 +50,7 @@ export const StorageSettings = Schema.Struct({
    * setting: it is read once at boot, and a driver a profile does not load is rejected with the ids it does.
    */
   driver: Schema.optionalKey(Schema.NonEmptyString),
-  sqlite: Schema.optionalKey(Schema.Struct({ synchronous: Schema.optionalKey(SqliteSynchronous) })),
+  sqlite: Schema.optionalKey(Schema.Struct({ synchronous: Schema.optionalKey(SqliteSynchronous), logCopy: Schema.optionalKey(SqliteLogCopy) })),
   libsql: Schema.optionalKey(LibsqlSettings),
 })
 export type StorageSettings = typeof StorageSettings.Type

@@ -373,15 +373,19 @@ export class RuntimeServerAddress extends Context.Service<RuntimeServerAddress, 
  * another process never takes over or fails the runs of a live server. `takesRuns` says who drives a run
  * when several processes share the home. `true`: a server, which also takes the runs other processes leave. `false`: a
  * process that ends sooner than a turn, so beside a live server it writes a run down and leaves it, because a drive here
- * would end with the process (2026-12-24, three turns died so). Absent: it drives what it starts. The CLI provides it around a boot; the runtime hands
+ * would end with the process (2026-12-24, three turns died so). Absent: it drives what it starts. `besideServer`, absent in
+ * a server, asks whether one runs on this home now: with `storage.sqlite.logCopy: thread` that server alone copies the
+ * database's log. The CLI provides it around a boot; the runtime hands
  * it to every built-in's setup, which reads it instead of being swapped.
  */
-export const HostLifetime = Context.Reference<{ readonly submitOnly?: boolean; readonly recoverRuns?: boolean; readonly takesRuns?: boolean | undefined }>(
-  'notrecode/runtime/HostLifetime',
-  {
-    defaultValue: () => ({}),
-  },
-)
+export const HostLifetime = Context.Reference<{
+  readonly submitOnly?: boolean
+  readonly recoverRuns?: boolean
+  readonly takesRuns?: boolean | undefined
+  readonly besideServer?: Effect.Effect<boolean> | undefined
+}>('notrecode/runtime/HostLifetime', {
+  defaultValue: () => ({}),
+})
 
 /**
  * Whether a run of another project may be driven here. A runtime applies the approvals, trust, tools and sandbox of the
