@@ -1,12 +1,15 @@
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { artifactsGet, artifactsList } from '@notrecode/artifacts/contracts'
+import { artifactsGet, artifactsList, artifactsRemove } from '@notrecode/artifacts/contracts'
 
 import { Effect, Exit } from 'effect'
 import { createPage, createSpace, database, putMedia, readPage, removePage, removeSpace, plugins } from './harness.ts'
 
 /** A 1×1 transparent PNG: bytes a real image signature covers, so the artifact store sniffs `image/png`. */
 const pngBase64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='
+
+/** A small text file: `notes`. */
+const notesBase64 = 'bm90ZXMK'
 
 describe('spaces: media', () => {
   it.effect('stores an image as an artifact the page holds and appends the Markdown that points at it', () =>
@@ -41,16 +44,23 @@ describe('spaces: media', () => {
     }).pipe(Effect.provide(database)),
   )
 
-  it.effect('removing a page releases its media, and removing a page without the artifacts plugin deletes nothing', () =>
+  it.effect('removing a page deletes its files and keeps its pictures, and without the artifacts plugin it deletes nothing', () =>
     Effect.gen(function* () {
       const kernel = yield* makeKernelWithBus(plugins())
       yield* createSpace(kernel, { title: 'Launch', scope: { kind: 'thread', ref: 'thread-1' } })
       yield* createPage(kernel, { space: 'launch', title: 'Plan', text: 'Ship.\n' })
-      const stored = yield* putMedia(kernel, { page: 'launch/plan', base64: pngBase64, name: 'shot.png' })
+      const picture = yield* putMedia(kernel, { page: 'launch/plan', base64: pngBase64, name: 'shot.png' })
+      const notes = yield* putMedia(kernel, { page: 'launch/plan', base64: notesBase64, name: 'notes.txt' })
+      assert.notStrictEqual(notes.media.id, picture.media.id)
 
       yield* removePage(kernel, 'launch/plan')
-      assert.isTrue(Exit.isFailure(yield* Effect.exit(kernel.invoke(artifactsGet, { id: stored.media.id }))), 'the page took its media with it')
-      assert.lengthOf((yield* kernel.invoke(artifactsList, {})).artifacts, 0)
+      assert.isTrue(Exit.isFailure(yield* Effect.exit(readPage(kernel, { page: 'launch/plan' }))), 'the page is gone')
+      assert.isTrue(Exit.isFailure(yield* Effect.exit(kernel.invoke(artifactsGet, { id: notes.media.id }))), 'the page took its file with it')
+      const kept = yield* kernel.invoke(artifactsGet, { id: picture.media.id, include: 'base64' })
+      assert.strictEqual(kept.base64, pngBase64, 'a picture outlives its page until a person deletes it')
+
+      yield* kernel.invoke(artifactsRemove, { id: picture.media.id, confirm: true })
+      assert.lengthOf((yield* kernel.invoke(artifactsList, {})).artifacts, 0, 'a picture is deleted by its id')
 
       // Fail closed: without artifacts, a removal cannot release the media, so it removes nothing at all.
       const closed = yield* makeKernelWithBus(plugins({}, false))

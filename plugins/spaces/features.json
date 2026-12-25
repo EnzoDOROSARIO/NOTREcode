@@ -123,7 +123,7 @@
     {
       "id": "media",
       "title": "Images, video and files stored once and kept by their page",
-      "summary": "spaces.media.put stores an image, a video or a file as an artifact held by the page (space:<pageId>) and appends the `![alt](artifact:sha256:\u2026)` line as an ordinary edit, so it merges with a person typing. `insert: \"none\"` returns the Markdown and leaves the body alone. Deleting the page or the space releases the hold first, which deletes the bytes nothing else holds, and a failed release removes nothing (fail closed).",
+      "summary": "spaces.media.put stores an image, a video or a file as an artifact held by the page (space:<pageId>) and appends the `![alt](artifact:sha256:\u2026)` line as an ordinary edit, so it merges with a person typing. `insert: \"none\"` returns the Markdown and leaves the body alone. Deleting the page or the space releases the hold first, which deletes the files nothing else holds and keeps every picture until a person deletes it, and a failed release removes nothing (fail closed).",
       "surfaces": ["cli", "agent", "mcp"],
       "operations": ["spaces.media.put"],
       "proof": [
@@ -140,7 +140,7 @@
         {
           "kind": "unit",
           "file": "plugins/spaces/test/media.test.ts",
-          "test": "removing a page releases its media, and removing a page without the artifacts plugin deletes nothing"
+          "test": "removing a page deletes its files and keeps its pictures, and without the artifacts plugin it deletes nothing"
         }
       ]
     },
