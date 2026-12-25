@@ -412,13 +412,17 @@ describe('artifacts limits', () => {
 })
 
 describe('artifacts retention', () => {
-  it.effect('no clean-up deletes a picture or a recording: prune, release and a start keep it, removing it by id does not', () =>
+  it.effect('no clean-up deletes a picture, a recording or a page: prune, release and a start keep it, removing it by id does not', () =>
     Effect.gen(function* () {
       const dir = yield* scratch
       const kernel = yield* artifactsKernel({ scratch: dir })
       const picture = yield* kernel.invoke(artifactsPut, { base64: pngBase64, ttlSeconds: 1 })
       const recording = yield* kernel.invoke(artifactsPut, { base64: Base64.encode(mp4Header), ttlSeconds: 1 })
       const held = yield* kernel.invoke(artifactsPut, { base64: Base64.encode(webmHeader), holder: 'run:r1' })
+      const page = yield* kernel.invoke(artifactsPut, { text: '<p>before and after</p>', mediaType: 'text/html; charset=utf-8', ttlSeconds: 1 })
+      const heldPage = yield* kernel.invoke(artifactsPut, { text: '<p>held</p>', name: 'held.html', holder: 'run:r1' })
+      const plainPage = yield* kernel.invoke(artifactsPut, { text: '<p>by name</p>', name: 'Report.HTML', mediaType: 'text/plain', ttlSeconds: 1 })
+      const heldPlain = yield* kernel.invoke(artifactsPut, { text: '<p>held by name</p>', name: 'b.htm', mediaType: 'text/plain', holder: 'run:r1' })
       const text = yield* kernel.invoke(artifactsPut, { text: 'tool output', ttlSeconds: 1 })
       assert.deepStrictEqual(
         [picture, recording, held].map(each => each.mediaType),
@@ -431,11 +435,11 @@ describe('artifacts retention', () => {
       // A second start on the same store prunes again.
       const restarted = yield* artifactsKernel({ scratch: dir })
       const kept = (yield* restarted.invoke(artifactsList, {})).artifacts.map(artifact => artifact.id)
-      assert.deepStrictEqual(kept.toSorted(), [picture.id, recording.id, held.id].toSorted())
+      assert.deepStrictEqual(kept.toSorted(), [picture.id, recording.id, held.id, page.id, heldPage.id, plainPage.id, heldPlain.id].toSorted())
       assert.strictEqual((yield* restarted.invoke(artifactsGet, { id: picture.id, include: 'base64' })).base64, pngBase64, 'its bytes are still there')
 
       yield* restarted.invoke(artifactsRemove, { id: picture.id, confirm: true })
-      assert.strictEqual((yield* restarted.invoke(artifactsList, {})).artifacts.length, 2, 'a call that names the picture deletes it')
+      assert.strictEqual((yield* restarted.invoke(artifactsList, {})).artifacts.length, 6, 'a call that names the picture deletes it')
     }).pipe(withInvocation(alice), Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 

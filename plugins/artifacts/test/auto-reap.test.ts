@@ -155,6 +155,36 @@ describe('leftovers auto-reap of scratch homes and artifacts', () => {
   )
 
   it.effect(
+    'keeps every page of a thread archived long ago, pinned or not: a stored one, and the scratch home that holds one',
+    () =>
+      Effect.gen(function* () {
+        const dir = yield* scratch
+        const fs = yield* FileSystem.FileSystem
+        const { kernel, sweeps } = yield* reapKernel(dir, { autoReap: true, autoReapAfterDays: 7, autoScanIntervalMinutes: sweepMinutes })
+        const old = yield* kernel.invoke(threadsCreate, { title: 'Archived long ago' })
+        const page = yield* kernel.invoke(artifactsPut, { text: '<p>before and after</p>', mediaType: 'text/html', thread: old.id })
+        const pinned = yield* kernel.invoke(artifactsPut, { text: '<p>pinned</p>', mediaType: 'text/html', thread: old.id, pinned: true })
+        const named = yield* kernel.invoke(artifactsPut, { text: '<p>by name</p>', name: 'report.html', mediaType: 'text/plain', thread: old.id })
+        const diagram = yield* kernel.invoke(artifactsPut, { text: 'graph TD; a-->b', mediaType: 'text/vnd.mermaid', thread: old.id })
+        const text = yield* kernel.invoke(artifactsPut, { text: 'old output', thread: old.id })
+        const paged = yield* scratchHome(kernel, dir, 'paged', old.id)
+        const drawn = yield* scratchHome(kernel, dir, 'drawn', old.id)
+        const plain = yield* scratchHome(kernel, dir, 'plain', old.id)
+        yield* fs.writeFileString(`${paged.root}/Report.HTML`, '<p>look at me</p>')
+        yield* fs.writeFileString(`${drawn.root}/chart.svg`, '<svg xmlns="http://www.w3.org/2000/svg"/>')
+        yield* kernel.invoke(threadsArchive, { thread: old.id })
+        yield* TestClock.adjust('8 days')
+        const event = yield* Queue.take(sweeps)
+
+        // Positive control: the same sweep took the tool output and the scratch home that holds nothing to look at.
+        assert.deepInclude(event[1], { removed: [`artifact:${text.id}`, plain.id].toSorted() })
+        for (const { id } of [page, pinned, named, diagram]) assert.isTrue(yield* exists(kernel, id), 'nobody is known to have looked at it')
+        for (const { root } of [paged, drawn]) assert.isTrue(yield* fs.exists(root), 'nor at what this folder holds')
+      }).pipe(withInvocation(alice), Effect.scoped, Effect.provide(NodeServices.layer)),
+    15_000,
+  )
+
+  it.effect(
     'dates a purged thread from its purge: removes what it left once the grace period passed, keeps it before',
     () =>
       Effect.gen(function* () {

@@ -69,8 +69,8 @@ const goneSinceOf = Effect.fn('thread departures read')(function* (threads: Read
  * The artifacts side of the leftovers seam. An artifact that is not pinned and not kept by a holder is a delete
  * candidate once it is past the `expiresAt` its retention set (`artifacts.prune` would take it too; its own expiry is the
  * grace period), or once its thread was archived or purged `olderThanDays` ago. Asked for one thread, the same rule holds:
- * a file the thread shared is not gone the moment it is archived. A picture is listed and never removed here: nothing
- * records whether a person has looked at it, so only `artifacts.remove` with its id deletes it.
+ * a file the thread shared is not gone the moment it is archived. A picture or a page is listed and never removed here:
+ * nothing records whether a person has looked at it, so only `artifacts.remove` with its id deletes it.
  */
 const scanWith = (deps: ArtifactLeftoversDeps) => (criteria: Criteria) =>
   Effect.gen(function* () {
@@ -91,7 +91,7 @@ const scanWith = (deps: ArtifactLeftoversDeps) => (criteria: Criteria) =>
       .filter(artifact => !held.has(artifact.id))
       .map((artifact): Leftover => {
         const departure = isExpired(artifact) ? undefined : departureOf(artifact)
-        const picture = Pictures.is(artifact.mediaType)
+        const picture = Pictures.is(artifact)
         return {
           id: `artifact:${artifact.id}`,
           kind: 'artifact',
@@ -103,7 +103,7 @@ const scanWith = (deps: ArtifactLeftoversDeps) => (criteria: Criteria) =>
           since: departure?.since ?? artifact.expiresAt,
           removable: !picture,
           blocker: picture
-            ? `No clean-up deletes pictures: look at it, then delete it yourself with \`notre artifacts remove ${artifact.id} --confirm\`.`
+            ? `No clean-up deletes pictures or pages: look at it, then delete it yourself with \`notre artifacts remove ${artifact.id} --confirm\`.`
             : null,
           ...(picture ? { pictures: 1 } : {}),
           owner: { thread: artifact.thread, by: artifact.createdBy, test: false, pid: null, since: artifact.createdAt },

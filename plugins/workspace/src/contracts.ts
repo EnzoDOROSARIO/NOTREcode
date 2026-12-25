@@ -198,7 +198,7 @@ export class WorkspaceHasIgnoredFiles extends Schema.TaggedError<WorkspaceHasIgn
 export class WorkspaceInUse extends Schema.TaggedError<WorkspaceInUse>()('WorkspaceInUse', {
   thread: Schema.String,
   path: Schema.String,
-  /** Who still works there: the thread's live runs, and other jj workspaces whose `@` sits on this workspace's revisions. */
+  /** Who still works there: the thread's live runs, other jj workspaces whose `@` sits on this workspace's revisions, and processes whose working folder is inside it. */
   holders: Schema.Array(Schema.String),
   hint: Schema.String,
 }) {}

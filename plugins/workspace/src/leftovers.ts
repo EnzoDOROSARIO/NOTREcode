@@ -194,6 +194,9 @@ const reap = (deps: Deps) => (input: { readonly ids: ReadonlyArray<string> } & C
               message: `Unintegrated changes: ${error.changed.join('; ')}. Land or abandon them first.`,
             }),
           ),
+          Effect.catchTag('WorkspaceInUse', (error): Effect.Effect<Outcome> =>
+            Effect.succeed({ id, removed: false, message: `The workspace is still in use: ${error.holders.join('; ')}. It stays until that ends.` }),
+          ),
           Effect.catch((error): Effect.Effect<Outcome> =>
             Effect.succeed({ id, removed: false, message: `Removing the workspace failed: ${leftoverFailure(error).message}` }),
           ),

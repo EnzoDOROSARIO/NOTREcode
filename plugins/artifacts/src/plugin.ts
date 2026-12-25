@@ -487,7 +487,7 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
         if (lost !== undefined) yield* raiseNotice(lost)
       }
 
-      /** Drops a holder and deletes what it alone kept: unpinned artifacts whose own expiry has passed, never a picture. */
+      /** Drops a holder and deletes what it alone kept: unpinned artifacts whose own expiry has passed, never a picture or a page. */
       const release = (holder: string) =>
         Effect.gen(function* () {
           const now = yield* Clock.currentTimeMillis
@@ -495,8 +495,7 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
           let freedBytes = 0
           for (const id of yield* entries.release(holder)) {
             const artifact = yield* entries.get(id)
-            if (artifact === undefined || artifact.pinned || Pictures.is(artifact.mediaType) || artifact.expiresAt === null || artifact.expiresAt > now)
-              continue
+            if (artifact === undefined || artifact.pinned || Pictures.is(artifact) || artifact.expiresAt === null || artifact.expiresAt > now) continue
             yield* entries.remove(id)
             yield* store.remove(id).pipe(Effect.mapError(blobFailure))
             removed += 1

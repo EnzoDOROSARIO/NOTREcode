@@ -712,8 +712,9 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
         })
 
       /**
-       * The unattended sweep: the same receipt a person's removal takes, minus the person. Workspaces go as soon as their
-       * owner would remove them; a scratch home or an artifact goes only once the thread it names was archived or purged
+       * The unattended sweep: the same receipt a person's removal takes, minus the person. A workspace goes as soon as its
+       * owner would remove it and its thread is archived or purged: nothing of an open thread goes, also not the record of
+       * a folder that is no longer there; a scratch home or an artifact goes only once the thread it names was archived or purged
        * `autoReapAfterDays` ago, as `leftovers.ownerGone` dates it, so an open or unreadable thread, or one gone at an
        * unknown time, keeps it.
        * Through the kernel as an automation, so guards and observers see each removal like any call; one log line per
@@ -743,7 +744,7 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
           )
         const sweep = Effect.gen(function* () {
           const workspaces = yield* list({ kinds: [...workspaceKinds], refresh: true })
-          const workspaceOutcomes = yield* reapAll(ready(workspaces), criteriaOf({}))
+          const workspaceOutcomes = yield* reapAll(ready({ ...workspaces, items: workspaces.items.filter(item => item.ownerGone) }), criteriaOf({}))
           const bound = yield* list({ kinds: [...threadKinds], olderThanDays: graceDays, refresh: true })
           const cutoff = (yield* Clock.currentTimeMillis) - graceDays * dayMillis
           const due = yield* Effect.filter(bound.items, archivedBefore(cutoff), { concurrency: 8 })

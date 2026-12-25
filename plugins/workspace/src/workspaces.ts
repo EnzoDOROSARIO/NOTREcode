@@ -62,6 +62,7 @@ import {
   workspaceRepos,
 } from './contracts.ts'
 import { JjBase } from './base.ts'
+import { FolderProcesses } from './folder-processes.ts'
 import { workspaceLeftovers } from './leftovers.ts'
 import { checkout } from './checkout.ts'
 import { type OriginalBytes, repairStackConflict, stackRepairRootEnv } from './conflict-repair.ts'
@@ -412,8 +413,8 @@ export const workspaceContributions = ({
 
   /**
    * Who still works in a workspace: the thread's runs that are queued, running or waiting on an approval (a runs plugin
-   * that is not loaded answers none), and other jj workspaces whose `@` is one of its revisions above the base or builds
-   * on them. Removing it under either deletes the folder a session is editing in.
+   * that is not loaded answers none), other jj workspaces whose `@` is one of its revisions above the base or builds on
+   * them, and processes whose working folder is inside it. Removing it under any of them deletes the folder it works in.
    */
   const holdersOf = (workspace: Workspace) =>
     Effect.gen(function* () {
@@ -442,7 +443,9 @@ export const workspaceContributions = ({
         { concurrency: 1 },
       )
 
-      return [...runs.map(run => `run ${run.runId} (${run.state})`), ...others.flat()]
+      const processes = yield* FolderProcesses.workingIn({ fs, spawner }, workspace.path)
+
+      return [...runs.map(run => `run ${run.runId} (${run.state})`), ...others.flat(), ...processes]
     })
 
   const ioFailure = (target: string) => (error: { readonly message: string }) =>
@@ -1824,7 +1827,7 @@ export const workspaceContributions = ({
                 thread: workspace.thread,
                 path: workspace.path,
                 holders,
-                hint: 'Wait for the run to settle (or cancel it) and move the other workspace off these revisions, or pass `force: true` to remove it anyway.',
+                hint: 'Wait for the run to settle (or cancel it), move the other workspace off these revisions and end the process or shell that works in the folder, or pass `force: true` to remove it anyway.',
               })
           }
           if (exists && !discards) {

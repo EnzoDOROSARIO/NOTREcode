@@ -1,3 +1,4 @@
+import { Pictures } from '@notrecode/leftovers/pictures'
 import type { Migration } from '@notrecode/storage'
 import { Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
@@ -198,7 +199,7 @@ export const makeCatalog = (sql: SqlClient.SqlClient) => ({
           Effect.mapError(storageFailure),
         ),
 
-  /** What `prune` deletes. Never a picture or a recording: nothing records whether a person has looked at it yet. */
+  /** What `prune` deletes. Never a picture, a recording or a page (`Pictures.is`): nothing records whether a person has looked at it yet. */
   expired: (now: number) =>
     sql
       .unsafe(
@@ -207,7 +208,12 @@ export const makeCatalog = (sql: SqlClient.SqlClient) => ({
           AND NOT EXISTS (SELECT 1 FROM artifact_holders h WHERE h.artifact_id = artifacts.id)`,
         [now],
       )
-      .pipe(Effect.flatMap(decodeRows), Effect.flatMap(toArtifacts), Effect.mapError(storageFailure)),
+      .pipe(
+        Effect.flatMap(decodeRows),
+        Effect.flatMap(toArtifacts),
+        Effect.map(artifacts => artifacts.filter(artifact => !Pictures.is(artifact))),
+        Effect.mapError(storageFailure),
+      ),
 
   remove: (id: string) =>
     Effect.asVoid(Effect.andThen(sql`DELETE FROM artifact_holders WHERE artifact_id = ${id}`, sql`DELETE FROM artifacts WHERE id = ${id}`)).pipe(

@@ -15,12 +15,16 @@ import {
 import { messagesSend, threadsAdopt, threadsArchive, threadsCreate, threadsExport, threadsPurge } from '@notrecode/threads/contracts'
 import { makeThreadsPlugin, threadsPlugin } from '@notrecode/threads'
 import { threadsMark } from '@notrecode/threads/facts'
+import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { runsPlugin } from '@notrecode/runs'
+import { awaitApproval, runKind } from '@notrecode/runs/authoring'
+import { runsStart } from '@notrecode/runs/contracts'
 import { toolsCorePlugin } from '@notrecode/tools-core'
-import { Clock, type Duration, Effect, FileSystem, Logger, Option, Path, type PlatformError, Queue, Schema, Stream } from 'effect'
+import { Clock, type Duration, Effect, FileSystem, Logger, Option, Path, Queue, Schema, Stream } from 'effect'
 import { integrationsWatch, isSettled } from '../../integration-queue/src/contracts.ts'
 import { integrationQueuePlugin } from '../../integration-queue/src/index.ts'
-import { workspacesCreate } from '../src/contracts.ts'
+import { ChildProcess } from 'effect/process'
+import { workspacesCreate, workspacesGet } from '../src/contracts.ts'
 import { workspacePlugin } from '../src/index.ts'
 import { asThread, initGitRepo, initRepo, publishOrigin, services } from './harness.ts'
 
@@ -48,6 +52,7 @@ const kernelWith = (
     readonly settleAfter?: Duration.Input
     readonly queue?: boolean
     readonly sweepMinutes?: number
+    readonly plugins?: ReadonlyArray<Plugin>
   } = {},
 ) =>
   Effect.gen(function* () {
@@ -62,6 +67,7 @@ const kernelWith = (
         ...(options.sweepMinutes === undefined ? {} : { autoReap: true, autoScanIntervalMinutes: options.sweepMinutes }),
       }),
       ...(options.queue === true ? [runsPlugin(), integrationQueuePlugin()] : []),
+      ...(options.plugins ?? []),
     ])
   }).pipe(Effect.provide(services))
 
@@ -84,20 +90,42 @@ const writeNotes = (folder: string, text: string) =>
   })
 
 /** What an unattended sweep's one log line says it removed. */
-const Swept = Schema.Struct({ removed: Schema.Array(Schema.String) })
+const Swept = Schema.Struct({
+  removed: Schema.Array(Schema.String),
+  refused: Schema.Array(Schema.Struct({ id: Schema.String, message: Schema.String })),
+})
+
+/** A turn parked on an approval: live, so its thread's session still works in the folder. */
+const heldTurn = definePlugin({
+  id: 'fixture-held-turn',
+  version: '1.0.0',
+  setup: Effect.succeed(
+    runKind({
+      kind: 'fixture.held-turn',
+      description: 'Parks on an approval until cancelled.',
+      input: Schema.Struct({}),
+      output: Schema.Struct({}),
+      startOperation: null,
+      run: () => Effect.as(awaitApproval('hold the workspace'), {}),
+    }),
+  ),
+})
+
+/** What agents leave under `.tmp`, one file of each kind a person may still want: no commit carries any of them. */
+const evidence = ['after.png', 'page.html', 'report.md', 'fix.patch', 'numbers.json']
 
 /** An archived thread with a workspace whose last message and archive happened that many days ago: exported, purged and adopted back with those dates. */
-const agedWorkspace = (
+const agedWorkspace = <E = never, R = never>(
   kernel: KernelShape,
   project: string,
   input: { readonly title: string; readonly messageDaysAgo: number; readonly archivedDaysAgo: number },
-  prepare: (folder: string) => Effect.Effect<void, PlatformError.PlatformError, FileSystem.FileSystem> = () => Effect.void,
+  prepare: (folder: string, thread: string) => Effect.Effect<unknown, E, R> = () => Effect.void,
 ) =>
   Effect.gen(function* () {
     const thread = yield* kernel.invoke(threadsCreate, { title: input.title, project })
     const workspace = yield* kernel.invoke(workspacesCreate, { thread: thread.id, project }).pipe(withInvocation(asThread(thread.id)))
     // While the thread is still open, so no sweep can meet the archived copy without what this adds.
-    yield* prepare(workspace.path)
+    yield* prepare(workspace.path, thread.id)
     yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'done' }] })
     yield* kernel.invoke(threadsArchive, { thread: thread.id })
     const document = yield* kernel.invoke(threadsExport, { threadId: thread.id })
@@ -330,6 +358,81 @@ describe.concurrent('leftovers kind workspace', () => {
         assert.deepStrictEqual(removed, [clean])
       }).pipe(Effect.provide(services)),
     30_000,
+  )
+
+  it.live(
+    'the unattended sweep takes only the clean copy of an archived thread: work, files, a session, a process in the folder and an open thread keep theirs',
+    () =>
+      Effect.gen(function* () {
+        const { root, jj } = yield* initRepo
+        const fs = yield* FileSystem.FileSystem
+        yield* ignoreInBase(jj, root, ['.tmp/', 'build/'])
+        const sweeps = yield* Queue.unbounded<unknown>()
+        const collector = Logger.make(entry => {
+          const message = Array.isArray(entry.message) ? entry.message : [entry.message]
+          if (message[0] === 'leftovers: auto-reap swept') Queue.offerUnsafe(sweeps, message[1])
+        })
+        const kernel = yield* kernelWith({ sweepMinutes: 0.005, plugins: [runsPlugin(), heldTurn] }).pipe(
+          Effect.provide(Logger.layer([collector], { mergeWithExisting: true })),
+        )
+        const long = { messageDaysAgo: 30, archivedDaysAgo: 20 }
+        const folders = new Map<string, string>()
+        /** An archived thread's copy that something keeps; its folder is remembered to look at afterwards. */
+        const kept = <E, R>(title: string, prepare: (folder: string, thread: string) => Effect.Effect<unknown, E, R>) =>
+          agedWorkspace(kernel, root, { title, ...long }, (folder, thread) => {
+            folders.set(title, folder)
+            return prepare(folder, thread)
+          })
+
+        yield* kept('unlanded work', folder => fs.writeFileString(`${folder}/work.txt`, 'not on main\n'))
+        yield* kept('files in .tmp', folder =>
+          Effect.andThen(
+            fs.makeDirectory(`${folder}/.tmp/proof`, { recursive: true }),
+            Effect.forEach(evidence, name => fs.writeFileString(`${folder}/.tmp/proof/${name}`, name)),
+          ),
+        )
+        yield* kept('a page in build', folder =>
+          Effect.andThen(fs.makeDirectory(`${folder}/build`), fs.writeFileString(`${folder}/build/page.html`, '<p>look at me</p>')),
+        )
+        const session = yield* kept('a running session', (_folder, thread) =>
+          kernel.invoke(runsStart, { kind: 'fixture.held-turn', input: {}, threadId: thread }),
+        )
+        // Started by nobody NOTREcode knows, as from a person's own terminal; the scope stops it.
+        const worked = yield* kept('a process in it', folder =>
+          ChildProcess.make(globalThis.process.execPath, ['-e', 'setInterval(() => {}, 1000)'], {
+            cwd: folder,
+            stdin: 'ignore',
+            stdout: 'ignore',
+            stderr: 'ignore',
+          }),
+        )
+
+        const open = yield* kernel.invoke(threadsCreate, { title: 'open', project: root })
+        const openFolder = yield* kernel.invoke(workspacesCreate, { thread: open.id, project: root }).pipe(withInvocation(asThread(open.id)))
+        const emptied = yield* kernel.invoke(threadsCreate, { title: 'open, its folder is gone', project: root })
+        const emptiedFolder = yield* kernel.invoke(workspacesCreate, { thread: emptied.id, project: root }).pipe(withInvocation(asThread(emptied.id)))
+        yield* fs.remove(emptiedFolder.path, { recursive: true })
+        const clean = yield* agedWorkspace(kernel, root, { title: 'clean', ...long })
+
+        // Everything else was there first, so the sweep that takes the clean copy has met it too.
+        const removed: Array<string> = []
+        const refused = new Map<string, string>()
+        while (!removed.includes(clean)) {
+          const event = yield* Schema.decodeUnknownEffect(Swept)(yield* Queue.take(sweeps))
+          removed.push(...event.removed)
+          for (const { id, message } of event.refused) refused.set(id, message)
+        }
+
+        assert.deepStrictEqual(removed, [clean])
+        for (const [title, folder] of folders) assert.isTrue(yield* fs.exists(folder), `the folder with ${title} is gone`)
+        assert.deepStrictEqual((yield* fs.readDirectory(`${folders.get('files in .tmp')}/.tmp/proof`)).toSorted(), evidence.toSorted())
+        assert.isTrue(yield* fs.exists(openFolder.path))
+        assert.strictEqual((yield* kernel.invoke(workspacesGet, { thread: emptied.id })).path, emptiedFolder.path, 'an open thread keeps its record')
+        assert.match(refused.get(session) ?? '', /still in use: run /u)
+        assert.match(refused.get(worked) ?? '', /still in use: .*process \d+/u)
+      }).pipe(Effect.provide(services)),
+    // Seven real jj workspaces are made before the sweep that decides.
+    60_000,
   )
 
   it.live(

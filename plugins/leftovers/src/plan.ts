@@ -32,7 +32,7 @@ const keptBecause = (item: Leftover): string | null => {
   const files = item.ignoredFiles ?? 0
   if (files > 0) return `${counted(files, 'uncommitted file', 'uncommitted files')}${item.brief === undefined ? '' : `: ${item.brief}`}`
   const pictures = item.pictures ?? 0
-  if (pictures > 0) return `${counted(pictures, 'picture', 'pictures')} to look at first`
+  if (pictures > 0) return `${counted(pictures, 'picture or page', 'pictures or pages')} to look at first`
   if (!item.ownerGone) return item.keptAfter ?? null
   if (item.inUse != null) return `in use by ${item.inUse.by}`
   return item.removable ? null : (item.blocker ?? 'its owner could not read it')

@@ -111,7 +111,7 @@ export const Leftover = Schema.Struct({
   commits: Schema.optionalKey(Schema.Int),
   /** How many ignored files a delete would destroy. */
   ignoredFiles: Schema.optionalKey(Schema.Int),
-  /** How many pictures and recordings a delete would destroy: a clean-up never deletes one, reviewed or not is not recorded. */
+  /** How many pictures, recordings and pages a delete would destroy: a clean-up never deletes one, reviewed or not is not recorded. */
   pictures: Schema.optionalKey(Schema.Int),
   /** What holds it right now (a turn, a supervised process), or null: fail-closed, an unknown holder is never null. */
   inUse: Schema.optionalKey(Schema.NullOr(Schema.Struct({ by: Schema.String, pid: Schema.NullOr(Schema.Int) }))),

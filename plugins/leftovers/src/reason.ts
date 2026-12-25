@@ -45,7 +45,7 @@ export const reasonLabels = {
   'in-use': 'In use',
   unlanded: 'Holds work',
   'ignored-files': 'Ignored files',
-  pictures: 'Pictures',
+  pictures: 'Pictures and pages',
   unreadable: 'Unreadable',
   safe: 'Safe',
 } satisfies Readonly<Record<LeftoverReason | 'safe', string>>
