@@ -611,10 +611,12 @@ const view = <M, R>(h: Html.H<M>, model: SettingsSectionsModel, inputs: Settings
             .on('click', inputs.wrap(SettingsSectionsMessage.Opened({ value: section.value, push: inputs.phone, own: true })))
             .children(
               h.span.class(classes(section.icon, styles.hitIcon)).attr('aria-hidden', 'true'),
-              h.span.class(styles.hitText).children(
-                h.span.class(styles.hitLabel).children(section.label),
-                section.description !== '' && h.span.class(styles.hitDescription).children(section.description),
-              ),
+              h.span
+                .class(styles.hitText)
+                .children(
+                  h.span.class(styles.hitLabel).children(section.label),
+                  section.description !== '' && h.span.class(styles.hitDescription).children(section.description),
+                ),
             ),
         ),
       )
@@ -638,21 +640,19 @@ const view = <M, R>(h: Html.H<M>, model: SettingsSectionsModel, inputs: Settings
           .attr('aria-labelledby', 'settings-section-title')
           .attr('data-settings-section-panel', active.value)
           .children(
-            h.div
-              .class(classes(documentColumnClass, styles.page))
-              .children(
-                head(active.label, active.icon, active.group, active.description),
-                picked !== undefined &&
-                  h.button
-                    .attr('type', 'button')
-                    .attr('id', 'settings-back-to-results')
-                    .class(styles.openLink)
-                    .on('click', inputs.wrap(SettingsSectionsMessage.Filtered({ value: model.query })))
-                    .children(h.span.attr('aria-hidden', 'true').children('←'), results),
-                active.value.startsWith('config:') ? inputs.form({ plugin: active.plugin, query: '', modified: false }) : inputs.draw(active.value),
-                ownsForm && inputs.form({ plugin: active.plugin, query: '', modified: false, omit: active.draws ?? [] }),
-                openRow(active),
-              ),
+            h.div.class(classes(documentColumnClass, styles.page)).children(
+              head(active.label, active.icon, active.group, active.description),
+              picked !== undefined &&
+                h.button
+                  .attr('type', 'button')
+                  .attr('id', 'settings-back-to-results')
+                  .class(styles.openLink)
+                  .on('click', inputs.wrap(SettingsSectionsMessage.Filtered({ value: model.query })))
+                  .children(h.span.attr('aria-hidden', 'true').children('←'), results),
+              active.value.startsWith('config:') ? inputs.form({ plugin: active.plugin, query: '', modified: false }) : inputs.draw(active.value),
+              ownsForm && inputs.form({ plugin: active.plugin, query: '', modified: false, omit: active.draws ?? [] }),
+              openRow(active),
+            ),
           )
   // A phone pushes the panel past the full-screen list, with Back; a wide page draws both columns.
   if (listedPhone) return h.div.class(styles.layout).children(host)

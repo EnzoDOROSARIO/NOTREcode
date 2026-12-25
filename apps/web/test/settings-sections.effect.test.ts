@@ -56,7 +56,10 @@ describe('web: Settings search and a picked section', () => {
       )
       const refined = SettingsSectionsPart.update(picked.model, SettingsSectionsPartMessage.Filtered({ value: 'pin' }))
       assert.strictEqual(refined.model.picked, '', 'typing again, or Back to the results, shows the results')
-      const cleared = SettingsSectionsPart.update(SettingsSectionsPart.init(), SettingsSectionsPartMessage.Opened({ value: 'plugin:phone-lock', push: false, own: true }))
+      const cleared = SettingsSectionsPart.update(
+        SettingsSectionsPart.init(),
+        SettingsSectionsPartMessage.Opened({ value: 'plugin:phone-lock', push: false, own: true }),
+      )
       assert.strictEqual(cleared.model.picked, '', 'without a search there are no results to stand in for')
     }),
   )

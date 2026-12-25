@@ -53,7 +53,9 @@ const matches = (section: SettingsSection, filter: SettingsFilter, index: Settin
   if (filter.modified && !settings.some(setting => index.modified.includes(setting.key))) return false
   const words = wordsOf(filter.query)
   if (words.length === 0) return true
-  return hasEvery(`${section.label} ${section.keywords} ${section.description}`, words) || settings.some(setting => settingMatches(setting, filter, index, words))
+  return (
+    hasEvery(`${section.label} ${section.keywords} ${section.description}`, words) || settings.some(setting => settingMatches(setting, filter, index, words))
+  )
 }
 
 /**
