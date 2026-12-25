@@ -1,7 +1,7 @@
 import type { TransportClient } from '@notrecode/transport/client'
 import type { WebClientModule } from '@notrecode/web-plugin/web-client'
 import { Deferred, Effect, Option, Stream } from 'effect'
-import { threadsAccess } from '../contracts.ts'
+import { threadsAccess } from '../thread-access.ts'
 import { indexedDbRows } from '../indexed-db-rows.ts'
 import { recordRead } from '../page-use.ts'
 import { accessAnswer, pageStore, persistingPages } from '../persisted-pages.ts'

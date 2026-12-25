@@ -91,6 +91,13 @@ describe('web bundle budget', () => {
           [],
           'the triggers contract loads with its view, not with the page',
         )
+        // The page asks one members operation (`threads.access`), which `thread-access.ts` holds; the rest came along with it
+        // as 28 kB before compression.
+        assert.deepStrictEqual(
+          initialModules.filter(id => id.endsWith('/plugins/members/src/contracts.ts')),
+          [],
+          'the members contract loads with the page: import what the page starts with from thread-access.ts',
+        )
         // The dev-only sync inspector is not a build artifact: `import.meta.env.DEV` is a literal false in a build, so
         // neither its entry nor its chunk ships.
         assert.deepStrictEqual(

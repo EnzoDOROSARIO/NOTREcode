@@ -1,36 +1,36 @@
 import { defineOperation } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
-import { ApprovalPolicy } from './config.ts'
+import { ApprovalPolicy, MembersFailure, Millis, OrgId, Right, thread, ThreadAccess, threadsAccess } from './thread-access.ts'
+
+/** The part the page starts with (`thread-access.ts`), under the contract's one name. */
+export {
+  AccessEntry,
+  ApprovalPolicy,
+  defaultApprovalPolicy,
+  MembersFailure,
+  Right,
+  rights,
+  ThreadAccess,
+  ThreadGrant,
+  threadsAccess,
+  Visibility,
+} from './thread-access.ts'
 
 /**
  * Organizations, projects, members, roles, invitations and per-thread sharing. Schema only: other plugins and clients
  * import this entry without loading the store or the guards.
  */
 
-/**
- * What a participant may do on one thread. `comment` adds, resolves and edits (its own) people-only comments
- * (`comments.add`, `comments.resolve`, `comments.edit`); `queue` sends messages; `steer` runs, steers and stops agents; `manage` renames, archives and shares.
- */
-export const Right = Schema.Literals(['read', 'comment', 'queue', 'steer', 'approve', 'manage'])
-export type Right = typeof Right.Type
-export const rights: ReadonlyArray<Right> = ['read', 'comment', 'queue', 'steer', 'approve', 'manage']
-
 export const builtinRoles = ['owner', 'admin', 'member', 'commenter', 'viewer'] as const
 export type BuiltinRole = (typeof builtinRoles)[number]
 
 export const RoleName = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]{0,39}$/))
-const OrgId = Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9._-]{0,63}$/))
 /** An operation id or a `prefix.*` / `*` pattern. */
 export const OperationPattern = Schema.String.check(Schema.isPattern(/^(\*|[a-z][A-Za-z0-9-]*(\.[a-z][A-Za-z0-9-]*)*(\.\*)?)$/))
 
 /** Where a member's identity comes from; the id is always the participant id the kernel sees for that caller. */
 export const MemberSource = Schema.Literals(['local', 'token', 'device', 'peer', 'agent'])
 export type MemberSource = typeof MemberSource.Type
-
-export const Visibility = Schema.Literals(['shared', 'private'])
-export type Visibility = typeof Visibility.Type
-
-const Millis = Schema.Int
 
 export const Org = Schema.Struct({
   id: OrgId,
@@ -129,18 +129,6 @@ export const MembershipRequest = Schema.Struct({
 })
 export type MembershipRequest = typeof MembershipRequest.Type
 
-export const ThreadGrant = Schema.Struct({
-  participant: Schema.String,
-  rights: Schema.Array(Right),
-  grantedBy: Schema.String,
-  at: Millis,
-  /** When the grant stops standing (ms epoch). Absent or `null`: it stands until it is removed. */
-  until: Schema.optionalKey(Schema.NullOr(Millis)),
-  /** `project-rule`: added once, when the thread was created in a project with a rule (`orgs.rules.set`); absent: given by a person. */
-  via: Schema.optionalKey(Schema.Literal('project-rule')),
-})
-export type ThreadGrant = typeof ThreadGrant.Type
-
 /** The most a project rule shares: reading, or reading and commenting. Never queue, steer, approve or manage. */
 export const RuleRole = Schema.Literals(['viewer', 'commenter'])
 export type RuleRole = typeof RuleRole.Type
@@ -160,57 +148,6 @@ export const ProjectRule = Schema.Struct({
   setAt: Millis,
 })
 export type ProjectRule = typeof ProjectRule.Type
-
-/** Where one entry of a thread's access comes from (D72). */
-const AccessSource = Schema.Literals(['owner', 'grant', 'invitation', 'organization', 'project-rule'])
-
-export const AccessEntry = Schema.Struct({
-  /** A participant id, an invitation's `guest:<id>:*` pattern, or `org:<id>` for every member of an organization. */
-  subject: Schema.String,
-  rights: Schema.Array(Right),
-  source: AccessSource,
-  /** The organization an `organization` or `project-rule` entry reaches. */
-  org: Schema.optionalKey(OrgId),
-  /** That organization's name. */
-  name: Schema.optionalKey(Schema.String),
-})
-export type AccessEntry = typeof AccessEntry.Type
-
-// Declared beside the config that names it (`./config.ts`), so the catalog reads the members settings without
-// evaluating these contracts: a solo boot loads no members module past its declaration (M55).
-export { ApprovalPolicy, defaultApprovalPolicy } from './config.ts'
-
-export const ThreadAccess = Schema.Struct({
-  thread: Schema.String,
-  org: Schema.NullOr(OrgId),
-  visibility: Visibility,
-  /** Who must approve an agent's change in a turn another person started. */
-  approvals: ApprovalPolicy,
-  createdBy: Schema.NullOr(Schema.String),
-  grants: Schema.Array(ThreadGrant),
-  /** What the caller may do on this thread now. */
-  rights: Schema.Array(Right),
-  /** False while no organization exists: everyone may do everything, as before membership existed. */
-  enforced: Schema.Boolean,
-  /** Who has access and where it comes from: the owner, a direct grant, an invitation, the organization, a project rule. */
-  entries: Schema.optionalKey(Schema.Array(AccessEntry)),
-  /** Someone chose Keep private: the project rules of its project are not applied to it again. */
-  keptPrivate: Schema.optionalKey(Schema.Boolean),
-  /**
-   * Whether the caller may share this thread now: `threads.share` and every operation decided like it (the creator rule,
-   * e.g. `chatBridge.guests`). Narrower than `manage` in `rights`, which a member's role carries through renaming or
-   * archiving though it shares only the threads it created, so a control that shares is offered only where it works.
-   */
-  mayShare: Schema.optionalKey(Schema.Boolean),
-})
-export type ThreadAccess = typeof ThreadAccess.Type
-
-/** One refusal type with its recovery path. */
-export class MembersFailure extends Schema.TaggedError<MembersFailure>()('MembersFailure', {
-  reason: Schema.Literals(['storage', 'not-found', 'forbidden', 'last-owner', 'conflict', 'expired', 'invalid']),
-  message: Schema.String,
-  hint: Schema.String,
-}) {}
 
 const org = OrgId.annotate({ description: 'The organization id (see orgs.list).' })
 
@@ -584,8 +521,6 @@ export const membersHire = defineOperation({
   error: MembersFailure,
 })
 
-const thread = Schema.NonEmptyString.annotate({ description: 'The thread id.' })
-
 const ruleProject = Schema.NonEmptyString.annotate({
   description: 'The project (the `project` of its threads); it belongs to the organization whose admins set its rules.',
 })
@@ -634,16 +569,6 @@ export const threadsKeepPrivate = defineOperation({
   exposure: ['default'],
   description:
     "Keeps a thread private: removes the grants its project's rules added and makes it private, and remembers the choice so the rules are never applied to it again. The thread's creator, holders of `manage`, owners and admins, never an agent. Runs only when the user asked.",
-  input: Schema.Struct({ thread }),
-  output: ThreadAccess,
-  error: MembersFailure,
-})
-
-export const threadsAccess = defineOperation({
-  id: 'threads.access',
-  kind: 'query',
-  exposure: ['default', 'guest'],
-  description: "Who may do what on a thread: shared or private, its explicit grants, and the caller's own rights. Readers of the thread only.",
   input: Schema.Struct({ thread }),
   output: ThreadAccess,
   error: MembersFailure,

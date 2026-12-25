@@ -1,46 +1,11 @@
 import { DevToolsVite } from '@effect/ui-devtools/node'
 import type { InlineConfig, Plugin } from 'vite'
 import { yumcssExtractVite } from 'yumcss/vite'
+import { pureContractCalls } from './pure-contract-calls.ts'
 import { ViewManifests } from './view-manifest.ts'
 import { viteHot } from './vite-hot.ts'
 import { UiSourceStamp } from '@notrecode/web-plugin/vite-ui-source'
 import { css } from '@notrecode/design/css'
-
-/**
- * The Vite config the dev server and the production build share. YumCSS replaces every `css()` call of the views with
- * its class string and serves the atomic stylesheet as `yumcss:css`.
- */
-/**
- * Calls that only build a value, so a contract module's unused schemas and operations drop out of the page: a
- * `defineOperation` or `Schema.Struct` at module scope is otherwise kept as a possible side effect. Constructors only:
- * `Schema.asserts` / `Schema.decodeUnknownSync` statements throw on purpose and must stay.
- */
-const schemaConstructors = [
-  'Schema.Struct',
-  'Schema.TaggedStruct',
-  'Schema.TaggedError',
-  'Schema.TaggedClass',
-  'Schema.Class',
-  'Schema.Union',
-  'Schema.Literal',
-  'Schema.Literals',
-  'Schema.Array',
-  'Schema.NonEmptyArray',
-  'Schema.Record',
-  'Schema.Tuple',
-  'Schema.NullOr',
-  'Schema.optionalKey',
-  'Schema.optional',
-  'Schema.String',
-  'Schema.Number',
-  'Schema.Int',
-  'Schema.Boolean',
-  'Schema.NonEmptyString',
-  'Schema.Json',
-  'Schema.Unknown',
-  'Schema.fromJsonString',
-  'Schema.suspend',
-]
 
 /** A file path, not a URL path: on Windows a URL's pathname is `/C:/…`, which no file API opens. */
 const repositoryRoot = decodeURIComponent(new URL('../../..', import.meta.url).pathname).replace(/^\/(?=[A-Za-z]:)/u, '')
@@ -403,6 +368,10 @@ const uiSourcesEnv = 'NOTRECODE_UI_SOURCES'
 /** What `@notrecode/docklayout` reads to keep a swapped view's state, `true` only in the `--hot` watch build. */
 export const hotBuildDefine = 'import.meta.env.NOTRECODE_HOT'
 
+/**
+ * The Vite config the dev server and the production build share. YumCSS replaces every `css()` call of the views with
+ * its class string and serves the atomic stylesheet as `yumcss:css`.
+ */
 export const webViteConfig = (options: { readonly root: string; readonly env?: Readonly<Record<string, string | undefined>> }): InlineConfig => {
   const env = options.env ?? {}
   const devtools = effectUiDevtools(env)
@@ -414,6 +383,7 @@ export const webViteConfig = (options: { readonly root: string; readonly env?: R
     logLevel: 'warn',
     plugins: [
       narrowEffectUiBarrels(),
+      pureContractCalls(),
       ...(env[uiSourcesEnv] === '0' ? [] : [UiSourceStamp.plugin({ root: repositoryRoot })]),
       viteHot(),
       extractor,
@@ -437,7 +407,6 @@ export const webViteConfig = (options: { readonly root: string; readonly env?: R
       // handshake, loaded with the pairing page) stays out of it. The rest of what the entry imports statically is the
       // `boot` group (`bootGroupModule`).
       rolldownOptions: {
-        treeshake: { manualPureFunctions: [...schemaConstructors, 'defineOperation'] },
         output: {
           chunkFileNames: chunkFileName,
           codeSplitting: {

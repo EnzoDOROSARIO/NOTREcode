@@ -2,7 +2,7 @@ import { Codecs } from '@notrecode/kernel/codecs'
 import type { Participant } from '@notrecode/kernel/invocation'
 import { type InvalidateWhere, Invalidation, type RequestOptions, type TransportClient } from '@notrecode/transport/client'
 import { Clock, Duration, Effect, Option, Predicate, Schema, type Scope, Stream } from 'effect'
-import { MembersFailure } from './contracts.ts'
+import { MembersFailure } from './thread-access.ts'
 import type { PageRead, PageSource } from './page-use.ts'
 import { subjectOf } from './subject.ts'
 
