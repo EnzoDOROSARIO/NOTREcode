@@ -1,3 +1,4 @@
+import type { Page } from '@playwright/test'
 import { assert, describe, it } from '@effect/vitest'
 import { invokeOperation } from '@notrecode/kernel-test/child'
 import { Effect, FileSystem, Path, type Schema } from 'effect'
@@ -8,7 +9,10 @@ import { fill, openSession, platform, press, seeGone, seeText, seeVisible, type 
  * messages reads how many are new and what needs them, over the message box and never over it or the text, and the way
  * back ends at the newest message.
  *
- * `NOTRECODE_SCREENSHOTS=1` writes `plugins/threads/artifacts/thread-edge/{desktop,phone}-01-new-and-needs.png`.
+ * With every button there at once they stay whole and apart, down to a 360 px pane.
+ *
+ * `NOTRECODE_SCREENSHOTS=1` writes `plugins/threads/artifacts/thread-edge/{desktop,phone}-01-new-and-needs.png`,
+ * `-02-all-five.png` and `desktop-03-narrow-pane.png`.
  */
 
 const viewports: ReadonlyArray<Viewport> = [
@@ -21,6 +25,52 @@ const longAnswer = ['Here is the plan.', ...Array.from({ length: 40 }, (_, line)
 const script = JSON.stringify([{ text: longAnswer }, ...Array.from({ length: 8 }, () => ({ text: ['The check is green.'] }))])
 
 const edge = '[data-part="thread-edge"]'
+const own = '[data-part="thread-own"]'
+
+/** The row's buttons as drawn, from left to right, with what is wrong with them: cut words, one over another, off the row, or over the message box. */
+const drawnRow = (page: Page) =>
+  Effect.promise(() =>
+    page.evaluate(() => {
+      const jumps = document.querySelector('[data-part="jumps"]')
+      const card = document.querySelector('[data-part="composer-card"]')?.getBoundingClientRect()
+      const transcript = document.querySelector('[id^="thread-scroll"]')?.getBoundingClientRect()
+      if (jumps === null || card === undefined || transcript === undefined) throw new Error('the row, the message box or the messages are missing')
+      const place = jumps.getBoundingClientRect()
+      const buttons = [...jumps.querySelectorAll('button')]
+        .filter(button => button.getClientRects().length > 0)
+        .map(button => {
+          const { left, right, top, bottom, width, height } = button.getBoundingClientRect()
+          const word = [...button.querySelectorAll('[data-word]')].find(each => each.getClientRects().length > 0)
+          const line = word?.parentElement
+          return {
+            name: button.getAttribute('aria-label') ?? '',
+            word: word?.textContent ?? '',
+            cut: line === null || line === undefined || line.scrollWidth > line.clientWidth + 1,
+            hit: button.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2)),
+            left,
+            right,
+            top,
+            bottom,
+            width,
+            height,
+          }
+        })
+        .toSorted((one, other) => one.left - other.left)
+      const wrong = buttons.flatMap((button, index) => {
+        const next = buttons[index + 1]
+        return [
+          button.word === '' && `${button.name} has no word`,
+          button.cut && `${button.name} is cut`,
+          !button.hit && `${button.name} is under something`,
+          (button.left < place.left - 1 || button.right > place.right + 1) && `${button.name} leaves the row`,
+          button.bottom > card.top + 1 && `${button.name} covers the message box`,
+          button.top < transcript.bottom - 1 && `${button.name} covers the messages`,
+          next !== undefined && button.right > next.left && `${button.name} is over ${next.name}`,
+        ].filter(each => each !== false)
+      })
+      return { buttons, wrong }
+    }),
+  )
 
 describe("web: the composer's edge", () => {
   it.layer(platform, { excludeTestServices: true })(it => {
@@ -56,8 +106,11 @@ describe("web: the composer's edge", () => {
           yield* Effect.promise(() => page.mouse.move(box.x + box.width / 2, box.y + box.height / 2))
           yield* Effect.promise(() => page.mouse.wheel(0, -900))
           yield* seeVisible(page, `${edge}[data-away]`, 10_000)
-          yield* seeText(page, `${edge} [data-band="goals.goal"]`, 'Goal at its round limit')
+          yield* seeVisible(page, `${edge} [data-band="goals.goal"][aria-label="Needs you: Goal at its round limit"]`)
 
+          // Newest becomes a count as messages arrive: the button beside it stays where it is.
+          const ownLeft = Effect.promise(() => page.locator(own).evaluate(button => button.getBoundingClientRect().left))
+          const before = yield* ownLeft
           yield* call('messages.send', { thread, parts: [{ _tag: 'Text', text: 'Run the check again' }] })
           yield* call('agent.run', { threadId: thread, wait: true })
           const back = page.locator(`${edge} button[aria-label$="back to the newest message"]`)
@@ -69,7 +122,42 @@ describe("web: the composer's edge", () => {
           assert.isNotNull(card, 'the message box is drawn')
           assert.isAtMost(drawn.y + drawn.height, card.y + 1, 'the buttons do not cover the message box')
           assert.isAtMost(drawn.x + drawn.width, viewport.width, 'the buttons fit the screen')
+          assert.closeTo(yield* ownLeft, before, 0.5, 'the button beside the count did not move')
           yield* paths.shoot(page, `thread-edge/${viewport.name}-01-new-and-needs.png`)
+
+          // Every button at once: the setting adds Your messages, a jump adds the way back from it.
+          yield* call('config.set', { key: 'web.threadMarks', value: 'both' })
+          const messages = page.locator('[data-part="messages-open"]')
+          yield* Effect.promise(() => messages.waitFor({ timeout: 20_000 }))
+          const four = yield* drawnRow(page)
+          assert.deepStrictEqual(four.wrong, [], 'four buttons, each whole')
+          assert.lengthOf(four.buttons, 4)
+          yield* Effect.promise(() => messages.click())
+          yield* Effect.promise(() => page.locator('[data-part="message-list"] [role="option"]', { hasText: 'Plan the change' }).click())
+          yield* seeVisible(page, '[data-part="jump-back"]', 20_000)
+          yield* Effect.promise(() => page.locator('[data-part="thread-going"]').waitFor({ state: 'detached', timeout: 20_000 }))
+          const phone = viewport.touch === true
+          const five = yield* drawnRow(page)
+          assert.deepStrictEqual(five.wrong, [], 'five buttons, each whole')
+          assert.deepStrictEqual(
+            five.buttons.map(({ word }) => word.replace(/ · \d+$/u, '')),
+            phone ? ['Needs you', 'Go back', 'Sent', 'Last sent', '2 new'] : ['Sent', 'Go back', 'Needs you', 'Last sent', '2 new'],
+          )
+          yield* paths.shoot(page, `thread-edge/${viewport.name}-02-all-five.png`)
+          // Panes beside each other get smaller than any window: the panel itself is made as wide as one of them.
+          for (const width of phone ? [390, 360] : [900, 840, 760, 672, 640, 520, 448, 440, 400, 360]) {
+            yield* Effect.promise(() =>
+              page.locator('[data-thread-panel]').evaluate((panel, wide) => {
+                if (panel instanceof HTMLElement) panel.style.width = `${String(wide)}px`
+                return new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+              }, width),
+            )
+            const { buttons, wrong } = yield* drawnRow(page)
+            assert.deepStrictEqual(wrong, [], `five buttons, each whole in ${String(width)} px`)
+            assert.lengthOf(buttons, 5)
+            if (phone) for (const { name, width: wide, height } of buttons) assert.isAtLeast(Math.min(wide, height), 44, `${name}: a 44 px target`)
+            if (width === 400) yield* paths.shoot(page, 'thread-edge/desktop-03-narrow-pane.png')
+          }
 
           yield* Effect.promise(() => back.click())
           // The edge itself: it holds two buttons until it goes, and a step waits on one element.

@@ -16,6 +16,8 @@ import { ThreadEdge, ThreadEdgeEvents } from '../src/ui/thread-edge.ts'
 
 const edge = Locator.attr('data-part', 'thread-edge')
 const urgent = Locator.attr('id', 'urgent')
+/** What a button shows: its whole words where the row has room, its short word on a phone and in a small pane. */
+const shown = (button: Locator.Locator, word: 'long' | 'short') => Locator.inside(button, Locator.attr('data-word', word))
 const said = (key: string) => Locator.attr('data-announced', key)
 const band = (id: string, state: ThreadBandView['state'], text: string): ThreadBandView => ({ id, title: id, state, text })
 const quiet = band('goals.goal', 'quiet', '1 goal paused')
@@ -48,7 +50,9 @@ describe("the composer's edge", () => {
       const s = yield* scene('e-new', [quiet, live], { fresh: 2, working: 'Working' })
 
       s.expect(edge).toHaveAttribute('data-away', '')
-      s.expect(Locator.attr('id', 'bottom')).toHaveText('2 new since you scrolled up')
+      // A row with room and a phone each draw their own words: here they are the same.
+      s.expect(shown(Locator.attr('id', 'bottom'), 'long')).toHaveText('2 new')
+      s.expect(shown(Locator.attr('id', 'bottom'), 'short')).toHaveText('2 new')
       s.expect(urgent).toBeAbsent()
       s.click(HtmlLocator.role('button', { name: '2 new since you scrolled up: back to the newest message' })).emitted(ThreadEdgeEvents.Returned())
     }),
@@ -59,7 +63,9 @@ describe("the composer's edge", () => {
       const s = yield* scene('e-own', [], { own: true })
       const own = Locator.attr('data-part', 'thread-own')
 
-      s.expect(own).toHaveText('Your last message')
+      s.expect(shown(own, 'long')).toHaveText('Your last message')
+      s.expect(shown(own, 'short')).toHaveText('Last sent')
+      s.expect(own).toHaveAttribute('aria-label', 'Last sent: go to your last message')
       s.click(own).emitted(ThreadEdgeEvents.WentToOwn())
       s.props(current => ({ ...current, away: false }))
       s.expect(own).toBeAbsent()
@@ -79,11 +85,27 @@ describe("the composer's edge", () => {
     }),
   )
 
+  it.effect('with nothing new to count the button says Newest, and what the run does where nothing else shows it', () =>
+    Effect.gen(function* () {
+      const bottom = Locator.attr('id', 'bottom')
+      const s = yield* scene('e-quiet', [])
+      s.expect(shown(bottom, 'long')).toHaveText('Newest')
+      s.expect(shown(bottom, 'short')).toHaveText('Newest')
+      s.expect(bottom).toHaveAttribute('aria-label', 'Newest: back to the newest message')
+      s.props(current => ({ ...current, working: 'Working' }))
+      s.expect(shown(bottom, 'long')).toHaveText('Newest')
+      s.expect(shown(bottom, 'short')).toHaveText('Working')
+      s.expect(bottom).toHaveAttribute('aria-label', 'Working: back to the newest message')
+    }),
+  )
+
   it.effect('what failed is named beside it and opens Status; what runs or is quiet is not', () =>
     Effect.gen(function* () {
       const s = yield* scene('e-failed', [quiet, live, failed])
 
-      s.expect(urgent).toHaveText('Checks failed')
+      s.expect(shown(urgent, 'long')).toHaveText('Checks failed')
+      s.expect(shown(urgent, 'short')).toHaveText('Failed')
+      s.expect(urgent).toHaveAttribute('aria-label', 'Failed: Checks failed')
       s.expect(urgent).toHaveAttribute('aria-expanded', 'false')
       s.expect(urgent).toHaveAttribute('aria-controls', 'status')
       s.click(urgent).emitted(ThreadEdgeEvents.PressedStatus())
@@ -107,7 +129,7 @@ describe("the composer's edge", () => {
       const s = yield* scene('e-newest', [failed], { away: false })
 
       s.expect(Locator.attr('id', 'bottom')).toBeAbsent()
-      s.expect(urgent).toHaveText('Checks failed')
+      s.expect(shown(urgent, 'long')).toHaveText('Checks failed')
       s.expect(said('new')).toHaveText('')
     }),
   )
@@ -123,9 +145,13 @@ describe("the composer's edge", () => {
       const at = new Date(2026, 10, 20, 9, 41).getTime()
       s.props(current => ({ ...current, messages: { id: 'open', open: true, count: 14 }, back: { at, now: at + 60_000 } }))
       s.expect(messages).toHaveAttribute('aria-expanded', 'true')
-      s.expect(messages).toHaveText('Your messages14')
+      s.expect(shown(messages, 'long')).toHaveText('Your messages · 14')
+      s.expect(shown(messages, 'short')).toHaveText('Sent')
+      s.expect(messages).toHaveAttribute('aria-label', 'Sent: your messages, 14')
       s.click(messages).emitted(ThreadEdgeEvents.PressedMessages())
-      s.expect(back).toHaveText('Back to where you were')
+      s.expect(shown(back, 'long')).toHaveText('Back to where you were')
+      s.expect(shown(back, 'short')).toHaveText('Go back')
+      s.expect(back).toHaveAttribute('aria-label', 'Go back to where you were')
       s.expect(back).toHaveAttribute('data-tip', `The message of ${TextKit.time({ at })}`)
       s.click(back).emitted(ThreadEdgeEvents.PressedBack())
       s.props(current => ({ ...current, back: { at, now: at + 86_400_000 } }))
@@ -133,14 +159,11 @@ describe("the composer's edge", () => {
     }),
   )
 
-  it.effect('the count says since when beside one other button, and only how many beside two', () =>
+  it.effect('the count is short on screen and says since when to a screen reader', () =>
     Effect.gen(function* () {
       const bottom = Locator.attr('id', 'bottom')
-      const messages = { id: 'open', open: false, count: 14 }
-      const s = yield* scene('e-full', [], { fresh: 160, messages })
-      s.expect(bottom).toHaveText('160 new since you scrolled up')
-      s.props(current => ({ ...current, back: { at: 0, now: 0 } }))
-      s.expect(bottom).toHaveText('160 new')
+      const s = yield* scene('e-full', [], { fresh: 160 })
+      s.expect(shown(bottom, 'long')).toHaveText('160 new')
       s.expect(bottom).toHaveAttribute('aria-label', '160 new since you scrolled up: back to the newest message')
     }),
   )

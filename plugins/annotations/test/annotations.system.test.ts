@@ -284,8 +284,13 @@ describe('web: annotations', () => {
 
             yield* Effect.promise(() => page.locator('[data-annotations="open"]').click())
             yield* seeText(page, '[data-annotations="popover"] [data-annotation-quote="1"]', passage)
+            // The list opens over the row of buttons above the message box: none of them looks out beside it.
+            const row = () => Effect.promise(() => page.locator('[data-part="jumps"]').evaluate(jumps => getComputedStyle(jumps).visibility))
+            assert.strictEqual(yield* row(), 'hidden', 'the buttons are away while the list covers their row')
             yield* shoot('04-list')
             yield* Effect.promise(() => page.keyboard.press('Escape'))
+            yield* Effect.promise(() => page.locator('[data-annotations="popover"]').waitFor({ state: 'detached' }))
+            assert.strictEqual(yield* row(), 'visible', 'and back when it closes')
 
             yield* fill(page, '#message-draft', 'See my note')
             yield* press(page, '#message-draft', 'Enter')

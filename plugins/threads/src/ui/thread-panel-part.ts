@@ -961,6 +961,15 @@ const foldedSeat = { display: 'block', position: 'absolute', left: 0, bottom: 0,
 /** The context gauge's seat once folded into ⋯: at the card's end, unseen, the context sheet's anchor. */
 const foldedEndSeat = { display: 'block', position: 'absolute', right: 0, bottom: 0 } as const
 
+/** The row's one line of places on a phone and in a narrow pane; `--jump-places` says how many. */
+const jumpPlaces = {
+  display: 'grid',
+  gridTemplateColumns: 'repeat(var(--jump-places, 4), minmax(0, 1fr))',
+  gridTemplateRows: '44px',
+  alignItems: 'stretch',
+  columnGap: 0.5,
+} as const
+
 const styles = {
   // The panel is the box its rows measure (DESIGN.md "a pane, not the viewport"): the rail hides in a narrow pane.
   panel: css.class({ position: 'relative', display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0, containerType: 'inline-size' }),
@@ -1467,16 +1476,19 @@ const styles = {
   /**
    * What moves the reader, on the message box's top edge (`ThreadEdge`): a row of its own between the transcript and the
    * message box, so it covers no word wherever the reader is; it keeps its height whatever is drawn in it, so nothing moves
-   * with a scroll.
+   * with a scroll. The buttons stand clear of the message box: 4 px, and 8 px where a finger presses them. A list that opens
+   * from the message box over this row (`data-over-jumps`) hides them, or half of each looks out beside it.
    */
   jumps: css.class({
     display: 'flex',
     flex: 'none',
-    alignItems: 'center',
-    gap: 1,
-    height: '28px',
-    phoneLayout: { height: '32px' },
+    alignItems: 'flex-start',
+    gap: 0.5,
+    height: '32px',
+    paneNarrow: { ...jumpPlaces, height: '52px' },
+    phoneLayout: { ...jumpPlaces, height: '52px' },
     '[data-thread-empty="true"] &': { height: 0 },
+    '&:has(~ * [data-over-jumps])': { visibility: 'hidden' },
   }),
   // The Working row and its line's items (`thread.composer.working`) as one row of the stack: the Working card draws
   // its own shared banner frame.
@@ -2520,6 +2532,7 @@ const jumpsView = <M, RS>(h: Html.H<M>, model: ThreadPanelModel, inputs: ThreadP
     .class(styles.jumps)
     .attr('id', `jumps-${inputs.panel}`)
     .attr('data-part', 'jumps')
+    .style({ '--jump-places': button ? '5' : '4' })
     .children(
       model.threadView.threadId !== '' &&
         ThreadEdge(h, {
@@ -2528,8 +2541,7 @@ const jumpsView = <M, RS>(h: Html.H<M>, model: ThreadPanelModel, inputs: ThreadP
             threadId: model.threadView.threadId,
             away: !isFollowing(model.reading),
             fresh: freshSince(model),
-            // On a phone Back takes its place after a jump: the row has no room for both.
-            own: ThreadViewPart.ownNewest(model.threadView) !== null && !(inputs.phone && model.returnTo !== null),
+            own: ThreadViewPart.ownNewest(model.threadView) !== null,
             going: ThreadViewPart.goingWords(model.threadView),
             working: bottomStatus(model),
             open: model.status.open,

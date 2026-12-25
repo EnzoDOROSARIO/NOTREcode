@@ -177,7 +177,7 @@ const covered = (page: Page) =>
     }),
   )
 
-/** Whether a finger 42 px over a button's foot still meets it: the row is 32 px high, its targets 44. */
+/** Whether a finger 42 px over a button's foot still meets it: its target is 44 px high. */
 const reached = (page: Page, selector: string) =>
   Effect.promise(() =>
     page
@@ -442,7 +442,11 @@ describe('web: the Messages list', () => {
             yield* tap(`${list} [role="option"]:has-text("Can people search by author?")`)
             yield* landedOn(page, 'Can people search by author?')
             yield* seeVisible(page, back)
-            assert.match(yield* Effect.promise(() => page.locator(back).innerText()), phone ? /^Back$/u : /Back to where you were/u, 'Back says where it goes')
+            assert.match(
+              yield* Effect.promise(() => page.locator(back).innerText()),
+              phone ? /^Go back$/u : /^Back to where you were$/u,
+              'Back says where it goes',
+            )
             if (phone) assert.isTrue(yield* reached(page, back), 'a 44 px target')
             assert.strictEqual(yield* ring(page), 'not focused', 'no ring after a row chosen with the mouse or a finger')
             assert.deepStrictEqual(yield* covered(page), [], 'the buttons cover no word after a jump')

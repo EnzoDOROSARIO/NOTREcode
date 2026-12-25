@@ -16,6 +16,11 @@ import { lineViews } from './line-views.ts'
  * Back after a jump. The row (`jumps` in `thread-panel-part.ts`) keeps its height, so they cover neither the messages nor a
  * draft and move nothing as they come and go. Zen mode drops the thread's line, so there the second one also shows at the
  * newest message.
+ *
+ * Each is an icon and a word on a quiet fill. On a phone and in a narrow pane the word stands under its icon, as in a phone's
+ * tab bar, and every button has a place of its own (`places`) that stays empty while it is away, so none moves under a finger.
+ * There, in a small pane, and wherever four or more stand in the row, a button shows its short word; its spoken name begins
+ * with that word.
  */
 
 const ThreadEdgeProps = Schema.Struct({
@@ -28,7 +33,7 @@ const ThreadEdgeProps = Schema.Struct({
   own: Schema.Boolean,
   /** What a jump under way waits for. Empty when none is. */
   going: Schema.String,
-  /** What the run does, for a phone with nothing new to count: "Working". Empty at rest. */
+  /** What the run does, for a phone or a small pane with nothing new to count: "Working". Empty at rest. */
   working: Schema.String,
   /** Status is open. */
   open: Schema.Boolean,
@@ -76,104 +81,129 @@ const backTip = (place: { readonly at: number; readonly now: number }): string |
   return `The message of ${day === 'Yesterday' ? 'yesterday' : day}, ${time}`
 }
 
+const stackedEdge = { display: 'grid', gridTemplateColumns: 'subgrid', columnGap: 0.5, height: '44px' } as const
+
+/** The word under its icon, a finger's 44 px high. */
+const stackedButton = { flexDirection: 'column', justifyContent: 'center', gap: '3px', height: '44px', paddingInline: 0.25 } as const
+
 const styles = {
   host: css.class({ display: 'contents' }),
   edge: css.class({
     position: 'relative',
     zIndex: 2,
     display: 'flex',
+    gap: 0.5,
     boxSizing: 'border-box',
-    // At the row's end; its words are cut before Your messages is.
+    // At the row's end; only the words of what needs the person are cut when they are long.
     marginInlineStart: 'auto',
     minWidth: 0,
     height: '28px',
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'border-strong',
-    borderRadius: 'md',
-    backgroundColor: 'bg-raised',
-    boxShadow: 'raised',
     fontSize: 'xs',
-    phoneLayout: { height: '32px', fontSize: 'sm' },
-    // The open Status is a sheet over the message box on a phone: the buttons stand whole on its top edge (`FollowLine`).
+    // Over the row's other places on a phone: only its buttons take a press.
+    pointerEvents: 'none',
+    gridColumn: '1 / -1',
+    gridRow: '1',
+    paneNarrow: { ...stackedEdge, marginInlineStart: 0 },
+    phoneLayout: { ...stackedEdge, marginInlineStart: 0 },
+    // The open Status is a sheet over the message box on a phone: the buttons stand whole on its top edge (`FollowLine`), on a
+    // ground of their own, since the messages run on behind them.
     '[data-phone] :has(> [data-part="thread-status"][data-open]):not(:has(> [data-part="thread-status"] [data-dock-approval])) &': {
       position: 'absolute',
-      insetInlineEnd: '16px',
-      maxWidth: 'calc(100% - 32px)',
+      insetInline: 0,
+      gridTemplateColumns: 'repeat(var(--jump-places, 4), minmax(0, 1fr))',
+      height: '52px',
+      paddingBlock: 0.5,
+      paddingInline: 2,
+      backgroundColor: 'bg',
       // Never higher than the sheet may be: its measured height is a frame late when the window gets lower (a phone's keyboard).
-      bottom: 'calc(min(var(--status-sheet, 70dvh), 70dvh) + 4px)',
+      bottom: 'min(var(--status-sheet, 70dvh), 70dvh)',
       zIndex: 39,
     },
     '&:not(:has(button))': { display: 'none' },
     // At the newest message the thread's line says it already, except in zen mode, which has no line.
     '&:not([data-away]):not([data-wb-zen] *)': { display: 'none' },
   }),
-  jump: css.class({
+  button: css.class({
     position: 'relative',
     zIndex: 2,
     display: 'inline-flex',
     flex: 'none',
     alignItems: 'center',
+    justifyContent: 'center',
     gap: 0.75,
     boxSizing: 'border-box',
+    minWidth: 0,
     height: '28px',
     paddingBlock: 0,
     paddingInline: 1.25,
-    // The same edge as the buttons at the row's end: bare words read as a caption of the message box.
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'border-strong',
+    borderWidth: 0,
     borderRadius: 'md',
-    backgroundColor: 'bg-raised',
-    boxShadow: 'raised',
+    backgroundColor: 'bg-hover',
     color: 'fg',
     fontSize: 'xs',
     whiteSpace: 'nowrap',
     fontVariantNumeric: 'tabular-nums',
     cursor: 'pointer',
-    _hover: { backgroundColor: 'bg-hover' },
-    '&[aria-expanded="true"]': { backgroundColor: 'bg-hover' },
+    pointerEvents: 'auto',
+    _hover: { backgroundColor: 'bg-muted' },
+    '&[aria-expanded="true"]': { backgroundColor: 'bg-muted' },
+    '&[data-new]': { fontWeight: 'medium' },
+    '&[data-state]': { flex: '0 1 auto' },
+    '&[data-state="needs"]': { fontWeight: 'medium', backgroundColor: 'warning-subtle' },
+    '&[data-state="failed"]': { fontWeight: 'medium', backgroundColor: 'danger-subtle' },
     _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus' },
-    // The finger's 44 px reaches up over the messages' end, as the edge's buttons do.
-    phoneLayout: { height: '32px', fontSize: 'sm', '&::after': { content: '""', position: 'absolute', insetInline: 0, bottom: 0, height: '44px' } },
+    paneCompact: { paddingInline: 1 },
+    paneNarrow: stackedButton,
+    phoneLayout: stackedButton,
+    '[data-crowded] &': { paneCompact: { paddingInline: 0.5 }, paneNarrow: { paddingInline: 0 }, phoneLayout: { paddingInline: 0 } },
+    // A finger's 44 px on a wide touch screen reaches up over the messages' end, not down over the message box.
+    touch: { '&::after': { content: '""', position: 'absolute', insetInline: 0, bottom: 0, height: '44px' } },
+    // What a jump waits for takes the first two places.
+    '&[data-gives-way]': { paneNarrow: { display: 'none' }, phoneLayout: { display: 'none' } },
   }),
+  icon: css.class({
+    width: '14px',
+    height: '14px',
+    color: 'fg-muted',
+    '[data-new] > &': { color: 'fg' },
+    '[data-state="needs"] > &': { color: 'warning-ink' },
+    '[data-state="failed"] > &': { color: 'danger-ink' },
+    paneNarrow: { width: '16px', height: '16px' },
+    phoneLayout: { width: '16px', height: '16px' },
+  }),
+  word: css.class({ maxWidth: '100%' }),
   count: css.class({ color: 'fg-muted' }),
-  /** Back gives way before the edge's buttons leave a phone's screen: its last words are cut, never its first. */
-  jumpBack: css.class({ flex: '0 1 auto', minWidth: '64px' }),
-  /** Words a wide row has room for; a phone's and a narrow pane's keep the first ones. */
-  roomy: css.class({ paneCompact: { display: 'none' }, phoneLayout: { display: 'none' } }),
-  button: css.class({
-    position: 'relative',
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 0.75,
+  /** Holds "Newest" and a count of three digits alike, so the button before it stays where it is as messages arrive. */
+  newest: css.class({ minWidth: '92px', paneCompact: { minWidth: '84px' }, paneNarrow: { minWidth: 0 }, phoneLayout: { minWidth: 0 } }),
+  /** The whole words, and the short ones a phone, a small pane and a row of four or five have room for. */
+  long: css.class({ paneCompact: { display: 'none' }, phoneLayout: { display: 'none' }, '[data-crowded] &': { display: 'none' } }),
+  short: css.class({
+    display: 'none',
+    paneCompact: { display: 'inline' },
+    phoneLayout: { display: 'inline' },
+    '[data-crowded] &': { display: 'inline' },
+  }),
+  going: css.class({
+    alignSelf: 'center',
     minWidth: 0,
-    paddingBlock: 0,
     paddingInline: 1.25,
-    borderWidth: 0,
-    borderRadius: 'md',
-    backgroundColor: 'transparent',
-    color: 'fg',
+    overflow: 'hidden',
+    color: 'fg-muted',
     whiteSpace: 'nowrap',
-    fontVariantNumeric: 'tabular-nums',
-    cursor: 'pointer',
-    _hover: { backgroundColor: 'bg-hover' },
-    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus' },
-    '& + button': { flex: 'none', borderInlineStartWidth: '1px', borderInlineStartStyle: 'solid', borderInlineStartColor: 'border' },
-    // The finger's 44 px reaches up over the messages' end, not down over the message box.
-    phoneLayout: { '&::after': { content: '""', position: 'absolute', insetInline: 0, bottom: 0, height: '44px' } },
+    textOverflow: 'ellipsis',
+    paneNarrow: { paddingInline: 0, fontSize: 'sm', whiteSpace: 'normal' },
+    phoneLayout: { paddingInline: 0, fontSize: 'sm', whiteSpace: 'normal' },
   }),
-  mark: css.class({
-    flex: 'none',
-    width: '7px',
-    height: '7px',
-    borderRadius: 'px',
-    backgroundColor: 'danger',
-    '&[data-state="needs"]': { backgroundColor: 'warning', transform: 'rotate(45deg)' },
-  }),
-  going: css.class({ alignSelf: 'center', minWidth: 0, paddingInline: 1.25, color: 'fg-muted' }),
-  /** The run's state in a phone's button; a wider screen has it in sight elsewhere and keeps the bare arrow. */
-  working: css.class({ display: 'none', phoneLayout: { display: 'inline' } }),
+}
+
+/** Each button's place on a phone and in a narrow pane, counted from the thumb's side for the two that are always there. */
+const places = {
+  urgent: css.class({ gridColumn: '1', gridRow: '1' }),
+  back: css.class({ gridColumn: '2', gridRow: '1' }),
+  messages: css.class({ gridColumn: '3', gridRow: '1' }),
+  going: css.class({ gridColumn: '1 / 3', gridRow: '1' }),
+  own: css.class({ gridColumn: '-3 / -2', gridRow: '1' }),
+  newest: css.class({ gridColumn: '-2 / -1', gridRow: '1' }),
 }
 
 export const ThreadEdge = Html.component({
@@ -204,8 +234,16 @@ export const ThreadEdge = Html.component({
     const urgent = ThreadBands.pick(model.views, 1).facts.find(fact => fact.state === 'failed' || fact.state === 'needs')
     const words = fresh > 0 ? `${String(fresh)} new` : working
     const since = fresh > 0 ? ' since you scrolled up' : ''
-    // The row holds the count's last words beside one other button, never beside two.
-    const others = [urgent !== undefined, going !== '' || (away && own), messages !== null, back !== null].filter(Boolean).length
+    const givesWay = going === '' ? undefined : ''
+    const icon = (mask: string) => h.span.class(classes(mask, styles.icon)).attr('aria-hidden', 'true')
+    const word = (long: string, short: string, count = '') =>
+      h.span.class(classes(truncate, styles.word)).children(
+        h.span
+          .class(styles.long)
+          .attr('data-word', 'long')
+          .children(long, count !== '' && h.span.class(styles.count).children(` · ${count}`)),
+        h.span.class(styles.short).attr('data-word', 'short').children(short),
+      )
     const edge = h.div
       .class(styles.edge)
       .attr('data-part', 'thread-edge')
@@ -216,15 +254,18 @@ export const ThreadEdge = Html.component({
             .key('urgent')
             .attr('type', 'button')
             .attr('id', urgentId)
-            .class(styles.button)
+            .class(classes(styles.button, places.urgent))
             .attr('data-band', urgent.id)
+            .attr('data-state', urgent.state)
+            .attr('data-gives-way', givesWay)
             .attr('data-tip', 'Show it in Status')
+            .attr('aria-label', `${urgent.state === 'failed' ? 'Failed' : 'Needs you'}: ${urgent.text}`)
             .attr('aria-expanded', open ? 'true' : 'false')
             .attr('aria-controls', controls)
             .on('click', ThreadEdgeMessage.PressedUrgent())
             .on('keydown', ({ key }) => (key === 'Escape' && open ? ThreadEdgeMessage.Left() : undefined))
-            .children(h.span.class(styles.mark).attr('data-state', urgent.state).attr('aria-hidden', 'true'), h.span.class(truncate).children(urgent.text)),
-        going !== '' && h.span.key('going').class(classes(styles.going, truncate)).attr('data-part', 'thread-going').children(going),
+            .children(icon(iconMasks.alert), word(urgent.text, urgent.state === 'failed' ? 'Failed' : 'Needs you')),
+        going !== '' && h.span.key('going').class(classes(styles.going, places.going)).attr('data-part', 'thread-going').children(going),
         away &&
           own &&
           going === '' &&
@@ -232,56 +273,60 @@ export const ThreadEdge = Html.component({
             .key('own')
             .attr('type', 'button')
             .attr('data-part', 'thread-own')
-            .class(styles.button)
+            .class(classes(styles.button, places.own))
             .attr('data-tip', 'Go to your last message')
+            .attr('aria-label', 'Last sent: go to your last message')
             .on('click', ThreadEdgeMessage.PressedOwn())
-            .children(h.span.class(iconMasks.arrowUp).attr('aria-hidden', 'true'), h.span.class(truncate).children('Your last message')),
+            .children(icon(iconMasks.arrowUp), word('Your last message', 'Last sent')),
         away &&
           h.button
             .key('bottom')
             .attr('type', 'button')
             .attr('id', bottomId)
-            .class(styles.button)
-            .attr('aria-label', words === '' ? 'Back to the newest message' : `${words}${since}: back to the newest message`)
+            .class(classes(styles.button, styles.newest, places.newest))
+            .attr('data-new', fresh > 0 ? '' : undefined)
+            .attr('aria-label', `${words === '' ? 'Newest' : `${words}${since}`}: back to the newest message`)
             .attr('data-tip', 'Back to the newest message')
             .on('click', ThreadEdgeMessage.PressedBottom())
-            .children(
-              h.span.class(iconMasks.arrowDown).attr('aria-hidden', 'true'),
-              words !== '' &&
-                h.span.class(classes(fresh === 0 && styles.working)).children(words, since !== '' && others < 2 && h.span.class(styles.roomy).children(since)),
-            ),
+            // A phone with nothing new to count says what the run does; a wider screen has it in sight elsewhere.
+            .children(icon(iconMasks.arrowDown), word(fresh > 0 ? words : 'Newest', words === '' ? 'Newest' : words)),
       )
     // Said once each, whatever is drawn: that something is new, never each count; what needs the person, never a clock.
     const announced = (key: string, text: string) => h.span.key(key).class(srOnly).attr('role', 'status').attr('data-announced', key).children(text)
-    return h.div.class(styles.host).children(
-      messages !== null &&
-        h.button
-          .key('messages')
-          .attr('type', 'button')
-          .attr('id', messages.id)
-          .attr('data-part', 'messages-open')
-          .class(styles.jump)
-          .attr('aria-haspopup', 'dialog')
-          .attr('aria-expanded', String(messages.open))
-          .attr('data-tip', 'What you wrote in this thread (G then M)')
-          .on('click', ThreadEdgeMessage.PressedMessages())
-          .children(h.span.class(iconMasks.list).attr('aria-hidden', 'true'), 'Your messages', h.span.class(styles.count).children(String(messages.count))),
-      back !== null &&
-        h.button
-          .key('back')
-          .attr('type', 'button')
-          .attr('data-part', 'jump-back')
-          .class(classes(styles.jump, styles.jumpBack))
-          .attr('data-tip', backTip(back))
-          .on('click', ThreadEdgeMessage.PressedBack())
-          .children(
-            h.span.class(iconMasks.arrowLeft).attr('aria-hidden', 'true'),
-            h.span.class(truncate).children('Back', back.at !== 0 && h.span.class(classes(messages !== null && styles.roomy)).children(' to where you were')),
-          ),
-      edge,
-      announced('new', away && fresh > 0 ? 'New messages below' : ''),
-      announced('going', going),
-      announced('urgent', urgent?.text ?? ''),
-    )
+    // Counted as if no jump were under way, so the words stay the same while one is. The way to the newest is always the last.
+    const crowded = away && [messages !== null, back !== null, urgent !== undefined, own].filter(Boolean).length >= 3
+    return h.div
+      .class(styles.host)
+      .attr('data-crowded', crowded ? '' : undefined)
+      .children(
+        messages !== null &&
+          h.button
+            .key('messages')
+            .attr('type', 'button')
+            .attr('id', messages.id)
+            .attr('data-part', 'messages-open')
+            .class(classes(styles.button, places.messages))
+            .attr('aria-label', `Sent: your messages, ${String(messages.count)}`)
+            .attr('aria-haspopup', 'dialog')
+            .attr('aria-expanded', String(messages.open))
+            .attr('data-tip', 'What you wrote in this thread (G then M)')
+            .on('click', ThreadEdgeMessage.PressedMessages())
+            .children(icon(iconMasks.list), word('Your messages', 'Sent', String(messages.count))),
+        back !== null &&
+          h.button
+            .key('back')
+            .attr('type', 'button')
+            .attr('data-part', 'jump-back')
+            .class(classes(styles.button, places.back))
+            .attr('data-gives-way', givesWay)
+            .attr('data-tip', backTip(back))
+            .attr('aria-label', 'Go back to where you were')
+            .on('click', ThreadEdgeMessage.PressedBack())
+            .children(icon(iconMasks.undo), word('Back to where you were', 'Go back')),
+        edge,
+        announced('new', away && fresh > 0 ? 'New messages below' : ''),
+        announced('going', going),
+        announced('urgent', urgent?.text ?? ''),
+      )
   },
 })
