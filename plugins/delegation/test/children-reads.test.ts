@@ -11,9 +11,17 @@ import { runKind, runsGet, runsList, runsPlugin } from '@notrecode/runs'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { threadsPlugin } from '@notrecode/threads'
 import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
-import { Clock, Deferred, Effect, Layer, Option, Schema } from 'effect'
+import { threadsPlacementFacts } from '@notrecode/threads/facts'
+import { Clock, Deferred, Effect, Fiber, Layer, Option, Schema, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { agentChildren, delegationChildThreads, delegationResolve, delegationThreadSubagents, delegationUnresolved } from '../src/contracts.ts'
+import {
+  agentChildren,
+  delegationChildThreads,
+  delegationResolve,
+  delegationSubagentsWatch,
+  delegationThreadSubagents,
+  delegationUnresolved,
+} from '../src/contracts.ts'
 import { TurnRuns } from '../src/open-failures.ts'
 import { delegationPlugin } from '../src/plugin.ts'
 
@@ -460,6 +468,83 @@ describe("reading a coordinator's children in batches", () => {
         assert.isAbove(other.read, 0)
       }),
     ),
+  )
+
+  // 2026-12-25: a page that opens asks through its cards and its watch at once, and each read the last words of every child.
+  it.live('reads what a child last said once for the watch and the card of one person, and again for another person', () =>
+    Effect.gen(function* () {
+      const reads: Array<string> = []
+      const looks: Array<string> = []
+      const firstRead = yield* Deferred.make<void>()
+      const go = yield* Deferred.make<void>()
+      const held = definePlugin({
+        id: 'fixture-held',
+        version: '1.0.0',
+        setup: Effect.succeed([
+          contribute(threadsPlacementFacts).finalize({
+            name: 'note-looks',
+            band: 'outermost',
+            map: output => Effect.map(CurrentInvocation, ({ participant }) => (looks.push(participant.id), output)),
+          }),
+          contribute(messagesList).around({
+            name: 'hold-children',
+            band: 'outermost',
+            wrap: next => input =>
+              Effect.gen(function* () {
+                if (input.thread === parent) return yield* next(input)
+                reads.push((yield* CurrentInvocation).participant.id)
+                yield* Deferred.succeed(firstRead, undefined)
+                yield* Deferred.await(go)
+
+                return yield* next(input)
+              }),
+          }),
+        ]),
+      })
+      yield* Effect.gen(function* () {
+        const kernel = yield* makeKernelWithBus([
+          threadsPlugin,
+          runsPlugin(),
+          fixture([]),
+          held,
+          delegationPlugin({ stalledMinutes: 0, limitResume: { enabled: false } }),
+        ])
+        const sql = yield* SqlClient.SqlClient
+        const child = yield* kernel.invoke(threadsCreate, { title: 'child' })
+        yield* kernel
+          .invoke(messagesSend, { thread: child.id, parts: [{ _tag: 'Text', text: 'all counted' }] })
+          .pipe(Effect.provideService(CurrentInvocation, agent('worker', { correlationId: 'said' })))
+        const runId = `${child.id}-run`
+        const snapshot = { value: 'completed', context: { runId, pendingApproval: null, approvalRequests: 0, reason: null } }
+        const run = { run_id: runId, kind: 'fixture.turn', thread_id: child.id, input: '{}', snapshot: JSON.stringify(snapshot), state: 'completed' }
+        yield* sql`INSERT INTO runs ${sql.insert({ ...run, pin_identity: 'pin', pin_plugins: '[]', created_at: 1, updated_at: 2, last_activity_at: 2 })}`
+        const row = { child_thread: child.id, parent_thread: parent, run_id: runId, agent: 'worker', title: 'child', task: 'count' }
+        yield* sql`INSERT INTO delegations ${sql.insert({ ...row, depth: 1, created_at: 1, reported_at: 1 })}`
+
+        const as = (person: string) => Effect.provideService(CurrentInvocation, human(person, { correlationId: person }))
+        const card = kernel.invoke(delegationThreadSubagents, { threadId: parent })
+        reads.length = 0
+        looks.length = 0
+        const watch = yield* kernel
+          .stream(delegationSubagentsWatch, { threads: [parent] })
+          .pipe(Stream.runHead, as('alice'), Effect.forkChild({ startImmediately: true }))
+        yield* Deferred.await(firstRead)
+        const own = yield* card.pipe(as('alice'), Effect.forkChild({ startImmediately: true }))
+        const others = yield* card.pipe(as('bob'), Effect.forkChild({ startImmediately: true }))
+        // Each of the three has looked the child up, and has had its turns to ask for its messages, before one is answered.
+        yield* Effect.yieldNow.pipe(Effect.repeat({ until: () => looks.length >= 3 }))
+        yield* Effect.yieldNow.pipe(Effect.repeat({ times: 200 }))
+        yield* Deferred.succeed(go, undefined)
+
+        const said = [
+          Option.getOrThrow(yield* Fiber.join(watch)).answer.rows[0]?.detail,
+          (yield* Fiber.join(own)).rows[0]?.detail,
+          (yield* Fiber.join(others)).rows[0]?.detail,
+        ]
+        assert.deepStrictEqual(said, ['all counted', 'all counted', 'all counted'])
+        assert.deepStrictEqual(reads.toSorted(), ['alice', 'bob'], 'one read for each person, however many of their views ask')
+      }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(SqlitePlatform.node({ filename: ':memory:' }), NodeServices.layer)))
+    }),
   )
 
   // 2026-12-24: every minute the check read ten whole turns of each child that ever failed, 1,450 rows a pass, to find a limit among them.

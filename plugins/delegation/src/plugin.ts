@@ -1452,12 +1452,37 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
 
       /** What a child's row takes from its messages: its model, the step it is on, and its last answer as one line and as text. */
       type Spoken = { readonly model: string | null; readonly current: string | null; readonly answer: { readonly line: string; readonly text: string } | null }
+      const readSpoken = (asked: { readonly threadId: string; readonly settled: boolean; readonly since: number | null }) =>
+        Effect.gen(function* () {
+          const later = asked.since === null ? null : yield* messagesSince(asked.threadId, asked.since)
+          if (later !== null) return { messages: later, complete: false }
+          const messages = yield* recentMessages(asked.threadId, newest => modelIn(newest) !== null && (!asked.settled || answerIn(newest) !== null))
+
+          return { messages, complete: true }
+        })
       /**
        * What each child last said, by viewer and thread, with the newest message it was read at: messages are only added, so
        * it holds until the thread has a newer one, and a working child's next look reads only what came since. A page's watch
        * asks for every child again each time one of them moves.
        */
       const spokenOf = new Map<string, Spoken & { readonly seq: number; readonly settled: boolean }>()
+      /**
+       * The messages `spoken` takes that from: those since `since`, or the newest ones. Views that ask at once, with the same
+       * rights and at the same newest message, share one read: a page that opens asks through its cards and its watch
+       * together, before either has an answer to keep. A read that ends is not kept.
+       */
+      const spokenMessages = yield* Cache.make({
+        lookup: (asked: {
+          readonly viewer: string
+          readonly threadId: string
+          readonly settled: boolean
+          readonly newestSeq: number
+          readonly since: number | null
+        }) => readSpoken(asked),
+        capacity: 4096,
+        timeToLive: Duration.zero,
+        requireServicesAt: 'lookup',
+      })
       const spoken = (input: {
         readonly threadId: string
         readonly settled: boolean
@@ -1470,9 +1495,12 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           const known = spokenOf.get(key)
           if (known !== undefined && known.seq === input.newestSeq && known.settled === input.settled) return known
           const working = known !== undefined && !known.settled && !input.settled && input.newestSeq !== undefined && known.seq < input.newestSeq
-          const since = working ? yield* messagesSince(input.threadId, known.seq) : null
-          const messages = since ?? (yield* recentMessages(input.threadId, newest => modelIn(newest) !== null && (!input.settled || answerIn(newest) !== null)))
-          const before = since === null ? undefined : known
+          const asked = { threadId: input.threadId, settled: input.settled, since: working ? known.seq : null }
+          const { messages, complete } =
+            input.newestSeq === undefined
+              ? yield* readSpoken(asked)
+              : yield* Cache.get(spokenMessages, { ...asked, newestSeq: input.newestSeq, viewer: yield* SharedSubagents.viewerKey })
+          const before = complete ? undefined : known
           const answer = input.settled ? (answerIn(messages)?.text ?? null) : null
           const read: Spoken = {
             model: modelIn(messages) ?? before?.model ?? null,
