@@ -63,7 +63,7 @@ it runs, so each update that touches code needs a build and a restart. No servic
 
 | Way                                                            | What it needs                                                              | Verdict                                                                                       |
 | -------------------------------------------------------------- | -------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| A. The same checkout, the server from source with `--pinned`   | One flag in the launcher's configuration, one setting, one restart         | **Recommended.** The command stays the fast bundle; only the server runs the source           |
+| A. The same checkout, the server from source with `--pinned`   | One flag in the launcher's configuration, one setting, one restart         | Deferred, see the end of this section. The command stays the fast bundle; only the server runs the source |
 | B. A second checkout only for the server                       | A second workspace, its dependencies, its own updates                      | More disk, and two revisions to keep equal. The pin already covers what it would protect from |
 | C. The bundle learns to load plugins from the checkout         | A second way to load every plugin, sharing the bundle's copy of each package | Rejected: large, and the same package could run twice                                         |
 
@@ -88,8 +88,11 @@ Risks:
    and since when.
 6. **The way back needs the bundle:** it is built at low priority after an update, so a return in that minute runs the source.
 
-`OPEN` (owner): the switch itself. Way A is the orchestrator's recommendation, not a decision. It goes to the owner once the
-day of section 2 has passed and memory is compared with the bundle.
+`DEFERRED` (orchestrator, 2026-12-25, mail d996e9c3; the owner may veto): the installed server stays on the bundle, and
+`--pinned` stays as it is, off by default. In the 8.2 h part of the trial the server moved to newer code 8 times, for 14
+updates: 7 times by a restart and once by a reload in place. A start from source takes about 4 s against 2.5 s, and each
+plugin reloaded for the first time keeps about 20 MB until the next restart. Reopen when most updates can be taken without a
+restart.
 
-What is left is on [the worklist](open-work-2026-12-07.md): `^p1nn3dda`, `^b00tmrkr`, `^warmpage` (the live
+What is left is on [the worklist](open-work-2026-12-07.md): `^b00tmrkr`, `^warmpage` (the live
 measurement), `^c0mpr3ss` and `^m3mshrt0`.
