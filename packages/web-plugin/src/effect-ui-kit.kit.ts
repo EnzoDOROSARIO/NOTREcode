@@ -1,6 +1,6 @@
 import { UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
-import { AlertDialog, Collapsible, Combobox, Dialog, Input, Popover, PreviewCard, Tooltip } from '@effect/ui-kit'
+import { AlertDialog, Collapsible, Combobox, Dialog, Input, Popover, PreviewCard, Tooltip, VirtualList } from '@effect/ui-kit'
 import { css } from '@notrecode/design/css'
 import { Schema } from 'effect'
 import { anchoredPanel } from './anchored-panel.ts'
@@ -92,7 +92,12 @@ const styles = {
   }),
   link: css.class({ color: 'accent-ink', textDecoration: 'underline', cursor: 'pointer' }),
   grow: css.class({ flex: 1, minWidth: 0, textAlign: 'start' }),
+  longList: css.class({ boxSizing: 'border-box', width: 'min(280px, 100%)', height: '160px', overflowY: 'auto', color: 'fg', fontSize: 'sm' }),
+  longRows: css.class({ listStyle: 'none', margin: 0, padding: 0 }),
+  longRow: css.class({ display: 'flex', alignItems: 'center', boxSizing: 'border-box', height: '32px', paddingInline: 1 }),
 }
+
+const thousand = Array.from({ length: 1_000 }, (_, index) => `Message ${String(index + 1)}`)
 
 const Open = Schema.Struct({ open: Schema.Boolean })
 const OpenMessage = UiSchema.TaggedEnum({ Toggled: { open: Schema.Boolean }, Picked: { value: Schema.String } })
@@ -614,6 +619,49 @@ export const effectUiKitKit: ReadonlyArray<KitEntry> = [
         states: ['default', 'open'],
         code: "Collapsible(h, { key: 'changes', props: { open: model.open }, onEmit: { Toggled: ({ open }) => Message.Toggled({ open }), Settled: () => undefined }, view: parts => parts.root(h.div).children(parts.trigger(h.button).class(buttonClasses.ghost).children('What changed'), parts.panel(h.div)?.children(content)) })",
         render: (h, act) => CollapsibleDemo(h, { key: 'kit-collapsible-demo', props: {}, onEmit: event => act(event.label) }),
+      },
+    ],
+  },
+  {
+    id: 'virtual-list',
+    title: 'Virtual list',
+    group: 'Layout',
+    source: "import { VirtualList } from '@effect/ui-kit'",
+    covers: ['@effect/ui-kit#VirtualList'],
+    description: 'A long list that draws only the rows near the visible part; the scrollbar covers them all and scrollTo goes to any row.',
+    keywords: ['virtualized', 'long list', 'scroll', 'windowing'],
+    usage: 'VirtualList(h, { key, props: { keys, itemSize: 32, overscan: 6, scrollTo }, view: list => … })',
+    examples: [
+      {
+        id: 'thousand',
+        label: 'Scroll through a thousand rows',
+        states: ['default'],
+        code: "VirtualList(h, { key: 'rows', props: { keys: rows, itemSize: 32, overscan: 6, initialCount: 12 }, view: list => list.viewport(h.div.class(styles.pane)).attr('aria-label', 'Messages').children(list.list(h.ul).children(list.items.map(index => list.item({ element: h.li.key(rows[index]), index }).children(rows[index])))) })",
+        render: h =>
+          VirtualList(h, {
+            key: 'kit-virtual-list',
+            props: { keys: thousand, itemSize: 32, overscan: 6, initialCount: 12 },
+            view: list =>
+              list
+                .viewport(h.div.class(styles.longList))
+                .attr('role', 'group')
+                .attr('aria-label', 'Messages')
+                .children(
+                  list.list(h.ul.class(styles.longRows)).children(
+                    list.items.flatMap(index => {
+                      const row = thousand[index]
+                      return row === undefined
+                        ? []
+                        : [
+                            list
+                              .item({ element: h.li.key(row), index })
+                              .class(styles.longRow)
+                              .children(row),
+                          ]
+                    }),
+                  ),
+                ),
+          }),
       },
     ],
   },

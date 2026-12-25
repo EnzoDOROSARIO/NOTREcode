@@ -488,8 +488,10 @@ describe('web: the Messages list', () => {
               yield* tap('[data-part="messages"] [role="switch"]')
               yield* Effect.promise(() => page.waitForURL(/turnScope=users/u))
               yield* Effect.promise(() => page.waitForFunction(selector => document.querySelector(selector) === null, calls, { timeout: 5_000 }))
+              // The reader is at the oldest message, and the reload puts them back there: the newest one is not on the page.
+              yield* landedOn(page, 'Set up the bookshop site')
               yield* Effect.promise(() => page.reload())
-              yield* seeVisible(page, rowOf('Shorten the subject line'), 20_000)
+              yield* landedOn(page, 'Set up the bookshop site')
               yield* tap('[data-part="messages-open"]')
               yield* seeVisible(page, '[data-part="messages"] [role="switch"][aria-checked="true"]', 20_000)
             }
