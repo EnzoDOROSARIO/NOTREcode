@@ -237,6 +237,8 @@ const PaletteScopeRows = Schema.Struct({
   operation: Schema.NonEmptyString,
   input: JsonObject,
   list: Schema.optionalKey(FieldPath),
+  /** The field of the answer that names, in words, what the query did not search: the palette says it under the rows. */
+  notSearched: Schema.optionalKey(FieldPath),
   target: Schema.optionalKey(FieldPath),
   label: Schema.optionalKey(Schema.NonEmptyArray(Schema.String)),
   /**

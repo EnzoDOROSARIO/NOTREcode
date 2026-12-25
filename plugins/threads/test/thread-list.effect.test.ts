@@ -399,6 +399,24 @@ describe('the thread list pages and searches', () => {
   )
 })
 
+describe('the thread list says what a search left out', () => {
+  it.effect('scene: a short query names it under its hits, and the next query takes the line away while it runs', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('a', 2)])
+      const line = Locator.attr('id', 'threads-not-searched')
+      s.type(Locator.attr('id', 'thread-search'), 'se')
+      s.expectExact(SearchThreads.make({ query: 'se' }))
+      s.expect(line).toBeAbsent()
+      s.resolve(SearchThreads, ThreadListMessage.FoundHits({ hits: [], notSearched: ['beginnings of words in messages (type three letters)'] }))
+      s.expect(line).toHaveText('Not searched: beginnings of words in messages (type three letters)')
+      s.type(Locator.attr('id', 'thread-search'), 'sea')
+      s.expect(line).toBeAbsent()
+      s.resolve(SearchThreads, ThreadListMessage.FoundHits({ hits: [{ thread: thread('a', 2), snippet: 'search', matches: 1 }] }))
+      s.expect(line).toBeAbsent()
+    }),
+  )
+})
+
 describe('the thread list tells the shell what was picked', () => {
   it.effect("a phone's summary card unfolds its section and scrolls the list to it", () =>
     Effect.gen(function* () {

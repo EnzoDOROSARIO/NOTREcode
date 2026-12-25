@@ -1174,10 +1174,10 @@ const updateSidebar = (model: Model, key: KeyPress): Next => {
     return thread === undefined ? stay(model) : openThread({ ...model, sidebar: { ...sidebar, searching: false, query: emptyField, hits: [] } }, thread.id)
   }
   if (sidebar.searching) {
-    if (key.id === 'escape') return stay({ ...model, sidebar: { ...sidebar, searching: false, query: emptyField, hits: [], index: 0 } })
+    if (key.id === 'escape') return stay({ ...model, notice: '', sidebar: { ...sidebar, searching: false, query: emptyField, hits: [], index: 0 } })
     const query = FieldEditor.key(sidebar.query, key, { multiline: false })
     if (query === undefined) return stay(model)
-    const next: Model = { ...model, sidebar: { ...sidebar, query, index: 0 } }
+    const next: Model = { ...model, notice: '', sidebar: { ...sidebar, query, index: 0 } }
     return query.text.trim().length >= 2 && !model.unavailable.includes('search') ? run(next, { _tag: 'SearchThreads', query: query.text.trim() }) : stay(next)
   }
   if (key.id === 'char' && key.text === '/') return stay(startSearch(model))
@@ -1758,7 +1758,13 @@ const update = (model: Model, msg: Msg): Next => {
       return stay({ ...model, threads, sidebar: { ...model.sidebar, index } })
     },
     SearchHits: (msg): Next =>
-      msg.query === model.sidebar.query.text.trim() ? stay({ ...model, sidebar: { ...model.sidebar, hits: msg.hits } }) : stay(model),
+      msg.query === model.sidebar.query.text.trim()
+        ? stay({
+            ...model,
+            sidebar: { ...model.sidebar, hits: msg.hits },
+            notice: (msg.notSearched ?? []).length === 0 ? '' : `not searched: ${(msg.notSearched ?? []).join(', ')}`,
+          })
+        : stay(model),
     Messages: (msg): Next => {
       if (msg.thread !== model.selected) return stay(model)
       // `messages.watch` restarts on a generation change and resumes from the last seq it delivered, so the snapshot a

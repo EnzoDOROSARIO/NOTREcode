@@ -345,6 +345,29 @@ describe('the palette lists and runs', () => {
     }),
   )
 
+  it.effect('a short query names once what the scopes on show did not search, and not while a newer one is read', () =>
+    Effect.gen(function* () {
+      const query = 'se'
+      const s = yield* HtmlScene.make(PaletteNoDeps, props({ sheet: true, query }))
+      s.resolve(LoadTools, PaletteMessage.ToolsLoaded({ tools: [] }))
+      const line = Locator.attr('id', 'palette-not-searched')
+      s.expect(line).toBeAbsent()
+      const left = ['beginnings of words in messages (type three letters)']
+      s.resolve(
+        ReadScopes,
+        PaletteMessage.ScopesFound({
+          query,
+          read: { scopes: [threadsScope, filesScope], rows: {}, error: '', failures: {}, notSearched: { [threadsScope.id]: left, 'threads.messages': left } },
+        }),
+      )
+      s.expect(line).toHaveText('Not searched: beginnings of words in messages (type three letters)')
+      s.type(Locator.attr('id', 'palette-input'), 'sea')
+      s.expect(line).toBeAbsent()
+      s.resolve(ReadScopes, twoScopes('sea'))
+      s.expect(line).toBeAbsent()
+    }),
+  )
+
   it.effect('a phone sheet hides Actions when no row is selectable, rather than disabling it', () =>
     Effect.gen(function* () {
       yield* loadShellActions

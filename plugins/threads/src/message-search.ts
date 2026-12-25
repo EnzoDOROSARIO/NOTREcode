@@ -1,6 +1,6 @@
 import type { Thread, ThreadSearchHit, ThreadSearchMessage } from './contracts.ts'
 import { Clock, Duration, Effect } from 'effect'
-import { ThreadSearch } from './search.ts'
+import { type SearchWord, ThreadSearch } from './search.ts'
 import type { FoundMessage, ThreadsStore } from './store.ts'
 
 /** Messages one search of a thread answers with: what the 40-question trial of 2026-12-24 gave its agents. */
@@ -102,6 +102,19 @@ const walk = Effect.fn('threads search walk')(function* (input: {
   return found
 })
 
+const indexed = Effect.fn('threads search index')(function* (input: {
+  readonly store: ThreadsStore
+  readonly thread: string
+  readonly words: ReadonlyArray<SearchWord>
+  readonly limit: number
+}) {
+  const { ids, matches } = yield* input.store.searchMessages(input)
+  const messages = new Map((yield* input.store.foundMessages(ids)).map(message => [message.id, message]))
+  const found: Found = { messages: ids.flatMap(id => messages.get(id) ?? []), matches }
+
+  return found
+})
+
 /** `threads.search` inside one thread: its messages that match, best first, each with the id `messages.list` opens it by. */
 export class MessageSearch {
   static readonly run = Effect.fn('threads search one thread')(function* (input: {
@@ -114,10 +127,10 @@ export class MessageSearch {
     const { store, thread } = input
     const limit = input.limit ?? defaultLimit
     const words = telling(ThreadSearch.queryTerms(input.query))
-    const match = ThreadSearch.ftsMatchExpression(words)
-    if (match === undefined) return { hits: [], notSearched: [toolOutput] }
+    if (words.length === 0) return { hits: [], notSearched: [toolOutput] }
+    const asked = ThreadSearch.words(words)
     const found: Found = input.indexed
-      ? yield* store.searchMessages({ thread: thread.id, match, limit })
+      ? yield* indexed({ store, thread: thread.id, words: asked, limit })
       : yield* walk({ store, thread: thread.id, words, limit })
     const heldBy = holders(
       found.messages.map(message => message.text),
@@ -133,6 +146,13 @@ export class MessageSearch {
     const [best] = messages
     const hits: ReadonlyArray<ThreadSearchHit> = best === undefined ? [] : [{ thread, snippet: best.snippet, matches: found.matches, messages }]
 
-    return { hits, notSearched: [toolOutput, ...(found.stoppedAt === undefined ? [] : [`messages before seq ${String(found.stoppedAt)}`])] }
+    return {
+      hits,
+      notSearched: [
+        toolOutput,
+        ...(input.indexed ? ThreadSearch.leftOut(asked) : []),
+        ...(found.stoppedAt === undefined ? [] : [`messages before seq ${String(found.stoppedAt)}`]),
+      ],
+    }
   })
 }

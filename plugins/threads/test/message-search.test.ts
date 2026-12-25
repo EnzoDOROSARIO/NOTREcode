@@ -96,7 +96,7 @@ describe('threads.search in one thread', () => {
       const sql = yield* SqlClient.SqlClient
       const thread = yield* createThread(kernel, { title: 'Plan' })
       yield* send(kernel, thread.id, 'needle')
-      const plans = yield* statementPlans(sql, search(kernel, thread.id, 'needle'), statement => statement.includes('thread_search_words MATCH'))
+      const plans = yield* statementPlans(sql, search(kernel, thread.id, 'needle'), statement => /thread_search|FROM messages/u.test(statement))
       const steps = JSON.stringify(plans)
       assert.include(steps, 'thread_search_entries_by_thread')
       assert.notMatch(steps, /SCAN (messages|thread_search_entries)/u)

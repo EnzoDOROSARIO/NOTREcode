@@ -100,6 +100,7 @@ export const threadsPaletteScope = {
     operation: 'threads.search',
     input: { query: '{query}', limit: '{limit}' },
     list: 'hits',
+    notSearched: 'notSearched',
     target: 'thread.id',
     label: ['{thread.title}'],
     // The row's mark already says working/waiting/failed, and the palette adds the state word only when it is not idle
@@ -142,6 +143,7 @@ export const messagesPaletteScope = {
     operation: 'threads.search',
     input: { query: '{query}', limit: '{limit}' },
     list: 'hits',
+    notSearched: 'notSearched',
     target: 'thread.id',
     label: ['{snippet}', '{thread.title}'],
     open: { message: '{message}' },

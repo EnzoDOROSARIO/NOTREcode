@@ -20,6 +20,14 @@ const askedTitle = "(CASE WHEN notice_kind = 'questions.asked' THEN title END)"
 /** The archived hours of the days whose calls are gone, as every usage read takes them. */
 const archivedUsage =
   "SELECT at, model, thread, account, purpose, outcome, timed_calls, ttft_calls FROM usage_archived_hours WHERE at - at % 86400000 IN (SELECT CAST(strftime('%s', day) AS INTEGER) * 1000 FROM (SELECT day FROM usage_archive_segments GROUP BY day HAVING COUNT(pruned_at) = COUNT(*) AND COUNT(restored_at) = 0))"
+/** What `threads.search` narrows the threads by: nothing but the archive, one project, the people who started them. */
+const searched = [
+  'threads.archived_at IS NULL',
+  'threads.archived_at IS NULL AND threads.project = ?',
+  "threads.archived_at IS NULL AND json_extract(threads.created_by, '$.id') = ?",
+]
+const searchFilter =
+  'The filter comes from the store, which knows the project and the people a search asks for. These are its forms; a new one gets its text here.'
 const sharing = 'It counts the tables that hold other people, when somebody asks whether the server can go back to one user.'
 
 export const unread: ReadonlyArray<Unread> = [
@@ -40,6 +48,21 @@ export const unread: ReadonlyArray<Unread> = [
   { file: 'plugins/ai-accounts/src/account-id-sweep.ts', begins: 'UPDATE "?" SET', why: 'It renames an account everywhere, once per renamed account.' },
   { file: 'plugins/members/src/requests.ts', begins: 'SELECT id, org, participant, NULL AS installation', why: moved },
   { file: 'plugins/members/src/requests.ts', begins: 'DELETE FROM team_requests', why: moved },
+  {
+    file: 'plugins/threads/src/search-reads.ts',
+    begins: 'SELECT id, title, updated_at AS updatedAt FROM threads',
+    why: searchFilter,
+    sent: searched.map(
+      filter =>
+        `SELECT id, title, updated_at AS updatedAt FROM threads WHERE ${filter} AND (updated_at, id) < (?, ?) ORDER BY updated_at DESC, id DESC LIMIT ?`,
+    ),
+  },
+  {
+    file: 'plugins/threads/src/search-reads.ts',
+    begins: 'SELECT id, updated_at AS updatedAt FROM threads',
+    why: searchFilter,
+    sent: searched.map(filter => `SELECT id, updated_at AS updatedAt FROM threads WHERE ${filter} AND id IN (?, ?)`),
+  },
   { file: 'plugins/tracing/src/trace-store.ts', begins: 'INSERT INTO trace_hourly_', why: moved },
   { file: 'plugins/tracing/src/trace-store.ts', begins: 'INSERT INTO trace_spans_appended', why: moved },
   {

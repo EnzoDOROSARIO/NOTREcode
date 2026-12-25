@@ -39,6 +39,8 @@ export const ScopesRead = Schema.Struct({
   fallbacks: Schema.optionalKey(Schema.Array(PaletteFallback)),
   error: Schema.String,
   failures: Schema.Record(Schema.String, Schema.String),
+  /** What a scope's search left out, in the operation's own words, by scope id. */
+  notSearched: Schema.optionalKey(Schema.Record(Schema.String, Schema.Array(Schema.String))),
 })
 export type ScopesRead = typeof ScopesRead.Type
 
@@ -84,6 +86,7 @@ const readScope = Effect.fn('palette scope read')(function* (input: {
   readonly query: string
   readonly threadId: string
   readonly failures: Record<string, string>
+  readonly notSearched: Record<string, ReadonlyArray<string>>
 }) {
   const client = yield* KernelClient
   const scope = input.scope
@@ -96,6 +99,8 @@ const readScope = Effect.fn('palette scope read')(function* (input: {
     client.invokeById(read.operation, SourceReads.inputOf(read.input, placeholders), { readOnly: true }).pipe(Effect.flatMap(asJson)),
   )
   const listed = answer === null ? [] : listAt(answer, read.list)
+  const leftOut = answer === null || read.notSearched === undefined ? [] : listAt(answer, read.notSearched).map(textOf)
+  if (leftOut.length > 0) input.notSearched[scope.id] = leftOut
   const targetOf = (row: Schema.Json) => (read.target === undefined ? textOf(row) : textOf(fieldOf(row, read.target)))
   const targets = listed.map(targetOf).filter(target => target !== '')
   const facts = scope.facts
@@ -148,6 +153,7 @@ let known: ReadonlyArray<PaletteScope> = []
 const read = Effect.fn('palette scopes read')(function* (input: { readonly query: string; readonly threadId: string }) {
   const client = yield* KernelClient
   const failures: Record<string, string> = {}
+  const notSearched: Record<string, ReadonlyArray<string>> = {}
   const notes: Array<string> = []
   const contributions = yield* settledNote('The palette', notes, client.invoke(uiContributions, {}))
   const offered = (contributions ?? []).flatMap(entry => (entry._tag === 'PaletteScope' ? [entry] : [])).toSorted((left, right) => left.rank - right.rank)
@@ -157,13 +163,20 @@ const read = Effect.fn('palette scopes read')(function* (input: { readonly query
   const scopes = forThread(offered, input.threadId)
   const rows = yield* Effect.forEach(
     scopes,
-    scope => readScope({ scope, query: input.query, threadId: input.threadId, failures }).pipe(Effect.map(found => [scope.id, found] as const)),
+    scope => readScope({ scope, query: input.query, threadId: input.threadId, failures, notSearched }).pipe(Effect.map(found => [scope.id, found] as const)),
     {
       concurrency: 'unbounded',
     },
   )
 
-  return { scopes, rows: Object.fromEntries(rows), fallbacks, error: notes.join(' · '), failures } satisfies ScopesRead
+  return {
+    scopes,
+    rows: Object.fromEntries(rows),
+    fallbacks,
+    error: notes.join(' · '),
+    failures,
+    ...(Object.keys(notSearched).length === 0 ? {} : { notSearched }),
+  } satisfies ScopesRead
 })
 
 /** The scope a typed `<prefix>:` names, and the query after it; `>` asks for the commands alone. */

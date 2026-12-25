@@ -1057,17 +1057,27 @@ export const makePortableThreadsPlugin = (
               })
               const terms = ThreadSearch.queryTerms(input.query)
               if (terms.length === 0) return withNamed([])
-              // The creators narrow in the query, before `limit` ranks the hits, as `threads.list` pages (multiplayer M77).
-              const scope = { project: input.project, includeArchived: input.includeArchived, startedBy: storedStartedBy(input.startedBy) }
-              if (!(yield* Ref.get(wordsReady))) {
-                const rows = yield* store.searchLike({ terms, ...scope })
-                return withNamed(ThreadSearch.rankHits({ rows, terms, limit }))
-              }
-              const match = ThreadSearch.ftsMatchExpression(terms)
-              if (match === undefined) return withNamed([])
-              const rows = yield* store.searchFullText({ match, ...scope })
+              const words = ThreadSearch.words(terms)
+              const found = yield* store.searchThreads({
+                terms,
+                words,
+                indexed: yield* Ref.get(wordsReady),
+                limit,
+                project: input.project,
+                includeArchived: input.includeArchived,
+                // The creators narrow in the query, before `limit` ranks the hits, as `threads.list` pages (multiplayer M77).
+                startedBy: storedStartedBy(input.startedBy),
+              })
+              const threads = new Map((yield* store.threadsOf(found.map(hit => hit.thread))).map(thread => [thread.id, thread]))
+              const answer = withNamed(
+                found.flatMap(({ thread: id, text, ...hit }) => {
+                  const thread = threads.get(id)
+                  return thread === undefined ? [] : [{ thread, snippet: ThreadSearch.snippet({ text, words: terms }), ...hit }]
+                }),
+              )
+              const notSearched = ThreadSearch.leftOut(words)
 
-              return withNamed(ThreadSearch.rankHits({ rows, terms, limit }))
+              return notSearched.length === 0 ? answer : { ...answer, notSearched }
             }),
         }),
         contribute(threadsWatch).impl({

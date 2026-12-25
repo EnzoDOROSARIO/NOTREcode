@@ -1,19 +1,22 @@
-import type { MessagePart, Thread, ThreadSearchHit } from './contracts.ts'
+import type { MessagePart } from './contracts.ts'
 import { migrate, type Migration, rewriteInBatches } from '@notrecode/storage'
 import { dropFullTextTable } from '@notrecode/storage/drop-full-text'
 import { Clock, Duration, Effect, Option } from 'effect'
 import { SqlClient } from 'effect/sql'
 
-/** A thread and one searchable entry (its title or the text of one of its messages). */
-export interface SearchRow {
-  readonly thread: Thread
+/** One word or identifier of a query, as the index is asked for it. */
+export interface SearchWord {
   readonly text: string
-  /** The message the text is of; absent for the title. */
-  readonly message?: string | undefined
+  /** Its FTS5 expression: the beginning of a word, or the whole word when it is `short`. */
+  readonly match: string
+  /** The index's own words in it: `d-4` is `d`, then `4`. */
+  readonly tokens: ReadonlyArray<string>
+  /**
+   * One or two letters, so message text holds it only as a whole word. The index would collect every word that begins with
+   * `s` first, which held the server for 0.4 s (300,000 messages, 2026-12-25). Titles match its beginnings all the same.
+   */
+  readonly short: boolean
 }
-
-/** How many matched entries one query reads at most: a bound on a pathological query, never on normal search. */
-export const maxSearchEntries = 1_000
 
 /** Cap on query words in the FTS expression, mirroring the memory plugin: a long query stays cheap. */
 const maxQueryWords = 24
@@ -259,8 +262,8 @@ const wordPattern = /[\p{L}\p{N}]+(?:[._:/-][\p{L}\p{N}]+)*/gu
 
 const wordsOf = (value: string): ReadonlyArray<string> => value.toLowerCase().match(wordPattern) ?? []
 
-/** Every word of a term, so `memory.note` matches a title that says `memory note` too. */
-const expandedWords = (terms: ReadonlyArray<string>): ReadonlyArray<string> => [...new Set(terms.flatMap(term => wordsOf(term)))]
+/** Writing without spaces between words, where one or two characters are a word that the next ones continue. */
+const unspaced = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u
 
 /** One term as a LIKE pattern, escaping the wildcards so a literal `%` stays literal. */
 const likePattern = (term: string): string => `%${term.replace(/[\\%_]/g, match => `\\${match}`)}%`
@@ -276,13 +279,7 @@ const occurrences = (haystack: string, needle: string): number => {
   return found
 }
 
-/** How strongly one entry matches the query: occurrences of any query word, used to pick the snippet. */
-const entryScore = (text: string, words: ReadonlyArray<string>): number => {
-  const haystack = text.toLowerCase()
-  return words.reduce((total, word) => total + occurrences(haystack, word), 0)
-}
-
-/** Query parsing, snippets and ranking shared by the FTS5 path and the LIKE fallback. */
+/** Query parsing, scores and snippets shared by the index and the search without it. */
 export class ThreadSearch {
   /**
    * The thread a pasted query may name, as Linear's ⌘K jumps to a pasted issue id or URL: the `thread` of a link to a
@@ -301,14 +298,48 @@ export class ThreadSearch {
   }
 
   /**
-   * The query as an FTS5 OR expression of prefix phrases, so a word still being typed (`logi`) finds `login`: search
-   * as you type, like the LIKE fallback's substrings. BM25 then ranks entries matching more words first. Undefined when
-   * the query has no word at all (punctuation only), which searches nothing.
+   * What the index is asked for, one word at a time: an entry that holds any of them matches. A word still being typed
+   * (`logi`) finds `login`.
    */
-  static ftsMatchExpression(terms: ReadonlyArray<string>): string | undefined {
-    const words = [...new Set(terms.flatMap(term => [term, ...wordsOf(term)]))].slice(0, maxQueryWords)
-    if (words.length === 0) return undefined
-    return words.map(word => `${ThreadSearch.ftsPhrase(word)}*`).join(' OR ')
+  static words(terms: ReadonlyArray<string>): ReadonlyArray<SearchWord> {
+    return terms.slice(0, maxQueryWords).map(text => {
+      const tokens = ThreadSearch.tokens(text)
+      const last = tokens.at(-1) ?? ''
+      const short = last.length < 3 && !unspaced.test(last)
+      return { text, tokens, short, match: `${ThreadSearch.ftsPhrase(text)}${short ? '' : '*'}` }
+    })
+  }
+
+  /** What a search with nothing but words of one or two letters leaves out, in words. */
+  static leftOut(words: ReadonlyArray<SearchWord>): ReadonlyArray<string> {
+    return words.length > 0 && words.every(word => word.short) ? ['beginnings of words in messages (type three letters)'] : []
+  }
+
+  /** The words of a text as the index holds them: lowercase, without accents. */
+  static tokens(text: string): ReadonlyArray<string> {
+    return (
+      text
+        .normalize('NFD')
+        .replace(/\p{M}+/gu, '')
+        .toLowerCase()
+        .match(/[\p{L}\p{N}\p{Co}]+/gu) ?? []
+    )
+  }
+
+  /** How often `tokens` hold a word: its last part may be the beginning of a longer one unless it is `short`. */
+  static occurrences(tokens: ReadonlyArray<string>, word: Pick<SearchWord, 'tokens' | 'short'>): number {
+    const last = word.tokens.length - 1
+    const at = (start: number) =>
+      word.tokens.every((part, index) => (index === last && !word.short ? tokens[start + index]?.startsWith(part) === true : tokens[start + index] === part))
+    let found = 0
+    for (let start = 0; start + last < tokens.length; start++) if (at(start)) found++
+    return found
+  }
+
+  /** How strongly one entry matches the query: occurrences of any of its words, used to pick the snippet. */
+  static entryScore(text: string, words: ReadonlyArray<string>): number {
+    const haystack = text.toLowerCase()
+    return words.reduce((total, word) => total + occurrences(haystack, word), 0)
   }
 
   /** Text as one FTS5 phrase: its words in that order, whatever quotes or operators it holds. Without a word it matches nothing. */
@@ -342,45 +373,5 @@ export class ThreadSearch {
     const end = Math.min(text.length, start + maxLength)
     const body = text.slice(start, end)
     return `${start > 0 ? '…' : ''}${body}${end < text.length ? '…' : ''}`
-  }
-
-  /**
-   * Groups matched entries per thread, best first: more matched entries win, then the most recently updated thread,
-   * then the id, so a repeated query returns the same order. The snippet comes from the entry with the most hits.
-   */
-  static rankHits(options: {
-    readonly rows: ReadonlyArray<SearchRow>
-    readonly terms: ReadonlyArray<string>
-    readonly limit: number
-  }): ReadonlyArray<ThreadSearchHit> {
-    const words = expandedWords(options.terms)
-    const grouped = new Map<string, { thread: Thread; matches: number; best: SearchRow; bestScore: number }>()
-    for (const row of options.rows) {
-      const score = entryScore(row.text, words)
-      const current = grouped.get(row.thread.id)
-      if (current === undefined) {
-        grouped.set(row.thread.id, { thread: row.thread, matches: 1, best: row, bestScore: score })
-        continue
-      }
-      current.matches++
-      if (score > current.bestScore) {
-        current.best = row
-        current.bestScore = score
-      }
-    }
-    return [...grouped.values()]
-      .sort(
-        (left, right) =>
-          right.matches - left.matches ||
-          right.thread.updatedAt - left.thread.updatedAt ||
-          (left.thread.id < right.thread.id ? -1 : left.thread.id > right.thread.id ? 1 : 0),
-      )
-      .slice(0, options.limit)
-      .map(hit => ({
-        thread: hit.thread,
-        snippet: ThreadSearch.snippet({ text: hit.best.text, words }),
-        matches: hit.matches,
-        ...(hit.best.message === undefined ? {} : { message: hit.best.message }),
-      }))
   }
 }

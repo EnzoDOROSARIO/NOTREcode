@@ -106,6 +106,42 @@ describe('web: a search result opens at the message it found', () => {
     )
 
     it.effect(
+      'one or two letters say under the results what was not searched, in the palette and in the list, until the third',
+      () =>
+        Effect.gen(function* () {
+          const { open, invoke, paths, pageErrors } = yield* DevSession
+          const { id } = yield* Schema.decodeUnknownEffect(Created)(yield* invoke('threads.create', { title: 'Search the attic' }))
+          yield* send({ thread: id, text: 'The seventh box holds the lamps.' })
+          const said = 'Not searched: beginnings of words in messages (type three letters)'
+          const page = yield* open(desktop)
+          yield* showThread(page, id)
+          yield* pressKey(page, 'ControlOrMeta+k')
+          yield* seeAttached(page, '#palette-input')
+          yield* Effect.promise(() => page.locator('#palette-input').fill('t:se'))
+          yield* seeAttached(page, `#palette-list [data-value="scope:threads.threads:${id}"]`)
+          yield* seeText(page, '#palette-not-searched', said)
+          yield* paths.shoot(page, 'search-short-desktop-palette.png')
+          yield* Effect.promise(() => page.locator('#palette-input').fill('sev'))
+          yield* seeAttached(page, `#palette-list [data-value="scope:threads.threads:${id}"]`)
+          yield* Effect.promise(() => page.locator('#palette-not-searched').waitFor({ state: 'detached', timeout: 15_000 }))
+
+          const small = yield* open(phone)
+          yield* showThread(small, id)
+          yield* openThreads(small, phone)
+          yield* Effect.promise(() => small.locator('#thread-search').fill('se'))
+          yield* seeText(small, '#threads-not-searched', said)
+          yield* seeText(small, '#threads', 'Search the attic')
+          yield* paths.shoot(small, 'search-short-phone-list.png')
+          yield* Effect.promise(() => small.locator('#thread-search').fill('sev'))
+          yield* seeText(small, '#threads', 'seventh')
+          yield* Effect.promise(() => small.locator('#threads-not-searched').waitFor({ state: 'detached', timeout: 15_000 }))
+          assert.deepStrictEqual(pageErrors, [], 'no page errors')
+        }).pipe(Effect.scoped),
+      // Justified: two pages of a real browser, each from its first load.
+      60_000,
+    )
+
+    it.effect(
       'opened beside or in a tab behind, the thread stands at the message too, the tab once it is looked at',
       () =>
         Effect.gen(function* () {

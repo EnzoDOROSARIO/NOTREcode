@@ -1439,6 +1439,22 @@ export const PaletteNoDeps = PaletteDef.make({
             : []),
         )
 
+    /** What the scopes on show did not search, once each: a short query's rows are never read as all there is. */
+    const notSearched = () => {
+      if (onObject || model.form !== null || model.scopedQuery !== typed) return []
+      const said = Object.entries(model.scoped.notSearched ?? {}).flatMap(([scope, parts]) =>
+        model.scope === everything || model.scope === scope ? parts : [],
+      )
+      return said.length === 0
+        ? []
+        : [
+            h.p
+              .attr('id', 'palette-not-searched')
+              .class(styles.failure)
+              .children(`Not searched: ${[...new Set(said)].join(', ')}`),
+          ]
+    }
+
     /** The one scope control (council 2026-12-14): the list in force, and a menu of every scope with its own prefix. */
     const chipTitleOf = () => {
       if (chosenScope !== undefined) return chosenScope.title
@@ -1861,7 +1877,13 @@ export const PaletteNoDeps = PaletteDef.make({
           ...(Object.keys(model.scoped.failures ?? {}).length === 0 ? [] : [failuresView()]),
           ...(model.form !== null && chosen !== undefined
             ? [formView(model.form, chosen)]
-            : [...(model.menu ? [menuView()] : []), ...(onObject ? objectHeader() : []), ...(onRowActions ? rowActionsHeader() : []), listView()]),
+            : [
+                ...(model.menu ? [menuView()] : []),
+                ...(onObject ? objectHeader() : []),
+                ...(onRowActions ? rowActionsHeader() : []),
+                listView(),
+                ...notSearched(),
+              ]),
           model.error === ''
             ? h.p.attr('id', 'palette-error').children('')
             : h.p.attr('id', 'palette-error').class(inlineError).attr('role', 'alert').children(model.error),

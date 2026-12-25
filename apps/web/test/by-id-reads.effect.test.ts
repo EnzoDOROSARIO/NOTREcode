@@ -27,7 +27,7 @@ const scope = {
   id: 'threads',
   title: 'Threads',
   rank: 0,
-  search: { operation: 'threads.search', input: { query: '{query}' }, target: 'id' },
+  search: { operation: 'threads.search', input: { query: '{query}' }, notSearched: 'notSearched', target: 'id' },
   facts: { operation: 'threads.facts', input: { ids: '{targets}' }, match: 'id' },
   open: { command: 'page.threads.open', input: {} },
 }
@@ -90,6 +90,17 @@ describe("the page's reads by id", () => {
       const asked: Array<string> = []
       yield* PaletteScopes.read({ query: 'x', threadId: '' }).pipe(Effect.provideService(KernelClient, recording(asked)))
       assert.deepStrictEqual(asked, readOnly(['threads.search', 'threads.facts']))
+    }),
+  )
+
+  it.effect('a palette scope hands over what its search left out, by scope', () =>
+    Effect.gen(function* () {
+      const left = ['beginnings of words in messages (type three letters)']
+      const client: KernelClient['Service'] = { ...recording([]), invokeById: () => Effect.succeed({ hits: [], notSearched: left }) }
+      const read = yield* PaletteScopes.read({ query: 'se', threadId: '' }).pipe(Effect.provideService(KernelClient, client))
+      assert.deepStrictEqual(read.notSearched, { threads: left })
+      const whole = yield* PaletteScopes.read({ query: 'sea', threadId: '' }).pipe(Effect.provideService(KernelClient, recording([])))
+      assert.isUndefined(whole.notSearched)
     }),
   )
 

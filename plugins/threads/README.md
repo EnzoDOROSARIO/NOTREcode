@@ -141,6 +141,8 @@ Each id is applied once and recorded in `_migrations`; never rename or edit one.
 
 The FTS5 table is a migration of its own (`025-thread-search-words`, `searchMigrations`), applied when the SQLite build supports it, so a build without FTS5 still migrates and searches through the fallback. A database without entries gets it at setup. One that has entries gets it from a server, a minute after that answers: 200 entries per transaction, its log copied into the database every five, going on after a restart, while search uses the fallback. It does not start when it would leave less than 5 GB on the disk; it logs what is missing and the next server start tries again. The index of earlier builds (`threads_search_fts`, which kept a second copy of the text) stays a day for a server that hands over or takes its port back, then the next server start drops it in short steps (`dropFullTextTable`, `@notrecode/storage/drop-full-text`).
 
+A search asks in pieces, so it never holds the server for long (`src/search-reads.ts`, numbers in [verification/bench/thread-search](../../verification/bench/thread-search/README.md)): one word at a time, then row numbers, then the text of the threads it shows. It ends between two pieces when nobody waits for it any more. A word of one or two letters matches the beginning of a word in a title but only a whole word in a message; when every word is that short, the answer says so in `notSearched`.
+
 ## Design: the thread header
 
 1. **One home per fact.** Where the thread works lives in the context column's Where card, revisions to land in its

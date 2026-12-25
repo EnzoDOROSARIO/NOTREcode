@@ -1380,7 +1380,7 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
               if (remote.length === 0) return output
               const known = new Set(output.hits.map(hit => hit.thread.id))
               const hits = [...output.hits, ...remote.filter(hit => !known.has(hit.thread.id))]
-              return { hits: hits.slice(0, input.limit ?? defaultSearchLimit) }
+              return { ...output, hits: hits.slice(0, input.limit ?? defaultSearchLimit) }
             }).pipe(Effect.catchCause(cause => Effect.as(Effect.logWarning('remote threads left out of threads.search', { cause }), output))),
         }),
 
