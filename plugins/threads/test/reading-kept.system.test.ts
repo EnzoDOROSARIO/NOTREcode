@@ -329,6 +329,9 @@ const greyGoneBelow = (page: Page) =>
     ),
   )
 
+/** The rail's mark of the thread's first turn: the rail draws the newest turns first, so its first mark may be a later one. */
+const firstTurn = (page: Page) => page.locator('[data-turn-mark][data-turn-seq="1"]')
+
 /** Presses "Back to the newest message" and says after how many frames `there` held; null when it did not within 300. */
 const pressedNewest = (page: Page, there: 'at the end' | 'at the last message held') =>
   Effect.promise(() =>
@@ -497,7 +500,7 @@ describe('web: reading older messages', () => {
           yield* readingFarUp(page)
           yield* changed('scrolled up', 6)
           // The first turn of the thread, whose page is far from the newest one.
-          yield* Effect.promise(() => page.locator('[data-turn-mark]').first().dispatchEvent('click'))
+          yield* Effect.promise(() => firstTurn(page).dispatchEvent('click'))
           yield* Effect.promise(() => page.locator('#messages [data-message-id]').filter({ hasText: 'Row 1.' }).waitFor({ state: 'visible', timeout: 20_000 }))
           yield* frames(page, 60)
           yield* changed('after a jump', 5)
@@ -596,7 +599,7 @@ describe('web: reading older messages', () => {
 
           // The first turn's page is far from the newest one: the messages below it are read on the way down.
           link.pages = 'lose one'
-          yield* Effect.promise(() => page.locator('[data-turn-mark]').first().dispatchEvent('click'))
+          yield* Effect.promise(() => firstTurn(page).dispatchEvent('click'))
           yield* Effect.promise(() => page.locator('#messages [data-message-id]').filter({ hasText: 'Row 1.' }).waitFor({ state: 'visible', timeout: 20_000 }))
           // The page below is asked for as soon as the jump is over, before the reader reaches its space.
           yield* Effect.promise(() => vi.waitFor(() => assert.strictEqual(link.lost, 2), { timeout: 5000 }))
@@ -620,7 +623,7 @@ describe('web: reading older messages', () => {
       () =>
         Effect.gen(function* () {
           const { page, link, pageErrors } = yield* opened
-          yield* Effect.promise(() => page.locator('[data-turn-mark]').first().dispatchEvent('click'))
+          yield* Effect.promise(() => firstTurn(page).dispatchEvent('click'))
           yield* Effect.promise(() => page.locator('#messages [data-message-id]').filter({ hasText: 'Row 1.' }).waitFor({ state: 'visible', timeout: 20_000 }))
           yield* frames(page, 60)
           link.tail = true
@@ -689,7 +692,7 @@ describe('web: reading older messages', () => {
           yield* greyGone(page)
 
           // The first turn's page is far from the newest one: every message below it is still to be read.
-          yield* Effect.promise(() => page.locator('[data-turn-mark]').first().dispatchEvent('click'))
+          yield* Effect.promise(() => firstTurn(page).dispatchEvent('click'))
           yield* Effect.promise(() => page.locator('#messages [data-message-id]').filter({ hasText: 'Row 1.' }).waitFor({ state: 'visible', timeout: 20_000 }))
           yield* frames(page, 60)
           link.pages = 'hold'
