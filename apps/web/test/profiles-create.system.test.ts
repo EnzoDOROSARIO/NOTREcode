@@ -25,7 +25,8 @@ describe('creating a profile from Settings', () => {
       'creates a profile at 1280 px and at 390 px, and a switch applies the layout preset the profile names',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors, home } = yield* openSession(JSON.stringify([]))
+          // Making a profile is the owner's alone (`profiles.create`, `ownerOnly`): the page speaks as the owner, as under `notre serve`.
+          const { paths, open, pageErrors, home } = yield* openSession(JSON.stringify([]), { env: { NOTRECODE_WEB_OWNER: '1' } })
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
           // A profile saved earlier that names a layout preset instead of a theme: the preset is the whole claim here.
