@@ -1,3 +1,4 @@
+import { onFollowing } from '@notrecode/kernel/following'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { type RunSummary, runsList, runsWatch } from '@notrecode/runs/contracts'
 import { threadsPlacementFacts } from '@notrecode/threads/facts'
@@ -78,16 +79,23 @@ const sameThreads = (left: ReadonlySet<string> | undefined, right: ReadonlySet<s
 /**
  * A `working` change for each account whose threads differ after a run's lifecycle event, and none for the rest: a run
  * that starts or ends on a thread routed elsewhere, or a busy installation's tool calls and progress, leave every
- * account's count as it was, so no view reads `accounts.working` again for them.
+ * account's count as it was, so no view reads `accounts.working` again for them. `followed` runs once no later event is
+ * missed, or when there is none to follow.
  */
-export const workingChanges = (store: Pick<Store, 'routed'>, agents: AgentKinds): Stream.Stream<AccountChange, never, Kernel> =>
+export const workingChanges = (options: {
+  readonly store: Pick<Store, 'routed'>
+  readonly agents: AgentKinds
+  readonly followed: Effect.Effect<void>
+}): Stream.Stream<AccountChange, never, Kernel> =>
   Stream.unwrap(
     Effect.gen(function* () {
+      const { store, agents, followed } = options
       const kernel = yield* Kernel
-      if (Option.isNone(yield* Effect.option(kernel.operation(runsWatch.id)))) return Stream.empty
+      if (Option.isNone(yield* Effect.option(kernel.operation(runsWatch.id)))) return Stream.fromEffectDrain(followed)
       const first = yield* workingNow(store, agents)
 
       return kernel.stream(runsWatch, { fromNow: true }).pipe(
+        onFollowing(runsWatch.id, followed),
         Stream.filter(entry => entry.event._tag === 'Lifecycle'),
         // Runs that move while one count is read wait as one follow-up.
         Stream.buffer({ capacity: 1, strategy: 'sliding' }),
@@ -102,4 +110,4 @@ export const workingChanges = (store: Pick<Store, 'routed'>, agents: AgentKinds)
         ),
       )
     }),
-  ).pipe(Stream.catchCause(() => Stream.empty))
+  ).pipe(Stream.catchCause(() => Stream.fromEffectDrain(options.followed)))

@@ -8,6 +8,7 @@ import type { TreeRule } from './rule.ts'
 import { diskFloor, watchTail } from './rules/calls.ts'
 import { clickable } from './rules/clickable.ts'
 import { copy } from './rules/copy.ts'
+import { followedWatches, silentWatches } from './rules/followed-watches.ts'
 import { oneHighlighter } from './rules/highlighter.ts'
 import { errorHints, handEdits } from './rules/hints.ts'
 import { glyphs } from './rules/glyphs.ts'
@@ -77,6 +78,7 @@ const floors: ReadonlyArray<readonly [Pick<TreeRule, 'id' | 'reads'>, number]> =
   [nodeImports, 5000],
   [oneHighlighter, 3000],
   [shellPolls, 10],
+  [followedWatches, 3000],
   [threadReads, 3000],
   [watchTail, 200],
 ]
@@ -126,6 +128,13 @@ const islandProvides: TreeVerdict = {
         message: `${at}: pass { local: true } to this Component.provide call: its layers read the panel params`,
       })),
     ),
+}
+
+const watchesFollow: TreeVerdict = {
+  id: followedWatches.id,
+  title: 'every change stream a kept answer follows says when it hears the changes',
+  judge: ({ tree }) =>
+    Effect.sync(() => silentWatches(tree.factsOf(followedWatches)).map(({ file, watch, why }) => ({ file, message: `${file}: ${watch} ${why}` }))),
 }
 
 const allowedHintsFile = 'tooling/obvious/allow.json'
@@ -222,6 +231,7 @@ const verdicts: ReadonlyArray<TreeVerdict> = [
     'inline the style or keep it in a non-exported constant beside css.class or css',
   ),
   islandProvides,
+  watchesFollow,
   hints,
   lineVerdict(errorHints, 'every tagged error carries a hint, or says why it cannot'),
   boundaries,

@@ -1,6 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
+import { onFollowing } from '@notrecode/kernel/following'
 import type { KernelShape } from '@notrecode/kernel/kernel-service'
-import { Effect, Queue, Schedule, Stream } from 'effect'
+import { Deferred, Effect, Queue, Stream } from 'effect'
 import { type AccountChange, accountsAdd, accountsDisable, accountsObserveRateLimits, accountsRemove, accountsWatch } from '../src/contracts.ts'
 import { accountsKernel } from './harness.ts'
 
@@ -12,22 +13,19 @@ import { accountsKernel } from './harness.ts'
 
 const window = (usedPercent: number) => ({ id: 'five_hour', usedPercent, resetsAt: 1_900_000_000_000, status: 'allowed' as const })
 
-/** The changes a page on `here` hears, once the watch is known to follow the other server's writes. */
-const heardFrom = (input: { readonly here: KernelShape; readonly other: KernelShape; readonly account: string }) =>
+/** The changes a page on `here` hears, once the watch says it follows. */
+const heardFrom = (here: KernelShape) =>
   Effect.gen(function* () {
     const heard = yield* Queue.unbounded<AccountChange>()
-    yield* Effect.forkScoped(input.here.stream(accountsWatch, {}).pipe(Stream.runForEach(change => Queue.offer(heard, change))))
-    let used = 10
-    // The watch goes live some scheduler turns after it starts: the other server reads a new number until one is heard.
-    const first = yield* Effect.raceFirst(
-      Queue.take(heard),
-      Effect.suspend(() => input.other.invoke(accountsObserveRateLimits, { account: input.account, windows: [window((used += 1))] })).pipe(
-        Effect.repeat(Schedule.spaced('250 millis')),
-        Effect.andThen(Effect.never),
-      ),
+    const follows = yield* Deferred.make<void>()
+    yield* here.stream(accountsWatch, {}).pipe(
+      onFollowing(accountsWatch.id, Effect.asVoid(Deferred.succeed(follows, undefined))),
+      Stream.runForEach(change => Queue.offer(heard, change)),
+      Effect.forkScoped,
     )
+    yield* Deferred.await(follows)
 
-    return { heard, first }
+    return heard
   })
 
 /** Takes changes until `account` has one of `change`, and answers every one taken. */
@@ -45,8 +43,10 @@ describe('accounts.watch across the servers of one installation', () => {
       const { kernel, rebuild } = yield* accountsKernel({ accounts: { followOtherServersMs: 20 } })
       const other = yield* rebuild
       yield* kernel.invoke(accountsAdd, { id: 'claude-a', kind: 'claude' })
-      const { heard, first } = yield* heardFrom({ here: kernel, other, account: 'claude-a' })
-      assert.deepStrictEqual(first, { account: 'claude-a', change: 'state' })
+      const heard = yield* heardFrom(kernel)
+      // Written once: a watch that said it follows misses no change of the other server.
+      yield* other.invoke(accountsObserveRateLimits, { account: 'claude-a', windows: [window(11)] })
+      assert.deepStrictEqual(yield* Queue.take(heard), { account: 'claude-a', change: 'state' })
 
       yield* other.invoke(accountsDisable, { account: 'claude-a' })
       yield* until(heard, 'claude-a', 'updated')
@@ -63,7 +63,7 @@ describe('accounts.watch across the servers of one installation', () => {
       const other = yield* rebuild
       yield* kernel.invoke(accountsAdd, { id: 'claude-a', kind: 'claude' })
       yield* kernel.invoke(accountsAdd, { id: 'claude-b', kind: 'claude' })
-      const { heard } = yield* heardFrom({ here: kernel, other, account: 'claude-b' })
+      const heard = yield* heardFrom(kernel)
 
       yield* kernel.invoke(accountsDisable, { account: 'claude-a' })
       // Read after that write, so a second announcement of it would come with or before this one.

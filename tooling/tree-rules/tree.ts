@@ -5,6 +5,7 @@ import { diskFloor, watchTail } from './rules/calls.ts'
 import { clickable } from './rules/clickable.ts'
 import { appLiterals, commentBlocks, coreExposure, frameSources, operationIds, packageLiterals, systemBoots } from './rules/composition.ts'
 import { copy } from './rules/copy.ts'
+import { followedWatches } from './rules/followed-watches.ts'
 import { glyphs, maskNames } from './rules/glyphs.ts'
 import { godPlugins } from './rules/god-plugins.ts'
 import { oneHighlighter } from './rules/highlighter.ts'
@@ -35,6 +36,7 @@ const rules: ReadonlyArray<TreeRule> = [
   errorHints,
   handEdits,
   edges,
+  followedWatches,
   imports,
   islandParams,
   cssBindings,

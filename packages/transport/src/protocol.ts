@@ -66,7 +66,7 @@ export const request = {
 /**
  * Protocol versions. 1: the original frames. 2: credit-based stream flow control (`Stream.credit`, `Credit`, `Lagged`)
  * and operation contract fingerprints in `Welcome` / `Generation`. 3: a client may send several calls in one `Joined`,
- * answered with `Taken`. A peer that sends no range speaks 1 only.
+ * answered with `Taken`. 4: the server says when a stream follows (`Following`). A peer that sends no range speaks 1 only.
  *
  * A range is ordered (`min <= max`): an inverted one names no version at all, so it is a malformed frame and decodes as
  * nothing, instead of reaching `negotiate` empty and being answered with a compatibility hint about a range the peer
@@ -78,7 +78,7 @@ export const ProtocolRange = Schema.Struct({
 }).check(Schema.makeFilter(range => range.min <= range.max, { message: 'a protocol range whose min is at most its max' }))
 export type ProtocolRange = typeof ProtocolRange.Type
 
-export const supportedProtocol: ProtocolRange = { min: 1, max: 3 }
+export const supportedProtocol: ProtocolRange = { min: 1, max: 4 }
 
 /** The version a peer speaks when its frames carry no range: the frames before negotiation existed. */
 export const legacyProtocol: ProtocolRange = { min: 1, max: 1 }
@@ -88,6 +88,9 @@ export const flowControlVersion = 2
 
 /** The first version whose server takes several calls in one message (`Joined`, `Taken`). */
 export const joinedCallsVersion = 3
+
+/** The first version whose server says when a stream follows (`Following`). */
+export const followingVersion = 4
 
 /** What `{"_tag":"Joined",…}` adds around its calls, at most: a call that must fit a frame leaves this much free. */
 export const joinedEnvelope = 64
@@ -174,6 +177,11 @@ export const ServerFrame = Schema.Union([
   Schema.TaggedStruct('Pong', { id: Schema.String }),
   /** Version 3: every call of the `Joined` of this id was started or refused. Their answers come on their own. */
   Schema.TaggedStruct('Taken', { id: Schema.String }),
+  /**
+   * Version 4: the operation behind stream `id` now hears every change, once per `Stream` request. Only an operation that
+   * says so itself is announced (`following` of `@notrecode/kernel/following`), and never one read through the shared hub.
+   */
+  Schema.TaggedStruct('Following', { id: Schema.String }),
 ])
 export type ServerFrame = typeof ServerFrame.Type
 

@@ -1,6 +1,6 @@
 import { Codecs } from '@notrecode/kernel/codecs'
 import type { OperationDef, UnaryKind } from '@notrecode/kernel/operation'
-import { encodedOperation, type TransportClient } from '@notrecode/transport/client'
+import { encodedOperation, sharingKey, type TransportClient } from '@notrecode/transport/client'
 import { Effect, Option, Schema, Stream } from 'effect'
 import { Connection } from './client.ts'
 
@@ -35,7 +35,8 @@ const pageFollows = new WeakMap<Invalidate, Follows>()
  * Every view of the page shares one answer per followed read and input (`keep`), dropped by its change event, a write
  * of it, a reconnect (the events sent meanwhile are gone) and a new kernel generation (a plugin and its defaults). A view
  * following the change events itself drops it before it sees the event, so its next read is fresh; the page's own
- * follower drops it for the views that follow nothing. Each domain names its reads with `followRead`.
+ * follower drops it for the views that follow nothing. It drops once more when the server says it hears the changes: one
+ * made between the read and that moment was told to nobody. Each domain names its reads with `followRead`.
  */
 export const followReads = Effect.fn('follow reads')(function* (client: TransportClient) {
   const invalidate = client.invalidate
@@ -50,6 +51,9 @@ export const followReads = Effect.fn('follow reads')(function* (client: Transpor
   const dropWritten = (operation: string) => drop(follow => operation !== follow.read && operation.startsWith(follow.writes))
   const dropChanged = (operation: string) => drop(follow => follow.changes === operation && follow.changedBy === undefined)
 
+  const dropMissed = (heard: { readonly operation: string; readonly input: Schema.Json }) =>
+    drop(follow => sharingKey(follow.changes, follow.changesInput ?? {}) === sharingKey(heard.operation, heard.input))
+
   const listen = (follow: FollowedRead) =>
     client.stream(encodedOperation(follow.changes, 'subscription'), follow.changesInput ?? {}).pipe(
       Stream.runForEach(event => (follow.changedBy === undefined || follow.changedBy(event) ? invalidate({ operations: [follow.read] }) : Effect.void)),
@@ -63,6 +67,7 @@ export const followReads = Effect.fn('follow reads')(function* (client: Transpor
     Stream.runForEach(() => drop(() => true)),
     Effect.forkScoped,
   )
+  if (client.following !== undefined) yield* Effect.forkScoped(Stream.runForEach(client.following, dropMissed), { startImmediately: true })
 
   const wrapped: TransportClient = {
     ...client,

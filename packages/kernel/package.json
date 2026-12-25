@@ -18,6 +18,7 @@
     "./delegation": "./src/delegation.ts",
     "./errors": "./src/errors.ts",
     "./explain": "./src/explain.ts",
+    "./following": "./src/following.ts",
     "./hash": "./src/hash.ts",
     "./hints": "./src/hints.ts",
     "./id-prefix": "./src/id-prefix.ts",

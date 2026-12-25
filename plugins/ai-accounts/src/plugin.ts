@@ -14,6 +14,7 @@ import {
 import { agentExternalCli, agentExternalModels, type ExternalModelCatalog } from '@notrecode/agent-runtime-contracts/cli'
 import { harnessVersionTargets } from '@notrecode/agent-runtime-contracts/version-targets'
 import { contribute, Verdict } from '@notrecode/kernel/contribution'
+import { following } from '@notrecode/kernel/following'
 import { callerRootedAtOwner } from '@notrecode/kernel/invocation'
 import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
 import { repeatWhileCurrent } from '@notrecode/kernel/repeat-while-current'
@@ -26,7 +27,7 @@ import { RuntimeLocations, RuntimeProfile } from '@notrecode/runtime-contracts/p
 import { HostLifetime } from '@notrecode/runtime-contracts/services'
 import { registerSecretBackend } from '@notrecode/runtime-contracts/secret-backends'
 import { migrate } from '@notrecode/storage'
-import { Clock, Config, Context, Effect, FileSystem, Layer, Option, Path, PubSub, Ref, Result, Schema, Scope, Stream } from 'effect'
+import { Clock, Config, Context, Deferred, Effect, FileSystem, Layer, Option, Path, PubSub, RcRef, Ref, Result, Schema, Scope, Stream } from 'effect'
 import { Digest, SecureRandom } from 'effect/crypto'
 import { HttpClient } from 'effect/http'
 import { Host } from '@notrecode/host'
@@ -380,7 +381,13 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
       }
       const agents: Readonly<Record<string, CliKind>> = decoded.agents ?? defaultAgents
       // One comparison for every open page; it stops with the last one.
-      const otherServerChanges = yield* Stream.share(store.otherServerChanges(decoded.followOtherServersMs ?? 5_000), { capacity: 'unbounded' })
+      const otherServerChanges = yield* PubSub.unbounded<AccountChange>()
+      const comparing = yield* RcRef.make({
+        acquire: store.followOtherServers({
+          every: decoded.followOtherServersMs ?? 5_000,
+          found: changes => PubSub.publishAll(otherServerChanges, changes),
+        }),
+      })
       const remoteTurns = decoded.remoteTurns ?? false
 
       /**
@@ -1274,12 +1281,25 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         contribute(accountsList).impl({ name: 'sqlite', run: input => reconciling.pipe(Effect.andThen(accounts.list(input))) }),
         contribute(accountsWatch).impl({
           name: 'pubsub',
-          // Subscribed before the others start, so a write made while they do is not missed.
           run: () =>
             Stream.unwrap(
-              Effect.map(PubSub.subscribe(store.changes), changes =>
-                Stream.mergeAll([Stream.fromSubscription(changes), otherServerChanges, workingChanges(store, agents)], { concurrency: 'unbounded' }),
-              ),
+              Effect.gen(function* () {
+                const changes = yield* PubSub.subscribe(store.changes)
+                const elsewhere = yield* PubSub.subscribe(otherServerChanges)
+                const working = yield* Deferred.make<void>()
+                // Its own changes pass meanwhile; the watch follows once each of the three does.
+                const all = Effect.all([RcRef.get(comparing), Deferred.await(working)], { concurrency: 'unbounded' })
+                yield* Effect.forkScoped(Effect.andThen(all, following(accountsWatch)))
+
+                return Stream.mergeAll(
+                  [
+                    Stream.fromSubscription(changes),
+                    Stream.fromSubscription(elsewhere),
+                    workingChanges({ store, agents, followed: Effect.asVoid(Deferred.succeed(working, undefined)) }),
+                  ],
+                  { concurrency: 'unbounded' },
+                )
+              }),
             ),
         }),
         threadFactsContribution,

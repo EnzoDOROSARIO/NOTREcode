@@ -1,7 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
+import { onFollowing } from '@notrecode/kernel/following'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { awaitEvent, runKind, runsPlugin, runsSignal, runsStart, WaitOutcome } from '@notrecode/runs'
-import { Effect, Fiber, Queue, Schedule, Schema, Stream } from 'effect'
+import { Deferred, Effect, Fiber, Queue, Schema, Stream } from 'effect'
 import { type AccountChange, accountsAdd, accountsDisable, accountsObserveRateLimits, accountsSelect, accountsWatch } from '../src/contracts.ts'
 import { accountsKernel } from './harness.ts'
 
@@ -59,34 +60,22 @@ describe('accounts.watch announces only what changed', () => {
     Effect.gen(function* () {
       const { kernel } = yield* accountsKernel({ plugins: [runsPlugin(), turnsPlugin] })
       yield* kernel.invoke(accountsAdd, { id: 'first', kind: 'claude', priority: 0 })
-      yield* kernel.invoke(accountsAdd, { id: 'probe', kind: 'claude', priority: 1 })
       yield* kernel.invoke(accountsSelect, { kind: 'claude', thread: 'a' })
       const working = yield* Queue.unbounded<string>()
-      yield* Effect.forkScoped(
-        kernel.stream(accountsWatch, {}).pipe(
-          Stream.filter(change => change.change === 'working'),
-          Stream.runForEach(change => Queue.offer(working, change.account)),
-        ),
+      const follows = yield* Deferred.make<void>()
+      yield* kernel.stream(accountsWatch, {}).pipe(
+        onFollowing(accountsWatch.id, Effect.asVoid(Deferred.succeed(follows, undefined))),
+        Stream.filter(change => change.change === 'working'),
+        Stream.runForEach(change => Queue.offer(working, change.account)),
+        Effect.forkScoped,
       )
-      // The watch follows runs some scheduler turns after it starts: probe runs on the other account start until one is
-      // announced. Each has its own thread and stays at work, so its start changes the count however late it is read.
-      let probe = 0
-      yield* Effect.raceFirst(
-        Queue.take(working),
-        Effect.suspend(() => {
-          const thread = `probe-${(probe += 1)}`
-
-          return Effect.andThen(
-            kernel.invoke(accountsSelect, { kind: 'claude', thread, exclude: ['first'] }),
-            kernel.invoke(runsStart, { kind: 'fixture.turn', input: {}, threadId: thread, runId: thread }),
-          )
-        }).pipe(Effect.repeat(Schedule.spaced('250 millis'))),
-      )
+      // Once the watch says it follows, it hears the runs too: the first start is announced, without a second try.
+      yield* Deferred.await(follows)
       yield* kernel.invoke(runsStart, { kind: 'fixture.turn', input: {}, threadId: 'unrouted', runId: 'turn-unrouted' })
       yield* kernel.invoke(runsStart, { kind: 'fixture.turn', input: {}, threadId: 'a', runId: 'turn-a' })
-      const started = yield* Queue.take(working).pipe(Effect.repeat({ until: account => account === 'first' }))
+      const started = yield* Queue.take(working)
       yield* kernel.invoke(runsSignal, { event: 'done', runId: 'turn-a' })
-      const ended = yield* Queue.take(working).pipe(Effect.repeat({ until: account => account === 'first' }))
+      const ended = yield* Queue.take(working)
       assert.deepStrictEqual([started, ended], ['first', 'first'])
     }),
   )

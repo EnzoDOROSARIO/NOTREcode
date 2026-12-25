@@ -616,7 +616,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
 
   return {
     changes: options.changed,
-    otherServerChanges: otherServers.changes,
+    followOtherServers: otherServers.follow,
     list,
     get,
     insert,

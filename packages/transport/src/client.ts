@@ -205,6 +205,11 @@ export interface TransportClient {
   }) => Effect.Effect<A, E, R>
   /** The server's current kernel generation, then every change. */
   readonly generations: Stream.Stream<GenerationInfo>
+  /**
+   * Each subscription of this client from the moment the server hears its every change, again after each reconnect: an
+   * answer read before it may miss a change nobody was told of. Absent on a client without a server.
+   */
+  readonly following?: Stream.Stream<{ readonly operation: string; readonly input: Schema.Json }>
   readonly status: Stream.Stream<ConnectionStatus>
   /** The reconnect attempt waiting out its delay, then every change; `undefined` while connected or dialing. */
   readonly nextAttempt: Stream.Stream<NextAttempt | undefined>
@@ -323,9 +328,21 @@ interface Subscription {
   pendingCredit: boolean
   /** Ended by a lag; resubscribes when the consumer reaches the marker. */
   lagged: boolean
+  /** The connection on which the server said it follows this request. */
+  followingOn: Connection | undefined
 }
 
 type SharedError = WireError | ClientError
+
+interface Asked {
+  readonly input: Schema.Json
+  outdated: boolean
+}
+
+interface Answered {
+  readonly value: unknown
+  readonly asked: Asked
+}
 
 /** One request fanned out to identical callers; `history` is `undefined` once it takes no newcomer. */
 interface Shared {
@@ -519,6 +536,7 @@ export const connect = Effect.fn('client connect')(function* (
   options: ConnectOptions,
 ): Effect.fn.Return<TransportClient, Disconnected | Unauthenticated | ProtocolError, Scope.Scope | Socket.WebSocketConstructor> {
   const subscriptions = new Map<string, Subscription>()
+  const followed = yield* PubSub.unbounded<{ readonly operation: string; readonly input: Schema.Json }>()
   const ready = yield* Latch.make(false)
   const welcomed = yield* Deferred.make<{ readonly participant: Participant }, Disconnected | Unauthenticated | ProtocolError>()
   const generation = yield* SubscriptionRef.make<GenerationInfo | undefined>(undefined)
@@ -687,6 +705,7 @@ export const connect = Effect.fn('client connect')(function* (
   const lag = (subscription: Subscription, cursor: string) => {
     subscription.lagged = true
     subscription.sentOn = undefined
+    subscription.followingOn = undefined
     subscription.cursor = cursor
     Queue.offerUnsafe(subscription.queue, { _tag: 'Lagged', cursor })
   }
@@ -733,6 +752,18 @@ export const connect = Effect.fn('client connect')(function* (
       // Any frame proves the server alive (`heartbeat`): the read loop noted it already.
       Pong: () => Effect.void,
       Taken: frame => Effect.sync(() => connection.taken(frame.id)),
+      Following: frame =>
+        Effect.suspend(() => {
+          const subscription = subscriptions.get(frame.id)
+          if (!subscription || subscription.done || subscription.lagged) return Effect.void
+          const input = sharingKey(subscription.operation.id, subscription.input)
+          // Two requests of one page for the same changes: what the first already heard needs no second word.
+          const heard = Array.from(subscriptions.values()).some(
+            other => !other.done && other.followingOn === connection && sharingKey(other.operation.id, other.input) === input,
+          )
+          subscription.followingOn = connection
+          return heard ? Effect.void : PubSub.publish(followed, { operation: subscription.operation.id, input: subscription.input })
+        }),
       Welcome: unexpectedHandshake,
       Rejected: unexpectedHandshake,
       Incompatible: unexpectedHandshake,
@@ -1031,6 +1062,8 @@ export const connect = Effect.fn('client connect')(function* (
     const operation = key.slice(0, key.indexOf('\n'))
     return patterns === undefined ? !isCatalog(operation) : patterns.some(pattern => matches(operation, pattern))
   }
+  /** The reads under way, by sharing key: one an `invalidate` names meanwhile answers its callers and is kept as stale. */
+  const asking = new Map<string, Asked>()
   const staleAnswers = (patterns: ReadonlyArray<string> | undefined, where?: InvalidateWhere) => {
     for (const [key, answer] of answers)
       if (named(patterns, key) && (patterns !== undefined || !keptFresh.has(key)) && holds(answer.input, where)) answer.at = Number.NEGATIVE_INFINITY
@@ -1059,23 +1092,32 @@ export const connect = Effect.fn('client connect')(function* (
       const writesBefore = written()
       // oxlint-disable-next-line antislop/no-passthrough-variable -- a snapshot: a write during the read bumps it.
       const sent = writes
+      const ask = Effect.suspend(() => {
+        const asked: Asked = { input: options.input, outdated: false }
+        asking.set(key, asked)
+        return options.run.pipe(
+          Effect.map((value): Answered => ({ value, asked })),
+          Effect.ensuring(Effect.sync(() => asking.get(key) === asked && asking.delete(key))),
+        )
+      })
       const received = Option.getOrNull(
         yield* Stream.runHead(
           join({
             requests: queries,
             key,
-            source: Stream.fromEffect(options.run),
+            source: Stream.fromEffect(ask),
             replay: true,
             rendezvous: false,
             linger: options.asked?.letGo ? undefined : abandonedReadGrace,
           }),
         ),
       )
-      // The wire carries JSON and a shared read decodes after this, so the answer is one already (`frame.output` above).
-      // SAFETY: a frame's output is the server's own JSON encoding of the result, so the shared answer is `Schema.Json`;
-      // the assertion only names that fact for a call whose contract cannot.
-      const value = received as Schema.Json
-      const answeredAt = written() === writesBefore ? yield* Clock.currentTimeMillis : Number.NEGATIVE_INFINITY
+      // SAFETY: `ask` is the one source of a read's shared request, so what it hands over is an `Answered`.
+      const { value: output, asked } = received as Answered
+      // SAFETY: a frame's output is the server's own JSON encoding of the result (`frame.output` above), decoded after this.
+      const value = output as Schema.Json
+      const current = written() === writesBefore && !asked.outdated
+      const answeredAt = current ? yield* Clock.currentTimeMillis : Number.NEGATIVE_INFINITY
       // The newest answer of this read stays in memory (a later `keep` draws it at once, `remembered` reads it); only a read
       // that asked to keep is reused without asking the server again. A read that lost a write cannot come back fresh.
       if (options.asked?.keep) keptFresh.add(key)
@@ -1224,7 +1266,12 @@ export const connect = Effect.fn('client connect')(function* (
 
   // A view that knows a thread's page changed says so itself: the client cannot see a thread's messages, only the
   // operations a write names.
-  const invalidateReads: NonNullable<TransportClient['invalidate']> = options => Effect.sync(() => staleAnswers(options.operations, options.where))
+  const invalidateReads: NonNullable<TransportClient['invalidate']> = options =>
+    Effect.sync(() => {
+      staleAnswers(options.operations, options.where)
+      // Asked before this and answered after it: the server may have read it before the change.
+      for (const [key, asked] of asking) if (named(options.operations, key) && holds(asked.input, options.where)) asked.outdated = true
+    })
 
   const watch: NonNullable<TransportClient['watch']> = (operation, input) => {
     const key = sharingKey(operation, input)
@@ -1286,6 +1333,7 @@ export const connect = Effect.fn('client connect')(function* (
           consumed: 0,
           pendingCredit: false,
           lagged: false,
+          followingOn: undefined,
         }
         subscriptions.set(subscription.id, subscription)
         yield* Effect.addFinalizer(() =>
@@ -1368,6 +1416,7 @@ export const connect = Effect.fn('client connect')(function* (
     optimistic,
     stream,
     generations: SubscriptionRef.changes(generation).pipe(Stream.filter(Predicate.isNotUndefined)),
+    following: Stream.fromPubSub(followed),
     status: SubscriptionRef.changes(status),
     nextAttempt: SubscriptionRef.changes(nextAttempt),
     retryNow: SubscriptionRef.update(retries, count => count + 1),

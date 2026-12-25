@@ -1,4 +1,4 @@
-import { type Duration, Effect, Semaphore, Stream } from 'effect'
+import { type Duration, Effect, Schedule, Semaphore } from 'effect'
 import type { SqlClient } from 'effect/sql'
 import type { AccountChange } from './contracts.ts'
 
@@ -79,17 +79,21 @@ export const makeOtherServers = (sql: SqlClient.SqlClient) => {
     }),
   )
 
-  /** Compares every `every` while watched. A read that fails is tried again at the next one. */
-  const changes = (every: Duration.Input): Stream.Stream<AccountChange> =>
-    Stream.tick(every).pipe(
-      Stream.mapEffect(() => Effect.orElseSucceed(compare, () => [])),
-      Stream.flatMap(found => Stream.fromIterable(found)),
-      Stream.ensuring(
+  /**
+   * Hands `found` what each comparison finds, every `every`, until the scope closes. Answers once the first one was made:
+   * a change after that is found by the next. A read that fails is tried again at the next one.
+   */
+  const follow = (options: { readonly every: Duration.Input; readonly found: (changes: ReadonlyArray<AccountChange>) => Effect.Effect<unknown> }) =>
+    Effect.gen(function* () {
+      yield* Effect.addFinalizer(() =>
         Effect.sync(() => {
           announced = null
         }),
-      ),
-    )
+      )
+      yield* Effect.retry(compare, { schedule: Schedule.spaced(options.every) }).pipe(Effect.orDie)
+      const next = Effect.sleep(options.every).pipe(Effect.andThen(compare), Effect.flatMap(options.found), Effect.ignore)
+      yield* Effect.forkScoped(Effect.forever(next))
+    })
 
-  return { wroteHere, changes }
+  return { wroteHere, follow }
 }

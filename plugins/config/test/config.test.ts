@@ -1,11 +1,12 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { onFollowing } from '@notrecode/kernel/following'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { agent as agentCaller } from '@notrecode/kernel-test/invocation'
 import { local, runtimeInfo, distributionBuiltins } from '@notrecode/runtime'
 import * as RuntimeSchemas from '@notrecode/runtime/schemas'
-import { ConfigProvider, Effect, FileSystem, Layer, Option, Path, Queue, Schema, Stream } from 'effect'
+import { ConfigProvider, Deferred, Effect, FileSystem, Layer, Option, Path, Queue, Schema, Stream } from 'effect'
 import { withConfigBuiltin } from '../src/builtin.ts'
 import { ConfigHistory } from '../src/history.ts'
 import {
@@ -703,16 +704,17 @@ describe('config plugin in a runtime', () => {
           assert.isFalse(written.restartRequired)
           assert.isNotNull(written.live?.generation, 'the running runtime swapped a generation for it')
           assert.include((yield* kernel.invoke(runtimeInfo, {})).plugins.builtin, 'tracing', 'enabled without a restart')
-          // The subscriber attaches when its stream starts: write until it has seen one change, instead of guessing when.
           const heard = yield* Queue.unbounded<ConfigChange>()
+          const follows = yield* Deferred.make<void>()
           yield* kernel.stream(configChanges, {}).pipe(
+            onFollowing(configChanges.id, Effect.asVoid(Deferred.succeed(follows, undefined))),
             Stream.runForEach(change => Queue.offer(heard, change)),
             Effect.forkScoped,
           )
-          const seen = yield* Queue.take(heard).pipe(
-            Effect.raceFirst(Effect.forever(Effect.andThen(kernel.invoke(configSet, { key: 'tracing.enabled', value: true }), Effect.yieldNow))),
-          )
-          assert.deepStrictEqual(seen, { key: 'tracing.enabled', scope: 'installation', value: true })
+          // Written once: a subscriber that said it follows misses no change.
+          yield* Deferred.await(follows)
+          yield* kernel.invoke(configSet, { key: 'tracing.enabled', value: true })
+          assert.deepStrictEqual(yield* Queue.take(heard), { key: 'tracing.enabled', scope: 'installation', value: true })
           // Each live write swaps a generation, which builds the config plugin again: a subscriber opened before still
           // hears the writes served by the next generations (the web page follows its settings through one stream).
           const heardKey = (key: string) =>

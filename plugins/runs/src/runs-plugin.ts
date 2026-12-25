@@ -2,6 +2,7 @@ import { contribute, contributeEach, Verdict } from '@notrecode/kernel/contribut
 import { type InvokeError, OperationDenied, type PlanDrift, type WireError } from '@notrecode/kernel/errors'
 import type { PlanExplanation } from '@notrecode/kernel/explain'
 import { minIdPrefix, resolveIdPrefix } from '@notrecode/kernel/id-prefix'
+import { following } from '@notrecode/kernel/following'
 import { CallerGrant, callerRootedAtOwner, CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel, KernelHandle, type KernelShape, type Pin, type PinRef, PlanObserver } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
@@ -2200,6 +2201,7 @@ const makeEngine = (options: {
         // Another process may have written since the last read: a new watcher starts on what the journal holds now.
         yield* tail.moved
         const start = input.after ?? (input.fromNow === true ? yield* journal.latestSeq : 0)
+        yield* following(runsWatch)
 
         return Stream.paginate(start, page)
       }),

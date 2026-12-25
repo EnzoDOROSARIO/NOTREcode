@@ -12,6 +12,7 @@ const stayingLoops: ReadonlyMap<string, readonly [count: number, reason: string]
   ['plugins/agent-runtimes/src/keeper/opencode-bridge.ts', [1, 'hears the events of one running CLI, and ends with it']],
   ['plugins/agent-runtimes/src/keeper/tool-groups.ts', [1, 'runs in the keeper, another process with no plugin generations']],
   ['plugins/agent-runtimes/src/plugin.ts', [1, 'follows up the turns this generation still runs, which end after the swap']],
+  ['plugins/ai-accounts/src/other-servers.ts', [1, 'compares the accounts while a page watches them, and ends with the last page']],
   ['plugins/artifacts/src/upload-parts.ts', [1, 'frees the uploads this generation holds in memory']],
   ['plugins/chat-bridge/src/plugin.ts', [1, 'ends with the `chatBridge.serve` call that runs it']],
   ['plugins/chat-discord/src/gateway.ts', [1, 'the heartbeat of one connection, and ends with it']],

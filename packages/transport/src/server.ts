@@ -1,4 +1,5 @@
 import { InvalidInput, OperationDenied, OperationFailed, StreamStopped, WireError } from '@notrecode/kernel/errors'
+import { onFollowing } from '@notrecode/kernel/following'
 import { CallerGrant, CallerOwner, CallerSession, type CallerSessionShape, CurrentInvocation, type Invocation } from '@notrecode/kernel/invocation'
 import { type InvokeOptions, Kernel, type KernelShape, type PinRef } from '@notrecode/kernel/kernel-service'
 import { type AnyOperation } from '@notrecode/kernel/operation'
@@ -25,6 +26,7 @@ import {
   encodeServerFrame,
   Frames,
   flowControlVersion,
+  followingVersion,
   InternalError,
   legacyProtocol,
   negotiate,
@@ -421,6 +423,8 @@ const sourceOf = (options: {
   readonly hub: StreamHubShape
   /** How often the credential is rechecked while this subscriber is open; its refusal ends the subscriber alone. */
   readonly credentialRecheck: Duration.Input
+  /** Run once the operation says it follows; a run shared through the hub says nothing. */
+  readonly onFollowing: Effect.Effect<void>
 }) =>
   Stream.unwrap(
     Effect.gen(function* () {
@@ -429,7 +433,7 @@ const sourceOf = (options: {
       const held = <A, E, R>(source: Stream.Stream<A, E, R>) =>
         whileCredentialHolds(options.dispatch, options.request.operation, options.credentialRecheck, source)
       if (prepared.operation.fanout !== true || options.request.pin !== undefined || options.cursor !== undefined)
-        return held(elementsOf('private', options.dispatch, options.request, prepared))
+        return held(elementsOf('private', options.dispatch, options.request, prepared).pipe(onFollowing(options.request.operation, options.onFollowing)))
       const { participant, scope, owner } = runsAs(options.dispatch)
       const key = streamKey({
         operation: options.request.operation,
@@ -774,7 +778,14 @@ const serveConnection = (options: {
             Stream.runForEach(outgoing => Effect.andThen(element(frame.id)(outgoing), Effect.yieldNow)),
             Effect.as<ServerFrame>({ _tag: 'Complete', id: frame.id }),
           )
-        const source = sourceOf({ dispatch, request, cursor: frame.cursor, hub: options.hub, credentialRecheck: options.credentialRecheck })
+        const source = sourceOf({
+          dispatch,
+          request,
+          cursor: frame.cursor,
+          hub: options.hub,
+          credentialRecheck: options.credentialRecheck,
+          onFollowing: version >= followingVersion ? send({ _tag: 'Following', id: frame.id }) : Effect.void,
+        })
         const ended = flowControlled({ source, gate, buffer: options.streamBuffer, element: element(frame.id) }).pipe(
           Effect.map((result): ServerFrame =>
             result._tag === 'Lagged' ? { _tag: 'Lagged', id: frame.id, cursor: result.cursor } : { _tag: 'Complete', id: frame.id },

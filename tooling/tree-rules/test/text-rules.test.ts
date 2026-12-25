@@ -1,6 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { TreeRule } from '../rule.ts'
 import { diskFloor, watchTail } from '../rules/calls.ts'
+import { followedWatches, silentWatches } from '../rules/followed-watches.ts'
 import { oneHighlighter } from '../rules/highlighter.ts'
 import { conflictMarkers, jjSpawns, shellPolls, shellSleeps } from '../rules/scripts.ts'
 import { threadReads } from '../rules/thread-reads.ts'
@@ -117,5 +118,26 @@ describe('one highlighter', () => {
       assert.isTrue(flags(oneHighlighter, path, load), load)
     assert.isFalse(flags(oneHighlighter, path, `import { Highlight } from '@notrecode/web-plugin/highlight'`))
     assert.deepStrictEqual([path, 'packages/web-plugin/src/highlight.ts', 'plugins/a/test/b.ts'].filter(oneHighlighter.reads), [path])
+  })
+})
+
+describe('the change stream of a kept answer', () => {
+  const judged = (server: string) =>
+    silentWatches(
+      new Map(
+        [
+          `import { followRead } from '@notrecode/web-plugin/followed-reads'\nfollowRead({ client, follow: { read: a.id, changes: contracts.aWatch.id, writes: 'a.' } })`,
+          server,
+        ].flatMap((text, index) => {
+          const fact = followedWatches.scan({ path: `plugins/a/src/${index}.ts`, text })
+          return fact === undefined ? [] : [[`plugins/a/src/${index}.ts`, fact] as const]
+        }),
+      ),
+    ).map(({ watch }) => watch)
+
+  it('says when it follows, and is not shared through the hub', () => {
+    assert.deepStrictEqual(judged('yield* following(aWatch)'), [])
+    assert.deepStrictEqual(judged('yield* following(bWatch)'), ['aWatch'])
+    assert.deepStrictEqual(judged("const aWatch = defineOperation({ id: 'a.watch', fanout: true })\nyield* following(aWatch)"), ['aWatch'])
   })
 })

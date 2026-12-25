@@ -1,10 +1,12 @@
 import { principalOf } from '@notrecode/kernel/delegation'
+import { following } from '@notrecode/kernel/following'
 import { callerRootedAtOwner, CurrentInvocation } from '@notrecode/kernel/invocation'
 import { ConfigLayers, InstallationConfigFile, ProjectConfigFile } from '@notrecode/runtime'
 import { Clock, Effect, Option, PubSub, Schema, Stream } from 'effect'
 import {
   type Applied,
   type ConfigChange,
+  configChanges,
   ConfigConfirmationRequired,
   type ConfigExport,
   ConfigImportInvalid,
@@ -1364,7 +1366,12 @@ export const makeConfigService = Effect.fn('config service make')(function* (opt
     import: importConfig,
     write,
     location,
-    changes: Stream.fromPubSub(changes),
+    changes: Stream.unwrap(
+      Effect.map(
+        Effect.tap(PubSub.subscribe(changes), () => following(configChanges)),
+        Stream.fromSubscription,
+      ),
+    ),
     /** For `profiles.*`: the same layers, and the live apply after an installation write. */
     readLayers,
     applyLive: applyAfter(['installation']),
