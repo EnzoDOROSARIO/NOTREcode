@@ -148,10 +148,11 @@ const send = <M>(h: Html.H<M>, model: ThreadViewModel, wrap: (message: ThreadVie
     : {
         id: 'interrupt',
         // A turn in line has not started: stopping it takes it out of the line, and it never runs.
-        label: model.place === null ? 'Stop' : 'Leave the line',
+        label: model.stopping !== null ? 'Stopping…' : model.place === null ? 'Stop' : 'Leave the line',
         icon: iconMasks.stop,
         tone: styles.ghost,
-        disabled: noRun,
+        // Pressed before the turn has its id, the press is kept until it has one.
+        disabled: noRun && model.stopping !== null,
         message: ThreadViewMessage.Interrupt(),
       }
   // The one right seat (W10): a real box whose right edge never moves, holding the control the draft asks for now.

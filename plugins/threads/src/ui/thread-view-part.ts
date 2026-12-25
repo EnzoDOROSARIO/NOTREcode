@@ -5117,7 +5117,10 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       return nextPage({ ...model, landing: false, jumpedTo: '' }, 'later')
     },
     Replay: (message): ThreadViewStep => replayed(model, message.event),
-    Interrupt: (): ThreadViewStep => (model.runId === '' ? only(model) : { model, commands: [InterruptTurn.make({ runId: model.runId, force: false })] }),
+    Interrupt: (): ThreadViewStep =>
+      model.runId === ''
+        ? only(model.busy ? { ...model, stopping: { runId: '', force: false } } : model)
+        : { model, commands: [InterruptTurn.make({ runId: model.runId, force: false })] },
     ForceStop: (): ThreadViewStep => (model.runId === '' ? only(model) : { model, commands: [InterruptTurn.make({ runId: model.runId, force: true })] }),
     RunSettled: (message): ThreadViewStep => (message.runId === model.runId ? only(idleTurn(settledLive(model))) : only(model)),
     Retried: (message): ThreadViewStep => only({ ...model, runId: message.runId, busy: true, error: '' }),
@@ -5170,6 +5173,19 @@ const dropRemoved = (before: ThreadViewModel, after: ThreadViewModel) => {
   for (const { upload } of before.pending) if (upload !== undefined && !kept.includes(upload)) earlyDrops.get(upload)?.()
 }
 
+/** A Stop pressed before the turn had its id goes as soon as it has one; a turn that never started leaves nothing to stop. */
+const withEarlyStop = (step: ThreadViewStep): ThreadViewStep => {
+  const { busy, runId, stopping, forceStopAfterMillis: millis } = step.model
+  if (stopping?.runId !== '') return step
+  if (!busy) return { ...step, model: { ...step.model, stopping: null } }
+  if (runId === '') return step
+  return {
+    ...step,
+    model: { ...step.model, stopping: { runId, force: false } },
+    commands: [...step.commands, InterruptTurn.make({ runId, force: false }), AwaitStop.make({ runId, millis })],
+  }
+}
+
 /** A draft emptied by hand is no longer the edited message: what is typed next goes last, as any new message does. */
 const withoutStalePlace = (step: ThreadViewStep): ThreadViewStep =>
   step.model.queuePlace === null || step.model.draft !== '' || step.model.pending.length > 0 || sendsAlone(step.model)
@@ -5202,7 +5218,7 @@ const draftFrom = (kept: ReturnType<typeof Drafts.read>): Partial<ThreadViewMode
 
 /** A tag belongs to the words `Failed` drew: any other change of the notice drops it, so no stale fix stays beside it. */
 const updateKeepingTag = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewStep => {
-  const stepped = withHeldSent(landed(model, sentFromAbove(model, update(model, message))))
+  const stepped = withEarlyStop(withHeldSent(landed(model, sentFromAbove(model, update(model, message)))))
   const placed = message._tag === 'ComposerTyped' || message._tag === 'UpdatedDraft' ? withoutStalePlace(stepped) : stepped
   const updated = { ...placed, model: placedSend(model, placed.model) }
   const replaced = updated.model.threadId === model.threadId && updated.model.draft !== model.draft && message._tag !== 'ComposerTyped'

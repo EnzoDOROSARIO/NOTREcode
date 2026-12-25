@@ -94,7 +94,7 @@ describe('Stop becomes Force stop on a turn that runs on', () => {
       const drafted = yield* HtmlScene.make(SeatHost({ ...forced, draft: 'try again' }), {})
       drafted.expect(Locator.attr('aria-label', 'Force stop')).toHaveText('Force stop')
       const plain = yield* HtmlScene.make(SeatHost({ ...running, stopping: { runId: 'run-1', force: false } }), {})
-      plain.expect(Locator.attr('aria-label', 'Stop')).toExist()
+      plain.expect(Locator.attr('aria-label', 'Stopping…')).toExist()
       plain.expect(Locator.attr('aria-label', 'Force stop')).toBeAbsent()
     }),
   )
@@ -105,6 +105,40 @@ describe('Stop becomes Force stop on a turn that runs on', () => {
       const s = yield* HtmlScene.make(SeatHost({ ...running, place }), {})
       s.expect(Locator.attr('aria-label', 'Leave the line')).toExist()
       s.expect(Locator.attr('aria-label', 'Stop')).toBeAbsent()
+    }),
+  )
+
+  it('a Stop pressed before the turn has its id goes once it has one, and only once', () => {
+    const starting = { ...running, runId: '' }
+    const pressed = step(starting, ThreadViewMessage.Interrupt())
+    assert.lengthOf(pressed.commands, 0)
+    assert.isTrue(pressed.model.busy)
+
+    const started = step(step(pressed.model, ThreadViewMessage.Interrupt()).model, ThreadViewMessage.StartedRun({ runId: 'run-1' }))
+    assert.deepStrictEqual(
+      started.commands.map(command => [command.name, argsOf(command)]),
+      [
+        ['InterruptTurn', { runId: 'run-1', force: false }],
+        ['AwaitStop', { runId: 'run-1', millis: 10_000 }],
+      ],
+    )
+    assert.deepStrictEqual(started.model.stopping, { runId: 'run-1', force: false })
+    assert.lengthOf(step(started.model, ThreadViewMessage.StartedRun({ runId: 'run-1' })).commands, 0)
+    assert.isNull(step(started.model, ThreadViewMessage.Interrupted({ runId: 'run-1', state: 'cancelled' })).model.stopping)
+  })
+
+  it('a Stop pressed before the turn has its id is forgotten when the turn never starts', () => {
+    const pressed = step({ ...running, runId: '' }, ThreadViewMessage.Interrupt()).model
+    const failed = step(pressed, ThreadViewMessage.SendFailed({ message: 'no', tag: '', posted: false }))
+    assert.isFalse(failed.model.busy)
+    assert.isNull(failed.model.stopping, 'the next turn is not stopped by it')
+  })
+
+  it.effect('Stop takes a press before the turn has its id, and says so', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(SeatHost({ ...running, runId: '' }), {})
+      s.click(Locator.attr('aria-label', 'Stop'))
+      s.expect(Locator.attr('id', 'interrupt')).toHaveAttribute('aria-label', 'Stopping…')
     }),
   )
 })
