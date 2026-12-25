@@ -438,28 +438,15 @@ const lastUnnamed = Effect.fnUntraced(function* (options: { readonly from?: numb
 /** The later of two such ends. */
 const laterOf = (left: number | undefined, right: number | undefined) => (left === undefined || right === undefined ? (left ?? right) : Math.max(left, right))
 
-/** The named sums of one thread over all its calls. */
-const ofWholeThread = <Row extends object>(names: SummedAs, thread: string) =>
-  Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => {
-    const columns = sql.literal(
-      Object.keys(names)
-        .map(name => `SUM("${name}") AS "${name}"`)
-        .join(', '),
-    )
-
-    return sql<Row>`SELECT ${columns} FROM (
-      SELECT ${sql.literal(hourSums(names))} FROM usage_hours WHERE thread = ${thread} AND at NOT IN (SELECT hour * 3600000 FROM usage_hours_fill)
-      UNION ALL SELECT ${sql.literal(callSums(names))} FROM usage_hours_fill CROSS JOIN usage_entries
-        ON thread = ${thread} AND at >= hour * 3600000 AND at < (hour + 1) * 3600000)`
-  })
-
 /** The kept sums of each hour, and the reads that go through them a step at a time. */
 export class UsageHours {
+  static readonly sumNames: ReadonlyArray<string> = Object.keys(callAmounts)
+  static readonly callSums = callSums
+  static readonly hourSums = hourSums
   static readonly migrations = usageHoursMigrations
   static readonly recountDay = recountDay
   static readonly build = buildHours
   static readonly left = hoursLeft
-  static readonly ofWholeThread = ofWholeThread
   static readonly inSteps = inSteps
   static readonly eachCall = eachCall
   static readonly lastPruned = lastPruned

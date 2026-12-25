@@ -355,6 +355,12 @@ export const entries: ReadonlyArray<Exposure> = [
 
   {
     _tag: 'Internal',
+    operation: 'runs.changedSince',
+    reason: 'follow-up seam: usage.threadTiming keeps the times of ended turns and reads only the runs that changed since; runs.list is the exposed read',
+  },
+
+  {
+    _tag: 'Internal',
     operation: 'runs.rested',
     reason: 'run-following seam: the engine tells plugins such as the inbox that a run it continued by itself waits again or ended',
   },

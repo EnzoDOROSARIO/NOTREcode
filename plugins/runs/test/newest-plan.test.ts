@@ -5,7 +5,7 @@ import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Clock, Effect, Layer, Tracer } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { recoverRuns, runsCountByKind, runsDriving, runsList, runsStorage } from '../src/index.ts'
+import { recoverRuns, runsChangedSince, runsCountByKind, runsDriving, runsList, runsStorage } from '../src/index.ts'
 import { makeJournal } from '../src/journal.ts'
 import { bootKernel, platform, scratch } from './fixtures.ts'
 
@@ -52,6 +52,44 @@ describe('reads of the runs table that name no thread', () => {
 
       const driven = yield* planOf({ db, read: kernel.invoke(runsDriving, {}), like: /FROM runs WHERE owner = /u })
       assert.deepStrictEqual(driven, ['SEARCH runs USING COVERING INDEX runs_driven (owner=?)'])
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+})
+
+// 2026-12-25: the statistics of a long thread listed its 1,000 runs at each opening.
+describe('the runs of a thread that changed after a place', () => {
+  it.live('are found along the thread from that place on, and every page follows the one before it', () =>
+    Effect.gen(function* () {
+      const { db } = yield* scratch
+      const kernel = yield* bootKernel({ db })
+      const read = (after: { readonly updatedAt: number; readonly runId: string }) => kernel.invoke(runsChangedSince, { threadId: 'thread 1', after, limit: 3 })
+      const start = { updatedAt: 0, runId: '' }
+      const [step = ''] = yield* planOf({ db, read: read(start), like: /updated_at, run_id\) > /u })
+      assert.match(step, /^SEARCH runs USING INDEX runs_thread \(thread_id=\? AND updated_at>\?\)/u)
+
+      // Four runs of each instant, so a page ends inside one.
+      const states = ['completed', 'failed', 'cancelled', 'running']
+      const names = Array.from({ length: 10 }, (_, index) => `run ${index}`)
+      const runs = [
+        ...names.map((name, index) => ({ run_id: name, thread_id: 'thread 1', updated_at: 1_000 + Math.floor(index / 4), state: states[index % 4] ?? '' })),
+        { run_id: 'elsewhere', thread_id: 'thread 2', updated_at: 1_000, state: 'running' },
+      ]
+      const shared = { kind: 'agent.turn', input: '{}', snapshot: '{}', pin_identity: 'pin', pin_plugins: '[]', created_at: 1, last_activity_at: 1 }
+      yield* Effect.flatMap(SqlClient.SqlClient, sql => Effect.forEach(runs, run => sql`INSERT INTO runs ${sql.insert({ ...shared, ...run })}`)).pipe(
+        Effect.provide(SqlitePlatform.node({ filename: db })),
+        Effect.scoped,
+      )
+      const pages = [yield* read(start)]
+      while (pages.at(-1)?.length === 3) pages.push(yield* read(pages.at(-1)?.at(-1) ?? start))
+      const found = pages.flat()
+      assert.deepStrictEqual(
+        found.map(run => run.runId),
+        names,
+      )
+      assert.deepStrictEqual(
+        found.slice(0, 4).map(run => run.ended),
+        [true, true, true, false],
+      )
     }).pipe(Effect.scoped, Effect.provide(platform)),
   )
 })

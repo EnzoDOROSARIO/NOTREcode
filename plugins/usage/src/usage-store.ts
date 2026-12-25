@@ -3,6 +3,7 @@ import type { UsageEntry, UsageGroup, UsageQuery, UsageReport, UsageStoreError }
 import type { UsageRequests, UsageRequestsQuery } from './usage-contracts.ts'
 import { type UsageDashboardRead, UsageDashboards, type UsageDashboardRows } from './usage-dashboard.ts'
 import { isModelNamed, modelKeyOf } from './usage-model-key.ts'
+import { type KeepTurns, type KeptTurns, UsageTurns } from './usage-turns.ts'
 
 /** One recorded call as a thread's route list reads it: who paid, which model, when. */
 export interface UsageCall {
@@ -30,6 +31,9 @@ export interface UsageStoreShape {
   /** One thread's calls, oldest first, the newest `limit` of them. */
   readonly calls: (query: { readonly thread: string; readonly limit: number }) => Effect.Effect<ReadonlyArray<UsageCall>, UsageStoreError>
   readonly timing: (query: { readonly thread: string }) => Effect.Effect<UsageTimingSums, UsageStoreError>
+  /** The kept times of one thread's turns, and the place in its runs they reach (`UsageTurns.ofThread`). */
+  readonly turns: (thread: string) => Effect.Effect<KeptTurns, UsageStoreError>
+  readonly keepTurns: (turns: KeepTurns) => Effect.Effect<void, UsageStoreError>
   /** The request log: one page newest first, and the per-outcome counts the filters match. */
   readonly requests: (query: UsageRequestsQuery) => Effect.Effect<UsageRequests, UsageStoreError>
   /** `usage.dashboard`'s rows: the calls of both windows added up per slot, and each bar's latencies. */
@@ -214,7 +218,10 @@ export const memoryUsageStore: Layer.Layer<UsageStore> = Layer.sync(UsageStore, 
   const entries: Array<UsageEntry> = []
   const imported = new Map<string, Set<string>>()
   const named = new Set<string>()
+  const kept = UsageTurns.inMemory()
   return {
+    turns: thread => Effect.sync(() => kept.turns(thread)),
+    keepTurns: turns => Effect.sync(() => kept.keep(turns)),
     append: (entry, once) =>
       Effect.sync(() => {
         if (once !== undefined && named.has(once)) return false

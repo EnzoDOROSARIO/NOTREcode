@@ -181,6 +181,14 @@ export const unread: ReadonlyArray<Unread> = [
     sent: usageSteps.map(({ table, where }) => `SELECT at FROM ${table} WHERE (${where}) ORDER BY at LIMIT 1 OFFSET 4000`),
   },
   {
+    file: 'plugins/usage/src/usage-thread-sums.ts',
+    begins: 'INSERT INTO usage_thread_sums (thread',
+    why: 'The summed columns come from a list. It adds up the next few kept hours, or the last ones.',
+    sent: ['(thread, at) > (?, ?)', '((thread, at) > (?, ?) AND (thread, at) <= (?, ?))'].map(
+      where => `SELECT thread, SUM(calls) FROM usage_hours WHERE ${where} GROUP BY thread`,
+    ),
+  },
+  {
     file: 'plugins/usage/src/usage-dashboard-sql.ts',
     why: usageStep,
     sent: usageSteps.map(

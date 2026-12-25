@@ -3,6 +3,8 @@ import { SqlClient } from 'effect/sql'
 import { type Migration, transaction } from '@notrecode/storage'
 import { readColdSegment, writeColdSegment } from '@notrecode/storage/cold-segments'
 import { UsageHours } from './usage-hours.ts'
+import { UsageThreadSums } from './usage-thread-sums.ts'
+import { UsageTurns } from './usage-turns.ts'
 
 /**
  * Growth control for `usage_entries`: old calls are written to verified zstd segments under the archive directory and
@@ -140,6 +142,8 @@ export const usageArchiveMigrations: ReadonlyArray<Migration> = [
     }),
   },
   ...UsageHours.migrations,
+  ...UsageThreadSums.migrations,
+  ...UsageTurns.migrations,
 ]
 
 /** One `usage_entries` row exactly as stored, column names included, so a restore writes back what was archived. */

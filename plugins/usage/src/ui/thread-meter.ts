@@ -66,7 +66,7 @@ const watchUsage = () =>
     }),
   )
 
-/** `usage.threadTiming`: it walks every turn's journal, so only when Thread statistics opens. */
+/** `usage.threadTiming`: the first one on a thread reads every turn, so only when Thread statistics opens. */
 export class LoadTiming extends Command.Service<LoadTiming>()('thread-meter/LoadTiming', { args: {}, success: ThreadMeterMessage, mode: 'switch' }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {

@@ -75,6 +75,7 @@ import {
   RunStates,
 } from './contracts.ts'
 import { type EventTail, makeEventTail } from './event-tail.ts'
+import { runsChangedSince } from './changed-since.ts'
 import { runsCountByKind } from './count-by-kind.ts'
 import { runsHandover } from './handover.ts'
 import { runsRested } from './rested.ts'
@@ -3440,6 +3441,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
       runsDriving,
       runsHandover,
       runsCountByKind,
+      runsChangedSince,
       runsRested,
       runsSignal,
       runsCompensate,
@@ -3891,6 +3893,10 @@ export const runsPlugin = (options: RunsOptions = {}) => {
             }),
         }),
         contribute(runsCountByKind).impl({ name: 'journal', run: input => Effect.flatMap(resolveThreadId(input.threadId), journal.countByKind) }),
+        contribute(runsChangedSince).impl({
+          name: 'journal',
+          run: input => Effect.flatMap(resolveThreadId(input.threadId), threadId => journal.changedSince({ ...input, threadId })),
+        }),
         contribute(runsWatch).impl({ name: 'journal', run: engine.watch }),
         contribute(runsRecover).impl({ name: 'journal', run: engine.recover }),
         // Private: the queue that owns a stranded landing reconciles exactly that run (queues own their recovery).

@@ -57,21 +57,20 @@ describe('a usage report filtered by one thread', () => {
 
   // 2026-12-24, live: summing a thread's calls took up to 1.1 s of the server's one thread. The context meter of an opening
   // thread and the thread's usage both ask for it.
-  it.effect('for the whole thread, reads the kept hours of that thread, and none of its calls', () =>
+  it.effect('for the whole thread, reads the kept sums of that thread, and hours and calls only while they are still added up', () =>
     Effect.gen(function* () {
-      const reads = yield* Effect.all([
-        readsOf(store => store.report({ groupBy: 'thread', thread: 'th-1' })),
-        readsOf(store => store.timing({ thread: 'th-1' })),
+      const plans = yield* Effect.all([
+        plansOf(store => store.report({ groupBy: 'thread', thread: 'th-1' })),
+        plansOf(store => store.timing({ thread: 'th-1' })),
       ])
-      // The meter asks both in one statement: its calls only within the hours still listed, none on a home that is done.
-      for (const step of reads.flat())
-        assert.match(
-          step,
-          /^SEARCH (?:usage_hours USING (?:COVERING )?INDEX usage_hours_thread_at \(thread=\?|usage_entries USING INDEX usage_entries_thread_at \(thread=\? AND at>\? AND at<\?\))/u,
-        )
-      assert.isFalse((reads[0] ?? []).some(step => step.includes('usage_entries')))
-      assert.isNotEmpty(reads[0])
-      assert.isNotEmpty(reads[1])
+      for (const steps of plans.map(plan => plan.flat())) {
+        assert.include(steps, 'SEARCH usage_thread_sums USING PRIMARY KEY (thread=?)')
+        // Each behind its list, which is empty once a home is done: then neither is opened.
+        const hours = steps.findIndex(step => step.startsWith('SEARCH usage_hours USING INDEX usage_hours_thread_at (thread=? AND at>?)'))
+        assert.match(steps[hours - 1] ?? '', /^SCAN reached/u)
+        const calls = steps.findIndex(step => step.startsWith('SEARCH usage_entries USING INDEX usage_entries_thread_at (thread=? AND at>? AND at<?)'))
+        assert.match(steps[calls - 1] ?? '', /^SCAN usage_hours_fill/u)
+      }
     }),
   )
 

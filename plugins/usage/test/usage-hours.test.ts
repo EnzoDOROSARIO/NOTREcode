@@ -52,13 +52,14 @@ const assertEqualSums = Effect.gen(function* () {
 const withoutSums = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient
   yield* Effect.scoped(Layer.build(Layer.fresh(sqlUsageStore)))
-  for (const name of ['usage_hours_counted', 'usage_hours_sealed']) yield* sql`DROP TRIGGER ${sql(name)}`
+  for (const name of ['usage_hours_counted', 'usage_hours_sealed', 'usage_thread_sums_added', 'usage_thread_sums_changed', 'usage_thread_sums_removed'])
+    yield* sql`DROP TRIGGER ${sql(name)}`
   for (const name of ['usage_hours_at', 'usage_hours_thread_at']) yield* sql`DROP INDEX ${sql(name)}`
   yield* sql`ALTER TABLE usage_hours RENAME TO usage_archived_hours`
   yield* sql`CREATE INDEX usage_archived_hours_at ON usage_archived_hours (at)`
   yield* sql`CREATE INDEX usage_archived_hours_thread ON usage_archived_hours (thread)`
-  yield* sql`DELETE FROM _migrations WHERE id = '020_usage_hours'`
-  yield* sql`DROP TABLE usage_hours_fill`
+  yield* sql`DELETE FROM _migrations WHERE id IN ('020_usage_hours', '021_usage_thread_sums')`
+  for (const name of ['usage_hours_fill', 'usage_thread_sums', 'usage_thread_sums_fill']) yield* sql`DROP TABLE ${sql(name)}`
 })
 
 /** What a start does: it lists the hours, and adds none up. */

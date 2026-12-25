@@ -464,6 +464,14 @@ const decodeRuns = (rows: unknown) =>
     stored.map(({ shared_pin, ...row }): RunRow => (row.pin_plugins.length > 0 || shared_pin === null ? row : { ...row, pin_plugins: shared_pin })),
   )
 const decodeKindCounts = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ kind: Schema.String, runs: Schema.Int })))
+const ChangedRunRow = Schema.Struct({
+  runId: Schema.String,
+  kind: Schema.String,
+  state: RunState,
+  createdAt: Schema.Number,
+  updatedAt: Schema.Number,
+})
+const decodeChangedRuns = Schema.decodeUnknownEffect(Schema.Array(ChangedRunRow))
 const decodeRunSummaries = Schema.decodeUnknownEffect(Schema.Array(RunSummaryRow))
 const decodeActivities = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ name: Schema.String, result: Schema.String, committed_at: Schema.Number })))
 const decodeSignals = Schema.decodeUnknownEffect(Schema.Array(SignalRow))
@@ -1517,6 +1525,17 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
     /** Answered from `runs_thread_kind` alone, whatever a thread's runs hold. */
     countByKind: (threadId: string) =>
       query('countByKind')(Effect.flatMap(sql`SELECT kind, COUNT(*) AS runs FROM runs WHERE thread_id = ${threadId} GROUP BY kind`, decodeKindCounts)),
+
+    /** Along `runs_thread` from a place on: the thread's older runs are not opened. */
+    changedSince: (filter: { readonly threadId: string; readonly after: { readonly updatedAt: number; readonly runId: string }; readonly limit: number }) =>
+      query('changedSince')(
+        Effect.flatMap(
+          sql`SELECT run_id AS "runId", kind, state, created_at AS "createdAt", updated_at AS "updatedAt" FROM runs
+            WHERE thread_id = ${filter.threadId} AND (updated_at, run_id) > (${filter.after.updatedAt}, ${filter.after.runId})
+            ORDER BY updated_at, run_id LIMIT ${filter.limit}`,
+          rows => Effect.map(decodeChangedRuns(rows), runs => runs.map(({ state, ...run }) => ({ ...run, ended: RunStates.isTerminal(state) }))),
+        ),
+      ),
 
     /** The events of a thread's runs and of the runs they started (its subagents), in `(after, upto]`. */
     threadEvents: (filter: { readonly threadId: string; readonly after: number; readonly upto: number; readonly limit: number }) =>

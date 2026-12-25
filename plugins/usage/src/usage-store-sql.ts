@@ -8,6 +8,8 @@ import { usageArchiveMigrations } from './usage-archive.ts'
 import { readDashboard } from './usage-dashboard-sql.ts'
 import { type SummedAs, UsageHours } from './usage-hours.ts'
 import { modelKeySql } from './usage-model-key.ts'
+import { UsageThreadSums } from './usage-thread-sums.ts'
+import { UsageTurns } from './usage-turns.ts'
 import { defaultRequestsLimit, inKeyOrder, type ImportedUsageEntry, UsageStore, type UsageTimingSums } from './usage-store.ts'
 
 const migrations: ReadonlyArray<Migration> = [
@@ -245,6 +247,10 @@ const groupColumns = {
 
 const hourMs = 3_600_000
 
+/** Whether a report asks for one thread's calls whole, which are kept added up. */
+const isWholeThread = ({ groupBy, thread: _thread, ...filters }: UsageQuery) =>
+  groupBy === 'thread' && Object.values(filters).every(filter => filter === undefined)
+
 const uncounted = (before: number | undefined) => (before === undefined ? {} : { uncountedBefore: before })
 
 const addGroups = (left: UsageGroup, right: UsageGroup): UsageGroup => ({
@@ -291,6 +297,10 @@ export const sqlUsageStore: Layer.Layer<UsageStore, SqlError, SqlClient.SqlClien
       query.groupBy === 'thread' || query.groupBy === 'participant' || query.thread !== undefined || query.participant !== undefined
     const findGroups = Effect.fnUntraced(function* (query: UsageQuery) {
       const { from, to, thread } = query
+      if (thread !== undefined && isWholeThread(query)) {
+        const sums = yield* UsageThreadSums.ofThread<Omit<UsageGroup, 'key'>>(groupSums, thread)
+        return sums === undefined || sums.calls === 0 ? [] : [{ key: thread, ...sums }]
+      }
       const groups = new Map<string | null, UsageGroup>()
       const key = sql.literal(groupColumns[query.groupBy])
       const byRun = query.groupBy === 'run'
@@ -327,8 +337,6 @@ export const sqlUsageStore: Layer.Layer<UsageStore, SqlError, SqlClient.SqlClien
             SELECT account, provider, model, at, id FROM usage_entries WHERE thread = ${query.thread} ORDER BY at DESC, id DESC LIMIT ${query.limit}
           ) ORDER BY at ASC, id ASC`,
     })
-    /** Every hour of the thread, archived or not. */
-    const findTiming = (thread: string) => UsageHours.ofWholeThread<UsageTimingSums>(timingSums, thread).pipe(withSql)
     /** The request log's filters that a query names, period and thread aside. */
     const requestFilters = (query: UsageRequestsQuery) => {
       const search = query.search?.trim().toLowerCase() ?? ''
@@ -416,10 +424,13 @@ export const sqlUsageStore: Layer.Layer<UsageStore, SqlError, SqlClient.SqlClien
         }).pipe(withSql, Effect.mapError(toStoreError)),
       calls: query => findCalls(query).pipe(Effect.mapError(toStoreError)),
       timing: query =>
-        findTiming(query.thread).pipe(
-          Effect.map(rows => rows[0] ?? { timedCalls: 0, durationMs: 0, ttftCalls: 0, ttftMs: 0, decodeMs: 0, decodeTokens: 0 }),
+        UsageThreadSums.ofThread<UsageTimingSums>(timingSums, query.thread).pipe(
+          withSql,
+          Effect.map(sums => sums ?? { timedCalls: 0, durationMs: 0, ttftCalls: 0, ttftMs: 0, decodeMs: 0, decodeTokens: 0 }),
           Effect.mapError(toStoreError),
         ),
+      turns: thread => UsageTurns.sqlTurns(thread).pipe(withSql, Effect.mapError(toStoreError)),
+      keepTurns: turns => UsageTurns.sqlKeep(turns).pipe(withSql, Effect.mapError(toStoreError)),
       append: (entry, once) =>
         once === undefined
           ? insertEntry(entry).pipe(Effect.as(true), Effect.mapError(toStoreError))
