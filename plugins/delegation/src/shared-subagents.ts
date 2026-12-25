@@ -10,7 +10,7 @@ export interface Followed<A> {
   readonly answer: (threadId: string) => A | undefined
 }
 
-export interface SharedSubagentsOptions<A, R> {
+interface SharedSubagentsOptions<A, R> {
   /** A thread's answer as its viewer sees it; none when it cannot be read. */
   readonly read: (threadId: string) => Effect.Effect<Option.Option<A>, never, R>
   /** The followed threads to read again, as they change. Runs once per viewer, for as long as a page of theirs is open. */
