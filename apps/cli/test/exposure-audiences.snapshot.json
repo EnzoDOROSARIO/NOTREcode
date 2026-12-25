@@ -640,6 +640,7 @@
     "workspaces.base",
     "workspaces.diff",
     "workspaces.get",
+    "workstream.boardChanges",
     "drafts.keep",
     "drafts.kept",
     "drafts.keptWatch",

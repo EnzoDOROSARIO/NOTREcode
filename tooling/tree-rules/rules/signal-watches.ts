@@ -67,6 +67,7 @@ const marks: ReadonlyMap<string, Sends> = new Map(
     uiThreadBandsChanges: 'signals',
     watchtowerWatch: 'signals',
     webServerTurns: 'signals',
+    workstreamBoardChanges: 'signals',
     // Only that shared answers were invalidated: each open panel reads again on the next signal and on Connection.returns.
     prCockpitPullRequestsRefetchSignals: 'signals',
   } as const),

@@ -1,5 +1,6 @@
 import { defineOperation } from '@notrecode/kernel/operation'
 import { PullPage, Plan, Written, WriteRequest } from '@notrecode/outside-sync/contracts'
+import { settingKindKey } from '@notrecode/runtime-contracts/settings'
 import { Effect, Schema } from 'effect'
 import { FilterFields, WorkstreamFilters } from './filters.ts'
 import { workstreamRows, workstreamSources } from './sources.ts'
@@ -18,6 +19,15 @@ export const ThreadWorkPlacement = Schema.Literals(['none', 'banner', 'card', 'b
 export type ThreadWorkPlacement = typeof ThreadWorkPlacement.Type
 
 export const WorkstreamOptions = Schema.Struct({
+  stageAdvice: Schema.optionalKey(
+    Schema.Struct({
+      model: Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9_-]*\/.+$/u)).annotate({ [settingKindKey]: 'model' }),
+      dailyLimit: Schema.Int.check(Schema.isGreaterThan(0)),
+    }),
+  ).annotate({
+    description:
+      'Off unless configured. Sends the short title and state of a stalled request without commit evidence to the model you choose, at most dailyLimit times per UTC day. Suggestions never change counts.',
+  }),
   roots: Schema.optionalKey(Schema.Array(Schema.NonEmptyString).check(Schema.isMinLength(1), Schema.isMaxLength(20))).annotate({
     description: 'Folders, relative to the repository root, whose markdown files may be work files. Default ["plans"].',
   }),
@@ -694,7 +704,9 @@ const NodeRef = Schema.Struct({ id: WorkId, title: Schema.String, short: Schema.
 export const WaitingQuestion = Schema.Struct({ id: Schema.String, question: Schema.String })
 export type WaitingQuestion = typeof WaitingQuestion.Type
 
+export const StageSuggestion = Schema.Struct({ stage: Schema.Literals(['queued', 'built']), reason: Schema.NonEmptyString.check(Schema.isMaxLength(320)) })
 export const BoardRow = Schema.Struct({
+  suggestion: Schema.optionalKey(StageSuggestion),
   /** `<project>:<id>`: unique across projects, what a link or a selection names. */
   key: Schema.String,
   /** The repository the work file is in: its absolute root. */
@@ -799,7 +811,17 @@ export const BoardGroup = Schema.Struct({
 })
 export type BoardGroup = typeof BoardGroup.Type
 
+export const workstreamBoardChanges = defineOperation({
+  id: 'workstream.boardChanges',
+  kind: 'subscription',
+  exposure: ['ui'],
+  onGenerationChange: 'restart',
+  description: 'A signal to recheck work counts after a thread, landing, installation or request changes.',
+  input: Schema.Struct({}),
+  output: Schema.Struct({}),
+})
 export const BoardView = Schema.Struct({
+  checkedAt: Schema.optionalKey(Schema.Int),
   projects: Schema.Array(
     Schema.Struct({
       root: Schema.String,
@@ -1127,6 +1149,7 @@ export const workstreamIntake = defineOperation({
 })
 
 export const operations = [
+  workstreamBoardChanges,
   workstreamBoard,
   workstreamSources,
   workstreamRows,

@@ -161,6 +161,21 @@ in it is a name and never an operator.
 stalled handoff and landing-queue place computed server-side (one more `jj log` names the bookmark under every workspace
 while the landing queue holds a line, however many threads are built); the panel and the thread's Workstream card both read it.
 
+The count shows when its read finished. An open panel follows `workstream.boardChanges` for thread and wake changes,
+integration and checkout updates, links and work file writes. Changes during a read trigger one more read after it finishes.
+Reconnecting after a server restart also refreshes the panel. Every read derives the stages again without editing the ledger.
+
+An ask needs a working thread, an armed wake, a background wait or a pending landing for In progress. A decision or an old
+thread link alone leaves it Queued. A thread that hands requests to others never counts: when the threads it delegated to
+hold two or more different requests, only those threads' work, wakes and landings say what goes on. A built ask without a revision can use a pushed revision of a thread linked only to that
+ask when the revision follows the link and the repository confirms it on trunk. A shared thread alone proves no landing.
+
+Optional `stageAdvice` is off by default. To enable it in the Workstreams plugin settings, choose a low-cost
+`model` (provider/model) and a positive `dailyLimit`. A board read can then send up to 320 characters of a stalled
+request title, its state and stall type to that model. Only requests without commits, a queue place or a pending human
+decision qualify. SQLite reserves each case once across restarts and counts failed calls toward the UTC day's budget.
+Suggestions show a reason in the open request and stay in memory until restart. They never change the request or the counts.
+
 1. **Delivery and attention are two axes.** The stage is derived, never typed: Queued → In progress → Built → Landed →
    Closed, the same for items and asks. "Needs you" is a separate badge and preset for the one action due, a decision
    on an ask the person owns that has not landed; a landed ask needs no one (owner, 2026-12-18), though Close stays on

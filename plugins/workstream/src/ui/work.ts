@@ -35,6 +35,7 @@ import {
   HistoryEntry,
   workstreamAsksClose,
   workstreamBoard,
+  workstreamBoardChanges,
   workstreamHistory,
   workstreamItemsMove,
 } from '../contracts.ts'
@@ -127,6 +128,7 @@ export const WorkMessage = UiSchema.TaggedEnum({
   Failed: { message: Schema.String },
   ReadUrl: { values: WorkUrlValues },
   Picked: { patch: Schema.Record(Schema.String, Schema.String) },
+  BoardChanged: {},
   ClickedRefresh: {},
   Selected: { key: Schema.String },
   /** A row took the focus (Tab or a click): j/k go on from it. */
@@ -449,6 +451,7 @@ const WorkModel = Schema.Struct({
   board: Schema.NullOr(BoardView),
   now: Schema.Int,
   loaded: Schema.Boolean,
+  dirty: Schema.Boolean,
   busy: Schema.Boolean,
   error: Schema.String,
   notice: Schema.String,
@@ -2252,7 +2255,11 @@ const sheetFacts = (row: BoardRow): ReadonlyArray<SheetFact> => {
   const owner = ownerOf(row)
   const file = `${row.path.split('/').at(-1) ?? row.path}:${String(row.line)}`
   return [
-    { key: 'stage', label: 'Stage', value: `${row.stageText}${row.stalled === null ? '' : ` · ${stalledWords[row.stalled.kind]}`}` },
+    {
+      key: 'stage',
+      label: 'Stage',
+      value: `${row.stageText}${row.suggestion ? ' · Suggested ' + stageWords[row.suggestion.stage] + ' · ' + row.suggestion.reason : ''}${row.stalled === null ? '' : ` · ${stalledWords[row.stalled.kind]}`}`,
+    },
     ...(owner?.you === true ? [{ key: 'owner' as const, label: 'Owner', value: owner.name, tip: owner.name }] : []),
     { key: 'source', label: 'Source', value: sourceTitle(row) },
     { key: 'file', label: 'File', value: file, copy: `${row.path}:${String(row.line)}` },
@@ -4598,6 +4605,7 @@ export const WorkNoDeps = WorkDef.make({
       board: null,
       now: 0,
       loaded: false,
+      dirty: false,
       busy: true,
       error: '',
       notice: '',
@@ -4670,9 +4678,23 @@ export const WorkNoDeps = WorkDef.make({
       // The first answer names the projects to read again; the second one says which are still behind, as the last known stages.
       const committing = settled ? [] : behind
       const lastKnown = settled ? behind : []
-      return $.evolve({ board, now, boardAt: now, committing, lastKnown, item, loaded: true, busy: false, error: '', cards: [], ...follow.fields })
+      return $.evolve({
+        board,
+        now,
+        boardAt: now,
+        committing,
+        lastKnown,
+        item,
+        loaded: true,
+        dirty: false,
+        busy: $.model.dirty,
+        error: '',
+        cards: [],
+        ...follow.fields,
+      })
         .evolve(byId === undefined ? {} : { caret: item })
         .run(
+          ...($.model.dirty ? [LoadBoard.make({ window: $.model.window })] : []),
           ...laneMeasures({ ...$.model, board }),
           ...follow.commands,
           ...(byId === undefined ? [] : [workUrl.save({ ...workUrlValues($.model), item })]),
@@ -4697,6 +4719,8 @@ export const WorkNoDeps = WorkDef.make({
         .run(workUrl.save(values), ...laneMeasures({ ...$.model, ...values }), ...follow.commands)
       return values.window === $.model.window ? next : next.evolve({ busy: true }).run(LoadBoard.make({ window: values.window }))
     },
+    BoardChanged: $ =>
+      $.model.busy || $.model.unmoved !== null ? $.evolve({ dirty: true }) : $.evolve({ busy: true }).run(LoadBoard.make({ window: $.model.window })),
     ClickedRefresh: $ =>
       $.evolve({ busy: true, error: '', notice: '', headerMenu: false }).run(LoadBoard.make({ window: $.model.window }), LoadSources.make({})),
     ToggledHeaderMenu: $ => $.evolve({ headerMenu: !$.model.headerMenu }),
@@ -4914,7 +4938,10 @@ export const WorkNoDeps = WorkDef.make({
             title: 'Workstreams',
             count: counted && model.view !== 'changelog' ? shown : undefined,
             // The plan most rows share is named here once, instead of on every row (council round 6).
-            subtitle: shared === null ? undefined : shared,
+            subtitle:
+              [shared, model.board?.checkedAt === undefined ? undefined : 'Checked ' + new Date(model.board.checkedAt).toLocaleTimeString()]
+                .filter(Boolean)
+                .join(' · ') || undefined,
             actions: [
               ...(model.view === 'changelog' && (model.board?.changelog.length ?? 0) > 0
                 ? [
@@ -4969,6 +4996,8 @@ export const WorkNoDeps = WorkDef.make({
       )
   },
   subscriptions: ({ model }) => [
+    // A reconnect counts as a change: what moved during the cut is read again.
+    Subscription.make('boardChanges', changeSignals({ watch: [workstreamBoardChanges.id] }).pipe(Stream.map(() => WorkMessage.BoardChanged()))),
     Subscription.make('workUrl', workUrl.changes.pipe(Stream.map(values => WorkMessage.ReadUrl({ values })))),
     Subscription.make('registry', registryVersions.pipe(Stream.map(version => WorkMessage.RegistryChanged({ version })))),
     // A plugin turned on or off adds or takes its source; each source says itself when its rows changed.
