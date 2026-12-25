@@ -15,6 +15,7 @@ import {
   processesLogs,
   processesResize,
   processesRestart,
+  processesRunning,
   processesStart,
   processesStop,
   processesWatch,
@@ -32,6 +33,7 @@ import type { Attention } from './attention.ts'
 import type { SpawnGuard } from './guard.ts'
 import type { GuardAcquireResult } from './limits.ts'
 import { readLogFrom, readLogTail } from './log.ts'
+import { heldCounts } from './running.ts'
 import { threadFactsContribution } from './thread-facts.ts'
 import { movableScratchContributions } from './movable-scratch.ts'
 import { processPaths } from './protocol.ts'
@@ -99,6 +101,14 @@ export const processContributions = Effect.fn('process contributions')(function*
   // file is no signal (FSEvents drops later WAL writes), so the kernel looks at the mark the supervisor leaves, reads the
   // table when that moved, and a client hears only a change.
   const mark = fs.readFileString(processPaths(path, home).mark).pipe(Effect.orElseSucceed((): string | undefined => undefined))
+  // A build that cannot start the supervisor (a compiled `notre` has no `daemon.ts` beside its bundle) owns no processes:
+  // the read answers the empty table instead of failing. A supervisor another process started for this home (a source
+  // checkout, `plugins/processes` README Open 1) is still read.
+  const table = Effect.gen(function* () {
+    if (!client.spawnable && !(yield* client.attach)) return []
+    return yield* client.call({ op: 'list', input: {}, output: Schema.Array(Process) })
+  })
+  const counts = heldCounts({ mark, table })
   const recorded = tableReads({ mark, every: watchEvery }).pipe(
     Stream.mapEffect(() => invoke(processesList, {})),
     Stream.map(all => all.map(each => `${each.name} ${each.status} ${each.pid} ${each.restarts}`).join('\n')),
@@ -323,17 +333,10 @@ export const processContributions = Effect.fn('process contributions')(function*
     contribute(processesList).impl({
       name: 'supervisor',
       strength: 'default',
-      run: input =>
-        Effect.gen(function* () {
-          // A build that cannot start the supervisor (a compiled `notre` has no `daemon.ts` beside its bundle) owns no
-          // processes: the read answers the empty table instead of failing. A supervisor another process started for
-          // this home (a source checkout, `plugins/processes` README Open 1) is still read.
-          if (!client.spawnable && !(yield* client.attach)) return []
-          const all = yield* client.call({ op: 'list', input: {}, output: Schema.Array(Process) })
-
-          return input.thread === undefined ? all : all.filter(each => each.thread === input.thread)
-        }),
+      run: input => Effect.map(table, all => (input.thread === undefined ? all : all.filter(each => each.thread === input.thread))),
     }),
+
+    contribute(processesRunning).impl({ name: 'supervisor', strength: 'default', run: () => Effect.map(counts, threads => ({ threads })) }),
 
     contribute(processesCount).impl({
       name: 'list',

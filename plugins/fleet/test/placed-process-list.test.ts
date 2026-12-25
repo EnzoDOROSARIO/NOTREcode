@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { contribute } from '@notrecode/kernel/contribution'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { type Process, processesList, processesStart, processesWatch } from '@notrecode/processes/contracts'
+import { type Process, processesList, processesRunning, processesStart, processesWatch } from '@notrecode/processes/contracts'
 import { Deferred, Duration, Effect, Exit, Fiber, FileSystem, Option, Queue, Schedule, Schema, Scope, Stream } from 'effect'
 import { Socket } from 'effect/socket'
 import type { Coordinator } from '../src/coordinator.ts'
@@ -92,9 +92,10 @@ const connected = (coordinator: Coordinator, workerId: string, expected: boolean
 const hostProcesses = definePlugin({
   id: 'host-processes',
   version: '1.0.0',
-  operations: [processesList, processesStart, processesWatch],
+  operations: [processesList, processesRunning, processesStart, processesWatch],
   setup: Effect.succeed([
     contribute(processesList).impl({ name: 'host', strength: 'default', run: () => Effect.succeed([]) }),
+    contribute(processesRunning).impl({ name: 'host', strength: 'default', run: () => Effect.succeed({ threads: [{ thread: 'a', running: 1 }] }) }),
     contribute(processesStart).impl({ name: 'host', strength: 'default', run: input => Effect.succeed(record(input.name, input.thread ?? '')) }),
     contribute(processesWatch).impl({ name: 'host', strength: 'default', run: () => Stream.concat(Stream.succeed({ at: 0 }), Stream.never) }),
   ]),
@@ -359,6 +360,40 @@ describe('processes.list over the fleet', () => {
         yield* box.asked
         yield* box.release
         assert.deepStrictEqual(yield* Fiber.join(waiting), ['api running', 'web running'])
+      }),
+    ),
+  )
+})
+
+describe('processes.running over the fleet', () => {
+  it.live('counts the jobs of every machine without waiting for one, and an answer that changes them is told', () =>
+    live(
+      Effect.gen(function* () {
+        const { coordinator, kernel } = yield* setup
+        const table = [record('web', 'a')]
+        const box = yield* joinWorker(coordinator, 'box', table)
+        const heard = yield* Queue.unbounded<void>()
+        yield* kernel.stream(processesWatch, {}).pipe(
+          Stream.runForEach(() => Queue.offer(heard, undefined)),
+          Effect.forkScoped,
+        )
+        yield* Queue.take(heard)
+        const counts = Effect.map(kernel.invoke(processesRunning, {}), answer => answer.threads.map(each => `${each.thread} ${each.running}`))
+
+        box.state.held = true
+        assert.deepStrictEqual(yield* counts, ['a 1'], "this machine's own job, while the other has not answered")
+        yield* box.asked
+        yield* box.release
+        yield* Queue.take(heard)
+        assert.deepStrictEqual(yield* counts, ['a 2'])
+        assert.deepStrictEqual(yield* counts, ['a 2'])
+        assert.strictEqual(box.state.lists, 1, 'a table read a moment ago is not read again')
+
+        yield* kernel.invoke(processesStart, { name: 'api', command: 'node api.mjs', thread: 'b', placement: { workerId: 'box' } })
+        assert.deepStrictEqual(yield* counts, ['a 2', 'b 1'], 'a start from here counts at once')
+
+        yield* box.leave
+        assert.deepStrictEqual(yield* counts, ['a 1'], 'what ran on a machine that is away is unknown, not running')
       }),
     ),
   )

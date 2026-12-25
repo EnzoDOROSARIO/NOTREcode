@@ -14,10 +14,12 @@ import {
   processesList,
   processesLogs,
   processesRestart,
+  processesRunning,
   processesStart,
   processesStop,
   processesWatch,
 } from '@notrecode/processes/contracts'
+import { countRunning } from '@notrecode/processes/running'
 import { Clock, Deferred, Duration, Effect, Option, PubSub, Schema, Scope, Semaphore, Stream } from 'effect'
 import { Socket } from 'effect/socket'
 import { FleetFailure, fleetTunnel } from './contracts.ts'
@@ -30,6 +32,8 @@ import { RemoteLog, type RemoteStart } from './worker-processes.ts'
 /** How often a host-side follow of a worker process asks for new output: the local follow's own pace. */
 const followPollMs = 250
 const defaultStopGraceMs = 5_000
+/** The counts of `processes.running` ask a machine again once its table is this old; they never wait for the answer. */
+const countsReadAfter = Duration.seconds(30)
 const decodeError = Schema.decodeUnknownEffect(ProcessesError)
 const terminal = (status: Process['status']) => status !== 'running'
 
@@ -239,6 +243,15 @@ export const remoteProcesses = Effect.fn('remote processes make')(function* (coo
       return Effect.as(Effect.forkIn(Effect.ensuring(readTable(workerId, table), ended), scope), done)
     }).pipe(Effect.uninterruptible)
 
+  /** The connected machines. One a person forgot takes its processes with it. */
+  const present = Effect.gen(function* () {
+    const connected = yield* coordinator.processWorkers()
+    const hosts = new Set((yield* coordinator.hosts.list).map(host => host.id))
+    for (const workerId of tables.keys()) if (!hosts.has(workerId) && !connected.includes(workerId)) tables.delete(workerId)
+
+    return connected
+  })
+
   /**
    * The placed processes, of one thread or of all. The host is the only one that starts a process for a thread on a
    * worker, so once a session's table was read, a worker without that thread has nothing to answer and is not asked.
@@ -249,10 +262,7 @@ export const remoteProcesses = Effect.fn('remote processes make')(function* (coo
    */
   const listRemote = (thread: string | undefined) =>
     Effect.gen(function* () {
-      const connected = yield* coordinator.processWorkers()
-      const hosts = new Set((yield* coordinator.hosts.list).map(host => host.id))
-      // A machine a person forgot takes its processes with it.
-      for (const workerId of tables.keys()) if (!hosts.has(workerId) && !connected.includes(workerId)) tables.delete(workerId)
+      const connected = yield* present
       const unread = (workerId: string) => tableOf(workerId).epoch !== coordinator.sessionEpoch(workerId)
       const asked = connected.filter(workerId => thread === undefined || unread(workerId) || tableOf(workerId).threads.has(thread))
       const empty = new Set(asked.filter(saidEmpty))
@@ -270,6 +280,22 @@ export const remoteProcesses = Effect.fn('remote processes make')(function* (coo
         })
         .filter(record => thread === undefined || record.thread === thread)
     })
+
+  /**
+   * The placed jobs of each thread, from the tables held here. A start, stop or restart from this host is in them at once;
+   * a machine whose table is old or unread is read beside the answer, and `processes.watch` tells what that changed.
+   */
+  const countRemote = Effect.gen(function* () {
+    const connected = yield* present
+    const now = yield* Clock.currentTimeMillis
+    const due = connected.filter(workerId => {
+      const table = tableOf(workerId)
+      return table.epoch !== coordinator.sessionEpoch(workerId) || table.readAt === undefined || now - table.readAt >= Duration.toMillis(countsReadAfter)
+    })
+    yield* Effect.forEach(due, reading, { discard: true })
+
+    return countRunning([...tables].flatMap(([workerId, table]) => shown(workerId, table, connected.includes(workerId))))
+  })
 
   /** The worker running `name`: the one this generation placed it on, else the first connected one that has it. */
   const locate = (name: string) =>
@@ -510,6 +536,16 @@ export const remoteProcesses = Effect.fn('remote processes make')(function* (coo
             const local = yield* next(input)
 
             return [...local, ...(yield* listRemote(input.thread))]
+          }),
+      }),
+      contribute(processesRunning).around({
+        name: 'fleet-placement',
+        wrap: next => input =>
+          Effect.gen(function* () {
+            const total = new Map((yield* next(input)).threads.map(each => [each.thread, each.running]))
+            for (const each of yield* countRemote) total.set(each.thread, (total.get(each.thread) ?? 0) + each.running)
+
+            return { threads: Array.from(total, ([thread, running]) => ({ thread, running })) }
           }),
       }),
     ].map(whenLoaded),

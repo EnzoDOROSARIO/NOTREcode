@@ -9,6 +9,7 @@
     "./builtin": "./src/builtin.ts",
     "./contracts": "./src/contracts.ts",
     "./log": "./src/log.ts",
+    "./running": "./src/running.ts",
     "./names": "./src/names.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
     "./ui/processes": "./src/ui/processes.ts",
@@ -117,6 +118,7 @@
     "extends": [
       "./limits",
       "./log",
+      "./running",
       "./supervisor/client"
     ]
   }

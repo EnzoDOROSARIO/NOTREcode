@@ -140,9 +140,9 @@
     {
       "id": "running-count",
       "title": "How many processes run, for the Processes panel's pill",
-      "summary": "processes.count answers how many processes run now and how many failed; the Processes panel wears the running count on its rail item, tab and launcher row.",
+      "summary": "processes.count answers how many processes run now and how many failed; the Processes panel wears the running count on its rail item, tab and launcher row. The thread list gets one number per thread from processes.running, not the processes.",
       "surfaces": ["agent"],
-      "operations": ["processes.count", "processes.watch"],
+      "operations": ["processes.count", "processes.running", "processes.watch"],
       "settings": [],
       "proof": [
         {
@@ -159,6 +159,11 @@
           "kind": "unit",
           "file": "plugins/processes/test/table-mark.test.ts",
           "test": "reads it once while the supervisor changes nothing, and again as soon as it did"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/processes/test/running.test.ts",
+          "test": "keeps the counts while the supervisor changes nothing, and has a start and an exit in the next answer"
         }
       ]
     },

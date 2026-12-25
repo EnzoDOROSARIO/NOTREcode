@@ -5,7 +5,7 @@ import { KernelClient } from '@notrecode/web-plugin/client'
 import { queryAnswers } from '@notrecode/web-plugin/query-answers'
 import { Effect, FileSystem, Option, Path, Queue, Schema, Stream } from 'effect'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { processesStart } from '../src/contracts.ts'
+import { processesRunning, processesStart } from '../src/contracts.ts'
 import { processesPanel, processesStatusItem } from '../src/ui-metadata.ts'
 import { installation, kernelWith, nodeCommand, script, shutdown } from './harness.ts'
 
@@ -75,10 +75,13 @@ const followsStartAndExit = (read: DeclaredRead) =>
         )
         const until = (running: number) => Queue.take(counts).pipe(Effect.repeat({ until: (seen: number) => seen === running }), Effect.timeout('10 seconds'))
         yield* until(0)
-        yield* kernel.invoke(processesStart, { name: 'waiter', command: nodeCommand(file), cwd: directory })
+        yield* kernel.invoke(processesStart, { name: 'waiter', command: nodeCommand(file), cwd: directory, thread: 'a' })
+        // The thread list's job counts, kept by the mark this supervisor writes: right after the start, with no wait.
+        assert.deepStrictEqual((yield* kernel.invoke(processesRunning, {})).threads, [{ thread: 'a', running: 1 }])
         yield* until(1)
         yield* fs.writeFileString(flag, '')
         yield* until(0)
+        assert.deepStrictEqual((yield* kernel.invoke(processesRunning, {})).threads, [])
         assert.isTrue(true, 'the count followed the start and the exit')
       }),
       shutdown(kernel),

@@ -314,6 +314,20 @@ export const processesCount = defineOperation({
   error: ProcessesError,
 })
 
+/** How many jobs of one thread run now. */
+const ThreadRunning = Schema.Struct({ thread: Schema.String, running: Schema.Int })
+export type ThreadRunning = typeof ThreadRunning.Type
+
+export const processesRunning = defineOperation({
+  id: 'processes.running',
+  kind: 'query',
+  description:
+    'Internal to the thread list: how many jobs run now for each thread that has one (terminals left out), without the processes themselves. Never waits for another machine: its last known jobs count. Not exposed. Read-only.',
+  input: Schema.Struct({}),
+  output: Schema.Struct({ threads: Schema.Array(ThreadRunning) }),
+  error: ProcessesError,
+})
+
 export const processesWatch = defineOperation({
   id: 'processes.watch',
   kind: 'subscription',
@@ -604,6 +618,7 @@ export const processOperations = [
   processesList,
   processesProbe,
   processesCount,
+  processesRunning,
   processesWatch,
   processesLogs,
   processesFollow,

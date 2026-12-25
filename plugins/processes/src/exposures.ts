@@ -41,6 +41,11 @@ export const entries: ReadonlyArray<Exposure> = [
 
   {
     _tag: 'Internal',
+    operation: 'processes.running',
+    reason: 'internal to threads.facts, which gives each thread its job count; processes.list and processes.count are the exposed reads',
+  },
+  {
+    _tag: 'Internal',
     operation: 'processes.guardAcquire',
     reason: 'spawn guard seam: shell, code-intel and supervised starts claim a slot through it; no tool',
   },

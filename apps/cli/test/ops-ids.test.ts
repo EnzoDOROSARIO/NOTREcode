@@ -397,6 +397,7 @@ processes.logs
 processes.probe
 processes.resize
 processes.restart
+processes.running
 processes.scratchDeclare
 processes.scratchList
 processes.scratchPark
