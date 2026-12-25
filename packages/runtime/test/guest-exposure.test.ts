@@ -50,6 +50,8 @@ const guest = [
   'runs.decideMany',
   'agent.events',
   'agent.run',
+  // `messages.send` and `agent.run` in one call: both run as the caller, so the members guard decides each as before.
+  'agent.prompt',
   'agent.steer',
   'agent.interrupt',
   'agent.context',
