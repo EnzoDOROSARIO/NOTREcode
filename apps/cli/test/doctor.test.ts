@@ -143,7 +143,7 @@ describe('notre doctor', () => {
         assert.deepStrictEqual(
           report.findings.map(finding => finding.check),
           // `queries` names which path served the last one-shot query, `tools` reads this machine's developer toolchain, `network` resolves one public name so an offline machine
-          // says so, `aliases` compares the one-letter shortcuts plugins claim, `git-lock` is the workspace check for a stale packed-refs.lock, `skills` is the skills plugin's check that no folder hides a shipped skill, `secrets` is what the
+          // says so, `aliases` compares the one-letter shortcuts plugins claim, `jj-fetch` is the workspace check that a jj fetch drops no commits, `git-lock` the one for a stale packed-refs.lock, `skills` is the skills plugin's check that no folder hides a shipped skill, `secrets` is what the
           // secret-stores built-in appends, `inhibitor` what keep-awake appends: the store a new key would land in, and the OS sleep inhibitor it holds; `cli-homes` is
           // ai-accounts' check that no two accounts share one CLI home.
           [
@@ -162,6 +162,7 @@ describe('notre doctor', () => {
             'tools',
             'network',
             'aliases',
+            'jj-fetch',
             'git-lock',
             'skills',
             'secrets',

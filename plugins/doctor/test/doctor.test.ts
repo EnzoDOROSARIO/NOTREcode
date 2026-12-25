@@ -195,8 +195,9 @@ const builtinChecks = [
   'tools',
   'network',
   'aliases',
-  // The workspace plugin appends `git-lock` (a stale lock a crashed git left behind), and the landing queue ships on, so
+  // The workspace plugin appends `jj-fetch` (a fetch that would drop commits) and `git-lock` (a stale lock a crashed git left behind), and the landing queue ships on, so
   // the workspace plugin is part of a default installation now.
+  'jj-fetch',
   'git-lock',
   'skills',
   'secrets',
@@ -256,7 +257,7 @@ const session = <A, E>(options: {
 
 describe('installation.doctor', () => {
   it.live(
-    'is an operation: the nineteen built-in checks, a check set a plugin only appends to, and a hint on every warn or fail',
+    'is an operation: the twenty built-in checks, a check set a plugin only appends to, and a hint on every warn or fail',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
