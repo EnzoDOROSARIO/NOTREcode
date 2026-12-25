@@ -32,7 +32,7 @@ import {
   runsWatch,
   type RunSummary,
 } from '@notrecode/runs'
-import { type MessagePart, messagesList, messagesSend, ThreadArchived, threadsGet } from '@notrecode/threads/contracts'
+import { type MessagePart, messagesList, messagesSend, type Thread, ThreadArchived, threadsGet, threadsList } from '@notrecode/threads/contracts'
 import { ChildProcessSpawner } from 'effect/process'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { QuotaWait } from '@notrecode/runtime-contracts/quota-wait'
@@ -84,6 +84,7 @@ import { threadRoute } from './thread-route.ts'
 import { unreadNotResumed, unreadRefusal } from './unread-not-resumed.ts'
 import { UnreadMail, unreadMailMaxAgeDefaultMs, unreadMailSkipsDefault } from './unread-mail.ts'
 import { UnreadNotice } from './unread-notice.ts'
+import { NothingUnread } from './nothing-unread.ts'
 import { UnreadRetry, unreadRetryDefaultMs } from './unread-retry.ts'
 import { type BackgroundReport, BackgroundRuns, runKindsDomain } from './contributions/run-kinds.ts'
 import { resumeAfterLoss, roomFor, runsControlDomain } from './contributions/runs-control.ts'
@@ -1158,17 +1159,26 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
        * Whether the thread holds input its latest turn of this kind never read; if so, starts the turn that reads it.
        * `endedAt` is set by the pass at a server start alone, which leaves old mail where it is (`UnreadMail.isOld`).
        */
-      const resumeThread = (latest: { readonly runId: string; readonly threadId: string; readonly state: string; readonly endedAt?: number }) =>
+      const resumeThread = (latest: {
+        readonly runId: string
+        readonly threadId: string
+        readonly state: string
+        readonly endedAt?: number
+        readonly thread?: Thread | undefined
+      }) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const settled = Effect.as(forgetUnread(latest.threadId), false)
+          const thread = latest.thread ?? (yield* kernel.invoke(threadsGet, { thread: latest.threadId }))
           // An archived thread refuses every turn, so reading it only failed again at each pass (2026-12-20).
-          if ((yield* kernel.invoke(threadsGet, { thread: latest.threadId })).archivedAt !== null) return yield* settled
+          if (thread.archivedAt !== null) return yield* settled
+          const nothingUnread = Effect.andThen(NothingUnread.keep({ agent: definition.id, runId: latest.runId, thread }), settled)
           const turn = decodeTurnInput((yield* kernel.invoke(runsGet, { runId: latest.runId })).input)
           if (Option.isNone(turn) || turn.value.isolation !== undefined) return yield* settled
           if (!(yield* ExternalThreadHistory.mayHaveInputPast({ threadId: latest.threadId, through: turn.value.through, agent: definition.id })))
-            return yield* settled
-          const messages = yield* liveGoalRounds(yield* ExternalThreadHistory.toFrontier({ threadId: latest.threadId, agent: definition.id }))
+            return yield* nothingUnread
+          const read = yield* ExternalThreadHistory.toFrontier({ threadId: latest.threadId, agent: definition.id })
+          const messages = yield* liveGoalRounds(read)
           // Input another agent answered since was read there: restarting this one on it replayed a thread that moved on (2026-12-20).
           const after = Math.max(
             ExternalThreadHistory.lastOwnSeq(messages, definition.id),
@@ -1176,7 +1186,8 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
             turn.value.through,
           )
           const through = ExternalThreadHistory.pendingThrough(messages, { after, agent: definition.id })
-          if (through === null) return yield* settled
+          // A goal round left out counts again once its goal is live, which moves nothing on the thread: such a thread is read each time.
+          if (through === null) return yield* messages.length === read.length ? nothingUnread : settled
           const unread = ExternalThreadHistory.pending(messages, { after, through, agent: definition.id })
           const mailOnly = unread.every(UnreadMail.isMail)
           const old =
@@ -1269,7 +1280,8 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
        * during it the same way. Each recovery pass reads the threads whose latest turn of this kind settled, whenever it
        * settled, and starts a turn where input is left that turn never read (other agents' mail only while it is fresh); a turn still waiting on its owner is not
        * settled and is left alone. `agent.run` claims per thread, so a racing message or a second pass joins that turn or
-       * finds nothing left to run.
+       * finds nothing left to run. A start makes several passes (its own, one once the replaced server left, one per lease
+       * that ran out): a thread an earlier one found nothing in is skipped until something is posted there (`NothingUnread`).
        */
       const resumeUnread = Effect.gen(function* () {
         const kernel = yield* Kernel
@@ -1280,10 +1292,16 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
             : [],
         )
         if (settled.length === 0) return
-        const started = yield* Effect.forEach(settled, resumeThread, { concurrency: 4 })
+        // One list in place of one read per thread, taken before any thread is looked at: what is posted meanwhile moves its thread.
+        const { threads } = yield* kernel.invoke(threadsList, { includeArchived: true, localOnly: true, limit: 200 })
+        const byId = new Map(threads.map(thread => [thread.id, thread]))
+        const rows = settled.map(run => ({ ...run, thread: byId.get(run.threadId) }))
+        const toRead = yield* NothingUnread.without({ agent: definition.id, rows })
+        const started = yield* Effect.forEach(toRead, resumeThread, { concurrency: 4 })
         yield* Effect.logInfo('resumed the input turns left unread across a handover', {
           kind,
           settled: settled.length,
+          read: toRead.length,
           started: started.filter(Boolean).length,
         })
       }).pipe(Effect.catchCause(cause => Effect.logWarning('the input turns left unread across a handover were not resumed', { cause })))

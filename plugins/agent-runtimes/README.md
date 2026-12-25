@@ -496,7 +496,8 @@ that turn already resumed the session, and its message must not be sent twice.
 reason, so neither mode resumes them. Design: `plans/work/handover-cli-retry.md`.
 
 A message no turn could be started for (a guard refused it, or its thread is set to another runtime's model) is tried again
-after `unreadRetryMs` (default 2 min), then ever more slowly, up to 15 times that.
+after `unreadRetryMs` (default 2 min), then ever more slowly, up to 15 times that. A start makes several passes: a later one
+skips each thread an earlier one found nothing in, until that thread changes, whichever process wrote to it.
 
 When the server starts, it also starts a turn for input no turn read. Other agents' mail does so only while it is fresh: the
 mail, or the end of the thread's last turn, is at most `unreadMailMaxAgeMs` old (default 6 h). Older mail stays unread until
