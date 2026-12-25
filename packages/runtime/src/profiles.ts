@@ -910,6 +910,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
               sameDocument(previous.profile, nextProfile) &&
               sameDocument(previous.installationOnly, read.freshInstallationOnly)
             ) {
+              yield* Ref.set(trustUnsettled, false)
               yield* Ref.set(live, served)
               yield* Ref.set(profileRef, read.fresh.profile)
               const applied: ConfigApplied = { generation: null, changed, pendingRestart: (yield* Ref.get(info)).pendingRestart }

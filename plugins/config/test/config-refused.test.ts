@@ -548,6 +548,64 @@ describe('a setting the running plugins refuse', () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
+  it.live('a repair never writes an invalid old port back over a newer edit', () =>
+    Effect.gen(function* () {
+      const target = { scope: 'installation' } as const
+      const store = yield* ConfigStores.memory([[target, { server: { port: -1 } }]])
+      const refusal = { message: 'A plugin failed.', hint: 'Check the plugin.' }
+      const service = yield* makeConfigService({
+        registry: SettingsCatalog.make({ builtins }),
+        store,
+        project: null,
+        projectActive: () => Effect.succeed(true),
+        env: () => undefined,
+        secretExists: () => Effect.succeed(false),
+        installedPlugins: Effect.succeed(null),
+        applyLive: options =>
+          Effect.gen(function* () {
+            if (options?.force) return { applied: { generation: 1, pendingRestart: [], failed: null }, refused: false }
+            yield* store.write(target, { server: { port: 9090, host: 'localhost' } }).pipe(Effect.orDie)
+
+            return { applied: { generation: null, pendingRestart: [], failed: refusal }, refused: true }
+          }),
+      })
+      const saved = yield* service.set({ key: 'server.port', value: 9090 })
+      assert.deepStrictEqual(saved.live?.failed, refusal)
+      assert.deepStrictEqual(Option.getOrThrow(yield* store.read(target)), { server: { port: 9090, host: 'localhost' } })
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('a write of several settings is put back whole or kept whole, never half', () =>
+    Effect.gen(function* () {
+      const target = { scope: 'installation' } as const
+      const before = { approvals: { mode: 'ask' }, server: { port: -1, host: 'localhost' }, trust: { default: 'ask' } }
+      const store = yield* ConfigStores.memory([[target, before]])
+      const refusal = { message: 'A plugin failed.', hint: 'Check the plugin.' }
+      const document = { approvals: { mode: 'full-access' }, server: { port: 9090, host: '127.0.0.1' }, trust: { default: 'trusted' } }
+      const newer = { ...document, plugins: { installed: { ghost: { enabled: true } } } }
+      const service = yield* makeConfigService({
+        registry: SettingsCatalog.make({ builtins }),
+        store,
+        project: null,
+        projectActive: () => Effect.succeed(true),
+        env: () => undefined,
+        secretExists: () => Effect.succeed(false),
+        installedPlugins: Effect.succeed(null),
+        applyLive: () =>
+          Effect.gen(function* () {
+            // Another writer saves during the apply, so the document is no longer put back as one.
+            yield* store.write(target, newer).pipe(Effect.orDie)
+
+            return { applied: { generation: null, pendingRestart: [], failed: refusal }, refused: true }
+          }),
+      })
+      const saved = yield* service.write({ document })
+      assert.isAtLeast(saved.changes.length, 4)
+      assert.deepStrictEqual(saved.live?.failed, refusal)
+      assert.deepStrictEqual(Option.getOrThrow(yield* store.read(target)), newer)
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
   it.live('a put-back skipped because another writer restored the old value is not written again', () =>
     Effect.gen(function* () {
       const store = yield* ConfigStores.memory([[{ scope: 'installation' }, { server: { port: 8080 } }]])

@@ -591,13 +591,13 @@ export const makeConfigService = Effect.fn('config service make')(function* (opt
     from: 'before' | 'after',
     to: 'before' | 'after',
     whole?: WrittenDocument,
-  ): Effect.Effect<SwappedWritten, ConfigStoreFailure> =>
+  ): Effect.Effect<SwappedWritten, ConfigStoreFailure | ConfigValueInvalid> =>
     store.exclusive(
       Effect.gen(function* () {
         if (whole !== undefined) {
           const current = yield* readTarget(whole.target)
           if (ConfigDocument.sameJson(current, whole[from])) {
-            yield* store.write(whole.target, whole[to])
+            yield* writeTarget(whole.target, whole[to], current)
             yield* Effect.forEach(written, item => PubSub.publish(changes, { key: item.key, scope: item.target.scope, value: item[to] ?? null }), {
               discard: true,
             })
@@ -605,19 +605,22 @@ export const makeConfigService = Effect.fn('config service make')(function* (opt
             return { items: written, whole: true } satisfies SwappedWritten
           }
         }
-        const swapped = yield* Effect.forEach(written, item =>
-          Effect.gen(function* () {
-            const document = yield* readTarget(item.target)
-            if (!ConfigDocument.sameJson(ConfigDocument.getAt(document, item.path), item[from])) return Option.none<WrittenValue>()
-            const next = item[to]
-            yield* store.write(item.target, next === undefined ? ConfigDocument.unsetAt(document, item.path) : ConfigDocument.setAt(document, item.path, next))
-            yield* PubSub.publish(changes, { key: item.key, scope: item.target.scope, value: next ?? null })
+        const [first] = written
+        if (first === undefined) return { items: [], whole: false } satisfies SwappedWritten
+        // One write's values share one file: they go back in one checked write, so a refusal leaves none of them half done.
+        const document = yield* readTarget(first.target)
+        const items = written.filter(item => ConfigDocument.sameJson(ConfigDocument.getAt(document, item.path), item[from]))
+        if (items.length === 0) return { items, whole: false } satisfies SwappedWritten
+        const next = items.reduce((edited, item) => {
+          const value = item[to]
+          return value === undefined ? ConfigDocument.unsetAt(edited, item.path) : ConfigDocument.setAt(edited, item.path, value)
+        }, document)
+        yield* writeTarget(first.target, next, document)
+        yield* Effect.forEach(items, item => PubSub.publish(changes, { key: item.key, scope: item.target.scope, value: item[to] ?? null }), {
+          discard: true,
+        })
 
-            return Option.some(item)
-          }),
-        )
-
-        return { items: swapped.flatMap(item => (Option.isSome(item) ? [item.value] : [])), whole: false } satisfies SwappedWritten
+        return { items, whole: false } satisfies SwappedWritten
       }).pipe(Effect.uninterruptible),
     )
 
@@ -634,7 +637,7 @@ export const makeConfigService = Effect.fn('config service make')(function* (opt
     if (!outcome.refused || failed === null) return outcome.applied
     const kept = yield* Effect.uninterruptible(
       Effect.gen(function* () {
-        const swapped = yield* swapWritten(written, 'after', 'before', whole).pipe(Effect.catchTag('ConfigStoreFailure', () => Effect.succeed(undefined)))
+        const swapped = yield* swapWritten(written, 'after', 'before', whole).pipe(Effect.catch(() => Effect.succeed(undefined)))
         if (swapped === undefined) return true
         const without = yield* live({ force: true })
         // A whole-document write has fields outside written, so an empty item list still leaves that document kept.
