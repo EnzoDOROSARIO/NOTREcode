@@ -75,7 +75,7 @@ describe('gates', () => {
       const imported = new Set(loaded.flatMap(file => /^tooling\/[^/]+(?=\/)/u.exec(file) ?? []))
       const regen = Gates.gateList({ regen: true, budgetRange: { base: 'a'.repeat(40), tip: 'b'.repeat(40) } }).find(gate => gate.name === 'regen')
       const listed = regen?.paths?.filter(path => path.startsWith('tooling/')) ?? []
-      assert.deepStrictEqual(listed.toSorted(), [...imported].toSorted(), 'fix `regeneratedFrom` in tooling/land/gates.ts')
+      assert.deepStrictEqual(listed.toSorted(), [...imported].toSorted(), 'fix `regeneratedFrom` in tooling/land/gate-inputs.ts')
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 

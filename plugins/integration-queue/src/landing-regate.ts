@@ -30,7 +30,7 @@ const formattedTrees = ['packages', 'plugins', 'apps', 'verification', 'poc', 't
 const registryTrees = ['apps', 'packages', 'plugins', 'verification', '.agents/skills/verify-notrecode/references/feature-map.md']
 
 /**
- * What each step reads, as `tooling/land/gates.ts` declares it (duplicated on purpose: a plugin must not import
+ * What each step reads, as `tooling/land/gate-inputs.ts` declares it (duplicated on purpose: a plugin must not import
  * tooling). The lint row adds `plans`, which `plans:check` reads; the tests and system rows are the code trees.
  */
 const stepPaths = {

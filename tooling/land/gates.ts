@@ -4,6 +4,7 @@ import { type CacheContext } from '../cache/cache.ts'
 import { git, readTree, type Tree } from '../cache/inputs.ts'
 import { gateTask, openCache, passFor, recordPass } from './cache.ts'
 import { ChildEnd } from './child-end.ts'
+import { GateInputs } from './gate-inputs.ts'
 import { exitCodes } from './jj.ts'
 import type { LandSelection } from './selection.ts'
 // The selector itself, not a second copy of its rules: `checks.select` contributes this same implementation, and the
@@ -49,101 +50,6 @@ export interface Gate {
   readonly cache?: 'never' | undefined
 }
 
-/** What `tsrs --noEmit` and the three lint passes read: a docs-only move cannot invalidate either. */
-const codeTrees = [
-  'verification/acceptance',
-  'verification/evals',
-  'deploy',
-  'docs/src',
-  'docs/test',
-  'docs/guide',
-  'plugins',
-  'apps',
-  'packages',
-  'poc',
-  'verification/src',
-  'tooling',
-  'vitest.config.ts',
-  'tsconfig.json',
-  'tsconfig.base.json',
-] as const
-
-/** What `oxfmt --check` formats. */
-const formattedTrees = ['packages', 'plugins', 'apps', 'verification', 'poc', 'tooling', 'plans', 'deploy', 'README.md', 'AGENTS.md'] as const
-
-/**
- * The repository configuration every gate reads: the dependency set and the workspace catalogs, the workspace layout and
- * the Node pin. None of them is a code tree, and every one of them decides what an installed toolchain is and what a gate
- * therefore finds, so a move through one earns every keyed gate again.
- */
-const rootConfig = ['package.json', 'pnpm-workspace.yaml', '.node-version'] as const
-
-/** What `node --run lint` reads on top of the code trees and `rootConfig`: the rule set and the unused-code config. */
-const lintConfig = [...rootConfig, '.oxlintrc.json', 'knip.jsonc'] as const
-
-/** What `oxfmt --check` reads on top of the formatted trees and `rootConfig`: the formatter's own configuration. */
-const fmtConfig = [...rootConfig, '.oxfmtrc.json'] as const
-
-/**
- * What the generated outputs are generated from: a move that touches none of it leaves the tip's regeneration true. The
- * `tooling` folders are the ones a generator runs or imports; the landing scripts are none of them.
- */
-const regeneratedFrom = [
-  'packages',
-  'apps',
-  'plugins',
-  'docs',
-  'verification',
-  'tooling/agents-md',
-  'tooling/ci-circleci',
-  'tooling/cli-exposed-snapshot',
-  'tooling/composition',
-  'tooling/gate-cache',
-  'tooling/install-check',
-  'tooling/land',
-  'tooling/plugin-contracts',
-  'tooling/plugin-islands',
-  'tooling/plugin-surfaces',
-  'tooling/regen',
-  'tooling/test-boot',
-  'tooling/tree-rules',
-  'tooling/workspace-cycles',
-  'research',
-  '.github',
-  'README.md',
-  'PRINCIPLES.md',
-  'AGENTS.md',
-  '.gitignore',
-  'package.json',
-  'pnpm-lock.yaml',
-] as const
-
-/** The projects a verification map row and a `features.json` entry can name. */
-const registryTrees = ['apps', 'packages', 'plugins', 'verification'] as const
-
-/**
- * The one file both registry gates read for the operations a row may name. Declared by name, never as the `.agents` tree:
- * a skill edit the gates do not read must leave their result valid.
- */
-const featureMapFile = ['.agents/skills/verify-notrecode/references/feature-map.md'] as const
-
-/** What `map --check` reads: the registry trees, plus the feature map its rows cite. */
-const mapInputs = [...registryTrees, ...featureMapFile] as const
-
-/** `features:check` reads the registries, the feature map, VISION.md and the catalog front matter under `docs/catalog`. */
-const featuresInputs = [...registryTrees, ...featureMapFile, 'VISION.md', 'docs/catalog'] as const
-
-/** What `obvious:check` reads: the CLI, plugin and package surfaces, never the registry itself. */
-const obviousTrees = ['apps', 'packages', 'plugins'] as const
-
-/** The five budget files `caps-ratchet` compares, and nothing else. */
-const budgetFiles = [
-  'apps/web/src/bundle-size.ts',
-  'packages/sdk/test/browser-bundle-size.test.ts',
-  'plugins/docklayout/test/bundle-size.ts',
-  'tooling/knip/caps.json',
-  'verification/features/caps.json',
-] as const
 /**
  * `regen` replaces `docs` plus `sdk` once `node --run regen` exists (chunk A); until then the same coverage runs as two
  * separate checks, as the landing checklist has it.
@@ -154,7 +60,7 @@ const gateList = (input: Pick<GatesInput, 'regen' | 'budgetRange'>): ReadonlyArr
     command: ['node', `${import.meta.dirname}/../caps-ratchet/main.ts`, input.budgetRange.base, input.budgetRange.tip],
     timeout: '120 seconds',
     hint: 'Lower the budgets or explain each justified increase in a Budget-Raise: <reason> trailer.',
-    paths: budgetFiles,
+    paths: GateInputs.budgetFiles,
     // It compares two commits, so no tree of one checkout keys it.
     cache: 'never',
   },
@@ -163,21 +69,21 @@ const gateList = (input: Pick<GatesInput, 'regen' | 'budgetRange'>): ReadonlyArr
     command: ['node', '--run', 'typecheck:all'],
     timeout: '600 seconds',
     hint: 'Fix the type errors it printed.',
-    paths: [...codeTrees, ...rootConfig],
+    paths: [...GateInputs.codeTrees, ...GateInputs.rootConfig],
   },
   {
     name: 'lint',
     command: ['node', '--run', 'lint'],
     timeout: '900 seconds',
     hint: 'Fix the findings; never raise a cap in tooling/knip/caps.json.',
-    paths: [...codeTrees, ...lintConfig],
+    paths: [...GateInputs.codeTrees, ...GateInputs.lintConfig],
   },
   {
     name: 'fmt',
     command: ['node', '--run', 'fmt:check'],
     timeout: '300 seconds',
     hint: 'Run `node --run fmt`.',
-    paths: [...formattedTrees, ...fmtConfig],
+    paths: [...GateInputs.formattedTrees, ...GateInputs.fmtConfig],
   },
   ...(input.regen
     ? [
@@ -186,7 +92,7 @@ const gateList = (input: Pick<GatesInput, 'regen' | 'budgetRange'>): ReadonlyArr
           command: ['node', '--run', 'regen', '--', '--check'],
           timeout: '900 seconds',
           hint: 'Run `node --run regen`, then land again; generated files are regenerated, never merged.',
-          paths: [...regeneratedFrom, ...rootConfig],
+          paths: [...GateInputs.regeneratedFrom, ...GateInputs.rootConfig],
         } satisfies Gate,
       ]
     : [
@@ -195,14 +101,14 @@ const gateList = (input: Pick<GatesInput, 'regen' | 'budgetRange'>): ReadonlyArr
           command: ['node', 'docs/src/main.ts', 'check'],
           timeout: '600 seconds',
           hint: 'Run `node --run docs:build`.',
-          paths: ['docs', 'apps', 'packages', 'tooling/docs', ...rootConfig],
+          paths: ['docs', 'apps', 'packages', 'tooling/docs', ...GateInputs.rootConfig],
         } satisfies Gate,
         {
           name: 'sdk',
           command: ['node', '--run', 'sdk:gen', '--', '--check'],
           timeout: '300 seconds',
           hint: 'Run `node --run sdk:gen`.',
-          paths: ['packages', 'apps', ...rootConfig],
+          paths: ['packages', 'apps', ...GateInputs.rootConfig],
         } satisfies Gate,
       ]),
   {
@@ -210,21 +116,21 @@ const gateList = (input: Pick<GatesInput, 'regen' | 'budgetRange'>): ReadonlyArr
     command: ['node', 'verification/src/scratch/main.ts', 'map', '--check'],
     timeout: '600 seconds',
     hint: 'Run `node --run map -- --fix` for the registry columns, then fill the cells the fix stages as TODO by hand.',
-    paths: [...mapInputs, ...rootConfig],
+    paths: [...GateInputs.mapInputs, ...GateInputs.rootConfig],
   },
   {
     name: 'features',
     command: ['node', '--run', 'features:check'],
     timeout: '600 seconds',
     hint: 'A features.json names a file it cannot find: update it.',
-    paths: [...featuresInputs, ...rootConfig],
+    paths: [...GateInputs.featuresInputs, ...GateInputs.rootConfig],
   },
   {
     name: 'obvious',
     command: ['node', '--run', 'obvious:check'],
     timeout: '600 seconds',
     hint: 'Run `node --run obvious:check -- --update` or fix the surface it names.',
-    paths: [...obviousTrees, ...rootConfig],
+    paths: [...GateInputs.obviousTrees, ...GateInputs.rootConfig],
   },
 ]
 

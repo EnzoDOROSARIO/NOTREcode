@@ -547,7 +547,7 @@ and their first red sha stays unknown.
 Before the steps start, `land-git.sh` hands the batch's changed and deleted paths (`git diff --no-renames $BASE HEAD`)
 to `gate-steps-main.ts` (planner: `gate-steps.ts`):
 
-1. A static step (typecheck, fmt, regen, map, features) whose declared paths in `tooling/land/gates.ts` no changed path
+1. A static step (typecheck, fmt, regen, map, features) whose declared paths in `tooling/land/gate-inputs.ts` no changed path
    touches is skipped: rc 0, 0 s, named in the gate note (`steps: skipped …`).
 2. A lint that runs runs only the `lint-all` steps a changed path reads (`--steps`), and oxlint reads only the changed
    files (`--oxlint-files`); a change to `.oxlintrc.json` or `tooling/antislop/` lints the whole tree, and a deleted file
