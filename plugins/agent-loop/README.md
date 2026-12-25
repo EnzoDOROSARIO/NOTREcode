@@ -168,6 +168,8 @@ A visual review is a question with a page attached: `questions.ask { questions: 
 
 Tests: `test/visual-review.test.ts`.
 
+A waiting call reads its questions only when it is woken or one of them is due. One read for the whole server, every `pollMillis` and only while a call waits, finds what another process wrote.
+
 ### The questions list
 
 Every question asked and answered, per thread or across them, with its answer and links to the work that resolved it.

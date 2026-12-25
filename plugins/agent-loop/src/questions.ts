@@ -215,6 +215,7 @@ const TellSendRows = Schema.Array(Schema.Struct({ tell_send: Schema.String }))
 const AnchorRows = Schema.Array(Schema.Struct({ question_id: Schema.String }))
 const AnchorPlaceRows = Schema.Array(Schema.Struct({ question_id: Schema.String, message_id: Schema.String, call_id: Schema.String }))
 const AnchorTotalRows = Schema.Array(Schema.Struct({ total: Schema.Number }))
+const WaitedRows = Schema.Array(Schema.Struct({ id: Schema.String, question: Schema.String }))
 const decodeQuestion = Schema.decodeUnknownEffect(QuestionJson)
 const encodeQuestion = Schema.encodeEffect(QuestionJson)
 const AskedQuestionText = Schema.Struct({ question: Schema.String })
@@ -260,7 +261,7 @@ const legacyCallKey = (input: { readonly runId: string; readonly threadId: strin
 const humanBehind = (participant: Participant): string =>
   participant.kind === 'human' ? participant.id : participant.onBehalfOf === undefined ? 'local' : humanBehind(participant.onBehalfOf)
 
-/** Wakes a waiting `questions.ask` in this process at once; another process's answer is found by the poll. */
+/** Wakes a waiting `questions.ask` in this process at once; another process's answer is found by the shared look (`lookElsewhere`). */
 const waiters = processState({
   key: '@notrecode/agent-loop/questions#waiters',
   make: () => new WeakMap<SqlClient.SqlClient, Map<string, Deferred.Deferred<void>>>(),
@@ -442,7 +443,7 @@ export const questionContributions = Effect.fn('question contributions')(functio
   })
   /** Tells `questions.watch` that these questions were written. */
   const announce = (questions: ReadonlyArray<Question>) => Effect.forEach(questions, question => PubSub.publish(changes, changeOf(question)), { discard: true })
-  const poll = Duration.millis(settings.pollMillis ?? 1_000)
+  const lookEvery = Duration.millis(settings.pollMillis ?? 1_000)
   const pending = waiters.get(sql) ?? new Map<string, Deferred.Deferred<void>>()
   waiters.set(sql, pending)
 
@@ -702,6 +703,12 @@ export const questionContributions = Effect.fn('question contributions')(functio
     }
   }
 
+  /** Rests until `due` without a read. In steps of a minute at most: a timer stands still while the computer sleeps. */
+  const restUntil = (due: number): Effect.Effect<void> =>
+    Effect.flatMap(Clock.currentTimeMillis, now =>
+      now >= due ? Effect.void : Effect.andThen(Effect.sleep(Duration.millis(Math.min(due - now, 60_000))), restUntil(due)),
+    )
+
   const wait = (questions: ReadonlyArray<Question>): Effect.Effect<AskOutcome, QuestionStorageFailure, Kernel> =>
     Effect.gen(function* () {
       const ids = questions.map(question => question.id)
@@ -711,20 +718,12 @@ export const questionContributions = Effect.fn('question contributions')(functio
         const open = current.filter(question => question.status === 'open')
         if (open.length === 0) break
         const now = yield* Clock.currentTimeMillis
-        let nextExpiry = Number.POSITIVE_INFINITY
-        const unanswered: Array<Question> = []
         yield* Effect.forEach(
           open.filter(question => now >= question.expiresAt),
           question => expire(question, now),
           { discard: true },
         )
-        for (const question of open) {
-          if (now >= question.expiresAt) continue
-          nextExpiry = Math.min(nextExpiry, question.expiresAt)
-          if (question.heldBy === undefined) continue
-          if (now >= question.heldBy.until) unanswered.push(question)
-          else nextExpiry = Math.min(nextExpiry, question.heldBy.until)
-        }
+        const unanswered = open.filter(question => now < question.expiresAt && question.heldBy !== undefined && now >= question.heldBy.until)
         if (unanswered.length > 0) yield* passUp(unanswered, { by: 'agent-loop', reason: 'the agent holding it did not answer in time' })
         // A call that registered itself before asking (`ask`) keeps its own wake, so a sweep tick can never read it as
         // a question nobody waits on.
@@ -733,19 +732,58 @@ export const questionContributions = Effect.fn('question contributions')(functio
         const wake = registered === undefined || (yield* Deferred.isDone(registered)) ? yield* Deferred.make<void>() : registered
         for (const id of ids) pending.set(id, wake)
         current = yield* Effect.forEach(current, question => Effect.map(byId(question.id), found => Option.getOrElse(found, () => question)))
-        if (!current.some(question => question.status === 'open')) break
-        const waitFor = Number.isFinite(nextExpiry) ? Duration.min(poll, Duration.millis(Math.max(0, nextExpiry - now))) : poll
-        yield* Effect.raceFirst(Deferred.await(wake), Effect.sleep(waitFor))
+        const waiting = current.filter(question => question.status === 'open')
+        if (waiting.length === 0) break
+        const due = Math.min(...waiting.map(question => Math.min(question.expiresAt, question.heldBy?.until ?? Number.POSITIVE_INFINITY)))
+        // Already due when this pass began and still open: its row is gone or could not be settled. It rests between tries.
+        yield* Effect.raceFirst(Deferred.await(wake), due <= now ? Effect.sleep(lookEvery) : restUntil(due))
       }
 
       return outcomeOf(current)
     }).pipe(
       Effect.ensuring(
-        Effect.sync(() => {
-          for (const id of questions.map(question => question.id)) pending.delete(id)
-        }),
+        // Another call may wait on the same questions (a turn that runs again asks them again) with the same wake: told
+        // now, it registers its own. Left alone, nothing would wake it any more.
+        Effect.forEach(
+          questions,
+          question => {
+            const wake = pending.get(question.id)
+            pending.delete(question.id)
+            return wake === undefined ? Effect.void : Deferred.succeed(wake, undefined)
+          },
+          { discard: true },
+        ),
       ),
     )
+
+  /** The rows of the waited questions as the last look found them; `null` for one with no row. */
+  const looked = new Map<string, string | null>()
+  /**
+   * One read for every waiting call of this process, however many questions they wait on, and none while no call waits:
+   * it wakes the calls whose question another process answered, withdrew or passed on. A question looked at for the
+   * first time wakes its call once, so a write between that call's own read and this look is not missed.
+   */
+  const lookElsewhere = Effect.gen(function* () {
+    for (const id of looked.keys()) if (!pending.has(id)) looked.delete(id)
+    if (pending.size === 0) return
+    const ids = [...pending.keys()]
+    const found = yield* sql`SELECT id, question FROM inbox_questions WHERE ${sql.in('id', ids)}`.pipe(
+      Effect.flatMap(rows => Schema.decodeUnknownEffect(WaitedRows)(rows)),
+      Effect.mapError(storageFailure),
+    )
+    const stored = new Map(found.map(row => [row.id, row.question]))
+    yield* Effect.forEach(
+      ids,
+      id => {
+        const row = stored.get(id) ?? null
+        if (looked.get(id) === row) return Effect.void
+        looked.set(id, row)
+        const wake = pending.get(id)
+        return wake === undefined ? Effect.void : Deferred.succeed(wake, undefined)
+      },
+      { discard: true },
+    )
+  })
 
   const relayCallId = (id: string) => `question:${id}`
 
@@ -1330,9 +1368,11 @@ export const questionContributions = Effect.fn('question contributions')(functio
       // sweep keeps deciding about it.
       const wake = yield* Deferred.make<void>()
       // Taken back however this call ends: one stopped between the store and its wait would keep the sweep off its questions
-      // for good, and they would never time out. A wake that is no longer this call's stays.
-      const unregister = Effect.sync(() => {
+      // for good, and they would never time out. A wake that is no longer this call's stays. Told as well: another call
+      // on the same questions may already wait with this wake, and registers its own.
+      const unregister = Effect.suspend(() => {
         for (const { id } of questions) if (pending.get(id) === wake) pending.delete(id)
+        return Deferred.succeed(wake, undefined)
       })
 
       return yield* Effect.gen(function* () {
@@ -1739,6 +1779,16 @@ export const questionContributions = Effect.fn('question contributions')(functio
         Effect.provideService(Kernel, kernel),
         withInvocation({ participant: { id: 'automation:questions-sweep', kind: 'automation' }, scope: {}, correlationId: 'questions-sweep' }),
       ),
+    ),
+    scope,
+  )
+
+  yield* Effect.forkIn(
+    lookElsewhere.pipe(
+      Effect.catchCause(cause =>
+        Effect.logWarning('questions: answers given in another process were not looked for; the next look retries', { cause: String(cause) }),
+      ),
+      repeatWhileCurrent(handle, lookEvery),
     ),
     scope,
   )

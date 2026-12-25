@@ -726,7 +726,7 @@ export const QuestionsOptions = Schema.Struct({
   enabled: Schema.optionalKey(Schema.Boolean),
   /** How long a question waits when the call names no timeout. Default 1800 s. */
   defaultTimeoutSeconds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 7 * 24 * 3_600 }))),
-  /** How often a waiting call looks for an answer given in another process. Default 1000 ms. */
+  /** How often the server looks, once for all waiting calls, for answers given in another process. Default 1000 ms. */
   pollMillis: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 10, maximum: 60_000 }))),
   /** Relay a subagent's question to the top thread of its delegation chain. Default on. */
   relayToParent: Schema.optionalKey(Schema.Boolean),

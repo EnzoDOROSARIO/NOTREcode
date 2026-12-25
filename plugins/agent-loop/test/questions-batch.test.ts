@@ -14,7 +14,7 @@ import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/co
 import { uiHostPlugin } from '@notrecode/runtime-contracts/ui-host'
 import { toolsExposed } from '@notrecode/runtime-contracts/exposure'
 import { contribute } from '@notrecode/kernel/contribution'
-import { Deferred, Effect, Fiber, type Scope, Tracer } from 'effect'
+import { Deferred, Effect, Fiber, Queue, type Scope, Tracer } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {
   AskedForCall,
@@ -633,4 +633,101 @@ describe('questions.ask with several questions', () => {
       }),
     ),
   )
+
+  const waitingForm = (kernel: KernelShape, texts: ReadonlyArray<string>, run: string) =>
+    kernel.invoke(questionsAsk, { questions: texts.map(question => ({ question, options: [{ label: 'Yes' }] })) }).pipe(withInvocation(agentIn('t-wait', run)))
+
+  // Measured 2026-12-25: 30 reads in 30 s for one question, 90 for a form of three, 88 for three calls.
+  it.live('one read serves every waiting call, however many questions they wait on', () =>
+    Effect.gen(function* () {
+      const reads: Array<string> = []
+      const looks = yield* Queue.unbounded<void>()
+      const counting = Tracer.make({
+        span: options => {
+          const span = new Tracer.NativeSpan(options)
+          const attribute = span.attribute.bind(span)
+          span.attribute = (key, value) => {
+            attribute(key, value)
+            if (key !== 'db.query.text' || !String(value).includes('FROM inbox_questions WHERE')) return
+            reads.push(String(value))
+            if (String(value).includes('SELECT id, question')) Queue.offerUnsafe(looks, undefined)
+          }
+          return span
+        },
+      })
+      yield* withQuestions({ pollMillis: 10, sweepMillis: 600_000 }, kernel =>
+        Effect.gen(function* () {
+          yield* Effect.forkScoped(waitingForm(kernel, ['First?', 'Second?', 'Third?'], 'run-form'))
+          yield* Effect.forkScoped(waitingForm(kernel, ['Fourth?'], 'run-one'))
+          yield* pendingBatch(kernel, 4)
+          // The first looks wake each call once; after them nothing changes, and only the shared look reads.
+          yield* Queue.takeN(looks, 5)
+          reads.length = 0
+          yield* Queue.takeN(looks, 10)
+          assert.deepStrictEqual(
+            reads.filter(read => !read.includes('SELECT id, question')),
+            [],
+          )
+        }),
+      ).pipe(Effect.withTracer(counting))
+    }),
+  )
+
+  it.live('an answer stored by another process reaches the waiting call', () =>
+    withQuestions({ pollMillis: 10, sweepMillis: 600_000 }, kernel =>
+      Effect.gen(function* () {
+        const asking = yield* Effect.forkScoped(waitingForm(kernel, ['First?', 'Second?'], 'run-elsewhere'))
+        const asked = yield* pendingBatch(kernel, 2)
+        const sql = yield* SqlClient.SqlClient
+        const answer = JSON.stringify({ selected: ['Yes'], custom: null, by: 'alice', at: 1 })
+        yield* Effect.forEach(
+          asked,
+          question =>
+            sql`UPDATE inbox_questions SET status = 'answered', question = json_set(question, '$.status', 'answered', '$.answer', json(${answer})) WHERE id = ${question.id}`,
+          { discard: true },
+        )
+        const outcome = yield* Fiber.join(asking)
+        assert.deepStrictEqual(
+          outcome.answers.map(each => [each.status, each.selected]),
+          [
+            ['answered', ['Yes']],
+            ['answered', ['Yes']],
+          ],
+        )
+      }),
+    ),
+  )
+
+  it.live('a question expires on its own time, with no look and no sweep before it', () =>
+    withQuestions({ pollMillis: 60_000, sweepMillis: 600_000 }, kernel =>
+      Effect.gen(function* () {
+        const outcome = yield* kernel
+          .invoke(questionsAsk, { questions: [{ question: 'Anyone?' }], timeoutSeconds: 1 })
+          .pipe(withInvocation(agentIn('t-wait', 'run-expires')))
+        assert.strictEqual(outcome.status, 'expired')
+      }),
+    ),
+  )
+
+  for (const stopped of [
+    { when: 'stops', first: waitingForm },
+    {
+      when: 'is stopped before it began to wait',
+      first: (...call: Parameters<typeof waitingForm>) => waitingForm(...call).pipe(Effect.provideService(QuestionStored, () => Effect.never)),
+    },
+  ])
+    it.live(`of two calls that wait on the same question, one that ${stopped.when} leaves the other its answer`, () =>
+      withQuestions({ pollMillis: 60_000, sweepMillis: 600_000 }, kernel =>
+        Effect.gen(function* () {
+          const stops = yield* Effect.forkScoped(stopped.first(kernel, ['Same?'], 'run-same'))
+          const [asked] = yield* pendingBatch(kernel, 1)
+          const stays = yield* Effect.forkScoped(waitingForm(kernel, ['Same?'], 'run-same'))
+          yield* Effect.repeat(kernel.invoke(questionsList, {}).pipe(withInvocation(alice)), { times: 50 })
+          yield* Fiber.interrupt(stops)
+          yield* Effect.repeat(kernel.invoke(questionsList, {}).pipe(withInvocation(alice)), { times: 50 })
+          yield* kernel.invoke(questionsAnswer, { id: asked?.id ?? '', selected: ['Yes'] }).pipe(withInvocation(alice))
+          assert.strictEqual((yield* Fiber.join(stays)).status, 'answered')
+        }),
+      ),
+    )
 })
