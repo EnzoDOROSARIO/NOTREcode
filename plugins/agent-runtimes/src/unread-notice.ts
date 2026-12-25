@@ -15,6 +15,13 @@ const isTurn = (kind: string) => kind === turnRunKind || (kind.startsWith(`${ext
  * turn that is refused (2026-12-23: 12 threads, refused at every pass).
  */
 export class UnreadNotice {
+  /** The thread's latest turn, whichever agent ran it. */
+  static readonly latestTurn = Effect.fnUntraced(function* (threadId: string) {
+    const kernel = yield* Kernel
+
+    return (yield* kernel.invoke(runsList, { threadId, limit: 20 })).find(run => isTurn(run.kind))
+  })
+
   /**
    * Whether another agent's turn is the one to read this input: the thread's latest turn is a CLI runtime's, whose own
    * pass looks after it, still runs, or started after the input arrived. A notice of this runtime would then be wrong.
@@ -24,8 +31,7 @@ export class UnreadNotice {
     readonly kind: string
     readonly unread: ReadonlyArray<Message>
   }) {
-    const kernel = yield* Kernel
-    const latest = (yield* kernel.invoke(runsList, { threadId: input.threadId, limit: 20 })).find(run => isTurn(run.kind))
+    const latest = yield* UnreadNotice.latestTurn(input.threadId)
     if (latest === undefined || latest.kind === input.kind) return false
 
     return latest.kind !== turnRunKind || !RunStates.isTerminal(latest.state) || latest.createdAt >= (input.unread.at(-1)?.at ?? 0)

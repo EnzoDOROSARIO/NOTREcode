@@ -1,0 +1,455 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import * as NodeSocketServer from '@effect/platform-node/NodeSocketServer'
+import { assert, describe, it } from '@effect/vitest'
+import { agentRun } from '@notrecode/agent-loop'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { runsList, runsRecover, RunStates } from '@notrecode/runs/contracts'
+import type { Runtime } from '@notrecode/runtime'
+import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
+import { Effect, FileSystem, Option, Path, Schedule, type Scope, Stream } from 'effect'
+import { ChildProcess } from 'effect/process'
+import { KeeperClient } from '../src/keeper/client.ts'
+import { decodeClientFrame, encodeKeeperEnd, encodeKeeperFrame, encodeKeeperRecord, encodeSpoolEntry, type KeeperEnd, socketLines } from '../src/keeper/wire.ts'
+import { WarmSpool } from '../src/warm-unposted.ts'
+import { messagesOf, scratch, type Scratch, session, textOf } from './harness.ts'
+
+/**
+ * A session's helper gets a new process with each CLI, under the same name. A wake an earlier one left names tasks the
+ * present one never ran: followed there, it held an idle helper and its CLI for four hours (2026-12-25, five of ten).
+ */
+
+const keeperId = 'session-0123456789abcdef'
+/** A pid no process of this machine has: macOS stops at 99,998 and Linux at 4,194,304. */
+const ended = 9_999_999
+
+const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>) =>
+  it.live(name, () => Effect.scoped(Effect.provide(test(), NodeServices.layer)), 30_000)
+
+const eventually = <A, E, R>(look: Effect.Effect<A, E, R>, until: (value: A) => boolean) =>
+  look.pipe(Effect.repeat({ schedule: Schedule.spaced('25 millis'), until }), Effect.timeout('10 seconds'))
+
+/** The session's present helper: it answers whoever attaches with the lines it printed, and says who holds it open. */
+const present = Effect.fn(function* (dirs: Scratch, printed: ReadonlyArray<string> = []) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const directory = path.join(dirs.home, 'agent-runtimes', 'keepers')
+  yield* fs.makeDirectory(directory, { recursive: true })
+  const seen = { attached: 0, using: 0 }
+  const server = yield* NodeSocketServer.make({ host: '127.0.0.1', port: 0 })
+  yield* Effect.forkScoped(
+    server.run(socket =>
+      Effect.gen(function* () {
+        const conn = yield* socketLines(socket)
+        yield* conn.lines.pipe(
+          Stream.runForEach(line =>
+            Effect.gen(function* () {
+              const frame = Option.getOrUndefined(decodeClientFrame(line))
+              if (frame?._tag !== 'Hello') return
+              seen.attached += 1
+              // As the helper counts (`keeper-main.ts`): a reader that lets the session end is no user of it.
+              if (frame.reap !== true) {
+                seen.using += 1
+                yield* Effect.addFinalizer(() => Effect.sync(() => (seen.using -= 1)))
+              }
+              yield* conn.write(encodeKeeperFrame({ _tag: 'Welcome', acked: 0, childPid: process.pid, printed: printed.length }))
+              const after = frame.after ?? printed.length
+              for (const [index, text] of printed.entries()) if (index + 1 > after) yield* conn.write(encodeKeeperFrame({ _tag: 'Line', seq: index + 1, text }))
+            }),
+          ),
+        )
+      }).pipe(Effect.scoped, Effect.ignore),
+    ),
+  )
+  const port = server.address._tag === 'UnixPathAddress' ? 0 : server.address.port
+  yield* fs.writeFileString(
+    path.join(directory, `${keeperId}.json`),
+    encodeKeeperRecord({
+      runId: keeperId,
+      pid: process.pid,
+      port,
+      token: 'token',
+      childPid: process.pid,
+      owner: { home: dirs.home, pid: process.pid },
+      account: null,
+      background: { tasks: 0, polls: 0 },
+    }),
+  )
+  yield* fs.writeFileString(
+    path.join(directory, `${keeperId}.spool.jsonl`),
+    [encodeSpoolEntry({ _tag: 'Opened', token: 'token' }), ...printed.map((text, index) => encodeSpoolEntry({ _tag: 'Line', seq: index + 1, text }))]
+      .map(line => `${line}\n`)
+      .join(''),
+  )
+
+  return seen
+})
+
+/** Writes down the wake a turn left for `cli`, as a server that ended since did. */
+const leaveWake = Effect.fn(function* (
+  dirs: Scratch,
+  wake: { readonly threadId: string; readonly cli: number; readonly after: number; readonly groups?: ReadonlyArray<number>; readonly task?: string },
+) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const { threadId, task, ...place } = wake
+  const turn = { threadId, agent: 'claude-code', user: { id: 'user:local', kind: 'human' }, after: 0, through: 0, sessionId: 'cli-session' }
+  yield* fs.writeFileString(
+    path.join(dirs.home, 'agent-runtimes', 'keepers', WarmSpool.wakeFileOf({ keeperId, ...place })),
+    JSON.stringify({ turn, keeperId, ...place, taskIds: [task ?? 'task-1'], names: [task ?? 'Run the slow tests'], armedPid: ended }),
+  )
+})
+
+/** Writes down how the session's helpers ended, oldest first. */
+const leaveEnds = Effect.fn(function* (dirs: Scratch, ends: ReadonlyArray<Pick<KeeperEnd, 'keeper' | 'cause'>>) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  yield* fs.writeFileString(
+    KeeperClient.endLogOf({ path, home: dirs.home, runId: keeperId }),
+    ends.map((end, index) => `${encodeKeeperEnd({ runId: keeperId, at: index + 1, ...end })}\n`).join(''),
+  )
+})
+
+const wakesOf = Effect.fn(function* (dirs: Scratch, cli: number) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const names = yield* fs.readDirectory(path.join(dirs.home, 'agent-runtimes', 'keepers'))
+
+  return names.filter(name => name.startsWith(`${keeperId}.${String(cli)}.`) && name.endsWith('.wake.json'))
+})
+
+const optionsOf = (dirs: Scratch, runtimeOptions: { readonly claudeBackgroundPinMs?: number; readonly claudeSessions?: boolean } = {}) => ({
+  ...dirs,
+  mode: 'claude' as const,
+  keepers: true,
+  runtimeOptions: { claudeSessions: true, claudeWakeCheckMs: 50, ...runtimeOptions },
+})
+
+/** One server lifetime, with what the test starts in it (the present helper, a command) gone when the test is over. */
+const during = <A, E>(options: ReturnType<typeof optionsOf>, use: Effect.Effect<A, E, Kernel | Runtime | NodeServices.NodeServices | Scope.Scope>) =>
+  session(options, Effect.scoped(use))
+
+const newThread = Effect.gen(function* () {
+  const kernel = yield* Kernel
+
+  return (yield* kernel.invoke(threadsCreate, { title: 'a wake of an earlier helper' })).id
+})
+
+const recover = Effect.gen(function* () {
+  const kernel = yield* Kernel
+  yield* kernel.invoke(runsRecover, {})
+})
+
+/** The background work the thread still shows as running. */
+const working = (threadId: string) =>
+  Effect.gen(function* () {
+    const kernel = yield* Kernel
+    const runs = yield* kernel.invoke(runsList, { threadId, limit: 50 })
+
+    return runs.filter(run => run.kind.endsWith('.background') && !RunStates.isTerminal(run.state)).length
+  })
+
+/** The thread's turns of the agent, oldest first: what each read and how it went. */
+const turnsOf = (threadId: string) =>
+  Effect.gen(function* () {
+    const kernel = yield* Kernel
+
+    return (yield* kernel.invoke(runsList, { threadId, kind: 'agent.external.claude-code', limit: 50 })).map(run => run.state)
+  })
+
+/** A thread the agent worked in: one turn, over, in a CLI of its own that ends with it. */
+const workedThread = Effect.gen(function* () {
+  const kernel = yield* Kernel
+  const threadId = yield* newThread
+  yield* kernel.invoke(messagesSend, { thread: threadId, parts: [{ _tag: 'Text', text: 'start the slow tests' }] })
+  yield* kernel.invoke(agentRun, { threadId, agent: 'claude-code', wait: true })
+  assert.deepStrictEqual(yield* turnsOf(threadId), ['completed'])
+
+  return threadId
+})
+
+/** The messages the runtime itself posted for the agent. */
+const postedByRuntime = (threadId: string) => Effect.map(messagesOf(threadId), messages => messages.filter(message => message.author.id === 'agent-runtimes'))
+
+/** How often the thread was told what became of the job. */
+const toldOf = (threadId: string) => Effect.map(messagesOf(threadId), messages => textOf(messages).split('The background job "Run the slow tests"').length - 1)
+
+/** Waits until the wake is closed: its file gone, its background run ended. */
+const closed = Effect.fn(function* (dirs: Scratch, threadId: string) {
+  yield* eventually(wakesOf(dirs, ended), files => files.length === 0)
+  yield* eventually(working(threadId), count => count === 0)
+})
+
+/** A command of an earlier helper that outlived it, in a process group of its own. */
+const outliving = ChildProcess.make('sleep', ['60'], { detached: true, stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' })
+
+describe('a wake an earlier helper of the session left', () => {
+  live('does not keep the present helper in use, which keeps its reader', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* during(
+        optionsOf(dirs),
+        Effect.gen(function* () {
+          const threadId = yield* newThread
+          const helper = yield* present(dirs)
+          yield* leaveWake(dirs, { threadId, cli: ended, after: 3 })
+          yield* recover
+          yield* eventually(
+            Effect.sync(() => helper.attached),
+            attached => attached > 0,
+          )
+          assert.strictEqual(helper.using, 0, 'a helper with nothing to do may end')
+        }),
+      )
+    }),
+  )
+
+  live('is closed and told once when its job is gone, however many turns left one', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* during(
+        optionsOf(dirs),
+        Effect.gen(function* () {
+          const threadId = yield* newThread
+          const helper = yield* present(dirs)
+          yield* leaveWake(dirs, { threadId, cli: ended, after: 3, groups: [ended] })
+          yield* leaveWake(dirs, { threadId, cli: ended, after: 5, groups: [ended] })
+          yield* recover
+          yield* closed(dirs, threadId)
+          assert.strictEqual(yield* toldOf(threadId), 1)
+          assert.include(textOf(yield* messagesOf(threadId)), 'no report was received')
+          assert.strictEqual(helper.using, 0)
+        }),
+      )
+    }),
+  )
+
+  live('is closed without a word or a turn when that helper left with every job reported', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* during(
+        optionsOf(dirs, { claudeSessions: false }),
+        Effect.gen(function* () {
+          const threadId = yield* workedThread
+          const before = (yield* messagesOf(threadId)).length
+          yield* present(dirs)
+          yield* leaveEnds(dirs, [{ keeper: ended, cause: 'idle' }])
+          yield* leaveWake(dirs, { threadId, cli: ended, after: 3 })
+          yield* recover
+          yield* closed(dirs, threadId)
+          assert.lengthOf(yield* messagesOf(threadId), before)
+          assert.deepStrictEqual(yield* turnsOf(threadId), ['completed'])
+        }),
+      )
+    }),
+  )
+
+  live('is told with the others of its session in one message, which one turn reads', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const threadId = yield* during(
+        optionsOf(dirs, { claudeSessions: false }),
+        Effect.gen(function* () {
+          const thread = yield* workedThread
+          yield* present(dirs)
+          for (const [index, task] of ['unit tests', 'lint', 'build'].entries())
+            yield* leaveWake(dirs, { threadId: thread, cli: ended, after: 3 + index, groups: [ended], task })
+          yield* recover
+          yield* closed(dirs, thread)
+          yield* eventually(turnsOf(thread), states => states.length > 1 && states.every(RunStates.isTerminal))
+
+          return thread
+        }),
+      )
+      yield* during(
+        optionsOf(dirs, { claudeSessions: false }),
+        Effect.gen(function* () {
+          // The same jobs once more, from a turn whose wake the server before did not see.
+          yield* leaveWake(dirs, { threadId, cli: ended, after: 9, groups: [ended], task: 'lint' })
+          yield* recover
+          yield* closed(dirs, threadId)
+          const [message, ...more] = yield* postedByRuntime(threadId)
+          assert.isDefined(message)
+          assert.lengthOf(more, 0, 'one message for all of them')
+          const text = textOf(message === undefined ? [] : [message])
+          for (const task of ['unit tests', 'lint', 'build']) assert.include(text, `"${task}"`)
+          assert.include(text, '3 background jobs')
+          assert.include(text, 'no report was received')
+          assert.deepStrictEqual(yield* turnsOf(threadId), ['completed', 'completed'], 'one turn reads it')
+          const last = (yield* messagesOf(threadId)).at(-1)
+          assert.strictEqual(last?.author.id, 'agent:claude-code', 'the agent answered after it')
+        }),
+      )
+    }),
+  )
+
+  live('stays while its job may still run, over a restart too, and is told once at its end', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const job = yield* outliving
+      const threadId = yield* during(
+        optionsOf(dirs),
+        Effect.gen(function* () {
+          const thread = yield* newThread
+          const helper = yield* present(dirs)
+          yield* leaveWake(dirs, { threadId: thread, cli: ended, after: 3, groups: [job.pid] })
+          yield* recover
+          yield* eventually(
+            Effect.sync(() => helper.attached),
+            attached => attached > 0,
+          )
+          yield* eventually(working(thread), count => count === 1)
+          assert.strictEqual(helper.using, 0, 'the present helper is not held meanwhile')
+          assert.strictEqual(yield* toldOf(thread), 0)
+
+          return thread
+        }),
+      )
+      assert.lengthOf(yield* wakesOf(dirs, ended), 1, 'a server that stops leaves the wake to the next one')
+      yield* during(
+        optionsOf(dirs),
+        Effect.gen(function* () {
+          const helper = yield* present(dirs)
+          yield* recover
+          yield* eventually(
+            Effect.sync(() => helper.attached),
+            attached => attached > 0,
+          )
+          assert.strictEqual(yield* working(threadId), 1)
+          assert.strictEqual(helper.using, 0)
+          assert.strictEqual(yield* toldOf(threadId), 0)
+          yield* job.kill({ killSignal: 'SIGKILL' })
+          yield* closed(dirs, threadId)
+          assert.strictEqual(yield* toldOf(threadId), 1)
+        }),
+      )
+      yield* during(
+        optionsOf(dirs),
+        Effect.gen(function* () {
+          yield* leaveWake(dirs, { threadId, cli: ended, after: 7, groups: [ended] })
+          yield* recover
+          yield* closed(dirs, threadId)
+          assert.strictEqual(yield* toldOf(threadId), 1, 'the next server does not say it again')
+        }),
+      )
+    }),
+  )
+
+  live('is taken over once when the server that armed it ends later, however often this one looks', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const job = yield* outliving
+      const reported = ended + 1
+      yield* during(
+        optionsOf(dirs),
+        Effect.gen(function* () {
+          const threadId = yield* newThread
+          const helper = yield* present(dirs)
+          yield* leaveEnds(dirs, [{ keeper: reported, cause: 'idle' }])
+          yield* recover
+          // Found by the look alone: no recovery pass follows.
+          yield* leaveWake(dirs, { threadId, cli: ended, after: 3, groups: [job.pid] })
+          yield* eventually(working(threadId), count => count === 1)
+          yield* eventually(
+            Effect.sync(() => helper.attached),
+            attached => attached > 0,
+          )
+          // Each of these is closed by a look of its own, so three more have passed over the first wake.
+          for (const after of [5, 7, 9]) {
+            yield* leaveWake(dirs, { threadId, cli: reported, after, task: 'lint' })
+            yield* eventually(wakesOf(dirs, reported), files => files.length === 0)
+          }
+          yield* eventually(working(threadId), count => count === 1)
+          assert.lengthOf(yield* wakesOf(dirs, ended), 1)
+          assert.strictEqual(helper.attached, 1, 'the present helper got one reader')
+          assert.lengthOf(yield* postedByRuntime(threadId), 0)
+          yield* job.kill({ killSignal: 'SIGKILL' })
+          yield* closed(dirs, threadId)
+          assert.lengthOf(yield* postedByRuntime(threadId), 1)
+          assert.strictEqual(yield* toldOf(threadId), 1)
+        }),
+      )
+    }),
+  )
+
+  live('is told once its job ends, also when the present helper has left as idle by then', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const job = yield* outliving
+      yield* during(
+        optionsOf(dirs),
+        Effect.gen(function* () {
+          const threadId = yield* newThread
+          const helper = yield* present(dirs)
+          yield* leaveWake(dirs, { threadId, cli: ended, after: 3, groups: [job.pid] })
+          yield* recover
+          yield* eventually(
+            Effect.sync(() => helper.attached),
+            attached => attached > 0,
+          )
+          yield* leaveEnds(dirs, [
+            { keeper: ended, cause: 'kill' },
+            { keeper: process.pid, cause: 'idle' },
+          ])
+          for (const suffix of ['json', 'spool.jsonl']) yield* fs.remove(path.join(dirs.home, 'agent-runtimes', 'keepers', `${keeperId}.${suffix}`))
+          yield* recover
+          assert.lengthOf(yield* wakesOf(dirs, ended), 1)
+          assert.strictEqual(yield* toldOf(threadId), 0)
+          yield* job.kill({ killSignal: 'SIGKILL' })
+          yield* closed(dirs, threadId)
+          assert.strictEqual(yield* toldOf(threadId), 1)
+          assert.include(textOf(yield* messagesOf(threadId)), 'no report was received')
+        }),
+      )
+    }),
+  )
+
+  live('is closed at the limit for jobs when nothing says which processes were its', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* during(
+        optionsOf(dirs, { claudeBackgroundPinMs: 1_000 }),
+        Effect.gen(function* () {
+          const threadId = yield* newThread
+          const helper = yield* present(dirs)
+          yield* leaveWake(dirs, { threadId, cli: ended, after: 3 })
+          yield* leaveWake(dirs, { threadId, cli: ended, after: 5, task: 'lint' })
+          yield* recover
+          yield* eventually(working(threadId), count => count === 2)
+          assert.strictEqual(yield* toldOf(threadId), 0)
+          yield* closed(dirs, threadId)
+          const told = yield* postedByRuntime(threadId)
+          assert.lengthOf(told, 1)
+          for (const task of ['Run the slow tests', 'lint']) assert.include(textOf(told), `"${task}"`)
+          assert.include(textOf(yield* messagesOf(threadId)), 'may still be running')
+          assert.strictEqual(helper.using, 0)
+        }),
+      )
+    }),
+  )
+})
+
+describe('a wake of the present helper', () => {
+  live('keeps it in use while its job runs', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* during(
+        optionsOf(dirs),
+        Effect.gen(function* () {
+          const threadId = yield* newThread
+          const helper = yield* present(dirs)
+          yield* leaveWake(dirs, { threadId, cli: process.pid, after: 0 })
+          yield* recover
+          yield* eventually(
+            Effect.sync(() => helper.using),
+            using => using === 1,
+          )
+          assert.strictEqual(yield* working(threadId), 1)
+          assert.lengthOf(yield* wakesOf(dirs, process.pid), 1)
+          assert.strictEqual(yield* toldOf(threadId), 0)
+        }),
+      )
+    }),
+  )
+})

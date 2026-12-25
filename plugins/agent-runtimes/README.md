@@ -377,6 +377,13 @@ from 1 again, gets ids of its own. A turn counts the session's background tasks 
 the turn, `background_tasks_changed` listing them all), so each turn the CLI starts on its own while any task still runs
 is followed by its own wake run.
 
+A pending wake names the keeper it was left for and the process groups of its jobs. Once another CLI runs the session, the
+new keeper is not attached to for it, since those jobs never ran there: that would hold an idle session open for the whole
+`claudeBackgroundPinMs`. The jobs' processes are watched instead. A job that may still run keeps its wake, over restarts too.
+When the keeper had left with every job reported, the wake is closed with a log line only. When the jobs ended without a
+report, or the limit is over, the agent gets one message that names all such jobs of the session, and one turn to read it.
+No job is told twice.
+
 What a session prints is stored once, whoever reads it. The keeper keeps one mark, the last line stored in the thread. Only
 a reader that stores lines moves it, one line at a time without a gap; a watcher reads without moving it, and the next turn
 starts from it. A session with no task running is still watched, quietly: no run shows, the session may end when it idles,

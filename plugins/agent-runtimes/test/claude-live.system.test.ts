@@ -32,7 +32,7 @@ import { ClaudeSessions } from '../src/claude-session.ts'
 import { SessionLines } from '../src/session-lines.ts'
 import { heldContinuation } from '../src/process.ts'
 import { steeredPartKind } from '../src/history.ts'
-import { agentExternalSessionsUnposted, agentExternalSessionsWake } from '../src/warm-unposted.ts'
+import { agentExternalSessionsUnposted, agentExternalSessionsWake, WarmSpool } from '../src/warm-unposted.ts'
 import { messagesOf, scratch, session, textOf, type Scratch, type SessionOptions } from './harness.ts'
 // oxlint-disable-next-line no-restricted-imports -- a heap snapshot of this process: no Effect platform service takes one
 import { writeHeapSnapshot } from 'node:v8'
@@ -3143,6 +3143,27 @@ describe('recorded sessions on the turn path, in each mode', () => {
 })
 
 // plans/work/runtime-hardening.md R4.1 and R4.2: the chaos matrix's warm cells (chaos.system.test.ts names them).
+/** What the thread was told of a background job whose report is lost, once the one turn that reads it has completed. */
+const lostJobRead = (threadId: string) =>
+  Effect.gen(function* () {
+    const kernel = yield* Kernel
+    const turns = yield* kernel
+      .invoke(runsList, { threadId, kind: 'agent.external.claude-code' })
+      .pipe(
+        Effect.repeat({ schedule: Schedule.spaced('100 millis'), until: runs => runs.length > 1 && runs.every(run => RunStates.isTerminal(run.state)) }),
+        Effect.timeout('15 seconds'),
+      )
+    assert.deepStrictEqual(
+      turns.map(run => run.state),
+      ['completed', 'completed'],
+      'one turn reads it',
+    )
+    const told = (yield* messagesOf(threadId)).filter(message => message.author.id === 'agent-runtimes')
+    assert.lengthOf(told, 1, 'its end is told once')
+
+    return textOf(told)
+  })
+
 describe('warm sessions with a process killed', () => {
   /** A warm turn on `text` whose CLI prints its first line; `under` then ends that CLI. The run, the thread and what was started. */
   const cliEndsUnder = <E>(
@@ -3733,7 +3754,57 @@ describe('warm sessions with a process killed', () => {
             .isAlive(record.childPid)
             .pipe(Effect.repeat({ schedule: Schedule.spaced('50 millis'), while: alive => alive }), Effect.timeout('10 seconds'))
           yield* wakesOf.pipe(Effect.repeat({ schedule: Schedule.spaced('100 millis'), until: names => names.length === 0 }), Effect.timeout('15 seconds'))
+          // Its CLI ended with the keeper, and the job with the CLI: the turn that reads so runs before the session closes.
+          assert.include(yield* lostJobRead(thread.id), 'has ended, and no report was received')
         }),
+      )
+    }),
+  )
+
+  // 2026-12-25: five of ten helpers idled for hours, each held by the wake of an earlier helper of its session.
+  live('an idle session closes although a background task of an earlier claude of it was left unreported', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* reapedAtEnd(dirs.home)
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const claude = yield* shim(dirs, 'warm', {})
+      yield* session(
+        // Long enough to leave the wake while the session is open.
+        { ...dirs, mode: 'claude', keepers: true, claudeBinary: claude, runtimeOptions: { claudeSessions: true, claudeIdleMs: 3_000, claudeWakeCheckMs: 500 } },
+        // The job is a process of this test: it ends with it.
+        Effect.scoped(
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const thread = yield* kernel.invoke(threadsCreate, { title: 'held by an earlier wake' })
+            const first = yield* turn(thread.id, 'answered')
+            assert.strictEqual(first.state, 'completed', first.reason ?? '')
+            const record = yield* sessionKeeper(dirs.home)
+            // No process has this pid: macOS stops at 99,998 and Linux at 4,194,304.
+            const place = { keeperId: record.runId, cli: 9_999_999, after: 1 }
+            const job = yield* ChildProcess.make('sleep', ['120'], { detached: true, stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' })
+            const file = path.join(dirs.home, 'agent-runtimes', 'keepers', WarmSpool.wakeFileOf(place))
+            yield* fs.writeFileString(
+              file,
+              JSON.stringify({ turn: first.input, ...place, groups: [job.pid], taskIds: ['task-1'], names: ['tests'], armedPid: place.cli }),
+            )
+            yield* kernel.invoke(runsRecover, {})
+            const waiting = yield* kernel
+              .invoke(runsList, { threadId: thread.id, kind: 'agent.external.claude-code.background' })
+              .pipe(Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: runs => runs.length > 0 }), Effect.timeout('5 seconds'))
+            assert.lengthOf(waiting, 1, 'the earlier wake is followed')
+            assert.lengthOf(yield* sessionsOf(dirs.home), 1, 'the session was still open then')
+            yield* sessionsOf(dirs.home).pipe(
+              Effect.repeat({ schedule: Schedule.spaced('100 millis'), until: names => names.length === 0 }),
+              Effect.timeout('15 seconds'),
+            )
+            assert.isTrue(yield* fs.exists(file), 'a task that still runs keeps its wake')
+            assert.notInclude(textOf(yield* messagesOf(thread.id)), 'The background job "tests"')
+            yield* job.kill({ killSignal: 'SIGKILL' })
+            yield* fs.exists(file).pipe(Effect.repeat({ schedule: Schedule.spaced('100 millis'), while: exists => exists }), Effect.timeout('15 seconds'))
+            assert.include(yield* lostJobRead(thread.id), 'The background job "tests" has ended, and no report was received')
+          }),
+        ),
       )
     }),
   )
