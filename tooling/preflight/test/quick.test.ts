@@ -174,6 +174,18 @@ describe('the quick preflight', () => {
     assert.isTrue(judged(outcome('web', 0, passed)).green)
   })
 
+  it('names each outdated recorded list, and keeps the line that carries them out of the advice', () => {
+    assert.deepStrictEqual(QuickPreflight.listSteps([]), [])
+    const [step] = QuickPreflight.listSteps(['plugins/agent-loop/test/contributions-snapshot.test.ts'])
+    assert.include(step?.command ?? [], 'plugins/agent-loop/test/contributions-snapshot.test.ts')
+    const red =
+      ' FAIL  |unit| plugins/agent-loop/test/contributions-snapshot.test.ts > the loop\nAssertionError: 68 to equal 67\n Test Files  1 failed (1)\n      Tests  1 failed (1)\n'
+    const verdict = QuickPreflight.verdictOf({ outcomes: [outcome('tests', 0, passed), outcome('lists', 1, red)], millis: 5 })
+    assert.deepStrictEqual(verdict.reds, ['lists: plugins/agent-loop/test/contributions-snapshot.test.ts > the loop'])
+    const related = { ...outcome('related'), stdout: 'related tests: 3 files\nrecorded lists this change reaches: none\n' }
+    assert.deepStrictEqual(QuickPreflight.relatedLines([related]), ['related tests: 3 files'])
+  })
+
   it('says how long the related tests take a gate, and is never red for it', () => {
     const at = (changed: string) => QuickPreflight.steps({ changed: [changed], deleted: [], nearby: [], base: 'HEAD^' }).map(step => step.name)
     assert.include(at('plugins/runs/src/count-by-kind.ts'), 'related')

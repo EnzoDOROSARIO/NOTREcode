@@ -151,6 +151,7 @@ describe('a check of the whole tree before a handover', () => {
       assert.include(notice, `needs no ${called}`)
       assert.include(notice, 'type or contract other packages use')
       assert.include(notice, 'rebase with conflicts in code')
+      assert.include(notice, 'registration, operation, flag, setting, feature entry or generated file')
       assert.notInclude(notice, '\n')
     }
   })

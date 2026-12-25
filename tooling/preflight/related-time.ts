@@ -5,10 +5,11 @@ import { Config, Console, Effect, FileSystem, Option, Schema, Stdio } from 'effe
 import { TestShards } from '@notrecode/project-checks/test-budget'
 import { parseDurations } from '../test-remote/durations.ts'
 import { FleetMap } from '../test-select/fleet-map.ts'
+import { RecordedLists } from './recorded-lists.ts'
 
 /**
  * `node tooling/preflight/related-time.ts --base <rev>`: whether a landing gate has time for every test closely related to
- * the change, said by the small check before the line is queued. It never fails: it is advice, and says so when it does not know.
+ * the change, said by the small check before the line is queued, and which recorded lists the change reaches. It never fails: it is advice, and says so when it does not know.
  *
  * On 2026-12-24 lines with 1,600 to 2,800 recorded seconds of related tests left 146 to 514 of those files out on one
  * lander, while the faster one ran all of up to 2,986 seconds.
@@ -22,6 +23,7 @@ const mostAreas = 5
 
 const Selected = Schema.Struct({
   _tag: Schema.Literal('Selected'),
+  files: Schema.Array(Schema.String),
   close: Schema.optionalKey(Schema.Record(Schema.String, Schema.Number)),
   why: Schema.optionalKey(Schema.Record(Schema.String, Schema.Array(Schema.String))),
   bounded: Schema.optionalKey(Schema.Unknown),
@@ -34,7 +36,7 @@ const minutes = (seconds: number) => `${String(Math.max(1, Math.round(seconds / 
 
 /** The lines for one selection. `hosts` is the text of the lander's shard hosts file, `seconds` what each test file took. */
 const report = (input: {
-  readonly selection: typeof Selected.Type
+  readonly selection: Omit<typeof Selected.Type, 'files'>
   readonly seconds: Readonly<Record<string, number>>
   readonly hosts: string
 }): ReadonlyArray<string> => {
@@ -94,7 +96,9 @@ const selected = Effect.fn('preflight related time')(function* (base: string) {
     return [`related tests: unknown, the selection could not say${answer.timedOut ? ' within 4 minutes' : ' what this change reaches'}`]
   const seconds = parseDurations({ text: yield* fs.readFileString(FleetMap.resultsFile).pipe(Effect.orElseSucceed(() => '')), project: 'unit' })
 
-  return report({ selection: selection.value, seconds, hosts })
+  const lines = report({ selection: selection.value, seconds, hosts })
+  // A record that cannot carry the change cannot leave a list out either: without the line every candidate runs.
+  return selection.value.bounded === undefined ? [...lines, RecordedLists.reachedLine(selection.value.files)] : lines
 })
 
 const program = Effect.gen(function* () {

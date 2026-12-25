@@ -8,7 +8,8 @@ on this machine without an explicit `--allow-local` (or `NOTRECODE_TEST_REMOTE_A
 does. A `system` run drives browsers and served processes, so allow it here only for a file you name. `node --run test:remote -- preflight` is the small check
 for a line whose handover needs one ([when](../../AGENTS.md#before-you-push-or-open-a-pull-request)), one run on one host's queue ([below](#a-run-that-outlives-its-caller)) and never on this machine: the typecheck, the lint of the changed
 files and at most ten unit files, the ones the change touches, then the ones beside it (`tooling/preflight/nearby.ts`; the output names
-the ones it leaves out). It is red when an operation table the change can move (`packages/sdk`, `cli-exposed`) is outdated, naming the
+the ones it leaves out). A change that writes a registration, an operation, a flag, a setting, a feature entry or a generated file also runs the
+recorded lists it reaches (`recordedLists` in `plugins/project-checks/src/tree-guards.ts`, chosen by `tooling/preflight/recorded-lists.ts`); any other change skips them. It is red when an operation table the change can move (`packages/sdk`, `cli-exposed`) is outdated, naming the
 file and `node --run regen`, and when a change to a package turns one of the three tests of what the web page downloads red (bundle size,
 chunks of the first screen, package entries a browser may load). Its last lines say how many recorded seconds the related tests take and how long that is on each lander the
 host knows; for a line too long for one, which areas of the change bring the most. That is advice, never a red. The landing gate runs its whole selection whatever this check says. Green writes
@@ -130,8 +131,9 @@ Two reads answer what an agent otherwise opens an ssh session for:
   host, also when `NOTRECODE_TEST_REMOTE_WORKERS` limits the new one to another. `wait` on the replaced id names the new one and
   exits 2. A run that has started, that asked for other files or that may be running on a host that did not answer stays;
   `--keep-older` on `submit` and `run` keeps both, for a proof on two versions.
-- **A typecheck or a preflight says first that a handover does not need it**, in one line with the two cases that do (a changed shared
-  type or contract, a rebase with conflicts in code), and then runs as asked. A landing run is not told (`wholeTreeNotice`, `detached.ts`).
+- **A typecheck or a preflight says first that a handover does not need it**, in one line with the three cases that do (a changed shared
+  type or contract, a rebase with conflicts in code, the final version of a change to a registration, operation, flag, setting, feature
+  entry or generated file), and then runs as asked. A landing run is not told (`wholeTreeNotice`, `detached.ts`).
 - **Landing runs go first**, in the order they were sent, and are not counted. A workspace is the landing one when it holds the
   untracked file `.notrecode/landing-runs`; `ls` ends their lines with `landing`. How many runs a host does at once does not change.
   `submit` and `run` with `--main-red` put one command among them, for the fix of a test that is red on main.

@@ -24,7 +24,7 @@ interface OlderPart {
 /** What a submit says to someone about to check the whole tree before a handover: the landing gate does that anyway. It refuses nothing. */
 export const wholeTreeNotice = (input: { readonly project: string; readonly landing: boolean }): string | undefined =>
   !input.landing && ['typecheck', 'precheck', 'preflight'].includes(input.project)
-    ? `[remote] a handover needs no ${input.project === 'typecheck' ? 'typecheck' : 'preflight'}: the landing gate runs it. Run it only after a change to a type or contract other packages use, or after a rebase with conflicts in code`
+    ? `[remote] a handover needs no ${input.project === 'typecheck' ? 'typecheck' : 'preflight'}: the landing gate runs it. Run it only after a change to a type or contract other packages use, after a rebase with conflicts in code, or once on the final version of a change to a registration, operation, flag, setting, feature entry or generated file (a preflight)`
     : undefined
 
 /** What one host answered to `status`: its room now, what it already has, and the times it recorded. */

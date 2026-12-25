@@ -21,8 +21,9 @@ until_file() { for _ in $(seq 1 200); do [ -e "$1" ] && return 0; sleep 0.05; do
 drained() { for _ in $(seq 1 100); do [ -d "$T/$1/d" ] || break; (exec 9>"$T/$1/d/drain.lock"; flock -n 9) && break; sleep 0.1; done; }
 # The newest host script on a, asked as the client asks it.
 on_a() { local v; for v in "$T"/a/d/host-*.sh; do :; done; HOME=$T/a NOTRECODE_TEST_DETACHED_ROOT=$T/a/d bash "$v" "$@"; }
-# This test may itself run inside a detached run, whose switches would reach the queue under test.
-unset ${!NOTRECODE_TEST_DETACHED_@}
+# This test may itself run inside a detached run, whose switches would reach the queue under test, and whose test map
+# would answer for a checkout it does not know.
+unset ${!NOTRECODE_TEST_DETACHED_@} NOTRECODE_TEST_MAP SHARD_HOSTS_FILE
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t STUB=$T NOTRECODE_HOME=$T/none XDG_CACHE_HOME=$T/cache
 mkdir -p "$T/bin" "$T/answers" "$T/w/t" "$T/w/tooling/test-remote"
 # macOS scans every executable it has not seen, one at a time for the whole machine: every fake is one committed file under

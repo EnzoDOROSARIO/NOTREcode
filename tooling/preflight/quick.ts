@@ -7,6 +7,7 @@ import { GateSteps } from '../land-queue/gate-steps.ts'
 import { LintAll, type LintStep, type StepOutcome } from '../lint-all/main.ts'
 import { Preflight } from './main.ts'
 import { NearbyTests } from './nearby.ts'
+import { RecordedLists } from './recorded-lists.ts'
 
 /**
  * `node --run preflight:quick`: the check a line passes before it may enter the landing queue. Every static step the
@@ -18,7 +19,7 @@ import { NearbyTests } from './nearby.ts'
  *
  * `--small` is what `node --run test:remote -- preflight` runs on a fleet host before a line is queued: the same static
  * steps, at most ten unit files (`nearby.ts`) instead of the source-rule tests, and, when the change can move them, the
- * operation tables and what the web page downloads. The gate runs all of it in full.
+ * operation tables, what the web page downloads and the recorded lists (`recorded-lists.ts`). The gate runs all of it in full.
  *
  * `--base <rev>` names the revision the change is read against (default: where HEAD left origin/main); `--json <file>`
  * writes the verdict for the enqueue; `--concurrency <n>` bounds the steps running at once (default 3); `--only <a,b>`
@@ -76,6 +77,12 @@ const reachesWeb = (file: string) =>
 /** How long the related tests take a gate (`related-time.ts`): advice printed with the verdict, never a red. */
 const relatedTime = (base: string): LintStep => ({ name: 'related', command: ['node', 'tooling/preflight/related-time.ts', '--base', base] })
 
+const vitest = ['node_modules/.bin/vitest', 'run', '--project', 'unit']
+
+/** The recorded lists of a declaring change, once the selection has said which it reaches; a whole-tree reader gets a minute, as the rule tests do. */
+const listSteps = (files: ReadonlyArray<string>): ReadonlyArray<LintStep> =>
+  files.length === 0 ? [] : [{ name: 'lists', command: [...vitest, '--maxWorkers=4', '--testTimeout=60000', ...files] }]
+
 /** The steps for one change. `rules` replaces the vitest run of the rule tests with a command that reports the same way. */
 const quickSteps = (input: {
   readonly changed: ReadonlyArray<string>
@@ -108,7 +115,6 @@ const quickSteps = (input: {
       )
     : []
 
-  const vitest = ['node_modules/.bin/vitest', 'run', '--project', 'unit']
   const nearby: ReadonlyArray<LintStep> =
     // A quarantined file is in no project, so a list of only those is no test and no red.
     (input.nearby ?? []).length === 0 ? [] : [{ name: 'tests', command: [...vitest, '--maxWorkers=2', '--passWithNoTests', ...(input.nearby ?? [])] }]
@@ -207,8 +213,12 @@ const Verdict = Schema.Struct({
 const verdictOf = (input: { readonly outcomes: ReadonlyArray<StepOutcome>; readonly millis: number }): typeof Verdict.Type => {
   const rules = input.outcomes.find(outcome => outcome.name === 'rules')
   const ran = rules === undefined ? { files: 0, tests: 0, failed: [], timedOut: [] } : testsRun(rules)
-  // The line's own unit files and the web guards: what each ran, by step.
-  const named = new Map(input.outcomes.filter(outcome => outcome.name === 'tests' || outcome.name === 'web').map(outcome => [outcome.name, testsRun(outcome)]))
+  // The line's own unit files, the web guards and the recorded lists: what each ran, by step.
+  const named = new Map(
+    input.outcomes
+      .filter(outcome => outcome.name === 'tests' || outcome.name === 'web' || outcome.name === 'lists')
+      .map(outcome => [outcome.name, testsRun(outcome)]),
+  )
   const count = (of: 'files' | 'tests') => [...named.values()].reduce((sum, run) => sum + run[of], ran[of])
   const tree = input.outcomes.find(outcome => outcome.name === 'tree-rules')
   const judged = tree === undefined ? { reds: [], judged: true } : treeRulesOf(tree)
@@ -275,7 +285,7 @@ const relatedLines = (outcomes: ReadonlyArray<StepOutcome>): ReadonlyArray<strin
   if (step === undefined) return []
   const said = plain(step.stdout)
     .split('\n')
-    .filter(line => line !== '')
+    .filter(line => line !== '' && !line.startsWith(RecordedLists.reachedLabel))
   return said.length === 0 ? ['related tests: unknown, their time could not be worked out'] : said
 }
 
@@ -291,6 +301,7 @@ const ownReds = (input: { readonly line: ReadonlyArray<string>; readonly main: R
 
 export const QuickPreflight = {
   steps: quickSteps,
+  listSteps,
   generatorsFor,
   verdictOf,
   testsRun,
@@ -360,8 +371,17 @@ const program = Effect.gen(function* () {
   const steps = only === undefined ? planned : planned.filter(step => only.includes(step.name))
   const concurrency = Number(value('--concurrency') ?? 3)
   const first = yield* LintAll.runAll({ steps, concurrency })
-  const generators = generatorsFor(first)
-  const outcomes = generators.length === 0 ? first : [...first, ...(yield* LintAll.runAll({ steps: generators, concurrency }))]
+  const lists =
+    near === undefined || only !== undefined
+      ? []
+      : RecordedLists.toRun({
+          candidates: RecordedLists.candidates({ changed, diff: yield* git('diff', '-U0', '--no-color', '--no-ext-diff', '--no-renames', base) }),
+          reached: RecordedLists.reachedOf(plain(first.find(outcome => outcome.name === 'related')?.stdout ?? '')),
+          ran: near.run,
+        })
+  if (lists.length > 0) yield* Console.error(`recorded lists this change can make outdated: ${lists.join(' ')}`)
+  const second = [...generatorsFor(first), ...listSteps(lists)]
+  const outcomes = second.length === 0 ? first : [...first, ...(yield* LintAll.runAll({ steps: second, concurrency }))]
   const verdict = verdictOf({ outcomes, millis: (yield* Clock.currentTimeMillis) - started })
   for (const outcome of outcomes) {
     if (outcome.code === 0) continue
