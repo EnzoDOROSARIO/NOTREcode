@@ -349,6 +349,10 @@
       "spawns": 0,
       "bytes": 0
     },
+    "leftovers last-cleanup": {
+      "spawns": 0,
+      "bytes": 0
+    },
     "leftovers": {
       "spawns": 0,
       "bytes": 0
