@@ -671,8 +671,7 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
   // The thread list's rows lay several classes on one element; these escapes override the row's own values, which a
   // token class can lose to by stylesheet order (atomic classes resolve by sheet order, not by class order).
   { file: '../../plugins/threads/src/ui/thread-list.ts', recipe: 'styles.detail', property: 'marginTop', value: '-4px', count: 1 },
-  { file: '../../plugins/threads/src/ui/thread-list.ts', recipe: 'styles.nested', property: 'marginLeft', value: '30px', count: 1 },
-  { file: '../../plugins/threads/src/ui/thread-list.ts', recipe: 'styles.nestedDeeper', property: 'paddingLeft', value: '36px', count: 1 },
+  { file: '../../plugins/threads/src/ui/thread-list.ts', recipe: 'styles.nested', property: 'marginLeft', value: 'calc(var(--tree-depth) * 30px)', count: 1 },
   { file: '../../plugins/threads/src/ui/thread-list.ts', recipe: 'styles.search', property: 'paddingRight', value: '52px', count: 1 },
   { file: '../../plugins/threads/src/ui/thread-list.ts', recipe: 'styles.sectionHeader', property: 'minHeight', value: 'auto', count: 1 },
   { file: '../../plugins/threads/src/ui/thread-list.ts', recipe: 'styles.sectionHeader', property: 'paddingTop', value: '14px', count: 1 },
@@ -682,7 +681,7 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
   { file: '../../plugins/threads/src/ui/thread-list.ts', recipe: 'styles.sectionHeader.phone', property: 'paddingBottom', value: '0', count: 1 },
   { file: '../../plugins/threads/src/ui/thread-list.ts', recipe: 'styles.menuEntry.phone', property: 'fontSize', value: '15px', count: 1 },
   // A subagent's tree elbow turns into its row with a 6 px corner.
-  { file: '../../plugins/threads/src/ui/thread-list.ts', recipe: 'styles.nested.&::before', property: 'borderBottomLeftRadius', value: '6px', count: 1 },
+  { file: '../../plugins/threads/src/ui/thread-list.ts', recipe: 'styles.elbow.&::before', property: 'borderBottomLeftRadius', value: '6px', count: 1 },
   // The filters sheet on a phone clears the home indicator, which no token spells.
   {
     file: '../../plugins/threads/src/ui/thread-list.ts',
