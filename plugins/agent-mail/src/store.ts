@@ -120,6 +120,27 @@ const migrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  {
+    // What `list` filters by, next to the address and time it reads by. Without them the mails of an address were opened
+    // one by one, text included, until enough had the state or thread asked for: 2.8 s live on 2026-12-25 for 10 mails.
+    // migration-guard-allow: rebuilding the four over 18,000 made-up mails (43 MB) takes 0.43 to 0.53 s on a slow disk (2026-12-25), once
+    id: '010-agent-mail-newest-filtered',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.all(
+        [
+          sql`DROP INDEX agent_mail_thread`,
+          sql`DROP INDEX agent_mail_to_newest`,
+          sql`DROP INDEX agent_mail_agent_newest`,
+          sql`DROP INDEX agent_mail_from_newest`,
+          sql`CREATE INDEX agent_mail_thread ON agent_mail (thread, created_at, state, from_thread)`,
+          sql`CREATE INDEX agent_mail_to_newest ON agent_mail (to_address, created_at, state, thread, from_thread)`,
+          sql`CREATE INDEX agent_mail_agent_newest ON agent_mail (agent, created_at, state, thread, from_thread)`,
+          sql`CREATE INDEX agent_mail_from_newest ON agent_mail (from_id, created_at, state, thread, from_thread)`,
+        ],
+        { discard: true },
+      ),
+    ),
+  },
 ]
 
 const Row = Schema.Struct({

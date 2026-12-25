@@ -212,6 +212,18 @@ describe('the agent mail store', () => {
         'agent_mail_thread',
         'agent_mail_to_newest',
       ])
+
+      // The filters are answered by the index too: only the mails listed are opened, by their rowid.
+      yield* store.list({ any, thread: 't1', state: 'refused', limit: 4 }).pipe(Effect.provideService(Tracer.Tracer, recording))
+      const filtered = statements.at(-1) ?? ''
+      const steps = yield* sql.unsafe<{ readonly detail: string }>(
+        `EXPLAIN QUERY PLAN ${filtered}`,
+        Array.from({ length: filtered.split('?').length - 1 }, () => 1),
+      )
+      assert.deepStrictEqual(
+        steps.map(step => step.detail).filter(detail => detail.startsWith('SEARCH agent_mail') && !detail.includes('COVERING INDEX')),
+        ['SEARCH agent_mail USING INTEGER PRIMARY KEY (rowid=?)'],
+      )
     }).pipe(Effect.provide(temporaryDatabase('agent-mail.db')), Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 })
