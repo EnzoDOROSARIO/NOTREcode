@@ -1,13 +1,13 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Schedule, Schema } from 'effect'
 import { openSession, openStatus, platform, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
-import { timelinePage } from '../src/ui/timeline.ts'
+import { windowLimit } from '../src/ui/message-window.ts'
 
 /**
  * A thread opened after a long absence goes straight to its "Since you left" line, and back to it from the newest message
- * (owner 2026-12-24: scrolling all the way up to the message from before the night took about a minute). Only the page
- * around the line is drawn, never the messages between it and the newest one, and scrolling down from it reads on to the
- * thread's end.
+ * (owner 2026-12-24: scrolling all the way up to the message from before the night took about a minute). Only the pages
+ * around the line are drawn, the one read ahead of the reader included, never all the messages between it and the newest
+ * one, and scrolling down from it reads on to the thread's end.
  */
 
 const viewports: ReadonlyArray<Viewport> = [
@@ -91,7 +91,9 @@ describe('web: the way back to the last message read before a long absence', () 
             yield* Effect.promise(() => page.goto(`${page.url().split('?')[0] ?? ''}?thread=${encodeURIComponent(id)}`))
 
             const opened = yield* seeLine(page)
-            assert.isAtMost(opened?.drawn ?? Infinity, timelinePage, `${viewport.name}: only the page around the line is drawn`)
+            const newest = page.locator(`#messages [data-message-id]:has-text("Row ${messages}.")`)
+            assert.isAtMost(opened?.drawn ?? Infinity, windowLimit, `${viewport.name}: only the pages around the line are drawn`)
+            assert.strictEqual(yield* Effect.promise(() => newest.count()), 0, `${viewport.name}: the messages up to the newest one are not read`)
 
             yield* Effect.promise(() => page.locator('[id^="to-bottom"]').click())
             yield* seeVisible(page, `#messages [data-message-id]:has-text("Row ${messages}.")`, 15_000)
@@ -100,16 +102,16 @@ describe('web: the way back to the last message read before a long absence', () 
             yield* openStatus(page)
             yield* Effect.promise(() => page.locator('[data-catch-up="show"]').click())
             const returned = yield* seeLine(page)
-            assert.isAtMost(returned?.drawn ?? Infinity, timelinePage, `${viewport.name}: one page again`)
+            assert.isAtMost(returned?.drawn ?? Infinity, windowLimit, `${viewport.name}: only the pages around the line again`)
+            assert.strictEqual(yield* Effect.promise(() => newest.count()), 0, `${viewport.name}: the newest message is let go again`)
 
             // Down again, as a reader does: each page after the line is read as they near it.
-            const last = page.locator(`#messages [data-message-id]:has-text("Row ${messages}.")`)
             yield* Effect.promise(() => page.locator('[id^="thread-scroll"]').hover())
-            for (let notch = 0; notch < 400 && (yield* Effect.promise(() => last.count())) === 0; notch += 1) {
+            for (let notch = 0; notch < 400 && (yield* Effect.promise(() => newest.count())) === 0; notch += 1) {
               yield* Effect.promise(() => page.mouse.wheel(0, 500))
               yield* Effect.promise(() => page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => resolve()))))
             }
-            assert.isAbove(yield* Effect.promise(() => last.count()), 0, `${viewport.name}: scrolling down reaches the newest message`)
+            assert.isAbove(yield* Effect.promise(() => newest.count()), 0, `${viewport.name}: scrolling down reaches the newest message`)
             assert.deepStrictEqual(pageErrors, [])
           }
         }).pipe(Effect.scoped),
