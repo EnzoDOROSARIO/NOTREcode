@@ -2,7 +2,7 @@ import type { ConfigStoreShape, ConfigTarget, JsonObject } from '@notrecode/runt
 import { EventBusSettings } from '@notrecode/events-bus/settings'
 import { StorageSettings } from '@notrecode/storage/settings'
 import { localParticipant, type Participant } from '@notrecode/kernel/invocation'
-import { ApprovalMode, approvalModes, ApprovalModes } from '@notrecode/runtime-contracts/approvals'
+import { ApprovalMode, ApprovalModes } from '@notrecode/runtime-contracts/approvals'
 import { CliFileSettings } from '@notrecode/runtime-contracts/cli-settings'
 import { defaultExposure } from '@notrecode/runtime-contracts/exposure-groups'
 import { modellessAgentModel } from '@notrecode/runtime-contracts/settings'
@@ -481,8 +481,6 @@ const defaultPlanCacheCapacity = 1_024
 
 const defaultProbation = { windowSeconds: 120, maxDefects: 3 }
 
-const strictness = (mode: ApprovalMode) => (ApprovalModes.isFullAccess(mode) ? approvalModes.indexOf('full-auto') : approvalModes.indexOf(mode))
-
 /** The source name of an extra plugin directory: stable, so the plugin history keeps its file keys across restarts. */
 export class PluginSourceName {
   static readonly of = (directory: string) => `dir-${directory.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '')}`
@@ -555,7 +553,7 @@ export const mergeConfig = (options: {
     },
     server: serverSettings(installation.server),
     trust: { default: installation.trust?.default ?? 'ask', reaskOnChange: installation.trust?.reaskOnChange ?? true },
-    approvals: { mode: strictness(projectMode) < strictness(installationMode) ? projectMode : installationMode },
+    approvals: { mode: ApprovalModes.stricter(installationMode, projectMode) },
     secrets: { ...installation.secrets },
     events: installation.events,
     storage: installation.storage,

@@ -7,6 +7,7 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import type { TerminalNotification } from '@notrecode/inbox/osc'
 import { accountsSignedInEvent } from '@notrecode/runtime-contracts/accounts-sign-in'
 import { usageRecord } from '@notrecode/runtime-contracts/usage'
+import { ApprovalModes } from '@notrecode/runtime-contracts/approvals'
 import { reportHealth } from '@notrecode/health/contracts'
 import { activity, approvalDigest, type ApprovalGrantsShape, awaitApproval, RunScope, runsRecord } from '@notrecode/runs'
 import {
@@ -615,8 +616,18 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     // Only a full-access thread lets the CLI pass its own auto-approve flag. Without the approvals plugin nothing is
     // approved, so a turn that needs a tool is refused instead of running unasked.
     const approvalsLoaded = Option.isSome(yield* Effect.option(kernel.operation(approvalsGetMode.id)))
+    // The thread's own mode stands. A project's counts too, and never lets a CLI do more unasked than the installation does:
+    // asked without a thread and a project, the answer is the installation's.
+    const threadMode = approvalsLoaded
+      ? yield* Effect.gen(function* () {
+          const project = input.project === undefined ? {} : { project: input.project }
+          const set = yield* kernel.invoke(approvalsGetMode, { ...project, thread: input.threadId }).pipe(withInvocation(as))
+          const installed = set.source === 'project' ? yield* kernel.invoke(approvalsGetMode, {}).pipe(withInvocation({ ...as, scope: {} })) : set
+
+          return ApprovalModes.stricter(installed.mode, set.mode)
+        })
+      : 'restricted'
     // An isolated turn takes no mode from its thread or the installation: it edits its own directory, or nothing, and asks nobody.
-    const threadMode = approvalsLoaded ? (yield* kernel.invoke(approvalsGetMode, { thread: input.threadId }).pipe(withInvocation(as))).mode : 'restricted'
     const isolatedMode = isolation === 'workspace' ? 'auto-edit' : 'restricted'
     const mode = isolation === undefined ? threadMode : isolatedMode
     const fullAccess = mode !== 'restricted' && isFullAccess(mode)
