@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { agentEvents, agentsList, agentRun } from '@notrecode/agent-loop/contracts'
+import { agentPrompt } from '@notrecode/agent-loop/prompt'
 import { runsList } from '@notrecode/runs/contracts'
 import { messagesSend, messagesWatch } from '@notrecode/threads/contracts'
 import { Effect, FileSystem, Path } from 'effect'
@@ -17,7 +18,7 @@ provideRecordedReads()
  * longer matches what the page does stops the run with a nameable divergence.
  */
 
-const operations = [agentsList, messagesWatch, agentEvents, runsList, messagesSend, agentRun]
+const operations = [agentsList, messagesWatch, agentEvents, runsList, messagesSend, agentPrompt, agentRun]
 
 const archiveOf = (name: string) =>
   Effect.gen(function* () {
@@ -79,7 +80,7 @@ describe('a recorded turn plays through the real thread view', () => {
       const replay = yield* replayOf(yield* archiveOf('thread-turn.notrereplay'))
       const run = yield* played(replay)
       // Shell render boundaries are the shell's, and the pilot does not claim frame fidelity (plan 3.1.5).
-      assert.deepStrictEqual(run.unsupported, ['render:28'])
+      assert.deepStrictEqual(run.unsupported, ['render:26'])
     }),
   )
 

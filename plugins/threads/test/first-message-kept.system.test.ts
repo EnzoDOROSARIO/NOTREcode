@@ -161,7 +161,7 @@ describe('web: the first message on a silent server', () => {
 
           // The next message in that thread, which has no turn to join.
           yield* idle
-          wire.silent = ['messages.send']
+          wire.silent = ['agent.prompt']
           wire.swallowed = 0
           yield* sent(next)
           yield* swallows(1)
@@ -232,7 +232,7 @@ describe('web: the first message on a silent server', () => {
 
           // One the person no longer wants.
           yield* idle
-          wire.silent = ['messages.send']
+          wire.silent = ['agent.prompt']
           wire.swallowed = 0
           yield* sent(unwanted)
           yield* swallows(1)

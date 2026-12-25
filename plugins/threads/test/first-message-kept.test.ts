@@ -218,18 +218,33 @@ describe('a message whose files take longer than ten seconds', () => {
 })
 
 describe('a message whose copy comes before its answer', () => {
-  it('stands once: the copy confirms it, and an unanswered one only has its turn left to start', () => {
+  it('stands once: the copy confirms it, and one whose answer was lost only has its turn left to start', () => {
     const step = pressed(inThread())
     const confirmed = arrives(step.model, keyOf(step))
     assert.deepStrictEqual([confirmed.model.queuing, sends(confirmed)], [[], []])
 
-    const unanswered = arrives(late(step), keyOf(step))
+    const lost = send(step.model, ThreadViewMessage.SendUnanswered({ key: keyOf(step) })).model
+    const unanswered = arrives(lost, keyOf(step))
     assert.deepStrictEqual(unanswered.model.queuing, [])
     assert.deepStrictEqual(
       sends(unanswered).flatMap(command => (command._tag === 'Interrupt' ? [] : [[command.name, Option.getOrNull(Turn(command.args))]])),
       [['SendMessage', { correlationId: keyOf(step), posted: true }]],
       'the text is not posted again',
     )
+  })
+
+  it('leaves a call that is only late alone, and starts the turn once that call is lost', () => {
+    const step = pressed(inThread())
+    const key = keyOf(step)
+    const looked = send(late(step), ThreadViewMessage.QueueLooked({ threadId: 't1', id: key, state: 'posted' }))
+    for (const confirmed of [arrives(late(step), key), looked]) {
+      assert.deepStrictEqual([confirmed.model.queuing, sends(confirmed)], [[], []], 'asking again would cancel the start under way')
+      const lost = send(confirmed.model, ThreadViewMessage.SendUnanswered({ key }))
+      assert.deepStrictEqual(
+        sends(lost).flatMap(command => (command._tag === 'Interrupt' ? [] : [[command.name, Option.getOrNull(Turn(command.args))]])),
+        [['SendMessage', { correlationId: key, posted: true }]],
+      )
+    }
   })
 
   it('leaves the row of a reloaded page, without starting a turn by itself', () => {

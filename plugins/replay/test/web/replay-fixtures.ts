@@ -12,7 +12,7 @@ import { Effect, Schema } from 'effect'
  *
  * The session is the thread view's own traffic, in the order its code produces it: the open-time `agents.list`, the two
  * Subscriptions it starts (`messages.watch`, `agent.events`), the open-time `runs.list` read, then a person typing and
- * sending, which posts the message and starts the turn. `witness` records name the Messages the view generated.
+ * sending, which posts the message and starts the turn in one call. `witness` records name the Messages the view generated.
  */
 
 const threadId = 't1'
@@ -98,26 +98,31 @@ const turn = (): ReadonlyArray<ReplayRecord> => [
     ...at(12),
     source: 'operation',
     call: 'call:3',
-    operation: 'messages.send',
-    input: { thread: threadId, parts: [{ _tag: 'Text', text: 'Hello there' }] },
+    operation: 'agent.prompt',
+    input: { threadId, parts: [{ _tag: 'Text', text: 'Hello there' }] },
   },
-  { kind: 'result', ...at(13), source: 'operation', call: 'call:3', output: userMessage },
-  // The server holds the message: the composer lets go of it before the turn starts.
+  { kind: 'result', ...at(13), source: 'operation', call: 'call:3', output: { messageId: 'm1', seq: 1, runId: 'run-1', started: true, state: 'running' } },
   { kind: 'witness', ...at(14), source: 'operation', message: 'PostedMessage' },
-  { kind: 'call', ...at(15), source: 'operation', call: 'call:4', operation: 'agent.run', input: { threadId } },
-  { kind: 'result', ...at(16), source: 'operation', call: 'call:4', output: { runId: 'run-1', started: true, state: 'running' } },
-  { kind: 'witness', ...at(17), source: 'operation', message: 'StartedRun' },
+  { kind: 'witness', ...at(15), source: 'operation', message: 'StartedRun' },
   // The live preview of the step, then the posted answer: both streams deliver interleaved, each on its own call.
-  { kind: 'item', ...at(18), source: 'operation', call: 'stream:2', item: delivery(1, { _tag: 'StepStarted', runId: 'run-1', threadId, step: 0 }) },
-  { kind: 'witness', ...at(19), source: 'operation', message: 'ReceivedAgentEvent' },
-  { kind: 'item', ...at(20), source: 'operation', call: 'stream:1', item: { _tag: 'Delta', message: agentMessage, cursor: 2 } },
-  { kind: 'witness', ...at(21), source: 'operation', message: 'ReceivedMessages' },
+  { kind: 'item', ...at(16), source: 'operation', call: 'stream:2', item: delivery(1, { _tag: 'StepStarted', runId: 'run-1', threadId, step: 0 }) },
+  { kind: 'witness', ...at(17), source: 'operation', message: 'ReceivedAgentEvent' },
+  { kind: 'item', ...at(18), source: 'operation', call: 'stream:1', item: { _tag: 'Delta', message: agentMessage, cursor: 2 } },
+  { kind: 'witness', ...at(19), source: 'operation', message: 'ReceivedMessages' },
+  {
+    kind: 'item',
+    ...at(20),
+    source: 'operation',
+    call: 'stream:2',
+    item: delivery(2, { _tag: 'TextDelta', runId: 'run-1', threadId, step: 0, delta: 'Hi ' }),
+  },
+  { kind: 'witness', ...at(21), source: 'operation', message: 'ReceivedAgentEvent' },
   {
     kind: 'item',
     ...at(22),
     source: 'operation',
     call: 'stream:2',
-    item: delivery(2, { _tag: 'TextDelta', runId: 'run-1', threadId, step: 0, delta: 'Hi ' }),
+    item: delivery(3, { _tag: 'TextDelta', runId: 'run-1', threadId, step: 0, delta: 'there' }),
   },
   { kind: 'witness', ...at(23), source: 'operation', message: 'ReceivedAgentEvent' },
   {
@@ -125,23 +130,15 @@ const turn = (): ReadonlyArray<ReplayRecord> => [
     ...at(24),
     source: 'operation',
     call: 'stream:2',
-    item: delivery(3, { _tag: 'TextDelta', runId: 'run-1', threadId, step: 0, delta: 'there' }),
-  },
-  { kind: 'witness', ...at(25), source: 'operation', message: 'ReceivedAgentEvent' },
-  {
-    kind: 'item',
-    ...at(26),
-    source: 'operation',
-    call: 'stream:2',
     item: delivery(4, { _tag: 'TurnFinished', runId: 'run-1', threadId, step: 0, stopReason: 'stop' }),
   },
-  { kind: 'witness', ...at(27), source: 'operation', message: 'ReceivedAgentEvent' },
+  { kind: 'witness', ...at(25), source: 'operation', message: 'ReceivedAgentEvent' },
   // A shell render boundary: the pilot does not play frames, so the player must report it rather than claim it.
-  { kind: 'render', ...at(28), source: 'ui', frame: 1 },
+  { kind: 'render', ...at(26), source: 'ui', frame: 1 },
 ]
 
 /**
- * The same opening, with the turn failing: `agent.run` fails with the operation's own error, which the page renders in
+ * The same opening, with the turn failing: `agent.prompt` posts the message and says what kept its turn from starting, which the page renders in
  * the composer. A recording that holds a failure proves a replay shows it instead of dropping the call.
  */
 const failure = (): ReadonlyArray<ReplayRecord> => [
@@ -153,20 +150,24 @@ const failure = (): ReadonlyArray<ReplayRecord> => [
     ...at(12),
     source: 'operation',
     call: 'call:3',
-    operation: 'messages.send',
-    input: { thread: threadId, parts: [{ _tag: 'Text', text: 'Hello there' }] },
+    operation: 'agent.prompt',
+    input: { threadId, parts: [{ _tag: 'Text', text: 'Hello there' }] },
   },
-  { kind: 'result', ...at(13), source: 'operation', call: 'call:3', output: userMessage },
-  { kind: 'witness', ...at(14), source: 'operation', message: 'PostedMessage' },
-  { kind: 'call', ...at(15), source: 'operation', call: 'call:4', operation: 'agent.run', input: { threadId } },
   {
     kind: 'fail',
-    ...at(16),
+    ...at(13),
     source: 'operation',
-    call: 'call:4',
-    error: { _tag: 'AgentLoopFailure', message: 'The provider refused the request.', hint: 'Check the provider account, then retry the turn.' },
+    call: 'call:3',
+    error: {
+      _tag: 'TurnNotStarted',
+      thread: threadId,
+      messageId: 'm1',
+      cause: { _tag: 'AgentLoopFailure', message: 'The provider refused the request.', hint: 'Check the provider account, then retry the turn.' },
+      hint: 'The message is in the thread. Fix what the cause names, then start the turn with agent.run.',
+    },
   },
-  { kind: 'witness', ...at(17), source: 'operation', message: 'SendFailed' },
+  { kind: 'witness', ...at(14), source: 'operation', message: 'PostedMessage' },
+  { kind: 'witness', ...at(15), source: 'operation', message: 'SendFailed' },
 ]
 
 /** Writes one fixture through the real capture writer, so its footer and digest are the ones a session would produce. */
@@ -183,5 +184,5 @@ const archiveOf = (records: ReadonlyArray<ReplayRecord>): Effect.Effect<string, 
 /** The checked-in `fixtures/replay/thread-turn.notrereplay`: a whole turn, both streams delivering. */
 export const threadTurnArchive = archiveOf([...opening(), ...turn()])
 
-/** The checked-in `fixtures/replay/thread-error.notrereplay`: the turn's `agent.run` fails with its own error. */
+/** The checked-in `fixtures/replay/thread-error.notrereplay`: the message is posted and its turn cannot start. */
 export const threadErrorArchive = archiveOf(failure())

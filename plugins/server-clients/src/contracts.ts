@@ -19,7 +19,7 @@ const Text = (maximum: number) => Schema.String.check(Schema.isMaxLength(maximum
  * The operations an agent turn runs. `activeTurns` counts in-flight calls in this named family, so adding a turn
  * operation is one edit here, not a new field on the answer (rule 3).
  */
-export const turnOperations: ReadonlySet<string> = new Set(['agent.run', 'runs.start', 'runs.resume'])
+export const turnOperations: ReadonlySet<string> = new Set(['agent.prompt', 'agent.run', 'runs.start', 'runs.resume'])
 
 export const SessionTransport = Schema.Literals(['websocket', 'relay', 'http'])
 export type SessionTransport = typeof SessionTransport.Type
@@ -110,7 +110,7 @@ export const ClientsView = Schema.Struct({
   clients: Schema.Array(ClientSession),
   /** Sessions whose address is not loopback. */
   remote: Count,
-  /** In-flight calls in `turnOperations` (`agent.run`, `runs.start`, `runs.resume`). */
+  /** In-flight calls in `turnOperations` (`agent.prompt`, `agent.run`, `runs.start`, `runs.resume`). */
   activeTurns: Count,
   threadTitles: ThreadTitles,
 })

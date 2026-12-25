@@ -1,7 +1,8 @@
 import { pageCode } from '@notrecode/web-plugin/page-part'
 import { accountsList } from '@notrecode/ai-accounts/contracts'
 import { agentEvents, agentInterrupt, agentRun, agentSteer, agentSteerDeliver, agentsList, agentsOfThread } from '@notrecode/agent-loop/contracts'
-import { MessagePart } from '@notrecode/threads/follow-contracts'
+import { agentPrompt, PromptParts } from '@notrecode/agent-loop/prompt'
+import type { MessagePart } from '@notrecode/threads/follow-contracts'
 import { agentReading, type AgentReads, type QueuedAttachment, type QueuedRow } from '@notrecode/web-plugin/agent-reads'
 import { Effect, Schema, Stream } from 'effect'
 
@@ -18,7 +19,7 @@ import { Effect, Schema, Stream } from 'effect'
 const queueContracts = () => pageCode(() => import('@notrecode/agent-loop/queue'))
 
 /** One queued part as the page's view has it, narrowed back to the plugin's own message part. */
-const messageParts = Schema.decodeUnknownEffect(Schema.Array(MessagePart))
+const messageParts = Schema.decodeUnknownEffect(PromptParts)
 
 const attachmentsOf = (parts: ReadonlyArray<MessagePart>): ReadonlyArray<QueuedAttachment> =>
   parts.flatMap(part =>
@@ -34,19 +35,23 @@ const queued = (row: { readonly id: string; readonly state: string; readonly tex
   attachments: attachmentsOf(row.attachments),
 })
 
+const turnOf = (input: Parameters<AgentReads['run']>[1]) => ({
+  threadId: input.threadId,
+  ...(input.agent === undefined ? {} : { agent: input.agent }),
+  ...(input.model === undefined ? {} : { model: input.model }),
+  ...(input.route === undefined || input.route === null ? {} : { route: input.route }),
+  ...(input.reasoningEffort === undefined ? {} : { reasoningEffort: input.reasoningEffort }),
+  ...(input.idempotencyKey === undefined ? {} : { idempotencyKey: input.idempotencyKey }),
+})
+
 const views: AgentReads = {
-  run: (client, input, options) =>
-    client.invoke(
-      agentRun,
-      {
-        threadId: input.threadId,
-        ...(input.agent === undefined ? {} : { agent: input.agent }),
-        ...(input.model === undefined ? {} : { model: input.model }),
-        ...(input.route === undefined || input.route === null ? {} : { route: input.route }),
-        ...(input.reasoningEffort === undefined ? {} : { reasoningEffort: input.reasoningEffort }),
-        ...(input.idempotencyKey === undefined ? {} : { idempotencyKey: input.idempotencyKey }),
-      },
-      options,
+  run: (client, input, options) => client.invoke(agentRun, turnOf(input), options),
+  prompt: (client, input, options) =>
+    messageParts(input.parts).pipe(
+      Effect.flatMap(parts =>
+        client.invoke(agentPrompt, { ...turnOf(input), parts, ...(input.annotations === undefined ? {} : { annotations: input.annotations }) }, options),
+      ),
+      Effect.catchTag('TurnNotStarted', error => Effect.succeed({ refused: error.cause })),
     ),
   steer: (client, input, options) =>
     Effect.flatMap(input.attachments === undefined ? Effect.succeed([]) : messageParts(input.attachments), attachments =>

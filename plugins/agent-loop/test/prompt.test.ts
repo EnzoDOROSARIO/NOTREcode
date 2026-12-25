@@ -107,7 +107,7 @@ describe('agent.prompt', () => {
           const message = yield* kernel.invoke(messagesSend, { thread: other, parts: says('hello'), idempotencyKey: 'press-0002' }).pipe(withInvocation(person))
           const run = yield* kernel.invoke(agentRun, { threadId: other, wait: true }).pipe(withInvocation(person))
           const repeated = yield* prompt(other, 'press-0002')
-          assert.deepStrictEqual(repeated, { messageId: message.id, runId: run.runId, started: false, state: 'completed' })
+          assert.deepStrictEqual(repeated, { messageId: message.id, seq: message.seq, runId: run.runId, started: false, state: 'completed' })
           assert.lengthOf(yield* turnsOf(other), 1)
           assert.deepStrictEqual(yield* textsOf(other), ['human:hello', 'agent:second answer'])
         }),

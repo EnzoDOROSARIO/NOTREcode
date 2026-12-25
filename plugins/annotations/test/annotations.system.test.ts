@@ -415,7 +415,7 @@ describe('web: annotations', () => {
             yield* Effect.promise(() => page.locator('#thread-working').waitFor({ state: 'detached', timeout: 30_000 }))
             yield* Effect.promise(() => page.locator('[data-annotations="layer"]').waitFor({ state: 'attached', timeout: 30_000 }))
 
-            server.slow = ['annotations.add', 'annotations.list', 'messages.send']
+            server.slow = ['annotations.add', 'annotations.list', 'agent.prompt']
             const annotate = Effect.fn(function* (words: string) {
               yield* selectPassage(page, viewport, words)
               yield* seeVisible(page, '[data-annotations="annotate"]')
@@ -509,7 +509,7 @@ describe('web: annotations', () => {
             yield* Effect.promise(() => page.reload())
             yield* seeVisible(page, '#message-draft', 30_000)
             yield* Effect.promise(() => page.waitForFunction(() => document.querySelector('[data-annotations="open"]')?.textContent?.trim() === '1 annotation'))
-            server.slow = ['messages.send']
+            server.slow = ['agent.prompt']
 
             yield* fill(page, '#message-draft', `See my slow note (${viewport.name})`)
             yield* press(page, '#message-draft', 'Enter')

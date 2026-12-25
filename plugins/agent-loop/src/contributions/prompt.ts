@@ -32,7 +32,7 @@ export const promptDomain: ContributionDomain = {
             // The thread held it already, so this call repeats one whose answer was lost: its turn may have run since.
             const lastTurn = LastTurn.of(threadId).pipe(Effect.orElseSucceed(() => Option.none()))
             const last = message.at < before ? yield* lastTurn : Option.none()
-            const sent = { messageId: message.id }
+            const sent = { messageId: message.id, seq: message.seq }
             if (Option.isSome(last) && last.value.createdAt >= message.at) return { ...sent, runId: last.value.runId, started: false, state: last.value.state }
 
             return yield* kernel.invoke(agentRun, { threadId, ...turn }).pipe(

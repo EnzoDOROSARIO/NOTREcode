@@ -129,6 +129,7 @@ const agentReadViews = loadChunkOnce(pageCode(() => import('./agent-reads.ts')).
 const views = <A, E>(read: (loaded: AgentReads) => Effect.Effect<A, E>) => Effect.flatMap(agentReadViews, read)
 agentReads.provide({
   run: (client, input, options) => views(loaded => loaded.run(client, input, options)),
+  prompt: (client, input, options) => views(loaded => loaded.prompt(client, input, options)),
   steer: (client, input, options) => views(loaded => loaded.steer(client, input, options)),
   interrupt: (client, input) => views(loaded => loaded.interrupt(client, input)),
   deliver: (client, input) => views(loaded => loaded.deliver(client, input)),

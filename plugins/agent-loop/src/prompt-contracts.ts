@@ -13,6 +13,10 @@ const StartRefusal = Schema.Struct({
   reason: Schema.optionalKey(Schema.String),
   hint: Schema.optionalKey(Schema.String),
   by: Schema.optionalKey(Schema.String),
+  /** The error inside an `OperationFailed`, which has no words of its own. */
+  error: Schema.optionalKey(
+    Schema.Struct({ _tag: Schema.optionalKey(Schema.String), message: Schema.optionalKey(Schema.String), reason: Schema.optionalKey(Schema.String) }),
+  ),
 })
 
 /** The message is in the thread and no turn reads it yet: the caller keeps it shown as sent, and only the start is tried again. */
@@ -22,6 +26,9 @@ export class TurnNotStarted extends Schema.TaggedError<TurnNotStarted>()('TurnNo
   cause: StartRefusal,
   hint: Schema.String,
 }) {}
+
+/** What a message holds, as the caller sends it: a surface with loosely typed parts decodes them with this first. */
+export const PromptParts = Schema.Array(MessagePart)
 
 /**
  * A person's send in one trip to the server: the page waited for `messages.send` before it asked for the turn, so a server
@@ -35,7 +42,7 @@ export const agentPrompt = defineOperation({
     'Posts a message to a thread as the caller and starts the turn that answers it (messages.send, then agent.run), in one call. The message stays when the turn cannot start: `TurnNotStarted` names it and says why, and agent.run starts the turn later. The same call again with its `idempotencyKey` posts nothing twice and starts no second turn. Spends model tokens: runs only when the user asked.',
   input: Schema.Struct({
     threadId: Schema.String,
-    parts: Schema.Array(MessagePart),
+    parts: PromptParts,
     annotations: Schema.optionalKey(Schema.Array(Schema.String)).annotate({
       description: "Ids of the caller's own draft annotations the message carries as quotes, as in messages.send.",
     }),
@@ -47,6 +54,8 @@ export const agentPrompt = defineOperation({
   }),
   output: Schema.Struct({
     messageId: Schema.String,
+    /** The message's place in the thread, as `messages.send` answers it. */
+    seq: Schema.Int,
     runId: Schema.String,
     /** False when the message joined a running turn, or was sent before and has its turn. */
     started: Schema.Boolean,

@@ -72,6 +72,7 @@
       "./cli/turn-render",
       "./context",
       "./modes",
+      "./prompt",
       "./questions",
       "./queue",
       "./terminal-messages",

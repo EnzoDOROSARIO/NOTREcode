@@ -28,14 +28,14 @@ export interface HeldThread {
 
 /**
  * What a set of in-flight calls does: each thread they hold, by title (a thread this caller may not read keeps its short
- * id), running a turn while one of its calls is `agent.run`, else watched; other live updates are counted, not listed.
+ * id), running a turn while one of its calls is `agent.prompt` or `agent.run`, else watched; other live updates are counted, not listed.
  */
 export const threadsOf = (options: { readonly calls: ReadonlyArray<InFlightCall>; readonly titles: Readonly<Record<string, string>> }) => {
   const ids = [...new Set(options.calls.flatMap(call => (call.thread === null ? [] : [call.thread])))]
   const threads: ReadonlyArray<HeldThread> = ids.map(id => ({
     id,
     title: options.titles[id] || shortId(id),
-    running: options.calls.some(call => call.thread === id && call.operation === 'agent.run'),
+    running: options.calls.some(call => call.thread === id && (call.operation === 'agent.prompt' || call.operation === 'agent.run')),
   }))
   return { threads, others: options.calls.filter(call => call.thread === null).length }
 }

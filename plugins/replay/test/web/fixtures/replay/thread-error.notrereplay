@@ -11,10 +11,8 @@
 {"kind":"item","seq":9,"offsetNanos":9000000,"source":"operation","call":"stream:1","item":{"_tag":"Snapshot","thread":"t1","messages":[{"id":"m1","thread":"t1","seq":1,"parts":[{"_tag":"Text","text":"Hello there"}],"author":{"id":"replay","kind":"human","installation":null},"onBehalfOf":null,"correlationId":"c1","at":1700000000100}],"cursor":1}}
 {"kind":"ui-input","seq":10,"offsetNanos":10000000,"source":"ui","input":{"_tag":"UpdatedDraft","value":"Hello there"}}
 {"kind":"ui-input","seq":11,"offsetNanos":11000000,"source":"ui","input":{"_tag":"Submitted"}}
-{"kind":"call","seq":12,"offsetNanos":12000000,"source":"operation","call":"call:3","operation":"messages.send","input":{"thread":"t1","parts":[{"_tag":"Text","text":"Hello there"}]}}
-{"kind":"result","seq":13,"offsetNanos":13000000,"source":"operation","call":"call:3","output":{"id":"m1","thread":"t1","seq":1,"parts":[{"_tag":"Text","text":"Hello there"}],"author":{"id":"replay","kind":"human","installation":null},"onBehalfOf":null,"correlationId":"c1","at":1700000000100}}
+{"kind":"call","seq":12,"offsetNanos":12000000,"source":"operation","call":"call:3","operation":"agent.prompt","input":{"threadId":"t1","parts":[{"_tag":"Text","text":"Hello there"}]}}
+{"kind":"fail","seq":13,"offsetNanos":13000000,"source":"operation","call":"call:3","error":{"_tag":"TurnNotStarted","thread":"t1","messageId":"m1","cause":{"_tag":"AgentLoopFailure","message":"The provider refused the request.","hint":"Check the provider account, then retry the turn."},"hint":"The message is in the thread. Fix what the cause names, then start the turn with agent.run."}}
 {"kind":"witness","seq":14,"offsetNanos":14000000,"source":"operation","message":"PostedMessage"}
-{"kind":"call","seq":15,"offsetNanos":15000000,"source":"operation","call":"call:4","operation":"agent.run","input":{"threadId":"t1"}}
-{"kind":"fail","seq":16,"offsetNanos":16000000,"source":"operation","call":"call:4","error":{"_tag":"AgentLoopFailure","message":"The provider refused the request.","hint":"Check the provider account, then retry the turn."}}
-{"kind":"witness","seq":17,"offsetNanos":17000000,"source":"operation","message":"SendFailed"}
-{"kind":"footer","status":"complete","seq":18,"digest":"356a2ba153240a33b2279ed4c6498b8d14b08d9f9ba75749c35837dc2aae14c8"}
+{"kind":"witness","seq":15,"offsetNanos":15000000,"source":"operation","message":"SendFailed"}
+{"kind":"footer","status":"complete","seq":16,"digest":"303085b1910dc472e195048e2fc0fb1ce8ee55309097e1a26cb9e37e99046905"}

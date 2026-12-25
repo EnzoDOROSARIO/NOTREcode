@@ -145,6 +145,27 @@ interface StartedRun {
   readonly eventsFrom?: number | undefined
 }
 
+/** What sending a message and starting its turn answered: the run, and the place in the thread the message was stored at. */
+interface PromptedRun extends StartedRun {
+  readonly seq: number
+}
+
+/** The message is in the thread and no turn reads it: `refused` is the error that kept the turn from starting. */
+interface RefusedTurn {
+  readonly refused: unknown
+}
+
+/** What runs a thread's turn: the composer's picks. */
+interface TurnInput {
+  readonly threadId: string
+  readonly agent?: string
+  readonly model?: string
+  readonly route?: ThreadModelRoute | null
+  readonly reasoningEffort?: ReasoningEffort
+  /** The composer's send key: a repeat of one press answers the turn it already started. */
+  readonly idempotencyKey?: string
+}
+
 /** What steering a turn answered: where the message is (posted at its next step, or queued for the next turn). */
 interface SteerAnswer {
   readonly runId: string
@@ -206,19 +227,20 @@ interface AgentQueueReads {
  */
 export interface AgentReads {
   /** Starts a turn on a thread's pending messages (`agent.run`), answering its run id. */
-  run(
+  run(client: TransportClient, input: TurnInput, options?: CallOptions): Effect.Effect<StartedRun, unknown>
+  /**
+   * Posts a message and starts the turn that answers it, in one call (`agent.prompt`). It fails only when the message was
+   * not posted, or nobody knows: a posted message whose turn could not start is an answer (`refused`).
+   */
+  prompt(
     client: TransportClient,
-    input: {
-      readonly threadId: string
-      readonly agent?: string
-      readonly model?: string
-      readonly route?: ThreadModelRoute | null
-      readonly reasoningEffort?: ReasoningEffort
-      /** The composer's send key: a repeat of one press answers the turn it already started. */
-      readonly idempotencyKey?: string
+    input: TurnInput & {
+      readonly parts: ReadonlyArray<{ readonly _tag: 'Text'; readonly text: string } | QueuedAttachment>
+      /** Ids of the draft annotations the message carries as quotes. */
+      readonly annotations?: ReadonlyArray<string>
     },
     options?: CallOptions,
-  ): Effect.Effect<StartedRun, unknown>
+  ): Effect.Effect<PromptedRun | RefusedTurn, unknown>
   /** Posts a message to the running turn's thread (`agent.steer`). */
   steer(
     client: TransportClient,
@@ -277,6 +299,7 @@ const never = () => Effect.succeed([])
 
 const empty: AgentReads = {
   run: unavailable,
+  prompt: unavailable,
   steer: unavailable,
   interrupt: unavailable,
   deliver: unavailable,

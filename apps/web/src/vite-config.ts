@@ -300,6 +300,14 @@ const vendorModule = (id: string) => vendorPackages.some(path => id.includes(pat
  */
 const bootGroupModule = (id: string) => !/(?:index\.html|\/src\/web\/entry\.ts)$/u.test(id) && !viewTables.some(table => id.endsWith(table.module))
 
+/**
+ * Contract modules of one or two schemas that the lazy boot modules and many panels share. Alone each was a file of 34 to
+ * 284 bytes and a request on every load (2026-12-25); together they are one. Only modules that import nothing but Effect
+ * belong here: a group takes what its modules import with them.
+ */
+const smallContractModule =
+  /\/packages\/runtime-contracts\/src\/(?:account-choice|render-formatter-output|secret-reference|setting-controls|usage-purpose)\.ts$/u
+
 /** `<workspace package> > <dependency>` names a dependency apps/web itself does not list (Vite's nested form). */
 const pageDependencies = [
   '@effect/platform-browser/BrowserSocket',
@@ -461,6 +469,7 @@ export const webViteConfig = (options: { readonly root: string; readonly env?: R
             groups: [
               { name: 'vendor', test: vendorModule, priority: 2 },
               { name: 'boot', test: bootGroupModule, tags: ['$initial'], priority: 1 },
+              { name: 'small-contracts', test: smallContractModule, priority: 1 },
             ],
           },
         },

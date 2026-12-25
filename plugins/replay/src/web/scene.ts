@@ -1,4 +1,5 @@
 import { agentEvents, agentRun, agentsList } from '@notrecode/agent-loop/contracts'
+import { agentPrompt } from '@notrecode/agent-loop/prompt'
 import type { AnyOperation } from '@notrecode/kernel/operation'
 import { runsList } from '@notrecode/runs/contracts'
 import { messagesSend, messagesWatch } from '@notrecode/threads/contracts'
@@ -8,4 +9,4 @@ import { messagesSend, messagesWatch } from '@notrecode/threads/contracts'
  * produced it. A call this list does not name is reported as unsupported by the fold instead of being answered with a
  * guessed value (`player.ts`).
  */
-export const webReplayOperations: ReadonlyArray<AnyOperation> = [agentsList, messagesWatch, agentEvents, runsList, messagesSend, agentRun]
+export const webReplayOperations: ReadonlyArray<AnyOperation> = [agentsList, messagesWatch, agentEvents, runsList, messagesSend, agentPrompt, agentRun]
