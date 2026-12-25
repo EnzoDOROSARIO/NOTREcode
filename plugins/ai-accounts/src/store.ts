@@ -171,9 +171,9 @@ export const migrations: ReadonlyArray<Migration> = [
     ),
   },
   {
-    // Whether a Mistral API-key account may spend its API credit (`accounts.update`): on, as every account did before.
+    // Whether a Mistral API-key account may spend its API credit (`accounts.update`): off until explicitly enabled.
     id: '016-ai-accounts-spend-credit',
-    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => sql`ALTER TABLE ai_accounts ADD COLUMN spend_credit INTEGER NOT NULL DEFAULT 1`),
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => sql`ALTER TABLE ai_accounts ADD COLUMN spend_credit INTEGER NOT NULL DEFAULT 0`),
   },
 ]
 
@@ -283,7 +283,7 @@ const fromRow = Effect.fn('from row')(function* (row: AccountRow) {
     labels,
     ...(models === null ? {} : { models }),
     allowExtraUsage: row.allow_extra_usage === 1,
-    ...(row.spend_credit === 1 ? {} : { spendCredit: false }),
+    ...(row.kind === 'api' && row.provider === 'mistral' ? { spendCredit: row.spend_credit === 1 } : {}),
     ...(row.expected_identity === null ? {} : { expectedIdentity: row.expected_identity }),
     createdAt: row.created_at,
   })

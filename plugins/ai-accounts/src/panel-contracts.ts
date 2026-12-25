@@ -39,7 +39,7 @@ export const accountsUpdate = defineOperation({
     }),
     spendCredit: Schema.optionalKey(Schema.Boolean).annotate({
       description:
-        'A Mistral API-key account: false stops every spend of its API credit (the `mistral/*` models, and a Vibe turn whose subscription is spent) and keeps reading its budgets; true, the default, allows it again.',
+        'A Mistral API-key account: false stops every spend of its API credit (the `mistral/*` models, and a Vibe turn whose subscription is spent) and keeps reading its budgets; true allows spending. Off by default.',
     }),
     models: Schema.optionalKey(Schema.NullOr(Schema.Array(Schema.String))).annotate({
       description: 'Only these `<provider>/<model>` ids; null allows every model again.',

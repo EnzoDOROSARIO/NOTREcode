@@ -421,10 +421,10 @@ describe('AI accounts panel', () => {
     Effect.gen(function* () {
       const key = (over: Partial<AccountView['account']> = {}) =>
         view('mistral-key', { kind: 'api', displayName: 'Mistral API', provider: 'mistral', secret: 'secret:MISTRAL_KEY', profileDir: null, ...over })
-      const listed = (account: AccountView) => PanelMessage.Loaded({ accounts: [account], recovery: [], now: readAt, focus: '' })
+      const listed = (account: AccountView) => PanelMessage.Loaded({ accounts: [account], now: readAt, focus: '' })
       const settings = PanelMessage.LoadedSettings({ settings: settingsOf('mistral-key', { kind: 'api' }) })
       const s = yield* fresh()
-      s.resolve(LoadAccounts, listed(key()))
+      s.resolve(LoadAccounts, listed(key({ spendCredit: true })))
         .click(Locator.attr('data-account-open', 'mistral-key'))
         .resolve(LoadSettings, settings)
         .click(Locator.attr('data-tab', 'settings'))

@@ -33,7 +33,11 @@ const ask = (
 const subscription = (kernel: KernelShape) =>
   Effect.andThen(kernel.invoke(accountsAdd, { id: 'oidc', kind: 'vibe' }), kernel.invoke(accountsStatus, { account: 'oidc' }))
 
-const key = (kernel: KernelShape, id = 'mistral-key') => kernel.invoke(accountsAdd, { id, kind: 'api', provider: 'mistral', secret: 'secret:MISTRAL_KEY' })
+const key = (kernel: KernelShape, id = 'mistral-key') =>
+  Effect.andThen(
+    kernel.invoke(accountsAdd, { id, kind: 'api', provider: 'mistral', secret: 'secret:MISTRAL_KEY' }),
+    kernel.invoke(accountsUpdate, { account: id, spendCredit: true }),
+  )
 
 /** What a turn records once the CLI says the allowance is used up. */
 const spend = (kernel: KernelShape) => kernel.invoke(accountsMarkRefused, { account: 'oidc', refusal: 'quota', message: 'You have reached your usage limit.' })
@@ -158,7 +162,13 @@ describe('a Vibe turn pays with the subscription first, then with API credit', (
     Effect.gen(function* () {
       const { kernel } = yield* booted()
       yield* subscription(kernel)
-      yield* key(kernel)
+      yield* kernel.invoke(accountsAdd, { id: 'mistral-key', kind: 'api', provider: 'mistral', secret: 'secret:MISTRAL_KEY' })
+      yield* spend(kernel)
+      for (const strictQuota of [false, true]) {
+        const denied = yield* Effect.flip(kernel.invoke(agentExternalAccount, ask({ strictQuota })))
+        assert(denied._tag === 'ExternalAccountUnavailable')
+        assert.match(denied.message, /API credit is off/)
+      }
       const off = yield* kernel.invoke(accountsUpdate, { account: 'mistral-key', spendCredit: false })
       assert.strictEqual(off.spendCredit, false)
       assert.isTrue(off.enabled, 'the account stays enabled, so its budgets are still read')
@@ -170,7 +180,7 @@ describe('a Vibe turn pays with the subscription first, then with API credit', (
       assert(strict._tag === 'ExternalAccountUnavailable')
       assert.isDefined(strict.resetAt, 'a strict turn still waits for the subscription')
       const on = yield* kernel.invoke(accountsUpdate, { account: 'mistral-key', spendCredit: true })
-      assert.isUndefined(on.spendCredit, 'on is the default, stored as nothing')
+      assert.isTrue(on.spendCredit)
       assert.strictEqual((yield* kernel.invoke(agentExternalAccount, ask())).account, 'mistral-key')
     }).pipe(withEnv(env)),
   )

@@ -1056,7 +1056,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
       allowExtraUsage: input.allowExtraUsage ?? stored.account.allowExtraUsage,
       labels: input.labels === undefined ? stored.account.labels : [...new Set(input.labels)],
       ...(models === null ? {} : { models }),
-      ...(spendCredit ? {} : { spendCredit }),
+      ...(MistralCredit.bills(stored.account) ? { spendCredit } : {}),
     }
     yield* deps.store.update(next.id, { displayName: next.displayName, allowExtraUsage: next.allowExtraUsage, spendCredit, models, labels: next.labels })
     // The switch decides what the last reading means, so routing and every surface follow it at once, not at the next read.

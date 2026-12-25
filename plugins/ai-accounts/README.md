@@ -415,7 +415,7 @@ enrolled) and then refuses `transport`, so nothing leaves the machine and the ap
     subscription's profile is never touched. No Vibe account, or one that is signed out, is refused with the sign-in
     step and never billed to the key. A turn the CLI refuses halfway fails as usual; the turn after it falls back.
 
-    One switch per key decides whether it may be spent at all, on by default (the **AI accounts** panel › the account ›
+    One switch per key decides whether it may be spent at all, off by default (the **AI accounts** panel › the account ›
     Settings › **Spend API credit**):
 
     ```sh
