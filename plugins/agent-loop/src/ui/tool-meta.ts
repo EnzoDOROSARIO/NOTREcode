@@ -10,7 +10,8 @@ import { ToolTiming, turnsTiming } from '../turn-summary-contracts.ts'
  * (MIT, React): "1.2s", or "running" until the call ends; the start is the label's tooltip. The slot passes
  * `{ threadId, callId, status }`. Every row of a thread shares one `turns.timing` read for a few seconds, and a running
  * call reads again every 2 s until it ends. A reread never takes the read it already saw, and a row the timeline says
- * ended (`done` or `failed`) shows no cached "running": that read predates the end, so it reads again at once.
+ * ended (`done` or `failed`) shows no cached "running": that read predates the end, so it reads again at once. An ended
+ * call the read does not know at all is read once more, then left empty: older turns and some agents have no record.
  */
 
 const freshMillis = 3_000
@@ -102,6 +103,8 @@ export const ToolMetaNoDeps = Def.make({
     Loaded: ($, { timing, readAt, settled }) => {
       const tries = $.model.tries + 1
       const next = $.set({ timing, tries, settled })
+      // Unknown to the read: it may be older than the call, or nobody recorded the call. One later read tells which.
+      if (settled && timing === null) return tries < 2 ? next.run(ReadTiming.make({ delayMs: 500, newerThan: readAt })) : next
       // A read behind the timeline is retried at once, then briefly while the journal catches up.
       if (behind(timing, settled)) return tries < 6 ? next.run(ReadTiming.make({ delayMs: tries === 1 ? 0 : 500, newerThan: readAt })) : next
       return readsAgain(timing, tries) ? next.run(ReadTiming.make({ delayMs: 2_000, newerThan: readAt })) : next

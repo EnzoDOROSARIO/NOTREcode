@@ -74,6 +74,29 @@ describe('the tool timing meta', () => {
     }),
   )
 
+  it.effect('an ended call the read does not know is read once more, then left empty', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(ToolMetaNoDeps, {})
+      s.resolve(ReadTiming, ToolMetaMessage.Loaded({ timing: null, readAt: 10, settled: true }))
+        .expectHas(ReadTiming.make({ delayMs: 500, newerThan: 10 }))
+        .resolve(ReadTiming, ToolMetaMessage.Loaded({ timing: null, readAt: 11, settled: true }))
+        .expect(Locator.attr('data-tool-timing', 'empty'))
+        .toExist()
+      assert.deepStrictEqual(s.pending, [])
+    }),
+  )
+
+  it.effect('an ended call recorded a moment late still shows how long it took', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(ToolMetaNoDeps, {})
+      s.resolve(ReadTiming, ToolMetaMessage.Loaded({ timing: null, readAt: 10, settled: true }))
+        .resolve(ReadTiming, ToolMetaMessage.Loaded({ timing: timing(), readAt: 11, settled: true }))
+        .expect(Locator.attr('data-tool-timing', 'done'))
+        .toHaveText('1.2s')
+      assert.deepStrictEqual(s.pending, [])
+    }),
+  )
+
   it.effect('two rows keep their own call: one ending never changes the other', () =>
     Effect.gen(function* () {
       const first = yield* HtmlScene.make(ToolMetaNoDeps, {})
