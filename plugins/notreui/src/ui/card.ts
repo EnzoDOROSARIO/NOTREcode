@@ -43,7 +43,7 @@ const { actionsRow, answeredStrip, building, classes: chromeClasses, closedNote,
  *   part, so it closes no card. `copy` writes the clipboard, `open` opens an `http(s)` URL in a new tab, `reset()` unlocks.
  * - **Closed.** The card follows `notreui.closed.watch` for its thread (one subscription the page shares between the
  *   thread's cards): once the person writes a message after it, an unanswered card turns read-only and shows Closed
- *   where the answered strip would be; Expand, Pin and Copy program still work. An answered card keeps its strip.
+ *   beside its actions; Expand, Pin and Copy program still work. An answered card keeps its strip.
  * - **Chrome** (`card-chrome.ts`): Expand, Pin / Unpin, Copy program, the answered strip with Change, the lines left
  *   out; a program that draws nothing shows its code.
  */
@@ -118,7 +118,7 @@ const evaluationOf = (model: CardModel): Evaluation => {
   return evaluateProgram(CardState.program(model.source), { card: state.card, shared: state.shared })
 }
 
-/** Closed and never answered: read-only, with the Closed label where the answered strip would be (upstream `retired && !answered`). */
+/** Closed and never answered: read-only, with the Closed label beside its actions (upstream `retired && !answered`). */
 const isClosed = (model: CardModel): boolean => model.closed && (model.state?.answered.length ?? 0) === 0
 
 // ---------------------------------------------------------------- commands
@@ -514,10 +514,10 @@ export const NotreUiCard = CardDef.make({
     const stored = model.state ?? fresh(model.threadId, model.cardKey)
     const draws = CardState.draws(evaluation.root)
     const closed = isClosed(model)
-    const strip = () =>
-      closed
-        ? closedNote(h)
-        : stored.locked && answeredStrip(h, { answered: stored.answered, change: model.threadId === '' ? null : CardMessage.Change(), busy: model.replying })
+    const answered = () =>
+      !closed &&
+      stored.locked &&
+      answeredStrip(h, { answered: stored.answered, change: model.threadId === '' ? null : CardMessage.Change(), busy: model.replying })
     return h.section
       .class(chromeClasses.island)
       .attr('data-notreui-card-island', model.cardKey)
@@ -526,13 +526,14 @@ export const NotreUiCard = CardDef.make({
       .attr('aria-busy', String(model.loading || model.saving || model.replying))
       .children(
         h.div.class(chromeClasses.body).children(...(draws ? cardBody(h, model, { evaluation, program, path: 'root' }) : [codeFallback(h, model.source)])),
-        strip(),
+        answered(),
         diagnosticsDisclosure(h, evaluation.diagnostics),
         errorLine(h, model.error),
         actionsRow(h, {
           expand: draws ? CardMessage.Expand() : null,
           pin: draws && !model.loading ? { pinned: model.savedId !== null, busy: model.pinning, onPress: CardMessage.PinToggled() } : null,
           copy: CardMessage.CopyProgram(),
+          closed,
           status: model.status,
         }),
         draws &&
@@ -541,7 +542,7 @@ export const NotreUiCard = CardDef.make({
             open: model.expanded,
             title: titleOf(evaluation.root),
             close: CardMessage.Collapse(),
-            body: () => [...cardBody(h, model, { evaluation, program, path: 'root' }), strip()],
+            body: () => [...cardBody(h, model, { evaluation, program, path: 'root' }), closed ? closedNote(h) : answered()],
           }),
       )
   },

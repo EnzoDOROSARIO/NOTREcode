@@ -41,6 +41,27 @@ const evenRows =
     parts: [said(index, 4 + (index % 5))],
   })
 
+/**
+ * Even rows, with a NOTREui card at the foot of the answer above the reader's own newest one, `own`: they wrote past it. The
+ * thread's newest answer holds another, so the page has loaded what draws a card, as in any thread that uses them; the same
+ * program there would be the same card, still open.
+ */
+const cardAbove =
+  (own: number): Layout =>
+  index => {
+    const row = evenRows(own)(index)
+    if (index + 2 !== own && index + 1 !== messages) return row
+    return {
+      ...row,
+      parts: [
+        {
+          _tag: 'Text',
+          text: `Row ${index + 1}.\n\n<!--notreui\nroot = Card("${index + 2 === own ? 'Region' : 'Newest'}", [pick])\npick = Actions([Button("Europe"), Button("America")])\n-->`,
+        },
+      ],
+    }
+  }
+
 /** Rows from one line to several screens, as answers are; the reader's own one, `own`, is taller than any pane. */
 const unevenRows =
   (own: number): Layout =>
@@ -838,6 +859,57 @@ describe('web: reading older messages', () => {
             yield* Console.log(`a scroll in the first frame of a jump, ${viewport.name}: ${JSON.stringify({ from, to })}`)
             assert.isDefined(from, 'the message was drawn')
             assert.isAtMost(Math.abs((to ?? 0) - (from ?? 0) - 120), 2, 'the text moved by the 120 px of the scroll')
+            assert.deepStrictEqual(pageErrors, [], 'no page errors')
+          }).pipe(Effect.scoped),
+        240_000,
+      )
+
+    for (const viewport of [desktop, phone, narrow])
+      it.effect(
+        `keeps the message jumped to in place while the card above it learns that it is closed, on a ${viewport.name}`,
+        () =>
+          Effect.gen(function* () {
+            const own = 1001
+            const { page, pageErrors } = yield* openedOn(viewport, cardAbove(own))
+            yield* scrollTo(page, -4000)
+            yield* Effect.promise(() => page.locator('[data-part="thread-own"]').waitFor({ state: 'visible' }))
+            const seen = yield* Effect.promise(() =>
+              page.evaluate(
+                async ({ target, above }) => {
+                  const scroller = document.querySelector<HTMLElement>('[id^="thread-scroll"]')
+                  const button = document.querySelector<HTMLElement>('[data-part="thread-own"]')
+                  if (scroller === null || button === null) throw new Error('the timeline drew no scroll box or no button')
+                  const drawn = (said: string) => [...document.querySelectorAll('#messages [data-message-id]')].find(row => row.textContent?.includes(said))
+                  const card = () => drawn(above)?.querySelector('[data-notreui-card-island]')
+                  const closed = () => card()?.getAttribute('data-notreui-closed') === 'true'
+                  /** The message's places before the card drew anything, and from then on. */
+                  const before = new Set<number>()
+                  const places = new Set<number>()
+                  const heights = new Set<number>()
+                  // Every change of the card, also two within one frame.
+                  const watcher = new MutationObserver(() => {
+                    const height = card()?.getBoundingClientRect().height ?? 0
+                    if (height > 0) heights.add(Math.round(height))
+                  })
+                  watcher.observe(scroller, { childList: true, subtree: true, attributes: true, characterData: true })
+                  button.click()
+                  for (let frame = 0, after = 0; frame < 1200 && after < 10; frame += 1) {
+                    await new Promise(resolve => requestAnimationFrame(resolve))
+                    const top = drawn(target)?.getBoundingClientRect().top
+                    const seenAt = heights.size === 0 ? before : places
+                    if (top !== undefined) seenAt.add(Math.round(top - scroller.getBoundingClientRect().top))
+                    if (closed() && card()?.getAttribute('aria-busy') === 'false') after += 1
+                  }
+                  watcher.disconnect()
+                  return { closed: closed(), heights: [...heights], before: [...before], places: [...places] }
+                },
+                { target: `Row ${own}.`, above: `Row ${own - 1}.` },
+              ),
+            )
+            yield* Console.log(`a card above a jump, ${viewport.name}: ${JSON.stringify(seen)}`)
+            assert.isTrue(seen.closed, 'the card learned that it is closed')
+            assert.lengthOf(seen.heights, 1, 'the card is as tall as it was first drawn')
+            assert.isAtMost(Math.max(...seen.places) - Math.min(...seen.places), 2, 'the message stays where the jump put it')
             assert.deepStrictEqual(pageErrors, [], 'no page errors')
           }).pipe(Effect.scoped),
         240_000,

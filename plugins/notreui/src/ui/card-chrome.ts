@@ -27,8 +27,13 @@ const { isAction, isBinding, isComponent, isList, isOptions, isRecord, text } = 
 const chromeClasses = {
   island: css.class({ display: 'flex', flexDirection: 'column', gap: 1, minWidth: 0, maxWidth: '100%', color: 'fg' }),
   body: css.class({ minWidth: 0 }),
-  row: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 0.5, minHeight: '28px' }),
-  status: css.class({ marginInlineStart: '4px', fontSize: 'xs', color: 'fg-muted' }),
+  row: css.class({ display: 'flex', alignItems: 'center', gap: 0.5, minHeight: '28px' }),
+  // Buttons that do not fit wrap among themselves, and the place after them is there whatever it holds: `Closed` or a
+  // status that comes later changes neither, in any font.
+  buttons: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 0.5, flex: '0 1 auto', minWidth: 0 }),
+  after: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 0.5, flex: '1 1 0', minWidth: '44px' }),
+  wide: css.class({ phone: { display: 'none' } }),
+  status: css.class({ fontSize: 'xs', color: 'fg-muted' }),
   strip: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1, fontSize: 'sm', color: 'fg-muted' }),
   answered: css.class({ color: 'fg', fontWeight: 'medium', overflowWrap: 'anywhere' }),
   glyph: css.class({ flex: '0 0 auto', width: '14px', height: '14px' }),
@@ -111,24 +116,33 @@ type Content<M> = View.Content<M>
 
 const icon = <M>(h: Html.H<M>, mask: string) => h.span.class(mask, chromeClasses.glyph).attr('aria-hidden', 'true')
 
-/** A quiet small action under the card: an icon and its word, 44 px tall on a phone (the ghost button's own sizing). */
+/**
+ * A quiet small action under the card: an icon and its word, 44 px tall on a phone (the ghost button's own sizing). `more`:
+ * the rest of its name, which a phone's row has no room for and only says.
+ */
 const action = <M>(
   h: Html.H<M>,
-  input: { readonly id: string; readonly label: string; readonly icon: string; readonly onPress: M; readonly pressed?: boolean },
+  input: { readonly id: string; readonly label: string; readonly more?: string; readonly icon: string; readonly onPress: M; readonly pressed?: boolean },
 ) =>
   Button(h, { props: { type: 'button' }, onPress: input.onPress })
     .attr('data-notreui-action', input.id)
     .attr('aria-pressed', input.pressed === undefined ? undefined : String(input.pressed))
+    .attr('aria-label', input.more === undefined ? undefined : `${input.label}${input.more}`)
     .class(buttonClasses.ghostSm)
-    .children(icon(h, input.icon), input.label)
+    .children(icon(h, input.icon), input.more === undefined ? input.label : h.span.children(input.label, h.span.class(chromeClasses.wide).children(input.more)))
 
-/** Expand, Pin / Unpin and Copy program, and what the last of them did (`Program copied`), announced politely. */
+/**
+ * Expand, Pin / Unpin and Copy program, `Closed` on a card the person wrote past, and what the last press did (`Program
+ * copied`), announced politely. A card learns that it is closed after its first draw, so the word takes no line of its own:
+ * the card would grow and move everything read below it. A phone's row has room for it because Copy is one word there.
+ */
 const actionsRow = <M>(
   h: Html.H<M>,
   input: {
     readonly expand: M | null
     readonly pin: { readonly pinned: boolean; readonly busy: boolean; readonly onPress: M } | null
     readonly copy: M
+    readonly closed: boolean
     readonly status: string
   },
 ): Content<M> =>
@@ -136,17 +150,21 @@ const actionsRow = <M>(
     .class(chromeClasses.row)
     .attr('data-notreui-actions', '')
     .children(
-      input.expand !== null && action(h, { id: 'expand', label: 'Expand', icon: iconMasks.expand, onPress: input.expand }),
-      input.pin !== null &&
-        action(h, {
-          id: 'pin',
-          label: input.pin.busy ? (input.pin.pinned ? 'Unpinning…' : 'Pinning…') : input.pin.pinned ? 'Unpin' : 'Pin',
-          icon: iconMasks.pin,
-          onPress: input.pin.onPress,
-          pressed: input.pin.pinned,
-        }),
-      action(h, { id: 'copy-program', label: 'Copy program', icon: iconMasks.copy, onPress: input.copy }),
-      h.span.class(chromeClasses.status).attr('role', 'status').attr('aria-live', 'polite').children(input.status),
+      h.div.class(chromeClasses.buttons).children(
+        input.expand !== null && action(h, { id: 'expand', label: 'Expand', icon: iconMasks.expand, onPress: input.expand }),
+        input.pin !== null &&
+          action(h, {
+            id: 'pin',
+            label: input.pin.busy ? (input.pin.pinned ? 'Unpinning…' : 'Pinning…') : input.pin.pinned ? 'Unpin' : 'Pin',
+            icon: iconMasks.pin,
+            onPress: input.pin.onPress,
+            pressed: input.pin.pinned,
+          }),
+        action(h, { id: 'copy-program', label: 'Copy', more: ' program', icon: iconMasks.copy, onPress: input.copy }),
+      ),
+      h.div
+        .class(chromeClasses.after)
+        .children(input.closed && closedNote(h), h.span.class(chromeClasses.status).attr('role', 'status').attr('aria-live', 'polite').children(input.status)),
     )
 
 /** A card answered in `once` mode: what was picked, and Change, which unlocks it for another answer. */
@@ -168,8 +186,8 @@ const answeredStrip = <M>(h: Html.H<M>, input: { readonly answered: ReadonlyArra
 const closedTip = 'Locked after a new message. Still readable; you can expand, pin or copy it.'
 
 /**
- * A card the person wrote past without answering (upstream's `cardClosed`): one muted word where the answered strip
- * would be, its tip on hover and for a screen reader.
+ * A card the person wrote past without answering (upstream's `cardClosed`): one muted word beside the card's actions (in the
+ * expand dialog, where the answered strip would be), its tip on hover and for a screen reader.
  */
 const closedNote = <M>(h: Html.H<M>): Content<M> =>
   h.div
