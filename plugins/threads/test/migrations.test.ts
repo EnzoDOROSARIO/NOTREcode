@@ -96,14 +96,19 @@ describe('threads migrations', () => {
         VALUES ('kept', 'Kept', 'web', ${participant}, 1000, 1000, NULL)`
       yield* sql`INSERT INTO messages (id, thread_id, seq, parts, author, on_behalf_of, correlation_id, at)
         VALUES ('k1', 'kept', 1, ${parts(['Ask'])}, ${participant}, NULL, 'c1', 1000), ('k2', 'kept', 2, ${parts(['Done'])}, ${bot}, NULL, 'c2', 2000)`
-      yield* sql`INSERT INTO thread_turns (thread_id, seq, id, at, label, preview, tools, failed) VALUES ('kept', 1, 'k1', 1000, 'Ask', 'Done', '[]', 0)`
-      yield* sql`INSERT INTO thread_turn_reads (thread_id, read_to) VALUES ('kept', 2)`
+      // What the server before 024 writes, also while it drains on a file that has 024 already.
+      const keptBefore = Effect.andThen(
+        sql`INSERT OR REPLACE INTO thread_turns (thread_id, seq, id, at, label, preview, tools, failed) VALUES ('kept', 1, 'k1', 1000, 'Ask', 'Done', '[]', 0)`,
+        sql`INSERT OR REPLACE INTO thread_turn_reads (thread_id, read_to) VALUES ('kept', 2)`,
+      )
+      yield* keptBefore
 
       const kernel = yield* makeKernelWithBus([threadsPlugin])
-      assert.deepStrictEqual(
-        (yield* kernel.invoke(threadsTurns, { thread: 'kept' })).turns.map(turn => [turn.label, turn.work]),
-        [['Ask', { id: 'k2', seq: 2, until: 2000, messages: 1, failures: 0, edits: 0, last: 'Done' }]],
-      )
+      const works = Effect.map(kernel.invoke(threadsTurns, { thread: 'kept' }), answer => answer.turns.map(turn => [turn.label, turn.work]))
+      const expected = [['Ask', { id: 'k2', seq: 2, until: 2000, messages: 1, failures: 0, edits: 0, last: 'Done' }]]
+      assert.deepStrictEqual(yield* works, expected)
+      yield* keptBefore
+      assert.deepStrictEqual(yield* works, expected, 'also when the server that still drains kept them after the migration')
     }).pipe(Effect.provide(database)),
   )
 

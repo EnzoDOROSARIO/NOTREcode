@@ -338,10 +338,7 @@
       "evidence": {
         "web": {
           "scenes": ["tools-core-files-populated", "tools-core-files-phone"],
-          "screenshots": [
-            "plugins/tools-core/artifacts/desktop-files-05-download.webp",
-            "plugins/tools-core/artifacts/phone-files-05-download.webp"
-          ],
+          "screenshots": ["plugins/tools-core/artifacts/desktop-files-05-download.webp", "plugins/tools-core/artifacts/phone-files-05-download.webp"],
           "recordings": []
         }
       }

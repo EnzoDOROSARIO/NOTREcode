@@ -32,13 +32,16 @@ export const threadTurnsMigration: Migration = {
 }
 
 /**
- * How the work after a person's message went on (`TurnWork`). The kept rows are dropped with it: they come from the
- * messages alone, so the next read of each thread works them out again, with what they did not hold.
+ * How the work after a person's message went on (`TurnWork`). A read mark without `with_work` stands for turns kept without
+ * it: before this migration, or after it by the server that still drained. They come from the messages alone, so the next
+ * read of the thread works them out again.
  */
 export const threadTurnWorkMigration: Migration = {
   id: '024-thread-turn-work',
   run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
-    Effect.asVoid(Effect.all([sql`ALTER TABLE thread_turns ADD COLUMN work TEXT`, sql`DELETE FROM thread_turns`, sql`DELETE FROM thread_turn_reads`])),
+    Effect.asVoid(
+      Effect.all([sql`ALTER TABLE thread_turns ADD COLUMN work TEXT`, sql`ALTER TABLE thread_turn_reads ADD COLUMN with_work INTEGER NOT NULL DEFAULT 0`]),
+    ),
   ),
 }
 
@@ -173,7 +176,7 @@ export const makeThreadTurns = (sql: SqlClient.SqlClient) => {
   const readTo = (thread: string) =>
     Effect.map(
       Effect.flatMap(
-        sql`SELECT COALESCE((SELECT read_to FROM thread_turn_reads WHERE thread_id = ${thread}), 0) AS read_to,
+        sql`SELECT COALESCE((SELECT read_to FROM thread_turn_reads WHERE thread_id = ${thread} AND with_work = 1), 0) AS read_to,
             COALESCE((SELECT MAX(seq) FROM messages WHERE thread_id = ${thread}), 0) AS newest
           FROM threads WHERE id = ${thread}`,
         decodeReadTo,
@@ -218,6 +221,8 @@ export const makeThreadTurns = (sql: SqlClient.SqlClient) => {
     Effect.gen(function* () {
       const now = yield* readTo(thread)
       if (now === undefined || now.read_to !== after) return
+      // From the start: what is kept has no work, or is not there.
+      if (after === 0) yield* sql`DELETE FROM thread_turns WHERE thread_id = ${thread}`
       yield* Effect.forEach(
         turns,
         turn =>
@@ -228,7 +233,7 @@ export const makeThreadTurns = (sql: SqlClient.SqlClient) => {
           ),
         { discard: true },
       )
-      yield* sql`INSERT OR REPLACE INTO thread_turn_reads (thread_id, read_to) VALUES (${thread}, ${to})`
+      yield* sql`INSERT OR REPLACE INTO thread_turn_reads (thread_id, read_to, with_work) VALUES (${thread}, ${to}, 1)`
     }).pipe(sql.withTransaction)
 
   /** Folds the messages that came since the last read, up to the newest when this one began: a busy thread never holds it. */
@@ -236,7 +241,7 @@ export const makeThreadTurns = (sql: SqlClient.SqlClient) => {
     const begun = yield* readTo(thread)
     let after = begun?.read_to ?? 0
     while (begun !== undefined && after < begun.newest) {
-      const [open] = yield* rowsOf(thread, 0, 1)
+      const [open] = after === 0 ? [] : yield* rowsOf(thread, 0, 1)
       const rows = yield* foldable(thread, after)
       const last = rows.at(-1)
       if (last === undefined) return
