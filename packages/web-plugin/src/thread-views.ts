@@ -34,8 +34,8 @@ interface QueuedImage {
 export type QueueEvent =
   | { readonly _tag: 'Change'; readonly id: string; readonly change: QueueChange }
   | { readonly _tag: 'OpenImages'; readonly images: ReadonlyArray<QueuedImage> }
-  /** The stored queue was read: the ids it holds. */
-  | { readonly _tag: 'Read'; readonly ids: ReadonlyArray<string> }
+  /** The stored queue was read: the ids it holds, and how many of them Send all would send. */
+  | { readonly _tag: 'Read'; readonly ids: ReadonlyArray<string>; readonly sendable: number }
   /** An unconfirmed row's Send again, and Edit and Delete on any row the server has not confirmed. */
   | { readonly _tag: 'SendAgain'; readonly id: string }
   | { readonly _tag: 'TakeBack'; readonly id: string }

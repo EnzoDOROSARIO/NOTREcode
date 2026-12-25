@@ -9,6 +9,7 @@ import { ComposerTray, ComposerTrayEvents, ComposerTrayMessage, DrawFile } from 
 import { type ComposerFacts, composerChannels, drawComposerFacts } from '@notrecode/threads/web/composer-facts'
 import { composerAnswers } from '@notrecode/web-plugin/composer-answers'
 import { runControlChannels } from '@notrecode/web-plugin/run-control'
+import { ShortcutKeys } from '@notrecode/web-plugin/shortcut-keys'
 import { textShimmerInk } from '@notrecode/web-plugin/text-shimmer'
 
 /**
@@ -34,6 +35,7 @@ const facts = (seed: Partial<ComposerFacts> = {}): ComposerFacts => ({
   preparing: 0,
   arriving: [],
   inLine: false,
+  sendsQueued: 0,
   ...seed,
 })
 
@@ -84,6 +86,21 @@ describe('the composer reports what the person does', () => {
       s.keydown(field, 'Enter', { meta: true }).emitted(ComposerEvents.SubmittedNow())
       s.keydown(field, 'Enter', { alt: true }).emitted(ComposerEvents.SubmittedNow())
       s.keydown(field, 'Enter').emitted(ComposerEvents.SubmittedQueue())
+    }),
+  )
+
+  it.effect('while several messages wait, the empty field names the keys that send them all, unless it says something else', () =>
+    Effect.gen(function* () {
+      const waits = { busy: true, runId: 'r1', sendsQueued: 3 }
+      const queues = yield* opened('p-send-all', waits)
+      queues.expect(field).toHaveAttribute('data-send-all-hint', `Type to queue a message, or press ${ShortcutKeys.sendNow()} to send all 3 now`)
+      queues.expect(field).toHaveAttribute('placeholder', 'Queue a message for after this turn')
+      const steers = yield* opened('p-send-all-steer', { ...waits, busyEnter: 'steer' })
+      steers.expect(field).toHaveAttribute('data-send-all-hint', `Type to steer the turn, or press ${ShortcutKeys.sendNow()} to send all 3 now`)
+      for (const other of [{ sendsQueued: 0 }, { answerWait: true }, { inLine: true }, { preparing: 1 }]) {
+        const s = yield* opened(`p-send-all-${Object.keys(other).join('')}`, { ...waits, ...other })
+        s.expect(Locator.attr('data-send-all-hint')).toBeAbsent()
+      }
     }),
   )
 

@@ -450,6 +450,8 @@ export const ThreadViewModel = Schema.Struct({
   offline: Schema.Boolean,
   /** The ids of the stored queue as the card read it last; null before its first answer. */
   queueIds: Schema.NullOr(Schema.Array(Schema.String)),
+  /** How many of those Send all would send into the running turn, as of the same read: none once the turn refused them. */
+  queueSendable: Schema.Number,
   /**
    * This page's last send that starts a turn, posted after the message of seq `after`: drawn as the last message until
    * the server's copy arrives, which then takes its row (`TimelineInput.sending`). Kept once posted, so that row keeps
@@ -994,7 +996,7 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   /** That message has waited `unconfirmedAfter` for its answer. */
   SendLate: { key: Schema.String },
   /** The queue card read the stored queue again: the entries it now shows, or that went out at once, stop being pending. */
-  ReadQueue: { ids: Schema.Array(Schema.String) },
+  ReadQueue: { ids: Schema.Array(Schema.String), sendable: Schema.Number },
   /** The `web.*` settings the view follows (`preferences`) now, and after every settings change from any client. */
   ReceivedPreferences: {
     foldsOpen: Schema.Boolean,
@@ -3412,6 +3414,10 @@ const sendWholeQueue = (model: ThreadViewModel): ThreadViewStep =>
     ? only(model)
     : { model: { ...model, sendingAll: 'sending' }, commands: [SteerQueued.make({ threadId: model.threadId }), AwaitSendAll.make({})] }
 
+/** An empty draft over a running turn: Send now sends the whole queue into it (dshfiles' Cmd+Enter). */
+const emptyOverTurn = (model: ThreadViewModel) =>
+  model.busy && model.draft.trim() === '' && model.pending.length === 0 && model.sending === null && !annotationsAlone(model)
+
 const steerNow = (model: ThreadViewModel, correlationId: string): ThreadViewStep => {
   if (model.busy && annotationsAlone(model)) return queuedDraft(model, correlationId)
   const text = model.draft.trim()
@@ -3433,8 +3439,7 @@ const steerNow = (model: ThreadViewModel, correlationId: string): ThreadViewStep
         ],
       }
     )
-  // An empty draft over a running turn sends the whole queue into it (dshfiles' Cmd+Enter).
-  if (text === '' && model.pending.length === 0 && model.busy && model.sending === null) return sendWholeQueue(model)
+  if (emptyOverTurn(model)) return sendWholeQueue(model)
   // No turn to steer yet, or a send without its answer: it waits in the queue, on screen, instead of being dropped.
   if (model.sending !== null || (model.busy && model.runId === '')) return queuedDraft(model, correlationId)
   if (text === '' || !model.busy) return only(model)
@@ -4568,7 +4573,12 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       const stored = new Set(message.ids)
       const arrived = model.sending !== null && stored.has(model.sending.queuing) ? sentFrom(model) : model
       const waits = (entry: QueueEntry) => entry.state !== 'queued' && !stored.has(entry.id)
-      return only({ ...arrived, queueIds: message.ids, queuing: model.queuing.every(waits) ? model.queuing : model.queuing.filter(waits) })
+      return only({
+        ...arrived,
+        queueIds: message.ids,
+        queueSendable: message.sendable,
+        queuing: model.queuing.every(waits) ? model.queuing : model.queuing.filter(waits),
+      })
     },
     ReceivedPreferences: (message): ThreadViewStep =>
       only({
@@ -5034,7 +5044,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       // What went no longer waits: the thread's line stops counting it here, not at the card's next read.
       const went = new Set(message.sent.map(one => one.id))
       const queueIds = model.queueIds === null ? null : model.queueIds.filter(id => !went.has(id))
-      const answered = { ...model, sendingAll: null, queued: model.queued + 1, queueIds }
+      const answered = { ...model, sendingAll: null, queued: model.queued + 1, queueIds, queueSendable: 0 }
       if (message.error !== '') return only({ ...answered, error: `Could not send the queue: ${message.error}`, errorTag: '' })
       // Each row keeps saying it goes until the queue is read again without it; one already in the thread has no row left.
       const landed = new Set(model.messages.map(item => item.correlationId))
@@ -5741,6 +5751,7 @@ const emptyModel: ThreadViewModel = {
   queuing: [],
   offline: false,
   queueIds: null,
+  queueSendable: 0,
   ownSend: null,
   returned: [],
   notice: '',
@@ -5921,6 +5932,7 @@ export const openThread = (
         ? current.queuing.map(entry => (entry === first ? { ...entry, state: entry.kept ? ('checking' as const) : ('unconfirmed' as const) } : entry))
         : QueueOutbox.read(threadId),
     queueIds: current.threadId === threadId ? current.queueIds : null,
+    queueSendable: current.threadId === threadId ? current.queueSendable : 0,
     // By thread: a reopened thread whose row items stay mounted says nothing again.
     sendable: current.sendable,
     // The page this tab drew of the thread last time, with the seqs it spans: it is drawn at once, a reopen resumes the
@@ -6563,6 +6575,7 @@ const composerView = <M>(h: Html.H<M>, model: ThreadViewModel, inputs: ThreadVie
     preparing: model.preparing,
     arriving: model.arriving,
     busyEnter: model.busyEnter,
+    sendsQueued: emptyOverTurn(model) && model.sendingAll === null && model.queueSendable > 1 ? model.queueSendable : 0,
   }
   drawComposerFacts({ panel: inputs.panel, facts, typed: model.composerTyped })
   // DSH keeps a thread's unsent draft and files across a switch and a reload: this browser holds them (`draft-store.ts`).

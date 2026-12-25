@@ -1036,6 +1036,7 @@ const styles = {
    * A steering message's line under its bubble: what it waits for, then a slot of one width at the bubble's edge that holds
    * the press or the word that takes its place. One line of one height in every state, so nothing moves under a pointer.
    * A phone has no hover to read a cut reason with, so there the line takes the column's whole width, not the bubble's.
+   * Words with no tip to be read whole in (`data-whole`) take a second line where one is too short.
    */
   steerLine: css.class({
     display: 'flex',
@@ -1046,6 +1047,7 @@ const styles = {
     maxWidth: '100%',
     marginTop: 0.25,
     phone: { maxWidth: 'calc(100vw - 76px)' },
+    '&[data-whole]': { height: 'auto', minHeight: '24px' },
   }),
   /** What a queued message waits for, or why it did not go: cut with an ellipsis, whole in its tip. */
   steerDetail: css.class({
@@ -1057,6 +1059,7 @@ const styles = {
     fontSize: '2xs',
     fontVariantNumeric: 'tabular-nums',
     '&[data-tone="refused"]': { color: 'danger-ink' },
+    '[data-whole] > &': { whiteSpace: 'normal', textAlign: 'right', textWrap: 'balance' },
   }),
   steerSlot: css.class({ flex: 'none', display: 'flex', justifyContent: 'flex-end', minWidth: '60px', '&[data-none]': { minWidth: 0 } }),
   /** The word in the press's place, on the press's own inset and size. */
@@ -2469,6 +2472,7 @@ export const Timeline = TimelineDef.make({
           .attr('data-state', steer.state)
           .attr('data-mode', steer.mode)
           .attr('data-taking', steer.taking)
+          .attr('data-whole', line.tip === '' ? '' : undefined)
           .children(
             ...(line.detail === ''
               ? []

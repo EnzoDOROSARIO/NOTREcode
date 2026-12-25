@@ -39,6 +39,8 @@ export const ComposerFacts = Schema.Struct({
   arriving: Schema.Array(Arriving),
   /** What Enter does while a turn runs (`web.busyEnter`): queue the draft, or steer the turn. */
   busyEnter: Schema.Literals(['queue', 'steer']),
+  /** How many queued messages Send now sends from the empty field; 0 when that is not several of them. */
+  sendsQueued: Schema.Number,
 })
 export type ComposerFacts = typeof ComposerFacts.Type
 
@@ -59,6 +61,7 @@ const emptyFacts: ComposerFacts = {
   preparing: 0,
   arriving: [],
   busyEnter: 'queue',
+  sendsQueued: 0,
 }
 
 const sameOtherFacts = (left: ComposerFacts, right: ComposerFacts): boolean =>
@@ -78,7 +81,8 @@ const sameOtherFacts = (left: ComposerFacts, right: ComposerFacts): boolean =>
   left.pending === right.pending &&
   left.preparing === right.preparing &&
   left.arriving === right.arriving &&
-  left.busyEnter === right.busyEnter
+  left.busyEnter === right.busyEnter &&
+  left.sendsQueued === right.sendsQueued
 
 const sameFacts = (left: ComposerFacts, right: ComposerFacts): boolean => left.draft === right.draft && sameOtherFacts(left, right)
 

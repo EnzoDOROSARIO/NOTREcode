@@ -10,7 +10,11 @@ import { Predicate, Schema } from 'effect'
  * message's row above the composer, which share these words because a person does not tell the two Send now apart.
  */
 
-const steerWords = { 'next-step': 'Sent, read at the next step', now: 'Interrupting' } as const
+/** A sent message the turn holds: when it is read, for one message or for several sent together. */
+const sentWords = (count: number, readAt: 'step-end' | 'turn-end') => {
+  if (count > 1) return `${count} messages sent. The agent reads them ${readAt === 'step-end' ? 'at its next step' : 'when this turn ends'}.`
+  return readAt === 'step-end' ? 'Sent, read at the next step' : 'Sent, read when this turn ends'
+}
 
 /** What a Send now does to the command the turn runs: said before the press, wherever it is offered. */
 export const leavesCommand = 'The command it waits for goes on in the background, or stops where it cannot.'
@@ -125,12 +129,12 @@ export class SteerLines {
     }
     if (steer.refused !== undefined) return { slot: null, detail: steer.refused, tip: steer.refused, tone: 'refused', wait: null }
     // A press takes it no sooner: none is offered.
-    if (steer.readAt !== undefined) {
-      const words = steer.readAt === 'step-end' ? steerWords['next-step'] : 'Sent, read when this turn ends'
-      return { slot: '', detail: forMany(count, words), tip: '', tone: 'plain', wait: null }
-    }
+    if (steer.readAt !== undefined) return { slot: '', detail: sentWords(count, steer.readAt), tip: '', tone: 'plain', wait: null }
     const waits = SteerWaitWords.of({ ...input, title: call => CommandNames.short(call.input) ?? input.title(call) })
-    if (waits === null) return { slot: null, detail: forMany(count, steerWords[steer.mode]), tip: '', tone: 'plain', wait: null }
+    if (waits === null) {
+      const detail = steer.mode === 'now' ? forMany(count, 'Interrupting') : sentWords(count, 'step-end')
+      return { slot: null, detail, tip: '', tone: 'plain', wait: null }
+    }
     return {
       slot: null,
       detail: forMany(count, waits.words),

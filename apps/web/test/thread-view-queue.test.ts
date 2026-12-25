@@ -222,7 +222,7 @@ describe('a message with pictures sent while a turn runs', () => {
     assert.deepStrictEqual(states(pressed.model), [['check the subagents', 'sending']], 'shown at the press')
     const answered = send(pressed.model, ThreadViewMessage.QueuedMessage({ threadId: 't1', id }))
     assert.deepStrictEqual(states(answered.model), [['check the subagents', 'queued']], 'kept until the card read it')
-    assert.deepStrictEqual(send(answered.model, ThreadViewMessage.ReadQueue({ ids: [id] })).model.queuing, [], 'the stored row takes its place')
+    assert.deepStrictEqual(send(answered.model, ThreadViewMessage.ReadQueue({ ids: [id], sendable: 1 })).model.queuing, [], 'the stored row takes its place')
 
     const refused = send(pressed.model, ThreadViewMessage.QueueFailed({ threadId: 't1', id, message: 'Could not queue it: the queue is offline' }))
     assert.deepStrictEqual(refused.model.queuing, [], 'a refused draft leaves the card')
@@ -261,7 +261,7 @@ describe('a message with pictures sent while a turn runs', () => {
     )
     assert.strictEqual(answered.model.queued, second.model.queued + 1)
     const both = send(answered.model, ThreadViewMessage.QueuedMessage({ threadId: 't1', id: other })).model
-    assert.deepStrictEqual(send(both, ThreadViewMessage.ReadQueue({ ids: [first, other] })).model.queuing, [], 'the stored rows take their place')
+    assert.deepStrictEqual(send(both, ThreadViewMessage.ReadQueue({ ids: [first, other], sendable: 2 })).model.queuing, [], 'the stored rows take their place')
 
     const refused = send(second.model, ThreadViewMessage.QueueFailed({ threadId: 't1', id: other, message: 'Could not queue it: the queue is offline' }))
     assert.deepStrictEqual(states(refused.model), [['first', 'sending']], 'a refused press leaves only its own pending row out')
@@ -274,7 +274,7 @@ describe('a message with pictures sent while a turn runs', () => {
     const pressed = send(typedOnly('first'), ThreadViewMessage.SubmittedQueue()).model
     assert.isUndefined(ThreadViewPart.queuedCount(typedOnly('')), 'nothing read and nothing pressed says nothing')
     assert.strictEqual(ThreadViewPart.queuedCount(pressed), 1)
-    const read = send(pressed, ThreadViewMessage.ReadQueue({ ids: ['q0', idOf(pressed, 'first')] })).model
+    const read = send(pressed, ThreadViewMessage.ReadQueue({ ids: ['q0', idOf(pressed, 'first')], sendable: 2 })).model
     assert.strictEqual(ThreadViewPart.queuedCount(read), 2)
     assert.isNull(read.sending, 'a read that holds the message is its answer')
   })

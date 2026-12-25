@@ -19,6 +19,7 @@ import { SteerStatus, SteerWait } from '@notrecode/threads/timeline'
 import { RunWaits } from '@notrecode/runs/contracts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { stackBanner, stackCard, stackIcons, stackReadable, stackRow, stackText } from '@notrecode/web-plugin/stack-card'
+import { ShortcutKeys } from '@notrecode/web-plugin/shortcut-keys'
 import { StripFold } from '@notrecode/web-plugin/strip-fold'
 
 /**
@@ -140,7 +141,7 @@ export const QueueEvents = UiSchema.TaggedEnum({
   /** The pictures a queued message carries, the one to open first. */
   OpenImages: { images: Schema.Array(QueuedImage) },
   /** The stored queue was read again: the panel's answered pending rows can go. */
-  Read: { ids: Schema.Array(Schema.String) },
+  Read: { ids: Schema.Array(Schema.String), sendable: Schema.Number },
   /** Send an unconfirmed draft again, put it back in the composer, or forget it. */
   SendAgain: { id: Schema.String },
   TakeBack: { id: Schema.String },
@@ -555,8 +556,9 @@ const styles = {
   menuIcon: css.class({ flex: 'none', color: 'fg-muted' }),
 }
 
-/** Send all's shortcut in the message box, in this machine's keys. */
-const sendAllKeys = /mac/iu.test(globalThis.navigator?.platform ?? '') ? '⌘ Enter' : 'Ctrl Enter'
+/** How many messages Send all would send into a running turn: none once that turn refused the first. */
+const sendableOf = (messages: ReadonlyArray<QueuedMessage>) =>
+  messages[0]?.heldBy === null ? messages.filter(message => message.state === 'queued').length : 0
 
 const counted = (count: number, one: string) => (count === 0 ? [] : [`${count} ${one}${count === 1 ? '' : 's'}`])
 
@@ -603,7 +605,7 @@ const stateWordsOf = (queued: QueuedMessage): string | null => {
 }
 
 /** The turn that refused this message reads none until it ends: said on the row while that turn runs, also after a reload. */
-const cannotInterrupt = 'Can’t interrupt this turn. Queued messages keep their place.'
+const cannotInterrupt = 'This turn can’t take messages while it works. Stop it to send now, or they wait their turn.'
 
 /**
  * What a row's Send now says about itself, in the words a sent message uses (`SteerLines`): `going` while it is on its
@@ -763,9 +765,12 @@ export const Queue = QueueDef.make({
     // The panel counts what waits and lets go of the drafts the queue holds: it hears of a read that changes either.
     Loaded: ($, { messages, paused, held }) => {
       const ids = messages.map(message => message.id)
-      const same = $.model.read && ids.join(' ') === $.model.messages.map(message => message.id).join(' ')
+      const sendable = sendableOf(messages)
+      const same = $.model.read && ids.join(' ') === $.model.messages.map(message => message.id).join(' ') && sendable === sendableOf($.model.messages)
       const loaded = $.evolve({ messages, paused, held, error: '', read: true, late: false })
-      return same && !$.props.pending.some(entry => entry.state === 'queued' || ids.includes(entry.id)) ? loaded : loaded.emit(QueueEvents.Read({ ids }))
+      return same && !$.props.pending.some(entry => entry.state === 'queued' || ids.includes(entry.id))
+        ? loaded
+        : loaded.emit(QueueEvents.Read({ ids, sendable }))
     },
     Waited: ($, { ids }) => $.evolve({ late: !$.model.read, slow: [...$.model.slow, ...ids] }),
     PressedAgain: ($, { id }) => $.evolve({ slow: $.model.slow.filter(each => each !== id) }).emit(QueueEvents.SendAgain({ id })),
@@ -876,6 +881,7 @@ export const Queue = QueueDef.make({
     const rows = model.messages.map((queued, index) => {
       const carries = carried(queued.attachments)
       const { going, reason } = sendWordsOf(queued, h.props)
+      const refusedByTurn = queued.heldBy !== null && h.props.busy
       const stateWords = going === undefined ? stateWordsOf(queued) : null
       const said = going === undefined ? (stateWords ?? reason?.words ?? null) : [going.words, going.tip ?? ''].join(' ').trim()
       return h.li
@@ -941,13 +947,13 @@ export const Queue = QueueDef.make({
               .children(...othersOf(queued, index, last).map(other => iconButton(h, { ...other, label: `${other.tip.replace('…', '')}: ${queued.text}` }))),
           // The running turn refused this message on Send now: the way out is to stop that turn and send it (DSH's steer).
           queued.heldBy !== null &&
-            h.props.busy &&
+            refusedByTurn &&
             going === undefined &&
             h.button
               .attr('type', 'button')
               .attr('data-queue-action', 'stop-and-send')
               .attr('aria-label', `Stop the running turn and send: ${queued.text}`)
-              .class(classes(buttonClasses.ghostSm, phoneTargets))
+              .class(classes(buttonClasses.secondarySm, phoneTargets))
               .on('click', QueueMessage.Pressed({ id: queued.id, change: { _tag: 'StopAndSend', runId: queued.heldBy } }))
               .children('Stop and send'),
           // A message on its way takes no other change: moving, editing or deleting it would race its send.
@@ -982,13 +988,14 @@ export const Queue = QueueDef.make({
                   .attr('aria-expanded', model.more === queued.id ? 'true' : 'false'),
               ),
               // The same press as under a sent message: while a turn runs it does not wait for the command that turn is in.
-              iconButton(h, {
-                part: 'steer',
-                label: `Send now: ${queued.text}`,
-                tip: h.props.busy ? `Send now: the agent reads this message now. ${leavesCommand}` : 'Send now',
-                icon: stackIcons.paperPlane,
-                message: QueueMessage.Pressed({ id: queued.id, change: { _tag: h.props.busy ? 'SendNow' : 'RunNext' } }),
-              }),
+              !refusedByTurn &&
+                iconButton(h, {
+                  part: 'steer',
+                  label: `Send now: ${queued.text}`,
+                  tip: h.props.busy ? `Send now: the agent reads this message now. ${leavesCommand}` : 'Send now',
+                  icon: stackIcons.paperPlane,
+                  message: QueueMessage.Pressed({ id: queued.id, change: { _tag: h.props.busy ? 'SendNow' : 'RunNext' } }),
+                }),
             ),
           reason !== null &&
             h.p
@@ -1153,10 +1160,10 @@ export const Queue = QueueDef.make({
               .attr('disabled', goingAll ? '' : undefined)
               .on('click', QueueMessage.PressedSendAll())
               .children(
-                goingAll ? 'Sending…' : 'Send all',
+                goingAll ? 'Sending…' : 'Send all now',
                 !goingAll &&
                   h.props.busy &&
-                  h.span.class(styles.keys).attr('data-part', 'queue-send-all-keys').attr('aria-hidden', 'true').children(sendAllKeys),
+                  h.span.class(styles.keys).attr('data-part', 'queue-send-all-keys').attr('aria-hidden', 'true').children(ShortcutKeys.sendNow()),
               ),
           !model.folded &&
             !model.paused &&

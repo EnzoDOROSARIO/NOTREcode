@@ -102,6 +102,38 @@ const pressThrice = (page: Page) =>
     ),
   )
 
+/**
+ * What the empty message box says, as drawn: its words, whether they are whole, how wide its panel is, and the box itself,
+ * which longer words must not move.
+ */
+const emptyBox = (page: Page) =>
+  Effect.promise(() =>
+    page.locator('#message-draft').evaluate(field => {
+      const drawn = getComputedStyle(field, '::before')
+      const name = /^attr\((.+)\)$/u.exec(drawn.content)?.[1]
+      const words = name === undefined ? drawn.content.replace(/^"|"$/gu, '') : (field.getAttribute(name) ?? '')
+      const ruler = document.createElement('span')
+      ruler.textContent = words
+      ruler.style.cssText = `position:fixed;visibility:hidden;white-space:nowrap;font:${drawn.font};letter-spacing:${drawn.letterSpacing}`
+      document.body.append(ruler)
+      const needs = ruler.getBoundingClientRect().width
+      ruler.remove()
+      let panel = field.parentElement
+      while (panel !== null && getComputedStyle(panel).containerType !== 'inline-size') panel = panel.parentElement
+      const box = document.querySelector('#composer')?.getBoundingClientRect()
+      return {
+        words,
+        whole: Number.parseFloat(drawn.width) >= needs - 1,
+        panel: panel?.clientWidth ?? 0,
+        needs: Math.round(needs),
+        box: { top: Math.round(box?.top ?? 0), height: Math.round(box?.height ?? 0) },
+      }
+    }),
+  )
+
+const namesKeys = /^Type to queue a message, or press (?:⌘|Ctrl) Enter to send all 3 now$/u
+const noKeys = 'Queue a message for after this turn'
+
 /** How many of the pixels in the button's middle column, 30 above and below its centre, a tap on would press it. */
 const thumbReach = (page: Page, selector: string) =>
   Effect.promise(() =>
@@ -150,6 +182,8 @@ describe('web: the whole queue sent at once', () => {
           yield* reached('turn running')
           yield* queue(page, texts[0] ?? '')
           assert.strictEqual(yield* Effect.promise(() => page.locator(sendAll).count()), 0, 'one message has its own Send now')
+          const before = yield* emptyBox(page)
+          assert.strictEqual(before.words, noKeys, 'one message is not a queue to send at once')
           yield* queue(page, texts[1] ?? '', true)
           yield* queue(page, texts[2] ?? '')
           assert.deepStrictEqual(yield* drawnOrder(page), [0, 1, 2])
@@ -209,7 +243,25 @@ describe('web: the whole queue sent at once', () => {
           // The mouse still rests on the pencil it pressed, whose tooltip lies over the button.
           yield* Effect.promise(() => page.mouse.move(1, 1))
           yield* seeGone(page, '[role="tooltip"]:visible')
+          yield* seeText(page, sendAll, 'Send all now')
+          const box = yield* emptyBox(page)
+          assert.isTrue(box.whole, 'the empty box says it whole')
+          assert.deepStrictEqual(box.box, before.box, 'the longer words move nothing')
+          if (viewport.touch === true) assert.strictEqual(box.words, noKeys, 'no shortcut where there is no such key')
+          else assert.match(box.words, namesKeys)
           yield* shoot('01-queued')
+          if (viewport.touch !== true) {
+            for (const width of [1100, 1000, 900, 800]) {
+              yield* Effect.promise(() => page.setViewportSize({ width, height: viewport.height }))
+              const narrow = yield* emptyBox(page)
+              yield* reached(`${width} px window, ${narrow.panel} px panel, ${narrow.needs} px of words: "${narrow.words}"`)
+              assert.isTrue(narrow.whole, `whole in a ${narrow.panel} px panel`)
+              assert.strictEqual(namesKeys.test(narrow.words), narrow.panel >= 544, `the shortcut only where it fits: ${narrow.panel} px`)
+              assert.strictEqual(narrow.box.height, before.box.height, `the box keeps its height in a ${narrow.panel} px panel`)
+            }
+            yield* shoot('05-narrow')
+            yield* Effect.promise(() => page.setViewportSize({ width: viewport.width, height: viewport.height }))
+          }
 
           const pressed = yield* pressThrice(page)
           assert.include(pressed.button, 'Sending', 'the press shows before the rows leave')
@@ -231,9 +283,13 @@ describe('web: the whole queue sent at once', () => {
           yield* seeGone(page, '#messages :text("Sending…")')
           assert.notInclude(yield* Effect.promise(() => page.locator('#messages').innerText()), 'It waits for the turn')
           // One line speaks for the three, a press that would change nothing is not offered, and nothing is counted as queued.
-          yield* seeText(page, '#messages [data-part="steer-detail"]', '3 messages sent, read at the next step')
+          yield* seeText(page, '#messages [data-part="steer-detail"]', '3 messages sent. The agent reads them at its next step.')
           yield* seeCount(page, '#messages [data-part="steer-status"]', 1)
           yield* seeCount(page, '#messages [data-part="steer-send-now"]', 0)
+          const cut = yield* Effect.promise(() =>
+            page.locator('#messages [data-part="steer-detail"]').evaluate(node => node.scrollWidth > node.clientWidth || node.scrollHeight > node.clientHeight),
+          )
+          assert.isFalse(cut, 'the line is read whole, on a phone too')
           const inset = yield* Effect.promise(() =>
             page.locator('#messages [data-part="steer-status"]').evaluate(node => {
               const words = node.querySelector('[data-part="steer-detail"]')?.getBoundingClientRect()
@@ -248,7 +304,7 @@ describe('web: the whole queue sent at once', () => {
           // A phone's Status is a sheet over the messages.
           if (viewport.touch === true) yield* closeStatus(page)
           // The pencil's tip was due when the mouse left it: it must not open later, over a row that is gone.
-          assert.strictEqual(yield* Effect.promise(() => page.locator('[role="tooltip"]:visible').count()), 0, 'no tip stays behind')
+          assert.deepStrictEqual(yield* Effect.promise(() => page.locator('[role="tooltip"]:visible').allInnerTexts()), [], 'no tip stays behind')
           yield* shoot('02-sent')
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }).pipe(Effect.scoped),
@@ -292,18 +348,22 @@ describe('web: the whole queue sent at once', () => {
           yield* Effect.promise(() => page.goto(`${page.url().split('?')[0] ?? ''}?thread=${encodeURIComponent(thread)}`))
           yield* openQueue(page)
           yield* seeVisible(page, sendAll, 20_000)
+          yield* seeVisible(page, '#message-draft[data-send-all-hint]', 20_000)
+          // This page may be drawn without layout: what the box is given, not what it draws.
+          assert.match((yield* Effect.promise(() => page.locator('#message-draft').getAttribute('data-send-all-hint'))) ?? '', namesKeys)
           yield* press(page, '#message-draft', 'ControlOrMeta+Enter')
           yield* seeVisible(page, '[data-queued] [data-part="queue-reason"]', 20_000)
           yield* seeGone(page, sendAll)
           assert.deepStrictEqual(yield* drawnOrder(page), [0, 1, 2], 'nothing left the queue')
-          const apart = yield* Effect.promise(() =>
-            page.locator('[data-queued]:has([data-queue-action="stop-and-send"])').evaluate(row => {
-              const stop = row.querySelector('[data-queue-action="stop-and-send"]')?.getBoundingClientRect()
-              const send = row.querySelector('[data-queue-action="steer"]')?.getBoundingClientRect()
-              return stop === undefined || send === undefined ? 99 : send.left - stop.right
-            }),
+          // What the turn refused is not offered again: neither as a second press on that row nor in the empty box.
+          const refused = '[data-queued]:has([data-queue-action="stop-and-send"])'
+          yield* seeText(
+            page,
+            `${refused} [data-part="queue-reason"]`,
+            'This turn can’t take messages while it works. Stop it to send now, or they wait their turn.',
           )
-          assert.isAtMost(apart, 16, 'Stop and send stands beside Send now, not in the middle of the row')
+          yield* seeCount(page, `${refused} [data-queue-action="steer"]`, 0)
+          yield* seeGone(page, '#message-draft[data-send-all-hint]')
           yield* paths.shoot(page, 'queue-send-all/desktop-03-codex-refused.png')
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }).pipe(Effect.scoped),

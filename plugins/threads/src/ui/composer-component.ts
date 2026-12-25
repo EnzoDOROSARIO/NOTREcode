@@ -6,6 +6,7 @@ import { PluginComposer, composerRemoteEdit, composerSharedRevision } from '@not
 import { registryVersions, slotItems } from '@notrecode/web-plugin/slot-items'
 import { css } from '@notrecode/design/css'
 import { iconMasks } from '@notrecode/web-plugin/icons'
+import { ShortcutKeys } from '@notrecode/web-plugin/shortcut-keys'
 import { ComposerEditor, defineComposerEditor, inFront } from '@notrecode/threads/web/composer-editor'
 import { ComposerFacts, composerChannels } from '@notrecode/threads/web/composer-facts'
 import { ComposerScroll } from '@notrecode/threads/web/composer-scroll'
@@ -202,6 +203,14 @@ const styles = {
     touch: { '&::after': { content: '""', position: 'absolute', inset: 'min(0px, calc((100% - 44px) / 2))' } },
   }),
   answeringIcon: css.class({ width: '12px', height: '12px' }),
+  /** The longer line of an empty field, only with a mouse and in a panel wide enough for the whole of it. */
+  sendAllHint: css.class({
+    wide: {
+      hoverable: {
+        '@container (inline-size >= 34rem)': { '&[data-empty="true"][data-send-all-hint]::before': { content: 'attr(data-send-all-hint)' } },
+      },
+    },
+  }),
 }
 
 /**
@@ -217,6 +226,13 @@ const placeholderOf = (facts: ComposerFacts, answerAs: string): string => {
   if (facts.inLine) return facts.busyEnter === 'queue' ? 'Not started: messages go after this turn' : 'Not started: messages join this turn'
   // Without its id there is no turn to steer yet: a press waits in the queue.
   return facts.busyEnter === 'queue' || facts.runId === '' ? 'Queue a message for after this turn' : 'Steer the turn now'
+}
+
+/** The empty field while several messages wait, where a keyboard and the room for it are: `placeholderOf` stands elsewhere. */
+const sendAllHintOf = (facts: ComposerFacts, answerAs: string): string | undefined => {
+  if (facts.sendsQueued === 0 || facts.preparing > 0 || answerAs !== '' || facts.answerWait || facts.inLine) return undefined
+  const typed = facts.busyEnter === 'queue' || facts.runId === '' ? 'queue a message' : 'steer the turn'
+  return `Type to ${typed}, or press ${ShortcutKeys.sendNow()} to send all ${facts.sendsQueued} now`
 }
 
 const ComposerModel = Schema.Struct({
@@ -516,10 +532,11 @@ export const Composer = ComposerDef.make({
             .attr('data-part', 'composer-editor')
             // The draft survives a reload (`draft-store.ts`): a newer build may reload the page while it holds text.
             .attr('data-draft-kept', '')
-            .class(classes(styles.input, PluginComposer.field))
+            .class(classes(styles.input, PluginComposer.field, styles.sendAllHint))
             .attr('aria-label', 'Message')
             .attr('aria-busy', facts.preparing > 0 ? 'true' : 'false')
             .attr('placeholder', placeholderOf(facts, as))
+            .attr('data-send-all-hint', sendAllHintOf(facts, as))
             .imageTokens(facts.pending.flatMap(file => (file.imageRef === undefined ? [] : [file.imageRef])))
             .sentDrafts(model.gone)
             // Before `value`, which then finds the draft already there and keeps the Undo history.

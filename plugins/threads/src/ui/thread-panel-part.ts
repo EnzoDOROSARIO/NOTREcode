@@ -817,7 +817,7 @@ const update = (current: ThreadPanelModel, message: ThreadPanelMessage): ThreadP
 /** What the queue card's own rows and its Send all ask of the thread view. */
 const queueMessage = (event: Extract<QueueEvent, { readonly _tag: 'Read' | 'SendAgain' | 'TakeBack' | 'Discard' | 'SendAll' | 'OpenImages' }>) =>
   Match.valueTags(event, {
-    Read: ({ ids }) => ThreadViewMessage.ReadQueue({ ids }),
+    Read: ({ ids, sendable }) => ThreadViewMessage.ReadQueue({ ids, sendable }),
     SendAgain: ({ id }) => ThreadViewMessage.QueuedAgain({ id }),
     TakeBack: ({ id }) => ThreadViewMessage.TookBack({ id }),
     Discard: ({ id }) => ThreadViewMessage.DiscardedQueued({ id }),

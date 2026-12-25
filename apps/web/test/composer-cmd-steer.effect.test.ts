@@ -33,6 +33,7 @@ const facts = (seed: Partial<ComposerFacts> = {}): ComposerFacts => ({
   preparing: 0,
   arriving: [],
   inLine: false,
+  sendsQueued: 0,
   ...seed,
 })
 
