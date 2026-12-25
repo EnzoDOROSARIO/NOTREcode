@@ -384,7 +384,7 @@ describe.concurrent('leftovers kind workspace', () => {
         const open = yield* kernel.invoke(leftoversList, { kinds: ['workspace'], thread: thread.id })
         assert.deepStrictEqual(
           open.items.map(item => [item.id, item.removable, item.plan?.verb, item.plan?.why]),
-          [[id, false, 'keep', '2 uncommitted files: .tmp/notes.md, draft.txt']],
+          [[id, false, 'keep', '2 uncommitted files: 1 report; .tmp/notes.md, draft.txt']],
         )
         assert.strictEqual(yield* head, before, 'the card beside a working agent records nothing')
         yield* fs.remove(`${workspace.path}/draft.txt`)
@@ -541,10 +541,9 @@ describe.concurrent('leftovers kind workspace', () => {
 
         const thread = yield* kernel.invoke(threadsCreate, { title: 'lost checkout', project: root })
         const workspace = yield* kernel.invoke(workspacesCreate, { thread: thread.id, project: root }).pipe(withInvocation(asThread(thread.id)))
-        // A tool that wrote scratch into the deleted folder recreates it without its checkout.
+        // A tool that was about to write into the deleted folder recreates it without its checkout.
         yield* fs.remove(workspace.path, { recursive: true })
-        yield* fs.makeDirectory(workspace.path)
-        yield* fs.writeFileString(`${workspace.path}/.tmp`, 'scratch')
+        yield* fs.makeDirectory(`${workspace.path}/.tmp`, { recursive: true })
 
         const listed = yield* kernel.invoke(leftoversList, { kinds: ['workspace'] })
         assert.deepStrictEqual(
@@ -555,6 +554,43 @@ describe.concurrent('leftovers kind workspace', () => {
         const removed = yield* kernel.invoke(leftoversRemove, { ids: [`workspace:${thread.id}`], confirm: true })
         assert.deepStrictEqual(removed.outcomes, [{ id: `workspace:${thread.id}`, removed: true, message: 'Record forgotten; its checkout was already gone.' }])
         assert.deepStrictEqual((yield* kernel.invoke(leftoversList, { kinds: ['workspace'], olderThanDays: 0 })).items, [])
+      }).pipe(Effect.provide(services)),
+    30_000,
+  )
+
+  it.live(
+    'a record whose checkout is gone but whose folder still holds files is kept, with its pictures, pages and reports counted',
+    () =>
+      Effect.gen(function* () {
+        const { root } = yield* initRepo
+        const kernel = yield* kernelWith()
+        const fs = yield* FileSystem.FileSystem
+
+        const thread = yield* kernel.invoke(threadsCreate, { title: 'lost checkout', project: root })
+        const workspace = yield* kernel.invoke(workspacesCreate, { thread: thread.id, project: root }).pipe(withInvocation(asThread(thread.id)))
+        yield* fs.remove(workspace.path, { recursive: true })
+        yield* fs.makeDirectory(`${workspace.path}/build`, { recursive: true })
+        const files = ['build/page.html', 'report.md', 'shot.png']
+        yield* Effect.forEach(files, file => fs.writeFileString(`${workspace.path}/${file}`, file))
+
+        const id = `workspace:${thread.id}`
+        const [listed] = (yield* kernel.invoke(leftoversList, { kinds: ['workspace'] })).items
+        assert.deepStrictEqual(
+          [listed?.id, listed?.removable, listed?.gone, listed?.ignoredFiles, listed?.reasons],
+          [id, false, undefined, 3, ['ignored-files']],
+        )
+        assert.strictEqual(listed?.brief, '1 picture, 1 page, 1 report; build/page.html, report.md, shot.png')
+        const [detail] = (yield* kernel.invoke(leftoversInspect, { ids: [id] })).details
+        assert.deepStrictEqual([detail?.error, detail?.files.map(file => file.path)], [null, files], 'what "Save files" copies')
+
+        // What a click on Remove calls, as the person who clicked.
+        const person = withInvocation({ participant: { id: 'test-person', kind: 'human' }, scope: {}, correlationId: 'click' })
+        const removed = yield* kernel.invoke(leftoversRemove, { ids: [id], confirm: true }).pipe(person)
+        assert.isFalse(removed.outcomes[0]?.removed)
+        const [reaped] = yield* kernel.invoke(leftoversReap, { kind: 'workspace', ids: [id], olderThanDays: 0, project: null }).pipe(person)
+        assert.include(reaped?.message ?? '', '3 files (1 picture, 1 page, 1 report)')
+        assert.include(reaped?.message ?? '', 'build/page.html, report.md, shot.png')
+        for (const file of files) assert.strictEqual(yield* fs.readFileString(`${workspace.path}/${file}`), file)
       }).pipe(Effect.provide(services)),
     30_000,
   )

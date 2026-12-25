@@ -1848,15 +1848,16 @@ export const workspaceContributions = ({
                 hint: `${loss.reason} Move what you need out of it first, ${wayOut('or pass `force: true` to delete the folder with everything in it.')}`,
               })
           }
-          // A folder that is there and no longer a checkout cannot say what it holds.
-          if (present && !exists && !discards) {
-            const files = yield* fs.readDirectory(workspace.path).pipe(Effect.mapError(ioFailure(workspace.path)))
-            if (files.length > 0)
+          // A folder that is there and no longer a checkout cannot say what it holds. `force` does not discard it either, for
+          // a person too: "the folder is gone" is what they were told, not that files in it would go.
+          if (present && !exists) {
+            const loss = Ignored.loss(workspace.path, yield* Ignored.inWorkspace({ fs, path, jj, git }, workspace))
+            if (loss !== null)
               return yield* new WorkspaceHasIgnoredFiles({
                 thread: workspace.thread,
                 path: workspace.path,
-                files: files.slice(0, 5),
-                hint: 'The folder is no longer a checkout, so nothing can say which of its files exist elsewhere. Move what you need out of it first, or ask the person to remove it: only they can discard it.',
+                files: loss.files.slice(0, 5),
+                hint: `The folder is no longer a checkout, but files are still in it. ${loss.reason} ${person ? 'Save them from the Leftovers panel or move them, delete the folder by hand, then try again.' : 'Ask the person to save them and delete the folder.'}`,
               })
           }
           // Submodules first: removing the superproject's worktree also removes their folders.

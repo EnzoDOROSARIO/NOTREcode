@@ -30,14 +30,10 @@ type Deps = {
 }
 
 /**
- * Whether the workspace's checkout is still on disk: the folder with its `.jj` or `.git`. A folder deleted, or recreated
- * empty by a tool writing scratch files into it, leaves a record that points nowhere (`workspaces.status` fails it with
- * `WorkspaceMissingDirectory`, the same test).
+ * Whether the workspace's checkout is still on disk. A folder deleted, or recreated by a tool writing scratch files into
+ * it, leaves a record that points nowhere (`workspaces.status` fails it with `WorkspaceMissingDirectory`, the same test).
  */
-const checkoutPresent = (deps: Deps, workspace: Workspace) =>
-  deps.fs
-    .exists(workspace.vcs === 'multi' ? workspace.path : deps.path.join(workspace.path, workspace.vcs === 'jj' ? '.jj' : '.git'))
-    .pipe(Effect.orElseSucceed(() => false))
+const checkoutPresent = (deps: Deps, workspace: Workspace) => Ignored.checkoutIn(deps, workspace)
 
 /**
  * One recorded workspace and the thread it belongs to: `Some` with the thread, or `None` when the thread record is gone
@@ -79,7 +75,8 @@ const pastGrace = (input: { readonly thread: Thread; readonly archivedAt: number
  * nowhere, at any age), whose thread is archived past the grace period, or whose thread record no longer exists. Removal
  * goes through `workspaces.remove` without `force`, so a workspace that still holds unintegrated changes is refused with
  * that refusal as the outcome, and one that holds ignored files is listed with a blocker: no commit carries them, so the
- * folder's deletion would be their end. A record whose checkout is gone is forgotten with `force`: no checkout, so no work to lose.
+ * folder's deletion would be their end. A record whose checkout is gone is forgotten with `force` once its folder holds no
+ * file either; while it does, it is listed with those files and stays.
  */
 const scan = (deps: Deps) => (criteria: Criteria) =>
   Effect.gen(function* () {
@@ -95,18 +92,40 @@ const scan = (deps: Deps) => (criteria: Criteria) =>
         Effect.gen(function* () {
           const thread = yield* threadOf(workspace)
           if (!(yield* checkoutPresent(deps, workspace))) {
-            const forgotten: Leftover = {
+            const files = yield* Ignored.inWorkspace(deps, workspace)
+            const base = {
               id: `workspace:${workspace.thread}`,
               kind: 'workspace',
               title: Option.isSome(thread) ? thread.value.title : `thread workspace ${workspace.name}`,
-              detail: `its checkout at ${workspace.path} is gone; forgetting drops the record and any scratch left in that folder`,
               since: workspace.createdAt,
-              removable: true,
-              blocker: null,
               owner: { thread: workspace.thread, by: null, test: false, pid: null, since: workspace.createdAt },
               ownerGone: Option.isNone(thread) || thread.value.archivedAt !== null,
               project: workspace.project,
               path: workspace.path,
+            } satisfies Partial<Leftover>
+            if (files._tag === 'Doubt')
+              return {
+                ...base,
+                detail: `its checkout at ${workspace.path} is gone, and what is left in that folder could not be read`,
+                removable: false,
+                blocker: files.reason,
+                blockers: [{ message: files.reason, action: null }],
+              } satisfies Leftover
+            if (files.ignored.length > 0)
+              return {
+                ...base,
+                detail: `its checkout at ${workspace.path} is gone; the folder still holds files nothing else accounts for`,
+                removable: false,
+                ...Ignored.lostBlocker(files.ignored),
+                ignoredFiles: files.ignored.length,
+                brief: Ignored.brief(files.ignored),
+              } satisfies Leftover
+
+            const forgotten: Leftover = {
+              ...base,
+              detail: `its checkout at ${workspace.path} is gone and no file is left there; forgetting drops the record`,
+              removable: true,
+              blocker: null,
               gone: true,
             }
             return forgotten
@@ -219,7 +238,7 @@ const folderRemovalOf = Effect.fn('workspace folder-removal')(function* (deps: D
   if (files._tag === 'Doubt') return { ...removal, removable: false, blocker: files.reason, blockers: [{ message: files.reason, action: null }] }
   if (files.ignored.length === 0) return { ...removal, ignoredFiles: 0 }
 
-  return { ...removal, removable: false, ...Ignored.blocker(files.ignored), ignoredFiles: files.ignored.length, brief: Ignored.named(files.ignored) }
+  return { ...removal, removable: false, ...Ignored.blocker(files.ignored), ignoredFiles: files.ignored.length, brief: Ignored.brief(files.ignored) }
 })
 
 /**

@@ -101,7 +101,7 @@ export const Leftover = Schema.Struct({
   reasons: Schema.optionalKey(Schema.Array(Schema.Literals(['in-use', 'unlanded', 'ignored-files', 'pictures', 'unreadable']))).annotate({
     description: 'Every reason this leftover needs a decision; empty means safe. Derived by `leftovers.list`, never by an owner.',
   }),
-  /** True when its checkout is already gone: removing forgets a record and loses no work. */
+  /** True when its checkout is already gone and its folder holds no file: removing forgets a record and loses nothing. */
   gone: Schema.optionalKey(Schema.Boolean),
   /** The project the leftover belongs to (its absolute path), when its owner knows one. */
   project: Schema.optionalKey(Schema.NullOr(Schema.String)),

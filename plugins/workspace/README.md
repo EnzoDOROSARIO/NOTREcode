@@ -547,7 +547,8 @@ program.pipe(
 3. Integration reports `conflicts()` repository-wide, not only conflicts in the thread's revisions; a pre-existing
    conflict elsewhere blocks the bookmark from advancing.
 4. `workspaces.remove` trusts the recorded path and does not re-check that it is outside the project; rows are only
-   written by this plugin, so a corrupted database is the only way that matters.
+   written by this plugin, so a corrupted database is the only way that matters. A folder that lost its `.jj` or `.git` and
+   still holds files is refused for everybody, with `force` too, and its files are named; an empty one goes.
 5. There is no cross-process lock around create/integrate; JJ's own repository lock serializes the commands themselves.
 6. A recipe is read from `.notrecode/workspace.json` only. A `recipe` key inside `.notrecode/config.json` is not read:
    `packages/runtime` validates that file strictly and rejects unknown keys, so adding one there would break config load.

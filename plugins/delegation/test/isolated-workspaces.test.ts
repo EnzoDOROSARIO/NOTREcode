@@ -13,7 +13,7 @@ import { builtin, local } from '@notrecode/runtime'
 import { onlyBuiltins } from '@notrecode/runtime/testing'
 import { messagesSend, threadsCreate, threadsGet } from '@notrecode/threads/contracts'
 import { triggersPlugin } from '@notrecode/triggers'
-import { ConfigProvider, Deferred, Effect, Fiber, FileSystem, Layer, Ref, Schema, type Scope } from 'effect'
+import { ConfigProvider, Deferred, Effect, Fiber, FileSystem, Layer, Logger, Ref, Schema, type Scope } from 'effect'
 import { agentChildren, agentDelegate } from '../src/contracts.ts'
 import { delegationPlugin } from '../src/plugin.ts'
 
@@ -23,6 +23,12 @@ const turns: ReadonlyArray<ScriptedStep> = Array.from({ length: 60 }, () => (_re
 
 class WorkspaceStorageFailure extends Schema.TaggedError<WorkspaceStorageFailure>()('WorkspaceStorageFailure', {
   message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+/** What the workspace plugin answers a forced removal of a folder that lost its checkout and still holds files. */
+class WorkspaceHasIgnoredFiles extends Schema.TaggedError<WorkspaceHasIgnoredFiles>()('WorkspaceHasIgnoredFiles', {
+  files: Schema.Array(Schema.String),
   hint: Schema.String,
 }) {}
 
@@ -39,6 +45,7 @@ const workspacesRemove = defineOperation({
   kind: 'mutation',
   input: Schema.Struct({ thread: Schema.String, confirm: Schema.Literal(true), force: Schema.optionalKey(Schema.Boolean) }),
   output: Schema.Struct({ removed: Schema.Boolean }),
+  error: WorkspaceHasIgnoredFiles,
 })
 
 interface WorkspaceLedger {
@@ -67,9 +74,14 @@ interface Hold {
 
 /**
  * A workspace plugin that fails the `failAt`-th create with the storage error the live serve answered, and, given `hold`,
- * keeps every checkout in flight until the test lets them go. What it records is what the batch asked of it.
+ * keeps every checkout in flight until the test lets them go. Given `keeps`, it refuses each removal for those files. What it records is what the batch asked of it.
  */
-const workspaceFixture = (input: { readonly ledger: WorkspaceLedger; readonly failAt?: number; readonly hold?: Hold }) =>
+const workspaceFixture = (input: {
+  readonly ledger: WorkspaceLedger
+  readonly failAt?: number
+  readonly hold?: Hold
+  readonly keeps?: ReadonlyArray<string>
+}) =>
   definePlugin({
     id: 'fixture-workspace',
     version: '1.0.0',
@@ -99,6 +111,7 @@ const workspaceFixture = (input: { readonly ledger: WorkspaceLedger; readonly fa
           Effect.gen(function* () {
             const thread = yield* Effect.orDie((yield* Kernel).invoke(threadsGet, { thread: remove.thread }))
             if (thread.archivedAt === null) yield* Ref.update(input.ledger.removedLive, threads => [...threads, remove.thread])
+            if (input.keeps !== undefined) return yield* new WorkspaceHasIgnoredFiles({ files: input.keeps, hint: 'Save them first.' })
             yield* Ref.update(input.ledger.removed, threads => [...threads, remove.thread])
 
             return { removed: true }
@@ -248,6 +261,29 @@ describe('a delegated batch in isolated workspaces', () => {
           assert.lengthOf(yield* childrenOf(parent), 0, 'no delegation row holds a maxChildren slot')
         }),
       )
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('a workspace the undo may not remove is named with the files it was kept for', () =>
+    Effect.gen(function* () {
+      const home = yield* scratchHome
+      const workspaces = yield* ledger
+      const logged: Array<string> = []
+      const capture = Logger.make(({ message }) => {
+        logged.push(JSON.stringify(message))
+      })
+      yield* session(
+        { home, plugins: [workspaceFixture({ ledger: workspaces, failAt: 1, keeps: ['shot.png', 'report.md'] })] },
+        Effect.gen(function* () {
+          const parent = yield* parentIn(home)
+          const failure = yield* Effect.flip(delegate({ threadId: parent, workspace: 'isolated' }))
+          assert.include(failure.message, 'WorkspaceStorageFailure', 'the batch still answers why it failed')
+          assert.deepStrictEqual(yield* Ref.get(workspaces.removed), [])
+        }).pipe(Effect.provideService(Logger.CurrentLoggers, new Set([capture]))),
+      )
+      const kept = logged.filter(line => line.includes('an undone batch kept a workspace folder for its files'))
+      assert.isAbove(kept.length, 0, 'the refusal is not dropped')
+      for (const line of kept) assert.include(line, '"files":["shot.png","report.md"]')
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 

@@ -1,4 +1,5 @@
 import type { Leftover } from '@notrecode/leftovers/contracts'
+import { ReadingFiles } from '@notrecode/leftovers/pictures'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { Effect, type FileSystem, type Path, Result } from 'effect'
 import { type Workspace, workspaceRepos } from './contracts.ts'
@@ -29,6 +30,9 @@ const installedFolders: ReadonlySet<string> = new Set(['node_modules', '.venv', 
  */
 const isRegenerable = (prefix: string, name: string) => (prefix.split('/').includes('.tmp') ? installedFolders.has(name) : regenerableFolders.has(name))
 
+/** In a folder that lost its checkout nothing says what a build makes, so only installed packages are passed by. */
+const isInstalled = (_prefix: string, name: string) => installedFolders.has(name)
+
 /** JJ's own bookkeeping, and the colocated git pointer: neither is tracked, neither is a file a person would miss. */
 const jjInternals: ReadonlySet<string> = new Set(['.jj', '.git'])
 
@@ -58,7 +62,7 @@ const relative = (prefix: string, name: string) => (prefix.length === 0 ? name :
  */
 const walk = Effect.fn('workspace walk')(function* (
   deps: { readonly fs: FileSystem.FileSystem; readonly path: Path.Path },
-  input: { readonly root: string; readonly maxFiles: number },
+  input: { readonly root: string; readonly maxFiles: number; readonly passesBy: typeof isRegenerable },
 ): Effect.fn.Return<Walked> {
   const paths: Array<string> = []
   let stopped: Walked | undefined
@@ -78,7 +82,7 @@ const walk = Effect.fn('workspace walk')(function* (
       }
       paths.push(...files.map(entry => relative(prefix, entry.name)))
       yield* Effect.forEach(
-        entries.filter(entry => entry.type === 'Directory' && !isRegenerable(prefix, entry.name)),
+        entries.filter(entry => entry.type === 'Directory' && !input.passesBy(prefix, entry.name)),
         entry => visit(deps.path.join(directory, entry.name), relative(prefix, entry.name)),
         { concurrency: 8, discard: true },
       )
@@ -104,10 +108,10 @@ interface Listing {
  */
 const unaccounted = Effect.fn('ignored files in')(function* (
   deps: FolderDeps,
-  input: { readonly root: string; readonly listings: ReadonlyArray<Listing>; readonly maxFiles: number },
+  input: { readonly root: string; readonly listings: ReadonlyArray<Listing>; readonly maxFiles: number; readonly passesBy?: typeof isRegenerable },
 ): Effect.fn.Return<IgnoredFiles> {
   const { root } = input
-  const walked = yield* walk(deps, { root, maxFiles: input.maxFiles })
+  const walked = yield* walk(deps, { root, maxFiles: input.maxFiles, passesBy: input.passesBy ?? isRegenerable })
   if (walked._tag === 'TooMany')
     return {
       _tag: 'Doubt',
@@ -167,18 +171,51 @@ const gitListing = (git: Git, root: string): Listing => ({
 const ignoredFilesIn = (deps: FolderDeps & { readonly jj: Jj }, root: string, options: { readonly maxFiles: number } = { maxFiles: walkFileLimit }) =>
   unaccounted(deps, { root, listings: [jjListing(deps.jj, root)], maxFiles: options.maxFiles })
 
-/** The files a thread workspace holds that none of its repositories, jj or git, tracks. */
-const ignoredFilesOf = (deps: FolderDeps & { readonly jj: Jj; readonly git: Git }, workspace: Workspace, reading: Reading = {}) =>
-  unaccounted(deps, {
-    root: workspace.path,
+/** Whether a workspace's checkout is on disk: its folder with the `.jj` or `.git` every version control call inside it needs. */
+const checkoutIn = (deps: FolderDeps, workspace: Workspace) =>
+  deps.fs
+    .exists(workspace.vcs === 'multi' ? workspace.path : deps.path.join(workspace.path, workspace.vcs === 'jj' ? '.jj' : '.git'))
+    .pipe(Effect.orElseSucceed(() => false))
+
+/**
+ * The files a thread workspace holds that none of its repositories, jj or git, tracks. A folder that lost its checkout
+ * can ask no repository, so every file in it counts; a folder that is not there holds none.
+ */
+const ignoredFilesOf = Effect.fn('ignored files of workspace')(function* (
+  deps: FolderDeps & { readonly jj: Jj; readonly git: Git },
+  workspace: Workspace,
+  reading: Reading = {},
+): Effect.fn.Return<IgnoredFiles> {
+  const root = workspace.path
+  if (!(yield* checkoutIn(deps, workspace))) {
+    // A folder nobody can look at may be there: the walk then says why it could not be read.
+    if (!(yield* deps.fs.exists(root).pipe(Effect.orElseSucceed(() => true)))) return { _tag: 'Checked', ignored: [] }
+    return yield* unaccounted(deps, { root, listings: [], maxFiles: walkFileLimit, passesBy: isInstalled })
+  }
+
+  return yield* unaccounted(deps, {
+    root,
     listings: workspaceRepos(workspace).map(repo => (repo.vcs === 'jj' ? jjListing(deps.jj, repo.path, reading) : gitListing(deps.git, repo.path))),
     maxFiles: walkFileLimit,
   })
+})
 
 /** Up to five of the ignored paths, the rest counted: a blocker stays readable. */
 const namedFiles = (files: ReadonlyArray<string>) => {
   const shown = files.slice(0, 5).join(', ')
   return files.length > 5 ? `${shown} and ${files.length - 5} more` : shown
+}
+
+/** ` (2 pictures, 1 page, 1 report)`: what a person may still want to read among the files, when it is any. */
+const readingIn = (files: ReadonlyArray<string>) => {
+  const said = ReadingFiles.said(files)
+  return said === null ? '' : ` (${said})`
+}
+
+/** `2 pictures, 1 page; .tmp/a.png, .tmp/b.png …`: a row's evidence. One file's name says what it is. */
+const briefOf = (files: ReadonlyArray<string>) => {
+  const said = files.length === 1 ? null : ReadingFiles.said(files)
+  return said === null ? namedFiles(files) : `${said}; ${namedFiles(files)}`
 }
 
 /** Why ignored files keep a folder: the sentence a refused removal answers, and the decision the panel offers. */
@@ -187,8 +224,19 @@ const blockerOf = (files: ReadonlyArray<string>) => {
   const them = files.length === 1 ? 'it' : 'them'
 
   return {
-    blocker: `Its folder holds ${count} no commit carries, so deleting it would lose ${them}: ${namedFiles(files)}. Move or delete ${them} first, then run leftovers.list again.`,
-    blockers: [{ message: `It holds ${count} a delete would destroy: save ${them} first.`, action: 'rescue' }],
+    blocker: `Its folder holds ${count} no commit carries${readingIn(files)}, so deleting it would lose ${them}: ${namedFiles(files)}. Move or delete ${them} first, then run leftovers.list again.`,
+    blockers: [{ message: `It holds ${count}${readingIn(files)} a delete would destroy: save ${them} first.`, action: 'rescue' }],
+  } satisfies Pick<Leftover, 'blocker' | 'blockers'>
+}
+
+/** Why files keep a folder that lost its checkout: no version control can say which of them exist elsewhere. */
+const lostBlockerOf = (files: ReadonlyArray<string>) => {
+  const count = TextKit.plural({ count: files.length, one: 'file' })
+  const them = files.length === 1 ? 'it' : 'them'
+
+  return {
+    blocker: `Its checkout is gone, but its folder still holds ${count}${readingIn(files)}, and nothing can tell whether ${files.length === 1 ? 'it exists' : 'they exist'} elsewhere: ${namedFiles(files)}. Save ${them}, delete the folder by hand, then run leftovers.list again.`,
+    blockers: [{ message: `It holds ${count}${readingIn(files)} a delete would destroy: save ${them} first.`, action: 'rescue' }],
   } satisfies Pick<Leftover, 'blocker' | 'blockers'>
 }
 
@@ -198,14 +246,17 @@ const lossOf = (root: string, found: IgnoredFiles): { readonly files: ReadonlyAr
   if (found.ignored.length === 0) return null
   const count = TextKit.plural({ count: found.ignored.length, one: 'ignored file' })
 
-  return { files: found.ignored, reason: `${root} holds ${count} no commit carries: ${namedFiles(found.ignored)}.` }
+  return { files: found.ignored, reason: `${root} holds ${count} no commit carries${readingIn(found.ignored)}: ${namedFiles(found.ignored)}.` }
 }
 
 /** What deleting a folder would lose beside its commits: one reading for every scan, detail and refusal. */
 export class Ignored {
   static readonly inFolder = ignoredFilesIn
   static readonly inWorkspace = ignoredFilesOf
+  static readonly checkoutIn = checkoutIn
   static readonly named = namedFiles
+  static readonly brief = briefOf
   static readonly loss = lossOf
   static readonly blocker = blockerOf
+  static readonly lostBlocker = lostBlockerOf
 }

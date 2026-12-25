@@ -760,7 +760,7 @@ export const workspacesRemove = defineOperation({
     confirm: Schema.Literal(true).annotate({ description: 'Must be true: forgetting a workspace and deleting its folder cannot be undone here.' }),
     force: Schema.optionalKey(Schema.Boolean).annotate({
       description:
-        'Also remove a workspace still in use, and forget one whose directory is already gone. Called by a person, it discards unintegrated changes and ignored files too; an agent or an automation is still refused then.',
+        'Also remove a workspace still in use, and forget one whose directory is already gone; a folder that lost its checkout and still holds files is refused, whoever calls. Called by a person, it discards unintegrated changes and ignored files too; an agent or an automation is still refused then.',
     }),
   }),
   output: Schema.Struct({ thread: Schema.String, name: Schema.String, path: Schema.String }),

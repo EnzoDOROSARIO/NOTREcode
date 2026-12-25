@@ -77,7 +77,9 @@ describe('deleting a workspace folder', () => {
         const kernel = yield* workspaceKernel()
         const store = makeStore(yield* SqlClient.SqlClient)
         const project = path.join(base, 'gone project')
-        yield* store.insert({ thread: 't1', project, name: 'thread-t1', path: folder, base: 'main', vcs: 'jj', createdAt: 1, repos: [] })
+        // Its one repository lies inside a superproject, so no version control is asked and only the folder is left to delete.
+        const repo = { name: 'inner', project, path: folder, vcs: 'git', base: 'main', role: 'submodule' } as const
+        yield* store.insert({ thread: 't1', project, name: 'thread-t1', path: folder, base: 'main', vcs: 'multi', createdAt: 1, repos: [repo] })
         yield* kernel.invoke(workspacesRemove, { thread: 't1', confirm: true, force: true })
       }).pipe(Effect.provideService(FileSystem.FileSystem, noting))
       assert.isFalse(yield* fs.exists(folder))

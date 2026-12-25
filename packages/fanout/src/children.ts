@@ -73,6 +73,28 @@ const describeFailure = (
   return new FanoutStepFailed({ step, message: `${step} failed: ${detail}`, hint })
 }
 
+const decodeKept = Schema.decodeUnknownOption(Schema.Struct({ error: Schema.Struct({ files: Schema.Array(Schema.String), hint: Schema.String }) }))
+
+/**
+ * Removes the workspace of a child whose batch is undone. The undo goes on when that fails, but a folder kept for its
+ * files is logged with their names: nobody else hears of that refusal.
+ */
+const removeUndone = (kernel: Kernel['Service'], thread: string): Effect.Effect<void> =>
+  kernel.invokeEncoded('workspaces.remove', { thread, confirm: true, force: true }).pipe(
+    Effect.asVoid,
+    Effect.catch(failure =>
+      Option.match(decodeKept(failure), {
+        onNone: () => Effect.void,
+        onSome: ({ error }) => Effect.logWarning('an undone batch kept a workspace folder for its files', { thread, files: error.files, hint: error.hint }),
+      }),
+    ),
+    Effect.ignoreCause,
+  )
+
+export class UndoneWorkspace {
+  static readonly remove = removeUndone
+}
+
 type AgentRunInput = { threadId: string; runId: string; agent?: string; model?: string; parentRunId?: string }
 
 /** `agent.run` takes its agent, model and parent as optional keys: a child that names none passes none. */
@@ -231,9 +253,7 @@ export const startChildren = ({
       Effect.gen(function* () {
         yield* Effect.forEach(startedRunIds, id => Effect.ignore(kernel.invoke(runsCancel, { runId: id })), { discard: true })
         yield* Effect.forEach(startedRunIds, settled, { discard: true })
-        yield* Effect.forEach(createdThreads, thread => Effect.ignore(kernel.invokeEncoded('workspaces.remove', { thread, confirm: true, force: true })), {
-          discard: true,
-        })
+        yield* Effect.forEach(createdThreads, thread => UndoneWorkspace.remove(kernel, thread), { discard: true })
         yield* Effect.forEach(
           createdThreads,
           thread =>

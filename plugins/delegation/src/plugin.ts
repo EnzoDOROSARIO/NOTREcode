@@ -5,7 +5,7 @@ import { childrenBrief } from './children-brief.ts'
 import { ChildState } from './child-state.ts'
 import { entries as catalogRows } from './exposures.ts'
 import { SubagentFacts } from './thread-facts.ts'
-import { firstModelResponse, makeStagger, type StaggerOptions } from '@notrecode/fanout'
+import { firstModelResponse, makeStagger, type StaggerOptions, UndoneWorkspace } from '@notrecode/fanout'
 import { contribute, contributeEach } from '@notrecode/kernel/contribution'
 import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
@@ -621,7 +621,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
             { discard: true },
           )
           yield* Effect.forEach(threads, thread => Effect.ignore(kernel.invoke(threadsArchive, { thread })), { discard: true })
-          yield* Effect.forEach(workspaces, thread => Effect.ignore(kernel.invokeEncoded('workspaces.remove', { thread, confirm: true, force: true })), {
+          yield* Effect.forEach(workspaces, thread => UndoneWorkspace.remove(kernel, thread), {
             concurrency: workspaceCreatesAtOnce,
             discard: true,
           })
