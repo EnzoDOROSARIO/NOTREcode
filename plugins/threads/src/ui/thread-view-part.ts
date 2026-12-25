@@ -85,7 +85,7 @@ import { pageSettings } from '@notrecode/web-plugin/page-settings'
 import { pageUrl } from '@notrecode/web-plugin/page-url'
 import { ProfilePictures } from '@notrecode/web-plugin/profile-pictures'
 import { replayPageSize, ThreadReplayEvent, ThreadReplays, ThreadReplayState } from '@notrecode/threads/web/thread-replay'
-import { onServerMachine } from '@notrecode/web-plugin/viewer'
+import { onServerMachine, viewer } from '@notrecode/web-plugin/viewer'
 
 /** The setting a thread's model route lives in (the models picker writes it with `models.route.set`). */
 const routeSetting = 'agent-loop.modelRoute'
@@ -3408,9 +3408,9 @@ const arrivedFrom = (model: ThreadViewModel, answer: { readonly threadId: string
  */
 const annotationsAlone = (model: ThreadViewModel) => model.busy && model.draft.trim() === '' && model.pending.length === 0 && sendsAlone(model)
 
-/** The whole queue sent at once: its rows say so in this same update, and a second press meanwhile sends nothing twice. */
+/** The whole queue sent at once: its rows say so in this same update, and a second press meanwhile sends nothing twice. Not a guest's. */
 const sendWholeQueue = (model: ThreadViewModel): ThreadViewStep =>
-  model.threadId === '' || model.sendingAll !== null
+  viewer.guest() || model.threadId === '' || model.sendingAll !== null
     ? only(model)
     : { model: { ...model, sendingAll: 'sending' }, commands: [SteerQueued.make({ threadId: model.threadId }), AwaitSendAll.make({})] }
 

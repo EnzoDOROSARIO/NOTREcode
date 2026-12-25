@@ -6,7 +6,8 @@ import { Menu, MenuEvents } from '@effect/ui-kit'
 import { assert, beforeEach, describe, it } from '@effect/vitest'
 import { ShortcutKeys } from '@notrecode/web-plugin/shortcut-keys'
 import { StripFold } from '@notrecode/web-plugin/strip-fold'
-import { Effect, Predicate } from 'effect'
+import { viewer } from '@notrecode/web-plugin/viewer'
+import { Effect, Option, Predicate } from 'effect'
 import type { SteerStatus, SteerWait } from '@notrecode/threads/timeline'
 import { openThread, ThreadViewMessage, type ThreadViewModel, ThreadViewPart } from '@notrecode/threads/web/thread-view-part'
 import type { Uploading } from '@notrecode/threads/web/uploading'
@@ -133,6 +134,22 @@ describe('the queue in the composer stack', () => {
       going.expect(sendAll).toHaveAttribute('disabled', '')
       going.expect(Locator.attr('data-taking', 'sending')).toHaveCount(3)
     }),
+  )
+
+  it.effect('an invitation’s guest has no Send all, folded or open, and sends each message on its own row', () =>
+    Effect.gen(function* () {
+      const before = viewer.participant
+      yield* Effect.addFinalizer(() => Effect.sync(() => (viewer.participant = before)))
+      viewer.participant = Option.some('guest:inv:1')
+      const sendAll = Locator.attr('data-queue-action', 'send-all')
+      const s = yield* HtmlScene.make(Queue, { panel: 'p1', threadId: 't1', version: 'v1', busy: true, paused: null, pending: [], ...unsent })
+      s.subscription(Subscription.keyOf('queue', ['t1', 'v1']), QueueMessage.Loaded({ messages: three, paused: false, held: null }))
+        .emitted(readSending(0, 'q1', 'q2', 'q3'))
+        .expectMount(DragQueued({}))
+      s.expect(sendAll).toBeAbsent()
+      s.expect(act('q1', 'steer')).toHaveCount(1)
+      s.click(Locator.attr('data-part', 'queue-header')).expect(sendAll).toBeAbsent()
+    }).pipe(Effect.scoped),
   )
 
   it.effect('a row whose message the thread already shows says it goes until the queue is read without it', () =>

@@ -90,7 +90,7 @@ export const agentQueueList = defineOperation({
 export const agentQueueFind = defineOperation({
   id: 'agent.queue.find',
   kind: 'query',
-  exposure: ['ui', 'guest'],
+  exposure: ['ui'],
   description:
     'Whether a message sent with a `clientId` (agent.queue.add) reached the thread: `queued` while it waits in the queue, `posted` once the thread shows it, `missing` when the server holds neither. For a sender that never got its answer. Read-only.',
   input: Schema.Struct({
@@ -218,7 +218,7 @@ export const agentQueueSend = defineOperation({
 export const agentQueueSendAll = defineOperation({
   id: 'agent.queue.sendAll',
   kind: 'mutation',
-  exposure: ['ui', 'guest'],
+  exposure: ['ui'],
   description:
     "Sends every `queued` message of a thread now, first to last, each whole with its pictures, files and annotations and each as its own message: the running turn reads them at its next step; with no turn running the first one starts a turn and the others join it. It stops at the first message that does not go (`stopped` says which and why: a turn that reads nothing until it ends, or a refusal); that one and those after it keep their places. `failed` and `uncertain` messages are left alone. A call while the thread's queue is already being sent sends nothing. Runs only when the user asked.",
   input: Schema.Struct({ threadId: Schema.String.annotate({ description: 'Thread id whose whole queue is sent.' }) }),

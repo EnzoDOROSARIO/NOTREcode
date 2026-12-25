@@ -2230,6 +2230,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
       const thread = currentThread(call.model)
       if (typeof thread === 'string') return thread
       if (thread.threadView.threadId === '') return 'The new-thread page has no queue yet: send a message first.'
+      if (viewer.guest()) return 'An invitation’s guest sends queued messages one at a time: press Send now on each one.'
       return toThreadView(call, [ThreadViewMessage.SentAllQueued()])
     },
   }),

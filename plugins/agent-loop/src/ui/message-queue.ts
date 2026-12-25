@@ -21,6 +21,7 @@ import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { stackBanner, stackCard, stackIcons, stackReadable, stackRow, stackText } from '@notrecode/web-plugin/stack-card'
 import { ShortcutKeys } from '@notrecode/web-plugin/shortcut-keys'
 import { StripFold } from '@notrecode/web-plugin/strip-fold'
+import { viewer } from '@notrecode/web-plugin/viewer'
 
 /**
  * The thread's queued messages, the bottom card of DSH's stack above the composer: what a person queued while a turn
@@ -556,9 +557,9 @@ const styles = {
   menuIcon: css.class({ flex: 'none', color: 'fg-muted' }),
 }
 
-/** How many messages Send all would send into a running turn: none once that turn refused the first. */
+/** How many messages Send all would send into a running turn: none once that turn refused the first, none for a guest. */
 const sendableOf = (messages: ReadonlyArray<QueuedMessage>) =>
-  messages[0]?.heldBy === null ? messages.filter(message => message.state === 'queued').length : 0
+  !viewer.guest() && messages[0]?.heldBy === null ? messages.filter(message => message.state === 'queued').length : 0
 
 const counted = (count: number, one: string) => (count === 0 ? [] : [`${count} ${one}${count === 1 ? '' : 's'}`])
 
@@ -858,12 +859,13 @@ export const Queue = QueueDef.make({
     const goingAll = h.props.sendingAll !== null || (model.messages.length > 1 && model.messages.every(queued => h.props.landed.includes(queued.id)))
     // Folded, the header is one line that a hold, a pause or an unconfirmed message already fills: Send all waits for the
     // open queue there. A turn that already refused the first message reads none until it ends, so the row's own Stop and
-    // send is the way out.
+    // send is the way out. An invitation's guest may not call it, and sends each message on its own row.
     const sendsAll =
-      goingAll ||
-      (model.messages.filter(message => message.state === 'queued').length > 1 &&
-        !(h.props.busy && top?.heldBy !== null) &&
-        (!model.folded || (h.props.busy && !model.paused && !holds && unconfirmed === undefined)))
+      !viewer.guest() &&
+      (goingAll ||
+        (model.messages.filter(message => message.state === 'queued').length > 1 &&
+          !(h.props.busy && top?.heldBy !== null) &&
+          (!model.folded || (h.props.busy && !model.paused && !holds && unconfirmed === undefined))))
     const moreId = (id: string) => `queue-more-${h.props.panel}-${id}`
     /** A queued message's words, each @ImageN it carries drawn as the composer draws it. */
     const wordsOf = (queued: QueuedMessage) =>

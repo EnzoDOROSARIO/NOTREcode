@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { agentReads } from '@notrecode/web-plugin/agent-reads'
 import { KernelClient } from '@notrecode/web-plugin/client'
-import { Effect, Stream } from 'effect'
+import { Effect, Option, Stream } from 'effect'
 import { Unconfirmed } from '../src/ui/unconfirmed.ts'
 
 const client = KernelClient.of({
@@ -42,6 +42,21 @@ describe('Send again on a message nobody confirmed', () => {
       answers(2)
       yield* Effect.flip(press)
       assert.strictEqual(asked, 2)
+    }).pipe(Effect.scoped),
+  )
+
+  // An invitation's guest may not ask `agent.queue.find`, and an older server does not know it: both refuse the same way.
+  it.effect('where the page may not ask, says it does not know, never that the message is missing', () =>
+    Effect.gen(function* () {
+      const before = agentReads.of()
+      yield* Effect.addFinalizer(() => Effect.sync(() => agentReads.provide(before)))
+      agentReads.provide({
+        ...before,
+        queue: { ...before.queue, find: () => Effect.fail('not exposed'), remove: () => Effect.succeed({ removed: null, place: null }) },
+      })
+      const looked = yield* Unconfirmed.look('t', [{ id: 'send-1', at: 0 }]).pipe(Stream.runHead, Effect.provideService(KernelClient, client))
+      assert.deepStrictEqual(looked, Option.some({ id: 'send-1', state: 'unknown' as const }))
+      assert.strictEqual(yield* Effect.flip(Unconfirmed.withdraw(client, { threadId: 't', id: 'send-1' })), 'not exposed', 'nor that it is gone')
     }).pipe(Effect.scoped),
   )
 })

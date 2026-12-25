@@ -1,6 +1,7 @@
 import type { Command } from '@effect/ui'
 import { assert, describe, it } from '@effect/vitest'
-import { Predicate } from 'effect'
+import { viewer } from '@notrecode/web-plugin/viewer'
+import { Option, Predicate } from 'effect'
 import type { Message as ThreadMessage } from '@notrecode/threads/contracts'
 import { openThread, SteerAnswer, ThreadViewMessage, type ThreadViewModel, ThreadViewPart } from '@notrecode/threads/web/thread-view-part'
 
@@ -408,6 +409,33 @@ describe('a message with pictures sent while a turn runs', () => {
     assert.lengthOf(send(step.model, ThreadViewMessage.SentAllQueued()).commands, 0, 'nor does the button after the shortcut')
     assert.lengthOf(send({ ...empty, busy: false, runId: '' }, ThreadViewMessage.SubmittedNow()).commands, 0, 'nothing runs: nothing to steer into')
   })
+
+  it('an invitation’s guest sends no whole queue, by the shortcut or the page action', () => {
+    const before = viewer.participant
+    viewer.participant = Option.some('guest:inv:1')
+    try {
+      const empty: ThreadViewModel = { ...running(), draft: '', pending: [], queueIds: ['q1', 'q2'] }
+      for (const press of [ThreadViewMessage.SubmittedNow(), ThreadViewMessage.SentAllQueued()]) {
+        const step = send(empty, press)
+        assert.lengthOf(step.commands, 0)
+        assert.isNull(step.model.sendingAll, 'no row says it goes')
+      }
+    } finally {
+      viewer.participant = before
+    }
+  })
+
+  it('a message nobody confirmed stays on its row, and nothing sends it, where the page may not ask whether it arrived', () => {
+    const pressed = send(typedOnly('first'), ThreadViewMessage.SubmittedQueue()).model
+    const id = idOf(pressed, 'first')
+    const lost = send(pressed, ThreadViewMessage.QueueUnanswered({ threadId: 't1', id, message: '' })).model
+    const looked = send(lost, ThreadViewMessage.QueueLooked({ threadId: 't1', id, state: 'unknown' }))
+    assert.deepStrictEqual(states(looked.model), [['first', 'unconfirmed']])
+    assert.lengthOf(looked.commands, 0)
+    const back = send(looked.model, ThreadViewMessage.TookBack({ id })).model
+    assert.strictEqual(back.draft, 'first', 'Edit gives the words back')
+  })
+
   it('the answer to Send all makes the turn read the first message, and says on its row why one stayed', () => {
     const pressed = send({ ...running(), draft: '', pending: [], queueIds: ['q1', 'q2', 'q3'] }, ThreadViewMessage.SentAllQueued()).model
     const answered = send(
