@@ -33,18 +33,13 @@ const writeHomeConfig = (dirs: { readonly home: string }) =>
 /**
  * The cases whose baseline was recorded from the hand-written commands before they learned `--remote`: reads of the
  * registry, the report empty state, an unknown operation and an invalid duration. Every one is a command this batch
- * made reachable over `--remote-url`.
+ * made reachable over `--remote-url`. The four that print what the built-in plugins declare are in
+ * `recorded-declarations.test.ts`, which every landing runs.
  */
 const cases: ReadonlyArray<{ readonly name: string; readonly args: ReadonlyArray<string> }> = [
-  // Scoped to one built-in: an unscoped `config get` or `config schema` prints every setting the installation has, so its
-  // baseline moved whenever a built-in, a built-in setting or a runtime setting was added. These two prove the format of
-  // a listing (marker, value, source, default, scopes), and the full-set assertion lives in `remote-plugins.test.ts`.
-  { name: 'b1-config-get', args: ['config', 'get', '--plugin', 'threads'] },
   { name: 'b1-config-get-key', args: ['config', 'get', 'server.port'] },
   { name: 'b1-config-get-missing', args: ['config', 'get', 'nope.nope'] },
-  { name: 'b1-config-search', args: ['config', 'search', 'port'] },
   { name: 'b1-config-search-none', args: ['config', 'search', 'zzzunmatched'] },
-  { name: 'b1-config-schema', args: ['config', 'schema', '--plugin', 'runs'] },
   { name: 'b1-config-diff-default', args: ['config', 'diff'] },
   { name: 'b1-config-unset-absent', args: ['config', 'unset', 'server.port'] },
   { name: 'b1-usage', args: ['usage'] },
@@ -53,7 +48,6 @@ const cases: ReadonlyArray<{ readonly name: string; readonly args: ReadonlyArray
   { name: 'b1-decisions', args: ['decisions'] },
   { name: 'b1-decisions-limit', args: ['decisions', '--limit', '5'] },
   { name: 'b1-ops-explain', args: ['ops', 'explain', 'usage.report'] },
-  { name: 'b1-ops-explain-guarded', args: ['ops', 'explain', 'processes.start'] },
   { name: 'b1-ops-explain-unknown', args: ['ops', 'explain', 'nonexistent.id'] },
 ]
 
@@ -98,7 +92,9 @@ describe('B1 config and usage commands keep their hand-written output', () => {
  * running process loaded, so they are left out; a plugin's switch reads the same on both sides (asserted below).
  */
 const parityCases: ReadonlyArray<{ readonly name: string; readonly args: ReadonlyArray<string> }> = [
-  ...cases.filter(each => each.name !== 'b1-config-get' && each.name !== 'b1-config-schema' && each.name !== 'b1-config-get-missing'),
+  ...cases.filter(each => each.name !== 'b1-config-get-missing'),
+  { name: 'b1-config-search', args: ['config', 'search', 'port'] },
+  { name: 'b1-ops-explain-guarded', args: ['ops', 'explain', 'processes.start'] },
   ...afterWrite,
 ]
 

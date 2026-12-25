@@ -25,6 +25,8 @@ export const treeGuards: ReadonlyArray<string> = [
   'apps/cli/test/exposed-flag-descriptions.test.ts',
   'apps/cli/test/operation-namespaces.test.ts',
   'apps/cli/test/ops-ids.test.ts',
+  // The recorded settings and guards of the built-ins: a plugin's new setting reaches them through no import of its own (2026-12-25).
+  'apps/cli/test/recorded-declarations.test.ts',
   'apps/cli/test/render-parity-runs.test.ts',
   'apps/cli/test/render-parity-triggers.test.ts',
   'apps/cli/test/render-parity.test.ts',
