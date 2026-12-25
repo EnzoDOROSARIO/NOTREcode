@@ -1,9 +1,10 @@
 import { encodedOperation } from '@notrecode/transport/client'
 import { settled } from '@notrecode/runtime-contracts/settled'
 import { Effect, Option, Schema, Stream } from 'effect'
-import { Connection, KernelClient } from './client.ts'
+import { KernelClient } from './client.ts'
 import type { FollowedWatch } from './followed-watch.ts'
 import { viewShown } from './panel-shown.ts'
+import { WaitingLine } from './waiting-line.ts'
 
 /** A view reads again once a burst of writes (a reorder, a refresh that records every account) is quiet, and at the latest 2 s after its first. */
 const settle = { quiet: '150 millis', atMost: '2 seconds' } as const
@@ -37,7 +38,8 @@ const whenShown = <E, R>(changes: Stream.Stream<unknown, E, R>): Stream.Stream<v
  *
  * A connection that is back after a drop is a change too: most of these subscriptions only say "something changed" and
  * replay nothing, so what changed during the cut would stay unseen. A view off screen hears nothing until it is shown,
- * then one change if there was any. The `signal-watches` tree rule keeps views on this feed.
+ * then one change if there was any. That change comes once the open threads have their messages again, or 2 s later: a
+ * server that has just started answers slowly, and the text comes first. The `signal-watches` tree rule keeps views on this feed.
  */
 export const changeEvents = (input: Followed): Stream.Stream<void, never, KernelClient> =>
   Stream.unwrap(
@@ -53,7 +55,7 @@ export const changeEvents = (input: Followed): Stream.Stream<void, never, Kernel
       const accepts = input.settings
       const settings =
         accepts === undefined ? [] : [follow({ id: 'config.changes', about: change => Option.exists(keyOf(change), decoded => accepts(decoded.key)) })]
-      const sources = [...(input.watch ?? []).map(follow), ...settings, Connection.returns(client)]
+      const sources = [...(input.watch ?? []).map(follow), ...settings, WaitingLine.of(client).returns]
       return Effect.succeed(whenShown(Stream.mergeAll(sources, { concurrency: 'unbounded' })))
     }),
   )

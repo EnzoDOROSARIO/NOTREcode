@@ -25,7 +25,7 @@ interface Waiter {
   state: 'waits' | 'placed' | 'left'
 }
 
-const makeLine = () => {
+const makeLine = (page: TransportClient) => {
   const holds = new Map<string, number | undefined>([[pageOpens, undefined]])
   const waiting: Array<Waiter> = []
   /** The reads that hold a place. */
@@ -33,6 +33,8 @@ const makeLine = () => {
   let taken = 0
   /** The threads whose first messages were not here in time. */
   const overdue = new Set<string>()
+  /** The threads on the page, whose messages the server sends again after a lost connection. */
+  const followed = new Set<string>()
 
   /** Lets go without a place of their own the reads that a read with one answers as well. */
   const joinThose = (same: string): void => {
@@ -71,12 +73,13 @@ const makeLine = () => {
     Effect.gen(function* () {
       while (waiter.state === 'waits') {
         const now = yield* Clock.currentTimeMillis
-        // The page's own hold counts from the first read that waits, not from when this module loaded.
-        if (holds.has(pageOpens) && holds.get(pageOpens) === undefined) holds.set(pageOpens, now + patience)
+        // The page's own hold and a lost connection's count from the first read that waits.
         for (const [key, until] of holds) {
-          if (until === undefined || until > now) continue
-          holds.delete(key)
-          overdue.add(key)
+          if (until === undefined) holds.set(key, now + patience)
+          else if (until <= now) {
+            holds.delete(key)
+            overdue.add(key)
+          }
         }
         advance()
         const latest = Math.max(...[...holds.values()].map(until => (until ?? now) - now))
@@ -101,15 +104,20 @@ const makeLine = () => {
       return left
     })
 
+  const release = (key: string): void => {
+    for (const each of [pageOpens, key]) {
+      holds.delete(each)
+      overdue.delete(each)
+    }
+    advance()
+  }
+
   /** The thread's first messages are here, it has none, or they failed: nothing waits for it any more. */
-  const shown = (key: string): Effect.Effect<void> =>
-    Effect.sync(() => {
-      for (const each of [pageOpens, key]) {
-        holds.delete(each)
-        overdue.delete(each)
-      }
-      advance()
-    })
+  const shown = (key: string): Effect.Effect<void> => Effect.sync(() => release(key))
+
+  /** Waits for a place for as long as `call` takes; `same` names the read with its input. */
+  const read = <A, E, R>(call: Effect.Effect<A, E, R>, same: string): Effect.Effect<A, E, R> =>
+    Effect.scopedWith(scope => Effect.andThen(Scope.provide(place(patience, same), scope), call))
 
   return {
     /** A thread opens (`key`: its panel and its id): the line waits for `shown`. */
@@ -120,11 +128,38 @@ const makeLine = () => {
         holds.set(key, now + patience)
       }),
     shown,
+    /** The opened thread's messages: the line waits for the first ones, and after a lost connection for the next ones. */
+    messages: <A, E, R>(key: string, events: Stream.Stream<A, E, R>): Stream.Stream<A, E, R> =>
+      Stream.suspend(() => {
+        followed.add(key)
+
+        return events.pipe(
+          Stream.map(event => {
+            release(key)
+            return event
+          }),
+          Stream.ensuring(
+            Effect.sync(() => {
+              followed.delete(key)
+              release(key)
+            }),
+          ),
+        )
+      }),
+    /** A lost connection is back and it is the turn of the reads around the messages: the page's threads have theirs again. */
+    returns: Connection.returns(page).pipe(
+      Stream.tap(() =>
+        Effect.suspend(() => {
+          holds.delete(pageOpens)
+          overdue.delete(pageOpens)
+          for (const key of followed) holds.set(key, undefined)
+          return read(Effect.void, 'returns')
+        }),
+      ),
+    ),
     /** The page shows no thread. */
     noThread: shown(pageOpens),
-    /** `same` names the read with its input. */
-    read: <A, E, R>(call: Effect.Effect<A, E, R>, same: string): Effect.Effect<A, E, R> =>
-      Effect.scopedWith(scope => Effect.andThen(Scope.provide(place(patience, same), scope), call)),
+    read,
     watch: <A, E, R>(events: Stream.Stream<A, E, R>): Stream.Stream<A, E, R> =>
       Stream.unwrap(Effect.map(place(quietWatch), left => events.pipe(Stream.onFirst(() => left)))),
   }
@@ -137,7 +172,7 @@ const lines = new WeakMap<TransportClient, ReturnType<typeof makeLine>>()
 /** The page's one line, whichever copy of its connection asks. */
 const lineOf = (client: TransportClient) => {
   const page = Connection.of(client)
-  const line = lines.get(page) ?? makeLine()
+  const line = lines.get(page) ?? makeLine(page)
   lines.set(page, line)
 
   return line

@@ -33,7 +33,7 @@ background jobs move onto it.
 
 - [x] First commit: the shared feed signals a reconnect itself, and waits for a view behind a tab to be shown. Agents, Models, the model choice and the account chips are on it. The `signal-watches` tree rule fails for an unmarked watch and for a view following an "only signals" one directly; the 19 files left are a list that may only get shorter. The "no event yet" group is not free, so it moves to the second commit (ask n31anv3z) ^rcnfeed1
 - [x] Second commit: settings page and search, `web.*` settings, backlog, Files, budget chip, Budgets, Usage, subagent rows, turn progress, running work, thread line and work banner are on the shared feed; an edited setting and typed text survive the new read (ask n31anv3z) ^rcnvws2k
-- [ ] Third commit: the last six files of the rule's list. Four (question form, Questions panel, bell feed, process rows) wait for thread 611cf21a to land its starving-reads work, two (thread view, context cards) for the sync line. With it, the test that a half-answered question form survives the new read (ask n31anv3z) ^rcnqst3d
+- [ ] Third commit: the last six files of the rule's list. Thread 611cf21a takes the question form, the Questions panel, the bell feed and the process rows, with the test that a half-answered form survives the new read, once its question stack and the shared feed are on main; it follows `changeEvents`, as its own helper settles already. The thread view and the context cards wait for the sync line (ask n31anv3z) ^rcnqst3d
 - [ ] Terminal: agent progress of a thread that had sent no event yet is right after a reconnect. `agent.events` resumes only from an event it delivered and nothing tells a watcher where the log stood when it subscribed; that start position is a contract change for every resumable watch, so it waits for its own decision. Until then only the live text and tool calls of the step running at the cut are missing; finished messages arrive (read in the code, not tested; ask n31anv3z) ^rcnterm3
 
 ## Conditions
@@ -49,3 +49,5 @@ background jobs move onto it.
 
 The bell commit first. Both commits start from main once the restart fix and the bell are on it.
 `context-column-component.ts` and `thread-view-part.ts` wait until the sync line is merged.
+- [x] The reads after a reconnect leave once the open threads have their messages again, or 2 s later. On the live server a settings read took up to 785 ms and the agent list up to 100 ms after pages connected (traces, 2026-12-25), so they no longer stand beside the text ^rcnwa2t1
+- [ ] Two subagent reads (`delegation.running`, `delegation.threadSubagents`) leave twice after a reconnect: the message list asks once, the lost connection once. Joining them would delay every normal update by 150 ms, and a test wants the first read at once. Starts again if traces show either over 50 ms after a restart ^rcndbw2x

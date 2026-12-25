@@ -1,8 +1,10 @@
 import { assert, describe, it } from '@effect/vitest'
 import { defineOperation } from '@notrecode/kernel/operation'
-import type { TransportClient } from '@notrecode/transport/client'
-import { Deferred, Effect, Fiber, Schema, Stream } from 'effect'
+import type { ConnectionStatus, TransportClient } from '@notrecode/transport/client'
+import { Deferred, Effect, Fiber, Queue, Schema, Stream, SubscriptionRef } from 'effect'
 import { TestClock } from 'effect/testing'
+import { changeEvents } from '../src/change-signals.ts'
+import { KernelClient } from '../src/client.ts'
 import { WaitingLine } from '../src/waiting-line.ts'
 
 /**
@@ -57,6 +59,8 @@ const page = () => {
 }
 
 const settled = TestClock.adjust(0)
+/** A connection's state passes several streams before a view hears of it. */
+const steps = Effect.repeat(settled, { times: 20 })
 const names = (count: number, prefix = 'chip') => Array.from({ length: count }, (_, index) => `${prefix}-${index + 1}`)
 const askChips = (client: TransportClient, asked: ReadonlyArray<string>) =>
   Effect.forEach(asked, name => Effect.forkScoped(client.invoke(chip, { name }))).pipe(Effect.tap(() => settled))
@@ -208,6 +212,52 @@ describe('WaitingLine', () => {
       yield* Fiber.interrupt(first)
       yield* settled
       assert.deepStrictEqual(t.sent, [...names(12), 'chip-14'])
+    }),
+  )
+
+  const reconnecting = Effect.gen(function* () {
+    const t = page()
+    const status = yield* SubscriptionRef.make<ConnectionStatus>('connected')
+    const client: TransportClient = { ...t.client, status: SubscriptionRef.changes(status) }
+    const messages = yield* Queue.unbounded<string>()
+    const readAgain: Array<string> = []
+    yield* Effect.forkScoped(Stream.runDrain(WaitingLine.of(client).messages('thread', Stream.fromQueue(messages))))
+    yield* changeEvents({}).pipe(
+      Stream.runForEach(() => Effect.sync(() => readAgain.push('read'))),
+      Effect.provideService(KernelClient, KernelClient.of(client)),
+      Effect.forkScoped,
+    )
+    yield* Queue.offer(messages, 'first page')
+    yield* steps
+    yield* SubscriptionRef.set(status, 'reconnecting')
+    yield* steps
+    yield* SubscriptionRef.set(status, 'connected')
+    yield* steps
+
+    return { readAgain, messages }
+  })
+
+  it.effect('after a lost connection, views read again only once the open thread has its messages', () =>
+    Effect.gen(function* () {
+      const { readAgain, messages } = yield* reconnecting
+      yield* TestClock.adjust('1 second')
+      yield* steps
+      assert.deepStrictEqual(readAgain, [])
+      yield* Queue.offer(messages, 'what came during the cut')
+      yield* steps
+      assert.deepStrictEqual(readAgain, ['read'])
+    }),
+  )
+
+  it.effect('after a lost connection, a thread that never answers holds the views back two seconds at most', () =>
+    Effect.gen(function* () {
+      const { readAgain } = yield* reconnecting
+      yield* TestClock.adjust('1999 millis')
+      yield* steps
+      assert.deepStrictEqual(readAgain, [])
+      yield* TestClock.adjust('1 millis')
+      yield* steps
+      assert.deepStrictEqual(readAgain, ['read'])
     }),
   )
 })
