@@ -12,6 +12,10 @@ const initialSize = { cols: 80, rows: 24 }
 
 const ctrlC = '\u0003'
 
+/** What a new terminal shows instead of running code when its shell never showed a prompt that can be read. */
+const notSentNotice =
+  '\r\nNo command was sent: this terminal did not show a shell prompt in time.\r\nOnce you see a prompt, press Run in terminal again, or paste the command here.\r\n'
+
 /** How long a shell's echo may take to settle after the code is typed. */
 const echoSettleMs = 1_000
 
@@ -126,15 +130,20 @@ export const makeRunInTerminal = Effect.fn('terminal run setup')(function* (opti
       const from = input.fresh ? 0 : yield* printed(shell)
       const fish = !input.fresh && (yield* options.shells.foreground(shell.pid))?.shell === 'fish'
       if (!input.fresh) yield* invoke(terminalInput, { name: shell.name, data: ctrlC })
-      // A new shell that never shows a prompt it reads keys at (dash, a slow rc file) gets the code after the wait.
       // A reused shell must come back to its prompt with new output, except fish that prints nothing for Ctrl+C.
       const ready = yield* untilQuiet(shell, {
         from,
-        when: options.shells.atPrompt(shell.pid),
+        when: options.shells.atPrompt(shell.pid, { fresh: input.fresh }),
         forMs: options.startupMs,
         ...(fish ? { emptyMs: quietAfterCtrlCMs } : {}),
       })
-      if (!input.fresh && (!ready || (!fish && (yield* printed(shell)) <= from))) {
+      if (!ready || (!input.fresh && !fish && (yield* printed(shell)) <= from)) {
+        // The panel follows this append-only output log. Never send the notice to the process reading stdin.
+        if (input.fresh) {
+          yield* fs
+            .writeFileString(shell.log, notSentNotice, { flag: 'a' })
+            .pipe(Effect.catch(error => Effect.logWarning(`Run in terminal sent nothing to ${shell.name} and could not say so there`, error)))
+        }
         yield* release(shell)
         return false
       }

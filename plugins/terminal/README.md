@@ -61,7 +61,9 @@ survives the next press and a printing job cannot hold it for ever. A reused ter
 alone and the next idle open one takes the code (a new one only when none is), while a fish that prints nothing for Ctrl+C
 counts as back after 300 ms at its prompt. A script runs in its own folder by full path, wherever the terminal is: `folder`
 resolves against the workspace (absolute stays), and a missing or non-directory folder is refused before a pick. Code
-over one `terminal.input` is sent in pieces of at most 65,536 characters, never split inside a surrogate pair.
+over one `terminal.input` is sent in pieces of at most 65,536 characters, never split inside a surrogate pair. A new
+terminal gets the code only at a prompt too (`nu` and `elvish` count here): when none shows within `startupMs` (a slow or
+asking rc file, or `dash`, whose prompt cannot be read), nothing is typed, and the terminal says so and what to do next.
 
 ## Tests
 

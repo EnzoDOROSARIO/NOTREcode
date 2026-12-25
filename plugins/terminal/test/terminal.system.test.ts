@@ -11,6 +11,7 @@ import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { ConfigProvider, Deferred, Effect, Fiber, FileSystem, Path, Stream } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { terminalClose, terminalFollow, terminalInput, terminalList, terminalOpen, terminalRun } from '../src/contracts.ts'
+import { inputPieces } from '../src/run-in-terminal.ts'
 import { terminalPlugin, type TerminalOptions } from '../src/plugin.ts'
 
 /** Reads a follow until its output holds `needle`: the shell's own echo is the signal, never a timer. */
@@ -341,8 +342,6 @@ describe('terminal on a real supervisor', () => {
             const size = { cols: 200, rows: 20 }
             const a = yield* kernel.invoke(terminalOpen, { thread: 't1', key: 'a', size })
             assert.notStrictEqual(a.pid, null)
-            const comm = yield* spawner.string(ParsedCommand.make('ps', ['-p', String(a.pid), '-o', 'comm=']))
-            assert.match(comm.trim(), /(?:^|\/)fish$/u)
             const at = yield* cursorOf(a.name)
             // Silent Ctrl+C: no signal and readline stays silent, so the log does not grow at all.
             yield* kernel.invoke(terminalInput, {
@@ -350,6 +349,8 @@ describe('terminal on a real supervisor', () => {
               data: `stty intr ""; bind 'set bell-style none'; PS1="P$(printf '>') "; echo "ready $((6*7))"\r`,
             })
             yield* outputUntil(kernel.stream(terminalFollow, { name: a.name, from: at }), 'P> ')
+            const comm = yield* spawner.string(ParsedCommand.make('ps', ['-p', String(a.pid), '-o', 'comm=']))
+            assert.match(comm.trim(), /(?:^|\/)fish$/u)
             const second = yield* kernel.invoke(terminalRun, { thread: 't1', text: 'echo "quiet $((6*7))"', open: ['a'] })
             assert.strictEqual(second.key, 'a')
             const seen = yield* outputUntil(kernel.stream(terminalFollow, { name: a.name }), 'quiet 42')
@@ -527,8 +528,43 @@ describe('terminal on a real supervisor', () => {
     30_000,
   )
 
+  it.live('a startup reader never receives the command when the prompt check fails', () =>
+    withTerminalRun({ startupMs: 200, shell: 'stty raw -echo; exec cat' }, ({ kernel }) =>
+      Effect.gen(function* () {
+        const run = yield* kernel.invoke(terminalRun, { thread: 't1', text: 'unexpected-input', open: [] })
+        const seen = yield* kernel.stream(terminalFollow, { name: run.name }).pipe(
+          Stream.scan(
+            () => '',
+            (text, event) => text + (event._tag === 'Output' ? event.text : ''),
+          ),
+          Stream.takeUntil(text => text.includes('unexpected-input') || text.includes('paste the command here')),
+          Stream.runLast,
+        )
+        assert.notInclude(String(seen), 'unexpected-input')
+        assert.include(String(seen), 'No command was sent')
+      }),
+    ),
+  )
+
   it.live(
-    'Run in terminal sends code over 65,536 characters in order without splitting a surrogate pair',
+    'a new terminal whose shell is nu gets the code at its prompt',
+    () =>
+      // bash under the name `nu`: what is checked is the name in the process table and the terminal's modes.
+      withTerminalRun(
+        root => ({ shell: `exec '${root}/nu' --noprofile --norc -i` }),
+        ({ kernel, fs, path, root }) =>
+          Effect.gen(function* () {
+            yield* fs.symlink('/bin/bash', path.join(root, 'nu'))
+            const run = yield* kernel.invoke(terminalRun, { thread: 't1', text: 'echo "nu $((6*8))"', open: [] })
+            const seen = yield* outputUntil(kernel.stream(terminalFollow, { name: run.name }), 'nu 48')
+            assert.include(String(seen), 'nu 48')
+          }),
+      ),
+    30_000,
+  )
+
+  it.live(
+    'Terminal input delivers pieces over 65,536 characters in order without splitting a surrogate pair',
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
@@ -542,7 +578,7 @@ describe('terminal on a real supervisor', () => {
         const kernel = yield* makeKernel([
           processesPlugin({ home }),
           processesSupervisorPlugin({ home }),
-          terminalPlugin({ followPollMs: 10, startupMs: 100, shell: 'stty raw -echo; exec cat' }),
+          terminalPlugin({ followPollMs: 10, shell: 'stty raw -echo; echo raw-ready; exec cat' }),
         ]).pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({ HOME: root }))))
         yield* Effect.ensuring(
           Effect.gen(function* () {
@@ -553,7 +589,9 @@ describe('terminal on a real supervisor', () => {
             const fill = 'a'.repeat(65_535 - prefix.length - before.length)
             const text = `${before}${fill}😀${after}`
             assert.isTrue(text.length <= 65_536)
-            const run = yield* kernel.invoke(terminalRun, { thread: 't1', text, open: [], folder })
+            const run = yield* kernel.invoke(terminalOpen, { thread: 't1', key: 'raw', size: { cols: 80, rows: 24 } })
+            yield* outputUntil(kernel.stream(terminalFollow, { name: run.name }), 'raw-ready')
+            for (const data of inputPieces(prefix + text)) yield* kernel.invoke(terminalInput, { name: run.name, data })
             const seen = yield* outputUntil(kernel.stream(terminalFollow, { name: run.name }), 'END-MARK')
             assert.include(String(seen), `${prefix}${text}`)
           }),
@@ -654,7 +692,7 @@ describe('terminal on a real supervisor', () => {
     'Run in terminal opens a new terminal when the open shell is bash named tmux at its prompt',
     () =>
       withTerminalRun(
-        root => ({ startupMs: 600, shell: `exec '${root}/tmux' --noprofile --norc -i` }),
+        root => ({ startupMs: 3_000, shell: `exec '${root}/tmux' --noprofile --norc -i` }),
         ({ kernel, fs, path, root }) =>
           Effect.gen(function* () {
             yield* fs.symlink('/bin/bash', path.join(root, 'tmux'))
@@ -665,6 +703,9 @@ describe('terminal on a real supervisor', () => {
             const at = yield* cursorOf(a.name)
             yield* kernel.invoke(terminalInput, { name: a.name, data: `PS1="P$(printf '>') "\r` })
             yield* outputUntil(kernel.stream(terminalFollow, { name: a.name, from: at }), 'P> ')
+            // Only the first terminal impersonates tmux. A newly opened one must reach a real shell prompt.
+            yield* fs.remove(path.join(root, 'tmux'))
+            yield* fs.writeFileString(path.join(root, 'tmux'), '#!/bin/sh\nexec /bin/bash --noprofile --norc -i\n', { mode: 0o755 })
             const second = yield* kernel.invoke(terminalRun, { thread: 't1', text: 'echo "new $((6*8))"', open: ['a'] })
             assert.notStrictEqual(second.key, 'a')
             const seen = yield* outputUntil(kernel.stream(terminalFollow, { name: second.name }), 'new 48')

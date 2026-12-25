@@ -1,6 +1,6 @@
 import { describe, expect, it } from '@effect/vitest'
 import { foregroundOf, readsKeys } from '../src/foreground.ts'
-import { isLineEditorShell } from '../src/shell-reader.ts'
+import { isFreshPromptShell, isLineEditorShell } from '../src/shell-reader.ts'
 
 /**
  * Closing a terminal asks first only while its shell runs something (the lead's review of round 33, VS Code and iTerm):
@@ -59,6 +59,9 @@ describe("a terminal's foreground commands", () => {
       expect(isLineEditorShell(shell)).toBe(true)
     }
     for (const other of ['tmux', 'ssh', 'python3', 'dash', 'nu', 'elvish']) expect(isLineEditorShell(other)).toBe(false)
+    // A new terminal takes the code in `nu` and `elvish` too, but never in a program that is not a shell.
+    for (const shell of ['zsh', 'nu', 'elvish']) expect(isFreshPromptShell(shell)).toBe(true)
+    for (const other of ['tmux', 'ssh', 'python3', 'cat', 'dash']) expect(isFreshPromptShell(other)).toBe(false)
   })
 
   it('are unknown, not none, when the shell is not in the table or has no terminal', () => {
