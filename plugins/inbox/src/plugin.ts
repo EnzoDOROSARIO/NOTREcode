@@ -40,17 +40,8 @@ import {
   type RunState,
   type RunSummary,
 } from '@notrecode/runs'
-import {
-  type Message,
-  messagesList,
-  messagesSend,
-  ParticipantRef,
-  presenceGet,
-  type Thread,
-  threadsAncestry,
-  threadsGet,
-  threadsMany,
-} from '@notrecode/threads/contracts'
+import { threadsAncestry } from '@notrecode/threads/ancestry'
+import { type Message, messagesList, messagesSend, ParticipantRef, presenceGet, type Thread, threadsGet, threadsMany } from '@notrecode/threads/contracts'
 import { EventBus, type EventBusShape, EventTopic } from '@notrecode/events-bus'
 import { Array, Clock, Effect, Option, Queue, Ref, Result, Schema, Semaphore, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'

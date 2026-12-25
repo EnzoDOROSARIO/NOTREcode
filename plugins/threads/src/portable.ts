@@ -50,7 +50,6 @@ import {
   threadsDiff,
   threadsLink,
   threadsTree,
-  threadsAncestry,
   threadsModel,
   threadsReplay,
   threadsTurns,
@@ -81,6 +80,7 @@ import {
   type StartedByRef,
 } from './contracts.ts'
 import { threadsArchiveMessages } from './message-archive-contracts.ts'
+import { threadsAncestry } from './ancestry-contracts.ts'
 import { seenOperations, threadsSee, threadsSeen, threadsSeenMany } from './seen-contracts.ts'
 import {
   emptyFacts,
@@ -426,6 +426,7 @@ export const makePortableThreadsPlugin = (
     operations: [
       ...operations,
       threadsArchiveMessages,
+      threadsAncestry,
       ...seenOperations,
       threadsFacts,
       threadsMark,

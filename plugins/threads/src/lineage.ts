@@ -279,7 +279,6 @@ const refuseParentElsewhere = Effect.fn('refuse parent elsewhere')(function* (
   const { ancestors: above } = yield* ancestors(store, input.parent)
   if (above.some(({ threadId }) => threadId === own)) return
   return yield* new ThreadParentRefused({
-    parent: input.parent,
     message: `thread ${input.parent} is neither the calling thread nor one below it`,
     hint: 'Leave out `parent` to start the thread below your own, or ask a person to start it there.',
   })

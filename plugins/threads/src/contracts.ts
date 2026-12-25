@@ -243,7 +243,6 @@ export class ThreadProjectUnavailable extends Schema.TaggedError<ThreadProjectUn
 
 /** `threads.create` or `threads.link` by an agent named a parent that is neither its own thread nor one below it. */
 export class ThreadParentRefused extends Schema.TaggedError<ThreadParentRefused>()('ThreadParentRefused', {
-  parent: Schema.String,
   message: Schema.String,
   hint: Schema.String,
 }) {}
@@ -303,19 +302,18 @@ export const threadsCreate = defineOperation({
     notifyCreator: Schema.optionalKey(
       Schema.Boolean.annotate({
         description:
-          'Each finished turn reports its status and a short answer to the calling agent’s thread. Default true for an agent; a thread a person creates notifies nobody.',
+          'Each finished turn reports its status and a short answer to the calling agent’s thread. Default true for an agent; a person’s thread notifies nobody.',
       }),
     ),
     message: Schema.optionalKey(
       Schema.NonEmptyString.annotate({
-        description:
-          'The first message, posted by the caller in the same call (messages.send), so the thread never exists without the words that named it. Starts no turn.',
+        description: 'The first message, posted by the caller in the same call (messages.send). Starts no turn.',
       }),
     ),
     parent: Schema.optionalKey(
       Schema.NonEmptyString.annotate({
         description:
-          'The parent thread (id or unique prefix; `threads.link`, kind `subagent`): lists and `threads.tree` nest this one there. It must exist and be readable by the caller; an agent names its own thread or one below it. Omitted: an agent caller’s own thread, a person’s new thread, or one a lead agent makes from outside, stays a root.',
+          'The parent thread (id or unique prefix): lists and `threads.tree` nest this one there. The caller must be able to read it; an agent names its own thread or one below it. Omitted: an agent’s own thread; a person’s or an outside lead agent’s stays a root.',
       }),
     ),
   }),
@@ -669,20 +667,6 @@ export const ThreadTree = Schema.Struct({
   truncated: Schema.Boolean,
 })
 export type ThreadTree = typeof ThreadTree.Type
-
-/**
- * The threads one was made from, nearest first, by the parent edges `threads.tree` draws. For a rule that must hold on
- * every level (the approval mode), so it hides no thread from its caller: it is internal, and names ids and projects only.
- * A recorded parent that is gone still counts, as the last one, with no project.
- */
-export const threadsAncestry = defineOperation({
-  id: 'threads.ancestry',
-  kind: 'query',
-  description: 'Internal to the approval mode: the threads a thread was made from, nearest first, with their projects. Not exposed. Read-only.',
-  input: Schema.Struct({ threadId: Schema.String }),
-  output: Schema.Struct({ ancestors: Schema.Array(Schema.Struct({ threadId: Schema.String, project: Schema.NullOr(Schema.String) })) }),
-  error: ReadError,
-})
 
 export const threadsTree = defineOperation({
   id: 'threads.tree',
@@ -1226,7 +1210,6 @@ export const operations = [
   threadsFork,
   threadsLink,
   threadsTree,
-  threadsAncestry,
   threadsModel,
   threadsReplay,
   threadsDiff,

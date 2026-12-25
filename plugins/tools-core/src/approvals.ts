@@ -4,7 +4,8 @@ import { invoke, Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { ApprovalModes } from '@notrecode/runtime-contracts/approvals'
 import { DecisionAdvice, DecisionCallers } from '@notrecode/runtime-contracts/decision-advice'
-import { threadsAncestry, threadsGet } from '@notrecode/threads/contracts'
+import { threadsAncestry } from '@notrecode/threads/ancestry'
+import { threadsGet } from '@notrecode/threads/contracts'
 import { Effect, Option, Schema } from 'effect'
 import {
   type ApprovalMode,

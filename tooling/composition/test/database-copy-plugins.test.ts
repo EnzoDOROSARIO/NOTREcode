@@ -7,7 +7,15 @@ import { testPlugins } from '../../vitest/database-template.ts'
 const broughtByTheRuntime = ['runtime', 'ui-host']
 
 /** Plugins of ours taken for a test's: a home that boots one applies its migrations itself, slower and never wrong. */
-const migrateInEachHome = ['cli-contracts', 'conformance-exposure-base', 'plugin-host', 'serve-access-announcer', 'serve-drain-gate', 'shared-server']
+const migrateInEachHome = [
+  'cli-contracts',
+  'conformance-exposure-base',
+  'person-only',
+  'plugin-host',
+  'serve-access-announcer',
+  'serve-drain-gate',
+  'shared-server',
+]
 
 /** Every plugin id written outside `plugins/`, where no folder name says it is ours. */
 const idsOutsidePlugins = Effect.gen(function* () {

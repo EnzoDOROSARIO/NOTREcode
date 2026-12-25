@@ -67,10 +67,10 @@ const threadModes: ThreadModes = {
   save: (thread, mode) =>
     Effect.gen(function* () {
       const kernel = yield* Kernel
-      if (Option.isNone(yield* Effect.option(kernel.operation('config.set')))) return yield* ApprovalModeNotSaved.withoutSettings
+      if (Option.isNone(yield* Effect.option(kernel.operation('config.set')))) return yield* ModeNotSaved.withoutSettings
       const where = { key: modeSetting, scope: 'thread', thread } as const
       yield* mode === null ? kernel.invokeEncoded('config.unset', where) : kernel.invokeEncoded('config.set', { ...where, value: mode })
-    }).pipe(Effect.mapError(error => (error instanceof ApprovalModeNotSaved ? error : ApprovalModeNotSaved.from(error)))),
+    }).pipe(Effect.mapError(error => (error instanceof ApprovalModeNotSaved ? error : ModeNotSaved.from(error)))),
 }
 
 /**
