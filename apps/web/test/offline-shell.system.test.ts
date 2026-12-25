@@ -29,8 +29,14 @@ const viewports: ReadonlyArray<Viewport> = [
   { name: 'phone-dark', width: 390, height: 844, colorScheme: 'dark', touch: true },
 ]
 
-/** The shell's cache, by the name `public/sw.js` opens it under: a page with no build (this dev server) registers no `?build=`. */
-const cacheName = 'notrecode-shell'
+/** The shell's cache, by the name `public/sw.js` opens it under: the build in the URL of the worker that controls the page. */
+const cacheNameOf = (page: Page) =>
+  Effect.promise(() =>
+    page.evaluate(() => {
+      const build = new URL(navigator.serviceWorker.controller?.scriptURL ?? location.href).searchParams.get('build')
+      return build === null ? 'notrecode-shell' : `notrecode-shell-${build}`
+    }),
+  )
 /** The cache of the next build, registered the way a page served by `notre serve` registers it. */
 const nextBuild = 'b2'
 const nextCacheName = `notrecode-shell-${nextBuild}`
@@ -80,7 +86,11 @@ const allowedPath = (pathname: string): boolean =>
 /** Wait until the shell's cache holds the shell page: the online navigation stored it. */
 const shellCached = (page: Page, name: string) =>
   Effect.promise(() =>
-    page.waitForFunction(async cacheName => (await caches.open(cacheName)).match('/').then(found => found !== undefined), name, { timeout: 0 }),
+    // Not `waitForFunction`: it takes the promise an async check returns for a yes, and never waits.
+    page.evaluate(async cacheName => {
+      const cache = await caches.open(cacheName)
+      while ((await cache.match('/')) === undefined) await new Promise(resolve => requestAnimationFrame(resolve))
+    }, name),
   )
 
 describe('offline shell', () => {
@@ -102,6 +112,7 @@ describe('offline shell', () => {
             // One online load with the worker in control: the shell and the page's own assets are fetched through it.
             yield* Effect.promise(() => page.reload())
             yield* Effect.promise(() => page.waitForFunction(() => navigator.serviceWorker.controller !== null, undefined, { timeout: 0 }))
+            const cacheName = yield* cacheNameOf(page)
             yield* shellCached(page, cacheName)
 
             // The manifest, and every icon the page and the manifest declare: what an installed app draws before any
@@ -136,7 +147,8 @@ describe('offline shell', () => {
               // Only the sanitized shell may be stored as a page: an asset path that answered HTML is a leak.
               if (pathname !== '/') assert.notInclude(entry.contentType, 'text/html', `${entry.url} holds a page, not an asset`)
               assert.notInclude(entry.body, token ?? 'no token', `${entry.url} holds the transport token`)
-              assert.notInclude(entry.body, 'notrecode-token', `${entry.url} holds a page with a token meta tag`)
+              // The tag, not its name: the page's own boot script names it in the selector it reads the token with.
+              assert.notMatch(entry.body, /<meta[^>]*notrecode-token/u, `${entry.url} holds a page with a token meta tag`)
             }
             const shell = entries.find(entry => new URL(entry.url).pathname === '/')
             assert.isDefined(shell, 'the shell page is cached')
