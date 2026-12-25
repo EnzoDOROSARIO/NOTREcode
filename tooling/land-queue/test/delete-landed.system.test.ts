@@ -448,7 +448,7 @@ describe('delete-landed', () => {
             git,
             cwd: local,
             branch: 'l-theirs-2',
-            text: later.replace(/^parent .*$/mu, `parent ${sha}`).replace(/^change-id (.)(.)/mu, 'change-id $2$1'),
+            text: later.replace(/^parent .*$/mu, `parent ${sha}`).replace(/^change-id (.)/mu, (_, first: string) => `change-id ${first === 'k' ? 'l' : 'k'}`),
           })
           yield* jj(local, ['new', 'main@origin'])
           const all = yield* heads()
