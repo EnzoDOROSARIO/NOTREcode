@@ -20,6 +20,10 @@ stays the default until a week of use without trouble.
 
 ## Runs on a Mac so far
 
+The version with protocol 3, which puts a removed log back, has not run on a Mac: built on Linux on 2026-12-25, twice, byte
+for byte the same, 541,504 bytes, sha256 `f8afcdb46f2248c1acb3348bfccdf02b321a9785d8c7762ca6474ca00ed6ab67`. The one new
+call out of it is `link`. Everything below is about earlier versions.
+
 An earlier build ran on m1 on 2026-12-24, 10:53 to 10:57, before it was reviewed: two comparisons with the built-in keeper
 (19 of 19 scenarios the same) and two memory measurements. It was linked there with m1's own clang from object files
 compiled on cachyos; neither Blood's installer nor its compiler reached m1. macOS's sandbox let it write only in its
@@ -97,3 +101,5 @@ server, not in it.
 - [x] A command that waits for a fleet run holds no Node process: a small program stands in for it (instead of the watcher in the server first planned here) ^fwt4chrs
 - [x] The native keeper writes the `Opened` entry (its token) before the first line of its spool, so a text recovered from a dead native session is stored once ^nkpn4t7x
 - [x] The native keeper says on the thread when its disk refuses the log (`src/keeper/log-notice.ts`), and stays while lines no server has are unwritten ^nkfd7rmq
+- [x] The native keeper puts a log back that somebody removed while the session runs, never over another session's, and removes its own before its record goes ^nkrm5vgd
+- [ ] The native keeper goes on right after somebody cut its log short; the built-in one writes the lost lines again from memory. Nothing cuts a log today; start it before the native keeper becomes the default ^nkct8fsh

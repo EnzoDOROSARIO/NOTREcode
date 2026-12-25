@@ -21,6 +21,12 @@ priv const SETTLE_MS: u64 = 1000
 priv const PS_LIMIT_MS: u64 = 5000
 /// While the disk refuses the log, how long until it is tried again.
 priv const SAVE_AGAIN_MS: u64 = 5000
+/// A removed spool is copied back whole, and after a copy that failed at most this often.
+priv const COPY_AGAIN_MS: u64 = 60000
+/// The error of a name that is taken.
+priv const TAKEN: i32 = 17
+/// How much of the start and the end of two files tells whether they are one: `Opened` with its token is shorter.
+priv const SAME_BYTES: u64 = 96
 /// From this much text on that is only in memory, the thread is told again each time it doubled.
 priv const TELL_AGAIN: u64 = 33554432
 priv const START_SLACK_S: i64 = 2
@@ -76,6 +82,7 @@ priv extern service Sys {
     fn mkdir(@ptr path: [u8], mode: u32) -> i32 = "mkdir";
     fn rename(@ptr from: [u8], @ptr to: [u8]) -> i32 fails { std.os.Errno } = "rename";
     fn unlink(@ptr path: [u8]) -> i32 = "unlink";
+    fn link(@ptr from: [u8], @ptr to: [u8]) -> i32 fails { std.os.Errno } = "link";
     fn socket(domain: i32, ty: i32, proto: i32) -> i32 fails { std.os.Errno } = "socket";
     fn setsockopt(fd: i32, level: i32, name: i32, value: std.os.SockOpt, len: u32) -> i32 = "setsockopt";
     fn bind(fd: i32, addr: std.os.SockAddrIn, len: u32) -> i32 fails { std.os.Errno } = "bind";
@@ -256,6 +263,11 @@ priv struct Keeper {
     priv told: Option<u64>,
     priv spool: i32,
     priv spool_size: u64,
+    /// Somebody removed the spool and it is not back yet: what was written ends with this process.
+    priv removed: bool,
+    /// When a copy that failed may be tried again, and why it failed.
+    priv copy_at: u64,
+    priv copy_refusal: i32,
     priv spool_torn: bool,
     /// Whether the spool says whose it is, and whether it lacks the last acknowledged line or the CLI's end.
     priv opened: bool,
@@ -620,7 +632,7 @@ priv fn read_session(c: std.json.Cursor) -> Option<Session> fails { std.json.Bad
 
 /// The version of the launch data, frames, spool and record this helper speaks: `keeperProtocol` in ../src/keeper/wire.ts.
 /// Keeps and deletes a session's lines as the built-in keeper with this fingerprint does (`test/keeper-wire.test.ts`): be7d236f3d434e09
-priv const PROTOCOL: i64 = 2
+priv const PROTOCOL: i64 = 3
 
 priv fn is_spec_field(name: str) -> bool {
     match name {
@@ -783,6 +795,104 @@ priv fn append_spool(mut k: Keeper) -> Option<u64> needs { Sys } {
     if append_from(mut k, 0) { .Some(at) } else { .None }
 }
 
+/// Whether both files hold the same bytes from `at` on, for `SAME_BYTES`.
+priv fn same_bytes(a: i32, b: i32, at: u64) -> bool needs { Sys } {
+    let left: [u8; 96] = [0; 96]
+    let right: [u8; 96] = [0; 96]
+    let some: i64 = try { Sys.pread(a, mut left, at.to_i64())? } catch { std.os.Errno { .. } => -1 }
+    let other: i64 = try { Sys.pread(b, mut right, at.to_i64())? } catch { std.os.Errno { .. } => -1 }
+    if some < 0 || some != other { return false }
+    for i in 0..some.to_u64() {
+        if left[i] != right[i] { return false }
+    }
+    true
+}
+
+/// Whether the spool's name still leads to the file this helper writes: removed, or another helper's by now, it does not.
+priv fn spool_stands(k: Keeper) -> bool needs { Sys } {
+    let named: i32 = open_file(k.spec.spool, std.os.O_RDONLY)
+    if named < 0 { return false }
+    let end: u64 = if k.spool_size > SAME_BYTES { k.spool_size - SAME_BYTES } else { 0 }
+    let same: bool = same_bytes(k.spool, named, 0) && same_bytes(k.spool, named, end)
+    close_fd(mut named)
+    same
+}
+
+/// Whether the record still names this helper: its token stands near the start.
+priv fn is_named(k: Keeper) -> bool needs { Sys } {
+    let fd: i32 = open_file(k.spec.record, std.os.O_RDONLY)
+    if fd < 0 { return false }
+    let start: [u8; 1024] = [0; 1024]
+    let count: i64 = try { Sys.read(fd, mut start)? } catch { std.os.Errno { .. } => 0 }
+    close_fd(mut fd)
+    let len: u64 = if count > 0 { count.to_u64() } else { 0 }
+    let token: [u8] = std.bytes.of_str(k.token)
+    std.bytes.find(start[0..len], 0, len, token) < len
+}
+
+/// Copies the whole spool, which the open file still has, to `to`; 0, or the error that stopped it.
+priv fn copy_spool(mut k: Keeper, to: i32) -> i32 needs { Sys } {
+    let at: u64 = 0
+    while true {
+        let count: i64 = try { Sys.pread(k.spool, mut k.chunk.slice_mut(0, CHUNK), at.to_i64())? } catch { std.os.Errno { code } => -code.to_i64() }
+        if count == 0 { break }
+        if count < 0 {
+            if -count == std.os.EINTR.to_i64() { continue }
+            return (-count).to_i32()
+        }
+        let sent: u64 = 0
+        while sent < count.to_u64() {
+            let wrote: i64 = try { Sys.write(to, k.chunk.view_of()[sent..count.to_u64()])? } catch { std.os.Errno { code } => -code.to_i64() }
+            if wrote < 0 {
+                if -wrote == std.os.EINTR.to_i64() { continue }
+                return (-wrote).to_i32()
+            }
+            sent += wrote.to_u64()
+        }
+        at += count.to_u64()
+    }
+    0
+}
+
+/// Puts a spool somebody removed back in its place, whole. Never over a file that is there: that one is another helper's.
+priv fn put_back(mut k: Keeper) -> bool needs { Sys } {
+    k.removed = true
+    let now: u64 = now_ms()
+    if now < k.copy_at {
+        k.refusal = k.copy_refusal
+        return false
+    }
+    let staged: str = "${k.spec.spool}.again"
+    let made: i32 = -1
+    let code: i32 = TAKEN
+    if is_named(k) && Sys.access(c_path(k.spec.spool), 0) != 0 {
+        let _ = Sys.unlink(c_path(staged))
+        let flags: i32 = std.os.O_RDWR | std.os.O_CREAT | std.os.O_APPEND | std.os.O_CLOEXEC
+        made = try { Sys.open(c_path(staged), flags, 384)? } catch { std.os.Errno { code } => -code }
+        code = if made < 0 { -made } else { copy_spool(mut k, made) }
+        if code == 0 {
+            // Fails when the name was taken meanwhile, where a rename would replace that file.
+            code = try {
+                let _ = Sys.link(c_path(staged), c_path(k.spec.spool))?
+                0
+            } catch { std.os.Errno { code } => code }
+        }
+        let _ = Sys.unlink(c_path(staged))
+    }
+    if code != 0 {
+        close_fd(mut made)
+        k.copy_at = now + COPY_AGAIN_MS
+        k.copy_refusal = code
+        k.refusal = code
+        return false
+    }
+    close_fd(mut k.spool)
+    k.spool = made
+    k.removed = false
+    k.copy_at = 0
+    true
+}
+
 /// Keeps one line's entry in memory until `save` wrote it.
 priv fn hold(mut k: Keeper, text: [u8]) {
     reset(mut k.scratch)
@@ -805,6 +915,10 @@ priv fn in_memory(k: Keeper, index: u64) -> Option<u64> {
 /// Writes what the spool lacks, in order: whose it is, the lines, how far a server read, and how the CLI ended. A line
 /// leaves memory only once it is written. False when the system refused a write.
 priv fn flush(mut k: Keeper) -> bool needs { Sys } {
+    let owes: bool = k.written < k.lines.len() || k.ack_owed || k.exit_owed
+    if owes && k.spool >= 0 && !spool_stands(k) {
+        if !put_back(mut k) { return false }
+    }
     if !k.opened {
         // Whose lines these are, also once the record is gone: a text recovered from here is stored once.
         reset(mut k.scratch)
@@ -848,7 +962,7 @@ priv fn tell_refused(mut k: Keeper) {
     if k.told is .Some(before) && k.unwritten < std.num.max(TELL_AGAIN, before * 2) { return }
     k.told = .Some(k.unwritten)
     let full: bool = k.refusal == std.os.ENOSPC || k.refusal == (if std.os.linux() { 122 } else { 69 })
-    let reason: str = if full { "the disk is full" } else { "the system refused it with error ${k.refusal}" }
+    let reason: str = if full { "the disk is full" } else if k.removed && k.refusal == TAKEN { "the log was removed and its name now belongs to another session" } else { "the system refused it with error ${k.refusal}" }
     let lines: u64 = k.lines.len() - k.written
     let notice: str = "{\"event\":\"keeper-log\",\"log\":{\"_tag\":\"Unwritten\",\"lines\":$lines,\"bytes\":${k.unwritten},\"reason\":\"$reason\"}}"
     hold(mut k, std.bytes.of_str(notice))
@@ -2024,7 +2138,8 @@ priv fn over(mut k: Keeper, now: u64) -> Option<str> needs { Sys } {
 /// it again.
 priv fn stays_on(mut k: Keeper) -> bool needs { Sys } {
     if !(k.phase is .Ended) || k.done { return false }
-    let unsafe_lines: bool = std.num.max(k.acked, k.written) < k.lines.len()
+    let on_disk: u64 = if k.removed { 0 } else { k.written }
+    let unsafe_lines: bool = std.num.max(k.acked, on_disk) < k.lines.len()
     let read_now: bool = k.holding.is_some() && attached(k) > 0
     let stays: bool = (unsafe_lines || read_now) && Sys.access(c_path(parent_of(k.spec.record)), 0) == 0
     // A Kill or a server making room set it: a turn told so would wait for this helper to go instead of reading.
@@ -2059,8 +2174,10 @@ priv fn keep(mut k: Keeper) needs { Sys, std.sys.ProcSys, std.sys.Fs } {
         let warm: bool = k.spec.session.is_some()
         // Also after a kill: what no server stored is only here.
         let settled: bool = if warm { cause != "unanswered" && k.acked >= k.lines.len() } else { cause == "done" || cause == "end-input" }
+        // Before the record goes: the next helper of the session takes the same name as soon as it is gone. Never the file
+        // of another one that took it already.
+        if k.launch && settled && k.spool >= 0 && spool_stands(k) { let _ = Sys.unlink(c_path(k.spec.spool)) }
         leave(mut k)
-        if k.launch && settled { let _ = Sys.unlink(c_path(k.spec.spool)) }
         stop_rest(mut k)
         return
     }
@@ -2197,6 +2314,9 @@ priv fn run() -> u8 needs { Sys, std.sys.ProcSys, std.sys.Fs } {
         told: .None,
         spool: -1,
         spool_size: 0,
+        removed: false,
+        copy_at: 0,
+        copy_refusal: 0,
         spool_torn: false,
         opened: false,
         ack_owed: false,

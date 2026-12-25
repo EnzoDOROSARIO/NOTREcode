@@ -69,7 +69,8 @@ it. It fails when they change, until `helper.blood` follows and names the new fi
   (`leftover`), so those turns never run under it.
 - A CLI ended by a signal is reported by that signal's name; one that cannot start gets its own wording. Nobody parses either.
 - Told to stop, it exits 0 instead of 130.
-- A log that something else removes or cuts short while it runs is not written again, and the thread is not told.
+- A log that something else cuts short while it runs is not written again, and the thread is not told. A removed one is put
+  back, as the built-in keeper does.
 - Its process shows as `<path> <run> for <home>` instead of `notre keeper <run> for <home>`.
 
 ## Not proven

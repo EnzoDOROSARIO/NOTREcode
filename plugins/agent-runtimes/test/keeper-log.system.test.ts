@@ -149,6 +149,78 @@ describe('the lines of a keeper', () => {
   )
 
   it.live(
+    'a log somebody removed while the CLI prints is put back with every line',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const { home, record } = yield* keeperOf({ script: 'numbers 1 3000; read x; numbers 3001 3010; cat' })
+        yield* server({ record, after: 0, watch: 'working', last: text => numberOf(text) === 3_000 })
+        yield* fs.remove(KeeperClient.spoolOf({ path, home, runId }))
+        const second = yield* server({ record, after: 3_000, write: 'more\n', last: text => numberOf(text) === 3_010 })
+        assert.deepStrictEqual(
+          second.got.map(line => numberOf(line.text)),
+          upTo(3_001, 3_010),
+        )
+        const spool = Option.getOrThrow(yield* KeeperClient.readSpool({ home, runId }))
+        assert.strictEqual(spool.token, record.token)
+        assert.deepStrictEqual(
+          spool.lines.map(line => numberOf(line.text)),
+          upTo(1, 3_010),
+        )
+        // From the file that is back.
+        const again = yield* server({ record, after: 0, watch: 'working', last: text => numberOf(text) === 3_010 })
+        assert.deepStrictEqual(
+          again.got.map(line => numberOf(line.text)),
+          upTo(1, 3_010),
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // A keeper starts as a node process from source: seconds on a loaded machine.
+    40_000,
+  )
+
+  it.live(
+    'a removed log whose name another session has leaves that file alone, and the thread is told',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const host = yield* Host
+        const path = yield* Path.Path
+        const { home, record } = yield* keeperOf({ script: 'numbers 1 3000; read x; numbers 3001 3010; cat', attachTimeoutMs: 1_000 })
+        yield* server({ record, after: 0, watch: 'working', last: text => numberOf(text) === 3_000 })
+        const file = KeeperClient.spoolOf({ path, home, runId })
+        yield* fs.remove(file)
+        yield* fs.writeFileString(file, 'the log of another session\n')
+        const told = yield* server({ record, after: 3_000, write: 'more\n', watch: 'working', last: text => Option.isSome(LogNotice.read(text)) })
+        assert.include(told.got.map(line => line.text).join('\n'), 'its name now belongs to another session')
+        assert.strictEqual(yield* fs.readFileString(file), 'the log of another session\n')
+
+        // Its lines are only here now: they keep it until a server has them.
+        yield* gone(told.child ?? 0)
+        assert.isTrue(yield* host.isAlive(record.pid))
+        // The notice stands wherever the keeper noticed: between the CLI's lines, or after them.
+        const seen = { notice: false, lines: false }
+        const next = yield* server({
+          record,
+          after: 0,
+          last: text => {
+            if (Option.isSome(LogNotice.read(text))) seen.notice = true
+            else if (numberOf(text) === 3_010) seen.lines = true
+            return seen.notice && seen.lines
+          },
+        })
+        assert.deepStrictEqual(
+          next.got.filter(line => Option.isNone(LogNotice.read(line.text))).map(line => numberOf(line.text)),
+          upTo(1, 3_010),
+        )
+        yield* gone(record.pid)
+        assert.strictEqual(yield* fs.readFileString(file), 'the log of another session\n')
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // A keeper starts as a node process from source: seconds on a loaded machine.
+    60_000,
+  )
+
+  it.live(
     'on a full disk every line stays readable, the thread is told, and the keeper waits for a server that takes them',
     () =>
       Effect.gen(function* () {
