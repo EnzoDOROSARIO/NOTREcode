@@ -174,11 +174,7 @@ const sameFacts = (left: RunControlFacts, right: RunControlFacts): boolean =>
   left.reason === right.reason &&
   left.pendingApproval === right.pendingApproval &&
   left.pendingWait === right.pendingWait &&
-  left.held?.needsYou === right.held?.needsYou &&
-  left.held?.why === right.held?.why &&
-  left.held?.command === right.held?.command &&
-  left.held?.project === right.held?.project &&
-  left.held?.untrusted === right.held?.untrusted &&
+  JSON.stringify(left.held) === JSON.stringify(right.held) &&
   left.copied === right.copied &&
   left.decided === right.decided &&
   sameCall(left.call, right.call) &&

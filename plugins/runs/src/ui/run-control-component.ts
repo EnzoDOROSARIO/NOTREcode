@@ -19,6 +19,9 @@ import { RunControlFacts, runControlChannels, type WaitingQuestion } from '@notr
 import { composerAnswers } from '@notrecode/web-plugin/composer-answers'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
+/** What the run control part calls only once the card is drawn: a held run's buttons, and the name on a receipt. */
+export { CardCalls } from './card-calls.ts'
+
 /**
  * The run control's card as an Effect UI component (`plans/30-effect-ui.md`, 3b.4): the approval a run is
  * parked on, with Reject and Approve, and the line a failed run leaves. The thread panel keeps the run's state and

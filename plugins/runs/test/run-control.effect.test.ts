@@ -10,7 +10,8 @@ import type { ApprovalView } from '@notrecode/runtime-contracts/ui'
 import { pageApprovalViews } from '@notrecode/web-plugin/approval-views'
 import { Effect, Exit, Fiber, Schema, Stream } from 'effect'
 import { pageDialogs } from '@notrecode/web-plugin/dialog'
-import { RunControlMessage as PartMessage, RunControlPart, trustHeldProject } from '../src/ui/run-control-part.ts'
+import { RunControlMessage as PartMessage, RunControlPart } from '../src/ui/run-control-part.ts'
+import { CardCalls } from '../src/ui/card-calls.ts'
 import { RunControl, RunControlEvents, RunControlMessage } from '../src/ui/run-control-component.ts'
 import { type RunControlFacts, runControlChannels } from '@notrecode/web-plugin/run-control'
 import { compactAge } from '@notrecode/web-plugin/compact-age'
@@ -171,8 +172,10 @@ describe('the run control card draws the run the thread panel publishes', () => 
       const project = '/Users/bea/work/strict'
       const held = { needsYou: true, why: 'Not trusted yet.', command: 'notre runs resume run-1', project, untrusted: true }
       const waiting = { ...RunControlPart.init('run-1'), state: 'running', held }
+      const asked = (step: ReturnType<typeof RunControlPart.update>) => step.commands.map(each => (each._tag === 'Interrupt' ? null : each.args))
       const pressed = RunControlPart.update(waiting, PartMessage.TrustHeld())
-      assert.strictEqual(pressed.commands.length, 1)
+      assert.deepStrictEqual(asked(pressed), [{ trust: true, text: project }])
+      assert.deepStrictEqual(asked(RunControlPart.update(waiting, PartMessage.CopyHeld())), [{ trust: false, text: held.command }], 'Copy trusts nothing')
       assert.deepStrictEqual(RunControlPart.update(pressed.model, PartMessage.TrustHeld()).commands, [], 'a second press asks nothing more')
       const known = { ...waiting, held: { ...held, untrusted: false } }
       assert.deepStrictEqual(RunControlPart.update(known, PartMessage.TrustHeld()).commands, [])
@@ -181,7 +184,7 @@ describe('the run control card draws the run the thread panel publishes', () => 
       const client = { invokeById: (operation: string, input: Schema.Json) => Effect.sync((): Schema.Json => (granted.push([operation, input]), null)) }
       const answered = (choice: 'cancel' | 'confirm') =>
         Effect.gen(function* () {
-          const asking = yield* Effect.forkChild(trustHeldProject(client, pageDialogs, project), { startImmediately: true })
+          const asking = yield* Effect.forkChild(CardCalls.trustHeldProject(client, pageDialogs, project), { startImmediately: true })
           const open = pageDialogs.pending()
           assert.match(open?.request.body ?? '', /^\/Users\/bea\/work\/strict\n\n.*config, plugins and hooks/u)
           const id = open?.id ?? ''

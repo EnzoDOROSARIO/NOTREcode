@@ -3,9 +3,7 @@ import type { Html } from '@effect/ui/html'
 import { HeldRun, PendingApproval, PendingWait, RunEvent, runsApprove, runsGet, runsReject, runsRetry, runsSignal, runsWatch } from '../follow-contracts.ts'
 import { Effect, Layer, Match, Option, Queue, Schema, Stream } from 'effect'
 import { pageCode, pagePart } from '@notrecode/web-plugin/page-part'
-import { askPerson } from '@notrecode/web-plugin/ask-person'
 import { PageDialog } from '@notrecode/web-plugin/dialog'
-import { copyText } from '@notrecode/web-plugin/clipboard'
 import { explainError } from '@notrecode/web-plugin/errors'
 import { scopedId } from '@notrecode/web-plugin/id-scope'
 import { Intent, KernelClient } from '@notrecode/web-plugin/client'
@@ -112,20 +110,14 @@ const failed = (error: unknown): RunControlMessage => {
   return RunControlMessage.Failed({ message: said.text, tag: said.tag })
 }
 
-/** The fields of a `participants.resolve` answer this line needs: the id and its display name. */
-const ResolvedNames = Schema.Struct({ profiles: Schema.Array(Schema.Struct({ participant: Schema.String, name: Schema.String })) })
+/** What the card's chunk brings for a press or a receipt: it is loaded by the time either can happen. */
+const cardCalls = Effect.map(
+  pageCode(() => import('./run-control-component.ts')),
+  module => module.CardCalls,
+)
 
-/** A participant's display name: `participants.resolve`, falling back to the id when the plugin is off or refuses. */
-const nameOf = (client: KernelClient['Service'], participant: string) =>
-  client.invokeById('participants.resolve', { ids: [participant] }).pipe(
-    Effect.map(answer =>
-      Option.match(Schema.decodeUnknownOption(ResolvedNames)(answer), {
-        onNone: () => participant,
-        onSome: ({ profiles }) => profiles.find(profile => profile.participant === participant)?.name ?? participant,
-      }),
-    ),
-    Effect.match({ onFailure: () => participant, onSuccess: name => name }),
-  )
+/** A participant's display name, read with the card's chunk (`card-calls.ts`). */
+const nameOf = (client: KernelClient['Service'], participant: string) => cardCalls.pipe(Effect.flatMap(calls => calls.participantName(client, participant)))
 
 /** What `runs.approve` is sent: bound to the request the card showed (M6), and remembered for the thread when asked (D49). */
 const approveInput = (answer: { readonly runId: string; readonly approval: string; readonly request: string | null; readonly remember: boolean }) => {
@@ -208,64 +200,13 @@ class RetryRun extends Command.Service<RetryRun>()('RetryRun', { args: { runId: 
   )
 }
 
-/** Ends a run's wait at once: the event its reason names (`WaitReason.retryNow`), delivered to this run only. */
-class SignalRun extends Command.Service<SignalRun>()('SignalRun', { args: { runId: Schema.String, event: Schema.String }, success: RunControlMessage }) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const client = yield* KernelClient
-
-      return ({ runId, event }) =>
-        client.invoke(runsSignal, { runId, event }).pipe(
-          Effect.as(RunControlMessage.Delivered()),
-          Effect.catch(error => Effect.succeed(failed(error))),
-        )
-    }),
-  )
-}
-
-/** Stops a waiting run as the composer's Stop does: `agent.interrupt`, which cancels a parked run at once. */
-class StopRun extends Command.Service<StopRun>()('StopRun', { args: { runId: Schema.String }, success: RunControlMessage }) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const client = yield* KernelClient
-
-      return ({ runId }) =>
-        client.invokeById('agent.interrupt', { runId }).pipe(
-          Effect.as(RunControlMessage.Delivered()),
-          Effect.catch(error => Effect.succeed(failed(error))),
-        )
-    }),
-  )
-}
-
 /**
- * Trusts a held run's project once a person said yes in the page dialog, through the operation setup's own button calls.
- * The server then checks the runs held for that project again: one it can start starts by itself, and the card of any
- * other says what to do next.
+ * A press on a held run's card: its command onto the clipboard, or its project trusted once a person said yes. What it
+ * does (`card-calls.ts`) comes with the card's own chunk, which is there before a press: a browser may refuse to copy after
+ * a download.
  */
-export const trustHeldProject = (client: Pick<KernelClient['Service'], 'invokeById'>, dialogs: PageDialog['Service'], project: string) =>
-  askPerson<RunControlMessage | 'yes'>(dialogs, {
-    plugin: 'runs',
-    title: 'Trust this project?',
-    body: `${project}\n\nNOTREcode will load this folder's config, plugins and hooks. They can run commands on this machine. The waiting turn is then checked again.`,
-    confirmLabel: 'Trust',
-    tone: 'primary',
-    yes: 'yes',
-    no: RunControlMessage.Delivered(),
-    busy: message => RunControlMessage.Failed({ message, tag: '' }),
-  }).pipe(
-    Effect.flatMap(answer =>
-      answer === 'yes'
-        ? client.invokeById('trust.grant', { project, confirm: true }).pipe(
-            Effect.as(RunControlMessage.Delivered()),
-            Effect.catch(error => Effect.succeed(failed(error))),
-          )
-        : Effect.succeed(answer),
-    ),
-  )
-
-class TrustHeldProject extends Command.Service<TrustHeldProject>()('TrustHeldProject', {
-  args: { project: Schema.String },
+class AnswerHeldRun extends Command.Service<AnswerHeldRun>()('AnswerHeldRun', {
+  args: { trust: Schema.Boolean, text: Schema.String },
   success: RunControlMessage,
 }) {
   static readonly layer = this.toLayer(
@@ -273,28 +214,17 @@ class TrustHeldProject extends Command.Service<TrustHeldProject>()('TrustHeldPro
       const client = yield* KernelClient
       const dialogs = yield* PageDialog
 
-      return ({ project }) => trustHeldProject(client, dialogs, project)
+      return ({ trust, text }) => Effect.flatMap(cardCalls, calls => (trust ? calls.trustHeldProject(client, dialogs, text) : calls.copyHeldCommand(text)))
     }),
   )
 }
 
-/** The held run's command onto the clipboard; a page that may not write there says to copy it by hand. */
-class CopyHeldCommand extends Command.Service<CopyHeldCommand>()('CopyHeldCommand', { args: { command: Schema.String }, success: RunControlMessage }) {
-  static readonly layer = this.toLayer(
-    Effect.succeed(({ command }: { readonly command: string }) =>
-      copyText(command).pipe(
-        Effect.map(copied =>
-          copied
-            ? RunControlMessage.CopiedHeld()
-            : RunControlMessage.Failed({ message: 'Could not copy the command: select it above and copy it by hand.', tag: '' }),
-        ),
-      ),
-    ),
-  )
-}
-
-/** A declared answer's operation, by id: what it runs is the plugin's data, decoded by that operation on the server. */
-class InvokeDeclared extends Command.Service<InvokeDeclared>()('InvokeDeclared', {
+/**
+ * An operation by id whose only news is that it was delivered; the run's own events move the card. A declared answer's
+ * (the plugin's data, decoded by that operation on the server), the event that ends a wait at once
+ * (`WaitReason.retryNow`, for this run only), and Stop, as the composer's: `agent.interrupt` cancels a parked run at once.
+ */
+class InvokeOperation extends Command.Service<InvokeOperation>()('InvokeOperation', {
   args: { operation: Schema.String, input: Schema.Record(Schema.String, Schema.Json) },
   success: RunControlMessage,
 }) {
@@ -381,19 +311,7 @@ const waitsOnAnswer = (model: RunControlModel): boolean => parkedOnQuestion(mode
 interface RunControlStep {
   readonly model: RunControlModel
   readonly commands: ReadonlyArray<
-    Command.Command<
-      RunControlMessage,
-      | AnswerApproval
-      | RetryRun
-      | NameDecider
-      | SignalRun
-      | StopRun
-      | CopyHeldCommand
-      | TrustHeldProject
-      | InvokeDeclared
-      | ReadWaitingQuestion
-      | AnswerWaitingQuestion
-    >
+    Command.Command<RunControlMessage, AnswerApproval | RetryRun | NameDecider | InvokeOperation | AnswerHeldRun | ReadWaitingQuestion | AnswerWaitingQuestion>
   >
 }
 
@@ -526,28 +444,34 @@ const update = (model: RunControlModel, message: RunControlMessage): RunControlS
       const event = model.pendingWait?.reason?.retryNow ?? null
       return event === null || model.answering || model.runId === ''
         ? { model, commands: [] }
-        : { model: { ...model, answering: true, error: '', errorTag: '' }, commands: [SignalRun.make({ runId: model.runId, event })] }
+        : {
+            model: { ...model, answering: true, error: '', errorTag: '' },
+            commands: [InvokeOperation.make({ operation: runsSignal.id, input: { runId: model.runId, event } })],
+          }
     },
     CopyHeld: (): RunControlStep =>
       model.held === null
         ? { model, commands: [] }
-        : { model: { ...model, error: '', errorTag: '' }, commands: [CopyHeldCommand.make({ command: model.held.command })] },
+        : { model: { ...model, error: '', errorTag: '' }, commands: [AnswerHeldRun.make({ trust: false, text: model.held.command })] },
     TrustHeld: (): RunControlStep =>
       model.held === null || model.held.project === null || !model.held.untrusted || model.answering
         ? { model, commands: [] }
-        : { model: { ...model, answering: true, error: '', errorTag: '' }, commands: [TrustHeldProject.make({ project: model.held.project })] },
+        : { model: { ...model, answering: true, error: '', errorTag: '' }, commands: [AnswerHeldRun.make({ trust: true, text: model.held.project })] },
     CopiedHeld: (): RunControlStep => ({ model: { ...model, copied: model.held !== null }, commands: [] }),
     Stop: (): RunControlStep =>
       (model.pendingWait === null && model.held === null) || model.answering || model.runId === ''
         ? { model, commands: [] }
-        : { model: { ...model, answering: true, error: '', errorTag: '' }, commands: [StopRun.make({ runId: model.runId })] },
+        : {
+            model: { ...model, answering: true, error: '', errorTag: '' },
+            commands: [InvokeOperation.make({ operation: 'agent.interrupt', input: { runId: model.runId } })],
+          },
     RanDeclared: (message): RunControlStep => {
       if (model.pendingApproval === null || model.answering) return { model, commands: [] }
       return message.command.startsWith('page.')
         ? { model, commands: [RunDeclaredPage.make({ command: message.command, input: message.input })] }
         : {
             model: { ...model, answering: true, error: '', errorTag: '' },
-            commands: [InvokeDeclared.make({ operation: message.command, input: message.input })],
+            commands: [InvokeOperation.make({ operation: message.command, input: message.input })],
           }
     },
     // A read for a wait that already moved on (answered, or the next question) is dropped.
@@ -709,11 +633,8 @@ export class RunControlPart {
     AnswerApproval.layer,
     RetryRun.layer,
     NameDecider.layer,
-    SignalRun.layer,
-    StopRun.layer,
-    CopyHeldCommand.layer,
-    TrustHeldProject.layer.pipe(Layer.provide(PageDialog.layer)),
-    InvokeDeclared.layer,
+    AnswerHeldRun.layer.pipe(Layer.provide(PageDialog.layer)),
+    InvokeOperation.layer,
     ReadWaitingQuestion.layer,
     AnswerWaitingQuestion.layer,
   )
