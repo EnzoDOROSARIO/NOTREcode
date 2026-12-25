@@ -252,6 +252,8 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
     value: 'linear-gradient(to right, transparent, var(--notre-color-bg))',
     count: 1,
   },
+  // Safari selects by the prefixed property only: what a copy says to a screen reader stays out of a selected passage.
+  { file: '../../packages/web-plugin/src/markdown-blocks.ts', recipe: 'codeStatus', property: 'WebkitUserSelect', value: 'none', count: 1 },
   // The tab strip's selected underline sits on the row's hairline: a negative 1 px offset no spacing token spells.
   { file: '../../packages/web-plugin/src/tab-strip.ts', recipe: 'tabStrip.tab', property: 'marginBottom', value: '-1px', count: 1 },
   // The working words' sweep (owner, 2026-12-16: no spinner): a token gradient clipped to the text and three times
@@ -396,6 +398,8 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
   { file: '../../packages/web-plugin/src/button-classes.ts', recipe: 'squareHeader', property: 'fontSize', value: '0', count: 1 },
   { file: '../../packages/web-plugin/src/button-classes.ts', recipe: 'squareMd', property: 'fontSize', value: '0', count: 1 },
   { file: '../../packages/web-plugin/src/button-classes.ts', recipe: 'squareSm', property: 'fontSize', value: '0', count: 1 },
+  // Safari selects by the prefixed property only: a linked file's name is part of the sentence, so a quote or a copy holds it.
+  { file: '../../plugins/threads/src/ui/timeline-component.ts', recipe: 'styles.pathOpen', property: 'WebkitUserSelect', value: 'text', count: 1 },
   // A long message's fold: the mask fades its last lines into the bubble, and no token spells a mask.
   {
     file: '../../plugins/threads/src/ui/timeline-component.ts',

@@ -75,7 +75,13 @@ export const migrations: ReadonlyArray<Migration> = [
     // A deleted or delivered draft's id stays known: a save still on its way when it went away cannot bring it back.
     id: '005-annotation-gone',
     run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
-      Effect.asVoid(sql`CREATE TABLE annotation_drafts_gone (id TEXT PRIMARY KEY, gone_at INTEGER NOT NULL)`),
+      Effect.all(
+        [
+          sql`CREATE TABLE annotation_drafts_gone (id TEXT PRIMARY KEY, gone_at INTEGER NOT NULL)`,
+          sql`CREATE INDEX annotation_drafts_gone_at ON annotation_drafts_gone (gone_at)`,
+        ],
+        { discard: true },
+      ),
     ),
   },
 ]
