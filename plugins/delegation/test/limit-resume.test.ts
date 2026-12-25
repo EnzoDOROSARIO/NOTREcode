@@ -12,7 +12,7 @@ import { builtin, local } from '@notrecode/runtime'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { type Message, messagesList, messagesSend, messagesWatch, threadsCreate, threadsGet } from '@notrecode/threads/contracts'
 import { triggersCreate, triggersPlugin, triggersRun } from '@notrecode/triggers'
-import { ConfigProvider, Deferred, Effect, FileSystem, Layer, Option, Path, Schema, type Scope, Stream } from 'effect'
+import { ConfigProvider, Deferred, Effect, FileSystem, Layer, Option, Path, Ref, Schema, type Scope, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { agentChildren, delegationUnresolved } from '../src/contracts.ts'
 import { limitResumeOf } from '../src/limit-resume.ts'
@@ -262,6 +262,74 @@ describe('a child whose turn hit a limit is started again by a new message', () 
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // Boots the local runtime (SQLite, every built-in) and runs scripted turns for a coordinator and its child.
+    60_000,
+  )
+
+  it.live(
+    'a second server that reads the child between the claim and its new run does not start it too',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-limit-between-' })
+        const claimed = yield* Deferred.make<void>()
+        const release = yield* Deferred.make<void>()
+        const sweptWhole = yield* Deferred.make<void>()
+        // The report is armed after the claim and before the row names the new run: the first server stops there.
+        const holdsClaim = definePlugin({
+          id: 'holds-claim',
+          version: '0.0.0',
+          operations: [triggersCreate],
+          setup: Effect.succeed([
+            contribute(triggersCreate).around({
+              name: 'hold after the claim',
+              wrap: next => input => inSweep(Effect.andThen(Deferred.succeed(claimed, undefined), Deferred.await(release)), next(input)),
+            }),
+          ]),
+        })
+        // A pass reads the run kinds once, before it looks at a child: the second read says the first pass ended.
+        const passes = yield* Ref.make(0)
+        const saysSwept = definePlugin({
+          id: 'says-swept',
+          version: '0.0.0',
+          operations: [runsKinds],
+          setup: Effect.succeed([
+            contribute(runsKinds).around({
+              name: 'see the next sweep',
+              wrap: next => input =>
+                inSweep(
+                  Effect.flatMap(
+                    Ref.updateAndGet(passes, count => count + 1),
+                    count => (count < 2 ? Effect.void : Effect.asVoid(Deferred.succeed(sweptWhole, undefined))),
+                  ),
+                  next(input),
+                ),
+            }),
+          ]),
+        })
+        yield* session(
+          home,
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const parent = yield* delegateApples
+            yield* Deferred.await(claimed)
+            const apples = (yield* kernel.invoke(agentChildren, { threadId: parent.id })).find(child => child.title === 'apples')
+            assert.isDefined(apples)
+            yield* session(
+              home,
+              Effect.gen(function* () {
+                yield* Deferred.await(sweptWhole)
+                assert.strictEqual(yield* resumes(apples.threadId), 0, 'the second server leaves a claimed child to the first')
+                yield* Deferred.succeed(release, undefined)
+                yield* firstMessage(parent.id, text => text.includes('### apples — completed'))
+                assert.strictEqual(yield* resumes(apples.threadId), 1)
+              }),
+              [saysSwept],
+            )
+          }),
+          [holdsClaim],
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // Boots the local runtime (SQLite, every built-in) twice and runs scripted turns for a coordinator, its child and a resume.
     60_000,
   )
 
