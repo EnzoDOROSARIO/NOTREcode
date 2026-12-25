@@ -84,7 +84,7 @@ const backTip = (place: { readonly at: number; readonly now: number }): string |
 const stackedEdge = { display: 'grid', gridTemplateColumns: 'subgrid', columnGap: 0.5, height: '44px' } as const
 
 /** The word under its icon, a finger's 44 px high. */
-const stackedButton = { flexDirection: 'column', justifyContent: 'center', gap: '3px', height: '44px', paddingInline: 0.25 } as const
+const stackedButton = { flexDirection: 'column', justifyContent: 'center', gap: 0.75, height: '44px', paddingInline: 0.25 } as const
 
 const styles = {
   host: css.class({ display: 'contents' }),
