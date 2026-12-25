@@ -298,7 +298,6 @@ export const makeStore = Effect.gen(function* () {
       const byEnabled = filter.threadId === undefined ? sql`triggers INDEXED BY triggers_enabled WHERE` : byThread
       const byRepeating = filter.threadId === undefined ? sql`triggers INDEXED BY triggers_off_repeating WHERE` : byThread
       const on = sql`SELECT rowid FROM ${byEnabled} enabled = 1`
-      // whole-table-read: the index it walks holds only the repeating triggers that are off.
       const off = sql`SELECT rowid FROM ${byRepeating} enabled = 0 AND once = 0
         UNION ALL SELECT rowid FROM (SELECT rowid FROM ${byEnabled} enabled = 0 AND once = 1
           ORDER BY created_at DESC, rowid DESC LIMIT ${filter.spentLimit})`
