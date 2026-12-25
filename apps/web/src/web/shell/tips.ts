@@ -56,6 +56,12 @@ const anyCut = (boxes: ReadonlyArray<Overflow>) => boxes.some(box => box.scrollW
 /** A `data-tip-when="cut"` element whose text fits, its own and its children's: its tip would repeat what it shows. */
 const fits = (target: HTMLElement) => target.dataset['tipWhen'] === 'cut' && !anyCut([target, ...target.querySelectorAll<HTMLElement>('*')])
 
+/**
+ * A control, or a tipped label inside one, whose own menu, list or dialog is open: the tip would cover what it opened,
+ * and that already says what the control is for. `aria-expanded` alone is not enough: a section unfolded in the page has it.
+ */
+const opened = (target: Element) => target.closest('[aria-haspopup][aria-expanded="true"]') !== null
+
 type Side = 'right' | 'left' | 'top' | 'bottom'
 type Align = 'center' | 'start'
 type Box = { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number; readonly width: number; readonly height: number }
@@ -89,11 +95,12 @@ const tipPlacement = (input: { readonly anchor: Box; readonly tip: Size; readonl
   }
 }
 
-/** The tip's rules as plain functions: its timing, whether a label is cut, and where the bubble goes. */
+/** The tip's rules as plain functions: its timing, whether a label is cut or its control's menu is open, and where the bubble goes. */
 export class TipRules {
   static readonly delay = tipDelay
   static readonly hovers = tipHovers
   static readonly anyCut = anyCut
+  static readonly opened = opened
   static readonly placement = tipPlacement
 }
 
@@ -126,7 +133,7 @@ export const Tips = Mount.makeStream('ShellTips', { args: {} }, (host: Element) 
           let target: HTMLElement | null = asked
           while (target !== null && fits(target)) target = target.parentElement?.closest<HTMLElement>('[data-tip]') ?? null
           const words = target?.dataset['tip'] ?? ''
-          if (target === null || words === '' || !target.isConnected) return
+          if (target === null || words === '' || !target.isConnected || opened(target)) return
           shownFor = asked
           tip.textContent = words
           if (!tip.matches(':popover-open')) tip.showPopover()

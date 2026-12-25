@@ -39,15 +39,51 @@ const focusTab = (page: Page, id: string) =>
     await page.waitForFunction(id => document.activeElement?.getAttribute('data-wb-tab') === id, id)
   })
 
+/** The folder button of the message box, and the list it opens above itself, where its tip would go (the rail has its own, closed). */
+const folder = '[data-wb-center] [data-project-chip]'
+const folderList = '[data-project-picker] [role="option"]:visible'
+/** A tipped control beside the folder button, outside the list it opens. */
+const neighbour = '#open-settings'
+
+/**
+ * 2026-12-25: a press hid the folder button's tip, the button redrew under the resting pointer, and the tip came back
+ * over the last row of the open list. From a control whose tip shows, the next one's comes at once: no wait to time here.
+ */
+const tipStaysOffItsList = <E, R>(page: Page, shoot: Effect.Effect<void, E, R>) =>
+  Effect.gen(function* () {
+    const visible = Effect.promise(() => page.locator(tip).isVisible())
+    const arriveFromNeighbour = Effect.promise(async () => {
+      await page.locator(neighbour).hover()
+      await page.waitForFunction(() => document.querySelector('[data-shell-tip]:popover-open')?.textContent?.startsWith('Settings') === true)
+      await page.locator(folder).hover()
+    })
+    yield* arriveFromNeighbour
+    yield* settled(page)
+    assert.isTrue(yield* visible, 'a closed button shows its tip')
+    yield* Effect.promise(() => page.locator(folder).click())
+    yield* Effect.promise(() => page.locator(folderList).first().waitFor({ state: 'visible' }))
+    yield* arriveFromNeighbour
+    yield* settled(page)
+    yield* shoot
+    assert.isTrue(yield* Effect.promise(() => page.locator(folderList).first().isVisible()), 'the list is still open')
+    assert.isFalse(yield* visible, 'an open list has no tip over it')
+    yield* Effect.promise(() => page.keyboard.press('Escape'))
+    yield* Effect.promise(() => page.locator(folderList).first().waitFor({ state: 'hidden' }))
+    yield* arriveFromNeighbour
+    yield* settled(page)
+    assert.isTrue(yield* visible, 'the tip is back once the list is closed')
+  })
+
 describe('web: tab tips', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'a cut tab title shows its tip under the tab from its left edge; a title that fits shows none',
+      'a cut tab title shows its tip under the tab from its left edge; a title that fits and a button whose list is open show none',
       () =>
         Effect.gen(function* () {
           const { paths, open, pageErrors } = yield* openSession(script)
           const page = yield* open(desktop)
           yield* Effect.promise(() => page.locator('#thread-view [data-wb-root]:not([data-wb-loading])').waitFor({ timeout: 0 }))
+          yield* tipStaysOffItsList(page, paths.shoot(page, 'tabs/desktop-folder-list-no-tip.png'))
           yield* Effect.promise(() => page.locator('[data-wb-center] #message-draft').fill(long))
           yield* Effect.promise(() => page.locator('[data-wb-center] #message-draft').press('Enter'))
           yield* Effect.promise(() => page.getByText('Noted.').filter({ visible: true }).first().waitFor({ timeout: 0 }))

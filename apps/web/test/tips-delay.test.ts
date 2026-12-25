@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest'
 import { TipRules } from '../src/web/shell/tips.ts'
 
@@ -23,5 +24,21 @@ describe('web: tooltip timing', () => {
     assert.isFalse(TipRules.hovers('touch'))
     assert.isTrue(TipRules.hovers('mouse'))
     assert.isTrue(TipRules.hovers('pen'))
+  })
+
+  it('is silent for a control whose own menu, list or dialog is open, and for no other open control', () => {
+    const control = (attributes: Readonly<Record<string, string>>) => {
+      const button = document.createElement('button')
+      for (const [name, value] of Object.entries(attributes)) button.setAttribute(name, value)
+      return button
+    }
+    for (const popup of ['menu', 'listbox', 'dialog']) {
+      assert.isTrue(TipRules.opened(control({ 'aria-haspopup': popup, 'aria-expanded': 'true' })))
+      assert.isFalse(TipRules.opened(control({ 'aria-haspopup': popup, 'aria-expanded': 'false' })))
+    }
+    assert.isFalse(TipRules.opened(control({ 'aria-expanded': 'true' })), 'a section unfolded in the page keeps its tip')
+    const inner = document.createElement('span')
+    control({ 'aria-haspopup': 'menu', 'aria-expanded': 'true' }).append(inner)
+    assert.isTrue(TipRules.opened(inner), 'a tipped label inside the button')
   })
 })
