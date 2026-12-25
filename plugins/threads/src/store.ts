@@ -282,6 +282,31 @@ export const migrations: ReadonlyArray<Migration> = [
       ),
   }),
   threadTurnWorkMigration,
+  // The number of a thread's newest message, on the thread's own row, which each message writes anyway. Counting the
+  // threads asked `messages` for it, one page of the index per thread, more than the whole page cache holds (2026-12-25:
+  // 754 pages at every count). A trigger keeps it for every writer, a serve of the version before included, and a message
+  // that comes back from the archive never lowers it.
+  rewriteInBatches({
+    id: '028-thread-newest-seq',
+    table: 'threads',
+    // Each thread asks for a page of its own, so a batch stays a few tens of milliseconds on a cold file.
+    batchSize: 100,
+    prepare: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.gen(function* () {
+        yield* sql`ALTER TABLE threads ADD COLUMN newest_seq INTEGER NOT NULL DEFAULT 0`
+        yield* sql`CREATE TRIGGER thread_newest_seq AFTER INSERT ON messages BEGIN
+          UPDATE threads SET newest_seq = NEW.seq WHERE id = NEW.thread_id AND newest_seq < NEW.seq;
+        END`
+      }),
+    ),
+    rewrite: ({ after, upTo }) =>
+      Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+        Effect.asVoid(
+          sql`UPDATE threads SET newest_seq = COALESCE((SELECT MAX(m.seq) FROM messages m WHERE m.thread_id = threads.id), 0)
+            WHERE rowid > ${after} AND rowid <= ${upTo}`,
+        ),
+      ),
+  }),
 ]
 
 /**
@@ -868,6 +893,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
       const creators = startedByOfT(input.startedBy)
       const unread = sql`SELECT count(*) FROM thread_seen s JOIN threads t ON t.id = s.thread_id
             WHERE s.participant = ${input.participant} AND s.seq > 0 AND t.archived_at IS NULL AND (${input.project} IS NULL OR t.project = ${input.project} OR (${input.project} = '' AND t.project IS NULL)) AND ${creators}
+              AND t.newest_seq > s.seq
               AND EXISTS (SELECT 1 FROM messages m WHERE m.thread_id = s.thread_id AND m.seq > s.seq AND json_extract(m.author, '$.id') != ${input.participant})`
       return sql<{
         readonly all: number
@@ -926,7 +952,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
             AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.thread_id = t.id AND m.seq > k.done_seq AND json_extract(m.author, '$.id') != ${input.participant})) AS done,
           CASE WHEN k.snoozed_until > ${input.now} THEN k.snoozed_until ELSE NULL END AS snoozed_until,
           (COALESCE(k.pinned, 0) = 0 AND t.updated_at <= ${input.settledBefore}) AS settled,
-          COALESCE((SELECT MAX(m.seq) FROM messages m WHERE m.thread_id = t.id), 0) AS newest_seq
+          t.newest_seq AS newest_seq
         FROM threads t
         LEFT JOIN thread_links l ON l.thread_id = t.id
         LEFT JOIN thread_marks k ON k.thread_id = t.id AND k.participant = ${input.participant}
@@ -1233,12 +1259,11 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
             ),
           ),
 
-    /** Of these threads, the ones with at least one message: the first is looked for, none is counted. */
+    /** Of these threads, the ones with at least one message. */
     withMessages: (threads: ReadonlyArray<string>) =>
       threads.length === 0
         ? Effect.succeed<ReadonlySet<string>>(new Set())
-        : sql`SELECT named.value AS id FROM json_each(${JSON.stringify(threads)}) AS named
-            WHERE EXISTS (SELECT 1 FROM messages WHERE thread_id = named.value)`.pipe(
+        : sql`SELECT id FROM threads WHERE ${sql.in('id', threads)} AND newest_seq > 0`.pipe(
             Effect.flatMap(decodeThreadIds),
             Effect.mapError(storageFailure),
             Effect.map((rows): ReadonlySet<string> => new Set(rows.map(row => row.id))),

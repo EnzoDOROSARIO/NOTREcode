@@ -2,7 +2,6 @@ import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { Effect, Tracer } from 'effect'
-import { SqlClient } from 'effect/sql'
 import { threadsArchive, threadsList } from '../src/contracts.ts'
 import { threadsPlugin } from '../src/index.ts'
 import { alice, createThread, database, send } from './harness.ts'
@@ -53,21 +52,18 @@ describe('the drafts of threads.list', () => {
     }).pipe(Effect.provide(database)),
   )
 
-  // 2026-12-23: the list counted every message of every thread it showed, only to tell which had none.
-  it.effect('looks for one message per thread and counts none', () =>
+  // 2026-12-23: the list counted every message of every thread it showed, only to tell which had none. The thread's own
+  // row names its newest message, so the list asks `messages` nothing.
+  it.effect('reads no message to tell which threads have none', () =>
     Effect.gen(function* () {
       const kernel = yield* makeKernelWithBus([threadsPlugin])
       const thread = yield* createThread(kernel)
+      const draft = yield* createThread(kernel)
       yield* send(kernel, thread.id, 'hello')
-      const { statements } = yield* messageReads(kernel.invoke(threadsList, {}))
+      const { answer, statements } = yield* messageReads(kernel.invoke(threadsList, {}))
 
-      assert.strictEqual(statements.length, 1, statements.join('\n'))
-      assert.notMatch(statements[0] ?? '', /COUNT\(|MAX\(/u)
-      const sql = yield* SqlClient.SqlClient
-      const plan = yield* sql.unsafe<{ readonly detail: string }>(`EXPLAIN QUERY PLAN ${statements[0] ?? ''}`, ['[]'])
-      const reads = plan.map(step => step.detail).filter(detail => /\bmessages\b/u.test(detail))
-      assert.strictEqual(reads.length, 1)
-      assert.match(reads[0] ?? '', /^SEARCH messages .*USING COVERING INDEX .*\(thread_id=\?\)/u)
+      assert.deepStrictEqual(answer.empty, [draft.id])
+      assert.deepStrictEqual(statements, [])
     }).pipe(Effect.provide(database)),
   )
 })
