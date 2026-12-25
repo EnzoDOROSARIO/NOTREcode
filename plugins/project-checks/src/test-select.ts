@@ -655,6 +655,13 @@ const segmentMark = (path: string): ReadonlyArray<RegExp> => {
   return folders.length === 0 ? [] : [new RegExp(`['"\`/](${folders.join('|')})['"\`/]`, 'u')]
 }
 
+/**
+ * Markdown as a listing spells it: `.md`, `*.md`, `-plan.md`, a pattern. The end of a whole file name (`feature-map.md`)
+ * is that one note, which its own name marks (2026-12-25: a module that finds `apps/web` and names a note elsewhere put
+ * seven unit files behind every edit of `apps/web/DESIGN.md`).
+ */
+const listsMarkdown = /(?<!(?:^|['"`/\s([])\w[\w.-]*)\.md\b/u
+
 const readerMarks = (path: string, fields: ReadonlyArray<string> = []): ReadonlyArray<Mark> => {
   const base = path.slice(path.lastIndexOf('/') + 1)
   // A name every folder has (`README.md`) is spelled by readers of other folders' copies: only the folder marks it.
@@ -669,9 +676,13 @@ const readerMarks = (path: string, fields: ReadonlyArray<string> = []): Readonly
   // also read by a check that spells that name and any one of its folders (every plugin's README).
   if (path.endsWith('.md')) {
     const folder = folderMark(path)
-    if (Option.isNone(folder)) return [[/\.md\b/u, readsCheckout]]
+    if (Option.isNone(folder))
+      return [
+        [listsMarkdown, readsCheckout],
+        [literal(base), readsCheckout],
+      ]
     const generic: ReadonlyArray<Mark> = genericNames.has(base) ? [[literal(base), readsCheckout, ...segmentMark(path)]] : []
-    return [[/\.md\b/u, readsCheckout, folder.value], ...generic, ...named]
+    return [[listsMarkdown, readsCheckout, folder.value], ...generic, ...named]
   }
   // Tables a check reads by name, never imports: a plugin's feature list, a ratchet's caps, the scene index, a generated
   // table no unit test loads. 2026-12-06 sent 14 landings to the whole project for these alone.

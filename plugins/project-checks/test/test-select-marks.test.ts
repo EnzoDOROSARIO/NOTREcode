@@ -34,6 +34,16 @@ const sources = new Map([
   ['tooling/comment/test/comment.test.ts', `// see .agents/skills and its 'SKILL.md'\nexport const one = 1\n`],
   // A check that reads every note at the root of the checkout.
   ['tooling/notes/test/root.test.ts', `const rootNotes = names.filter(name => name.endsWith('.md'))\nconst cwd = process.cwd()\n`],
+  // Finds an app's folder and names one note of another folder by its whole name: it lists no Markdown.
+  [
+    'tooling/scratch/test/instance.test.ts',
+    `const web = path.join(import.meta.dirname, 'apps', 'web')\nconst map = path.join('references', 'feature-map.md')\nconst readme = 'README.md'\n`,
+  ],
+  // Lists the notes of the same folder by the end of their names.
+  [
+    'tooling/ends/test/ends.test.ts',
+    `const web = path.join(import.meta.dirname, 'apps', 'web')\nconst files = names.filter(name => name.endsWith('-plan.md'))\n`,
+  ],
 ])
 
 const record = JSON.stringify({
@@ -46,6 +56,8 @@ const record = JSON.stringify({
         'tooling/notes/test/root.test.ts',
         'tooling/readmes/test/readmes.test.ts',
         'tooling/comment/test/comment.test.ts',
+        'tooling/scratch/test/instance.test.ts',
+        'tooling/ends/test/ends.test.ts',
       ],
       files: {
         'plugins/manager/test/boot.test.ts': { deps: [0, 1] },
@@ -53,6 +65,8 @@ const record = JSON.stringify({
         'tooling/notes/test/root.test.ts': { deps: [3] },
         'tooling/readmes/test/readmes.test.ts': { deps: [4] },
         'tooling/comment/test/comment.test.ts': { deps: [5] },
+        'tooling/scratch/test/instance.test.ts': { deps: [6] },
+        'tooling/ends/test/ends.test.ts': { deps: [7] },
       },
     },
   },
@@ -111,6 +125,21 @@ describe('reader marks for Markdown notes', () => {
       const files = yield* selected('plugins/memory/README.md')
       expect(files).toContain('tooling/readmes/test/readmes.test.ts')
       expect(files).not.toContain('plugins/manager/test/boot.test.ts')
+    }),
+  )
+
+  it.effect('a note is read by the check that lists its folder, not by one that names another note', () =>
+    Effect.gen(function* () {
+      const files = yield* selected('apps/web/sidebar-plan.md')
+      expect(files).toContain('tooling/ends/test/ends.test.ts')
+      expect(files).not.toContain('tooling/scratch/test/instance.test.ts')
+      expect(yield* selected('references/feature-map.md')).toContain('tooling/scratch/test/instance.test.ts')
+    }),
+  )
+
+  it.effect('a README at the root is read by the check that spells its name', () =>
+    Effect.gen(function* () {
+      expect(yield* selected('README.md')).toContain('tooling/scratch/test/instance.test.ts')
     }),
   )
 
