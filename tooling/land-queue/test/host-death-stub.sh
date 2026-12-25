@@ -21,7 +21,8 @@ warm_lander_start "$T/lander" || exit 1
 export LANDER_CONFIG=$T/conf/lander.conf
 fake_timeout "$T/bin" "$LG" || exit 1
 git init -q -b main "$T/work" && cd "$T/work" && echo 'export const a = 1' >gen.ts && git add -A && git commit -qm base || exit 1
-PATH=$T/bin:$PATH LAND_SOURCE_ONLY=1 LAND_W=$T/work LAND_G=$T/gates . "$LG"
+export PATH=$T/bin:$PATH # for the whole test: run_script calls the fake timeout long after the source line
+LAND_SOURCE_ONLY=1 LAND_W=$T/work LAND_G=$T/gates . "$LG"
 set +e
 lander_quick
 eval "real_$(declare -f lander)"
