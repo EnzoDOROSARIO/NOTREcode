@@ -62,6 +62,15 @@ describe('a run id in inline code', () => {
     }),
   )
 
+  it.effect('says a run that waits for a slot is in line, the word its thread and the status bar use', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(RunChipNoDeps, {})
+      s.resolve(ReadParams, Message.Params({ runId: id, reading: 't-here' }))
+      s.resolve(Resolve, Message.Resolved({ found: found({ state: 'queued' }) }))
+      s.expect(Locator.attr('data-run-chip', id)).toHaveAttribute('aria-label', 'Fix the login flow, In line run: open in Runs')
+    }),
+  )
+
   it.effect('names a run of the thread being read by its kind, and one with no name by its short id', () =>
     Effect.gen(function* () {
       const own = yield* HtmlScene.make(RunChipNoDeps, {})
@@ -107,6 +116,17 @@ describe('the Runs panel opened on one run', () => {
       s.resolve(runsUrl.reading, runsUrl.defaults)
       s.expect(Locator.attr('data-run')).toHaveCount(1)
       s.expect(Locator.attr('data-run', 'run-bbbb')).toExist()
+    }),
+  )
+
+  it.effect('says a queued run is in line, and that word finds it', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(RunsNoDeps, {})
+      const rows = [row('run-aaaa'), { ...row('run-bbbb'), state: 'queued' as const }]
+      s.resolve(LoadRuns, RunsMessage.Loaded({ rows, titles: [], now: 1_700_000_062_400, focus: 'in line' }))
+      s.resolve(runsUrl.reading, runsUrl.defaults)
+      s.expect(Locator.attr('data-run')).toHaveCount(1)
+      s.expect(Locator.attr('data-run', 'run-bbbb')).toHaveText(/In line/u)
     }),
   )
 })

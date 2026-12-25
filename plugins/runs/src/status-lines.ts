@@ -33,8 +33,10 @@ const stateLine = (state: string) => {
       return 'paused by you'
     case 'waiting':
       return 'waiting on an event'
+    case 'queued':
+      return 'in line'
     default:
-      // `running`, `queued`, and any state added later: its own word beats one this block would have to guess.
+      // `running`, and any state added later: its own word beats one this block would have to guess.
       return state
   }
 }

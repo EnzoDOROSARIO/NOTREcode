@@ -20,7 +20,7 @@ describe('runs status lines', () => {
         ],
         now,
       ),
-      ['thread thread-a waiting for you (+1 more) · just now · notre chat thread-a --follow', 'run job-bbbb queued · just now · notre runs show job-bbbb'],
+      ['thread thread-a waiting for you (+1 more) · just now · notre chat thread-a --follow', 'run job-bbbb in line · just now · notre runs show job-bbbb'],
     )
   })
 

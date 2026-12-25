@@ -1,14 +1,15 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Schedule, Schema } from 'effect'
-import { openSession, platform, seeGone, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
+import { openPanel, openSession, platform, seeCount, seeGone, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * Turns over the run cap in the real app (orchestrator 2026-12-23: a turn waiting for a slot says so in the thread, with
  * its place, and a press on it says why). A coordinator a person started holds the only slot with a command that waits for a gate file, and the
  * subagents it delegated to stand in line: each thread says its place where "Working" stands, at 1280 and 390 px, the
- * status bar counts them apart from the one at work, and the line empties without a reload once the slot frees.
+ * status bar counts them apart from the one at work, the Runs panel says "In line" for each, and the line empties without a
+ * reload once the slot frees.
  *
- * `NOTRECODE_SCREENSHOTS=1` writes `plugins/threads/artifacts/run-slot-line/{desktop,phone}{,-why}.png`.
+ * `NOTRECODE_SCREENSHOTS=1` writes `plugins/threads/artifacts/run-slot-line/{desktop,phone}{,-why,-runs}.png`.
  */
 
 const artifacts = `${import.meta.dirname}/../artifacts`
@@ -121,6 +122,19 @@ describe('web: a turn in line says its place', () => {
               yield* seeGone(page, '[data-slot-wait="why"]')
             }
           }
+          for (const viewport of viewports) {
+            const page = yield* openAt(viewport, '/', { navigationTimeout: 90_000 })
+            yield* openPanel({ page, kind: 'runs' })
+            const inLine = '#runs-panel [data-run]:has([data-run-state="queued"])'
+            yield* seeCount(page, inLine, titles.length)
+            const said = yield* Effect.promise(() => page.locator(inLine).allInnerTexts())
+            for (const text of said) {
+              assert.include(text, 'In line')
+              assert.notInclude(text, 'Queued')
+            }
+            yield* paths.shoot(page, `run-slot-line/${viewport.name}-runs.png`)
+            yield* Effect.promise(() => page.close())
+          }
           yield* fs.writeFileString(gate, '')
           for (const { page } of pages) {
             yield* seeVisible(page, '#messages [data-turn="agent"]:has-text("Nothing is missing.")', 60_000)
@@ -128,7 +142,7 @@ describe('web: a turn in line says its place', () => {
           }
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }).pipe(Effect.scoped),
-      // Justified: one dev server and Chromium, two pages, and eight turns that run one after another.
+      // Justified: one dev server and Chromium, four pages, and eight turns that run one after another.
       180_000,
     )
   })

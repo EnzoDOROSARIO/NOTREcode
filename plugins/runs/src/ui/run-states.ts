@@ -6,7 +6,7 @@ import type { RunSummary } from '../contracts.ts'
  * run chip an answer draws, so a state reads the same everywhere.
  */
 export const runStateMarks = {
-  queued: { glyph: '○', word: 'Queued', tone: css.class({ color: 'fg-subtle' }) },
+  queued: { glyph: '○', word: 'In line', tone: css.class({ color: 'fg-subtle' }) },
   running: { glyph: '●', word: 'Running', tone: css.class({ color: 'accent' }) },
   waitingApproval: { glyph: '◐', word: 'Waiting for approval', tone: css.class({ color: 'warning' }) },
   waiting: { glyph: '◐', word: 'Waiting', tone: css.class({ color: 'warning' }) },

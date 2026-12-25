@@ -283,12 +283,14 @@ const waitingFor = (row: RunRow, now: number): string | undefined => {
   return row.pendingWait.kind === 'child' ? `Waiting for child run ${row.pendingWait.event ?? ''}` : `Waiting for ${row.pendingWait.kind}${until}`
 }
 
-/** The rows the filter leaves: a run matches on its name, id, kind, state or thread, so a pasted id finds its run. */
+/** The rows the filter leaves: a run matches on its name, id, kind, state (its word or its id) or thread, so a pasted id finds its run. */
 const visible = (model: RunsModel): ReadonlyArray<RunRow> => {
   const query = model.query.trim().toLowerCase()
   const rows = ordered(model.rows)
   if (query === '') return rows
-  return rows.filter(row => `${titleOf(model, row)} ${row.runId} ${row.kind} ${row.state} ${row.threadId ?? ''}`.toLowerCase().includes(query))
+  return rows.filter(row =>
+    `${titleOf(model, row)} ${row.runId} ${row.kind} ${row.state} ${runStateMarks[row.state].word} ${row.threadId ?? ''}`.toLowerCase().includes(query),
+  )
 }
 
 /** One run: one button that opens its trace — state mark, name, kind and short id, the failure's first line, time. */
