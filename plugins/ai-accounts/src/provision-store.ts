@@ -131,7 +131,7 @@ export const makeProvisionStore = (sql: SqlClient.SqlClient) => {
         FROM ai_provision_receipts
         WHERE (${filter.state ?? null} IS NULL
           OR (CASE WHEN state IN ('proposed', 'approved', 'sent') AND expires_at <= ${filter.now} THEN 'expired' ELSE state END) = ${filter.state ?? null})
-        ORDER BY created_at DESC, receipt DESC LIMIT ${filter.limit}`,
+        ORDER BY created_at DESC, rowid DESC LIMIT ${filter.limit}`,
     ).pipe(Effect.mapError(() => failure('read the receipts')))
 
   const insert = (receipt: ProvisionReceipt) =>

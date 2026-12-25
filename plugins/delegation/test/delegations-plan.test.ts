@@ -12,7 +12,7 @@ import { delegationThreadSubagents } from '../src/contracts.ts'
 import { delegationPlugin } from '../src/plugin.ts'
 
 const reads = {
-  byParent: /^SELECT .* FROM delegations WHERE parent_thread = \? ORDER BY created_at, child_thread$/su,
+  byParent: /^SELECT .* FROM delegations WHERE parent_thread = \? ORDER BY created_at, rowid$/su,
   stalled: /^SELECT .* FROM delegations WHERE reported_at IS NULL AND stalled_at IS NULL/su,
   limits: /^SELECT .* FROM delegations\s+WHERE resolved_at IS NULL ORDER BY/su,
 }

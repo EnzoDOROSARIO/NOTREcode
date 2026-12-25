@@ -3,6 +3,7 @@ import { makeKernel } from '@notrecode/kernel/kernel'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { Effect } from 'effect'
+import { TestClock } from 'effect/testing'
 import { memoryArchive, memoryDigest, memoryList, memorySearch } from '../src/contracts.ts'
 import { memoryPlugin } from '../src/index.ts'
 import { addNote, alice, database } from './harness.ts'
@@ -64,6 +65,19 @@ describe('notes written in the same millisecond', () => {
     }).pipe(Effect.provide(database)),
   )
 
+  it.effect('memory.search by full text answers equally good hits the last written first', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([memoryPlugin()])
+      const written = yield* writeAll(kernel)
+
+      const hits = yield* kernel.invoke(memorySearch, { query: 'deploys' })
+      assert.deepStrictEqual(
+        hits.map(hit => hit.note.id),
+        newestFirst(written),
+      )
+    }).pipe(Effect.provide(database)),
+  )
+
   it.effect('memory.digest names equally relevant notes the last written first', () =>
     Effect.gen(function* () {
       const kernel = yield* memory
@@ -73,6 +87,24 @@ describe('notes written in the same millisecond', () => {
       assert.deepStrictEqual(
         [...digest.text.matchAll(/Deploys use (\w+)\./gu)].map(match => match[1]),
         words.toReversed(),
+      )
+    }).pipe(Effect.provide(database)),
+  )
+})
+
+describe('notes written minutes apart', () => {
+  it.effect('memory.search by full text answers equally good hits the newest first, and a better hit before them', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([memoryPlugin()])
+      const best = yield* addNote(kernel, { scope: 'project', kind: 'project', text: 'Deploys, deploys, deploys.' })
+      const written = yield* Effect.forEach(words, word =>
+        Effect.andThen(TestClock.adjust('1 minute'), addNote(kernel, { scope: 'project', kind: 'project', text: `Deploys use ${word}.` })),
+      )
+
+      const hits = yield* kernel.invoke(memorySearch, { query: 'deploys' })
+      assert.deepStrictEqual(
+        hits.map(hit => hit.note.id),
+        [best.id, ...newestFirst(written)],
       )
     }).pipe(Effect.provide(database)),
   )

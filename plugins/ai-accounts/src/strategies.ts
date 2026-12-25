@@ -1,11 +1,13 @@
 import type { Candidate } from './contracts.ts'
 
-const byPriority = (left: Candidate, right: Candidate) =>
-  left.account.priority - right.account.priority || left.account.createdAt - right.account.createdAt || left.account.id.localeCompare(right.account.id)
+const byPriority = (left: Candidate, right: Candidate) => left.account.priority - right.account.priority || left.account.createdAt - right.account.createdAt
 
 const ids = (candidates: ReadonlyArray<Candidate>) => candidates.map(candidate => candidate.account.id)
 
-/** The built-in `accounts.rank` strategies. Every one breaks ties by priority, so the order is total and deterministic. */
+/**
+ * The built-in `accounts.rank` strategies. Every one breaks ties by priority, then by age; accounts added in the same
+ * millisecond keep the order they were given in, which is the order they were added in.
+ */
 export const rankBy = {
   /** Lowest `priority` first. */
   priority: (candidates: ReadonlyArray<Candidate>) => ids([...candidates].sort(byPriority)),

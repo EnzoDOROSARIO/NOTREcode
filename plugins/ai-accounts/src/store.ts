@@ -329,7 +329,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
     Effect.flatMap(query, found => Effect.forEach(found, row => Effect.flatMap(Schema.decodeUnknownEffect(AccountRow)(row), fromRow)))
 
   const list = (filter: { readonly kind?: string; readonly host?: string; readonly enabled?: boolean }) =>
-    rows(sql`SELECT * FROM ai_accounts ORDER BY priority ASC, created_at ASC, id ASC`).pipe(
+    rows(sql`SELECT * FROM ai_accounts ORDER BY priority ASC, created_at ASC, rowid ASC`).pipe(
       Effect.map(found =>
         found.filter(
           stored =>

@@ -149,7 +149,7 @@ export class GrantPolicy {
 export const makeMaintenanceStore = (sql: SqlClient.SqlClient) => {
   const listGrants = Effect.fn('maintenance grants')(function* (): Effect.fn.Return<ReadonlyArray<MaintenanceGrant>, MaintenanceStoreFailure> {
     const rows =
-      yield* sql`SELECT grant_id, machine_id, recipient, issued_at, expires_at, revoked_at, providers, note FROM ai_harness_grants ORDER BY issued_at DESC`.pipe(
+      yield* sql`SELECT grant_id, machine_id, recipient, issued_at, expires_at, revoked_at, providers, note FROM ai_harness_grants ORDER BY issued_at DESC, rowid DESC`.pipe(
         Effect.mapError(storeFailure('read the maintenance grants')),
       )
     return yield* Effect.forEach(rows, row => {
@@ -229,7 +229,7 @@ export const makeMaintenanceStore = (sql: SqlClient.SqlClient) => {
   const listReceipts = Effect.fn('maintenance receipts')(function* (
     limit: number,
   ): Effect.fn.Return<ReadonlyArray<MaintenanceReceipt>, MaintenanceStoreFailure> {
-    const rows = yield* sql`SELECT receipt FROM ai_harness_receipts ORDER BY finished_at DESC LIMIT ${limit}`.pipe(
+    const rows = yield* sql`SELECT receipt FROM ai_harness_receipts ORDER BY finished_at DESC, rowid DESC LIMIT ${limit}`.pipe(
       Effect.mapError(storeFailure('read the update receipts')),
     )
     return yield* Effect.forEach(rows, row =>

@@ -142,7 +142,7 @@ export const makeStore = (sql: SqlClient.SqlClient) => {
     sql`SELECT r.* FROM guards_revisions r
         JOIN (SELECT id, MAX(revision) AS revision FROM guards_revisions GROUP BY id) latest
           ON latest.id = r.id AND latest.revision = r.revision
-        ORDER BY r.created_at DESC, r.id`,
+        ORDER BY r.created_at DESC, r.rowid DESC`,
   ).pipe(Effect.mapError(storageFailure))
 
   /** An approval is keyed by what the commands are, not by revision, so a clause-only revision keeps it. */

@@ -438,7 +438,7 @@ const candidate = (id: string, priority: number, remainingPercent: number | null
 describe('strategies', () => {
   const candidates = [candidate('a', 2, 80, 30), candidate('b', 0, null, null), candidate('c', 1, 95, 10), candidate('d', 1, 20, 20)]
 
-  it('priority: lowest first, ties by creation then id', () => {
+  it('priority: lowest first, ties by creation, then in the order given', () => {
     assert.deepStrictEqual(rankBy.priority(candidates), ['b', 'c', 'd', 'a'])
   })
 

@@ -382,7 +382,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
           AND (${thread} IS NULL OR thread = ${thread})
           AND purpose IS NULL
           AND owner IS NULL
-        ORDER BY updated_at DESC, id ASC
+        ORDER BY updated_at DESC, rowid DESC
         LIMIT ${input.limit}`.pipe(
         Effect.flatMap(decodeRows),
         Effect.map(rows => rows.map(toSummary)),

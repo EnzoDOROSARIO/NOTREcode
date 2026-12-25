@@ -737,7 +737,7 @@ export const makeStore = (options: {
           FROM memory_notes_fts
           JOIN memory_notes n ON n.id = memory_notes_fts.note_id
           WHERE memory_notes_fts MATCH ${input.match} AND ${scoped(input.scope)} AND ${sql.and(current(input))}
-          ORDER BY bm25(memory_notes_fts)
+          ORDER BY bm25(memory_notes_fts), n.created_at DESC, n.rowid DESC
           LIMIT ${input.limit}`.pipe(
         Effect.flatMap(decodeRankedNotes),
         Effect.mapError(storageFailure),

@@ -192,7 +192,7 @@ export const makeStore = Effect.gen(function* () {
     markCostRecorded: (machineId: string) =>
       sql`UPDATE compute_machines SET cost_recorded = 1 WHERE id = ${machineId}`.pipe(Effect.asVoid, Effect.mapError(failure('update'))),
     list: (input: { readonly states?: ReadonlyArray<MachineState> | undefined; readonly provider?: string | undefined }, now: number) =>
-      Effect.flatMap(sql`SELECT * FROM compute_machines ORDER BY created_at DESC, id`, decodeRows).pipe(
+      Effect.flatMap(sql`SELECT * FROM compute_machines ORDER BY created_at DESC, rowid DESC`, decodeRows).pipe(
         Effect.mapError(failure('list')),
         Effect.map(rows =>
           rows

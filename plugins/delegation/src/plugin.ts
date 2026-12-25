@@ -469,10 +469,9 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
         new DelegationFailure({ message: `${what}: ${String(cause)}`, hint: 'Check the installation database, then retry.' })
 
       const byParent = (parent: string) =>
-        Effect.flatMap(
-          sql`SELECT ${sql.literal(factColumns)} FROM delegations WHERE parent_thread = ${parent} ORDER BY created_at, child_thread`,
-          decodeFacts,
-        ).pipe(Effect.mapError(storage('read delegations')))
+        Effect.flatMap(sql`SELECT ${sql.literal(factColumns)} FROM delegations WHERE parent_thread = ${parent} ORDER BY created_at, rowid`, decodeFacts).pipe(
+          Effect.mapError(storage('read delegations')),
+        )
       /** The task texts of these children by thread: long, so read only for the ones an answer shows or restates. */
       const tasksOf = (children: ReadonlyArray<string>) =>
         children.length === 0
@@ -518,7 +517,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           : Effect.flatMap(sql`SELECT * FROM delegations WHERE ${sql.in('run_id', runIds)}`, decodeRows).pipe(Effect.mapError(storage('read delegations')))
 
       const byParentRun = (runId: string) =>
-        Effect.flatMap(sql`SELECT * FROM delegations WHERE parent_run = ${runId} ORDER BY created_at, child_thread`, decodeRows).pipe(
+        Effect.flatMap(sql`SELECT * FROM delegations WHERE parent_run = ${runId} ORDER BY created_at, rowid`, decodeRows).pipe(
           Effect.mapError(storage('read delegations')),
         )
 
@@ -536,7 +535,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
       const childThreads = (input: typeof delegationChildThreads.input.Type) =>
         sql<{ readonly child_thread: string }>`
           SELECT child_thread FROM delegations WHERE parent_thread = ${input.threadId}
-            ORDER BY created_at DESC, child_thread DESC LIMIT ${input.limit}`.pipe(
+            ORDER BY created_at DESC, rowid DESC LIMIT ${input.limit}`.pipe(
           Effect.mapError(storage('read delegations')),
           Effect.map(rows => ({ threads: rows.map(row => row.child_thread).toReversed() })),
         )
@@ -551,7 +550,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           input.until === null
             ? sql`(parent_run IS NULL AND parent_thread = ${input.threadId} AND created_at >= ${input.started})`
             : sql`(parent_run IS NULL AND parent_thread = ${input.threadId} AND created_at >= ${input.started} AND created_at < ${input.until})`
-        return Effect.flatMap(sql`SELECT * FROM delegations WHERE parent_run = ${input.runId} OR ${legacy} ORDER BY created_at, child_thread`, decodeRows).pipe(
+        return Effect.flatMap(sql`SELECT * FROM delegations WHERE parent_run = ${input.runId} OR ${legacy} ORDER BY created_at, rowid`, decodeRows).pipe(
           Effect.mapError(storage('read delegations')),
         )
       }
@@ -1956,10 +1955,8 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           const byId = new Map<string, TurnChild>()
           for (const child of [...delegatedActive, ...delegatedSettled, ...cli]) if (!byId.has(child.id)) byId.set(child.id, child)
           const all = [...byId.values()]
-          const active = all.filter(child => child.state === 'running').toSorted((a, b) => a.startedAt - b.startedAt || a.id.localeCompare(b.id))
-          const settledAll = all
-            .filter(child => child.state !== 'running')
-            .toSorted((a, b) => (b.finishedAt ?? b.startedAt) - (a.finishedAt ?? a.startedAt) || a.id.localeCompare(b.id))
+          const active = all.filter(child => child.state === 'running').toSorted((a, b) => a.startedAt - b.startedAt)
+          const settledAll = all.filter(child => child.state !== 'running').toSorted((a, b) => (b.finishedAt ?? b.startedAt) - (a.finishedAt ?? a.startedAt))
           // Every settled child is counted, though only the recent ones are listed (owner 2026-12-20: 51 read "25 finished").
           const listed = new Set(delegatedSettled.map(child => child.id))
           const settledCount = allSettledRows.length + settledAll.filter(child => !listed.has(child.id)).length

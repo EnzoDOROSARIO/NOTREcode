@@ -32,6 +32,25 @@ the plugin's `setup`. `transaction(effect)` runs an effect in one transaction.
 
 Both are written against Effect's `SqlClient`, so they hold for any driver that opens one.
 
+## Rows written in the same millisecond
+
+Several rows written in one turn, one batch or one import carry the same millisecond. A list ordered by time says how such
+a tie is broken: by the order the rows were written, which SQLite keeps as `rowid`. An id is random and a title is not a
+time, so neither may decide.
+
+```ts
+sql`SELECT * FROM memory_notes ORDER BY created_at DESC, rowid DESC` // newest first
+sql`SELECT * FROM delegations ORDER BY created_at, rowid` // oldest first
+```
+
+1. `rowid` needs no column, and every driver here has it. A table made `WITHOUT ROWID` has none.
+2. An `UPDATE` and an `ON CONFLICT … DO UPDATE` keep a row's place; `INSERT OR REPLACE` writes a new row, which goes last. So
+   rows _updated_ in the same millisecond come in the order they were first written.
+3. A list that pages on its id (`created_at, id` in the cursor) keeps the id: the cursor needs a value the caller can send back.
+4. A view or a sort in code compares the time only. JavaScript's sort is stable, so ties keep the order the query answered in.
+5. Test it with ids whose alphabetical order is neither the written order nor its reverse, on a clock that stands still
+   (`it.effect`): `plugins/memory/test/write-order.test.ts`.
+
 ## Drivers
 
 A driver opens the database a profile shares with every plugin:

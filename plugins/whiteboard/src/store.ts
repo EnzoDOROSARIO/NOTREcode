@@ -176,7 +176,7 @@ export const makeBoards = Effect.fnUntraced(function* (options: { readonly maxSc
           AND (${anyScope} = 1
             OR (${match} = 1 AND (${project} IS NULL OR project = ${project}) AND (${thread} IS NULL OR thread = ${thread}))
             OR (${match} = 0 AND (thread = ${thread} OR (project = ${project} AND thread IS NULL))))
-        ORDER BY updated_at DESC, id`,
+        ORDER BY updated_at DESC, rowid DESC`,
     )
     yield* Effect.annotateCurrentSpan({ 'whiteboard.boards': rows.length })
 

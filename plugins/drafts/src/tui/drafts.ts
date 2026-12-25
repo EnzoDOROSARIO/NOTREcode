@@ -26,11 +26,10 @@ const RowKey = Schema.Struct({ draftId: Schema.String })
 const keyOf = (row: ScreenRow) => ScreenSpecs.decode(RowKey, row.data).draftId
 
 /**
- * Most recently edited first, a tie on the millisecond falling back to the title: the order never depends on a draft's id
- * (which is random), so the frame a reader sees is stable.
+ * Most recently edited first. Drafts edited in the same millisecond keep the order `drafts.list` answered them in, which
+ * knows the one written last.
  */
-const order = (left: Schema.Schema.Type<typeof Draft>, right: Schema.Schema.Type<typeof Draft>): number =>
-  right.updatedAt - left.updatedAt || (left.title < right.title ? -1 : left.title > right.title ? 1 : 0)
+const order = (left: Schema.Schema.Type<typeof Draft>, right: Schema.Schema.Type<typeof Draft>): number => right.updatedAt - left.updatedAt
 
 /** How a row reads under its title: how much text the draft holds, its log position, and the thread it belongs to. */
 const detailOf = (draft: Schema.Schema.Type<typeof Draft>) =>

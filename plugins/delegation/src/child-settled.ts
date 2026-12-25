@@ -65,7 +65,7 @@ export const childSettledText = (child: { readonly title: string; readonly state
 const settledChildren = Effect.fn('settled children')(function* (deps: ChildSettledDeps, parentThreadId: string) {
   const kernel = yield* Kernel
   const rows = yield* Effect.flatMap(
-    deps.sql`SELECT child_thread, run_id, title FROM delegations WHERE parent_thread = ${parentThreadId} ORDER BY created_at, child_thread`,
+    deps.sql`SELECT child_thread, run_id, title FROM delegations WHERE parent_thread = ${parentThreadId} ORDER BY created_at, rowid`,
     decodeRows,
   )
   const entries = yield* Effect.forEach(

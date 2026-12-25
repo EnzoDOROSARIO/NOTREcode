@@ -18,7 +18,7 @@ const sharedHomes = (accounts: ReadonlyArray<Account>): ReadonlyArray<typeof Sha
     byHome.set(key, [...(byHome.get(key) ?? []), account])
   }
   return [...byHome.values()].flatMap(group => {
-    const [kept, ...folded] = [...group].sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id))
+    const [kept, ...folded] = [...group].sort((a, b) => a.createdAt - b.createdAt)
     if (kept === undefined || kept.profileDir === null || folded.length === 0) return []
     return [{ host: kept.host, profileDir: kept.profileDir, kept: kept.id, folded: folded.map(each => each.id) }]
   })

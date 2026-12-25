@@ -220,7 +220,7 @@ export const makePortalsStore = (sql: SqlClient.SqlClient) => {
     )
 
   const list = (input: { readonly thread: string; readonly now: number }) =>
-    sql`SELECT ${columns} FROM portals WHERE thread_id = ${input.thread} ORDER BY created_at DESC, id DESC`.pipe(
+    sql`SELECT ${columns} FROM portals WHERE thread_id = ${input.thread} ORDER BY created_at DESC, rowid DESC`.pipe(
       Effect.flatMap(decodeRows),
       Effect.map(rows => rows.map(row => portalOf(storedOf(row), input.now))),
       Effect.mapError(storageFailure),

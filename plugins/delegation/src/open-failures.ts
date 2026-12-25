@@ -108,7 +108,7 @@ export class TurnRuns {
 export const openFailures = Effect.fn('open failures')(function* (input: { readonly sql: SqlClient.SqlClient; readonly parentThreadId: string }) {
   const kernel = yield* Kernel
   const rows = yield* Effect.flatMap(
-    input.sql`SELECT child_thread, title FROM delegations WHERE parent_thread = ${input.parentThreadId} AND resolved_at IS NULL ORDER BY created_at, child_thread`,
+    input.sql`SELECT child_thread, title FROM delegations WHERE parent_thread = ${input.parentThreadId} AND resolved_at IS NULL ORDER BY created_at, rowid`,
     decodeRows,
   )
   if (rows.length === 0) return []
