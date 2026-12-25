@@ -69,8 +69,8 @@ and fails `PageChangedSinceRead` (nothing written) when the page moved, so an ag
 
 `spaces.media.put` stores the bytes through `artifacts.put` with `holder: space:<pageId>` and **without** `pinned`: the
 hold is what keeps the file for as long as the page exists (`artifacts.prune` skips held artifacts), and releasing the
-hold deletes the files no other holder keeps. A picture stays after its page is gone: only a person deletes one, by its id
-(`artifacts.remove`). A pin would outlive the page for every kind of file, so none could ever be freed.
+hold deletes the files no other holder keeps. A picture or recording stays after its page is gone, until it is
+removed by its id (`artifacts.remove`). A pin would outlive the page for every kind of file, so none could ever be freed.
 `spaces.page.remove` and `spaces.remove` release the hold of every page they delete **before** deleting rows, and a
 release that fails aborts the whole removal: nothing is half-deleted, and a page never loses its bytes silently. The
 plan's `pinned: true` was written before `artifacts.release` existed; the hold expresses the same intent and stays
@@ -160,7 +160,7 @@ organization role, resolved through `spaces.scopeOf`. A scope that cannot be res
 guest gets no spaces operation in v1.
 
 The exposed family is `@default` (tree and page edits); deleting a space or a page stays `@admin` because it takes the
-bodies and their media with it; `spaces.scopeOf` is in no group at all. `plugins/members/test/spaces.test.ts` pins the
+bodies and their files with it (pictures and recordings stay); `spaces.scopeOf` is in no group at all. `plugins/members/test/spaces.test.ts` pins the
 five refusals: a project viewer reads but cannot edit, the same viewer cannot bypass the page through `drafts.update`, a
 non-member cannot open a private thread's space, `spaces.list` drops every row the caller cannot read, and an
 unresolvable scope refuses the call.
