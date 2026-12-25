@@ -107,4 +107,74 @@ describe('a page of messages is read a few at a time', () => {
       assert.lengthOf(statements(spans), 1)
     }).pipe(Effect.provide(database)),
   )
+
+  /** The long thread with every message but the 1st, 50th and 99th by the agent `coder`. */
+  const agentsThread = Effect.tap(
+    longThread,
+    ({ sql }) => sql`UPDATE messages SET author = '{"id":"alice","kind":"human","installation":null}' WHERE seq IN (1, 50, 99)`,
+  )
+
+  it.live('other work gets its turn while the few messages others wrote are looked for', () =>
+    Effect.gen(function* () {
+      const { store, thread } = yield* agentsThread
+      let turns = 0
+      const other = yield* Effect.sync(() => {
+        turns += 1
+      }).pipe(Effect.forever, Effect.forkChild)
+      yield* Effect.yieldNow
+      for (const order of ['asc', 'desc'] as const) {
+        turns = 0
+        const page = yield* store.listMessages({ thread, cursor: undefined, order, limit: 500, notBy: 'coder' })
+        assert.deepStrictEqual(seqsOf(page), order === 'asc' ? [1, 50, 99] : [99, 50, 1])
+        assert.isAtLeast(turns, 2, 'a turn between every two steps')
+      }
+      yield* Fiber.interrupt(other)
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.live('a filtered page holds the messages one statement would, in both orders and from any cursor', () =>
+    Effect.gen(function* () {
+      const { store, thread } = yield* agentsThread
+      const people = [1, 50, 99]
+      const agents = kept.filter(seq => !people.includes(seq))
+      for (const limit of [1, 2, 3, 40, 500])
+        for (const cursor of [undefined, 0, 1, 2, 49, 50, 51, 99, 100, 5000])
+          for (const [filter, seqs] of [
+            [{ notBy: 'coder' }, people],
+            [{ author: 'agent' }, agents],
+          ] as const) {
+            const list = (order: 'asc' | 'desc') => Effect.map(store.listMessages({ thread, cursor, order, limit, ...filter }), seqsOf)
+            assert.deepStrictEqual(yield* list('asc'), seqs.filter(seq => seq > (cursor ?? 0)).slice(0, limit))
+            assert.deepStrictEqual(
+              yield* list('desc'),
+              seqs
+                .filter(seq => seq < (cursor ?? 101))
+                .toReversed()
+                .slice(0, limit),
+            )
+          }
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.live('messages written while a filtered page is read are left to the next read, each of them once', () =>
+    Effect.gen(function* () {
+      const { sql, store, thread } = yield* agentsThread
+      const read = (cursor: number | undefined) => Effect.map(store.listMessages({ thread, cursor, order: 'asc', limit: 500, notBy: 'coder' }), seqsOf)
+      let written = 100
+      // Another person and the agent write in turns, one message whenever the page lets other work in.
+      const writer = yield* Effect.suspend(() => {
+        written += 1
+        return sql`INSERT INTO messages (id, thread_id, seq, parts, author, on_behalf_of, chain, correlation_id, at)
+          SELECT 'm-' || ${written}, thread_id, ${written}, parts, author, NULL, NULL, 'c', ${written} FROM messages WHERE id = ${written % 2 === 0 ? 'm-1' : 'm-2'}`
+      }).pipe(Effect.andThen(Effect.yieldNow), Effect.repeat({ while: () => written < 400 }), Effect.forkChild)
+      const first = yield* read(undefined)
+      assert.isAbove(written, 101, 'messages were written while the page was read')
+      yield* Fiber.join(writer)
+      assert.deepStrictEqual(first, [1, 50, 99])
+      assert.deepStrictEqual(
+        yield* read(99),
+        Array.from({ length: 300 }, (_, index) => index + 101).filter(seq => seq % 2 === 0),
+      )
+    }).pipe(Effect.provide(database)),
+  )
 })

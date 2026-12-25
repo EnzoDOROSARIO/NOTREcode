@@ -403,6 +403,8 @@ const threadColumns = 'id, title, project, created_by, created_at, updated_at, a
 const firstStep = 5
 const largestStep = 40
 const stepMillis = 10
+/** Places of the thread one step of a filtered page goes over at most: it may pass many messages to find one. */
+const widestStep = 100
 
 const messageColumns = 'id, thread_id, seq, parts, author, on_behalf_of, chain, correlation_id, at'
 /**
@@ -583,6 +585,44 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
       if (input.order === 'asc') after = last.seq
       else before = last.seq
       step = Math.max(1, Math.min(limit * 2, largestStep, Math.floor((limit * stepMillis) / Math.max(Duration.toMillis(took), 0.01))))
+    }
+
+    return page
+  })
+  /**
+   * A page that keeps only some of the messages it goes over, in steps of places instead of messages: "what did others
+   * write since" passes over all the agent wrote, and as one statement it held the server for up to 4.1 s after a restart
+   * (live, 2026-12-25). It ends at the message that was the newest when it began, as one statement would.
+   */
+  const foundOf = Effect.fnUntraced(function* (input: {
+    readonly thread: string
+    readonly cursor: number | undefined
+    readonly order: 'asc' | 'desc'
+    readonly limit: number
+    readonly read: (range: {
+      readonly after: number
+      readonly through: number
+      readonly limit: number
+    }) => Effect.Effect<ReadonlyArray<Message>, ThreadsStorageFailure>
+  }) {
+    const found = yield* sql<{ readonly seq: number | null }>`SELECT MAX(seq) AS seq FROM messages WHERE thread_id = ${input.thread}`.pipe(
+      Effect.mapError(storageFailure),
+    )
+    const newest = found[0]?.seq ?? 0
+    const page: Array<Message> = []
+    // What is left to go over: the places past `after`, up to and with `through`.
+    let after = input.order === 'asc' ? Math.max(0, input.cursor ?? 0) : 0
+    let through = input.order === 'asc' ? newest : Math.min(newest, (input.cursor ?? newest + 1) - 1)
+    let step = firstStep
+    while (page.length < input.limit && after < through) {
+      const places = Math.min(step, through - after)
+      const range = input.order === 'asc' ? { after, through: after + places } : { after: through - places, through }
+      const read = Effect.timed(input.read({ ...range, limit: input.limit - page.length }))
+      const [took, rows] = yield* steps.withPermit(Effect.tap(read, () => Effect.yieldNow))
+      page.push(...rows)
+      if (input.order === 'asc') after = range.through
+      else through = range.after
+      step = Math.max(1, Math.min(places * 2, widestStep, Math.floor((places * stepMillis) / Math.max(Duration.toMillis(took), 0.01))))
     }
 
     return page
@@ -1308,7 +1348,6 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
       const others = [input.correlationId, input.extension, input.comment, input.notBy, input.within]
       const filtered = others.some(filter => filter !== undefined)
       if (input.author === 'human' && !filtered) return writtenByPeople({ ...input, fields })
-      // A filter may pass over many messages to find one, so a filtered page stays one statement.
       if (input.author === undefined && !filtered)
         return pageOf({
           thread: input.thread,
@@ -1319,11 +1358,23 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
           limit: input.limit,
         })
 
-      return messages(
-        input.order === 'asc'
-          ? sql`SELECT ${fields} FROM messages WHERE thread_id = ${input.thread} AND ${seqKey(input)} > ${input.cursor ?? 0} ${correlationKey(input.correlationId)} ${extensionKey(input.extension, input.thread)} ${commentKey(input.comment, input.thread)} ${authorKey(input.author)} ${notByKey(input.notBy)} ${withinKey(input)} ORDER BY ${seqKey(input)} ASC LIMIT ${input.limit}`
-          : sql`SELECT ${fields} FROM messages WHERE thread_id = ${input.thread} AND ${seqKey(input)} < ${input.cursor ?? Number.MAX_SAFE_INTEGER} ${correlationKey(input.correlationId)} ${extensionKey(input.extension, input.thread)} ${commentKey(input.comment, input.thread)} ${authorKey(input.author)} ${notByKey(input.notBy)} ${withinKey(input)} ORDER BY ${seqKey(input)} DESC LIMIT ${input.limit}`,
-      ).pipe(Effect.tap(rows => (walksThread(input) ? sayWalked(input, rows) : Effect.void)))
+      const kept = sql`${correlationKey(input.correlationId)} ${extensionKey(input.extension, input.thread)} ${commentKey(input.comment, input.thread)} ${authorKey(input.author)} ${notByKey(input.notBy)} ${withinKey(input)}`
+      const order = sql.literal(input.order === 'asc' ? 'ASC' : 'DESC')
+      // An index names the few messages, or `within` bounds the walk: one statement reads no more than it has to.
+      const read =
+        walksThread(input) && input.within === undefined
+          ? foundOf({
+              ...input,
+              read: ({ after, through, limit }) =>
+                messages(
+                  sql`SELECT ${fields} FROM messages WHERE thread_id = ${input.thread} AND seq > ${after} AND seq <= ${through} ${kept} ORDER BY seq ${order} LIMIT ${limit}`,
+                ),
+            })
+          : messages(
+              sql`SELECT ${fields} FROM messages WHERE thread_id = ${input.thread} AND ${seqKey(input)} ${input.order === 'asc' ? sql`> ${input.cursor ?? 0}` : sql`< ${input.cursor ?? Number.MAX_SAFE_INTEGER}`} ${kept} ORDER BY ${seqKey(input)} ${order} LIMIT ${input.limit}`,
+            )
+
+      return Effect.tap(read, rows => (walksThread(input) ? sayWalked(input, rows) : Effect.void))
     },
 
     /** One row per turn of a thread, oldest first, without a message body (`thread-turns.ts`). */
