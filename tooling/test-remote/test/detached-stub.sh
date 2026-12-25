@@ -288,6 +288,21 @@ touch "$T/go"; remote wait "$id" 20 >/dev/null; rc=$?; remote wait "$other" 20 >
 check "it runs in the slice of the idle weight, its tests under the memory limit without swap" '[ $rc = 0 ] && grep -q "Slice s fj.slice" "$T/moves" && grep -q "MemoryMax t 7340032 MemorySwapMax t 0" "$T/moves" && grep -q "fj.slice CPUWeight=idle" "$T/weights"'
 drained a; echo '// low' >t/three.test.ts; id=$(NOTRECODE_TEST_DETACHED_BESIDE_MB=99999999 remote submit unit t/three.test.ts); remote wait "$id" 1 >/dev/null; rc=$?
 check "and none when its limit and room for the gate are not free" '[ $rc = 75 ] && [ ! -e "$T/a/d/runs/$id/pid" ]'
+remote stop "$id" >/dev/null; drained a; : >"$T/moves"
+id=$(NOTRECODE_TEST_DETACHED_BESIDE_TYPECHECK_MB=9 remote submit typecheck); remote wait "$id" 20 >/dev/null; rc=$?
+check "a typecheck beside a gate has a memory limit of its own" '[ $rc = 0 ] && grep -q "MemoryMax t 9437184 MemorySwapMax t 0" "$T/moves"'
+drained a; echo '// quick' >t/three.test.ts; export NOTRECODE_TEST_DETACHED_BESIDE_TYPECHECK_MB=99999999
+id=$(remote submit typecheck); other=$(remote submit unit t/three.test.ts); remote wait "$other" 20 >/dev/null; rc=$?
+check "and waits for that much free memory, while the run behind it goes on" '[ $rc = 0 ] && [ "$(state "$id")" = waiting ]'
+unset NOTRECODE_TEST_DETACHED_BESIDE_TYPECHECK_MB; remote stop "$id" >/dev/null; drained a
+# The group of the fake systemd, as the kernel shows one that reads its own file pages again and again.
+group=$T/groups/none/fj.slice/x.scope; mkdir -p "$group"; echo 7340032 >"$group/memory.max"; echo 'workingset_refault_file 5000000' >"$group/memory.stat"
+export NOTRECODE_TEST_DETACHED_GROUPS=$T/groups NOTRECODE_TEST_DETACHED_CRAWL_SECONDS=2
+echo '// HOLD crawl' >t/hold.test.ts; id=$(remote submit unit t/hold.test.ts); until_file "$T/a/d/runs/$id/pid"; remote wait "$id" 4 >/dev/null; rc=$?
+check "pages a run read back long ago do not end it" '[ $rc = 75 ] && [ "$(state "$id")" = running ]'
+perl -e 'my $n = 5000000; while (!-e $ARGV[0]) { $n += 5000; open my $f, ">", "$ARGV[1].new"; print $f "workingset_refault_file $n\n"; close $f; rename "$ARGV[1].new", $ARGV[1]; select undef, undef, undef, 0.1 }' "$T/a/d/runs/$id/rc" "$group/memory.stat" &
+out=$(remote wait "$id" 20); unset NOTRECODE_TEST_DETACHED_GROUPS NOTRECODE_TEST_DETACHED_CRAWL_SECONDS
+check "a run that crawls at its memory limit is ended, and says how much was too little" '[ "$(cat "$T/a/d/runs/$id/rc")" = 137 ] && echo "$out" | grep -q "needs more than 7 MB"'
 remote stop "$id" >/dev/null; drained a; gate_ends; : >"$T/moves"
 id=$(remote submit unit t/two.test.ts); remote wait "$id" 20 >/dev/null; rc=$?
 check "without a gate a run has the idle weight and no memory limit" '[ $rc = 0 ] && grep -q "Slice s fj.slice" "$T/moves" && ! grep -q MemoryMax "$T/moves"'

@@ -332,7 +332,7 @@ const parts = {
   files: 5,
   whole: 4,
   gate: 5,
-  fenced: 4,
+  fenced: 8,
   slowed: 2,
   leaves: 2,
   restart: 2,

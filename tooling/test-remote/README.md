@@ -158,7 +158,9 @@ Two reads answer what an agent otherwise opens an ssh session for:
     `land-shard/host-slice.ts` puts its shards there. A Mac has no such weights: there a run has the lowest priority.
   - No new run starts, with two exceptions, each only while no other run is there. One is a gate whose every part is in
     `gate.slice`: one run with one worker beside it, ended as a whole at 3 GB without swap (`NOTRECODE_TEST_DETACHED_BESIDE_MB`),
-    and only while 1.5 GB more are free for the gate. The other: after each gate that ended while runs waited, one of them
+    a typecheck at 4 GB (`NOTRECODE_TEST_DETACHED_BESIDE_TYPECHECK_MB`), and only while 1.5 GB more are free for the gate. A run
+    at that limit that reads its own dropped file pages again, 10,000 a second for 30 s (`NOTRECODE_TEST_DETACHED_CRAWL_PAGES`,
+    `NOTRECODE_TEST_DETACHED_CRAWL_SECONDS`), is ended and says that it needs more. The other: after each gate that ended while runs waited, one of them
     starts, also when the next gate is already there, so gates back to back do not hold a run for ever.
   - A run a gate has kept waiting for 10 minutes goes to another allowed host without one, and says so. `run` and `wait` move
     it, `wait` only from the workspace that sent it. With one allowed host it stays, and `wait` says why.

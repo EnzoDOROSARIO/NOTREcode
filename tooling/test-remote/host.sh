@@ -62,6 +62,14 @@ gate_slice=gate.slice
 proc=${NOTRECODE_TEST_DETACHED_PROC:-/proc}
 # All the memory a run started beside a gate may take, without swap, and what stays free for the gate to grow into.
 beside_mb=${NOTRECODE_TEST_DETACHED_BESIDE_MB:-3000}
+# The same for a typecheck: one checker takes up to 3.1 GB, and with 3,000 MB some were killed or crawled (2026-12-25).
+beside_typecheck_mb=${NOTRECODE_TEST_DETACHED_BESIDE_TYPECHECK_MB:-4000}
+# Such a run is ended once it read back this many pages PER SECOND, over SECONDS: just below what it needs, the kernel drops
+# the program's own file pages and reads them again, and nothing fails. Measured on cachyos: 90,000 a second at 2,950 MB,
+# under 42,000 in a whole run with room. The kernel's memory pressure stayed at 1.35 % meanwhile, so it is no sign of this.
+crawl_pages=${NOTRECODE_TEST_DETACHED_CRAWL_PAGES:-10000}
+crawl_seconds=${NOTRECODE_TEST_DETACHED_CRAWL_SECONDS:-30}
+groups=${NOTRECODE_TEST_DETACHED_GROUPS:-/sys/fs/cgroup}
 gate_grows_mb=${NOTRECODE_TEST_DETACHED_GATE_GROWS_MB:-1500}
 gate_seconds=300
 # Another value after every start of the machine.
@@ -133,6 +141,8 @@ beside_gate() {
   spare=$(spare_mb)
   if [[ -e $root/owed ]]; then [[ $spare -gt $worker_mb ]]; else gate_fenced && [[ $spare -ge $((beside_mb + gate_grows_mb)) ]]; fi
 }
+# Whether a run that starts beside a gate gets a memory limit: only Linux has the slices for one.
+limits_memory() { [[ -n $run_slice && -d $proc/self ]]; }
 # Moves a process, and what it starts from then on, into the runs' slice; with MEMORY_MB it ends as a whole at that limit.
 enter_slice() { # PID [MEMORY_MB]
   local looks=0 count=3 slice group; local -a limit; limit=()
@@ -145,6 +155,17 @@ enter_slice() { # PID [MEMORY_MB]
   while ! grep -q "/$run_slice/" "$proc/$1/cgroup" 2>/dev/null; do looks=$((looks + 1)); [[ $looks -lt 100 ]] || return 1; sleep 0.02; done
   group=$(cut -d: -f3- "$proc/$1/cgroup"); slice=${group%"/$run_slice/"*}/$run_slice
   [[ $(cat "/sys/fs/cgroup$slice/cpu.idle" 2>/dev/null) = 1 ]] || systemctl --user set-property --runtime "$run_slice" CPUWeight=idle
+}
+# Ends a process that crawls at the memory limit of its group, as the kernel ends one that asks for more. It stays outside
+# that group, and ends with the process.
+end_crawl() { # PID
+  perl -e 'my ($pid, $proc, $groups, $pages, $seconds) = @ARGV; my @read;
+    my $of = sub { open my $f, "<", $_[0] or return ""; local $/; <$f> // "" };
+    while (kill 0, $pid) { select undef, undef, undef, 1;
+      my ($group) = $of->("$proc/$pid/cgroup") =~ /^0::(.*)$/m or next;
+      $of->("$groups$group/memory.max") =~ /^\d/ && $of->("$groups$group/memory.stat") =~ /^workingset_refault_file (\d+)/m or next;
+      push @read, $1; shift @read if @read > $seconds + 1;
+      if (@read > $seconds && $read[-1] - $read[0] >= $pages * $seconds) { kill "KILL", $pid; last } }' "$1" "$proc" "$groups" "$crawl_pages" "$crawl_seconds"
 }
 disk_short() { local free; free=$(disk_mb); [[ $free -ge $min_disk_mb ]] || disk_refusal "$free" "$min_disk_mb"; }
 packs() { git -C "$root/repo.git" count-objects -v 2>/dev/null | awk '/^packs:/{p=$2} /^size-pack:/{s=int($2/1024)} END{print p+0, s+0}'; }
@@ -380,6 +401,8 @@ next_run() {
   for r in $(ids running); do { read -r owner <"$runs/$r/owner" && read -r workers <"$runs/$r/workers"; } 2>/dev/null && taken="$taken $owner $workers"; done
   if [[ -z $taken ]]; then [[ $(spare_mb) -lt $heavy_mb ]] && pass=" typecheck tests "
   else for r in typecheck tests; do heavy_full "$r" && pass="$pass$r "; done; fi
+  # Beside a gate a typecheck waits for all the memory its limit allows it, and the runs behind it go on.
+  limits_memory && gate_runs && [[ $(spare_mb) -lt $((beside_typecheck_mb + gate_grows_mb)) ]] && pass="$pass typecheck "
   ids waiting | while read -r id; do
     # Its client may take it back this moment.
     { read -r project <"$runs/$id/project" && read -r owner <"$runs/$id/owner" && read -r order <"$runs/$id/order"; } 2>/dev/null || continue
@@ -489,7 +512,7 @@ run_one() { # ID LANE WORKERS, in its own session
       $p = $child; $end->(143) if $asked;
       alarm $m; waitpid $p, 0; my $s = $?; kill "KILL", -$p; exit($s & 127 ? 128 + ($s & 127) : $s >> 8)' "$cap" "$dir/stop" "${command[@]}"
     rc=$?; end_marked "$mark_of_run"
-    [[ $rc = 137 && -s $dir/limit ]] && echo "[queue] ended at the $(cat "$dir/limit") MB a run may take beside a landing gate: not a red test, send it again"
+    [[ $rc = 137 && -s $dir/limit ]] && echo "[queue] ended: this run needs more than $(cat "$dir/limit") MB, all it may take beside a landing gate. Not a red test: send it to a host without a gate"
     # These have no reporter: the exit code is the one result. Any other code than 0 and 1 says it did not finish.
     if [[ $project = typecheck || $project = precheck || $project = preflight ]] && [[ $rc = [01] ]]; then
       printf '\n@@notre-file {"file":"%s","state":"%s","at":%s,"ms":%s}\n' "$project" "$([[ $rc = 0 ]] && echo passed || echo failed)" "$began" "$(($(now_ms) - began))" || rc=73
@@ -640,7 +663,10 @@ drain() {
         rm -f -- "$root/owed" "$runs/$id/limit"
         # A gate that ended since this look at the queue owes its start to this run, not to a second one.
         last_gate=
-        [[ -n $gate && -n $run_slice && -d $proc/self ]] && echo "$beside_mb" >"$runs/$id/limit"
+        if [[ -n $gate ]] && limits_memory; then
+          line_of "$runs/$id/project"
+          if [[ $got = typecheck ]]; then echo "$beside_typecheck_mb"; else echo "$beside_mb"; fi >"$runs/$id/limit"
+        fi
         echo "$free" >"$runs/$id/workers"; echo "$lane" >"$runs/$id/lane"; date +%s >"$runs/$id/start"; uptime >"$runs/$id/load"
         echo "idle $(paste -sd' ' "$root/idle" 2>/dev/null) free-mb $(free_mb) $(gate_runs && echo gate || echo no-gate)" >"$runs/$id/measured"
         [[ -d $root/lanes/$lane ]] && touch "$root/lanes/$lane"
@@ -909,6 +935,7 @@ case $verb in
   drain) drain;;
   _run) run_one "$@";;
   _limited) # MEMORY_MB COMMAND...: a process of its own, so the limit ends the command and not the shell that notes the result
+    end_crawl $$ </dev/null >/dev/null 2>&1 &
     enter_slice $$ "$1" || echo "[queue] this run has no memory limit beside the gate"
     shift; exec "$@";;
   *) echo "unknown verb $verb" >&2; exit 2;;
