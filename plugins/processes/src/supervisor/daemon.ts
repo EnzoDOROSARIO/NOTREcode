@@ -41,6 +41,7 @@ import {
   type ProcessPaths,
   processPaths,
   ResizeRequest,
+  ShutdownRequest,
   type StartRequest,
   startRequest,
   supervisorProtocol,
@@ -247,6 +248,14 @@ const supervisorProgram = (
     const terminals = new Map<string, Pty>()
     const mutations = yield* Semaphore.make(1)
     const shutdown = yield* Deferred.make<void>()
+    /** Set, under the `mutations` permit, by the shutdown that stops this supervisor. */
+    const closing = yield* Ref.make(false)
+    /**
+     * One change to what runs at a time. One that comes after the shutdown is not made here, where it would be stopped
+     * at once: it waits until this supervisor is gone, and its request file stays for the next supervisor to read.
+     */
+    const mutate = <A, E, R>(change: Effect.Effect<A, E, R>) =>
+      mutations.withPermit(Effect.flatMap(Ref.get(closing), closed => (closed ? Effect.never : change)))
     const lastSweep = yield* Ref.make(0)
     const startedAt = yield* Clock.currentTimeMillis
     const lastActivity = yield* Ref.make(startedAt)
@@ -464,15 +473,15 @@ const supervisorProgram = (
             ),
           )
         case 'start':
-          return decodeInput(startRequest, request.input).pipe(Effect.flatMap(input => mutations.withPermit(begin(input))))
+          return decodeInput(startRequest, request.input).pipe(Effect.flatMap(input => mutate(begin(input))))
         case 'stop':
           return decodeInput(Schema.Struct({ name: Schema.String, timeoutMs: Schema.Int }), request.input).pipe(
-            Effect.flatMap(input => mutations.withPermit(stop(input.name, input.timeoutMs))),
+            Effect.flatMap(input => mutate(stop(input.name, input.timeoutMs))),
           )
         case 'restart':
           return decodeInput(Schema.Struct({ name: Schema.String, timeoutMs: Schema.Int }), request.input).pipe(
             Effect.flatMap(input =>
-              mutations.withPermit(
+              mutate(
                 Effect.gen(function* () {
                   const stopped = yield* stop(input.name, input.timeoutMs)
                   return yield* begin({
@@ -513,12 +522,15 @@ const supervisorProgram = (
             ),
           )
         case 'shutdown':
-          return decodeInput(Schema.Struct({}), request.input).pipe(
-            Effect.flatMap(() =>
+          return decodeInput(ShutdownRequest, request.input).pipe(
+            Effect.flatMap(({ idleOnly }) =>
               mutations.withPermit(
                 Effect.gen(function* () {
                   const records = yield* registry.list()
                   const active = records.filter(record => record.status === 'running' || record.status === 'orphaned')
+                  // Counted under the permit a start takes: the caller's own count may be older than a start.
+                  if (idleOnly === true && active.length > 0) return { stopped: [], running: active.length }
+                  yield* Ref.set(closing, true)
                   yield* Effect.forEach(active, record => stop(record.name, stopGraceMs).pipe(Effect.ignore), { concurrency: 2, discard: true })
 
                   return { stopped: active.map(record => record.name) }
@@ -587,7 +599,7 @@ const supervisorProgram = (
         yield* answer(id, response)
         yield* fs.remove(paths.request(id), { force: true }).pipe(Effect.ignore)
         // Only after the answer is on disk: completing the deferred stops the poll loop this request runs in.
-        if (request.op === 'shutdown') yield* Deferred.succeed(shutdown, undefined)
+        if (request.op === 'shutdown' && (yield* Ref.get(closing))) yield* Deferred.succeed(shutdown, undefined)
       })
 
     /**
@@ -652,7 +664,7 @@ const supervisorProgram = (
     yield* control.writeAtomic(
       `${paths.registration}.tmp`,
       paths.registration,
-      JSON.stringify({ pid: host.pid, protocol: supervisorProtocol, build, startedAt, home: paths.home }),
+      JSON.stringify({ pid: host.pid, protocol: supervisorProtocol, build, idleShutdown: true, startedAt, home: paths.home }),
     )
     yield* log(`supervisor started pid=${host.pid} protocol=${supervisorProtocol} build=${build} home=${paths.home}`)
     yield* Effect.raceFirst(Effect.forever(poll), Deferred.await(shutdown))

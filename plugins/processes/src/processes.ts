@@ -229,21 +229,7 @@ export const processContributions = Effect.fn('process contributions')(function*
           timeoutMs: startTimeoutMs,
           spawns: true,
         })
-        .pipe(
-          // An older build's supervisor starts nothing new, but a start that names what it already runs finds it, as the
-          // supervisor itself answers (a terminal panel reattaching to its shell after a reload).
-          Effect.catchTag('SupervisorUnavailable', refused =>
-            Effect.gen(function* () {
-              if (refused.outdated === undefined) return yield* refused
-              const existing = yield* client.call({ op: 'get', input: { name: request.name }, output: Process }).pipe(Effect.orElseSucceed(() => undefined))
-
-              const runs = existing !== undefined && (existing.status === 'running' || existing.status === 'orphaned')
-              const ours = existing?.thread === null || request.thread === null || existing?.thread === request.thread
-              return runs && ours ? existing : yield* refused
-            }),
-          ),
-          Effect.tapError(() => releaseNew),
-        )
+        .pipe(Effect.tapError(() => releaseNew))
       if (attention !== undefined) yield* attention.track({ name: started.name, log: started.log })
       // Who asked for it: the ledger is what lists this process once that owner is gone (leftovers kind `owned`).
       const invocation = yield* CurrentInvocation

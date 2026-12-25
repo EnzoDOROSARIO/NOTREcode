@@ -15,6 +15,8 @@ export const Registration = Schema.Struct({
   protocol: Schema.Int,
   /** Which code it runs (`supervisorBuild`). Absent from a supervisor started before builds were recorded: an older build. */
   build: Schema.optionalKey(Schema.String),
+  /** Whether it answers an `idleOnly` shutdown; absent from a supervisor that would stop what runs. */
+  idleShutdown: Schema.optionalKey(Schema.Boolean),
   startedAt: Schema.Int,
   home: Schema.String,
 })
@@ -94,7 +96,11 @@ export const processPaths = (path: Path.Path, home: string) => {
 }
 export type ProcessPaths = ReturnType<typeof processPaths>
 
-export const ShutdownResult = Schema.Struct({ stopped: Schema.Array(Schema.String) })
+/** `idleOnly`: stop only when nothing runs. A supervisor started before this field existed ignores it and stops everything. */
+export const ShutdownRequest = Schema.Struct({ idleOnly: Schema.optionalKey(Schema.Boolean) })
+
+/** `running`: how many processes kept an `idleOnly` shutdown from happening; absent when the supervisor stops. */
+export const ShutdownResult = Schema.Struct({ stopped: Schema.Array(Schema.String), running: Schema.optionalKey(Schema.Int) })
 
 /** What `processes.logs` reads back from a log file. */
 export const logWindow = { defaultTail: 200, maxTailBytes: 256 * 1024 }

@@ -44,8 +44,7 @@ export interface SupervisorClient {
   readonly shutdown: (timeoutMs?: number) => Effect.Effect<{ readonly stopped: ReadonlyArray<string> }, ProcessesFailure>
   /**
    * One request, starting a supervisor first when none runs. `spawns` marks a request that starts a process (`start`,
-   * `restart`): an older build's supervisor on this protocol still serves every other request, but not one that would run
-   * new work on its old code.
+   * `restart`): only such a request replaces an idle supervisor of another build.
    */
   readonly call: <A>(options: {
     readonly op: WireRequest['op']
@@ -180,31 +179,38 @@ export const makeSupervisorClient = Effect.fn('supervisor client make')(function
 
   /**
    * A live supervisor another build started holds the lock, so a spawned one cannot take over (dogfood 2026-12-05
-   * d-web #1). It is this home's own supervisor, so it is replaced, not reported: one that runs nothing is stopped
-   * through the `ping` and `shutdown` requests every protocol shares, and the caller starts a current one. One that
-   * still runs processes is not stopped behind a person's back — their dev servers and shells would end mid-work. On
-   * the same protocol its answers still decode, so it keeps serving what it runs (`kept`), and only a request that would
-   * start new work on its old code is refused; on another protocol every request is. A refusal names how many it runs
-   * and the one action that replaces it, which the process rows and the terminal offer as a button (`outdated`).
+   * d-web #1). It is this home's own supervisor. On the same protocol it is used as it is (`kept`), for a start too: two
+   * builds that take turns on one home stopped each other's supervisor, and a process started in between died with it.
+   * Only a start replaces it, so that new work runs current code, and only when nothing runs and the supervisor itself
+   * can check that (`idleShutdown`); one too old for the question stops by itself once idle. On another protocol its
+   * answers do not decode: one that runs nothing is replaced through the `ping` and `shutdown` requests every protocol
+   * shares, and one that runs processes is not stopped behind a person's back. That refusal names how many it runs and
+   * the one action that replaces it, which the process rows and the terminal offer as a button (`outdated`).
    * Answers `true` when the caller should go on with the supervisor that runs.
    */
   const replaceOtherBuild = (registration: Registration | undefined, spawns: boolean): Effect.Effect<boolean, ProcessesFailure> =>
     Effect.gen(function* () {
       if (registration === undefined || !(yield* host.isAlive(registration.pid))) return false
-      const running = (yield* control.ping(750))?.running
-      if (running === 0) {
-        yield* exchange({ op: 'shutdown', input: {}, output: ShutdownResult, timeoutMs: requestTimeoutMs })
+      const counted = (yield* control.ping(750))?.running
+      const sameProtocol = registration.protocol === supervisorProtocol
+      const keep = Effect.sync(() => {
+        kept.pid = registration.pid
+        return true
+      })
+      if (sameProtocol && counted !== undefined && (!spawns || counted > 0 || registration.idleShutdown !== true)) return yield* keep
+      // The count is only a hint: another client may start a process before the shutdown arrives, so the supervisor
+      // counts again and stays when something runs.
+      const asked =
+        counted === 0 ? yield* exchange({ op: 'shutdown', input: { idleOnly: true }, output: ShutdownResult, timeoutMs: requestTimeoutMs }) : undefined
+      if (asked !== undefined && asked.running === undefined) {
         const deadline = (yield* Clock.currentTimeMillis) + requestTimeoutMs
         if (yield* awaitSupervisorGone(registration.pid, deadline)) return false
       }
-      const sameProtocol = registration.protocol === supervisorProtocol
-      if (sameProtocol && running !== undefined && !spawns) {
-        kept.pid = registration.pid
-        return true
-      }
+      const running = asked?.running ?? counted
+      if (sameProtocol && running !== undefined && running > 0) return yield* keep
       const what = running === undefined ? 'does not answer' : `runs ${running} process${running === 1 ? '' : 'es'}`
       const which = sameProtocol
-        ? `build ${registration.build ?? 'unrecorded'}; this build is ${yield* build}, so a new process would run older code`
+        ? `build ${registration.build ?? 'unrecorded'}; this build is ${yield* build}`
         : `protocol ${registration.protocol}; this build speaks protocol ${supervisorProtocol}`
       return yield* new SupervisorUnavailable({
         home: paths.home,

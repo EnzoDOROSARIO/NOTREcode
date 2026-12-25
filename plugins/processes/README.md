@@ -138,6 +138,10 @@ Evidence: [desktop](artifacts/preview-desktop.png), [phone](artifacts/preview-ph
    the test that proves it compares the registration pid before and after a second kernel and checks the process keeps
    ticking. A supervisor that dies while children run leaves them alive: on its next start they are marked `orphaned`
    (still running, output no longer captured) and `processes.stop` can end them by process group.
+   A supervisor another build started is used too while both speak the same protocol, for a start as well: a CLI and a
+   server of different builds take turns on one home. Only a start replaces it, only when nothing runs, and the
+   supervisor counts once more itself before it stops (`idleShutdown` in its registration). One started before that
+   check existed is never stopped for a start; it stops by itself after its idle time.
 6. **Logs are read from the end.** `processes.logs` reads at most 256 KiB back from EOF, drops the partial first line
    and reports `truncated`; `processes.follow` reads only the bytes after its cursor and caps a chunk, so a server that
    has been logging for days answers in bounded time. Log files are never truncated by the plugin, so a cursor stays
