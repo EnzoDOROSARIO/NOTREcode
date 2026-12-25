@@ -51,7 +51,7 @@ export const entries: ReadonlyArray<Exposure> = [
         { label: 'MS', value: '{ms}' },
         { label: 'LOAD', value: '{load|fixed:1|default:-}' },
         { label: 'CAUSE', value: '{cause|default:-}' },
-        { label: 'WORK MS', value: '{work|first|pick:ms|default:-}' },
+        { label: 'WORK MS', value: '{work|first|pick:ms|default:-}[[ in {work|first|pick:times}]]' },
         { label: 'LONGEST WORK', value: '{work|first|pick:name|default:no name}[[ · from {work|first|pick:caller}]]' },
       ],
       empty: 'no stop of the server in this window',

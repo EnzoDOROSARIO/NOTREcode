@@ -46,7 +46,7 @@ describe('server stops', () => {
       const answer = yield* stops.read({})
       assert.deepStrictEqual(
         answer.stops.map(stop => ({ ms: stop.ms, work: stop.work })),
-        [{ ms: 1_400, work: [{ name: 'op threads.list', caller: null, ms: 1_300 }] }],
+        [{ ms: 1_400, work: [{ name: 'op threads.list', caller: null, ms: 1_300, times: 1, longestMs: 1_300 }] }],
       )
       assert.include(answer, { count: 1, totalMs: 1_400, longestMs: 1_400, unnamedMs: 100 })
     }).pipe(Effect.scoped, Effect.provide(services())),
@@ -77,6 +77,40 @@ describe('server stops', () => {
       const statement = answer.work.find(work => work.name.startsWith('SELECT'))
       assert.deepInclude(statement, { name: 'SELECT ? AS words', caller: 'op notes.search' })
       assert.notInclude(JSON.stringify(answer), 'private words')
+    }).pipe(Effect.scoped, Effect.provide(services())),
+  )
+
+  it.effect('says how many of one name there were, and how long the longest took', () =>
+    Effect.gen(function* () {
+      const stops = yield* recorder()
+      for (const ms of [300, 700, 200]) yield* stops.traced('op runs.list', stops.hold(ms))
+      yield* stops.look
+
+      const answer = yield* stops.read({})
+      assert.deepStrictEqual(
+        answer.stops.map(stop => stop.work),
+        [[{ name: 'op runs.list', caller: null, ms: 1_200, times: 3, longestMs: 700 }]],
+      )
+    }).pipe(Effect.scoped, Effect.provide(services())),
+  )
+
+  it.effect('still reads the stops kept before that was counted, and does not guess it', () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      yield* recorder()
+      const old = [
+        { name: 'op threads.list', caller: null, ms: 300 },
+        { name: 'SELECT 1', caller: 'op runs.list', ms: 90 },
+      ]
+      yield* sql`INSERT INTO server_stops (at_ms, ms, work) VALUES (1000, 400, ${JSON.stringify(old)})`
+      yield* sql`INSERT INTO server_stops (at_ms, ms, work) VALUES (2000, 400, '[]')`
+      yield* sql`DELETE FROM _migrations WHERE id = '003_how_many_and_the_longest'`
+
+      const answer = yield* (yield* recorder()).read({ since: 0, sort: 'newest' })
+      assert.deepStrictEqual(
+        answer.stops.map(stop => stop.work),
+        [[], old.map(work => ({ ...work, times: null, longestMs: null }))],
+      )
     }).pipe(Effect.scoped, Effect.provide(services())),
   )
 

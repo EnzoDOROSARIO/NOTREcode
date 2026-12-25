@@ -32,6 +32,13 @@ const migrations: ReadonlyArray<Migration> = [
       yield* sql`ALTER TABLE server_stops ADD COLUMN used TEXT`
     }),
   },
+  {
+    id: '003_how_many_and_the_longest',
+    run: Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      yield* sql`UPDATE server_stops SET work = (SELECT json_group_array(json_set(value, '$.times', NULL, '$.longestMs', NULL) ORDER BY key) FROM json_each(work))`
+    }),
+  },
 ]
 
 export interface StopsOptions {
@@ -130,7 +137,7 @@ export const makeStops = Effect.fn('server stops make')(function* (options: Stop
     const after = yield* host.processUse
     last = { at, used: after }
     if (ms < minMillis) return running.clear()
-    const work = running.take().flatMap(piece => (piece.ms < 1 ? [] : [{ ...piece, ms: Math.round(piece.ms) }]))
+    const work = running.take().flatMap(piece => (piece.ms < 1 ? [] : [{ ...piece, ms: Math.round(piece.ms), longestMs: Math.round(piece.longestMs) }]))
     const load = yield* host.loadAverage
     const ended = yield* Clock.currentTimeMillis
     pending.push({

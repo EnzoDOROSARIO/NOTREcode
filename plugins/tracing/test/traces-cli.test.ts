@@ -139,7 +139,13 @@ describe('traces, run inspector and health on the CLI', () => {
 
         const now = yield* Clock.currentTimeMillis
         const did = (cpuMs: number, waits: number) => JSON.stringify({ cpuMs, systemMs: 20, collectMs: 0, waits, takenOff: 4, diskReads: 0, pageFaults: 0 })
-        const stop = (at: number, ms: number, load: number, used: string | null, work: ReadonlyArray<{ name: string; caller: string | null; ms: number }>) =>
+        const stop = (
+          at: number,
+          ms: number,
+          load: number,
+          used: string | null,
+          work: ReadonlyArray<{ name: string; caller: string | null; ms: number; times: number; longestMs: number }>,
+        ) =>
           Effect.gen(function* () {
             const sql = yield* SqlClient.SqlClient
             yield* sql`INSERT INTO server_stops (at_ms, ms, load, pid, work, used) VALUES (${at}, ${ms}, ${load}, ${1}, ${JSON.stringify(work)}, ${used})`
@@ -147,14 +153,14 @@ describe('traces, run inspector and health on the CLI', () => {
         yield* Effect.all([
           stop(now - 120_000, 400, 6.5, did(12, 1), []),
           stop(now - 60_000, 2_600, 21.4, did(310, 5_200), [
-            { name: 'SELECT body FROM messages WHERE thread = ?', caller: 'op threads.turns', ms: 2_300 },
-            { name: 'op ui.contributions', caller: null, ms: 200 },
+            { name: 'SELECT body FROM messages WHERE thread = ?', caller: 'op threads.turns', ms: 2_300, times: 23, longestMs: 180 },
+            { name: 'op ui.contributions', caller: null, ms: 200, times: 1, longestMs: 200 },
           ]),
         ]).pipe(Effect.provide(SqliteClient.layer({ filename: path.join(dirs.home, 'data', 'notrecode.sqlite') })))
 
         const listed = yield* notre('traces', 'stops')
         assert.isTrue(listed.success, listed.output)
-        assert.match(listed.stdout, /2600 +21\.4 +disk +2300 +SELECT body FROM[^\n]*\n[^\n]* 400 +6\.5 +waiting +- +no name/u)
+        assert.match(listed.stdout, /2600 +21\.4 +disk +2300 in 23 +SELECT body FROM[^\n]*\n[^\n]* 400 +6\.5 +waiting +- +no name/u)
         assert.include(listed.stdout, '2300 ms  1 stop(s)  SELECT body FROM messages WHERE thread = ? · from op threads.turns')
         assert.include(listed.output, '2 stop(s), 3000 ms together, longest 2600 ms, 50 ms of each minute; 500 ms without a name')
 

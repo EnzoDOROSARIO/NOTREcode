@@ -11,6 +11,10 @@ export const StopWork = Schema.Struct({
   caller: Schema.NullOr(Schema.String),
   /** The time it held the server itself, without waiting. */
   ms: Count,
+  /** How many calls or statements of this name that was. `null` in a stop recorded before they were counted. */
+  times: Schema.NullOr(Count),
+  /** The time of the longest of them. `null` where `times` is. */
+  longestMs: Schema.NullOr(Count),
 })
 
 /** What the process did in one stop, with the tenth of a second before it. */
@@ -86,7 +90,7 @@ export const tracesStops = defineOperation({
   kind: 'query',
   exposure: ['admin'],
   description:
-    'When the server answered nobody, and what it was running then: each stretch of 250 ms or more in which its one thread was held, with the operations and database statements that held it, their own time without waiting, the load of the machine, and the likely cause: `computing`, `memory` (collecting it), `disk`, or `waiting` (no processor given, or blocked by one thing). Use it first when pages are slow or empty. Kept for days, unlike traces. Needs the tracing plugin with its store.',
+    'When the server answered nobody, and what it was running then: each stretch of 250 ms or more in which its one thread was held, with the operations and database statements that held it, their own time without waiting, how many of each there were and the longest one, the load of the machine, and the likely cause: `computing`, `memory` (collecting it), `disk`, or `waiting` (no processor given, or blocked by one thing). Use it first when pages are slow or empty. Kept for days, unlike traces. Needs the tracing plugin with its store.',
   input: Query,
   output: Answer,
   error: TraceStoreError,

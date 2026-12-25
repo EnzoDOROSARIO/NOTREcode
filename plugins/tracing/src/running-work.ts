@@ -6,6 +6,9 @@ export interface WorkTime {
   /** The operation or named span a database statement was sent by; `null` for anything else, and where none is known. */
   readonly caller: string | null
   readonly ms: number
+  /** How many calls or statements of this name ran, and the time of the longest: many short ones let other work in between. */
+  readonly times: number
+  readonly longestMs: number
 }
 
 /** What a fiber answers when it stops running for now, or for good. Effect exports the symbol under this key only. */
@@ -60,7 +63,8 @@ export const makeRunningWork = (now: () => number) => {
     for (const [span, ms] of times) {
       const named = nameOf(span)
       const key = `${named.caller ?? ''}\n${named.name}`
-      byName.set(key, { ...named, ms: (byName.get(key)?.ms ?? 0) + ms })
+      const before = byName.get(key) ?? { ms: 0, times: 0, longestMs: 0 }
+      byName.set(key, { ...named, ms: before.ms + ms, times: before.times + 1, longestMs: Math.max(before.longestMs, ms) })
     }
     times = new Map()
 
