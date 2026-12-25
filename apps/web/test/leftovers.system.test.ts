@@ -42,7 +42,7 @@ const seedExpiredArtifact = (options: { readonly home: string; readonly project:
         const handle = yield* spawner.spawn(
           ChildProcess.make(
             globalThis.process.execPath,
-            [cli, 'ops', 'run', 'artifacts.put', JSON.stringify({ text: 'expired export bytes\n', name: 'old-export.log', ttlSeconds: 1 })],
+            [cli, 'ops', 'run', 'artifacts.put', JSON.stringify({ text: 'expired export bytes\n', name: 'old-export.bin', ttlSeconds: 1 })],
             {
               cwd: options.project,
               env: { HOME: options.home, NOTRECODE_HOME: options.home, NOTRECODE_PROJECT: options.project },
@@ -124,7 +124,7 @@ describe('web: the Leftovers panel', () => {
             yield* seeGone(page, '[data-leftovers-settings]')
             const row = '[data-leftovers-panel] [data-leftover]'
             yield* seeVisible(page, row, 20_000)
-            yield* seeText(page, row, 'old-export.log')
+            yield* seeText(page, row, 'old-export.bin')
             yield* seeCount(page, row, 1)
             yield* shoot('01-panel')
             const dialog = '[role="alertdialog"] [data-receipt="remove"]'
@@ -133,7 +133,7 @@ describe('web: the Leftovers panel', () => {
             )
             yield* ask
             yield* seeText(page, dialog, 'Remove 1 copy?')
-            yield* seeText(page, dialog, 'old-export.log')
+            yield* seeText(page, dialog, 'old-export.bin')
             yield* seeText(page, dialog, 'Cannot be undone.')
             // A stray Enter keeps everything: the focus starts on Cancel.
             yield* seeAttached(page, `${dialog} [data-receipt-cancel]:focus`)
@@ -143,7 +143,7 @@ describe('web: the Leftovers panel', () => {
             yield* ask
             yield* pressKey(page, 'Escape')
             yield* seeGone(page, dialog)
-            yield* seeText(page, row, 'old-export.log')
+            yield* seeText(page, row, 'old-export.bin')
             yield* Effect.promise(() => page.close())
           }
 
