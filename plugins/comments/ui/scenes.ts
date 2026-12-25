@@ -70,12 +70,20 @@ export default defineScenes({
       viewport: 'desktop',
       fixtures: [watch({ thread: 't1', canComment: true, editable: [], canSend: false, comments: [] })],
     },
-    { id: 'comments-loading', label: 'The comments are still being read: no button yet', state: 'loading', viewport: 'desktop', fixtures: [] },
+    {
+      id: 'comments-loading',
+      label: 'The comments are still being read: no button yet',
+      state: 'loading',
+      viewport: 'desktop',
+      drawsNothing: 'the button waits for the comments',
+      fixtures: [],
+    },
     {
       id: 'comments-error',
       label: 'The comments could not be read: the message shows no button',
       state: 'error',
       viewport: 'desktop',
+      drawsNothing: 'comments that could not be read offer no button',
       fixtures: [{ operation: 'comments.watch', reply: { ok: false, error: 'CommentStorageFailure: comments could not be read: database is locked' } }],
     },
     {

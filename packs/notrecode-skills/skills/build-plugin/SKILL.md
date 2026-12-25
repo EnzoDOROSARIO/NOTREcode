@@ -98,7 +98,8 @@ Read first, do not repeat here:
    counts as uncovered and breaks the surfaces cap. Check one plugin with `node --run features:check -- --plugin <id>`.
 4. `ui/scenes.ts`: `defineScenes` with empty/loading/error/populated/phone. Fixture outputs are `Schema.Json`; type a
    helper param as `typeof Schema.Json.Type`. Tests import the default export and decode the fixture with the snapshot
-   Schema, so the fixture is not a second export knip flags.
+   Schema, so the fixture is not a second export knip flags. A state that leaves the screen empty on purpose says why in
+   `drawsNothing`; any other scene fails its capture while nothing of it is on screen.
 
 ## 6. Tests (real kernel, no mocks)
 

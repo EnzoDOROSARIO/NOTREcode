@@ -383,7 +383,14 @@ export default defineScenes({
       viewport: 'desktop',
       fixtures: [{ operation: 'reviews.threadDiff', reply: { ok: true, output: empty } }],
     },
-    { id: 'reviews-thread-diff-loading', label: 'Reading the changes', state: 'loading', viewport: 'desktop', fixtures: [] },
+    {
+      id: 'reviews-thread-diff-loading',
+      label: 'Reading the changes',
+      state: 'loading',
+      viewport: 'desktop',
+      drawsNothing: 'the panel stays empty until its first read',
+      fixtures: [],
+    },
     {
       id: 'reviews-thread-diff-error',
       label: 'Reading the changes failed',

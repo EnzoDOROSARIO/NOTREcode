@@ -47,6 +47,11 @@ interface SceneDeclaration {
    * never falls through to a live service, a file or a process.
    */
   readonly fixtures: ReadonlyArray<SceneFixtureEntry>
+  /**
+   * Why this state leaves its place on the screen empty (a chip with nothing to say, a button a phone hides). A scene
+   * without it has content on screen, and a capture of it fails while there is none.
+   */
+  readonly drawsNothing?: string | undefined
 }
 
 /** A plugin's whole declaration: its scenes, and the Web UI they stand in for. */
@@ -75,6 +80,7 @@ const Scene = Schema.Struct({
   state: SceneState,
   viewport: SceneViewport,
   fixtures: Schema.Array(SceneFixtureEntry),
+  drawsNothing: Schema.optional(Schema.NonEmptyString),
 })
 
 const Declaration = Schema.Struct({

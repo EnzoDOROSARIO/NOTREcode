@@ -109,25 +109,62 @@ export const capturePicture = (page: Page, viewport: '1280' | '390') =>
     return page.screenshot({ animations: 'disabled', clip: box, fullPage: true })
   })
 
+/** What `sceneReady` reads of a scene's declaration. */
+interface ReadyScene {
+  readonly id: string
+  readonly state: string
+  readonly drawsNothing?: string | undefined
+}
+
 /**
- * Waits until the scene's own state is drawn: the loading scene is ready as it reads, every other scene as it answers.
- *
- * A loading scene is a scene whose read never settles, so what it has to show is the island mounted with nothing to
- * draw yet — the frame's own `data-scene-mount` (`sandbox/mount.ts`), which every plugin's island sets once it mounted.
- * A spinner is one way for a view to say it is waiting (Health draws one), never a rule the viewer can rely on.
- *
- * Every scene also waits for that mark: a scene that presses something to show its state (a diff, a layout, a thread's
- * comments) returns from its draw only once the press drew its result, so the first drawn element is not yet its state.
+ * How many elements in the frame a person sees something of: words, a picture, an icon or a field, in a box and not hidden.
+ * The bars of a view that waits count for a loading scene alone.
  */
-export const sceneReady = (page: Page, scene: { readonly id: string; readonly state: string }) =>
+const contentOnScreen = (page: Page, scene: ReadyScene) =>
+  page.locator('#scene-frame').evaluate(
+    (frame, seen) =>
+      [...frame.querySelectorAll('*')].filter(element => {
+        const box = element.getBoundingClientRect()
+        const words = [...element.childNodes].some(node => node.nodeType === Node.TEXT_NODE && (node.textContent ?? '').trim() !== '')
+        return (
+          // An icon is a box cut to its shape by a mask.
+          (words || element.matches(seen) || getComputedStyle(element).maskImage !== 'none') &&
+          // A label for screen readers alone is a box of one pixel.
+          box.width > 1 &&
+          box.height > 1 &&
+          element.checkVisibility({ opacityProperty: true, visibilityProperty: true })
+        )
+      }).length,
+    `img, svg, canvas, video, iframe, input, textarea, select${scene.state === 'loading' ? ', [aria-busy="true"]' : ''}`,
+  )
+
+/**
+ * Waits until the scene's own content is on screen. An island that mounted is not enough: a view whose read never leaves
+ * stands in the frame as an empty element, and its picture is a blank page that proves nothing about the scene.
+ *
+ * A scene that shows nothing on purpose says so and why (`drawsNothing`), and then content on screen is the failure. A
+ * loading scene's read never settles; what it shows is how the view says it waits.
+ *
+ * Every scene also waits for the frame's `data-scene-mount` (`sandbox/mount.ts`): a scene that presses something to show
+ * its state (a diff, a layout, a thread's comments) returns from its draw only once the press drew its result, so the
+ * first content is not yet its state.
+ */
+export const sceneReady = (page: Page, scene: ReadyScene, timeoutMs = 10_000) =>
   Effect.promise(async () => {
     await waitForMount(page)
-    if (scene.state === 'loading') return
-    await page
-      .locator('#scene-frame *')
-      .first()
-      .waitFor({ state: 'attached', timeout: 10_000 })
-      .catch((cause: unknown) => {
-        throw new Error(`${scene.id}: the scene mounted but drew nothing into #scene-frame within 10 s`, { cause })
-      })
+    if (scene.drawsNothing !== undefined) {
+      if ((await contentOnScreen(page, scene)) > 0)
+        throw new Error(
+          `${scene.id} has content on screen, but its declaration says it draws nothing (${scene.drawsNothing}): drop drawsNothing from its ui/scenes.ts`,
+        )
+      return
+    }
+    const start = performance.now()
+    while ((await contentOnScreen(page, scene)) === 0) {
+      if (performance.now() - start > timeoutMs)
+        throw new Error(
+          `${scene.id}: the scene mounted but nothing of it is on screen after ${timeoutMs} ms. Find the read its view still waits for; if it shows nothing on purpose, say why with drawsNothing in its ui/scenes.ts`,
+        )
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)))
+    }
   })

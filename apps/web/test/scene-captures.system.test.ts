@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { chromium, type Page } from '@playwright/test'
 import { assert, describe, it } from '@effect/vitest'
-import { Context, Effect, FileSystem, Layer, Option, Path } from 'effect'
+import { Cause, Context, Effect, Exit, FileSystem, Layer, Option, Path } from 'effect'
 import { CaptureFreshness } from '../../../tooling/capture-freshness/freshness.ts'
 import { SceneIndex } from '@notrecode/web-testing/scenes/discovery'
 import { sceneIsland } from '../sandbox/islands.ts'
@@ -106,7 +106,7 @@ const scenePage = Effect.fn('scene page')(function* (viewport: '1280' | '390') {
 })
 
 /** Opens a scene and waits until its own state is drawn. */
-const openScene = Effect.fn('scene open')(function* (page: Page, scene: { readonly id: string; readonly state: string }, viewport: '1280' | '390') {
+const openScene = Effect.fn('scene open')(function* (page: Page, scene: Parameters<typeof sceneReady>[1], viewport: '1280' | '390') {
   const { url, opened } = yield* Viewer
   yield* Effect.promise(() => page.goto(`${url}${captureLink(scene.id, viewport)}`))
   yield* sceneReady(page, scene)
@@ -221,6 +221,40 @@ describe('the scene captures', () => {
   // the first quarter of the scenes then took 72 s on a busy host, where the other three took 21 to 31 s.
   // It keeps the 120 s the bundling had inside a case: over 60 s once on a host that was swapping.
   it.layer(Viewer.layer.pipe(Layer.provideMerge(NodeServices.layer)), { excludeTestServices: true, timeout: '120 seconds' })('in one viewer', it => {
+    it.effect('counts a scene as drawn only once its own content is on screen, and holds a scene that draws nothing to that', () =>
+      Effect.gen(function* () {
+        const page = yield* scenePage('390')
+        const frame = (island: string) =>
+          Effect.promise(() => page.setContent(`<main id="scene-frame" data-scene-mount="mounted"><div data-scene-island>${island}</div></main>`))
+        const ready = (scene: { readonly drawsNothing?: string; readonly state?: 'loading' }) =>
+          Effect.map(Effect.exit(sceneReady(page, { id: 'chip', state: 'populated', ...scene }, 100)), exit =>
+            Exit.isFailure(exit) ? Cause.pretty(exit.cause) : 'drawn',
+          )
+
+        // What a chip draws while its read has not left, a button a phone hides, and a label for screen readers alone.
+        for (const nothing of [
+          '<span></span>',
+          '<button style="display:none">Open</button>',
+          '<p style="opacity:0">Open</p>',
+          '<p style="position:absolute;width:1px;height:1px;overflow:hidden">Open</p>',
+        ]) {
+          yield* frame(nothing)
+          assert.include(yield* ready({}), 'chip: the scene mounted but nothing of it is on screen', nothing)
+          assert.strictEqual(yield* ready({ drawsNothing: 'it has nothing to say' }), 'drawn', nothing)
+        }
+        const icon = '<button><span style="display:block;width:16px;height:16px;mask-image:linear-gradient(red,red)"></span></button>'
+        for (const content of ['<p>7 new</p>', '<input>', icon]) {
+          yield* frame(content)
+          assert.strictEqual(yield* ready({}), 'drawn', content)
+          assert.include(yield* ready({ drawsNothing: 'it has nothing to say' }), 'chip has content on screen', content)
+        }
+        // The bars of a view that waits are what a loading scene shows, and no other scene's content.
+        yield* frame('<div aria-busy="true" style="height:20px"></div>')
+        assert.strictEqual(yield* ready({ state: 'loading' }), 'drawn')
+        assert.include(yield* ready({}), 'nothing of it is on screen')
+      }),
+    )
+
     for (const share of desktopShares) {
       it.effect(
         `opens every desktop scene until its state is drawn, and writes its WebP only under NOTRECODE_SCREENSHOTS=1: part ${share + 1} of ${desktopShares.length}`,

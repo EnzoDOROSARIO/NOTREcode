@@ -47,6 +47,12 @@ describe('scene declaration', () => {
     )
   })
 
+  it('keeps why a scene draws nothing, and refuses an empty reason', () => {
+    const hidden = (drawsNothing: string) => full([scene('health-phone', { state: 'phone', viewport: 'phone', drawsNothing })])
+    assert.strictEqual(defineScenes(hidden('a phone hides it')).scenes.at(-1)?.drawsNothing, 'a phone hides it')
+    assert.throws(() => defineScenes(hidden('')), /drawsNothing/u)
+  })
+
   it('refuses a duplicate scene id and names the fix', () => {
     const message = refusalOf(full([scene('health-empty', { label: 'again' })]))
     assert.include(message, 'declared twice')

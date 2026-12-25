@@ -149,12 +149,20 @@ export default defineScenes({
       viewport: 'desktop',
       fixtures: reads({ access: access([]), invites: [], profiles: [profile('local', 'Sam')] }),
     },
-    { id: 'invites-loading', label: 'Who has access is still being read: no Share yet', state: 'loading', viewport: 'desktop', fixtures: [] },
+    {
+      id: 'invites-loading',
+      label: 'Who has access is still being read: no Share yet',
+      state: 'loading',
+      viewport: 'desktop',
+      drawsNothing: 'Share waits for who has access',
+      fixtures: [],
+    },
     {
       id: 'invites-error',
       label: 'Who has access could not be read: no Share, as for a person who may not manage',
       state: 'error',
       viewport: 'desktop',
+      drawsNothing: 'a person who may not manage access gets no Share',
       fixtures: [{ operation: 'threads.access', reply: { ok: false, error: 'OperationDenied: threads.access is not exposed by this server' } }],
     },
     {

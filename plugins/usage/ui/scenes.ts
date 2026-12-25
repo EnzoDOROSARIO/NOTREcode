@@ -126,9 +126,10 @@ export default defineScenes({
   scenes: [
     {
       id: 'usage-empty',
-      label: 'Nothing measured yet: every meter count reads zero',
+      label: 'Nothing measured yet: no meter',
       state: 'empty',
       viewport: 'desktop',
+      drawsNothing: 'a thread with no model call has no meter',
       fixtures: [
         {
           operation: 'usage.watchThread',
@@ -158,6 +159,7 @@ export default defineScenes({
       label: 'Reading the thread usage',
       state: 'loading',
       viewport: 'desktop',
+      drawsNothing: 'the meter waits for the thread’s usage',
       fixtures: [],
     },
     {
@@ -165,6 +167,7 @@ export default defineScenes({
       label: 'The thread usage read failed',
       state: 'error',
       viewport: 'desktop',
+      drawsNothing: 'usage that could not be read shows no meter',
       fixtures: [
         { operation: 'usage.watchThread', reply: { ok: false, error: 'UsageStoreError: database is locked' } },
         { operation: 'usage.threadTiming', reply: { ok: false, error: 'UsageStoreError: database is locked' } },

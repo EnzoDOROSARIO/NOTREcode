@@ -311,7 +311,14 @@ export default defineScenes({
       viewport: 'desktop',
       fixtures: [{ operation: 'backlog.list', reply: board([]) }],
     },
-    { id: 'backlog-loading', label: 'Reading the board', state: 'loading', viewport: 'desktop', fixtures: [] },
+    {
+      id: 'backlog-loading',
+      label: 'Reading the board',
+      state: 'loading',
+      viewport: 'desktop',
+      drawsNothing: 'the board stays hidden until its first read',
+      fixtures: [],
+    },
     {
       id: 'backlog-error',
       label: 'The read failed, so the board draws its off state',

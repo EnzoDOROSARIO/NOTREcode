@@ -26,6 +26,7 @@ export default defineScenes({
       label: 'No editor found on this machine',
       state: 'empty',
       viewport: 'desktop',
+      drawsNothing: 'with no editor there is no button to press',
       fixtures: [{ operation: 'host.editors', reply: { ok: true, output: { editors: [], preferred: null } } }],
     },
     { id: 'host-open-loading', label: 'Looking for editors', state: 'loading', viewport: 'desktop', fixtures: [] },
@@ -34,6 +35,7 @@ export default defineScenes({
       label: 'The editor list could not be read',
       state: 'error',
       viewport: 'desktop',
+      drawsNothing: 'an unknown list of editors offers no button',
       fixtures: [{ operation: 'host.editors', reply: { ok: false, error: 'UnknownOperation: host.editors is not served to this page' } }],
     },
     {
@@ -48,6 +50,7 @@ export default defineScenes({
       label: 'A phone draws no Open button',
       state: 'phone',
       viewport: 'phone',
+      drawsNothing: 'a phone is never the server’s screen, so it hides the button',
       fixtures: [{ operation: 'host.editors', reply: editors('zed') }],
     },
   ],

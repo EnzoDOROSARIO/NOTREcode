@@ -4561,7 +4561,8 @@
         "label": "Reading the board",
         "state": "loading",
         "viewport": "desktop",
-        "fixtures": []
+        "fixtures": [],
+        "drawsNothing": "the board stays hidden until its first read"
       },
       {
         "id": "backlog-error",
@@ -9384,7 +9385,8 @@
         "label": "The comments are still being read: no button yet",
         "state": "loading",
         "viewport": "desktop",
-        "fixtures": []
+        "fixtures": [],
+        "drawsNothing": "the button waits for the comments"
       },
       {
         "id": "comments-error",
@@ -9399,7 +9401,8 @@
               "error": "CommentStorageFailure: comments could not be read: database is locked"
             }
           }
-        ]
+        ],
+        "drawsNothing": "comments that could not be read offer no button"
       },
       {
         "id": "comments-populated",
@@ -14612,7 +14615,8 @@
               }
             }
           }
-        ]
+        ],
+        "drawsNothing": "with no editor there is no button to press"
       },
       {
         "id": "host-open-loading",
@@ -14634,7 +14638,8 @@
               "error": "UnknownOperation: host.editors is not served to this page"
             }
           }
-        ]
+        ],
+        "drawsNothing": "an unknown list of editors offers no button"
       },
       {
         "id": "host-open-populated",
@@ -14696,7 +14701,8 @@
               }
             }
           }
-        ]
+        ],
+        "drawsNothing": "a phone is never the server’s screen, so it hides the button"
       }
     ]
   },
@@ -15513,7 +15519,8 @@
         "label": "Who has access is still being read: no Share yet",
         "state": "loading",
         "viewport": "desktop",
-        "fixtures": []
+        "fixtures": [],
+        "drawsNothing": "Share waits for who has access"
       },
       {
         "id": "invites-error",
@@ -15528,7 +15535,8 @@
               "error": "OperationDenied: threads.access is not exposed by this server"
             }
           }
-        ]
+        ],
+        "drawsNothing": "a person who may not manage access gets no Share"
       },
       {
         "id": "invites-populated",
@@ -23260,14 +23268,16 @@
               }
             }
           }
-        ]
+        ],
+        "drawsNothing": "a project with no script has no menu"
       },
       {
         "id": "project-scripts-loading",
         "label": "Reading the scripts",
         "state": "loading",
         "viewport": "desktop",
-        "fixtures": []
+        "fixtures": [],
+        "drawsNothing": "the menu waits for the scripts"
       },
       {
         "id": "project-scripts-error",
@@ -23282,7 +23292,8 @@
               "error": "UnknownOperation: projectScripts.list is not served to this page"
             }
           }
-        ]
+        ],
+        "drawsNothing": "scripts that could not be read offer no menu"
       },
       {
         "id": "project-scripts-populated",
@@ -23814,7 +23825,8 @@
         "label": "Reading the changes",
         "state": "loading",
         "viewport": "desktop",
-        "fixtures": []
+        "fixtures": [],
+        "drawsNothing": "the panel stays empty until its first read"
       },
       {
         "id": "reviews-thread-diff-error",
@@ -47421,7 +47433,7 @@
     "scenes": [
       {
         "id": "usage-empty",
-        "label": "Nothing measured yet: every meter count reads zero",
+        "label": "Nothing measured yet: no meter",
         "state": "empty",
         "viewport": "desktop",
         "fixtures": [
@@ -47456,14 +47468,16 @@
               }
             }
           }
-        ]
+        ],
+        "drawsNothing": "a thread with no model call has no meter"
       },
       {
         "id": "usage-loading",
         "label": "Reading the thread usage",
         "state": "loading",
         "viewport": "desktop",
-        "fixtures": []
+        "fixtures": [],
+        "drawsNothing": "the meter waits for the thread’s usage"
       },
       {
         "id": "usage-error",
@@ -47485,7 +47499,8 @@
               "error": "UsageStoreError: database is locked"
             }
           }
-        ]
+        ],
+        "drawsNothing": "usage that could not be read shows no meter"
       },
       {
         "id": "usage-meter-populated",
