@@ -27,21 +27,69 @@ type QuestionOption = typeof QuestionOption.Type
 export const recommendedLabels = (question: { readonly options: ReadonlyArray<QuestionOption> }): ReadonlyArray<string> =>
   question.options.flatMap(option => (option.recommended === true ? [option.label] : []))
 
+const maxReviewChanges = 24
+const StoredPicture = Schema.NonEmptyString.annotate({ description: 'A stored picture (`artifacts.put`): its id or uri.' })
+
 /**
- * What a visual review shows: a stored page of before and after pictures, and the stored pictures it is made of. Both are
- * artifact ids or `artifact:` URIs. Until a person answers, nothing deletes them.
+ * What a visual review shows: the changes, each a picture after and, unless it is new, one before. The app draws them
+ * itself (`ui/visual-review.ts`), so every review looks the same. Until a person answers, nothing deletes the pictures.
  */
 const VisualReview = Schema.Struct({
-  page: Schema.NonEmptyString.annotate({ description: 'The stored page (`artifacts.put` of one self-contained HTML file): its id or uri.' }),
-  pictures: Schema.optionalKey(
-    Schema.Array(Schema.NonEmptyString)
-      .check(Schema.isMaxLength(199))
-      .annotate({ description: 'The stored pictures the page shows, by id or uri: they count as looked at once a person answers.' }),
-  ),
+  changes: Schema.Array(
+    Schema.Struct({
+      title: Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(200)).annotate({ description: 'What changed, in a few plain words.' }),
+      after: StoredPicture,
+      before: Schema.optionalKey(StoredPicture).annotate({
+        description: 'The same screen before, at the same size; leave it out only when the screen is new.',
+      }),
+      note: Schema.optionalKey(Schema.Trimmed.check(Schema.isMaxLength(1_000))),
+    }),
+  ).check(Schema.isNonEmpty(), Schema.isMaxLength(maxReviewChanges)),
 })
 
-/** The answers of every visual review. "Later" keeps it open; the other two are a person having looked. */
-export const reviewAnswers = { good: 'Good', change: 'Change this', later: 'Later' } as const
+export const ReviewVerdict = Schema.Literals(['good', 'change'])
+
+/** A person's answer about one change, with the exact pictures (artifact ids) it was given for. */
+const ReviewMark = Schema.Struct({
+  verdict: ReviewVerdict,
+  /** What should change, in the person's words; '' when they said nothing. */
+  words: Schema.String,
+  after: Schema.String,
+  before: Schema.NullOr(Schema.String),
+  by: Schema.String,
+  /** When it was given: grows with every new answer of the change, so a window tells the answer it shows from a newer one. */
+  at: Schema.Int,
+})
+export type ReviewMark = typeof ReviewMark.Type
+
+/** One change of a stored review: its pictures by artifact id, and the person's answer once they gave one. */
+export const ReviewChange = Schema.Struct({
+  title: Schema.String,
+  note: Schema.String,
+  after: Schema.String,
+  before: Schema.NullOr(Schema.String),
+  mark: Schema.NullOr(ReviewMark),
+  /** Its pictures were replaced after they were first shown, so it asks again: why, and the answer the earlier ones got. */
+  replaced: Schema.NullOr(Schema.Struct({ why: Schema.String, at: Schema.Int, earlier: Schema.NullOr(ReviewMark) })),
+})
+export type ReviewChange = typeof ReviewChange.Type
+
+export class VisualReviews {
+  /** The answers of every visual review. "Later" keeps it open; the other two are a person having looked. */
+  static readonly answers = { good: 'Good', change: 'Change this', later: 'Later' } as const
+
+  /** What a review's marks say together once it is sent: "Good" when all are, else every wanted change by its number. */
+  static readonly summary = (
+    changes: ReadonlyArray<{ readonly title: string; readonly mark: Pick<ReviewMark, 'verdict' | 'words'> | null }>,
+  ): { readonly selected: string; readonly custom: string | null } => {
+    const wanted = changes.flatMap((change, index) =>
+      change.mark?.verdict === 'change'
+        ? [`${index + 1}. ${change.title}: ${change.mark.words === '' ? 'change this (no words given)' : change.mark.words}`]
+        : [],
+    )
+    return wanted.length === 0 ? { selected: VisualReviews.answers.good, custom: null } : { selected: VisualReviews.answers.change, custom: wanted.join('\n') }
+  }
+}
 
 /** One question of a `questions.ask` call: its prompt, optional header, choices and answer mode. */
 const AskQuestion = Schema.Struct({
@@ -52,7 +100,7 @@ const AskQuestion = Schema.Struct({
   multiSelect: Schema.optionalKey(Schema.Boolean),
   allowCustom: Schema.optionalKey(Schema.Boolean),
   preview: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(maxPreviewChars))),
-  /** Makes it a visual review: its answers are fixed (`reviewAnswers`), only a person gives one, and no timeout does. */
+  /** Makes it a visual review: its answers are fixed (`VisualReviews.answers`), only a person gives one, and no timeout does. */
   review: Schema.optionalKey(VisualReview),
 }).check(
   Schema.makeFilter(question =>
@@ -213,10 +261,16 @@ export const Question = Schema.Struct({
    */
   waitsForPerson: Schema.optionalKey(Schema.Boolean),
   /**
-   * A visual review: the ids of the stored page and pictures it shows, held in the store while it is open. `released`
-   * once it is settled and the store was told.
+   * A visual review: its changes with their answers, and every picture it ever showed, held in the store while it is
+   * open. `released` once it is settled and the store was told.
    */
-  review: Schema.optionalKey(Schema.Struct({ page: Schema.String, pictures: Schema.Array(Schema.String), released: Schema.optionalKey(Schema.Boolean) })),
+  review: Schema.optionalKey(
+    Schema.Struct({
+      changes: Schema.Array(ReviewChange),
+      pictures: Schema.Array(Schema.String),
+      released: Schema.optionalKey(Schema.Boolean),
+    }),
+  ),
   /** Asked by a CLI turn that parks its run on it: the run's approval card answers it, so the timeline card only says it waits. */
   onRunCard: Schema.optionalKey(Schema.Boolean),
   createdAt: Schema.Int,
@@ -284,7 +338,7 @@ export const questionsAsk = defineOperation({
   // The stored question is found again by the asking run, thread and text (`callKey` in questions.ts).
   reattaches: true,
   description:
-    'Ask the user one or several questions in one form and wait for the answers. Each question is brief and self-contained, with `options` to pick from (`recommended: true` marks the one you recommend: the form shows it, and it is applied as the answer when the question times out), `multiSelect` for several, and `allowCustom` (default true) for a typed answer; `header` is an optional short label (e.g. `Database`). The question text and each option `description` are Markdown; a ```html preview fence in them, like `preview`, is self-contained HTML (a mockup, a chart, a table) shown in a sandboxed frame with no network, and an option can carry its own `preview` shown under its choice. Ask several in one call when they belong together: they render as one form the user submits once, and the call returns every answer; questions still waiting in the same thread join that form in the order they were asked. Asked from a subagent thread, the question goes to the agent that delegated it first, which answers from its own context or passes it one level up; only the top agent passes it to the user, in the top thread’s form. With `review` (a stored page of before and after pictures, asked on its own) it is a visual review: the user answers Good, Change this or Later, no timeout answers it, and nothing deletes its files while it is open; the call returns at once. Use it only for information or a decision inspection cannot settle; keep working on what the answer does not block. An empty answer means the user skipped that question: continue without it and do not ask it again. Runs only when the work needs the user’s decision.',
+    'Ask the user one or several questions in one form and wait for the answers. Each question is brief and self-contained, with `options` to pick from (`recommended: true` marks the one you recommend: the form shows it, and it is applied as the answer when the question times out), `multiSelect` for several, and `allowCustom` (default true) for a typed answer; `header` is an optional short label (e.g. `Database`). The question text and each option `description` are Markdown; a ```html preview fence in them, like `preview`, is self-contained HTML (a mockup, a chart, a table) shown in a sandboxed frame with no network, and an option can carry its own `preview` shown under its choice. Ask several in one call when they belong together: they render as one form the user submits once, and the call returns every answer; questions still waiting in the same thread join that form in the order they were asked. Asked from a subagent thread, the question goes to the agent that delegated it first, which answers from its own context or passes it one level up; only the top agent passes it to the user, in the top thread’s form. With `review` (`changes`, each with a `title`, an `after` picture and a `before` one unless the screen is new, all stored with artifacts.put; asked on its own) it is a visual review: one page shows each change before and after, and the user answers Good, Change this or Later, no timeout answers it, and nothing deletes its files while it is open; the call returns at once. Use it only for information or a decision inspection cannot settle; keep working on what the answer does not block. An empty answer means the user skipped that question: continue without it and do not ask it again. Runs only when the work needs the user’s decision.',
   input: Schema.Struct({
     questions: Schema.Array(AskQuestion).check(Schema.isMinLength(1), Schema.isMaxLength(maxQuestions)),
     threadId: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256))),
@@ -583,6 +637,8 @@ export const QuestionRow = Schema.Struct({
   /** Where it was asked, from the anchor stored at ask time: never a message scan. */
   anchor: Schema.NullOr(Schema.Struct({ messageId: Schema.String, callId: Schema.String })),
   text: Schema.String,
+  /** A visual review's changes and their answers so far. */
+  review: Schema.optionalKey(Schema.Struct({ changes: Schema.Array(ReviewChange) })),
   /** One line for the card and the list row: the answer, or where it stands. */
   detail: Schema.String,
   /** The card's second line: the answer a settled row was given, or the state of the reader's own ask; '' for none. */
@@ -689,11 +745,65 @@ export const questionsBoard = defineOperation({
   error: QuestionError,
 })
 
+const reviewId = Schema.NonEmptyString.annotate({ description: 'The visual review: its question id, or any unique prefix of at least 8 characters.' })
+const changeIndex = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: maxReviewChanges - 1 })).annotate({
+  description: 'Which change, counted from 0.',
+})
+
+export const questionsMark = defineOperation({
+  id: 'questions.mark',
+  kind: 'mutation',
+  exposure: ['ui'],
+  description:
+    'Save a person’s answer about one change of an open visual review: `good`, or `change` with words that may be empty. It stays with the review until `questions.sendReview` sends all of them, and can be changed until then. `seen` is the time of the saved answer the person was looking at, null for none: when another window saved a different one meanwhile, this one is refused and nothing is overwritten. Only a person answers. Runs only when the user answers.',
+  input: Schema.Struct({
+    id: reviewId,
+    change: changeIndex,
+    verdict: ReviewVerdict,
+    words: Schema.String.check(Schema.isMaxLength(4_000)).annotate({ description: 'What should change; may be empty.' }),
+    after: Schema.String.annotate({ description: 'The picture the person looked at: an answer about a replaced one is refused.' }),
+    before: Schema.NullOr(Schema.String),
+    seen: Schema.NullOr(Schema.Int),
+  }),
+  output: Question,
+  error: QuestionError,
+  invalidates: ['questions.*'],
+})
+
+export const questionsSendReview = defineOperation({
+  id: 'questions.sendReview',
+  kind: 'mutation',
+  exposure: ['ui'],
+  description:
+    'Send a visual review whose every change has an answer: the agent that asked gets them together. `seen` is the time of each answer the person was looking at, in the order of the changes; it is refused when one is missing or changed meanwhile. Only a person sends it. Runs only when the user sends it.',
+  input: Schema.Struct({ id: reviewId, seen: Schema.Array(Schema.NullOr(Schema.Int)).check(Schema.isMaxLength(maxReviewChanges)) }),
+  output: Question,
+  error: QuestionError,
+  invalidates: ['questions.*', 'inbox.*'],
+})
+
+export const questionsReplacePicture = defineOperation({
+  id: 'questions.replacePicture',
+  kind: 'mutation',
+  description:
+    'Show newer pictures for one change of your open visual review. An answer the person already gave for that change was about the earlier pictures, so the change asks again and shows `why`; the earlier pictures and answer are kept. Refused once the review was sent: ask a new one. Runs only when the pictures you asked about are out of date.',
+  input: Schema.Struct({
+    id: reviewId,
+    change: changeIndex,
+    after: StoredPicture,
+    before: Schema.optionalKey(StoredPicture).annotate({ description: 'Leave it out to keep the picture before as it is.' }),
+    why: Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(300)).annotate({ description: 'Why, in a few plain words the person reads.' }),
+  }),
+  output: Question,
+  error: QuestionError,
+  invalidates: ['questions.*'],
+})
+
 export const questionsReviewed = defineOperation({
   id: 'questions.reviewed',
   kind: 'query',
   description:
-    'Which of these stored files a person has looked at: a visual review that shows it was answered "Good" or "Change this". A file in no review, or in one that is open, put off, withdrawn or unreadable, is not in the list. Read-only.',
+    'Which of these stored pictures a person has looked at: they answered "Good" or "Change this" about it in a visual review they sent. A picture in no review, replaced before anyone answered it, or in a review that is open, put off, withdrawn or unreadable, is not in the list. Read-only.',
   input: Schema.Struct({
     ids: Schema.Array(Schema.String).annotate({ description: 'Full artifact ids (`sha256:<hex>`, the digest of the bytes).' }),
   }),
@@ -718,6 +828,9 @@ export const questionOperations = [
   questionsList,
   questionsBoard,
   questionsReviewed,
+  questionsMark,
+  questionsSendReview,
+  questionsReplacePicture,
 ] as const
 
 /** `plugins.builtin.agent-loop.config.questions`. */

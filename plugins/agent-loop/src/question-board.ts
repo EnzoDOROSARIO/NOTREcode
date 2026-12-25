@@ -138,6 +138,7 @@ export const questionRowOf = (question: Question): QuestionRow => {
     threadId: question.threadId,
     anchor: null,
     text: question.question,
+    ...(question.review === undefined ? {} : { review: { changes: question.review.changes } }),
     detail: questionDetail(question),
     cardDetail: '',
     cardText: '',

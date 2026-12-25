@@ -96,6 +96,8 @@ export const QuestionCardMessage = UiSchema.TaggedEnum({
   Skipped: {},
   UseReply: { id: Schema.String, messageId: Schema.String },
   Folded: {},
+  /** "Look" on a visual review: the Questions panel opens on it, the one place it is looked at and answered. */
+  Looked: { id: Schema.String },
 })
 
 /** An open question the person answers now: not one the parent agent still holds. */
@@ -319,6 +321,9 @@ const styles = {
   /** One question of an inline batch: its head, prompt and fields, then its own Skip toggle. */
   batchItem: css.class({ display: 'flex', flexDirection: 'column', gap: 1 }),
   skipped: css.class({ margin: 0, color: 'fg-muted', fontSize: 'xs' }),
+  /** One line per visual review: what it shows, then the button that opens it. */
+  review: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, minWidth: 0 }),
+  reviewLine: css.class({ flex: 1, minWidth: 0, fontSize: 'sm', overflowWrap: 'anywhere' }),
   footer: css.class({ display: 'flex', alignItems: 'center', gap: 1, minHeight: '32px', phone: { minHeight: '44px' } }),
   /** The whole form's Submit stays in sight while its questions scroll under it on the composer. */
   alert: css.class({ margin: 0, color: 'danger', fontSize: 'sm' }),
@@ -386,9 +391,15 @@ const mergedQuestions = (existing: ReadonlyArray<Question>, incoming: ReadonlyAr
 
 const draftOf = (model: { readonly drafts: Readonly<Record<string, Draft>> }, id: string): Draft => model.drafts[id] ?? EMPTY_DRAFT
 
+/** A visual review nobody answered: a card only points at it, since its pictures need the room of the Questions panel. */
+const openReview = (question: Question) => question.review !== undefined && question.status === 'open'
+
 /** The questions this card's form answers, oldest ask first. The timeline card of a thread answers none (`answerPlace`). */
 const formOf = (model: { readonly questions: ReadonlyArray<Question>; readonly thread: string; readonly place: typeof Place.Type }) =>
-  model.place === 'timeline' && model.thread !== '' ? [] : model.questions.filter(question => answerPlace(question) !== null)
+  model.place === 'timeline' && model.thread !== '' ? [] : model.questions.filter(question => answerPlace(question) !== null && !openReview(question))
+
+/** One question to draw or answer on its own, beside any visual review the card points at. */
+const alone = (model: { readonly questions: ReadonlyArray<Question> }) => model.questions.filter(question => !openReview(question)).length === 1
 
 const findQuestion = (model: { readonly questions: ReadonlyArray<Question> }, id: string) => model.questions.find(each => each.id === id)
 
@@ -646,7 +657,7 @@ export const QuestionCardNoDeps = Def.make({
       if ($.model.busy) return $
       const open = formOf($.model)
       if (open.length === 0) return $
-      if ($.model.questions.length === 1 && open.length === 1) {
+      if (alone($.model) && open.length === 1) {
         const question = open[0]
         if (question === undefined) return $
         const draft = draftOf($.model, question.id)
@@ -667,7 +678,7 @@ export const QuestionCardNoDeps = Def.make({
       if ($.model.busy) return $
       const open = formOf($.model)
       if (open.length === 0) return $
-      if ($.model.questions.length === 1 && open.length === 1) {
+      if (alone($.model) && open.length === 1) {
         const question = open[0]
         if (question === undefined) return $
         forgetDraft(question.id)
@@ -687,15 +698,44 @@ export const QuestionCardNoDeps = Def.make({
       return $.evolve({ busy: true, error: null }).run(AnswerQuestion.make({ id, draft, fromMessageId: messageId }))
     },
     Folded: $ => $.evolve({ folded: !$.model.folded }),
+    Looked: ($, { id }) => {
+      const thread = findQuestion($.model, id)?.threadId ?? $.model.thread
+      return $.emit(
+        IslandEvents.OpenPanel({ kind: 'questions.questions', params: { ...(thread === '' ? {} : { thread }), item: `q:${id}`, review: `q:${id}` } }),
+      )
+    },
   },
   view: (h, model) => {
     const error = model.error ?? model.readError
     const alert = error === null ? [] : [h.p.attr('role', 'alert').class(styles.alert).children(error)]
-    const questions = model.questions
+    const questions = model.questions.filter(question => !openReview(question))
+    const looks = model.questions.filter(openReview).map(question =>
+      h.div
+        .key(`review:${question.id}`)
+        .attr('data-question-review', question.id)
+        .class(styles.review)
+        .children(
+          h.span
+            .class(styles.reviewLine)
+            .children(h.span.class(styles.header).children('Visual review'), ' ', ...InlineMarkdown(h, QuestionLine.of(question.question))),
+          h.button
+            .attr('type', 'button')
+            .class(styles.action)
+            .attr('data-question-look', question.id)
+            .on('click', () => QuestionCardMessage.Looked({ id: question.id }))
+            .children('Look'),
+        ),
+    )
     const docked = model.place !== 'timeline'
     const cardClass = docked ? classes(stackCard, styles.dock) : styles.card
     // An open form on the composer gets the room of a row waiting on a person, and stays while the bands are folded.
     const dockRoom = model.place === 'composer' && !model.folded ? '' : undefined
+    if (formOf(model).length === 0 && looks.length > 0)
+      return h.section
+        .attr('data-question', 'waiting')
+        .attr('aria-label', looks.length === 1 ? 'Visual review' : 'Visual reviews')
+        .class(cardClass)
+        .children(...looks, ...alert)
     if (docked && formOf(model).length === 0) return h.span.attr('data-question-dock', '').attr('hidden', '')
     // A call still streaming its input, or one that asked nothing, has no question: a card only draws a real one.
     if (questions.length === 0)
@@ -931,7 +971,7 @@ export const QuestionCardNoDeps = Def.make({
           .attr('data-question-dock', 'folded')
           .attr('aria-label', open.length === 1 ? 'Question from the agent' : 'Questions from the agent')
           .class(cardClass)
-          .children(...head(active, open.length === 1 ? null : `${String(open.length)} waiting`))
+          .children(...head(active, open.length === 1 ? null : `${String(open.length)} waiting`), ...looks)
     }
     const question = questions.length === 1 && open.length === 1 ? open[0] : undefined
     if (question !== undefined) {
@@ -961,6 +1001,7 @@ export const QuestionCardNoDeps = Def.make({
             answer: QuestionCardMessage.Submitted(),
             skip: QuestionCardMessage.Skipped(),
           }),
+          ...looks,
           ...alert,
         )
     }
@@ -1024,6 +1065,7 @@ export const QuestionCardNoDeps = Def.make({
             .on('click', () => QuestionCardMessage.Submitted())
             .children(model.busy ? 'Sending…' : 'Submit'),
         ),
+        ...looks,
         ...alert,
       )
   },

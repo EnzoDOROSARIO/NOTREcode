@@ -48,6 +48,19 @@ const answered: Question = {
   answer: { selected: ['Ship behind a flag'], custom: null, by: 'person:alice', at: at + 60_000 },
 }
 
+const review: Question = {
+  ...base,
+  id: 'q-3',
+  question: 'Is the tighter Accounts list good?',
+  options: [{ label: 'Good' }, { label: 'Change this' }],
+  review: {
+    pictures: ['artifact-before', 'artifact-after'],
+    changes: [
+      { title: 'The Accounts list is tighter', note: 'Two lines per account.', before: 'artifact-before', after: 'artifact-after', mark: null, replaced: null },
+    ],
+  },
+}
+
 const turn: TurnSummary = {
   runId: 'r-1',
   threadId: 't-1',
@@ -171,6 +184,13 @@ export default defineScenes({
       state: 'empty',
       viewport: 'desktop',
       fixtures: [question(answered), summary([]), timings([])],
+    },
+    {
+      id: 'agent-loop-visual-review-card',
+      label: 'A visual review waiting to be looked at',
+      state: 'populated',
+      viewport: 'desktop',
+      fixtures: [question(review), summary([]), timings([])],
     },
     {
       id: 'agent-loop-question-card-phone',

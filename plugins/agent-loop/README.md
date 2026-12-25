@@ -159,14 +159,21 @@ An agent asks one or several questions with choices and waits for the answers: `
 
 ### Visual reviews
 
-A visual review is a question with a page attached: `questions.ask { questions: [{ question, review: { page, pictures? } }] }`, where `page` and `pictures` are files already stored with `artifacts.put`. It is asked on its own and the call returns at once.
+A visual review is a question with a page attached: `questions.ask { questions: [{ question, review: { changes: [{ title, after, before?, note? }] } }] }`, where `before` and `after` are pictures already stored with `artifacts.put`. The app draws the pictures itself; before and after HTML pages an agent makes stay as they are. It is asked on its own and the call returns at once.
 
-- **Answers**: "Good", "Change this" with what to change (words alone count as this one), and "Later", which leaves it open.
+- **Where it is looked at**: a window over the whole app (`src/ui/visual-review.ts`), opened by "Look" on the card in a thread or from its row in the Questions panel, whose filter "Visual reviews" lists only them. The address keeps the open review (`review`).
+- **One change at a time**, with the list of all changes beside it (a strip on a phone): each says whether it is still to look at, good or to change, and the count says how many are left. Before and After switch in place; two upright pictures stand side by side on a wide screen. A press on a picture shows its real size, the next press the whole.
+- **What differs is outlined** (`src/picture-diff.ts`), only where both pictures have the same size; otherwise the page says "Sizes differ", that most of it changed or that nothing visible did. "Outlines" takes them away. On a phone a wide picture also shows the first difference at its real size under it.
+- **Answers**: each change has its own, saved as it is given (`questions.mark`) and kept in the browser until the server confirmed it, so a reload in between loses nothing: "Good" goes on to the next open one, "Change this" opens a short text that may stay empty. An answer can be changed until "Send" (`questions.sendReview`); with answers missing, Send goes to the first one. Closing the window keeps the review open with what was answered.
+- **Two windows never write over each other**: an answer names the pictures and the saved answer the person was looking at, and is refused when either changed meanwhile; its words stay on screen.
+- **A picture replaced afterwards asks again**: `questions.replacePicture { id, change, after, before?, why }` clears that change's answer and shows why; the earlier pictures and answer are kept.
+- **For a person only**: an agent reads the answers and can neither give nor send them.
+- **Keys**: `↓` `↑` (or `j` `k`) another change, `←` `→` before and after, `g` good, `c` change this, `n` the next one without an answer, `z` real size, `o` outlines.
 - **It waits for a person**: no timeout answers it, no parent agent answers it, and archiving its thread does not withdraw it.
 - **Its files are safe**: the store holds them as `review:<questionId>`, so `artifacts.remove` is refused and says which review. A review withdrawn or skipped passes them to `unreviewed:<questionId>`: clean-ups keep them, deleting one by its id works.
 - **`questions.reviewed { ids }`** returns the files a person has looked at, meaning a review showing them was answered "Good" or "Change this". Anything else, a record that cannot be read included, is not in the list.
 
-Tests: `test/visual-review.test.ts`.
+Tests: `test/visual-review.test.ts`, `test/visual-review.effect.test.ts`, `test/picture-diff.test.ts`, `test/visual-review.system.test.ts` (browser, 1280 and 390 px, on the dev app and on the built one). Sources: [research](../../research/visual-review-page-2026-12-25.md).
 
 A waiting call reads its questions only when it is woken or one of them is due. One read for the whole server, every `pollMillis` and only while a call waits, finds what another process wrote.
 

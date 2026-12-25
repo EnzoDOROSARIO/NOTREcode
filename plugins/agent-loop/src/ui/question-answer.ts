@@ -51,6 +51,8 @@ interface BodyOptions<M> {
   /** What Enter in the own-answer field sends; with none, Enter breaks the line. */
   readonly onSend?: M | undefined
   readonly onUseReply: (messageId: string) => M
+  /** The own-answer field's hint, instead of "Your answer". */
+  readonly placeholder?: string | undefined
 }
 
 interface FormOptions<M> extends BodyOptions<M> {
@@ -432,9 +434,12 @@ export class QuestionAnswer {
    * The own-answer field: the thread composer the page lends (`@` and `/` references drawn as chips), never a bare
    * textarea, with its completion list hung off the field. Enter sends what `onSend` names, Shift+Enter breaks the line.
    */
-  static readonly composer = <M>(h: Html.H<M>, options: BodyOptions<M>) => {
+  static readonly composer = <M>(
+    h: Html.H<M>,
+    options: Pick<BodyOptions<M>, 'id' | 'threadId' | 'options' | 'draft' | 'onTyped' | 'onSend' | 'placeholder'>,
+  ) => {
     const menuId = `question-answer-${options.id}-mentions`
-    const placeholder = options.options.length === 0 ? 'Your answer' : 'Or type your own answer'
+    const placeholder = options.placeholder ?? (options.options.length === 0 ? 'Your answer' : 'Or type your own answer')
     return h.div.class(styles.composerHost).children(
       h.div
         .attr('data-thread', options.threadId)

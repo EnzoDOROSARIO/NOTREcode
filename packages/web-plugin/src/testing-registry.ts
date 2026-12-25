@@ -220,6 +220,8 @@ export interface WebBoot {
     readonly plugins?: Readonly<Record<string, { readonly enabled?: boolean; readonly config: object }>>
     readonly script?: string
     readonly browserArgs?: ReadonlyArray<string>
+    /** `owner` signs in as the installation's owner, not as a paired device held to `server.expose`. */
+    readonly mintedOwner?: boolean
   }) => WebEffect<WebServedSession>
   readonly startServe: (options: {
     readonly bundle: string

@@ -404,6 +404,69 @@
         ]
       },
       {
+        "id": "agent-loop-visual-review-card",
+        "label": "A visual review waiting to be looked at",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "questions.batch",
+            "reply": {
+              "ok": true,
+              "output": [
+                {
+                  "id": "q-3",
+                  "askedBy": "agent:coder",
+                  "recipient": "person:alice",
+                  "threadId": "t-1",
+                  "question": "Is the tighter Accounts list good?",
+                  "options": [
+                    {
+                      "label": "Good",
+                      "description": null
+                    },
+                    {
+                      "label": "Change this",
+                      "description": null
+                    }
+                  ],
+                  "multiSelect": false,
+                  "allowCustom": true,
+                  "preview": null,
+                  "status": "open",
+                  "answer": null,
+                  "links": [],
+                  "createdAt": 1796490000000,
+                  "expiresAt": 1796491800000,
+                  "review": {
+                    "page": "artifact-page",
+                    "pictures": ["artifact-before", "artifact-after"]
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "operation": "turns.summary",
+            "reply": {
+              "ok": true,
+              "output": {
+                "turns": []
+              }
+            }
+          },
+          {
+            "operation": "turns.timing",
+            "reply": {
+              "ok": true,
+              "output": {
+                "calls": []
+              }
+            }
+          }
+        ]
+      },
+      {
         "id": "agent-loop-question-card-phone",
         "label": "The waiting question on a phone",
         "state": "phone",

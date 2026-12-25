@@ -133,7 +133,7 @@ the product's behavior.
 - [x] Try the put-off rule on five tasks, with and without the text (orchestrator, 24 Dec: "Try it on five real tasks with and without the text"). Done 2026-12-24 on modelled tasks with stand-in Work tools. Work the agent found and left was saved 8 of 8 with the text, 0 of 8 without; what the person put off, 2 of 2 on both sides; no duplicates. Output grew about 45% (15.0k against 10.3k tokens). Five tasks show only a large difference ^qv7tm3xe
 - [ ] On 2027-01-01 (one week after 2026-12-24; later if the put-off text lands later), count read-only from real threads: work items saved by agents, how many were duplicates or closed as unneeded, and the output tokens of those calls (orchestrator, 24 Dec: "One week after it is live, count read-only from real threads"); waits for a week of real use; the wake of that day starts it ^wq5t8n3c
 - [ ] Put-off work that is never saved (owner, 24 Dec: "if not followed then ensure this is fixed"): count again once the text with the reason is live, reading a sample by hand, and find a signal for a reminder that is reliable on those turns; the words alone are not (WH40); waits for the put-off text to land and be used; its landing starts it ^pf7rmnd3
-- [ ] Visual reviews as the default (owner, 24 Dec: "i dont want to miss stuff to review and we have to be careful so we dont delete screenshots before i have reviewed them"), in the three slices of "Visual reviews" below; slice 1 is built; slice 2 (page and list) starts once slice 1 is with the landing lead, slice 3 (the rule) after it ^rv4pgs8e
+- [ ] Visual reviews as the default (owner, 24 Dec: "i dont want to miss stuff to review and we have to be careful so we dont delete screenshots before i have reviewed them"), in the three slices of "Visual reviews" below; slices 1 and 2 (page and list) are built; slice 3 (the rule) is left ^rv4pgs8e
 
 ## Visual reviews
 
@@ -149,6 +149,14 @@ after pictures, what changed, what to decide. No new system: questions hold the 
 2. **Page and list.** One template; open reviews are a filter of the questions panel. Answers: "Good", "Change this" with
    a text, "Later" (stays open, pictures stay safe). Works at 390 px; before and after at the same size, switched in
    place. Look at Chromatic, Percy and GitHub's image comparison, then one scoring round.
+   Built: `questions.ask` takes the pictures and builds the page; what was borrowed is in
+   [research](../../research/visual-review-page-2026-12-25.md).
+   Left out on purpose, with the reason, so nobody proposes them again without knowing it:
+   - An overlay that colours the differences: text that moves by one pixel lights up the whole page, so it hides the
+     change it should show. The note beside each change says what to look at.
+   - "Good" together with a note: an agent reads "Good" as finished, so the note would be lost. Words go with "Change this".
+   - Our own font on the page: the page may load nothing from outside, and a font inside every page makes each stored
+     review bigger for no gain in comparing pictures.
 3. **The rule in `AGENTS.md`.** A visible change ends with a visual review. A plain fix that brings back what the owner
    asked for only keeps its pictures. Several small changes of one day go into one review.
 

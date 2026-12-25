@@ -15,6 +15,7 @@ import { Meta } from '@notrecode/web-plugin/identity'
 import { LiveRead } from '@notrecode/web-plugin/live-read'
 import { InlineMarkdown } from '@notrecode/web-plugin/markdown'
 import { deviceStore } from '@notrecode/web-plugin/device-store'
+import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { PanelParts } from '@notrecode/web-plugin/panel'
 import { SelectField } from '@notrecode/web-plugin/select-field'
@@ -25,6 +26,7 @@ import { QuestionBoard as QuestionBoardSchema, type QuestionRow, questionsAnswer
 import { QuestionAnswer } from './question-answer.ts'
 import { AnswerOverlay } from './answer-overlay.ts'
 import { questionChanges } from './question-changes.ts'
+import { VisualReview } from './visual-review.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
@@ -33,7 +35,8 @@ import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
  * (Open, Answered, History) are the filter and the settled groups fold to one counted line at the end, as GitHub folds a
  * pull request's resolved conversations, and one direction menu keeps the bar on one row on a phone. An open row answers
  * in place through `QuestionAnswer.form` — the composer the timeline card draws, sending what the CLI sends. A
- * proposed chat reply gets one press: "Use this reply".
+ * proposed chat reply gets one press: "Use this reply". A visual review's row says how many of its changes are answered
+ * and opens it over the whole window (`visual-review.ts`), where it is looked at and answered.
  *
  * Borrowed from GitHub's review threads (unresolved first, a resolved thread folds to a counted chevron) and Linear's
  * issue list and comments (a grouped list, a row that expands in place, filters in the URL). Every filter and the open
@@ -43,9 +46,10 @@ import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 const Group = Schema.Literals(['open', 'answered', 'history'])
 type Group = typeof Group.Type
 
-type Direction = 'all' | 'asked-me' | 'me-asked'
-const DirectionSchema = Schema.Literals(['all', 'asked-me', 'me-asked'])
-const directionOf = (value: string): Direction => (value === 'asked-me' || value === 'me-asked' ? value : 'all')
+/** Who asked, or only the visual reviews: one menu, so the filter bar stays one row on a phone. */
+type Direction = 'all' | 'asked-me' | 'me-asked' | 'reviews'
+const DirectionSchema = Schema.Literals(['all', 'asked-me', 'me-asked', 'reviews'])
+const directionOf = (value: string): Direction => (value === 'asked-me' || value === 'me-asked' || value === 'reviews' ? value : 'all')
 
 const questionsUrlFields = {
   thread: Schema.String,
@@ -53,13 +57,15 @@ const questionsUrlFields = {
   status: Group,
   direction: DirectionSchema,
   q: Schema.String,
+  /** The visual review open over the window, by row id; '' for none. */
+  review: Schema.String,
 }
 const QuestionsUrlValues = Schema.Struct(questionsUrlFields)
 
 export const questionsUrl = PanelUrl.make({
   plugin: 'questions',
   fields: questionsUrlFields,
-  defaults: { thread: '', item: '', status: 'open', direction: 'all', q: '' },
+  defaults: { thread: '', item: '', status: 'open', direction: 'all', q: '', review: '' },
 })
 
 type QuestionsUrl = typeof questionsUrl.defaults
@@ -79,9 +85,9 @@ const groups: ReadonlyArray<{ readonly id: Group; readonly title: string; readon
 
 export const QuestionsMessage = UiSchema.TaggedEnum({
   /** The panel's URL state, as it opened or as Back and Forward left it. */
-  ReadUrl: { thread: Schema.String, item: Schema.String, status: Group, direction: DirectionSchema, q: Schema.String },
+  ReadUrl: { thread: Schema.String, item: Schema.String, status: Group, direction: DirectionSchema, q: Schema.String, review: Schema.String },
   /** The params the panel was opened with: what the thread card pressed. */
-  Opened: { thread: Schema.String, item: Schema.String },
+  Opened: { thread: Schema.String, item: Schema.String, review: Schema.String },
   Loaded: { board: QuestionBoardSchema, threads: Schema.optionalKey(Schema.Array(ThreadRef)), now: Schema.optionalKey(Schema.Number) },
   /** The board as every view of it draws it now: its last read with each pressed answer on top (`watched`). */
   Watched: { board: QuestionBoardSchema },
@@ -99,6 +105,10 @@ export const QuestionsMessage = UiSchema.TaggedEnum({
   Typed: { id: Schema.String, text: Schema.String },
   Answer: { id: Schema.String },
   Skip: { id: Schema.String },
+  /** A visual review opened over the window by its row id, or closed ('') with its answers kept. */
+  Reviewing: { id: Schema.String },
+  /** The open visual review was sent, or heard that the server holds something else: the board is read at once. */
+  ReviewChanged: {},
   UseReply: { id: Schema.String, messageId: Schema.String },
   OpenedLink: { threadId: Schema.String, revision: Schema.String },
   Answered: { id: Schema.String },
@@ -125,7 +135,7 @@ const matching = (rows: ReadonlyArray<QuestionRow>, url: QuestionsUrl): Readonly
     .map(word => word.replace(/^\^/u, ''))
     .filter(word => word !== '')
   return rows.filter(row => {
-    if (url.direction !== 'all' && row.direction !== url.direction) return false
+    if (url.direction === 'reviews' ? row.review === undefined : url.direction !== 'all' && row.direction !== url.direction) return false
     const haystack =
       `${row.id} ${row.text} ${row.detail} ${row.directionText} ${row.links.map(link => `${link.kind} ${link.value} ${link.label ?? ''}`).join(' ')}`.toLowerCase()
     return words.every(word => haystack.includes(word))
@@ -141,7 +151,7 @@ export class ReadOpening extends Command.Service<ReadOpening>()('questions-islan
     Effect.gen(function* () {
       const params = yield* IslandParams
 
-      return () => Effect.succeed(QuestionsMessage.Opened({ thread: params['thread'] ?? '', item: params['item'] ?? '' }))
+      return () => Effect.succeed(QuestionsMessage.Opened({ thread: params['thread'] ?? '', item: params['item'] ?? '', review: params['review'] ?? '' }))
     }),
   )
 }
@@ -270,7 +280,7 @@ export class ReadThreadsSeen extends Command.Service<ReadThreadsSeen>()('questio
 }
 
 const styles = {
-  panel: css.class({ display: 'flex', flexDirection: 'column', minHeight: 0, height: '100%', padding: 2 }),
+  panel: css.class({ display: 'flex', flexDirection: 'column', boxSizing: 'border-box', minHeight: 0, height: '100%', padding: 2 }),
   /**
    * One left edge: the title, the filters and the list share one column that fills the pane, so widening the pane with its
    * drag handle widens the list (owner 2026-12-12: the 720 px column stayed put in a wide pane). A grid,
@@ -549,6 +559,8 @@ const styles = {
     overflowWrap: 'anywhere',
   }),
   detail: css.class({ margin: 0, fontSize: 'xs', color: 'fg-muted', overflowWrap: 'anywhere' }),
+  /** A visual review's one action, with how far it is. */
+  review: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1, fontSize: 'sm', color: 'fg-muted' }),
   links: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', margin: 0, padding: 0, listStyle: 'none' }),
   // A linked revision is a link, as on the card: the link colour, underlined on hover.
   link: css.class({
@@ -567,7 +579,17 @@ const styles = {
   }),
   notice: css.class({ fontSize: '2xs', color: 'fg-muted' }),
   /** The list's last line: how many rows it showed and what the other tabs hold, so a short tab ends instead of trailing off. */
-  tally: css.class({ margin: 0, paddingTop: 1.5, paddingInlineStart: '16px', fontSize: '2xs', color: 'fg-subtle', fontVariantNumeric: 'tabular-nums' }),
+  tally: css.class({
+    margin: 0,
+    paddingTop: 1.5,
+    paddingInlineStart: '16px',
+    fontSize: '2xs',
+    color: 'fg-subtle',
+    fontVariantNumeric: 'tabular-nums',
+    // The phone's New button floats over the last 64 px: the list ends with that room and some air, as the inbox's mail
+    // settings do, so its last picture and answers scroll clear of it.
+    phone: { $raw: { paddingBottom: '88px' } },
+  }),
   /** Another tab's count in the tally: a quiet link to that tab, underlined on hover. */
   tallyLink: css.class({
     padding: 0,
@@ -612,7 +634,7 @@ const QuestionsModel = Schema.Struct({
   error: Schema.String,
   /** Why the board could not be read, until it is. */
   readError: Schema.String,
-  /** How often an answer given here asked for the board at once. */
+  /** How often an answer or a visual review here asked for the board at once. */
   asked: Schema.Int,
   /** When the list was read: the clock the rows' relative times count from. */
   now: Schema.Number,
@@ -773,9 +795,9 @@ export const QuestionsNoDeps = QuestionsDef.make({
     },
     // "Open in Questions" on a thread's card re-scopes a panel already open across threads: its thread replaces the
     // panel's, so the rows, the dots and the baseline are that thread's and "where" goes.
-    Opened: ($, { thread, item }) => {
+    Opened: ($, { thread, item, review }) => {
       const opened = thread === '' ? $.model.url.thread : thread
-      const url = { ...$.model.url, thread: opened, item: item === '' ? $.model.url.item : item }
+      const url = { ...$.model.url, thread: opened, item: item === '' ? $.model.url.item : item, review: review === '' ? $.model.url.review : review }
       return $.evolve({
         url,
         opening: thread,
@@ -787,8 +809,9 @@ export const QuestionsNoDeps = QuestionsDef.make({
       const tabTitle = tabTitleOf({ url: $.model.url, threads: threads ?? [] })
       // Opened on a thread without a row (a waiting run's Answer): the question that waits on the person opens expanded.
       const first = $.model.loaded || $.model.url.thread === '' || $.model.open.length > 0 ? undefined : board.rows.find(row => row.needsPerson)
-      const read = { board, threads: threads ?? [], now: now ?? 0, loaded: true, readError: '', tabTitle }
-      const next = $.evolve(first === undefined ? read : { ...read, open: [first.id] }).run(...seenRead($.model, board.rows))
+      const open = first === undefined ? $.model.open : [first.id]
+      const read = { board, threads: threads ?? [], now: now ?? 0, loaded: true, readError: '', tabTitle, open }
+      const next = $.evolve(read).run(...seenRead($.model, board.rows))
       return tabTitle === $.model.tabTitle ? next : next.emit(IslandEvents.TitleChanged({ title: tabTitle }))
     },
     Unscoped: $ => {
@@ -805,10 +828,18 @@ export const QuestionsNoDeps = QuestionsDef.make({
       const url = { ...$.model.url, q: '', direction: 'all' as const }
       return $.evolve({ url }).run(questionsUrl.save(url))
     },
-    ToggledRow: ($, { id }) =>
-      $.evolve({ error: '', open: $.model.open.includes(id) ? $.model.open.filter(each => each !== id) : [...$.model.open, id] }).run(
-        questionsUrl.save({ ...$.model.url, item: $.model.open.includes(id) ? '' : id }),
-      ),
+    ToggledRow: ($, { id }) => {
+      const open = $.model.open.includes(id) ? $.model.open.filter(each => each !== id) : [...$.model.open, id]
+      return $.evolve({ error: '', open }).run(questionsUrl.save({ ...$.model.url, item: open.includes(id) ? id : '' }))
+    },
+    Reviewing: ($, { id }) => {
+      const url = { ...$.model.url, review: id }
+      // The panel's kept params follow: a reload shows this one, and a closed one stays closed until "Look" is pressed again.
+      return $.evolve({ url })
+        .run(questionsUrl.save(url))
+        .emit(IslandEvents.PanelMoved({ params: { review: id } }))
+    },
+    ReviewChanged: $ => $.evolve({ asked: $.model.asked + 1 }),
     Choice: ($, { id, label }) => {
       const row = $.model.board?.rows.find(each => each.id === id)
       if (row === undefined) return $
@@ -912,6 +943,45 @@ export const QuestionsNoDeps = QuestionsDef.make({
               ]),
         )
     }
+    const reviewView = (row: QuestionRow, changes: NonNullable<QuestionRow['review']>['changes'], answerable: boolean) => {
+      const answered = changes.filter(change => change.mark !== null).length
+      const counted = `${String(changes.length)} ${changes.length === 1 ? 'change' : 'changes'}`
+      return h.div
+        .key(`review:${row.id}`)
+        .class(styles.review)
+        .attr('data-review', row.id)
+        .children(
+          h.button
+            .attr('type', 'button')
+            .class(answerable ? buttonClasses.primarySm : buttonClasses.secondarySm)
+            .attr('data-review-open', row.id)
+            .on('click', QuestionsMessage.Reviewing({ id: row.id }))
+            .children(answerable ? (answered === 0 ? 'Start review' : 'Continue review') : 'See the pictures'),
+          h.span.attr('data-review-progress', '').children(answerable && answered > 0 ? `${String(answered)} of ${counted} answered` : counted),
+        )
+    }
+    /** The open visual review over the window, and the next one waiting after it. */
+    const overlayView = () => {
+      const row = (model.board?.rows ?? []).find(each => each.id === model.url.review)
+      if (row?.review === undefined) return null
+      const next = rows.find(each => each.review !== undefined && each.id !== row.id && each.source === 'question' && each.status === 'open')
+      return VisualReview(h, {
+        key: `visual-review:${row.id}`,
+        props: {
+          id: questionIdOf(row.id),
+          title: QuestionLine.of(row.text),
+          ...askedWhere(row),
+          changes: row.review.changes,
+          open: row.status === 'open',
+          next: next?.id ?? '',
+        },
+        onEmit: {
+          Closed: () => QuestionsMessage.Reviewing({ id: '' }),
+          Changed: () => QuestionsMessage.ReviewChanged(),
+          Next: ({ id }) => QuestionsMessage.Reviewing({ id }),
+        },
+      })
+    }
     const rowView = (row: QuestionRow, section: string) => {
       const expanded = model.open.includes(row.id)
       const draft = draftOf(model, row.id)
@@ -953,6 +1023,7 @@ export const QuestionsNoDeps = QuestionsDef.make({
                     ...Meta.join(
                       [
                         h.span.class(styles.author).children(asker),
+                        row.review === undefined ? null : h.span.class(styles.meta).attr('data-question-kind', 'review').children('Visual review'),
                         titleOf(model, row.threadId) === '' ? null : h.span.class(styles.meta).children(titleOf(model, row.threadId)),
                         age === null
                           ? null
@@ -1004,7 +1075,9 @@ export const QuestionsNoDeps = QuestionsDef.make({
                         sep,
                       ),
                     ),
+                row.review !== undefined && reviewView(row, row.review.changes, answerable),
                 answerable &&
+                  row.review === undefined &&
                   QuestionAnswer.form(h, {
                     id: row.id,
                     threadId: row.threadId ?? '',
@@ -1170,7 +1243,7 @@ export const QuestionsNoDeps = QuestionsDef.make({
                 marker: 'data-questions-status',
               }),
             ),
-            // Direction is one small dropdown (Everyone / Asked you / You asked), the page's own select, never a native one.
+            // Direction is one small dropdown (Everyone / Asked you / You asked / Visual reviews), the page's own select, never a native one.
             h.span
               .class(styles.direction)
               .attr('data-questions-direction', model.url.direction)
@@ -1186,6 +1259,7 @@ export const QuestionsNoDeps = QuestionsDef.make({
                       { value: 'all', label: 'Everyone' },
                       { value: 'asked-me', label: 'Asked you' },
                       { value: 'me-asked', label: 'You asked' },
+                      { value: 'reviews', label: 'Visual reviews' },
                     ],
                   },
                   onEmit: ({ value }) => QuestionsMessage.Directed({ direction: directionOf(value) }),
@@ -1195,6 +1269,7 @@ export const QuestionsNoDeps = QuestionsDef.make({
           error === '' ? [] : h.p.attr('role', 'alert').attr('data-questions-error', '').class(`${styles.error} ${styles.errorArea}`).children(error),
           h.div.class(styles.bodyArea).children(body()),
         ),
+        overlayView(),
       )
   },
 })

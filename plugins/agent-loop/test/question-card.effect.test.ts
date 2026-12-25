@@ -523,3 +523,37 @@ describe('a question rendered rich, recommended and gathered', () => {
     }),
   )
 })
+
+describe('a visual review on the question card', () => {
+  const review = question({ id: 'q-9', question: 'Is the new header good?', options: [{ label: 'Good' }], review: { pictures: [], changes: [] } })
+  const look = { kind: 'questions.questions', params: { thread: 't-1', item: 'q:q-9', review: 'q:q-9' } }
+
+  it.effect('scene: is one line whose "Look" opens it in the Questions panel, never a form', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(QuestionCardNoDeps, {})
+      s.subscription(reading, QuestionCardMessage.Read({ questions: [review] }))
+        .expect(Locator.attr('data-question-review', 'q-9'))
+        .toHaveText(/^Visual review Is the new header good\?Look$/u)
+        .expect(Locator.attr('data-question-answer'))
+        .toBeAbsent()
+        .click(Locator.attr('data-question-look', 'q-9'))
+        .emitted(IslandEvents.OpenPanel(look))
+    }),
+  )
+
+  it.effect('scene: beside a plain question, that one keeps its own form and Answer', () =>
+    Effect.gen(function* () {
+      const plain = question({ options: [{ label: 'Yes' }, { label: 'No' }] })
+      const s = yield* HtmlScene.make(QuestionCardNoDeps, {})
+      s.subscription(reading, QuestionCardMessage.Read({ questions: [plain, review] }))
+        .expectMount(fileInput({}))
+        .expectMount(PluginComposer.Completion({}))
+        .expect(Locator.attr('data-question-look', 'q-9'))
+        .toExist()
+        .childEmit(RadioGroup, 'choices:q-1', RadioGroupEvents.Picked({ value: 'Yes' }))
+        .click(Locator.attr('data-question-submit', 'q-1'))
+        .expectHas(AnswerQuestion.make({ id: 'q-1', draft: { selected: ['Yes'], custom: '' } }))
+        .resolve(AnswerQuestion, QuestionCardMessage.Loaded({ questions: [answered, review] }))
+    }),
+  )
+})

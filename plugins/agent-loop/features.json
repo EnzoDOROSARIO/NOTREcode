@@ -494,14 +494,72 @@
     {
       "id": "visual-review",
       "title": "Visual review: pictures wait until a person looked at them",
-      "summary": "questions.ask with `review` attaches a stored page of before and after pictures. The person answers Good, Change this (with what to change) or Later, which keeps it open. No timeout answers it, archiving its thread does not withdraw it, and nothing deletes its files while it is open. questions.reviewed says which stored files a person has looked at.",
-      "surfaces": ["agent", "mcp"],
-      "operations": ["questions.ask", "questions.reviewed"],
+      "summary": "questions.ask with `review` takes stored before and after pictures and opens as a window over the app: one change at a time, before and after switching in place, what differs outlined when both have one size, real size on a press, desktop and phone. Each change is answered on its own, Good or Change this with words that may be empty; every answer is saved as it is given, also from two windows, and can be changed until the person sends the review. A picture replaced afterwards asks again and says why. No timeout answers it, archiving its thread does not withdraw it, only a person answers, and nothing deletes its files while it is open. questions.reviewed says which stored files a person has looked at.",
+      "surfaces": ["agent", "mcp", "web"],
+      "evidence": {
+        "web": {
+          "scenes": ["agent-loop-visual-review-card"],
+          "screenshots": ["plugins/agent-loop/artifacts/visual-review/desktop-01-after.webp", "plugins/agent-loop/artifacts/visual-review/phone-01-after.webp"],
+          "recordings": []
+        }
+      },
+      "evidenceVersion": 1,
+      "operations": ["questions.ask", "questions.mark", "questions.sendReview", "questions.replacePicture", "questions.reviewed"],
       "proof": [
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/agent-loop/artifacts/visual-review/desktop-01-after.webp",
+          "phone": "plugins/agent-loop/artifacts/visual-review/phone-01-after.webp"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/agent-loop/artifacts/visual-review/desktop-02-before.webp",
+          "phone": "plugins/agent-loop/artifacts/visual-review/phone-02-before.webp"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/agent-loop/artifacts/visual-review/desktop-03-zoom.webp",
+          "phone": "plugins/agent-loop/artifacts/visual-review/phone-03-zoom.webp"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/agent-loop/artifacts/visual-review/desktop-04-next.webp",
+          "phone": "plugins/agent-loop/artifacts/visual-review/phone-04-next.webp"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/agent-loop/artifacts/visual-review/desktop-05-change.webp",
+          "phone": "plugins/agent-loop/artifacts/visual-review/phone-05-change.webp"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/agent-loop/artifacts/visual-review/desktop-06-ready.webp",
+          "phone": "plugins/agent-loop/artifacts/visual-review/phone-06-ready.webp"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/agent-loop/artifacts/visual-review/desktop-07-sent.webp",
+          "phone": "plugins/agent-loop/artifacts/visual-review/phone-07-sent.webp"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/agent-loop/artifacts/visual-review/desktop-08-many.webp",
+          "phone": "plugins/agent-loop/artifacts/visual-review/phone-08-many.webp"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/agent-loop/test/visual-review.system.test.ts",
+          "test": "shows before and after in place and takes the answer at ${viewport.width} px"
+        },
         {
           "kind": "unit",
           "file": "plugins/agent-loop/test/visual-review.test.ts",
-          "test": "keeps its page and pictures from being deleted while it is open, and names itself"
+          "test": "is refused when it could not show a picture, and then holds nothing"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/visual-review.test.ts",
+          "test": "keeps its pictures from being deleted while it is open, and names itself"
         },
         {
           "kind": "unit",
@@ -522,6 +580,36 @@
           "kind": "unit",
           "file": "plugins/agent-loop/test/visual-review.test.ts",
           "test": "whose record cannot be read counts as not looked at, and does not hide another one"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/visual-review.test.ts",
+          "test": "keeps every answer as it is given, also of two windows, and never writes one over another"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/visual-review.test.ts",
+          "test": "is sent only once every change has an answer"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/visual-review.test.ts",
+          "test": "asks again with the reason when a picture is replaced, and keeps the earlier picture and answer"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/visual-review.test.ts",
+          "test": "is answered and sent by a person only"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/visual-review.effect.test.ts",
+          "test": "an answer another window got ahead of stays on screen with its words until the person decides"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/visual-review.effect.test.ts",
+          "test": "outlines are drawn only where pictures line up; else it says why there are none"
         }
       ]
     },

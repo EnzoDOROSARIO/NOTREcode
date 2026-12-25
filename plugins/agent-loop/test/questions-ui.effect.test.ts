@@ -24,6 +24,7 @@ import {
   UseReplyCommand,
   questionsUrl,
 } from '../src/ui/questions.ts'
+import { VisualReview, VisualReviewEvents } from '../src/ui/visual-review.ts'
 
 /** The panel's live read of a scope, as a scene feeds it; `asked` counts the answers given in the panel. */
 const boardRead = (thread: string, asked = 0) => Subscription.keyOf('boardRead', [thread, asked])
@@ -160,7 +161,7 @@ const opened = (url: Partial<typeof questionsUrl.defaults> = {}, boardValue: Que
     const s = yield* HtmlScene.make(Questions, {})
 
     s.resolve(questionsUrl.reading, { ...questionsUrl.defaults, ...url })
-      .resolve(ReadOpening, QuestionsMessage.Opened({ thread: '', item: '' }))
+      .resolve(ReadOpening, QuestionsMessage.Opened({ thread: '', item: '', review: '' }))
       .resolve(questionsUrl.writing, undefined)
       .subscription(boardRead(''), QuestionsMessage.Loaded({ board: boardValue }))
     if (boardValue.rows.length > 0) s.expectMount(NavigateListRows({ row: '[data-question-row]' }))
@@ -214,7 +215,7 @@ describe('the card and the panel agree on what is new', () => {
       )
       const s = yield* HtmlScene.make(Questions, {})
       s.resolve(questionsUrl.reading, { ...questionsUrl.defaults, status: 'answered' })
-        .resolve(ReadOpening, QuestionsMessage.Opened({ thread: 't-1', item: 'q:ans00001' }))
+        .resolve(ReadOpening, QuestionsMessage.Opened({ thread: 't-1', item: 'q:ans00001', review: '' }))
         .resolve(questionsUrl.writing, undefined)
         .subscription(boardRead('t-1'), QuestionsMessage.Loaded({ board }))
         .expectMount(NavigateListRows({ row: '[data-question-row]' }))
@@ -241,7 +242,7 @@ describe('the card and the panel agree on what is new', () => {
 
           return scene
             .resolve(questionsUrl.reading, { ...questionsUrl.defaults, status })
-            .resolve(ReadOpening, QuestionsMessage.Opened({ thread: 't-1', item }))
+            .resolve(ReadOpening, QuestionsMessage.Opened({ thread: 't-1', item, review: '' }))
             .resolve(questionsUrl.writing, undefined)
             .subscription(boardRead('t-1'), QuestionsMessage.Loaded({ board: fixture }))
             .expectMount(NavigateListRows({ row: '[data-question-row]' }))
@@ -309,7 +310,7 @@ describe('Questions panel', () => {
     Effect.sync(() => {
       assert.deepStrictEqual(questionsPanel.source, { _tag: 'Island', module: '@notrecode/agent-loop/ui/questions' })
       assert.strictEqual(questionsPanel.multiple, true)
-      assert.deepStrictEqual(questionsPanel.params, ['thread', 'item'])
+      assert.deepStrictEqual(questionsPanel.params, ['thread', 'item', 'review'])
       assert.deepStrictEqual(questionsCard.query, { operation: 'questions.board', input: { threadId: '{threadId}' } })
       assert.deepStrictEqual(questionsCard.rows?.list, 'card')
       assert.deepStrictEqual(questionsCard.rows?.open?.input, {
@@ -487,7 +488,7 @@ describe('Questions panel', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(Questions, {})
       s.resolve(questionsUrl.reading, { ...questionsUrl.defaults })
-        .resolve(ReadOpening, QuestionsMessage.Opened({ thread: 't-1', item: '' }))
+        .resolve(ReadOpening, QuestionsMessage.Opened({ thread: 't-1', item: '', review: '' }))
         .resolve(questionsUrl.writing, undefined)
         .subscription(boardRead('t-1'), QuestionsMessage.Loaded({ board }))
         .expectMount(NavigateListRows({ row: '[data-question-row]' }))
@@ -518,7 +519,7 @@ describe('Questions panel', () => {
       const s = yield* HtmlScene.make(Questions, {})
       // The panel's URL still names another thread (it was across threads, then on t-2): the card's thread wins.
       s.resolve(questionsUrl.reading, { ...questionsUrl.defaults, thread: 't-2' })
-        .resolve(ReadOpening, QuestionsMessage.Opened({ thread: 't-1', item: '' }))
+        .resolve(ReadOpening, QuestionsMessage.Opened({ thread: 't-1', item: '', review: '' }))
         .expectHas(questionsUrl.save({ ...questionsUrl.defaults, thread: 't-1' }))
         .resolve(questionsUrl.writing, undefined)
         // An older read across threads may still answer: the pinned panel shows only its own thread's rows.
@@ -580,7 +581,7 @@ describe('Questions panel', () => {
       )
       const s = yield* HtmlScene.make(Questions, {})
       s.resolve(questionsUrl.reading, { ...questionsUrl.defaults, status: 'answered' })
-        .resolve(ReadOpening, QuestionsMessage.Opened({ thread: '', item: '' }))
+        .resolve(ReadOpening, QuestionsMessage.Opened({ thread: '', item: '', review: '' }))
         .resolve(questionsUrl.writing, undefined)
         .subscription(boardRead(''), QuestionsMessage.Loaded({ board: days, now }))
         .expectMount(NavigateListRows({ row: '[data-question-row]' }))
@@ -618,7 +619,7 @@ describe('Questions panel', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(Questions, {})
       s.resolve(questionsUrl.reading, { ...questionsUrl.defaults })
-        .resolve(ReadOpening, QuestionsMessage.Opened({ thread: 't-1', item: '' }))
+        .resolve(ReadOpening, QuestionsMessage.Opened({ thread: 't-1', item: '', review: '' }))
         .resolve(questionsUrl.writing, undefined)
         .subscription(boardRead('t-1'), QuestionsMessage.Loaded({ board }))
         .expectMount(NavigateListRows({ row: '[data-question-row]' }))
@@ -792,6 +793,57 @@ describe('Questions panel', () => {
     Effect.gen(function* () {
       const s = yield* opened({ direction: 'me-asked' }, empty)
       s.expect(Locator.attr('data-questions-empty')).toHaveText(/Nothing asked yet/u)
+    }),
+  )
+})
+
+// Owner 2026-12-24: "i need to see it … showing before after": the row says how far a review is and opens it.
+describe('a visual review in the Questions panel', () => {
+  const change = { title: 'Header', note: '', after: 'after', before: 'before', replaced: null }
+  const marked = { ...change, mark: { verdict: 'good' as const, words: '', after: 'after', before: 'before', by: 'me', at: 1 } }
+  const reviewRow = (id: string, over: Partial<QuestionRow> = {}) =>
+    row({
+      id,
+      text: 'Is the new header good?',
+      status: 'open',
+      detail: '',
+      needsPerson: true,
+      review: { changes: [marked, { ...change, mark: null }] },
+      ...over,
+    })
+  const id = 'q:rrrrrrrr'
+  const withReviews = (...reviews: ReadonlyArray<QuestionRow>): QuestionBoard => ({ ...board, rows: [...rows, ...reviews] })
+
+  it.effect('scene: the filter lists only reviews, and an open row says how far it is and opens it over the window', () =>
+    Effect.gen(function* () {
+      const s = yield* opened({ direction: 'reviews' }, withReviews(reviewRow(id), reviewRow('q:next')))
+      s.expect(Locator.attr('data-question-row'))
+        .toHaveCount(2)
+        .click(Locator.attr('data-question-row', id))
+        .resolve(questionsUrl.writing, undefined)
+        .expect(Locator.attr('data-review', id))
+        .toHaveText('Continue review1 of 2 changes answered')
+        .click(Locator.attr('data-review-open', id))
+        .emitted(IslandEvents.PanelMoved({ params: { review: id } }))
+        .resolve(questionsUrl.writing, undefined)
+        // The window heard that the server holds something else: the board is read at once.
+        .childEmit(VisualReview, `visual-review:${id}`, VisualReviewEvents.Changed())
+        .subscription(boardRead('', 1), QuestionsMessage.Loaded({ board: withReviews(reviewRow(id), reviewRow('q:next')) }))
+        .childEmit(VisualReview, `visual-review:${id}`, VisualReviewEvents.Next({ id: 'q:next' }))
+        .emitted(IslandEvents.PanelMoved({ params: { review: 'q:next' } }))
+        .resolve(questionsUrl.writing, undefined)
+        .childEmit(VisualReview, 'visual-review:q:next', VisualReviewEvents.Closed())
+        .emitted(IslandEvents.PanelMoved({ params: { review: '' } }))
+        .resolve(questionsUrl.writing, undefined)
+    }),
+  )
+
+  it.effect('scene: a sent one stays to look at, and its address opens it', () =>
+    Effect.gen(function* () {
+      const s = yield* opened({ status: 'answered', direction: 'reviews', review: id }, withReviews(reviewRow(id, { status: 'answered', needsPerson: false })))
+      s.childEmit(VisualReview, `visual-review:${id}`, VisualReviewEvents.Closed())
+        .emitted(IslandEvents.PanelMoved({ params: { review: '' } }))
+        .resolve(questionsUrl.writing, undefined)
     }),
   )
 })

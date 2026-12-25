@@ -9,7 +9,8 @@ import { SubagentQuestions } from './subagent-question.ts'
  * person's across threads, with the asks the workstream contributes, grouped Open / Answered / History. It is its own
  * panel kind, not a lens inside Work, because the list must work with the workstream off; the Work card and Work rows
  * link into it instead of copying it. `multiple: true`: two Questions panels are two views with their own filters in
- * the URL (writing plugins, rule 7). `thread` and `item` are what the thread's Questions card opens it with.
+ * the URL (writing plugins, rule 7). `thread` and `item` are what the thread's Questions card opens it with, `review`
+ * the visual review it opens over the window.
  */
 export const questionsPanel = {
   _tag: 'PanelKind',
@@ -20,7 +21,7 @@ export const questionsPanel = {
   description: 'Everything asked and answered in a thread, or your own questions across threads, with the work that resolved them.',
   icon: 'chat',
   multiple: true,
-  params: ['thread', 'item'],
+  params: ['thread', 'item', 'review'],
   instanceKey: 'thread',
   keywords: 'questions asks answers proposals open answered withdrawn',
   // Title, thread filter and search share one row.

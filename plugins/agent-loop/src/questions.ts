@@ -15,7 +15,7 @@ import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { runsGet, RunStates } from '@notrecode/runs/contracts'
 import { type Migration, migrate, transaction } from '@notrecode/storage'
 import { type MessagePart, messagesList, messagesSend, threadsArchiveHolds, threadsGet, threadsTree } from '@notrecode/threads/contracts'
-import { Cause, Clock, Deferred, Duration, Effect, Option, PubSub, Result, Schedule, Schema, Scope, Stream, Struct } from 'effect'
+import { Cause, Clock, Deferred, Duration, Effect, Option, PubSub, Result, Schedule, Schema, Scope, Semaphore, Stream, Struct } from 'effect'
 import { agentRun } from './contracts.ts'
 import { LastTurn, nextTurnOf } from './last-turn.ts'
 import { QuestionNotices } from './notification.ts'
@@ -53,7 +53,11 @@ import {
   questionsGet,
   questionsLink,
   questionsReviewed,
-  reviewAnswers,
+  questionsMark,
+  questionsSendReview,
+  questionsReplacePicture,
+  type ReviewChange,
+  VisualReviews,
   questionsList,
   questionsProposeAnswer,
   QuestionStored,
@@ -220,7 +224,22 @@ const AnchorTotalRows = Schema.Array(Schema.Struct({ total: Schema.Number }))
 const WaitedRows = Schema.Array(Schema.Struct({ id: Schema.String, question: Schema.String }))
 const decodeQuestion = Schema.decodeUnknownEffect(QuestionJson)
 const encodeQuestion = Schema.encodeEffect(QuestionJson)
-const AskedQuestionText = Schema.Struct({ question: Schema.String })
+const AskedQuestionText = Schema.Struct({
+  question: Schema.String,
+  /** A visual review's changes: they tell its call from another one with the same words (`callKey`). */
+  review: Schema.optionalKey(
+    Schema.Struct({
+      changes: Schema.Array(
+        Schema.Struct({
+          title: Schema.String,
+          after: Schema.String,
+          before: Schema.optionalKey(Schema.String),
+          note: Schema.optionalKey(Schema.String),
+        }),
+      ),
+    }),
+  ),
+})
 /** The input a `questions.ask` tool call was posted with: the batch shape, or the one-question shape older rows hold. */
 const AskedInput = Schema.Union([
   Schema.Struct({
@@ -232,7 +251,7 @@ const AskedInput = Schema.Union([
 ])
 type AskedInput = typeof AskedInput.Type
 const decodeAskedInput = Schema.decodeUnknownOption(AskedInput)
-const askedTexts = (input: AskedInput): ReadonlyArray<{ readonly question: string }> =>
+const askedTexts = (input: AskedInput): ReadonlyArray<typeof AskedQuestionText.Type> =>
   'questions' in input ? input.questions : [{ question: input.question }]
 const askedBatchId = (input: AskedInput): string | undefined => ('questions' in input ? (input.questionIds?.[0] ?? input.questionId) : input.questionId)
 /** `threads.access` answers the caller's rights on a thread; answering a question needs the `read` one. */
@@ -244,16 +263,19 @@ const decodeStepStamp = Schema.decodeUnknownOption(Schema.Struct({ runId: Schema
 
 const fnv1a = (text: string) => ContentHash.of(text).toString(16)
 
-/** What tells one ask from another: its words, and for a visual review the page it shows. */
-type AskedText = { readonly question: string; readonly review?: { readonly page: string } }
-const decodeHeld = Schema.decodeUnknownEffect(Schema.Struct({ ids: Schema.NonEmptyArray(Schema.String) }))
+type AskedReview = (typeof questionsAsk.input.Type)['questions'][number]['review']
+
+/** What tells one ask from another: its words, and for a visual review the pictures it shows. */
+type AskedText = typeof AskedQuestionText.Type
+const decodeHeld = Schema.decodeUnknownEffect(Schema.Struct({ ids: Schema.Array(Schema.String) }))
+const decodePicture = Schema.decodeUnknownEffect(Schema.Struct({ artifact: Schema.Struct({ id: Schema.String, mediaType: Schema.String }) }))
 
 /**
  * The same tool call asked again (a turn resumed after a restart re-runs its unfinished call) finds its question by this
  * key instead of asking twice: the call's run, its thread and the question text.
  */
 const callKey = (input: { readonly runId: string; readonly threadId: string | null; readonly questions: ReadonlyArray<AskedText> }) =>
-  `${input.runId}:${input.threadId ?? '-'}:${fnv1a(JSON.stringify(input.questions.map(({ question, review }) => (review === undefined ? question.trim() : [question.trim(), review.page]))))}`
+  `${input.runId}:${input.threadId ?? '-'}:${fnv1a(JSON.stringify(input.questions.map(({ question, review }) => (review === undefined ? question.trim() : [question.trim(), ...review.changes.map(each => [each.title, each.after, each.before ?? '', each.note ?? ''])]))))}`
 /** The key of the questions a CLI asked for its own tool call (`AskedForCall`): that call's row reads them by its id. */
 const cliCallKey = (threadId: string, callId: string) => `call:${threadId}:${callId}`
 /** The key older single-question rows were stored under, so a resumed call still finds its question after the change. */
@@ -508,12 +530,18 @@ export const questionContributions = Effect.fn('question contributions')(functio
    * there first. Whoever settles it closes its inbox row and its row in the thread, so a Skip, a withdrawal or an answer
    * whose asking call already stopped leaves nothing open behind. With `send`, the agent is owed the answer until `told`.
    */
+  /**
+   * What a rewrite of a whole record stores: everything of `json` but a review's answers, which only the review's own
+   * operations write. A link or a proposal read before the person marked a change would otherwise put the older answers back.
+   */
+  const keepingReview = (json: string) =>
+    sql`CASE WHEN json_type(question, '$.review') IS NULL THEN ${json} ELSE json_set(${json}, '$.review', json_extract(question, '$.review')) END`
   const settle = (question: Question, from: 'open' | 'expired' | 'held' = 'open', fromMessageId?: string, send?: Send) =>
     Effect.flatMap(
       encodeQuestion(question),
       // `held`: still open and still with the parent agent, so a parent's answer never overtakes a pass-up to the person.
       json =>
-        sql<{ readonly id: string }>`UPDATE inbox_questions SET status = ${question.status}, question = ${json},
+        sql<{ readonly id: string }>`UPDATE inbox_questions SET status = ${question.status}, question = ${keepingReview(json)},
               answered_from_message_id = ${fromMessageId ?? null}, tell_at = ${send?.tellAt ?? null}, tell_send = ${send?.id ?? null}
             WHERE id = ${question.id} AND status = ${from === 'held' ? 'open' : from}
               AND (${from === 'held' ? 1 : 0} = 0 OR json_extract(question, '$.heldBy') IS NOT NULL) RETURNING id`,
@@ -531,7 +559,7 @@ export const questionContributions = Effect.fn('question contributions')(functio
   const save = (question: Question) =>
     Effect.flatMap(
       encodeQuestion(question),
-      json => sql<{ readonly id: string }>`UPDATE inbox_questions SET question = ${json} WHERE id = ${question.id} RETURNING id`,
+      json => sql<{ readonly id: string }>`UPDATE inbox_questions SET question = ${keepingReview(json)} WHERE id = ${question.id} RETURNING id`,
     ).pipe(
       Effect.map(updated => updated.length > 0),
       Effect.mapError(storageFailure),
@@ -541,7 +569,7 @@ export const questionContributions = Effect.fn('question contributions')(functio
     Effect.flatMap(
       encodeQuestion(question),
       json =>
-        sql<{ readonly id: string }>`UPDATE inbox_questions SET question = ${json}
+        sql<{ readonly id: string }>`UPDATE inbox_questions SET question = ${keepingReview(json)}
             WHERE id = ${question.id} AND status = 'open' AND json_extract(question, '$.heldBy') IS NOT NULL RETURNING id`,
     ).pipe(
       Effect.map(updated => updated.length > 0),
@@ -553,7 +581,7 @@ export const questionContributions = Effect.fn('question contributions')(functio
     Effect.flatMap(
       encodeQuestion(question),
       json =>
-        sql<{ readonly id: string }>`UPDATE inbox_questions SET question = ${json}
+        sql<{ readonly id: string }>`UPDATE inbox_questions SET question = ${keepingReview(json)}
             WHERE id = ${question.id} AND status = 'open' RETURNING id`,
     ).pipe(
       Effect.map(updated => updated.length > 0),
@@ -1188,45 +1216,107 @@ export const questionContributions = Effect.fn('question contributions')(functio
 
   const isFileGone = (error: WireError) => error._tag === 'OperationFailed' && JSON.stringify(error.error).includes('"ArtifactNotFound"')
   const reviewHolder = (id: string) => `review:${id}`
+  const artifactId = (address: string) => address.replace(/^artifact:/u, '')
   /** The store is asked as the question plugin itself: the person's or agent's own rights say nothing about these holds. */
   const inStore = withInvocation({ participant: { id: 'automation:visual-reviews', kind: 'automation' }, scope: {}, correlationId: 'visual-reviews' })
 
-  /** Holds a new review's page and pictures in the store; refused when one is not stored, since nobody could look at it. */
-  const holdReview = (id: string, review: { readonly page: string; readonly pictures?: ReadonlyArray<string> }) =>
+  /** Lets go of every file a review holds. */
+  const releaseHeld = (id: string) =>
+    Effect.flatMap(Kernel, kernel => kernel.invokeEncoded('artifacts.release', { holder: reviewHolder(id), confirm: true })).pipe(inStore)
+
+  /** Refuses what is not a stored picture: read with the caller's own rights, so a review shows nothing they could not. */
+  const checkPictures = (ids: ReadonlyArray<string>) =>
+    Effect.gen(function* () {
+      const kernel = yield* Kernel
+      yield* Effect.forEach(
+        ids,
+        id =>
+          Effect.gen(function* () {
+            const read = yield* kernel.invokeEncoded('artifacts.get', { id }).pipe(
+              Effect.mapError(
+                error =>
+                  new QuestionRefused({
+                    message: `the picture ${id} of this visual review could not be read (${error._tag === 'OperationFailed' ? JSON.stringify(error.error) : error.message})`,
+                    hint: 'Store it with artifacts.put, then pass the id it returns.',
+                  }),
+              ),
+              Effect.flatMap(found => Effect.mapError(decodePicture(found), storageFailure)),
+            )
+            if (!read.artifact.mediaType.startsWith('image/'))
+              return yield* new QuestionRefused({
+                message: `${id} is ${read.artifact.mediaType}, not a picture, so the review cannot show it`,
+                hint: 'Pass the ids of stored screenshots (PNG, JPEG or WebP).',
+              })
+          }),
+        { concurrency: 4, discard: true },
+      )
+    })
+
+  /** Holds pictures for a review, all or none, and answers their full ids; refused when one is not stored, since nobody could look at it. */
+  const holdPictures = (id: string, asked: ReadonlyArray<string>) =>
     Effect.gen(function* () {
       const kernel = yield* Kernel
       if (!(yield* isLoaded(kernel, 'artifacts.hold')))
         return yield* new QuestionRefused({
-          message: 'a visual review needs the artifacts plugin, which keeps its page and pictures',
+          message: 'a visual review needs the artifacts plugin, which keeps its pictures',
           hint: 'Turn it on with `notre plugins enable artifacts`, or ask a plain question.',
         })
-      const ids = [review.page, ...(review.pictures ?? [])].map(each => each.replace(/^artifact:/u, ''))
+      const ids = [...new Set(asked.map(artifactId))]
       const held = yield* kernel.invokeEncoded('artifacts.hold', { holder: reviewHolder(id), ids }).pipe(
         inStore,
         Effect.mapError(error =>
           isFileGone(error)
             ? new QuestionRefused({
-                message: 'the page of this visual review, or one of its pictures, is not in the store',
+                message: 'a picture of this visual review is not in the store',
                 hint: 'Store each with artifacts.put first, then pass the ids it returns.',
               })
             : new QuestionRefused({
-                message: `the store could not hold the files of this visual review (${error._tag === 'OperationFailed' ? JSON.stringify(error.error) : error.message})`,
+                message: `the store could not hold the pictures of this visual review (${error._tag === 'OperationFailed' ? JSON.stringify(error.error) : error.message})`,
                 hint: 'Pass the ids artifacts.put returned; if they are right, ask again.',
               }),
         ),
-        Effect.flatMap(held => Effect.mapError(decodeHeld(held), storageFailure)),
+        Effect.flatMap(answer => Effect.mapError(decodeHeld(answer), storageFailure)),
       )
-      const [page, ...pictures] = held.ids
+      yield* checkPictures(held.ids)
 
-      return { page, pictures }
+      return new Map(ids.map((each, index) => [each, held.ids[index] ?? each]))
     })
 
-  /** A person looked at what a visual review shows: they answered it themselves, with "Good" or "Change this". */
-  const lookedAt = (question: Question) => question.review !== undefined && question.status === 'answered' && question.answer?.via === undefined
+  /** Holds a new review's pictures in the store before it is asked. A refusal leaves nothing held. */
+  const holdReview = (input: { readonly id: string; readonly changes: NonNullable<AskedReview>['changes'] }) =>
+    Effect.gen(function* () {
+      const held = yield* holdPictures(
+        input.id,
+        input.changes.flatMap(change => (change.before === undefined ? [change.after] : [change.before, change.after])),
+      )
+      const full = (address: string) => held.get(artifactId(address)) ?? artifactId(address)
+
+      return {
+        changes: input.changes.map((change): ReviewChange => ({
+          title: change.title,
+          note: change.note ?? '',
+          after: full(change.after),
+          before: change.before === undefined ? null : full(change.before),
+          mark: null,
+          replaced: null,
+        })),
+        pictures: [...new Set(held.values())],
+      }
+    }).pipe(Effect.onError(() => Effect.ignore(releaseHeld(input.id))))
+
+  /** The pictures a person looked at: the ones each answer of a review they sent themselves was given for. */
+  const lookedAt = (question: Question): ReadonlyArray<string> =>
+    question.review === undefined || question.status !== 'answered' || question.answer?.via !== undefined
+      ? []
+      : question.review.changes.flatMap(change =>
+          [change.mark, change.replaced?.earlier ?? null].flatMap(mark =>
+            mark === null ? [] : mark.before === null ? [mark.after] : [mark.before, mark.after],
+          ),
+        )
 
   /**
-   * Lets go of a settled review's files. Without an answer nobody looked at them, and a page can carry pictures inside
-   * it, so another holder keeps them from every clean-up; deleting one by its id works again. The sweep retries a release
+   * Lets go of a settled review's pictures. One without an answer was not looked at, so another holder keeps it from
+   * every clean-up; deleting it by its id works again. The sweep retries a release
    * that failed, so a store that was away never keeps a file for good.
    */
   const releaseReview = (question: Question) =>
@@ -1235,18 +1325,18 @@ export const questionContributions = Effect.fn('question contributions')(functio
       if (review === undefined || question.status === 'open') return
       const kernel = yield* Kernel
       if (!(yield* isLoaded(kernel, 'artifacts.release'))) return
-      if (!lookedAt(question))
-        // One at a time: a file somebody deleted meanwhile must not leave the others without a holder.
-        yield* Effect.forEach(
-          [review.page, ...review.pictures],
-          file =>
-            kernel.invokeEncoded('artifacts.hold', { holder: `unreviewed:${question.id}`, ids: [file] }).pipe(
-              inStore,
-              Effect.catchIf(isFileGone, () => Effect.void),
-            ),
-          { discard: true },
-        )
-      yield* kernel.invokeEncoded('artifacts.release', { holder: reviewHolder(question.id), confirm: true }).pipe(inStore)
+      const looked = new Set(lookedAt(question))
+      // One at a time: a file somebody deleted meanwhile must not leave the others without a holder.
+      yield* Effect.forEach(
+        review.pictures.filter(file => !looked.has(file)),
+        file =>
+          kernel.invokeEncoded('artifacts.hold', { holder: `unreviewed:${question.id}`, ids: [file] }).pipe(
+            inStore,
+            Effect.catchIf(isFileGone, () => Effect.void),
+          ),
+        { discard: true },
+      )
+      yield* releaseHeld(question.id)
       yield* sql`UPDATE inbox_questions SET question = json_set(question, '$.review.released', json('true')) WHERE id = ${question.id}`
     }).pipe(
       Effect.catchCause(cause =>
@@ -1274,9 +1364,7 @@ export const questionContributions = Effect.fn('question contributions')(functio
       const answered = yield* readableReviews(
         sql<{ readonly question: string }>`SELECT question FROM inbox_questions WHERE status = 'answered' AND instr(question, '"review":') > 0`,
       )
-      const files = new Set(
-        answered.flatMap(question => (question.review !== undefined && lookedAt(question) ? [question.review.page, ...question.review.pictures] : [])),
-      )
+      const files = new Set(answered.flatMap(lookedAt))
 
       return { reviewed: input.ids.filter(id => files.has(id)) }
     }).pipe(Effect.withSpan('questions reviewed', { attributes: { files: input.ids.length } }))
@@ -1338,7 +1426,7 @@ export const questionContributions = Effect.fn('question contributions')(functio
         parent === null || shown !== undefined
           ? undefined
           : { threadId: parent, until: Math.min(now + parentWindow * 1_000, climbEnds({ createdAt: now, expiresAt: now + timeout })) }
-      const review = shown === undefined ? undefined : yield* holdReview(batchId, shown)
+      const review = shown === undefined ? undefined : yield* holdReview({ id: batchId, changes: shown.changes })
       const questions: ReadonlyArray<Question> = input.questions.map((asked, index) => ({
         id: index === 0 ? batchId : WallClock.randomId(),
         askedBy: invocation.participant.id,
@@ -1350,7 +1438,7 @@ export const questionContributions = Effect.fn('question contributions')(functio
         ...(heldBy === undefined ? {} : { heldBy }),
         question: asked.question,
         ...(asked.header === undefined ? {} : { header: asked.header }),
-        options: review === undefined ? recommendedFirst(asked.options ?? []) : Object.values(reviewAnswers).map(label => ({ label })),
+        options: review === undefined ? recommendedFirst(asked.options ?? []) : Object.values(VisualReviews.answers).map(label => ({ label })),
         multiSelect: asked.multiSelect ?? false,
         allowCustom: asked.allowCustom ?? true,
         preview: asked.preview ?? null,
@@ -1392,14 +1480,7 @@ export const questionContributions = Effect.fn('question contributions')(functio
         ).pipe(
           Effect.provideService(SqlClient.SqlClient, sql),
           Effect.mapError(storageFailure),
-          Effect.onError(() =>
-            review === undefined
-              ? Effect.void
-              : Effect.flatMap(Kernel, kernel => kernel.invokeEncoded('artifacts.release', { holder: reviewHolder(batchId), confirm: true })).pipe(
-                  inStore,
-                  Effect.ignore,
-                ),
-          ),
+          Effect.onError(() => (review === undefined ? Effect.void : Effect.ignore(releaseHeld(batchId)))),
         )
         yield* announce(questions)
         for (const question of questions) yield* (yield* QuestionStored)(question)
@@ -1974,15 +2055,22 @@ export const questionContributions = Effect.fn('question contributions')(functio
         return yield* new QuestionRefused({ message: 'this question takes one of its options only', hint: 'Pass selected instead of custom.' })
     })
 
-  /** Stores one answer; `tell`: no call returns it, so the asking thread still has to be told. */
-  const recordAnswer = (input: typeof questionsAnswer.input.Type, send: Send) =>
+  /** The person calling, refused for anyone who is not one. */
+  const personCalling = Effect.flatMap(CurrentInvocation, ({ participant }) =>
+    participant.kind !== 'human' || participant.onBehalfOf !== undefined
+      ? Effect.fail(
+          new QuestionRefused({
+            message: 'answering a question is a person’s decision: an agent, a service, a paired device or a peer does not answer for them',
+            hint: 'Answer it in the thread, or `notre questions answer` on the installation.',
+          }),
+        )
+      : Effect.succeed(participant),
+  )
+
+  /** Stores one answer; `tell`: no call returns it, so the asking thread still has to be told. `sentReview`: the answer is what a sent review's own marks say. */
+  const recordAnswer = (input: typeof questionsAnswer.input.Type, send: Send, sentReview = false) =>
     Effect.gen(function* () {
-      const invocation = yield* CurrentInvocation
-      if (invocation.participant.kind !== 'human' || invocation.participant.onBehalfOf !== undefined)
-        return yield* new QuestionRefused({
-          message: 'answering a question is a person’s decision: an agent, a service, a paired device or a peer does not answer for them',
-          hint: 'Answer it in the thread, or `notre questions answer` on the installation.',
-        })
+      const participant = yield* personCalling
       const found = yield* byId(yield* resolveId(input.id))
       if (Option.isNone(found)) return yield* notFound(input.id)
       const question = found.value
@@ -2035,26 +2123,27 @@ export const questionContributions = Effect.fn('question contributions')(functio
           : input.custom
       yield* checkChoice(question, picked, custom)
       // "Later" is not an answer: the review stays open and its pictures stay safe.
-      if (question.review !== undefined && picked.includes(reviewAnswers.later)) return { question, tell: false }
-      // Words alone on a review say what to change.
-      const selected = question.review !== undefined && picked.length === 0 && custom !== null ? [reviewAnswers.change] : picked
-      if (question.review !== undefined && selected.includes(reviewAnswers.change) && custom === null)
-        return yield* new QuestionRefused({ message: 'nothing says what to change', hint: 'Write what should change, then send it.' })
+      if (question.review !== undefined && picked.includes(VisualReviews.answers.later)) return { question, tell: false }
+      if (question.review !== undefined && !sentReview)
+        return yield* new QuestionRefused({
+          message: 'a visual review is answered change by change, so each answer names the pictures it is about',
+          hint: 'Open it in the Questions panel, answer each change, then send it.',
+        })
       const attachments = input.attachments ?? []
       if (attachments.some(file => !/^artifact:sha256:[a-f0-9]{64}$/u.test(file.uri)))
         return yield* new QuestionRefused({ message: 'This file has no uploaded artifact.', hint: 'Attach the file again.' })
-      if (attachments.length > 0 && !question.allowCustom && selected.length === 0)
+      if (attachments.length > 0 && !question.allowCustom && picked.length === 0)
         return yield* new QuestionRefused({ message: 'This question requires a choice.', hint: 'Choose an option to send with the files.' })
       const recorded = {
-        selected,
+        selected: picked,
         custom,
         ...(attachments.length ? { attachments } : {}),
-        by: invocation.participant.id,
+        by: participant.id,
         at: yield* Clock.currentTimeMillis,
       }
       const answered: Question = {
         ...question,
-        status: selected.length === 0 && custom === null && attachments.length === 0 ? 'skipped' : 'answered',
+        status: picked.length === 0 && custom === null && attachments.length === 0 ? 'skipped' : 'answered',
         answer: input.fromMessageId === undefined ? recorded : { ...recorded, fromMessageId: input.fromMessageId },
       }
       if (!(yield* settle(answered, question.status === 'expired' ? 'expired' : 'open', input.fromMessageId, send)))
@@ -2085,6 +2174,144 @@ export const questionContributions = Effect.fn('question contributions')(functio
 
       return question
     })
+
+  /** One write to a review at a time: an answer read, compared and stored is never crossed by another window's or by the send. */
+  const reviewing = yield* Semaphore.make(1)
+
+  const openReview = (id: string) =>
+    Effect.gen(function* () {
+      const found = yield* byId(yield* resolveId(id))
+      if (Option.isNone(found)) return yield* notFound(id)
+      const question = found.value
+      yield* readable(question)
+      if (question.review === undefined)
+        return yield* new QuestionRefused({ message: `question ${question.id} is not a visual review`, hint: 'Answer it with its choices.' })
+      if (question.status !== 'open')
+        return yield* new QuestionRefused({ message: `this visual review is already ${question.status}`, hint: 'Nothing more to answer here.' })
+
+      return { question, review: question.review }
+    })
+
+  const changeAt = (changes: ReadonlyArray<ReviewChange>, index: number) => {
+    const change = changes[index]
+
+    return change === undefined
+      ? Effect.fail(new QuestionRefused({ message: `this visual review has ${changes.length} changes`, hint: 'Count them from 0.' }))
+      : Effect.succeed(change)
+  }
+
+  /** Stores an open review's changes: the one writer of `$.review` besides its release. */
+  const saveReview = (question: Question, review: NonNullable<Question['review']>) =>
+    Effect.gen(function* () {
+      const saved = yield* Effect.mapError(
+        sql<{ readonly id: string }>`UPDATE inbox_questions SET question = json_set(question, '$.review', json(${JSON.stringify(review)}))
+            WHERE id = ${question.id} AND status = 'open' RETURNING id`,
+        storageFailure,
+      )
+      if (saved.length === 0)
+        return yield* new QuestionRefused({ message: 'this visual review was settled meanwhile', hint: 'Read it with `notre questions get`.' })
+      const next: Question = { ...question, review }
+      yield* announce([next])
+
+      return next
+    })
+
+  const mark = (input: typeof questionsMark.input.Type) =>
+    reviewing
+      .withPermits(1)(
+        Effect.gen(function* () {
+          const participant = yield* personCalling
+          const { question, review } = yield* openReview(input.id)
+          const change = yield* changeAt(review.changes, input.change)
+          if (change.after !== input.after || change.before !== input.before)
+            return yield* new QuestionRefused({
+              message: 'the picture was replaced while you looked at the earlier one, so this answer was not saved',
+              hint: 'Look at the new picture, then answer it.',
+            })
+          const words = input.verdict === 'change' ? input.words.trim() : ''
+          // The same answer again (a retry, or both windows agree) is saved already.
+          if (change.mark?.verdict === input.verdict && change.mark.words === words) return question
+          if ((change.mark?.at ?? null) !== input.seen)
+            return yield* new QuestionRefused({
+              message: 'another window saved a different answer for this change, so yours was not saved over it',
+              hint: 'It shows the saved answer now; answer again to change it.',
+            })
+          const now = yield* Clock.currentTimeMillis
+          const at = Math.max(now, (change.mark?.at ?? 0) + 1)
+          const marked = { verdict: input.verdict, words, after: change.after, before: change.before, by: participant.id, at }
+
+          return yield* saveReview(question, { ...review, changes: review.changes.with(input.change, { ...change, mark: marked }) })
+        }),
+      )
+      .pipe(Effect.withSpan('visual review mark', { attributes: { change: input.change } }))
+
+  const sendReview = (input: typeof questionsSendReview.input.Type) =>
+    reviewing
+      .withPermits(1)(
+        Effect.gen(function* () {
+          yield* personCalling
+          const { question, review } = yield* openReview(input.id)
+          const missing = review.changes.filter(change => change.mark === null).length
+          if (missing > 0)
+            return yield* new QuestionRefused({
+              message: `${missing} of ${review.changes.length} changes have no answer yet`,
+              hint: 'Answer each with "Good" or "Change this", then send the review.',
+            })
+          if (review.changes.length !== input.seen.length || review.changes.some((change, index) => change.mark?.at !== input.seen[index]))
+            return yield* new QuestionRefused({
+              message: 'another window changed an answer meanwhile, so nothing was sent',
+              hint: 'It shows the saved answers now; look at them, then send again.',
+            })
+          const said = VisualReviews.summary(review.changes)
+          const send = yield* newSend
+          const recorded = yield* recordAnswer(
+            { id: question.id, selected: [said.selected], ...(said.custom === null ? {} : { custom: said.custom }) },
+            send,
+            true,
+          )
+
+          return { ...recorded, send }
+        }),
+      )
+      .pipe(
+        Effect.tap(({ question, tell, send }) => (tell ? deliver(send.id, [question]) : Effect.void)),
+        Effect.map(({ question }) => question),
+        Effect.withSpan('visual review send', { attributes: { changes: input.seen.length } }),
+      )
+
+  const replacePicture = (input: typeof questionsReplacePicture.input.Type) =>
+    reviewing
+      .withPermits(1)(
+        Effect.gen(function* () {
+          const { question, review } = yield* openReview(input.id)
+          if ((yield* CurrentInvocation).participant.id !== question.askedBy)
+            return yield* new QuestionRefused({
+              message: 'only the agent that asked this visual review replaces its pictures',
+              hint: 'Ask a visual review of your own with `questions.ask`.',
+            })
+          const change = yield* changeAt(review.changes, input.change)
+          const held = yield* holdPictures(question.id, input.before === undefined ? [input.after] : [input.before, input.after])
+          const full = (address: string) => held.get(artifactId(address)) ?? artifactId(address)
+          const after = full(input.after)
+          const before = input.before === undefined ? change.before : full(input.before)
+          if (after === change.after && before === change.before) return question
+          const at = yield* Clock.currentTimeMillis
+
+          return yield* saveReview(question, {
+            ...review,
+            pictures: [...new Set([...review.pictures, ...held.values()])],
+            changes: review.changes.with(input.change, {
+              ...change,
+              after,
+              before,
+              mark: null,
+              // The person's last answer stays readable, also when the pictures are replaced twice.
+              replaced: { why: input.why, at, earlier: change.mark ?? change.replaced?.earlier ?? null },
+            }),
+          })
+        }),
+      )
+      .pipe(Effect.withSpan('visual review replace picture', { attributes: { change: input.change } }))
 
   /** Every answer is stored before any thread is told, so what was sent together arrives together. */
   const answerMany = (input: typeof questionsAnswerMany.input.Type) =>
@@ -2487,6 +2714,9 @@ export const questionContributions = Effect.fn('question contributions')(functio
     contribute(questionsList).impl({ name: 'sqlite', strength: 'default', run: list }),
     contribute(questionsBoard).impl({ name: 'sqlite', strength: 'default', run: board }),
     contribute(questionsReviewed).impl({ name: 'sqlite', strength: 'default', run: reviewed }),
+    contribute(questionsMark).impl({ name: 'sqlite', strength: 'default', run: mark }),
+    contribute(questionsSendReview).impl({ name: 'sqlite', strength: 'default', run: sendReview }),
+    contribute(questionsReplacePicture).impl({ name: 'sqlite', strength: 'default', run: replacePicture }),
     whenLoaded(pendingHold),
     DecisionCallers.declare({
       plugin: 'agent-loop',
