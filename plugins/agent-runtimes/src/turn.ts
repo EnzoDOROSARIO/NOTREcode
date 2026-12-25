@@ -324,7 +324,11 @@ const quotaWaitSpec = (input: SpentTurn & { readonly until: number }) => ({
 
 /** Quota first: a provider's rate-limit text often also says "sign in to upgrade". */
 export const refusalOf = (text: string): 'quota' | 'auth' | null => {
-  if (/usage limit|rate[ _-]?limit|limit reached|hit your (?:\w+ )?limit|spend limit|quota|out of credits|insufficient_quota|\b429\b/i.test(text))
+  if (
+    /usage limit|rate[ _-]?limit|limit reached|hit your (?:\w+ )?limit|spend limit|quota|out of (?:credits|(?:\w+ )?allowance)|insufficient_quota|\b429\b/i.test(
+      text,
+    )
+  )
     return 'quota'
   if (/not logged in|please run \/login|unauthori[sz]ed|authenticat|\b401\b|invalid api key|login required|not signed in/i.test(text)) return 'auth'
   return null

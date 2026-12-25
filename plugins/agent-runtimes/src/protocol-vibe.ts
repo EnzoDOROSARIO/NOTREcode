@@ -133,7 +133,11 @@ const VibeExport = Schema.Struct({
     Schema.NullOr(
       // `Json`, not `Number`, for the status the report itself carries: a value this build cannot read is ignored, never
       // a reason to drop the session the report names.
-      Schema.Struct({ message: Schema.String, status_code: Schema.optionalKey(Schema.NullOr(Schema.Json)) }),
+      Schema.Struct({
+        message: Schema.String,
+        status_code: Schema.optionalKey(Schema.NullOr(Schema.Json)),
+        code: Schema.optionalKey(Schema.NullOr(Schema.Json)),
+      }),
     ),
   ),
 })
@@ -220,6 +224,15 @@ const lostItsRoutes = (failure: { readonly message: string; readonly status_code
   return (declared === null || declared === 404) && embeddedObjects(failure.message).some(value => Option.isSome(decodeLostRoute(value)))
 }
 
+/** The codes Vibe 3.2.7 gives an account with no allowance or credit left (`TurnErrorCode.USAGE_LIMIT`, and the refusals it passes through). */
+const spentCodes: ReadonlySet<Schema.Json> = new Set(['usage_limit', 'model_billing_denied', 'completion_billing_denied'])
+
+/**
+ * The words a turn reads a spent account from (`refusalOf`), kept in front of Vibe's own: its text for this may name no
+ * limit ("You're out of Vibe allowance."), and then the turn would fail where another account could take it.
+ */
+const vibeSpent = (message: string) => (/usage limit/i.test(message) ? message : `Vibe usage limit reached: ${message}`)
+
 /** A page where a response belonged: the gateway's own body, which says nothing about what the turn already did. */
 const looksLikeHtml = (text: string) => /<!doctype\s+html|<html[\s>]/i.test(text)
 
@@ -262,6 +275,7 @@ const vibeReport = (json: Schema.Json): ReadonlyArray<ExternalEvent> => {
   if (failure !== null && failure.message !== '') {
     const status = providerStatus(failure)
     if (lostItsRoutes(failure)) events.push({ _tag: 'Failure', message: vibeGatewayFailure(404) })
+    else if (spentCodes.has(failure.code ?? null) || status === 402) events.push({ _tag: 'Failure', message: short(vibeSpent(failure.message), 2_000) })
     else if (status !== null && status >= 500) events.push({ _tag: 'Failure', message: vibeGatewayFailure(status) })
     else if (status === null && looksLikeHtml(failure.message)) events.push({ _tag: 'Failure', message: vibeMalformedGateway })
     // Auth, quota and every ordinary failure keep the CLI's own text: none of them is a transient provider.

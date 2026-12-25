@@ -2,6 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import type { Schema } from 'effect'
 import type { ExternalEvent } from '@notrecode/agent-runtime-contracts/events'
 import { vibeProtocol } from '../src/index.ts'
+import { refusalOf } from '../src/turn.ts'
 
 /**
  * Shape-locked from the 2026-12-01 dogfood: a Mistral gateway failure reaches Vibe's HTTP client as an error object whose
@@ -79,6 +80,19 @@ describe('vibe export.json gateway failures', () => {
       { _tag: 'Failure', message: 'You have reached your usage limit.' },
     ])
     assert.deepStrictEqual(report({ error: { message: 'unknown model alias' } }), [{ _tag: 'Failure', message: 'unknown model alias' }])
+  })
+
+  it('reads an account with no allowance left as a spent account, whatever words Vibe puts it in', () => {
+    // The codes and the first text are Vibe 3.2.7's own; what a headless run writes beside them was not seen yet.
+    for (const code of ['usage_limit', 'model_billing_denied', 'completion_billing_denied']) {
+      const said = failureTextOf(report({ error: { message: 'The provider refused the request.', code } }))
+      assert.strictEqual(said, 'Vibe usage limit reached: The provider refused the request.')
+      assert.strictEqual(refusalOf(said), 'quota')
+    }
+    const body = JSON.stringify({ error: { message: 'Payment required', raw_status_code: 402 } })
+    assert.strictEqual(refusalOf(failureTextOf(report({ error: { message: `API error occurred: Status 402. Body: ${body}` } }))), 'quota')
+    // Another code stays what it is.
+    assert.strictEqual(failureTextOf(report({ error: { message: 'Request failed.', code: 'backend_error' } })), 'Request failed.')
   })
 
   it('does not claim a transient provider for a status quoted in prose', () => {

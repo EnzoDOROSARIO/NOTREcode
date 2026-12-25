@@ -10,6 +10,7 @@ import { refusalOf } from '../src/turn.ts'
 describe('a CLI refusal by its text', () => {
   it.each([
     'Claude AI usage limit reached. Your limit will reset at 3pm.',
+    "You're out of Vibe allowance. It resets on January 1, 2027.",
     'You have hit your limit for the 5-hour window',
     '429 Too Many Requests',
     'rate_limit_error: number of requests exceeded',
