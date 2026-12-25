@@ -12,14 +12,18 @@ import { stringsOf } from './comment-only.ts'
 const quoted = /'((?:[^'\\\n]|\\.)+)'|"((?:[^"\\\n]|\\.)+)"|`((?:[^`\\$]|\\.)+)`/gu
 const importedJson = /\bfrom\s*['"](\.[^'"\n]+\.json)['"]/gu
 
+/** Stands between two values, with a space at both ends, and has no word of four letters. */
+const joining = (literal: string) => /^\W*\s.*\s$/su.test(literal) && !/\w{4}/u.test(literal)
+
 /**
- * A module path moves with every import, and a short bare word (`read`, `default`, the ` or ` between two values) or a
- * name `typeof` answers is in every other test.
+ * A module path moves with every import, and a short bare word (`read`, `default`, `file:`), a name `typeof` answers or
+ * the small words that join two values (` or `, ` in the `, `, its `) are in every other test.
  */
 const telling = (literal: string) => {
   const words = literal.trim()
 
-  return !/^(?:undefined$|function$|\.{1,2}\/|@|node:)/u.test(words) && (words.length >= 8 || (words.length >= 4 && /\W/u.test(words)))
+  if (/^(?:undefined$|function$|\.{1,2}\/|@|node:)/u.test(words) || joining(literal)) return false
+  return words.length >= 8 || (words.length >= 4 && /\W/u.test(words) && !/^\w+:$/u.test(words))
 }
 
 /** What a data file quotes, or a script that does not parse. */

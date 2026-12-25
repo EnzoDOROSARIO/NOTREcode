@@ -69,4 +69,16 @@ describe('the strings a change moved', () => {
       assert.deepStrictEqual([...(yield* MovedLiterals.of([{ path: 'a/ids.json', before: '{}', after: '{"id":"drafts.cursor"}' }]))], ['drafts.cursor'])
     }),
   )
+
+  it.effect('the small words that join two values, and a short word with its colon, tell nothing', () =>
+    Effect.gen(function* () {
+      const moved = Effect.fnUntraced(function* (after: string) {
+        return [...(yield* MovedLiterals.of([{ path, before: '', after }]))]
+      })
+      assert.deepStrictEqual(yield* moved("one + ' in the ' + two + ', its ' + three + ' and in ' + four"), [])
+      assert.deepStrictEqual(yield* moved("name.startsWith('file:')"), [])
+      const kept = [' refuses a ', '--not', '.git', 'not at all', 'workspace:']
+      assert.deepStrictEqual(yield* moved(kept.map(text => `f('${text}')`).join('\n')), kept)
+    }),
+  )
 })
