@@ -138,8 +138,10 @@ const boot = Effect.fn('cli boot')(function* <A, E>(
     const runtime = yield* Runtime
     // A plugin whose setup stopped is only left out of the kernel, its guards too: the command must not go on without it.
     if (!onlyReadsToken) yield* databaseHold.refuse(held)
-    // Never race boot recovery: it would see this command's new runs as stranded and resume one mid-flight.
-    yield* Effect.ignore(runtime.recovery)
+    // Never race boot recovery: it would see this command's new runs as stranded and resume one mid-flight. A server does
+    // not wait: its port already takes requests, and recovery ends only when each turn a crash left open has ended, which
+    // can take hours. Until its command goes on, no agent and no `notre serve --restart` finds its address.
+    if (lifetime.takesRuns !== true) yield* Effect.ignore(runtime.recovery)
     // An operation of a built-in this build does not ship fails naming the install, not `notre plugins enable`.
     const control = yield* Effect.serviceOption(PluginControl)
     if (Option.isSome(control)) cliErrors.printWith({ notInstalled: new Set((yield* control.value.active).notInstalled) })

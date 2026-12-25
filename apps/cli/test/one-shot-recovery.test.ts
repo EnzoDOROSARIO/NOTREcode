@@ -73,20 +73,25 @@ const fixture = (parkOn?: Deferred.Deferred<void>) =>
     ),
   })
 
+/** Leaves the run `running` with nobody driving it, as a server that died in the middle of a turn does. */
+const strand = Effect.gen(function* () {
+  const reached = yield* Deferred.make<void>()
+  yield* withCliRuntime(
+    ({ kernel }) =>
+      Effect.gen(function* () {
+        const driving = yield* Effect.forkChild(kernel.invoke(runsStart, { runId, kind: 'fixture.strand', input: {} }))
+        yield* Deferred.await(reached)
+        yield* Fiber.interrupt(driving)
+        assert.strictEqual(yield* state(kernel), 'running')
+      }),
+    { capabilities: ['ai-accounts'], pluginLoad: 'off', recoverRuns: false, plugins: [fixture(reached)] },
+  )
+})
+
 /** Strands the run, then marks the home held by a live `notre serve` (this test process). */
 const strandBehindLiveServer = (dirs: { readonly home: string }) =>
   Effect.gen(function* () {
-    const reached = yield* Deferred.make<void>()
-    yield* withCliRuntime(
-      ({ kernel }) =>
-        Effect.gen(function* () {
-          const driving = yield* Effect.forkChild(kernel.invoke(runsStart, { runId, kind: 'fixture.strand', input: {} }))
-          yield* Deferred.await(reached)
-          yield* Fiber.interrupt(driving)
-          assert.strictEqual(yield* state(kernel), 'running')
-        }),
-      { capabilities: ['ai-accounts'], pluginLoad: 'off', recoverRuns: false, plugins: [fixture(reached)] },
-    )
+    yield* strand
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     yield* fs.makeDirectory(path.join(dirs.home, 'servers'), { recursive: true })
@@ -148,6 +153,40 @@ describe('the shared-server daemon behind a live server', () => {
       assert.isTrue(Option.isNone(yield* handle.runtime.recovery), 'the daemon ran boot recovery behind a live server')
       assert.strictEqual(yield* state(handle.kernel).pipe(withInvocation(human('local', { scope: { project: dirs.project } }))), 'running')
       yield* runtimes.release(handle)
+    }),
+  )
+})
+
+/**
+ * On 2026-12-25 a server that ran out of memory was started again while two of its turns still worked. The new server took
+ * both back and waited for them to end before it recorded its address: for over half an hour no agent's tool call and no
+ * `notre serve --restart` could find it, though the page answered.
+ */
+describe('a server started again after a crash', () => {
+  live('goes on to record its address while the turn it took back still runs', dirs =>
+    Effect.gen(function* () {
+      yield* strand
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      yield* fs.makeDirectory(path.join(dirs.home, 'secrets'), { recursive: true })
+      yield* fs.writeFileString(path.join(dirs.home, 'secrets', 'SERVER_OWNER'), 'scratch-token', { mode: 0o600 })
+      yield* fs.writeFileString(
+        path.join(dirs.home, 'config.json'),
+        JSON.stringify({ server: { tokens: [{ token: 'secret:SERVER_OWNER', participant: { id: 'owner', kind: 'human' } }] } }),
+      )
+      const takenBack = yield* Deferred.make<void>()
+      const served = yield* withCliRuntime(
+        // What `notre serve` does from here on is record and print its address.
+        ({ kernel }) => Effect.andThen(Deferred.await(takenBack), state(kernel)),
+        {
+          capabilities: ['ai-accounts'],
+          pluginLoad: 'off',
+          mode: 'server',
+          server: { host: '127.0.0.1', port: 0 },
+          plugins: [fixture(takenBack)],
+        },
+      ).pipe(Effect.timeoutOption('20 seconds'))
+      assert.deepStrictEqual(served, Option.some('running'), 'the server waited for the turn it took back')
     }),
   )
 })
