@@ -136,7 +136,7 @@ describe('the queue in the composer stack', () => {
     }),
   )
 
-  it.effect('an invitation’s guest has no Send all, folded or open, and sends each message on its own row', () =>
+  it.effect('an invitation’s guest has Send all, folded or open, beside each message’s own Send', () =>
     Effect.gen(function* () {
       const before = viewer.participant
       yield* Effect.addFinalizer(() => Effect.sync(() => (viewer.participant = before)))
@@ -144,11 +144,11 @@ describe('the queue in the composer stack', () => {
       const sendAll = Locator.attr('data-queue-action', 'send-all')
       const s = yield* HtmlScene.make(Queue, { panel: 'p1', threadId: 't1', version: 'v1', busy: true, paused: null, pending: [], ...unsent })
       s.subscription(Subscription.keyOf('queue', ['t1', 'v1']), QueueMessage.Loaded({ messages: three, paused: false, held: null }))
-        .emitted(readSending(0, 'q1', 'q2', 'q3'))
+        .emitted(readSending(3, 'q1', 'q2', 'q3'))
         .expectMount(DragQueued({}))
-      s.expect(sendAll).toBeAbsent()
+      s.expect(sendAll).toHaveCount(1)
       s.expect(act('q1', 'steer')).toHaveCount(1)
-      s.click(Locator.attr('data-part', 'queue-header')).expect(sendAll).toBeAbsent()
+      s.click(Locator.attr('data-part', 'queue-header')).expect(sendAll).toHaveCount(1)
     }).pipe(Effect.scoped),
   )
 

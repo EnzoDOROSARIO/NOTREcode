@@ -45,7 +45,7 @@ describe('Send again on a message nobody confirmed', () => {
     }).pipe(Effect.scoped),
   )
 
-  // An invitation's guest may not ask `agent.queue.find`, and an older server does not know it: both refuse the same way.
+  // A server from before `agent.queue.find` does not know it, and an invitation's guest is refused it on a thread not open to them.
   it.effect('where the page may not ask, says it does not know, never that the message is missing', () =>
     Effect.gen(function* () {
       const before = agentReads.of()

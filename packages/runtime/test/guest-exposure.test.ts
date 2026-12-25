@@ -57,10 +57,12 @@ const guest = [
   'agent.context',
   'agents.ofThread',
   'agent.queue.list',
+  'agent.queue.find',
   'agent.queue.add',
   'agent.queue.remove',
   'agent.queue.move',
   'agent.queue.send',
+  'agent.queue.sendAll',
   'portals.list',
   'portals.ticket',
   'drafts.open',
@@ -144,13 +146,6 @@ describe('@guest exposure', () => {
   it('serves presence.here to a full client and never to a guest', () => {
     assert.include(expand(['@default']), 'presence.here')
     assert.notInclude(guest, 'presence.here')
-  })
-
-  it('serves Send all and the question whether a message arrived to a full client and never to a guest', () => {
-    for (const operation of ['agent.queue.sendAll', 'agent.queue.find']) {
-      assert.include(expand(['@ui']), operation)
-      assert.isFalse(expand(['@guest']).includes(operation))
-    }
   })
 
   it('files the invites and shared-draft operations the invitation flow adds where their callers can reach them', () => {

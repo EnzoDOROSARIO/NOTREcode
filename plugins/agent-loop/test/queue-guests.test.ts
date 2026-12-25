@@ -9,8 +9,7 @@ import { agentQueueAdd, agentQueueFind, agentQueueList, agentQueuePause, agentQu
 import { scratch, session } from './harness.ts'
 
 /**
- * What an invited guest is refused on a thread's queue, asked through the real guard of the runtime a release boots. A
- * guest's browser reaches neither `agent.queue.sendAll` nor `agent.queue.find`; the guard decides both all the same.
+ * What an invited guest may do and is refused on a thread's queue, asked through the real guard of the runtime a release boots.
  */
 
 const as = (id: string, correlationId = `corr-${id}`) => withInvocation({ participant: { id, kind: 'human' }, scope: {}, correlationId })
@@ -80,6 +79,16 @@ describe("a guest on a thread's queue", () => {
       const find = yield* Effect.flip(kernel.invoke(agentQueueFind, { threadId: unshared, clientId: waitingId }).pipe(guest))
       assert.strictEqual(find._tag, 'OperationDenied')
       assert.deepStrictEqual(yield* waiting(unshared), ['waits'])
+    }),
+  )
+
+  live('sends the whole queue of a thread shared with them to steer', ({ shared, waiting }) =>
+    Effect.gen(function* () {
+      const kernel = yield* Kernel
+      const answer = yield* kernel.invoke(agentQueueSendAll, { threadId: shared }).pipe(guest)
+      assert.lengthOf(answer.sent, 1)
+      assert.isNull(answer.stopped)
+      assert.deepStrictEqual(yield* waiting(shared), [])
     }),
   )
 

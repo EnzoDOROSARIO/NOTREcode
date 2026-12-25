@@ -410,15 +410,18 @@ describe('a message with pictures sent while a turn runs', () => {
     assert.lengthOf(send({ ...empty, busy: false, runId: '' }, ThreadViewMessage.SubmittedNow()).commands, 0, 'nothing runs: nothing to steer into')
   })
 
-  it('an invitation’s guest sends no whole queue, by the shortcut or the page action', () => {
+  it('an invitation’s guest sends the whole queue, by the shortcut or the page action', () => {
     const before = viewer.participant
     viewer.participant = Option.some('guest:inv:1')
     try {
       const empty: ThreadViewModel = { ...running(), draft: '', pending: [], queueIds: ['q1', 'q2'] }
       for (const press of [ThreadViewMessage.SubmittedNow(), ThreadViewMessage.SentAllQueued()]) {
         const step = send(empty, press)
-        assert.lengthOf(step.commands, 0)
-        assert.isNull(step.model.sendingAll, 'no row says it goes')
+        assert.include(
+          step.commands.map(command => (command._tag === 'Interrupt' ? '' : command.name)),
+          'SteerQueued',
+        )
+        assert.strictEqual(step.model.sendingAll, 'sending', 'every row says it goes')
       }
     } finally {
       viewer.participant = before
