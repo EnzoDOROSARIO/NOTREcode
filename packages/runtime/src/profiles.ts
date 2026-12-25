@@ -201,6 +201,11 @@ export interface ProfileOptions {
    */
   readonly eventsBackend?: 'in-process' | 'sqlite'
   /**
+   * Boot on an empty database in memory and leave the installation's own alone: for a boot that only reads configuration
+   * and secrets, beside a server of another version whose database it must neither change nor depend on.
+   */
+  readonly emptyDatabase?: boolean
+  /**
    * Reload a built-in plugin in this process when its source in this checkout is saved (`notre serve --hot`,
    * `hot-plugins.ts`). Off by default; a bundle has no sources and ignores it.
    */
@@ -395,7 +400,9 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
       const sharingOf = (each: NotrecodeConfig, ofHome: NotrecodeConfig) =>
         resolveSharing({ catalog, config: each, installation: ofHome, home: paths.home, database: readonlyDatabase(each), keep })
       const sharingRef = yield* Ref.make(yield* BootTrace.phase('sharing', sharingOf(merged, installationConfig)))
-      const config: NotrecodeConfig = { ...merged, sharing: (yield* Ref.get(sharingRef)).on }
+      const { storage: _, ...withoutStorage } = merged
+      const stored: NotrecodeConfig = options.emptyDatabase === true ? { ...withoutStorage, sqlite: ':memory:' } : merged
+      const config: NotrecodeConfig = { ...stored, sharing: (yield* Ref.get(sharingRef)).on }
       // Root service layers a built-in entry provides through its own package (decisions' SQL ring, usage's SQL store).
       const providedLayers = yield* Effect.forEach(catalog, entry => {
         const provides = entry.provides

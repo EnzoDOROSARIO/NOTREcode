@@ -1,9 +1,11 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { bundleCopy, servedBundle } from '@notrecode/cli-testing/served'
-import { Duration, Effect, Option, Path, Schema, Stream } from 'effect'
+import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
+import { Context, Duration, Effect, Layer, Option, Path, Schema, Stream } from 'effect'
 import { FetchHttpClient, HttpClient } from 'effect/http'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { SqlClient } from 'effect/sql'
 
 const root = new URL('../../../', import.meta.url)
 
@@ -94,9 +96,34 @@ describe('the Node bundle with its web UI, as notre-update installs it', () => {
           if (asset === undefined) return yield* Effect.die(new Error(`no module script in the served page: ${html.slice(0, 300)}`))
           const script = yield* client.get(new URL(asset, `${url.value}/`).href)
           assert.strictEqual(script.status, 200, `the entry chunk ${asset} is served from the bundle`)
+
+          // An update leaves the older server running: here no plugin's newest database step is recorded, so each waits for
+          // that server's restart. A `--remote` command runs on the server and must not care (2026-12-25: `config search`
+          // and `threads messages` ended with `the plugin generation was rejected`). One command per small set of plugins.
+          const file = path.join(home, 'data', 'notrecode.sqlite')
+          const sql = Context.get(yield* Layer.build(SqlitePlatform.node({ filename: file })), SqlClient.SqlClient)
+          const steps = sql<{ readonly plugin: string }>`SELECT plugin FROM _migrations ORDER BY rowid`
+          const created = yield* notre(['threads', 'new', 'smoke', '--remote', '--json'])
+          assert.strictEqual(created.exitCode, 0, created.stderr)
+          const thread = /"id":\s*"([^"]+)"/u.exec(created.stdout)?.[1] ?? ''
+          yield* sql`DELETE FROM _migrations WHERE rowid IN (SELECT max(rowid) FROM _migrations GROUP BY plugin HAVING count(*) > 1)`
+          const waiting = yield* steps
+          const commands = [
+            ['config', 'search', 'leftovers'],
+            ['threads', 'messages', thread],
+            ['threads', 'list'],
+            ['runs', 'list'],
+            ['usage'],
+            ['triggers', 'list'],
+          ]
+          for (const command of commands) {
+            const ran = yield* notre([...command, '--remote'])
+            assert.strictEqual(ran.exitCode, 0, `notre ${command.join(' ')} --remote: ${ran.stderr}`)
+          }
+          assert.deepStrictEqual(yield* steps, waiting, 'no command ran a step under the server')
         }),
       ).pipe(Effect.provide([NodeServices.layer, FetchHttpClient.layer])),
-    // The run's bundle with its web UI (another file may be building it), four CLI boots and one server boot.
+    // The run's bundle with its web UI (another file may be building it), eleven CLI boots and one server boot.
     420_000,
   )
 })

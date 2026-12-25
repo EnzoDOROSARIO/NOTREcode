@@ -65,12 +65,6 @@ const refuse = (held: ReadonlyArray<HeldStep> | undefined) =>
             ),
       )
 
-/** Runs a boot that makes none of the waiting steps and does not mind their plugins being left out. */
-const leaving =
-  (held: Array<HeldStep> | undefined) =>
-  <A, E, R>(boot: Effect.Effect<A, E, R>) =>
-    Effect.provideService(boot, HeldSteps, held)
-
 /**
  * Runs a boot with the list set. A boot can also end on what a left-out plugin was needed for, and a store that migrates
  * on first use meets its step inside the call: either way the person reads the held step, not its consequence.
@@ -79,8 +73,8 @@ const under =
   (held: Array<HeldStep> | undefined) =>
   <A, E, R>(boot: Effect.Effect<A, E, R>) =>
     boot.pipe(
-      leaving(held),
+      Effect.provideService(HeldSteps, held),
       Effect.catchCause(cause => (Cause.hasInterruptsOnly(cause) ? Effect.failCause(cause) : Effect.andThen(refuse(held), Effect.failCause(cause)))),
     )
 
-export const databaseHold = { beside, refuse, leaving, under }
+export const databaseHold = { beside, refuse, under }

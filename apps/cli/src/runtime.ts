@@ -65,15 +65,16 @@ export interface CoreRuntimeOptions {
   readonly pluginLoad?: 'watch' | 'once' | 'off'
   readonly plugins?: ReadonlyArray<Plugin<RuntimeServices>>
   /**
-   * Keep the entry that serves `secrets.lookup`, narrowed or not. A `--server` call resolves the token a pairing stored
-   * in this profile, and that token lives in a backend store: without the entry the profile answers
-   * `secret:SERVER_<NAME> is not set` while the same command without `--server` works (QA remote 2026-12-01).
+   * This boot only reads a server's address and token, and the command runs on that server: it starts the secret entries
+   * and nothing else. A pairing's token lives in a backend store, so without them the profile answers
+   * `secret:SERVER_<NAME> is not set` (QA remote 2026-12-01). Its database is an empty one in memory: on the server's own,
+   * a step that waits for that server's restart left its plugin out and ended the boot (2026-12-25, `triggers`).
    */
   readonly secrets?: boolean
 }
 
-/** The built-in entries a boot that resolves a `secret:` reference cannot do without, named once. */
-const keptForSecrets: ReadonlyArray<string> = ['secret-stores']
+/** The built-in entries that resolve a `secret:` reference, named once; one the config leaves off stays off. */
+const secretEntries: ReadonlyArray<string> = ['secret-stores', 'secret-vaults']
 
 /**
  * A one-shot command loads plugin files once (never watches), so an installation or project plugin that replaces or
@@ -129,15 +130,15 @@ const boot = Effect.fn('cli boot')(function* <A, E>(
   use: (services: CliServices) => Effect.Effect<A, E, CliEnvironment>,
   // A command ends sooner than a turn it starts, so beside a live server it leaves its runs to that server.
   lifetime: typeof HostLifetime.Service = { takesRuns: false },
-  // A boot that only reads the server's token runs its command on that server: it leaves the steps alone and goes on.
+  // A boot that only reads the server's token has a database of its own (`emptyDatabase`): no step in it waits.
   onlyReadsToken = false,
 ): Effect.fn.Return<A, import('./errors.ts').CliFailure | E, CliRequirements> {
-  const held = lifetime.takesRuns === true ? undefined : yield* databaseHold.beside(project)
+  const held = lifetime.takesRuns === true || onlyReadsToken ? undefined : yield* databaseHold.beside(project)
   const program = Effect.gen(function* () {
     const kernel = yield* Kernel
     const runtime = yield* Runtime
     // A plugin whose setup stopped is only left out of the kernel, its guards too: the command must not go on without it.
-    if (!onlyReadsToken) yield* databaseHold.refuse(held)
+    yield* databaseHold.refuse(held)
     // Never race boot recovery: it would see this command's new runs as stranded and resume one mid-flight. A server does
     // not wait: its port already takes requests, and recovery ends only when each turn a crash left open has ended, which
     // can take hours. Until its command goes on, no agent and no `notre serve --restart` finds its address.
@@ -168,7 +169,7 @@ const boot = Effect.fn('cli boot')(function* <A, E>(
     // never forks a pump into a process that is about to exit.
     Effect.provideService(HostLifetime, lifetime),
     Effect.provideService(Notices, notices),
-    onlyReadsToken ? databaseHold.leaving(held) : databaseHold.under(held),
+    databaseHold.under(held),
     Effect.catch(error => Effect.fail(cliErrors.renderError(error))),
   )
 })
@@ -214,7 +215,6 @@ const bootNarrowed = <A, E>(options: {
   readonly full: Effect.Effect<ProfileLayer, never, CliRequirements>
   readonly project: string
   readonly lifetime?: typeof HostLifetime.Service
-  readonly onlyReadsToken?: boolean
   readonly use: (services: CliServices) => Effect.Effect<A, E, CliEnvironment>
 }): Effect.Effect<A, import('./errors.ts').CliFailure | E, CliRequirements> =>
   Effect.gen(function* () {
@@ -234,7 +234,6 @@ const bootNarrowed = <A, E>(options: {
               use: kernel => options.use({ ...services, kernel }),
             }),
           options.lifetime,
-          options.onlyReadsToken,
         ),
       ),
     )
@@ -243,7 +242,7 @@ const bootNarrowed = <A, E>(options: {
       watch,
       command: options.boot.command,
       operations: options.boot.operations,
-      full: Effect.flatMap(options.full, layer => boot(layer, options.project, options.use, options.lifetime, options.onlyReadsToken)),
+      full: Effect.flatMap(options.full, layer => boot(layer, options.project, options.use, options.lifetime)),
     })
   }).pipe(Effect.withSpan('cli command narrowed', { attributes: { builtins: options.boot.only.length } }))
 
@@ -261,7 +260,8 @@ export const withCoreRuntime = Effect.fn('with core runtime')(function* <A, E>(
   const project = yield* projectPath.pipe(Effect.mapError(cliErrors.renderError))
   const only = yield* ProfileBuiltins
   const pluginLoad = options.pluginLoad ?? (yield* oneShotPluginLoad(project, { withPluginHost: Effect.succeed(false) }))
-  const keep = options.secrets === true ? keptForSecrets : []
+  const onlyReadsToken = options.secrets === true
+  const keep = onlyReadsToken ? secretEntries : []
   // A one-shot command behind a live server must not recover the server's runs: it would adopt them in a process that
   // is about to exit. A home no server holds keeps recovering, as before.
   const liveServerHoldsHome = Effect.flatMap(Effect.option(installationHome), home =>
@@ -280,14 +280,14 @@ export const withCoreRuntime = Effect.fn('with core runtime')(function* <A, E>(
   // A narrowed boot recovers no run: recovery is a write, and a narrowed boot is a query's.
   const layerOf = (narrowed: ReadonlyArray<string> | undefined): Effect.Effect<ProfileLayer> =>
     Effect.succeed(narrowed === undefined ? local(coreOptions) : local({ ...coreOptions, onlyBuiltins: narrowed, recoverRuns: false }))
+  if (onlyReadsToken) {
+    const layer = local({ ...coreOptions, onlyBuiltins: secretEntries, recoverRuns: false, emptyDatabase: true })
+    return yield* boot(layer, project, use, undefined, onlyReadsToken)
+  }
   // Only a one-shot boot that loads no plugin file may narrow: a plugin file can extend any operation.
-  const widened = Option.map(pluginLoad === 'off' ? yield* commandOnlyBuiltins : Option.none(), narrowed => ({
-    ...narrowed,
-    only: [...new Set([...narrowed.only, ...keep])],
-  }))
-  const onlyReadsToken = options.secrets === true
-  if (Option.isNone(widened)) return yield* boot(yield* layerOf(undefined), project, use, undefined, onlyReadsToken)
-  return yield* bootNarrowed({ boot: widened.value, narrowed: layerOf(widened.value.only), full: layerOf(undefined), project, onlyReadsToken, use })
+  const narrowed = pluginLoad === 'off' ? yield* commandOnlyBuiltins : Option.none()
+  if (Option.isNone(narrowed)) return yield* boot(yield* layerOf(undefined), project, use)
+  return yield* bootNarrowed({ boot: narrowed.value, narrowed: layerOf(narrowed.value.only), full: layerOf(undefined), project, use })
 })
 
 export interface CliRuntimeOptions {

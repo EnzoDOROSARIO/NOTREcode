@@ -156,6 +156,29 @@ describe('a newer notre beside an older live server', () => {
   )
 
   it.live(
+    'that boot goes on whichever built-in has a waiting step',
+    () =>
+      besideOlderServer(dirs =>
+        Effect.gen(function* () {
+          const path = yield* Path.Path
+          const sql = Context.get(yield* Layer.build(SqlitePlatform.node({ filename: path.join(dirs.home, 'data', 'notrecode.sqlite') })), SqlClient.SqlClient)
+          const steps = sql<{ readonly plugin: string }>`SELECT plugin FROM _migrations ORDER BY rowid`
+          const newest = sql`SELECT max(rowid) FROM _migrations GROUP BY plugin HAVING count(*) > 1`
+          // The older server never recorded the newest step: of triggers alone, whose operations goals extends, then of every plugin.
+          for (const waiting of [sql`plugin = 'triggers' AND rowid IN (${newest})`, sql`rowid IN (${newest})`]) {
+            const all = (yield* steps).length
+            yield* sql`DELETE FROM _migrations WHERE ${waiting}`
+            const before = yield* steps
+            assert.isBelow(before.length, all)
+            assert.strictEqual(yield* withCoreRuntime(() => Effect.succeed('ran'), { pluginLoad: 'off', secrets: true }), 'ran')
+            assert.deepStrictEqual(yield* steps, before)
+          }
+        }).pipe(Effect.scoped),
+      ),
+    60_000,
+  )
+
+  it.live(
     'runs its steps in another file, when `sqlite` was changed and the server has not restarted yet',
     () =>
       besideOlderServer(dirs =>
