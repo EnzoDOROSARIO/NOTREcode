@@ -466,6 +466,7 @@ const EventKeyRow = Schema.Struct({ seq: Schema.Number, at: Schema.Number, key: 
 const decodeEventKeys = Schema.decodeUnknownEffect(Schema.Array(EventKeyRow))
 const decodeMoved = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ thread_id: Schema.String, kind: Schema.String })))
 const decodePicked = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ at: Schema.Number })))
+const decodeTimed = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ at: Schema.Number, updated_at: Schema.Number })))
 const decodeGone = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ at: Schema.Number })))
 const decodeRedrives = Schema.decodeUnknownEffect(Schema.NonEmptyArray(Schema.Struct({ redrives: Schema.Number })))
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Json))
@@ -565,6 +566,23 @@ const namesNoRun = (filter: RunFilter): boolean =>
   filter.runIds === undefined &&
   filter.scope === undefined
 
+/** The kinds a list keeps (`null`: any); `kind` and `kinds` both given keep what is in both. */
+const kindsOf = (filter: RunFilter): ReadonlyArray<string> | null => {
+  if (filter.kind === undefined) return filter.kinds === undefined ? null : [...new Set(filter.kinds)]
+
+  return filter.kinds === undefined || filter.kinds.includes(filter.kind) ? [filter.kind] : []
+}
+
+/** The threads a list names and narrows by nothing but kind, state and runs per thread; `null` for every other list. */
+const threadsNamed = (filter: RunFilter): ReadonlyArray<string> | null => {
+  if (filter.compensations !== undefined || filter.project !== undefined || filter.runIds !== undefined || filter.scope !== undefined) return null
+  if (filter.threadId === undefined) return filter.threadIds === undefined ? null : [...new Set(filter.threadIds)]
+
+  return filter.threadIds === undefined || filter.threadIds.includes(filter.threadId) ? [filter.threadId] : []
+}
+
+const newestFirst = (left: RunSummaryRow, right: RunSummaryRow) => right.updated_at - left.updated_at || (left.run_id < right.run_id ? -1 : 1)
+
 /** How long after its `updated_at` was taken a write may still become visible: it waits for the database's write lock, or came while a list was read in pieces. */
 const commitSlackMillis = 60_000
 
@@ -623,8 +641,7 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
    */
   const newestOfHome = (filter: RunFilter) => {
     const states = [...new Set(filter.states ?? allStates)]
-    const named = filter.kind === undefined ? filter.kinds : filter.kinds === undefined || filter.kinds.includes(filter.kind) ? [filter.kind] : []
-    const kinds = named === undefined ? undefined : [...new Set(named)]
+    const kinds = kindsOf(filter) ?? undefined
     const ofProject = filter.project === undefined ? [] : [sql`project = ${filter.project}`]
     if (filter.perThread !== undefined)
       return sql`SELECT rowid FROM (SELECT rowid, run_id, updated_at, ROW_NUMBER() OVER (PARTITION BY thread_id ORDER BY updated_at DESC, run_id) AS place
@@ -818,24 +835,10 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
       Effect.map(found => found.flat()),
     )
 
-  /** The newest runs of threads nothing is remembered of: chosen from the indexes alone, then read a few at a time. */
-  const readNewest = (filter: NewestFilter, kinds: ReadonlyArray<string> | null) =>
-    Effect.gen(function* () {
-      const index = sql.literal(kinds === null ? 'runs_thread' : 'runs_thread_kind')
-      const where = sql.and([
-        sql`r.thread_id = named.value`,
-        ...(kinds === null ? [] : [sql.in('r.kind', kinds)]),
-        ...(filter.states === undefined ? [] : [sql`r.rowid IN (SELECT rowid FROM runs INDEXED BY runs_state WHERE ${sql.in('state', filter.states)})`]),
-      ])
-      // `RANK` keeps the runs written at one instant together: the first of them by id is the newest, as in every list.
-      const picked = yield* inPieces(filter.threadIds, threadsAtOnce, threads =>
-        Effect.flatMap(
-          sql`SELECT at FROM (SELECT r.rowid AS at, RANK() OVER (PARTITION BY r.thread_id ORDER BY r.updated_at DESC) AS near
-              FROM json_each(${JSON.stringify(threads)}) AS named CROSS JOIN runs AS r INDEXED BY ${index} WHERE ${where}) WHERE near = 1`,
-          decodePicked,
-        ),
-      )
-      const rows = yield* inPieces(picked, runsAtOnce, runs =>
+  /** The summaries of picked runs, a few at a time. A run may have moved on since it was picked: then it has none of the asked states any more. */
+  const readPicked = (filter: RunFilter, picked: ReadonlyArray<{ readonly at: number }>) =>
+    Effect.map(
+      inPieces(picked, runsAtOnce, runs =>
         Effect.flatMap(
           sql`SELECT ${summaryColumns} FROM runs WHERE ${sql.in(
             'rowid',
@@ -843,11 +846,91 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
           )}`,
           decodeRunSummaries,
         ),
+      ),
+      rows => rows.filter(row => filter.states === undefined || filter.states.includes(row.snapshot.value)),
+    )
+
+  /** Runs `r` in one of the states, by the index of states. Nearly every run ends `completed`: a list with those leaves out the few others. */
+  const ofStates = (states: RunFilter['states']) => {
+    if (states === undefined) return []
+    if (!states.includes('completed')) return [sql`r.rowid IN (SELECT rowid FROM runs INDEXED BY runs_state WHERE ${sql.in('state', states)})`]
+    const others = allStates.filter(state => !states.includes(state))
+
+    return others.length === 0 ? [] : [sql`r.rowid NOT IN (SELECT rowid FROM runs INDEXED BY runs_state WHERE ${sql.in('state', others)})`]
+  }
+
+  /**
+   * The `each` newest runs of every named thread, chosen from the indexes alone. `RANK` keeps the runs written at one instant
+   * together: which of them comes first is known by their ids, once they are read.
+   */
+  const pickOfThreads = (filter: RunFilter, named: ReadonlyArray<string>, each: number) => {
+    const kinds = kindsOf(filter)
+    const index = sql.literal(kinds === null ? 'runs_thread' : 'runs_thread_kind')
+    const where = sql.and([sql`r.thread_id = named.value`, ...(kinds === null ? [] : [sql.in('r.kind', kinds)]), ...ofStates(filter.states)])
+
+    // The time of the last run it can keep comes first: of a thread's thousands of runs only the newest are ranked.
+    return inPieces(named, threadsAtOnce, threads =>
+      Effect.flatMap(
+        sql`SELECT at, updated_at FROM (SELECT r.rowid AS at, r.updated_at AS updated_at, RANK() OVER (PARTITION BY r.thread_id ORDER BY r.updated_at DESC) AS near
+            FROM json_each(${JSON.stringify(threads)}) AS named CROSS JOIN runs AS r INDEXED BY ${index} WHERE ${where}
+              AND r.updated_at >= COALESCE((SELECT r.updated_at FROM runs AS r INDEXED BY ${index} WHERE ${where} ORDER BY r.updated_at DESC LIMIT 1 OFFSET ${each - 1}), 0)) WHERE near <= ${each}`,
+        decodeTimed,
+      ),
+    )
+  }
+
+  /** A list of named threads. */
+  const listOfThreads = (filter: RunFilter, threads: ReadonlyArray<string>) =>
+    Effect.gen(function* () {
+      const picked = yield* pickOfThreads(filter, threads, Math.min(filter.perThread ?? filter.limit, filter.limit))
+      // Of many threads only the newest runs are listed: no run older than the last of those is read.
+      const oldest = picked.map(run => run.updated_at).sort((left, right) => right - left)[filter.limit - 1] ?? 0
+      const rows = yield* readPicked(
+        filter,
+        picked.filter(run => run.updated_at >= oldest),
+      )
+      const taken = new Map<string | null, number>()
+
+      return rows
+        .sort(newestFirst)
+        .filter(row => {
+          const place = (taken.get(row.thread_id) ?? 0) + 1
+          taken.set(row.thread_id, place)
+          return filter.perThread === undefined || place <= filter.perThread
+        })
+        .slice(0, filter.limit)
+    })
+
+  /**
+   * A list's summaries. One that may hold more than a few runs is chosen from the indexes first and then read in pieces:
+   * one thread's 1,000 runs in one statement held the server for 440 ms (2026-12-25).
+   */
+  const summariesOf = (filter: RunFilter) => {
+    const threads = threadsNamed(filter)
+    // Open runs are few, and found among the open runs of the home.
+    const open = filter.states !== undefined && filter.states.every(state => unsettledStates.includes(state))
+    if (threads !== null && !open && filter.limit > runsAtOnce) return listOfThreads(filter, threads)
+    if (namesNoRun(filter) && filter.limit > runsAtOnce) {
+      const narrowed = filter.states ?? filter.kind ?? filter.kinds ?? filter.project ?? filter.perThread
+      const chosen =
+        narrowed === undefined
+          ? // whole-table-read: it stops after the asked number of entries, the newest first, and reads the index only.
+            sql`SELECT rowid AS at FROM runs INDEXED BY runs_newest ORDER BY updated_at DESC, run_id LIMIT ${filter.limit}`
+          : sql`SELECT rowid AS at FROM (${newestOfHome(filter)})`
+
+      return Effect.flatMap(chosen, decodePicked).pipe(
+        Effect.flatMap(picked => readPicked(filter, picked)),
+        Effect.map(rows => rows.sort(newestFirst).slice(0, filter.limit)),
+      )
+    }
+    if (filter.runIds !== undefined && filter.perThread === undefined && filter.runIds.length > runsAtOnce)
+      return Effect.map(
+        inPieces([...new Set(filter.runIds)], runsAtOnce, runIds => Effect.flatMap(selectRuns(summaryColumns, { ...filter, runIds }), decodeRunSummaries)),
+        rows => rows.sort(newestFirst).slice(0, filter.limit),
       )
 
-      // A run may have started again since it was picked: then it is no failed run any more.
-      return rows.filter(row => filter.states === undefined || filter.states.includes(row.snapshot.value))
-    })
+    return Effect.flatMap(selectRuns(summaryColumns, filter), decodeRunSummaries)
+  }
 
   /**
    * The newest run of each named thread. The thread list's counts ask for every thread on each change of any run, and each
@@ -884,10 +967,11 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
       const unread = [...new Set(filter.threadIds)].filter(thread => !answer.has(thread))
       if (unread.length > 0) {
         const missing = { ...filter, threadIds: unread, limit: unread.length }
-        // One kind, or any, is one step down an index for each thread; more kinds or a state are not.
-        const rows = yield* filter.kinds === undefined && filter.states === undefined
+        // For a few threads, one kind or any is one step down an index each; more kinds or a state are not.
+        const direct = filter.kinds === undefined && filter.states === undefined && unread.length <= runsAtOnce
+        const rows = yield* direct
           ? Effect.flatMap(selectRuns(summaryColumns, missing), decodeRunSummaries)
-          : readNewest(missing, kinds)
+          : Effect.flatMap(pickOfThreads(missing, unread, 1), picked => readPicked(missing, picked))
         for (const thread of unread) answer.set(thread, null)
         for (const row of rows) {
           const other = row.thread_id === null ? null : answer.get(row.thread_id)
@@ -898,7 +982,7 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
 
       return [...answer.values()]
         .filter(run => run !== null)
-        .sort((left, right) => right.updated_at - left.updated_at || (left.run_id < right.run_id ? -1 : 1))
+        .sort(newestFirst)
         .slice(0, filter.limit)
     })
 
@@ -996,8 +1080,7 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
     listRuns: (filter: RunFilter) => query('listRuns')(Effect.flatMap(selectRuns(sql.literal('*'), filter), decodeRuns)),
 
     /** `listRuns` for a list's summaries: only the columns a summary reads (`RunSummaryRow`). */
-    listRunSummaries: (filter: RunFilter) =>
-      query('listRunSummaries')(asksNewest(filter) ? newestOf(filter) : Effect.flatMap(selectRuns(summaryColumns, filter), decodeRunSummaries)),
+    listRunSummaries: (filter: RunFilter) => query('listRunSummaries')(asksNewest(filter) ? newestOf(filter) : summariesOf(filter)),
 
     /**
      * Takes ownership of a run for one drive, leased to `owner` for `leaseMillis`. Every later drive write is fenced on

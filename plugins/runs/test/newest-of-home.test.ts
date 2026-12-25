@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { migrate } from '@notrecode/storage'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
-import { Effect, FileSystem, Layer } from 'effect'
+import { Effect, Fiber, FileSystem, Layer } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { type Journal, makeJournal, migrations } from '../src/journal.ts'
 import { platform, scratch } from './fixtures.ts'
@@ -38,7 +38,10 @@ const expected = (filter: Filter) => {
         (filter.states?.includes(run.state) ?? true) &&
         (filter.kinds?.includes(run.kind) ?? true) &&
         (filter.kind === undefined || filter.kind === run.kind) &&
-        (filter.project === undefined || filter.project === run.project),
+        (filter.project === undefined || filter.project === run.project) &&
+        (filter.threadId === undefined || filter.threadId === run.thread_id) &&
+        (filter.threadIds === undefined || filter.threadIds.some(thread => thread === run.thread_id)) &&
+        (filter.runIds === undefined || filter.runIds.includes(run.run_id)),
     )
     .filter(run => {
       if (filter.perThread === undefined) return true
@@ -108,13 +111,82 @@ describe('the newest runs of the home', () => {
               for (const byThread of [{}, { perThread: 1 }, { perThread: 3 }])
                 for (const limit of [1, 5, 100]) {
                   const filter = { ...byState, ...byKind, ...byProject, ...byThread, limit }
-                  const found = yield* journal.listRuns(filter)
+                  for (const found of [yield* journal.listRuns(filter), yield* journal.listRunSummaries(filter)])
+                    assert.deepStrictEqual(
+                      found.map(run => run.run_id),
+                      expected(filter),
+                      JSON.stringify(filter),
+                    )
+                }
+      }).pipe(Effect.provide(Layer.fresh(SqlitePlatform.node({ filename: db }))))
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+
+  it.live('of named threads or runs are the same too', () =>
+    Effect.gen(function* () {
+      const db = yield* seeded
+      yield* Effect.gen(function* () {
+        const journal = yield* makeJournal({ onEvent: Effect.void, onSignal: Effect.void })
+        const ids = runs.map(run => run.run_id)
+        for (const byName of [
+          { threadId: 'thread 1' },
+          { threadIds: ['thread 1', 'thread 2', 'thread 2', 'gone'] },
+          { threadId: 'thread 1', threadIds: ['thread 2'] },
+          { runIds: [...ids.slice(0, 30), ...ids.slice(0, 2)] },
+          { runIds: ids, threadId: 'thread 3' },
+          { runIds: ids, project: '/p1' },
+        ])
+          for (const byState of [
+            {},
+            { states: ['failed'] },
+            { states: ['completed', 'cancelled'] },
+            { states: ['running', 'failed'] },
+            { states: ['running'] },
+          ])
+            for (const byKind of [{}, { kind: 'none' }, { kinds: ['claude', 'codex'] }, { kind: 'claude', kinds: ['codex'] }])
+              for (const byThread of [{}, { perThread: 1 }, { perThread: 3 }])
+                for (const limit of [1, 9, 100]) {
+                  const filter = { ...byName, ...byState, ...byKind, ...byThread, limit }
                   assert.deepStrictEqual(
-                    found.map(run => run.run_id),
+                    (yield* journal.listRunSummaries(filter)).map(run => run.run_id),
                     expected(filter),
                     JSON.stringify(filter),
                   )
                 }
+      }).pipe(Effect.provide(Layer.fresh(SqlitePlatform.node({ filename: db }))))
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+
+  it.live('are read a few at a time, so that a long list lets other work in between', () =>
+    Effect.gen(function* () {
+      const db = yield* seeded
+      yield* Effect.gen(function* () {
+        const journal = yield* makeJournal({ onEvent: Effect.void, onSignal: Effect.void })
+        const others = runs.map(run => run.run_id)
+        for (const filter of [
+          { threadIds: ['thread 1', 'thread 2', 'thread 3'] },
+          { threadIds: ['thread 1', 'thread 2', 'thread 3'], perThread: 9 },
+          { states: ['completed'] },
+          {},
+          { runIds: others },
+        ]) {
+          let turns = 0
+          const other = yield* Effect.forkChild(
+            Effect.forever(
+              Effect.andThen(
+                Effect.yieldNow,
+                Effect.sync(() => (turns += 1)),
+              ),
+              { disableYield: true },
+            ),
+            { startImmediately: true },
+          )
+          const listed = yield* journal.listRunSummaries({ ...filter, limit: 100 })
+          yield* Fiber.interrupt(other)
+          // Eight runs a piece. The other fiber may not be in line yet at the first pause.
+          assert.isAbove(listed.length, 24)
+          assert.isAtLeast(turns, Math.ceil(listed.length / 8) - 2, JSON.stringify(filter))
+        }
       }).pipe(Effect.provide(Layer.fresh(SqlitePlatform.node({ filename: db }))))
     }).pipe(Effect.scoped, Effect.provide(platform)),
   )

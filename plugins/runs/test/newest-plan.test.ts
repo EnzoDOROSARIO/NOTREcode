@@ -47,8 +47,8 @@ describe('reads of the runs table that name no thread', () => {
       const { db } = yield* scratch
       const kernel = yield* bootKernel({ db })
 
-      const newest = yield* planOf({ db, read: kernel.invoke(runsList, {}), like: /FROM runs WHERE .*ORDER BY updated_at DESC/su })
-      assert.deepStrictEqual(newest, ['SCAN runs USING INDEX runs_newest'])
+      const newest = yield* planOf({ db, read: kernel.invoke(runsList, {}), like: /FROM runs .*ORDER BY updated_at DESC/su })
+      assert.deepStrictEqual(newest, ['SCAN runs USING COVERING INDEX runs_newest'])
 
       const driven = yield* planOf({ db, read: kernel.invoke(runsDriving, {}), like: /FROM runs WHERE owner = /u })
       assert.deepStrictEqual(driven, ['SEARCH runs USING COVERING INDEX runs_driven (owner=?)'])
@@ -101,12 +101,15 @@ describe('a list of one kind of run', () => {
           }
 
       for (const input of [{ kind: 'rare' }, { kinds: ['rare', 'other'] }, { kind: 'agent.turn', perThread: 1 }]) {
-        const plan = yield* planOf({ db, read: kernel.invoke(runsList, input), like: /FROM runs WHERE .*ORDER BY \+?updated_at DESC/su })
-        assert.include(plan, 'SEARCH runs USING INTEGER PRIMARY KEY (rowid=?)', plan.join('\n'))
+        const picked = yield* planOf({ db, read: kernel.invoke(runsList, input), like: /^SELECT rowid AS at FROM/u })
+        const reads = picked.filter(step => /^(?:SCAN|SEARCH) (?:runs|p)\b/u.test(step))
+        assert.isNotEmpty(reads)
         assert.isEmpty(
-          plan.filter(step => /^(?:SCAN|SEARCH) runs USING (?!COVERING|INTEGER|INDEX sqlite_autoindex_runs_1)/u.test(step)),
-          plan.join('\n'),
+          reads.filter(step => !step.includes('USING COVERING INDEX')),
+          picked.join('\n'),
         )
+        const read = yield* planOf({ db, read: kernel.invoke(runsList, input), like: /FROM runs WHERE "?rowid"? IN/u })
+        assert.deepStrictEqual(read, ['SEARCH runs USING INTEGER PRIMARY KEY (rowid=?)'])
       }
     }).pipe(Effect.scoped, Effect.provide(platform)),
   )
@@ -164,8 +167,8 @@ describe('reads of the runs table that name threads', () => {
         assert.include(open, 'SEARCH runs USING INDEX runs_state (state=?)')
       }
 
-      const settled = yield* planOf({ db, read: kernel.invoke(runsList, { threadId: 'a', states: ['running', 'completed'] }), like })
-      assert.include(settled, 'SEARCH runs USING INDEX runs_thread (thread_id=?)')
+      const settled = yield* planOf({ db, read: kernel.invoke(runsList, { threadId: 'a', states: ['running', 'completed'] }), like: /RANK\(\)/u })
+      assert.include(settled, 'SEARCH r USING COVERING INDEX runs_thread (thread_id=?)')
     }).pipe(Effect.scoped, Effect.provide(platform)),
   )
 
