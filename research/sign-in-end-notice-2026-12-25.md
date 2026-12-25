@@ -58,3 +58,6 @@ Round 4 scored the shared row with its icon, its word ("Sign-in"), its colour, i
 4. The notice writes 18:34, the account's card 06:34 PM.
 
 After round 4 the warning took the words of point 1. No seat has scored them. Point 3 is plan item `^k5d8s3qv`.
+
+The owner chose the new look with the clearer words on 2026-12-25 (`^h4s7n2ck`). On a desktop the bell's Mark read and Archive
+buttons still cover the end of a long title while the pointer is on its row; a version that moves them was not chosen.
