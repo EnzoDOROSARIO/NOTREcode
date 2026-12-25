@@ -1,7 +1,7 @@
-import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
 import { makeMoveCleanup } from '../src/move-cleanup.ts'
+import { platformLayer } from './cluster.ts'
 
 /**
  * A pass visits an older epoch's records oldest first, and a bounded pass leaves the newest for the next one. The test
@@ -14,7 +14,7 @@ describe('move cleanup order', () => {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
       const home = yield* fs.makeTempDirectoryScoped({ prefix: 'move-cleanup-order-' })
-      const cleanup = yield* makeMoveCleanup({ fs, path, homeDirectory: home, worker: 'worker-1' })
+      const cleanup = yield* makeMoveCleanup({ fs, path, homeDirectory: home, blobDirectory: path.join(home, 'blobs'), worker: 'worker-1' })
       const acquired = [
         { kind: 'spool', key: 'move-1' },
         { kind: 'root', key: 'runs/snapshot-a' },
@@ -40,6 +40,6 @@ describe('move cleanup order', () => {
         rest.receipts.map(receipt => [receipt.id, receipt.state]),
         [['route:route-1', 'reaped']],
       )
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(platformLayer)),
   )
 })

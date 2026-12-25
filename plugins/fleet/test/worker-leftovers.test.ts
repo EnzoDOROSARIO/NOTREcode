@@ -118,6 +118,9 @@ describe('leftovers kind worker-run', () => {
           )
           const runDirectory = path.join(home, 'runs', snapshot.id)
           assert.isTrue(yield* fs.exists(runDirectory))
+          // A screenshot the run left there: nobody has looked at it, so it outlives the directory.
+          yield* fs.makeDirectory(path.join(runDirectory, 'shots'), { recursive: true })
+          yield* fs.writeFileString(path.join(runDirectory, 'shots', 'after.png'), 'drawn here')
 
           // The worker's own report is what lists it, and only once nothing runs in it: idle is the leftover.
           const workers = yield* awaitCacheReports(coordinator, live =>
@@ -152,6 +155,7 @@ describe('leftovers kind worker-run', () => {
             [0],
           )
           assert.isFalse(yield* fs.exists(runDirectory))
+          assert.strictEqual(yield* fs.readFileString(path.join(home, 'kept-pictures', 'runs', snapshot.id, 'shots', 'after.png')), 'drawn here')
           assert.deepStrictEqual((yield* kernel.invoke(leftoversList, { kinds: ['worker-run'], olderThanDays: 0 })).items, [])
         }),
       ),

@@ -1095,11 +1095,12 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
   /**
    * Asks a worker to delete a materialized snapshot. It is fire-and-forget: the worker deletes it once no shard still runs
    * in it, keeps it when started with `--keep-run-directories`, and a disconnected worker has no directory to clean.
+   * A clean-up passes `keepPictures`, so the pictures a run made there outlive the directory.
    */
-  const releaseSnapshot = (workerId: string, snapshotId: string) =>
+  const releaseSnapshot = (workerId: string, snapshotId: string, options: { readonly keepPictures?: boolean } = {}) =>
     Effect.suspend(() => {
       const session = sessions.get(workerId)
-      return session?.status === 'live' ? session.connection.send({ _tag: 'Release', snapshotId }) : Effect.void
+      return session?.status === 'live' ? session.connection.send({ _tag: 'Release', snapshotId, ...options }) : Effect.void
     })
 
   const runShard = Effect.fn('worker run-shard')(function* (input: {

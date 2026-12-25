@@ -1,4 +1,5 @@
 import { Effect, FileSystem, Option, Path } from 'effect'
+import { KeptPictures } from './kept-pictures.ts'
 
 export interface WorkerCacheLimits {
   /** Bytes of content-addressed blobs kept; the least recently written go first. Default 2 GiB. */
@@ -46,7 +47,8 @@ const listStored = Effect.fn('stored list')(function* (directory: string) {
 /**
  * Bounds a worker's cache: removes the oldest snapshot directories past `maxRuns` that no caller keeps, then, newest
  * first, keeps each blob that still fits in `maxBytes` and removes the rest. Materialized files are copies, so a removed
- * blob never breaks a kept snapshot. It runs at worker start and again on every gc tick, and reports the blob hashes it
+ * blob never breaks a kept snapshot. The pictures a run made leave its directory before it goes, and a directory that
+ * cannot be read to its end stays. It runs at worker start and again on every gc tick, and reports the blob hashes it
  * removed — so the worker forgets them and the coordinator stops counting them — and the snapshot directories it left.
  */
 export const pruneWorkerCache = Effect.fn('fleet worker cache prune')(function* (options: {
@@ -67,7 +69,16 @@ export const pruneWorkerCache = Effect.fn('fleet worker cache prune')(function* 
   const keep = options.keep ?? new Set<string>()
   const runs = (yield* listStored(options.runDirectory)).toSorted((left, right) => right.mtime - left.mtime)
   const staleRuns = runs.slice(options.limits.maxRuns).filter(run => !keep.has(run.name))
-  yield* Effect.forEach(staleRuns, run => fs.remove(path.join(options.runDirectory, run.name), { recursive: true }), { discard: true })
+  const home = path.dirname(options.runDirectory)
+  const removedRuns = yield* Effect.filter(staleRuns, run => {
+    const target = path.join(options.runDirectory, run.name)
+
+    return KeptPictures.rescue({ home, target, blobDirectory: options.blobDirectory }).pipe(
+      Effect.andThen(fs.remove(target, { recursive: true })),
+      Effect.as(true),
+      Effect.catch(error => Effect.as(Effect.logDebug(`run directory ${run.name} stays: ${error.message}`), false)),
+    )
+  })
 
   const blobs: ReadonlyArray<Stored> = options.pruneBlobs === false ? [] : yield* listStored(options.blobDirectory)
   const orderedBlobs = blobs.toSorted((left, right) => right.mtime - left.mtime || left.name.localeCompare(right.name))
@@ -78,10 +89,10 @@ export const pruneWorkerCache = Effect.fn('fleet worker cache prune')(function* 
     return false
   })
   yield* Effect.forEach(staleBlobs, blob => fs.remove(path.join(options.blobDirectory, blob.name)), { discard: true })
-  const removed = new Set(staleRuns.map(run => run.name))
+  const removed = new Set(removedRuns.map(run => run.name))
   const removedBlobs = staleBlobs.map(blob => blob.name)
   const report = {
-    runsRemoved: staleRuns.length,
+    runsRemoved: removedRuns.length,
     blobsRemoved: removedBlobs.length,
     bytesRemoved: staleBlobs.reduce((total, blob) => total + blob.size, 0),
     removedBlobs,

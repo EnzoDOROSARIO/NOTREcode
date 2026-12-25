@@ -31,11 +31,18 @@ const doubt = (root: string, why: string): Found => ({
   blocker: `${root} ${why}, so nobody can tell whether it holds pictures you have not looked at. Look through that folder, then delete it yourself.`,
 })
 
-/** The pictures under `root`, links not followed: a link is deleted as itself, never the file it names. */
-const inFolder = Effect.fn('leftovers pictures in folder')(function* (
-  deps: { readonly fs: FileSystem.FileSystem; readonly path: Path.Path },
-  root: string,
-): Effect.fn.Return<Found> {
+interface Deps {
+  readonly fs: FileSystem.FileSystem
+  readonly path: Path.Path
+}
+
+/** The names of the pictures under a folder, sorted, or why the folder could not be read to its end. */
+type Listed = { readonly names: ReadonlyArray<string>; readonly doubt: null } | { readonly names: null; readonly doubt: string }
+
+const unread = (why: string): Listed => ({ names: null, doubt: why })
+
+/** Lists the pictures under `root`, links not followed: a link is deleted as itself, never the file it names. */
+const list = Effect.fn('leftovers pictures list')(function* (deps: Deps, root: string, limit: number = maxEntries): Effect.fn.Return<Listed> {
   const waiting = [root]
   const names: Array<string> = []
   let seen = 0
@@ -44,19 +51,27 @@ const inFolder = Effect.fn('leftovers pictures in folder')(function* (
     if (Option.isNone(entries)) {
       // A folder that is already gone holds nothing; one that is there and cannot be read is a doubt.
       if (!(yield* deps.fs.exists(directory).pipe(Effect.orElseSucceed(() => true)))) continue
-      return doubt(root, `has a folder that cannot be read (${directory})`)
+      return unread(`has a folder that cannot be read (${directory})`)
     }
     seen += entries.value.length
-    if (seen > maxEntries) return doubt(root, `holds more than ${maxEntries} files`)
+    if (seen > limit) return unread(`holds more than ${limit} files`)
     for (const entry of entries.value) {
       const full = deps.path.join(directory, entry.name)
       if (entry.type === 'Directory' && !skipped.has(entry.name)) waiting.push(full)
       // Some file systems do not say what an entry is: its name alone then keeps it.
       if (entry.type !== 'Directory' && entry.type !== 'SymbolicLink' && isPictureFile(entry.name)) names.push(deps.path.relative(root, full))
-      if (entry.type === 'Unknown' && !isPictureFile(entry.name)) return doubt(root, `has an entry of an unknown kind (${full})`)
+      if (entry.type === 'Unknown' && !isPictureFile(entry.name)) return unread(`has an entry of an unknown kind (${full})`)
     }
   }
-  const [first] = names.toSorted()
+
+  return { names: names.toSorted(), doubt: null }
+})
+
+/** What `root` holds as far as pictures go, in the words a clean-up shows. */
+const inFolder = Effect.fn('leftovers pictures in folder')(function* (deps: Deps, root: string): Effect.fn.Return<Found> {
+  const { names, doubt: why } = yield* list(deps, root)
+  if (names === null) return doubt(root, why)
+  const [first] = names
   if (first === undefined) return { count: 0, blocker: null }
   const more = names.length === 1 ? '' : ` and ${names.length - 1} more`
 
@@ -68,6 +83,8 @@ const inFolder = Effect.fn('leftovers pictures in folder')(function* (
 
 export class Pictures {
   static readonly is = isPicture
+  static readonly isFile = isPictureFile
+  static readonly list = list
   static readonly inFolder = inFolder
 }
 

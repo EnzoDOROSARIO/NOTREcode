@@ -1,7 +1,7 @@
-import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
 import { pruneWorkerCache } from '../src/worker-cache.ts'
+import { platformLayer } from './cluster.ts'
 
 interface Fixture {
   readonly blobDirectory: string
@@ -54,7 +54,7 @@ describe('worker cache blobs that do not fit', () => {
       const report = yield* pruneWorkerCache({ blobDirectory, runDirectory, limits: { maxBytes: 25, maxRuns: 20 } })
       assert.deepStrictEqual(report, { runsRemoved: 0, blobsRemoved: 1, bytesRemoved: 30, removedBlobs: ['huge'], runs: [] })
       assert.deepStrictEqual(yield* keptBlobs(blobDirectory), ['old-1', 'old-2'])
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(platformLayer)),
   )
 
   it.live('keeps blobs that fill maxBytes exactly', () =>
@@ -67,7 +67,7 @@ describe('worker cache blobs that do not fit', () => {
       const report = yield* pruneWorkerCache({ blobDirectory, runDirectory, limits: { maxBytes: 20, maxRuns: 20 } })
       assert.deepStrictEqual(report, { runsRemoved: 0, blobsRemoved: 0, bytesRemoved: 0, removedBlobs: [], runs: [] })
       assert.deepStrictEqual(yield* keptBlobs(blobDirectory), ['a', 'b'])
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(platformLayer)),
   )
 
   it.live('breaks an mtime tie by name', () =>
@@ -80,7 +80,7 @@ describe('worker cache blobs that do not fit', () => {
       const report = yield* pruneWorkerCache({ blobDirectory, runDirectory, limits: { maxBytes: 10, maxRuns: 20 } })
       assert.deepStrictEqual(report, { runsRemoved: 0, blobsRemoved: 1, bytesRemoved: 10, removedBlobs: ['b'], runs: [] })
       assert.deepStrictEqual(yield* keptBlobs(blobDirectory), ['a'])
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(platformLayer)),
   )
 
   it.live('a zero budget removes every blob', () =>
@@ -93,6 +93,6 @@ describe('worker cache blobs that do not fit', () => {
       const report = yield* pruneWorkerCache({ blobDirectory, runDirectory, limits: { maxBytes: 0, maxRuns: 20 } })
       assert.deepStrictEqual(report, { runsRemoved: 0, blobsRemoved: 2, bytesRemoved: 20, removedBlobs: ['b', 'a'], runs: [] })
       assert.deepStrictEqual(yield* keptBlobs(blobDirectory), [])
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(platformLayer)),
   )
 })

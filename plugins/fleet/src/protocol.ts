@@ -369,8 +369,9 @@ export const CoordinatorMessage = Schema.Union([
   Credit,
   /** Interrupts a `RunStream` request; closing its scope kills the process group. */
   Schema.TaggedStruct('Cancel', { requestId: Schema.String }),
-  /** Asks the worker to delete a materialized snapshot once no shard runs in it; sent when a `tests.run` ends. */
-  Schema.TaggedStruct('Release', { snapshotId: Schema.String }),
+  /** Asks the worker to delete a materialized snapshot once no shard runs in it; sent when a `tests.run` ends. With
+   * `keepPictures` it comes from a clean-up instead: the pictures the run made are moved aside first, and a snapshot in use stays. */
+  Schema.TaggedStruct('Release', { snapshotId: Schema.String, keepPictures: Schema.optionalKey(Schema.Boolean) }),
   /**
    * Begins (or resumes) staging a workspace at one epoch: the worker answers what it already holds, so an interrupted
    * upload continues from the first chunk it does not have instead of re-sending the whole workspace.

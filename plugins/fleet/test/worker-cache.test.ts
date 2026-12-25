@@ -1,7 +1,7 @@
-import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
 import { pruneWorkerCache } from '../src/worker-cache.ts'
+import { platformLayer } from './cluster.ts'
 
 describe('worker cache retention', () => {
   it.live('keeps the newest blobs within maxBytes and the newest maxRuns snapshot directories', () =>
@@ -38,7 +38,7 @@ describe('worker cache retention', () => {
       })
       assert.deepStrictEqual((yield* fs.readDirectory(blobDirectory)).toSorted(), ['blob-4', 'blob-5'])
       assert.deepStrictEqual((yield* fs.readDirectory(runDirectory)).toSorted(), ['snapshot-4', 'snapshot-5'])
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(platformLayer)),
   )
 
   /**
@@ -78,7 +78,7 @@ describe('worker cache retention', () => {
       assert.deepStrictEqual(report.runs, [{ snapshotId: 'snapshot-2', mtimeMs: 2_000 }])
       assert.deepStrictEqual((yield* fs.readDirectory(blobDirectory)).toSorted(), [])
       assert.deepStrictEqual((yield* fs.readDirectory(runDirectory)).toSorted(), ['snapshot-2'])
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(platformLayer)),
   )
 
   it.live('a shared blob cache is not pruned while the runs this worker owns still are', () =>
@@ -100,6 +100,6 @@ describe('worker cache retention', () => {
       assert.deepStrictEqual(report.removedBlobs, [])
       assert.deepStrictEqual(yield* fs.readDirectory(blobDirectory), ['blob-1'])
       assert.deepStrictEqual(yield* fs.readDirectory(runDirectory), [])
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(platformLayer)),
   )
 })

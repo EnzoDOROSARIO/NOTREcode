@@ -194,6 +194,12 @@ Nothing else changes: a lost socket, a restarted coordinator and an expired leas
 `markLost` still closes them with `1001`. `test/drain-reconnect.test.ts` covers both sides against a real coordinator and
 a real daemon; `test/worker-reconnect.test.ts` covers the ordinary loss with a loopback server that closes on `1001`.
 
+## Pictures a run left behind
+
+When a worker removes a run directory nobody ended (after a crash, past `cacheMaxRuns`, or from the leftovers list), the
+pictures and recordings that run made move to `<worker home>/kept-pictures/runs/<snapshot>/` first, and nothing but a person
+deletes them there. A picture the coordinator sent is a copy and goes with the directory.
+
 ## Clearing a worker's cache
 
 A worker that has served work keeps the blobs it downloaded and the snapshots it materialized, in

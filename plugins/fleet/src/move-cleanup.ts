@@ -1,6 +1,8 @@
 import { Host, ParsedCommand } from '@notrecode/host'
+import { Digest } from 'effect/crypto'
 import { ChildProcessSpawner } from 'effect/process'
-import { Clock, Effect, type FileSystem, Option, type Path, Schema, Semaphore, Stream } from 'effect'
+import { Clock, Effect, FileSystem, Option, Path, Schema, Semaphore, Stream } from 'effect'
+import { KeptPictures } from './kept-pictures.ts'
 
 /**
  * What one execution epoch of a worker owns, and what the next epoch may remove.
@@ -123,6 +125,8 @@ export interface MoveCleanupDeps {
   readonly path: Path.Path
   /** The worker's home: a reaped path outside it is refused, so a bad record can never delete another checkout. */
   readonly homeDirectory: string
+  /** The files the coordinator sent, named by hash: a picture that is not among them was made here and is kept. */
+  readonly blobDirectory: string
   readonly worker: string
 }
 
@@ -162,6 +166,7 @@ const liveCommand = Effect.fn('live command')(function* (spawner: Effect.Success
 export const makeMoveCleanup = Effect.fn('move cleanup make')(function* (deps: MoveCleanupDeps) {
   const host = yield* Host
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+  const digest = yield* Digest.Digest
   const directory = deps.path.join(deps.homeDirectory, 'cleanup')
   const ledgerFile = deps.path.join(directory, 'ledger.json')
   const generationFile = deps.path.join(directory, 'generation.json')
@@ -295,12 +300,17 @@ export const makeMoveCleanup = Effect.fn('move cleanup make')(function* (deps: M
           'refused',
           `${resolved} does not carry the marker this record wrote (${marker}), so it is not proven to be this record’s own. Nothing was deleted.`,
         )
+      const pictures = yield* KeptPictures.rescue({ home: deps.homeDirectory, target: resolved, blobDirectory: deps.blobDirectory }).pipe(
+        Effect.provideService(FileSystem.FileSystem, deps.fs),
+        Effect.provideService(Path.Path, deps.path),
+        Effect.provideService(Digest.Digest, digest),
+      )
       yield* deps.fs.remove(resolved, { recursive: true, force: true })
       const gone = !(yield* deps.fs.exists(resolved).pipe(Effect.orElseSucceed(() => true)))
       if (!gone) return receipt(entry, 'refused', `${resolved} still exists after the delete; check its permissions.`)
       yield* deps.fs.remove(marker, { force: true }).pipe(Effect.ignore)
 
-      return receipt(entry, 'reaped', 'Deleted.')
+      return receipt(entry, 'reaped', KeptPictures.deleted(deps.homeDirectory, pictures))
     }).pipe(Effect.catch(error => Effect.succeed(receipt(entry, 'refused', `Deleting ${recorded} failed: ${error.message}`))))
 
   const isPin = (entry: CleanupEntry) => entry.id.startsWith('root:checkpoint/')

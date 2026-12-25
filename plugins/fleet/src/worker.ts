@@ -43,6 +43,7 @@ import {
   workerDrainedCloseCode,
 } from './protocol.ts'
 import { HostReadings, type HostReading } from './host-reading.ts'
+import { KeptPictures } from './kept-pictures.ts'
 import { type CleanupReport, makeMoveCleanup } from './move-cleanup.ts'
 import { commandOutputLimit, runProcess, runTestFile } from './run-process.ts'
 import { deniedDirectory, deniedFile } from './snapshot.ts'
@@ -219,7 +220,9 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
    * This daemon's epoch and the ledger the last one left: a worker that died mid-turn left snapshot roots, a move spool
    * and the processes it started behind, and the new epoch reaps them before it serves a frame.
    */
-  const cleanup = yield* makeMoveCleanup({ fs, path, homeDirectory: options.homeDirectory, worker: options.workerId }).pipe(Effect.mapError(toWorkerError))
+  const cleanup = yield* makeMoveCleanup({ fs, path, homeDirectory: options.homeDirectory, blobDirectory, worker: options.workerId }).pipe(
+    Effect.mapError(toWorkerError),
+  )
   /** One keep-awake reference for this daemon: the machine stays awake while a shard, a command or a turn runs here. */
   const keepAwake = yield* WorkerHold.make({
     enabled: options.keepAwake ?? true,
@@ -574,6 +577,18 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
         cleanupPending.add(snapshotId)
         return
       }
+      yield* removeRunDirectory(snapshotId)
+    })
+  /** A clean-up's request: only a directory nothing uses goes, and the pictures its run made are moved aside first. */
+  const cleanUpIdle = (snapshotId: string) =>
+    Effect.gen(function* () {
+      if (options.keepRunDirectories === true || (activeRuns.get(snapshotId) ?? 0) > 0 || syncing.has(snapshotId)) return
+      const target = resolveInside(runDirectory, snapshotId)
+      if (target !== undefined)
+        yield* KeptPictures.rescue({ home: options.homeDirectory, target, blobDirectory }).pipe(
+          Effect.provideService(Digest.Digest, digest),
+          Effect.mapError(toWorkerError),
+        )
       yield* removeRunDirectory(snapshotId)
     })
   const beginRun = (snapshotId: string) =>
@@ -1091,7 +1106,7 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
       Denied: () => Effect.void,
       Cancel: () => Effect.void,
       Credit: () => Effect.void,
-      Release: message => requestCleanup(message.snapshotId),
+      Release: message => (message.keepPictures === true ? cleanUpIdle(message.snapshotId) : requestCleanup(message.snapshotId)),
       WorkspaceRelease: message => workspaces.release(message.workspaceId),
     })
   }

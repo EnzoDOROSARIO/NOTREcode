@@ -1,9 +1,9 @@
-import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Host } from '@notrecode/host'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Effect, FileSystem, Path, Schedule } from 'effect'
 import { makeMoveCleanup } from '../src/move-cleanup.ts'
+import { platformLayer } from './cluster.ts'
 
 /**
  * What one worker leave behind when it stops mid-work is reaped by the next epoch, against a real filesystem and real
@@ -84,7 +84,7 @@ describe('move cleanup', () => {
         const outsider = yield* directory(fs, path, home, 'neighbour')
         yield* Effect.ensuring(
           Effect.gen(function* () {
-            const first = yield* makeMoveCleanup({ fs, path, homeDirectory: home, worker: 'worker-1' })
+            const first = yield* makeMoveCleanup({ fs, path, homeDirectory: home, blobDirectory: path.join(home, 'blobs'), worker: 'worker-1' })
             const root = yield* directory(fs, path, home, 'runs/snapshot-a')
             const spool = yield* directory(fs, path, home, 'spool/move-7')
             const route = yield* handle(fs, path, home, 'handles/route-7')
@@ -102,7 +102,7 @@ describe('move cleanup', () => {
             yield* first.acquire({ kind: 'root', key: 'checkpoint/latest', title: 'the last verified checkpoint', path: checkpoint })
 
             // The daemon died here; the machine comes back and the worker rejoins under a fresh epoch.
-            const rejoined = yield* makeMoveCleanup({ fs, path, homeDirectory: home, worker: 'worker-1' })
+            const rejoined = yield* makeMoveCleanup({ fs, path, homeDirectory: home, blobDirectory: path.join(home, 'blobs'), worker: 'worker-1' })
             assert.notStrictEqual(rejoined.epoch, first.epoch, 'a rejoin opens a fresh epoch over the same ledger')
             assert.strictEqual((yield* rejoined.entries).length, 8, 'the ledger survived the daemon')
             const report = yield* rejoined.reconcile({ source: { worker: 'worker-1', reachable: true } })
@@ -152,7 +152,7 @@ describe('move cleanup', () => {
             yield* fs.remove(dir, { recursive: true, force: true }).pipe(Effect.ignore)
           }),
         )
-      }).pipe(Effect.provide(NodeServices.layer)),
+      }).pipe(Effect.provide(platformLayer)),
     // Two real children, a real `ps` and a real ledger: 2–8 s on a loaded machine.
     20_000,
   )
@@ -165,7 +165,7 @@ describe('move cleanup', () => {
         const neighbour = yield* detached(script)
         yield* Effect.ensuring(
           Effect.gen(function* () {
-            const cleanup = yield* makeMoveCleanup({ fs, path, homeDirectory: home, worker: 'worker-1' })
+            const cleanup = yield* makeMoveCleanup({ fs, path, homeDirectory: home, blobDirectory: path.join(home, 'blobs'), worker: 'worker-1' })
             yield* cleanup.acquire({
               kind: 'process',
               key: 'turn/2',
@@ -193,7 +193,7 @@ describe('move cleanup', () => {
             yield* fs.remove(dir, { recursive: true, force: true }).pipe(Effect.ignore)
           }),
         )
-      }).pipe(Effect.provide(NodeServices.layer)),
+      }).pipe(Effect.provide(platformLayer)),
     20_000,
   )
 
@@ -204,7 +204,7 @@ describe('move cleanup', () => {
         const { dir, home, fs, path } = yield* fixture()
         yield* Effect.ensuring(
           Effect.gen(function* () {
-            const cleanup = yield* makeMoveCleanup({ fs, path, homeDirectory: home, worker: 'worker-1' })
+            const cleanup = yield* makeMoveCleanup({ fs, path, homeDirectory: home, blobDirectory: path.join(home, 'blobs'), worker: 'worker-1' })
             const spool = yield* directory(fs, path, home, 'spool/move-8')
             const route = yield* handle(fs, path, home, 'handles/route-8')
             // A move whose source is another worker: this machine holds its spool and route until it proves the source
@@ -235,7 +235,7 @@ describe('move cleanup', () => {
           }),
           fs.remove(dir, { recursive: true, force: true }).pipe(Effect.ignore),
         )
-      }).pipe(Effect.provide(NodeServices.layer)),
+      }).pipe(Effect.provide(platformLayer)),
     20_000,
   )
 
@@ -246,7 +246,7 @@ describe('move cleanup', () => {
         const { dir, home, fs, path } = yield* fixture()
         yield* Effect.ensuring(
           Effect.gen(function* () {
-            const cleanup = yield* makeMoveCleanup({ fs, path, homeDirectory: home, worker: 'worker-1' })
+            const cleanup = yield* makeMoveCleanup({ fs, path, homeDirectory: home, blobDirectory: path.join(home, 'blobs'), worker: 'worker-1' })
             const spools = yield* Effect.forEach(['a', 'b', 'c'], name =>
               Effect.flatMap(directory(fs, path, home, `spool/${name}`), root =>
                 Effect.as(cleanup.acquire({ kind: 'spool', key: name, title: `spool ${name}`, path: root, epoch: 'worker-1:0' }), root),
@@ -262,7 +262,7 @@ describe('move cleanup', () => {
           }),
           fs.remove(dir, { recursive: true, force: true }).pipe(Effect.ignore),
         )
-      }).pipe(Effect.provide(NodeServices.layer)),
+      }).pipe(Effect.provide(platformLayer)),
     20_000,
   )
 })
