@@ -102,24 +102,31 @@ const read = <E>(
   Effect.gen(function* () {
     const answer = yield* invoke('ui.contributions', {})
     const contributions: ReadonlyArray<unknown> = Array.isArray(answer) ? answer : []
-    const bands = yield* Effect.forEach(
-      of(contributions),
-      band =>
-        invoke(band.query.operation, input(band, threadId)).pipe(
-          Effect.flatMap(value => Schema.decodeUnknownEffect(Schema.Json)(value)),
-          Effect.map(value => view(band, value)),
-          Effect.timeout(bandTimeout),
-          Effect.catchCause(() => Effect.succeed(null)),
-        ),
-      { concurrency: 'unbounded' },
-    )
-    const own = new Set(of(contributions).map(band => band.plugin))
+    const declared = of(contributions)
+    const own = new Set(declared.map(band => band.plugin))
     // A card whose plugin has a band says its need there; one a run card answers in place is already on the composer.
     const asking = ContextCards.of(contributions).filter(card => card.needs !== undefined && card.answeredInPlace === undefined && !own.has(card.plugin))
-    const cards = yield* ContextCards.read((operation, payload) => (operation === 'ui.contributions' ? Effect.succeed(asking) : invoke(operation, payload)), {
-      threadId,
-      since: null,
-    })
+    // Beside each other: the line waits for its slowest query, never for a slow band and then for a slow card.
+    const [bands, cards] = yield* Effect.all(
+      [
+        Effect.forEach(
+          declared,
+          band =>
+            invoke(band.query.operation, input(band, threadId)).pipe(
+              Effect.flatMap(value => Schema.decodeUnknownEffect(Schema.Json)(value)),
+              Effect.map(value => view(band, value)),
+              Effect.timeout(bandTimeout),
+              Effect.catchCause(() => Effect.succeed(null)),
+            ),
+          { concurrency: 'unbounded' },
+        ),
+        ContextCards.read((operation, payload) => (operation === 'ui.contributions' ? Effect.succeed(asking) : invoke(operation, payload)), {
+          threadId,
+          since: null,
+        }),
+      ],
+      { concurrency: 'unbounded' },
+    )
 
     return [
       ...bands.filter(band => band !== null),

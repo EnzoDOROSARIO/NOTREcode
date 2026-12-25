@@ -3,7 +3,8 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { Effect, Schema, Stream } from 'effect'
+import { Deferred, Effect, Schema, Stream } from 'effect'
+import type { ContextCard } from '../src/context-cards.ts'
 import { type ThreadBand, type ThreadBandView, ThreadBands, uiThreadBands } from '../src/thread-bands.ts'
 import { contributeUi } from '../src/ui.ts'
 import { UiContribution } from '../src/ui-contribution.ts'
@@ -118,6 +119,40 @@ describe('ui.threadBands', () => {
         { id: 'demo.queue', title: 'Queue', state: 'failed', text: '1 message not sent' },
       ])
     }).pipe(Effect.scoped),
+  )
+})
+
+describe('ThreadBands.read', () => {
+  // Read one after the other, a slow band and then a slow card held the line for the sum of both (live 2026-12-25: p95 5.0 s).
+  it.effect('asks the cards that need the person beside the bands, not after them', () =>
+    Effect.gen(function* () {
+      const [bandAsked, cardAsked] = [yield* Deferred.make<void>(), yield* Deferred.make<void>()]
+      const checks = {
+        _tag: 'ContextCard',
+        plugin: 'other',
+        id: 'checks',
+        title: 'Checks',
+        query: { operation: 'other.checks' },
+        needs: { field: 'red', reason: ['{red} red'] },
+        summary: ['{red}'],
+      } as const satisfies ContextCard
+      // Each answers only once the other was asked: neither may wait for the other's answer.
+      const answer = (operation: string): Effect.Effect<Schema.Json> => {
+        if (operation === 'ui.contributions') return Effect.succeed([queue, checks])
+        if (operation === 'demo.queue')
+          return Deferred.succeed(bandAsked, undefined).pipe(Effect.andThen(Deferred.await(cardAsked)), Effect.as({ messages: [{ state: 'waiting' }] }))
+
+        return Deferred.succeed(cardAsked, undefined).pipe(Effect.andThen(Deferred.await(bandAsked)), Effect.as({ red: 2 }))
+      }
+      const views = yield* ThreadBands.read(answer, 't9')
+      assert.deepStrictEqual(
+        views.map(each => [each.state, each.text]),
+        [
+          ['quiet', '1 queued'],
+          ['needs', 'Checks: 2 red'],
+        ],
+      )
+    }),
   )
 })
 
