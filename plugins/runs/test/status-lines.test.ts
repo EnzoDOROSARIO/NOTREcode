@@ -24,6 +24,11 @@ describe('runs status lines', () => {
     )
   })
 
+  // Owner 2026-12-25: the count left the bar with the setting that showed it. It needs none now.
+  it('the count is on the status bar without a setting', () => {
+    assert.isFalse('hiddenByDefault' in runsStatusItem)
+  })
+
   // Owner 2026-12-19: "18 at work" while nothing ran; a thread parked on an event is not at work.
   // Orchestrator 2026-12-23: once a waiting turn says its place, a count that calls it "at work" is wrong.
   it('counts at work only the threads a run works in, those in line for a slot beside them, and the parked rest as waiting', () => {

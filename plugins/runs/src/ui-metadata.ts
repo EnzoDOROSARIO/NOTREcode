@@ -88,7 +88,7 @@ export const elsewherePanel = {
 
 /**
  * What runs on this machine, as a status item: the bar's count of threads at work and in line for a slot (or, with none, of those parked), and the rows `notre status` prints
- * under Activity (`runs.statusLines`). Offered hidden on a bar, which already has the Runs panel one press away.
+ * under Activity (`runs.statusLines`). On the bar without a setting (owner, 2026-12-25); it draws nothing while nothing runs.
  */
 export const runsStatusItem = {
   _tag: 'StatusItem',
@@ -99,7 +99,6 @@ export const runsStatusItem = {
   query: { operation: 'runs.statusLines', field: 'lines', watch: 'runs.watchLifecycle', watchSnapshot: false },
   label: ['{working} at work · {inLine} in line', '{working} at work', '{inLine} in line', '{count} waiting'],
   lines: 'lines',
-  hiddenByDefault: true,
   command: { command: 'page.panel.open', input: { kind: 'runs' } },
 } satisfies UiContribution
 

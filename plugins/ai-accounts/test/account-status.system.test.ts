@@ -106,8 +106,6 @@ describe('web: the account chips in the status bar', () => {
           // The held turn ends before the dev server goes.
           yield* Effect.addFinalizer(() => fs.writeFileString(gate, 'released').pipe(Effect.ignore))
           yield* invoke('config.set', { key: 'agent-loop.agents', value: [{ id: 'default', tools: ['g2.hold', 'demo.write'] }] })
-          // The bar's own "N at work" is offered hidden: a person adds it from the bar's menu.
-          yield* invoke('config.set', { key: 'web.regions', value: { 'statusbar.items': { shown: ['runs.here'] } } })
           yield* notreCli(home, ['ops', 'run', 'accounts.add', JSON.stringify({ id: 'claude-mine', kind: 'claude', displayName: 'Claude Mine' })])
           // A share of the weekly window from now on, and the whole session window for the next two windows; set before
           // the first reading so the card still reads "Updated just now".

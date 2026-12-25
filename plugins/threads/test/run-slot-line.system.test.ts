@@ -66,8 +66,6 @@ describe('web: a turn in line says its place', () => {
           })
           yield* invoke('config.set', { key: 'approvals.mode', value: 'full-access' })
           yield* invoke('config.set', { key: 'runs.maxRunningTurns', value: 1 })
-          // The count is offered hidden on the bar: a person adds it.
-          yield* invoke('config.set', { key: 'web.regions', value: { 'statusbar.items': { shown: ['runs.here'] } } })
           const { id: lead } = yield* Schema.decodeUnknownEffect(Created)(yield* invoke('threads.create', { title: 'Release' }))
           yield* invoke('messages.send', { thread: lead, parts: [{ _tag: 'Text', text: 'Prepare the release' }] })
           yield* invoke('agent.run', { threadId: lead, agent: 'default', wait: false })
