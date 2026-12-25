@@ -101,7 +101,8 @@ the record, `added`, `deleted` and `unrecorded-input` no longer refuse:
    one allowlist JSON put the 24 unit files of `plugins/project-checks` behind a docs fold).
 6. **A workspace package's `package.json`** moving more than inert fields selects that package's unit files and every
    unit file that loaded one of its modules (`added: package-consumers`); the root manifest selects the root package's
-   consumers unless it moves the toolchain.
+   consumers unless it moves the toolchain. `notrecode.extends` is inert: only the import checks read it, and they always
+   run. Any other plugin declaration moves contributions.
 7. **A `pnpm-workspace.yaml` edit of `catalog:` entries only** selects nothing by itself: a version moves nothing until
    the lockfile carries it, and the lockfile rule answers that edit.
 

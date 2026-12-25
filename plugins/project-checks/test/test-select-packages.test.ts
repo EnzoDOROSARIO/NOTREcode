@@ -24,8 +24,9 @@ const lock = (dependencies: Readonly<Record<string, string>>) =>
     '',
   ].join('\n')
 type Exports = string | Readonly<Record<string, string | { readonly node: string }>>
-const manifest = (fields: { readonly dependencies: Readonly<Record<string, string>>; readonly exports: Exports }) =>
-  JSON.stringify({ name: '@x/p', type: 'module', ...fields })
+type Declared = { readonly id: string; readonly extends?: ReadonlyArray<string> }
+const manifest = (fields: { readonly dependencies: Readonly<Record<string, string>>; readonly exports: Exports; readonly notrecode?: Declared }) =>
+  JSON.stringify({ name: '@x/p', type: 'module', notrecode: { id: 'p' }, ...fields })
 
 const base = new Map([
   ['pnpm-lock.yaml', lock({ '@x/had': 'link:../had' })],
@@ -111,6 +112,24 @@ describe('an edit to a package manifest', () => {
       const from = yield* filesFor(exportsOnly('./src/quiet.ts'))
       assert.sameMembers([...from], tests, 'the map became one path')
       assert.deepStrictEqual(yield* filesFor(exportsOnly(conditions)), ['apps/a/test/old.test.ts'], 'the file it pointed at is still known')
+    }),
+  )
+
+  // One path more in `extends` of the agent loop's manifest put 191 files that merely load the agent loop on a gate's
+  // left-out list (2026-12-25): the list says what other plugins may import, and only the import checks read it.
+  it.effect('a path other plugins may import moves nothing, any other plugin declaration still selects every loader', () =>
+    Effect.gen(function* () {
+      const declares = (notrecode: Declared) => ({
+        'plugins/p/package.json': manifest({
+          dependencies: { '@x/had': 'workspace:*' },
+          exports: { '.': './src/quiet.ts', './old': './src/old.ts' },
+          notrecode,
+        }),
+      })
+      assert.deepStrictEqual(yield* filesFor(declares({ id: 'p', extends: ['./old'] })), [])
+      const exported = manifest({ dependencies: { '@x/had': 'workspace:*' }, exports: { '.': './src/quiet.ts' }, notrecode: { id: 'p', extends: ['./old'] } })
+      assert.deepStrictEqual(yield* filesFor({ 'plugins/p/package.json': exported }), ['apps/a/test/old.test.ts'], 'an export left beside it')
+      assert.sameMembers([...(yield* filesFor(declares({ id: 'q', extends: ['./old'] })))], tests, 'the id moved too')
     }),
   )
 })

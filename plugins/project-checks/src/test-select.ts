@@ -523,8 +523,8 @@ const manifest = (path: string) => path === 'package.json' || path.endsWith('/pa
 /**
  * The manifest fields that cannot change what a test file resolves or loads. A dependency field is here because the
  * lockfile is not in the change: a dependency edit the lockfile does not carry fails `pnpm install --frozen-lockfile`
- * before any test runs. `type`, `imports`, `exports`, `main`, the `pnpm` settings and every plugin declaration are not:
- * they move modules or contributions, so an edit there is still the toolchain.
+ * before any test runs. `type`, `imports`, `exports`, `main`, the `pnpm` settings and every plugin declaration but
+ * `extends` (`movedFields`) are not: they move modules or contributions, so an edit there is still the toolchain.
  */
 const inertFields: ReadonlySet<string> = new Set([
   'scripts',
@@ -545,11 +545,26 @@ const inertFields: ReadonlySet<string> = new Set([
   'devDependencies',
   'peerDependencies',
   'optionalDependencies',
+  'extends',
 ])
 
 const Manifest = Schema.Record(Schema.String, Schema.Unknown)
 type Manifest = typeof Manifest.Type
 const ManifestJson = Schema.fromJsonString(Manifest)
+
+/**
+ * The fields two manifests differ in. A plugin declaration (`notrecode`) that differs only in the subpaths it lets other
+ * plugins import is named `extends`: only the import checks read that list, no module or contribution moves with it. One
+ * path added to the agent loop's list had 191 tests on a gate's left-out list for loading the agent loop (2026-12-25).
+ */
+const movedFields = (left: Manifest, right: Manifest): ReadonlyArray<string> => {
+  const differs = (before: Manifest, after: Manifest) =>
+    [...new Set([...Object.keys(before), ...Object.keys(after)])].filter(key => JSON.stringify(before[key]) !== JSON.stringify(after[key]))
+  const [was, is] = [Schema.decodeUnknownOption(Manifest)(left['notrecode']), Schema.decodeUnknownOption(Manifest)(right['notrecode'])]
+  const onlyExtends = Option.isSome(was) && Option.isSome(is) && differs(was.value, is.value).every(key => key === 'extends')
+
+  return differs(left, right).map(key => (key === 'notrecode' && onlyExtends ? 'extends' : key))
+}
 
 /**
  * The fields a modified manifest changed, when every one of them is in `inertFields`; `none` when one is not, or when a
@@ -559,8 +574,7 @@ const inertManifest = (before: Option.Option<string>, after: Option.Option<strin
   const decode = (text: Option.Option<string>) => Option.flatMap(text, Schema.decodeUnknownOption(ManifestJson))
   const [left, right] = [decode(before), decode(after)]
   if (Option.isNone(left) || Option.isNone(right)) return Option.none()
-  const keys = [...new Set([...Object.keys(left.value), ...Object.keys(right.value)])]
-  const moved = keys.filter(key => JSON.stringify(left.value[key]) !== JSON.stringify(right.value[key]))
+  const moved = movedFields(left.value, right.value)
   return moved.every(key => inertFields.has(key) || (key === 'exports' && additive({ before: left.value, after: right.value })))
     ? Option.some(moved)
     : Option.none()
@@ -587,9 +601,7 @@ const retargeted = (before: Option.Option<string>, after: Option.Option<string>)
   const decode = (text: Option.Option<string>) => Option.flatMap(text, Schema.decodeUnknownOption(ManifestJson))
   const [left, right] = [decode(before), decode(after)]
   if (Option.isNone(left) || Option.isNone(right)) return Option.none()
-  const keys = new Set([...Object.keys(left.value), ...Object.keys(right.value)])
-  if ([...keys].some(key => key !== 'exports' && !inertFields.has(key) && JSON.stringify(left.value[key]) !== JSON.stringify(right.value[key])))
-    return Option.none()
+  if (movedFields(left.value, right.value).some(key => key !== 'exports' && !inertFields.has(key))) return Option.none()
   const [was, is] = [Schema.decodeUnknownOption(ExportMap)(left.value['exports']), Schema.decodeUnknownOption(ExportMap)(right.value['exports'])]
   if (Option.isNone(was) || Option.isNone(is)) return Option.none()
   const moved = Object.entries(was.value).filter(([key, target]) => JSON.stringify(is.value[key]) !== JSON.stringify(target))
