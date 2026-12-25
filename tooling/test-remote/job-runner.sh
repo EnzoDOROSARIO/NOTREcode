@@ -17,6 +17,7 @@
 # A job counts in the host's `workers N` (host-limits of the test queue) with --workers, else the --maxWorkers in its command, else
 # a full place. It starts with what is left of the limit, from one worker up, and waits while nothing is left. After 5 minutes of
 # that (FJ_KEEP_AFTER) the next free worker is kept for it.
+# On a host that is closed after a restart (`boot ID` in host-limits, README.md) every job waits until somebody opens it.
 set -uo pipefail
 export PATH=$HOME/.nix-profile/bin:/run/current-system/sw/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:$PATH
 S=$HOME/fleet/scratch; J=$S/fj; mkdir -p "$J"
@@ -78,8 +79,11 @@ claim() { local limit left keeper
     if [ -z "$keeper" ] || [ ! -e "$queue/other-workers/$keeper" ] || ! kill -0 "$keeper" 2>/dev/null; then echo $$ > "$J/keeper"; echo 1 > "$mark"; fi
   fi
   exec 6>&-; [ "$workers" -ge 1 ] || { sleep 1; return 1; }; }
-# may_start, for a job that waits: one that a gate or the memory holds back keeps no worker from the queue meanwhile.
-free_to_start() { may_start "$1" || { rm -f "$mark"; return 1; }; }
+closed() { closed_since "$queue" "${FJ_BOOT:-}"; }
+tell_closed() { local since; since=$(closed) || return 0
+  say "this host is closed since its restart at $since: its jobs wait until somebody opens it (README.md, Closed after a restart)"; }
+# may_start, for a job that waits: one that a closed host, a gate or the memory holds back keeps no worker from the queue meanwhile.
+free_to_start() { ! closed >/dev/null && may_start "$1" || { rm -f "$mark"; return 1; }; }
 # The disk may have filled while this job waited.
 begin() { room || { echo "refused: the disk is nearly full" > "$d/state"; echo 75 > "$d/rc"; exit 75; }; claim; }
 # A Mac has no slices: while a gate runs, a job's processes move to the efficiency cores.
@@ -96,6 +100,7 @@ run) shift; alone=0; max=600; said=; unset FJ_PG # a job that starts another one
   room >&2 || exit 75
   id=$(date +%H%M%S)-$name-$RANDOM; d=$J/$id; mkdir -p "$d"; pwd > "$d/cwd"; printf '%s\n' "$*" > "$d/cmd"; echo waiting > "$d/state"
   perl -MPOSIX -e 'fork and exit; POSIX::setsid(); open STDIN,"</dev/null"; open STDOUT,">>",$ARGV[0]; open STDERR,">&STDOUT"; shift; exec @ARGV' "$d/log" "$0" _job "$d" "$alone" "$max" "$said" "$@"
+  tell_closed
   # Before the id, which callers read as the last line.
   say "$0 wait $id, over ssh, ends with the job: start it as a background command and go on, its end wakes you"
   echo "$id";;
@@ -132,7 +137,7 @@ wait) d=$J/${2:-}; [ -n "${2:-}" ] && [ -d "$d" ] || { say "no job ${2:-} here; 
       exit 3 if $reader->poll(0) > 0 && $reader->events(*STDOUT) & $gone; select undef, undef, undef, 0.2 }' "$d" "${3:-3600}"; ended=$?
   [ $ended != 3 ] || exit 3
   echo "$2: $(cat "$d/state")"; tail -n 40 "$d/log" 2>/dev/null
-  [ $ended != 75 ] || say "Still going, not a failure: $0 wait $2 ends with it"
+  [ $ended != 75 ] || { say "Still going, not a failure: $0 wait $2 ends with it"; [ -e "$d/start" ] || tell_closed; }
   [ $ended != 1 ] || say "its process is gone and left no exit code: the host restarted, or it was killed. Start it again"
   exit $ended;;
 checkout) shift; more=; [ "${1:-}" = --more ] && { more=1; shift; }

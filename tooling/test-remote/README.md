@@ -117,7 +117,8 @@ Two reads answer what an agent otherwise opens an ssh session for:
   (the same command asks for this rule the first time). What waits then starts within a second. Until then `ls`, `submit` and `wait` say since when it
   is closed, `waits.tsv` gives the reason `closed`, new runs go to an open host, and one that waits moves
   when its `wait` is asked and an open host starts it at once, without the time it waited here, so it passes nobody there; a landing run moves
-  to any open host. The rest stays. A host without the line is never closed. The job runner does not ask yet: `closed_since` in `disk.sh` is the check.
+  to any open host. The rest stays. A host without the line is never closed. The jobs of the
+  job runner wait the same way.
 - **A host that stops answering keeps what it was given**, because it may have started it. New runs leave it out. `run` asks it
   again every 5 s, and moves its part only when the host says that the part still waits. The same files sent again are not started
   elsewhere either, unless you say `--fresh`.

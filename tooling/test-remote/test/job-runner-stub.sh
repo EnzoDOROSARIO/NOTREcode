@@ -157,6 +157,18 @@ keeps)
   check "a job that a gate holds back keeps no worker" '[ -z "$(marks)" ]'
   fj stop "$a"
   ;;
+closed)
+  # The file `boot` is the machine's start id: another word in it is a restart.
+  room 20000; Q=$T/queue; mkdir -p "$Q"; export FJ_BOOT=$T/boot; echo first >"$T/boot"
+  opened_for() { printf 'workers 2\nboot %s\n' "$1" >"$Q/host-limits"; }
+  opened_for first; id=$(fj run open -- true); said=$(cat "$T/err"); fj wait "$id" 20 >"$T/out"
+  check "on a host opened for this start a job runs, and nothing is said" 'grep -q "done rc=0" "$T/out" && ! grep -q closed <<<"$said"'
+  echo second >"$T/boot"; id=$(fj run --first shut -- true); said=$(cat "$T/err"); fj wait "$id" 3 >"$T/out"; rc=$?
+  check "after a restart no job starts, not even the first lane" '[ $rc = 75 ] && [ ! -e "$S/fj/$id/start" ] && [ "$(cat "$S/fj/$id/state")" = waiting ]'
+  check "run and wait say since when the host is closed" 'grep -q "closed since its restart at 20" <<<"$said" && grep -q "closed since its restart at 20" "$T/err"'
+  opened_for second; fj wait "$id" 20 >"$T/out"
+  check "opened again, the job that waited starts" 'grep -q "done rc=0" "$T/out"'
+  ;;
 outlives)
   # A process in a session of its own, as a typecheck has: the end of the job's process group does not reach it.
   room 20000; export OWN_NODE; OWN_NODE=$(command -v node)
