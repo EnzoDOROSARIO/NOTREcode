@@ -1,5 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { BootTrace } from '@notrecode/kernel/boot-trace'
 import { Effect, FileSystem, Path, type Scope } from 'effect'
 import { runCliIn } from '@notrecode/cli-testing'
 import { scratch } from '@notrecode/cli-testing/scratch'
@@ -31,7 +32,38 @@ const withServerToken = Effect.gen(function* () {
 /** Nothing listens on port 1 of loopback: the address resolves, the call cannot be delivered. */
 const unreachable = 'http://127.0.0.1:1'
 
+/** The phases only a runtime built in this process records, one row per plugin. */
+const bootPhases = ['plugin resolution', 'plugin setup', 'DB open/migrate', 'registry build']
+const bootRows = () =>
+  BootTrace.report()
+    .split('\n')
+    .filter(row => bootPhases.some(phase => row.includes(phase)))
+
 describe('server-bound contributed commands take the CLI’s server flags', () => {
+  live(
+    'they build no runtime here: no plugin set up, no database opened, before or after the call',
+    () =>
+      Effect.gen(function* () {
+        BootTrace.enable()
+        const dirs = yield* withServerToken
+        for (const command of [
+          ['fleet', 'workers'],
+          ['compute', 'providers'],
+        ]) {
+          const before = bootRows().length
+          const result = yield* runCliIn({
+            home: dirs.home,
+            project: dirs.project,
+            args: [...command, '--remote-url', unreachable],
+            env: { NOTRECODE_SECRET_ME: 'me-token' },
+          })
+          assert.strictEqual(result.failure?.code, 'server_unreachable', result.output)
+          assert.deepStrictEqual(bootRows().slice(before), [], `notre ${command.join(' ')} booted a runtime for a call its server answers`)
+        }
+      }),
+    20_000,
+  )
+
   live(
     'compute providers, fleet workers, fleet enroll and tests run fail on an unreachable --remote-url, naming it',
     () =>

@@ -36,6 +36,7 @@ import { exposedManifest } from './exposed/manifest.ts'
 import { exposedPlan } from './exposed/plan.ts'
 import { type OffPlugin, offPluginFailure } from './off-plugin.ts'
 import { projectPath } from './project.ts'
+import { onServer } from './on-server.ts'
 import { serverTarget, thinServerTarget } from './remote.ts'
 import { served, type ServedAddress } from './served.ts'
 import { invokeServer, type ServerTarget as ServeTarget } from './server-call.ts'
@@ -88,15 +89,32 @@ const serverService = Effect.fn('server service')(function* (target: RemoteTarge
   } satisfies ServerShape
 })
 
-/** What a `boot: 'none'` command gets instead of a kernel and a server: it declared it needs neither, so reaching one is its bug. */
+/**
+ * The same service for a command bound to its server, which has nothing to run here: `onServer` reads the address and the
+ * token from the files on disk and boots a runtime only for a token a backend store keeps. Booting one first cost every
+ * `notre fleet workers` 5.5 s for an answer the server gave in 25 ms (2026-12-25): it started the configured MCP servers
+ * and compared the landing queue's branches with main, and the process ended only after both. The address is resolved
+ * inside the call, so a command still words its own hint when there is none.
+ */
+const boundServer = Effect.fn('bound server')(function* (target: RemoteTarget) {
+  const context = yield* Effect.context<CliRequirements>()
+  const named: ServerTarget = target._tag === 'Remote' ? { url: target.url, server: target.server } : {}
+
+  return {
+    invoke: (operation, input, at = named) =>
+      onServer({ _tag: 'Remote', url: at.url, server: at.server }, server => invokeServer(server, operation, input)).pipe(Effect.provideContext(context)),
+  } satisfies ServerShape
+})
+
+/** What a command that boots nothing gets where it asks for a kernel: it declared it needs none, so reaching one is its bug. */
 const noProfile = () =>
   failure(
     'this command boots no profile',
-    'Report it: the command declared `boot: none` in its `prepare` and then reached for the kernel or a server. Drop the declaration, or stop calling.',
+    'Report it: the command declared `boot: none` in its `prepare`, or `remote.url` in its manifest, and then reached for a kernel. Drop the declaration, or stop calling.',
     'operation_failed',
   )
 
-/** A `Caller` no booted command reads: reaching it means a command that declared `boot: 'none'` asked for a kernel anyway. */
+/** A `Caller` no booted command reads: reaching it means a command that boots nothing asked for a kernel anyway. */
 const bootlessCaller: CallerShape = {
   remote: false,
   invoke: () => Effect.fail(noProfile()),
@@ -309,7 +327,7 @@ export const runContribution = (options: {
   readonly command: CliCommand
   readonly input: CliInput
   readonly target: RemoteTarget
-  /** `remote.url`: the command's work is the named server's, so its own boot here needs no remote caller. */
+  /** `remote.url`: the command's work is the named server's, so nothing boots here and it reaches no kernel. */
   readonly serverBound?: boolean
   readonly entry: { readonly plugin: string; readonly capabilities?: ReadonlyArray<string> }
 }): Effect.Effect<void, CliFailure, CliRequirements> =>
@@ -392,10 +410,10 @@ export const runContribution = (options: {
         // Handed to this home's live serve: its calls go there, with the token `LiveServe` found, and nothing boots here
         // but the core that resolves that token, so the work outlives this process.
         if (handOff !== undefined) return yield* withCaller({ _tag: 'Remote', url: handOff.url }, boot, caller => booted(caller, undefined))
-        // A server-bound command makes no caller call at all: every call goes through `Server`, whose target the flags
-        // already resolved. Booting here keeps the plugin's own hint when that server cannot be reached (`notre fleet
-        // enroll` says the fleet is off rather than that a token is missing) and costs no remote caller.
-        const local = options.target._tag === 'Local' || options.serverBound === true
+        // A server-bound command makes no caller call at all: every call goes through `Server`, so nothing boots here.
+        if (options.serverBound === true)
+          return yield* run({ caller: bootlessCaller, server: yield* boundServer(options.target), kernel: undefined, installation: undefined })
+        const local = options.target._tag === 'Local'
         // A row that names no capability boots the core profile, so it never imports a model provider, the tools or the
         // agent loop — unless it loads the installation's plugin files, which may extend any capability.
         if (local && wanted?.length === 0 && boot.pluginLoad !== 'config')
