@@ -265,6 +265,20 @@
           "test": "trust, then revoke, through Codex itself; set to notrecode homes, a launch into a home notrecode did not make writes nothing"
         }
       ]
+    },
+    {
+      "id": "only-reads-running",
+      "title": "A turn that started before its thread only reads is listed until it ended",
+      "summary": "A Claude Code or Codex turn keeps the rights its CLI started with. Its journal says whether it started held to reading, so `agent.onlyReads` lists a turn that did not, and a command it left running as long as its session reports it.",
+      "surfaces": ["web", "cli", "agent"],
+      "operations": [],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/agent-runtimes/test/only-reads.system.test.ts",
+          "test": "a turn that runs since before the switch is listed until it was stopped, and one started after it never is"
+        }
+      ]
     }
   ]
 }

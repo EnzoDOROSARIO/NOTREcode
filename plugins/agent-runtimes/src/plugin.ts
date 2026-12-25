@@ -91,6 +91,7 @@ import type { ContributionDomain, RuntimeSources } from './contributions/sources
 import { steeringDomain } from './contributions/steering.ts'
 import { viewsDomain } from './contributions/views.ts'
 import { warmDomain } from './contributions/warm.ts'
+import { writersDomain } from './contributions/writers.ts'
 
 /**
  * The domain modules under `contributions/`, one coherent group of this runtime's contributions each: a new
@@ -106,6 +107,7 @@ export const runtimeContributionDomains: ReadonlyArray<ContributionDomain> = [
   steeringDomain,
   runsControlDomain,
   warmDomain,
+  writersDomain,
 ]
 
 const decodeTurnInput = Schema.decodeUnknownOption(ExternalTurnInput)
@@ -811,6 +813,8 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
       const runStop = yield* FiberSet.makeRuntime()
       /** Each CLI this process runs on this machine, by run: `harness.processes` names its thread to the host dashboard. */
       const cliProcesses = new Map<string, (typeof harnessProcesses.output.Type)[number]>()
+      /** Whether each turn this process drives can change files, once it is known: who can still write is read from it. */
+      const drives = new Map<string, boolean>()
       const locks = new Map<string, Semaphore.Semaphore>()
       const lockFor = (threadId: string) => {
         const lock = locks.get(threadId) ?? Semaphore.makeUnsafe(1)
@@ -1052,6 +1056,9 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           // A keeper's CLI outlives this server on purpose: the next boot re-attaches to it, never stops it.
           if (run.started.kept !== true) ledger.record(run.started.pid, run.runId)
         },
+        driving: drive => {
+          drives.set(drive.runId, drive.writes)
+        },
         keeperHome,
         remembered: yield* makeApprovalGrants,
         unregister: runId => {
@@ -1078,7 +1085,11 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
               : Effect.void,
           ),
           Effect.ensuring(
-            Effect.flatMap(RunScope, scope => (scope.mode === 'forward' ? Queue.offer(turnsEnding, { runId: scope.runId, turn: input }) : Effect.void)),
+            Effect.flatMap(RunScope, scope => {
+              drives.delete(scope.runId)
+
+              return scope.mode === 'forward' ? Queue.offer(turnsEnding, { runId: scope.runId, turn: input }) : Effect.void
+            }),
           ),
         )
 
@@ -1590,6 +1601,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
         installed,
         currentCli,
         cliProcesses,
+        drives,
         modelVerdict,
         decodeTurnInput,
         runKind,

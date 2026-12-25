@@ -933,7 +933,7 @@ describe('the receipt keeps what a replay could not re-read', () => {
 
   it('an intent is identities and a nonce: no profile, no environment, no credential', () => {
     const intent = ExternalReceipt.dispatch({ agent: 'vibe', threadId: 'thread-1', fenced: false })
-    assert.deepStrictEqual(Object.keys(intent).toSorted(), ['agent', 'fenced', 'nonce', 'threadId'])
+    assert.deepStrictEqual(Object.keys(intent).toSorted(), ['agent', 'fenced', 'nonce', 'onlyReads', 'threadId'])
     assert.notStrictEqual(ExternalReceipt.dispatch({ agent: 'vibe', threadId: 'thread-1', fenced: false }).nonce, intent.nonce, 'two drives are two dispatches')
     assert.deepStrictEqual(ExternalReceipt.readIntent(intent).pipe(Option.getOrThrow), intent)
     // A record entry that is not an intent, or one with no nonce, is not a dispatch.

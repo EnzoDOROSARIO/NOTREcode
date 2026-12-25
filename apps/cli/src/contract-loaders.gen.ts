@@ -76,6 +76,7 @@ export const contractRows: ReadonlyArray<ContractRow> = [
   { package: '@notrecode/comments', operations: () => import('@notrecode/comments/contracts').then(module => module.operations) },
   { package: '@notrecode/agent-loop', operations: () => import('@notrecode/agent-loop/context').then(module => module.operations) },
   { package: '@notrecode/agent-loop', operations: () => import('@notrecode/agent-loop/modes').then(module => module.operations) },
+  { package: '@notrecode/agent-loop', operations: () => import('@notrecode/agent-loop/only-reads').then(module => module.operations) },
   { package: '@notrecode/agent-loop', operations: () => import('@notrecode/agent-loop/prompt').then(module => module.operations) },
   { package: '@notrecode/federation', operations: () => import('@notrecode/federation/contracts').then(module => module.operations) },
   { package: '@notrecode/fleet', operations: () => import('@notrecode/fleet/contracts').then(module => module.operations) },

@@ -7,6 +7,7 @@ import {
   contextUpdatedRow,
   interruptCommand,
   liveWorkItem,
+  onlyReadsDockItem,
   queueBand,
   rejectCommand,
   rememberCommand,
@@ -26,7 +27,7 @@ export const viewsDomain: ContributionDomain = {
       // How the Working card names a compaction while it runs.
       contributeUi({ plugin: 'agent-loop', part: 'tools', entries: [compactToolView] }),
       // The running turn above and beside the composer: the Working row and the tool it runs now.
-      contributeUi({ plugin: 'agent-loop', part: 'composer', entries: [liveWorkItem, runningToolItem, queueBand] }),
+      contributeUi({ plugin: 'agent-loop', part: 'composer', entries: [liveWorkItem, runningToolItem, queueBand, onlyReadsDockItem] }),
       contributeUi({ plugin: 'agent-loop', part: 'status', entries: [contextStatusItem] }),
       contributeUi({ plugin: 'agent-loop', part: 'run-control', entries: [approveCommand, rememberCommand, rejectCommand, interruptCommand] }),
     ]),

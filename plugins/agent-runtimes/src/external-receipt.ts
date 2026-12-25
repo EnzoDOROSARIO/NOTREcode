@@ -65,6 +65,11 @@ export const ExternalTurnIntent = Schema.Struct({
    * an intent alone means a CLI may have run.
    */
   fenced: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
+  /**
+   * The CLI starts in a thread that only reads, so it can change nothing. False for an intent written before this field:
+   * nobody can say its CLI was held, so it counts as one that may still change files.
+   */
+  onlyReads: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
 })
 export type ExternalTurnIntent = typeof ExternalTurnIntent.Type
 
@@ -118,8 +123,8 @@ export class ExternalReceipt {
   }
 
   /** The intent one drive records: a fresh nonce, so two drives of one run are two dispatches and never one. */
-  static dispatch(input: { readonly agent: string; readonly threadId: string; readonly fenced: boolean }): ExternalTurnIntent {
-    return { nonce: WallClock.randomId(), agent: input.agent, threadId: input.threadId, fenced: input.fenced }
+  static dispatch(input: { readonly agent: string; readonly threadId: string; readonly fenced: boolean; readonly onlyReads?: boolean }): ExternalTurnIntent {
+    return { nonce: WallClock.randomId(), agent: input.agent, threadId: input.threadId, fenced: input.fenced, onlyReads: input.onlyReads === true }
   }
 
   /**

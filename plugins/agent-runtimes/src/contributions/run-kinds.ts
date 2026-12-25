@@ -7,7 +7,7 @@ import { Duration, Effect, Option, Schema } from 'effect'
 import type { ContributionDomain, RuntimeSources } from './sources.ts'
 
 /** The background work one warm session reports after its turn settled: the thread, the session and its running tasks. */
-const BackgroundWork = Schema.Struct({
+export const BackgroundWork = Schema.Struct({
   threadId: Schema.String,
   keeperId: Schema.String,
   after: Schema.Int,

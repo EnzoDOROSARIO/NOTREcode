@@ -1,11 +1,14 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { configSet } from '@notrecode/config'
+import { contribute } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { runsApprove } from '@notrecode/runs'
 import { type Message, messagesList, messagesSend, threadsCreate, threadsLink } from '@notrecode/threads/contracts'
 import { Effect, Ref } from 'effect'
-import { agentRun } from '../src/index.ts'
+import { agentOnlyReads, agentRun } from '../src/index.ts'
+import { type AgentWriter, agentWriters } from '../src/only-reads-contracts.ts'
 import { fixtureApproval, type RecordedCall, scratch, session } from './harness.ts'
 
 const model = 'scripted/default'
@@ -28,6 +31,15 @@ const resultsOf = (messages: ReadonlyArray<Message>) =>
 
 const resultsIn = (threadId: string) =>
   Effect.flatMap(Effect.service(Kernel), kernel => Effect.map(kernel.invoke(messagesList, { thread: threadId, limit: 500 }), page => resultsOf(page.messages)))
+
+/** A runtime whose CLIs started without the lock: it lists what `rows` holds. */
+const fixtureWriters = (rows: Ref.Ref<ReadonlyArray<AgentWriter>>) =>
+  definePlugin({
+    id: 'fixture-writers',
+    version: '1.0.0',
+    operations: [],
+    setup: Effect.succeed([contribute(agentWriters).finalize({ name: 'fixture', map: others => Effect.map(Ref.get(rows), own => [...others, ...own]) })]),
+  })
 
 describe('a thread that only reads', () => {
   it.live(
@@ -180,6 +192,60 @@ describe('a thread that only reads', () => {
             assert.strictEqual((yield* kernel.invoke(agentRun, { threadId: thread.id, wait: true })).state, 'completed')
             assert.include((yield* resultsIn(thread.id)).get('remembered')?.output ?? '', 'this thread only reads')
             assert.lengthOf(yield* Ref.get(calls), 1)
+          }),
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    kernelBoot,
+  )
+
+  it.live(
+    'lists who can still change files, in it and below it at any depth, and is on only once nobody can',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const rows = yield* Ref.make<ReadonlyArray<AgentWriter>>([])
+        yield* session(
+          {
+            home: dirs.home,
+            workspace: dirs.workspace,
+            config: true,
+            plugins: [fixtureWriters(rows)],
+            agentLoop: { defaultModel: model },
+            turns: [],
+          },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const [lead, sub, below, other] = yield* Effect.forEach(['lead', 'sub', 'below', 'other'] as const, title =>
+              kernel.invoke(threadsCreate, { title }),
+            )
+            if (lead === undefined || sub === undefined || below === undefined || other === undefined) return assert.fail('four threads')
+            yield* kernel.invoke(threadsLink, { threadId: sub.id, parentId: lead.id, kind: 'delegation' })
+            yield* kernel.invoke(threadsLink, { threadId: below.id, parentId: sub.id, kind: 'delegation' })
+            const row = (threadId: string, startedAt: number): AgentWriter => ({
+              runId: `run-${threadId}`,
+              threadId,
+              agent: 'cli',
+              kind: 'turn',
+              startedAt,
+              label: null,
+            })
+            const report = (threadId: string) => kernel.invoke(agentOnlyReads, { threadId })
+            yield* Ref.set(rows, [row(below.id, 2), row(lead.id, 1), row(other.id, 3)])
+            assert.deepInclude(yield* report(lead.id), { state: 'off', writers: [] })
+            yield* hold(lead.id, true)
+            const pending = yield* report(lead.id)
+            assert.strictEqual(pending.state, 'pending')
+            assert.deepStrictEqual(
+              pending.writers.map(each => each.title),
+              ['lead', 'below'],
+              'the oldest first, and never a thread that may write',
+            )
+            // A subagent held by the thread above says so in its own thread, and lists only what is there or below it.
+            const middle = yield* report(sub.id)
+            assert.deepStrictEqual([middle.state, middle.by, middle.writers.map(each => each.title)], ['pending', lead.id, ['below']])
+            assert.strictEqual((yield* report(other.id)).state, 'off')
+            yield* Ref.set(rows, [row(other.id, 3)])
+            assert.deepInclude(yield* report(lead.id), { state: 'on', writers: [] })
           }),
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),

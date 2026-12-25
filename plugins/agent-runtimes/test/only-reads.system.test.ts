@@ -1,6 +1,6 @@
 import type * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe } from '@effect/vitest'
-import { agentRun } from '@notrecode/agent-loop'
+import { agentInterrupt, agentOnlyReads, agentRun } from '@notrecode/agent-loop'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { runsGet } from '@notrecode/runs'
 import { messagesSend, threadsFork, threadsLink } from '@notrecode/threads/contracts'
@@ -44,6 +44,13 @@ const warmClaude = (dirs: Scratch, environment: Readonly<Record<string, string>>
       ),
     }
   })
+
+/** Who can still change files, as the thread's page reads it, once `until` holds. */
+const reportOnce = (threadId: string, until: (report: typeof agentOnlyReads.output.Type) => boolean) =>
+  Effect.flatMap(Effect.service(Kernel), kernel => kernel.invoke(agentOnlyReads, { threadId })).pipe(
+    Effect.repeat({ schedule: Schedule.spaced('100 millis'), until }),
+    Effect.timeout('15 seconds'),
+  )
 
 const keepers = (home: string) =>
   Effect.gen(function* () {
@@ -164,6 +171,8 @@ describe('a thread that only reads, on a wrapped CLI', () => {
           assert.strictEqual(refused.state, 'failed')
           assert.include(refused.reason ?? '', 'a command started before that still runs')
           assert.lengthOf(yield* claude.started, 1, 'nothing was started, and the command was not cut')
+          const pending = yield* reportOnce(thread, report => report.writers.length > 0)
+          assert.deepStrictEqual([pending.state, pending.writers.map(each => each.kind)], ['pending', ['background']])
           yield* fs.writeFileString(gate, '')
           const held = yield* run(thread).pipe(
             Effect.repeat({ schedule: Schedule.spaced('200 millis'), until: turn => turn.state === 'completed' }),
@@ -171,6 +180,49 @@ describe('a thread that only reads, on a wrapped CLI', () => {
           )
           assert.strictEqual(held.state, 'completed')
           assert.include((yield* claude.started)[1] ?? '', 'CLAUDE_CODE_SHELL')
+          assert.strictEqual((yield* reportOnce(thread, report => report.writers.length === 0)).state, 'on')
+        }),
+      )
+    }),
+  )
+
+  gated('a turn that runs since before the switch is listed until it was stopped, and one started after it never is', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* reapedAtEnd(dirs.home)
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const gate = path.join(path.dirname(dirs.home), 'turn-gate')
+      const claude = yield* warmClaude(dirs, { FAKE_WARM_GATE: gate })
+      const startedOnce = (count: number) =>
+        claude.started.pipe(Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: lines => lines.length >= count }), Effect.timeout('15 seconds'))
+      yield* warm(
+        dirs,
+        claude.binary,
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const lead = yield* threadWith('lead')
+          const thread = yield* threadWith('first')
+          yield* kernel.invoke(threadsLink, { threadId: thread, parentId: lead, kind: 'delegation' })
+          const free = yield* kernel.invoke(agentRun, { threadId: thread, agent: 'claude-code' })
+          yield* startedOnce(1)
+          yield* hold(lead, true)
+          for (const place of [thread, lead]) {
+            const pending = yield* reportOnce(place, report => report.writers.length > 0)
+            assert.deepStrictEqual([pending.state, pending.by, pending.writers.map(each => each.runId)], ['pending', lead, [free.runId]])
+          }
+          yield* kernel.invoke(agentInterrupt, { runId: free.runId })
+          assert.strictEqual((yield* reportOnce(lead, report => report.writers.length === 0)).state, 'on')
+          yield* say(thread, 'second')
+          const held = yield* kernel.invoke(agentRun, { threadId: thread, agent: 'claude-code' })
+          assert.include((yield* startedOnce(2))[1] ?? '', 'CLAUDE_CODE_SHELL')
+          assert.strictEqual((yield* kernel.invoke(runsGet, { runId: held.runId })).state, 'running')
+          assert.deepInclude(yield* kernel.invoke(agentOnlyReads, { threadId: lead }), { state: 'on', writers: [] })
+          yield* fs.writeFileString(gate, '')
+          const ended = yield* kernel
+            .invoke(runsGet, { runId: held.runId })
+            .pipe(Effect.repeat({ schedule: Schedule.spaced('100 millis'), until: turn => turn.state !== 'running' }), Effect.timeout('15 seconds'))
+          assert.strictEqual(ended.state, 'completed', ended.reason ?? '')
         }),
       )
     }),

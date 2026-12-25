@@ -70,6 +70,7 @@ describe('the registrations of agent-runtimes, unchanged by the split of plugin.
         'agent.interrupt around claude-code band=policy',
         'agent.external.sessions.unposted impl claude-code',
         'agent.external.sessions.wake impl claude-code',
+        '(when loaded) finalize claude-code',
       ]),
     ),
   )
@@ -99,6 +100,7 @@ describe('the registrations of agent-runtimes, unchanged by the split of plugin.
         'runs.recover observe codex-keeper-spools',
         'runs.recover observe codex-unread-input',
         'agent.interrupt around codex band=policy',
+        '(when loaded) finalize codex',
         'agent.codex.guardHook impl codex',
       ]),
     ),

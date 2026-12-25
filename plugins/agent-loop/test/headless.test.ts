@@ -152,6 +152,8 @@ it.live('with a web shell loaded, the same loop declares its timeline islands', 
         'agent-loop.running-tool',
         // What the queued messages say while they are folded into the thread's one line.
         'queue',
+        // Its notice on a thread that only reads: who can still change files, and the stop.
+        'only-reads',
       ],
     )
     // The composer's `/` commands the loop and the threads plugin contribute (DSH's /plan, /compact, /archive, /tree, /diff, /context).

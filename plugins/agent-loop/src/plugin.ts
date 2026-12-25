@@ -12,6 +12,7 @@ import { AgentEvent, contextCompact, operations } from './contracts.ts'
 import { followInterrupts } from './interrupt-notice.ts'
 import { agentMode, agentPlanApprove } from './mode-contracts.ts'
 import { makePreExpiryCompactor } from './pre-expiry-compaction.ts'
+import { agentOnlyReads, agentWriters } from './only-reads-contracts.ts'
 import { agentPrompt } from './prompt-contracts.ts'
 import { PromptPrefix } from './prompt-prefix.ts'
 import { questionOperations } from './question-contracts.ts'
@@ -30,6 +31,7 @@ import { contextDomain } from './contributions/context.ts'
 import { contextReportDomain } from './contributions/context-report.ts'
 import { eventsDomain } from './contributions/events.ts'
 import { exposureDomain } from './contributions/exposure.ts'
+import { onlyReadsDomain } from './contributions/only-reads.ts'
 import { questionsDomain } from './contributions/questions.ts'
 import { queueDomain } from './contributions/queue.ts'
 import { seamsDomain } from './contributions/seams.ts'
@@ -81,6 +83,7 @@ export const agentLoopContributionDomains: ReadonlyArray<ContributionDomain> = [
   settingsDomain,
   exposureDomain,
   eventsDomain,
+  onlyReadsDomain,
 ]
 
 /**
@@ -96,9 +99,11 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
       ...operations,
       agentContext,
       agentMode,
+      agentOnlyReads,
       agentPlanApprove,
       agentPrompt,
       agentStopCheck,
+      agentWriters,
       ...turnOperations,
       ...(options.questions?.enabled === false ? [] : questionOperations),
       ...(options.queue?.enabled === false ? [] : queueOperations),

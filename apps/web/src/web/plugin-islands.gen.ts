@@ -4,6 +4,7 @@ export const pluginIslands = {
   '@notrecode/agent-loop/ui/answers-record': () => import('@notrecode/agent-loop/ui/answers-record'),
   '@notrecode/agent-loop/ui/context-row': () => import('@notrecode/agent-loop/ui/context-row'),
   '@notrecode/agent-loop/ui/live-work': () => import('@notrecode/agent-loop/ui/live-work'),
+  '@notrecode/agent-loop/ui/only-reads': () => import('@notrecode/agent-loop/ui/only-reads'),
   '@notrecode/agent-loop/ui/question-card': () => import('@notrecode/agent-loop/ui/question-card'),
   '@notrecode/agent-loop/ui/question-status': () => import('@notrecode/agent-loop/ui/question-status'),
   '@notrecode/agent-loop/ui/questions': () => import('@notrecode/agent-loop/ui/questions'),

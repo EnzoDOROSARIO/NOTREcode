@@ -2,6 +2,7 @@ import type { Exposure } from '@notrecode/runtime-contracts/exposure'
 import { agentContext } from './context-contracts.ts'
 import { agentContextInject } from './context-injection-contracts.ts'
 import { agentMode, agentPlanApprove } from './mode-contracts.ts'
+import { agentOnlyReads, agentWriters } from './only-reads-contracts.ts'
 
 /** A thread id argument that falls back to the thread of the agent turn the command runs in. */
 const thread = (field: string) => ({ field, env: 'NOTRE_THREAD_ID' })
@@ -49,6 +50,25 @@ export const agentLoopExposures: ReadonlyArray<Exposure> = [
       lines: [
         '{threadId}\t{mode} mode (was {previous})',
         '{mode|map:plan=read-only: the agent explores and answers with a plan; approve it with `notre plan approve`,*=}',
+      ],
+    },
+  },
+  {
+    _tag: 'Tool',
+    operation: agentOnlyReads.id,
+    title: 'Who can still change files',
+    cli: { path: ['only-reads'], positional: [thread('threadId')] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        'only reads: {state}',
+        {
+          each: 'writers',
+          lines: [
+            '{agent}  {kind|map:turn=running turn,*=background command}  since {startedAt|ago}  {title|default:a thread you may not read}  {threadId}  run {runId}',
+          ],
+        },
+        '{state|map:pending=A command an agent left running may still write without being listed. Only a person stops these agents: open the thread’s page.,*=}',
       ],
     },
   },
@@ -234,6 +254,12 @@ export const catalogEntries: ReadonlyArray<Exposure> = [
     _tag: 'Internal',
     operation: 'agent.queue.find',
     reason: 'the web page asks it for a message whose send got no answer; an agent reads what waits with agent.queue.list',
+  },
+
+  {
+    _tag: 'Internal',
+    operation: agentWriters.id,
+    reason: 'seam: each runtime adds the agents it started without the lock; agent.onlyReads is the exposed read',
   },
 
   {

@@ -52,6 +52,7 @@ agent.external.sessions.unposted
 agent.external.sessions.wake
 agent.interrupt
 agent.mode
+agent.onlyReads
 agent.plan.approve
 agent.prompt
 agent.run

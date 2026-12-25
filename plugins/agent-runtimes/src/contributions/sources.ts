@@ -66,6 +66,8 @@ export interface RuntimeSources {
   readonly currentCli: Effect.Effect<ExternalCli, never, Kernel>
   /** The CLI processes this process runs, by run id. */
   readonly cliProcesses: ReadonlyMap<string, HarnessProcessRow>
+  /** Whether each turn this process drives can change files, by run id, from the moment its drive knows. */
+  readonly drives: ReadonlyMap<string, boolean>
   /** Refuses a model id of another runtime before a run exists, with the call that runs it there. */
   readonly modelVerdict: (input: { readonly threadId: string; readonly model: string | undefined }) => Effect.Effect<Verdict, never, Kernel>
   readonly decodeTurnInput: (input: Schema.Json) => Option.Option<ExternalTurnInput>

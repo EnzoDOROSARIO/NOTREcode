@@ -463,6 +463,8 @@ export interface TurnDeps {
   readonly publish: (event: AgentEvent) => Effect.Effect<void>
   readonly register: (run: { readonly runId: string; readonly thread: string; readonly started: StartedCli }) => void
   readonly unregister: (runId: string) => void
+  /** Told whether the CLI this drive starts can change files; absent where nobody lists who can (a test's own body). */
+  readonly driving?: (drive: { readonly runId: string; readonly writes: boolean }) => void
   /**
    * "Allow for this thread": who approved a CLI's tool, keyed by thread, agent, tool and the person whose turn asked, as
    * stored rows (agent-loop's grants): the same tool then runs unasked, including after a server takeover.
@@ -671,6 +673,10 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     /** The thread, or one above it, only reads, whatever its mode says; an isolated turn without tools has nothing to write with. */
     const hold = yield* OnlyReads.holdOf(input.threadId, threadsAncestry)
     const held = isolation !== 'no-tools' && hold.state !== 'free'
+    const writes = isolation !== 'no-tools' && !held
+    // Told at once: a lock set from here on comes too late for this turn, and nothing is journaled before its dispatch.
+    // A held drive says so only at its dispatch: until then it may re-attach to a CLI that started before the lock.
+    if (writes) deps.driving?.({ runId, writes })
     // An isolated turn takes no mode from its thread or the installation: it edits its own directory, or nothing, and asks nobody.
     const isolatedMode = isolation === 'workspace' ? 'auto-edit' : 'restricted'
     const mode = isolation === undefined ? threadMode : isolatedMode
@@ -3018,7 +3024,10 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         const earlier = yield* dispatchRecord
         // This drive followed that dispatch's CLI to its end: it goes on with it, and starts nothing it did not see end.
         if (options.resumes && Option.isSome(earlier.intent)) {
-          dispatched = earlier.intent.value
+          dispatched = { ...earlier.intent.value, onlyReads: !writes }
+          // The next CLI runs under the lock as it is now, not as it was for the one before.
+          if (dispatched.onlyReads !== earlier.intent.value.onlyReads) yield* scope.record(intentStep, dispatched)
+          deps.driving?.({ runId, writes })
           return { intent: dispatched, proved: null }
         }
         if (Option.isSome(earlier.intent) && ExternalReceipt.mayHaveRun({ intent: earlier.intent.value, launch: earlier.launch })) {
@@ -3030,8 +3039,9 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           if (proved !== null) return { intent: earlier.intent.value, proved }
           return yield* ExternalReceipt.lostDispatch(earlier.intent.value)
         }
-        const intent = ExternalReceipt.dispatch({ agent: input.agent, threadId: input.threadId, fenced: options.fenced })
+        const intent = ExternalReceipt.dispatch({ agent: input.agent, threadId: input.threadId, fenced: options.fenced, onlyReads: !writes })
         yield* scope.record(intentStep, intent)
+        deps.driving?.({ runId, writes })
 
         dispatched = intent
         return { intent, proved: null }

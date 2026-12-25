@@ -858,7 +858,9 @@ turn that had opened a new session would have posted a second marker with anothe
     replaced on the next turn; while a command it started still runs, the turn is refused and says so.
     The same holds, on Claude and Codex, for a thread below one that only reads (a subagent, at any depth). A turn already
     running when the switch is made keeps the CLI's own tools (its edits and its shell) until it ends: only NOTREcode's own
-    tools refuse at once. To end it sooner, stop the run.
+    tools refuse at once. `agent.onlyReads` lists such a turn (its journal says how its CLI started), and so does a
+    background command while its Claude Code session reports it; the thread's page shows them and lets a person stop the
+    turns. Not listed: a background command of Codex, and one that outlived its CLI.
 11. **One CLI process per turn.** No streaming input for follow-ups inside a running turn, no parallel external turns on
     the same thread, and the per-thread lock is process-local.
 12. **Cost precision.** Claude's cost is the conversation total the CLI reports (not just this turn) and Codex's is 0;

@@ -150,6 +150,22 @@ export const questionDockItem = {
   source: { _tag: 'Island', module: '@notrecode/agent-loop/ui/question-card' },
 } satisfies UiContribution
 
+/**
+ * What a thread that only reads says above its composer: pending, with who can still change files and the stop, then on.
+ * Never folded away: until it is on, the lock does not hold yet.
+ */
+export const onlyReadsDockItem = {
+  _tag: 'SlotItem',
+  plugin: 'agent-loop',
+  slot: 'thread.composer.dock',
+  id: 'only-reads',
+  rank: 460,
+  // A new thread has no setting of its own and started nobody.
+  when: [{ param: 'scope', not: 'draft' }],
+  title: 'Only reads',
+  source: { _tag: 'Island', module: '@notrecode/agent-loop/ui/only-reads' },
+} satisfies UiContribution
+
 /** The questions nobody waits for, answered in Status: the same form, among the bands that fold into the thread's one line. */
 export const questionStatusItem = {
   _tag: 'SlotItem',
