@@ -2,6 +2,7 @@
 import { Subscription } from '@effect/ui'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
+import { Menu, MenuEvents } from '@effect/ui-kit'
 import { assert, beforeEach, describe, it } from '@effect/vitest'
 import { StripFold } from '@notrecode/web-plugin/strip-fold'
 import { Effect, Predicate } from 'effect'
@@ -31,7 +32,7 @@ const queued = (id: string, text: string, heldBy: string | null = null) => ({
 })
 const three = [queued('q1', 'first'), queued('q2', 'second'), queued('q3', 'third')]
 /** No Send now is on its way and no call runs. */
-const unsent = { sends: {}, offersSendAll: true, sendingAll: null, landed: [], wait: null }
+const unsent = { sends: {}, sendingAll: null, landed: [], wait: null }
 const row = (id: string) => Locator.attr('data-queued', id)
 /** What the card tells the panel after a read that changed what waits. */
 const read = (...ids: ReadonlyArray<string>) => QueueEvents.Read({ ids: [...ids] })
@@ -75,7 +76,6 @@ const sendingQueue = (input: {
       paused: null,
       pending: [],
       sends: input.sends,
-      offersSendAll: true,
       sendingAll: null,
       landed: [],
       wait: input.wait,
@@ -264,7 +264,10 @@ describe('the queue in the composer stack', () => {
       s.click(act('q1', 'edit')).emitted(QueueEvents.Change({ id: 'q1', change: { _tag: 'Edit' } }))
       s.click(act('q1', 'remove')).emitted(QueueEvents.Change({ id: 'q1', change: { _tag: 'Remove' } }))
       // The same words as under a sent message: the paper plane is Send now.
-      s.expect(act('q1', 'steer')).toHaveAttribute('data-tip', 'Send now: the agent reads this message now, without waiting for the command it runs')
+      s.expect(act('q1', 'steer')).toHaveAttribute(
+        'data-tip',
+        'Send now: the agent reads this message now. The command it waits for goes on in the background, or stops where it cannot.',
+      )
       s.click(act('q1', 'steer')).emitted(QueueEvents.Change({ id: 'q1', change: { _tag: 'SendNow' } }))
       s.expect(act('q1', 'send-now')).toBeAbsent()
       // The panel reads the queue again after a change: the stored order wins over the drawn one.
@@ -272,6 +275,27 @@ describe('the queue in the composer stack', () => {
         read('q2', 'q3'),
       )
       s.expect(Locator.attr('data-queued')).toHaveCount(2)
+    }),
+  )
+
+  // Six icons on every row, and on a phone the text cut for four of them: a finger gets Send now and one menu.
+  it.effect('"…" opens one menu with the other actions, which runs the same changes, and a row on its way has none', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedQueue(true)
+      const entry = (part: string) => Locator.attr('data-queue-more', part)
+      s.expect(act('q1', 'more')).toHaveAttribute('aria-expanded', 'false')
+      s.expect(entry('edit')).toBeAbsent()
+      s.click(act('q1', 'more'))
+      s.expect(act('q1', 'more')).toHaveAttribute('aria-expanded', 'true')
+      s.expect(Locator.attr('data-queue-more')).toHaveCount(5)
+      s.expect(entry('up')).toHaveAttribute('data-disabled')
+      s.childEmit(Menu, 'queue-more', MenuEvents.Picked({ value: 'edit' })).emitted(QueueEvents.Change({ id: 'q1', change: { _tag: 'Edit' } }))
+      s.expect(entry('edit')).toBeAbsent()
+      s.click(act('q2', 'more'))
+        .childEmit(Menu, 'queue-more', MenuEvents.Picked({ value: 'up' }))
+        .emitted(QueueEvents.Change({ id: 'q2', change: { _tag: 'Move', index: 0 } }))
+      s.click(act('q3', 'more')).childEmit(Menu, 'queue-more', MenuEvents.RequestedClose({ reason: 'escape-key' }))
+      s.expect(Locator.attr('data-queue-more')).toBeAbsent()
     }),
   )
 
@@ -651,22 +675,6 @@ describe('the queue in the composer stack', () => {
       s.click(Locator.attr('data-queue-action', 'discard')).emitted(QueueEvents.Discard({ id: 'q1' }))
       s.click(Locator.attr('data-part', 'queue-header'))
       s.click(Locator.attr('data-queue-action', 'send-unconfirmed')).emitted(QueueEvents.SendAgain({ id: 'q1' }))
-    }),
-  )
-
-  it.effect('the card draws no Send all button unless its panel offers one, also while the shortcut sends the queue', () =>
-    Effect.gen(function* () {
-      const key = Subscription.keyOf('queue', ['t1', 'v1'])
-      for (const sendingAll of [null, 'sending'] as const) {
-        opened()
-        const props = { panel: 'p1', threadId: 't1', version: 'v1', busy: true, paused: null, pending: [], ...unsent, offersSendAll: false, sendingAll }
-        const s = yield* HtmlScene.make(Queue, props)
-        s.subscription(key, QueueMessage.Loaded({ messages: three, paused: false, held: null }))
-          .emitted(read('q1', 'q2', 'q3'))
-          .expectMount(DragQueued({}))
-        s.expect(Locator.attr('data-queue-action', 'send-all')).toBeAbsent()
-        s.expect(Locator.attr('data-queue-action', 'pause')).toHaveCount(1)
-      }
     }),
   )
 

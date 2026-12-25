@@ -12,6 +12,12 @@ import { Predicate, Schema } from 'effect'
 
 const steerWords = { 'next-step': 'Sent, read at the next step', now: 'Interrupting' } as const
 
+/** What a Send now does to the command the turn runs: said before the press, wherever it is offered. */
+export const leavesCommand = 'The command it waits for goes on in the background, or stops where it cannot.'
+
+/** One line for several messages sent one after another: how many, then the words one of them would say. */
+const forMany = (count: number, words: string) => (count < 2 ? words : `${count} messages ${words.charAt(0).toLowerCase()}${words.slice(1)}`)
+
 /**
  * What a queued steering message waits for, once that is worth saying (owner 2026-12-22: a steer sat "queued for the next
  * step" for an hour beside a long command, and nothing said which): the call the turn is in and how long it has run, or
@@ -99,8 +105,11 @@ export class SteerLines {
     readonly wait: SteerWait | null | undefined
     readonly at: number
     readonly now: number
+    /** How many messages the line speaks for. */
+    readonly count?: number
     readonly title: (call: { readonly tool: string; readonly input: Schema.Json }) => string
   }): SteerLine => {
+    const count = input.count ?? 1
     const { steer, wait } = input
     if (steer.state !== 'queued') return { slot: steer.state === 'applied' ? 'Applied' : 'Delivered', detail: '', tip: '', tone: 'plain', wait: null }
     if (steer.taking === 'slow') {
@@ -115,11 +124,16 @@ export class SteerLines {
       return { slot: 'Sending…', detail: `Not waiting for: ${short(wait)}`, tip: `Not waiting for: ${whole(wait)}`, tone: 'plain', wait: 'running' }
     }
     if (steer.refused !== undefined) return { slot: null, detail: steer.refused, tip: steer.refused, tone: 'refused', wait: null }
+    // A press takes it no sooner: none is offered.
+    if (steer.readAt !== undefined) {
+      const words = steer.readAt === 'step-end' ? steerWords['next-step'] : 'Sent, read when this turn ends'
+      return { slot: '', detail: forMany(count, words), tip: '', tone: 'plain', wait: null }
+    }
     const waits = SteerWaitWords.of({ ...input, title: call => CommandNames.short(call.input) ?? input.title(call) })
-    if (waits === null) return { slot: null, detail: steerWords[steer.mode], tip: '', tone: 'plain', wait: null }
+    if (waits === null) return { slot: null, detail: forMany(count, steerWords[steer.mode]), tip: '', tone: 'plain', wait: null }
     return {
       slot: null,
-      detail: waits.words,
+      detail: forMany(count, waits.words),
       tip: waits.state === 'running' && wait !== undefined && wait !== null ? `Waiting for: ${whole(wait)}` : '',
       tone: 'plain',
       wait: waits.state,

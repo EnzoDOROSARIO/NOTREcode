@@ -2050,8 +2050,6 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                                             lost: entry.lost,
                                           })),
                                           sends,
-                                          // Its look is not settled yet: Cmd/Ctrl+Enter and the palette send the queue meanwhile.
-                                          offersSendAll: false,
                                           sendingAll: view.sendingAll,
                                           landed: landedNow(view),
                                           wait: going ? (TimelineRead.inFlight(ThreadViewPart.rows(view)) ?? null) : null,

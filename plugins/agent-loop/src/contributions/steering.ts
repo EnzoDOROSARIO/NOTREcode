@@ -107,7 +107,7 @@ export const steeringDomain: ContributionDomain = {
           Effect.gen(function* () {
             yield* Turns.loadTurn(input.runId)
 
-            return { delivered: false, reason: 'turn-end' as const }
+            return { delivered: false, reason: 'step-end' as const }
           }),
       }),
     ]),

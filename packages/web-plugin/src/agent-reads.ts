@@ -246,7 +246,7 @@ export interface AgentReads {
   deliver(
     client: TransportClient,
     input: { readonly runId: string; readonly messageId: string },
-  ): Effect.Effect<{ readonly delivered: boolean; readonly reason?: 'turn-end' | 'not-answering' }, unknown>
+  ): Effect.Effect<{ readonly delivered: boolean; readonly reason?: 'step-end' | 'turn-end' | 'not-answering' }, unknown>
   /** A thread's live turn progress (`agent.events`), from `after` when given, without the lag notices the panel draws nothing for; a log that began again is said. */
   events(
     client: TransportClient,

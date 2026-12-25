@@ -89,8 +89,6 @@ interface QueueAdd<M> {
     readonly pending: ReadonlyArray<PendingQueued>
     /** The Send now pressed on each queued message, by its id. */
     readonly sends: Readonly<Record<string, QueuedSend>>
-    /** Whether the card draws its Send all button. */
-    readonly offersSendAll: boolean
     /** Send all was pressed: every waiting row is on its way. */
     readonly sendingAll: 'sending' | 'slow' | null
     /** The rows whose message the thread already shows: they go with the next read. */

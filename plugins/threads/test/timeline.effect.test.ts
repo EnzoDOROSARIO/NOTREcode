@@ -1696,6 +1696,24 @@ describe('a queued steering message says what it waits for', () => {
     }).pipe(Effect.scoped),
   )
 
+  it.effect('messages sent together say so once: one count, one press that starts at the first, none once only the turn’s end helps', () =>
+    Effect.gen(function* () {
+      const lineOf = (wait: SteerWait | null, steer?: SteerStatus) =>
+        steering(wait, 1, steer).map(item => (item._tag === 'User' ? { ...item, messageId: 'm3', together: { count: 3, first: 'm1' } } : item))
+      const s = yield* opened('t-steer-together', { items: lineOf(null) })
+      s.expect(Locator.attr('data-part', 'steer-detail')).toHaveText('3 messages sent, read at the next step')
+      s.click(Locator.attr('data-part', 'steer-send-now')).emitted(TimelineEvents.DeliverSteer({ messageId: 'm1', all: true }))
+      const waits = yield* opened('t-steer-together-wait', { items: lineOf(runningCall()) })
+      waits.expect(Locator.attr('data-part', 'steer-detail')).toHaveText(/^3 messages waiting for: Clean up bookmarks, /u)
+      const steps = yield* opened('t-steer-together-step', { items: lineOf(runningCall(), { state: 'queued', mode: 'next-step', readAt: 'step-end' }) })
+      steps.expect(Locator.attr('data-part', 'steer-status')).toHaveText('3 messages sent, read at the next step')
+      steps.expect(Locator.attr('data-part', 'steer-send-now')).toBeAbsent()
+      const ends = yield* opened('t-steer-together-end', { items: lineOf(runningCall(), { state: 'queued', mode: 'next-step', readAt: 'turn-end' }) })
+      ends.expect(Locator.attr('data-part', 'steer-status')).toHaveText('3 messages sent, read when this turn ends')
+      ends.expect(Locator.attr('data-part', 'steer-send-now')).toBeAbsent()
+    }).pipe(Effect.scoped),
+  )
+
   it.effect('a steer that already went carries no press and no wait', () =>
     Effect.gen(function* () {
       const delivered = steering(runningCall(), 1).map(item =>

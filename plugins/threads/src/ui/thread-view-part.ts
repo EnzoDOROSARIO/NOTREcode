@@ -1153,8 +1153,8 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   SteerTaken: {},
   /** Send now has no answer yet: the row says why and what happens next. */
   SteerSlow: { messageId: Schema.String },
-  /** Send all sent it and the turn reads it at its own next step: it waits as any steer does. */
-  SteerWaits: { messageId: Schema.String },
+  /** Send all sent it and nothing takes it sooner: the turn reads it at its next step, or when it ends. */
+  SteerWaits: { messageId: Schema.String, readAt: Schema.Literals(['step-end', 'turn-end']) },
   /** Send now did not send it: the message keeps its place in the queue and its row says the reason. */
   SteerRefused: { messageId: Schema.String, reason: Schema.String },
   SendFailed: { message: Schema.String, tag: Schema.String, posted: Schema.Boolean },
@@ -2530,12 +2530,14 @@ class SteerQueued extends Command.Service<SteerQueued>()('SteerQueued', {
 export class SteerAnswer {
   static readonly shown = (
     messageId: string,
-    answer: { readonly delivered: boolean; readonly reason?: 'turn-end' | 'not-answering' },
+    answer: { readonly delivered: boolean; readonly reason?: 'step-end' | 'turn-end' | 'not-answering' },
     all = false,
   ): ThreadViewMessage => {
     if (answer.delivered) return ThreadViewMessage.SteerTaken()
     if (answer.reason === 'not-answering') return ThreadViewMessage.SteerSlow({ messageId })
-    return all ? ThreadViewMessage.SteerWaits({ messageId }) : ThreadViewMessage.SteerRefused({ messageId, reason: 'It waits for the turn’s end.' })
+    return all
+      ? ThreadViewMessage.SteerWaits({ messageId, readAt: answer.reason ?? 'turn-end' })
+      : ThreadViewMessage.SteerRefused({ messageId, reason: 'It waits for the turn’s end.' })
   }
 }
 
@@ -2892,7 +2894,11 @@ const advanceSteer = (steers: ThreadViewModel['steers'], messageId: string, next
 const settledSteer = ({ state, mode, row }: SteerStatus): SteerStatus => (row === undefined ? { state, mode } : { state, mode, row })
 
 /** A Send now's progress on a message that still waits: one already read keeps its state, whatever answer comes late. */
-const takeSteer = (steers: ThreadViewModel['steers'], messageId: string, next: Pick<SteerStatus, 'taking' | 'refused'>): ThreadViewModel['steers'] => {
+const takeSteer = (
+  steers: ThreadViewModel['steers'],
+  messageId: string,
+  next: Pick<SteerStatus, 'taking' | 'refused' | 'readAt'>,
+): ThreadViewModel['steers'] => {
   const current = steers[messageId]
   if (current === undefined || current.state !== 'queued') return steers
   return { ...steers, [messageId]: { ...settledSteer(current), ...next } }
@@ -2941,7 +2947,9 @@ const idleTurn = (model: ThreadViewModel): ThreadViewModel => ({
   approvalCallId: '',
   toolStatus: Record.filter(model.toolStatus, status => status === 'done' || status === 'failed'),
   // Nothing is left to stop: a Send now of the ended turn is over too. A message still in the queue keeps its own: it starts the next.
-  steers: Record.map(landedRows(model), steer => (steer.taking === undefined || steer.row === true ? steer : settledSteer(steer))),
+  steers: Record.map(landedRows(model), steer =>
+    (steer.taking === undefined && steer.readAt === undefined) || steer.row === true ? steer : settledSteer(steer),
+  ),
 })
 
 /** The model with its live step kept among the unposted ones, unless it said nothing or its message is already read. */
@@ -4496,7 +4504,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       model.steers[message.messageId]?.taking === 'sending'
         ? only({ ...model, steers: takeSteer(model.steers, message.messageId, { taking: 'slow' }) })
         : only(model),
-    SteerWaits: (message): ThreadViewStep => only({ ...model, steers: takeSteer(model.steers, message.messageId, {}) }),
+    SteerWaits: (message): ThreadViewStep => only({ ...model, steers: takeSteer(model.steers, message.messageId, { readAt: message.readAt }) }),
     SteerRefused: (message): ThreadViewStep => only({ ...model, steers: takeSteer(model.steers, message.messageId, { refused: message.reason }) }),
     SubmittedQueue: (): ThreadViewStep => {
       if (model.preparing > 0) return heldFrom(model, 'queue')
@@ -5023,7 +5031,10 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
     AllQueuedSent: (message): ThreadViewStep => {
       // Another thread was opened meanwhile: the answer is about the one left, which reads its own queue when it opens.
       if (model.sendingAll === null) return only(model)
-      const answered = { ...model, sendingAll: null, queued: model.queued + 1 }
+      // What went no longer waits: the thread's line stops counting it here, not at the card's next read.
+      const went = new Set(message.sent.map(one => one.id))
+      const queueIds = model.queueIds === null ? null : model.queueIds.filter(id => !went.has(id))
+      const answered = { ...model, sendingAll: null, queued: model.queued + 1, queueIds }
       if (message.error !== '') return only({ ...answered, error: `Could not send the queue: ${message.error}`, errorTag: '' })
       // Each row keeps saying it goes until the queue is read again without it; one already in the thread has no row left.
       const landed = new Set(model.messages.map(item => item.correlationId))
@@ -6106,7 +6117,8 @@ export const pendingCall = (
 const fromTimeline = (event: Exclude<typeof TimelineEvents.Type, { readonly _tag: 'PressedLine' }>): ThreadViewMessage => {
   return Match.valueTags(event, {
     ToggledTool: (event): ThreadViewMessage => ThreadViewMessage.ToggledTool({ callId: event.callId }),
-    DeliverSteer: (event): ThreadViewMessage => ThreadViewMessage.DeliverSteer({ messageId: event.messageId }),
+    DeliverSteer: (event): ThreadViewMessage =>
+      ThreadViewMessage.DeliverSteer(event.all === true ? { messageId: event.messageId, all: true } : { messageId: event.messageId }),
     SendAgain: (event): ThreadViewMessage => ThreadViewMessage.QueuedAgain({ id: event.id }),
     TakeBack: (event): ThreadViewMessage => ThreadViewMessage.TookBack({ id: event.id }),
     Discard: (event): ThreadViewMessage => ThreadViewMessage.DiscardedQueued({ id: event.id }),

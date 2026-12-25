@@ -1,0 +1,313 @@
+import { assert, describe, it } from '@effect/vitest'
+import type { Page } from '@playwright/test'
+import { Console, Effect, FileSystem, Path, Schema } from 'effect'
+import {
+  desktop,
+  fill,
+  liveTimeout,
+  notreCli,
+  openLiveSession,
+  closeStatus,
+  openQueue,
+  openSession,
+  openStatus,
+  phone,
+  platform,
+  press,
+  seeAttached,
+  seeCount,
+  seeGone,
+  seeText,
+  seeVisible,
+} from '@notrecode/web-plugin/testing'
+
+/**
+ * The queue's Send all (owner 2026-12-23: "a way to send the whole queue at once? a button near these maybe"). One press
+ * sends every queued message into the running turn, in the queue's order and with its picture, and says so at once,
+ * before a row leaves; more presses send nothing twice. A message taken back to edit returns to the place it had. A
+ * Codex turn reads nothing until it ends: there everything stays queued, the row says why, and the button goes away.
+ *
+ * `NOTRECODE_SCREENSHOTS=1` writes `queue-send-all/{desktop,phone}-*.png`.
+ */
+
+const sendAll = '[data-queue-action="send-all"]'
+const keys = '[data-part="queue-send-all-keys"]'
+const texts = ['read the logs first', 'then look at this chart', 'last, write the summary']
+
+/** A small picture, pasted into the message box as a screenshot is. */
+const pastePicture = (page: Page) =>
+  Effect.promise(() =>
+    page.evaluate(async () => {
+      const canvas = document.createElement('canvas')
+      canvas.width = 240
+      canvas.height = 150
+      const context = canvas.getContext('2d')
+      if (context === null) throw new Error('no 2d canvas')
+      context.fillStyle = '#3b6fe0'
+      context.fillRect(0, 0, 240, 150)
+      const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/png'))
+      if (blob === null) throw new Error('no png')
+      const transfer = new DataTransfer()
+      transfer.items.add(new File([blob], 'chart.png', { type: 'image/png' }))
+      document.querySelector<HTMLTextAreaElement>('#message-draft')?.focus()
+      document.dispatchEvent(new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true }))
+    }),
+  )
+
+/**
+ * Queues one message from the message box, and waits until its row is stored. A picture is pasted after the words, as a
+ * person does: the paste names it in the draft and leaves the caret past that name. Typed to its end instead, the name
+ * is a mention being completed, and Enter belongs to the mention list.
+ */
+const queue = (page: Page, text: string, picture = false) =>
+  Effect.gen(function* () {
+    yield* fill(page, '#message-draft', text)
+    if (picture) {
+      yield* pastePicture(page)
+      yield* seeAttached(page, '#attachment-tray [data-part="pending-file"] img')
+    }
+    yield* press(page, '#message-draft', 'Enter')
+    yield* openQueue(page)
+    yield* seeVisible(page, `[data-queued]:has-text("${text}")`, 10_000)
+  })
+
+/** The queue's messages, top first, by the words above that each row holds. */
+const drawnOrder = (page: Page) =>
+  Effect.map(
+    Effect.promise(() => page.locator('[data-queued]').allInnerTexts()),
+    rows => rows.map(row => texts.findIndex(text => row.includes(text))),
+  )
+
+/**
+ * Presses Send all three times in one go, then reads the button and the rows at each frame until the press shows or the
+ * rows are gone without a word. The time is printed, not judged: a loaded host draws its frames late.
+ */
+const pressThrice = (page: Page) =>
+  Effect.promise(() =>
+    page.evaluate(
+      selector =>
+        new Promise<{ readonly button: string; readonly going: number; readonly millis: number }>(resolve => {
+          const button = document.querySelector<HTMLElement>(selector)
+          const from = performance.now()
+          for (const _ of [1, 2, 3]) button?.click()
+          const read = () => {
+            const said = document.querySelector<HTMLElement>(selector)?.innerText ?? ''
+            const millis = Math.round(performance.now() - from)
+            if (!said.includes('Sending') && document.querySelector('[data-queued]') !== null && millis < 10_000) return requestAnimationFrame(read)
+            return resolve({ button: said, going: document.querySelectorAll('[data-queued][data-taking]').length, millis })
+          }
+          requestAnimationFrame(read)
+        }),
+      sendAll,
+    ),
+  )
+
+/** How many of the pixels in the button's middle column, 30 above and below its centre, a tap on would press it. */
+const thumbReach = (page: Page, selector: string) =>
+  Effect.promise(() =>
+    page.locator(selector).evaluate(node => {
+      const at = node.getBoundingClientRect()
+      const middle = at.top + at.height / 2
+      return Array.from({ length: 60 }, (_, step) => middle - 30 + step).filter(y => node.contains(document.elementFromPoint(at.left + at.width / 2, y))).length
+    }),
+  )
+
+const Created = Schema.Struct({ id: Schema.String })
+
+describe('web: the whole queue sent at once', () => {
+  it.layer(platform, { excludeTestServices: true })(it => {
+    it.effect.each([desktop, phone])(
+      '$name: one press sends every queued message once, a picture too, in order; an edited one kept its place',
+      viewport =>
+        Effect.gen(function* () {
+          const path = yield* Path.Path
+          const fs = yield* FileSystem.FileSystem
+          const project = path.resolve(import.meta.dirname, '..')
+          const gate = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'queue-send-all-' }), 'gate')
+          const script = JSON.stringify([
+            {
+              match: 'Hold',
+              toolCalls: [{ name: 'shell_run', params: { command: `while [ ! -e ${gate} ]; do sleep 0.05; done`, description: 'Run the test suite' } }],
+            },
+            { text: ['Read them all.'] },
+          ])
+          yield* Effect.addFinalizer(() => fs.writeFileString(gate, '').pipe(Effect.ignore))
+          yield* fs.makeDirectory(path.join(project, 'artifacts', 'queue-send-all'), { recursive: true })
+          const { home, open, pageErrors, paths } = yield* openSession(script, { devArgs: ['--project', project], artifacts: path.join(project, 'artifacts') })
+          yield* notreCli(home, ['config', 'set', 'agent-loop.agents', JSON.stringify([{ id: 'default', tools: ['shell.run'] }])])
+          yield* notreCli(home, ['config', 'set', 'approvals.mode', 'full-access'])
+          // The command stays in the turn however slow the host is: by default it leaves it after 30 s.
+          yield* notreCli(home, ['config', 'set', 'tools.shellDetachAfterMs', '0'])
+          const page = yield* open(viewport)
+          const shoot = (name: string) => paths.shoot(page, `queue-send-all/${viewport.name}-${name}.png`)
+          // The test's own limit names no step: on a slow host the last line printed says where the time went.
+          const reached = (step: string) => Console.log(`queue-send-all ${viewport.name}: ${step} at ${Math.round(performance.now() / 1000)} s`)
+          yield* reached('page open')
+          yield* seeVisible(page, '#message-draft', 30_000)
+          yield* fill(page, '#message-draft', 'Hold')
+          yield* press(page, '#message-draft', 'Enter')
+          yield* openStatus(page, '', '[data-part="working-items"] [data-part="working-detail"]')
+          yield* reached('turn running')
+          yield* queue(page, texts[0] ?? '')
+          assert.strictEqual(yield* Effect.promise(() => page.locator(sendAll).count()), 0, 'one message has its own Send now')
+          yield* queue(page, texts[1] ?? '', true)
+          yield* queue(page, texts[2] ?? '')
+          assert.deepStrictEqual(yield* drawnOrder(page), [0, 1, 2])
+
+          yield* reached('three queued')
+          // The first one goes back to the message box and is queued again: it stands first, as before.
+          const first = page.locator('[data-queued]').first()
+          if (viewport.touch === true) {
+            yield* Effect.promise(() => first.locator('[data-queue-action="more"]').click())
+            yield* seeVisible(page, '[data-queue-more="edit"]', 5_000)
+            // It opens from its own button, not from a corner of the page.
+            const away = yield* Effect.promise(() =>
+              page.evaluate(() => {
+                // The page draws other menus, closed: the open one is the one that holds this entry.
+                const popup = document.querySelector('[data-queue-more="edit"]')?.closest('[data-menu-popup]')?.getBoundingClientRect()
+                const button = document.querySelector('[data-queue-action="more"][aria-expanded="true"]')?.getBoundingClientRect()
+                if (popup === undefined || button === undefined) return null
+                return { gap: Math.min(Math.abs(button.top - popup.bottom), Math.abs(popup.top - button.bottom)), side: Math.abs(popup.right - button.right) }
+              }),
+            )
+            assert.isNotNull(away)
+            assert.isAtMost(away.gap, 16, 'the menu stands against its button')
+            assert.isAtMost(away.side, 16, 'the menu ends where its button ends')
+            yield* shoot('04-menu')
+            yield* Effect.promise(() => page.locator('[data-queue-more="edit"]').click())
+          } else {
+            // At rest a row shows Send now alone; pointed at, it shows the rest without moving anything.
+            const seen = () => first.locator('[data-queue-action="edit"]').evaluate(node => Number(getComputedStyle(node.parentElement ?? node).opacity))
+            yield* Effect.promise(() => page.mouse.move(1, 1))
+            assert.strictEqual(yield* Effect.promise(seen), 0, 'the pencil is not drawn at rest')
+            yield* Effect.promise(() => first.locator('[data-queue-action="edit"]').click())
+          }
+          yield* seeGone(page, `[data-queued]:has-text("${texts[0]}")`)
+          yield* queue(page, `${texts[0]}, all of them`)
+          assert.deepStrictEqual(yield* drawnOrder(page), [0, 1, 2], 'an edited message returns to its place')
+
+          yield* reached('edited one queued again')
+          yield* seeVisible(page, sendAll, 5_000)
+          const showsKeys = yield* Effect.promise(() => page.locator(keys).evaluate(node => node.checkVisibility()))
+          if (viewport.touch === true) {
+            // The button is drawn lower than a thumb needs; what counts is the height that answers it.
+            assert.isAtLeast(yield* thumbReach(page, sendAll), 43, 'a thumb reaches it')
+            assert.isFalse(showsKeys, 'a phone has no Cmd or Ctrl key, so it names none')
+          } else assert.isTrue(showsKeys, 'the button names its shortcut')
+          // The thread's line reads the count a moment after the queue changed.
+          yield* seeText(page, '[data-part="line-counts"]', '3 queued')
+          // The picture's count stands on its message's line, not above it.
+          const middles = yield* Effect.promise(() =>
+            page.locator('[data-queued]:has([data-queue-carries])').evaluate(row =>
+              ['[data-queue-carries]', '[data-queue-action="steer"]'].map(selector => {
+                const box = row.querySelector(selector)?.getBoundingClientRect()
+                return box === undefined ? 0 : box.top + box.height / 2
+              }),
+            ),
+          )
+          assert.approximately(middles[0] ?? 0, middles[1] ?? 99, 1, 'the picture count is on the line of its row')
+          // The mouse still rests on the pencil it pressed, whose tooltip lies over the button.
+          yield* Effect.promise(() => page.mouse.move(1, 1))
+          yield* seeGone(page, '[role="tooltip"]:visible')
+          yield* shoot('01-queued')
+
+          const pressed = yield* pressThrice(page)
+          assert.include(pressed.button, 'Sending', 'the press shows before the rows leave')
+          assert.strictEqual(pressed.going, 3, 'on every row')
+          yield* reached(`"Sending…" ${pressed.millis} ms after the press`)
+          yield* seeCount(page, '[data-queued]', 0)
+          yield* reached('all sent')
+          for (const text of texts) yield* seeText(page, '#messages', text)
+          const said = yield* Effect.promise(() => page.locator('#messages').innerText())
+          for (const text of texts) assert.strictEqual(said.split(text).length - 1, 1, `"${text}" was sent once`)
+          const at = texts.map(text => said.indexOf(text))
+          assert.deepStrictEqual(
+            at,
+            at.toSorted((one, other) => one - other),
+            'they stand in the queue’s order',
+          )
+          yield* seeAttached(page, '#messages [data-part="inline-image"] img')
+          // The command still runs: all three wait for the next step, and none of them says it goes or was refused.
+          yield* seeGone(page, '#messages :text("Sending…")')
+          assert.notInclude(yield* Effect.promise(() => page.locator('#messages').innerText()), 'It waits for the turn')
+          // One line speaks for the three, a press that would change nothing is not offered, and nothing is counted as queued.
+          yield* seeText(page, '#messages [data-part="steer-detail"]', '3 messages sent, read at the next step')
+          yield* seeCount(page, '#messages [data-part="steer-status"]', 1)
+          yield* seeCount(page, '#messages [data-part="steer-send-now"]', 0)
+          const inset = yield* Effect.promise(() =>
+            page.locator('#messages [data-part="steer-status"]').evaluate(node => {
+              const words = node.querySelector('[data-part="steer-detail"]')?.getBoundingClientRect()
+              return words === undefined ? 99 : node.getBoundingClientRect().right - words.right
+            }),
+          )
+          assert.isAtMost(inset, 12, 'the line ends where its message ends, with no room kept for a press that is not offered')
+          assert.notInclude(
+            yield* Effect.promise(() => page.locator('[data-part="line-counts"]').allInnerTexts()).pipe(Effect.map(all => all.join(' '))),
+            'queued',
+          )
+          // A phone's Status is a sheet over the messages.
+          if (viewport.touch === true) yield* closeStatus(page)
+          // The pencil's tip was due when the mouse left it: it must not open later, over a row that is gone.
+          assert.strictEqual(yield* Effect.promise(() => page.locator('[role="tooltip"]:visible').count()), 0, 'no tip stays behind')
+          yield* shoot('02-sent')
+          assert.deepStrictEqual(pageErrors, [], 'no page errors')
+        }).pipe(Effect.scoped),
+      // Justified: one dev server and Chromium, a held command, and messages queued one after another.
+      180_000,
+    )
+
+    it.effect(
+      'desktop: a Codex turn reads none until it ends, so all stay queued, the row says why and the button goes away',
+      () =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const project = path.resolve(import.meta.dirname, '..')
+          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'queue-send-all-codex-' })
+          const bin = path.join(scratch, 'bin')
+          const gate = path.join(scratch, 'gate')
+          yield* fs.makeDirectory(bin)
+          yield* fs.makeDirectory(path.join(scratch, 'work'))
+          // A `codex` that says nothing until the gate is there, then ends: its turn runs for as long as the test needs.
+          yield* fs.writeFileString(path.join(bin, 'codex'), `#!/bin/sh\nwhile [ ! -e '${gate}' ] && [ -d '${scratch}' ]; do sleep 0.05; done\nexit 1\n`)
+          yield* fs.chmod(path.join(bin, 'codex'), 0o755)
+          // Runs before the scratch folder goes: the waiting `codex` ends with the test, also when a check fails.
+          yield* Effect.addFinalizer(() => fs.writeFileString(gate, '').pipe(Effect.ignore))
+          yield* fs.makeDirectory(path.join(project, 'artifacts', 'queue-send-all'), { recursive: true })
+          const { open, pageErrors, invoke, paths } = yield* openLiveSession('[]', {
+            artifacts: path.join(project, 'artifacts'),
+            devArgs: ['--project', path.join(scratch, 'work')],
+            env: {
+              HOME: scratch,
+              PATH: `${bin}:${globalThis.process.env.PATH ?? ''}`,
+              NOTRECODE_WEB_ENABLE: 'agent-runtimes',
+              NOTRECODE_WEB_OWNER: '1',
+            },
+          })
+          const thread = (yield* Schema.decodeUnknownEffect(Created)(yield* invoke('threads.create', { title: 'Queue on Codex' }))).id
+          yield* invoke('messages.send', { thread, parts: [{ _tag: 'Text', text: 'Hold' }] })
+          yield* invoke('agent.run', { threadId: thread, agent: 'codex' })
+          for (const text of texts) yield* invoke('agent.queue.add', { threadId: thread, text })
+          const page = yield* open(desktop)
+          yield* Effect.promise(() => page.goto(`${page.url().split('?')[0] ?? ''}?thread=${encodeURIComponent(thread)}`))
+          yield* openQueue(page)
+          yield* seeVisible(page, sendAll, 20_000)
+          yield* press(page, '#message-draft', 'ControlOrMeta+Enter')
+          yield* seeVisible(page, '[data-queued] [data-part="queue-reason"]', 20_000)
+          yield* seeGone(page, sendAll)
+          assert.deepStrictEqual(yield* drawnOrder(page), [0, 1, 2], 'nothing left the queue')
+          const apart = yield* Effect.promise(() =>
+            page.locator('[data-queued]:has([data-queue-action="stop-and-send"])').evaluate(row => {
+              const stop = row.querySelector('[data-queue-action="stop-and-send"]')?.getBoundingClientRect()
+              const send = row.querySelector('[data-queue-action="steer"]')?.getBoundingClientRect()
+              return stop === undefined || send === undefined ? 99 : send.left - stop.right
+            }),
+          )
+          assert.isAtMost(apart, 16, 'Stop and send stands beside Send now, not in the middle of the row')
+          yield* paths.shoot(page, 'queue-send-all/desktop-03-codex-refused.png')
+          assert.deepStrictEqual(pageErrors, [], 'no page errors')
+        }).pipe(Effect.scoped),
+      liveTimeout,
+    )
+  })
+})

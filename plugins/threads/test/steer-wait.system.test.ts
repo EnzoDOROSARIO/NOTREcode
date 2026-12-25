@@ -201,7 +201,7 @@ describe('web: a queued steer says what it waits for', () => {
             assert.strictEqual(waiting.words, 'Waiting for your approval', 'a turn parked on a person says which person it waits for')
             const approvalPress = yield* readPress(parked)
             assert.strictEqual(approvalPress.count, 1, 'one press beside the wait line')
-            assert.match(approvalPress.label ?? '', /^Send this message now/u, 'the press says what it does')
+            assert.match(approvalPress.label ?? '', /^Send now: the agent reads this message/u, 'the press says what it does')
             if (viewport.touch === true)
               assert.isAtLeast(approvalPress.height, 44, `the press keeps a 44 px target on a phone (${String(approvalPress.height)} px)`)
             yield* paths.shoot(parked, `steer-wait/approval-${viewport.name}.png`)

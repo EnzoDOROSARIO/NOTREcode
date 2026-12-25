@@ -409,7 +409,7 @@ describe('a message with pictures sent while a turn runs', () => {
     assert.lengthOf(send({ ...empty, busy: false, runId: '' }, ThreadViewMessage.SubmittedNow()).commands, 0, 'nothing runs: nothing to steer into')
   })
   it('the answer to Send all makes the turn read the first message, and says on its row why one stayed', () => {
-    const pressed = send({ ...running(), draft: '', pending: [] }, ThreadViewMessage.SentAllQueued()).model
+    const pressed = send({ ...running(), draft: '', pending: [], queueIds: ['q1', 'q2', 'q3'] }, ThreadViewMessage.SentAllQueued()).model
     const answered = send(
       pressed,
       ThreadViewMessage.AllQueuedSent({
@@ -423,6 +423,7 @@ describe('a message with pictures sent while a turn runs', () => {
     )
     assert.isNull(answered.model.sendingAll)
     assert.strictEqual(answered.model.queued, pressed.queued + 1, 'the card reads the queue again')
+    assert.deepStrictEqual(answered.model.queueIds, ['q3'], 'the thread’s line counts at once only what still waits')
     assert.strictEqual(answered.model.steers.q1?.taking, 'sending', 'a sent row says so until that read')
     assert.strictEqual(answered.model.steers.q3?.refused, 'Still queued: the turn takes no pictures')
     // Taking the second one would put it in front of the first.
@@ -431,11 +432,14 @@ describe('a message with pictures sent while a turn runs', () => {
 
     // Seen on the built-in agent: the first message said in red that it waits, and the others "Sending…" for the whole step.
     const messages = [posted(1), posted(2)]
-    const waits = send({ ...answered.model, messages }, SteerAnswer.shown('m1', { delivered: false, reason: 'turn-end' }, true)).model
-    const lines = ThreadViewPart.rows(waits).flatMap(row => (row._tag === 'User' ? [row.steer] : []))
-    assert.deepStrictEqual(lines, [
-      { state: 'queued', mode: 'next-step' },
-      { state: 'queued', mode: 'next-step' },
+    const said = (model: ThreadViewModel) => ThreadViewPart.rows(model).flatMap(row => (row._tag === 'User' ? [[row.steer, row.together]] : []))
+    const together = { count: 2, first: 'm1' }
+    assert.deepStrictEqual(said({ ...answered.model, messages }).at(-1), [{ state: 'queued', mode: 'next-step', taking: 'sending' }, together])
+    const waits = send({ ...answered.model, messages }, SteerAnswer.shown('m1', { delivered: false, reason: 'step-end' }, true)).model
+    // One line under the last of them speaks for both, and it knows that a press would change nothing before the next step.
+    assert.deepStrictEqual(said(waits), [
+      [undefined, undefined],
+      [{ state: 'queued', mode: 'next-step', readAt: 'step-end' }, together],
     ])
 
     const refused = send(pressed, ThreadViewMessage.AllQueuedSent({ sent: [], stopped: null, error: 'Disconnected' })).model

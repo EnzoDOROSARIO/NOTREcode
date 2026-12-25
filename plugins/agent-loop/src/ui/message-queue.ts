@@ -3,17 +3,18 @@ import { Html } from '@effect/ui/html'
 import { agentQueueList, QueuedMessage, QueueHold } from '../queue-contracts.ts'
 import { Quotes } from '@notrecode/threads/contracts'
 import { Effect, Queue as Mailbox, Schedule, Schema, Stream } from 'effect'
-import { classes, inlineError, phoneTargets, srOnly } from '@notrecode/web-plugin/design'
+import { classes, inlineError, phoneTargets, popupHeight, srOnly } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { unlessNotExposed } from '@notrecode/web-plugin/unless-not-exposed'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { Link } from '@notrecode/web-plugin/link'
 import { gripGlyph } from '@notrecode/web-plugin/grip'
+import { Menu } from '@notrecode/web-plugin/menu'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { QueueChange } from '@notrecode/threads/web/queue-change'
 import { Uploading, uploadingWords } from '@notrecode/threads/web/uploading'
-import { CommandNames, SteerLines } from '@notrecode/threads/web/steer-lines'
+import { CommandNames, leavesCommand, SteerLines } from '@notrecode/threads/web/steer-lines'
 import { SteerStatus, SteerWait } from '@notrecode/threads/timeline'
 import { RunWaits } from '@notrecode/runs/contracts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
@@ -24,7 +25,8 @@ import { StripFold } from '@notrecode/web-plugin/strip-fold'
  * The thread's queued messages, the bottom card of DSH's stack above the composer: what a person queued while a turn
  * ran (`agent.queue.list`), top first, each sent as its own turn once the running one completes. A header says how many
  * and folds the list; each row has a drag handle (pointer or touch; Alt+↑/↓ on a focused row), the text, and on the
- * right ↑ ↓, edit, Send now and delete. Send now answers in the row as it does under a sent message (`SteerLines`): what it
+ * right Send now. ↑ ↓, edit, move to another thread and delete stand beside it once the row is pointed at or focused; a
+ * finger, a phone and a narrow pane get them in one "…" menu, so the text keeps its width. Send now answers in the row as it does under a sent message (`SteerLines`): what it
  * stops while it is on its way, or why it did not go. Every action is a `QueueChange` the row emits: the thread panel runs it
  * (`page.thread.queue`, the same command a driver calls) and reads the queue again by raising `version`. A move is drawn
  * at once and confirmed by that read. An empty queue draws nothing.
@@ -54,8 +56,6 @@ const QueueProps = Schema.Struct({
   ),
   /** The Send now pressed on each queued message, by its id: on its way, or why it did not go. */
   sends: Schema.Record(Schema.String, SteerStatus),
-  /** Whether the card draws its Send all button; the shortcut and the palette send the queue either way. */
-  offersSendAll: Schema.Boolean,
   /** Send all was pressed, here, by its shortcut or from the palette: every waiting row goes. */
   sendingAll: Schema.NullOr(Schema.Literals(['sending', 'slow'])),
   /** The rows whose message the thread already shows: each says it goes until the queue is read again without it. */
@@ -128,6 +128,9 @@ export const QueueMessage = UiSchema.TaggedEnum({
   OpenedImages: { id: Schema.String, imageRef: Schema.NullOr(Schema.String) },
   /** The row asks for the Move to thread… dialog. */
   StartedPick: { id: Schema.String },
+  /** The "…" of a row, where no pointer hovers: its menu opens, or closes when it is open. */
+  PressedMore: { id: Schema.String },
+  ClosedMore: {},
 })
 
 const QueuedImage = Schema.Struct({ uri: Schema.String, name: Schema.String })
@@ -200,6 +203,8 @@ const QueueModel = Schema.Struct({
   /** The header's fold: the rows hide, the header stays. */
   folded: Schema.Boolean,
   drag: Schema.NullOr(Schema.Struct({ id: Schema.String, over: Schema.Int })),
+  /** The row whose "…" menu is open. */
+  more: Schema.NullOr(Schema.String),
 })
 
 /**
@@ -436,10 +441,16 @@ const styles = {
     _focusWithin: { opacity: 1 },
     touch: { opacity: 1 },
   }),
+  /** The words end where they end, and what the message carries stands right behind them. */
+  textCarrying: css.class({ minWidth: 0, flex: '0 1 auto' }),
+  /** On the first line of the words, in that line's own box, with the free room of the row behind it. */
   carries: css.class({
     flex: 'none',
     display: 'inline-flex',
     alignItems: 'center',
+    height: '28px',
+    marginInlineEnd: 'auto',
+    phone: { height: '44px' },
     gap: '2',
     fontSize: 'xs',
     color: 'fg-muted',
@@ -493,8 +504,55 @@ const styles = {
     '&[data-tone="refused"]': { color: 'danger-ink' },
     phone: { $raw: { paddingLeft: '36px' } },
   }),
-  /** ↑ and ↓ give way on a phone: the handle drags by touch there, and the row keeps its text. */
-  arrow: css.class({ phone: { display: 'none' } }),
+  /**
+   * All but Send now: unseen until the row is pointed at or focused, in room of their own so nothing moves under the
+   * pointer. Where nothing hovers, or the text needs the room, the "…" menu holds them.
+   */
+  others: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 0.25,
+    opacity: 0,
+    transitionProperty: 'opacity',
+    transitionDuration: 'fast',
+    _groupHover: { opacity: 1 },
+    '.group:focus-within &': { opacity: 1 },
+    phone: { display: 'none' },
+    touch: { display: 'none' },
+    paneNarrow: { display: 'none' },
+  }),
+  more: css.class({ display: 'none', phone: { display: 'flex' }, touch: { display: 'flex' }, paneNarrow: { display: 'flex' } }),
+  menuPositioner: css.class({ margin: 0, padding: 0, border: 0, backgroundColor: 'transparent', overflow: 'visible', outline: 'none' }),
+  menuPopup: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    minWidth: '220px',
+    padding: 0.5,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'lg',
+    backgroundColor: 'bg-raised',
+    color: 'fg',
+    boxShadow: 'popover',
+    outline: 'none',
+  }),
+  menuEntry: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 1.25,
+    minHeight: '32px',
+    paddingInline: 1.25,
+    borderRadius: 'md',
+    fontSize: 'md',
+    cursor: 'pointer',
+    outline: 'none',
+    '&[data-highlighted]': { backgroundColor: 'bg-hover' },
+    '&[data-disabled]': { color: 'fg-subtle', cursor: 'default' },
+    phone: { minHeight: '44px' },
+    touch: { minHeight: '44px' },
+  }),
+  menuIcon: css.class({ flex: 'none', color: 'fg-muted' }),
 }
 
 /** Send all's shortcut in the message box, in this machine's keys. */
@@ -567,6 +625,49 @@ const sendWordsOf = (queued: QueuedMessage, props: typeof QueueProps.Type) => {
   return { going: undefined, reason: { words: steer.refused, tip: undefined, tone: 'refused' } }
 }
 
+/** What a row offers besides Send now: icons beside it on a desk, the rows of its "…" menu elsewhere. */
+const othersOf = (queued: QueuedMessage, index: number, last: number) => [
+  {
+    part: 'up',
+    tip: 'Move up',
+    icon: stackIcons.chevronUp,
+    message: QueueMessage.Pressed({ id: queued.id, change: { _tag: 'Move', index: Math.max(0, index - 1) } }),
+    disabled: index === 0,
+  },
+  {
+    part: 'down',
+    tip: 'Move down',
+    icon: iconMasks.chevronDown,
+    message: QueueMessage.Pressed({ id: queued.id, change: { _tag: 'Move', index: index + 1 } }),
+    disabled: index === last,
+  },
+  // Words a refused send already put in the thread are not edited here: that would post a second message.
+  ...(queued.posted
+    ? []
+    : [
+        {
+          part: 'edit',
+          tip: 'Edit in the composer',
+          icon: iconMasks.pencil,
+          message: QueueMessage.Pressed({ id: queued.id, change: { _tag: 'Edit' } }),
+          disabled: false,
+        },
+      ]),
+  ...(queued.state === 'sending'
+    ? []
+    : [
+        // Not an arrow: beside the paper plane that read as a second way to send.
+        { part: 'transfer', tip: 'Move to another thread…', icon: iconMasks.threads, message: QueueMessage.StartedPick({ id: queued.id }), disabled: false },
+      ]),
+  {
+    part: 'remove',
+    tip: 'Delete',
+    icon: stackIcons.trash,
+    message: QueueMessage.Pressed({ id: queued.id, change: { _tag: 'Remove' } }),
+    disabled: false,
+  },
+]
+
 /** One icon button: the glyph is decoration, the name is the label and the tooltip. */
 const iconButton = (
   h: Html.H<typeof QueueMessage.Type>,
@@ -577,12 +678,11 @@ const iconButton = (
     readonly icon: string
     readonly message: typeof QueueMessage.Type
     readonly disabled?: boolean
-    readonly className?: string
   },
 ) =>
   h.button
     .attr('type', 'button')
-    .class(classes(action, options.className ?? ''))
+    .class(action)
     .attr('data-queue-action', options.part)
     .attr('aria-label', options.label)
     .attr('data-tip', options.tip)
@@ -648,6 +748,7 @@ export const Queue = QueueDef.make({
       error: '',
       folded: !StripFold.mount('queue', [{ panel: $.props.panel, thread: $.props.threadId }]),
       drag: null,
+      more: null,
     }),
   subscriptions: $ => {
     const sending = $.props.pending.filter(entry => entry.state === 'sending' && !$.model.slow.includes(entry.id)).map(entry => entry.id)
@@ -678,15 +779,19 @@ export const Queue = QueueDef.make({
     },
     PauseToggled: $ => $.emit(QueueEvents.Pause({ paused: !$.model.paused })),
     PressedSendAll: $ => $.emit(QueueEvents.SendAll()),
-    StartedPick: ($, { id }) => $.emit(QueueEvents.PickThread({ id })),
+    PressedMore: ($, { id }) => $.evolve({ more: $.model.more === id ? null : id }),
+    ClosedMore: $ => $.evolve({ more: null }),
+    StartedPick: ($, { id }) => $.evolve({ more: null }).emit(QueueEvents.PickThread({ id })),
     Pressed: ($, { id, change }) => {
       if (change._tag === 'Move') {
         const index = Math.min(change.index, Math.max(0, $.model.messages.length - 1))
         const from = $.model.messages.findIndex(message => message.id === id)
-        if (from === -1 || from === index) return $
-        return $.evolve({ messages: moved($.model.messages, id, index), error: '' }).emit(QueueEvents.Change({ id, change: { _tag: 'Move', index } }))
+        if (from === -1 || from === index) return $.evolve({ more: null })
+        return $.evolve({ messages: moved($.model.messages, id, index), error: '', more: null }).emit(
+          QueueEvents.Change({ id, change: { _tag: 'Move', index } }),
+        )
       }
-      return $.evolve({ error: '' }).emit(QueueEvents.Change({ id, change }))
+      return $.evolve({ error: '', more: null }).emit(QueueEvents.Change({ id, change }))
     },
     OpenedImages: ($, { id, imageRef }) => {
       const queued = $.model.messages.find(message => message.id === id)
@@ -750,11 +855,11 @@ export const Queue = QueueDef.make({
     // open queue there. A turn that already refused the first message reads none until it ends, so the row's own Stop and
     // send is the way out.
     const sendsAll =
-      h.props.offersSendAll &&
-      (goingAll ||
-        (model.messages.filter(message => message.state === 'queued').length > 1 &&
-          !(h.props.busy && top?.heldBy !== null) &&
-          (!model.folded || (h.props.busy && !model.paused && !holds && unconfirmed === undefined))))
+      goingAll ||
+      (model.messages.filter(message => message.state === 'queued').length > 1 &&
+        !(h.props.busy && top?.heldBy !== null) &&
+        (!model.folded || (h.props.busy && !model.paused && !holds && unconfirmed === undefined)))
+    const moreId = (id: string) => `queue-more-${h.props.panel}-${id}`
     /** A queued message's words, each @ImageN it carries drawn as the composer draws it. */
     const wordsOf = (queued: QueuedMessage) =>
       segmentsOf(queued).map(segment =>
@@ -802,7 +907,7 @@ export const Queue = QueueDef.make({
             .attr('aria-hidden', 'true')
             .children(h.span.class(gripGlyph)),
           h.span
-            .class(classes(styles.text, stackText))
+            .class(classes(carries === '' ? styles.text : styles.textCarrying, stackText))
             .attrs(stackReadable(queued.text))
             .children(...wordsOf(queued)),
           carries !== '' &&
@@ -829,6 +934,11 @@ export const Queue = QueueDef.make({
               .children(stateWords),
           going !== undefined &&
             h.span.class(styles.going).attr('data-part', 'queue-going').attr('aria-live', 'polite').attr('data-tip', going.tip).children(going.words),
+          // Before the row's own buttons, so the room they keep at rest never stands between two that show.
+          going === undefined &&
+            h.span
+              .class(styles.others)
+              .children(...othersOf(queued, index, last).map(other => iconButton(h, { ...other, label: `${other.tip.replace('…', '')}: ${queued.text}` }))),
           // The running turn refused this message on Send now: the way out is to stop that turn and send it (DSH's steer).
           queued.heldBy !== null &&
             h.props.busy &&
@@ -859,53 +969,23 @@ export const Queue = QueueDef.make({
                   icon: iconMasks.refresh,
                   message: QueueMessage.Pressed({ id: queued.id, change: { _tag: 'SendAgain' } }),
                 }),
-              iconButton(h, {
-                part: 'up',
-                label: `Move up: ${queued.text}`,
-                tip: 'Move up',
-                icon: stackIcons.chevronUp,
-                message: QueueMessage.Pressed({ id: queued.id, change: { _tag: 'Move', index: index - 1 < 0 ? 0 : index - 1 } }),
-                disabled: index === 0,
-                className: styles.arrow,
-              }),
-              iconButton(h, {
-                part: 'down',
-                label: `Move down: ${queued.text}`,
-                tip: 'Move down',
-                icon: iconMasks.chevronDown,
-                message: QueueMessage.Pressed({ id: queued.id, change: { _tag: 'Move', index: index + 1 } }),
-                disabled: index === last,
-                className: styles.arrow,
-              }),
-              // Words a refused send already put in the thread are not edited here: that would post a second message.
-              !queued.posted &&
+              h.span.class(styles.more).children(
                 iconButton(h, {
-                  part: 'edit',
-                  label: `Edit in the composer: ${queued.text}`,
-                  tip: 'Edit in the composer',
-                  icon: iconMasks.pencil,
-                  message: QueueMessage.Pressed({ id: queued.id, change: { _tag: 'Edit' } }),
-                }),
-              queued.state !== 'sending' &&
-                iconButton(h, {
-                  part: 'transfer',
-                  label: `Move to another thread: ${queued.text}`,
-                  tip: 'Move to thread…',
-                  icon: iconMasks.arrowRight,
-                  message: QueueMessage.StartedPick({ id: queued.id }),
-                }),
-              iconButton(h, {
-                part: 'remove',
-                label: `Delete: ${queued.text}`,
-                tip: 'Delete',
-                icon: stackIcons.trash,
-                message: QueueMessage.Pressed({ id: queued.id, change: { _tag: 'Remove' } }),
-              }),
+                  part: 'more',
+                  label: `More actions: ${queued.text}`,
+                  tip: 'More actions',
+                  icon: iconMasks.dots,
+                  message: QueueMessage.PressedMore({ id: queued.id }),
+                })
+                  .attr('id', moreId(queued.id))
+                  .attr('aria-haspopup', 'menu')
+                  .attr('aria-expanded', model.more === queued.id ? 'true' : 'false'),
+              ),
               // The same press as under a sent message: while a turn runs it does not wait for the command that turn is in.
               iconButton(h, {
                 part: 'steer',
                 label: `Send now: ${queued.text}`,
-                tip: h.props.busy ? 'Send now: the agent reads this message now, without waiting for the command it runs' : 'Send now',
+                tip: h.props.busy ? `Send now: the agent reads this message now. ${leavesCommand}` : 'Send now',
                 icon: stackIcons.paperPlane,
                 message: QueueMessage.Pressed({ id: queued.id, change: { _tag: h.props.busy ? 'SendNow' : 'RunNext' } }),
               }),
@@ -920,6 +1000,48 @@ export const Queue = QueueDef.make({
               .children(reason.words),
         )
     })
+    const at = model.more === null ? -1 : model.messages.findIndex(queued => queued.id === model.more)
+    const chosen = model.messages[at]
+    // A row that left, or went on its way meanwhile, takes its menu with it.
+    const entries = chosen === undefined || model.folded || sendWordsOf(chosen, h.props).going !== undefined ? [] : othersOf(chosen, at, last)
+    const moreMenu =
+      chosen !== undefined &&
+      entries.length > 0 &&
+      Menu(h, {
+        key: 'queue-more',
+        props: {
+          open: true,
+          id: `queue-more-menu-${h.props.panel}`,
+          triggerId: moreId(chosen.id),
+          anchor: moreId(chosen.id),
+          items: entries.map(entry => ({ value: entry.part, label: entry.tip, disabled: entry.disabled })),
+          side: 'top',
+          align: 'end',
+        },
+        onEmit: {
+          Picked: ({ value }) => entries.find(entry => entry.part === value)?.message,
+          Highlighted: () => undefined,
+          RequestedQuery: () => undefined,
+          Settled: () => undefined,
+          RequestedOpen: () => undefined,
+          RequestedClose: () => QueueMessage.ClosedMore(),
+        },
+        view: menu =>
+          menu.positioner(h.div.class(styles.menuPositioner)).children(
+            menu
+              .popup(h.div.class(classes(styles.menuPopup, popupHeight)))
+              .attr('aria-label', 'Queued message actions')
+              .children(
+                ...entries.map(entry =>
+                  menu
+                    .item({ element: h.div, value: entry.part })
+                    .class(styles.menuEntry)
+                    .attr('data-queue-more', entry.part)
+                    .children(h.span.class(classes(entry.icon, styles.menuIcon)).attr('aria-hidden', 'true'), entry.tip),
+                ),
+              ),
+          ),
+      })
     // Linear's optimistic rows: the words leave the composer and show here at the press, dimmed until the server stored them.
     const pendingItems = pending.map((entry, index) =>
       h.li
@@ -1026,7 +1148,7 @@ export const Queue = QueueDef.make({
               .attr('type', 'button')
               .class(stackBanner.button)
               .attr('data-queue-action', 'send-all')
-              .attr('data-tip', h.props.busy ? 'Send every queued message to the running turn, in order' : 'Send every queued message now, in order')
+              .attr('data-tip', h.props.busy ? `Send every queued message now, in order. ${leavesCommand}` : 'Send every queued message now, in order')
               .attr('aria-keyshortcuts', h.props.busy ? 'Meta+Enter Control+Enter' : undefined)
               .attr('disabled', goingAll ? '' : undefined)
               .on('click', QueueMessage.PressedSendAll())
@@ -1058,6 +1180,7 @@ export const Queue = QueueDef.make({
             .attr('data-part', 'queue-list')
             .onMount(DragQueued({}).pipe(Mount.map(drag => QueueMessage.Dragged({ drag }))))
             .children(...rows, ...pendingItems),
+        moreMenu,
         model.error !== '' && h.p.class(inlineError).attr('role', 'alert').children(model.error),
       )
   },

@@ -376,13 +376,13 @@ export const agentSteerDeliver = defineOperation({
     messageId: Schema.String.annotate({ description: 'The posted steering message (`agent.steer`’s `messageId`) to deliver now.' }),
   }),
   output: Schema.Struct({
-    /** Whether the runtime took the message now; false when it reads one only at the turn's end. */
+    /** Whether the runtime took the message now; false when it reads one only later, as `reason` says. */
     delivered: Schema.Boolean,
     /**
-     * Why not: `turn-end`, its runtime reads a message only when the command ends; `not-answering`, the runtime was asked
+     * Why not: `step-end`, the loop reads it at its next step, once the step in flight ends; `turn-end`, its runtime reads a message only when the turn ends; `not-answering`, the runtime was asked
      * and has not answered yet, so the message goes as soon as it does.
      */
-    reason: Schema.optionalKey(Schema.Literals(['turn-end', 'not-answering'])),
+    reason: Schema.optionalKey(Schema.Literals(['step-end', 'turn-end', 'not-answering'])),
   }),
   error: Schema.Union([AgentRunNotFound, AgentLoopFailure]),
 })

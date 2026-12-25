@@ -33,7 +33,7 @@ import { CommandLines } from '@notrecode/web-plugin/command-line'
 import { messageCopyPayload, messageCopyTip } from '@notrecode/threads/web/message-copy'
 import type { IslandEvents } from '@notrecode/web-plugin'
 import { Attachments } from '@notrecode/threads/web/attachments'
-import { CommandNames, SteerLines } from '@notrecode/threads/web/steer-lines'
+import { CommandNames, leavesCommand, SteerLines } from '@notrecode/threads/web/steer-lines'
 import { type MentionLabel, MentionChips, MentionLabels } from '@notrecode/threads/web/mention-chips'
 import { chipStyles } from '@notrecode/web-plugin/reference-chip'
 import { MentionLabelReads } from '@notrecode/threads/web/mention-labels'
@@ -91,7 +91,7 @@ export const TimelineMessage = UiSchema.TaggedEnum({
   /** A long message's "Show all N lines" or "Show less". */
   ToggledLines: { messageId: Schema.String },
   /** The press beside a queued steering message: take it now, without waiting for the command the turn is in. */
-  DeliverSteer: { messageId: Schema.String },
+  DeliverSteer: { messageId: Schema.String, all: Schema.optionalKey(Schema.Literal(true)) },
   /** On a message the server has not confirmed: Send again, Edit and Delete. */
   SendAgain: { id: Schema.String },
   TakeBack: { id: Schema.String },
@@ -209,7 +209,7 @@ export const TimelineEvents = UiSchema.TaggedEnum({
   /** `root`: the id of this tab's scroller, where the opened row is looked for. */
   RevealedTool: { callId: Schema.String, root: Schema.String },
   /** A queued steering message's Send now: the thread view takes the message the turn already holds, now. */
-  DeliverSteer: { messageId: Schema.String },
+  DeliverSteer: { messageId: Schema.String, all: Schema.optionalKey(Schema.Literal(true)) },
   /** Send again, Edit or Delete on a message the server has not confirmed: `id` is its press's. */
   SendAgain: { id: Schema.String },
   TakeBack: { id: Schema.String },
@@ -1058,7 +1058,7 @@ const styles = {
     fontVariantNumeric: 'tabular-nums',
     '&[data-tone="refused"]': { color: 'danger-ink' },
   }),
-  steerSlot: css.class({ flex: 'none', display: 'flex', justifyContent: 'flex-end', minWidth: '60px' }),
+  steerSlot: css.class({ flex: 'none', display: 'flex', justifyContent: 'flex-end', minWidth: '60px', '&[data-none]': { minWidth: 0 } }),
   /** The word in the press's place, on the press's own inset and size. */
   steerWord: css.class({ paddingInline: 0.5, color: 'fg-subtle', fontSize: '2xs', '&[data-state="applied"]': { color: 'success-ink' } }),
   /** A finger's 44 px target, reaching up over the bubble's edge and not down over the message's own actions. */
@@ -2041,7 +2041,7 @@ export const Timeline = TimelineDef.make({
     ToggledCalls: ($, { callId }) => $.emit(TimelineEvents.ToggledCalls({ callId })),
     RevealedTool: ($, { callId }) => $.emit(TimelineEvents.RevealedTool({ callId, root: scoped($.model.facts, 'thread-scroll') })),
     ToggledLines: ($, { messageId }) => $.emit(TimelineEvents.ToggledTool({ callId: MessageLines.key(messageId) })),
-    DeliverSteer: ($, { messageId }) => $.emit(TimelineEvents.DeliverSteer({ messageId })),
+    DeliverSteer: ($, { messageId, all }) => $.emit(TimelineEvents.DeliverSteer(all === true ? { messageId, all } : { messageId })),
     SendAgain: ($, { id }) => $.emit(TimelineEvents.SendAgain({ id })),
     TakeBack: ($, { id }) => $.emit(TimelineEvents.TakeBack({ id })),
     Discard: ($, { id }) => $.emit(TimelineEvents.Discard({ id })),
@@ -2414,9 +2414,9 @@ export const Timeline = TimelineDef.make({
         .attr('type', 'button')
         .class(classes(buttonClasses.ghostXs, styles.steerSendNow))
         .attr('data-part', 'steer-send-now')
-        .attr('data-tip', 'The agent reads this message now. The command it waits for goes on in the background, or stops where it cannot.')
-        .attr('aria-label', 'Send this message now: the agent stops waiting for its command and reads this message')
-        .on('click', TimelineMessage.DeliverSteer({ messageId: item.messageId }))
+        .attr('data-tip', `The agent reads ${item.together === undefined ? 'this message' : 'these messages'} now. ${leavesCommand}`)
+        .attr('aria-label', `Send now: the agent reads ${item.together === undefined ? 'this message' : 'these messages'}. ${leavesCommand}`)
+        .on('click', TimelineMessage.DeliverSteer(item.together === undefined ? { messageId: item.messageId } : { messageId: item.together.first, all: true }))
         .children('Send now')
 
     /** A message the server has not confirmed: its state, and what a queued one's row offers, in the same words. */
@@ -2456,7 +2456,12 @@ export const Timeline = TimelineDef.make({
     const steerView = (item: Extract<Item, { _tag: 'User' }>) => {
       const steer = item.steer
       if (steer === undefined) return []
-      const line = SteerLines.of({ steer, wait: item.wait, at: item.at, now: model.now, title: CommandNames.title })
+      const line = SteerLines.of({ steer, wait: item.wait, at: item.at, now: model.now, count: item.together?.count ?? 1, title: CommandNames.title })
+      const inSlot = () => {
+        if (line.slot === null) return item.messageId === '' ? [] : [sendNow(item)]
+        if (line.slot === '') return []
+        return [h.span.class(styles.steerWord).attr('data-part', 'steer-word').attr('data-state', steer.state).children(line.slot)]
+      }
       return [
         h.div
           .class(styles.steerLine)
@@ -2478,14 +2483,9 @@ export const Timeline = TimelineDef.make({
                 ]),
             h.span
               .class(styles.steerSlot)
+              .attr('data-none', line.slot === '' ? '' : undefined)
               .attr('aria-live', 'polite')
-              .children(
-                ...(line.slot !== null
-                  ? [h.span.class(styles.steerWord).attr('data-part', 'steer-word').attr('data-state', steer.state).children(line.slot)]
-                  : item.messageId === ''
-                    ? []
-                    : [sendNow(item)]),
-              ),
+              .children(...inSlot()),
           ),
       ]
     }

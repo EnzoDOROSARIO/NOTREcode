@@ -5,7 +5,7 @@ import { fill, liveTimeout, openLiveSession, openQueue, openStatus, platform, pr
 
 /**
  * Moving a queued message to another thread on the real dev app: while a turn waits on approval, a queued message's row
- * opens the Move to thread… dialog (`[data-queue-action="transfer"]`), typing narrows the threads, a pick moves the row
+ * opens the Move to thread… dialog (`[data-queue-action="transfer"]`, on a phone an entry of its "…"), typing narrows the threads, a pick moves the row
  * (`agent.queue.transfer`), the source queue keeps the other message and the target thread receives it. At 1280 and 390
  * px; `NOTRECODE_SCREENSHOTS=1` writes `artifacts/queue/{desktop,phone}-05-moved.png`.
  */
@@ -88,7 +88,10 @@ describe('web: moving a queued message to another thread', () => {
               Effect.flatMap(body => Schema.decodeUnknownEffect(Schema.fromJsonString(Created))(body)),
             )
 
-            yield* Effect.promise(() => row(page, 'beta').locator('[data-queue-action="transfer"]').click())
+            if (viewport === phone) {
+              yield* Effect.promise(() => row(page, 'beta').locator('[data-queue-action="more"]').click())
+              yield* Effect.promise(() => page.locator('[data-queue-more="transfer"]').click())
+            } else yield* Effect.promise(() => row(page, 'beta').locator('[data-queue-action="transfer"]').click())
             yield* seeVisible(page, '[role="dialog"][aria-label="Move to thread"]', 10_000)
             yield* fill(page, '[role="dialog"][aria-label="Move to thread"] input[aria-label="Search threads"]', 'Other')
             yield* Effect.promise(() =>

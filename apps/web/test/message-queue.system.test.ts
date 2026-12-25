@@ -167,7 +167,11 @@ describe('web: the composer stack and its queue', () => {
             // The trash deletes one; Steer joins another to the running turn, which the thread then shows.
             yield* answered(
               page,
-              Effect.promise(() => row(page, 'alpha').locator('[data-queue-action="remove"]').click()),
+              viewport === phone
+                ? Effect.promise(() => row(page, 'alpha').locator('[data-queue-action="more"]').click()).pipe(
+                    Effect.andThen(Effect.promise(() => page.locator('[data-queue-more="remove"]').click())),
+                  )
+                : Effect.promise(() => row(page, 'alpha').locator('[data-queue-action="remove"]').click()),
             )
             yield* seeQueue(page, ['gamma', 'beta'])
             assert.deepStrictEqual(yield* storedQueue(page), ['gamma', 'beta'], 'the trash removed it from the store')
@@ -178,7 +182,7 @@ describe('web: the composer stack and its queue', () => {
             yield* seeQueue(page, ['gamma'])
             yield* seeText(page, '#messages', 'beta')
             if (viewport === phone)
-              for (const action of ['remove', 'steer', 'edit']) {
+              for (const action of ['more', 'steer']) {
                 const box = yield* Effect.promise(() => row(page, 'gamma').locator(`[data-queue-action="${action}"]`).boundingBox())
                 assert.isNotNull(box)
                 assert.isAtLeast(box.height, 44, `${action} keeps a 44 px target on a phone`)

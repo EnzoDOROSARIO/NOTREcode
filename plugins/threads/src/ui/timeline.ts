@@ -67,6 +67,8 @@ export const SteerStatus = Schema.Struct({
   taking: Schema.optionalKey(Schema.Literals(['sending', 'slow'])),
   /** Why the last Send now did not send it: the message is back in its place, and the next press clears this. */
   refused: Schema.optionalKey(Schema.String),
+  /** When the turn reads it, once it answered that nothing takes it sooner: at its next step, or when it ends. Pressing again changes nothing. */
+  readAt: Schema.optionalKey(Schema.Literals(['step-end', 'turn-end'])),
   /** A message still in the queue, under its row's id: the running turn's end does not end its Send now. */
   row: Schema.optionalKey(Schema.Literal(true)),
   /** Send all answered for this row: its message says the rest itself, and the row only waits to leave the list. */
@@ -144,6 +146,8 @@ export const TimelineItem = Schema.Union([
     steer: Schema.UndefinedOr(SteerStatus),
     /** The call the turn it joined is in, while it waits: what its bubble names beside the words (10 s in). */
     wait: Schema.optionalKey(Schema.NullOr(SteerWait)),
+    /** The messages sent right before this one that wait with it: its line speaks for all, its press starts at `first`. */
+    together: Schema.optionalKey(Schema.Struct({ count: Schema.Int, first: Schema.String })),
     files: Schema.Array(FileRef),
     /** The passages of the thread it quotes, with the person's comments (annotations): drawn as quote blocks. */
     quotes: Schema.Array(Quote),
@@ -505,6 +509,30 @@ const withWaits = (items: ReadonlyArray<Item>, inFlight: SteerWait | undefined):
   inFlight === undefined ? items : items.map(item => (item._tag === 'User' && item.steer?.state === 'queued' ? { ...item, wait: inFlight } : item))
 
 /**
+ * Messages sent one after another that wait for the same step say so once, under the last of them, instead of a line and
+ * a Send now each (Send all left three that looked unsent). The line shows the state of the one that was pressed.
+ */
+const waitingTogether = (items: ReadonlyArray<Item>): ReadonlyArray<Item> => {
+  const waits = (item: Item | undefined) =>
+    item?._tag === 'User' && item.messageId !== '' && item.steer?.state === 'queued' && item.steer.mode === 'next-step' ? item : undefined
+  let run: ReadonlyArray<Extract<Item, { readonly _tag: 'User' }>> = []
+
+  return items.map((item, index) => {
+    const waiting = waits(item)
+    if (waiting === undefined) {
+      run = []
+      return item
+    }
+    run = [...run, waiting]
+    if (waits(items[index + 1]) !== undefined) return { ...waiting, steer: undefined }
+    const [first] = run
+    if (first === undefined || run.length === 1) return item
+    const told = run.find(each => each.steer?.taking !== undefined || each.steer?.refused !== undefined || each.steer?.readAt !== undefined) ?? first
+    return { ...waiting, steer: told.steer, together: { count: run.length, first: first.messageId } }
+  })
+}
+
+/**
  * What the posted half reads: every input but the ones a streamed word moves, so a caller can keep the half while a step
  * streams. Of the live step it reads the run alone.
  */
@@ -845,7 +873,7 @@ export const timelineItems = (input: TimelineInput, posted: PostedRows = postedR
     shown.push({ _tag: 'Working', key: 'working', since: input.subagentSince, thought: '', runId: '' })
   const pinned = input.pinned ?? (() => false)
   const grouped = groupCalls({
-    items: foldWork({ items: withWaits(shown, inFlight), runOfItem, runSpan, running, expanded, pinned, foldsOpen: input.foldsOpen ?? false }),
+    items: foldWork({ items: waitingTogether(withWaits(shown, inFlight)), runOfItem, runSpan, running, expanded, pinned, foldsOpen: input.foldsOpen ?? false }),
     expanded,
     pinned,
   })

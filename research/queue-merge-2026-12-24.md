@@ -38,3 +38,20 @@ A score says how much of the seats' own advice was taken, not how good the idea 
 
 It needs one turn to read several posted messages, which the change that lets waiting mails share a turn brings to
 `plugins/agent-loop/src/queue.ts`. That change had not landed when this was written.
+
+## How the built card scored (2026-12-25)
+
+The same two seats looked at the pictures twice; the bar is a median of 8, and two rounds were the limit.
+
+| Part                                   | Round | Opus | Astra | Median |
+| -------------------------------------- | ----- | ---- | ----- | ------ |
+| Send all                               | 1     | 7    | 8     | 7.5    |
+| Send all                               | 2     | 7    | 8.6   | 7.8    |
+| A message the server has not confirmed | 2     | 5    | 7.8   | 6.4    |
+
+The best version, from their remarks:
+
+1. The empty message box names the shortcut while messages wait: "or press Ctrl Enter to send all 3 now". The button says "Send all now".
+2. After the press: "3 messages sent. The agent reads them at its next step."
+3. "Stop and send" is drawn as a button, and that row loses its second send arrow.
+4. An unconfirmed message says "Waiting for the server", then "May not have arrived" with "Check and resend" and Delete.
