@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { Menu, MenuEvents } from '@effect/ui-kit'
 import { HtmlScene } from '@effect/ui/html/testing'
-import { Locator } from '@effect/ui/testing'
+import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { IslandEvents } from '@notrecode/web-plugin'
 import { Effect } from 'effect'
@@ -59,6 +59,17 @@ describe('the route chip', () => {
         'aria-label',
         'Runs on vibe/deepseek-v4-1-flash with Mistral Vibe 1 at high effort',
       )
+    }),
+  )
+
+  it.effect('draws first from the read the breadcrumb shares, and asks anew once an answer lands', () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(RouteChipNoDeps, {})
+      s.expectHas(Load.make({ changed: false }))
+      s.resolve(Load, Message.Loaded({ thread: 't1', route: vibe }))
+      s.send(Message.Refreshed())
+      s.expectHas(Load.make({ changed: true }))
+      s.resolve(Load, Message.Loaded({ thread: 't1', route: vibe }))
     }),
   )
 

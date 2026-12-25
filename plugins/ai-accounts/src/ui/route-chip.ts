@@ -80,7 +80,17 @@ const decodeRouteSetting = Schema.decodeUnknownOption(
   }),
 )
 
-export class Load extends Command.Service<Load>()('ai-accounts-route/Load', { args: {}, success: Message, mode: 'switch' }) {
+/**
+ * The first draw takes the answers the breadcrumb (which accepts the same age) and the account chips just got. A read
+ * after a change always asks: the answer from before does not know it.
+ */
+const accepts = (changed: boolean) => (changed ? undefined : { maxAge: 2_000 })
+
+export class Load extends Command.Service<Load>()('ai-accounts-route/Load', {
+  args: { changed: Schema.Boolean },
+  success: Message,
+  mode: 'switch',
+}) {
   /**
    * The route a thread with no answer on record runs on (its first turn, qs-2026-12-11b E): its effective
    * `agent-loop.modelRoute`, the thread's pick or the installation's default, with its account named. `null` when none.
@@ -107,14 +117,14 @@ export class Load extends Command.Service<Load>()('ai-accounts-route/Load', { ar
       const client = yield* KernelClient
       const thread = (yield* IslandParams).threadId ?? ''
 
-      return () =>
+      return ({ changed }) =>
         thread === ''
           ? Effect.succeed(Message.Loaded({ thread, route: null }))
           : Effect.all([
-              client.invoke(threadsModel, { thread }),
+              client.invoke(threadsModel, { thread }, accepts(changed)),
               // The account is a nicety: an installation without routing still names the model.
-              client.invoke(accountsThread, { thread }).pipe(Effect.orElseSucceed(() => ({ accounts: [] }))),
-              client.invoke(accountsList, {}).pipe(Effect.orElseSucceed(() => [])),
+              client.invoke(accountsThread, { thread }, accepts(changed)).pipe(Effect.orElseSucceed(() => ({ accounts: [] }))),
+              client.invoke(accountsList, {}, accepts(changed)).pipe(Effect.orElseSucceed(() => [])),
             ]).pipe(
               Effect.flatMap(([model, routed, accounts]) => {
                 const current = model.current
@@ -326,7 +336,7 @@ const listBody = <A>(h: ChipH, model: typeof Model.Type, row: (row: RouteRow, in
 const listHead = (h: ChipH) => h.div.class(headerChip.head).children(h.span.class(headerChip.title).children('Models this thread used'))
 
 export const RouteChipNoDeps = Def.make({
-  init: $ => $.set({ thread: '', route: null, open: false, sheetOpen: false, rows: null, error: '' }).run(Load.make()),
+  init: $ => $.set({ thread: '', route: null, open: false, sheetOpen: false, rows: null, error: '' }).run(Load.make({ changed: false })),
   subscriptions: ({ model }) => [
     model.thread === ''
       ? false
@@ -346,7 +356,7 @@ export const RouteChipNoDeps = Def.make({
   ],
   update: {
     Loaded: ($, { thread, route }) => $.evolve({ thread, route }),
-    Refreshed: $ => $.run(Load.make()),
+    Refreshed: $ => $.run(Load.make({ changed: true })),
     // Opening reads the routes again, because a turn may have moved to another account since the last look.
     Toggled: ($, { open }) => (open ? $.evolve({ open, error: '' }).run(LoadRoutes.make()) : $.evolve({ open })),
     SheetToggled: ($, { open }) => (open ? $.evolve({ sheetOpen: open, error: '' }).run(LoadRoutes.make()) : $.evolve({ sheetOpen: open })),
