@@ -27,7 +27,9 @@ import { treeGuardsIn } from './tree-guards.ts'
  * Before (2026-12-24), a gate that predicted 126 s of its 600 left out 567 direct tests for a budget the changed package's
  * own tests had spent. The predicted wall does not cut them either: it knows no stored passes, so landing 3644 predicted
  * 599 s, left 27 direct tests out and ran for 172 s, with 180 of its 284 files served. The gate's clock stops them
- * (`LAND_DIRECT_DEADLINE`) and names the unfinished ones; `direct.left` names those over `maxFileSeconds`.
+ * (`LAND_DIRECT_DEADLINE`) and names the unfinished ones; `direct.left` names those over `maxFileSeconds`. A direct file
+ * that ran in tier 4 for also reading what changed, and one that failed an earlier gate, is not cut either: landing 3890
+ * left three such files out on a host whose predicted wall the guards had filled (2026-12-25).
  *
  * Tiers 4 and 6 are in this order because of 54 refused gates of 2026-12 replayed against 191 files that were really red
  * (2026-12-24, calculated on one record): in a batch the readers of a widely shared path are 507 files and 2,681 s, three
@@ -267,7 +269,9 @@ export const budgeted = Effect.fn('test-select budget')(function* (input: Budget
   let spent = 0
   if (input.deferOthers === true) deferred.push(...last)
   const fill = [cutBefore, redBefore, narrow, ...direct, near, wide, importers, packageImporters, ...(input.deferOthers === true ? [] : [others, far])]
-  const free = new Set(walled ? direct.flat() : [])
+  const unpaid = new Set(direct.flat())
+  // Whichever group a direct file came first in: one that also reads what changed sits with the readers, and pays there.
+  const free = new Set(walled ? [...cutBefore, ...redBefore, ...rest.filter(file => close[file] !== undefined)] : [])
   const fits = (file: string) => free.has(file) || (spent + costOf(file) <= input.budgetSeconds && total + costOf(file) <= wallSeconds)
   // In a bounded answer, a file the record connects to the change comes before one that is only part of the sample.
   const sampled = (file: string) =>
@@ -275,7 +279,7 @@ export const budgeted = Effect.fn('test-select budget')(function* (input: Budget
   for (const file of fill.flatMap(shortestFirst).sort((left, right) => Number(sampled(left)) - Number(sampled(right)))) {
     if (fits(file)) {
       run.push(file)
-      if (!free.has(file)) spent += costOf(file)
+      if (!walled || !unpaid.has(file)) spent += costOf(file)
       total += costOf(file)
     } else deferred.push(file)
   }

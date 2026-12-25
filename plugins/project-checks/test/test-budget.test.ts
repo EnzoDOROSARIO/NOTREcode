@@ -186,6 +186,31 @@ describe('a budgeted landing run', () => {
     }),
   )
 
+  it.effect('keeps a direct test past the predicted wall when it also reads what changed, and one that failed an earlier gate', () =>
+    Effect.gen(function* () {
+      const [reads, failed, far] = ['apps/web/test/reads.test.ts', 'apps/web/test/failed.test.ts', 'apps/web/test/far-reader.test.ts'] as const
+      const answer = yield* budgeted({
+        selection: {
+          ...selection,
+          files: [...selection.files, reads, failed, far].sort(),
+          close: { [reads]: 1 },
+          why: { [reads]: ['imports plugins/a/src/thing.ts', 'traced plugins/a/src/thing.ts'], [far]: ['traced plugins/a/src/thing.ts'] },
+        },
+        changed: ['plugins/a/src/thing.ts'],
+        durations: { seconds: new Map([...seconds, [reads, 20], [failed, 20], [far, 20]]), unknownSeconds: 3 },
+        budgetSeconds: 900,
+        redBefore: new Set([failed]),
+        // The guard (11 s) alone fills it.
+        wall: { seconds: startupSeconds + 11, hosts: [{ name: 'solo', workers: 1, speed: 1.5 }] },
+        maxFileSeconds: 90,
+        fileOverheadSeconds: 0,
+        text: () => Effect.succeed(''),
+      })
+      expect(answer.files).toEqual(['apps/cli/test/command-table.test.ts', failed, reads].sort())
+      expect(answer.direct?.left).toEqual([])
+    }),
+  )
+
   it('splits files over hosts by duration so the slowest host sets the wall', () => {
     const hosts = parseHosts('# name target port cores max-workers speed\nfast local 22 10 3 1\nslow ssh 22 4 3 0.5\nbroken x\n')
     expect(hosts).toEqual([
