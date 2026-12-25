@@ -28,7 +28,25 @@ import { Mentions } from '@notrecode/runtime-contracts/mention-tokens'
 import { changeSignals } from '@notrecode/web-plugin/change-signals'
 import { composerSeat } from '@notrecode/web-plugin/composer-route'
 import { CopiedFile, CopiedMessage } from '@notrecode/web-plugin/copied-message'
-import { Clock, Duration, Effect, Equal, Exit, Fiber, Layer, Match, Option, Predicate, Queue, Record, Schedule, Schema, Stream, type Types } from 'effect'
+import {
+  Clock,
+  Deferred,
+  Duration,
+  Effect,
+  Equal,
+  Exit,
+  Fiber,
+  Layer,
+  Match,
+  Option,
+  Predicate,
+  Queue,
+  Record,
+  Schedule,
+  Schema,
+  Stream,
+  type Types,
+} from 'effect'
 import { classes, inlineError, phoneTargets } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
@@ -248,67 +266,68 @@ export class MirroredWorks {
     return null
   }
 
-  /**
-   * The work of the CLI subagent the thread mirrors, read when it opens and again whenever it or its parent changes (a
-   * subagent's step posts here; its end posts in the parent). A thread with no parent reads once and follows nothing.
-   */
-  static readonly follow = (threadId: string): Stream.Stream<ThreadViewMessage, never, KernelClient> =>
-    Stream.unwrap(
-      KernelClient.use(client =>
-        Effect.gen(function* () {
-          const read = client.invoke(threadsFacts, { threads: [threadId] }).pipe(Effect.map(answer => answer.facts[0]))
-          const first = yield* read
-          const received = (facts: ThreadFacts | undefined) => ThreadViewMessage.ReceivedMirroredWork({ thread: threadId, work: MirroredWorks.of(facts) })
-          const parent = first?.parent ?? null
-          if (parent === null) return Stream.make(received(first))
-          const changes = client.stream(threadsWatch, { limit: 0 }).pipe(
-            Stream.filter(event => event._tag === 'Upserted' && (event.thread.id === threadId || event.thread.id === parent)),
-            Stream.mapEffect(() => read),
-            Stream.map(received),
-          )
-
-          return Stream.concat(Stream.make(received(first)), changes)
-        }),
-      ).pipe(Effect.orElseSucceed(() => Stream.empty)),
-    ).pipe(Stream.catch(() => Stream.empty))
-
   /** Since when the subagent works, while the thread runs no turn of its own; undefined otherwise. */
   static readonly workingSince = (model: { readonly runId: string; readonly busy: boolean; readonly mirrored: MirroredWork | null }): number | undefined =>
     model.runId !== '' || model.busy || model.mirrored?.state !== 'working' ? undefined : model.mirrored.since
 }
 
-/** Keeps the defined values of a stream that skips failed reads. */
-const defined = <A>(value: A): value is NonNullable<A> => value !== undefined && value !== null
-
 /**
- * The background CLI jobs a thread's latest run still waits on (`threads.facts.backgroundJobs`), followed while the thread
- * is open: read on open, again after each run lifecycle change of the thread, and once the connection is back after a
- * drop, so the header's waiting state leaves the moment the last job ends, or as soon as the page can hear that it did.
+ * What the open thread's view takes from its row of `threads.facts`: the background CLI jobs its latest run still waits
+ * on, and the work of the CLI subagent it mirrors. One read serves both, so a thread that opens or changes asks once.
  */
-class ThreadBackground {
-  static readonly of = (facts: ThreadFacts | undefined) => ({ jobs: facts?.backgroundJobs ?? 0, reason: facts?.waitReason ?? '' })
+class OpenThreadFacts {
+  private static readonly messagesOf = (threadId: string, facts: ThreadFacts | undefined): ReadonlyArray<ThreadViewMessage> => [
+    ThreadViewMessage.ReceivedBackgroundJobs({ thread: threadId, jobs: facts?.backgroundJobs ?? 0, reason: facts?.waitReason ?? '' }),
+    ThreadViewMessage.ReceivedMirroredWork({ thread: threadId, work: MirroredWorks.of(facts) }),
+  ]
 
+  /** A source that fails says nothing more; the others go on. */
+  private static readonly quietly = <A, E, R>(source: Stream.Stream<A, E, R>): Stream.Stream<A, never, R> => Stream.catch(source, () => Stream.empty)
+
+  /**
+   * Read on open, again after each run lifecycle change of the thread, and once the connection is back after a drop, so
+   * the header's waiting state leaves the moment the last job ends, or as soon as the page can hear that it did. A thread
+   * with a parent also reads when either of the two changes: a subagent's step posts here, its end posts in the parent.
+   */
   static readonly follow = (threadId: string): Stream.Stream<ThreadViewMessage, never, KernelClient> =>
     Stream.unwrap(
       KernelClient.use(client =>
-        Effect.sync(() => {
+        Effect.gen(function* () {
+          const parentKnown = yield* Deferred.make<string>()
           const read = client.invoke(threadsFacts, { threads: [threadId] }).pipe(
-            Effect.map(answer => ThreadViewMessage.ReceivedBackgroundJobs({ thread: threadId, ...ThreadBackground.of(answer.facts[0]) })),
-            // A failed read skips only this update: the next lifecycle change reads again.
-            Effect.match({ onFailure: () => undefined, onSuccess: message => message }),
+            Effect.map(answer => answer.facts[0]),
+            Effect.tap(facts => (typeof facts?.parent === 'string' ? Deferred.succeed(parentKnown, facts.parent) : Effect.void)),
+            Effect.map(facts => OpenThreadFacts.messagesOf(threadId, facts)),
+            // A failed read skips only this update: the next change reads again.
+            Effect.orElseSucceed((): ReadonlyArray<ThreadViewMessage> => []),
           )
-          const lifecycle = client.stream(runsWatch, { threadId, fromNow: true }).pipe(Stream.filter(entry => entry.event._tag === 'Lifecycle'))
+          const lifecycle = client.stream(runsWatch, { threadId, fromNow: true }).pipe(
+            Stream.filter(entry => entry.event._tag === 'Lifecycle'),
+            Stream.as(undefined),
+          )
+          // Nothing is watched for a thread with no parent: it mirrors no subagent.
+          const family = Stream.unwrap(
+            Effect.map(Deferred.await(parentKnown), parent =>
+              client.stream(threadsWatch, { limit: 0 }).pipe(
+                Stream.filter(event => event._tag === 'Upserted' && (event.thread.id === threadId || event.thread.id === parent)),
+                Stream.as(undefined),
+              ),
+            ),
+          )
           // A thread that only waits on its jobs is quiet: its watch holds no cursor to resume from after a drop.
-          const changes = Stream.merge(lifecycle, Connection.returns(client)).pipe(
+          const changes = Stream.mergeAll(
+            [OpenThreadFacts.quietly(lifecycle), OpenThreadFacts.quietly(Connection.returns(client)), OpenThreadFacts.quietly(family)],
+            { concurrency: 'unbounded' },
+          ).pipe(
             Stream.debounce(Duration.millis(150)),
             Stream.mapEffect(() => read),
           )
 
           // Subscribe to runs.watch beside the first read, never after it: a job that ends while the read is out still fires.
-          return Stream.merge(Stream.fromEffect(read), changes).pipe(Stream.filter(defined))
+          return Stream.merge(Stream.fromEffect(read), changes).pipe(Stream.flatMap(Stream.fromIterable))
         }),
       ),
-    ).pipe(Stream.catch(() => Stream.empty))
+    )
 }
 
 const SteerMode = Schema.Literals(['next-step', 'now'])
@@ -5731,8 +5750,7 @@ const subscriptions = <M>(
                     .pipe(Stream.map(link => wrap(ThreadViewMessage.ReceivedFleetLink({ thread: threadId, link })))),
                 ),
                 Subscription.make(`${prefix}threadAgent`, model.threadId, threadId => readThreadAgent(threadId).pipe(Stream.map(wrap))),
-                Subscription.make(`${prefix}mirrored`, model.threadId, threadId => MirroredWorks.follow(threadId).pipe(Stream.map(wrap))),
-                Subscription.make(`${prefix}background`, model.threadId, threadId => ThreadBackground.follow(threadId).pipe(Stream.map(wrap))),
+                Subscription.make(`${prefix}facts`, model.threadId, threadId => OpenThreadFacts.follow(threadId).pipe(Stream.map(wrap))),
                 Subscription.make(`${prefix}outbox`, model.threadId, threadId =>
                   QueueOutbox.changes(threadId).pipe(Stream.map(() => wrap(ThreadViewMessage.QueueOutboxChanged({ threadId })))),
                 ),

@@ -67,7 +67,7 @@ describe('a thread view following its background jobs', () => {
         )
         const client = yield* connect(server.wsUrl, { token: 'alice-token' })
         const model = openThread(ThreadViewPart.init().model, 't1', 'Background', undefined)
-        const background = ThreadViewPart.subscriptions(model, message => message).find(each => each.key.split(':')[0] === 'background')
+        const background = ThreadViewPart.subscriptions(model, message => message).find(each => each.key.split(':')[0] === 'facts')
         assert.isDefined(background)
         const messages = yield* background.stream.pipe(Stream.take(1), Stream.runCollect, Effect.provideService(KernelClient, KernelClient.of(client)))
         assert.strictEqual(yield* Ref.get(reads), 2)
@@ -100,10 +100,11 @@ describe('a thread view following its background jobs', () => {
         const first = yield* serveOn(0).pipe(Scope.provide(firstScope))
         const client = yield* connect(first.wsUrl, { token: 'alice-token', reconnect: Schedule.spaced('10 millis') })
         const model = openThread(ThreadViewPart.init().model, 't1', 'Background', undefined)
-        const background = ThreadViewPart.subscriptions(model, message => message).find(each => each.key.split(':')[0] === 'background')
+        const background = ThreadViewPart.subscriptions(model, message => message).find(each => each.key.split(':')[0] === 'facts')
         assert.isDefined(background)
         const shown = yield* Queue.unbounded<unknown>()
         yield* background.stream.pipe(
+          Stream.filter(message => message._tag === 'ReceivedBackgroundJobs'),
           Stream.runForEach(message => Queue.offer(shown, message)),
           Effect.provideService(KernelClient, KernelClient.of(client)),
           Effect.forkScoped,
