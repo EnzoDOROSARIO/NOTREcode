@@ -33,6 +33,8 @@ export const TimelineFacts = Schema.Struct({
   below: Schema.Number,
   /** A jump is still on its way to its row: the end of the rows is not watched until it is there. */
   landing: Schema.Boolean,
+  /** The message a jump draws in this very change, put at its place before the browser paints (`LaterReserve`); `''` for none. */
+  jumpedTo: Schema.String,
   /** Which open of the thread this is: a page asked for by the one before is asked for again. */
   opened: Schema.Number,
   /**
@@ -63,6 +65,7 @@ const emptyFacts: TimelineFacts = {
   later: null,
   below: 0,
   landing: false,
+  jumpedTo: '',
   opened: 0,
   late: null,
   newestAsked: false,
@@ -84,6 +87,7 @@ const sameFacts = (left: TimelineFacts, right: TimelineFacts): boolean =>
   left.late?.reason === right.late?.reason &&
   left.late?.waitsFor === right.late?.waitsFor &&
   left.newestAsked === right.newestAsked &&
+  left.jumpedTo === right.jumpedTo &&
   left.expanded === right.expanded &&
   left.thumbs === right.thumbs &&
   left.unreadable === right.unreadable

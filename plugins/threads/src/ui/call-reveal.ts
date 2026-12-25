@@ -70,10 +70,12 @@ const wash = (input: {
   /** `words` washes the text (a call's head, a turn's footer), `message` marks the whole message, `none` only scrolls. */
   readonly as: 'words' | 'message' | 'none'
   readonly glide?: boolean
+  /** The row was put at its place as it was drawn: a scroll now would undo the reader's own. */
+  readonly placed?: boolean
   readonly root: string
 }): boolean => {
   if (input.row === undefined) return false
-  input.row.scrollIntoView({ block: 'center', behavior: input.glide !== false && glides(input.row, input.root) ? 'smooth' : 'auto' })
+  if (input.placed !== true) input.row.scrollIntoView({ block: 'center', behavior: input.glide !== false && glides(input.row, input.root) ? 'smooth' : 'auto' })
   const element = input.row.querySelector(input.part) ?? input.row
   if (input.as === 'words') QuoteMarks.flash({ element })
   if (input.as === 'message') mark(element)
@@ -87,14 +89,21 @@ const reveal = (input: { readonly root: string; readonly callId: string }): Effe
 
 /**
  * The Media viewer's Jump to message (`page.timeline.message.reveal`): the message row scrolled into view and washed.
- * A thread just opened reads its messages first, so it waits longer than a group's reveal. Without `glide` the row is put
- * at its place in one step: a glide to a row that was not on the page moves text the reader has never seen, and
- * takes the reader's own next scroll with it.
+ * A thread just opened reads its messages first, so it waits longer than a group's reveal. Without `glide` the timeline put
+ * the row at its place as it drew it, else it is put there in one step: a glide to a row that was not on the page moves
+ * text the reader has never seen, and takes the reader's own next scroll with it.
  */
 const revealMessage = (input: { readonly root: string; readonly messageId: string; readonly wash: boolean; readonly glide: boolean }): Effect.Effect<boolean> =>
   drawnRow({ root: input.root, selector: `[data-message-id="${CSS.escape(input.messageId)}"]`, waitMs: messageWaitMs }).pipe(
     Effect.map(row =>
-      wash({ row, part: '[data-part="message-bubble"], [data-part="mail-body"]', as: input.wash ? 'message' : 'none', glide: input.glide, root: input.root }),
+      wash({
+        row,
+        part: '[data-part="message-bubble"], [data-part="mail-body"]',
+        as: input.wash ? 'message' : 'none',
+        glide: input.glide,
+        placed: !input.glide && document.getElementById(input.root)?.querySelector(`[data-placed="${CSS.escape(input.messageId)}"]`) !== null,
+        root: input.root,
+      }),
     ),
   )
 

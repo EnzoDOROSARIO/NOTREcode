@@ -740,7 +740,7 @@ describe('web: reading older messages', () => {
 
     for (const viewport of [desktop, phone])
       it.effect(
-        `puts the message jumped to at its place in one step, on a ${viewport.name}`,
+        `draws the message jumped to at its place from its first frame, on a ${viewport.name}`,
         () =>
           Effect.gen(function* () {
             const own = 1000
@@ -769,7 +769,44 @@ describe('web: reading older messages', () => {
             const placed = places.findIndex(place => place !== places[0])
             yield* Console.log(`first frames of a jump, ${viewport.name}: ${JSON.stringify({ placed, moves })}`)
             assert.strictEqual(places.length, 60, 'the message was drawn')
-            assert.isAtMost(moves.length, 2, 'no glide over text the reader never saw')
+            assert.strictEqual(moves.length, 1, 'the reader never sees it anywhere else')
+            assert.deepStrictEqual(pageErrors, [], 'no page errors')
+          }).pipe(Effect.scoped),
+        240_000,
+      )
+
+    for (const viewport of [desktop, phone])
+      it.effect(
+        `keeps a scroll made in the first frame of a jump, on a ${viewport.name}`,
+        () =>
+          Effect.gen(function* () {
+            const own = 1000
+            const { page, link, pageErrors } = yield* openedOn(viewport, unevenRows(own))
+            yield* scrollTo(page, -4000)
+            yield* Effect.promise(() => page.locator('[data-part="thread-own"]').waitFor({ state: 'visible' }))
+            link.only = '"cursor"'
+            link.pages = 'hold'
+            const { from, to } = yield* Effect.promise(() =>
+              page.evaluate(async row => {
+                const scroller = document.querySelector<HTMLElement>('[id^="thread-scroll"]')
+                const button = document.querySelector<HTMLElement>('[data-part="thread-own"]')
+                if (scroller === null || button === null) throw new Error('the timeline drew no scroll box or no button')
+                const place = () => {
+                  const drawn = [...document.querySelectorAll('#messages [data-message-id]')].find(each => each.textContent?.includes(`${row}.`))
+                  return drawn === undefined ? undefined : Math.round(drawn.getBoundingClientRect().top - scroller.getBoundingClientRect().top)
+                }
+                const frame = () => new Promise(resolve => requestAnimationFrame(resolve))
+                button.click()
+                for (let count = 0; count < 1200 && place() === undefined; count += 1) await frame()
+                const from = place()
+                scroller.scrollTop -= 120
+                for (let count = 0; count < 60; count += 1) await frame()
+                return { from, to: place() }
+              }, `Row ${own}`),
+            )
+            yield* Console.log(`a scroll in the first frame of a jump, ${viewport.name}: ${JSON.stringify({ from, to })}`)
+            assert.isDefined(from, 'the message was drawn')
+            assert.isAtMost(Math.abs((to ?? 0) - (from ?? 0) - 120), 2, 'the text moved by the 120 px of the scroll')
             assert.deepStrictEqual(pageErrors, [], 'no page errors')
           }).pipe(Effect.scoped),
         240_000,
@@ -797,10 +834,7 @@ describe('web: reading older messages', () => {
                 return drawn === undefined ? undefined : Math.round(drawn.getBoundingClientRect().top - scroller.getBoundingClientRect().top)
               }
               const frame = () => new Promise(resolve => requestAnimationFrame(resolve))
-              // Where the message is when the wheel turns. A wheel does not end a glide, it adds to it.
-              const turned = new Promise<number | undefined>(resolve =>
-                scroller.addEventListener('wheel', () => resolve(place()), { once: true, passive: true }),
-              )
+              const turned = new Promise<void>(resolve => scroller.addEventListener('wheel', () => resolve(), { once: true, passive: true }))
               button.click()
               const drawn: Array<number | undefined> = []
               // The first frame the message is not where it was drawn: it was put at its place, or a glide to it began.
@@ -811,9 +845,10 @@ describe('web: reading older messages', () => {
                 if (drawn.length === 20 || (drawn.length > 1 && drawn.at(-1) !== drawn[0])) break
               }
               const rest = async () => {
-                const from = await turned
+                await turned
                 for (let count = 0; count < 60; count += 1) await frame()
-                return { drawn, from, to: place() }
+                // From the last frame before the wheel: by the time its event is heard, the browser may have scrolled already.
+                return { drawn, from: drawn.at(-1), to: place() }
               }
               return { rest: rest() }
             }, `Row ${own}`),

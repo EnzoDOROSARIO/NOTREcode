@@ -437,6 +437,23 @@ export const LaterReserve = Mount.makeStream('TimelineLaterReserve', { args: { s
               })
               ask()
             }
+            /**
+             * A jump's message is put at its place in the change that draws it. Later, the reader would first see it
+             * somewhere else, and lose what they scrolled meanwhile. The reveal reads `data-placed` and scrolls no more.
+             */
+            const jumped = () => {
+              const to = node.dataset.jumpedTo
+              if (to === node.dataset.placed) return
+              const row = to === undefined ? undefined : column.querySelector(`[data-message-id="${CSS.escape(to)}"]`)
+              if (row === null) return
+              if (to === undefined) delete node.dataset.placed
+              else node.dataset.placed = to
+              if (row !== undefined)
+                unanchored(box, () => {
+                  row.scrollIntoView({ block: 'center' })
+                  settle()
+                })
+            }
             const scrolled = () => {
               // Heights are fractions of a pixel, so a scroll to the end can rest one past it. Only at 0 does the browser
               // keep the end in view as the answer grows.
@@ -456,8 +473,9 @@ export const LaterReserve = Mount.makeStream('TimelineLaterReserve', { args: { s
               const landed = first !== now
               first = now
               if (landed) unanchored(box, settle)
+              jumped()
             })
-            windowed.observe(node, { attributes: true, attributeFilter: ['data-later'] })
+            windowed.observe(node, { attributes: true, attributeFilter: ['data-later', 'data-jumped-to'] })
             // Down to the boxes' rows: an older page of a turn already drawn lands inside its box.
             windowed.observe(column, { childList: true, subtree: true })
             const resized = new ResizeObserver(settle)
@@ -467,6 +485,7 @@ export const LaterReserve = Mount.makeStream('TimelineLaterReserve', { args: { s
             // A thread opened again on an older window: the messages after it are still to read.
             if (through !== undefined) unanchored(box, () => resize(0, true))
             settle()
+            jumped()
             const rested = () => {
               moving = false
               cut()
@@ -3497,6 +3516,7 @@ export const Timeline = TimelineDef.make({
               .attr('data-later', facts.later === null ? undefined : String(facts.later))
               .attr('data-below', String(facts.below))
               .attr('data-opened', String(facts.opened))
+              .attr('data-jumped-to', facts.jumpedTo === '' ? undefined : facts.jumpedTo)
               .onMount(LaterReserve({ scroller: id('thread-scroll') }))
               .children(...(facts.later === null ? [] : [...pageLate('later'), placeholder('timeline-later-placeholder')])),
             ...resting.map(line => h.div.key('thread-lane').class(styles.lane).attr('data-part', 'thread-lane').children(line)),

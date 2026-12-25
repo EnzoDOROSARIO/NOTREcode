@@ -702,6 +702,8 @@ export const ThreadViewModel = Schema.Struct({
    * to read on, so the page after it is asked for once the row is in view (`RevealSettled`).
    */
   landing: Schema.Boolean,
+  /** The message a jump drew, until its reveal settled: the timeline puts it at its place as it draws it. `''` for none. */
+  jumpedTo: Schema.String,
   /**
    * The page a reader waits for in the grey rows and that did not come: it failed (`reason`), or takes long (`reason`
    * empty). It counts while that page is still the next one (`cursor`), so the page landing ends it.
@@ -3576,10 +3578,11 @@ const seekMessage = (step: ThreadViewStep): ThreadViewStep => {
   const below = rows.slice(at).filter(item => item._tag !== 'Divider' && item._tag !== 'Since').length
   // Only a row the reader's page already drew may be scrolled to: one read or drawn for this jump is put at its place.
   const glide = seek.tries === 0 && below <= model.shown
+  const jumpedTo = glide || seek.restore === true ? '' : messageId
   return {
     ...step,
     // The reader went somewhere: an unread line read later must not pull the window away from it.
-    model: { ...model, seek: null, trimmed: true, shown: Math.max(model.shown, below) },
+    model: { ...model, seek: null, trimmed: true, shown: Math.max(model.shown, below), jumpedTo },
     commands: seek.restore === true ? step.commands : [...step.commands, RevealMessage.make({ root: seek.root, messageId, wash: seek.wash, glide })],
   }
 }
@@ -4663,10 +4666,11 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
     // A reader who scrolled past the page while the jump landed stands among grey rows whose ask was not taken
     // (`ShowedLater`), and nothing says it again: the page below is read as soon as the jump is over.
     RevealSettled: (): ThreadViewStep => {
-      if (!model.landing) return only(model)
+      if (!model.landing) return only(model.jumpedTo === '' ? model : { ...model, jumpedTo: '' })
       // The newest message was pressed while the jump still placed its own: the press is the later wish, so it wins.
-      if (model.asking.later?.ask === 'newest') return { model, commands: [LandOnNewest.make({ scroller: scopedId('thread-scroll') })] }
-      return nextPage({ ...model, landing: false }, 'later')
+      if (model.asking.later?.ask === 'newest')
+        return { model: { ...model, jumpedTo: '' }, commands: [LandOnNewest.make({ scroller: scopedId('thread-scroll') })] }
+      return nextPage({ ...model, landing: false, jumpedTo: '' }, 'later')
     },
     Replay: (message): ThreadViewStep => replayed(model, message.event),
     Interrupt: (): ThreadViewStep => (model.runId === '' ? only(model) : { model, commands: [InterruptTurn.make({ runId: model.runId, force: false })] }),
@@ -5258,6 +5262,7 @@ const emptyModel: ThreadViewModel = {
   turnsPartial: 0,
   later: null,
   landing: false,
+  jumpedTo: '',
   latest: 0,
   trimmed: false,
   stale: false,
@@ -5457,6 +5462,7 @@ const timelineFactsOf = (model: ThreadViewModel): TimelineFacts => {
     later: model.later,
     below: model.later === null ? 0 : Math.max(1, model.latest - model.later),
     landing: model.landing,
+    jumpedTo: model.jumpedTo,
     opened: model.opened,
     late:
       model.late !== null && model[model.late.edge] === model.late.cursor

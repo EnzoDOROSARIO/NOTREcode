@@ -1244,6 +1244,8 @@ describe('the bounded first page', () => {
       ['RevealMessage', 'LoadLater', 'WatchPage'],
     )
     assert.deepStrictEqual(argsOf(found.commands[0]), { root: 'thread-scroll', messageId: 'm7', wash: true, glide: false })
+    assert.strictEqual(found.model.jumpedTo, 'm7', 'the timeline puts the row at its place as it draws it')
+    assert.strictEqual(send(found.model, ThreadViewMessage.RevealSettled({ found: true })).model.jumpedTo, '', 'once: a later jump to it starts anew')
   })
 
   // The Messages list's row for a long stretch of work lands on its last message, which may be a call or a card: no row of its own.
@@ -1256,6 +1258,7 @@ describe('the bounded first page', () => {
     const here = { ...model, messages: model.messages.map(item => (item.seq === 130 ? silent(130) : item)) }
     const near = send(here, { _tag: 'OpenedTurn', messageId: 'm130', seq: 130 })
     assert.deepStrictEqual(argsOf(near.commands[0]), { root: 'thread-scroll', messageId: 'm129', wash: true, glide: true })
+    assert.strictEqual(near.model.jumpedTo, '', 'a row already on the page is scrolled to')
   })
 
   it('an earlier page asked in another thread never touches the tab it was left for', () => {
