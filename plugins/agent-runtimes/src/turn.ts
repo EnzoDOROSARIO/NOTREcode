@@ -70,6 +70,7 @@ import { callBound } from './call-bound.ts'
 import { ContributedInstructions, type SessionInstructions } from './contributed-instructions.ts'
 import type { QueueAdd } from './contributions/sources.ts'
 import { CodexRollout } from './codex-rollout.ts'
+import { Spend } from './spend.ts'
 import { type LastStored, lastStoredLine } from './finished-lines.ts'
 import { ExternalThreadHistory } from './history.ts'
 import { liveGoalRounds } from '@notrecode/agent-loop/contracts'
@@ -1432,16 +1433,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
                 ? yield* Ref.modify(ledger, before => {
                     // A warm process restarted with the same session starts from zero: its total fell below the baseline.
                     const base = warmProcess && totals.inputTokens < before.inputTokens ? noSpend : before
-                    return [
-                      {
-                        inputTokens: Math.max(0, totals.inputTokens - base.inputTokens),
-                        outputTokens: Math.max(0, totals.outputTokens - base.outputTokens),
-                        cachedTokens: Math.max(0, totals.cachedTokens - base.cachedTokens),
-                        cacheWriteTokens: Math.max(0, (totals.cacheWriteTokens ?? 0) - (base.cacheWriteTokens ?? 0)),
-                        costMicros: Math.max(0, totals.costMicros - base.costMicros),
-                      },
-                      totals,
-                    ]
+                    return [Spend.since(totals, base), totals]
                   })
                 : totals
             const caused = misses.take(Math.max(0, spent.inputTokens - spent.cachedTokens))

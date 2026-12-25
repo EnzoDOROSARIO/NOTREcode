@@ -14,6 +14,7 @@ import { ensureCodexHookTrust } from './codex-hook-trust.ts'
 import { codexFailureMessage } from './codex-failure.ts'
 import { lostSessionIn } from './lost-session.ts'
 import { jsonOf, short } from './protocol-lines.ts'
+import { Spend } from './spend.ts'
 import { codexToolViews } from './tool-views.ts'
 
 /**
@@ -117,6 +118,8 @@ const CodexItem = Schema.Union([
 const CodexUsage = Schema.Struct({
   inputTokens: Schema.Number,
   cachedInputTokens: Schema.optionalKey(Schema.Number),
+  /** Part of `inputTokens`, like the cached reads; older CLIs leave it out. */
+  cacheWriteInputTokens: Schema.optionalKey(Schema.Number),
   outputTokens: Schema.Number,
   reasoningOutputTokens: Schema.optionalKey(Schema.Number),
 })
@@ -369,6 +372,7 @@ const notificationEvents = (message: ServerMessage): ReadonlyArray<ExternalEvent
         inputTokens: Math.trunc(usage.inputTokens),
         outputTokens: Math.trunc(usage.outputTokens),
         cachedTokens: Math.trunc(usage.cachedInputTokens ?? 0),
+        ...Spend.cacheWrites(usage.cacheWriteInputTokens),
         costMicros: 0,
       },
     ]

@@ -23,6 +23,7 @@ import { piProtocol } from './protocol-pi.ts'
 import { vibeProtocol } from './protocol-vibe.ts'
 import { codexFailureMessage } from './codex-failure.ts'
 import { jsonOf, short } from './protocol-lines.ts'
+import { Spend } from './spend.ts'
 import { cliAnswerWords } from '@notrecode/agent-runtime-contracts/protocol'
 import { cliActivity, codexToolViews } from './tool-views.ts'
 
@@ -513,6 +514,8 @@ const claudeEvents = (line: string): Option.Option<ReadonlyArray<ExternalEvent>>
 const codexUsage = Schema.Struct({
   input_tokens: Schema.Number,
   cached_input_tokens: Schema.optionalKey(Schema.Number),
+  /** Part of `input_tokens`, like the cached reads; older CLIs leave it out. */
+  cache_write_input_tokens: Schema.optionalKey(Schema.Number),
   output_tokens: Schema.Number,
   reasoning_output_tokens: Schema.optionalKey(Schema.Number),
 })
@@ -582,6 +585,7 @@ const codexEvents = (line: string): Option.Option<ReadonlyArray<ExternalEvent>> 
         inputTokens: Math.trunc(value.usage.input_tokens),
         outputTokens: Math.trunc(value.usage.output_tokens),
         cachedTokens: Math.trunc(value.usage.cached_input_tokens ?? 0),
+        ...Spend.cacheWrites(value.usage.cache_write_input_tokens),
         costMicros: 0,
         ledger: 'session',
       },

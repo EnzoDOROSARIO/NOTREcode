@@ -517,6 +517,26 @@ describe('codex exec --json', () => {
       // The session's total so far (recorded, codex-cli 0.174 `exec resume`): the turn records its growth.
       { _tag: 'Usage', provider: 'codex', model: null, inputTokens: 100, outputTokens: 25, cachedTokens: 10, costMicros: 0, ledger: 'session' },
     ])
+    // Codex 0.179 names what it wrote to the prompt cache; that part is inside `input_tokens`, like the cached reads.
+    assert.deepStrictEqual(
+      eventsOf(codexProtocol, {
+        type: 'turn.completed',
+        usage: { input_tokens: 100, cached_input_tokens: 40, cache_write_input_tokens: 60, output_tokens: 10 },
+      }),
+      [
+        {
+          _tag: 'Usage',
+          provider: 'codex',
+          model: null,
+          inputTokens: 100,
+          outputTokens: 10,
+          cachedTokens: 40,
+          cacheWriteTokens: 60,
+          costMicros: 0,
+          ledger: 'session',
+        },
+      ],
+    )
     assert.deepStrictEqual(eventsOf(codexProtocol, { type: 'turn.failed', error: { message: 'quota' } }), [{ _tag: 'Failure', message: 'quota' }])
   })
 

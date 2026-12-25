@@ -1,13 +1,20 @@
 import type { ExternalEvent } from '@notrecode/agent-runtime-contracts/events'
 import { codexProtocolId } from '@notrecode/agent-runtime-contracts/ids'
 import { Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
+import { Spend } from './spend.ts'
 
 const TokenCount = Schema.Struct({
   type: Schema.Literal('event_msg'),
   payload: Schema.Struct({
     type: Schema.Literal('token_count'),
     info: Schema.Struct({
-      total_token_usage: Schema.Struct({ input_tokens: Schema.Number, cached_input_tokens: Schema.Number, output_tokens: Schema.Number }),
+      total_token_usage: Schema.Struct({
+        input_tokens: Schema.Number,
+        cached_input_tokens: Schema.Number,
+        /** Part of `input_tokens`, like the cached reads; older CLIs leave it out. */
+        cache_write_input_tokens: Schema.optionalKey(Schema.Number),
+        output_tokens: Schema.Number,
+      }),
     }),
   }),
 })
@@ -73,6 +80,7 @@ const sessionSpent = Effect.fn('codex rollout spend')(function* (input: { readon
       inputTokens: Math.trunc(total.input_tokens),
       outputTokens: Math.trunc(total.output_tokens),
       cachedTokens: Math.trunc(total.cached_input_tokens),
+      ...Spend.cacheWrites(total.cache_write_input_tokens),
       costMicros: 0,
       ledger: 'session',
     })
@@ -109,6 +117,7 @@ const lastTurn = Effect.fn('codex rollout last turn')(function* (input: { readon
         inputTokens: Math.trunc(total.input_tokens),
         outputTokens: Math.trunc(total.output_tokens),
         cachedTokens: Math.trunc(total.cached_input_tokens),
+        ...Spend.cacheWrites(total.cache_write_input_tokens),
         costMicros: 0,
       },
     }

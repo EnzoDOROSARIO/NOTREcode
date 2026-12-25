@@ -1,4 +1,5 @@
 import { Clock, Duration, Effect, FiberMap, Semaphore } from 'effect'
+import { Spend } from './spend.ts'
 
 /** What one ping read and wrote; undefined when the CLI reported no usage. */
 export interface PingUsage {
@@ -55,15 +56,7 @@ interface Spent {
  * reports the session's last totals plus its own; a report under them restored nothing and is the ping's whole spend.
  */
 export const pingSpend = (input: { readonly reported: Spent; readonly session: Spent }): Spent =>
-  input.reported.inputTokens < input.session.inputTokens
-    ? input.reported
-    : {
-        inputTokens: Math.max(0, input.reported.inputTokens - input.session.inputTokens),
-        outputTokens: Math.max(0, input.reported.outputTokens - input.session.outputTokens),
-        cachedTokens: Math.max(0, input.reported.cachedTokens - input.session.cachedTokens),
-        cacheWriteTokens: Math.max(0, input.reported.cacheWriteTokens - input.session.cacheWriteTokens),
-        costMicros: Math.max(0, input.reported.costMicros - input.session.costMicros),
-      }
+  input.reported.inputTokens < input.session.inputTokens ? input.reported : Spend.since(input.reported, input.session)
 
 /** Pings run in the plugin's scope, at most `concurrency` in flight across all threads. */
 export const makeCliCacheWarmer = Effect.fn('make cli cache warmer')(function* (options: { readonly concurrency: number; readonly minPromptTokens: number }) {

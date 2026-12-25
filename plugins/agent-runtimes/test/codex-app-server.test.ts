@@ -552,7 +552,7 @@ describe('codex app-server protocol', () => {
     assert.deepStrictEqual(eventsOf({ method: 'thread/started', params: { threadId: 'thr_1' } }), [{ _tag: 'Session', sessionId: 'thr_1' }])
     // Recorded from codex-cli 0.174 (2026-12-07), two turns on one thread: `turn/completed` carries no usage; each model
     // response reports `thread/tokenUsage/updated`, whose `total` is the whole thread's and `last` that response's own.
-    const updated = (total: number, last: number, cached: number, output: number) => ({
+    const updated = (total: number, last: number, cached: number, output: number, written = 0) => ({
       method: 'thread/tokenUsage/updated',
       params: {
         threadId: 'thr_1',
@@ -563,7 +563,7 @@ describe('codex app-server protocol', () => {
             totalTokens: last + output,
             inputTokens: last,
             cachedInputTokens: cached,
-            cacheWriteInputTokens: 0,
+            cacheWriteInputTokens: written,
             outputTokens: output,
             reasoningOutputTokens: 0,
           },
@@ -576,6 +576,10 @@ describe('codex app-server protocol', () => {
     // The second turn spends its own response, not the thread's 63 268 so far.
     assert.deepStrictEqual(eventsOf(updated(63_268, 32_233, 30_848, 48)), [
       { _tag: 'Usage', provider: 'codex', model: null, inputTokens: 32_233, outputTokens: 48, cachedTokens: 30_848, costMicros: 0 },
+    ])
+    // What a response wrote to the prompt cache is part of its input, and is not fresh input.
+    assert.deepStrictEqual(eventsOf(updated(63_368, 100, 40, 10, 60)), [
+      { _tag: 'Usage', provider: 'codex', model: null, inputTokens: 100, outputTokens: 10, cachedTokens: 40, cacheWriteTokens: 60, costMicros: 0 },
     ])
     assert.deepStrictEqual(eventsOf({ method: 'turn/completed', params: { threadId: 'thr_1', turn: { id: 't', status: 'completed' } } }), [])
     assert.deepStrictEqual(eventsOf({ method: 'error', params: { threadId: 'thr_1', error: { message: 'sandbox refused the command' } } }), [
