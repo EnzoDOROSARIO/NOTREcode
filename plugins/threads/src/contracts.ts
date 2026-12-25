@@ -337,8 +337,7 @@ export const threadsTitles = defineOperation({
   id: 'threads.titles',
   kind: 'query',
   exposure: ['default', 'guest'],
-  description:
-    'Read several threads by id or unique prefix in one call. A missing or unreadable one is left out.',
+  description: 'Read several threads by id or unique prefix in one call. A missing or unreadable one is left out.',
   input: Schema.Struct({
     threads: Schema.Array(Schema.String).check(Schema.isMaxLength(100)).annotate({ description: 'The ids or unique prefixes to read, at most 100.' }),
   }),
