@@ -88,6 +88,31 @@ describe('runs.retention', () => {
     }).pipe(Effect.provide(platform)),
   )
 
+  it.effect('a restart within the day does not sweep again; the rest of the day, or another retention, does', () =>
+    Effect.gen(function* () {
+      const { db } = yield* scratch
+      const sweeps = yield* Queue.unbounded<ReadonlyArray<string>>()
+      const session = <A, E>(olderThanDays: number, use: Effect.Effect<A, E>) =>
+        restart({
+          db,
+          runs: { retention: { olderThanDays }, storageWarning: false, timerPollInterval: '1 day' },
+          plugins: [observePrunes(sweeps)],
+          use: () => use,
+        })
+      yield* session(7, Effect.andThen(TestClock.adjust('1 minute'), Queue.take(sweeps)))
+      yield* session(
+        7,
+        Effect.gen(function* () {
+          yield* TestClock.adjust('23 hours')
+          assert.isTrue(Option.isNone(yield* Queue.poll(sweeps)), 'swept again within the day')
+          yield* TestClock.adjust('1 hour')
+          yield* Queue.take(sweeps)
+        }),
+      )
+      yield* session(8, Effect.andThen(TestClock.adjust('1 minute'), Queue.take(sweeps)))
+    }).pipe(Effect.provide(platform)),
+  )
+
   it.effect('without runs.retention nothing is pruned, however old the runs get', () =>
     Effect.gen(function* () {
       const { db, file } = yield* scratch

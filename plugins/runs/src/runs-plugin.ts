@@ -3618,10 +3618,10 @@ export const runsPlugin = (options: RunsOptions = {}) => {
         )
       }
       const housekeeping = [
-        ...(options.retention === undefined ? [] : [Housekeeping.retentionLoop(options.retention, handle)]),
+        ...(options.retention === undefined ? [] : [Housekeeping.retentionLoop({ retention: options.retention, passes: journal, handle })]),
         ...(options.storageWarning === false
           ? []
-          : [Housekeeping.storageCheckLoop({ warning: options.storageWarning ?? {}, retention: options.retention, handle })]),
+          : [Housekeeping.storageCheckLoop({ warning: options.storageWarning ?? {}, retention: options.retention, passes: journal, handle })]),
       ]
       for (const loop of housekeeping) yield* Effect.forkScoped(Effect.flatMap(handle.ready, kernel => Effect.provideService(loop, Kernel, kernel)))
 
