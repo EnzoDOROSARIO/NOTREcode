@@ -421,12 +421,36 @@ const restartAcrossACliTurn = (options: { readonly bundle: string }) =>
     )
   })
 
+/** The keeper record fields this test reads back to clean up what it started. */
+const KeeperSchema = Schema.fromJsonString(Schema.Struct({ pid: Schema.Int, childPid: Schema.NullOr(Schema.Int) }))
+
 /**
- * An asking Claude Code turn (`--permission-prompt-tool stdio`) runs without a keeper (`keeperFor` in
- * plugins/agent-runtimes/src/turn.ts): its CLI waits on the server's stdin for the answer. Parked on a Write approval, it
- * stays with the old server through a restart; the approval given to the new one is recorded in the journal the old one
- * drives the run from, so the turn runs once, the approval is applied once, and the CLI child is never killed
- * (verification/bench/hmr/README.md R8).
+ * Ends the warm sessions a scratch home still has when its scope closes: a session outlives its turn and its server on
+ * purpose, so nothing else stops it (golden rule 13). Every server of the case has stopped by then, so none starts another.
+ */
+const endWarmSessions = (keepers: string) =>
+  Effect.addFinalizer(() =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const host = yield* Host
+      const names = yield* fs.readDirectory(keepers).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
+      const records = yield* Effect.forEach(
+        names.filter(name => name.startsWith('session-') && name.endsWith('.json') && !name.endsWith('.wake.json')),
+        name => Effect.flatMap(fs.readFileString(path.join(keepers, name)), Schema.decodeUnknownEffect(KeeperSchema)),
+      )
+      for (const { pid, childPid } of records) {
+        yield* host.signal({ pid, signal: 'SIGKILL' }).pipe(Effect.ignore)
+        if (childPid !== null) yield* host.signalGroup({ pid: childPid, signal: 'SIGKILL' }).pipe(Effect.ignore)
+      }
+    }).pipe(Effect.orDie),
+  )
+
+/**
+ * An asking Claude Code turn (`--permission-prompt-tool stdio`) parked on a Write approval stays with the old server
+ * through a restart; the approval given to the new one is recorded in the journal the old one drives the run from, so the
+ * turn runs once, the approval is applied once, and the CLI child is never killed (verification/bench/hmr/README.md R8).
+ * Its session stays warm under a keeper after the turn, like any other.
  */
 const restartAcrossAnAskingCliTurn = (options: { readonly bundle: string }) =>
   Effect.gen(function* () {
@@ -438,6 +462,7 @@ const restartAcrossAnAskingCliTurn = (options: { readonly bundle: string }) =>
     const project = path.join(root, 'project')
     const bin = path.join(root, 'bin')
     const cliPidFile = path.join(root, 'cli.pid')
+    yield* endWarmSessions(path.join(home, 'agent-runtimes', 'keepers'))
     yield* Effect.forEach([home, project, bin], directory => fs.makeDirectory(directory, { recursive: true }), { discard: true })
     const fake = yield* path.fromFileUrl(new URL('../../../plugins/agent-runtimes/test/fixtures/fake-cli.mjs', import.meta.url))
     const shim = path.join(bin, 'claude')
@@ -523,6 +548,7 @@ const warmScratch = Effect.gen(function* () {
   const inputs = path.join(root, 'inputs.log')
   const spawns = path.join(root, 'spawns.log')
   const cliPid = path.join(root, 'cli.pid')
+  yield* endWarmSessions(path.join(home, 'agent-runtimes', 'keepers'))
   yield* Effect.forEach([home, project, bin], directory => fs.makeDirectory(directory, { recursive: true }), { discard: true })
   const fake = yield* path.fromFileUrl(new URL('../../../plugins/agent-runtimes/test/fixtures/fake-claude-warm.mjs', import.meta.url))
   const shim = path.join(bin, 'claude')
@@ -639,17 +665,7 @@ const restartAcrossAWarmTurn = (options: { readonly bundle: string }) =>
       '30 seconds',
       'the new server to stop',
     )
-    // The warm session this case started is nobody's when it ends (golden rule 13): remove it and let its CLI go.
-    const records = yield* fs.readDirectory(keepers).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
-    for (const name of records.filter(name => name.startsWith('session-') && name.endsWith('.json') && !name.endsWith('.wake.json'))) {
-      const record = Schema.decodeUnknownSync(KeeperSchema)(yield* fs.readFileString(path.join(keepers, name)).pipe(Effect.orElseSucceed(() => '{}')))
-      yield* host.signal({ pid: record.pid, signal: 'SIGKILL' }).pipe(Effect.ignore)
-      if (record.childPid !== null) yield* host.signalGroup({ pid: record.childPid, signal: 'SIGKILL' }).pipe(Effect.ignore)
-    }
   })
-
-/** The keeper record fields this test reads back to clean up what it started. */
-const KeeperSchema = Schema.fromJsonString(Schema.Struct({ pid: Schema.Int, childPid: Schema.NullOr(Schema.Int) }))
 
 /**
  * Ctrl-C (SIGINT) on `notre serve` with a warm session running (owner, 2026-12-11): the server ends, the keeper and its
@@ -712,13 +728,6 @@ const interruptAcrossAWarmTurn = (options: { readonly bundle: string }) =>
     const page = JSON.stringify(yield* invoke({ url: next.url, token: nextToken, id: 'messages.list', input: { thread: thread.id, limit: 500 } }))
     assert.strictEqual(page.split('echo: first').length - 1, 1, 'the answer was posted once')
 
-    // Nothing outlives its owner: stop the keeper this case started and let its CLI go.
-    const records = yield* fs.readDirectory(keepers).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
-    for (const name of records.filter(name => name.startsWith('session-') && name.endsWith('.json') && !name.endsWith('.wake.json'))) {
-      const record = Schema.decodeUnknownSync(KeeperSchema)(yield* fs.readFileString(path.join(keepers, name)).pipe(Effect.orElseSucceed(() => '{}')))
-      yield* host.signal({ pid: record.pid, signal: 'SIGKILL' }).pipe(Effect.ignore)
-      if (record.childPid !== null) yield* host.signalGroup({ pid: record.childPid, signal: 'SIGKILL' }).pipe(Effect.ignore)
-    }
     yield* next.closeOwnerPipe
   })
 
@@ -767,7 +776,6 @@ const warmTurnAfterUpdates = (options: { readonly built: string }) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const host = yield* Host
     const dirs = yield* warmScratch
     const dist = path.join(dirs.root, 'dist')
     yield* fs.copy(options.built, dist)
@@ -782,19 +790,6 @@ const warmTurnAfterUpdates = (options: { readonly built: string }) =>
     yield* call('messages.send', { thread: thread.id, parts: [{ _tag: 'Text', text: 'first' }] })
     yield* fs.writeFileString(dirs.gate, '')
     const run = yield* Effect.flatMap(call('agent.run', { threadId: thread.id, agent: 'claude-code' }), Schema.decodeUnknownEffect(Started))
-    const keepers = path.join(dirs.home, 'agent-runtimes', 'keepers')
-    // The warm session outlives its turn: this case stops the keeper and the CLI it started, also when it fails.
-    yield* Effect.addFinalizer(() =>
-      Effect.gen(function* () {
-        for (const name of (yield* fs.readDirectory(keepers)).filter(
-          name => name.startsWith('session-') && name.endsWith('.json') && !name.endsWith('.wake.json'),
-        )) {
-          const record = yield* Schema.decodeUnknownEffect(KeeperSchema)(yield* fs.readFileString(path.join(keepers, name)))
-          yield* host.signal({ pid: record.pid, signal: 'SIGKILL' }).pipe(Effect.ignore)
-          if (record.childPid !== null) yield* host.signalGroup({ pid: record.childPid, signal: 'SIGKILL' }).pipe(Effect.ignore)
-        }
-      }).pipe(Effect.ignore),
-    )
     yield* eventually(
       Effect.map(call('runs.get', { runId: run.runId }), answer => ['completed', 'failed'].includes(stateOf(answer))),
       '60 seconds',
