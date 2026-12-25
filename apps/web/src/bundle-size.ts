@@ -41,7 +41,7 @@ import { type BuiltChunk, type BuiltFile, buildWeb } from './build.ts'
 // clean-up card) and the question count take it from 426 414 to 426 883 B gz (+469). The modules that grew, in rendered
 // bytes: `thread-view-part.ts` +1 996, the transport's `client.ts` +243, `text-shimmer.ts` +99, `attachments.ts` +76,
 // `facts-contracts.ts` +72, `thread-list-helpers.ts` +39. One raise, not a rule: ^pg6sz2kb brings it back under 426 500.
-export const webBudgets = { entryGzipBytes: 92_400, initialGzipBytes: 427_000 } as const
+export const webBudgets = { entryGzipBytes: 92_400, initialGzipBytes: 426_900 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>
