@@ -35,6 +35,7 @@ const OpencodeStepFinish = Schema.Struct({
   tokens: Schema.Struct({
     input: Schema.Number,
     output: Schema.Number,
+    reasoning: Schema.optionalKey(Schema.Number),
     cache: Schema.Struct({ read: Schema.optionalKey(Schema.Number), write: Schema.optionalKey(Schema.Number) }),
   }),
 })
@@ -113,8 +114,10 @@ const opencodeEvents = (line: string): Option.Option<ReadonlyArray<ExternalEvent
       _tag: 'Usage',
       provider: opencodeProtocolId,
       model: null,
-      inputTokens: Math.trunc(part.tokens.input),
-      outputTokens: Math.trunc(part.tokens.output),
+      // A usage row counts the whole prompt and all output: OpenCode names the uncached input and the visible answer, its
+      // cache reads and writes and its reasoning beside them (2.6.6).
+      inputTokens: Math.trunc(part.tokens.input + (part.tokens.cache.read ?? 0) + (part.tokens.cache.write ?? 0)),
+      outputTokens: Math.trunc(part.tokens.output + (part.tokens.reasoning ?? 0)),
       cachedTokens: Math.trunc(part.tokens.cache.read ?? 0),
       ...(part.tokens.cache.write === undefined || part.tokens.cache.write === 0 ? {} : { cacheWriteTokens: Math.trunc(part.tokens.cache.write) }),
       costMicros: costMicros(part.cost),

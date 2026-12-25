@@ -59,9 +59,9 @@ describe.concurrent('opencode run --format json', () => {
             usage.groups.find(entry => entry.key === 'opencode'),
             {
               calls: 1,
-              inputTokens: 120,
+              inputTokens: 150,
               cachedTokens: 20,
-              outputTokens: 30,
+              outputTokens: 35,
               costMicros: 12_300,
             },
           )

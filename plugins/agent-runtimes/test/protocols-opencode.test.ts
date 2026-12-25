@@ -124,8 +124,9 @@ describe('opencode run --format json', () => {
         _tag: 'Usage',
         provider: 'opencode',
         model: null,
-        inputTokens: 120,
-        outputTokens: 30,
+        // OpenCode names the uncached input and the visible answer; a usage row counts the whole prompt and all output.
+        inputTokens: 150,
+        outputTokens: 35,
         cachedTokens: 20,
         cacheWriteTokens: 10,
         costMicros: 12_300,
