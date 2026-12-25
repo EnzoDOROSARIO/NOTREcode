@@ -4,9 +4,10 @@ import { Connection, KernelClient } from './client.ts'
 
 /**
  * How many reads of the line are out at once. Agreed with the owner of the connection's order (plans/work/responsive.md):
- * the server answers calls one after the other, so a read a person waits for never stands behind more than these.
+ * the server answers calls one after the other, so a read a person waits for never stands behind more than these. Few
+ * while a thread's text is still missing after `patience`; more once it is shown, or a late server gets them drop by drop.
  */
-const places = 4
+const places = { textMissing: 4, textShown: 12 }
 
 /** How long the line waits for a thread's first messages, and how long one read without an answer keeps its place. */
 const patience = 2_000
@@ -29,7 +30,9 @@ const makeLine = () => {
   const waiting: Array<Waiter> = []
   /** The reads that hold a place. */
   const out = new Set<string>()
-  let free = places
+  let taken = 0
+  /** The threads whose first messages were not here in time. */
+  const overdue = new Set<string>()
 
   /** Lets go without a place of their own the reads that a read with one answers as well. */
   const joinThose = (same: string): void => {
@@ -41,10 +44,10 @@ const makeLine = () => {
   }
 
   const advance = (): void => {
-    while (holds.size === 0 && free > 0) {
+    while (holds.size === 0 && taken < (overdue.size > 0 ? places.textMissing : places.textShown)) {
       const next = waiting.shift()
       if (next === undefined) return
-      free -= 1
+      taken += 1
       next.state = 'placed'
       next.turn.openUnsafe()
       if (next.same === undefined) continue
@@ -56,7 +59,7 @@ const makeLine = () => {
   const leave = (waiter: Waiter): void => {
     if (waiter.state === 'waits') waiting.splice(waiting.indexOf(waiter), 1)
     if (waiter.state === 'placed') {
-      free += 1
+      taken -= 1
       if (waiter.same !== undefined) out.delete(waiter.same)
     }
     waiter.state = 'left'
@@ -70,7 +73,11 @@ const makeLine = () => {
         const now = yield* Clock.currentTimeMillis
         // The page's own hold counts from the first read that waits, not from when this module loaded.
         if (holds.has(pageOpens) && holds.get(pageOpens) === undefined) holds.set(pageOpens, now + patience)
-        for (const [key, until] of holds) if (until !== undefined && until <= now) holds.delete(key)
+        for (const [key, until] of holds) {
+          if (until === undefined || until > now) continue
+          holds.delete(key)
+          overdue.add(key)
+        }
         advance()
         const latest = Math.max(...[...holds.values()].map(until => (until ?? now) - now))
         // Waiting for a place alone: a thread that opens meanwhile is still timed.
@@ -97,8 +104,10 @@ const makeLine = () => {
   /** The thread's first messages are here, it has none, or they failed: nothing waits for it any more. */
   const shown = (key: string): Effect.Effect<void> =>
     Effect.sync(() => {
-      holds.delete(pageOpens)
-      holds.delete(key)
+      for (const each of [pageOpens, key]) {
+        holds.delete(each)
+        overdue.delete(each)
+      }
       advance()
     })
 
@@ -107,6 +116,7 @@ const makeLine = () => {
     opens: (key: string): Effect.Effect<void> =>
       Effect.map(Clock.currentTimeMillis, now => {
         holds.delete(pageOpens)
+        overdue.delete(pageOpens)
         holds.set(key, now + patience)
       }),
     shown,
@@ -140,7 +150,7 @@ const lineOf = (client: TransportClient) => {
  * them, their own messages and an older page they scroll to never enter the line.
  *
  * The line opens once every thread being opened has its first messages, an answer that it has none, or a failure; and
- * after `patience` whatever happened, still `places` at a time.
+ * after `patience` whatever happened, still a few at a time.
  */
 export const WaitingLine = {
   of: lineOf,

@@ -220,7 +220,7 @@ describe('web: the calls that opening a thread makes', () => {
             yield* Console.log(`${viewport.name}: at the scroll ${atScroll} calls were out, the older page left as number ${page2 + 1} of ${calls.sent.length}`)
             if (page2 === -1) over.push(`${viewport.name}: the scroll asked for no older page`)
             // One group of waiting reads may be under way: `places` in waiting-line.ts.
-            else if (page2 - atScroll > 4) over.push(`${viewport.name}: ${page2 - atScroll} calls left before the older page`)
+            else if (page2 - atScroll > 12) over.push(`${viewport.name}: ${page2 - atScroll} calls left before the older page`)
             calls.release()
             yield* Effect.promise(() => page.close())
           }

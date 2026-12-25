@@ -62,17 +62,30 @@ const askChips = (client: TransportClient, asked: ReadonlyArray<string>) =>
   Effect.forEach(asked, name => Effect.forkScoped(client.invoke(chip, { name }))).pipe(Effect.tap(() => settled))
 
 describe('WaitingLine', () => {
-  it.effect('holds every read back until the first messages are shown, then sends four at a time in the order asked', () =>
+  it.effect('holds every read back until the first messages are shown, then sends twelve at a time in the order asked', () =>
     Effect.gen(function* () {
       const t = page()
       yield* t.line.opens('thread')
-      yield* askChips(t.waits, names(6))
+      yield* askChips(t.waits, names(14))
       assert.deepStrictEqual(t.sent, [])
       yield* t.line.shown('thread')
       yield* settled
-      assert.deepStrictEqual(t.sent, names(4))
+      assert.deepStrictEqual(t.sent, names(12))
       yield* t.answer('chip-2')
-      assert.deepStrictEqual(t.sent, names(5))
+      assert.deepStrictEqual(t.sent, names(13))
+    }),
+  )
+
+  it.effect('the reads held to four while the messages were late go on to twelve the moment they are shown', () =>
+    Effect.gen(function* () {
+      const t = page()
+      yield* t.line.opens('thread')
+      yield* askChips(t.waits, names(14))
+      yield* TestClock.adjust('2 seconds')
+      assert.deepStrictEqual(t.sent, names(4))
+      yield* t.line.shown('thread')
+      yield* settled
+      assert.deepStrictEqual(t.sent, names(12))
     }),
   )
 
@@ -96,14 +109,14 @@ describe('WaitingLine', () => {
     Effect.gen(function* () {
       const t = page()
       yield* t.line.opens('thread')
-      yield* askChips(t.waits, names(9))
+      yield* askChips(t.waits, names(14))
       yield* t.line.shown('thread')
       yield* settled
       yield* Effect.forkScoped(t.client.invoke(olderPage, { name: 'older' }))
       yield* settled
-      assert.deepStrictEqual(t.sent, [...names(4), 'older'], 'the page went out while all four slow answers were still missing')
+      assert.deepStrictEqual(t.sent, [...names(12), 'older'], 'the page went out while all twelve slow answers were still missing')
       yield* t.answer('chip-1')
-      assert.deepStrictEqual(t.sent, [...names(4), 'older', 'chip-5'])
+      assert.deepStrictEqual(t.sent, [...names(12), 'older', 'chip-13'])
     }),
   )
 
@@ -111,14 +124,14 @@ describe('WaitingLine', () => {
     Effect.gen(function* () {
       const t = page()
       yield* t.line.opens('thread')
-      const feeds = names(6, 'feed')
+      const feeds = names(14, 'feed')
       yield* Effect.forEach(feeds, name => Effect.forkScoped(Stream.runDrain(t.waits.stream(feed, { name }))))
       yield* askChips(t.waits, names(1))
       yield* t.line.shown('thread')
       yield* settled
-      assert.deepStrictEqual(t.sent, feeds.slice(0, 4))
+      assert.deepStrictEqual(t.sent, feeds.slice(0, 12))
       yield* t.answer('feed-1')
-      assert.deepStrictEqual(t.sent, feeds.slice(0, 5), 'a feed that spoke gave its place back and stays open')
+      assert.deepStrictEqual(t.sent, feeds.slice(0, 13), 'a feed that spoke gave its place back and stays open')
       yield* TestClock.adjust(250)
       assert.deepStrictEqual(t.sent, [...feeds, 'chip-1'], 'quiet feeds gave theirs back too')
     }),
@@ -159,15 +172,15 @@ describe('WaitingLine', () => {
     Effect.gen(function* () {
       const t = page()
       yield* t.line.opens('thread')
-      yield* askChips(t.waits, ['chip-1', 'chip-2', 'chip-3', 'chip-4', 'chip-5', 'chip-1'])
+      yield* askChips(t.waits, [...names(13), 'chip-1'])
       yield* t.line.shown('thread')
       yield* settled
-      assert.deepStrictEqual(t.sent.toSorted(), ['chip-1', 'chip-1', 'chip-2', 'chip-3', 'chip-4'])
+      assert.deepStrictEqual(t.sent.toSorted(), ['chip-1', ...names(12)].toSorted())
       yield* askChips(t.waits, ['chip-2'])
       assert.strictEqual(t.sent.filter(name => name === 'chip-2').length, 2, 'one asked while its answer is on the way joins it')
       yield* t.answer('chip-1')
-      assert.strictEqual(t.sent.at(-1), 'chip-5')
-      assert.strictEqual(t.sent.length, 7)
+      assert.strictEqual(t.sent.at(-1), 'chip-13')
+      assert.strictEqual(t.sent.length, 15)
     }),
   )
 
@@ -186,14 +199,15 @@ describe('WaitingLine', () => {
     Effect.gen(function* () {
       const t = page()
       yield* t.line.opens('thread')
-      const [first, , , , fifth] = yield* askChips(t.waits, names(6))
+      const [first, ...rest] = yield* askChips(t.waits, names(14))
       yield* t.line.shown('thread')
       yield* settled
-      if (first === undefined || fifth === undefined) return assert.fail('six reads were asked')
-      yield* Fiber.interrupt(fifth)
+      const waiting = rest.at(11)
+      if (first === undefined || waiting === undefined) return assert.fail('fourteen reads were asked')
+      yield* Fiber.interrupt(waiting)
       yield* Fiber.interrupt(first)
       yield* settled
-      assert.deepStrictEqual(t.sent, [...names(4), 'chip-6'])
+      assert.deepStrictEqual(t.sent, [...names(12), 'chip-14'])
     }),
   )
 })
