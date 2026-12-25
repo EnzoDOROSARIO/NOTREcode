@@ -197,6 +197,23 @@ export const migrations: ReadonlyArray<Migration> = [
         WHERE archived_at IS NULL AND resolved_at IS NULL`,
     ).pipe(Effect.asVoid),
   },
+  {
+    // The other lists that show few of many rows, each in its order: one tab, one thread, the snoozed and the archived rows.
+    // Without them every row is opened, text included, until enough match: 27 MB for a "For you" tab of 6 rows.
+    // migration-guard-allow: building the four over 16,000 made-up rows takes 158 ms from a cold disk, and 680 KiB (2026-12-25), once
+    id: '013-inbox-short-lists',
+    run: Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      // The expression is `tabOf` below, word for word: SQLite uses the index only for the same expression.
+      yield* sql`CREATE INDEX inbox_items_by_tab ON inbox_items (installation, participant_id,
+          (CASE WHEN kind IN ('mentioned', 'replied') OR (kind = 'notification' AND notice_kind = 'mail.received') THEN 'for-you'
+            WHEN kind IN ('failed', 'finished', 'notification') THEN 'agents' END), needs_you DESC, created_at DESC)
+        WHERE archived_at IS NULL AND resolved_at IS NULL`
+      yield* sql`CREATE INDEX inbox_items_thread_newest ON inbox_items (installation, participant_id, thread, needs_you DESC, created_at DESC)`
+      yield* sql`CREATE INDEX inbox_items_snoozed ON inbox_items (installation, participant_id, needs_you DESC, created_at DESC) WHERE snooze IS NOT NULL`
+      yield* sql`CREATE INDEX inbox_items_archived ON inbox_items (installation, participant_id, needs_you DESC, created_at DESC) WHERE archived_at IS NOT NULL`
+    }),
+  },
 ]
 
 const ParticipantJson = Schema.fromJsonString(ParticipantRef)
@@ -409,12 +426,12 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient }) => {
   const active = (now: number) => sql`archived_at IS NULL AND resolved_at IS NULL AND (expires_at IS NULL OR expires_at > ${now})
     AND (snooze IS NULL OR snoozed_until <= ${now})`
 
-  const tabWhere = (tab: InboxTab) => {
-    if (tab === 'for-you') return sql`(kind IN ('mentioned', 'replied') OR (kind = 'notification' AND notice_kind = ${mailNoticeKind}))`
+  // The index `inbox_items_by_tab` holds this very expression: a change here needs a migration that builds the index again.
+  const tabOf = sql.literal(`(CASE WHEN kind IN ('mentioned', 'replied') OR (kind = 'notification' AND notice_kind = '${mailNoticeKind}') THEN 'for-you'
+    WHEN kind IN ('failed', 'finished', 'notification') THEN 'agents' END)`)
+  const tabWhere = (tab: InboxTab) =>
     // `needs_you` marks exactly this kind, and the order index starts with it: only decisions are opened.
-    if (tab === 'needs-action') return sql`(needs_you = 1 AND kind = 'needsApproval')`
-    return sql`(kind IN ('failed', 'finished') OR (kind = 'notification' AND (notice_kind IS NULL OR notice_kind <> ${mailNoticeKind})))`
-  }
+    tab === 'needs-action' ? sql`(needs_you = 1 AND kind = 'needsApproval')` : sql`${tabOf} = ${tab}`
 
   const where = (filter: ListFilter) => {
     const view = filter.view ?? filter.status
