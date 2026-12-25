@@ -318,6 +318,15 @@ describe('the thread panel part drawn by an Effect UI host', () => {
     assert.deepStrictEqual(shown(open, 't2').status, { open: false, opener: '' }, 'another thread starts folded')
   })
 
+  it('the bands opened from the line fold when it empties; opened from the Status button they stay', () => {
+    const shown = showThread(ThreadPanelPart.init().model, { threadId: 't1', title: 'Fix login', choice: undefined, runId: '' })
+    const emptied = (opener: string) =>
+      ThreadPanelPart.update(ThreadPanelPart.update(shown, ThreadPanelMessage.ToggledStatus({ opener })).model, ThreadPanelMessage.EmptiedStatus()).model.status
+        .open
+    assert.isFalse(emptied('thread-line'))
+    assert.isTrue(emptied('status-button'))
+  })
+
   it.effect('Status opened by a key takes the focus and gives it back, but never takes it from the message field', () =>
     Effect.gen(function* () {
       const element = yield* mountWith(Host, 'thread-panel-status-key')

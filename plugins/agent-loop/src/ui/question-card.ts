@@ -735,11 +735,13 @@ export const QuestionCardNoDeps = Def.make({
     /** Nothing to say over the prompt: a row for the fold alone would be an empty line. */
     const untitled = (question: Question) => docked && !model.folded && question.header === undefined && origin(question).length === 0
     const head = (question: Question, progress: string | null) => {
-      if (progress === null && untitled(question))
+      const place = progress === null ? [] : [h.span.class(styles.progress).attr('data-question-progress', '').children(progress)]
+      if (untitled(question))
         return [
           h.div
             .class(classes(styles.head, styles.leadHead))
-            .children(h.div.class(styles.lead).children(prompt(question)), h.span.class(styles.trail).children(fold())),
+            .attr('data-question-lead', question.id)
+            .children(h.div.class(styles.lead).children(prompt(question)), h.span.class(styles.trail).children(...place, fold())),
         ]
       const eyebrow = [
         ...origin(question),
@@ -759,12 +761,7 @@ export const QuestionCardNoDeps = Def.make({
           .class(styles.head)
           .children(
             h.span.class(classes(styles.eyebrow, docked && model.folded && styles.foldedEyebrow)).children(...eyebrow),
-            h.span
-              .class(styles.trail)
-              .children(
-                ...(progress === null ? [] : [h.span.class(styles.progress).attr('data-question-progress', '').children(progress)]),
-                ...(docked ? [fold()] : []),
-              ),
+            h.span.class(styles.trail).children(...place, ...(docked ? [fold()] : [])),
           ),
       ]
     }
@@ -977,7 +974,7 @@ export const QuestionCardNoDeps = Def.make({
         .class(styles.batchItem)
         .children(
           ...head(each, `${String(index + 1)} of ${String(open.length)}`),
-          prompt(each),
+          ...(untitled(each) ? [] : [prompt(each)]),
           ...(each.preview === null ? [] : [QuestionAnswer.preview(h, { html: each.preview, label: 'Preview', choice: false })]),
           ...(skipped
             ? [h.p.class(styles.skipped).attr('data-question-skipped', each.id).children('Skipped')]

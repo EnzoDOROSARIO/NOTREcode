@@ -80,6 +80,7 @@ export const ThreadLineMessage = UiSchema.TaggedEnum({
   Docked: { docked: Schema.Boolean },
   Pressed: {},
   Left: {},
+  Emptied: {},
 })
 
 export const ThreadLineEvents = UiSchema.TaggedEnum({
@@ -87,6 +88,8 @@ export const ThreadLineEvents = UiSchema.TaggedEnum({
   Pressed: {},
   /** Escape on the line: the bands fold. */
   Left: {},
+  /** The bands show and have had nothing to say for a second. */
+  Emptied: {},
 })
 
 const styles = {
@@ -229,6 +232,9 @@ const every30s = Stream.tick('30 seconds').pipe(
   Stream.map(() => ThreadLineMessage.Refresh()),
 )
 
+/** An answer just pressed takes its band away, and a refused one brings it back: only what stays empty is told. */
+const emptied = () => Stream.fromEffect(Effect.as(Effect.sleep('1 second'), ThreadLineMessage.Emptied()))
+
 /** Whether a question is docked on this tab's message box; two tabs of a thread each ask their own. */
 const dockedIn = (panel: string) =>
   composerAnswers.of(panel).changes.pipe(
@@ -259,6 +265,9 @@ export const ThreadLine = Html.component({
     Subscription.make('watched', $.props.threadId, watched),
     Subscription.make('every', every30s),
     Subscription.make('docked', $.props.panel ?? '', dockedIn),
+    ...($.props.open && withOwn($.model.views, $.props.own).length === 0 && $.props.working === undefined
+      ? [Subscription.make('emptied', $.props.threadId, emptied)]
+      : []),
   ],
   update: {
     Began: ($, { asked }) => $.evolve({ reading: asked }),
@@ -275,6 +284,7 @@ export const ThreadLine = Html.component({
     Refresh: $ => $.evolve({ round: $.model.round + 1 }),
     Pressed: $ => $.emit(ThreadLineEvents.Pressed()),
     Left: $ => $.emit(ThreadLineEvents.Left()),
+    Emptied: $ => $.emit(ThreadLineEvents.Emptied()),
   },
   view: (h, model) => {
     const { open, id, controls } = h.props
@@ -283,8 +293,9 @@ export const ThreadLine = Html.component({
     const working = asks ? undefined : h.props.working
     const known = withOwn(model.views, h.props.own)
     const views = asks ? known.filter(view => view.state !== 'live') : known
-    // Nothing to say, no line; it stays while its bands are open, so the way to fold them does not vanish.
-    if (views.length === 0 && !open && working === undefined) return h.span.attr('hidden', '')
+    // Nothing to say, no line, its bands open or not: they fold with it (`Emptied`), and opened from the message box's
+    // Status button they say that nothing runs, and that button folds them.
+    if (views.length === 0 && working === undefined) return h.span.attr('hidden', '')
     const urgent = model.views.filter(view => view.state === 'failed' || view.state === 'needs')
     /** The turn at work: one fact among the others, after what needs the person. A narrow line drops its thought. */
     const turn = (alone: boolean, narrow: boolean) =>

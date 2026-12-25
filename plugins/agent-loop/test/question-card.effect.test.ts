@@ -488,6 +488,28 @@ describe('a question rendered rich, recommended and gathered', () => {
     }),
   )
 
+  // The picture of 2026-12-25: on a phone "2 of 3" stood alone on a line, right under the Skip of the question before it.
+  it.effect('scene: on the message box a question of a form with no header shares its line with its place in the form', () =>
+    Effect.gen(function* () {
+      const plain = { question: 'Which database?', allowCustom: false, onRunCard: true, options: [{ label: 'Postgres' }, { label: 'SQLite' }] } as const
+      const first = question({ ...plain, id: 'q-p1', batch: { id: 'q-p1', index: 0, total: 2 } })
+      const second = question({ ...plain, id: 'q-p2', header: 'Runtime', batch: { id: 'q-p1', index: 1, total: 2 } })
+      const form = yield* Effect.map(HtmlScene.make(QuestionCardNoDeps, {}), scene =>
+        composing(scene.subscription(reading, QuestionCardMessage.Read({ questions: [first, second], thread: 't-1', place: 'composer' })), [first, second]),
+      )
+      const lead = Locator.attr('data-question-lead')
+      form
+        .expect(Locator.attr('data-question-prompt', 'q-p1'))
+        .toHaveCount(1)
+        .expect(Locator.inside(lead, Locator.attr('data-question-prompt', 'q-p1')))
+        .toExist()
+        .expect(Locator.inside(lead, Locator.attr('data-question-progress')))
+        .toHaveText('1 of 2')
+        .expect(Locator.inside(lead, Locator.attr('data-question-prompt', 'q-p2')))
+        .toBeAbsent()
+    }),
+  )
+
   it.effect('scene: an answer the parent agent gave, or the recommended choice a timeout applied, says who answered', () =>
     Effect.gen(function* () {
       const parent = yield* loaded(

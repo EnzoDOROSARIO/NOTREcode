@@ -153,7 +153,7 @@ export const TimelineMessage = UiSchema.TaggedEnum({
   /** Which files anchored answers name were files at their revision, by message id: their links redraw with it. */
   ReadAnchors: { reads: Schema.Record(Schema.String, AnchorRead) },
   /** The thread's one line was pressed, or left with Escape (`close`). */
-  PressedLine: { close: Schema.Boolean },
+  ToldLine: { told: Schema.Literals(['Pressed', 'Left', 'Emptied']) },
 })
 
 /** Whether `copyRich` can put a picture on this page's clipboard: plain HTTP has no `navigator.clipboard`. */
@@ -237,7 +237,7 @@ export const TimelineEvents = UiSchema.TaggedEnum({
   /** A plugin's inline item asked for a panel (`IslandEvents.OpenPanel`): the shell opens it beside the thread. */
   OpenedPanel: { kind: Schema.String, params: Schema.Record(Schema.String, Schema.String) },
   /** The thread's one line was pressed: the panel shows the bands it stands for, or folds them; `close` only folds. */
-  PressedLine: { close: Schema.Boolean },
+  ToldLine: { told: Schema.Literals(['Pressed', 'Left', 'Emptied']) },
 })
 
 /** One mount value for every draw: a fresh one each render would observe again. */
@@ -2073,7 +2073,7 @@ export const Timeline = TimelineDef.make({
     LabeledMentions: ($, { labels }) => $.evolve({ mentionLabels: { ...$.model.mentionLabels, ...labels } }),
     ReadThreadStates: ($, { states }) => $.evolve({ threadStates: { ...$.model.threadStates, ...states } }),
     ReadAnchors: ($, { reads }) => $.evolve({ anchors: { ...$.model.anchors, ...reads } }),
-    PressedLine: ($, { close }) => $.emit(TimelineEvents.PressedLine({ close })),
+    ToldLine: ($, { told }) => $.emit(TimelineEvents.ToldLine({ told })),
   },
   view: (h, model) => {
     const facts = model.facts
@@ -3539,7 +3539,7 @@ export const Timeline = TimelineDef.make({
             ThreadLine(h, {
               key: `line:${facts.threadId}`,
               props: { threadId: facts.threadId, panel: h.props.panel, ...lineProps, ...(working === undefined ? {} : { working }) },
-              onEmit: event => TimelineMessage.PressedLine({ close: event._tag === 'Left' }),
+              onEmit: event => TimelineMessage.ToldLine({ told: event._tag }),
             }),
           ]
     // A working turn has the line in its own row; at rest, and while the turn waits for its place, it is the last row.

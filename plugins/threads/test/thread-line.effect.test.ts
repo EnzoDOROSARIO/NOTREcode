@@ -2,7 +2,7 @@
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { Component, Subscription } from '@effect/ui'
-import { describe, it } from '@effect/vitest'
+import { assert, describe, it } from '@effect/vitest'
 import type { ThreadBandView } from '@notrecode/runtime-contracts/thread-bands'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { Effect, Layer, Stream } from 'effect'
@@ -86,11 +86,29 @@ describe("the thread's one line", () => {
     }),
   )
 
-  it.effect('stays while its bands show though nothing is left to say, so they can be folded', () =>
+  // The orchestrator's pictures of 2026-12-25: after the last answer a lone arrow stayed over the message box.
+  it.effect('goes when nothing is left to say though its bands show, and tells so once that lasts', () =>
     Effect.gen(function* () {
-      const s = yield* answered('t-open', [], true)
-
+      const s = yield* answered('t-open', [band('agent-loop.questions', 'needs', '3 questions to answer')], true)
       s.expect(line).toExist()
+      s.subscription(Subscription.keyOf('drawn', 't-open'), ThreadLineMessage.Drawn({ threadId: 't-open', views: [] }))
+
+      s.expect(line).toBeAbsent()
+      s.subscription(Subscription.keyOf('emptied', 't-open'), ThreadLineMessage.Emptied()).emitted(ThreadLineEvents.Emptied())
+    }),
+  )
+
+  it.effect('stays with its bands open while this page has a message queued that the server has not counted yet', () =>
+    Effect.gen(function* () {
+      const own = (text: string | null) => ({ id: 'agent-loop.queue', title: 'Queue', text })
+      const props = { threadId: 't-own', version: '0', open: true, id: 'line', controls: 'status' }
+      const queued = yield* HtmlScene.make(Line, { ...props, own: own('1 queued') })
+      queued.expect(line).toExist()
+      assert.notInclude([...queued.subscriptions], Subscription.keyOf('emptied', 't-own'))
+
+      const none = yield* HtmlScene.make(Line, { ...props, own: own(null) })
+      none.expect(line).toBeAbsent()
+      assert.include([...none.subscriptions], Subscription.keyOf('emptied', 't-own'))
     }),
   )
 

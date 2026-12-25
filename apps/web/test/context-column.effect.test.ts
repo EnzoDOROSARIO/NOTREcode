@@ -928,6 +928,17 @@ describe("a phone's context strip", () => {
     }),
   )
 
+  // The picture of 2026-12-25: "Questions · 3 waiting · Not looked up yet" read as the questions not looked up.
+  it.effect('leaves out a card nobody has looked at yet', () =>
+    Effect.gen(function* () {
+      const questions = card('agent-loop.questions', { title: 'Questions', needs: '3 waiting' })
+      const cleanUp = card('leftovers.thread', { title: 'Clean-up', summary: 'Not looked up yet', unknown: true })
+      const strip = yield* HtmlScene.make(ContextColumnNoDeps, { ...props, part: 'strip', phone: true })
+      strip.subscription(Subscription.keyOf('cards'), ContextColumnMessage.Received({ cards: [questions, cleanUp] }))
+      strip.expect(Locator.attr('data-part', 'context-strip-text')).toHaveText('Questions · 3 waiting')
+    }),
+  )
+
   it.effect('keeps the pending ring for a line that only ends in a check mark', () =>
     Effect.gen(function* () {
       const plan = card('plan.steps', { title: 'Plan', summary: 'step 2 ✓' })

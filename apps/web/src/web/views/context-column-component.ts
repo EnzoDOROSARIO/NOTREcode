@@ -1905,9 +1905,10 @@ const stripText = (cards: Cards, phone: boolean) => {
       const need = named(card, card.needs ?? '')
       return card.delta === null ? need : `${need} · ${card.delta}`
     })
-  // A settled card's summary ("answered") names no subject: it gets its card's name, as a need does.
+  // A settled card's summary ("answered") names no subject: it gets its card's name, as a need does. A card nobody has
+  // looked at yet has nothing to say here, and "Not looked up yet" beside another card's line reads as that card's.
   const lines = cards
-    .filter(card => card.needs === null && inStrip(card) && card.summary !== null)
+    .filter(card => card.needs === null && inStrip(card) && card.summary !== null && card.unknown !== true)
     .map(card => ({
       text: card.settled === undefined ? named(card, card.summary ?? '') : `${card.title} · ${card.summary ?? ''}`,
       settled: card.settled !== undefined,

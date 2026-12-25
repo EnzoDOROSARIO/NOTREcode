@@ -6171,7 +6171,7 @@ export const pendingCall = (
   }
 }
 
-const fromTimeline = (event: Exclude<typeof TimelineEvents.Type, { readonly _tag: 'PressedLine' }>): ThreadViewMessage => {
+const fromTimeline = (event: Exclude<typeof TimelineEvents.Type, { readonly _tag: 'ToldLine' }>): ThreadViewMessage => {
   return Match.valueTags(event, {
     ToggledTool: (event): ThreadViewMessage => ThreadViewMessage.ToggledTool({ callId: event.callId }),
     DeliverSteer: (event): ThreadViewMessage =>
@@ -6487,7 +6487,7 @@ interface ThreadViewInputs<M> {
     readonly version: string
     readonly id: string
     readonly controls: string
-    readonly onPress: (close: boolean) => M
+    readonly onTold: (told: 'Pressed' | 'Left' | 'Emptied') => M
   }
   readonly wrap: (message: ThreadViewMessage) => M
 }
@@ -6517,7 +6517,7 @@ const timelineView = <M>(h: Html.H<M>, model: ThreadViewModel, inputs: ThreadVie
                 },
               }),
         },
-        onEmit: event => (event._tag === 'PressedLine' ? line?.onPress(event.close) : inputs.wrap(fromTimeline(event))),
+        onEmit: event => (event._tag === 'ToldLine' ? line?.onTold(event.told) : inputs.wrap(fromTimeline(event))),
       }),
       ...galleryView(h, model, inputs),
       ...imageMenuView(h, model, inputs),

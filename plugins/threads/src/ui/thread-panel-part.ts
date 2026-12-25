@@ -299,6 +299,8 @@ export const ThreadPanelMessage = UiSchema.TaggedEnum({
   EnteredStatus: { opener: Schema.String },
   /** Escape on the bands or on what opened them: they fold, and the focus goes back to the opener. */
   ClosedStatus: {},
+  /** The thread's line has nothing left to say while the bands are open. */
+  EmptiedStatus: {},
 })
 
 /**
@@ -858,6 +860,11 @@ const update = (current: ThreadPanelModel, message: ThreadPanelMessage): ThreadP
         ? { model: { ...model, status: { open: true, opener: message.opener } }, commands: [FocusDraft.make({ elementId: scopedId('thread-status') })] }
         : { model, commands: [] },
     ClosedStatus: (): ThreadPanelStep => (model.status.open ? closedStatus(model) : { model, commands: [] }),
+    // Opened from the line, the bands fold with it; the Status button opens them on "Nothing is running" too, so there they stay.
+    EmptiedStatus: (): ThreadPanelStep =>
+      model.status.open && model.status.opener === scopedId('thread-line')
+        ? closedStatus({ ...model, status: { open: true, opener: scopedId('status-button') } })
+        : { model, commands: [] },
     DroppedFiles: (message): ThreadPanelStep => {
       const settled = { ...model, dropping: false }
       return acceptsFiles(settled)
@@ -879,6 +886,14 @@ const queueMessage = (event: Extract<QueueEvent, { readonly _tag: 'Read' | 'Send
     OpenImages: ({ images }) => ThreadViewMessage.OpenedQueuedImages({ images }),
   })
 
+const lineTold = (told: 'Pressed' | 'Left' | 'Emptied', opener: string): ThreadPanelMessage =>
+  Match.value(told).pipe(
+    Match.when('Pressed', () => ThreadPanelMessage.ToggledStatus({ opener })),
+    Match.when('Left', () => ThreadPanelMessage.ClosedStatus()),
+    Match.when('Emptied', () => ThreadPanelMessage.EmptiedStatus()),
+    Match.exhaustive,
+  )
+
 /** The thread's one line as the timeline draws it, and what a press on it does in this panel. */
 const lineOf = <M>(model: ThreadPanelModel, wrap: (message: ThreadPanelMessage) => M) => {
   const view = model.threadView
@@ -893,7 +908,7 @@ const lineOf = <M>(model: ThreadPanelModel, wrap: (message: ThreadPanelMessage) 
     version: `${String(view.queued)}:${String(model.queue)}:${view.busy ? view.runId : 'idle'}:${String(settled)}`,
     id,
     controls: scopedId('thread-status'),
-    onPress: (close: boolean) => wrap(close ? ThreadPanelMessage.ClosedStatus() : ThreadPanelMessage.ToggledStatus({ opener: id })),
+    onTold: (told: 'Pressed' | 'Left' | 'Emptied') => wrap(lineTold(told, id)),
   }
 }
 
@@ -1652,7 +1667,11 @@ const styles = {
     paddingInline: 1.5,
     color: 'fg-muted',
     fontSize: 'xs',
-    '[data-ui-region]:has(> [data-ui-item] :is(button, a, li, [data-banner-title])) ~ &': { display: 'none' },
+    '[data-ui-region]:has(> [data-ui-item]:not([data-ui-item="core:context"]) :is(button, a, li, [data-banner-title])) ~ &': { display: 'none' },
+    // The context strip is a row too, where it shows (`contextStrip`): beside the wide panel's context column it does not.
+    '@container (inline-size < 56rem)': {
+      '[data-ui-region]:has(> [data-ui-item="core:context"] button) ~ &': { display: 'none' },
+    },
   }),
   // A desktop pane keeps the start controls whole: the model chip at the end truncates first (QA 2026-12-12 N3).
   barStart: css.class({
