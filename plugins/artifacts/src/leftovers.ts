@@ -16,14 +16,17 @@ const maxRows = 1_000
 
 type Criteria = { readonly olderThanDays: number; readonly project: string | null; readonly thread?: string | null | undefined }
 
-/** Every artifact one page chain yields, up to `maxRows`, following `cursor`/`next`. */
+/**
+ * Every artifact one page chain yields, up to `maxRows`, following `cursor`/`next`. For one thread, only what is stored in
+ * it: a file its messages merely name belongs to another thread, and finding those reads the thread's messages.
+ */
 const readAll = Effect.fn('all read')(function* (
   cursor: string | null,
   seen: number,
   thread: string | null,
 ): Effect.fn.Return<ReadonlyArray<Artifact>, InvokeError | ArtifactStorageFailure, Kernel> {
   const kernel = yield* Kernel
-  const query = { limit: 200, ...(cursor === null ? {} : { cursor }), ...(thread === null ? {} : { thread }) }
+  const query = { limit: 200, ...(cursor === null ? {} : { cursor }), ...(thread === null ? {} : { thread, storedOnly: true }) }
   return yield* kernel.invoke(artifactsList, query).pipe(
     Effect.flatMap(page => {
       const read = [...page.artifacts]

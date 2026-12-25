@@ -209,6 +209,9 @@ export const artifactsList = defineOperation({
       description: 'Keep only files of this kind: image, markdown, page (HTML) or file (everything else).',
     }),
     query: Schema.optionalKey(Schema.String).annotate({ description: 'Keep only files whose name or media type contains this text, case-insensitive.' }),
+    storedOnly: Schema.optionalKey(Schema.Boolean).annotate({
+      description: "With `thread`: only files stored in that thread, without the ones its messages name. It reads none of the thread's messages.",
+    }),
     limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 200 }))),
     cursor: Schema.optionalKey(Schema.String),
   }),

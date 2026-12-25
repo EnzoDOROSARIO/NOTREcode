@@ -831,7 +831,7 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
                 thread: input.thread,
                 // A thread's list also holds the files its messages carry or name, though the catalog row kept no thread.
                 threadIds:
-                  input.thread === undefined
+                  input.thread === undefined || input.storedOnly === true
                     ? []
                     : yield* Effect.gen(function* () {
                         const thread = yield* invoke(threadsGet, { thread: input.thread ?? '' })

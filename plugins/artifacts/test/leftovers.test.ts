@@ -1,14 +1,18 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { contribute, Verdict } from '@notrecode/kernel/contribution'
+import { withInvocation } from '@notrecode/kernel/invocation'
 import { makeKernel } from '@notrecode/kernel/kernel'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { leftoversPlugin } from '@notrecode/leftovers'
 import { leftoversList, leftoversRemove } from '@notrecode/leftovers/contracts'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
+import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, FileSystem, Layer, Path } from 'effect'
 import { TestClock } from 'effect/testing'
 import { artifactsGet, artifactsList, artifactsPut } from '../src/contracts.ts'
 import { artifactsPlugin } from '../src/index.ts'
-import { pngBase64 } from './harness.ts'
+import { alice, artifactsKernel, pngBase64, scratch } from './harness.ts'
 
 /** A scratch database, since the SQLite blob store keeps the bytes in it; the scope removes it. */
 const database = Layer.unwrap(
@@ -108,6 +112,43 @@ describe('leftovers kind artifact', () => {
         assert.strictEqual((yield* kernel.invoke(artifactsGet, { id: held.id })).artifact.id, held.id)
       }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, database))),
     // It boots a SQLite store and migrates two tables.
+    15_000,
+  )
+
+  it.effect(
+    "one thread's clean-up lists the files stored in it and reads none of its messages",
+    () =>
+      Effect.gen(function* () {
+        const reads: Array<string> = []
+        const counter = definePlugin({
+          id: 'count-message-reads',
+          version: '1',
+          setup: Effect.succeed([
+            contribute(messagesList).admit({
+              name: 'count',
+              guard: input => Effect.sync(() => (reads.push(input.thread), Verdict.allow)),
+            }),
+          ]),
+        })
+        const kernel = yield* artifactsKernel({ scratch: yield* scratch, providers: [counter, leftoversPlugin({ kinds: ['artifact'] })] })
+        const thread = yield* kernel.invoke(threadsCreate, { title: 'Long' })
+        const own = yield* kernel.invoke(artifactsPut, { text: 'stored here', ttlSeconds: 1, thread: thread.id })
+        const elsewhere = yield* kernel.invoke(artifactsPut, { text: 'stored elsewhere', ttlSeconds: 1 })
+        yield* kernel.invoke(messagesSend, {
+          thread: thread.id,
+          parts: [{ _tag: 'Text', text: `see ![shot](artifact:${elsewhere.id})` }],
+        })
+        yield* TestClock.adjust('2 seconds')
+        reads.length = 0
+
+        const listed = yield* kernel.invoke(leftoversList, { kinds: ['artifact'], thread: thread.id })
+        assert.deepStrictEqual(
+          listed.items.map(entry => entry.id),
+          [`artifact:${own.id}`],
+        )
+        assert.deepStrictEqual(reads, [], 'opening a thread draws this list, so it must not walk the messages')
+      }).pipe(withInvocation(alice), Effect.scoped, Effect.provide(NodeServices.layer)),
+    // It boots a SQLite store and migrates its tables.
     15_000,
   )
 })
