@@ -1741,11 +1741,14 @@ const ruled = Effect.fn('test-select rules')(function* (input: {
   // A selected file that spells a string the change moved is run before its neighbours, and never dropped by its imports.
   const edits = yield* Effect.forEach(
     changes.filter(change => decides(change) && !testFile(change.path)),
-    change => Effect.map(Effect.all([input.before(change.path), input.after(change.path)]), Option.all),
+    change =>
+      Effect.map(Effect.all([input.before(change.path), input.after(change.path)]), sides =>
+        Option.map(Option.all(sides), ([before, after]) => ({ path: change.path, before, after })),
+      ),
     { concurrency: 8 },
   )
   const spelled = yield* MovedLiterals.spelledBy({
-    literals: MovedLiterals.of(edits.flatMap(Option.toArray).map(([before, after]) => ({ before, after }))),
+    literals: yield* MovedLiterals.of(edits.flatMap(Option.toArray)),
     files: reached.files,
     text: file => input.text(absolute(root, file)),
   })

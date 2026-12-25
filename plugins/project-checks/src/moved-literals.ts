@@ -1,4 +1,5 @@
-import { Effect } from 'effect'
+import { Effect, Option } from 'effect'
+import { stringsOf } from './comment-only.ts'
 
 /**
  * The strings a change moved (an operation id, a label, a route) and the selected test files that spell one. A test that
@@ -11,11 +12,24 @@ import { Effect } from 'effect'
 const quoted = /'((?:[^'\\\n]|\\.)+)'|"((?:[^"\\\n]|\\.)+)"|`((?:[^`\\$]|\\.)+)`/gu
 const importedJson = /\bfrom\s*['"](\.[^'"\n]+\.json)['"]/gu
 
-/** A module path moves with every import, and a short bare word (`read`, `default`) or a name `typeof` answers is in every other test. */
-const telling = (literal: string) =>
-  !/^(?:undefined$|function$|\.{1,2}\/|@|node:)/u.test(literal) && (literal.length >= 8 || (literal.length >= 4 && /\W/u.test(literal)))
+/**
+ * A module path moves with every import, and a short bare word (`read`, `default`, the ` or ` between two values) or a
+ * name `typeof` answers is in every other test.
+ */
+const telling = (literal: string) => {
+  const words = literal.trim()
 
-const literalsOf = (text: string) => new Set([...text.matchAll(quoted)].map(match => match[1] ?? match[2] ?? match[3] ?? '').filter(telling))
+  return !/^(?:undefined$|function$|\.{1,2}\/|@|node:)/u.test(words) && (words.length >= 8 || (words.length >= 4 && /\W/u.test(words)))
+}
+
+/** What a data file quotes, or a script that does not parse. */
+const quotedIn = (text: string) => [...text.matchAll(quoted)].map(match => match[1] ?? match[2] ?? match[3] ?? '')
+
+const literalsOf = Effect.fnUntraced(function* (path: string, text: string) {
+  const strings = yield* stringsOf({ path, text })
+
+  return Option.getOrElse(strings, () => quotedIn(text)).filter(telling)
+})
 
 const beside = (file: string, specifier: string) => {
   const parts = file.split('/').slice(0, -1)
@@ -29,11 +43,13 @@ const beside = (file: string, specifier: string) => {
 
 export class MovedLiterals {
   /** The strings only one side of an edit holds. */
-  static of(edits: ReadonlyArray<{ readonly before: string; readonly after: string }>): ReadonlySet<string> {
-    const before = new Set(edits.flatMap(edit => [...literalsOf(edit.before)]))
-    const after = new Set(edits.flatMap(edit => [...literalsOf(edit.after)]))
-    return before.symmetricDifference(after)
-  }
+  static readonly of = Effect.fnUntraced(function* (edits: ReadonlyArray<{ readonly path: string; readonly before: string; readonly after: string }>) {
+    const before = yield* Effect.forEach(edits, edit => literalsOf(edit.path, edit.before))
+    const after = yield* Effect.forEach(edits, edit => literalsOf(edit.path, edit.after))
+    const moved: ReadonlySet<string> = new Set(before.flat()).symmetricDifference(new Set(after.flat()))
+
+    return moved
+  })
 
   /** Per test file that spells a moved string, the first one it spells. `text` reads a checkout path, `''` when there is none. */
   static readonly spelledBy = Effect.fnUntraced(function* <R>(input: {

@@ -106,3 +106,29 @@ export const commentOnly = Effect.fn('test-select comment-only')(function* (inpu
   const [before, after] = sides.value
   return !before.broken && !after.broken && before.tools === after.tools && before.shape === after.shape
 })
+
+/**
+ * The strings a script writes, as written between their quotes: every literal, and a template with no code in it. A
+ * pattern cannot tell them: the closing backtick of a template with code in it reads as an opening one, every string after
+ * it turns inside out, and the text between two strings is taken for one (landing 3919: 538 tests spelled ` when `). None for a file that is not a script or does not parse.
+ */
+export const stringsOf = Effect.fn('test-select strings')(function* (input: { readonly path: string; readonly text: string }) {
+  if (!scriptFile.test(input.path)) return Option.none<ReadonlyArray<string>>()
+  const parser = yield* Effect.option(Effect.tryPromise(() => import('oxc-parser')))
+  if (Option.isNone(parser)) return Option.none<ReadonlyArray<string>>()
+  const parsed = yield* Effect.option(Effect.try(() => parser.value.parseSync(input.path, input.text, { lang: lang(input.path), sourceType: 'module' })))
+  if (Option.isNone(parsed) || Array.isReadonlyArrayNonEmpty(parsed.value.errors)) return Option.none<ReadonlyArray<string>>()
+
+  const strings: Array<string> = []
+  new parser.value.Visitor({
+    Literal: literal => {
+      if (typeof literal.value === 'string') strings.push(input.text.slice(literal.start + 1, literal.end - 1))
+    },
+    TemplateLiteral: ({ quasis }) => {
+      const [only, ...rest] = quasis
+      if (only !== undefined && rest.length === 0) strings.push(only.value.raw)
+    },
+  }).visit(parsed.value.program)
+
+  return Option.some<ReadonlyArray<string>>(strings)
+})

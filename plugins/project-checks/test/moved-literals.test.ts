@@ -14,8 +14,13 @@ const texts = new Map([
 ])
 const files = [...texts.keys()].filter(file => file.endsWith('.test.ts'))
 
-const spelled = (before: string, after: string) =>
-  MovedLiterals.spelledBy({ literals: MovedLiterals.of([{ before, after }]), files, text: file => Effect.succeed(texts.get(file) ?? '') })
+const path = 'a/src/ids.ts'
+
+const spelled = Effect.fnUntraced(function* (before: string, after: string) {
+  const literals = yield* MovedLiterals.of([{ path, before, after }])
+
+  return yield* MovedLiterals.spelledBy({ literals, files, text: file => Effect.succeed(texts.get(file) ?? '') })
+})
 
 describe('the strings a change moved', () => {
   it.effect('names the tests that spell one, through an imported JSON file and a snapshot too', () =>
@@ -29,7 +34,7 @@ describe('the strings a change moved', () => {
   it.effect('a word typeof answers tells nothing', () =>
     Effect.gen(function* () {
       const text = () => Effect.succeed("expect(typeof one).toBe('undefined'); expect(typeof two).toBe('function')")
-      const literals = MovedLiterals.of([{ before: '', after: "typeof one === 'undefined' || typeof two === 'function'" }])
+      const literals = yield* MovedLiterals.of([{ path, before: '', after: "typeof one === 'undefined' || typeof two === 'function'" }])
       assert.deepStrictEqual([...(yield* MovedLiterals.spelledBy({ literals, files: ['a/test/own.test.ts'], text })).keys()], [])
     }),
   )
@@ -37,14 +42,31 @@ describe('the strings a change moved', () => {
   it.effect('a string that only moved to another file, a module path and a short word tell nothing', () =>
     Effect.gen(function* () {
       assert.strictEqual(
-        MovedLiterals.of([
-          { before: "op('drafts.cursor')", after: '' },
-          { before: '', after: "op('drafts.cursor')" },
-        ]).size,
+        (yield* MovedLiterals.of([
+          { path, before: "op('drafts.cursor')", after: '' },
+          { path, before: '', after: "op('drafts.cursor')" },
+        ])).size,
         0,
       )
-      assert.strictEqual(MovedLiterals.of([{ before: "import { a } from './a/long/path.ts'; f('read')", after: '' }]).size, 0)
+      assert.strictEqual((yield* MovedLiterals.of([{ path, before: "import { a } from './a/long/path.ts'; f('read')", after: '' }])).size, 0)
       assert.strictEqual((yield* spelled("op('drafts.list')", "op('drafts.list')")).size, 0)
+    }),
+  )
+
+  it.effect('a template with code in it does not turn the text between two strings into one', () =>
+    Effect.gen(function* () {
+      const before = 'const label = pick(`drafts.cursor`, `drafts.list`)'
+      const added = ['/** `true` when that reaches `GET /health`. */', 'const unit = `${home}/unit`', before].join('\n')
+      assert.deepStrictEqual([...(yield* MovedLiterals.of([{ path, before, after: added }]))], [])
+      const renamed = added.replace('drafts.cursor', 'drafts.caret')
+      assert.deepStrictEqual([...(yield* MovedLiterals.of([{ path, before, after: renamed }]))].sort(), ['drafts.caret', 'drafts.cursor'])
+    }),
+  )
+
+  it.effect('the short word between two values tells nothing, and a data file is still searched', () =>
+    Effect.gen(function* () {
+      assert.strictEqual((yield* MovedLiterals.of([{ path, before: '', after: "one + ' when ' + two" }])).size, 0)
+      assert.deepStrictEqual([...(yield* MovedLiterals.of([{ path: 'a/ids.json', before: '{}', after: '{"id":"drafts.cursor"}' }]))], ['drafts.cursor'])
     }),
   )
 })
