@@ -21,7 +21,7 @@ A small part of the first, yes: reading less comes first, but we expect it not t
 1. **Read less**, the largest read first. Only this makes the large answer itself faster. Next: the inbox counts and badges, `runs.list`, and messages by author.
 2. **One reader process, on by default**, for reads that must be long and for large pages that come from disk. It needs two lanes, so a page never waits behind a long list, and it must try again when the file is locked at open. It exists for traces only and is not live.
 3. **Handle what agents print more lightly.** This is new: 41 % of the stops on the calm server were not the database but mostly reading and storing agents' output. It comes from 22 minutes of one night, so it is measured again first (^dbkpr7n4).
-4. **Keep the server above its agents and builds.** The effect of the priority is still being measured.
+4. **Keep the server above its agents and builds.** On a Mac, a lower `nice` for the busy programs made no difference that shows; macOS's own `utility` class did ([numbers](#what-a-priority-does-on-a-mac)). What that class costs the builds is not known yet (^dbqsc5w3).
 5. **Keep SQLite, Node and one server.** After that, look at writes: one commit held the server for 6.9 s.
 
 No step needs another database or runtime, so nothing here waits for the owner's yes.
@@ -75,15 +75,15 @@ This is Linux, not the owner's Mac, and the file was dropped from memory on purp
 
 ## Why this app and not the others
 
-| Cause                        | What we know                                                                                                                                               | How sure                           |
-| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
-| Reading on the only thread   | 55 % of that thread in the afternoon, 23 % after the first repairs, 3 % later; the Mac was calmer too                                                      | measured, moments not equal        |
-| Waiting for the disk         | 85-93 % of a long first read                                                                                                                               | a few reads, not a whole day       |
-| Opening one very long thread | everything waited 6.7-18.3 s                                                                                                                               | measured, since repaired           |
-| Work the page repeats        | 109 and 144 calls in the first second of a long thread                                                                                                     | two openings                       |
-| Priority                     | at 00:07 the server ran as low as most agents and builds, Chrome at normal. My restart at 23:07 lowered it, so this does not explain the earlier complaint | read off the Mac, effect not known |
-| Memory                       | 37 GB swapped out in 47 h, so database pages may have to be read again                                                                                     | effect not proven                  |
-| Two stops of 6.9 s           | cause open                                                                                                                                                 | unknown                            |
+| Cause                        | What we know                                                                                                                                               | How sure                                                       |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| Reading on the only thread   | 55 % of that thread in the afternoon, 23 % after the first repairs, 3 % later; the Mac was calmer too                                                      | measured, moments not equal                                    |
+| Waiting for the disk         | 85-93 % of a long first read                                                                                                                               | a few reads, not a whole day                                   |
+| Opening one very long thread | everything waited 6.7-18.3 s                                                                                                                               | measured, since repaired                                       |
+| Work the page repeats        | 109 and 144 calls in the first second of a long thread                                                                                                     | two openings                                                   |
+| Priority                     | at 00:07 the server ran as low as most agents and builds, Chrome at normal. My restart at 23:07 lowered it, so this does not explain the earlier complaint | read off the Mac; `nice` alone showed no effect on another Mac |
+| Memory                       | 37 GB swapped out in 47 h, so database pages may have to be read again                                                                                     | effect not proven                                              |
+| Two stops of 6.9 s           | cause open                                                                                                                                                 | unknown                                                        |
 
 The kept traces do not allow exact shares that add up to 100 %.
 
@@ -105,6 +105,23 @@ The kept traces do not allow exact shares that add up to 100 %.
 
 **Where another database does not help:** a read that asks for too much, one thread that waits for it, the calls the page repeats, and the processors the builds take.
 
+## What a priority does on a Mac
+
+A small web server without a database, 14 programs that only compute beside it, on an M1 Pro (8 fast and 2 slow cores), four rounds of 6 s each, taken in turn. Each number is the time under which 19 of 20 requests stayed: the middle of the four rounds, then the lowest and highest round.
+
+| How the 14 programs were started | Tiny request         | List of 4,000 rows |
+| -------------------------------- | -------------------- | ------------------ |
+| None                             | 1.4 ms (0.5 to 6.2)  | 24 ms (13 to 32)   |
+| Like the server                  | 5.9 ms (4.8 to 13.7) | 33 ms (22 to 60)   |
+| `nice`, 10 steps lower           | 6.6 ms (5.7 to 7.6)  | 32 ms (19 to 44)   |
+| `utility` class                  | 0.5 ms (0.4 to 1.3)  | 12 ms (10 to 12)   |
+| `nice` and `utility`             | 0.7 ms (0.4 to 1.4)  | 12 ms (10 to 13)   |
+| `background` class               | 2.0 ms (0.5 to 2.8)  | 19 ms (11 to 34)   |
+
+- **`nice`:** no result; the rounds overlap. **`utility`:** clear; its slowest round is faster than the fastest round of the first two kinds.
+- Other people's work ran on that Mac at the same time (load 15 to 48), so the row "None" is not a quiet machine and says nothing about it.
+- Only the wait for a processor is measured, not the disk, and not what the class costs a build.
+
 ## How far to trust this
 
 - **Council, two rounds.** Round 1: two of four seats. Round 2: three of four (Opus, Astra, Gemini); Flash was at its monthly limit. Asked for the opposite case, all three still said that long reads must leave the main thread, in a process. They differ on large pages: Opus and Gemini send them to the reader, Astra tries steps first. This page follows the two; steps remain the way out when the reader is down.
@@ -112,4 +129,4 @@ The kept traces do not allow exact shares that add up to 100 %.
 - **The seats were told the server's own record of stops did not exist yet.** It landed that night, so they did not see today's values.
 - **Made-up data on another Mac.** The other databases ran on Linux from memory: trust the pattern, not the exact time. One cell of the second trial hung, for a reason not found; the rest ran again with a time limit, none hung.
 - **Repairs on main since midnight:** the last message a person wrote is found without reading the thread (241 to 2 ms), and runs of one kind come from an index. The page in steps is not on main.
-- **Not measured:** the busy hour on the real server, stops under 250 ms, the effect of the priority, libSQL, Elixir, two servers, fewer builds.
+- **Not measured:** the busy hour on the real server, stops under 250 ms, the priority on the live Mac, what the `utility` class costs builds, libSQL, Elixir, two servers, fewer builds.
