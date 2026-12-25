@@ -20,9 +20,21 @@ stays the default until a week of use without trouble.
 
 ## Runs on a Mac so far
 
-The version with protocol 3, which puts a removed log back, has not run on a Mac: built on Linux on 2026-12-25, twice, byte
-for byte the same, 541,504 bytes, sha256 `f8afcdb46f2248c1acb3348bfccdf02b321a9785d8c7762ca6474ca00ed6ab67`. The one new
-call out of it is `link`. Everything below is about earlier versions.
+The version with protocol 3, which puts a removed log back: built on Linux on 2026-12-25, twice, byte for byte the same,
+541,504 bytes, sha256 `f8afcdb46f2248c1acb3348bfccdf02b321a9785d8c7762ca6474ca00ed6ab67`. The one new call out of it is
+`link`. It ran on m1 that evening, in the same sandbox, three times:
+
+- 20:19 to 20:22, everything: ten test files with the same numbers as the built-in keeper (the large file of Claude
+  session tests 99 of 101 with both, the same two red with both), and 24 of 25 scenarios the same. The one that differed is
+  the command left behind by a CLI that dies.
+- 20:30 to 20:32, that scenario alone: 30 rounds, all different, then stopped for a landing check. The cause was the test
+  setup: the sandbox refuses `ps`, and the folder of its stand-in was missing from the path the test hands over. On Linux
+  with `ps` refused: 0 of 12 without that folder, 12 of 12 with it.
+- 20:42 to 20:43, the same scenario with the folder put back: 48 of 48 the same, and both keepers asked the stand-in in
+  every round. No process was left.
+
+Not covered: the real `ps` on a Mac, a real CLI, the network, a real home folder, and the tests of a session between two
+turns, which ran with it on Linux only. Everything below is about earlier versions.
 
 An earlier build ran on m1 on 2026-12-24, 10:53 to 10:57, before it was reviewed: two comparisons with the built-in keeper
 (19 of 19 scenarios the same) and two memory measurements. It was linked there with m1's own clang from object files
@@ -103,3 +115,4 @@ server, not in it.
 - [x] The native keeper says on the thread when its disk refuses the log (`src/keeper/log-notice.ts`), and stays while lines no server has are unwritten ^nkfd7rmq
 - [x] The native keeper puts a log back that somebody removed while the session runs, never over another session's, and removes its own before its record goes ^nkrm5vgd
 - [ ] The native keeper goes on right after somebody cut its log short; the built-in one writes the lost lines again from memory. Nothing cuts a log today; start it before the native keeper becomes the default ^nkct8fsh
+- [ ] A keeper that cannot run `ps` at all says so in its log and in the error: today, when a CLI dies, it leaves that CLI's command running and says nothing. Seen with the native one in a sandbox that refuses `ps`; the built-in one does the same by its code. Waits because a normal machine has `ps`; start it before the native keeper becomes the default ^nkps8mte
