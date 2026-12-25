@@ -182,15 +182,10 @@ const entryResults = (entries: ReadonlyArray<Entry>): ReadonlyArray<string> => e
  * The live window starts at the oldest kept turn, and its results are the bytes a provider cache already holds, so
  * pruning one of them would rewrite the prefix the cache is keyed on.
  */
-const markerPrune = (input: {
-  readonly messages: ReadonlyArray<Message>
-  readonly marker: CompactionMarker
-  readonly selfId: string
-  readonly markerSeq: number
-}): ReadonlyArray<string> => {
+const markerPrune = (input: { readonly entriesIn: EntriesIn; readonly marker: CompactionMarker; readonly markerSeq: number }): ReadonlyArray<string> => {
   if (input.marker.pruned.length === 0) return []
   // A later turn must not make this marker start pruning a result it could not prune when written.
-  const entries = entriesOf({ messages: input.messages.filter(message => message.seq < input.markerSeq), selfId: input.selfId, after: 0 })
+  const entries = input.entriesIn({ after: 0, before: input.markerSeq })
   const { head } = splitForCompaction(entries, keepRecentTurns)
   const through = input.marker.throughSeq
   const eligible = new Set(entryResults(through === null ? head : head.filter(entry => entry.seq <= through)))
@@ -208,6 +203,7 @@ const windowResults = (entries: ReadonlyArray<Entry>): ReadonlyArray<string> => 
  * output and tool results, so a steering message never splits a tool call from its result.
  */
 const historyOf = (messages: ReadonlyArray<Message>, selfId: string): ThreadHistory => {
+  const entriesIn = entriesReader(messages, selfId)
   const pruned = new Map<string, PruneKeep>()
   let summary: ThreadHistory['summary']
   let through = 0
@@ -216,47 +212,76 @@ const historyOf = (messages: ReadonlyArray<Message>, selfId: string): ThreadHist
     if (!isOwn(message, selfId)) continue
     const marker = markerOf(message)
     if (marker === undefined) continue
-    for (const id of markerPrune({ messages, marker, selfId, markerSeq: message.seq })) pruned.set(id, marker.kept ?? dropAll)
+    for (const id of markerPrune({ entriesIn, marker, markerSeq: message.seq })) pruned.set(id, marker.kept ?? dropAll)
     if (marker.summary !== null && marker.throughSeq !== null && (summary === undefined || marker.throughSeq >= summary.throughSeq))
       summary = { text: marker.summary, throughSeq: marker.throughSeq, skills: marker.skills ?? [] }
   }
-  return { entries: entriesOf({ messages, selfId, after: summary?.throughSeq ?? 0 }), summary, pruned, through }
+  return { entries: entriesIn({ after: summary?.throughSeq ?? 0, before: Number.POSITIVE_INFINITY }), summary, pruned, through }
 }
 
-const entriesOf = (input: { readonly messages: ReadonlyArray<Message>; readonly selfId: string; readonly after: number }): ReadonlyArray<Entry> => {
-  const selves: Array<{ readonly seq: number; readonly promptThrough: number | undefined }> = []
-  const raw: Array<Entry> = []
-  for (const message of input.messages) {
-    if (message.seq <= input.after) continue
-    if (isOwn(message, input.selfId)) {
-      if (markerOf(message) !== undefined) continue
-      selves.push({ seq: message.seq, promptThrough: stepOf(message)?.promptThrough })
-      raw.push({ _tag: 'Self', seq: message.seq, message })
-      continue
+interface ReadEntry {
+  readonly entry: Entry
+  /** On an own step: the last message its prompt had read. */
+  readonly promptThrough: number | undefined
+}
+
+const readEntry = (message: Message, selfId: string): ReadEntry | undefined => {
+  if (isOwn(message, selfId)) {
+    if (markerOf(message) !== undefined) return undefined
+    return { entry: { _tag: 'Self', seq: message.seq, message }, promptThrough: stepOf(message)?.promptThrough }
+  }
+  const recipient = contextInjectionRecipient(message)
+  if (recipient !== undefined && recipient !== selfId) return undefined
+  const text = userText(message)
+  if (text === undefined) return undefined
+  if (recipient !== undefined) return { entry: { _tag: 'Injection', seq: message.seq, text }, promptThrough: undefined }
+  const person = message.author.kind !== 'agent' && message.author.kind !== 'service'
+  return {
+    entry: { _tag: 'User', seq: message.seq, id: message.id, text, attachments: userAttachments(message), person },
+    promptThrough: undefined,
+  }
+}
+
+/** The entries of the messages after `after` and before `before` (both excluded), in prompt order. */
+type EntriesIn = (range: { readonly after: number; readonly before: number }) => ReadonlyArray<Entry>
+
+/** Reads each message once, however many ranges are asked for: every compaction marker asks for its own. */
+const entriesReader = (messages: ReadonlyArray<Message>, selfId: string): EntriesIn => {
+  const known = new Map<Message, ReadEntry | undefined>()
+  const read = (message: Message) => {
+    if (!known.has(message)) known.set(message, readEntry(message, selfId))
+    return known.get(message)
+  }
+  return range =>
+    inPromptOrder(
+      messages.flatMap(message => {
+        const item = message.seq > range.after && message.seq < range.before ? read(message) : undefined
+        return item === undefined ? [] : [item]
+      }),
+    )
+}
+
+/** Places what arrived while a step was running after the latest step whose prompt had not read it. */
+const inPromptOrder = (items: ReadonlyArray<ReadEntry>): ReadonlyArray<Entry> => {
+  const steps = items
+    .flatMap(({ entry, promptThrough }) => (promptThrough === undefined ? [] : [{ promptThrough, latest: entry.seq }]))
+    .sort((left, right) => left.promptThrough - right.promptThrough)
+  // From here `latest` is the highest seq among the steps up to that one, so one lookup answers for all of them.
+  for (const [index, step] of steps.entries()) step.latest = Math.max(step.latest, steps[index - 1]?.latest ?? 0)
+  const keyOf = (seq: number) => {
+    let low = 0
+    let high = steps.length
+    while (low < high) {
+      const middle = (low + high) >>> 1
+      if ((steps[middle]?.promptThrough ?? seq) < seq) low = middle + 1
+      else high = middle
     }
-    const recipient = contextInjectionRecipient(message)
-    const text = userText(message)
-    if (text === undefined) continue
-    if (recipient === undefined)
-      raw.push({
-        _tag: 'User',
-        seq: message.seq,
-        id: message.id,
-        text,
-        attachments: userAttachments(message),
-        person: message.author.kind !== 'agent' && message.author.kind !== 'service',
-      })
-    if (recipient === input.selfId) raw.push({ _tag: 'Injection', seq: message.seq, text })
+    return Math.max(seq, steps[low - 1]?.latest ?? 0)
   }
-  const keyOf = (entry: Entry) => {
-    if (entry._tag === 'Self') return entry.seq
-    let key = entry.seq
-    for (const self of selves) if (self.seq > entry.seq && self.promptThrough !== undefined && self.promptThrough < entry.seq) key = Math.max(key, self.seq)
-    return key
-  }
-  const keyed = raw.map(entry => ({ entry, key: keyOf(entry), rank: entry._tag === 'Self' ? 0 : 1 }))
-  keyed.sort((left, right) => left.key - right.key || left.rank - right.rank || left.entry.seq - right.entry.seq)
-  return keyed.map(item => item.entry)
+  return items
+    .map(({ entry }) => ({ entry, key: entry._tag === 'Self' ? entry.seq : keyOf(entry.seq), rank: entry._tag === 'Self' ? 0 : 1 }))
+    .sort((left, right) => left.key - right.key || left.rank - right.rank || left.entry.seq - right.entry.seq)
+    .map(item => item.entry)
 }
 
 const summaryPreface = (summary: { readonly text: string; readonly skills: ReadonlyArray<string> }) => {
@@ -474,11 +499,20 @@ const supersededMemorySeqs = (messages: ReadonlyArray<Message>): ReadonlySet<num
   return superseded
 }
 
+interface Measured {
+  readonly length: number
+  readonly first: ModelMessage['role'] | 'injection' | undefined
+  readonly last: ModelMessage['role'] | 'injection' | undefined
+}
+
+const userLabel = 'User: '
+const transcriptGap = '\n\n'
+
 /** A plain-text transcript for the summarizer. */
 const transcriptOf = (messages: ReadonlyArray<ModelMessage>) =>
   messages
     .flatMap(message => {
-      if (message.role === 'user') return [`User: ${message.content}`]
+      if (message.role === 'user') return [`${userLabel}${message.content}`]
       if (message.role === 'tool')
         return message.content.map(
           part => `Tool result (${part.name}${part.isError ? ', error' : ''}): ${escapeHarnessTags(clip(JSON.stringify(part.result), 4_000))}`,
@@ -489,7 +523,44 @@ const transcriptOf = (messages: ReadonlyArray<ModelMessage>) =>
         return `Assistant called ${part.name} with ${clip(JSON.stringify(part.params), 2_000)}`
       })
     })
-    .join('\n\n')
+    .join(transcriptGap)
+
+/**
+ * The length `transcriptOf(toModelMessages(…))` has after each added entry, without rendering the earlier ones again.
+ * Only tool results read what came before them (the calls they answer), so an entry that carries none settles all the
+ * entries before it: their length is added up, less the label when a user message merges into the one before.
+ */
+const transcriptLength = (history: Pick<ThreadHistory, 'summary' | 'pruned'>) => {
+  const measure = (entries: ReadonlyArray<Entry>, summary?: ThreadHistory['summary']): Measured => {
+    const messages = toModelMessages({ entries, summary, pruned: history.pruned })
+    // An injection is a user message nothing merges into, on either side.
+    const injected = entries[0]?._tag === 'Injection'
+    return {
+      length: transcriptOf(messages).length,
+      first: injected ? 'injection' : messages[0]?.role,
+      last: injected && messages.length === 1 ? 'injection' : messages.at(-1)?.role,
+    }
+  }
+  const joined = (left: Measured, right: Measured): Measured => {
+    if (right.first === undefined) return left
+    if (left.first === undefined) return right
+    const merged = left.last === 'user' && right.first === 'user' ? userLabel.length : 0
+    return { length: left.length + transcriptGap.length + right.length - merged, first: left.first, last: right.last }
+  }
+  let settled = measure([], history.summary)
+  let open: Array<Entry> = []
+  let last = measure(open)
+  return {
+    add: (entry: Entry) => {
+      const alone = measure([entry])
+      const settles = alone.first !== undefined && (entry._tag !== 'Self' || resultsOf(entry.message).length === 0)
+      if (settles) settled = joined(settled, last)
+      open = settles ? [entry] : [...open, entry]
+      last = settles ? alone : measure(open)
+      return joined(settled, last).length
+    },
+  }
+}
 
 /** The agent's latest answer in text (a plan, a summary): its newest own message with text, markers aside. */
 const latestText = (messages: ReadonlyArray<Message>, selfId: string) => {
@@ -513,6 +584,7 @@ export class Conversation {
   static readonly windowResults = windowResults
   static readonly largeResults = largeResults
   static readonly transcript = transcriptOf
+  static readonly transcriptLength = transcriptLength
   static readonly loadedSkills = loadedSkills
   static readonly supersededMemorySeqs = supersededMemorySeqs
 }

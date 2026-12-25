@@ -4,7 +4,7 @@ import { withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { agent, human } from '@notrecode/kernel-test/invocation'
 import type { ModelRequest } from '@notrecode/models/contracts'
-import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
+import { type MessagePart, messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, type Scope } from 'effect'
 import { summaryChunks } from '../src/compaction.ts'
 import { Conversation, type ThreadHistory } from '../src/history.ts'
@@ -72,6 +72,87 @@ describe('summary chunks', () => {
 
     assert.deepStrictEqual(chunks, [transcriptOf(entries, summary)])
     assert.include(chunks[0] ?? '', 'SUMMARY', 'the first chunk still carries the summary the head replaces')
+  })
+
+  it('cuts where rendering the whole chunk again for every entry would cut', () => {
+    /** The rule spelled out: an entry joins the chunk while the transcript of all of it, rendered whole, still fits. */
+    const byRendering = (input: Parameters<typeof summaryChunks>[0]) => {
+      const cuts: Array<string> = []
+      const render = (entries: ReadonlyArray<Entry>) =>
+        Conversation.transcript(Conversation.toModelMessages({ entries, summary: cuts.length === 0 ? input.first.summary : undefined, pruned: input.pruned }))
+      let current: ReadonlyArray<Entry> = []
+      for (const entry of input.entries) {
+        if (current.length > 0 && render([...current, entry]).length > input.budgetChars) {
+          cuts.push(render(current))
+          current = [entry]
+        } else current = [...current, entry]
+      }
+      return current.length === 0 ? cuts : [...cuts, render(current)]
+    }
+    let state = 7
+    const below = (limit: number) => {
+      state = (state * 48_271) % 2_147_483_647
+      return state % limit
+    }
+    const self = (seq: number, parts: ReadonlyArray<MessagePart>): Entry => ({
+      _tag: 'Self',
+      seq,
+      message: {
+        id: `m${seq}`,
+        thread: 't',
+        seq,
+        parts: [...parts],
+        author: { id: 'agent:default', kind: 'agent', installation: null },
+        onBehalfOf: null,
+        correlationId: `c${seq}`,
+        at: seq,
+      },
+    })
+    const shapes = (seq: number, call: string): Entry => {
+      const text = `${seq} ${'x'.repeat(below(400))}`
+      const result: MessagePart = { _tag: 'ToolResult', callId: call, output: text, isError: below(4) === 0 }
+      const next: MessagePart = { _tag: 'ToolCall', callId: `c${seq}`, tool: 'files.read', input: { text } }
+      const kinds: ReadonlyArray<() => Entry> = [
+        () => said(seq, text),
+        () => ({ _tag: 'Injection', seq, text }),
+        () => self(seq, [{ _tag: 'Text', text }]),
+        () => self(seq, [{ _tag: 'Text', text }, next]),
+        () => self(seq, [next]),
+        () => self(seq, [result]),
+        () => self(seq, [result, next]),
+        () => self(seq, []),
+        () => said(seq, 'y'.repeat(9_000)),
+      ]
+      // The very large message is rare; everything else is as likely as the rest.
+      return kinds[below(40) === 0 ? 8 : below(8)]?.() ?? said(seq, text)
+    }
+    for (let thread = 0; thread < 200; thread++) {
+      const entries: Array<Entry> = []
+      for (let seq = 1; seq <= 60; seq++) entries.push(shapes(seq, `c${seq - 1 - below(2)}`))
+      const summary = thread % 2 === 0 ? undefined : { text: 'SUMMARY', throughSeq: 0, skills: [] }
+      const pruned = new Map(thread % 3 === 0 ? [[`c${below(60)}`, { headChars: 20, tailChars: 20 }] as const] : [])
+      const input = { entries, first: { summary }, pruned, budgetChars: 2_000 }
+      const expected = byRendering(input).map(chunk =>
+        chunk.length <= 2_000 ? chunk : `${chunk.slice(0, 1_000)}\n[… ${chunk.length - 2_000} characters cut …]\n${chunk.slice(-1_000)}`,
+      )
+      assert.deepStrictEqual(summaryChunks(input), expected, `thread ${thread}`)
+    }
+  })
+
+  it('renders each entry a few times, however long the head is', () => {
+    let rendered = 0
+    const counted = (seq: number): Entry => ({
+      ...said(seq, ''),
+      get text() {
+        rendered++
+        return line(seq, 100)
+      },
+    })
+    const entries = Array.from({ length: 2_000 }, (_, index) => counted(index + 1))
+    const chunks = summaryChunks({ entries, first: { summary: undefined }, pruned: new Map(), budgetChars: 50_000 })
+
+    assert.lengthOf(chunks, 5)
+    assert.isAtMost(rendered, entries.length * 3)
   })
 
   live('summarizes a head larger than the summarizer window in chunks', () =>

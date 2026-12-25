@@ -93,15 +93,16 @@ export const summaryChunks = (input: {
   // The summary replaces the messages before the head, so it belongs to the first request only.
   const transcriptOf = (entries: ReadonlyArray<HistoryEntry>) =>
     Conversation.transcript(Conversation.toModelMessages({ entries, summary: chunks.length === 0 ? input.first.summary : undefined, pruned: input.pruned }))
-  let current: ReadonlyArray<HistoryEntry> = []
+  let current: Array<HistoryEntry> = []
+  let length = Conversation.transcriptLength({ summary: input.first.summary, pruned: input.pruned })
   for (const entry of input.entries) {
-    const candidate = [...current, entry]
-    if (current.length === 0 || transcriptOf(candidate).length <= input.budgetChars) {
-      current = candidate
-      continue
+    if (length.add(entry) > input.budgetChars && current.length > 0) {
+      chunks.push(clipped(transcriptOf(current), input.budgetChars))
+      current = []
+      length = Conversation.transcriptLength({ summary: undefined, pruned: input.pruned })
+      length.add(entry)
     }
-    chunks.push(clipped(transcriptOf(current), input.budgetChars))
-    current = [entry]
+    current.push(entry)
   }
   if (current.length > 0) chunks.push(clipped(transcriptOf(current), input.budgetChars))
   return chunks

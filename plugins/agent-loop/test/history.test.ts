@@ -250,4 +250,60 @@ describe('history', () => {
     const kept = stored[2]?.parts.find(part => part._tag === 'ToolResult')
     assert.deepInclude(kept?._tag === 'ToolResult' ? kept.output : undefined, { text: raw })
   })
+
+  it('places every message where comparing it with each step of the agent would place it', () => {
+    let state = 11
+    const below = (limit: number) => {
+      state = (state * 48_271) % 2_147_483_647
+      return state % limit
+    }
+    for (let thread = 0; thread < 200; thread++) {
+      const steps: Array<{ readonly seq: number; readonly promptThrough: number }> = []
+      const stored = Array.from({ length: 40 }, (_, index) => {
+        const seq = index + 1
+        if (below(2) === 0) return message(seq, 'user', [text(`${seq}`)])
+        // An own message without a step (posted by hand) never moves anything.
+        if (below(5) === 0) return message(seq, 'self', [text(`${seq}`)])
+        const promptThrough = Math.max(0, seq - 1 - below(6))
+        steps.push({ seq, promptThrough })
+        return message(seq, 'self', [step(promptThrough), text(`${seq}`)])
+      })
+      const placed = stored.map(item => {
+        const later = steps.filter(own => own.seq > item.seq && own.promptThrough < item.seq).map(own => own.seq)
+        const own = item.author.id === self
+        return { seq: item.seq, key: own ? item.seq : Math.max(item.seq, ...later), rank: own ? 0 : 1 }
+      })
+      placed.sort((left, right) => left.key - right.key || left.rank - right.rank || left.seq - right.seq)
+      assert.deepStrictEqual(
+        Conversation.of(stored, self).entries.map(entry => entry.seq),
+        placed.map(item => item.seq),
+        `thread ${thread}`,
+      )
+    }
+  })
+
+  it('reads the text of a message once, however many compaction markers the thread has', () => {
+    let read = 0
+    const counted = (value: string): MessagePart => ({
+      _tag: 'Text',
+      get text() {
+        read++
+        return value
+      },
+    })
+    const stored = Array.from({ length: 400 }, (_, index) => {
+      const seq = index + 1
+      if (seq % 40 === 0) {
+        const data = { summary: null, throughSeq: null, pruned: [`c${seq - 38}`], tokensBefore: 0, tokensAfter: 0 }
+        return message(seq, 'self', [{ _tag: 'Extension', kind: partKinds.compaction, data }])
+      }
+      if (seq % 4 === 1) return message(seq, 'user', [counted(`ask ${seq}`)])
+      if (seq % 4 === 2) return message(seq, 'self', [step(seq - 1), call(`c${seq}`)])
+      return message(seq, 'self', [step(seq - 1), seq % 4 === 3 ? result(`c${seq - 1}`) : text('done')])
+    })
+    const history = Conversation.of(stored, self)
+
+    assert.strictEqual(history.pruned.size, 10, 'every marker still prunes its own result')
+    assert.strictEqual(read, 100, 'one read for each of the 100 user messages')
+  })
 })
