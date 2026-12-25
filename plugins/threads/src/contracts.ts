@@ -270,7 +270,7 @@ export const threadsCreate = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    'Create a thread, recorded as created by the calling participant. An absolute project path is checked on the machine that records the thread; a relative one is stored as a label. `parent` nests it under the thread it was made from: a lead agent driving threads from outside (a retry, a follow-up task) passes its own thread so the list shows the new one under it, not as a root. Runs only when the user asked.',
+    'Create a thread, recorded as created by the calling participant. An absolute project path is checked on the machine that records the thread; a relative one is stored as a label. `parent` nests it under the thread it was made from: a lead agent driving threads from outside passes its own, or the new one is a root. Runs only when the user asked.',
   input: Schema.Struct({
     title: Title,
     /**
@@ -292,7 +292,7 @@ export const threadsCreate = defineOperation({
     notifyCreator: Schema.optionalKey(
       Schema.Boolean.annotate({
         description:
-          'Subscribe the calling agent’s thread to this thread’s turn ends, so each finished turn reports its status and a short answer there. Default true for an agent caller; false starts it silently. A thread a person creates notifies nobody (the thread-notify plugin records the subscription).',
+          'Each finished turn reports its status and a short answer to the calling agent’s thread. Default true for an agent caller; false starts it silently. A thread a person creates notifies nobody.',
       }),
     ),
     message: Schema.optionalKey(
@@ -304,7 +304,7 @@ export const threadsCreate = defineOperation({
     parent: Schema.optionalKey(
       Schema.NonEmptyString.annotate({
         description:
-          'The thread this one is made from (id or unique prefix): recorded as its parent (`threads.link`, kind `subagent`), so lists and `threads.tree` nest it there. It must exist and the caller must be able to read it. Omitted: an agent caller’s own thread, a person’s new thread stays a root.',
+          'The parent thread (id or unique prefix; `threads.link`, kind `subagent`): lists and `threads.tree` nest this one there. It must exist and be readable by the caller. Omitted: an agent caller’s own thread, a person’s new thread stays a root.',
       }),
     ),
   }),
@@ -867,7 +867,7 @@ export const messagesSend = defineOperation({
   kind: 'mutation',
   exposure: ['default', 'guest'],
   description:
-    'Post a message to a thread as the calling participant, with optional `attachments` (paths, URLs, base64 or text) stored as artifacts. For plain text pass parts: [{ "_tag": "Text", "text": "…" }]. To name a thread in a Text part, write `thread:<id>` (a run: `run:<id>`): the page draws it as that thread’s chip with its state, while a bare id becomes a chip only when it resolves. Runs only when the participant asked to post.',
+    'Post a message to a thread as the calling participant, with optional `attachments` (paths, URLs, base64 or text) stored as artifacts. For plain text pass parts: [{ "_tag": "Text", "text": "…" }]. To name a thread in a Text part, write `thread:<id>` (a run: `run:<id>`) draws its chip; a bare id becomes one only when it resolves. Runs only when the participant asked to post.',
   input: Schema.Struct({
     thread: Schema.String,
     parts: Schema.Array(MessagePart),
@@ -939,7 +939,7 @@ export const messagesList = defineOperation({
     }),
     view: Schema.optionalKey(Schema.Literals(['full', 'text', 'page', 'brief'])).annotate({
       description:
-        '`text`: text, quotes and attachments whole, tool inputs and results clipped to one line, other extensions left out — for reading a long thread back. `page`: everything the timeline draws, with a tool payload body over `pageBodyBytes` cut and counted (`dropped`), so a tab reads that one message again when the person opens the call. `brief`: who wrote each message and when, the start of its text, the names of the tools it called and the run that posted it — for counting what happened. Default `full`.',
+        '`text`: text, quotes and attachments whole, tool inputs and results clipped to one line, other extensions left out — for reading a long thread back. `page`: everything the timeline draws, with a tool payload body over `pageBodyBytes` cut and counted (`dropped`): read that message again for all of it. `brief`: who wrote each message and when, the start of its text, the names of the tools it called and the run that posted it — for counting what happened. Default `full`.',
     }),
   }),
   output: Schema.Struct({ messages: Schema.Array(Message), next: Schema.NullOr(Seq) }),
@@ -974,7 +974,7 @@ export const messagesWatch = defineOperation({
     ),
     view: Schema.optionalKey(Schema.Literals(['full', 'page', 'outline'])).annotate({
       description:
-        '`page`: what a timeline draws, with a tool payload body over `pageBodyBytes` cut and counted (`dropped`), so a tab reads that one message again when the person opens the call. `outline`: that a message came, who wrote it and the kinds of its extension parts, with no text, payload or extension data — for a reader that only needs to know the thread changed. Default `full`.',
+        '`page`: what a timeline draws, with a tool payload body over `pageBodyBytes` cut and counted (`dropped`): read that message again for all of it. `outline`: that a message came, who wrote it and the kinds of its extension parts, with no text, payload or extension data — enough to know the thread changed. Default `full`.',
     }),
   }),
   output: MessagesEvent,

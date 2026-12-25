@@ -2,7 +2,7 @@
 
 $ notre context compact --help
 DESCRIPTION
-  Shrinks a thread's agent prompt: prunes large old tool results first, then summarizes older turns through a model call, keeping recent turns verbatim. Writes a compaction marker message; the stored messages are never changed. Without `force` it does nothing below the threshold. Spends model tokens: runs only when the user asked or a turn needs it.
+  Shrinks a thread's agent prompt: prunes large old tool results first, then summarizes older turns through a model call, keeping recent turns verbatim. Adds a marker message; stored messages never change. Without `force` it does nothing below the threshold. Spends model tokens: runs only when the user asked or a turn needs it.
 
 Calls context.compact (changes state).
 

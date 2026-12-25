@@ -209,7 +209,7 @@ export const agentRun = defineOperation({
   kind: 'mutation',
   exposure: ['ui', 'guest'],
   description:
-    "Runs the native agent loop on a thread's pending messages as a durable `agent.turn` run and returns its run id; follow it with agent.events or runs.watch. A thread that already has an active turn returns that run (new messages join it at its next model call). `wait: true` returns once the run completes or parks. Spends model tokens: runs only when the user asked. `freshSession: true` makes an external CLI runtime start a new CLI session. `retry: true` resumes a turn that stopped or failed (a spend limit, a crash), e.g. from a trigger's Invoke action.",
+    "Runs the native agent loop on a thread's pending messages as a durable `agent.turn` run and returns its run id; follow it with agent.events or runs.watch. A thread that already has an active turn returns that run (new messages join it at its next model call). `wait: true` returns once the run completes or parks. Spends model tokens: runs only when the user asked. `freshSession: true` starts a new external CLI session. `retry: true` resumes a turn that stopped or failed (a spend limit, a crash).",
   input: Schema.Struct({
     threadId: Schema.String,
     model: Schema.optionalKey(Schema.NonEmptyString).annotate({
@@ -219,7 +219,7 @@ export const agentRun = defineOperation({
     agent: Schema.optionalKey(Schema.String),
     profile: Schema.optionalKey(Schema.NonEmptyString).annotate({
       description:
-        'The agent profile (role, `agents.list`) whose brief an external CLI turn appends to its system prompt, when `agent` names the CLI that runs it. agent.run sets it itself when it hands a role on a CLI model route to that CLI.',
+        'The agent profile (role, `agents.list`) whose brief an external CLI turn appends to its system prompt, when `agent` names that CLI. agent.run sets it itself for a role on a CLI model route.',
     }),
     route: Schema.optionalKey(ThreadModelRoute).annotate({
       description: 'Run this model on this exact account with this effort. Null effort lets the provider decide; null account leaves routing automatic.',
@@ -230,11 +230,11 @@ export const agentRun = defineOperation({
      */
     execution: Schema.optionalKey(ExecutionBinding).annotate({
       description:
-        'Run the turn as one named account on the fleet worker that holds it (`{ workerId, account, model }`). A binding is served by an external CLI runtime only: the native loop, another account, another worker and the CLI’s ambient login are all refused instead of used.',
+        'Run the turn as one named account on the fleet worker that holds it (`{ workerId, account, model }`). External CLI runtimes only: the native loop, another account or worker and the CLI’s ambient login are refused.',
     }),
     isolation: Schema.optionalKey(TurnIsolation).annotate({
       description:
-        'Run this one turn apart from the skills, instructions and settings of its account profile and of the thread: `workspace` works in its own folder alone, `no-tools` only answers. An external CLI that cannot do it refuses the turn. Ignored when the call joins an active turn.',
+        'Run this turn without the skills, instructions and settings of its account profile and thread: `workspace` works in its own folder alone, `no-tools` only answers. An external CLI that cannot do it refuses the turn. Ignored when the call joins an active turn.',
     }),
     wait: Schema.optionalKey(Schema.Boolean),
     /** The id a new turn gets, so a caller can watch it before it starts (delegation's wake trigger); ignored when the call joins an active turn. */
@@ -254,7 +254,7 @@ export const agentRun = defineOperation({
     /** A Boolean with its own flag, not `true`-only: a generated command read that as the confirm `--yes` sets (M72, D171). */
     freshSession: Schema.optionalKey(Schema.Boolean).annotate({
       description:
-        'External CLI runtimes (Claude Code, Codex, …) start a new CLI session for this turn instead of resuming the one the thread stored; the next run resumes the new one. The native loop ignores it. Ignored when the call joins an active turn.',
+        'External CLI runtimes (Claude Code, Codex, …) start a new CLI session for this turn, not the stored one; the next run resumes it. The native loop ignores it. Ignored when the call joins an active turn.',
     }),
     retry: Schema.optionalKey(Schema.Boolean).annotate({
       description:
@@ -270,7 +270,7 @@ export const agentRun = defineOperation({
       }),
     ).annotate({
       description:
-        'A message posted as the caller only once the turn starts or joins the active one, so a refused run (unknown agent, missing model, archived thread) leaves nothing in the thread. A wake posts its prompt this way; a goal round sets `postWhenJoined: false` to wait for its own turn.',
+        'A message posted as the caller only once the turn starts or joins the active one, so a refused run leaves nothing in the thread. A goal round sets `postWhenJoined: false` to wait for its own turn.',
     }),
     idempotencyKey: idempotencyKeyField,
   }),
@@ -474,7 +474,7 @@ export const contextCompact = defineOperation({
   id: 'context.compact',
   kind: 'mutation',
   description:
-    "Shrinks a thread's agent prompt: prunes large old tool results first, then summarizes older turns through a model call, keeping recent turns verbatim. Writes a compaction marker message; the stored messages are never changed. Without `force` it does nothing below the threshold. Spends model tokens: runs only when the user asked or a turn needs it.",
+    "Shrinks a thread's agent prompt: prunes large old tool results first, then summarizes older turns through a model call, keeping recent turns verbatim. Adds a marker message; stored messages never change. Without `force` it does nothing below the threshold. Spends model tokens: runs only when the user asked or a turn needs it.",
   input: Schema.Struct({
     threadId: Schema.String,
     agent: Schema.optionalKey(Schema.String),
@@ -546,7 +546,7 @@ export const agentEvents = defineOperation({
   kind: 'subscription',
   exposure: ['ui', 'guest'],
   description:
-    'Progress of agent turns (deltas, tool calls, approvals, compaction), filtered by run or thread. Each delivery carries the `cursor` it came from: pass it as `after` to resume where another client stopped. `Lagged` says a watcher fell behind; with `restarted`, that the event log began again and the thread must be read again.',
+    'Progress of agent turns (deltas, tool calls, approvals, compaction), filtered by run or thread. Each delivery carries the `cursor` it came from: pass it as `after` to resume there. `Lagged`: the watcher fell behind; with `restarted`, the event log began again: read the thread again.',
   input: Schema.Struct({
     runId: Schema.optionalKey(Schema.String),
     threadId: Schema.optionalKey(Schema.String),
@@ -590,7 +590,7 @@ export const agentTools = defineOperation({
   id: 'agent.tools',
   kind: 'query',
   description:
-    "An agent's resolved tool set: the always-loaded tools, the deferred catalog's size and token cost, and with `threadId` the catalog tools a search in that thread loaded. With `threadId`, the agent of that thread's next turn (its own unless `agent` names another) under the thread's preset: what that turn is offered.",
+    "An agent's resolved tool set: the always-loaded tools, the deferred catalog's size and token cost, and with `threadId` the catalog tools a search in that thread loaded. With `threadId`, the agent of that thread's next turn (its own unless `agent` names another) under the thread's preset.",
   input: Schema.Struct({
     agent: Schema.optionalKey(Schema.String),
     threadId: Schema.optionalKey(Schema.String),

@@ -271,7 +271,7 @@ export const runsStart = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    'Starts a durable run of a registered kind (see runs.kinds) and drives it until it completes, fails or parks; fork the call and use runs.watch to follow it. Idempotent on `runId`. With `exclusiveKey`, at most one run per key is driven at a time: a start while one is queued or running answers that run instead; a parked or settled one frees the key. `timeoutMillis` cancels the run when it runs out; its saga follows the kind’s compensateOn. Runs only when the user asked.',
+    'Starts a durable run of a registered kind (runs.kinds), driven until it completes, fails or parks; fork the call and follow it with runs.watch. Idempotent on `runId`. With `exclusiveKey`, at most one run per key is driven at a time: a start while one is queued or running answers that run instead; a parked or settled one frees the key. `timeoutMillis` cancels the run when it runs out; its saga follows the kind’s compensateOn. Runs only when the user asked.',
   input: Schema.Struct({
     kind: Schema.String,
     input: Schema.Json,
@@ -343,7 +343,7 @@ export const runsResume = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    'Resumes a run from its journal on the plugins it was pinned to: after a crash or restart, or to continue a paused run. When only plugins the run never called are gone, it continues on the current plugins. On PlanDrift, reinstall the `removed` plugin versions, or pass `rePin: true` to resume on the current plugins. Runs only when the user asked.',
+    'Resumes a run from its journal on its pinned plugins, after a crash, a restart or a pause. When only plugins it never called are gone, it continues on the current ones. On PlanDrift, reinstall the `removed` plugin versions, or pass `rePin: true` to resume on the current plugins. Runs only when the user asked.',
   input: Schema.Struct({ runId: Schema.String, rePin }),
   output: RunSummary,
   error: RunError,
@@ -354,7 +354,7 @@ export const runsRetry = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    'Retries a failed run: committed activities are skipped, the failed one runs again, a rejection that failed the run is asked again. It runs on the current plugins: a retry is a new attempt, so an update since the failure does not block it; `rePin: false` keeps the plugins the run was pinned to. Runs only when the user asked.',
+    'Retries a failed run: committed activities are skipped, the failed one runs again, a rejection that failed the run is asked again. It runs on the current plugins; `rePin: false` keeps the pinned ones. Runs only when the user asked.',
   input: Schema.Struct({ runId: Schema.String, rePin }),
   output: RunSummary,
   error: RunError,
@@ -375,7 +375,7 @@ export const runsCancel = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    "Cancels a run. A parked run is cancelled at once; a running one at its next activity boundary (an in-flight activity finishes first), and a body that watches `stopRequested` (an agent turn's model call) is cut at once. `force` stops a running run whose drive never reaches a boundary: the run is taken from its drive and cancelled now. Idempotent. Runs only when the user asked.",
+    "Cancels a run. A parked run is cancelled at once; a running one at its next activity boundary (an in-flight activity finishes first), and a body that watches `stopRequested` (an agent turn's model call) is cut at once. `force` stops a running run whose drive never reaches a boundary, now. Idempotent. Runs only when the user asked.",
   input: Schema.Struct({
     runId: Schema.String,
     reason: Schema.optionalKey(Schema.String),
@@ -397,7 +397,7 @@ export const runsApprove = defineOperation({
   exposure: ['default', 'guest'],
   approval: true,
   description:
-    'Approves the approval a run waits for and resumes it. Recorded once per wait, so a repeated delivery returns `recorded: false`. Without `runId`, answers the only run waiting for approval. With `request`, the approval holds only for the call whose digest it names: a wait that now asks for another call is refused with ApprovalChanged and nothing is recorded. The approver is the calling participant. Runs only when the user asked.',
+    'Approves the approval a run waits for and resumes it. Recorded once per wait, so a repeated delivery returns `recorded: false`. Without `runId`, answers the only run waiting for approval. With `request`, the approval holds only for the call whose digest it names: another one is refused with ApprovalChanged, nothing recorded. The approver is the calling participant. Runs only when the user asked.',
   input: Schema.Struct({
     runId: Schema.optionalKey(Schema.String),
     approval: approvalKey,
@@ -424,7 +424,7 @@ export const runsReject = defineOperation({
   kind: 'mutation',
   exposure: ['default', 'guest'],
   description:
-    'Rejects the approval a run waits for. A body that asked to handle rejections gets `{ _tag: "Rejected", by, reason? }` and continues; otherwise the run fails with the reason and runs.retry asks again. With `request`, the rejection holds only for the call whose digest it names: a wait that now asks for another call is refused with ApprovalChanged and nothing is recorded. Idempotent. Runs only when the user asked.',
+    'Rejects the approval a run waits for. A body that asked to handle rejections gets `{ _tag: "Rejected", by, reason? }` and continues; otherwise the run fails with the reason and runs.retry asks again. With `request`, the rejection holds only for the call whose digest it names: another one is refused with ApprovalChanged, nothing recorded. Idempotent. Runs only when the user asked.',
   input: Schema.Struct({
     runId: Schema.String,
     approval: approvalKey,

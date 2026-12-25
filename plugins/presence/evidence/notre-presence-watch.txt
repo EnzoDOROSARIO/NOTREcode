@@ -2,7 +2,7 @@
 
 $ notre presence watch --help
 DESCRIPTION
-  Heartbeat: mark the caller as watching a thread for `ttlMillis`, then return who watches it now. A client showing the thread sends it every `heartbeatMillis` of the answer. The caller is the authenticated participant, never a field. `session` tells two tabs or devices apart, `runId` names the agent run holding the thread. Readers of the thread only. Runs only when the user asked (opening the thread counts).
+  Heartbeat: mark the caller as watching a thread for `ttlMillis`, then return who watches it now. Send it every `heartbeatMillis` of the answer while the thread shows. `session` tells two tabs or devices apart, `runId` names the agent run holding the thread. Readers of the thread only. Runs only when the user asked (opening the thread counts).
 
 Calls presence.watch (changes state).
 

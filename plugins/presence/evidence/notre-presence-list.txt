@@ -2,7 +2,7 @@
 
 $ notre presence list --help
 DESCRIPTION
-  Who is watching a thread now, and whether it is attended (a person watches) or unattended: heartbeat leases from every process and peer, this process's open thread views (`messages.watch`) and active agent runs, each with how, since when, the age of its last heartbeat and whether it is stale. Expired leases are left out (and deleted). Readers of the thread only. Read-only for the caller.
+  Who is watching a thread now, and whether it is attended (a person watches) or unattended: leases of every process and peer, this process's open views (`messages.watch`) and active agent runs, each with how, since when, its last heartbeat's age and whether it is stale. Expired leases are left out and deleted. Readers of the thread only. Read-only for the caller.
 
 Calls presence.list (read-only).
 
