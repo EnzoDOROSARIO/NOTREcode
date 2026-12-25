@@ -214,7 +214,8 @@ export const makeStore = (sql: SqlClient.SqlClient) => {
       sql`UPDATE backlog_comments SET external_id = ${externalId} WHERE id = ${id}`.pipe(Effect.asVoid, Effect.mapError(failure)),
 
     comments: (item: string) =>
-      sql`SELECT id, item, author, body, at, external_id FROM backlog_comments WHERE item = ${item} ORDER BY at ASC, id ASC`.pipe(
+      // `rowid`, as in `activity` below: an answer written in the same millisecond stays after its question.
+      sql`SELECT id, item, author, body, at, external_id FROM backlog_comments WHERE item = ${item} ORDER BY at ASC, rowid ASC`.pipe(
         Effect.flatMap(rows(CommentRow)),
         Effect.flatMap(found => Effect.forEach(found, toComment)),
         Effect.mapError(failure),

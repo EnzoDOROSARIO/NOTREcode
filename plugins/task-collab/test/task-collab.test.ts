@@ -14,6 +14,7 @@ import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
 import { human } from '@notrecode/kernel-test/invocation'
 import { ConfigProvider, Deferred, Effect, FileSystem, Layer, Path, Ref, Schema, type Scope } from 'effect'
 import { SqlClient } from 'effect/sql'
+import { TestClock } from 'effect/testing'
 import { tasksClaim, tasksContribute, tasksGet, tasksList, tasksPublish, tasksReceipts, tasksVerify } from '../src/contracts.ts'
 import { taskCollabPlugin } from '../src/index.ts'
 
@@ -350,6 +351,39 @@ describe('task collaboration', () => {
         )
       }),
     // Boots the local runtime (SQLite, every built-in) and signs two receipts.
+    15_000,
+  )
+
+  it.live(
+    'claims, contributions and receipts of the same millisecond stay in the order they were made',
+    () =>
+      session(() =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const names = ['mango', 'apple', 'zebra', 'cedar']
+          const summaries = ['parser', 'lexer', 'printer', 'docs', 'tests', 'types', 'bench', 'notes']
+          // A clock that stands still for these calls only; the runtime around them keeps the real one.
+          const detail = yield* Effect.gen(function* () {
+            const item = yield* kernel.invoke(backlogCreate, { title: 'Ship the parser' })
+            yield* kernel.invoke(tasksPublish, { item: item.id, maxContributors: 4, verification: { _tag: 'Command', command: 'true' } })
+            yield* Effect.forEach(names, name => kernel.invoke(tasksClaim, { task: item.id }).pipe(as(agent(name))), { discard: true })
+            yield* Effect.forEach(summaries, summary => kernel.invoke(tasksContribute, { task: item.id, summary }).pipe(as(agent('mango'))), { discard: true })
+
+            return { ...(yield* kernel.invoke(tasksGet, { task: item.id })), receipts: yield* kernel.invoke(tasksReceipts, { task: item.id }) }
+          }).pipe(Effect.provide(TestClock.layer()))
+
+          assert.lengthOf(new Set(detail.contributions.map(row => row.at)), 1, 'one millisecond for all')
+          assert.deepStrictEqual(
+            {
+              claims: detail.contributors.map(row => row.participant.id),
+              contributions: detail.contributions.map(row => row.summary),
+              receipts: detail.receipts.map(row => row.text),
+            },
+            { claims: names.map(name => `agent:${name}`), contributions: summaries, receipts: summaries },
+          )
+        }),
+      ),
+    // Boots the local runtime (SQLite, every built-in) and signs eight receipts.
     15_000,
   )
 })

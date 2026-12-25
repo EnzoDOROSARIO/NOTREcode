@@ -7,6 +7,7 @@ import type { ModelRequest } from '@notrecode/models/contracts'
 import { runsGet } from '@notrecode/runs'
 import { messagesSend, threadsArchive, threadsDiff, threadsList, threadsTree } from '@notrecode/threads/contracts'
 import { Effect, Schema } from 'effect'
+import { TestClock } from 'effect/testing'
 import { configResolve } from '@notrecode/runtime-contracts/config-resolve'
 import type { ToolExposure } from '@notrecode/runtime-contracts/exposure'
 import { handoffBrief, handoffList, threadsHandoff } from '../src/index.ts'
@@ -305,6 +306,39 @@ describe('threads.handoff', () => {
             const preview = yield* kernel.invoke(handoffBrief, { threadId: thread.id, maxBriefBytes: 1_024 })
             assert.include(preview.brief, 'Speed up the build.')
             assert.isAtMost(preview.bytes, 1_024)
+          }),
+        )
+      }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+    timeout,
+  )
+
+  it.live(
+    'handoffs made in the same millisecond: the last one made owns the thread and is listed first',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* session(
+          { home: dirs.home, script: () => ({ text: ['never asked'] }) },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const thread = yield* threadWith(kernel, 'Rename the config key.')
+            // A clock that stands still for the handoffs only; the runtime around them keeps the real one.
+            const made = yield* Effect.forEach(['reviewer', 'default', 'reviewer', 'default', 'reviewer', 'default'], agent =>
+              kernel.invoke(threadsHandoff, { threadId: thread.id, to: { agent }, mode: 'continue', run: false }),
+            ).pipe(Effect.provide(TestClock.layer()))
+            assert.lengthOf(new Set(made.map(each => each.handoff.at)), 1, 'one millisecond for all')
+
+            const listed = yield* kernel.invoke(handoffList, { threadId: thread.id })
+            assert.deepStrictEqual(
+              listed.handoffs.map(handoff => handoff.id),
+              made.map(each => each.handoff.id).toReversed(),
+            )
+            assert.deepStrictEqual(listed.owner, { agent: 'default', model: null })
+            assert.deepStrictEqual(
+              made.map(each => each.handoff.from?.agent ?? null).slice(1),
+              ['reviewer', 'default', 'reviewer', 'default', 'reviewer'],
+              'each handoff names the owner before it',
+            )
           }),
         )
       }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),

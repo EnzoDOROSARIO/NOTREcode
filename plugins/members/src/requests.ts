@@ -84,7 +84,8 @@ const PolicyRow = Schema.Struct({ org: Schema.String, policy: Schema.Literals(['
 
 const columns = 'id, org, participant, installation, kind, note, state, created_at, decided_by, decided_at, role, requested_by'
 const ordered = `${columns} FROM members_requests`
-const oldest = 'ORDER BY created_at DESC, id'
+/** `rowid` keeps requests of the same millisecond in the order they were filed; their ids are random. */
+const newest = 'ORDER BY created_at DESC, rowid DESC'
 
 const rowsOf = <S extends Schema.Decoder<unknown>>(schema: S) => Schema.decodeUnknownEffect(Schema.Array(schema))
 
@@ -207,7 +208,7 @@ export const requestsContributions = Effect.fn('requests contributions')(functio
   const listOf = (org: string | undefined) =>
     read(
       'list the requests',
-      (org === undefined ? sql.unsafe(`SELECT ${ordered} ${oldest}`) : sql.unsafe(`SELECT ${ordered} WHERE org = ? ${oldest}`, [org])).pipe(
+      (org === undefined ? sql.unsafe(`SELECT ${ordered} ${newest}`) : sql.unsafe(`SELECT ${ordered} WHERE org = ? ${newest}`, [org])).pipe(
         Effect.flatMap(rowsOf(RequestRow)),
         Effect.map(rows => rows.map(toRequest)),
       ),

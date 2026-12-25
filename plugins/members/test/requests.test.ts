@@ -165,4 +165,21 @@ describe('asking to join an organization', () => {
       assert.strictEqual(allowed.membership?.participant, 'did:key:d')
     }).pipe(Effect.provide(database)),
   )
+
+  it.effect('requests filed in the same millisecond are listed the last filed first', () =>
+    Effect.gen(function* () {
+      const kernel = yield* membersKernel()
+      yield* kernel.invoke(orgsCreate, { id: 'acme', name: 'Acme' }).pipe(withInvocation(root))
+      // `it.effect` holds the clock still, so only the order they were filed in tells the requests apart.
+      const names = ['m', 'a', 'z', 'c', 't', 'b', 'w', 'd']
+      yield* Effect.forEach(names, name => kernel.invoke(membersRequest, { org: 'acme' }).pipe(as(peer(name))), { discard: true })
+
+      const listed = yield* kernel.invoke(membersRequests, { org: 'acme' }).pipe(withInvocation(root))
+      assert.lengthOf(new Set(listed.map(row => row.createdAt)), 1, 'one millisecond for all')
+      assert.deepStrictEqual(
+        listed.map(row => row.participant),
+        names.map(name => peer(name).id).toReversed(),
+      )
+    }).pipe(Effect.provide(database)),
+  )
 })

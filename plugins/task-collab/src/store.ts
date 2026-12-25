@@ -230,8 +230,9 @@ export const makeStore = Effect.gen(function* () {
       return rows.length > 0
     }).pipe(Effect.mapError(storage('update task')))
 
+  // `rowid` keeps rows of the same millisecond in the order they were written, here and in the lists below.
   const contributors = (taskId: string) =>
-    Effect.flatMap(sql`SELECT * FROM collab_contributors WHERE task = ${taskId} ORDER BY claimed_at, participant_id`, decodeContributors).pipe(
+    Effect.flatMap(sql`SELECT * FROM collab_contributors WHERE task = ${taskId} ORDER BY claimed_at, rowid`, decodeContributors).pipe(
       Effect.map(rows =>
         rows.map((row): Contributor => ({
           task: row.task,
@@ -253,7 +254,7 @@ export const makeStore = Effect.gen(function* () {
     )
 
   const contributions = (taskId: string) =>
-    Effect.flatMap(sql`SELECT * FROM collab_contributions WHERE task = ${taskId} ORDER BY at, id`, decodeContributions).pipe(
+    Effect.flatMap(sql`SELECT * FROM collab_contributions WHERE task = ${taskId} ORDER BY at, rowid`, decodeContributions).pipe(
       Effect.map(rows =>
         rows.map(row => ({
           id: row.id,
@@ -317,7 +318,7 @@ export const makeStore = Effect.gen(function* () {
     )
 
   const receipts = (taskId: string) =>
-    Effect.flatMap(sql`SELECT * FROM collab_receipts WHERE task = ${taskId} ORDER BY at, id`, decodeReceipts).pipe(
+    Effect.flatMap(sql`SELECT * FROM collab_receipts WHERE task = ${taskId} ORDER BY at, rowid`, decodeReceipts).pipe(
       Effect.map(rows =>
         rows.map((row): ReceiptRow => ({
           id: row.id,

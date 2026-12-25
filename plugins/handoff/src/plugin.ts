@@ -213,8 +213,9 @@ export const handoffPlugin = (options: HandoffOptions = {}) =>
       const storage = (what: string) => (cause: { readonly message: string }) =>
         new HandoffFailure({ message: `${what}: ${cause.message}`, hint: 'Check that the installation database is writable, then retry.' })
 
+      // `rowid` keeps handoffs of the same millisecond in the order they were made; their ids are random.
       const rowsWhere = (thread: string) =>
-        sql`SELECT * FROM handoffs WHERE source_thread = ${thread} OR target_thread = ${thread} ORDER BY at DESC, id DESC`.pipe(
+        sql`SELECT * FROM handoffs WHERE source_thread = ${thread} OR target_thread = ${thread} ORDER BY at DESC, rowid DESC`.pipe(
           Effect.flatMap(decodeRows),
           Effect.mapError(storage('read handoffs')),
           Effect.map(rows => rows.map(toHandoff)),
@@ -222,7 +223,7 @@ export const handoffPlugin = (options: HandoffOptions = {}) =>
 
       /** The agent and model the thread was last handed to, or none. */
       const ownerOf = (thread: string) =>
-        sql`SELECT * FROM handoffs WHERE target_thread = ${thread} ORDER BY at DESC, id DESC LIMIT 1`.pipe(
+        sql`SELECT * FROM handoffs WHERE target_thread = ${thread} ORDER BY at DESC, rowid DESC LIMIT 1`.pipe(
           Effect.flatMap(decodeRows),
           Effect.mapError(storage('read handoffs')),
           Effect.map(rows => Option.map(Option.fromUndefinedOr(rows[0]), row => toHandoff(row).to)),
