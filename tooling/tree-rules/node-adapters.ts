@@ -184,6 +184,8 @@ export const adapters: ReadonlyArray<string> = [
   "poc/rspack-edit-loop/worker.mjs: from 'node:url",
   "poc/rspack-edit-loop/yumcss-rspack.mjs: from 'node:fs",
   "poc/rspack-edit-loop/yumcss-rspack.mjs: from 'node:path",
+  // The planted case of a worker nothing records: `require("fs")` is the import of the worker the scratch test starts.
+  'tooling/cache/test/untracked-passes.system.test.ts: require("fs',
   // The boot-set probe registers Node's module load hook to list which bundle files one command loads: Node's own loader
   // API, which no Effect service observes, in a process `boot-set.system.test.ts` spawns.
   "tooling/composition/test/boot-set-probe.ts: from 'node:module",
