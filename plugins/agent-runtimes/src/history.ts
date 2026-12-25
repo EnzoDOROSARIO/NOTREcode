@@ -595,24 +595,28 @@ export class ExternalThreadHistory {
     Effect.forEach(messages, message => {
       if (!message.parts.some(part => part._tag === 'AttachmentRef' && isTextual(part.mediaType) && part.uri.startsWith('artifact:')))
         return Effect.succeed(message)
-      return Effect.forEach(message.parts, part => {
-        if (part._tag !== 'AttachmentRef' || !isTextual(part.mediaType) || !part.uri.startsWith('artifact:')) return Effect.succeed(part)
-        const id = part.uri.slice('artifact:'.length)
-        return read(id, inlineTextLimit).pipe(
-          Effect.map((answer): Message['parts'][number] => {
-            const stored = decodeArtifactText(answer)
-            if (Option.isNone(stored) || stored.value.text === null) return part
-            const label = `${part.name ?? part.uri} (${part.mediaType}${part.size === undefined ? '' : `, ${sizeLabel(part.size)}`})`
-            const clipped =
-              stored.value.truncated === true
-                ? `\n[clipped at ${inlineTextLimit} characters; read on with notrecode's artifacts.get {"id":"${id}","include":"text","offset":${inlineTextLimit}}]`
-                : ''
-            const text = `[attachment ${label}, ${part.uri}: its text follows]\n<attachment name="${part.name ?? id}">\n${stored.value.text}\n</attachment>${clipped}`
-            return { _tag: 'Text', text }
-          }),
-          Effect.orElseSucceed(() => part),
-        )
-      }).pipe(Effect.map((parts): Message => ({ ...message, parts })))
+      return ExternalThreadHistory.withAttachmentTexts(message.parts, read).pipe(Effect.map((parts): Message => ({ ...message, parts })))
+    })
+
+  static readonly attachmentLine = attachmentLine
+  static readonly withAttachmentTexts = <E, R>(parts: Message['parts'], read: (id: string, maxChars: number) => Effect.Effect<unknown, E, R>) =>
+    Effect.forEach(parts, part => {
+      if (part._tag !== 'AttachmentRef' || !isTextual(part.mediaType) || !part.uri.startsWith('artifact:')) return Effect.succeed(part)
+      const id = part.uri.slice('artifact:'.length)
+      return read(id, inlineTextLimit).pipe(
+        Effect.map((answer): Message['parts'][number] => {
+          const stored = decodeArtifactText(answer)
+          if (Option.isNone(stored) || stored.value.text === null) return part
+          const label = `${part.name ?? part.uri} (${part.mediaType}${part.size === undefined ? '' : `, ${sizeLabel(part.size)}`})`
+          const clipped =
+            stored.value.truncated === true
+              ? `\n[clipped at ${inlineTextLimit} characters; read on with notrecode's artifacts.get {"id":"${id}","include":"text","offset":${inlineTextLimit}}]`
+              : ''
+          const text = `[attachment ${label}, ${part.uri}: its text follows]\n<attachment name="${part.name ?? id}">\n${stored.value.text}\n</attachment>${clipped}`
+          return { _tag: 'Text', text }
+        }),
+        Effect.orElseSucceed(() => part),
+      )
     })
 
   /** The prompt text; `images` is whether the CLI receives the pending pictures themselves (`imagesOf`). */

@@ -25,6 +25,7 @@ export interface PressedAnswer {
   /** The `questions.ask` call that asked it: the key of its thread card's `questions.batch` read. */
   readonly callId: string | null
   readonly selected: ReadonlyArray<string>
+  readonly attachments?: NonNullable<Question['answer']>['attachments']
   readonly custom: string
 }
 
@@ -80,7 +81,7 @@ const patchOf = <I, O, E>(operation: OperationDef<I, O, E, UnaryKind>, input: I,
   }
 }
 
-const skippedBy = (pressed: PressedAnswer) => pressed.selected.length === 0 && pressed.custom === ''
+const skippedBy = (pressed: PressedAnswer) => pressed.selected.length === 0 && pressed.custom === '' && !pressed.attachments?.length
 
 /** A board row as the pressed answer leaves it: settled, answered by the viewer now. */
 const settledRow = (options: { readonly row: QuestionRow; readonly pressed: PressedAnswer; readonly viewer: string; readonly now: number }): QuestionRow => {
@@ -95,8 +96,9 @@ const settledRow = (options: { readonly row: QuestionRow; readonly pressed: Pres
     answeredAt: options.now,
     answer: {
       kind: skipped ? 'none' : pressed.selected.length > 0 ? 'choice' : 'text',
-      text: [...pressed.selected, ...(custom === null ? [] : [`“${custom}”`])].join(', '),
+      text: [...pressed.selected, ...(pressed.attachments ?? []).map(file => file.name ?? file.uri), ...(custom === null ? [] : [`“${custom}”`])].join(', '),
       selected: pressed.selected,
+      ...(pressed.attachments ? { attachments: pressed.attachments } : {}),
       custom,
       by: options.viewer,
       at: options.now,
@@ -110,6 +112,7 @@ const settledQuestion = (options: { readonly question: Question; readonly presse
   status: skippedBy(options.pressed) ? 'skipped' : 'answered',
   answer: {
     selected: options.pressed.selected,
+    ...(options.pressed.attachments ? { attachments: options.pressed.attachments } : {}),
     custom: options.pressed.custom === '' ? null : options.pressed.custom,
     by: options.by,
     at: options.now,

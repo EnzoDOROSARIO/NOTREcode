@@ -395,13 +395,23 @@ const RunControlDef = Html.component({
   events: RunControlEvents,
 })
 
+/** An answer whose files are on their way, or failed, stays with the person: sending it would leave them behind. */
+const isHeld = (model: { readonly held?: string }) => (model.held ?? '') !== ''
+
 /** One choice is the answer (Slack's and Linear's one-tap replies); several are picked, then sent. */
 const choose = <S extends { emit(event: typeof RunControlEvents.Type): S }>(
   $: { readonly model: typeof RunControlModel.Type; set(model: typeof RunControlModel.Type): S },
   label: string,
 ): S => {
   const { question, picked } = $.model
-  if (question === null || !$.model.mayDecide || $.model.answering || $.model.sent !== '' || !question.options.some(option => option.label === label))
+  if (
+    question === null ||
+    !$.model.mayDecide ||
+    isHeld($.model) ||
+    $.model.answering ||
+    $.model.sent !== '' ||
+    !question.options.some(option => option.label === label)
+  )
     return $.set($.model)
   if (!question.multiSelect) return $.set({ ...$.model, sent: label }).emit(RunControlEvents.AnsweredQuestion({ selected: [label], custom: '' }))
   return $.set({ ...$.model, picked: picked.includes(label) ? picked.filter(each => each !== label) : [...picked, label] })
@@ -473,13 +483,13 @@ export const RunControl = RunControlDef.make({
     ComposerAnswered: ($, { custom, sent, typing }) => {
       if (sent === $.model.answerSent) return typing === $.model.composerTyping ? $ : $.set({ ...$.model, composerTyping: typing })
       const next = { ...$.model, answerSent: sent, composerTyping: typing }
-      if ($.model.question === null || $.model.answering || $.model.sent !== '') return $.set(next)
+      if ($.model.question === null || isHeld($.model) || $.model.answering || $.model.sent !== '') return $.set(next)
       return $.set({ ...next, sent: [...$.model.picked, custom.trim()].join(', ') }).emit(
         RunControlEvents.AnsweredQuestion({ selected: $.model.picked, custom }),
       )
     },
     ClickedSend: $ =>
-      $.model.question === null || $.model.answering || $.model.sent !== '' || $.model.picked.length === 0
+      $.model.question === null || isHeld($.model) || $.model.answering || $.model.sent !== '' || $.model.picked.length === 0
         ? $
         : $.set({ ...$.model, sent: $.model.picked.join(', ') }).emit(RunControlEvents.AnsweredQuestion({ selected: $.model.picked, custom: '' })),
   },
@@ -728,7 +738,7 @@ export const RunControl = RunControlDef.make({
         .attr('id', id('approval-send'))
         .attr('data-tip', 'Send (⌘ or Ctrl+Enter)')
         .attr('aria-description', 'Send (⌘ or Ctrl+Enter)')
-        .disabled(facts.answering || !hasDraft)
+        .disabled(facts.answering || isHeld(facts) || !hasDraft)
         .attr('aria-busy', facts.answering ? 'true' : undefined)
         .class(buttonClasses.secondarySm)
         .on('click', RunControlMessage.ClickedSend())
@@ -811,7 +821,7 @@ export const RunControl = RunControlDef.make({
                           hint: option.description === '' ? [] : [option.description],
                           recommended: option.recommended === true,
                           pressed: facts.picked.includes(option.label) || facts.sent === option.label,
-                          disabled: facts.answering || facts.sent !== '',
+                          disabled: facts.answering || isHeld(facts) || facts.sent !== '',
                           behind: typedAnswers,
                         })
                           .key(`choice:${option.label}`)

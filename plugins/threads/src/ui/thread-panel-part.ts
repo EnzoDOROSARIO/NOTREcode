@@ -1,3 +1,5 @@
+import { type FileAction, Draft as AnswerDraft, FileEvent, filesView, fileDrop, fileInput, UploadAnswer, DraftFiles } from './answer-files.ts'
+import { handFiles } from '@notrecode/web-plugin/composer-answers'
 import { Command, Component, Mount, Subscription, UiSchema, type View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
 import { pageCode, pagePart } from '@notrecode/web-plugin/page-part'
@@ -174,6 +176,7 @@ const restoreReading = (scroller: Element, saved: ReadingPlace) => {
 }
 
 export const ThreadPanelModel = Schema.Struct({
+  answerFiles: Schema.optionalKey(Schema.Struct({ id: Schema.String, draft: AnswerDraft })),
   /** What the last update asked the shell for; the next update clears it. */
   outbox: Schema.NullOr(ThreadPanelOut),
   runControl: RunControlModel,
@@ -221,6 +224,7 @@ export type ThreadPanelModel = typeof ThreadPanelModel.Type
 /** The wrapper tags are the Foldkit panel's, so the shell's page commands build the same messages. */
 export const ThreadPanelMessage = UiSchema.TaggedEnum({
   HeaderAsked: { ask: ThreadHeaderAsk },
+  AnswerFiles: FileEvent,
   GotRunControlMessage: { message: RunControlMessage },
   GotThreadViewMessage: { message: ThreadViewMessage },
   /** A rail mark was pressed: that turn's message, scrolled to — read around first when the page has not loaded it. */
@@ -550,7 +554,13 @@ const FollowTail = Mount.makeStream(
 export type ThreadPanelMessage = typeof ThreadPanelMessage.Type
 
 /** What every thread panel's Commands need: the page's connection. */
-const layer = Layer.mergeAll(ThreadViewPart.layer, RunControlPart.layer, ChangeQueue.layer.pipe(Layer.provide(PageDialog.layer)), PauseQueue.layer)
+const layer = Layer.mergeAll(
+  UploadAnswer.layer,
+  ThreadViewPart.layer,
+  RunControlPart.layer,
+  ChangeQueue.layer.pipe(Layer.provide(PageDialog.layer)),
+  PauseQueue.layer,
+)
 
 interface ThreadPanelStep {
   readonly model: ThreadPanelModel
@@ -658,13 +668,42 @@ const closedStatus = (model: ThreadPanelModel): ThreadPanelStep => ({
   commands: [LeaveStatus.make({ statusId: scopedId('thread-status'), opener: model.status.opener || scopedId('status-button') })],
 })
 
+/**
+ * While the message box writes a question's answer, the files a person adds to it are that answer's: the run's own
+ * question keeps them here, a docked one takes them in its card. Undefined when they are for a message.
+ */
+const answeredWith = (model: ThreadPanelModel, files: ReadonlyArray<globalThis.File>): ThreadPanelStep | undefined => {
+  const { answering, answeringTo: to, threadId } = model.threadView
+  if (answering === '' || to === undefined || to.question === '' || files.length === 0) return undefined
+  if (model.runControl.question?.id === to.question)
+    return update(model, ThreadPanelMessage.AnswerFiles({ id: to.question, threadId, action: { _tag: 'Add', files } }))
+  handFiles({ panel: to.panel, files })
+  return { model, commands: [] }
+}
+
 const update = (current: ThreadPanelModel, message: ThreadPanelMessage): ThreadPanelStep => {
   const model: ThreadPanelModel = { ...current, outbox: null }
   return Match.valueTags(message, {
     // A child started a turn (approving a plan): the header follows its run.
     HeaderAsked: (message): ThreadPanelStep => ({ model: { ...model, runControl: RunControlPart.init(message.ask.runId) }, commands: [] }),
+    AnswerFiles: (event): ThreadPanelStep => {
+      const { id } = event
+      if (model.runControl.question?.id !== id || model.runControl.answering) return { model, commands: [] }
+      const { draft, command } = DraftFiles.change(
+        model.answerFiles?.id === id ? model.answerFiles.draft : { selected: [], custom: '' },
+        event,
+        ThreadPanelMessage.AnswerFiles,
+      )
+      return { model: { ...model, answerFiles: { id, draft } }, commands: command === undefined ? [] : [command] }
+    },
     GotRunControlMessage: (message): ThreadPanelStep => {
-      const step = RunControlPart.update(model.runControl, message.message)
+      const draft = model.answerFiles?.id === model.runControl.question?.id ? model.answerFiles?.draft : undefined
+      const answering = message.message._tag === 'AnswerQuestion'
+      if (answering && DraftFiles.heldBy(draft) !== '') return { model, commands: [] }
+      const step = RunControlPart.update(
+        model.runControl,
+        answering && draft?.attachments?.length ? { ...message.message, attachments: draft.attachments } : message.message,
+      )
       const answered = approvalFollowed(model.threadView, model.runControl, step.model)
       // A rate limit's countdown, or a question the run asked: the turn does no work, so the timeline draws no Working clock.
       const answerWait = RunControlPart.waitsOnAnswer(step.model)
@@ -672,7 +711,12 @@ const update = (current: ThreadPanelModel, message: ThreadPanelMessage): ThreadP
       const inLine = placeInLine(step.model)
       const { place } = step.model
       const same = answered.waitingOut === waitingOut && answered.answerWait === answerWait && answered.inLine === inLine && answered.place === place
-      const next = { ...model, runControl: step.model, threadView: same ? answered : { ...answered, waitingOut, answerWait, inLine, place } }
+      const next = {
+        ...model,
+        ...(model.answerFiles !== undefined && step.model.question === null ? { answerFiles: { id: '', draft: { selected: [], custom: '' } } } : {}),
+        runControl: step.model,
+        threadView: same ? answered : { ...answered, waitingOut, answerWait, inLine, place },
+      }
       if (message.message._tag !== 'Retried') return { model: next, commands: wrapped(step.commands, fromRunControl) }
       // The retried run is the thread's turn again: the composer offers Stop and the working line comes back.
       const resumed = threadViewStepped(next, ThreadViewPart.update(next.threadView, ThreadViewMessage.Retried({ runId: message.message.runId })))
@@ -773,7 +817,9 @@ const update = (current: ThreadPanelModel, message: ThreadPanelMessage): ThreadP
       return { ...step, commands: [ScrollToBottom.make({ elementId: scopedId('thread-scroll') }), ...step.commands] }
     },
     JumpedToComposer: (): ThreadPanelStep => ({ model, commands: [FocusDraft.make({ elementId: scopedId('message-draft') })] }),
-    GotThreadViewMessage: (message): ThreadPanelStep => threadViewStepped(model, ThreadViewPart.update(model.threadView, message.message)),
+    GotThreadViewMessage: ({ message }): ThreadPanelStep =>
+      (message._tag === 'GotFiles' && message.byPerson === true ? answeredWith(model, message.files) : undefined) ??
+      threadViewStepped(model, ThreadViewPart.update(model.threadView, message)),
     DragEntered: (): ThreadPanelStep => ({ model: model.dropping ? model : { ...model, dropping: true }, commands: [] }),
     DragLeft: (): ThreadPanelStep => ({ model: model.dropping ? { ...model, dropping: false } : model, commands: [] }),
     HeaderFitted: (message): ThreadPanelStep => ({ model: model.headerFit === message.pinned ? model : { ...model, headerFit: message.pinned }, commands: [] }),
@@ -815,7 +861,8 @@ const update = (current: ThreadPanelModel, message: ThreadPanelMessage): ThreadP
     DroppedFiles: (message): ThreadPanelStep => {
       const settled = { ...model, dropping: false }
       return acceptsFiles(settled)
-        ? threadViewStepped(settled, ThreadViewPart.update(settled.threadView, ThreadViewMessage.GotFiles({ files: message.files })))
+        ? (answeredWith(settled, message.files) ??
+            threadViewStepped(settled, ThreadViewPart.update(settled.threadView, ThreadViewMessage.GotFiles({ files: message.files }))))
         : { model: settled, commands: [] }
     },
   })
@@ -1915,14 +1962,47 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
       }),
     )
   // One card, in one of two places: on the message box while the run rests on a request, else at the end of the messages.
-  const runCard = () =>
-    RunControlPart.view(h, model.runControl, {
+  const runCard = () => {
+    const question = model.runControl.question
+    const draft = model.answerFiles?.id === question?.id ? model.answerFiles?.draft : undefined
+    const held = DraftFiles.heldBy(draft)
+    const card = RunControlPart.view(h, model.runControl, {
       call: pendingCall(model.threadView),
       panel: inputs.panel,
       mayDecide: ThreadAccess.may(model.threadView.rights, 'approve'),
+      held,
       threadId: model.threadView.threadId,
       wrap: message => inputs.wrap(fromRunControl(message)),
     })
+    if (
+      question === null ||
+      question.batch !== undefined ||
+      !ThreadAccess.may(model.threadView.rights, 'approve') ||
+      model.runControl.answeredWait === model.runControl.pendingApproval?.key
+    )
+      return card
+    const id = question.id
+    const threadId = model.threadView.threadId
+    const send = (action: FileAction) => inputs.wrap(ThreadPanelMessage.AnswerFiles({ id, threadId, action }))
+    const style = classes(buttonClasses.secondarySm, phoneTargets)
+    return h.div
+      .key(id)
+      .onMount(fileInput({}).pipe(Mount.map(files => send({ _tag: 'Add', files }))))
+      .dropTarget(fileDrop)
+      .on('drop', ({ files }) => send({ _tag: 'Add', files }))
+      .children(
+        card,
+        filesView(h, draft ?? { selected: [], custom: '' }, send, style, model.runControl.answering, id),
+        question.allowCustom &&
+          !!draft?.attachments?.length &&
+          h.button
+            .attr('type', 'button')
+            .class(style)
+            .disabled(held !== '' || model.runControl.answering)
+            .on('click', inputs.wrap(fromRunControl(RunControlMessage.AnswerQuestion({ threadId, selected: [], custom: '' }))))
+            .children('Send files'),
+      )
+  }
   // The new-thread page puts the composer first, so Tab reaches the draft before the first-run card (R13-N item 4); a
   // thread puts it after the timeline it answers, as Slack's and Linear's do, behind a skip link. Both are keyed, so the
   // first send moves the column instead of drawing it again, and the field keeps its focus (`composer-editor.ts`).

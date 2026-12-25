@@ -142,3 +142,30 @@ export class Attachments {
   static readonly pasted = pastedFiles
   static readonly sizeLabel = sizeLabel
 }
+
+/**
+ * What a read left out, for the composer's notice and an answer's: files over the limit, and folders or files the browser could not read.
+ * A restored file the store no longer holds is not a folder: its fix is to copy the message again, from the thread.
+ */
+export const addedFilesNotice = (read: {
+  readonly tooLarge: ReadonlyArray<string>
+  readonly limit?: number | undefined
+  readonly unreadable: ReadonlyArray<string>
+  readonly restored?: boolean | undefined
+}): string | undefined => {
+  const parts = [
+    ...(read.tooLarge.length === 0
+      ? []
+      : [
+          `Too large to attach (over ${sizeLabel(read.limit ?? maxBytes)}): ${read.tooLarge.join(', ')}. Attach a smaller file, or raise artifacts.maxBytes in Settings.`,
+        ]),
+    ...(read.unreadable.length === 0
+      ? []
+      : [
+          read.restored === true
+            ? `Not attached: ${read.unreadable.join(', ')}. Their copy is no longer stored, so copy them from the message again.`
+            : `Not attached: ${read.unreadable.join(', ')}. A folder cannot be attached: drop the files inside it.`,
+        ]),
+  ]
+  return parts.length === 0 ? undefined : parts.join(' ')
+}

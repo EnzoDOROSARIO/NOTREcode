@@ -1,3 +1,4 @@
+import { answerPictures, Draft, FileEvent, UploadAnswer, filesView, fileDrop, fileInput, DraftFiles } from '@notrecode/threads/web/answer-files'
 import { Command, Component, Mount, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
@@ -32,8 +33,6 @@ import { questionChanges } from './question-changes.ts'
  * given elsewhere redraws it.
  */
 
-const Draft = Schema.Struct({ selected: Schema.Array(Schema.String), custom: Schema.String })
-type Draft = typeof Draft.Type
 const EMPTY_DRAFT: Draft = { selected: [], custom: '' }
 
 /** The browser key a half-typed answer is kept under, so a page refresh on the same question restores it. */
@@ -44,7 +43,7 @@ const savedDraft = (questionId: string): Draft | undefined => {
   return raw == null ? undefined : Option.getOrUndefined(decodeDraft(raw))
 }
 const saveDraft = (questionId: string, draft: Draft) => {
-  globalThis.localStorage?.setItem(draftKey(questionId), JSON.stringify(draft))
+  globalThis.localStorage?.setItem(draftKey(questionId), JSON.stringify({ selected: draft.selected, custom: draft.custom }))
 }
 const skipKey = (questionId: string) => `notrecode.question-card.skipped.${questionId}`
 const savedSkip = (questionId: string): boolean => globalThis.localStorage?.getItem(skipKey(questionId)) === 'true'
@@ -86,6 +85,7 @@ export const QuestionCardMessage = UiSchema.TaggedEnum({
   /** An answer given here was refused. */
   Failed: { error: Schema.String },
   Toggled: { id: Schema.String, label: Schema.String },
+  Files: FileEvent,
   Typed: { id: Schema.String, text: Schema.String },
   /** One press on the only question the composer holds: a single choice answers it, several toggle. */
   Chose: { id: Schema.String, label: Schema.String },
@@ -137,6 +137,7 @@ const pressedOf = (options: { readonly params: Readonly<Record<string, string>>;
   callId: options.params['callId'] ?? null,
   selected: options.draft.selected,
   custom: options.draft.custom.trim(),
+  ...(options.draft.attachments ? { attachments: options.draft.attachments } : {}),
 })
 
 /**
@@ -392,7 +393,7 @@ const formOf = (model: { readonly questions: ReadonlyArray<Question>; readonly t
 const findQuestion = (model: { readonly questions: ReadonlyArray<Question> }, id: string) => model.questions.find(each => each.id === id)
 
 const resolvedOf = (model: { readonly drafts: Readonly<Record<string, Draft>>; readonly skipped: Readonly<Record<string, boolean>> }, question: Question) =>
-  model.skipped[question.id] === true || QuestionAnswer.ready(draftOf(model, question.id))
+  model.skipped[question.id] === true || QuestionAnswer.ready(draftOf(model, question.id), question.allowCustom)
 
 const QuestionCardModel = Schema.Struct({
   questions: Schema.Array(Question),
@@ -441,7 +442,7 @@ const settledForm = (
       if (loaded.guessed === true && model.drafts[question.id] !== undefined) drafts[question.id] = model.drafts[question.id] ?? EMPTY_DRAFT
       continue
     }
-    drafts[question.id] = savedDraft(question.id) ?? model.drafts[question.id] ?? EMPTY_DRAFT
+    drafts[question.id] = model.drafts[question.id] ?? savedDraft(question.id) ?? EMPTY_DRAFT
     skipped[question.id] = model.skipped[question.id] ?? savedSkip(question.id)
   }
   const thread = loaded.thread ?? model.thread
@@ -476,9 +477,9 @@ const askedOf = (model: typeof QuestionCardModel.Type): Question | undefined => 
 const relayed = (question: Question, thread: string) => question.relayThreadId !== undefined && question.threadId !== thread
 
 /** Tells the composer what waits right above it, for as long as it does. */
-const publishAsked = ([panel, id, as, options, allowCustom]: readonly [string, string, string, number, boolean]) => {
+const publishAsked = ([panel, id, as, options, allowCustom, held]: readonly [string, string, string, number, boolean, string]) => {
   const channel = composerAnswers.of(panel)
-  const asked: AskedQuestion = { id, as, options, allowCustom }
+  const asked: AskedQuestion = { id, as, options, allowCustom, held }
   return Stream.unwrap(
     Effect.acquireRelease(
       Effect.sync(() => channel.publish({ ...channel.current(), asked })),
@@ -490,6 +491,21 @@ const publishAsked = ([panel, id, as, options, allowCustom]: readonly [string, s
     ).pipe(Effect.as(Stream.never)),
   )
 }
+
+/** The files a person added to the message box while it answers this question: each handful once. */
+const handed = ([panel, id, threadId]: readonly [string, string, string]) =>
+  Stream.suspend(() => {
+    const channel = composerAnswers.of(panel)
+    let taken = channel.current().handed
+    return channel.changes.pipe(
+      Stream.filter(answer => {
+        const fresh = answer.handed !== taken && answer.question === id
+        taken = answer.handed
+        return fresh
+      }),
+      Stream.map(({ files }) => QuestionCardMessage.Files({ id, threadId, action: { _tag: 'Add', files } })),
+    )
+  })
 
 /** The composer's words for the question it answers: each send once, never one made before this card listened. */
 const composed = ([panel, id]: readonly [string, string]) =>
@@ -539,10 +555,12 @@ export const QuestionCardNoDeps = Def.make({
             waits.options.length,
             // A form of several has its own fields; an answer on its way takes no second one.
             asked !== undefined && asked.allowCustom && !$.model.busy,
+            asked === undefined ? '' : DraftFiles.heldBy(draftOf($.model, asked.id)),
           ] as const,
           publishAsked,
         ),
       asked !== undefined && Subscription.make('composed', [$.model.panel, asked.id] as const, composed),
+      asked !== undefined && Subscription.make('handed', [$.model.panel, asked.id, asked.threadId ?? $.model.thread] as const, handed),
       // An answer on its way settles the form itself: a read must not redraw it under the person's press. Once it is back,
       // the questions are read again, with what changed meanwhile. A call whose questions are all settled reads no more.
       !$.model.busy &&
@@ -577,6 +595,12 @@ export const QuestionCardNoDeps = Def.make({
       saveSkip(id, false)
       return $.evolve({ drafts: { ...$.model.drafts, [id]: draft }, skipped: { ...$.model.skipped, [id]: false } })
     },
+    Files: ($, event) => {
+      const { id } = event
+      const { draft, command } = DraftFiles.change(draftOf($.model, id), event, QuestionCardMessage.Files)
+      const changed = $.evolve({ drafts: { ...$.model.drafts, [id]: draft } })
+      return command === undefined ? changed : changed.run(command)
+    },
     Typed: ($, { id, text }) => {
       const draft = { ...draftOf($.model, id), custom: text }
       saveDraft(id, draft)
@@ -588,9 +612,10 @@ export const QuestionCardNoDeps = Def.make({
       const asked = askedOf($.model)
       if (asked?.id !== id || $.model.busy || !asked.options.some(option => option.label === label)) return $
       const kept = draftOf($.model, id)
+      if (DraftFiles.heldBy(kept) !== '') return $
       const draft = asked.multiSelect
         ? { ...kept, selected: QuestionAnswer.toggled({ selected: kept.selected, multiSelect: true, label }) }
-        : { selected: [label], custom: '' }
+        : { ...kept, selected: [label], custom: '' }
       const drafts = { ...$.model.drafts, [id]: draft }
       if (asked.multiSelect) {
         saveDraft(id, draft)
@@ -603,7 +628,9 @@ export const QuestionCardNoDeps = Def.make({
       const asked = askedOf($.model)
       if (custom === null || $.model.busy || asked?.id !== id) return typing === $.model.typing ? $ : $.evolve({ typing })
       // Kept until the answer is stored: a refused one offers the same words again.
-      const draft = { selected: asked.multiSelect ? draftOf($.model, id).selected : [], custom }
+      const kept = draftOf($.model, id)
+      if (DraftFiles.heldBy(kept) !== '') return $
+      const draft = { ...kept, selected: asked.multiSelect ? draftOf($.model, id).selected : [], custom }
       saveDraft(id, draft)
       return $.evolve({ typing, busy: true, error: null, drafts: { ...$.model.drafts, [id]: draft } }).run(AnswerQuestion.make({ id, draft }))
     },
@@ -623,7 +650,7 @@ export const QuestionCardNoDeps = Def.make({
         const question = open[0]
         if (question === undefined) return $
         const draft = draftOf($.model, question.id)
-        if (!QuestionAnswer.ready(draft)) return $
+        if (!QuestionAnswer.ready(draft, question.allowCustom)) return $
         forgetDraft(question.id)
         return $.evolve({ busy: true, error: null }).run(AnswerQuestion.make({ id: question.id, draft }))
       }
@@ -747,6 +774,7 @@ export const QuestionCardNoDeps = Def.make({
         .attr('data-question-settled', question.id)
         .class(styles.settled)
         .children(`${labelOf(question)} — ${settledText(question) ?? ''}`)
+    const picturesOf = (question: Question) => answerPictures(h, { files: question.answer?.attachments, threadId: question.threadId ?? model.thread })
     const waitingLine = (question: Question) =>
       h.p
         .key(`waiting:${question.id}`)
@@ -761,7 +789,7 @@ export const QuestionCardNoDeps = Def.make({
               .key('settled')
               .attr('data-answer', '')
               .class(styles.settledList)
-              .children(...list.map(settledLine)),
+              .children(...list.flatMap(question => [settledLine(question), ...picturesOf(question)])),
           ]
     if (open.length === 0) {
       const waiting = questions.filter(question => question.status === 'open')
@@ -786,6 +814,7 @@ export const QuestionCardNoDeps = Def.make({
               .attr('data-answer', '')
               .class(styles.settled)
               .children(settledText(only) ?? ''),
+            ...picturesOf(only),
             ...alert,
           )
       }
@@ -807,11 +836,16 @@ export const QuestionCardNoDeps = Def.make({
       const draft = draftOf(model, asked.id)
       const words = draft.custom.trim()
       // Several choices are picked, then sent; typed words wait here only after an answer that was refused.
-      const sends = asked.multiSelect || (words !== '' && !model.busy)
+      const sends = !!draft.attachments?.length || asked.multiSelect || (words !== '' && !model.busy)
+      const added = (files: ReadonlyArray<globalThis.File>) =>
+        QuestionCardMessage.Files({ id: asked.id, threadId: asked.threadId ?? model.thread, action: { _tag: 'Add', files } })
       return h.section
         .attr('data-question', 'open')
         .attr('data-dock-approval', '')
         .attr('data-question-answer', asked.id)
+        .onMount(fileInput({}).pipe(Mount.map(added)))
+        .dropTarget(fileDrop)
+        .on('drop', ({ files }) => added(files))
         .attr('aria-label', 'Question from the agent')
         .class(askCard.card)
         .children(
@@ -842,7 +876,7 @@ export const QuestionCardNoDeps = Def.make({
                       hint: option.description === null || noteId !== undefined ? [] : InlineMarkdown(h, option.description),
                       recommended: option.recommended,
                       pressed: draft.selected.includes(option.label),
-                      disabled: model.busy,
+                      disabled: model.busy || DraftFiles.heldBy(draft) !== '',
                       behind: model.typing && !model.busy,
                     })
                       .key(`choice:${option.label}`)
@@ -853,6 +887,14 @@ export const QuestionCardNoDeps = Def.make({
                   ]
                 }),
               ),
+          filesView(
+            h,
+            draft,
+            action => QuestionCardMessage.Files({ id: asked.id, threadId: asked.threadId ?? model.thread, action }),
+            QuestionAnswer.actionClass,
+            model.busy,
+            asked.id,
+          ),
           asked.proposal !== undefined &&
             QuestionAnswer.proposal(h, {
               messageId: asked.proposal.messageId,
@@ -875,7 +917,7 @@ export const QuestionCardNoDeps = Def.make({
                 h.button
                   .attr('type', 'button')
                   .attr('data-question-submit', asked.id)
-                  .disabled(model.busy || !QuestionAnswer.ready(draft))
+                  .disabled(model.busy || !QuestionAnswer.ready(draft, asked.allowCustom))
                   .class(buttonClasses.secondarySm)
                   .on('click', QuestionCardMessage.Submitted())
                   .children('Send'),
@@ -917,6 +959,7 @@ export const QuestionCardNoDeps = Def.make({
             busy: model.busy,
             onChoice: label => QuestionCardMessage.Toggled({ id: question.id, label }),
             onTyped: text => QuestionCardMessage.Typed({ id: question.id, text }),
+            onFile: action => QuestionCardMessage.Files({ id: question.id, threadId: question.threadId ?? model.thread, action }),
             onUseReply: messageId => QuestionCardMessage.UseReply({ id: question.id, messageId }),
             answer: QuestionCardMessage.Submitted(),
             skip: QuestionCardMessage.Skipped(),
@@ -950,6 +993,7 @@ export const QuestionCardNoDeps = Def.make({
                   busy: model.busy,
                   onChoice: label => QuestionCardMessage.Toggled({ id: each.id, label }),
                   onTyped: text => QuestionCardMessage.Typed({ id: each.id, text }),
+                  onFile: action => QuestionCardMessage.Files({ id: each.id, threadId: each.threadId ?? model.thread, action }),
                   onUseReply: messageId => QuestionCardMessage.UseReply({ id: each.id, messageId }),
                 }),
               ]),
@@ -989,6 +1033,6 @@ export const QuestionCardNoDeps = Def.make({
 })
 
 /** Each card reads its own slot's params (`local`): a shared layer would read the first card's questions for all. */
-export const QuestionCard = QuestionCardNoDeps.pipe(Component.provide([AnswerQuestion.layer, AnswerQuestions.layer], { local: true }))
+export const QuestionCard = QuestionCardNoDeps.pipe(Component.provide([UploadAnswer.layer, AnswerQuestion.layer, AnswerQuestions.layer], { local: true }))
 
 export default { component: QuestionCard, events: IslandEvents } satisfies IslandModule

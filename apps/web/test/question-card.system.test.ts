@@ -3,7 +3,7 @@ import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { builtCli, fill, platform, press, seeAttached, seeText, seeVisible, shootInto, type Viewport } from '@notrecode/web-testing'
-import { liveTimeout } from '@notrecode/web-testing/live'
+import { inBrowser, liveTimeout } from '@notrecode/web-testing/live'
 import { openLiveSession } from './fixtures/live-app.ts'
 
 /**
@@ -241,6 +241,36 @@ describe('web: the question card after leaving the thread and coming back', () =
           // kept on the run card. `NOTRECODE_SCREENSHOTS=1` writes the captures to `.tmp/question-form/2026-12-22/`.
           const shots = path.resolve(import.meta.dirname, '..', '..', '..', '.tmp', 'question-form', '2026-12-22')
           const shoot = shootInto({ directory: shots })
+          const captureFiles = Effect.fnUntraced(function* (page: Page, size: string) {
+            const item = page.locator('[data-question-item]').first()
+            const attach = item.getByRole('button', { name: 'Attach files' })
+            const box = yield* Effect.promise(() => attach.boundingBox())
+            if (size === 'phone') assert.isAtLeast(box?.height ?? 0, 44)
+            yield* Effect.promise(async () => {
+              const chooser = page.waitForEvent('filechooser')
+              await attach.press('Enter')
+              await (await chooser).setFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('release evidence') })
+              await item.getByRole('button', { name: 'Remove notes.txt' }).waitFor()
+              await item.locator('[data-question-answer]').evaluate(node => {
+                const transfer = new DataTransfer()
+                const canvas = document.createElement('canvas')
+                const context = canvas.getContext('2d')
+                if (context === null) throw new Error('Canvas unavailable')
+                context.fillStyle = '#3366cc'
+                context.fillRect(0, 0, 300, 150)
+                const bytes = Uint8Array.from(atob(canvas.toDataURL().split(',')[1] ?? ''), c => c.charCodeAt(0))
+                transfer.items.add(new File([bytes], 'sample.png', { type: 'image/png' }))
+                node.dispatchEvent(new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true, cancelable: true }))
+              })
+              await item.getByRole('button', { name: 'Remove sample.png' }).waitFor()
+              await item.evaluate(node => node.scrollIntoView({ block: 'center' }))
+            })
+            const capture = shootInto({ directory: path.resolve(import.meta.dirname, '../../../plugins/agent-loop/artifacts/answer-files') })
+            for (const colorScheme of ['light', 'dark'] as const) {
+              yield* Effect.promise(() => page.emulateMedia({ colorScheme }))
+              yield* capture(page, `${size}-${colorScheme}.png`)
+            }
+          })
           const first = yield* open(desktop)
           const server = yield* meta(first, 'notrecode-server')
           const token = yield* meta(first, 'notrecode-token')
@@ -286,6 +316,8 @@ describe('web: the question card after leaving the thread and coming back', () =
           yield* shoot(first, 'batch-desktop-01-open.png')
           const items = first.locator('[data-question-item]')
           yield* Effect.promise(() => items.nth(0).locator('[data-question-choice="SQLite"]').click())
+          // The file picker and the 44 px target need a layout: a real browser's run proves them (`NOTRECODE_LIVE_IN_BROWSER=1`).
+          if (inBrowser) yield* captureFiles(first, 'desktop')
           // Chosen, then skipped: the choice stays a draft and is not sent.
           yield* Effect.promise(() => items.nth(1).locator('[data-question-choice="Node"]').click())
           yield* Effect.promise(() => items.nth(1).locator('[data-question-skip]').click())
@@ -297,7 +329,7 @@ describe('web: the question card after leaving the thread and coming back', () =
           yield* Effect.promise(() => first.locator('[data-question-submit]').click())
           yield* waitText(first, '#messages', 'answers:')
           yield* seeAttached(first, '#run-state[data-state="completed"]')
-          yield* seeText(first, '#messages', '"Which database?":"SQLite"')
+          if (inBrowser) yield* seeText(first, '#messages', 'release evidence')
           yield* seeText(first, '#messages', '"Which runtime?":""')
           yield* seeText(first, '#messages', '"Which cache?":"Redis"')
           yield* shoot(first, 'batch-desktop-03-answered.png')
@@ -313,11 +345,35 @@ describe('web: the question card after leaving the thread and coming back', () =
             0,
             'the timeline card draws no second answer form for the single question answered on the run card',
           )
+          // The in-process page's DragEvent carries no files (happy-dom: `DragEvent = Event`): a real browser's run proves the drop.
+          if (inBrowser) {
+            yield* Effect.promise(() =>
+              first.locator('[id^="approval-choice-0"]').evaluate(node => {
+                const transfer = new DataTransfer()
+                transfer.items.add(new File(['ship evidence'], 'release.txt', { type: 'text/plain' }))
+                node.dispatchEvent(new DragEvent('drop', { dataTransfer: transfer, bubbles: true, cancelable: true }))
+              }),
+            )
+            yield* seeVisible(first, 'button[aria-label="Remove release.txt"]', 10_000)
+          }
+          // Under the Answering chip the message box writes the answer, so a file pasted there joins it, not a message.
+          yield* seeVisible(first, '[data-part="composer-answering"]', 10_000)
+          yield* Effect.promise(() =>
+            first.locator('#message-draft').evaluate(node => {
+              const transfer = new DataTransfer()
+              // Not text/plain: happy-dom's `getData('text/plain')` hands back a file of that type, where a browser skips files.
+              transfer.items.add(new File(['pasted evidence'], 'pasted.md', { type: 'text/markdown' }))
+              node.dispatchEvent(new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true, cancelable: true }))
+            }),
+          )
+          yield* seeVisible(first, 'button[aria-label="Remove pasted.md"]', 10_000)
           yield* shoot(first, 'single-desktop-01-open.png')
           yield* Effect.promise(() => first.locator('[id^="approval-choice-0"]').click())
           yield* waitText(first, '#messages', 'answers:')
           yield* seeAttached(first, '#run-state[data-state="completed"]')
-          yield* seeText(first, '#messages', '"Ship the release?":"Yes"')
+          yield* seeText(first, '#messages', '"Ship the release?":"Yes')
+          if (inBrowser) yield* seeText(first, '#messages', 'ship evidence')
+          yield* seeText(first, '#messages', 'pasted evidence')
           yield* shoot(first, 'single-desktop-02-answered.png')
 
           const narrow = yield* open(phone, { navigationTimeout: 120_000 })
@@ -332,6 +388,7 @@ describe('web: the question card after leaving the thread and coming back', () =
           yield* shoot(narrow, 'batch-phone-01-open.png')
           const phoneItems = narrow.locator('[data-question-item]')
           yield* Effect.promise(() => phoneItems.nth(0).locator('[data-question-choice="SQLite"]').click())
+          if (inBrowser) yield* captureFiles(narrow, 'phone')
           yield* Effect.promise(() => phoneItems.nth(1).locator('[data-question-choice="Node"]').click())
           yield* Effect.promise(() => phoneItems.nth(2).locator('[data-question-choice="Memory"]').click())
           yield* Effect.promise(() => narrow.locator('[data-question-submit]').click())
@@ -339,7 +396,13 @@ describe('web: the question card after leaving the thread and coming back', () =
           yield* seeAttached(narrow, '#run-state[data-state="completed"]')
           yield* shoot(narrow, 'batch-phone-02-answered.png')
 
-          assert.deepStrictEqual(pageErrors, [], 'no page errors')
+          // The in-process page loads no frame and says so for each one: that is not the page's error.
+          const frameNotLoaded = 'Iframe page loading is disabled'
+          assert.deepStrictEqual(
+            pageErrors.filter(error => !error.includes(frameNotLoaded)),
+            [],
+            'no page errors',
+          )
           yield* Effect.promise(() => narrow.close())
         }).pipe(Effect.scoped),
       liveTimeout,

@@ -8,6 +8,7 @@ import { RunControlMessage, RunControlPart } from '@notrecode/runs/web/run-contr
 import { freshSince, showThread, ThreadPanelMessage, type ThreadPanelModel, ThreadPanelOut, ThreadPanelPart } from '@notrecode/threads/web/thread-panel-part'
 import { MirroredWorks, ThreadViewMessage } from '@notrecode/threads/web/thread-view-part'
 import { emptyFacts } from '@notrecode/threads/facts'
+import { composerAnswers } from '@notrecode/web-plugin/composer-answers'
 
 /**
  * The thread panel as a part of the Effect UI shell (`plans/30-effect-ui.md` §6): the cross-talk the Foldkit
@@ -108,6 +109,32 @@ describe('thread panel part', () => {
     assert.isFalse(refused.model.dropping)
     assert.deepStrictEqual(refused.commands, [])
     assert.isFalse(ThreadPanelPart.update(idle, ThreadPanelMessage.DragLeft()).model.dropping)
+  })
+
+  it('files a person adds while the message box answers go to that answer; a page command’s files stay with the message', () => {
+    const notes = new File(['all green'], 'notes.md', { type: 'text/markdown' })
+    const to = { panel: 'p-answer-files', question: 'q-1' }
+    const answering = ThreadPanelPart.update(onThread('t1', 'Fix login'), toView(ThreadViewMessage.GotAnswering({ as: 'codex', to }))).model
+    const names = (step: ReturnType<typeof ThreadPanelPart.update>) => step.commands.map(command => command.name)
+    const handed = () => composerAnswers.of('p-answer-files').current()
+    // A docked question: its card takes them.
+    assert.deepStrictEqual(names(ThreadPanelPart.update(answering, toView(ThreadViewMessage.GotFiles({ files: [notes], byPerson: true })))), [])
+    assert.deepStrictEqual([handed().handed, handed().files], [1, [notes]])
+    assert.deepStrictEqual(names(ThreadPanelPart.update(answering, ThreadPanelMessage.DroppedFiles({ files: [notes] }))), [])
+    assert.strictEqual(handed().handed, 2)
+    // Only a person answers: `page.composer.attach`, which an agent can run, reaches the message alone.
+    assert.deepStrictEqual(names(ThreadPanelPart.update(answering, toView(ThreadViewMessage.GotFiles({ files: [notes] })))), ['ReadFiles'])
+    assert.strictEqual(handed().handed, 2)
+    // The run's own question keeps them in the panel.
+    const question = { id: 'q-1', text: 'Which?', asker: 'codex', options: [], multiSelect: false, allowCustom: true }
+    const own = { ...answering, runControl: { ...answering.runControl, question } }
+    assert.deepStrictEqual(names(ThreadPanelPart.update(own, toView(ThreadViewMessage.GotFiles({ files: [notes], byPerson: true })))), [
+      'questions/UploadAnswer',
+    ])
+    assert.strictEqual(handed().handed, 2)
+    // The chip closed: a message again.
+    const closed = ThreadPanelPart.update(answering, toView(ThreadViewMessage.GotAnswering({ as: '', to: { ...to, question: '' } }))).model
+    assert.deepStrictEqual(names(ThreadPanelPart.update(closed, ThreadPanelMessage.DroppedFiles({ files: [notes] }))), ['ReadFiles'])
   })
 
   it('counts the messages with words that arrived since the reader left the newest one, not tool calls and not older pages', () => {

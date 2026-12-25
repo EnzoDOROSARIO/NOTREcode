@@ -1,3 +1,4 @@
+import { answerPictures, Draft, FileEvent, UploadAnswer, FileDraft, DraftFiles } from '@notrecode/threads/web/answer-files'
 import { Command, Component, Subscription, UiSchema, type View } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
@@ -64,8 +65,6 @@ export const questionsUrl = PanelUrl.make({
 type QuestionsUrl = typeof questionsUrl.defaults
 
 /** One open row's draft: the choices pressed and the words typed, kept per row so two rows never share a draft. */
-const Draft = Schema.Struct({ selected: Schema.Array(Schema.String), custom: Schema.String })
-type Draft = typeof Draft.Type
 
 /** One thread of the viewer's list, for the "where" a row names: the panel reads titles, never rescans a thread. */
 const ThreadRef = Schema.Struct({ id: Schema.String, title: Schema.String })
@@ -96,6 +95,7 @@ export const QuestionsMessage = UiSchema.TaggedEnum({
   Unscoped: {},
   ToggledRow: { id: Schema.String },
   Choice: { id: Schema.String, label: Schema.String },
+  Files: FileEvent,
   Typed: { id: Schema.String, text: Schema.String },
   Answer: { id: Schema.String },
   Skip: { id: Schema.String },
@@ -180,6 +180,7 @@ const questionIdOf = (rowId: string): string => (rowId.startsWith('q:') ? rowId.
 
 /** A row's pressed answer, with where it was asked: the thread and the call whose card shows it settle with the panel. */
 const PressedRow = {
+  attachments: FileDraft.attachments,
   id: Schema.String,
   selected: Schema.Array(Schema.String),
   custom: Schema.String,
@@ -650,7 +651,7 @@ const ageOf = (row: QuestionRow, expanded: boolean): { readonly text: string; re
 
 /** The answer's own words, as the quote under the question reads them: the choices, then what was typed. */
 const answerWordsOf = (answer: NonNullable<QuestionRow['answer']>): string =>
-  [...answer.selected, ...(answer.custom === null ? [] : [`“${answer.custom}”`])].join(', ')
+  [...answer.selected, ...(answer.attachments ?? []).map(file => file.name ?? file.uri), ...(answer.custom === null ? [] : [`“${answer.custom}”`])].join(', ')
 
 /** The tab title a panel scoped to one thread wears: its name alone ("Release notes"), so a phone tab never cuts it; '' gives the kind's own back. */
 const tabTitleOf = (model: { readonly url: { readonly thread: string }; readonly threads: ReadonlyArray<ThreadRef> }): string => {
@@ -800,13 +801,19 @@ export const QuestionsNoDeps = QuestionsDef.make({
       if (row === undefined) return $
       return $.evolve({ drafts: { ...$.model.drafts, [id]: toggled(row, draftOf($.model, id), label) } })
     },
+    Files: ($, event) => {
+      const { id } = event
+      const { draft, command } = DraftFiles.change(draftOf($.model, id), event, QuestionsMessage.Files)
+      const changed = $.evolve({ drafts: { ...$.model.drafts, [id]: draft } })
+      return command === undefined ? changed : changed.run(command)
+    },
     Typed: ($, { id, text }) => $.evolve({ drafts: { ...$.model.drafts, [id]: { ...draftOf($.model, id), custom: text } } }),
     Answer: ($, { id }) => {
       const draft = draftOf($.model, id)
       // A disabled Answer says why and does nothing: nothing chosen, nothing typed.
-      if (!QuestionAnswer.ready(draft)) return $
+      if (!QuestionAnswer.ready(draft, $.model.board?.rows.find(each => each.id === id)?.allowCustom)) return $
       const where = askedWhere($.model.board?.rows.find(each => each.id === id))
-      return $.evolve({ error: '' }).run(AnswerQuestion.make({ id, selected: draft.selected, custom: draft.custom, ...where }))
+      return $.evolve({ error: '' }).run(AnswerQuestion.make({ ...QuestionAnswer.inputOf({ id, draft }), custom: draft.custom, ...where }))
     },
     Skip: ($, { id }) =>
       $.evolve({ error: '' }).run(AnswerQuestion.make({ id, selected: [], custom: '', ...askedWhere($.model.board?.rows.find(each => each.id === id)) })),
@@ -959,6 +966,7 @@ export const QuestionsNoDeps = QuestionsDef.make({
                     ? null
                     : h.p.class(styles.detail).children(...InlineMarkdown(h, row.detail))
                   : h.p.class(styles.quote).attr('data-question-quote', '').children(answerWordsOf(row.answer)),
+                ...answerPictures(h, { files: row.answer?.attachments, threadId: row.threadId ?? '' }),
                 // One line under an answer: who answered, when, and the work it points at ("You answered · now · commit 373bd54b").
                 !(row.answer === null && row.links.length === 0) &&
                   h.p
@@ -1000,6 +1008,7 @@ export const QuestionsNoDeps = QuestionsDef.make({
                     busy: false,
                     onChoice: label => QuestionsMessage.Choice({ id: row.id, label }),
                     onTyped: text => QuestionsMessage.Typed({ id: row.id, text }),
+                    onFile: action => QuestionsMessage.Files({ id: row.id, threadId: row.threadId ?? '', action }),
                     onUseReply: messageId => QuestionsMessage.UseReply({ id: row.id, messageId }),
                     answer: QuestionsMessage.Answer({ id: row.id }),
                     skip: QuestionsMessage.Skip({ id: row.id }),
@@ -1183,7 +1192,7 @@ export const QuestionsNoDeps = QuestionsDef.make({
  * unscoped panel would open unscoped too.
  */
 export const Questions = QuestionsNoDeps.pipe(
-  Component.provide([ReadOpening.layer, AnswerQuestion.layer, UseReplyCommand.layer, ReadThreadsSeen.layer], { local: true }),
+  Component.provide([ReadOpening.layer, UploadAnswer.layer, AnswerQuestion.layer, UseReplyCommand.layer, ReadThreadsSeen.layer], { local: true }),
 )
 
 export default { component: Questions, events: IslandEvents } satisfies IslandModule

@@ -192,6 +192,23 @@ describe('the composer reports what the person does', () => {
     }),
   )
 
+  it.effect('while a file of the answer uploads or failed, Enter keeps the words in the field and says why', () =>
+    Effect.gen(function* () {
+      const s = yield* opened('p-files-held', { busy: true, answerWait: true, runId: 'r1' })
+      const answers = composerAnswers.of('p-files-held')
+      const asked = { id: 'q-9', as: 'the subagent', options: 2, allowCustom: true }
+      const held = 'Files are still uploading. Send when they are done.'
+      s.subscription('answer', ComposerMessage.ReceivedAnswer({ dismissed: '', asked: { ...asked, held } }))
+      s.fireElement(Editor, field, 'draft-input', { value: 'See the log' }).emitted(ComposerEvents.Typed({ value: 'See the log' }))
+      s.expect(Locator.attr('data-part', 'composer-typed-note')).toHaveText(held)
+      s.keydown(field, 'Enter')
+      assert.strictEqual(answers.current().sent, 0)
+      s.subscription('answer', ComposerMessage.ReceivedAnswer({ dismissed: '', asked: { ...asked, held: '' } }))
+      s.keydown(field, 'Enter').emitted(ComposerEvents.Typed({ value: '' }))
+      assert.deepStrictEqual([answers.current().custom, answers.current().sent], ['See the log', 1])
+    }),
+  )
+
   // RM-9 (`plans/work/web-thread-ux.md`): the draft was written to be a message; a send posted it as the answer.
   it.effect('a draft already in the field when a question arrives stays a message until its writer says it answers', () =>
     Effect.gen(function* () {

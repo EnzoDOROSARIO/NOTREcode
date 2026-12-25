@@ -99,7 +99,7 @@ const toldIn = (kernel: KernelShape, thread: string) =>
           part._tag === 'Extension' && part.kind === QuestionAnswers.partKind ? Option.toArray(QuestionAnswers.decode(part.data)) : [],
         )
         const text = message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])).join('')
-        return data.map(({ answers }) => ({ answers, text, by: message.author.id }))
+        return data.map(({ answers }) => ({ answers, text, by: message.author.id, attachments: message.parts.filter(part => part._tag === 'AttachmentRef') }))
       }),
     ),
   )
@@ -110,9 +110,10 @@ describe('answers sent together', () => {
       Effect.gen(function* () {
         const thread = yield* createThread(kernel, 'Release')
         const [first = '', second = '', third = ''] = yield* askedApart(kernel, thread, ['Ship on Friday?', 'Tell the team?', 'Write the notes?'])
+        const attachments = [{ _tag: 'AttachmentRef' as const, name: 'release.txt', mediaType: 'text/plain', uri: `artifact:sha256:${'b'.repeat(64)}` }]
         const sent = yield* kernel
           .invoke(questionsAnswerMany, {
-            answers: [{ id: first, selected: ['Yes'] }, { id: second, selected: ['No'], custom: 'after the demo' }, { id: third }],
+            answers: [{ id: first, selected: ['Yes'] }, { id: second, selected: ['No'], custom: 'after the demo', attachments }, { id: third }],
           })
           .pipe(withInvocation(alice))
         assert.deepStrictEqual(
@@ -125,6 +126,8 @@ describe('answers sent together', () => {
         )
         const told = yield* toldIn(kernel, thread)
         assert.strictEqual(told.length, 1)
+        assert.deepStrictEqual(told[0]?.attachments, attachments)
+        assert.deepStrictEqual(told[0]?.answers[1]?.attachments, attachments)
         assert.strictEqual(told[0]?.by, 'alice')
         assert.deepStrictEqual(
           told[0]?.answers.map(answer => [answer.questionId, answer.question, answer.selected, answer.custom, answer.how]),
@@ -139,7 +142,7 @@ describe('answers sent together', () => {
           [
             '3 answers, sent together:',
             `[answer] Question ${first} (“Ship on Friday?”): Yes.`,
-            `[answer] Question ${second} (“Tell the team?”): No, “after the demo”.`,
+            `[answer] Question ${second} (“Tell the team?”): No, release.txt, “after the demo”.`,
             `[answer] Question ${third} (“Write the notes?”): skipped it.`,
           ].join('\n\n'),
         )

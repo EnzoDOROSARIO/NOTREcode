@@ -1,3 +1,4 @@
+import { fileInput } from '@notrecode/threads/web/answer-files'
 // @vitest-environment happy-dom
 import { Subscription } from '@effect/ui'
 import { HtmlScene } from '@effect/ui/html/testing'
@@ -36,9 +37,12 @@ const question = (over: Partial<Question> = {}): Question => ({
 })
 
 /** The shown question's own-answer field mounts the lent composer's completion: a scene acknowledges it running. */
-const composing = <S extends { expectMount: (mount: ReturnType<typeof PluginComposer.Completion>) => S }>(s: S, values: ReadonlyArray<Question>): S =>
+const composing = <S extends { expectMount: (mount: ReturnType<typeof fileInput> | ReturnType<typeof PluginComposer.Completion>) => S }>(
+  s: S,
+  values: ReadonlyArray<Question>,
+): S =>
   values.slice(0, 1).some(value => value.status === 'open' && value.allowCustom && value.heldBy === undefined)
-    ? s.expectMount(PluginComposer.Completion({}))
+    ? s.expectMount(fileInput({})).expectMount(PluginComposer.Completion({}))
     : s
 
 const loaded = (value: Question) =>

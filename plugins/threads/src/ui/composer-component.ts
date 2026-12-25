@@ -35,7 +35,13 @@ const ComposerProps = Schema.Struct({
 })
 
 /** `AskedQuestion` as the message box keeps it. */
-const Asked = Schema.Struct({ id: Schema.String, as: Schema.String, options: Schema.Number, allowCustom: Schema.Boolean })
+const Asked = Schema.Struct({
+  id: Schema.String,
+  as: Schema.String,
+  options: Schema.Number,
+  allowCustom: Schema.Boolean,
+  held: Schema.optionalKey(Schema.String),
+})
 
 export const ComposerMessage = UiSchema.TaggedEnum({
   Received: { facts: ComposerFacts },
@@ -333,7 +339,7 @@ const type = (model: Pick<ComposerModel, Received>, latest: ComposerFacts, messa
 const answerable = (model: Pick<ComposerModel, 'facts' | 'run' | 'asked'>): Omit<AskedQuestion, 'allowCustom'> | null => {
   const { question, pendingApproval, mayDecide, answering } = model.run
   if (model.facts.answerWait && mayDecide && !answering && question?.allowCustom === true)
-    return { id: question.id, as: pendingApproval?.request?.agent || 'the agent', options: question.options.length }
+    return { id: question.id, as: pendingApproval?.request?.agent || 'the agent', options: question.options.length, held: model.run.held ?? '' }
   return model.asked?.allowCustom === true ? model.asked : null
 }
 
@@ -364,14 +370,20 @@ const meets = (options: {
 
 type Send = Extract<typeof ComposerEvents.Type, { readonly _tag: 'Submitted' | 'SubmittedNow' | 'SubmittedQueue' }>
 
-/** A send under the Answering chip answers the question (the card adds its picks) and empties the field; any other goes up. */
+/**
+ * A send under the Answering chip answers the question (the card adds its picks) and empties the field, unless a file of
+ * that answer still holds it; any other goes up.
+ */
 const send = <S extends { emit(event: typeof ComposerEvents.Type): S }>(
   $: { readonly model: ComposerModel; evolve(fields: { draft: string; echoes: ReadonlyArray<string> }): S; emit(event: Send): S },
   event: Send,
-): S =>
-  sendAnswer({ panel: $.model.panel, custom: $.model.draft })
-    ? $.evolve({ draft: '', echoes: [...$.model.echoes, ''] }).emit(ComposerEvents.Typed({ value: '' }))
-    : $.emit(event)
+): S => {
+  const answered = sendAnswer({ panel: $.model.panel, custom: $.model.draft })
+  if (answered === 'none') return $.emit(event)
+  // Held: the note over the field says why, and the words stay in it.
+  if (answered === 'held') return $.evolve({ draft: $.model.draft, echoes: $.model.echoes })
+  return $.evolve({ draft: '', echoes: [...$.model.echoes, ''] }).emit(ComposerEvents.Typed({ value: '' }))
+}
 
 export const Composer = ComposerDef.make({
   init: $ => {
@@ -465,9 +477,10 @@ export const Composer = ComposerDef.make({
     const typing = as !== '' && model.draft.trim() !== ''
     // Who it would answer with the chip open again: the closed chip offers that in its place.
     const closed = as === '' && question !== null ? question.as : ''
-    channel.publish({ ...channel.current(), as, closed, typing, question: as === '' ? '' : (question?.id ?? '') })
+    const held = as === '' ? '' : (question?.held ?? '')
+    channel.publish({ ...channel.current(), as, closed, typing, held, question: as === '' ? '' : (question?.id ?? '') })
     // The card's choices step back while the field holds words; the field, where the eyes are, says why.
-    const typedNote = typing && question !== null && question.options > 0
+    const typedNote = held !== '' && typing ? held : typing && question !== null && question.options > 0 ? 'Your typed reply will be sent instead' : ''
     const id = (base: string) => (facts.scope === '' ? base : `${base}--${facts.scope}`)
     return h.div.children(
       ...(as === ''
@@ -502,14 +515,15 @@ export const Composer = ComposerDef.make({
               .on('click', ComposerMessage.OpenedAnswering())
               .children(`Answer ${closed} instead`),
           ]),
-      ...(typedNote
+      ...(typedNote !== ''
         ? [
             h.p
               .key('typed-note')
               .attr('id', id('composer-typed-note'))
               .attr('data-part', 'composer-typed-note')
               .class(styles.typedNote)
-              .children('Your typed reply will be sent instead'),
+              .attr('role', held === '' ? undefined : 'status')
+              .children(typedNote),
           ]
         : []),
       h.div

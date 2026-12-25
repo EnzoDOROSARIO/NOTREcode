@@ -1,3 +1,4 @@
+import { fileInput, StoredPicture } from '@notrecode/threads/web/answer-files'
 import { Component, Subscription } from '@effect/ui'
 import { NavigateListRows } from '@notrecode/web-plugin/list-keys'
 import { HtmlScene } from '@effect/ui/html/testing'
@@ -200,6 +201,30 @@ describe('the card and the panel agree on what is new', () => {
     { now: 200, viewer: 'person:alice' },
   )
 
+  it.effect('an answered row shows the pictures its answer came with and names its files', () =>
+    Effect.gen(function* () {
+      const uri = `artifact:sha256:${'a'.repeat(64)}`
+      const attachments = [
+        { _tag: 'AttachmentRef' as const, name: 'shot.png', mediaType: 'image/png', uri },
+        { _tag: 'AttachmentRef' as const, name: 'run.log', mediaType: 'text/plain', uri },
+      ]
+      const board = questionBoardOf(
+        fixture.rows.map(each => (each.id === 'q:ans00001' && each.answer !== null ? { ...each, answer: { ...each.answer, attachments } } : each)),
+        { now: 200, viewer: 'person:alice' },
+      )
+      const s = yield* HtmlScene.make(Questions, {})
+      s.resolve(questionsUrl.reading, { ...questionsUrl.defaults, status: 'answered' })
+        .resolve(ReadOpening, QuestionsMessage.Opened({ thread: 't-1', item: 'q:ans00001' }))
+        .resolve(questionsUrl.writing, undefined)
+        .subscription(boardRead('t-1'), QuestionsMessage.Loaded({ board }))
+        .expectMount(NavigateListRows({ row: '[data-question-row]' }))
+        .expectMount(StoredPicture({ uri, threadId: board.rows.find(each => each.id === 'q:ans00001')?.threadId ?? '' }))
+        .resolve(ReadThreadsSeen, QuestionsMessage.SawThreads({ seen: [{ thread: 't-1', at: seen }] }))
+      s.expect(Locator.inside(Locator.attr('data-answer-pictures'), Locator.attr('alt', 'shot.png'))).toExist()
+      s.expect(Locator.attr('data-question-quote')).toHaveText(/run\.log/u)
+    }),
+  )
+
   it.effect('dots the same rows on the card and in the panel, and the panel puts only the old ones under Earlier', () =>
     Effect.gen(function* () {
       const card = ContextCards.view({ now: 0, card: questionsCard, answer: fixture, threadId: 't-1', since: seen })
@@ -223,7 +248,7 @@ describe('the card and the panel agree on what is new', () => {
             .resolve(ReadThreadsSeen, QuestionsMessage.SawThreads({ seen: [{ thread: 't-1', at: seen }] }))
         })
       const s = yield* pinned('open')
-      s.expectMount(PluginComposer.Completion({}))
+      s.expectMount(fileInput({})).expectMount(PluginComposer.Completion({}))
       // The open tab draws the card's open rows; the answered one is checked on its own tab below.
       for (const each of fixture.card.filter(row => row.status === 'open'))
         s.expect(
@@ -467,6 +492,7 @@ describe('Questions panel', () => {
         .subscription(boardRead('t-1'), QuestionsMessage.Loaded({ board }))
         .expectMount(NavigateListRows({ row: '[data-question-row]' }))
         .resolve(ReadThreadsSeen, QuestionsMessage.SawThreads({ seen: [{ thread: 't-1', at: 5 }] }))
+        .expectMount(fileInput({}))
         .expectMount(PluginComposer.Completion({}))
         .expect(Locator.inside(Locator.attr('data-question-row', 'q:bbbbbbbb'), Locator.attr('data-question-new', 'true')))
         .toExist()
@@ -599,6 +625,7 @@ describe('Questions panel', () => {
         .resolve(ReadThreadsSeen, QuestionsMessage.SawThreads({ seen: [{ thread: 't-1', at: null }] }))
         .expect(Locator.attr('data-question-row', 'q:bbbbbbbb'))
         .toHaveAttribute('aria-expanded', 'true')
+        .expectMount(fileInput({}))
         .expectMount(PluginComposer.Completion({}))
         .expect(Locator.attr('data-question-answer', 'q:bbbbbbbb'))
         .toHaveText(/yes/u)
@@ -613,6 +640,7 @@ describe('Questions panel', () => {
         .toHaveAttribute('data-question-group', 'open')
         .expectHas(questionsUrl.save({ ...questionsUrl.defaults, item: 'q:bbbbbbbb' }))
         .resolve(questionsUrl.writing, undefined)
+        .expectMount(fileInput({}))
         .expectMount(PluginComposer.Completion({}))
         // An Answer with nothing chosen stays disabled and the old helper sentence is gone: the rows explain the choice.
         .expect(Locator.attr('data-question-submit', 'q:bbbbbbbb'))
@@ -642,6 +670,7 @@ describe('Questions panel', () => {
       s.click(Locator.attr('data-question-row', 'q:bbbbbbbb'))
         .expectHas(questionsUrl.save({ ...questionsUrl.defaults, item: 'q:bbbbbbbb' }))
         .resolve(questionsUrl.writing, undefined)
+        .expectMount(fileInput({}))
         .expectMount(PluginComposer.Completion({}))
         .childEmit(RadioGroup, 'choices:q:bbbbbbbb', RadioGroupEvents.Picked({ value: 'no' }))
         .expect(Locator.attr('data-question-choice', 'no'))
@@ -684,6 +713,7 @@ describe('Questions panel', () => {
       s.click(Locator.attr('data-question-row', 'q:bbbbbbbb'))
         .expectHas(questionsUrl.save({ ...questionsUrl.defaults, item: 'q:bbbbbbbb' }))
         .resolve(questionsUrl.writing, undefined)
+        .expectMount(fileInput({}))
         .expectMount(PluginComposer.Completion({}))
         .click(Locator.attr('data-question-skip', 'q:bbbbbbbb'))
         .resolve(AnswerQuestion, QuestionsMessage.AnswerFailed({ id: 'q:bbbbbbbb', message: 'the question was withdrawn' }))
@@ -692,6 +722,7 @@ describe('Questions panel', () => {
         .expect(Locator.text('the question was withdrawn'))
         .toExist()
         .expectMount(NavigateListRows({ row: '[data-question-row]' }))
+        .expectMount(fileInput({}))
         .expectMount(PluginComposer.Completion({}))
     }),
   )
@@ -702,6 +733,7 @@ describe('Questions panel', () => {
       s.click(Locator.attr('data-question-row', 'q:bbbbbbbb'))
         .expectHas(questionsUrl.save({ ...questionsUrl.defaults, item: 'q:bbbbbbbb' }))
         .resolve(questionsUrl.writing, undefined)
+        .expectMount(fileInput({}))
         .expectMount(PluginComposer.Completion({}))
         .expect(Locator.attr('data-question-use-reply', 'm-42'))
         .toHaveText('Use this reply')
@@ -720,6 +752,7 @@ describe('Questions panel', () => {
       s.click(Locator.attr('data-question-row', 'q:bbbbbbbb'))
         .expectHas(questionsUrl.save({ ...questionsUrl.defaults, item: 'q:bbbbbbbb' }))
         .resolve(questionsUrl.writing, undefined)
+        .expectMount(fileInput({}))
         .expectMount(PluginComposer.Completion({}))
         .expect(Locator.attr('data-question-submit', 'q:bbbbbbbb'))
         .toHaveText('Answer')

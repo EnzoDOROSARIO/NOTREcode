@@ -1,3 +1,4 @@
+import { fileInput } from '@notrecode/threads/web/answer-files'
 import { Subscription } from '@effect/ui'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
@@ -44,7 +45,9 @@ const question = (over: Partial<Question> = {}): Question => ({
 const answered = question({ status: 'answered', answer: { selected: ['Yes'], custom: null, by: 'person:alice', at: 1_796_490_060_000 } })
 
 /** The shown question's own-answer field mounts the lent composer's completion: a scene acknowledges it running. */
-const composing = <S extends { expectMount: (mount: ReturnType<typeof PluginComposer.Completion> | ReturnType<typeof SandboxedPage.drawn>) => S }>(
+const composing = <
+  S extends { expectMount: (mount: ReturnType<typeof fileInput> | ReturnType<typeof PluginComposer.Completion> | ReturnType<typeof SandboxedPage.drawn>) => S },
+>(
   s: S,
   values: ReadonlyArray<Question>,
 ): S => {
@@ -58,7 +61,8 @@ const composing = <S extends { expectMount: (mount: ReturnType<typeof PluginComp
     )
     // Each sandboxed preview fits its page: a fence up to 320 px, a choice's up to 200 px.
     const framed = [...fences, ...choices].reduce((next, frame) => next.expectMount(SandboxedPage.drawn(frame)), scene)
-    return value.allowCustom ? framed.expectMount(PluginComposer.Completion({})) : framed
+    const files = framed.expectMount(fileInput(shown.length > 1 ? { id: value.id } : {}))
+    return value.allowCustom ? files.expectMount(PluginComposer.Completion({})) : files
   }, s)
 }
 
@@ -69,6 +73,21 @@ const loadedMany = (values: ReadonlyArray<Question>) =>
   Effect.map(HtmlScene.make(QuestionCardNoDeps, {}), s => composing(s.subscription(reading, QuestionCardMessage.Read({ questions: [...values] })), values))
 
 describe('the question card', () => {
+  it.effect('a file alone answers only a free question and sending waits for upload or retry', () =>
+    Effect.gen(function* () {
+      const file = new File(['hello'], 'hello.txt', { type: 'text/plain' })
+      const attachments = [{ _tag: 'AttachmentRef' as const, name: file.name, mediaType: file.type, uri: `artifact:sha256:${'a'.repeat(64)}` }]
+      const draft = { selected: [], custom: '', attachments }
+      assert.isTrue(QuestionAnswer.ready(draft, true))
+      assert.isFalse(QuestionAnswer.ready(draft, false))
+      assert.isFalse(QuestionAnswer.ready({ ...draft, arriving: [file] }))
+      assert.isFalse(QuestionAnswer.ready({ ...draft, failed: [file] }))
+      assert.deepStrictEqual(QuestionAnswer.inputOf({ id: 'q', draft }), { id: 'q', selected: [], attachments })
+      const scene = yield* loaded(question())
+      scene.expect(Locator.text('Attach files')).toHaveAttribute('type', 'button')
+    }),
+  )
+
   it.effect('is declared as an island under the questions.ask row', () =>
     Effect.sync(() => {
       assert.deepStrictEqual(questionTimelineCard.source, { _tag: 'Island', module: '@notrecode/agent-loop/ui/question-card' })
@@ -84,6 +103,7 @@ describe('the question card', () => {
       s.expect(Locator.attr('data-question', 'pending'))
         .toHaveAttribute('hidden', '')
         .subscription(reading, QuestionCardMessage.Read({ questions: [question()] }))
+        .expectMount(fileInput({}))
         .expectMount(PluginComposer.Completion({}))
         .expectMount(SandboxedPage.drawn({ label: 'Preview: Yes', html: '<p>Today: ship the card</p>', fit: { min: 48, max: 200 } }))
         .expectMount(SandboxedPage.drawn({ label: 'Preview: No', html: '<p>Review first</p>', fit: { min: 48, max: 200 } }))
@@ -294,6 +314,7 @@ describe('the question card', () => {
       s.click(Locator.attr('data-question-skip', 'q-1'))
         .expect(Locator.attr('data-question-skipped', 'q-1'))
         .toHaveText('Skipped')
+        .expectMount(fileInput({ id: 'q-2' }))
         .expectMount(PluginComposer.Completion({}))
         .fireElement(PluginComposer.Editor, Locator.attr('data-question-own-answer', 'q-2'), 'draft-input', { value: 'next week' })
         .expect(Locator.attr('data-question-submit'))

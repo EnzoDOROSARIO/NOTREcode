@@ -74,12 +74,18 @@ export const answerWaitingQuestion = (options: {
   readonly invokeById: KernelClient['Service']['invokeById']
   readonly id: string
   readonly threadId: string
+  readonly attachments?: ReadonlyArray<Readonly<Record<string, Schema.Json>>> | undefined
   readonly selected: ReadonlyArray<string>
   readonly custom: string
 }) => {
   const custom = options.custom.trim()
   return options
-    .invokeById('questions.answer', custom === '' ? { id: options.id, selected: options.selected } : { id: options.id, selected: options.selected, custom })
+    .invokeById('questions.answer', {
+      id: options.id,
+      selected: options.selected,
+      ...(custom === '' ? {} : { custom }),
+      ...(options.attachments ? { attachments: options.attachments } : {}),
+    })
     .pipe(
       // The sidebar leaves "Needs you" with the header, not when the run's driver hears the answer.
       Effect.tap(() =>
@@ -87,6 +93,6 @@ export const answerWaitingQuestion = (options: {
           if (options.threadId !== '') pageTurns.answered(options.threadId)
         }),
       ),
-      Effect.as([...options.selected, custom].filter(part => part !== '').join(', ')),
+      Effect.as([...options.selected, custom, ...(options.attachments ?? []).map(file => file['name'] ?? file['uri'])].filter(part => part !== '').join(', ')),
     )
 }

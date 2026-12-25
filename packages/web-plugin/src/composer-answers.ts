@@ -15,6 +15,11 @@ interface ComposerAnswer {
   readonly dismissed: string
   readonly custom: string
   readonly sent: number
+  /** Why a send now would lose the answer's files, in words; `''` when it may go. */
+  readonly held: string
+  /** Files the person added to the message box while it answers a docked question, counted by `handed`: its card takes them. */
+  readonly files: ReadonlyArray<globalThis.File>
+  readonly handed: number
   /** The question `as` stands for, so a card answers only its own; `''` while the composer answers none. */
   readonly question: string
   /** The question docked on the message box, published by its card; the run's own question is in `runControlChannels`. */
@@ -28,25 +33,40 @@ export interface AskedQuestion {
   readonly options: number
   /** False where typed words are no answer: a batch has its own fields, and an answer on its way takes no second one. */
   readonly allowCustom: boolean
+  /** Why its answer waits (a file on its way, or one that failed), in words; `''` or absent when it can go. */
+  readonly held?: string
 }
 
 export const composerAnswers = makePanelChannels<ComposerAnswer>({
-  empty: { as: '', closed: '', typing: false, dismissed: '', custom: '', sent: 0, question: '', asked: null },
+  empty: { as: '', closed: '', typing: false, dismissed: '', custom: '', sent: 0, held: '', files: [], handed: 0, question: '', asked: null },
   same: (left, right) =>
     left.as === right.as &&
     left.closed === right.closed &&
     left.typing === right.typing &&
     left.dismissed === right.dismissed &&
     left.sent === right.sent &&
+    left.held === right.held &&
+    left.handed === right.handed &&
     left.question === right.question &&
     left.asked === right.asked,
 })
 
-/** Sends `custom` as the answer of the question `panel`'s composer answers; false when it answers none or `custom` is blank. */
-export const sendAnswer = (options: { readonly panel: string; readonly custom: string }): boolean => {
+/**
+ * Sends `custom` as the answer of the question `panel`'s composer answers: `none` when it answers none or `custom` is
+ * blank, `held` while a file of that answer is on its way or failed (`held` says why), and the words stay in the field.
+ */
+export const sendAnswer = (options: { readonly panel: string; readonly custom: string }): 'sent' | 'held' | 'none' => {
   const channel = composerAnswers.of(options.panel)
   const now = channel.current()
-  if (now.as === '' || options.custom.trim() === '') return false
+  if (now.as === '' || options.custom.trim() === '') return 'none'
+  if (now.held !== '') return 'held'
   channel.publish({ ...now, custom: options.custom, sent: now.sent + 1 })
-  return true
+  return 'sent'
+}
+
+/** Hands files a person added to the message box to the docked question it answers. */
+export const handFiles = (options: { readonly panel: string; readonly files: ReadonlyArray<globalThis.File> }): void => {
+  const channel = composerAnswers.of(options.panel)
+  const now = channel.current()
+  channel.publish({ ...now, files: options.files, handed: now.handed + 1 })
 }

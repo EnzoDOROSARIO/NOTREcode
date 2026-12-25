@@ -623,6 +623,7 @@ export const questionContributions = Effect.fn('question contributions')(functio
     status: question.status,
     selected: question.answer?.selected ?? [],
     custom: question.answer?.custom ?? null,
+    ...(question.answer?.attachments === undefined ? {} : { attachments: question.answer.attachments }),
     ...(question.answer?.via === undefined ? {} : { via: question.answer.via }),
   })
 
@@ -647,7 +648,15 @@ export const questionContributions = Effect.fn('question contributions')(functio
         expired: 'No answer before the question expired: continue with what the answer does not block, and say what still needs the user’s decision.',
         open: 'Still waiting for the answer.',
       } satisfies Record<Question['status'], string>
-      return { questionId: head.questionId, status: head.status, selected, custom, answers, note: notes[first.status] }
+      return {
+        ...(head.attachments === undefined ? {} : { attachments: head.attachments }),
+        questionId: head.questionId,
+        status: head.status,
+        selected,
+        custom,
+        answers,
+        note: notes[first.status],
+      }
     }
     // A withdrawn question says nothing about how the rest of its form ended.
     const kept = questions.filter(question => question.status !== 'withdrawn')
@@ -682,7 +691,15 @@ export const questionContributions = Effect.fn('question contributions')(functio
       status === 'skipped' || status === 'expired' || status === 'withdrawn'
         ? settledNotes[status]
         : `The user answered ${answered} of ${questions.length} questions: ${answers.map(said).join('; ')}. Continue with what was answered and do not ask the skipped ones again.`
-    return { questionId: head.questionId, status, selected: head.selected, custom: head.custom, answers, note }
+    return {
+      ...(head.attachments === undefined ? {} : { attachments: head.attachments }),
+      questionId: head.questionId,
+      status,
+      selected: head.selected,
+      custom: head.custom,
+      answers,
+      note,
+    }
   }
 
   const wait = (questions: ReadonlyArray<Question>): Effect.Effect<AskOutcome, QuestionStorageFailure, Kernel> =>
@@ -1124,6 +1141,7 @@ export const questionContributions = Effect.fn('question contributions')(functio
       status: question.status,
       selected: question.answer?.selected ?? [],
       custom: question.answer?.custom ?? null,
+      ...(question.answer?.attachments === undefined ? {} : { attachments: question.answer.attachments }),
     })),
     note: 'Stored for the user: their answer arrives in this thread as a message. Continue with what it does not block.',
   })
@@ -1370,6 +1388,7 @@ export const questionContributions = Effect.fn('question contributions')(functio
         parts: [
           { _tag: 'Extension', kind: QuestionAnswers.partKind, data: { answers } },
           { _tag: 'Text', text: QuestionAnswers.text(answers) },
+          ...answers.flatMap(answer => answer.attachments ?? []),
         ],
       }),
     )
@@ -1924,7 +1943,13 @@ export const questionContributions = Effect.fn('question contributions')(functio
             : input.custom
         const sameSelected =
           stored.selected.length === askedSelected.length && [...stored.selected].sort().every((label, index) => label === askedSelected[index])
-        if (sameSelected && stored.custom === askedCustom && (stored.fromMessageId ?? undefined) === input.fromMessageId) return { question, tell: false }
+        if (
+          JSON.stringify(stored.attachments ?? []) === JSON.stringify(input.attachments ?? []) &&
+          sameSelected &&
+          stored.custom === askedCustom &&
+          (stored.fromMessageId ?? undefined) === input.fromMessageId
+        )
+          return { question, tell: false }
       }
       const late = (question.status === 'expired' || (question.status === 'open' && question.detached === true)) && settings.lateAnswers !== false
       if (question.status !== 'open' && !late)
@@ -1956,15 +1981,21 @@ export const questionContributions = Effect.fn('question contributions')(functio
       const selected = question.review !== undefined && picked.length === 0 && custom !== null ? [reviewAnswers.change] : picked
       if (question.review !== undefined && selected.includes(reviewAnswers.change) && custom === null)
         return yield* new QuestionRefused({ message: 'nothing says what to change', hint: 'Write what should change, then send it.' })
+      const attachments = input.attachments ?? []
+      if (attachments.some(file => !/^artifact:sha256:[a-f0-9]{64}$/u.test(file.uri)))
+        return yield* new QuestionRefused({ message: 'This file has no uploaded artifact.', hint: 'Attach the file again.' })
+      if (attachments.length > 0 && !question.allowCustom && selected.length === 0)
+        return yield* new QuestionRefused({ message: 'This question requires a choice.', hint: 'Choose an option to send with the files.' })
       const recorded = {
         selected,
         custom,
+        ...(attachments.length ? { attachments } : {}),
         by: invocation.participant.id,
         at: yield* Clock.currentTimeMillis,
       }
       const answered: Question = {
         ...question,
-        status: selected.length === 0 && custom === null ? 'skipped' : 'answered',
+        status: selected.length === 0 && custom === null && attachments.length === 0 ? 'skipped' : 'answered',
         answer: input.fromMessageId === undefined ? recorded : { ...recorded, fromMessageId: input.fromMessageId },
       }
       if (!(yield* settle(answered, question.status === 'expired' ? 'expired' : 'open', input.fromMessageId, send)))

@@ -238,6 +238,20 @@ describe('questions (ask the user)', () => {
     ),
   )
 
+  it.live('only a person can answer with a file alone and the waiting agent receives it', () =>
+    withQuestions({ pollMillis: 10 }, kernel =>
+      Effect.gen(function* () {
+        const asking = yield* kernel.invoke(questionsAsk, { questions: [{ question: 'Show me?' }] }).pipe(withInvocation(agentIn('t1')), Effect.forkScoped)
+        const { id } = yield* pendingOf(kernel)
+        const attachments = [{ _tag: 'AttachmentRef' as const, uri: `artifact:sha256:${'a'.repeat(64)}`, mediaType: 'image/png', name: 'shot.png' }]
+        yield* Effect.flip(kernel.invoke(questionsAnswer, { id, attachments }).pipe(withInvocation(claude)))
+        const stored = yield* kernel.invoke(questionsAnswer, { id, attachments }).pipe(withInvocation(alice))
+        assert.strictEqual(stored.status, 'answered')
+        assert.deepStrictEqual((yield* Fiber.join(asking)).answers[0]?.attachments, attachments)
+      }),
+    ),
+  )
+
   it.live('an empty answer skips the question; an unanswered one expires with a note the model can act on', () =>
     withQuestions({ pollMillis: 10 }, kernel =>
       Effect.gen(function* () {

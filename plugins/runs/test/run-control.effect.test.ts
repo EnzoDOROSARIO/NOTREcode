@@ -548,6 +548,16 @@ describe('a wait whose tool declares its answers draws them instead of the appro
     }),
   )
 
+  it.effect('while a file of the answer is on its way, neither a choice nor the composer’s words send it', () =>
+    Effect.gen(function* () {
+      const facts = { ...asked, asksQuestion: true, question: { ...question, allowCustom: true }, held: 'Files are still uploading.' }
+      const s = yield* opened('rc-question-held', facts, [askedView])
+      s.expect(Locator.attr('id', 'approval-choice-0')).toBeDisabled()
+      s.subscription('answer', RunControlMessage.ComposerAnswered({ custom: 'with examples', sent: 1, typing: false }))
+      s.expect(Locator.attr('id', 'approval-asking')).toBeAbsent()
+    }),
+  )
+
   // Council round 9 (codex-ask18): a send under the composer's Answering chip answers with the card's picks and its words.
   it.effect("the composer's answer answers the question with the card's picks", () =>
     Effect.gen(function* () {

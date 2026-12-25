@@ -1,5 +1,6 @@
-import type { MessagePart } from '@notrecode/threads/contracts'
 import { Option, Schema } from 'effect'
+import type { MessagePart } from '@notrecode/threads/contracts'
+import { AnswerFiles } from '@notrecode/threads/contracts/answer-files'
 import type { Question } from './question-contracts.ts'
 
 /**
@@ -9,6 +10,7 @@ import type { Question } from './question-contracts.ts'
 const partKind = 'agent-loop.answers'
 
 const GivenAnswer = Schema.Struct({
+  attachments: AnswerFiles,
   questionId: Schema.String,
   question: Schema.String,
   header: Schema.optionalKey(Schema.String),
@@ -42,10 +44,14 @@ const of = (question: Question, turnOverAt?: number): GivenAnswer => ({
   ...(question.header === undefined || question.header === '' ? {} : { header: question.header }),
   selected: question.answer?.selected ?? [],
   custom: question.answer?.custom ?? null,
+  ...(question.answer?.attachments === undefined ? {} : { attachments: question.answer.attachments }),
   how: howOf(question, turnOverAt),
 })
 
-const said = (answer: GivenAnswer) => [...answer.selected, ...(answer.custom === null ? [] : [`“${answer.custom}”`])].join(', ') || 'skipped it'
+const said = (answer: GivenAnswer) =>
+  [...answer.selected, ...(answer.attachments ?? []).map(file => file.name ?? file.uri), ...(answer.custom === null ? [] : [`“${answer.custom}”`])].join(
+    ', ',
+  ) || 'skipped it'
 
 const line = (answer: GivenAnswer) => {
   const named = `Question ${answer.questionId} (“${answer.question.split('\n')[0] ?? ''}”)`

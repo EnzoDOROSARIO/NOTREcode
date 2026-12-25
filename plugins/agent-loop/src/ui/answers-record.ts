@@ -63,7 +63,7 @@ export class ReadAnswers extends Command.Service<ReadAnswers>()('answers-record/
   )
 }
 
-const isSkipped = (answer: GivenAnswer) => answer.selected.length === 0 && answer.custom === null
+const isSkipped = (answer: GivenAnswer) => answer.selected.length === 0 && answer.custom === null && !answer.attachments?.length
 
 /** How many of each, one pattern at any length: "3 answered", "8 answered (1 late) · 1 skipped". A folded answer that needs a look is counted here. */
 const summaryOf = (answers: ReadonlyArray<GivenAnswer>): string => {
@@ -238,7 +238,11 @@ export const AnswersRecordNoDeps = Def.make({
       const status = statusOf(answer)
       const more = asked !== answer.question.trim() || (note ?? '').length > noteMax
       const open = model.open.includes(index)
-      const said = isSkipped(answer) ? 'Skipped' : onlyWords ? (answer.custom ?? '') : answer.selected.join(', ')
+      const said = isSkipped(answer)
+        ? 'Skipped'
+        : [...answer.selected, ...(onlyWords && answer.custom ? [answer.custom] : []), ...(answer.attachments ?? []).map(file => file.name ?? file.uri)].join(
+            ', ',
+          )
       const inside = [
         h.span
           .class(open ? styles.questionOpen : classes(styles.question, alone && styles.questionAlone))

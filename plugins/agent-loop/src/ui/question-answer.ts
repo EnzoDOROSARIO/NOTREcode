@@ -1,3 +1,4 @@
+import { type Draft as AnswerDraft, type FileAction, fileDrop, fileInput, filesView, DraftFiles } from '@notrecode/threads/web/answer-files'
 import { Component, Mount } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
 import { Checkbox, RadioGroup } from '@effect/ui-kit'
@@ -32,11 +33,6 @@ interface AnswerOption {
   readonly preview: string | null
 }
 
-export interface AnswerDraft {
-  readonly selected: ReadonlyArray<string>
-  readonly custom: string
-}
-
 interface BodyOptions<M> {
   /** What the form's data attributes name: a panel row id, or the question id on the card. */
   readonly id: string
@@ -50,6 +46,7 @@ interface BodyOptions<M> {
   readonly proposal: { readonly messageId: string; readonly text: string } | null
   readonly busy: boolean
   readonly onChoice: (label: string) => M
+  readonly onFile: (action: FileAction) => M
   readonly onTyped: (text: string) => M
   /** What Enter in the own-answer field sends; with none, Enter breaks the line. */
   readonly onSend?: M | undefined
@@ -252,17 +249,27 @@ export class QuestionAnswer {
         : [input.label]
 
   /** Something to send: a choice or typed words. Skip sends neither. */
-  static readonly ready = (draft: AnswerDraft): boolean => draft.selected.length > 0 || draft.custom.trim() !== ''
+  static readonly ready = (draft: AnswerDraft, allowCustom = true): boolean =>
+    DraftFiles.heldBy(draft) === '' && (draft.selected.length > 0 || draft.custom.trim() !== '' || (allowCustom && !!draft.attachments?.length))
 
   /** What `questions.answer` takes for a draft: an empty typed answer is left out, so a draft with nothing chosen skips. */
   static readonly inputOf = (input: { readonly id: string; readonly draft: AnswerDraft }) => {
     const text = input.draft.custom.trim()
-    return text === '' ? { id: input.id, selected: input.draft.selected } : { id: input.id, selected: input.draft.selected, custom: text }
+    return {
+      id: input.id,
+      selected: input.draft.selected,
+      ...(text === '' ? {} : { custom: text }),
+      ...(input.draft.attachments?.length ? { attachments: input.draft.attachments } : {}),
+    }
   }
 
   /** An answer's or a proposal's words: the choices, then the typed reply in quotes. */
-  static readonly wordsOf = (answer: { readonly selected: ReadonlyArray<string>; readonly custom: string | null }): string =>
-    [...answer.selected, ...(answer.custom === null ? [] : [`“${answer.custom}”`])].join(', ')
+  static readonly wordsOf = (answer: {
+    readonly selected: ReadonlyArray<string>
+    readonly attachments?: AnswerDraft['attachments']
+    readonly custom: string | null
+  }): string =>
+    [...answer.selected, ...(answer.attachments ?? []).map(file => file.name ?? file.uri), ...(answer.custom === null ? [] : [`“${answer.custom}”`])].join(', ')
 
   /** A sandboxed preview frame: scripts run, but with no same origin and no network they reach neither the page nor the kernel. */
   static readonly preview = <M>(h: Html.H<M>, options: { readonly html: string; readonly label: string; readonly choice: boolean }) =>
@@ -472,6 +479,7 @@ export class QuestionAnswer {
   /** The choices, proposal and own-answer field of one question, in order. */
   static readonly body = <M>(h: Html.H<M>, options: BodyOptions<M>) => [
     QuestionAnswer.choices(h, options),
+    filesView(h, options.draft, options.onFile, styles.action, options.busy, options.id),
     options.proposal !== null && QuestionAnswer.proposal(h, { ...options.proposal, busy: options.busy, onUseReply: options.onUseReply }),
     ...(options.allowCustom ? [QuestionAnswer.composer(h, options)] : []),
   ]
@@ -481,6 +489,9 @@ export class QuestionAnswer {
     h.div
       .class(styles.area)
       .attr('data-question-answer', options.id)
+      .onMount(fileInput({ id: options.id }).pipe(Mount.map(files => options.onFile({ _tag: 'Add', files }))))
+      .dropTarget(fileDrop)
+      .on('drop', ({ files }) => options.onFile({ _tag: 'Add', files }))
       .children(...QuestionAnswer.body(h, options))
 
   /** The Answer and Skip row of one question's form. */
@@ -506,12 +517,18 @@ export class QuestionAnswer {
     h.div
       .class(styles.area)
       .attr('data-question-answer', options.id)
+      .onMount(fileInput({}).pipe(Mount.map(files => options.onFile({ _tag: 'Add', files }))))
+      .dropTarget(fileDrop)
+      .on('drop', ({ files }) => options.onFile({ _tag: 'Add', files }))
       .children(
-        ...QuestionAnswer.body(h, { ...options, onSend: QuestionAnswer.ready(options.draft) && !options.busy ? options.answer : undefined }),
+        ...QuestionAnswer.body(h, {
+          ...options,
+          onSend: QuestionAnswer.ready(options.draft, options.allowCustom) && !options.busy ? options.answer : undefined,
+        }),
         QuestionAnswer.actions(h, {
           id: options.id,
           busy: options.busy,
-          canAnswer: QuestionAnswer.ready(options.draft),
+          canAnswer: QuestionAnswer.ready(options.draft, options.allowCustom),
           answerLabel: 'Answer',
           answer: options.answer,
           skip: options.skip,

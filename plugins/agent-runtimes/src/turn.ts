@@ -754,6 +754,20 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     const questionsLoaded = Option.isSome(yield* Effect.option(kernel.operation(questionsAsk.id)))
     const questionWaits = yield* Ref.make(0)
     const unanswered: CliAnswer = { selected: [], custom: null }
+    // Mid-turn CLI replies have text fields only. Use the same text expansion and attachment references as a text-only turn.
+    const cliReply = (entry: CliAnswer & { readonly attachments?: ReadonlyArray<Extract<MessagePart, { readonly _tag: 'AttachmentRef' }>> }) =>
+      ExternalThreadHistory.withAttachmentTexts(entry.attachments ?? [], readArtifactText(as)).pipe(
+        Effect.provideService(Kernel, kernel),
+        Effect.map((parts): CliAnswer => {
+          const lines = parts.flatMap(part =>
+            part._tag === 'Text' ? [part.text] : part._tag === 'AttachmentRef' ? [ExternalThreadHistory.attachmentLine(part, false)] : [],
+          )
+          return {
+            selected: entry.selected,
+            custom: lines.length === 0 ? entry.custom : [...(entry.custom === null ? [] : [entry.custom]), ...lines].join('\n'),
+          }
+        }),
+      )
     const askQuestion =
       questionsLoaded && isolation === undefined
         ? (questions: ReadonlyArray<CliQuestion>, callId?: string, gone?: Effect.Effect<void>) =>
@@ -782,15 +796,11 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
                 Effect.provideService(AskedOnRunCard, true),
                 Effect.provideService(AskedForCall, callId),
                 withInvocation(as),
-                Effect.map((outcome): ReadonlyArray<CliAnswer> => {
+                Effect.flatMap(outcome => {
                   // A wholly withdrawn ask reads as no answer (the person skipped it); in a partly answered batch the rest are named.
                   const given = outcome.answers.some(entry => entry.status === 'answered')
-                  return outcome.answers.map(entry =>
-                    entry.status === 'withdrawn'
-                      ? given
-                        ? { selected: [], custom: null, withdrawn: true }
-                        : unanswered
-                      : { selected: entry.selected, custom: entry.custom },
+                  return Effect.forEach(outcome.answers, entry =>
+                    entry.status === 'withdrawn' ? Effect.succeed(given ? { selected: [], custom: null, withdrawn: true } : unanswered) : cliReply(entry),
                   )
                 }),
                 Effect.catch(() => Effect.succeed(blank)),
@@ -848,14 +858,18 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               const storedIds = yield* Ref.get(storedQuestions)
 
               const byId = new Map(rows.map(row => [row.id, row] as const))
-              const settled = storedIds.map((storedRow): CliAnswer => {
-                const row = byId.get(storedRow.id)
-                if (row?.status === 'answered') return { selected: row.answer?.selected ?? [], custom: row.answer?.custom ?? null }
-                if (row?.status === 'skipped') return { selected: [], custom: null }
-                if (row === undefined) return { selected: [], custom: null, withdrawn: true }
-                return { selected: [], custom: null, withdrawn: row.status === 'withdrawn' }
-              })
+              const settled: ReadonlyArray<CliAnswer> = yield* Effect.forEach(storedIds, storedRow =>
+                Effect.gen(function* () {
+                  const row = byId.get(storedRow.id)
+                  if (row?.status === 'answered') return yield* cliReply(row.answer ?? unanswered)
+                  if (row?.status === 'skipped') return { selected: [], custom: null }
+                  if (row === undefined) return { selected: [], custom: null, withdrawn: true }
+
+                  return { selected: [], custom: null, withdrawn: row.status === 'withdrawn' }
+                }),
+              )
               const given = settled.some(entry => entry.selected.length > 0 || entry.custom !== null)
+
               return specs.map((_, index) => {
                 const entry = settled[index] ?? unanswered
                 // A wholly withdrawn ask reads as no answer; in a partly answered batch the rest are named `withdrawn`.

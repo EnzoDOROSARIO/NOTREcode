@@ -216,7 +216,7 @@ export const DrawFile = Mount.make('ComposerTrayDrawFile', { args: { file: Picke
  * The files still being read, as the pending ones they become: a picture has the name its read gives it, so its tile
  * keeps its element, its number and its place when the bytes land.
  */
-const arrivingFiles = (facts: ComposerFacts): ReadonlyArray<{ readonly entry: Arriving; readonly file: Pending }> => {
+const arrivingFiles = (facts: Pick<ComposerFacts, 'arriving' | 'draft' | 'pending'>): ReadonlyArray<{ readonly entry: Arriving; readonly file: Pending }> => {
   const items = facts.arriving.map(({ file }) => ({
     name: file.name === '' ? 'pasted' : file.name,
     mediaType: file.type === '' ? 'application/octet-stream' : file.type,
@@ -247,87 +247,95 @@ export const ComposerTray = TrayDef.make({
   },
   view: (h, model) => {
     const facts = model.facts
-    const id = (base: string) => (facts.scope === '' ? base : `${base}--${facts.scope}`)
-    const card = (file: Pending, index: number, arriving?: Arriving) => {
-      // The image a file holds keeps the number its `@Image` token names, so a chip and its token always agree.
-      const number =
-        file.imageRef === undefined
-          ? Attachments.isImage(file.mediaType)
-            ? facts.pending.slice(0, index + 1).filter(each => Attachments.isImage(each.mediaType)).length
-            : 0
-          : Number(file.imageRef.slice('@Image'.length))
-      const size = Attachments.sizeLabel(file.size)
-      const remove = (style: string) =>
-        h.button
-          .attr('type', 'button')
-          .class(style)
-          .attr('data-part', 'tray-remove')
-          .attr('aria-label', `Remove ${file.name}`)
-          .on('click', arriving === undefined ? ComposerTrayMessage.RemovedFile({ index }) : ComposerTrayMessage.RemovedArriving({ file: arriving.file }))
-          .children(h.span.attr('aria-hidden', 'true').children('×'))
-      /** Each file says itself that it is not ready: one line for the whole box left the others looking ready. */
-      const preparing = (words: string, sweep = textShimmer) => h.span.class(sweep).attr('data-shimmer', '').attr('data-part', 'file-state').children(words)
-      if (number > 0) {
-        const named = Attachments.shownName(file.name)
-        return h.li
-          .key(file.imageRef ?? `${index}:${file.name}`)
-          .class(styles.imageItem)
-          .attr('data-part', 'pending-file')
-          .attr('aria-busy', arriving === undefined ? undefined : 'true')
-          .attr('data-tip', [`Image ${String(number)}`, named, size].filter(part => part !== '').join(' · '))
-          .attr('data-image-number', String(number))
-          .children(
-            h.button
-              .attr('type', 'button')
-              .class(styles.thumbnail)
-              .attr('aria-label', named === '' ? `Open Image ${number}` : `Open Image ${number}, ${named}`)
-              .attr('disabled', arriving === undefined ? undefined : '')
-              .on('click', ComposerTrayMessage.OpenedPending({ index }))
-              .children(
-                arriving === undefined
-                  ? h.img.class(styles.image).attr('src', file.dataUrl).attr('alt', '')
-                  : h.img
-                      .class(classes(styles.image, styles.imageReading))
-                      .attr('alt', '')
-                      .onMount(DrawFile({ file: arriving.file })),
-              ),
-            arriving === undefined
-              ? h.span.class(styles.imageNumber).attr('data-part', 'image-number').attr('aria-hidden', 'true').children(String(number))
-              : h.span.class(styles.imageState).children(preparing('Preparing', textShimmerInk)),
-            remove(styles.imageRemove),
-          )
-      }
-      return h.li
-        .key(`${index}:${file.name}`)
-        .class(styles.card)
-        .attr('data-part', 'pending-file')
-        .attr('aria-busy', arriving === undefined ? undefined : 'true')
-        .attr('data-tip', `${file.name} · ${size}`)
-        .children(
-          h.span.class(styles.preview).attr('aria-hidden', 'true').children(h.span.class(iconMasks.file)),
-          h.span.class(styles.body).children(
-            h.span.class(styles.name).attr('data-part', 'file-name').children(Attachments.fileLabel(file.name)),
-            h.span
-              .class(styles.meta)
-              .attr('data-part', 'file-meta')
-              .children(arriving === undefined ? Attachments.fileMeta(file.name, size) : [preparing('Preparing…'), ` · ${size}`]),
-          ),
-          remove(styles.remove),
-        )
-    }
-    const arriving = arrivingFiles(facts)
-    if (facts.pending.length + arriving.length === 0) return h.div.attr('id', id('attachment-tray')).attr('hidden', '')
-    return h.div
-      .attr('id', id('attachment-tray'))
-      .class(styles.tray)
-      .children(
-        h.ul
-          .class(styles.list)
-          .attr('aria-label', 'Attachments')
-          .children(
-            ...facts.pending.map((file, index) => card(file, index)),
-            ...arriving.map(({ entry, file }, at) => card(file, facts.pending.length + at, entry)),
-          ),
-      )
+    return attachmentTray(h, facts, event => event)
   },
 })
+
+export const attachmentTray = <M>(
+  h: Html.H<M>,
+  facts: Pick<ComposerFacts, 'scope' | 'pending' | 'arriving' | 'draft'>,
+  send: (event: typeof ComposerTrayMessage.Type) => M,
+) => {
+  const id = (base: string) => (facts.scope === '' ? base : `${base}--${facts.scope}`)
+  const card = (file: Pending, index: number, arriving?: Arriving) => {
+    // The image a file holds keeps the number its `@Image` token names, so a chip and its token always agree.
+    const number =
+      file.imageRef === undefined
+        ? Attachments.isImage(file.mediaType)
+          ? facts.pending.slice(0, index + 1).filter(each => Attachments.isImage(each.mediaType)).length
+          : 0
+        : Number(file.imageRef.slice('@Image'.length))
+    const size = Attachments.sizeLabel(file.size)
+    const remove = (style: string) =>
+      h.button
+        .attr('type', 'button')
+        .class(style)
+        .attr('data-part', 'tray-remove')
+        .attr('aria-label', `Remove ${file.name}`)
+        .on('click', send(arriving === undefined ? ComposerTrayMessage.RemovedFile({ index }) : ComposerTrayMessage.RemovedArriving({ file: arriving.file })))
+        .children(h.span.attr('aria-hidden', 'true').children('×'))
+    /** Each file says itself that it is not ready: one line for the whole box left the others looking ready. */
+    const preparing = (words: string, sweep = textShimmer) => h.span.class(sweep).attr('data-shimmer', '').attr('data-part', 'file-state').children(words)
+    if (number > 0) {
+      const named = Attachments.shownName(file.name)
+      return h.li
+        .key(file.imageRef ?? `${index}:${file.name}`)
+        .class(styles.imageItem)
+        .attr('data-part', 'pending-file')
+        .attr('aria-busy', arriving === undefined ? undefined : 'true')
+        .attr('data-tip', [`Image ${String(number)}`, named, size].filter(part => part !== '').join(' · '))
+        .attr('data-image-number', String(number))
+        .children(
+          h.button
+            .attr('type', 'button')
+            .class(styles.thumbnail)
+            .attr('aria-label', named === '' ? `Open Image ${number}` : `Open Image ${number}, ${named}`)
+            .attr('disabled', arriving === undefined ? undefined : '')
+            .on('click', send(ComposerTrayMessage.OpenedPending({ index })))
+            .children(
+              arriving === undefined
+                ? h.img.class(styles.image).attr('src', file.dataUrl).attr('alt', '')
+                : h.img
+                    .class(classes(styles.image, styles.imageReading))
+                    .attr('alt', '')
+                    .onMount(DrawFile({ file: arriving.file })),
+            ),
+          arriving === undefined
+            ? h.span.class(styles.imageNumber).attr('data-part', 'image-number').attr('aria-hidden', 'true').children(String(number))
+            : h.span.class(styles.imageState).children(preparing('Preparing', textShimmerInk)),
+          remove(styles.imageRemove),
+        )
+    }
+    return h.li
+      .key(`${index}:${file.name}`)
+      .class(styles.card)
+      .attr('data-part', 'pending-file')
+      .attr('aria-busy', arriving === undefined ? undefined : 'true')
+      .attr('data-tip', `${file.name} · ${size}`)
+      .children(
+        h.span.class(styles.preview).attr('aria-hidden', 'true').children(h.span.class(iconMasks.file)),
+        h.span.class(styles.body).children(
+          h.span.class(styles.name).attr('data-part', 'file-name').children(Attachments.fileLabel(file.name)),
+          h.span
+            .class(styles.meta)
+            .attr('data-part', 'file-meta')
+            .children(arriving === undefined ? Attachments.fileMeta(file.name, size) : [preparing('Preparing…'), ` · ${size}`]),
+        ),
+        remove(styles.remove),
+      )
+  }
+  const arriving = arrivingFiles(facts)
+  if (facts.pending.length + arriving.length === 0) return h.div.attr('id', id('attachment-tray')).attr('hidden', '')
+  return h.div
+    .attr('id', id('attachment-tray'))
+    .class(styles.tray)
+    .children(
+      h.ul
+        .class(styles.list)
+        .attr('aria-label', 'Attachments')
+        .children(
+          ...facts.pending.map((file, index) => card(file, index)),
+          ...arriving.map(({ entry, file }, at) => card(file, facts.pending.length + at, entry)),
+        ),
+    )
+}

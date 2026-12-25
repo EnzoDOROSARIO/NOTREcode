@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { composerAnswers } from '@notrecode/web-plugin/composer-answers'
 import { assert, describe, it } from '@effect/vitest'
 import { approveCommand, interruptCommand, rejectCommand, rememberCommand } from '@notrecode/agent-loop/ui-metadata'
 import { WebMcpBridge } from '@notrecode/webmcp/bridge'
@@ -662,6 +663,21 @@ describe('shell actions: one list for the palette and WebMCP', () => {
         shellActions.find(action => action.name === name),
         'the human action still exists',
       )
+    }
+  })
+
+  it('refuses to send an answer whose files are still on their way, in the words the card shows', () => {
+    const model = withThread('')
+    const answers = composerAnswers.of(model.currentPanel)
+    const before = answers.current()
+    const held = 'Files are still uploading. Send when they are done.'
+    answers.publish({ ...before, as: 'codex', question: 'q-1', held })
+    try {
+      const send = shellActions.find(action => action.name === 'composer.send')
+      assert.strictEqual(send?.run({ m: ShellMessage, model, input: { text: 'See the log' }, correlationId: '' }), held)
+      assert.strictEqual(answers.current().sent, before.sent)
+    } finally {
+      answers.publish(before)
     }
   })
 

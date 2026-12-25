@@ -1597,7 +1597,9 @@ export const shellActions: ReadonlyArray<ShellAction> = [
       if (typeof thread === 'string') return thread
       const draft = call.input.text ?? thread.threadView.draft
       if (draft.trim() === '' && thread.threadView.pending.length === 0) return 'The message box is empty: pass `text`, or run page.composer.type first.'
-      if (sendAnswer({ panel: call.model.currentPanel, custom: draft })) return toThreadView(call, [ThreadViewMessage.UpdatedDraft({ value: '' })])
+      const answered = sendAnswer({ panel: call.model.currentPanel, custom: draft })
+      if (answered === 'held') return composerAnswers.of(call.model.currentPanel).current().held
+      if (answered === 'sent') return toThreadView(call, [ThreadViewMessage.UpdatedDraft({ value: '' })])
       return toThreadView(call, [
         ...(call.input.text === undefined ? [] : [ThreadViewMessage.UpdatedDraft({ value: call.input.text })]),
         ThreadViewMessage.Submitted(correlation(call)),

@@ -118,6 +118,8 @@ export const RunControlFacts = Schema.Struct({
   asksQuestion: Schema.Boolean,
   /** That question once read: the card draws its choices; null until `questions.list` answers, or when none matched. */
   question: Schema.NullOr(WaitingQuestion),
+  /** Why its answer waits (a file on its way, or one that failed), in words; `''` or absent when it can go. */
+  held: Schema.optionalKey(Schema.String),
 })
 export type RunControlFacts = typeof RunControlFacts.Type
 
@@ -162,6 +164,7 @@ const sameFacts = (left: RunControlFacts, right: RunControlFacts): boolean =>
   left.runId === right.runId &&
   left.threadId === right.threadId &&
   left.asksQuestion === right.asksQuestion &&
+  left.held === right.held &&
   JSON.stringify(left.question) === JSON.stringify(right.question)
 
 /** One channel per thread tab, by the layout's panel id. */

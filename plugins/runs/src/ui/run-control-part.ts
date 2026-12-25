@@ -52,6 +52,8 @@ export const RunControlModel = Schema.Struct({
 })
 export type RunControlModel = typeof RunControlModel.Type
 
+// The thread panel supplies uploaded parts. The question operation validates them.
+const AnswerFiles = Schema.optionalKey(Schema.Array(Schema.Record(Schema.String, Schema.Json)))
 export const RunControlMessage = UiSchema.TaggedEnum({
   ReceivedRunEvent: { event: RunEvent },
   /** What a queued run waits for, read again while it waits: its place in the line for a run slot moves without an event. */
@@ -83,7 +85,7 @@ export const RunControlMessage = UiSchema.TaggedEnum({
   /** `questions.list` answered for the question wait: the question it asked, or null when none matches. */
   ReadQuestion: { approval: Schema.String, question: Schema.NullOr(WaitingQuestion) },
   /** The person answered the question in the card: `questions.answer`, and the run's own events move the card. */
-  AnswerQuestion: { selected: Schema.Array(Schema.String), custom: Schema.String, threadId: Schema.String },
+  AnswerQuestion: { attachments: AnswerFiles, selected: Schema.Array(Schema.String), custom: Schema.String, threadId: Schema.String },
   /** The signal or the stop was delivered; the run's own events move the line. */
   Delivered: {},
   /** `questions.answer` took the answer to the question this wait asked. */
@@ -277,16 +279,23 @@ class ReadWaitingQuestion extends Command.Service<ReadWaitingQuestion>()('ReadWa
 
 /** The person's answer, through the same `questions.answer` the Questions panel and `notre questions answer` call. */
 class AnswerWaitingQuestion extends Command.Service<AnswerWaitingQuestion>()('AnswerWaitingQuestion', {
-  args: { id: Schema.String, approval: Schema.String, threadId: Schema.String, selected: Schema.Array(Schema.String), custom: Schema.String },
+  args: {
+    id: Schema.String,
+    approval: Schema.String,
+    threadId: Schema.String,
+    attachments: AnswerFiles,
+    selected: Schema.Array(Schema.String),
+    custom: Schema.String,
+  },
   success: RunControlMessage,
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      return ({ id, approval, threadId, selected, custom }) =>
+      return ({ id, approval, threadId, selected, custom, attachments }) =>
         pageCode(() => import('./waiting-question.ts')).pipe(
-          Effect.flatMap(module => module.answerWaitingQuestion({ invokeById: client.invokeById, id, threadId, selected, custom })),
+          Effect.flatMap(module => module.answerWaitingQuestion({ invokeById: client.invokeById, id, threadId, selected, custom, attachments })),
           Effect.map(answer => RunControlMessage.AnsweredQuestion({ approval, answer })),
           Effect.catch(error => Effect.succeed(failed(error))),
         )
@@ -463,7 +472,9 @@ const update = (model: RunControlModel, message: RunControlMessage): RunControlS
         model: {
           ...model,
           answering: true,
-          answeredWith: [...message.selected, message.custom.trim()].filter(part => part !== '').join(', '),
+          answeredWith: [...message.selected, message.custom.trim(), ...(message.attachments ?? []).map(file => file['name'] ?? file['uri'])]
+            .filter(part => part !== '')
+            .join(', '),
           error: '',
           errorTag: '',
         },
@@ -474,6 +485,7 @@ const update = (model: RunControlModel, message: RunControlMessage): RunControlS
             threadId: message.threadId,
             selected: message.selected,
             custom: message.custom,
+            ...(message.attachments ? { attachments: message.attachments } : {}),
           }),
         ],
       }
@@ -545,6 +557,8 @@ interface RunControlInputs<M> {
   readonly mayDecide: boolean
   /** The thread the run is on: a declared answer's `$threadId`. */
   readonly threadId: string
+  /** Why the answer waits for its files, in words; `''` when it can go. */
+  readonly held: string
   readonly wrap: (message: RunControlMessage) => M
 }
 
@@ -579,6 +593,7 @@ const view = <M>(h: Html.H<M>, model: RunControlModel, inputs: RunControlInputs<
       threadId: inputs.threadId,
       asksQuestion: parkedOnQuestion(model),
       question: model.question,
+      held: inputs.held,
     }),
   )
   return h.div

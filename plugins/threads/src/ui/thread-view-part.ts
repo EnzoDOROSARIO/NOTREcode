@@ -78,7 +78,7 @@ import {
   type ToolRow,
 } from '@notrecode/threads/timeline'
 import { FindInThread, FindKind, FindMatch } from '@notrecode/threads/find-in-thread'
-import { Arriving, Attachments, earlyDrops, maxBytes, maxPending, Pending, PickedFile } from '@notrecode/threads/web/attachments'
+import { addedFilesNotice, Arriving, Attachments, earlyDrops, maxPending, Pending, PickedFile } from '@notrecode/threads/web/attachments'
 import type { ComposerEvents } from '@notrecode/threads/web/composer-component'
 import type { ComposerTrayEvents } from '@notrecode/threads/web/composer-tray-component'
 import { drawComposerFacts } from '@notrecode/threads/web/composer-facts'
@@ -718,6 +718,8 @@ export const ThreadViewModel = Schema.Struct({
   answerWait: Schema.Boolean,
   /** Who the composer answers under its Answering chip (`composerAnswers`); `''` while it writes a normal message. */
   answering: Schema.String,
+  /** The question that is, and the tab it waits in: files a person adds to the message box are for it. */
+  answeringTo: Schema.optionalKey(Schema.Struct({ panel: Schema.String, question: Schema.String })),
   /**
    * The seq to read the page before the oldest loaded message from (`messages.list` with `order: "desc"`), from the
    * snapshot's `earlier`; null when the thread's first message is loaded, so nothing is left to ask for.
@@ -837,7 +839,7 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   /** A queued message taken back to edit: its words and its files return to the composer (`ImageDraft.restore`). */
   RestoredQueued: { text: Schema.String, files: Schema.Array(Pending), place: Schema.NullOr(Schema.Int) },
   /** The composer's Answering chip moved (`composerAnswers`): the send seat answers `as`, or sends when `''`. */
-  GotAnswering: { as: Schema.String },
+  GotAnswering: { as: Schema.String, to: Schema.optionalKey(Schema.Struct({ panel: Schema.String, question: Schema.String })) },
   /** ↑ / ↓ / Escape in the message box (`page.composer.recall`): an earlier message of the person's, or back to the empty draft. */
   Recalled: { step: RecallStep },
   /** The folder chip picked where the new thread runs (`page.composer.folder`); `''` is the server's own folder. */
@@ -1184,7 +1186,8 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   SendFailed: { message: Schema.String, tag: Schema.String, posted: Schema.Boolean },
   Failed: { message: Schema.String, tag: Schema.optionalKey(Schema.String) },
   PickFiles: {},
-  GotFiles: { files: Schema.Array(PickedFile) },
+  /** `byPerson` marks a pick or a paste: only those may go to the answer the message box writes, never a page command's files. */
+  GotFiles: { files: Schema.Array(PickedFile), byPerson: Schema.optionalKey(Schema.Boolean) },
   /**
    * A message copied from this app was pasted into the composer: the words are already in the draft (the field inserts
    * them), and its files are read back into the tray as the copied message names them.
@@ -1718,33 +1721,6 @@ const RevealMessage = Command.make(
       Effect.map(found => ThreadViewMessage.RevealSettled({ found })),
     ),
 )
-
-/**
- * What a read left out, in the composer's notice: files over the limit, and folders or files the browser could not read.
- * A restored file the store no longer holds is not a folder: its fix is to copy the message again, from the thread.
- */
-const addedFilesNotice = (read: {
-  readonly tooLarge: ReadonlyArray<string>
-  readonly limit?: number | undefined
-  readonly unreadable: ReadonlyArray<string>
-  readonly restored?: boolean | undefined
-}): string | undefined => {
-  const parts = [
-    ...(read.tooLarge.length === 0
-      ? []
-      : [
-          `Too large to attach (over ${Attachments.sizeLabel(read.limit ?? maxBytes)}): ${read.tooLarge.join(', ')}. Attach a smaller file, or raise artifacts.maxBytes in Settings.`,
-        ]),
-    ...(read.unreadable.length === 0
-      ? []
-      : [
-          read.restored === true
-            ? `Not attached: ${read.unreadable.join(', ')}. Their copy is no longer stored, so copy them from the message again.`
-            : `Not attached: ${read.unreadable.join(', ')}. A folder cannot be attached: drop the files inside it.`,
-        ]),
-  ]
-  return parts.length === 0 ? undefined : parts.join(' ')
-}
 
 /** Where the caret sits in this thread's composer: a picture added from a restore lands there too, as a pasted one does. */
 const composerSelection = (threadId: string) => {
@@ -4245,7 +4221,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
         sentBy: message.value === '' ? model.sentBy : null,
         guard: message.value.trim() === '' ? null : model.guard,
       }),
-    GotAnswering: (message): ThreadViewStep => only({ ...model, answering: message.as }),
+    GotAnswering: (message): ThreadViewStep => only({ ...model, answering: message.as, ...(message.to === undefined ? {} : { answeringTo: message.to }) }),
     SharedRevision: (message): ThreadViewStep => only({ ...model, shared: { draftId: message.draftId, seq: message.seq } }),
     EditedByOther: (message): ThreadViewStep => {
       const others = { participant: message.participant, kind: 'edited' as const, at: message.at }
@@ -4390,7 +4366,10 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
         out: { _tag: 'ThreadCreated', threadId: message.threadId },
       }
     },
-    PickFiles: (): ThreadViewStep => ({ model, commands: [HtmlFiles.pick(picked => ThreadViewMessage.GotFiles({ files: picked.files }), { multiple: true })] }),
+    PickFiles: (): ThreadViewStep => ({
+      model,
+      commands: [HtmlFiles.pick(picked => ThreadViewMessage.GotFiles({ files: picked.files, byPerson: true }), { multiple: true })],
+    }),
     GotFiles: (message): ThreadViewStep => {
       if (message.files.length === 0) return only(model)
       const files = message.files.slice(0, maxPending - model.pending.length)
@@ -5711,7 +5690,9 @@ const subscriptions = <M>(
     // The composer decides whether a send answers the waiting question; the seat follows (`ComposerBar.send`).
     Subscription.make(
       `${prefix}answering`,
-      composerAnswers.of(panel).changes.pipe(Stream.map(answer => wrap(ThreadViewMessage.GotAnswering({ as: answer.as })))),
+      composerAnswers
+        .of(panel)
+        .changes.pipe(Stream.map(answer => wrap(ThreadViewMessage.GotAnswering({ as: answer.as, to: { panel, question: answer.question } })))),
     ),
     ...(model.threadId === ''
       ? [
@@ -5780,7 +5761,9 @@ const subscriptions = <M>(
     Subscription.make(`${prefix}paste`, model.threadId, threadId =>
       Attachments.pasted(threadId).pipe(
         Stream.map(pasted =>
-          pasted._tag === 'Files' ? wrap(ThreadViewMessage.GotFiles({ files: pasted.files })) : wrap(ThreadViewMessage.PastedCopy({ message: pasted.message })),
+          pasted._tag === 'Files'
+            ? wrap(ThreadViewMessage.GotFiles({ files: pasted.files, byPerson: true }))
+            : wrap(ThreadViewMessage.PastedCopy({ message: pasted.message })),
         ),
       ),
     ),

@@ -1,3 +1,4 @@
+import { AnswerFiles } from '@notrecode/threads/contracts/answer-files'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { Context, Effect, Schema } from 'effect'
 
@@ -70,7 +71,8 @@ const QuestionStatus = Schema.Literals(['open', 'answered', 'skipped', 'withdraw
 type QuestionStatus = typeof QuestionStatus.Type
 
 const Answer = Schema.Struct({
-  /** Labels of the chosen options; empty with no `custom` means the user skipped the question. */
+  attachments: AnswerFiles,
+  /** Labels of the chosen options; empty with no words or files means the user skipped the question. */
   selected: Schema.Array(Schema.String),
   custom: Schema.NullOr(Schema.String),
   by: Schema.String,
@@ -248,6 +250,7 @@ export class QuestionIdInvalid extends Schema.TaggedError<QuestionIdInvalid>()('
 const QuestionError = Schema.Union([QuestionNotFound, QuestionRefused, QuestionIdInvalid, QuestionStorageFailure])
 
 export const AskAnswer = Schema.Struct({
+  attachments: AnswerFiles,
   questionId: Schema.String,
   question: Schema.String,
   header: Schema.optionalKey(Schema.String),
@@ -260,6 +263,7 @@ export const AskAnswer = Schema.Struct({
 export type AskAnswer = typeof AskAnswer.Type
 
 export const AskOutcome = Schema.Struct({
+  attachments: AnswerFiles,
   /** The first question's id (the batch id when several were asked). */
   questionId: Schema.String,
   /** The call's overall status: `answered` when any question was answered, `skipped` when every one was skipped. */
@@ -319,6 +323,7 @@ export const AskedOnRunCard = Context.Reference<boolean>('notrecode/agent-loop/A
 export const AskedForCall = Context.Reference<string | undefined>('notrecode/agent-loop/AskedForCall', { defaultValue: () => undefined })
 
 const AnswerInput = Schema.Struct({
+  attachments: AnswerFiles,
   id: Schema.NonEmptyString.annotate({
     description: 'The full question id, or any unique prefix of at least 8 characters that `notre questions list` prints.',
   }),
@@ -336,7 +341,7 @@ export const questionsAnswer = defineOperation({
   kind: 'mutation',
   exposure: ['ui'],
   description:
-    'Answer an open question: `selected` option labels and/or a `custom` text; neither skips it. The waiting agent continues with the answer. An expired question can still be answered: the asking thread gets the answer as a message and its agent is woken. Only a person answers. `fromMessageId` confirms the person’s own chat reply the agent proposed for this question, instead of the choices. Runs only when the user answers.',
+    'Answer an open question: `selected` option labels, `custom` text or uploaded `attachments`. An empty answer skips it. The waiting agent continues with the answer. An expired question can still be answered: the asking thread gets the answer as a message and its agent is woken. Only a person answers. `fromMessageId` confirms the person’s own chat reply the agent proposed for this question, instead of the choices. Runs only when the user answers.',
   input: AnswerInput,
   output: Question,
   error: QuestionError,
@@ -553,6 +558,7 @@ export const questionsList = defineOperation({
 const QuestionRowStatus = Schema.Literals(['open', 'answered', 'skipped', 'withdrawn', 'expired', 'decided', 'built', 'landed', 'closed', 'declined'])
 
 const RowAnswer = Schema.Struct({
+  attachments: AnswerFiles,
   /** What the person gave: the choices, their own words, or nothing (a skip). */
   kind: Schema.Literals(['choice', 'text', 'none']),
   text: Schema.String,

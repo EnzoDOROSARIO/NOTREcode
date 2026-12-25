@@ -1,3 +1,4 @@
+import { type FileAction, fileInput, UploadAnswer } from '@notrecode/threads/web/answer-files'
 import { Subscription } from '@effect/ui'
 import { askCard, AskNumbers } from '@notrecode/web-plugin/ask-card'
 import { SandboxedPage } from '@notrecode/web-plugin/sandboxed-page'
@@ -73,6 +74,7 @@ describe('the questions dock above the composer', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(QuestionCardNoDeps, {})
       s.subscription(reading, QuestionCardMessage.Read({ questions: [question({ detached: true })], thread: 't-1', place: 'status' }))
+        .expectMount(fileInput({}))
         .expect(Locator.attr('data-question', 'open'))
         .toHaveAttribute('data-dock-approval', false)
         .expect(Locator.attr('data-question-choice', 'Postgres'))
@@ -93,6 +95,7 @@ describe('the questions dock above the composer', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(QuestionCardNoDeps, {})
       s.subscription(reading, QuestionCardMessage.Read({ questions: [question()], thread: 't-1', place: 'composer' }))
+        .expectMount(fileInput({}))
         .expect(Locator.attr('data-question', 'open'))
         .toHaveAttribute('data-dock-approval', '')
         .childEmit(RadioGroup, 'choices:q-1', RadioGroupEvents.Picked({ value: 'Postgres' }))
@@ -109,8 +112,22 @@ describe('the questions dock above the composer', () => {
     Effect.map(HtmlScene.make(QuestionCardNoDeps, {}), s =>
       s
         .subscription(reading, QuestionCardMessage.Read({ questions: [question(over)], thread: 't-1', place: 'composer', panel: 'p-dock' }))
+        .expectMount(fileInput({}))
         .expectMount(AskNumbers({})),
     )
+
+  // The thread panel around the card is a drop target too: the innermost one takes the file, so it is attached once.
+  it.effect('scene: a file dropped on the card is its own answer’s', () =>
+    Effect.gen(function* () {
+      const file = new File(['a'], 'run.log', { type: 'text/plain' })
+      const s = yield* docked({ allowCustom: true })
+      s.drop(Locator.attr('data-question-choice', 'Postgres'), { files: [file] })
+        .expectHas(UploadAnswer.make({ files: [file], threadId: 't-1' }))
+        .resolve(UploadAnswer, { stored: [], failed: [file], notice: '' })
+        .expect(Locator.attr('data-question-choice', 'Postgres'))
+        .toBeDisabled()
+    }),
+  )
 
   it.effect('scene: over a composer one press answers, and the card has no field and no fold', () =>
     Effect.gen(function* () {
@@ -180,10 +197,30 @@ describe('the questions dock above the composer', () => {
     }),
   )
 
+  it.effect('scene: files handed from the message box join the answer, which waits for them', () =>
+    Effect.gen(function* () {
+      const file = new File(['log'], 'run.log', { type: 'text/plain' })
+      const attachment = { _tag: 'AttachmentRef' as const, name: file.name, mediaType: file.type, uri: `artifact:sha256:${'a'.repeat(64)}` }
+      const event = (action: FileAction) => QuestionCardMessage.Files({ id: 'q-1', threadId: 't-1', action })
+      const preview = { name: file.name, mediaType: file.type, size: file.size, dataUrl: 'data:text/plain,' }
+      const stored = { stored: [{ file, attachment, preview }], failed: [], notice: '' }
+      const s = yield* docked({ allowCustom: true })
+      s.subscription(Subscription.keyOf('handed', ['p-dock', 'q-1', 't-1']), event({ _tag: 'Add', files: [file] }))
+        .expect(Locator.attr('data-question-choice', 'Postgres'))
+        .toBeDisabled()
+        .resolve(UploadAnswer, stored)
+        .expect(Locator.attr('data-question-choice', 'Postgres'))
+        .toBeDisabled(false)
+        .click(Locator.attr('data-question-choice', 'Postgres'))
+        .resolve(AnswerQuestion, QuestionCardMessage.Loaded({ questions: [], thread: 't-1', place: 'composer' }))
+    }),
+  )
+
   it.effect('scene: folds to one line and opens again', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(QuestionCardNoDeps, {})
       s.subscription(reading, QuestionCardMessage.Read({ questions: [question()], thread: 't-1', place: 'composer' }))
+        .expectMount(fileInput({}))
         .click(Locator.attr('data-question-fold', 'open'))
         .expect(Locator.attr('data-question-dock', 'folded'))
         .toHaveAttribute('data-dock-approval', false)
@@ -192,6 +229,7 @@ describe('the questions dock above the composer', () => {
         .expect(Locator.attr('data-question-choice', 'Postgres'))
         .toBeAbsent()
         .click(Locator.attr('data-question-fold', 'folded'))
+        .expectMount(fileInput({}))
         .expect(Locator.attr('data-question-choice', 'Postgres'))
         .toExist()
     }),
@@ -202,6 +240,7 @@ describe('the questions dock above the composer', () => {
       const asked = question({ question: 'Which header?\n\n```html preview Header\n<div>Short header mock</div>\n```\n\nPick **one**.' })
       const s = yield* HtmlScene.make(QuestionCardNoDeps, {})
       s.subscription(reading, QuestionCardMessage.Read({ questions: [asked], thread: 't-1', place: 'composer' }))
+        .expectMount(fileInput({}))
         // Open, the fence draws in its sandboxed frame.
         .expectMount(SandboxedPage.drawn({ label: 'Header', html: '<div>Short header mock</div>', fit: { min: 48, max: 320 } }))
         .click(Locator.attr('data-question-fold', 'open'))

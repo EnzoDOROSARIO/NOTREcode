@@ -17,14 +17,17 @@ const vcsKinds: ReadonlySet<string> = new Set(['change', 'commit', 'revset'])
 const followUpKinds: ReadonlySet<string> = new Set(['ask', 'plan', 'phase', 'check'])
 
 /** The answer as the transcript's record says it ("Concise, with examples"): picks and own words alike, unquoted. */
-const saidOf = (answer: { readonly selected: ReadonlyArray<string>; readonly custom: string | null }): string =>
-  [...answer.selected, ...(answer.custom === null ? [] : [answer.custom])].join(', ')
+const saidOf = (answer: {
+  readonly selected: ReadonlyArray<string>
+  readonly attachments?: ReadonlyArray<{ readonly name?: string; readonly uri: string }>
+  readonly custom: string | null
+}): string =>
+  [...answer.selected, ...(answer.attachments ?? []).map(file => file.name ?? file.uri), ...(answer.custom === null ? [] : [answer.custom])].join(', ')
 
 const answered = (question: Question): string => `→ ${saidOf(question.answer ?? { selected: [], custom: null })}`
 
 /** The card's one line for a question: its answer, its state, or the reply waiting for the person to confirm it. */
-const proposalSaid = (proposal: { readonly selected: ReadonlyArray<string>; readonly custom: string | null }): string =>
-  saidOf({ selected: proposal.selected, custom: proposal.custom })
+const proposalSaid = (proposal: { readonly selected: ReadonlyArray<string>; readonly custom: string | null }) => saidOf(proposal)
 
 const questionDetail = (question: Question): string => {
   if (question.status === 'open') return question.proposal === undefined ? '' : `reply ready: ${proposalSaid(question.proposal)}`
@@ -44,9 +47,13 @@ const workLink = (question: Question): WorkLink | null => {
   return link.label !== undefined || !shortIdKinds.has(link.kind) ? link : { ...link, label: link.value.slice(0, 8) }
 }
 
-const answerKindOf = (answer: { readonly selected: ReadonlyArray<string>; readonly custom: string | null }): 'none' | 'text' | 'choice' => {
+const answerKindOf = (answer: {
+  readonly selected: ReadonlyArray<string>
+  readonly attachments?: ReadonlyArray<{ readonly name?: string; readonly uri: string }>
+  readonly custom: string | null
+}): 'none' | 'text' | 'choice' => {
   if (answer.selected.length > 0) return 'choice'
-  return answer.custom === null ? 'none' : 'text'
+  return answer.custom === null && !answer.attachments?.length ? 'none' : 'text'
 }
 
 const historyStates: ReadonlySet<string> = new Set(['skipped', 'withdrawn', 'expired', 'closed', 'declined'])
@@ -93,7 +100,7 @@ export class QuestionNames {
 const cardDetailOf = (row: QuestionRow): string => {
   if (row.direction === 'me-asked') return row.status === 'open' && !row.needsPerson ? '' : QuestionState.text(row)
   if (row.status === 'open') return ''
-  return row.answer === null ? row.detail : saidOf({ selected: row.answer.selected, custom: row.answer.custom })
+  return row.answer === null ? row.detail : saidOf(row.answer)
 }
 
 const fencedBlock = /^```[^\n]*\n[\s\S]*?\n```[ \t]*$/gmu
@@ -156,7 +163,8 @@ export const questionRowOf = (question: Question): QuestionRow => {
         ? null
         : {
             kind: answerKindOf(question.answer),
-            text: [...question.answer.selected, ...(question.answer.custom === null ? [] : [question.answer.custom])].join(', '),
+            text: saidOf(question.answer),
+            ...(question.answer?.attachments === undefined ? {} : { attachments: question.answer.attachments }),
             selected: question.answer.selected,
             custom: question.answer.custom,
             by: question.answer.by,
