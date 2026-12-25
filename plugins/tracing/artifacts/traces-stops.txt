@@ -1,10 +1,11 @@
-$ notre traces stops   # after two stops of the server
+$ notre traces stops   # after three stops of the server
 BEGAN                        MS  LOAD  CAUSE    WORK MS     LONGEST WORK
 <time>                     2600  21.4  disk     2300 in 23  SELECT body FROM mes…
 <time>                      400   6.5  waiting  -           no name
+<time>                      300   6.5  disk     -           no name
 
 why
-       2600 ms  1 stop(s)  disk
+       2900 ms  2 stop(s)  disk
         400 ms  1 stop(s)  waiting: no core given or blocked
 
 what held the server
@@ -15,8 +16,9 @@ seen by the second thread
   <time>  2600 ms, it was late itself for 12 ms · picture after 310 ms
     in pread (libsystem_kernel.dylib) < unixRead (libsqlite3.dylib) < sqlite3_step (libsqlite3.dylib)
     other threads: pwrite < walCheckpoint
-  <time>  400 ms, it was late itself for 0 ms · picture after 390 ms (perhaps after the end)
+  <time>  400 ms, it was late itself for 0 ms · picture after 390 ms (too late: not the cause)
     in kevent (libsystem_kernel.dylib)
-2 stop(s), 3000 ms together, longest 2600 ms, 50 ms of each minute; 500 ms without a name
+  <time>  300 ms, it was late itself for 0 ms · no picture: the cause is known without one
+3 stop(s), 3300 ms together, longest 2600 ms, 55 ms of each minute; 800 ms without a name
 1 stop(s) of other notre programs, such as commands, 5100 ms together, longest 5100 ms: not counted above
 1 more left out: this version cannot read how it was written

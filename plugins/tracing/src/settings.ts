@@ -49,7 +49,7 @@ export const TracingSettings = Schema.Struct({
       /** One picture of the calls the process is in, taken during a stop. Default false. */
       nameBlockedCall: Schema.optionalKey(Schema.Boolean).annotate({
         description:
-          'Find out what the server is stuck in: when it has answered nobody for 0.4 seconds, a second thread takes one picture of the system calls it is in (macOS only) and notes whether the whole machine stood still. Only names of functions and times are kept, five pictures an hour and fifty in all at most. Turn it on while you look for the cause of stops. Default false.',
+          'Find out what the server is stuck in: when it has answered nobody for 0.4 seconds, a second thread takes one picture of the system calls it is in (macOS only) and notes whether the whole machine stood still. No picture is taken of a stop whose cause is known without one. Only names of functions and times are kept. It ends by itself after ten pictures (five an hour at most), after 24 hours, or when a picture may have held the server for more than 0.1 seconds; turn it off and on to start again. Default false.',
       }),
     }),
   ).annotate({ description: 'When the server answered nobody, and what it was running then (`notre traces stops`). On whenever the store is.' }),

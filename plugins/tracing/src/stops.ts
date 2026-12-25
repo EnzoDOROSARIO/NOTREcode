@@ -3,13 +3,14 @@ import type { KernelHandleShape } from '@notrecode/kernel/kernel-service'
 import { repeatWhileCurrent } from '@notrecode/kernel/repeat-while-current'
 import { type Migration, migrate } from '@notrecode/storage'
 import { StatementCounts } from '@notrecode/storage/statement-counts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { Clock, Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import type { ServerStop, StopCause, StopsAnswer, StopsQuery } from './stops-contracts.ts'
 import { Stop, StopSeen, StopUsed, StopWork } from './stops-contracts.ts'
 import { causeOf, collectedWithin, type Collection, useBetween } from './stop-causes.ts'
 import { makeRunningWork } from './running-work.ts'
-import { makeStopSampler, type SamplerCommand, samplerFor, type StopSampler } from './stop-sampler.ts'
+import { makeStopSampler, type SamplerCommand, samplerFor, type StopSampler, WatchEnd } from './stop-sampler.ts'
 import { TraceStoreError } from './traces-contracts.ts'
 
 const migrations: ReadonlyArray<Migration> = [
@@ -49,6 +50,19 @@ const migrations: ReadonlyArray<Migration> = [
       yield* sql`ALTER TABLE server_stops ADD COLUMN seen TEXT`
     }),
   },
+  // One row while `nameBlockedCall` is on: what a restart must not start again, without reading the stops for it.
+  {
+    id: '006_the_watch_for_the_blocked_call',
+    run: Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      yield* sql`CREATE TABLE server_stops_watch (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        since_ms INTEGER NOT NULL,
+        pictures TEXT NOT NULL,
+        ended TEXT
+      )`
+    }),
+  },
 ]
 
 export interface StopsOptions {
@@ -75,7 +89,9 @@ const maxWork = 5
 /** A stop is at least this long when the second thread takes its picture. */
 const pictureAfterMillis = 300
 const picturesPerHour = 5
-const picturesKept = 50
+/** One watch: this many pictures and this long, restarts included. It begins again only when the setting is turned off and on. */
+const picturesInAll = 10
+const watchMillis = 24 * 3_600_000
 
 /**
  * Work as the table keeps it. At a restart the older server still writes its stops while the new one reads them, so a
@@ -109,13 +125,17 @@ const decodeRow = Schema.decodeUnknownEffect(StopRow)
 
 const toStoreError = (error: { readonly message: string }) => new TraceStoreError({ reason: `server stops query failed: ${error.message}` })
 
-/** Whether the picture shows the stop: one asked for in time can still be taken after its end. */
+/** Whether the picture shows the stop: one asked for in time can still be finished after its end. */
 const takenIn = (ms: number, { sample }: StopSeen) => {
   if (sample === null) return null
-  if (sample.afterMs >= ms) return 'after'
 
-  return sample.afterMs + sample.tookMs <= ms ? 'during' : 'unclear'
+  return sample.afterMs + sample.tookMs <= ms ? 'during' : 'too-late'
 }
+
+/** The watch as its one row keeps it: since when, when each picture was asked for, and why it ended. */
+const decodeWatch = Schema.decodeUnknownEffect(
+  Schema.Struct({ since_ms: Schema.Int, pictures: Schema.fromJsonString(Schema.Array(Schema.Int)), ended: Schema.NullOr(WatchEnd) }),
+)
 
 const stopOf = Effect.fnUntraced(function* (row: typeof StopRow.Type) {
   // Another version may read other things of the process; the stop itself still counts, its cause is then unknown.
@@ -135,6 +155,12 @@ const stopOf = Effect.fnUntraced(function* (row: typeof StopRow.Type) {
 
   return stop
 })
+
+/** What happened to the watch since it was last written. */
+interface WatchNews {
+  readonly pictures: Array<number>
+  ended: WatchEnd | null
+}
 
 /** A stop not yet written: collections of memory are heard of only after it, so theirs is added when it is written. */
 interface PendingStop extends Omit<ServerStop, 'cause' | 'seen'> {
@@ -202,6 +228,8 @@ export const makeStops = Effect.fn('server stops make')(function* (options: Stop
   /** What the second thread saw arrives after the stop, before or after it is written. */
   const seen = new Map<number, StopSeen>()
   const rows = new Map<number, number>()
+  /** The pictures and the end the table does not have yet. */
+  const news: WatchNews = { pictures: [], ended: null }
 
   const look = Effect.gen(function* () {
     const at = now()
@@ -248,13 +276,29 @@ export const makeStops = Effect.fn('server stops make')(function* (options: Stop
     )
     // A second thread that failed answers no more.
     for (const key of [...rows.keys()].slice(0, -1_000)) rows.delete(key)
-    // whole-table-read: the table keeps `maxStops` at most, and a picture is written five times an hour at most.
-    if (known.some(({ what }) => what.sample !== null))
-      yield* sql`UPDATE server_stops SET seen = json_set(seen, '$.sample', NULL) WHERE id IN (
-        SELECT id FROM server_stops WHERE json_extract(seen, '$.sample') IS NOT NULL ORDER BY id DESC LIMIT -1 OFFSET ${picturesKept})`
+  })
+
+  const writeWatch = Effect.gen(function* () {
+    const pictures = news.pictures.splice(0)
+    const { ended } = news
+    if (pictures.length === 0 && ended === null) return
+    news.ended = null
+    yield* Effect.gen(function* () {
+      for (const at of pictures) yield* sql`UPDATE server_stops_watch SET pictures = json_insert(pictures, '$[#]', ${at}) WHERE id = 1`
+      if (ended !== null) yield* sql`UPDATE server_stops_watch SET ended = ${ended} WHERE id = 1`
+    }).pipe(
+      sql.withTransaction,
+      Effect.tapError(() =>
+        Effect.sync(() => {
+          news.pictures.unshift(...pictures)
+          news.ended ??= ended
+        }),
+      ),
+    )
   })
 
   const write = Effect.gen(function* () {
+    yield* writeWatch
     const heard = collections.splice(0)
     // One that ended after the last look may belong to a stop nobody has seen yet.
     collections.push(...heard.filter(({ startMs, ms }) => startMs + ms > last.at))
@@ -311,19 +355,27 @@ export const makeStops = Effect.fn('server stops make')(function* (options: Stop
   /** The second thread, for as long as this recorder looks: once it does not, silence means nothing. */
   const beWatched = Effect.gen(function* () {
     // A command writes its stops here too; a thread and pictures for each would cost it more than they tell.
-    if (options.nameBlockedCall !== true || !server) return
+    if (!server) return
+    // Turned off: the next time it is turned on is a new watch.
+    if (options.nameBlockedCall !== true) return yield* sql`DELETE FROM server_stops_watch WHERE id = 1`
     const time = yield* Clock.currentTimeMillis
-    // whole-table-read: once, when the recorder starts.
-    const taken = yield* sql<{
-      readonly at_ms: number
-    }>`SELECT at_ms FROM server_stops WHERE at_ms > ${time - 3_600_000} AND json_extract(seen, '$.sample') IS NOT NULL`
+    yield* sql`INSERT INTO server_stops_watch (id, since_ms, pictures) VALUES (1, ${time}, '[]') ON CONFLICT (id) DO NOTHING`
+    const [row] = yield* sql`SELECT since_ms, pictures, ended FROM server_stops_watch WHERE id = 1`
+    const watch = yield* decodeWatch(row)
+    const left = picturesInAll - watch.pictures.length
+    const endsInMillis = watch.since_ms + watchMillis - time
+    if (watch.ended !== null || left <= 0 || endsInMillis <= 0) return
     sampler = yield* makeStopSampler({
       pid: host.pid,
       sampler: options.sampler === undefined ? samplerFor(host.platform) : options.sampler,
       tickMillis,
       silenceMillis: tickMillis + Math.max(minMillis, pictureAfterMillis),
-      agesMillis: taken.map(row => Math.max(0, time - row.at_ms)),
+      agesMillis: watch.pictures.map(at => Math.max(0, time - at)),
       perHour: picturesPerHour,
+      left,
+      endsInMillis,
+      onAsked: () => void news.pictures.push(WallClock.currentTimeMillis()),
+      onEnd: why => void (news.ended = why),
     })
     yield* Effect.addFinalizer(() => Effect.sync(() => void (sampler = undefined)))
   }).pipe(

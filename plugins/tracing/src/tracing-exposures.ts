@@ -76,7 +76,7 @@ export const entries: ReadonlyArray<Exposure> = [
             {
               each: 'stops',
               lines: [
-                '[[  {at|time}  {ms} ms, it was late itself for {seen|pick:lateMs} ms]][[ · picture after {seen|pick:sample|pick:afterMs} ms]][[ ({seen|pick:taken|unless:during|map:after=taken after the end: not the cause,unclear=perhaps after the end})]][[ · {seen|pick:limited|yes:no picture: five were taken this hour}]]',
+                '[[  {at|time}  {ms} ms, it was late itself for {seen|pick:lateMs} ms]][[ · picture after {seen|pick:sample|pick:afterMs} ms]][[ ({seen|pick:taken|unless:during|map:too-late=too late: not the cause})]][[ · {seen|pick:skipped|map:late=no picture: this thread was late too,known=no picture: the cause is known without one,limit=no picture: five were taken this hour}]]',
                 '[[    in {seen|pick:sample|pick:inside|join: < }]]',
                 '[[    other threads: {seen|pick:sample|pick:others|join}]]',
               ],

@@ -43,12 +43,15 @@ export type StopUse = typeof StopUsed.Type
 const Cause = Schema.Literals(['computing', 'memory', 'disk', 'waiting'])
 export type StopCause = typeof Cause.Type
 
+/** Why a stop got no picture: the second thread was late itself, the cause is known without one, or the most for one hour were taken. */
+export const StopSkipped = Schema.Literals(['late', 'known', 'limit'])
+
 /** What a second thread saw of a stop, while `stops.nameBlockedCall` is on. */
 export const StopSeen = Schema.Struct({
   /** How much of the stop the second thread was not running either. Close to `ms`: the whole machine stood still, not just the server. */
   lateMs: Count,
-  /** No picture was taken, because the most for one hour were. */
-  limited: Schema.Boolean,
+  /** Why no picture was asked for. `null` where one was, or where the stop was too short for one. */
+  skipped: Schema.NullOr(StopSkipped),
   /** One picture of the calls the process was in. `null` where none was taken or none could be read. */
   sample: Schema.NullOr(
     Schema.Struct({
@@ -56,6 +59,8 @@ export const StopSeen = Schema.Struct({
       afterMs: Count,
       /** From then until it was taken at the latest. */
       tookMs: Count,
+      /** How late the second thread was from the request on. `lateMs` of the stop without it is what came before: no picture caused that. */
+      lateMs: Count,
       /** The calls the server's one thread was in, innermost first: names only. */
       inside: Schema.Array(Schema.String),
       /** The innermost calls of each other thread that was not idle. */
@@ -65,8 +70,8 @@ export const StopSeen = Schema.Struct({
 })
 export type StopSeen = typeof StopSeen.Type
 
-/** `during`: the picture was taken before the stop ended. `after`: it says nothing about the stop. `unclear`: the end fell in between. */
-const Taken = Schema.Literals(['during', 'unclear', 'after'])
+/** `during`: the picture was finished before the stop ended. `too-late`: it was not, so it does not name what held the server. */
+const Taken = Schema.Literals(['during', 'too-late'])
 
 export const Stop = Schema.Struct({
   /** Epoch milliseconds it began, to about 0.1 s. */

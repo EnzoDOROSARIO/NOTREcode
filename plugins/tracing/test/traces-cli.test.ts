@@ -140,7 +140,7 @@ describe('traces, run inspector and health on the CLI', () => {
 
         const now = yield* Clock.currentTimeMillis
         const did = (cpuMs: number, waits: number) => JSON.stringify({ cpuMs, systemMs: 20, collectMs: 0, waits, takenOff: 4, diskReads: 0, pageFaults: 0 })
-        const saw = (lateMs: number, limited: boolean, sample: StopSeen['sample']) => JSON.stringify({ lateMs, limited, sample })
+        const saw = (lateMs: number, skipped: StopSeen['skipped'], sample: StopSeen['sample']) => JSON.stringify({ lateMs, skipped, sample })
         const stop = (
           at: number,
           ms: number,
@@ -154,7 +154,14 @@ describe('traces, run inspector and health on the CLI', () => {
             yield* sql`INSERT INTO server_stops (at_ms, ms, load, pid, server, work, used, seen) VALUES (${at}, ${ms}, ${load}, ${1}, ${1}, ${JSON.stringify(work)}, ${used}, ${seen})`
           })
         yield* Effect.all([
-          stop(now - 120_000, 400, 6.5, did(12, 1), [], saw(0, false, { afterMs: 390, tookMs: 45, inside: ['kevent (libsystem_kernel.dylib)'], others: [] })),
+          stop(
+            now - 120_000,
+            400,
+            6.5,
+            did(12, 1),
+            [],
+            saw(0, null, { afterMs: 390, tookMs: 45, lateMs: 0, inside: ['kevent (libsystem_kernel.dylib)'], others: [] }),
+          ),
           stop(
             now - 60_000,
             2_600,
@@ -164,13 +171,15 @@ describe('traces, run inspector and health on the CLI', () => {
               { name: 'SELECT body FROM messages WHERE thread = ?', caller: 'op threads.turns', ms: 2_300, times: 23, longestMs: 180 },
               { name: 'op ui.contributions', caller: null, ms: 200, times: 1, longestMs: 200 },
             ],
-            saw(12, false, {
+            saw(12, null, {
               afterMs: 310,
               tookMs: 45,
+              lateMs: 0,
               inside: ['pread (libsystem_kernel.dylib)', 'unixRead (libsqlite3.dylib)', 'sqlite3_step (libsqlite3.dylib)'],
               others: ['pwrite < walCheckpoint'],
             }),
           ),
+          stop(now - 90_000, 300, 6.5, did(10, 900), [], saw(0, 'known', null)),
           SqlClient.SqlClient.use(sql => sql`INSERT INTO server_stops (at_ms, ms, work) VALUES (${now - 30_000}, 700, 'cut o')`),
           SqlClient.SqlClient.use(sql => sql`INSERT INTO server_stops (at_ms, ms, server, work) VALUES (${now - 20_000}, 5100, 0, '[]')`),
         ]).pipe(Effect.provide(SqliteClient.layer({ filename: path.join(dirs.home, 'data', 'notrecode.sqlite') })))
@@ -179,7 +188,7 @@ describe('traces, run inspector and health on the CLI', () => {
         assert.isTrue(listed.success, listed.output)
         assert.match(listed.stdout, /2600 +21\.4 +disk +2300 in 23 +SELECT body FROM[^\n]*\n[^\n]* 400 +6\.5 +waiting +- +no name/u)
         assert.include(listed.stdout, '2300 ms  1 stop(s)  SELECT body FROM messages WHERE thread = ? · from op threads.turns')
-        assert.include(listed.output, '2 stop(s), 3000 ms together, longest 2600 ms, 50 ms of each minute; 500 ms without a name')
+        assert.include(listed.output, '3 stop(s), 3300 ms together, longest 2600 ms, 55 ms of each minute; 800 ms without a name')
         assert.include(listed.output, '1 stop(s) of other notre programs, such as commands, 5100 ms together, longest 5100 ms: not counted above')
         assert.include(listed.output, '1 more left out: this version cannot read how it was written')
 
@@ -187,12 +196,14 @@ describe('traces, run inspector and health on the CLI', () => {
 
         assert.match(listed.stdout, /2600 ms, it was late itself for 12 ms · picture after 310 ms\n +in pread \(libsystem_kernel\.dylib\) < unixRead/u)
         assert.include(listed.stdout, 'other threads: pwrite < walCheckpoint')
-        assert.include(listed.stdout, 'picture after 390 ms (perhaps after the end)')
+        assert.include(listed.stdout, 'picture after 390 ms (too late: not the cause)')
+
+        assert.include(listed.stdout, '300 ms, it was late itself for 0 ms · no picture: the cause is known without one')
 
         yield* recordOutput({
           directory: 'plugins/tracing/artifacts',
           name: 'traces-stops',
-          command: 'notre traces stops   # after two stops of the server',
+          command: 'notre traces stops   # after three stops of the server',
           text: listed.output,
           replace: [[dirs.root, '<tmp>']],
         })
