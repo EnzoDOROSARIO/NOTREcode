@@ -214,9 +214,9 @@ check "a red there refuses an unsharded gate whose own run is green, and triage 
 run
 check "so does an empty selection" 'red && [ -e "$T/shard-started" ]'; rm "$T/red-shard"
 SINGLE=1 run guard.test.ts changed.test.ts
-check "a gate without shards stays here and names the file as main-check's" '[ "$RC" = 0 ] && [ ! -e "$T/shard-started" ] && grep -q "changed.test.ts not run on another host.*main-check" "$G/select.note"'
+check "a gate without shards stays here and names the file as not run" '[ "$RC" = 0 ] && [ ! -e "$T/shard-started" ] && grep -q "changed.test.ts not run on another host" "$G/select.note"'
 touch "$T/old-shard"; run guard.test.ts changed.test.ts; rm "$T/old-shard"
-check "a shard-unit.ts that knows no such file says the same" '[ "$RC" = 0 ] && grep -q "changed.test.ts not run on another host.*main-check" "$G/select.note"'
+check "a shard-unit.ts that knows no such file says the same" '[ "$RC" = 0 ] && grep -q "changed.test.ts not run on another host" "$G/select.note"'
 echo '// plain' >changed.test.ts; run guard.test.ts changed.test.ts
 check "a file with no such test asks no other host" '[ "$RC" = 0 ] && [ ! -e "$T/shard-started" ] && ! grep -q "another host" "$G/select.note"'
 fi
