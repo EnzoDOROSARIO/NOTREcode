@@ -835,7 +835,8 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
                     ? []
                     : yield* Effect.gen(function* () {
                         const thread = yield* invoke(threadsGet, { thread: input.thread ?? '' })
-                        const drafts = yield* draftsOf(thread)
+                        // Without the image patterns the messages name: they match workspace paths, never a stored file.
+                        const drafts = MediaIndex.threadMedia({ thread, messages: yield* mediaMessagesOf(thread.id) })
 
                         return [
                           ...new Set(

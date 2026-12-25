@@ -1,14 +1,27 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { contribute, Verdict } from '@notrecode/kernel/contribution'
 import { withInvocation } from '@notrecode/kernel/invocation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
+import { fsGlob } from '@notrecode/tools-core/contracts'
+import { toolsCoreFsPlugin } from '@notrecode/tools-core/fs'
 import { Clock, Effect, Exit, FileSystem } from 'effect'
 import { Base64 } from 'effect/encoding'
 import { SqlClient } from 'effect/sql'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { TestClock } from 'effect/testing'
 import { HttpServerResponse } from 'effect/http'
-import { artifactsGet, artifactsList, artifactsOpen, artifactsPrune, artifactsPut, artifactsRelease, artifactsRemove } from '../src/contracts.ts'
+import {
+  artifactsGet,
+  artifactsList,
+  artifactsMedia,
+  artifactsOpen,
+  artifactsPrune,
+  artifactsPut,
+  artifactsRelease,
+  artifactsRemove,
+} from '../src/contracts.ts'
 import { loadSharp } from '../src/image.ts'
 import { sniffMediaType } from '../src/sniff.ts'
 import { runsPlugin, runsStorage } from '@notrecode/runs'
@@ -104,6 +117,39 @@ describe('artifacts store', () => {
         listed.artifacts.map(artifact => artifact.id),
         [page.id],
       )
+    }).pipe(withInvocation(alice), Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  // A leftovers scan lists every thread's files; each list expanded the image patterns of all its messages on disk and
+  // then dropped what they matched (1,961 searches for 195 lists in one hour, 2026-12-25).
+  it.live('a thread list searches no folder for the image patterns its messages name, and still holds a file they carry', () =>
+    Effect.gen(function* () {
+      const dir = yield* scratch
+      const searched: Array<string> = []
+      const counter = definePlugin({
+        id: 'count-searches',
+        version: '1',
+        setup: Effect.succeed([contribute(fsGlob).admit({ name: 'count', guard: input => Effect.sync(() => (searched.push(input.pattern), Verdict.allow)) })]),
+      })
+      const kernel = yield* artifactsKernel({ scratch: dir, providers: [toolsCoreFsPlugin({ root: dir.dir }), counter] })
+      const thread = yield* kernel.invoke(threadsCreate, { title: 'Shots' })
+      yield* kernel.invoke(messagesSend, {
+        thread: thread.id,
+        parts: [{ _tag: 'Text', text: 'Took `shots/{one,two}.png` and `shots/*.webp`.' }],
+        attachments: [{ base64: `data:image/png;base64,${pngBase64}`, name: 'header.png' }],
+      })
+      const listed = yield* kernel.invoke(artifactsList, { thread: thread.id })
+      assert.deepStrictEqual(
+        listed.artifacts.map(artifact => artifact.name),
+        ['header.png'],
+      )
+      assert.deepStrictEqual(searched, [])
+      // A picture sent after the first list is in the next one.
+      yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'one more' }], attachments: [{ text: 'log', name: 'trace.log' }] })
+      const next = yield* kernel.invoke(artifactsList, { thread: thread.id })
+      assert.deepStrictEqual(next.artifacts.map(artifact => artifact.name).toSorted(), ['header.png', 'trace.log'])
+      yield* kernel.invoke(artifactsMedia, { thread: thread.id })
+      assert.strictEqual(searched.length, 2, 'the Media panel, which shows workspace pictures, still searches')
     }).pipe(withInvocation(alice), Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
