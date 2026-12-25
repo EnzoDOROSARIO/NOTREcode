@@ -1183,12 +1183,13 @@ export default defineConfig({
             'src/value.ts': sources['src/value.ts'],
             'ends.test.ts': lanes['imports.test.ts'],
             // Without `go` its second test waits on a child that only a signal ends, and is red once that child is gone.
+            // The error itself is not printed: the landing gate reads a signal in its log as a host out of memory.
             'held.test.ts': `${imports}import { value } from './src/value.ts'
 test('ends', () => expect(value).toBeGreaterThan(0))
 test('needs its child to end well', async () => {
   if (await run(Effect.flatMap(FileSystem.FileSystem, fs => fs.exists('${outside}/go')))) return
   const child = ChildProcess.make('sh', ['-c', 'echo $$ >began; exec cat never'], { cwd: '${outside}', stdin: 'ignore' })
-  expect(Number(await run(Effect.flatMap(ChildProcessSpawner.ChildProcessSpawner, spawner => spawner.exitCode(child))))).toBe(0)
+  expect(Number(await run(Effect.flatMap(ChildProcessSpawner.ChildProcessSpawner, spawner => spawner.exitCode(child)).pipe(Effect.orElseSucceed(() => -1))))).toBe(0)
 }, 60_000)
 `,
           })
