@@ -2,7 +2,7 @@
 import { BrowserHost } from '@effect/ui/html'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { documentColumnClass } from '@notrecode/web-plugin/document-column'
+import { documentColumnClass, documentColumnFallback } from '@notrecode/web-plugin/document-column'
 import { DocumentColumn, documentWidthOverride, documentWidthPatch } from '../src/web/views/column-handle-component.ts'
 import { DocumentWidth } from '../src/web/document-width.ts'
 import { appeared } from './fixtures/appeared.ts'
@@ -132,6 +132,25 @@ describe('web: a panel page’s width handle', () => {
       yield* appeared(host, '[aria-valuenow="932"]')
       press(host, 'Home')
       yield* appeared(host, '[aria-valuenow="900"]')
+    }),
+  )
+
+  it.effect('a view that drops its own page class once it has read loses the width the handle wrote on it', () =>
+    Effect.gen(function* () {
+      freshAddress()
+      const host = yield* mounted({ panel: 'p1', base: 900 })
+      const view = columnOf(host)
+      assert.strictEqual(view.style.maxWidth, '900px', 'the view’s own page carries the handle’s width while it reads')
+
+      // The panel has read: the same element draws the content with no page of its own, inside the shell's column.
+      const shell = document.createElement('div')
+      shell.setAttribute(documentColumnFallback, '')
+      view.className = ''
+      host.prepend(shell)
+      shell.append(view)
+      yield* appeared(host, `[${documentColumnFallback}][data-notre-document-width]`)
+      assert.strictEqual(view.style.maxWidth, '', 'the shell’s column decides the width now, so a wider window widens the view')
+      assert.isUndefined(view.dataset['notreDocumentWidth'])
     }),
   )
 

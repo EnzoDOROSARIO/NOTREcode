@@ -1,4 +1,4 @@
-import { HtmlScene } from '@effect/ui/html/testing'
+import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Combobox, ComboboxEvents } from '@effect/ui-kit'
@@ -55,6 +55,16 @@ describe('Settings › Chat bridge', () => {
         'aria-pressed',
         'true',
       )
+    }),
+  )
+
+  it.effect('a failed first read says why, and the waiting bars go', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(ChannelsNoDeps, {})
+      s.expect(Locator.attr('data-panel-loading')).toExist()
+      s.resolve(LoadChannels, ChannelsMessage.Failed({ message: 'boom' }))
+      s.expect(HtmlLocator.role('alert')).toHaveText('boom')
+      s.expect(Locator.attr('data-panel-loading')).toBeAbsent()
     }),
   )
 

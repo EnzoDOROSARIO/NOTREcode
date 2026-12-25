@@ -1466,7 +1466,15 @@ export const ConfigNoDeps = ConfigDef.make({
           .attr('aria-busy', String(model.settings.length === 0 && model.error === ''))
           // General names no count once read (DSH's General); the search results say how many matched.
           .attr('hidden', model.settings.length > 0 && !searching ? '' : undefined)
-          .children(model.settings.length === 0 ? 'Reading settings…' : searching ? `${visible.length} of ${model.settings.length} settings` : ''),
+          .children(
+            model.settings.length === 0
+              ? model.error === ''
+                ? 'Reading settings…'
+                : ''
+              : searching
+                ? `${visible.length} of ${model.settings.length} settings`
+                : '',
+          ),
         // The target first, as VS Code's User / Workspace row sits under its search (council rounds 1 and 2).
         targetView(h, model),
         searching ? [] : generalView(h, model, byKey),

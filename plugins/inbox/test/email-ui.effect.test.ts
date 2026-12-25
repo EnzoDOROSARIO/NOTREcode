@@ -84,6 +84,16 @@ describe('Settings › Notifications › Email', () => {
     }),
   )
 
+  it.effect('a failed first read says why, and the status line no longer says it is reading', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(EmailSettingsNoDeps, {})
+      s.expect(Locator.attr('id', 'email-status')).toHaveText('Reading the email settings…')
+      s.resolve(LoadEmail, EmailSettingsMessage.Failed({ error: 'boom' }))
+      s.expect(Locator.attr('id', 'email-error')).toHaveText('boom')
+      s.expect(Locator.attr('id', 'email-status')).toHaveText('')
+    }),
+  )
+
   it.effect('Save checks the fields first, then writes the whole value and reads it back', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(EmailSettingsNoDeps, {})

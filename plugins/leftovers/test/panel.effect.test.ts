@@ -1,5 +1,5 @@
 import { HtmlCommand } from '@effect/ui/html'
-import { HtmlScene } from '@effect/ui/html/testing'
+import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { IslandEvents } from '@notrecode/web-plugin'
@@ -740,18 +740,29 @@ describe('the Leftovers panel', () => {
       const failed = yield* HtmlScene.make(PanelNoDeps, {})
       failed
         .resolve(OpenLeftovers, PanelMessage.Opened(url.defaults))
-        .resolve(LoadLeftovers, PanelMessage.Failed({ message: 'Leftovers could not be read (KernelClientError: server restarted).' }))
+        .resolve(LoadLeftovers, PanelMessage.ReadFailed({ message: 'KernelClientError: server restarted' }))
         .expect(Locator.attr('role', 'alert'))
-        .toExist()
-      // Nothing is being read any more: the panel names the next step instead of drawing rows that will never fill.
-      failed.expect(Locator.attr('data-leftovers-summary', '')).toHaveText('Press Rescan to try again.')
-      failed.expect(Locator.attr('data-leftover-skeleton', '')).toBeAbsent()
-      failed.expect(Locator.attr('data-leftovers-panel', '')).toHaveAttribute('aria-busy', 'false')
-      failed.click(Locator.attr('data-leftovers-action', 'refresh'))
+        .toHaveText(/^Couldn’t read the leftovers\. Nothing was removed\.\s*KernelClientError: server restarted\./u)
+      // Answered, if with a failure: nothing still says it is reading, and Retry reads again.
+      failed.expect(Locator.text('Reading what the installation no longer needs…')).toBeAbsent()
+      failed.expect(Locator.attr('data-leftover-skeleton')).toBeAbsent()
+      failed.expect(Locator.attr('data-leftovers-search')).toBeAbsent()
+      failed.expect(Locator.attr('data-leftovers-panel')).toHaveAttribute('aria-busy', 'false')
+      failed
+        .click(HtmlLocator.role('button', { name: 'Retry' }))
+        .expect(Locator.attr('data-leftover-skeleton'))
+        .toHaveCount(6)
       failed.expect(Locator.attr('data-leftovers-panel', '')).toHaveAttribute('aria-busy', 'true')
       failed.expect(Locator.attr('role', 'alert')).toBeAbsent()
       failed.resolve(LoadLeftovers, loaded(items))
       failed.expect(Locator.attr('data-leftovers-panel', '')).toHaveAttribute('aria-busy', 'false')
+      // Beside the rows of an earlier read, a refresh that fails names what failed on its one line.
+      const stale = yield* opened()
+      stale
+        .click(HtmlLocator.role('button', { name: 'Rescan' }))
+        .resolve(LoadLeftovers, PanelMessage.ReadFailed({ message: 'server restarted' }))
+        .expect(Locator.attr('role', 'alert'))
+        .toHaveText('Leftovers could not be read (server restarted).')
       const empty = yield* opened([])
       empty.expect(Locator.text('Nothing left over.')).toExist()
     }),

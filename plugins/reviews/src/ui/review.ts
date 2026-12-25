@@ -216,6 +216,8 @@ export const ReviewMessage = UiSchema.TaggedEnum({
   SubmittedComment: {},
   Commented: {},
   Failed: { message: Schema.String },
+  /** Retry after a failed first read. */
+  Retried: {},
   /** The discussions' people's profile pictures, by `ProfilePictures.keyOf`: each read's whole answer (M37). */
   Faces: { pictures: Schema.Record(Schema.String, Schema.String) },
   /** The Viewed checkbox (or `v`) flipped one file's mark: drawn at once, written by `MarkViewed`. */
@@ -1840,6 +1842,7 @@ export const ReviewNoDeps = ReviewDef.make({
     // Each read is the whole answer for the people shown: a picture removed since the last one goes.
     Faces: ($, { pictures }) => $.evolve({ faces: pictures }),
     Failed: ($, { message }) => $.evolve({ busy: false, error: message }),
+    Retried: $ => $.evolve({ error: '' }).run(LoadThreadDiff.make()),
     ToggledViewed: ($, { path }) => {
       const diff = $.model.diff
       const file = diff?.files.find(known => known.path === path)
@@ -1889,13 +1892,17 @@ export const ReviewNoDeps = ReviewDef.make({
     if (diff === null)
       return h.section
         .attrs(key)
-        .class(settingsPanel)
+        .class(panelClasses.page)
         .children(
           model.error !== ''
-            ? h.p.attr('data-review-error', '').attr('role', 'alert').class(inlineError).children(model.error)
-            : model.note === ''
-              ? []
-              : noteView(h, 'no-thread', model.note),
+            ? PanelParts.failedRead(h, {
+                title: 'Couldn’t read the changes. The thread’s files are untouched.',
+                reason: model.error,
+                retry: ReviewMessage.Retried(),
+              })
+            : model.note !== ''
+              ? noteView(h, 'no-thread', model.note)
+              : PanelParts.loading(h, { label: 'Reading the changes' }),
         )
     // A thread without a workspace has no change set at all: the panel's empty state, its note in plain words.
     if (diff.source === 'none')

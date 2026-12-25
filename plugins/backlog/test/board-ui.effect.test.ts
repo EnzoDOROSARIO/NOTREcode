@@ -113,15 +113,21 @@ const refsAsked = (scene: { readonly pending: ReadonlyArray<{ readonly command: 
   scene.pending.map(entry => (entry.command.args as { readonly ref: { readonly key: string } }).ref.key)
 
 describe('the backlog board on Effect UI', () => {
-  it.effect('scene: a failed first read shows why and a Retry that reloads the board', () =>
+  it.effect('scene: the frame waits from the start; a failed first read leaves only why and a Retry that waits again', () =>
     Effect.gen(function* () {
+      const waiting = Locator.attr('data-panel-loading')
       const s = yield* HtmlScene.make(BacklogNoDeps, {}).pipe(Effect.map(s => s.resolve(boardUrl.reading, boardUrl.defaults)))
+      s.expect(Locator.attr('id', 'backlog-search')).toExist()
+      s.expect(waiting).toHaveAttribute('aria-label', 'Reading the board')
       s.subscription('board:0', BacklogMessage.ReadFailed({ message: 'BacklogStoreError: database is locked' }))
-        .expect(Locator.attr('id', 'backlog-error'))
-        .toHaveAttribute('role', 'alert')
-        .expect(Locator.attr('id', 'backlog-retry'))
+      s.expect(waiting).toBeAbsent()
+      s.expect(HtmlLocator.role('alert')).toHaveCount(1)
+      s.expect(HtmlLocator.role('alert')).toHaveText(/^Couldn’t read the board\. Your items are kept\.\s*BacklogStoreError: database is locked\./u)
+      s.click(HtmlLocator.role('button', { name: 'Retry' }))
+        .expect(HtmlLocator.role('alert'))
+        .toBeAbsent()
+        .expect(waiting)
         .toExist()
-        .click(Locator.attr('id', 'backlog-retry'))
         .subscription('board:1', loadedOf('backlog-empty'))
         .expect(Locator.attr('id', 'backlog-column-todo'))
         .toExist()

@@ -98,6 +98,8 @@ export const PanelMessage = UiSchema.TaggedEnum({
     title: Schema.optionalKey(Schema.NullOr(Schema.String)),
   },
   Failed: { message: Schema.String },
+  /** The list could not be read. */
+  ReadFailed: { message: Schema.String },
   /** The panel is mounted and knows what it shows: the address bar's values, else the ones it was opened with. */
   Opened: { ...PanelState, here: Schema.optionalKey(Schema.Boolean) },
   ReadUrl: PanelState,
@@ -231,7 +233,7 @@ export class LoadLeftovers extends Command.Service<LoadLeftovers>()('leftovers/L
         }).pipe(
           Effect.match({
             onSuccess: message => message,
-            onFailure: error => PanelMessage.Failed({ message: `Leftovers could not be read (${describeError(error)}).` }),
+            onFailure: error => PanelMessage.ReadFailed({ message: describeError(error) }),
           }),
         )
     }),
@@ -2085,6 +2087,8 @@ export const PanelNoDeps = PanelDef.make({
     Loaded: ($, { items, kinds, overBudget, asOf, cached, now, title }) =>
       $.evolve({ threadTitle: title ?? null, items, kinds, overBudget, asOf, cached, now, loaded: true, busy: false, error: '' }),
     Failed: ($, { message }) => $.evolve({ error: message, busy: false }),
+    // Before a first answer the panel's own words say what failed; beside the rows of an earlier one the line names it.
+    ReadFailed: ($, { message }) => $.evolve({ error: $.model.loaded ? `Leftovers could not be read (${message}).` : message, busy: false }),
     Opened: ($, values) => $.evolve({ ...shownBy(values), here: values.here ?? false }).run(LoadLeftovers.make({ refresh: false, thread: values.thread })),
     ReadUrl: ($, values) => {
       if (values.thread === $.model.thread) return $.evolve(shownBy(values))
@@ -2235,6 +2239,8 @@ export const PanelNoDeps = PanelDef.make({
     const failed = model.results.find(result => !result.done)
     // The notice may have moved on, to "Path copied." for one: only the refusal's own words are drawn as one.
     const refused = failed !== undefined && model.notice.startsWith(failed.message)
+    // Then there is nothing to search or filter either: only the reason and its Retry.
+    const unreadable = !model.loaded && !reading
     const listed = () => {
       if (!model.loaded) return []
       if (rows.length > 0) return listView()
@@ -2264,39 +2270,42 @@ export const PanelNoDeps = PanelDef.make({
               .children(h.span.attr('aria-hidden', 'true').class(iconMasks.refresh), model.busy ? 'Scanning…' : 'Rescan'),
           ],
         }),
-        h.p
-          .attr('data-leftovers-summary', '')
-          .class(styles.summary)
-          .children(
-            model.loaded
-              ? [
-                  ...(narrowed
-                    ? [
-                        h.span
-                          .key('plan')
+        !unreadable &&
+          h.p
+            .attr('data-leftovers-summary', '')
+            .class(styles.summary)
+            .children(
+              model.loaded
+                ? [
+                    ...(narrowed
+                      ? [
+                          h.span
+                            .key('plan')
 
-                          .children([CleanupPlan.reviewOf(model.items), CleanupPlan.creditOfAll(model.items)].filter(part => part !== null).join(' · ')),
-                      ]
-                    : [
-                        h.span.key('decide').children(`${String(model.items.length - safe.length)} to decide`),
-                        h.span
-                          .key('free')
-                          .children(` · ${TextKit.plural({ count: safe.length, one: 'safe copy', many: 'safe copies' })} · ${bytes(totalOf(safe))} free`),
-                      ]),
-                  model.asOf === 0
-                    ? null
-                    : h.span
-                        .key('asof')
-                        .class(classes(styles.sep, narrowed ? false : styles.asOf))
-                        .children(
-                          ` · ${narrowed ? 'checked' : 'read'} ${TextKit.age({ now: model.now, at: model.asOf, style: 'detail' })}${model.cached ? ' (cached)' : ''}`,
-                        ),
-                ]
-              : reading
-                ? 'Reading what the installation no longer needs…'
-                : 'Press Rescan to try again.',
-          ),
-        model.error === '' ? [] : h.p.attr('role', 'alert').class(classes(settingsNote, inlineError)).children(model.error),
+                            .children([CleanupPlan.reviewOf(model.items), CleanupPlan.creditOfAll(model.items)].filter(part => part !== null).join(' · ')),
+                        ]
+                      : [
+                          h.span.key('decide').children(`${String(model.items.length - safe.length)} to decide`),
+                          h.span
+                            .key('free')
+                            .children(` · ${TextKit.plural({ count: safe.length, one: 'safe copy', many: 'safe copies' })} · ${bytes(totalOf(safe))} free`),
+                        ]),
+                    model.asOf === 0
+                      ? null
+                      : h.span
+                          .key('asof')
+                          .class(classes(styles.sep, narrowed ? false : styles.asOf))
+                          .children(
+                            ` · ${narrowed ? 'checked' : 'read'} ${TextKit.age({ now: model.now, at: model.asOf, style: 'detail' })}${model.cached ? ' (cached)' : ''}`,
+                          ),
+                  ]
+                : 'Reading what the installation no longer needs…',
+            ),
+        unreadable
+          ? PanelParts.failedRead(h, { title: 'Couldn’t read the leftovers. Nothing was removed.', reason: model.error, retry: PanelMessage.Refreshed() })
+          : model.error === ''
+            ? []
+            : h.p.attr('role', 'alert').class(classes(settingsNote, inlineError)).children(model.error),
         model.notice === ''
           ? []
           : h.p
@@ -2310,15 +2319,16 @@ export const PanelNoDeps = PanelDef.make({
               .attr('data-leftovers-thread', model.thread)
               .class(styles.filters)
               .children(
-                h.span
-                  .class(settingsNote)
-                  .children(
-                    waiting
-                      ? 'What this thread leaves behind. Archive the thread to clean it up.'
-                      : ready.length > 0
-                        ? 'What this thread left behind. Nothing happens until you confirm.'
-                        : 'Nothing left to confirm: what stays is kept for the reason it gives.',
-                  ),
+                model.loaded &&
+                  h.span
+                    .class(settingsNote)
+                    .children(
+                      waiting
+                        ? 'What this thread leaves behind. Archive the thread to clean it up.'
+                        : ready.length > 0
+                          ? 'What this thread left behind. Nothing happens until you confirm.'
+                          : 'Nothing left to confirm: what stays is kept for the reason it gives.',
+                    ),
                 ready.length > 0 &&
                   Button(h, {
                     props: { type: 'button', disabled: model.busy },
@@ -2334,6 +2344,7 @@ export const PanelNoDeps = PanelDef.make({
                   .children('Leftovers from all threads'),
               ),
         !few &&
+          !unreadable &&
           h.input
             .attr('type', 'search')
             .attr('data-leftovers-search', '')
@@ -2343,6 +2354,7 @@ export const PanelNoDeps = PanelDef.make({
             .class(styles.search)
             .on('input', ({ value }: { readonly value: string }) => PanelMessage.Typed({ value })),
         !few &&
+          !unreadable &&
           h.div.class(styles.filters).children(
             // The reasons sort the whole installation; a thread's few rows already read under what happens to them.
             (!narrowed || model.reason !== '') &&

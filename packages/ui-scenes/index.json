@@ -4566,7 +4566,7 @@
       },
       {
         "id": "backlog-error",
-        "label": "The read failed, so the board draws its off state",
+        "label": "The read failed: why, and Retry",
         "state": "error",
         "viewport": "desktop",
         "fixtures": [

@@ -162,6 +162,9 @@ const DocumentColumnMount = Mount.makeStream('DocumentColumnWidth', { args: { wi
       const check = () => {
         const column = columnOf(node)
         if (column === null) return
+        // A view may draw a page of its own while it reads and none once it has read: the width written on the element
+        // it leaves must not stay there, or that element keeps the pane's old width when the window widens.
+        if (seen !== null && seen !== column) paintColumn(seen, null)
         // The shell's own column only holds a page whose view brought none: over a view that brought its own page it
         // must not cap the width the handle writes on that page (a page wider than the column would stay clipped).
         const fallback = host.querySelector(`[${documentColumnFallback}]`)

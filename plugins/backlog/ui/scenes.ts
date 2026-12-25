@@ -316,12 +316,11 @@ export default defineScenes({
       label: 'Reading the board',
       state: 'loading',
       viewport: 'desktop',
-      drawsNothing: 'the board stays hidden until its first read',
       fixtures: [],
     },
     {
       id: 'backlog-error',
-      label: 'The read failed, so the board draws its off state',
+      label: 'The read failed: why, and Retry',
       state: 'error',
       viewport: 'desktop',
       fixtures: [{ operation: 'backlog.list', reply: { ok: false, error: 'BacklogStoreError: database is locked — check the SQLite file' } }],

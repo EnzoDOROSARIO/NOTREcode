@@ -901,7 +901,13 @@ export const publishComponent = Def.make({
         .attr('data-publish', 'tab')
         .children(h.p.class(styles.note).attr('data-publish', 'unavailable').attr('role', 'status').children(model.why))
     if (model.preview === null)
-      return h.div.class(styles.body).attr('data-publish', 'tab').attr('aria-busy', 'true').children(h.p.class(styles.note).children('Reading the thread…'))
+      return h.div
+        .class(styles.body)
+        .attr('data-publish', 'tab')
+        .attr('aria-busy', String(model.error === ''))
+        .children(
+          model.error === '' ? h.p.class(styles.note).children('Reading the thread…') : h.p.class(styles.error).attr('role', 'alert').children(model.error),
+        )
     return h.div
       .class(classes(styles.body))
       .attr('data-publish', 'tab')

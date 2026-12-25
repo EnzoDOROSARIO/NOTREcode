@@ -544,7 +544,7 @@ export const WatchtowerNoDeps = WatchtowerDef.make({
           ? h.p.attr('id', 'watchtower-notice')
           : h.p.attr('id', 'watchtower-notice').attr('role', 'status').attr('data-watchtower-notice', '').class(panelClasses.notice).children(model.notice),
         // A refused read knows nothing: the alert says why, and no empty state claims there is nothing new or no gap.
-        !model.loaded
+        !model.loaded && model.error === ''
           ? PanelParts.loading(h, { label: 'Reading the watched projects' })
           : model.error !== '' && model.rows.length === 0 && model.changes.length === 0 && model.gaps.length === 0
             ? []

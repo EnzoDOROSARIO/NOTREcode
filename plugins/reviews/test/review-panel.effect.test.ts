@@ -65,6 +65,21 @@ describe('Review is the reviews plugin’s panel', () => {
       second.expect(HtmlLocator.role('alert')).toBeAbsent()
     }),
   )
+
+  it.effect('says it is reading from the start; a failed first read leaves only why and a Retry that reads again', () =>
+    Effect.gen(function* () {
+      const waiting = Locator.attr('data-panel-loading')
+      const s = (yield* HtmlScene.make(ReviewNoDeps, {})).resolve(reviewUrl.reading, reviewUrl.defaults)
+      s.expect(waiting).toHaveAttribute('aria-label', 'Reading the changes')
+      s.resolve(LoadThreadDiff, ReviewMessage.Failed({ message: 'boom' }))
+      s.expect(waiting).toBeAbsent()
+      s.expect(HtmlLocator.role('alert')).toHaveText(/^Couldn’t read the changes\. The thread’s files are untouched\.\s*Boom\./u)
+      s.click(HtmlLocator.role('button', { name: 'Retry' })).expectExact(LoadThreadDiff.make())
+      s.expect(HtmlLocator.role('alert')).toBeAbsent()
+      s.expect(waiting).toExist()
+      s.resolve(LoadThreadDiff, ReviewMessage.Failed({ message: 'boom' }))
+    }),
+  )
 })
 
 const fileOf = (path: string, hunkHash: string, viewed: boolean): ThreadDiff['files'][number] => ({

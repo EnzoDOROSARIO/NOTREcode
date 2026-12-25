@@ -435,7 +435,7 @@ const textField = Definition.fragment(
 
 /** The status line over the form: still reading, or whether mail goes out, in the words of the person reading it. */
 const statusText = (model: EmailSettingsModel, configured: boolean): string => {
-  if (!model.loaded) return 'Reading the email settings…'
+  if (!model.loaded) return model.error === null ? 'Reading the email settings…' : ''
   if (!model.owner) {
     return configured
       ? 'The owner runs the mail relay. Add your address to get by mail what you turn email on for in Notification rules.'

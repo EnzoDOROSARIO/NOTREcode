@@ -252,6 +252,16 @@ describe('the Watchtower panel', () => {
     }),
   )
 
+  it.effect('scene: a failed first read says why, and the waiting bars go', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(WatchtowerNoDeps, {})
+      s.expect(Locator.attr('data-panel-loading')).toExist()
+      s.resolve(LoadOverview, WatchtowerMessage.Failed({ message: 'boom' }))
+      s.expect(HtmlLocator.role('alert')).toHaveText('boom')
+      s.expect(Locator.attr('data-panel-loading')).toBeAbsent()
+    }),
+  )
+
   it.effect('story: a refused read keeps what the panel already read and says why', () =>
     Effect.gen(function* () {
       const s = yield* Story.make(WatchtowerNoDeps, {})

@@ -1448,7 +1448,7 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
     const counts = [plural(hosts.length + here, 'host'), `${connected} connected`, ...(paused === 0 ? [] : [`${paused} paused`])].join(' · ')
     const body =
       model.hosts === null
-        ? h.p.attr('role', 'status').class(styles.notice).children('Loading hosts…')
+        ? model.error === null && h.p.attr('role', 'status').class(styles.notice).children('Loading hosts…')
         : hosts.length === 0
           ? h.p
               .attr('role', 'status')

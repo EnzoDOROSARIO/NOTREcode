@@ -1,9 +1,11 @@
 import type { View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
+import { buttonClasses } from './button-classes.ts'
 import { documentColumnClass } from './document-column.ts'
 import { gripGlyph } from './grip.ts'
 import { HintActions } from './hint-actions.ts'
+import { iconMasks } from './icons.ts'
 import { statusDot } from './status-dot.ts'
 
 /**
@@ -486,6 +488,16 @@ interface EmptyOptions<M> {
   readonly marker?: string
 }
 
+interface FailedReadOptions<M> {
+  /** What could not be read and what is safe: `Couldn’t read the board. Your items are kept.` */
+  readonly title: string
+  /** Why, as the failure says it. */
+  readonly reason: string
+  readonly retry: M
+  /** `warning` when older rows still show below; `danger` (the default) when nothing could be read. */
+  readonly tone?: 'warning' | 'danger'
+}
+
 interface ErrorOptions<M> {
   readonly message: string
   readonly id?: string
@@ -516,6 +528,35 @@ interface SegmentedOptions<M, V extends string> {
   readonly marker?: string
   /** A form's one-of choice (Light · Dark · System) rather than a list filter: a radiogroup whose picked segment is checked. */
   readonly choice?: boolean
+}
+
+/** A failed read (`PanelParts.failedRead`): the sign, the words, and Retry beside both. */
+const failed = {
+  strip: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 1.5,
+    paddingBlock: 1,
+    paddingInline: 1.5,
+    borderRadius: 'md',
+    fontSize: 'sm',
+    overflowWrap: 'anywhere',
+    '&[data-tone="warning"]': { backgroundColor: 'warning-subtle' },
+    '&[data-tone="danger"]': { backgroundColor: 'danger-subtle' },
+  }),
+  /** Level with the title's first line, also when the words wrap. */
+  icon: css.class({
+    display: 'inline-flex',
+    alignSelf: 'flex-start',
+    flex: 'none',
+    paddingTop: 0.25,
+    '&[data-tone="warning"]': { color: 'warning-ink' },
+    '&[data-tone="danger"]': { color: 'danger-ink' },
+  }),
+  words: css.class({ display: 'grid', gap: 0.25, flex: 1, minWidth: 0 }),
+  title: css.class({ margin: 0, fontWeight: 'medium', color: 'fg' }),
+  reason: css.class({ margin: 0, color: 'fg-muted' }),
+  retry: css.class({ flex: 'none', phone: { minHeight: '44px', minWidth: '44px' } }),
 }
 
 /**
@@ -576,6 +617,30 @@ export class PanelParts {
         options.recovery !== undefined && h.p.attr('data-panel-error-recovery', '').class(panelClasses.errorRecovery).children(options.recovery),
         HintActions.buttons(h, said),
         options.action !== undefined && h.button.attr('type', 'button').class(segmentAction).on('click', options.action.onPress).children(options.action.label),
+      )
+  }
+
+  /**
+   * A first read that failed, or a refresh that left old rows: in plain words what the person cannot see and what is safe,
+   * why in quieter text, and Retry. A step the reason names is a button too, as in `error`.
+   */
+  static readonly failedRead = <M>(h: Html.H<M>, options: FailedReadOptions<M>) => {
+    const tone = options.tone ?? 'danger'
+    return h.div
+      .key('failed-read')
+      .attr('role', 'alert')
+      .attr('data-tone', tone)
+      .class(failed.strip)
+      .children(
+        h.span.attr('aria-hidden', 'true').attr('data-tone', tone).class(failed.icon).children(h.span.class(iconMasks.triangleAlert)),
+        h.div
+          .class(failed.words)
+          .children(
+            h.p.class(failed.title).children(options.title),
+            h.p.class(failed.reason).children(`${options.reason.charAt(0).toUpperCase()}${options.reason.slice(1).replace(/\.$/u, '')}.`),
+            HintActions.buttons(h, options.reason),
+          ),
+        h.button.attr('type', 'button').class(buttonClasses.secondarySm, failed.retry).on('click', options.retry).children('Retry'),
       )
   }
 

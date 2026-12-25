@@ -388,7 +388,6 @@ export default defineScenes({
       label: 'Reading the changes',
       state: 'loading',
       viewport: 'desktop',
-      drawsNothing: 'the panel stays empty until its first read',
       fixtures: [],
     },
     {

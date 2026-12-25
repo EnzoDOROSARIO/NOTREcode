@@ -137,6 +137,15 @@ describe('fleet: the Fleet panel', () => {
     }),
   )
 
+  it.effect('a failed first read says why, and nothing still says the hosts are loading', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(HostsPanelNoDeps, {})
+      s.resolve(LoadHosts, HostsMessage.Failed({ message: 'boom' }))
+      s.expect(Locator.attr('data-fleet-state', 'error')).toHaveText('boom')
+      s.expect(Locator.text('Loading hosts…')).toBeAbsent()
+    }),
+  )
+
   it.effect('says what a host with no worker runs for the landing queue, not just offline', () =>
     Effect.gen(function* () {
       const landing = roster.map(entry =>

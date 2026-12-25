@@ -27,6 +27,7 @@ export const panelKit: KitEntry = {
     },
     { name: 'PanelParts.empty', type: '(h, { icon?, title, text?, action? })', description: 'Nothing to list, with the one action.' },
     { name: 'PanelParts.error', type: '(h, { message, recovery?, action? })', description: 'A failed read and how to recover.' },
+    { name: 'PanelParts.failedRead', type: '(h, { title, reason, retry, tone? })', description: 'A read that failed: plain words, why, and Retry.' },
     { name: 'PanelParts.loading', type: '(h, { label, rows? })', description: 'Skeleton rows while reading.' },
     { name: 'PanelParts.unknown', type: '(h, { retry, label? })', description: 'Not read yet: never claims none.' },
   ],
@@ -134,6 +135,18 @@ export const panelKit: KitEntry = {
           message: 'The boards could not be read.',
           recovery: 'Run `notre doctor`, then retry.',
           action: { label: 'Retry', onPress: act('Pressed Retry') },
+        }),
+    },
+    {
+      id: 'failed-read',
+      label: 'Failed read: plain words first, why below, Retry beside',
+      states: ['error'],
+      code: "PanelParts.failedRead(h, { title: 'Couldn’t read the boards. Your drawings are kept.', reason: 'the server restarted', retry: Message.Retried() })",
+      render: (h, act) =>
+        PanelParts.failedRead(h, {
+          title: 'Couldn’t read the boards. Your drawings are kept.',
+          reason: 'the server restarted',
+          retry: act('Pressed Retry'),
         }),
     },
     {

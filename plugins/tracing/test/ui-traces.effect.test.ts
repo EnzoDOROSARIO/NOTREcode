@@ -86,6 +86,16 @@ describe('Traces on Effect UI', () => {
     }),
   )
 
+  it.effect('scene: a failed first read says why, and nothing still says the traces are loading', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(TracesNoDeps, {}).pipe(Effect.map(s => s.resolve(tracesUrl.reading, tracesUrl.defaults)))
+      s.expect(Locator.text('Loading traces…')).toExist()
+      s.resolve(LoadTraces, TracesMessage.Failed({ message: 'Disconnected: retry' }))
+      s.expect(HtmlLocator.role('alert')).toHaveText('Disconnected: retry')
+      s.expect(Locator.text('Loading traces…')).toBeAbsent()
+    }),
+  )
+
   it.effect('story: a run picked from the list inspects that run, and a failed read shows why as an alert', () =>
     Effect.gen(function* () {
       const s = yield* Story.make(TracesNoDeps, {}).pipe(Effect.map(s => s.resolve(tracesUrl.reading, tracesUrl.defaults)))

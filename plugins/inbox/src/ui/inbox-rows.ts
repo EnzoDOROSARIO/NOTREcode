@@ -3,6 +3,7 @@ import { css } from '@notrecode/design/css'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { iconMasks } from '@notrecode/web-plugin/icons'
+import { PanelParts } from '@notrecode/web-plugin/panel'
 import { type Person, ProfilePictures } from '@notrecode/web-plugin/profile-pictures'
 import { tabStrip } from '@notrecode/web-plugin/tab-strip'
 import { Array, Effect, Schema } from 'effect'
@@ -64,34 +65,6 @@ const iconMask = {
   maskPosition: 'center',
   maskSize: 'contain',
 } as const
-
-const failed = {
-  strip: css.class({
-    display: 'flex',
-    alignItems: 'center',
-    gap: 1.5,
-    paddingBlock: 1,
-    paddingInline: 1.5,
-    borderRadius: 'md',
-    fontSize: 'sm',
-    overflowWrap: 'anywhere',
-    '&[data-tone="warning"]': { backgroundColor: 'warning-subtle' },
-    '&[data-tone="danger"]': { backgroundColor: 'danger-subtle' },
-  }),
-  /** Level with the title's first line, also when the words wrap. */
-  icon: css.class({
-    display: 'inline-flex',
-    alignSelf: 'flex-start',
-    flex: 'none',
-    paddingTop: 0.25,
-    '&[data-tone="warning"]': { color: 'warning-ink' },
-    '&[data-tone="danger"]': { color: 'danger-ink' },
-  }),
-  words: css.class({ display: 'grid', gap: 0.25, flex: 1, minWidth: 0 }),
-  title: css.class({ margin: 0, fontWeight: 'medium', color: 'fg' }),
-  reason: css.class({ margin: 0, color: 'fg-muted' }),
-  retry: css.class({ flex: 'none', phone: { minHeight: '44px', minWidth: '44px' } }),
-}
 
 const glyphs = {
   check: css.class(iconMask, {
@@ -281,26 +254,14 @@ export class InboxRows {
       )
 
   /** A read that failed: what the rows below it are, why, and Retry beside both, in the popover, the sheet and the panel. */
-  static readonly failedRead = <M>(h: Html.H<M>, options: { readonly reason: string; readonly stale: boolean; readonly retry: M }) => {
-    // Rows that may be old still work: a warning. No rows at all is the failure itself.
-    const tone = options.stale ? 'warning' : 'danger'
-
-    return h.div
-      .key('failed-read')
-      .attr('role', 'alert')
-      .attr('data-tone', tone)
-      .class(failed.strip)
-      .children(
-        h.span.attr('aria-hidden', 'true').attr('data-tone', tone).class(failed.icon).children(h.span.class(iconMasks.triangleAlert)),
-        h.div
-          .class(failed.words)
-          .children(
-            h.p.class(failed.title).children(options.stale ? 'Couldn’t refresh. This list may be old.' : 'Couldn’t read your notifications.'),
-            h.p.class(failed.reason).children(`${options.reason.charAt(0).toUpperCase()}${options.reason.slice(1).replace(/\.$/u, '')}.`),
-          ),
-        h.button.attr('type', 'button').class(buttonClasses.secondarySm, failed.retry).on('click', options.retry).children('Retry'),
-      )
-  }
+  static readonly failedRead = <M>(h: Html.H<M>, options: { readonly reason: string; readonly stale: boolean; readonly retry: M }) =>
+    PanelParts.failedRead(h, {
+      title: options.stale ? 'Couldn’t refresh. This list may be old.' : 'Couldn’t read your notifications.',
+      reason: options.reason,
+      // Rows that may be old still work: a warning. No rows at all is the failure itself.
+      tone: options.stale ? 'warning' : 'danger',
+      retry: options.retry,
+    })
 
   /** A day's heading, with "Mark read" while the day holds unread rows. */
   static readonly dayHeading = <M>(h: Html.H<M>, options: { readonly label: string; readonly unread: boolean; readonly read: M }) =>

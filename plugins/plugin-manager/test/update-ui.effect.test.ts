@@ -188,6 +188,17 @@ describe('Update NOTREcode', () => {
     }),
   )
 
+  it.effect('chip: a failed first read says why, and nothing still says the checkout is being read', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(UpdateChipNoDeps, {})
+      s.resolve(LoadBehind, UpdateChipMessage.Loaded({ behind: 2 })).click(chip)
+      s.expect(Locator.text('Reading the NOTREcode checkout…')).toExist()
+      s.resolve(LoadSummary, UpdateChipMessage.Failed({ message: 'boom' }))
+      s.expect(Locator.text('boom')).toExist()
+      s.expect(Locator.text('Reading the NOTREcode checkout…')).toBeAbsent()
+    }),
+  )
+
   it.effect('panel: lists the waiting revisions with what they change, and Update asks the page dialog before it runs', () =>
     Effect.gen(function* () {
       const s = yield* panel()

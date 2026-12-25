@@ -1256,6 +1256,8 @@ const styles = {
     textAlign: 'center',
   }),
   emptyTitle: css.class({ margin: 0, color: 'fg', fontSize: 'md', fontWeight: 'medium' }),
+  /** The body before the board is up: the waiting bars, or the failed read with its Retry. */
+  unread: css.class({ flex: '1 1 auto', minWidth: 0, padding: 2 }),
   /**
    * Linear's peek (Space): the item floats over the right of the board, raised, and the board under it does not move. A
    * narrow pane or a phone has no room beside the board: the peek takes the whole body there.
@@ -3277,7 +3279,8 @@ const board = (context: Board) => {
   const groups = groupsOf(model)
   const nothing = groups.every(group => group.items.length === 0)
   const layout = model.view.layout
-  const problem = model.error === '' ? model.readError : model.error
+  // A failed first read says so in the body, with its Retry: the line above it is for a write that failed, or a later read.
+  const problem = model.error !== '' ? model.error : model.available === 'failed' ? '' : model.readError
   return h.div
     .attr('id', 'backlog')
     .class(classes(styles.layer, phoneTargets))
@@ -3292,16 +3295,18 @@ const board = (context: Board) => {
       problem === ''
         ? h.p.key('error').attr('id', 'backlog-error').attr('hidden', '')
         : h.p.key('error').attr('id', 'backlog-error').class(classes(inlineError, styles.errorLine)).attr('role', 'alert').children(problem),
-      model.available === 'failed'
+      model.available !== 'on'
         ? h.div
-            .key('failed')
-            .class(styles.empty)
+            .key(model.available)
+            .class(styles.unread)
             .children(
-              h.p.class(styles.emptyTitle).children('Could not read the board'),
-              Button(h, { props: { type: 'button' }, onPress: BacklogMessage.Refresh() })
-                .attr('id', 'backlog-retry')
-                .class(buttonClasses.secondarySm)
-                .children('Retry'),
+              model.available === 'loading'
+                ? PanelParts.loading(h, { label: 'Reading the board' })
+                : PanelParts.failedRead(h, {
+                    title: 'Couldn’t read the board. Your items are kept.',
+                    reason: model.readError,
+                    retry: BacklogMessage.Refresh(),
+                  }),
             )
         : h.div
             .key('body')
@@ -3372,7 +3377,8 @@ export const BacklogNoDeps = BacklogDef.make({
       suggestions: [],
     }).run(boardUrl.load(values => BacklogMessage.UrlViewOpened({ view: viewFromUrl(values) }))),
   update: {
-    Refresh: $ => $.evolve({ reads: $.model.reads + 1 }),
+    // Asked again after a failed first read, the board waits again: the old failure is not this read's.
+    Refresh: $ => $.evolve({ reads: $.model.reads + 1, ...($.model.available === 'failed' ? { available: 'loading' as const, readError: '' } : {}) }),
     // A write reloads the board; an open peek follows that reload, so the comment it just sent (or the status a move
     // changed) is drawn without reopening the item. A pick of an item that is gone is dropped.
     Loaded: ($, { columns, items, item, capture, at, titling, live }) => {
@@ -3514,8 +3520,7 @@ export const BacklogNoDeps = BacklogDef.make({
     // Nothing reads while a write runs: an answer from before it would undo what the person just did. One read follows it.
     !model.busy && Subscription.make('board', [model.reads] as const, boardRead),
   ],
-  // Nothing until the first read answers, so the panel never flashes an empty board before the columns arrive.
-  view: (h, model) => (model.available === 'loading' ? h.div.attr('id', 'backlog-island-empty').attr('hidden', '').children() : board({ h, model })),
+  view: (h, model) => board({ h, model }),
 })
 
 /** The board on Effect UI: its Commands read and write through the page's connection, provided by the island at mount. */

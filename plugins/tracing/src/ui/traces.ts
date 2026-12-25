@@ -892,6 +892,8 @@ export const TracesNoDeps = TracesDef.make({
       const longest = Math.max(1, ...filtered.map(trace => trace.durationMs))
       // The list's one state: empty, filtered to nothing, grouped by operation, or one row per trace.
       const listBody = () => {
+        // A failed first read waits for nothing and knows of no trace: the alert below says why.
+        if (model.available === 'loading' && model.error !== '') return []
         if (model.traces.length === 0)
           return h.div.attr('id', 'traces-empty-block').children(
             h.p

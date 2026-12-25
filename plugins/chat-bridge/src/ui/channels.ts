@@ -511,7 +511,7 @@ export const ChannelsNoDeps = Def.make({
             picker,
           ),
         channels === null
-          ? PanelParts.loading(h, { label: 'Reading the channels…', rows: 2 })
+          ? model.error === '' && PanelParts.loading(h, { label: 'Reading the channels…', rows: 2 })
           : channels.length === 0
             ? PanelParts.empty(h, { title: 'The bot listens in no channel', icon: iconMasks.chat })
             : h.div.class(styles.rows).children(channels.map(rowView)),

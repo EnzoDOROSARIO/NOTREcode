@@ -1,6 +1,6 @@
 import { UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
-import { HtmlScene } from '@effect/ui/html/testing'
+import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { describe, it } from '@effect/vitest'
 import { Effect, Schema } from 'effect'
@@ -48,7 +48,36 @@ const Sample = Html.component({ name: 'PanelSample', model: Model, message: Mess
       ),
 })
 
+/** A read that failed for a reason that names a step the page can take itself. */
+const Failing = Html.component({ name: 'FailedReadSample', model: Schema.Struct({ asked: Schema.Boolean }), message: Message }).make({
+  init: $ => $.set({ asked: false }),
+  update: { Picked: $ => $, Started: $ => $.evolve({ asked: true }) },
+  view: (h, model) =>
+    h.div.children(
+      model.asked
+        ? PanelParts.loading(h, { label: 'Reading samples' })
+        : PanelParts.failedRead(h, {
+            title: 'Couldn’t read the samples. They are kept.',
+            reason: 'the plugin is off: run `notre plugins enable samples`.',
+            retry: Message.Started(),
+          }),
+    ),
+})
+
 describe('the shared panel parts', () => {
+  it.effect('a failed read says it in plain words, then why with the step it names as a button, and Retry asks again', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(Failing, {})
+      const alert = Locator.attr('role', 'alert')
+      s.expect(alert).toHaveAttribute('data-tone', 'danger')
+      s.expect(alert).toHaveText(/^Couldn’t read the samples\. They are kept\.\s*The plugin is off: run `notre plugins enable samples`\./u)
+      s.expect(HtmlLocator.role('button', { name: 'Enable samples' })).toExist()
+      s.click(HtmlLocator.role('button', { name: 'Retry' }))
+      s.expect(alert).toBeAbsent()
+      s.expect(Locator.attr('data-panel-loading')).toExist()
+    }),
+  )
+
   it.effect('a header names the panel once, its count appears only once the list is read, and its action sends its message', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(Sample, {})

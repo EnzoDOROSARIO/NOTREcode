@@ -37,4 +37,14 @@ describe('Session on Effect UI while its read is pending', () => {
       s.expect(Locator.attr('id', 'session-note')).toHaveText(note)
     }),
   )
+
+  it.effect('a failed read says why, and nothing still says the session is being read', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(SessionNoDeps, {})
+      s.resolve(LoadSession, SessionMessage.Failed({ message: 'boom' }))
+      s.expect(HtmlLocator.role('alert')).toHaveText('boom')
+      s.expect(Locator.attr('id', 'session-reading')).toBeAbsent()
+      s.expect(Locator.attr('id', 'session-unknown')).toBeAbsent()
+    }),
+  )
 })

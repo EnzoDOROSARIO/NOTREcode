@@ -180,7 +180,7 @@ export const SessionNoDeps = SessionDef.make({
         model.error === '' ? h.p.attr('id', 'session-error') : h.p.attr('id', 'session-error').attr('role', 'alert').class(inlineError).children(model.error),
         model.notice === '' ? [] : h.p.attr('id', 'session-notice').attr('role', 'status').class(settingsNote).children(model.notice),
         model.reading
-          ? h.p.attr('id', 'session-reading').attr('role', 'status').class(settingsNote).children('Reading this browser’s session…')
+          ? model.error === '' && h.p.attr('id', 'session-reading').attr('role', 'status').class(settingsNote).children('Reading this browser’s session…')
           : model.expiresAt === 0
             ? h.p
                 .attr('id', 'session-unknown')

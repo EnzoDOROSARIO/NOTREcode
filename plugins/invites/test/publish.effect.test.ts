@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { HtmlScene } from '@effect/ui/html/testing'
+import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator, Scene } from '@effect/ui/testing'
 import { Popover, PopoverEvents } from '@effect/ui-kit'
 import { assert, describe, it } from '@effect/vitest'
@@ -122,6 +122,16 @@ describe('Publish', () => {
     })
     assert.strictEqual(publishFromCommand.authority, 'human')
   })
+
+  it.effect('a failed first read says why, and nothing still says the thread is being read', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(publishComponent, { threadId: 't1', from: null })
+      s.expect(Locator.text('Reading the thread…')).toExist()
+      s.resolve(LoadPublish, PublishMessage.Failed({ message: 'boom' }))
+      s.expect(HtmlLocator.role('alert')).toHaveText('boom')
+      s.expect(Locator.text('Reading the thread…')).toBeAbsent()
+    }),
+  )
 
   it.effect('opens on the whole thread, previewed as served: what redaction replaced is marked and counted', () =>
     Effect.gen(function* () {

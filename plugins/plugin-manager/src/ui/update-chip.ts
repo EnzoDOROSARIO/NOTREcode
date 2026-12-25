@@ -245,7 +245,7 @@ export const UpdateChipNoDeps = UpdateChipDef.make({
             .children(`Updated ${model.applied.from} → ${model.applied.to}`),
           h.p.class(styles.note).children('Restart NOTREcode to run the new code; Open details has the commands.'),
         ]
-      if (status === null) return [h.p.class(styles.note).children('Reading the NOTREcode checkout…')]
+      if (status === null) return model.error === '' ? [h.p.class(styles.note).children('Reading the NOTREcode checkout…')] : []
       const tracking = status.checkout === null ? '' : `${status.checkout.remote}/${status.checkout.branch}`
       const fetched = status.fetchedAt === null ? 'never fetched here' : `fetched ${TextKit.age({ now: model.now, at: status.fetchedAt, style: 'detail' })}`
       return [
