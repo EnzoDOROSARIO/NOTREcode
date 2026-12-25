@@ -22,7 +22,7 @@ export type KeptMessages = typeof KeptMessages.Type
 export const noneKept: KeptMessages = { earlier: null, later: null }
 
 /** How much is kept over both sides, in characters of JSON: one message can hold a megabyte of tool output, so a count says nothing. */
-export const keptRoom = 4_000_000
+const keptRoom = 4_000_000
 
 const sizes = new WeakMap<ThreadMessage, number>()
 const sizeOf = (message: ThreadMessage): number => {
