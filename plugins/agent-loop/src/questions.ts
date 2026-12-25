@@ -641,7 +641,9 @@ export const questionContributions = Effect.fn('question contributions')(functio
         if (unanswered.length > 0) yield* passUp(unanswered, { by: 'agent-loop', reason: 'the agent holding it did not answer in time' })
         // A call that registered itself before asking (`ask`) keeps its own wake, so a sweep tick can never read it as
         // a question nobody waits on.
-        const wake = ids.map(id => pending.get(id)).find(registered => registered !== undefined) ?? (yield* Deferred.make<void>())
+        // One that already fired (a part of the form was answered) is replaced: waiting on it again would not wait at all.
+        const registered = ids.map(id => pending.get(id)).find(each => each !== undefined)
+        const wake = registered === undefined || (yield* Deferred.isDone(registered)) ? yield* Deferred.make<void>() : registered
         for (const id of ids) pending.set(id, wake)
         current = yield* Effect.forEach(current, question => Effect.map(byId(question.id), found => Option.getOrElse(found, () => question)))
         if (!current.some(question => question.status === 'open')) break

@@ -14,7 +14,7 @@ import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/co
 import { uiHostPlugin } from '@notrecode/runtime-contracts/ui-host'
 import { toolsExposed } from '@notrecode/runtime-contracts/exposure'
 import { contribute } from '@notrecode/kernel/contribution'
-import { Deferred, Effect, Fiber, type Scope } from 'effect'
+import { Deferred, Effect, Fiber, type Scope, Tracer } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {
   AskedForCall,
@@ -602,6 +602,34 @@ describe('questions.ask with several questions', () => {
         const outcome = yield* Fiber.join(asking)
         assert.strictEqual(outcome.status, 'withdrawn')
         assert.deepStrictEqual(yield* kernel.invoke(questionsList, { status: 'open' }).pipe(withInvocation(alice)), [])
+      }),
+    ),
+  )
+
+  it.live('a call that waits rests after a part of its form is answered, instead of reading its questions without a pause', () =>
+    withQuestions({ pollMillis: 60_000 }, kernel =>
+      Effect.gen(function* () {
+        let reads = 0
+        const counting = Tracer.make({
+          span: options => {
+            reads += 1
+            return new Tracer.NativeSpan(options)
+          },
+        })
+        const asking = yield* kernel
+          .invoke(questionsAsk, { questions: ['First?', 'Second?'].map(question => ({ question, options: [{ label: 'Yes' }] })) })
+          .pipe(withInvocation(agentIn('t-rest', 'run-rest')), Effect.withTracer(counting), Effect.forkScoped)
+        const [first, second] = yield* pendingBatch(kernel, 2)
+        yield* kernel.invoke(questionsAnswer, { id: first?.id ?? '', selected: ['Yes'] }).pipe(withInvocation(alice))
+        // The person thinks about the second one: other work goes on, and the waiting call has its turns in between.
+        const others = Effect.repeat(kernel.invoke(questionsList, {}).pipe(withInvocation(alice)), { times: 50 })
+        yield* others
+        assert.isAbove(reads, 0, 'the call’s own reads are counted')
+        reads = 0
+        yield* others
+        assert.strictEqual(reads, 0, 'a call that rests reads nothing')
+        yield* kernel.invoke(questionsAnswer, { id: second?.id ?? '', selected: ['Yes'] }).pipe(withInvocation(alice))
+        assert.strictEqual((yield* Fiber.join(asking)).status, 'answered')
       }),
     ),
   )
