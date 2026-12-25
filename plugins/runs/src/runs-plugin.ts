@@ -1748,6 +1748,7 @@ const makeEngine = (options: {
         line,
         runId,
         createdAt: input.row.created_at,
+        written: yield* journal.writtenAs(runId),
         goesFirst: goesFirst(input.row).pipe(Effect.provideService(Kernel, yield* Kernel)),
         retryEvery: pollInterval,
         reserve: Effect.fnUntraced(function* (turn) {

@@ -4,6 +4,8 @@ import type { SlotPlace } from './slot-place.ts'
 interface SlotWaiter {
   readonly runId: string
   readonly createdAt: number
+  /** Its place among the runs as written (`Journal.writtenAs`): the first of two queued in the same millisecond. */
+  readonly written: number
   /** Whether its thread goes first now: read again at each look at the line, so a mark set while it waits counts. */
   readonly readFirst: Effect.Effect<boolean>
   goesFirst: boolean
@@ -12,7 +14,7 @@ interface SlotWaiter {
 }
 
 /** A waiting turn's place, as the installation's line orders it. */
-type SlotTurn = Pick<SlotWaiter, 'runId' | 'createdAt' | 'goesFirst'>
+type SlotTurn = Pick<SlotWaiter, 'runId' | 'createdAt' | 'written' | 'goesFirst'>
 
 /** What asking the runs table for a slot answered: held now, none free, or the run no longer needs one. */
 type SlotReservation = 'held' | 'full' | 'gone'
@@ -31,7 +33,7 @@ interface SlotLine {
 
 /** The order turns start in; `Journal.reserveSlot` and `Journal.line` sort the whole installation's the same way. */
 const inOrder = (left: SlotTurn, right: SlotTurn) =>
-  Number(right.goesFirst) - Number(left.goesFirst) || left.createdAt - right.createdAt || (left.runId < right.runId ? -1 : left.runId > right.runId ? 1 : 0)
+  Number(right.goesFirst) - Number(left.goesFirst) || left.createdAt - right.createdAt || left.written - right.written
 
 /** Reads every waiting turn's mark again and puts the line in order; answers the turns in it. */
 const reorder = Effect.fnUntraced(function* (line: SlotLine) {
@@ -45,7 +47,7 @@ const reorder = Effect.fnUntraced(function* (line: SlotLine) {
   )
   line.waiting.sort(inOrder)
 
-  return line.waiting.map(({ runId, createdAt, goesFirst }): SlotTurn => ({ runId, createdAt, goesFirst }))
+  return line.waiting.map(({ runId, createdAt, written, goesFirst }): SlotTurn => ({ runId, createdAt, written, goesFirst }))
 })
 
 /** The first waiting turn asks again now; the others wait behind it. */
@@ -82,6 +84,7 @@ const withSlot = <A, E, R, A2, E2, R2, E3, R3>(input: {
   readonly line: SlotLine
   readonly runId: string
   readonly createdAt: number
+  readonly written: number
   readonly goesFirst: Effect.Effect<boolean>
   readonly retryEvery: Duration.Input
   readonly reserve: (turn: SlotTurn) => Effect.Effect<SlotReservation, E3, R3>
@@ -100,6 +103,7 @@ const withSlot = <A, E, R, A2, E2, R2, E3, R3>(input: {
       const waiter: SlotWaiter = {
         runId: input.runId,
         createdAt: input.createdAt,
+        written: input.written,
         readFirst: input.goesFirst,
         goesFirst: yield* input.goesFirst,
         nudge: yield* Deferred.make<void>(),

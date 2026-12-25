@@ -6,7 +6,7 @@ import { configResolve } from '@notrecode/runtime-contracts/config-resolve'
 import { Deferred, type Duration, Effect, Exit, Fiber, Option, Schema } from 'effect'
 import { RunScope, runKind } from '../src/authoring.ts'
 import { goesFirst } from '../src/goes-first.ts'
-import { runsCancel, runsGet, runsList, runsStart } from '../src/index.ts'
+import { runsCancel, runsChildren, runsGet, runsList, runsStart } from '../src/index.ts'
 import { RunsConfig, runsOptionsOf } from '../src/settings.ts'
 import { bootKernel, platform, scratch } from './fixtures.ts'
 import { TestClock } from 'effect/testing'
@@ -168,6 +168,53 @@ describe('runs over the turn cap', () => {
           yield* until(kernel, 'turn-3', run => run.state === 'completed')
         }),
       { pollInterval: '1 second' },
+    ),
+  )
+
+  it.effect('turns queued in the same millisecond start in the order they were queued', () =>
+    session(1, (kernel, gate) =>
+      Effect.gen(function* () {
+        const first = yield* gate('turn-1')
+        const one = yield* startTurn(kernel, 'turn-1')
+        yield* Deferred.await(first.reached)
+        const queued = ['turn-c', 'turn-a', 'turn-b']
+        const gates = yield* Effect.forEach(queued, runId => Effect.map(gate(runId), made => ({ runId, ...made })))
+        const turns = yield* Effect.forEach(queued, runId => Effect.tap(startTurn(kernel, runId), () => until(kernel, runId, waitingForSlot)))
+
+        const listed = yield* kernel.invoke(runsList, { states: ['queued'] })
+        assert.deepStrictEqual(
+          queued.map(runId => listed.find(run => run.runId === runId)?.reason),
+          ['next', '1 ahead', '2 ahead'].map(place => `Waiting to start: ${place}, 1 of 1 slot taken`),
+        )
+
+        yield* Deferred.succeed(first.release, undefined)
+        yield* Fiber.join(one)
+        const started: Array<string> = []
+        for (const _ of queued) {
+          const waiting = gates.filter(turn => !started.includes(turn.runId))
+          const next = yield* Effect.raceAll(waiting.map(turn => Effect.as(Deferred.await(turn.reached), turn)))
+          started.push(next.runId)
+          yield* Deferred.succeed(next.release, undefined)
+        }
+        assert.deepStrictEqual(started, queued)
+        for (const turn of turns) assert.strictEqual((yield* Fiber.join(turn)).state, 'completed')
+      }),
+    ),
+  )
+
+  it.effect('runs one run started in the same millisecond are listed in the order it started them', () =>
+    session(undefined, kernel =>
+      Effect.gen(function* () {
+        const started = ['child-c', 'child-a', 'child-b']
+        yield* kernel.invoke(runsStart, { kind: plainKind, input: {}, runId: 'parent' })
+        for (const runId of started) yield* kernel.invoke(runsStart, { kind: plainKind, input: {}, runId, parentRunId: 'parent' })
+
+        const children = yield* kernel.invoke(runsChildren, { runId: 'parent' })
+        assert.deepStrictEqual(
+          children.map(child => child.runId),
+          started,
+        )
+      }),
     ),
   )
 

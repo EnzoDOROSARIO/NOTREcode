@@ -503,6 +503,7 @@ const encodeTakerPin = Schema.encodeEffect(TakerPin)
 const decodeTakers = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct({ pid: Schema.Number, settings: Schema.NullOr(Schema.String), pin: Schema.NullOr(TakerPin) })),
 )
+const decodeWritten = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ written: Schema.Int })))
 const decodeLine = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ run_id: Schema.String, goes_first: Schema.Number })))
 const LegacyRunRow = Schema.Struct({ run_id: Schema.String, thread_id: Schema.NullOr(Schema.String), state: RunState })
 const decodeLegacyRuns = Schema.decodeUnknownEffect(Schema.Array(LegacyRunRow))
@@ -1052,6 +1053,12 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
     releaseHold: (runId: string) =>
       query('releaseHold')(Effect.asVoid(sql`UPDATE runs SET held_back = NULL, held_again_at = NULL, held_tries = 0 WHERE run_id = ${runId}`)),
 
+    /** Where the run was written among all runs: which of two turns queued in the same millisecond was first. */
+    writtenAs: (runId: string) =>
+      query('writtenAs')(
+        Effect.map(Effect.flatMap(sql`SELECT rowid AS written FROM runs WHERE run_id = ${runId}`, decodeWritten), ([row]) => row?.written ?? 0),
+      ),
+
     /**
      * Takes one of `limit` agent-turn slots for a run about to be driven, by leasing its row to `owner`: counted and taken
      * in one statement, so two servers never take the last one twice (`atWork`). The turns standing before this one in the
@@ -1075,7 +1082,8 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
               ? sql`1 = 1`
               : sql`(SELECT COUNT(*) FROM ${atWork(at, options)} WHERE run_id <> ${options.runId})
                 + (SELECT COUNT(*) FROM ${standing(at)} AND l.run_id <> ${options.runId}
-                  AND (1 - l.goes_first, l.created_at, l.run_id) < (${options.goesFirst ? 0 : 1}, ${options.createdAt}, ${options.runId}))
+                  AND (1 - l.goes_first, l.created_at, r.rowid)
+                    < (${options.goesFirst ? 0 : 1}, ${options.createdAt}, (SELECT rowid FROM runs WHERE run_id = ${options.runId})))
                 < ${options.limit}`
           const available = sql`run_id = ${options.runId} AND state NOT IN ('completed', 'cancelled')
               AND (owner IS NULL OR owner = ${options.owner} OR lease_until IS NULL OR lease_until <= ${at})`
@@ -1116,7 +1124,7 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
       query('line')(
         Effect.gen(function* () {
           const rows =
-            yield* sql`SELECT l.run_id AS run_id, l.goes_first AS goes_first FROM ${standing(yield* now)} ORDER BY l.goes_first DESC, l.created_at, l.run_id`
+            yield* sql`SELECT l.run_id AS run_id, l.goes_first AS goes_first FROM ${standing(yield* now)} ORDER BY l.goes_first DESC, l.created_at, r.rowid`
 
           return (yield* decodeLine(rows)).map(row => ({ runId: row.run_id, goesFirst: row.goes_first === 1 }))
         }),
@@ -1624,7 +1632,7 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
     ),
 
     children: (parentRunId: string) =>
-      query('children')(Effect.flatMap(sql`SELECT * FROM runs WHERE parent_run_id = ${parentRunId} ORDER BY created_at, run_id LIMIT 1000`, decodeRuns)),
+      query('children')(Effect.flatMap(sql`SELECT * FROM runs WHERE parent_run_id = ${parentRunId} ORDER BY created_at, rowid LIMIT 1000`, decodeRuns)),
 
     /**
      * Settled runs whose saga was never decided: `failed` or `cancelled`, no compensation state, but a committed
