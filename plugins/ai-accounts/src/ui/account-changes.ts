@@ -1,27 +1,20 @@
-import { Connection, KernelClient } from '@notrecode/web-plugin/client'
-import { Duration, Effect, Stream } from 'effect'
+import { Codecs } from '@notrecode/kernel/codecs'
+import { changeSignals } from '@notrecode/web-plugin/change-signals'
+import type { KernelClient } from '@notrecode/web-plugin/client'
+import { Option, Schema, type Stream } from 'effect'
 import { type AccountChange, accountsWatch } from '../contracts.ts'
 
-/** How long a burst (a refresh that records every account) settles before a view reads again, as `changeSignals` waits. */
-const settle = Duration.millis(150)
+const changeOf = Schema.decodeUnknownOption(Codecs.json(accountsWatch.output))
+
+/** The `accounts.watch` changes `accept` names, as `changeSignals` follows them. */
+export const accountWatch = (accept: (change: AccountChange['change']) => boolean) => ({
+  id: accountsWatch.id,
+  about: (event: Schema.Json) => Option.exists(changeOf(event), ({ change }) => accept(change)),
+})
 
 /**
- * One signal per burst of the `accounts.watch` changes a view draws: the chips skip a reading that only moved its time,
- * the panel skips the threads an account works for. The page shares one subscription across every view of it; a page
- * that cannot reach it gets no signal. A connection that is back after a drop is a signal too: the changes made while a
- * server restarted reach no page, so an open one kept the card it drew before.
+ * One signal per burst of the `accounts.watch` changes a view draws, and one when the connection is back after a drop
+ * (`changeSignals`): the chips skip a reading that only moved its time, the panel skips the threads an account works for.
  */
 export const accountChanges = (accept: (change: AccountChange['change']) => boolean): Stream.Stream<void, never, KernelClient> =>
-  Stream.unwrap(
-    KernelClient.use(client =>
-      Effect.succeed(
-        Stream.merge(
-          client.stream(accountsWatch, {}).pipe(
-            Stream.catch(() => Stream.empty),
-            Stream.filter(event => accept(event.change)),
-          ),
-          Connection.returns(client),
-        ).pipe(Stream.debounce(settle), Stream.as(undefined)),
-      ),
-    ),
-  )
+  changeSignals({ watch: [accountWatch(accept)] })

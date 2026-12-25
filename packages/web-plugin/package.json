@@ -114,6 +114,7 @@
     "./query-answers": "./src/query-answers.ts",
     "./visibility": "./src/visibility.ts",
     "./panel-drawn": "./src/panel-drawn.ts",
+    "./panel-shown": "./src/panel-shown.ts",
     "./change-signals": "./src/change-signals.ts",
     "./live-read": "./src/live-read.ts",
     "./status-item": "./src/status-item.ts",

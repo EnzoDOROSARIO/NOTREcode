@@ -5,6 +5,9 @@ import { Effect, Fiber, Ref, Stream, SubscriptionRef } from 'effect'
 import { TestClock } from 'effect/testing'
 import { accountChanges } from '../src/ui/account-changes.ts'
 
+/** A second, in steps: a change passes a few fibers before its wait starts, and one jump of the clock would end before that. */
+const pass = Effect.repeat(TestClock.adjust('50 millis'), { times: 20 })
+
 /**
  * Owner 2026-12-24: an open page kept an account's old reading after a server restart. A change made while no server
  * answered reaches no watch, so the view reads again once the connection is back.
@@ -31,13 +34,13 @@ describe('the account views after a dropped connection', () => {
         Effect.provideService(KernelClient, client),
         Effect.forkChild,
       )
-      yield* TestClock.adjust('1 second')
+      yield* pass
       assert.strictEqual(yield* Ref.get(signals), 0, 'the first connection')
       yield* SubscriptionRef.set(status, 'reconnecting')
-      yield* TestClock.adjust('1 second')
+      yield* pass
       assert.strictEqual(yield* Ref.get(signals), 0, 'nothing to read while no server answers')
       yield* SubscriptionRef.set(status, 'connected')
-      yield* TestClock.adjust('1 second')
+      yield* pass
       yield* Fiber.interrupt(following)
       assert.strictEqual(yield* Ref.get(signals), 1, 'one read once the server is back')
     }),

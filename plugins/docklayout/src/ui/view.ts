@@ -3,6 +3,7 @@ import type { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design'
 import { slotWhenHolds } from '@notrecode/runtime-contracts/slot-when'
 import { IslandInstance, IslandParams } from '@notrecode/web-plugin'
+import { MarkShown } from '@notrecode/web-plugin/panel-shown'
 import { CountBadge } from '@notrecode/web-plugin/count-badge'
 import { grabHandle, gripGlyph } from '@notrecode/web-plugin/grip'
 import { pageCode } from '@notrecode/web-plugin/page-part'
@@ -1306,25 +1307,28 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
         )
       }
       const child = kept() ?? bodyOf(h, options.instance)
-      return h.div.class(styles.contents).children(
-        child,
-        failure !== undefined
-          ? h.p
-              .class(styles.placeholder)
-              .attr('role', 'status')
-              .attr('data-wb-reload-failed', options.key)
-              .children(`The updated view could not load (${failure}); the previous version stays. `, retryButton(h))
-          : // The swap a `--hot` build makes kept the body but not its Model (`model-carry.ts`): say it started over.
-            import.meta.env.NOTRECODE_HOT && registry.carry?.restarted(options.key, options.instance) === true
+      return h.div
+        .class(styles.contents)
+        .onMount(MarkShown({ instance: options.instance }))
+        .children(
+          child,
+          failure !== undefined
             ? h.p
                 .class(styles.placeholder)
                 .attr('role', 'status')
-                .attr('data-wb-restarted', options.key)
-                .children(
-                  `${registry.kind(options.key)?.title ?? 'This view'} was updated and started over: what it showed before no longer fits the new version.`,
-                )
-            : null,
-      )
+                .attr('data-wb-reload-failed', options.key)
+                .children(`The updated view could not load (${failure}); the previous version stays. `, retryButton(h))
+            : // The swap a `--hot` build makes kept the body but not its Model (`model-carry.ts`): say it started over.
+              import.meta.env.NOTRECODE_HOT && registry.carry?.restarted(options.key, options.instance) === true
+              ? h.p
+                  .class(styles.placeholder)
+                  .attr('role', 'status')
+                  .attr('data-wb-restarted', options.key)
+                  .children(
+                    `${registry.kind(options.key)?.title ?? 'This view'} was updated and started over: what it showed before no longer fits the new version.`,
+                  )
+              : null,
+        )
     }
 
     const panelBody = (panel: Panel): Out => {

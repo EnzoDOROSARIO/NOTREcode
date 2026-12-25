@@ -22,6 +22,7 @@ import { scrollWrites } from './rules/scroll-writes.ts'
 import { serveOwner } from './rules/serve-owner.ts'
 import { askingGuards } from './rules/asking-guards.ts'
 import { setupLoops } from './rules/setup-loops.ts'
+import { signalWatches } from './rules/signal-watches.ts'
 import { hoverRules, paneRecipes } from './rules/styles.ts'
 import { threadReads } from './rules/thread-reads.ts'
 import { readMarks } from './rules/read-marks.ts'
@@ -68,6 +69,7 @@ const rules: ReadonlyArray<TreeRule> = [
   nodeImports,
   oneHighlighter,
   shellPolls,
+  signalWatches,
   threadReads,
   watchTail,
 ]

@@ -26,6 +26,7 @@ import { scrollWrites } from './rules/scroll-writes.ts'
 import { ownerVariable, serveOwner } from './rules/serve-owner.ts'
 import { askingGuards } from './rules/asking-guards.ts'
 import { setupLoops } from './rules/setup-loops.ts'
+import { signalWatches } from './rules/signal-watches.ts'
 import { hoverRules, paneRecipes } from './rules/styles.ts'
 import { threadReads } from './rules/thread-reads.ts'
 import { urlState } from './rules/url-state.ts'
@@ -38,6 +39,7 @@ import { nodeVerdicts } from './node-verdicts.ts'
 import { pageVerdicts } from './page-verdicts.ts'
 import { askingGuardVerdict } from './asking-guard-verdict.ts'
 import { setupLoopVerdict } from './setup-loop-verdict.ts'
+import { signalWatchVerdict } from './signal-watch-verdict.ts'
 
 const readText = Effect.fn('tree verdict read')(function* (root: string, file: string) {
   const [read] = yield* Tree.read({ root, paths: [file] })
@@ -86,6 +88,7 @@ const floors: ReadonlyArray<readonly [Pick<TreeRule, 'id' | 'reads'>, number]> =
   [shellPolls, 10],
   [followedWatches, 3000],
   [readMarks, 3000],
+  [signalWatches, 200],
   [threadReads, 3000],
   [watchTail, 200],
 ]
@@ -254,6 +257,7 @@ const verdicts: ReadonlyArray<TreeVerdict> = [
   nameVerdict,
   askingGuardVerdict,
   setupLoopVerdict,
+  signalWatchVerdict,
   lineVerdict(
     serveOwner,
     'every test file that spawns notre serve with a clean environment passes the test owner pid',

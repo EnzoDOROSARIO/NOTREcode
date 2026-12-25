@@ -9,7 +9,7 @@ audience: internal
 # Every view reads again after a reconnect
 
 > Status (2026-12-25): **DECIDED** by the orchestrator (mail 3206c54b), from ask n31anv3z. The bell is done
-> (`fix(inbox): the bell counts what arrived while the page was cut off`), the two commits below are not started.
+> (`fix(inbox): the bell counts what arrived while the page was cut off`), and so is the shared feed (first commit).
 
 A watch that only signals "something changed" replays nothing. A view that follows one and does not read again once the
 connection is back shows an old value until the next change or a reload. Found with the bell's number, proven there by a
@@ -31,8 +31,8 @@ One shared "something changed, read again" feed in `packages/web-plugin` with th
 forget it. `changeEvents`, `queryAnswers`, the bell's feed, the account changes, the process rows and the thread's
 background jobs move onto it.
 
-- [ ] First commit: the shared feed and its test, with Agents, Models, the model choice and the account chips on it. The test marks each watch "sends its state first" or "only signals" and fails for an unmarked one and for a view that follows an "only signals" watch directly. The views left are a named list that may only get shorter, and the test says so. The "no event yet" group belongs here if the feed covers it for free (ask n31anv3z) ^rcnfeed1
-- [ ] Second commit: the other views of the list, until the test's named list is empty (ask n31anv3z) ^rcnvws2k
+- [x] First commit: the shared feed signals a reconnect itself, and waits for a view behind a tab to be shown. Agents, Models, the model choice and the account chips are on it. The `signal-watches` tree rule fails for an unmarked watch and for a view following an "only signals" one directly; the 19 files left are a list that may only get shorter. The "no event yet" group is not free, so it moves to the second commit (ask n31anv3z) ^rcnfeed1
+- [ ] Second commit: the other views of the list, until the rule's list (`tooling/tree-rules/signal-watch-verdict.ts`) is empty, with the "no event yet" group (ask n31anv3z) ^rcnvws2k
 - [ ] Terminal: agent progress of a thread that had sent no event yet is right after a reconnect (ask n31anv3z) ^rcnterm3
 
 ## Conditions

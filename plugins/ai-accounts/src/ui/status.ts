@@ -36,7 +36,7 @@ import { AccountParts } from './parts.ts'
 import { QuotaWindowView } from './quota-window.ts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { AccountRule, RuleWords } from './rule-words.ts'
-import { accountChanges } from './account-changes.ts'
+import { accountChanges, accountWatch } from './account-changes.ts'
 
 /**
  * DSH's account chips in the status bar (`statusbar.items`), ported from `@dshfiles/ai-accounts`' `QuotaStatusLine`: one
@@ -1309,10 +1309,10 @@ export const AccountStatusNoDeps = StatusDef.make({
     // writes, and the settings the bar draws from. A reading that only moved its time changes no chip.
     Subscription.make(
       'changes',
-      Stream.merge(
-        changeSignals({ settings: key => key === prefsKey || key === barKey || key === offKey }),
-        accountChanges(change => change !== 'checked' && change !== 'working'),
-      ).pipe(Stream.map(() => Message.Refreshed())),
+      changeSignals({
+        watch: [accountWatch(change => change !== 'checked' && change !== 'working')],
+        settings: key => key === prefsKey || key === barKey || key === offKey,
+      }).pipe(Stream.map(() => Message.Refreshed())),
     ),
     Subscription.make('working', accountChanges(change => change === 'working').pipe(Stream.map(() => Message.WorkingChanged()))),
   ],
