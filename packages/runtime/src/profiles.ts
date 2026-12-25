@@ -849,7 +849,11 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
             const nextProject: JsonObject | null = read.fresh.project?.raw ?? null
             const nextProfile = read.fresh.profile === null ? null : profileJson(read.fresh.profile.config)
             const unchanged =
-              sameJson(previous.installation, freshInstallation.raw) && sameJson(previous.project, nextProject) && sameJson(previous.profile, nextProfile)
+              sameJson(previous.installation, freshInstallation.raw) &&
+              sameJson(previous.project, nextProject) &&
+              sameJson(previous.profile, nextProfile) &&
+              // The installation's default profile is a file of its own, and no other document shows it when this project uses another.
+              sameJson(previous.installationOnly, read.freshInstallationOnly)
             if (unchanged && !force) return { generation: null, changed: [], pendingRestart: (yield* Ref.get(info)).pendingRestart } satisfies ConfigApplied
             const held = LiveConfigRules.holdRestartKeys({ running: previous.config, previous: bootState.file, next: read.fresh.config })
             const report = Option.getOrNull(yield* Ref.get(trustReport))
@@ -888,7 +892,8 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
               sameDocument(previous.project, nextProject) &&
               sameDocument(previous.config, next) &&
               sameDocument(previous.file, read.fresh.config) &&
-              sameDocument(previous.profile, nextProfile)
+              sameDocument(previous.profile, nextProfile) &&
+              sameDocument(previous.installationOnly, read.freshInstallationOnly)
             ) {
               yield* Ref.set(live, served)
               yield* Ref.set(profileRef, read.fresh.profile)
