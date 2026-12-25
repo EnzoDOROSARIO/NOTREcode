@@ -43,7 +43,9 @@ export const serveRestart = defineOperation({
     "Restarts this installation's `notre serve` on the build installed now, interrupting nothing: a new server boots, takes the same port over, and the old one stops accepting, finishes the turns it drives (external CLI turns included, up to its drain cap) and exits, while open pages reconnect and resume their streams. Answers once the new server is started; `notre serve --restart` waits until it serves. Who asked and `reason` are written to the server's log. Runs only when the user asked.",
   input: Schema.Struct({
     /** Why, in one plain sentence part, for the server's log (`because …`): `the checkout moved to a8b5ed16`. */
-    reason: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(300))),
+    reason: Schema.optionalKey(
+      Schema.String.check(Schema.isMaxLength(300)).annotate({ description: 'Why the server restarts, in a few words; shown with who asked for it.' }),
+    ),
   }),
   output: ServeRestarted,
   error: ServeRestartFailed,
