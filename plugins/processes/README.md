@@ -218,7 +218,9 @@ why they ended, with Restart and Logs and no Stop. CPU and memory graphs belong 
    worker runs a name is remembered per generation only: a restarted host asks every connected worker for it,
    and one started before the restart on a machine that is away is listed as `unknown` until that machine answers.
    `processes.watch` tells a start, stop or restart made from here at once, but one that ends on its own within 30 s;
-   a thread's process rows read the list every 2 s while one of theirs is placed.
+   a thread's process rows read the list every 2 s while one of theirs is placed. A list does not wait for a machine whose last answer was
+   empty: what that machine turns out to run is on the next list, and `processes.watch`, which the Processes panel
+   follows, tells it when the answer arrives.
 10. **Any caller may stop any process.** Operations are not scoped per thread or participant: an agent in one workspace
     can stop another workspace's server. `processes.start` names are installation-wide, which is what makes restart
     recovery and idempotency simple, and the approval plugin can be pointed at these operation ids if a stricter policy

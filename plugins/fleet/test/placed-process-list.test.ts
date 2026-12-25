@@ -295,4 +295,71 @@ describe('processes.list over the fleet', () => {
       }),
     ),
   )
+
+  it.live('a machine whose last answer was empty is read but not waited for, and a late answer that is not empty is told', () =>
+    live(
+      Effect.gen(function* () {
+        const { coordinator, kernel, list } = yield* setup
+        const table: Array<Process> = []
+        const box = yield* joinWorker(coordinator, 'box', table)
+        const heard = yield* Queue.unbounded<void>()
+        yield* kernel.stream(processesWatch, {}).pipe(
+          Stream.runForEach(() => Queue.offer(heard, undefined)),
+          Effect.forkScoped,
+        )
+        yield* Queue.take(heard)
+        assert.deepStrictEqual(yield* list(), [])
+
+        box.state.held = true
+        // Not placed from here: only this read can say so.
+        table.push(record('web', 'a'))
+        assert.deepStrictEqual(yield* list(), [], 'the answer is still held back')
+        yield* box.asked
+        yield* box.release
+        yield* Queue.take(heard)
+        assert.deepStrictEqual(yield* list(), ['web running'])
+      }),
+    ),
+  )
+
+  it.live('a machine that failed to answer is not an empty one: the next list waits for it', () =>
+    live(
+      Effect.gen(function* () {
+        const { coordinator, list } = yield* setup
+        const table: Array<Process> = []
+        const box = yield* joinWorker(coordinator, 'box', table)
+        assert.deepStrictEqual(yield* list(), [])
+        box.state.silent = true
+        const answered = box.state.lists
+        // One read of a machine runs at a time, so a second one here means the first has failed, and that list waited for it.
+        yield* list().pipe(Effect.repeat({ until: () => box.state.lists >= answered + 2, schedule: Schedule.spaced('10 millis'), times: 500 }))
+
+        box.state.silent = false
+        box.state.held = true
+        table.push(record('web', 'a'))
+        const waiting = yield* Effect.forkScoped(list())
+        yield* box.asked
+        yield* box.release
+        assert.deepStrictEqual(yield* Fiber.join(waiting), ['web running'])
+      }),
+    ),
+  )
+
+  it.live('a machine this server starts a process on is waited for again', () =>
+    live(
+      Effect.gen(function* () {
+        const { coordinator, kernel, list } = yield* setup
+        const table: Array<Process> = []
+        const box = yield* joinWorker(coordinator, 'box', table)
+        assert.deepStrictEqual(yield* list(), [])
+        yield* kernel.invoke(processesStart, { name: 'api', command: 'node api.mjs', thread: 'b', placement: { workerId: 'box' } })
+        table.push(record('web', 'a'))
+        box.state.held = true
+        const waiting = yield* Effect.forkScoped(list())
+        yield* box.asked
+        yield* box.release
+        assert.deepStrictEqual(yield* Fiber.join(waiting), ['api running', 'web running'])
+      }),
+    ),
+  )
 })

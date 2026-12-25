@@ -14,6 +14,7 @@ import { TextKit } from '@notrecode/runtime-contracts/text'
 import { Effect, Schema, Stream } from 'effect'
 import { Process, processesList, processesLogs, processesRestart, processesStart, processesStop } from '../contracts.ts'
 import { ProcessNames } from '../names.ts'
+import { processChanges } from './process-changes.ts'
 
 /**
  * The Processes panel (`plans/work/ui-parity.md` §4.3), rebuilt after VS Code's terminals and tasks (a terminal is named
@@ -57,7 +58,10 @@ export const ProcessesMessage = UiSchema.TaggedEnum({
   Stopped: { name: Schema.String },
   ClickedRestart: { name: Schema.String },
   Restarted: { name: Schema.String },
-  Failed: { message: Schema.String },
+  /** `list`: the list could not be read, so the next list that is read takes the reason away. */
+  Failed: { message: Schema.String, list: Schema.optionalKey(Schema.Boolean) },
+  /** A process changed without a click here: the list is read again. */
+  Changed: {},
 })
 
 /** The processes this installation records, running ones first, and the one the panel was opened on. */
@@ -77,7 +81,7 @@ export class LoadProcesses extends Command.Service<LoadProcesses>()('processes-i
       return () =>
         client.invoke(processesList, {}).pipe(
           Effect.flatMap(rows => Effect.map(titlesOf(rows.map(ProcessNames.threadOf)), titles => ProcessesMessage.Loaded({ rows, focus, titles }))),
-          Effect.catch(error => Effect.succeed(ProcessesMessage.Failed({ message: describeError(error) }))),
+          Effect.catch(error => Effect.succeed(ProcessesMessage.Failed({ message: describeError(error), list: true }))),
         )
     }),
   )
@@ -268,6 +272,8 @@ const ProcessesModel = Schema.Struct({
   command: Schema.String,
   notice: Schema.String,
   error: Schema.String,
+  /** The reason in `error` is the list's own, not a refused action's. */
+  listFailed: Schema.Boolean,
   busy: Schema.Boolean,
   /** Whether the process the panel was opened on had its output opened: a later read never opens it again. */
   focused: Schema.Boolean,
@@ -482,28 +488,23 @@ export const ProcessesNoDeps = ProcessesDef.make({
       command: '',
       notice: '',
       error: '',
+      listFailed: false,
       busy: false,
       focused: false,
       titles: [],
     }).run(LoadProcesses.make()),
   update: {
-    Loaded: ($, { rows, focus, titles = $.model.titles }) =>
+    // The list is also read when a process changed by itself: a running action stays busy and a refused one keeps its reason.
+    Loaded: ($, { rows, focus, titles = $.model.titles }) => {
+      const read = { rows, titles, loaded: true, listFailed: false, error: $.model.listFailed ? '' : $.model.error }
       // Opened on one process: its output opens once, as its Logs button would.
-      $.model.focused || focus === undefined || !rows.some(row => row.name === focus)
-        ? $.evolve({ rows, titles, loaded: true, busy: false, error: '' })
-        : $.evolve({
-            rows,
-            titles,
-            loaded: true,
-            busy: false,
-            error: '',
-            focused: true,
-            logsOf: focus,
-            logs: '',
-            logsTruncated: false,
-            logsRead: false,
-            logsError: '',
-          }).run(LoadLogs.make({ name: focus })),
+      return $.model.focused || focus === undefined || !rows.some(row => row.name === focus)
+        ? $.evolve(read)
+        : $.evolve({ ...read, focused: true, logsOf: focus, logs: '', logsTruncated: false, logsRead: false, logsError: '' }).run(
+            LoadLogs.make({ name: focus }),
+          )
+    },
+    Changed: $ => $.run(LoadProcesses.make()),
     // A poll answers for the process whose pane is open: a tail that arrives after the pane moved is not this pane's.
     // A read that answered clears only this pane's own refusal, and leaves an unrelated mutation's refusal alone.
     LoadedLogs: ($, { name, text, truncated }) =>
@@ -528,9 +529,11 @@ export const ProcessesNoDeps = ProcessesDef.make({
     Stopped: ($, { name }) => $.evolve({ busy: false, notice: `Stopped ${name}.` }).run(LoadProcesses.make()),
     ClickedRestart: ($, { name }) => ($.model.busy ? $ : $.evolve({ busy: true, notice: '', error: '' }).run(Restart.make({ name }))),
     Restarted: ($, { name }) => $.evolve({ busy: false, notice: `Restarted ${name}.` }).run(LoadProcesses.make()),
-    Failed: ($, { message }) => $.evolve({ busy: false, error: message }),
+    // A list that failed on its own says so without ending the action that runs.
+    Failed: ($, { message, list = false }) => $.evolve({ busy: list && $.model.busy, error: message, listFailed: list }),
   },
   subscriptions: ({ model }) => [
+    Subscription.make('changes', processChanges.pipe(Stream.map(() => ProcessesMessage.Changed()))),
     // While a log pane is open: one unary read per tick, keyed on the process so changing it restarts the poll cleanly.
     model.logsOf === ''
       ? false

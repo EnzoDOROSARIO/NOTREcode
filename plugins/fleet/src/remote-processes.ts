@@ -183,6 +183,12 @@ export const remoteProcesses = Effect.fn('remote processes make')(function* (coo
       return Effect.as(keep, record)
     })
 
+  /** Whether this session of a machine answered its last read, with no process. A failed or missing answer is not that. */
+  const saidEmpty = (workerId: string) => {
+    const table = tableOf(workerId)
+    return !table.silent && table.epoch !== undefined && table.epoch === coordinator.sessionEpoch(workerId) && table.records.size === 0
+  }
+
   /** What a list says of a machine: its records, those of one that is away, unread or failing as unknown. */
   const shown = (workerId: string, table: WorkerTable, connected: boolean): ReadonlyArray<Process> => {
     const known = connected && !table.silent && table.epoch !== undefined && table.epoch === coordinator.sessionEpoch(workerId)
@@ -238,7 +244,8 @@ export const remoteProcesses = Effect.fn('remote processes make')(function* (coo
    * worker, so once a session's table was read, a worker without that thread has nothing to answer and is not asked.
    *
    * A machine that takes longer than `listWaitMs` holds nobody back: its last known records stand in, with their age,
-   * and `processes.watch` tells when its answer changed them.
+   * and `processes.watch` tells when its answer changed them. One whose last answer was empty is read but not waited
+   * for: only this host places processes there, and a start here puts its record in the table at once.
    */
   const listRemote = (thread: string | undefined) =>
     Effect.gen(function* () {
@@ -248,8 +255,10 @@ export const remoteProcesses = Effect.fn('remote processes make')(function* (coo
       for (const workerId of tables.keys()) if (!hosts.has(workerId) && !connected.includes(workerId)) tables.delete(workerId)
       const unread = (workerId: string) => tableOf(workerId).epoch !== coordinator.sessionEpoch(workerId)
       const asked = connected.filter(workerId => thread === undefined || unread(workerId) || tableOf(workerId).threads.has(thread))
+      const empty = new Set(asked.filter(saidEmpty))
       const reads = yield* Effect.forEach(asked, reading)
-      yield* Effect.forEach(reads, Deferred.await, { concurrency: 'unbounded', discard: true }).pipe(Effect.timeoutOption(options.listWaitMs))
+      const awaited = reads.filter((_, index) => !empty.has(asked[index] ?? ''))
+      yield* Effect.forEach(awaited, Deferred.await, { concurrency: 'unbounded', discard: true }).pipe(Effect.timeoutOption(options.listWaitMs))
       const late = new Set(asked.filter((_, index) => reads[index] !== undefined && !Deferred.isDoneUnsafe(reads[index])))
       yield* keep
       const now = yield* Clock.currentTimeMillis

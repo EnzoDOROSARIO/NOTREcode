@@ -2,15 +2,16 @@ import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
-import { Connection, KernelClient } from '@notrecode/web-plugin/client'
+import { KernelClient } from '@notrecode/web-plugin/client'
 import { classes, inlineError, phoneTargets } from '@notrecode/web-plugin/design'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { Link } from '@notrecode/web-plugin/link'
 import { linkNodes } from '@notrecode/web-plugin/link-nodes'
 import { stackCard, stackIcons, stackReadable, stackRow, stackText } from '@notrecode/web-plugin/stack-card'
-import { Clock, Effect, Record, Schedule, Schema, Stream } from 'effect'
-import { processesFollow, processesList, processesShutdown, processesStop, processesWatch } from '../contracts.ts'
+import { Clock, Effect, Record, Schema, Stream } from 'effect'
+import { processesFollow, processesList, processesShutdown, processesStop } from '../contracts.ts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
+import { processChanges } from './process-changes.ts'
 
 /**
  * DSH's process rows in the stack above the composer (owner round 6, r6-img4/5): one card per background process the
@@ -117,22 +118,7 @@ export class StopProcessRow extends Command.Service<StopProcessRow>()('process-r
   )
 }
 
-/** Changes this close together (a restart: a stop, then a start) are one read. */
-const settle = '150 millis'
-/** A watch that failed (the supervisor did not answer) is followed again after this wait. */
-const retryAfter = Schedule.spaced('30 seconds')
-
-/**
- * What reads the rows again: a process that started, stopped or exited (`processes.watch`, one stream however many views
- * of the page follow it), and a connection that is back after a drop.
- */
-const changes = Stream.unwrap(
-  KernelClient.use(client => Effect.succeed(Stream.merge(client.stream(processesWatch, {}).pipe(Stream.retry(retryAfter)), Connection.returns(client)))),
-).pipe(
-  Stream.debounce(settle),
-  Stream.map(() => ProcessRowsMessage.Refresh()),
-  Stream.catchCause(() => Stream.empty),
-)
+const changes = processChanges.pipe(Stream.map(() => ProcessRowsMessage.Refresh()))
 
 /** An open row's output: the last lines, then what the process writes next, until it stops. */
 const followOutput = (name: string) =>

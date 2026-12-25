@@ -25,7 +25,17 @@ export const fleetBuiltin = {
   config: FleetSettings,
   // The coordinator's address and limits describe this machine, not the person: a write that names no scope keeps them
   // in the installation.
-  machineSettings: ['listen', 'leaseTtlMs', 'heartbeatMs', 'commandTimeoutMs', 'testCommand', 'minFreeDiskMb', 'awayNoticeMs', 'keepFolders', 'processListWaitMs'],
+  machineSettings: [
+    'listen',
+    'leaseTtlMs',
+    'heartbeatMs',
+    'commandTimeoutMs',
+    'testCommand',
+    'minFreeDiskMb',
+    'awayNoticeMs',
+    'keepFolders',
+    'processListWaitMs',
+  ],
   manifest: {
     tags: ['remote'] as const,
     area: 'advanced' as const,

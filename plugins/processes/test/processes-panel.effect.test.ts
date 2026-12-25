@@ -245,4 +245,37 @@ describe('Processes on Effect UI', () => {
       assert.strictEqual(s.model.busy, false)
     }),
   )
+
+  it.effect('scene: a process that changed without a click is read again, and a list keeps the reason an action was refused', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(ProcessesNoDeps, {})
+      s.resolve(LoadProcesses, loaded([]))
+        // A machine that answered late, a process that exited: `processes.watch` tells, the panel reads.
+        .subscription('changes', ProcessesMessage.Changed())
+        .expectExact(LoadProcesses)
+        .resolve(LoadProcesses, loaded([process('dev', { worker: 'box' })]))
+        .expect(inProcess('dev', Locator.attr('data-status', 'running')))
+        .toExist()
+        .click(inProcess('dev', button('Restart')))
+        .keepPending(Restart)
+        .subscription('changes', ProcessesMessage.Changed())
+        .resolve(LoadProcesses, loaded([process('dev', { status: 'stopped', pid: null })]))
+        .expect(Locator.attr('id', 'processes-panel'))
+        .toHaveAttribute('aria-busy', 'true')
+        .resolve(Restart, ProcessesMessage.Failed({ message: 'the command was not found' }))
+        .subscription('changes', ProcessesMessage.Changed())
+        .resolve(LoadProcesses, loaded([process('dev', { status: 'failed', pid: null })]))
+        .expect(HtmlLocator.role('alert'))
+        .toHaveText('the command was not found')
+        // The list's own failure goes away with the next list.
+        .subscription('changes', ProcessesMessage.Changed())
+        .resolve(LoadProcesses, ProcessesMessage.Failed({ message: 'no answer', list: true }))
+        .expect(HtmlLocator.role('alert'))
+        .toHaveText('no answer')
+        .subscription('changes', ProcessesMessage.Changed())
+        .resolve(LoadProcesses, loaded([process('dev')]))
+        .expect(HtmlLocator.role('alert'))
+        .toBeAbsent()
+    }),
+  )
 })
