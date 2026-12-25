@@ -555,14 +555,13 @@ const fromThreadView = (message: ThreadViewMessage) => ThreadPanelMessage.GotThr
 
 const decodeIslandEvent = Schema.decodeUnknownOption(IslandEvents)
 
-/** Why a drop would attach nothing here, in the mask's words; `''` when the composer takes it (`GotFiles`'s own rule). */
+/** Why a drop would attach nothing here, in the mask's words; `''` when the composer takes it. */
 const dropRefusal = (model: ThreadPanelModel): string => {
   if (model.threadView.threadId !== '') {
     const reader = ThreadAccess.readerOf(model.threadView.rights)
     if (reader === 'comment') return 'Comment only: this thread takes no files'
     if (reader === 'view') return 'View only: this thread takes no files'
   }
-  if (model.threadView.busy && model.threadView.threadId === '') return 'Files attach once the thread opens'
   return ''
 }
 const acceptsFiles = (model: ThreadPanelModel) => dropRefusal(model) === ''

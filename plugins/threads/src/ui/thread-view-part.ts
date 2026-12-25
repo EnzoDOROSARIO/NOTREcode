@@ -4334,7 +4334,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
     },
     PickFiles: (): ThreadViewStep => ({ model, commands: [HtmlFiles.pick(picked => ThreadViewMessage.GotFiles({ files: picked.files }), { multiple: true })] }),
     GotFiles: (message): ThreadViewStep => {
-      if (message.files.length === 0 || (model.busy && model.threadId === '')) return only(model)
+      if (message.files.length === 0) return only(model)
       const files = message.files.slice(0, maxPending - model.pending.length)
       const read = model.reads + 1
       return {

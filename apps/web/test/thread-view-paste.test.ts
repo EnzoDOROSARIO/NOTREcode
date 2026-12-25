@@ -102,6 +102,50 @@ describe('files pasted into the composer', () => {
   })
 })
 
+describe('files picked while the server makes a new thread', () => {
+  const step = (model: ReturnType<typeof thread>, message: ThreadViewMessage) => ThreadViewPart.update(model, message)
+  const added = (model: ReturnType<typeof thread>, name: string) => {
+    const reading = step(model, ThreadViewMessage.GotFiles({ files: [new File(['a'], name, { type: 'text/plain' })] })).model
+    assert.deepStrictEqual(
+      reading.arriving.map(entry => entry.file.name),
+      [name],
+      'the pick is taken',
+    )
+    return step(
+      reading,
+      ThreadViewMessage.AddedFiles({
+        read: reading.reads,
+        items: [{ name, mediaType: 'text/plain', size: 1, dataUrl: 'data:text/plain;base64,Yg==' }],
+        tooLarge: [],
+        unreadable: [],
+      }),
+    ).model
+  }
+  const names = (files: ReadonlyArray<{ readonly name: string }> | undefined) => files?.map(file => file.name)
+
+  it('join the next message, and never the first one', () => {
+    const first = added({ ...ThreadViewPart.init().model, draft: 'Fix login' }, 'first.txt')
+    const making = step(first, ThreadViewMessage.Submitted({ correlationId: 'k1' })).model
+    const more = added(making, 'later.txt')
+    assert.deepStrictEqual(names(more.pending), ['later.txt'])
+
+    const made = step(more, ThreadViewMessage.CreatedThread({ threadId: 't1', title: 'Fix login', text: 'Fix login', correlationId: 'k1', posted: false }))
+    const [start] = made.commands
+    assert.deepNestedInclude(argsOf(start), { 'files[0].name': 'first.txt', 'files.length': 1 })
+    assert.deepStrictEqual(names(made.model.pending), ['later.txt'], 'still in the box once the thread is there')
+
+    const started = step(made.model, ThreadViewMessage.StartedRun({ runId: 'r1' })).model
+    assert.deepStrictEqual(names(started.pending), ['later.txt'])
+  })
+
+  it('come back beside the first message when the thread could not be made', () => {
+    const making = step({ ...ThreadViewPart.init().model, draft: 'Fix login' }, ThreadViewMessage.Submitted({ correlationId: 'k1' })).model
+    const failed = step(added(making, 'later.txt'), ThreadViewMessage.SendFailed({ message: 'no', tag: '', posted: false })).model
+    assert.strictEqual(failed.draft, 'Fix login')
+    assert.deepStrictEqual(names(failed.pending), ['later.txt'])
+  })
+})
+
 describe('a message copied from this app and pasted into the composer', () => {
   it('reads its files back as pending attachments, and holds a Send pressed meanwhile like a paste of the files', () => {
     const stepped = ThreadViewPart.update(thread(), ThreadViewMessage.PastedCopy({ message: copied() }))
