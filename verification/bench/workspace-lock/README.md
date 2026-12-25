@@ -26,3 +26,10 @@ numbers and asserts nothing; `plugins/workspace/test/checkout.system.test.ts` pr
 The creation itself did not get faster, and may be a few seconds slower: the medians say so every time, but single
 runs of the same command differ by a factor of two on this busy machine. The processor time is the same (about 7 s both
 ways); the rest is waiting for the file system to make 16,000 files.
+
+## The missing `packed-refs` file
+
+`bash verification/bench/workspace-lock/packed-refs-lock.sh` shows why workspaces created at once take turns: `jj workspace add`
+fails while another process holds `packed-refs.lock` in a repository without a `packed-refs` file (jj 0.48.0 on macOS and Linux:
+10 of 10; 0 of 10 with no lock, and 0 of 10 with the file present). It makes its own scratch repository; `JJ=<path>` tries another
+jj. Fixed in GitoxideLabs/gitoxide#3406, in no release on 2026-12-25. When it prints `exit code 0`, that jj has the fix.
