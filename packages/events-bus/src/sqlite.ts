@@ -138,10 +138,18 @@ export const sqliteTransport = Effect.fn('sqlite transport')(function* (options:
       // included, whenever there was none: up to 2.5 s from a cold disk, every minute (2026-12-24).
       // whole-table-read: the first row in the order of its own key, one row read.
       const oldest = yield* sql<{ readonly at: number }>`SELECT at FROM bus_events ORDER BY offset LIMIT 1`
-      // whole-table-read: it runs only when the oldest event is past its age, and the table keeps `maxRows` at most.
-      const byAge = (oldest[0]?.at ?? now) >= now - maxAgeMs ? [] : yield* sql`DELETE FROM bus_events WHERE at < ${now - maxAgeMs} RETURNING offset`
+      const cutoff = now - maxAgeMs
+      const byAge = Effect.gen(function* () {
+        if ((oldest[0]?.at ?? now) >= cutoff) return []
+        // Events lie in the order they came, so the old ones end where the first younger one starts. A DELETE by `at` read
+        // every younger event too, 10 MB each minute: two stops of 0.26 s in a quiet hour (2026-12-25).
+        // whole-table-read: in the order of its key, it ends at the first event it keeps.
+        const kept = yield* sql<{ readonly offset: number }>`SELECT offset FROM bus_events WHERE at >= ${cutoff} ORDER BY offset LIMIT 1`
 
-      return byRows.length + byAge.length
+        return yield* sql`DELETE FROM bus_events WHERE offset < ${kept[0]?.offset ?? (head[0]?.head ?? 0) + 1} RETURNING offset`
+      })
+
+      return byRows.length + (yield* byAge).length
     }).pipe(Effect.mapError(failure('pruning')), Effect.withSpan('events-bus prune', { attributes: { transport: 'sqlite' } })),
   }
   return transport

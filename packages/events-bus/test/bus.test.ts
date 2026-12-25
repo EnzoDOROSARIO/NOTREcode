@@ -119,6 +119,24 @@ const turnTrace = (bus: EventBusShape) =>
     return trace
   })
 
+/** A tracer that notes the text of every statement run under it. */
+const recordStatements = Effect.sync(() => {
+  const statements: Array<string> = []
+  const tracer = Tracer.make({
+    span: span => {
+      const native = new Tracer.NativeSpan(span)
+      const attribute = native.attribute.bind(native)
+      native.attribute = (key, value) => {
+        if (key === 'db.query.text' && typeof value === 'string') statements.push(value)
+        attribute(key, value)
+      }
+      return native
+    },
+  })
+
+  return { statements, tracer }
+})
+
 describe('events-bus', () => {
   it.effect('in process: a subscriber sees what was published after it subscribed, in order, per topic', () =>
     Effect.gen(function* () {
@@ -287,24 +305,36 @@ describe('events-bus', () => {
     Effect.gen(function* () {
       const transport = yield* sqliteTransport({ retention: { maxAgeMs: 1_000 } })
       yield* transport.append([{ topic: 'test.ticks', payload: '{"n":1}' }])
-      const statements: Array<string> = []
-      const recording = Tracer.make({
-        span: span => {
-          const native = new Tracer.NativeSpan(span)
-          const attribute = native.attribute.bind(native)
-          native.attribute = (key, value) => {
-            if (key === 'db.query.text' && typeof value === 'string') statements.push(value)
-            attribute(key, value)
-          }
-          return native
-        },
-      })
-      assert.strictEqual(yield* transport.prune.pipe(Effect.provideService(Tracer.Tracer, recording)), 0)
+      const { statements, tracer } = yield* recordStatements
+      assert.strictEqual(yield* transport.prune.pipe(Effect.provideService(Tracer.Tracer, tracer)), 0)
       assert.isNotEmpty(statements)
       assert.deepStrictEqual(
         statements.filter(statement => /WHERE at </u.test(statement)),
         [],
       )
+    }).pipe(Effect.provide(Layer.unwrap(Effect.map(temporaryFile, filename => SqlitePlatform.node({ filename }))))),
+  )
+
+  // 2026-12-25: a search for the old rows by their time read every younger one too, 10 MB each minute on a busy server.
+  it.effect('sqlite: a prune of old rows ends at the first row it keeps', () =>
+    Effect.gen(function* () {
+      const transport = yield* sqliteTransport({ retention: { maxAgeMs: 1_000 } })
+      const append = (n: number) => transport.append([{ topic: 'test.ticks', payload: JSON.stringify({ n }) }])
+      yield* append(1)
+      yield* append(2)
+      yield* TestClock.adjust(1_001)
+      yield* append(3)
+      const recorded = yield* recordStatements
+      assert.strictEqual(yield* transport.prune.pipe(Effect.provideService(Tracer.Tracer, recorded.tracer)), 2)
+      const deletes = recorded.statements.filter(statement => statement.startsWith('DELETE'))
+      assert.lengthOf(deletes, 1)
+      assert.match(deletes[0] ?? '', /WHERE offset < /u)
+      assert.deepStrictEqual(
+        (yield* transport.readAfter(0, 100)).map(row => row.offset),
+        [3],
+      )
+      yield* TestClock.adjust(1_001)
+      assert.strictEqual(yield* transport.prune, 1, 'also when no row is young enough to keep')
     }).pipe(Effect.provide(Layer.unwrap(Effect.map(temporaryFile, filename => SqlitePlatform.node({ filename }))))),
   )
 
