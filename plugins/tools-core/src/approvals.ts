@@ -1,8 +1,10 @@
 import { contribute, contributeEach, Verdict } from '@notrecode/kernel/contribution'
 import { CurrentInvocation, type Invocation, type ParticipantKind } from '@notrecode/kernel/invocation'
-import { Kernel } from '@notrecode/kernel/kernel-service'
+import { invoke, Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
+import { ApprovalModes } from '@notrecode/runtime-contracts/approvals'
 import { DecisionAdvice, DecisionCallers } from '@notrecode/runtime-contracts/decision-advice'
+import { threadsGet } from '@notrecode/threads/contracts'
 import { Effect, Option, Schema } from 'effect'
 import {
   type ApprovalMode,
@@ -129,7 +131,7 @@ const riskAdvice = (described: string) =>
 
 /**
  * The default approval policy: an admit guard on every workspace-changing tool, resolving the mode from the calling
- * thread, then its project, then the default. `ask` asks for every change, `auto-edit` lets file edits run and asks
+ * thread, then its project (the stricter, when the call names another folder than the thread's own project), then the default. `ask` asks for every change, `auto-edit` lets file edits run and asks
  * for commands, `full-access` (alias `full-auto`) asks for nothing.
  */
 export const approvalsPlugin = (options: ApprovalsOptions = {}) =>
@@ -146,6 +148,21 @@ export const approvalsPlugin = (options: ApprovalsOptions = {}) =>
       const edits = new Set(options.edits ?? fileMutations.map(operation => operation.id))
       const commands = new Set(options.commands ?? [...shellMutations.map(operation => operation.id), ...processCommandIds])
 
+      const installation = { mode: options.defaultMode ?? 'ask', source: 'default' } as const
+
+      /**
+       * The mode of the project a thread was made in. A call names the folder it works in, which for a thread with a
+       * worktree is not that project. Read only while some project has a mode; a thread that cannot be read asks.
+       */
+      const recordedMode = (scope: { readonly project?: string | undefined; readonly thread?: string | undefined }) =>
+        scope.thread === undefined || modes.project.size === 0
+          ? Effect.succeed(undefined)
+          : invoke(threadsGet, { thread: scope.thread }).pipe(
+              Effect.map(thread => (thread.project === null || thread.project === scope.project ? undefined : modes.project.get(thread.project))),
+              Effect.catchTag(['ThreadNotFound', 'ResolutionError'], () => Effect.succeed(undefined)),
+              Effect.orElseSucceed((): ApprovalMode => 'ask'),
+            )
+
       const modeOf = (scope: { readonly project?: string | undefined; readonly thread?: string | undefined }) =>
         Effect.gen(function* () {
           const thread = scope.thread === undefined ? undefined : modes.thread.get(scope.thread)
@@ -156,8 +173,15 @@ export const approvalsPlugin = (options: ApprovalsOptions = {}) =>
           }
 
           const project = scope.project === undefined ? undefined : modes.project.get(scope.project)
-          if (project !== undefined) return { mode: project, source: 'project' } as const
-          return { mode: options.defaultMode ?? 'ask', source: 'default' } as const
+          const named = project === undefined ? installation : ({ mode: project, source: 'project' } as const)
+          const recorded = yield* recordedMode(scope)
+          const set =
+            recorded === undefined || ApprovalModes.stricter(named.mode, recorded) === named.mode ? named : ({ mode: recorded, source: 'project' } as const)
+          // A command-line agent's own calls follow the rule of its turn: a project never lets it do more than the installation.
+          const { participant } = yield* Effect.service(CurrentInvocation)
+          const ofCli = participant.kind === 'mcp' && scope.thread !== undefined
+
+          return ofCli && ApprovalModes.stricter(set.mode, installation.mode) !== set.mode ? installation : set
         })
 
       const verdictFor = (operationId: string, call: CallDescription, invocation: Invocation) =>
