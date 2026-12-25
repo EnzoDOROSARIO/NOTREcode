@@ -176,6 +176,7 @@ export const AiAccountsOptions = Schema.Struct({
   signInEndNotice: Schema.optionalKey(Schema.Boolean).annotate({
     description:
       'Notify the installation owner seven and four days before the date a CLI names for the end of an account sign-in, and once when it has ended. On by default: it reads stored status checks and starts no CLI.',
+    default: true,
   }),
   signInEndCheckMs: Schema.optionalKey(Millis).annotate({
     description: 'How often the stored sign-in dates are looked at for a notice to send or close. Default: 10 minutes.',

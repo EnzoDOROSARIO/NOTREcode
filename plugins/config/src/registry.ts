@@ -336,6 +336,11 @@ const builtinFieldNotes = {
   'web-auth.publicUrl': {
     description: 'The origin a browser reaches this server at, when the bound address is not it (a VPS, a reverse proxy, a tailnet name).',
   },
+  // `ai-accounts` checks `timeZone` with a `makeFilter` of its own, so its description is lost the same way.
+  'ai-accounts.timeZone': {
+    description:
+      'The time zone the days in a sign-in notice are written in, for example `Europe/Paris`. Default: the time zone of the machine that serves.',
+  },
 } satisfies Readonly<Record<string, FieldNote>>
 
 /** The description a built-in field's Schema cannot carry, by full setting key; a covered key, or none. */
