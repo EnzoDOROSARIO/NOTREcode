@@ -858,6 +858,15 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
             ]
             const resolved = yield* resolveBuiltins({ builtins: catalog, config: next, profile, ...narrowing }).pipe(Effect.mapError(applyFailed))
             const servingIds = (yield* Ref.get(activeRef)).builtin
+            const served = {
+              config: next,
+              file: read.fresh.config,
+              installationOnly: read.freshInstallationOnly,
+              profiled: Object.keys(freshInstallation.value.profile?.projects ?? {}),
+              installation: freshInstallation.raw,
+              project: nextProject,
+              profile: nextProfile,
+            }
             // Only settings read in each call changed (`liveSettings`): the plugins that run hold no copy of the old value, so
             // the new one counts from the next read and no generation is built, which would restart every open stream.
             const sameDocument = <A>(before: A, after: A) => LiveConfigRules.onlyLiveSettingsDiffer({ before, after, catalog })
@@ -872,7 +881,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
               sameDocument(previous.file, read.fresh.config) &&
               sameDocument(previous.profile, nextProfile)
             ) {
-              yield* Ref.set(live, { config: next, file: read.fresh.config, installation: freshInstallation.raw, project: nextProject, profile: nextProfile })
+              yield* Ref.set(live, served)
               yield* Ref.set(profileRef, read.fresh.profile)
               const applied: ConfigApplied = { generation: null, changed, pendingRestart: (yield* Ref.get(info)).pendingRestart }
               yield* PubSub.publish(appliedHub, applied)
@@ -902,15 +911,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
             }))
             const previousSettings = yield* Ref.getAndSet(installedSettings, next.plugins.installed)
             const previousSharing = yield* Ref.getAndSet(sharingRef, nextSharing)
-            yield* Ref.set(live, {
-              config: next,
-              file: read.fresh.config,
-              installationOnly: read.freshInstallationOnly,
-              profiled: Object.keys(freshInstallation.value.profile?.projects ?? {}),
-              installation: freshInstallation.raw,
-              project: nextProject,
-              profile: nextProfile,
-            })
+            yield* Ref.set(live, served)
             yield* Ref.set(profileRef, read.fresh.profile)
             const pendingRestart: ReadonlyArray<PendingRestart> = held.held
             // Published with the swap, so a client that sees the new generation reads the new info.
