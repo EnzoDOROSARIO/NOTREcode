@@ -30,7 +30,11 @@ eval "$(grep -E '^  g\(\) \{' "$LG")" # gates() defines it
 asked() { grep -c "^host-death $1 " "$T/calls"; }
 # What a step prints: a red of its own code, a tool the kernel killed, or nothing. `cached` hands it to `now`, the next answer.
 own() { echo "src/a.ts(1,1): error TS2322"; return 1; }
-killed() { echo "PlatformError: Unknown: tsrs, signal: 'SIGKILL'"; return 1; }
+killed() { echo "PlatformError: Unknown: tsrs, signal: 'SIGKILL'"; return 137; }
+# Gate 3920, twice on 2026-12-25: a red file of the line's own, beside a test that stops its child on purpose and says so.
+noisy() { printf " FAIL  src/a.test.ts > a > breaks\nCaused by: Error: Process interrupted due to receipt of signal: 'SIGTERM'\n"; return 1; }
+# A step whose process the kernel ends: it prints nothing, and only its code says so.
+dies() { bash -c 'kill -9 $$'; }
 cached() { "$(cat "$T/now")"; }
 passes() { local n; for n in 1 2 3 4 5; do "$@" || return 1; done; } # five passes of the wait, each with the same answer
 : >"$T/calls"
@@ -39,6 +43,16 @@ g_now lint own; g_now typecheck killed
 check "a red of the step's own code is one on every pass" 'passes floor_static_red'
 check "a killed step is one on every pass" 'passes host_death typecheck'
 check "each was asked once" '[ "$(asked lint)" = 1 ] && [ "$(asked typecheck)" = 1 ]'
+
+g_now system noisy; g_now tests dies
+check "a red file beside a printed SIGTERM is the line's own red" '! host_death system && [ "$(cat "$G/system.rc")" = 1 ]'
+check "a step the kernel killed is the host's, though it printed nothing" 'host_death tests && [ "$(cat "$G/tests.rc")" = 137 ]'
+
+# `node --run` answers 0 for a script a signal ended, so a typecheck the kernel killed landed as a green one.
+printf '{\n  "scripts": {\n    "typecheck": "kill -9 $$",\n    "lint": "test ok ="\n  }\n}\n' >package.json
+g_now typecheck run_script typecheck; g_now lint run_script lint -- ok
+check "a package script the kernel killed is no green step" '[ "$(cat "$G/typecheck.rc")" = 137 ] && host_death typecheck && [ "$(cat "$G/lint.rc")" = 0 ]'
+rm package.json; g_now lint own; floor_static_red; g_now typecheck killed; host_death typecheck
 
 # On a host out of memory the question's own process dies too: 137 from the kernel, 134 from Node's heap, 1 from a throw.
 : >"$T/calls"; g_now lint own; early=0
@@ -56,7 +70,7 @@ echo own >"$T/now"; g_now typecheck cached; host_death typecheck
 : >"$T/calls"; echo 'export const a = 2' >gen.ts; git commit -qam repair; DERIVEDNOTE=""
 echo killed >"$T/now"; derived_typecheck HEAD~1
 wait "$!" # not a bare `wait`: bash 5.2 also waits for the warm process behind fd 9, which ends with this stub
-check "the typecheck of the repaired tree ran again" '[ -s "$G/typecheck.derived" ] && [ "$(cat "$G/typecheck.rc")" = 1 ] && grep -q SIGKILL "$G/typecheck.log"'
+check "the typecheck of the repaired tree ran again" '[ -s "$G/typecheck.derived" ] && [ "$(cat "$G/typecheck.rc")" = 137 ] && grep -q SIGKILL "$G/typecheck.log"'
 echo true >"$T/now"; derived_typecheck_end 2>/dev/null
 check "its kill is asked about anew and retried" '[ "$(asked typecheck)" = 1 ] && [ "$(cat "$G/typecheck.rc")" = 0 ]'
 echo "pass=$pass fail=$fail"

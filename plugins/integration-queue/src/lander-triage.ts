@@ -8,9 +8,10 @@
 import { knownMark } from './lander-flakes.ts'
 
 const firstNoteColumns = 120
-// `PlatformError: Unknown` alone is no sign of it: a test that closes a child's input logs one too. A killed process names its
-// signal, and one the host had no memory or place for names ENOMEM or EAGAIN.
-const killedByHost = /signal: 'SIGKILL'|signal: 'SIGTERM'|spawn (?:ENOMEM|EAGAIN)|out of memory|Cannot allocate memory|^Killed$/mu
+// How the step itself ended: 128 plus SIGKILL or SIGTERM, or 71 when the host could not start its child (the tools pass
+// these on, `tooling/land/child-end.ts`). Never a word in the output: a test that stops a child on purpose prints the same
+// signal, and such a line was requeued twice as "the host ran out of memory" on a host with 78 % free (gate 3920, 2026-12-25).
+const hostCodes = ['71', '137', '143']
 
 /** A test that fails alone on the hosts `redOn` (comma-separated) and passes alone on `passesOn`. */
 export interface HostRed {
@@ -27,6 +28,9 @@ interface RerunRun {
 }
 
 const fileOf = (id: string) => id.split(' > ')[0] ?? id
+
+/** A step the gate ended itself (`.killed`) was not the host's, whatever its code. */
+const hostDeath = (step: { readonly rc: string | undefined; readonly killed: boolean }) => !step.killed && step.rc !== undefined && hostCodes.includes(step.rc)
 
 export const LanderTriage = {
   newReds: (input: { readonly failing: ReadonlyArray<string>; readonly mainReds: ReadonlyArray<string> }) => {
@@ -156,9 +160,9 @@ export const LanderTriage = {
       .at(-1) ?? '',
   skipStep: (steps: ReadonlyArray<{ readonly step: string; readonly rc: string | undefined; readonly killed: boolean }>) =>
     steps.find(step => !step.killed && step.rc !== '0')?.step,
-  hostDeath: (log: string) => killedByHost.test(log),
-  hostRetrySteps: (steps: ReadonlyArray<{ readonly step: string; readonly rc: string | undefined; readonly killed: boolean; readonly log: string }>) =>
-    steps.filter(step => !step.killed && step.rc !== '0' && killedByHost.test(step.log)).map(step => step.step),
+  hostDeath,
+  hostRetrySteps: (steps: ReadonlyArray<{ readonly step: string; readonly rc: string | undefined; readonly killed: boolean }>) =>
+    steps.filter(hostDeath).map(step => step.step),
   hostNote: (input: { readonly step: string; readonly why: string }) =>
     `the host ran out of memory: ${input.step} was killed twice (${input.why}), so the line was never gated; the queue requeues it\n`,
 }

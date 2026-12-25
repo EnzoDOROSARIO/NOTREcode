@@ -3,6 +3,7 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Host } from '@notrecode/host'
 import { recordOf, traceOf } from '@notrecode/project-checks/test-select'
 import { TrackedLinks } from '@notrecode/project-checks/tracked-links'
+import { ChildEnd } from '../land/child-end.ts'
 import { Gates } from '../land/gates.ts'
 import { quarantineList, SystemProject } from '../land-queue/system-project.ts'
 import { type CacheContext, envParts, toolchainOf, type VitestOutcome } from './cache.ts'
@@ -22,7 +23,7 @@ import { harnessOnly, vitestEnv } from './tasks.ts'
  * closure that very run recorded, so a pass describes exactly the bytes it was earned on.
  */
 
-class RunUnitFailed extends Schema.TaggedError<RunUnitFailed>()('RunUnitFailed', { message: Schema.String, hint: Schema.String }) {}
+class RunUnitFailed extends Schema.TaggedError<RunUnitFailed>()('RunUnitFailed', { message: Schema.String, hint: Schema.String, code: Schema.Int }) {}
 
 const Verdicts = Schema.Struct({
   unhandled: Schema.Number,
@@ -133,7 +134,11 @@ const filesOf = Effect.fn('cache unit files')(function* (input: {
   const args = ['node_modules/vitest/vitest.mjs', 'list', '--project', 'unit', '--filesOnly', `--json=${target}`, ...input.filters]
   const result = yield* Gates.runCommand({ command: 'node', args, cwd: input.cwd, timeout: '120 seconds' })
   if (result.code !== 0)
-    return yield* new RunUnitFailed({ message: `vitest list failed: ${result.stderr.trim()}`, hint: 'Check vitest.config.ts and the filters.' })
+    return yield* new RunUnitFailed({
+      message: `vitest list failed: ${result.stderr.trim()}`,
+      hint: 'Check vitest.config.ts and the filters.',
+      code: ChildEnd.combine([result.code]),
+    })
   const listed = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Listed))(yield* fs.readFileString(target))
   const root = yield* fs.realPath(input.cwd)
 
@@ -280,7 +285,7 @@ export const runVitest = Effect.fn('cache vitest run')(function* (input: {
           },
         ),
       )
-      const code = Number(yield* child.exitCode)
+      const code = yield* ChildEnd.code(child)
       const verdicts = yield* fs.readFileString(verdictFile).pipe(
         Effect.flatMap(decodeVerdicts),
         Effect.mapError(
@@ -288,6 +293,7 @@ export const runVitest = Effect.fn('cache vitest run')(function* (input: {
             new RunUnitFailed({
               message: `vitest exited ${code} and reported no verdict`,
               hint: 'The run crashed: its own output is above. Run the files again.',
+              code: ChildEnd.combine([code === 0 ? 1 : code]),
             }),
         ),
       )

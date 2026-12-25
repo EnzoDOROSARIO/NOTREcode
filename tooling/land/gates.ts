@@ -3,6 +3,7 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { type CacheContext } from '../cache/cache.ts'
 import { git, readTree, type Tree } from '../cache/inputs.ts'
 import { gateTask, openCache, passFor, recordPass } from './cache.ts'
+import { ChildEnd } from './child-end.ts'
 import { exitCodes } from './jj.ts'
 import type { LandSelection } from './selection.ts'
 // The selector itself, not a second copy of its rules: `checks.select` contributes this same implementation, and the
@@ -99,6 +100,7 @@ const regeneratedFrom = [
   'tooling/composition',
   'tooling/gate-cache',
   'tooling/install-check',
+  'tooling/land',
   'tooling/plugin-contracts',
   'tooling/plugin-islands',
   'tooling/plugin-surfaces',
@@ -293,7 +295,10 @@ interface CommandResult {
   readonly timedOut: boolean
 }
 
-/** One child process, bounded by a timeout; a timeout kills it and reports `timedOut`, never a code of 0. */
+/**
+ * One child process, bounded by a timeout; a timeout kills it and reports `timedOut`, never a code of 0. A child the host
+ * killed or could not start answers with the host's code (`child-end.ts`).
+ */
 const runCommand = (input: {
   readonly command: string
   readonly args: ReadonlyArray<string>
@@ -304,27 +309,30 @@ const runCommand = (input: {
   Effect.scoped(
     Effect.gen(function* () {
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-      const handle = yield* spawner.spawn(ChildProcess.make(input.command, [...input.args], { cwd: input.cwd, env: input.env, extendEnv: true }))
-      const run = Effect.all([handle.exitCode, Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr))], {
+      const { command, args } = yield* ChildEnd.direct({ command: input.command, args: input.args, cwd: input.cwd })
+      const handle = yield* spawner.spawn(ChildProcess.make(command, [...args], { cwd: input.cwd, env: input.env, extendEnv: true }))
+      const run = Effect.all([ChildEnd.code(handle), Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr))], {
         concurrency: 'unbounded',
       })
       const finished = yield* run.pipe(Effect.timeoutOption(input.timeout))
       return yield* Option.match(finished, {
         onNone: (): Effect.Effect<CommandResult> => Effect.succeed({ code: -1, stdout: '', stderr: '', timedOut: true }),
-        onSome: ([code, stdout, stderr]) => Effect.succeed({ code: Number(code), stdout, stderr, timedOut: false }),
+        onSome: ([code, stdout, stderr]) => Effect.succeed({ code, stdout, stderr, timedOut: false }),
       })
     }),
   ).pipe(
-    Effect.catchTag('PlatformError', error =>
-      Effect.fail(
+    Effect.catchTag('PlatformError', error => {
+      if (ChildEnd.spawnRefused(error)) return Effect.succeed<CommandResult>({ code: ChildEnd.refused, stdout: '', stderr: error.message, timedOut: false })
+
+      return Effect.fail(
         new GatesFailed({
           message: `Could not start \`${input.command}\`: ${error.message}`,
           hint: 'Check that the tool is installed and on PATH inside the land workspace.',
           failures: [],
           code: exitCodes.gates,
         }),
-      ),
-    ),
+      )
+    }),
   )
 
 /** One gate in its own process: the exit code, and the tail of what it printed when it failed. */

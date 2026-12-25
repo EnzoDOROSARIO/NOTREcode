@@ -289,19 +289,21 @@ const triageSkip = Effect.fn('lander triage skip')(function* (gates: string) {
 
 const hostSteps = ['typecheck', 'lint', 'fmt', 'regen', 'map', 'features', 'tests', 'system']
 
+/** The unit floor is a part of the tests step: its whole answer, else the one of the part that started early. */
+const rcFiles = (step: string) => (step === 'floor' ? ['tests.floor.rc', 'floor.early.rc'] : [`${step}.rc`])
+
 const stepState = Effect.fn('lander step state read')(function* (input: { readonly gates: string; readonly step: string }) {
   const fs = yield* FileSystem.FileSystem
-  const rc = yield* gateFile({ gates: input.gates, name: `${input.step}.rc` }).pipe(
-    Effect.flatMap(file => fs.readFileString(file)),
-    Effect.map(text => text.trim()),
-    Effect.orElseSucceed(() => undefined),
-  )
+  const readRc = (name: string) =>
+    gateFile({ gates: input.gates, name }).pipe(
+      Effect.flatMap(file => fs.readFileString(file)),
+      Effect.map(text => text.trim()),
+    )
 
   return {
     step: input.step,
-    rc,
+    rc: yield* Effect.firstSuccessOf(rcFiles(input.step).map(readRc)).pipe(Effect.orElseSucceed(() => undefined)),
     killed: yield* fs.exists(yield* gateFile({ gates: input.gates, name: `${input.step}.killed` })),
-    log: (yield* readStepLog(input)) ?? '',
   }
 })
 
@@ -309,7 +311,7 @@ const hostVerdict = Effect.fn('lander host verdict')(function* (input: { readonl
   const fs = yield* FileSystem.FileSystem
   const state = yield* stepState({ gates: input.gates, step: input.step })
   if (state.rc === '0') return
-  if (LanderTriage.hostDeath(state.log))
+  if (LanderTriage.hostDeath(state))
     yield* fs.writeFileString(yield* gateFile({ gates: input.gates, name: `${input.step}.host` }), LanderTriage.hostNote({ step: input.step, why: input.why }))
 
   return yield* new LanderRefused({ gate: input.step, hint: 'The retried step is still red: the gate names it.' })
@@ -889,7 +891,7 @@ export const program = Effect.gen(function* () {
     return yield* Console.log(step)
   }
   if (command === 'host-death') {
-    if (LanderTriage.hostDeath(yield* readLog(yield* gateFile({ gates: second, name: `${first}.log` })))) return
+    if (LanderTriage.hostDeath(yield* stepState({ gates: second, step: first }))) return
 
     return yield* new LanderOwnRed({ gate: first, hint: 'The step failed on its own: the host did not kill it.' })
   }

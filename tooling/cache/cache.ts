@@ -34,6 +34,8 @@ export interface TaskOutcome {
   readonly task: string
   readonly key: string
   readonly ok: boolean
+  /** The command's exit code: the landing gate tells a check the host killed from a red one by it. 0 on a hit. */
+  readonly code: number
   readonly hit: string | undefined
   readonly millis: number
   readonly detail: string
@@ -132,6 +134,7 @@ export const runTask = Effect.fn('cache task run')(function* (input: { readonly 
       task: input.task.name,
       key,
       ok: true,
+      code: 0,
       hit: found.value.from,
       millis: (yield* Clock.currentTimeMillis) - started,
       detail: `passed in ${Math.round(earned.millis)} ms at ${earned.at}${earned.signer === undefined ? '' : ` by ${earned.signer}`}`,
@@ -154,6 +157,7 @@ export const runTask = Effect.fn('cache task run')(function* (input: { readonly 
     task: input.task.name,
     key,
     ok,
+    code: result.code,
     hit: undefined,
     millis: (yield* Clock.currentTimeMillis) - started,
     detail: ok ? (stable ? 'stored' : 'not stored: its inputs changed while it ran') : output,
@@ -196,6 +200,7 @@ export interface TypecheckOutcome {
   readonly task: 'typecheck'
   readonly units: ReadonlyArray<TypecheckUnitOutcome>
   readonly ok: boolean
+  readonly code: number
   readonly millis: number
   readonly detail: string
 }
@@ -224,6 +229,7 @@ export const runTypecheck = Effect.fn('cache typecheck run')(function* (input: {
       task: 'typecheck' as const,
       units: [],
       ok,
+      code: result.code,
       millis: (yield* Clock.currentTimeMillis) - started,
       detail: ok ? 'no result store on this machine: the affected typecheck ran as before' : output,
     }
@@ -256,13 +262,21 @@ export const runTypecheck = Effect.fn('cache typecheck run')(function* (input: {
     task: 'typecheck',
     units: outcomes,
     ok,
+    code: 0,
     millis: 0,
     detail,
   })
   if (input.plan === true) return skipped(true, `${misses.length} of ${units.length} units would run`)
   const include = [...new Set(misses.flatMap(miss => miss.unit.include))].sort()
   if (misses.length === 0) {
-    return { task: 'typecheck' as const, units: outcomes, ok: true, millis: (yield* Clock.currentTimeMillis) - started, detail: `${units.length} units served` }
+    return {
+      task: 'typecheck' as const,
+      units: outcomes,
+      ok: true,
+      code: 0,
+      millis: (yield* Clock.currentTimeMillis) - started,
+      detail: `${units.length} units served`,
+    }
   }
   // This machine can store or read a pass, so the units that did not move are served and the rest run together.
   // `--no-state`: these units moved, and a previous landing's tsbuildinfo costs more than it saves (measured, tooling/typecheck/README.md).
@@ -270,7 +284,7 @@ export const runTypecheck = Effect.fn('cache typecheck run')(function* (input: {
   const result = yield* Gates.runCommand({ command: 'node', args, cwd, timeout: '1800 seconds' })
   const ok = result.code === 0 && !result.timedOut
   const millis = (yield* Clock.currentTimeMillis) - started
-  if (!ok) return { task: 'typecheck' as const, units: outcomes, ok, millis, detail: `${result.stdout}\n${result.stderr}`.trim() }
+  if (!ok) return { task: 'typecheck' as const, units: outcomes, ok, code: result.code, millis, detail: `${result.stdout}\n${result.stderr}`.trim() }
   const ran = `${misses.length} of ${units.length} units ran`
   if (input.context.signer !== undefined) {
     const at = new Date().toISOString()
@@ -278,8 +292,8 @@ export const runTypecheck = Effect.fn('cache typecheck run')(function* (input: {
       context: input.context,
       entries: misses.map(miss => ({ version: 1, key: miss.key, task: `typecheck ${miss.unit.id}`, ok: true, millis, at, log: '' })),
     })
-    return { task: 'typecheck' as const, units: outcomes, ok, millis, detail: `${ran}; ${stored}` }
+    return { task: 'typecheck' as const, units: outcomes, ok, code: result.code, millis, detail: `${ran}; ${stored}` }
   }
 
-  return { task: 'typecheck' as const, units: outcomes, ok, millis, detail: ran }
+  return { task: 'typecheck' as const, units: outcomes, ok, code: result.code, millis, detail: ran }
 })

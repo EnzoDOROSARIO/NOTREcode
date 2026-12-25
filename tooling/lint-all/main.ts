@@ -3,6 +3,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Array, Clock, Console, Effect, FileSystem, Path, Runtime, Schema, Stdio, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { treeGuardsIn } from '@notrecode/project-checks/tree-guards'
+import { ChildEnd } from '../land/child-end.ts'
 import { Orchestrator } from '../test-remote/orchestrator.ts'
 
 /**
@@ -67,13 +68,14 @@ const runStep = (step: LintStep) =>
       const started = yield* Clock.currentTimeMillis
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
       const [command = 'node', ...args] = step.command
-      const handle = yield* spawner.spawn(ChildProcess.make(command, args))
+      const direct = yield* ChildEnd.direct({ command, args, cwd: '.' })
+      const handle = yield* spawner.spawn(ChildProcess.make(direct.command, direct.args))
       const [code, stdout, stderr] = yield* Effect.all(
-        [handle.exitCode, Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr))],
+        [ChildEnd.code(handle), Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr))],
         { concurrency: 'unbounded' },
       )
 
-      const outcome = { name: step.name, code: Number(code), millis: (yield* Clock.currentTimeMillis) - started, stdout, stderr } satisfies StepOutcome
+      const outcome = { name: step.name, code, millis: (yield* Clock.currentTimeMillis) - started, stdout, stderr } satisfies StepOutcome
 
       return step.mustReadFiles === true ? checkFilesRead(outcome) : outcome
     }),
@@ -92,8 +94,9 @@ const summaryLine = (outcomes: ReadonlyArray<StepOutcome>): string => {
     : `lint: ${red.length} of ${outcomes.length} steps red: ${red.join(', ')}. Each red step's own findings are above; fix them all before landing.`
 }
 
-class LintStepsRed extends Schema.TaggedError<LintStepsRed>()('LintStepsRed', { message: Schema.String }) {
-  override readonly [Runtime.errorExitCode] = 1
+class LintStepsRed extends Schema.TaggedError<LintStepsRed>()('LintStepsRed', { message: Schema.String, code: Schema.Int }) {
+  /** 1 for findings; the host's own code when it killed every red step, so the gate runs the lint again. */
+  override readonly [Runtime.errorExitCode] = this.code
   override readonly [Runtime.errorReported] = false
 }
 
@@ -181,7 +184,7 @@ const program = Effect.gen(function* () {
   const summary = summaryLine(outcomes)
   if (outcomes.every(outcome => outcome.code === 0)) return yield* Console.log(summary)
   yield* Console.error(summary)
-  return yield* new LintStepsRed({ message: summary })
+  return yield* new LintStepsRed({ message: summary, code: ChildEnd.combine(outcomes.map(outcome => outcome.code)) })
 })
 
 if (import.meta.main) program.pipe(Effect.provide(NodeServices.layer), NodeRuntime.runMain)

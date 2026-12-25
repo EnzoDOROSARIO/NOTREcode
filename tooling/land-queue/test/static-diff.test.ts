@@ -217,6 +217,14 @@ describe('M3 static diff', () => {
     assert.include(decision.why, '3 errors')
   })
 
+  it('a step ended before it finished is known by its exit code, never by a signal its output names', () => {
+    const text = "tooling/a.ts(1,2): error TS2322: Type 'string' is not assignable to type 'number'.\n"
+    for (const rc of [137, 143, 124, 71]) assert.isFalse(StaticDiff.scanOf('typecheck', text, { rc }).complete, `exit ${rc}`)
+    const named = StaticDiff.scanOf('typecheck', `${text}Process interrupted due to receipt of signal: 'SIGTERM'\n`, { rc: 1 })
+    assert.isTrue(named.complete)
+    assert.strictEqual(named.fingerprints.length, 1)
+  })
+
   it.effect('an incomplete regen scan is unknown, never a pass', () =>
     Effect.gen(function* () {
       const text = yield* load('regen-incomplete.txt')

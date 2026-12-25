@@ -2,11 +2,12 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Host } from '@notrecode/host'
-import { Console, Effect, FileSystem, Path, Schema, Stdio, Stream } from 'effect'
+import { Console, Effect, FileSystem, Path, Runtime, Schema, Stdio, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { GateCache } from '../gate-cache/cache.ts'
 import { alwaysInputs } from '../gate-cache/inputs.ts'
 import { requireInstalled } from '../install-check/missing-links.ts'
+import { ChildEnd } from '../land/child-end.ts'
 import { cacheInputsOf, type Generated, generated, isConflicted } from './generated.ts'
 import { type CheckVerdict, verdictOf } from './verdict.ts'
 
@@ -24,7 +25,10 @@ file holding conflict markers (git's <<<<<<< or jj's %%%%%%%/+++++++): a generat
 /** What decides a generator's answer without its check reading it, beside the files it owns. The rest of its key is what its last green check read. */
 const always = [...alwaysInputs, 'tooling/regen/*.ts']
 
-class RegenFailed extends Schema.TaggedError<RegenFailed>()('RegenFailed', { message: Schema.String, hint: Schema.String }) {}
+class RegenFailed extends Schema.TaggedError<RegenFailed>()('RegenFailed', { message: Schema.String, hint: Schema.String, code: Schema.optional(Schema.Int) }) {
+  /** The host's own code when it killed every generator that failed, so the landing gate runs the step again. */
+  override readonly [Runtime.errorExitCode] = this.code ?? 1
+}
 
 interface Arguments {
   readonly check: boolean
@@ -108,7 +112,7 @@ const runCommand = (options: {
         concurrency: 2,
       })
 
-      return { code: yield* handle.exitCode, output: `${stdout}${stderr}`.trim() }
+      return { code: yield* ChildEnd.code(handle), output: `${stdout}${stderr}`.trim() }
     }),
   ).pipe(Effect.withSpan('regen command', { attributes: { generator: options.entry.name } }))
 
@@ -126,7 +130,7 @@ const regenerate = Effect.fn('regen regenerate')(function* (options: {
   readonly checkout: string
   readonly entries: ReadonlyArray<Generated>
 }) {
-  const failures: Array<{ readonly name: string; readonly detail: string }> = []
+  const failures: Array<{ readonly name: string; readonly detail: string; readonly code: number }> = []
   yield* Effect.forEach(
     options.entries,
     entry =>
@@ -137,10 +141,11 @@ const regenerate = Effect.fn('regen regenerate')(function* (options: {
         const conflicted = after.filter(state => state.conflicted)
         const changed = changedOf(before, after)
         const wasConflicted = before.some(state => state.conflicted)
-        if (result.code !== 0) failures.push({ name: entry.name, detail: `exited ${result.code}:\n${result.output}` })
+        if (result.code !== 0) failures.push({ name: entry.name, code: result.code, detail: `exited ${result.code}:\n${result.output}` })
         if (conflicted.length > 0)
           failures.push({
             name: entry.name,
+            code: 1,
             detail: `still holds conflict markers in ${conflicted.map(state => state.file).join(', ')}`,
           })
         yield* Console.log(
@@ -154,6 +159,7 @@ const regenerate = Effect.fn('regen regenerate')(function* (options: {
   return yield* new RegenFailed({
     message: `${failures.length} generator(s) could not produce their files: ${failures.map(failure => failure.name).join(', ')}`,
     hint: 'Fix what its own error names, then run node --run regen again. A file that still holds conflict markers is regenerated, never merged by hand.',
+    code: ChildEnd.combine(failures.map(failure => failure.code)),
   })
 })
 
@@ -163,7 +169,7 @@ const check = Effect.fn('regen check')(function* (options: {
   readonly entries: ReadonlyArray<Generated>
   readonly noCache: boolean
 }) {
-  const failed: Array<{ readonly name: string; readonly verdict: CheckVerdict }> = []
+  const failed: Array<{ readonly name: string; readonly code: number; readonly verdict: CheckVerdict }> = []
   // A check writes nothing, so every generator is keyed on one reading of the tree.
   const reads = GateCache.reads()
   yield* Effect.forEach(
@@ -183,7 +189,7 @@ const check = Effect.fn('regen check')(function* (options: {
         const answered = Effect.fn('regen answer')(function* (result: { readonly code: number; readonly output: string }, current: string) {
           const verdict = verdictOf({ ...result, conflicted: yield* conflictedPaths, paths: entry.paths })
           if (verdict === undefined) yield* Console.log(`${entry.name}: ${current}`)
-          else failed.push({ name: entry.name, verdict })
+          else failed.push({ name: entry.name, code: result.code, verdict })
 
           return verdict === undefined
         })
@@ -214,6 +220,7 @@ const check = Effect.fn('regen check')(function* (options: {
     return yield* new RegenFailed({
       message: `could not check: ${broken.map(failure => failure.name).join(', ')}`,
       hint: 'No check called a generated file stale, so running the generators again may not help: fix what its own output names. On a copy of the tree with no node_modules, install first.',
+      code: ChildEnd.combine(broken.map(failure => failure.code)),
     })
   return yield* new RegenFailed({
     message: `stale: ${stale.flatMap(failure => failure.verdict.paths).join(', ')}${broken.length === 0 ? '' : `; could not check: ${broken.map(failure => failure.name).join(', ')}`}`,

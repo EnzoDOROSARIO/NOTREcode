@@ -37,7 +37,7 @@ case "$*" in
   "tooling/cache/main.ts run "*) exit 1 ;;
   --run\ regen\ --\ --check) ! grep -qs stale "$W"/*.gen.json ;;
   --run\ regen*) for f in "$W"/*.gen.json; do [ -e "$f" ] && echo '{}' >"$f"; done; exit 0 ;;
-  --run\ typecheck*) [ -s "$T/typecheck" ] || exit 0; cat "$T/typecheck"; : >"$T/typecheck"; exit 1 ;;
+  --run\ typecheck*) [ -s "$T/typecheck" ] || exit 0; rc=1; grep -q SIGKILL "$T/typecheck" && rc=137; cat "$T/typecheck"; : >"$T/typecheck"; exit $rc ;;
   *rerun-alone.ts\ *) printf ' FAIL  src/a.test.ts > a > breaks\n' >"$3"; exit 1 ;;
   *) exit 0 ;;
 esac
@@ -80,6 +80,11 @@ gate triage-new 9 "$red"
 check "a red test is not excused because the question which reds are new died" 'died triage-new'
 gate triage-new 1 "$red"
 check "answered the second time, the red refuses the line" '[ "$RC" = 1 ] && [ "$FAILGATE" = tests ]'
+# Gate 3920 (2026-12-25): a test beside the red one stops its child on purpose, and its text is not how the step ended.
+gate none 0 "${red/⎯⎯⎯ Failed/Caused by: Error: Process interrupted due to receipt of signal: \'SIGTERM\'\\n⎯⎯⎯ Failed}"
+check "a red test beside a printed SIGTERM refuses the line, not the host" 'grep -q SIGTERM "$G/tests.log" && [ "$RC" = 1 ] && [ "$FAILGATE" = tests ]'
+gate none 0 'unit_tests() { echo 1 >"$G/tests.ran"; bash -c "kill -9 \$\$"; }'
+check "tests the kernel killed twice name the host" '[ "$FAILGATE" = host ] && grep -q "out of memory: tests was killed twice" "$T/rc"'
 fi
 
 if want known; then

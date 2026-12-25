@@ -312,10 +312,28 @@ gate_record() { # gate_record <verdict line> [<extra gates-main args>] → print
 secs() { local t=$1; printf '%dm%02ds' $((t / 60)) $((t % 60)); }
 
 cached() { # cached <task>: the signed cache first; a checkout whose cache has no such task runs the plain command
-  local task=$1; shift
-  if $CACHE run "$task" --trust signed >"$G/$task.cache.json" 2>&1; then cat "$G/$task.cache.json"; return 0; fi
-  grep -q '"ok":false' "$G/$task.cache.json" && { cat "$G/$task.cache.json"; return 1; }
+  local task=$1 rc; shift
+  $CACHE run "$task" --trust signed >"$G/$task.cache.json" 2>&1; rc=$?
+  [ "$rc" = 0 ] && { cat "$G/$task.cache.json"; return 0; }
+  # Its own code, not a plain 1: 137 says the host killed the check (host_death).
+  grep -q '"ok":false' "$G/$task.cache.json" && { cat "$G/$task.cache.json"; return "$rc"; }
   "$@"  # no such task, or the cache itself failed: never a verdict from an optimisation
+}
+
+# host_code <code>: the codes of a step the host ended, as plugins/integration-queue/src/lander-triage.ts reads them: 128 plus
+# KILL or TERM, or 71 when it had no room to start a child (tooling/land/child-end.ts). Our own time limit answers 124.
+host_code() { case $1 in 71 | 137 | 143) return 0 ;; esac; return 1; }
+# run_script <package.json script> [-- <arg>...]: `node --run` answers 0 when a signal ends the script (Node 24.22.3, Linux
+# and macOS, 2026-12-25), so a check the host killed read as green. The script's own text through sh answers 137. A script
+# this package.json does not have on one plain line still goes through `node --run`.
+run_script() {
+  local name=$1 text; shift
+  [ "${1:-}" = -- ] && shift
+  text=$(sed -n "s/^ *\"$name\": \"\(.*\)\",\{0,1\}\$/\1/p" package.json 2>/dev/null | head -1)
+  case $text in
+    '' | *\\*) if [ $# = 0 ]; then timeout 1800 node --run "$name"; else timeout 1800 node --run "$name" -- "$@"; fi; return ;;
+  esac
+  PATH=$PWD/node_modules/.bin:$PATH timeout 1800 sh -c "$text \"\$@\"" "$name" ${@+"$@"}
 }
 
 # The scoped re-gate (land-10x R5, owner 2026-12-13: "a refused line must never pay for a full re-gate"). LAND_REGATE=1
@@ -369,10 +387,12 @@ regate_reuse() { # regate_reuse <step>: green on the refused tree and out of the
   echo "regate: reused ($REGATE_WHY)" >"$G/$1.log"; echo 0 >"$G/$1.rc"; echo 0 >"$G/$1.secs"; : >"$G/$1.reused"
 }
 regate_lint() { # the lint a green lint step owes a fix: oxlint on its files, knip, and the plans index when it moved
-  local rc=0
-  [ -n "$REGATE_LINT_FILES" ] && { pnpm exec oxlint $REGATE_LINT_FILES || rc=1; }
-  node --run lint:unused || rc=1
-  printf '%s\n' $REGATE_FIX | grep -q '^plans/' && { node --run plans:check || rc=1; }
+  local rc=0 code
+  # A finding refuses whatever else happened; with none, a part the host ended is the step's code.
+  regate_part() { "$@"; code=$?; [ "$code" = 0 ] && return 0; if host_code "$code"; then [ "$rc" = 0 ] && rc=$code; else rc=1; fi; }
+  [ -n "$REGATE_LINT_FILES" ] && regate_part pnpm exec oxlint $REGATE_LINT_FILES
+  regate_part run_script lint:unused
+  printf '%s\n' $REGATE_FIX | grep -q '^plans/' && regate_part run_script plans:check
   return $rc
 }
 regate_fmt() { [ -z "$REGATE_FMT_FILES" ] && { echo "regate: the fix changed no formatted file"; return 0; }; pnpm exec oxfmt --check --config .oxfmtrc.json $REGATE_FMT_FILES; }
@@ -513,9 +533,10 @@ unit_run() {
   started=$(date +%s)
   timeout "$budget" $CACHE vitest --project unit --trust signed --frozen-install --maxWorkers="$MAX_WORKERS" "$@" >"$G/$n.cache.json" 2>"$G/$n.cache.err"; rc=$?
   [ "$rc" = 0 ] && { cp "$G/$n.cache.json" "$G/$n.log"; return 0; }
-  if [ "$rc" = 124 ] || [ "$rc" = 137 ]; then
-    # The TERM of our own timeout reads as a host kill in Vitest's words, and would buy the step a second whole run.
-    grep -v "signal: 'SIGTERM'" "$G/$n.cache.err" >"$G/$n.log"
+  # The host ended the run: its code is the answer, and host_retry runs the whole step once more.
+  host_code "$rc" && { cat "$G/$n.cache.err" "$G/$n.cache.json" >"$G/$n.log" 2>/dev/null; return "$rc"; }
+  if [ "$rc" = 124 ]; then
+    cp "$G/$n.cache.err" "$G/$n.log"
     cut_off "$n" "the unit run of $# file(s) ended after $(( $(date +%s) - started ))s of its ${budget}s (rc $rc), nothing ran again"
     return "$rc"
   fi
@@ -523,7 +544,7 @@ unit_run() {
   left=$(( budget - ($(date +%s) - started) )); [ "$left" -ge 1 ] || left=1
   rm -f "$G/$n.vitest.json"
   timeout "$left" pnpm exec vitest run --project unit --maxWorkers="$MAX_WORKERS" --reporter=default --reporter=json "--outputFile.json=$G/$n.vitest.json" ${failed:-"$@"} >"$G/$n.log" 2>&1; rc=$?
-  if [ "$rc" = 124 ] || [ "$rc" = 137 ]; then
+  if [ "$rc" = 124 ]; then
     cut_off "$n" "the plain rerun of ${failed:-$# file(s)} did not end within the ${budget}s both runs share (rc $rc)"
   elif [ -n "$failed" ]; then
     flaky=$(node -e 'const [report,rc,...red]=process.argv.slice(1);let files;try{files=JSON.parse(require("fs").readFileSync(report,"utf8")).testResults}catch{}
@@ -1352,7 +1373,7 @@ derived_typecheck() { # derived_typecheck <commit before the repair> → starts 
   code=$(git diff --name-only --no-renames "$1" HEAD -- '*.ts' '*.tsx' '*.mts' '*.cts') || code="(git diff failed)"
   [ -n "$code" ] || return 0
   cp "$G/typecheck.secs" "$G/typecheck.before.secs" 2>/dev/null; printf '%s\n' "$code" >"$G/typecheck.derived"
-  g typecheck cached typecheck node --run typecheck
+  g typecheck cached typecheck run_script typecheck
 }
 derived_typecheck_end() { # after its wait: a run the host killed gets its one retry; the note says what it cost
   [ -f "$G/typecheck.derived" ] || return 0
@@ -1368,12 +1389,12 @@ derived_fix() { # regenerate, format, write the map's registry columns, commit w
     timeout 600 node --run fmt >"$G/derived-fmt.log" 2>&1 ) || true
   DERIVEDNOTE=$(ask fmt derived-commit "$t") || return 0  # an uncommitted repair would pass here and be missing from the push
   derived_typecheck "$before"
-  g fmt cached fmt-check node --run fmt:check
-  g regen cached regen-check node --run regen -- --check
+  g fmt cached fmt-check run_script fmt:check
+  g regen cached regen-check run_script regen -- --check
   g map node verification/src/scratch/main.ts map --check
   # Always, also when it was green or skipped: that answer is about the tree before the repair, and the registries the
   # repair just wrote are what it reads (landing-refusals G1).
-  g features node --run features:check
+  g features run_script features:check
   # A test that only reads a generated file was red because the file was: rerun those files now that it is current.
   if [ "$(cat "$G/tests.rc" 2>/dev/null)" != 0 ] && [ -s "$G/tests.new" ]; then
     local files; files=$(ask tests derived-rerun-files "$G" | tr '\n' ' ')
@@ -1390,13 +1411,13 @@ derived_fix() { # regenerate, format, write the map's registry columns, commit w
 }
 
 # A child the kernel killed is the host's failure, not the line's (2026-12-10): the OOM killer takes tsrs or a vitest
-# worker, the tool reports `PlatformError: Unknown … signal: 'SIGKILL'`, and the gate used to file that as `gate=typecheck`
-# and refuse a line nobody could fix (five of nine refusals between 02:30 and 08:10 tonight). host_death reads that shape,
+# worker, the step ends with 137, and the gate used to file that as `gate=typecheck`
+# and refuse a line nobody could fix (five of nine refusals between 02:30 and 08:10 tonight). host_death reads that code,
 # host_state says what the host looked like, and the gate retries the step once before naming the host instead of the line.
 # The wait beside the tests asks every pass, each time a Node start (114 for one red lint, 2026-12-23): the answer is kept
 # in <step>.death until the step has run again (g_now). Only an answer is kept, 0 or 4 (no): on a host out of memory the
 # question's own process dies too, so any other code blames no line, and the next pass asks again.
-host_death() { # host_death <step> → 0 when that step's log shows its child was killed rather than its code failing
+host_death() { # host_death <step> → 0 when that step's exit code says the host ended it (host_code), never its log
   local rc
   if [ ! -s "$G/$1.death" ]; then
     lander host-death "$1" "$G"; rc=$?
@@ -1455,7 +1476,7 @@ static_shadow() { # static_shadow <step>...
   [ -n "$chain" ] || chain=$base
   for n in "$@"; do
     [ -f "$G/$n.log" ] || continue
-    ( cd "$W" && timeout 120 node "$h" --step "$n" --output "$G/$n.log" --base "$chain" --state "$STATE" --root "$W" ) >"$G/$n.m3.log" 2>&1
+    ( cd "$W" && timeout 120 node "$h" --step "$n" --output "$G/$n.log" --rc "$(cat "$G/$n.rc" 2>/dev/null || echo 1)" --base "$chain" --state "$STATE" --root "$W" ) >"$G/$n.m3.log" 2>&1
     ask "$n" static-shadow-record "$n" "$?" "$G" "$(date '+%F %T')"
   done
   return 0
@@ -1709,14 +1730,14 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
   # Everything at once: the static checks are mostly cache hits, the unit selection is small, and the system gate is
   # the bundle smoke plus the system files the stack changed.
   set -m  # each step is its own process group: fail_fast ends the slow ones as a group
-  if ! regate_runs typecheck; then regate_reuse typecheck; elif ! step_on typecheck; then step_skip typecheck; else gs typecheck cached typecheck node --run typecheck; fi
+  if ! regate_runs typecheck; then regate_reuse typecheck; elif ! step_on typecheck; then step_skip typecheck; else gs typecheck cached typecheck run_script typecheck; fi
   if ! regate_runs lint; then regate_reuse lint; elif regate_scoped lint; then gs lint regate_lint
   elif ! step_on lint || { [ "$GATE_LINT_SCOPED" = 1 ] && [ -z "$GATE_LINT_STEPS" ]; }; then step_skip lint
-  elif [ "$GATE_LINT_SCOPED" = 1 ]; then gs lint scoped_lint; else gs lint cached lint node --run lint; fi
-  if ! regate_runs fmt; then regate_reuse fmt; elif regate_scoped fmt; then gs fmt regate_fmt; elif ! step_on fmt; then step_skip fmt; else gs fmt cached fmt-check node --run fmt:check; fi
-  if ! regate_runs regen; then regate_reuse regen; elif ! step_on regen; then step_skip regen; else gs regen cached regen-check node --run regen -- --check; fi
+  elif [ "$GATE_LINT_SCOPED" = 1 ]; then gs lint scoped_lint; else gs lint cached lint run_script lint; fi
+  if ! regate_runs fmt; then regate_reuse fmt; elif regate_scoped fmt; then gs fmt regate_fmt; elif ! step_on fmt; then step_skip fmt; else gs fmt cached fmt-check run_script fmt:check; fi
+  if ! regate_runs regen; then regate_reuse regen; elif ! step_on regen; then step_skip regen; else gs regen cached regen-check run_script regen -- --check; fi
   if ! regate_runs map; then regate_reuse map; elif ! step_on map; then step_skip map; else gs map node verification/src/scratch/main.ts map --check; fi
-  if ! regate_runs features; then regate_reuse features; elif ! step_on features; then step_skip features; else gs features node --run features:check; fi
+  if ! regate_runs features; then regate_reuse features; elif ! step_on features; then step_skip features; else gs features run_script features:check; fi
   if regate_runs tests; then gm tests tests_step; else regate_reuse tests; fi
   # The system step runs what fits its wall (plan item 51, tooling/land-queue/system-plan.ts): the always files and the
   # line's own changed files, then the rest packed longest first over LAND_SYSTEM_LANES workers inside LAND_SYSTEM_WALL,

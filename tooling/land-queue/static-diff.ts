@@ -1,4 +1,5 @@
 import { Option, Schema } from 'effect'
+import { ChildEnd } from '../land/child-end.ts'
 
 /**
  * M3 (refusal-drop, `research/lead-tools/refusal-2pct/briefs/static-new-diagnostics.md`): a static gate step refuses only on a
@@ -73,6 +74,8 @@ export interface Decision {
 export interface ScanOptions {
   /** The checkout root; defaults to none, so a relative path becomes `<ws>/…` and an absolute one is kept. */
   readonly root?: string
+  /** The step's exit code, when the caller has it: only this says the host ended the step, never a word in its output. */
+  readonly rc?: number | undefined
 }
 
 interface Parsed {
@@ -284,10 +287,6 @@ const parseTypecheck = (text: string, root: string): Parsed => {
     if (colons?.[1] !== undefined) rows.push(...rowOf(colons[1], colons[2] ?? '', colons[3] ?? '', '', root))
   }
   const red = rows.length > 0 || /\berror TS\d+/u.test(text)
-  const crash = /\bPlatformError\b|Unknown \S* ?signal|signal: '|ENOSPC|out of memory|heap limit|Killed|spawn \S* ENOENT|timed out/iu.exec(text)
-
-  if (crash?.[0] !== undefined)
-    return { fingerprints: sorted(rows), red, complete: false, why: `the typecheck output looks like a host or process failure (${crash[0]})` }
   if (red && rows.length === 0)
     return { fingerprints: sorted(rows), red, complete: false, why: 'the typecheck output names an error this comparison does not parse' }
 
@@ -412,7 +411,12 @@ const recordEntry = (entry: string): RecordEntry | undefined => {
 }
 
 /** The comparison, the base readers and the two renderings, as one namespace (repo rule: helpers are not an export bag). */
+/** A time limit (124), a missing tool (127), a child the host refused (71) or any signal (128 and up): no whole answer. */
+const endedEarly = (code: number) => code === 124 || code === 127 || code === ChildEnd.refused || code >= 128
+
 export class StaticDiff {
+  static readonly endedEarly = endedEarly
+
   static readonly steps: ReadonlyArray<StaticStep> = steps
 
   /** One step's output text as a scan: findings sorted, the step's verdict, and whether the scan is whole. */
@@ -421,7 +425,10 @@ export class StaticDiff {
     const stripped = outputText.replace(ansi, '')
     const wrapper = unwrap(stripped)
     const scan = parsers[step](wrapper.text, root)
-    const red = scan.red || wrapper.ok === false
+    const rc = options?.rc ?? 0
+    const red = scan.red || wrapper.ok === false || rc !== 0
+    if (endedEarly(rc))
+      return { fingerprints: scan.fingerprints, red, complete: false, why: `the step was ended before it finished (exit ${rc}), so its output is not whole` }
     if (wrapper.why !== '') return { fingerprints: scan.fingerprints, red, complete: false, why: wrapper.why }
     if (red && scan.fingerprints.length === 0 && scan.complete)
       return { fingerprints: scan.fingerprints, red, complete: false, why: `the step is red but its output names no ${step} diagnostic this comparison reads` }

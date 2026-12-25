@@ -2,7 +2,9 @@ import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Clock, Console, Effect, FileSystem, Path, Stdio } from 'effect'
 import { envString } from '../land-shard/lander-config.ts'
+import { ChildEnd } from '../land/child-end.ts'
 import { Runner, ToolExit } from '../land-shard/runner.ts'
+import { StaticDiff } from './static-diff.ts'
 
 /**
  * `node tooling/land-queue/static-steps.ts [--root DIR] --out DIR [--diagnostics FILE]` — runs the six static gate steps
@@ -112,9 +114,10 @@ const program = Effect.gen(function* () {
     item =>
       Effect.gen(function* () {
         const started = yield* Clock.currentTimeMillis
+        const direct = yield* ChildEnd.direct({ command: item.command, args: item.args, cwd: rootPath })
         const code = yield* Runner.toFile({
           command: 'nice',
-          args: ['-n', nice, item.command, ...item.args],
+          args: ['-n', nice, direct.command, ...direct.args],
           cwd: rootPath,
           timeout: { seconds: 900, available: hasTimeout },
           file: path.join(outPath, `${item.step}.log`),
@@ -123,7 +126,7 @@ const program = Effect.gen(function* () {
         const elapsed = (yield* Clock.currentTimeMillis) - started
         yield* writeText(stepsNote, `${item.step} ${String(code)} ${secs(elapsed)}\n`, true)
 
-        return code === 124 || code === 127 || code >= 128 ? [`${item.step} ${String(code)}`] : []
+        return StaticDiff.endedEarly(code) ? [`${item.step} ${String(code)}`] : []
       }),
     { concurrency: 'unbounded' },
   ).pipe(Effect.map(codes => codes.flat()))
@@ -131,9 +134,11 @@ const program = Effect.gen(function* () {
   const diagnosticsFile = path.join(outPath, 'diagnostics')
   yield* writeText(diagnosticsFile, '')
   for (const item of steps) {
+    const output = path.join(outPath, `${item.step}.log`)
+    const rc = (yield* readText(path.join(outPath, `${item.step}.rc`))).trim()
     const result = yield* Runner.capture({
       command: 'node',
-      args: ['tooling/land-queue/static-diff-main.ts', '--step', item.step, '--output', path.join(outPath, `${item.step}.log`), '--root', root, '--findings'],
+      args: ['tooling/land-queue/static-diff-main.ts', '--step', item.step, '--output', output, '--rc', rc, '--root', root, '--findings'],
       cwd: rootPath,
     })
     yield* writeText(diagnosticsFile, result.stdout, true)

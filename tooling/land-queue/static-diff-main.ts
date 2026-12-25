@@ -5,9 +5,9 @@ import { type Scan, type StaticStep, StaticDiff } from './static-diff.ts'
 
 /**
  * `node tooling/land-queue/static-diff-main.ts --step <step> --output <file> (--base <sha> --state <dir> | --base-output
- * <file>) [--verdict red|green|unknown] [--root <dir>] [--emit text|json]` (M3,
- * `research/lead-tools/refusal-2pct/briefs/static-new-diagnostics.md`): what a static gate step should decide for one line, next to
- * the verdict the gate took today.
+ * <file>) [--verdict red|green|unknown] [--rc <code>] [--root <dir>] [--emit text|json]`
+ * (M3, `research/lead-tools/refusal-2pct/briefs/static-new-diagnostics.md`): what a static gate step should decide for
+ * one line, next to the verdict the gate took today.
  *
  * The base's set comes from the per-sha base-status record C1 writes (`<state>/base-status/<sha>.json`, the file
  * `plugins/integration-queue/src/base-status.ts` documents) or from a captured base output (`--base-output`, what a
@@ -31,6 +31,7 @@ const usage = `node tooling/land-queue/static-diff-main.ts --step <step> --outpu
   --base-output <file>     the base's captured output instead of a record
   --findings               print the step's own findings (one step<TAB>path<TAB>rule<TAB>message line each) and exit 0
   --verdict <v>            the gate's own verdict for the step: red, green or unknown
+  --rc <code>              the step's exit code: a step ended by a signal or a limit has no whole output (unknown)
   --root <dir>             the checkout root paths normalize against (default: none, so paths stay repo-relative)
   --emit <format>          text (default) or json
 
@@ -60,6 +61,7 @@ interface Args {
   readonly state: string | undefined
   readonly baseOutput: string | undefined
   readonly verdict: Verdict | undefined
+  readonly rc: number | undefined
   readonly root: string
   readonly emit: 'text' | 'json'
   readonly findings: boolean
@@ -102,6 +104,8 @@ const parseArgs = (argv: ReadonlyArray<string>): Parsed => {
   if (base !== undefined && state === undefined) return { why: '--base needs --state <dir>, the queue state folder holding base-status/' }
   const verdictText = flags.get('verdict')
   if (verdictText !== undefined && !isVerdict(verdictText)) return { why: '--verdict must be red, green or unknown' }
+  const rc = flags.get('rc')
+  if (rc !== undefined && !/^\d+$/u.test(rc)) return { why: '--rc must be the exit code, a number' }
   const emit = flags.get('emit') ?? 'text'
   if (emit !== 'text' && emit !== 'json') return { why: '--emit must be text or json' }
 
@@ -113,6 +117,7 @@ const parseArgs = (argv: ReadonlyArray<string>): Parsed => {
       state,
       baseOutput,
       verdict: verdictText !== undefined && isVerdict(verdictText) ? verdictText : undefined,
+      rc: rc === undefined ? undefined : Number(rc),
       root: flags.get('root') ?? '',
       emit,
       findings,
@@ -195,7 +200,7 @@ export const program = Effect.gen(function* () {
 
   const candidateText = yield* readText(args.output)
   const candidate: Scan = Option.isSome(candidateText)
-    ? StaticDiff.scanOf(args.step, candidateText.value, { root: args.root })
+    ? StaticDiff.scanOf(args.step, candidateText.value, { root: args.root, rc: args.rc })
     : { fingerprints: [], red: false, complete: false, why: `the step's output file ${args.output} does not exist: the step did not run` }
   if (args.findings) {
     if (!candidate.complete) yield* Console.error(`static-diff ${args.step}: ${candidate.why}; its findings are unknown, so the record holds none`)

@@ -7,6 +7,7 @@ import { Digest, SecureRandom, Signature } from 'effect/crypto'
 import { FetchHttpClient } from 'effect/http'
 import { audit, type AuditRow, exitCodeOf } from './audit.ts'
 import { type CacheContext, runTask, runTypecheck, type TaskOutcome, taskKey, type TypecheckOutcome, type VitestOutcome, vitestOk } from './cache.ts'
+import { ChildEnd } from '../land/child-end.ts'
 import { readTree } from './inputs.ts'
 import { runVitest } from './run-unit.ts'
 import {
@@ -177,11 +178,12 @@ const reportTypecheck = Effect.fn('cache report typecheck')(function* (outcome: 
       task: `typecheck ${unit.unit}`,
       key: unit.key.slice(0, 12),
       ok: outcome.ok,
+      code: outcome.code,
       hit: unit.hit,
       millis: 0,
       detail: unit.hit === undefined ? 'ran' : 'cached',
     })
-  yield* report({ task: 'typecheck', key: '-', ok: outcome.ok, hit: undefined, millis: outcome.millis, detail: outcome.detail })
+  yield* report({ task: 'typecheck', key: '-', ok: outcome.ok, code: outcome.code, hit: undefined, millis: outcome.millis, detail: outcome.detail })
 })
 
 const report = (line: Report) => Console.log(JSON.stringify(line))
@@ -232,19 +234,21 @@ const program = Effect.gen(function* () {
   switch (command) {
     case 'run': {
       const context = yield* contextOf(rest)
-      let failed = false
+      const codes: Array<number> = []
       for (const name of positional(rest)) {
         if (name === 'typecheck') {
           const outcome = yield* runTypecheck({ context })
-          failed ||= !outcome.ok
+          codes.push(outcome.code)
           yield* reportTypecheck(outcome)
           continue
         }
         const outcome = yield* runTask({ task: yield* taskNamed(name), context })
-        failed ||= !outcome.ok
+        codes.push(outcome.code)
         yield* report({ ...outcome, key: outcome.key.slice(0, 12) })
       }
-      if (failed) yield* host.setExitCode(1)
+      // The host's own code when it killed every red task, so the landing gate runs it again instead of refusing the line.
+      const code = ChildEnd.combine(codes)
+      if (code !== 0) yield* host.setExitCode(code)
       return
     }
     case 'vitest': {
@@ -325,6 +329,13 @@ program.pipe(
     Effect.gen(function* () {
       yield* Console.error(`${error.message}\n${error.hint}`)
       yield* (yield* Host).setExitCode(8)
+    }),
+  ),
+  // Vitest's own process ended before it could say which files are green.
+  Effect.catchTag('RunUnitFailed', error =>
+    Effect.gen(function* () {
+      yield* Console.error(`${error.message}\n${error.hint}`)
+      yield* (yield* Host).setExitCode(error.code)
     }),
   ),
   Effect.catchTag('AuditUsage', error =>

@@ -154,33 +154,23 @@ describe('LanderTriage', () => {
     assert.strictEqual(LanderTriage.skipStep([{ step: 'typecheck', rc: undefined, killed: false }]), 'typecheck')
   })
 
-  it('reads a step log as killed by the host only when it shows a signal or memory exhaustion', () => {
-    assert.isTrue(LanderTriage.hostDeath("PlatformError: Unknown (signal: 'SIGKILL')\n"))
-    assert.isTrue(LanderTriage.hostDeath('building\nKilled\n'))
-    assert.isTrue(LanderTriage.hostDeath('FATAL ERROR: Cannot allocate memory\n'))
-    assert.isFalse(LanderTriage.hostDeath('src/a.ts(1,1): error TS2322\nKilled by a test\n'))
-  })
-
-  it('does not take a warning about a closed child process for a kill by the host', () => {
-    // From the tests of a gate on 24 December 2026 whose red was the line's own.
-    const warning =
-      '[11:01:10.049] WARN (#643): the codex app-server stopped reading its input PlatformError: Unknown: ChildProcess.fromWritable(stdin) (sh -c app-server)\n'
-    assert.isFalse(LanderTriage.hostDeath(warning))
-    assert.isTrue(LanderTriage.hostDeath("PlatformError: Unknown: ChildProcess.exitCode (node): Process interrupted due to receipt of signal: 'SIGKILL'\n"))
-    assert.isTrue(LanderTriage.hostDeath('PlatformError: Unknown: ChildProcess.spawn (node): spawn ENOMEM\n'))
+  it('knows a step the host ended by its exit code: a kill, a stop or a refused start', () => {
+    for (const rc of ['71', '137', '143']) assert.isTrue(LanderTriage.hostDeath({ rc, killed: false }), rc)
+    // 1 is a finding, 124 our own limit, 134 Node's own heap limit, no code a step that has not ended.
+    for (const rc of ['0', '1', '124', '134', undefined]) assert.isFalse(LanderTriage.hostDeath({ rc, killed: false }), rc)
+    assert.isFalse(LanderTriage.hostDeath({ rc: '137', killed: true }), 'the gate ended this one itself')
   })
 
   it('retries a red step once only when the host killed it, and names the host after a second death', () => {
-    const killed = "PlatformError: Unknown (signal: 'SIGKILL')\n"
     assert.deepStrictEqual(
       LanderTriage.hostRetrySteps([
-        { step: 'typecheck', rc: '1', killed: false, log: killed },
-        { step: 'lint', rc: '1', killed: false, log: 'a.ts: no-unused-vars\n' },
-        { step: 'fmt', rc: '0', killed: false, log: killed },
-        { step: 'tests', rc: '137', killed: true, log: killed },
-        { step: 'system', rc: undefined, killed: false, log: killed },
+        { step: 'typecheck', rc: '137', killed: false },
+        { step: 'lint', rc: '1', killed: false },
+        { step: 'fmt', rc: '0', killed: false },
+        { step: 'tests', rc: '137', killed: true },
+        { step: 'system', rc: undefined, killed: false },
       ]),
-      ['typecheck', 'system'],
+      ['typecheck'],
     )
     assert.strictEqual(
       LanderTriage.hostNote({ step: 'typecheck', why: 'cachyos: 3 GiB available' }),
@@ -260,7 +250,10 @@ describe('LanderTriage', () => {
       yield* fs.writeFileString(file('lint.killed'), '')
       assert.deepStrictEqual(yield* lander(['triage-skip', root]), { stdout: '', code: 0 })
 
-      yield* fs.writeFileString(file('typecheck.log'), "PlatformError: Unknown (signal: 'SIGKILL')\n")
+      // A test that stops a child on purpose prints its signal; the step's code says whether the host ended the step.
+      yield* fs.writeFileString(file('lint.log'), "PlatformError: Unknown (signal: 'SIGKILL')\n")
+      yield* fs.remove(file('lint.killed'))
+      yield* fs.writeFileString(file('typecheck.rc'), '137\n')
       assert.deepStrictEqual(yield* lander(['host-death', 'typecheck', root]), { stdout: '', code: 0 })
       assert.deepStrictEqual(yield* lander(['host-death', 'lint', root]), { stdout: '', code: 4 })
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
@@ -294,13 +287,10 @@ describe('LanderTriage', () => {
       const path = yield* Path.Path
       const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-lander-host-' })
       const file = (name: string) => path.join(root, name)
-      const killed = "PlatformError: Unknown (signal: 'SIGKILL')\n"
-      yield* fs.writeFileString(file('typecheck.rc'), '1\n')
-      yield* fs.writeFileString(file('typecheck.log'), killed)
+      yield* fs.writeFileString(file('typecheck.rc'), '137\n')
       yield* fs.writeFileString(file('lint.rc'), '1\n')
-      yield* fs.writeFileString(file('lint.log'), 'a.ts: no-unused-vars\n')
+      yield* fs.writeFileString(file('lint.log'), "a test stopped its child: signal: 'SIGTERM'\n")
       yield* fs.writeFileString(file('tests.rc'), '137\n')
-      yield* fs.writeFileString(file('tests.log'), killed)
       yield* fs.writeFileString(file('tests.killed'), '')
       assert.deepStrictEqual(yield* lander(['host-retry-steps', root]), { stdout: 'typecheck\n', code: 0 })
 

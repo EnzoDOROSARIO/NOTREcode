@@ -5,6 +5,7 @@ import { Console, DateTime, Effect, FileSystem, Option, Path, Runtime, Schema, S
 import * as Digest from 'effect/crypto/Digest'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { GateCache } from '../gate-cache/cache.ts'
+import { ChildEnd } from '../land/child-end.ts'
 import { expandInclude, plan } from './affected.ts'
 import { typecheckInputs } from './inputs.ts'
 import { checkersOverride, defaultCheckerCount } from './limits.ts'
@@ -64,8 +65,8 @@ class UsageError extends Schema.TaggedError<UsageError>()('UsageError', { messag
 }
 
 /** tsrs reported a type error: its own output is above, and the run is red (a red run is never cached). */
-class TypecheckFailed extends Schema.TaggedError<TypecheckFailed>()('TypecheckFailed', { message: Schema.String, hint: Schema.String }) {
-  override readonly [Runtime.errorExitCode] = 1
+class TypecheckFailed extends Schema.TaggedError<TypecheckFailed>()('TypecheckFailed', { message: Schema.String, hint: Schema.String, code: Schema.Int }) {
+  override readonly [Runtime.errorExitCode] = this.code
   override readonly [Runtime.errorReported] = false
 }
 
@@ -196,8 +197,17 @@ const tsrs = (options: {
         concurrency: 2,
       })
       for (const line of `${stdout}${stderr}`.split('\n')) if (line !== '') yield* Console.error(line)
-      if ((yield* handle.exitCode) !== 0) {
+      const code = yield* ChildEnd.code(handle)
+      if (ChildEnd.hostKilled(code)) {
         return yield* new TypecheckFailed({
+          message: `tsrs was killed before it finished (exit ${code}): it judged nothing`,
+          hint: 'The host ended it, most often for memory: run node --run typecheck again once the host has room.',
+          code,
+        })
+      }
+      if (code !== 0) {
+        return yield* new TypecheckFailed({
+          code: 1,
           message: 'tsrs found type errors',
           hint: 'Fix the errors above, then run node --run typecheck again.',
         })
