@@ -1,6 +1,6 @@
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { contribute, Verdict } from '@notrecode/kernel/contribution'
-import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { CurrentInvocation, type Invocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
@@ -52,6 +52,9 @@ const decodeRuntimeWhere = Schema.decodeUnknownOption(RuntimeWhere)
 const decodeChoice = Schema.decodeUnknownOption(PresetChoice)
 const decodeDisabled = (value: unknown): ReadonlyArray<string> => (Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string') : [])
 const encodePreset = Schema.encodeUnknownEffect(Schema.toCodecJson(AgentPreset))
+
+/** An agent, whether the native loop runs it or a command-line agent calls as an MCP client. */
+const byProgram = ({ participant }: Pick<Invocation, 'participant'>) => participant.kind === 'agent' || participant.kind === 'mcp'
 
 const registered = (operationId: string) =>
   Effect.flatMap(Effect.service(Kernel), kernel => Effect.map(Effect.option(kernel.operation(operationId)), Option.isSome))
@@ -385,7 +388,7 @@ export const agentPresetsPlugin = (options: AgentPresetsOptions = {}, dependenci
       const agentSwitch = (input: typeof agentPresetsSet.input.Type) =>
         Effect.gen(function* () {
           const invocation = yield* CurrentInvocation
-          if (invocation.participant.kind !== 'agent') return Verdict.allow
+          if (!byProgram(invocation)) return Verdict.allow
           if (input.threadId === undefined)
             return Verdict.ask(`agent ${invocation.participant.id} wants to change the installation's default agent preset; only a person can`)
           const current = yield* resolve(input.threadId, undefined)
@@ -414,7 +417,7 @@ export const agentPresetsPlugin = (options: AgentPresetsOptions = {}, dependenci
 
       const agentsAsk = (what: string) =>
         Effect.map(Effect.service(CurrentInvocation), invocation =>
-          invocation.participant.kind === 'agent'
+          byProgram(invocation)
             ? Verdict.ask(`agent ${invocation.participant.id} wants to ${what}; presets decide what agents may do, so a person must approve`)
             : Verdict.allow,
         )

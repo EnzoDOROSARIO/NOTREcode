@@ -302,6 +302,21 @@ describe('agent presets', () => {
             assert.isTrue(Exit.isFailure(defaults) && JSON.stringify(defaults).includes('ApprovalRequired'))
             const edit = yield* Effect.exit(kernel.invoke(agentPresetsCreate, { preset: preset('mine') }).pipe(asAgent(other)))
             assert.isTrue(Exit.isFailure(edit) && JSON.stringify(edit).includes('ApprovalRequired'), 'agents cannot write presets alone')
+            // A command-line agent calls as an MCP client: the same questions, also where full access lets its other changes pass.
+            yield* kernel.invokeEncoded('config.set', { key: 'approvals.mode', value: 'full-access', scope: 'installation' })
+            const asCli = withInvocation({
+              participant: { id: 'mcp:claude-code', kind: 'mcp', onBehalfOf: human('local').participant },
+              scope: { thread: other },
+              correlationId: 'agent-cli',
+            })
+            const asked: ReadonlyArray<readonly [string, Exit.Exit<unknown, unknown>]> = [
+              ['a wider preset', yield* Effect.exit(kernel.invoke(agentPresetsSet, { threadId: other, preset: 'strict' }).pipe(asCli))],
+              ['no preset', yield* Effect.exit(kernel.invoke(agentPresetsSet, { threadId: other, preset: 'none' }).pipe(asCli))],
+              ['the default', yield* Effect.exit(kernel.invoke(agentPresetsSet, { preset: 'stricter' }).pipe(asCli))],
+              ['a new preset', yield* Effect.exit(kernel.invoke(agentPresetsCreate, { preset: preset('mine') }).pipe(asCli))],
+            ]
+            for (const [what, tried] of asked)
+              assert.isTrue(Exit.isFailure(tried) && JSON.stringify(tried).includes('ApprovalRequired'), `a command-line agent: ${what}`)
             assert.strictEqual((yield* kernel.invoke(agentPresetsResolve, { threadId: other })).preset?.id, 'stricter')
           }),
         )
