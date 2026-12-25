@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Host, ProcessStanding } from '@notrecode/host'
-import { Effect, FileSystem, Path } from 'effect'
+import { Effect, FileSystem, Path, type Scope } from 'effect'
 import { serveControl } from '../src/commands/serve-control.ts'
 
 /**
@@ -34,7 +34,7 @@ const scratch = Effect.gen(function* () {
   return { home, writeRecord, writeLock }
 })
 
-const live = (name: string, test: () => Effect.Effect<void, unknown, FileSystem.FileSystem | Path.Path | import('effect').Scope.Scope>) =>
+const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie))
 
 /** A pid no process holds: far above any pid_max this suite runs on. */

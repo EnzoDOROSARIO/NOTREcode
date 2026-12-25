@@ -434,7 +434,7 @@ describe('notre serve install', () => {
         assert.isTrue(written.success, written.output)
         assert.include(written.stdout, 'profile: serve starts with --profile mine')
         const text = yield* fs.readFileString(file)
-        assert.match(text, /ExecStart=.*serve --host 127\.0\.0\.1 --port 9000 --profile mine/u)
+        assert.match(text, /ExecStart=.*serve --host 127\.0\.0\.1 --port 9000 --hot --profile mine/u)
 
         // A built-in name needs no file: the unit starts on the defaults-to-full switch the installation ships.
         const builtin = yield* install('--profile', 'full')
