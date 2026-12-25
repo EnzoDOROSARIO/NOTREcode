@@ -437,17 +437,7 @@ const runServeWith = Effect.fn('serve run')(function* (options: ServeOptions) {
     yield* Config.option(Config.String('NOTRECODE_PROFILE')).pipe(Effect.orElseSucceed(() => Option.none<string>())),
     () => options.profile,
   )
-  // A runtime with no project loads no file or shell tools (tools-core stays off for every thread), so serving from
-  // $HOME or the installation home silently breaks every agent turn. Refuse before claiming or replacing a live server.
   const cwd = yield* projectPath.pipe(Effect.mapError(cliErrors.renderError))
-  const paths = yield* runtimePaths({ project: cwd }).pipe(Effect.mapError(cliErrors.renderError))
-  const safe = Option.getOrElse(yield* Config.option(Config.String('NOTRECODE_SAFE')), () => '') !== ''
-  if (paths.project === null && !safe)
-    return yield* cliErrors.failure(
-      `notre serve has no project: ${cwd} is $HOME or the installation home, not a project directory, so its file and shell tools would not load`,
-      `Run it from a project directory (\`cd <project> && notre serve${options.restart === true ? ' --restart' : ''}\`), or set NOTRECODE_PROJECT=<project> before running it.`,
-      'config_invalid',
-    )
   const home = yield* served.home
   const live = yield* served.liveServer(home)
   const build = yield* buildKey

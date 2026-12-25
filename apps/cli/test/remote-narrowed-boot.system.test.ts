@@ -29,7 +29,13 @@ const serving = (command: ReadonlyArray<string>, options: { readonly env: Record
     Effect.gen(function* () {
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
       const [binary = 'node', ...rest] = command
-      const child = yield* spawner.spawn(ChildProcess.make(binary, rest, { cwd: options.cwd, env: options.env, extendEnv: true }))
+      const child = yield* spawner.spawn(
+        ChildProcess.make(binary, rest, {
+          cwd: options.cwd,
+          env: { ...options.env, NOTRECODE_TEST_OWNER_PID: process.env['NOTRECODE_TEST_OWNER_PID'] ?? '' },
+          extendEnv: false,
+        }),
+      )
       const stderr = yield* Effect.forkScoped(Stream.mkString(Stream.decodeText(child.stderr)))
       const head = yield* child.stdout.pipe(
         Stream.decodeText(),
@@ -84,16 +90,20 @@ describe('a narrowed one-shot query resolves the paired server token', () => {
           for (const directory of [serverHome, clientHome, serverProject]) yield* fs.makeDirectory(directory, { recursive: true })
 
           // The artifact a user gets, so the snapshot's boot sets are the shipped ones.
-          const built = yield* ran([process.execPath, path.join(project, 'apps/cli/build.ts'), '--web-dir', yield* testWebDirectory, '--out-dir', dist], {
-            env: {},
-            cwd: project,
-          })
+          const built = yield* ran(
+            [process.execPath, path.join(project, 'apps/cli/build.ts'), '--no-binaries', '--web-dir', yield* testWebDirectory, '--out-dir', dist],
+            {
+              env: {},
+              cwd: project,
+            },
+          )
           assert.isTrue(built.success, `the build succeeds: ${built.output.slice(-2000)}`)
           const bundle = path.join(dist, 'notre.mjs')
           const base = { PATH: process.env.PATH ?? '', HOME: work }
+          // Start in the installation home with no inherited project, as a service does.
           const server = yield* serving([process.execPath, bundle, 'serve', '--port', '0'], {
             env: { ...base, NOTRECODE_HOME: serverHome },
-            cwd: serverProject,
+            cwd: serverHome,
           })
           const notre = (home: string, args: ReadonlyArray<string>) =>
             ran([process.execPath, bundle, ...args], { env: { ...base, NOTRECODE_HOME: home, NOTRECODE_PROJECT: serverProject }, cwd: serverProject })
