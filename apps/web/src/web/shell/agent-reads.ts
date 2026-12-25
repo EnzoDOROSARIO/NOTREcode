@@ -1,7 +1,7 @@
 import { pageCode } from '@notrecode/web-plugin/page-part'
 import { accountsList } from '@notrecode/ai-accounts/contracts'
 import { agentEvents, agentInterrupt, agentRun, agentSteer, agentSteerDeliver, agentsList, agentsOfThread } from '@notrecode/agent-loop/contracts'
-import { MessagePart } from '@notrecode/threads/contracts'
+import { MessagePart } from '@notrecode/threads/follow-contracts'
 import { agentReading, type AgentReads, type QueuedAttachment, type QueuedRow } from '@notrecode/web-plugin/agent-reads'
 import { Effect, Schema, Stream } from 'effect'
 

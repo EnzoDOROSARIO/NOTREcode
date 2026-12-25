@@ -1,4 +1,4 @@
-import { Message as ThreadMessageSchema } from '@notrecode/threads/contracts'
+import { Message as ThreadMessageSchema } from '@notrecode/threads/follow-contracts'
 import { Record, Schema } from 'effect'
 
 /**

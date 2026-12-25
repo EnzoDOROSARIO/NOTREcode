@@ -90,6 +90,11 @@ describe('web bundle budget', () => {
           [],
           'the page starts with following and answering runs (`follow-contracts.ts`): the rest of the runs contract loads with the screens that use it',
         )
+        assert.deepEqual(
+          initialModules.filter(id => id.endsWith('/plugins/threads/src/contracts.ts')),
+          [],
+          'the page starts with reading, following and writing in a thread (`follow-contracts.ts`): the rest of the threads contract loads with the screens that use it',
+        )
         // The triggers contract (`wake.me`, `triggers.list`) is Settings › Triggers' own: eager, it was 1 707 B gz of the entry.
         assert.deepStrictEqual(
           initialModules.filter(id => id.endsWith('/plugins/triggers/src/contracts.ts')),

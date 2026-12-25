@@ -1,5 +1,5 @@
 import { defineOperation } from '@notrecode/kernel/operation'
-import { MessagePart } from '@notrecode/threads/contracts'
+import { MessagePart } from '@notrecode/threads/follow-contracts'
 import { Schema } from 'effect'
 
 /**

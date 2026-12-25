@@ -1,4 +1,4 @@
-import { type ThreadsEvent, threadsWatch } from '@notrecode/threads/contracts'
+import { type ThreadsEvent, threadsWatch } from '@notrecode/threads/follow-contracts'
 import { ThreadFeed, type ThreadFeedState } from '@notrecode/threads/thread-feed'
 import { Effect, Stream } from 'effect'
 import { KernelClient } from '../kernel-client.ts'

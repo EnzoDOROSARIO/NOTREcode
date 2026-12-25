@@ -19,10 +19,10 @@ import {
   threadsReplay,
   threadsTurns,
   threadsWatch,
-  ThreadTitles,
   TurnSummary,
-} from '@notrecode/threads/contracts'
+} from '@notrecode/threads/follow-contracts'
 import { type ThreadFacts, threadsFacts } from '../facts-contracts.ts'
+import { ThreadTitles } from '../titles.ts'
 import { loadChunk } from '@notrecode/web-plugin/chunk-load'
 import { Mentions } from '@notrecode/runtime-contracts/mention-tokens'
 import { changeSignals } from '@notrecode/web-plugin/change-signals'

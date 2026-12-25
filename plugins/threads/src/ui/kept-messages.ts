@@ -1,5 +1,5 @@
 import { Schema } from 'effect'
-import { Message, type Message as ThreadMessage } from '@notrecode/threads/contracts'
+import { Message, type Message as ThreadMessage } from '@notrecode/threads/follow-contracts'
 
 /**
  * The messages a tab let go of (`message-window.ts`) stay in the page as data, without a row: a reader who scrolls back

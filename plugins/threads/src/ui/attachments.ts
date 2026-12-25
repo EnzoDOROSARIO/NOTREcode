@@ -1,4 +1,4 @@
-import { maxAttachmentsPerMessage } from '@notrecode/threads/contracts'
+import { maxAttachmentsPerMessage } from '@notrecode/threads/follow-contracts'
 import { type CopiedMessage, CopiedMessages } from '@notrecode/web-plugin/copied-message'
 import { Effect, Queue, Schema, Stream } from 'effect'
 

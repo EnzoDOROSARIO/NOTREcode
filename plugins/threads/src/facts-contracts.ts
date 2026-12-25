@@ -1,6 +1,6 @@
 import { defineOperation } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
-import { ReadError, StartedByInput } from './contracts.ts'
+import { ReadError, StartedByInput } from './follow-contracts.ts'
 
 /**
  * What a thread list row says about each thread, read for a whole page at once (DSH's thread list): the threads plugin

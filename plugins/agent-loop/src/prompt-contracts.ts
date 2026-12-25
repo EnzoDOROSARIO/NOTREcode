@@ -1,8 +1,8 @@
 import { idempotencyKeyField } from '@notrecode/kernel/idempotency-key'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-effort'
-import { RunState } from '@notrecode/runs/contracts'
-import { MessageAttachmentFailed, MessagePart, ThreadArchived, ThreadNotFound, ThreadsStorageFailure } from '@notrecode/threads/contracts'
+import { RunState } from '@notrecode/runs/follow-contracts'
+import { MessageAttachmentFailed, MessagePart, ThreadArchived, ThreadNotFound, ThreadsStorageFailure } from '@notrecode/threads/follow-contracts'
 import { Schema } from 'effect'
 import { ThreadModelRoute } from './contracts.ts'
 

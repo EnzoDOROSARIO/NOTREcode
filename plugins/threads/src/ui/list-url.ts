@@ -2,7 +2,7 @@ import { Command, Component } from '@effect/ui'
 import { deviceStore } from '@notrecode/web-plugin/device-store'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
 import { Effect, Option, Queue, Schema, Stream } from 'effect'
-import { StartedBy, type StartedByCreator } from '../contracts.ts'
+import { StartedBy, type StartedByCreator } from '../follow-contracts.ts'
 
 /**
  * The views that follow the list's state (the list, and what other plugins draw beside it): a pick in one writes the

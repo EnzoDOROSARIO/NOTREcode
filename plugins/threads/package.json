@@ -8,6 +8,8 @@
     ".": "./src/index.ts",
     "./builtin": "./src/builtin.ts",
     "./contracts": "./src/contracts.ts",
+    "./follow-contracts": "./src/follow-contracts.ts",
+    "./model-changes": "./src/model-changes.ts",
     "./contracts/turn-triggers": "./src/turn-triggers.ts",
     "./contracts/message-archive": "./src/message-archive-contracts.ts",
     "./portable": "./src/portable.ts",
@@ -139,7 +141,9 @@
     "extends": [
       "./ancestry",
       "./facts",
+      "./follow-contracts",
       "./history-hint",
+      "./model-changes",
       "./project-picker",
       "./latest-messages",
       "./message-pages",

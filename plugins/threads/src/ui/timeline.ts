@@ -1,20 +1,9 @@
 import { SlotPlace } from '@notrecode/runs/slot-place'
-import {
-  Interrupts,
-  cutOffLine,
-  cutOffPartKind,
-  interruptPartKind,
-  type Message as ThreadMessage,
-  MessageAnchor,
-  messageAnchorKind,
-  type MessagePart,
-  ModelChanges,
-  modelChangePartKind,
-  Quote,
-  Quotes,
-  RemoteStalls,
-  remoteStallPartKind,
-} from '../contracts.ts'
+import { cutOffLine, cutOffPartKind, type Message as ThreadMessage, MessageAnchor, messageAnchorKind, type MessagePart } from '../follow-contracts.ts'
+import { Interrupts, interruptPartKind } from '../interrupts.ts'
+import { ModelChanges, modelChangePartKind } from '../model-changes.ts'
+import { Quote, Quotes } from '../quotes.ts'
+import { RemoteStalls, remoteStallPartKind } from '../remote-stalls.ts'
 import { DraftCoauthorParts } from '@notrecode/drafts/coauthors'
 import { withoutRepeats } from '../message-repeats.ts'
 import { TurnTriggers, turnTriggerPartKind } from '../turn-triggers.ts'
