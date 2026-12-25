@@ -1,8 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
+import { addWorkspace } from '../src/checkout.ts'
 import { workspacesCreate, workspacesList } from '../src/contracts.ts'
 import { makeJj } from '../src/jj.ts'
-import { executable, initRepo, services, workspaceKernel } from './harness.ts'
+import { executable, initRepo, jjEnvironment, services, workspaceKernel } from './harness.ts'
 
 describe('JJ checkout lifetime', () => {
   it.live('waits for workspace add even when ordinary commands would time out', () =>
@@ -45,6 +46,43 @@ esac
       const created = yield* kernel.invoke(workspacesCreate, { thread: 'early', project: root })
       assert.strictEqual((yield* fs.readFileString(seen)).trim(), 'empty')
       assert.strictEqual(yield* fs.readFileString(`${created.path}/README.md`), 'base\n')
+    }).pipe(Effect.provide(services)),
+  )
+
+  it.live('workspaces added at once to one repository are registered one after the other, from any of its folders', () =>
+    Effect.gen(function* () {
+      const { root, jj } = yield* initRepo
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const folder = yield* fs.makeTempDirectoryScoped()
+      const wrapper = path.join(folder, 'note-each-add')
+      const steps = path.join(folder, 'steps')
+      const second = path.join(folder, 'second')
+      yield* jj.text(['workspace', 'add', second, '--name', 'second', '-r', 'main'], { cwd: root })
+      yield* fs.writeFileString(
+        wrapper,
+        `#!/bin/sh
+case " $* " in
+  *" workspace add "*) ;;
+  *) exec "${yield* executable('jj')}" "$@" ;;
+esac
+echo start >> "${steps}"
+"${yield* executable('jj')}" "$@"
+code=$?
+echo end >> "${steps}"
+exit $code
+`,
+      )
+      yield* fs.chmod(wrapper, 0o755)
+      const runner = yield* makeJj({ command: wrapper, environment: jjEnvironment })
+      const added = [root, second, root].map((project, index) => ({ project, name: `at-once-${String(index)}` }))
+      yield* Effect.forEach(
+        added,
+        ({ project, name }) => addWorkspace(runner, { project, directory: path.join(folder, name), name, revision: 'main', full: true }),
+        { concurrency: 'unbounded', discard: true },
+      )
+      assert.deepStrictEqual((yield* fs.readFileString(steps)).trim().split('\n'), ['start', 'end', 'start', 'end', 'start', 'end'])
+      for (const { name } of added) assert.strictEqual(yield* fs.readFileString(path.join(folder, name, 'README.md')), 'base\n')
     }).pipe(Effect.provide(services)),
   )
 

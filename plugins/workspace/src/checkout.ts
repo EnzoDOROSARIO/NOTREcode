@@ -1,4 +1,5 @@
-import { Config, Effect, Stream } from 'effect'
+import { processState } from '@notrecode/kernel/process-state'
+import { Config, Effect, Semaphore, Stream } from 'effect'
 import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
 import type { Jj } from './jj.ts'
 
@@ -65,6 +66,23 @@ export const checksOutWholeTree = (jj: Jj, project: string) =>
     Effect.orElseSucceed(() => false),
   )
 
+const addLocks = processState({ key: '@notrecode/workspace/checkout#addLocks', make: () => new Map<string, Semaphore.Semaphore>() })
+
+/**
+ * One `jj workspace add` at a time per repository. Two at once can both delete git's empty `packed-refs`; the second then
+ * fails with "Could not delete empty packed refs" (jj 0.48 on macOS, 13 of 180). It leaves a folder and a git worktree entry
+ * behind, so running it again fails too. Every workspace of a repository names the same git folder.
+ */
+const oneAddAtATime = Effect.fn('workspace add lock')(function* (jj: Jj, project: string) {
+  const repository = yield* jj.text(['git', 'root'], { cwd: project, ignoreWorkingCopy: true }).pipe(Effect.orElseSucceed(() => project))
+  const known = addLocks.get(repository)
+  if (known !== undefined) return known
+  const made = Semaphore.makeUnsafe(1)
+  addLocks.set(repository, made)
+
+  return made
+})
+
 /**
  * Registers a workspace, then writes its files. In a repository shared with git, `jj workspace add` holds one lock for the
  * whole repository until the last file is written, and every other `jj` that records a working copy waits: 38 s in this
@@ -76,8 +94,9 @@ export const addWorkspace = Effect.fn('workspace add')(function* (
   input: { readonly project: string; readonly directory: string; readonly name: string; readonly revision: string; readonly full: boolean },
 ) {
   const add = ['workspace', 'add', input.directory, '--name', input.name, '-r', input.revision]
-  if (!input.full) return yield* jj.text(add, { cwd: input.project })
-  const added = yield* jj.text([...add, '--sparse-patterns', 'empty'], { cwd: input.project })
+  const lock = yield* oneAddAtATime(jj, input.project)
+  const added = yield* jj.text(input.full ? [...add, '--sparse-patterns', 'empty'] : add, { cwd: input.project }).pipe(lock.withPermit)
+  if (!input.full) return added
   yield* jj.text(['sparse', 'reset'], { cwd: input.directory })
 
   return added

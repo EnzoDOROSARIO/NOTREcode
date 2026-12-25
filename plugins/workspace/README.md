@@ -340,6 +340,8 @@ embedding, this plugin's own tests) has no trust model and applies the recipe as
 - A new workspace is registered empty, then `jj sparse reset` writes its files under that workspace's own lock. `jj workspace add` would
   write them while it holds the lock of the whole repository (when JJ shares it with git), and every other `jj` command would wait
   ([bench](../../verification/bench/workspace-lock/README.md)). A project with a sparse checkout passes its patterns on in one step.
+- Workspaces created at once in one repository are registered one after the other; their files are written side by side. On macOS two
+  `jj workspace add` at once can fail on git's empty `packed-refs` file, and the failed one cannot simply be run again.
 - On macOS, full JJ workspaces can share tracked files with the project through APFS. JJ checks out the tree, then a
   Python 3 helper swaps each file for a clone of the project's copy when the clone matches the selected revision,
   keeping JJ's recorded size and mtime. Changed files and symlinks keep JJ's copy. Sparse workspaces keep their
