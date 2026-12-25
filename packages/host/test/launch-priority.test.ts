@@ -21,7 +21,7 @@ const standard = (command: ChildProcess.Command) => {
   return command
 }
 
-/** The program every case launches: a file that is really there, since a niced launch looks the program up first. */
+/** The program every case launches: a file that is really there, since a launch looks the program up first. */
 const program = process.execPath
 
 const launchOf = (input: { readonly priority: number | null | undefined; readonly platform: string; readonly binary?: string; readonly own?: number }) =>
@@ -75,20 +75,22 @@ describe('a launch runs below the owner\u2019s apps', () => {
     }),
   )
 
-  it.effect('refuses a niced launch whose program nothing installed, where the spawn would have said so', () =>
+  it.effect('names a program nothing installed the same way, with or without nice in front', () =>
     Effect.gen(function* () {
-      // With `nice` in front the spawn would succeed and the child exit 127: the launch looks the program up instead, so
-      // the caller shows the "could not start" message it always showed.
-      const failure = yield* Effect.flip(launchOf({ priority: 10, platform: 'darwin', binary: 'notrecode-no-such-cli-4f2a' }))
-      if (failure._tag !== 'LaunchMissing') assert.fail(`a missing program failed as ${failure._tag}`)
-      assert.strictEqual(failure.program, 'notrecode-no-such-cli-4f2a')
-      assert.strictEqual(failure.message, 'it is not installed, or not on this PATH')
+      const missing = { platform: 'darwin', binary: 'notrecode-no-such-cli-4f2a' }
+      // At the setting, with the setting off, and from a server that runs as low already.
+      for (const launch of [{ priority: 10 }, { priority: null }, { priority: 10, own: 19 }]) {
+        const failure = yield* Effect.flip(launchOf({ ...missing, ...launch }))
+        if (failure._tag !== 'LaunchMissing') assert.fail(`a missing program failed as ${failure._tag}`)
+        assert.strictEqual(failure.program, missing.binary)
+        assert.strictEqual(failure.message, 'it is not installed, or not on this PATH')
+      }
     }),
   )
 
-  it.effect('leaves a program nothing installed to the spawn when the setting is off, as it always did', () =>
+  it.effect('leaves a program nothing installed to the spawn on a platform with no nice', () =>
     Effect.gen(function* () {
-      const command = yield* launchOf({ priority: null, platform: 'darwin', binary: 'notrecode-no-such-cli-4f2a' })
+      const command = yield* launchOf({ priority: 10, platform: 'win32', binary: 'notrecode-no-such-cli-4f2a' })
       assert.strictEqual(command.command, 'notrecode-no-such-cli-4f2a')
     }),
   )

@@ -1,5 +1,6 @@
 import { assert, describe } from '@effect/vitest'
 import { agentRun } from '@notrecode/agent-loop'
+import { Host } from '@notrecode/host'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Effect } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
@@ -45,11 +46,15 @@ const commandOf = (commands: ReadonlyArray<ChildProcess.Command>, cli: string) =
   assert.fail(`the boot never launched ${cli}: ${JSON.stringify(commands.map(command => command._tag))}`)
 }
 
-/** Every command a boot asked its spawner for, with the runtime's own `launchPriority`. */
+/**
+ * Every command a boot asked its spawner for, with the runtime's own `launchPriority`. The boot is told it runs at normal
+ * priority: the fleet starts its test runs at 19, where a launch rightly adds no `nice` (`LaunchPriority.added`).
+ */
 const launchesOf = (launchPriority: number | null | undefined) =>
   Effect.gen(function* () {
     const seen: Array<ChildProcess.Command> = []
     const dirs = yield* scratch
+    const host = yield* Host
     yield* session(
       {
         ...dirs,
@@ -70,7 +75,7 @@ const launchesOf = (launchPriority: number | null | undefined) =>
         const started = yield* kernel.invoke(agentRun, { threadId, agent: 'claude-code', wait: true })
         assert.strictEqual(started.state, 'completed')
       }),
-    )
+    ).pipe(Effect.provideService(Host, { ...host, niceness: () => Effect.succeed(0) }))
 
     return { commands: seen, cli: dirs.fakeCli }
   })
@@ -109,6 +114,28 @@ describe('the niceness an agent starts at', () => {
         assert.include(failure.message, `could not start ${absent}`)
         assert.include(failure.message, 'not on this PATH')
         assert.include(failure.hint, `"${absent}" is on PATH`)
+      }),
+    spawns(0),
+  )
+
+  live(
+    'a CLI nothing installed is named the same way with the setting off, and from a server that runs lowered itself',
+    () =>
+      Effect.gen(function* () {
+        const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+        const host = yield* Host
+        const dirs = yield* scratch
+        // Neither launch has `nice` in front, so nothing but the launch itself can say why the program did not start.
+        for (const { launchPriority, own } of [
+          { launchPriority: null, own: 0 },
+          { launchPriority: 10, own: 19 },
+        ]) {
+          const failure = yield* Effect.flip(runExternalProcess(spawner, { ...request(absent), launchPriority, cwd: dirs.workspace })).pipe(
+            Effect.provideService(Host, { ...host, niceness: () => Effect.succeed(own) }),
+          )
+          assert.strictEqual(failure.message, `could not start ${absent}: it is not installed, or not on this PATH`)
+          assert.include(failure.hint, `"${absent}" is on PATH`)
+        }
       }),
     spawns(0),
   )

@@ -60,10 +60,10 @@ const addedHere = Effect.fn('launch priority added')(function* (priority: number
 const chosen = (priority: number | null | undefined): number | null => (priority === undefined ? 10 : priority)
 
 /**
- * The program a niced launch was asked for is not there. `nice` is what the caller spawns then, and `nice` starts even
- * when the program after it does not: the child would exit 127 and a person would read "the CLI exited 127" instead of
- * "could not start". So a niced launch looks the program up first and fails here, and each caller turns this into the
- * message it already showed for a spawn that could not start (`process.ts`, the Codex app-server, the keeper).
+ * The program a launch was asked for is not there. `nice` starts even when the program after it does not: the child would
+ * exit 127 and a person would read "the CLI exited 127" instead of "could not start". So a launch looks the program up
+ * first and fails here, and each caller puts it in its "could not start" message (`process.ts`, the Codex app-server, the
+ * keeper). A launch without `nice` does the same: the priority a server runs at must not decide which reason is shown.
  */
 class LaunchMissing extends Schema.TaggedError<LaunchMissing>()('LaunchMissing', {
   program: Schema.String,
@@ -111,16 +111,16 @@ const launch = Effect.fn('launch priority command')(function* (input: {
   readonly args: ReadonlyArray<string>
   readonly options: ChildProcess.CommandOptions
 }) {
-  const more = yield* addedHere(input.priority)
-  if (more === null) return ChildProcess.make(input.binary, [...input.args], input.options)
-  // `nice` would start and then exit 127: the caller's own "could not start" never happens, and the person reads a
-  // number instead of the next step. Look the program up first, so a niced launch fails where an unniced one does.
-  if (!(yield* finds({ program: input.binary, searchPath: yield* searchPathOf(input.options) })))
+  const host = yield* Host
+  // `finds` reads a PATH the way macOS and Linux write it; elsewhere the spawn itself says what is missing.
+  if (platformsWithNice.has(host.platform) && !(yield* finds({ program: input.binary, searchPath: yield* searchPathOf(input.options) })))
     return yield* new LaunchMissing({
       program: input.binary,
       message: 'it is not installed, or not on this PATH',
       hint: `Install ${input.binary}, or add its folder to PATH.`,
     })
+  const more = yield* addedHere(input.priority)
+  if (more === null) return ChildProcess.make(input.binary, [...input.args], input.options)
   const [command, args] = niced(more, input.binary, input.args)
 
   return ChildProcess.make(command, [...args], input.options)

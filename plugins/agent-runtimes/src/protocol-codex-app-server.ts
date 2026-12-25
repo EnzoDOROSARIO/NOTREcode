@@ -475,8 +475,8 @@ export const codexAppServerThread = (
           message: `could not start ${options.binary} app-server: ${error.message}`,
           hint: `Install Codex and make sure "${options.binary}" is on PATH, or point the runtime at it with { binary: "/absolute/path" }.`,
         })
-      // The program is looked up before `nice` wraps it, so a name nothing installed fails here with the same message a
-      // spawn that found nothing shows (`LaunchPriority.launch`).
+      // The program is looked up before anything is spawned, so a name nothing installed fails here, with or without `nice`
+      // in front (`LaunchPriority.launch`).
       const command = yield* LaunchPriority.launch({
         priority: options.launchPriority,
         binary: options.binary,

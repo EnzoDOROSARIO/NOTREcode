@@ -902,8 +902,8 @@ export const runExternalProcess = <E>(
             message: `could not start ${request.binary}: ${error.message}`,
             hint: `Install it and make sure "${request.binary}" is on PATH, or point the runtime at it with { binary: "/absolute/path" }.`,
           })
-        // A niced launch looks the program up before it spawns `nice` (`LaunchPriority.launch`): that failure is the same
-        // "could not start" a spawn that found nothing shows, with the same next step.
+        // The launch looks the program up before anything is spawned (`LaunchPriority.launch`): a missing one is the same
+        // "could not start" as a spawn that failed, with the same next step.
         const command = yield* LaunchPriority.launch({
           priority: request.launchPriority,
           binary: request.binary,
