@@ -28,7 +28,7 @@ import { RuntimeLocations, RuntimeProfile } from '@notrecode/runtime-contracts/p
 import { HostLifetime } from '@notrecode/runtime-contracts/services'
 import { registerSecretBackend } from '@notrecode/runtime-contracts/secret-backends'
 import { migrate } from '@notrecode/storage'
-import { Clock, Config, Context, Deferred, Effect, FileSystem, Layer, Option, Path, PubSub, RcRef, Ref, Result, Schema, Scope, Stream } from 'effect'
+import { Clock, Config, Context, Effect, FileSystem, Layer, Option, Path, PubSub, RcRef, Ref, Result, Schema, Scope, Stream } from 'effect'
 import { Digest, SecureRandom } from 'effect/crypto'
 import { HttpClient } from 'effect/http'
 import { Host } from '@notrecode/host'
@@ -92,7 +92,7 @@ import { carryClaudeTrust } from './claude-trust.ts'
 import { type CatalogReading, type CliKind, profileModelCacheOf, readCatalog, withExtraModels } from './cli-catalog.ts'
 import { maintainedAliases, maintainedEffortsOf, maintainedModelIds } from './maintained-models.ts'
 import { CliRunners } from './cli-runner.ts'
-import { workingChanges, workingNow } from './working.ts'
+import { shareWorkingChanges, workingNow } from './working.ts'
 import { Logins } from './detect.ts'
 import { drivers } from './drivers.ts'
 import { accountQuotaSource } from './quota-source.ts'
@@ -402,6 +402,9 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
           found: changes => PubSub.publishAll(otherServerChanges, changes),
         }),
       })
+      // One reading of who works per change, however many pages are open; it stops with the last one.
+      const workingAccounts = yield* PubSub.unbounded<AccountChange>()
+      const countWorking = yield* shareWorkingChanges({ store, agents, found: change => PubSub.publish(workingAccounts, change) })
       const remoteTurns = decoded.remoteTurns ?? false
 
       /**
@@ -1368,19 +1371,14 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
               Effect.gen(function* () {
                 const changes = yield* PubSub.subscribe(store.changes)
                 const elsewhere = yield* PubSub.subscribe(otherServerChanges)
-                const working = yield* Deferred.make<void>()
+                const working = yield* PubSub.subscribe(workingAccounts)
                 // Its own changes pass meanwhile; the watch follows once each of the three does.
-                const all = Effect.all([RcRef.get(comparing), Deferred.await(working)], { concurrency: 'unbounded' })
+                const all = Effect.all([RcRef.get(comparing), countWorking], { concurrency: 'unbounded' })
                 yield* Effect.forkScoped(Effect.andThen(all, following(accountsWatch)))
 
-                return Stream.mergeAll(
-                  [
-                    Stream.fromSubscription(changes),
-                    Stream.fromSubscription(elsewhere),
-                    workingChanges({ store, agents, followed: Effect.asVoid(Deferred.succeed(working, undefined)) }),
-                  ],
-                  { concurrency: 'unbounded' },
-                )
+                return Stream.mergeAll([Stream.fromSubscription(changes), Stream.fromSubscription(elsewhere), Stream.fromSubscription(working)], {
+                  concurrency: 'unbounded',
+                })
               }),
             ),
         }),

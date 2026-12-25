@@ -1,9 +1,9 @@
 import { onFollowing } from '@notrecode/kernel/following'
-import { Kernel } from '@notrecode/kernel/kernel-service'
+import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
 import { type RunSummary, runsList, runsWatch } from '@notrecode/runs/contracts'
 import { threadsPlacementFacts } from '@notrecode/threads/facts'
 import { ThreadSections } from '@notrecode/threads/thread-sections'
-import { Effect, Option, Stream } from 'effect'
+import { Deferred, Effect, Fiber, Option, RcRef, Stream } from 'effect'
 import { type AccountChange, AccountStoreFailure } from './contracts.ts'
 import type { Store } from './store.ts'
 
@@ -82,7 +82,7 @@ const sameThreads = (left: ReadonlySet<string> | undefined, right: ReadonlySet<s
  * account's count as it was, so no view reads `accounts.working` again for them. `followed` runs once no later event is
  * missed, or when there is none to follow.
  */
-export const workingChanges = (options: {
+const workingChanges = (options: {
   readonly store: Pick<Store, 'routed'>
   readonly agents: AgentKinds
   readonly followed: Effect.Effect<void>
@@ -111,3 +111,47 @@ export const workingChanges = (options: {
       )
     }),
   ).pipe(Stream.catchCause(() => Stream.fromEffectDrain(options.followed)))
+
+/**
+ * `workingChanges` followed once for every open page, each change handed to `found`: ten pages cost the reading of one.
+ * The effect it answers joins a page: it starts the reading for the first one, returns once no later event is missed, and
+ * the reading stops when the last page's scope closes.
+ *
+ * It runs as this plugin, never as the page that happens to come first: a page with fewer rights would otherwise decide
+ * what every other page hears. A change names an account and no thread, so it tells a page nothing it may not read.
+ */
+export const shareWorkingChanges = Effect.fn('account working changes share')(function* (options: {
+  readonly store: Pick<Store, 'routed'>
+  readonly agents: AgentKinds
+  readonly found: (change: AccountChange) => Effect.Effect<unknown>
+}) {
+  const { store, agents, found } = options
+  const handle = yield* KernelHandle
+  const own = yield* Effect.context()
+  const shared = yield* RcRef.make({
+    acquire: Effect.gen(function* () {
+      const followed = yield* Deferred.make<void>()
+      const follow = Effect.flatMap(handle.ready, kernel =>
+        workingChanges({ store, agents, followed: Effect.asVoid(Deferred.succeed(followed, undefined)) }).pipe(
+          Stream.runForEach(found),
+          Effect.provideService(Kernel, kernel),
+        ),
+      )
+      const follower = yield* Effect.acquireRelease(
+        Effect.sync(() => Effect.runForkWith(own)(follow)),
+        running => Fiber.interrupt(running),
+      )
+      yield* Deferred.await(followed)
+
+      return follower
+    }),
+  })
+
+  return Effect.gen(function* () {
+    const follower = yield* RcRef.get(shared)
+    if (follower.pollUnsafe() === undefined) return
+    // It ended because the runs could not be read: a page opened after that starts another, for every page.
+    yield* RcRef.invalidate(shared)
+    yield* RcRef.get(shared)
+  })
+})
