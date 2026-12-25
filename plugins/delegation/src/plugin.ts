@@ -71,6 +71,7 @@ import {
 import { ChildOutcome, cliTurnChildren, maxTurnChildDepth, oneLine } from './turn-children.ts'
 import { CallSubagents } from './call-subagents.ts'
 import { planFill } from './fill.ts'
+import { KeptPlacements, type KeptPlacementsShape } from './kept-placements.ts'
 import { type Followed, SharedSubagents } from './shared-subagents.ts'
 import { Redos } from './redos.ts'
 import {
@@ -1359,16 +1360,20 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
       const placementsOf = (threads: ReadonlyArray<string>) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
-          const unique = [...new Set(threads)]
-          const batches = Array.from({ length: Math.ceil(unique.length / 1000) }, (_, index) => unique.slice(index * 1000, (index + 1) * 1000))
-          const found = yield* Effect.forEach(batches, batch =>
-            kernel.invoke(threadsPlacementFacts, { threads: batch }).pipe(
-              Effect.map(read => read.facts),
-              Effect.orElseSucceed((): ReadonlyArray<PlacementFacts> => []),
-            ),
-          )
+          /** None when a batch cannot be read: its rows fall back to their runs, and nothing of it is kept. */
+          const read = (unique: ReadonlyArray<string>) =>
+            Effect.forEach(
+              Array.from({ length: Math.ceil(unique.length / 1000) }, (_, index) => unique.slice(index * 1000, (index + 1) * 1000)),
+              batch => Effect.map(kernel.invoke(threadsPlacementFacts, { threads: batch }), found => found.facts),
+            ).pipe(
+              Effect.map(found => found.flat()),
+              Effect.option,
+            )
+          const kept = yield* KeptPlacements.Current
+          if (kept !== undefined) return yield* kept.of(threads, read)
+          const found = yield* read([...new Set(threads)])
 
-          return new Map(found.flat().map(facts => [facts.thread, facts] as const))
+          return new Map(Option.getOrElse(found, (): ReadonlyArray<PlacementFacts> => []).map(facts => [facts.thread, facts] as const))
         })
 
       /** What a child's row takes from its messages: its model, the step it is on, and its last answer as one line and as text. */
@@ -1898,7 +1903,9 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
       })
       const threadSubagents = (threadId: string) =>
         Effect.gen(function* () {
-          return yield* Cache.get(inFlight, `${yield* SharedSubagents.viewerKey}\u0000${threadId}`)
+          const reader = (yield* KeptPlacements.Current) === undefined ? 'fresh' : 'watch'
+
+          return yield* Cache.get(inFlight, `${reader} ${yield* SharedSubagents.viewerKey}\u0000${threadId}`)
         })
 
       /** One thread's answer for its card, its expanded list and its row's running lines. */
@@ -1941,7 +1948,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
        * subagent that settles quietly). An answer goes out only when it differs from the last one sent. The pages of one
        * viewer share the reads (`SharedSubagents`); a feed that ends is followed again, as the reader outlives a page.
        */
-      const subagentsMoves = (followed: Followed<typeof delegationThreadSubagents.output.Type>) =>
+      const subagentsMoves = (followed: Followed<typeof delegationThreadSubagents.output.Type>, placements: KeptPlacementsShape) =>
         Stream.unwrap(
           Effect.gen(function* () {
             const kernel = yield* Kernel
@@ -1951,6 +1958,8 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
                 .filter(threadId => changed.has(threadId) || (followed.answer(threadId)?.rows.some(row => changed.has(row.openThreadId)) ?? false))
             const busy = () => followed.threads().filter(threadId => followed.answer(threadId)?.rows.some(row => row.state === 'running') ?? false)
             const upserted = kernel.stream(threadsWatch, { limit: 0 }).pipe(
+              // The feed fell behind and lists again, without a word on what moved meanwhile.
+              Stream.tap(event => Effect.sync(() => (event._tag === 'Gone' ? placements.forgetAll() : undefined))),
               Stream.filterMap(event => (event._tag === 'Upserted' ? Result.succeed(event.thread.id) : Result.failVoid)),
               Stream.catchCause(() => Stream.empty),
               Stream.repeat(Schedule.spaced('30 seconds')),
@@ -1966,7 +1975,10 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
             const parentsOf = (ids: ReadonlySet<string>, runIds: ReadonlyArray<string>) =>
               Effect.gen(function* () {
                 const moved = yield* summariesOf(runIds)
+                // A run nobody can name may be any child's.
+                if (runIds.some(runId => !moved.has(runId))) placements.forgetAll()
                 const children = [...new Set([...ids, ...[...moved.values()].flatMap(run => (run.threadId === null ? [] : [run.threadId]))])]
+                placements.forget(children)
                 if (children.length === 0) return []
                 const parents = yield* sql<{ readonly parent_thread: string }>`
                   SELECT DISTINCT parent_thread FROM delegations WHERE ${sql.in('child_thread', children)}`
@@ -1976,7 +1988,9 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
             const movedRuns = new Set<string>()
             const changed = new Set<string>()
             const settled = { since: false }
-            const noted = Stream.mergeAll([upserted, settling, Stream.tick('30 seconds').pipe(Stream.as(null))], { concurrency: 'unbounded' }).pipe(
+            // The first tick comes at once, when everything was just read.
+            const every30Seconds = Stream.tick('30 seconds').pipe(Stream.drop(1), Stream.as(null))
+            const noted = Stream.mergeAll([upserted, settling, every30Seconds], { concurrency: 'unbounded' }).pipe(
               Stream.tap(id =>
                 Effect.sync(() => {
                   if (id === null) settled.since = true
@@ -1989,7 +2003,10 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
             const flushes = Stream.tick('2 seconds').pipe(
               Stream.mapEffect(() => {
                 const due = new Set(touched(changed))
-                if (settled.since) for (const threadId of busy()) due.add(threadId)
+                if (settled.since) {
+                  placements.forgetAll()
+                  for (const threadId of busy()) due.add(threadId)
+                }
                 const ids = new Set(changed)
                 const runIds = [...movedRuns]
                 changed.clear()
@@ -2002,9 +2019,11 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
 
             return Stream.merge(flushes, noted)
           }),
-        )
+          // Once nobody follows, nothing says what moves.
+        ).pipe(Stream.ensuring(Effect.sync(placements.forgetAll)))
       const subagents = yield* SharedSubagents.make({
-        read: (threadId: string) => Effect.option(threadSubagentsAnswer(threadId)),
+        memory: KeptPlacements.make,
+        read: (threadId: string, placements) => threadSubagentsAnswer(threadId).pipe(Effect.option, Effect.provideService(KeptPlacements.Current, placements)),
         moves: subagentsMoves,
       })
 

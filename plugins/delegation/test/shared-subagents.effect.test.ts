@@ -12,6 +12,7 @@ const fixture = Effect.gen(function* () {
   const following = { now: 0, started: 0 }
   const moved = yield* PubSub.unbounded<ReadonlyArray<string>>()
   const shared = yield* SharedSubagents.make({
+    memory: () => null,
     read: (threadId: string) =>
       Effect.gen(function* () {
         const { participant } = yield* CurrentInvocation
@@ -114,6 +115,7 @@ describe('one reader of the subagents for every open page', () => {
       const started = yield* Deferred.make<void>()
       let calls = 0
       const shared = yield* SharedSubagents.make({
+        memory: () => null,
         read: () =>
           Effect.suspend(() => {
             calls += 1
@@ -155,6 +157,7 @@ describe('one reader of the subagents for every open page', () => {
       let runs = 0
       const answer = { text: 'one' }
       const shared = yield* SharedSubagents.make({
+        memory: () => null,
         read: () => Effect.sync(() => Option.some(answer.text)),
         moves: () => {
           runs += 1

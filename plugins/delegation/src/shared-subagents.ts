@@ -10,11 +10,13 @@ export interface Followed<A> {
   readonly answer: (threadId: string) => A | undefined
 }
 
-interface SharedSubagentsOptions<A, R> {
+interface SharedSubagentsOptions<A, R, M> {
+  /** What the reads of one viewer keep between them; made when their first page opens, gone with the last. */
+  readonly memory: () => M
   /** A thread's answer as its viewer sees it; none when it cannot be read. */
-  readonly read: (threadId: string) => Effect.Effect<Option.Option<A>, never, R>
+  readonly read: (threadId: string, memory: M) => Effect.Effect<Option.Option<A>, never, R>
   /** The followed threads to read again, as they change. Runs once per viewer, for as long as a page of theirs is open. */
-  readonly moves: (followed: Followed<A>) => Stream.Stream<ReadonlyArray<string>, never, R>
+  readonly moves: (followed: Followed<A>, memory: M) => Stream.Stream<ReadonlyArray<string>, never, R>
 }
 
 interface Page<R> {
@@ -25,7 +27,8 @@ interface Page<R> {
   readonly wake: Queue.Queue<void>
 }
 
-interface Viewer<A, R> {
+interface Viewer<A, R, M> {
+  readonly memory: M
   readonly pages: Set<Page<R>>
   readonly kept: Map<string, { readonly answer: A; readonly text: string; readonly readAt: number }>
   readonly reading: Semaphore.Semaphore
@@ -57,11 +60,11 @@ const viewerKey = Effect.gen(function* () {
  * The transport's stream hub cannot do this: it shares a whole input, and pages follow different threads; and it gives
  * a late subscriber the next element only, while a page that opens needs the last answer of each of its threads.
  */
-const make = Effect.fn('subagents shared reader')(function* <A, R>(options: SharedSubagentsOptions<A, R>) {
+const make = Effect.fn('subagents shared reader')(function* <A, R, M>(options: SharedSubagentsOptions<A, R, M>) {
   const within = yield* Effect.scope
-  const viewers = new Map<string, Viewer<A, R>>()
+  const viewers = new Map<string, Viewer<A, R, M>>()
 
-  const publish = (viewer: Viewer<A, R>, threadId: string) => {
+  const publish = (viewer: Viewer<A, R, M>, threadId: string) => {
     const text = viewer.kept.get(threadId)?.text
     if (text === undefined) return
     for (const page of viewer.pages) {
@@ -72,7 +75,7 @@ const make = Effect.fn('subagents shared reader')(function* <A, R>(options: Shar
   }
 
   /** Reads the threads `pick` names once the read before it is done, so two pages that open together read a thread once. */
-  const refresh = (viewer: Viewer<A, R>, pick: (now: number) => ReadonlyArray<string>) =>
+  const refresh = (viewer: Viewer<A, R, M>, pick: (now: number) => ReadonlyArray<string>) =>
     Effect.gen(function* () {
       const readAt = yield* Clock.currentTimeMillis
       const found = yield* Effect.forEach(
@@ -80,7 +83,7 @@ const make = Effect.fn('subagents shared reader')(function* <A, R>(options: Shar
         threadId => {
           const reader = [...viewer.pages].find(page => page.threads.has(threadId))
           if (reader === undefined) return Effect.succeed({ threadId, answer: Option.none<A>() })
-          return options.read(threadId).pipe(
+          return options.read(threadId, viewer.memory).pipe(
             Effect.provideContext(reader.context),
             Effect.map(answer => ({ threadId, answer })),
           )
@@ -96,7 +99,8 @@ const make = Effect.fn('subagents shared reader')(function* <A, R>(options: Shar
 
   const open = (context: Context.Context<R>) =>
     Effect.gen(function* () {
-      const viewer: Viewer<A, R> = {
+      const viewer: Viewer<A, R, M> = {
+        memory: options.memory(),
         pages: new Set(),
         kept: new Map(),
         reading: yield* Semaphore.make(1),
@@ -108,7 +112,7 @@ const make = Effect.fn('subagents shared reader')(function* <A, R>(options: Shar
       }
       // A reader that several pages wait for never stays stopped: it follows again, then reads all of them once.
       const follow = (again: boolean) =>
-        Stream.merge(options.moves(followed), again ? Stream.sync(followed.threads) : Stream.empty).pipe(
+        Stream.merge(options.moves(followed, viewer.memory), again ? Stream.sync(followed.threads) : Stream.empty).pipe(
           Stream.filter(ids => ids.length > 0),
           Stream.runForEach(ids => refresh(viewer, () => ids)),
           Effect.catchCause(cause =>
