@@ -4,6 +4,7 @@ import { withInvocation } from '@notrecode/kernel/invocation'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { leftoversPlugin, type LeftoversOptions } from '@notrecode/leftovers'
 import { leftoversList, leftoversOwn } from '@notrecode/leftovers/contracts'
+import { runRecorder } from '@notrecode/runtime-contracts/run-recorder'
 import { threadsArchive, threadsCreate, threadsPurge } from '@notrecode/threads/contracts'
 import { Effect, FileSystem, Logger, Path, Queue, Schema } from 'effect'
 import { ChildProcess } from 'effect/process'
@@ -54,6 +55,7 @@ const scratchHome = (kernel: KernelShape, dir: Scratch, name: string, thread: st
       owner: { thread, by: { id: 'verification', kind: 'service' }, test: true, pid: null, since: 0 },
       path: root,
       marker,
+      made: ['home', 'state.json'],
       processGroup,
     })
     yield* fs.writeFileString(marker, `${record.id}\n`)
@@ -183,6 +185,47 @@ describe('leftovers auto-reap of scratch homes and artifacts', () => {
       }).pipe(withInvocation(alice), Effect.scoped, Effect.provide(NodeServices.layer)),
     15_000,
   )
+
+  // One row per kind, each with a file stored by a person or an agent and a scratch home that holds one.
+  for (const { kind, name, mediaType, text } of [
+    { kind: 'report', name: 'findings.md', mediaType: 'text/markdown', text: '# Findings' },
+    { kind: 'PDF report', name: 'findings.pdf', mediaType: 'application/pdf', text: '%PDF-1.4' },
+    { kind: 'patch', name: 'repair.patch', mediaType: 'text/x-diff', text: '--- a\n+++ b\n' },
+    { kind: 'measurement in a table', name: 'timings.csv', mediaType: 'text/csv', text: 'run,ms\n1,20\n' },
+    { kind: 'measurement in JSON', name: 'timings.json', mediaType: 'application/json', text: '{"ms":20}' },
+    { kind: 'measurement in plain text', name: 'timings.txt', mediaType: 'text/plain', text: '20 ms' },
+  ])
+    it.effect(
+      `keeps every ${kind} of a thread archived long ago: a stored one, and the scratch home that holds one`,
+      () =>
+        Effect.gen(function* () {
+          const dir = yield* scratch
+          const fs = yield* FileSystem.FileSystem
+          const { kernel, sweeps } = yield* reapKernel(dir, { autoReap: true, autoReapAfterDays: 7, autoScanIntervalMinutes: sweepMinutes })
+          const old = yield* kernel.invoke(threadsCreate, { title: 'Archived long ago' })
+          const stored = yield* kernel.invoke(artifactsPut, { text, name, mediaType, thread: old.id })
+          const output = yield* kernel.invoke(artifactsPut, { text: 'old output', thread: old.id })
+          const prompt = yield* kernel
+            .invoke(artifactsPut, { text: 'You are an agent', name: 'system-prompt.md', mediaType: 'text/markdown', thread: old.id })
+            .pipe(withInvocation({ ...alice, participant: runRecorder }))
+          const holding = yield* scratchHome(kernel, dir, 'holding', old.id)
+          const plain = yield* scratchHome(kernel, dir, 'plain', old.id)
+          yield* fs.writeFileString(`${holding.root}/${name}`, text)
+          // What the scratch server wrote for itself is no measurement.
+          yield* fs.makeDirectory(`${plain.root}/home/data`, { recursive: true })
+          yield* fs.writeFileString(`${plain.root}/home/data/history.json`, '{}')
+          yield* fs.writeFileString(`${plain.root}/state.json`, '{}')
+          yield* kernel.invoke(threadsArchive, { thread: old.id })
+          yield* TestClock.adjust('8 days')
+          const event = yield* Queue.take(sweeps)
+
+          // Positive control: the same sweep took the tool output, the recorded system prompt and the plain scratch home.
+          assert.deepInclude(event[1], { removed: [`artifact:${output.id}`, `artifact:${prompt.id}`, plain.id].toSorted() })
+          assert.isTrue(yield* exists(kernel, stored.id), 'nobody is known to have read it')
+          assert.isTrue(yield* fs.exists(`${holding.root}/${name}`), 'nor what this folder holds')
+        }).pipe(withInvocation(alice), Effect.scoped, Effect.provide(NodeServices.layer)),
+      15_000,
+    )
 
   it.effect(
     'dates a purged thread from its purge: removes what it left once the grace period passed, keeps it before',

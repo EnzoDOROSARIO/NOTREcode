@@ -278,7 +278,7 @@ describe('the ownership ledger', () => {
             assert.include(listed?.blocker ?? '', path.join('deep', 'shots', 'phone.webp'))
             const refused = yield* remove(pictured.id)
             assert.strictEqual(refused?.removed, false)
-            assert.include(refused?.message ?? '', 'No clean-up deletes pictures')
+            assert.include(refused?.message ?? '', 'No clean-up deletes pictures, pages, reports, patches or data files')
             assert.isTrue(yield* fs.exists(pictured.shot))
 
             // A commit's export holds only what the commit keeps, so its pictures are not lost with it.

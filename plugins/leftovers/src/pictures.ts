@@ -1,10 +1,12 @@
+import { runRecorder } from '@notrecode/runtime-contracts/run-recorder'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { Effect, type FileSystem, Option, type Path } from 'effect'
 
 /**
- * No clean-up deletes a picture or a page: nothing records whether a person has looked at one yet, so every one counts as
- * not reviewed (owner, 2026-12-24 for pictures, 2026-12-25 for pages). Only a person or a call that names that one file
- * deletes it. A screen recording is the same kind of evidence as a picture and is kept the same way.
+ * No clean-up deletes a picture, a page, a report, a patch or a data file (a measurement, a log): nothing records whether a
+ * person has looked at one yet, so every one counts as not reviewed (owner, 2026-12-24 for pictures, 2026-12-25 for pages;
+ * the orchestrator for the owner, 2026-12-25, for the others). Only a person or a call that names that one file deletes
+ * it. A screen recording is the same kind of evidence as a picture and is kept the same way.
  */
 
 const extensions: ReadonlySet<string> = new Set(['png', 'jpg', 'jpeg', 'webp', 'gif', 'avif', 'heic', 'tiff', 'bmp', 'mp4', 'webm', 'mov'])
@@ -19,6 +21,10 @@ const isPictureFile = (name: string) => extensions.has(name.slice(name.lastIndex
 
 const pages: ReadonlySet<string> = new Set(['html', 'htm'])
 const reports: ReadonlySet<string> = new Set(['md', 'pdf'])
+const patches: ReadonlySet<string> = new Set(['patch', 'diff'])
+const tables: ReadonlySet<string> = new Set(['csv', 'tsv'])
+/** Where a measurement or a log may also be. Every build and every server writes such files too, so a place that holds theirs asks for tables only. */
+const loose: ReadonlySet<string> = new Set(['json', 'jsonl', 'ndjson', 'txt', 'log'])
 
 const endsIn = (kinds: ReadonlySet<string>, name: string) => kinds.has(name.slice(name.lastIndexOf('.') + 1).toLowerCase())
 
@@ -33,11 +39,40 @@ const isLookedAt = (name: string) => isPictureFile(name) || isDrawing(name) || i
 /** The media types a person looks at, as they start: pictures, recordings, pages and diagrams. */
 const lookedAtTypes: ReadonlyArray<string> = ['image/', 'video/', 'text/html', 'application/xhtml+xml', 'text/vnd.mermaid']
 
-/** Whether a stored file is a picture, a recording or a page, by its media type or by its name: a page stored as plain text is still one. */
-const isPicture = (file: { readonly mediaType: string; readonly name: string | null }) =>
-  lookedAtTypes.some(type => file.mediaType.toLowerCase().startsWith(type)) || (file.name !== null && isLookedAt(file.name))
+/** The media types a person reads, as they start: reports, patches and data. Plain text is not one: a tool's output is stored as that. */
+const readTypes: ReadonlyArray<string> = [
+  'text/markdown',
+  'application/pdf',
+  'text/x-diff',
+  'text/x-patch',
+  'text/csv',
+  'text/tab-separated-values',
+  'application/json',
+  'application/jsonl',
+  'application/x-ndjson',
+]
 
-/** What a folder holds as far as pictures and pages go: how many, or null when it could not be read to its end. */
+/** A report, a patch or a table: a file somebody wrote to be read, wherever it lies. */
+const isWritten = (name: string) => endsIn(reports, name) || endsIn(patches, name) || endsIn(tables, name)
+
+const startsAs = (types: ReadonlyArray<string>, mediaType: string) => types.some(type => mediaType.toLowerCase().startsWith(type))
+
+interface Stored {
+  readonly mediaType: string
+  readonly name: string | null
+  readonly createdBy: { readonly id: string }
+}
+
+/**
+ * Whether a person may still want to look at a stored file, by its media type or by its name: a page stored as plain text
+ * is still one. A text the run recorder stored (a system prompt) is the harness's own bookkeeping and never counts.
+ */
+const isKept = (file: Stored) =>
+  startsAs(lookedAtTypes, file.mediaType) ||
+  (file.name !== null && isLookedAt(file.name)) ||
+  (file.createdBy.id !== runRecorder.id && (startsAs(readTypes, file.mediaType) || (file.name !== null && (isWritten(file.name) || endsIn(loose, file.name)))))
+
+/** What a folder holds that a person may still want to look at: how many files, or null when it could not be read to its end. */
 interface Found {
   readonly count: number | null
   readonly blocker: string | null
@@ -45,7 +80,7 @@ interface Found {
 
 const doubt = (root: string, why: string): Found => ({
   count: null,
-  blocker: `${root} ${why}, so nobody can tell whether it holds pictures or pages you have not looked at. Look through that folder, then delete it yourself.`,
+  blocker: `${root} ${why}, so nobody can tell whether it holds pictures, pages, reports, patches or data files you have not looked at. Look through that folder, then delete it yourself.`,
 })
 
 interface Deps {
@@ -58,11 +93,11 @@ type Listed = { readonly names: ReadonlyArray<string>; readonly doubt: null } | 
 
 const unread = (why: string): Listed => ({ names: null, doubt: why })
 
-/** Lists the files under `root` that `matches` picks, links not followed: a link is deleted as itself, never the file it names. */
+/** Lists the files under `root` whose path inside it `matches` picks, links not followed: a link is deleted as itself, never the file it names. */
 const listWhere = Effect.fn('leftovers pictures list')(function* (
   deps: Deps,
   root: string,
-  search: { readonly limit: number; readonly matches: (name: string) => boolean },
+  search: { readonly limit: number; readonly matches: (file: string) => boolean },
 ): Effect.fn.Return<Listed> {
   const waiting = [root]
   const names: Array<string> = []
@@ -78,10 +113,11 @@ const listWhere = Effect.fn('leftovers pictures list')(function* (
     if (seen > search.limit) return unread(`holds more than ${search.limit} files`)
     for (const entry of entries.value) {
       const full = deps.path.join(directory, entry.name)
+      const file = deps.path.relative(root, full)
       if (entry.type === 'Directory' && !skipped.has(entry.name)) waiting.push(full)
       // Some file systems do not say what an entry is: its name alone then keeps it.
-      if (entry.type !== 'Directory' && entry.type !== 'SymbolicLink' && search.matches(entry.name)) names.push(deps.path.relative(root, full))
-      if (entry.type === 'Unknown' && !search.matches(entry.name)) return unread(`has an entry of an unknown kind (${full})`)
+      if (entry.type !== 'Directory' && entry.type !== 'SymbolicLink' && search.matches(file)) names.push(file)
+      if (entry.type === 'Unknown' && !search.matches(file)) return unread(`has an entry of an unknown kind (${full})`)
     }
   }
 
@@ -91,49 +127,61 @@ const listWhere = Effect.fn('leftovers pictures list')(function* (
 /** The pictures and recordings under `root`, for a clean-up that moves them aside. */
 const list = (deps: Deps, root: string, limit: number = maxEntries) => listWhere(deps, root, { limit, matches: isPictureFile })
 
-/** What `root` holds as far as pictures and pages go, in the words a clean-up shows. */
-const inFolder = Effect.fn('leftovers pictures in folder')(function* (deps: Deps, root: string): Effect.fn.Return<Found> {
-  const { names, doubt: why } = yield* listWhere(deps, root, { limit: maxEntries, matches: isLookedAt })
+/** The rule every refused removal quotes. */
+const keptRule = 'No clean-up deletes pictures, pages, reports, patches or data files'
+
+const countsOf = (names: ReadonlyArray<string>, isData: (name: string) => boolean) =>
+  [
+    { count: names.filter(name => isPictureFile(name) || isDrawing(name)).length, one: 'picture' },
+    { count: names.filter(isPage).length, one: 'page' },
+    { count: names.filter(name => endsIn(reports, name)).length, one: 'report' },
+    { count: names.filter(name => endsIn(patches, name)).length, one: 'patch', many: 'patches' },
+    { count: names.filter(isData).length, one: 'data file' },
+  ].filter(({ count }) => count > 0)
+
+const isTable = (name: string) => endsIn(tables, name)
+const isData = (name: string) => isTable(name) || endsIn(loose, name)
+
+/**
+ * What `root` holds that a person may still want to look at, in the words a clean-up shows. `made` names the paths in it
+ * its starter writes itself (a scratch server's home, its state file): a JSON, text or log file there is the server's own.
+ */
+const inFolder = Effect.fn('leftovers pictures in folder')(function* (deps: Deps, root: string, made: ReadonlyArray<string>): Effect.fn.Return<Found> {
+  const isMade = (file: string) => made.some(own => file === own || file.startsWith(`${own}${deps.path.sep}`))
+  const matches = (file: string) => isLookedAt(file) || isWritten(file) || (endsIn(loose, file) && !isMade(file))
+  const { names, doubt: why } = yield* listWhere(deps, root, { limit: maxEntries, matches })
   if (names === null) return doubt(root, why)
   const [first] = names
   if (first === undefined) return { count: 0, blocker: null }
   const more = names.length === 1 ? '' : ` and ${names.length - 1} more`
-  const pageCount = names.filter(isPage).length
-  const holds = [
-    { count: names.length - pageCount, one: 'picture' },
-    { count: pageCount, one: 'page' },
-  ]
-    .filter(({ count }) => count > 0)
-    .map(TextKit.plural)
-    .join(', ')
 
   return {
     count: names.length,
-    blocker: `${root} holds ${holds} (${first}${more}). No clean-up deletes pictures or pages: look at them, then delete that folder yourself.`,
+    blocker: `${root} holds ${countsOf(names, isData).map(TextKit.plural).join(', ')} (${first}${more}). ${keptRule}: look at ${names.length === 1 ? 'it' : 'them'}, then delete that folder yourself.`,
   }
 })
 
 export class Pictures {
-  static readonly is = isPicture
+  static readonly isKept = isKept
+  static readonly keptRule = keptRule
   static readonly isFile = isPictureFile
   static readonly list = list
   static readonly inFolder = inFolder
 }
 
-/** `2 pictures, 1 page, 1 report`: what a person may still want to read among these files, or null when it is none of the three. */
+/** `2 pictures, 1 page, 1 report`: what a person may still want to read among these files, or null when it is none of them. */
 const said = (names: ReadonlyArray<string>): string | null => {
-  const counts = [
-    { count: names.filter(isPictureFile).length, one: 'picture' },
-    { count: names.filter(isPage).length, one: 'page' },
-    { count: names.filter(name => endsIn(reports, name)).length, one: 'report' },
-  ].filter(({ count }) => count > 0)
+  const counts = countsOf(
+    names.filter(name => !isDrawing(name)),
+    isTable,
+  )
 
   return counts.length === 0 ? null : counts.map(TextKit.plural).join(', ')
 }
 
 /** The files a person reads: every clean-up that names files counts them with the same words. */
 export class ReadingFiles {
-  static readonly is = (name: string) => isPictureFile(name) || isPage(name) || endsIn(reports, name)
+  static readonly is = (name: string) => isPictureFile(name) || isPage(name) || isWritten(name)
   static readonly isPage = isPage
   static readonly said = said
 }

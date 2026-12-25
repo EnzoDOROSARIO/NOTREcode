@@ -24,6 +24,7 @@ import { Clock, type Duration, Effect, FileSystem, Logger, Option, Path, Queue, 
 import { integrationsWatch, isSettled } from '../../integration-queue/src/contracts.ts'
 import { integrationQueuePlugin } from '../../integration-queue/src/index.ts'
 import { ChildProcess } from 'effect/process'
+import { SqlClient } from 'effect/sql'
 import { workspacesCreate, workspacesGet } from '../src/contracts.ts'
 import { workspacePlugin } from '../src/index.ts'
 import { asThread, initGitRepo, initRepo, publishOrigin, services } from './harness.ts'
@@ -52,7 +53,7 @@ const kernelWith = (
     readonly settleAfter?: Duration.Input
     readonly queue?: boolean
     readonly sweepMinutes?: number
-    readonly plugins?: ReadonlyArray<Plugin>
+    readonly plugins?: ReadonlyArray<Plugin | Plugin<SqlClient.SqlClient>>
   } = {},
 ) =>
   Effect.gen(function* () {

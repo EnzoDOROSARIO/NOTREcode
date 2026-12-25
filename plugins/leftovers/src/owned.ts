@@ -131,14 +131,14 @@ const judgeOf = (record: OwnedRecord): Effect.Effect<Judgement, never, Kernel> =
         ...(scratchKinds.has(record.kind) ? { brief: 'scratch files' } : {}),
       })
 
-/** The pictures the folder of a record holds; a folder of copies, or a record that deletes no folder, has none to keep it for. */
+/** What a person may still want to look at in the folder of a record; a folder of copies, or a record that deletes no folder, has none to keep it for. */
 const picturesOf = Effect.fn('leftovers owned pictures')(function* (record: OwnedRecord) {
   if (record.pid !== null || record.path === null || record.copies || releasedByOwner.has(record.kind)) return { count: 0, blocker: null }
   const [fs, path] = yield* Effect.all([Effect.serviceOption(FileSystem.FileSystem), Effect.serviceOption(Path.Path)])
   // Without a file system nothing can be deleted either: the removal says so itself.
   if (Option.isNone(fs) || Option.isNone(path)) return { count: 0, blocker: null }
 
-  return yield* Pictures.inFolder({ fs: fs.value, path: path.value }, path.value.resolve(record.path))
+  return yield* Pictures.inFolder({ fs: fs.value, path: path.value }, path.value.resolve(record.path), record.made)
 })
 
 /** The most entries a scratch folder is walked for: past it the row says so instead of making the list wait. */
@@ -348,7 +348,14 @@ const stopRecordedPid = (deps: OwnedDeps, record: { readonly id: string; readonl
  */
 const removeRecordedPath = (
   deps: OwnedDeps,
-  record: { readonly id: string; readonly path: string; readonly marker: string; readonly processGroup: number | null; readonly copies: boolean },
+  record: {
+    readonly id: string
+    readonly path: string
+    readonly marker: string
+    readonly processGroup: number | null
+    readonly copies: boolean
+    readonly made: ReadonlyArray<string>
+  },
 ) => {
   if (Option.isNone(deps.fs) || Option.isNone(deps.path)) return Effect.succeed(missing(`delete ${record.path}`))
   if (record.processGroup !== null && Option.isNone(deps.host)) return Effect.succeed(missing(`check process group ${record.processGroup}`))
@@ -374,8 +381,8 @@ const removeRecordedPath = (
         removed: false,
         message: `${root} does not carry the marker this record wrote (${record.marker}), so it is not proven to be this record's own folder. Nothing was deleted.`,
       }
-    // Looked at again right before the delete: a picture may have been written since the list was read.
-    const pictures = record.copies ? null : (yield* Pictures.inFolder({ fs, path }, root)).blocker
+    // Looked at again right before the delete: a picture or a report may have been written since the list was read.
+    const pictures = record.copies ? null : (yield* Pictures.inFolder({ fs, path }, root, record.made)).blocker
     if (pictures !== null) return { removed: false, message: `${pictures} Nothing was deleted.` }
     yield* fs.remove(root, { recursive: true })
     const gone = !(yield* fs.exists(root).pipe(Effect.orElseSucceed(() => true)))
@@ -402,7 +409,14 @@ const removeRecord = (deps: OwnedDeps, record: OwnedRecord) => {
   if (releasedByOwner.has(record.kind)) return releaseThroughOwner(record)
   if (record.pid !== null && record.command !== null) return stopRecordedPid(deps, { id: record.id, pid: record.pid, command: record.command })
   if (record.pid === null && record.path !== null && record.marker !== null)
-    return removeRecordedPath(deps, { id: record.id, path: record.path, marker: record.marker, processGroup: record.processGroup, copies: record.copies })
+    return removeRecordedPath(deps, {
+      id: record.id,
+      path: record.path,
+      marker: record.marker,
+      processGroup: record.processGroup,
+      copies: record.copies,
+      made: record.made,
+    })
   return Effect.succeed({ removed: false, message: unprovedBlocker })
 }
 

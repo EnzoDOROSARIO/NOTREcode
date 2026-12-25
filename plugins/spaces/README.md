@@ -160,7 +160,7 @@ organization role, resolved through `spaces.scopeOf`. A scope that cannot be res
 guest gets no spaces operation in v1.
 
 The exposed family is `@default` (tree and page edits); deleting a space or a page stays `@admin` because it takes the
-bodies and their files with it (pictures, recordings and pages stay); `spaces.scopeOf` is in no group at all. `plugins/members/test/spaces.test.ts` pins the
+bodies and their files with it (pictures, recordings, pages, reports, patches and data files stay); `spaces.scopeOf` is in no group at all. `plugins/members/test/spaces.test.ts` pins the
 five refusals: a project viewer reads but cannot edit, the same viewer cannot bypass the page through `drafts.update`, a
 non-member cannot open a private thread's space, `spaces.list` drops every row the caller cannot read, and an
 unresolvable scope refuses the call.

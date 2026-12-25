@@ -220,7 +220,7 @@ describe('the Clean-up card', () => {
       [
         ['Keep', '1 uncommitted file: .tmp/notes.md'],
         ['Keep', '2 uncommitted files'],
-        ['Keep', '2 pictures or pages to look at first'],
+        ['Keep', '2 files to look at first'],
         ['Keep', 'It comes from a file'],
         ['Keep', 'in use by node'],
       ],

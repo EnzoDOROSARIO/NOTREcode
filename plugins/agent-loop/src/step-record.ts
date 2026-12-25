@@ -1,6 +1,7 @@
 import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { RunScope, StepRecords } from '@notrecode/runs/authoring'
+import { runRecorder } from '@notrecode/runtime-contracts/run-recorder'
 import { Effect, Schema } from 'effect'
 import { assemblePrompt, type Prompt, threadMessages } from './context.ts'
 import { registered } from './registry.ts'
@@ -32,7 +33,7 @@ const Revision = Schema.Struct({ changeId: Schema.String, commitId: Schema.Strin
 const decodeRevision = Schema.decodeUnknownEffect(Revision)
 
 /** Who stores a run record's prompt text: a service, so the agent's approval guards never ask for bookkeeping. */
-const recorder = (as: Invocation): Invocation => ({ ...as, participant: { id: 'agent-loop/record', kind: 'service' } })
+const recorder = (as: Invocation): Invocation => ({ ...as, participant: runRecorder })
 
 /** Per turn: the system prompt text is stored once per distinct hash, not once per step. */
 export const makeStepRecorder = () => {

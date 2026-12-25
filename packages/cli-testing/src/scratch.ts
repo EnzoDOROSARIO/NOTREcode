@@ -65,6 +65,7 @@ const recordScratchHome = Effect.fn('scratch home record')(function* (deps: {
     command: null,
     path: deps.root,
     marker,
+    made: ['home', 'project'],
   }
   yield* deps.fs.makeDirectory(deps.path.dirname(file), { recursive: true })
   yield* deps.fs.writeFileString(marker, `${id}\n`)

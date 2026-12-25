@@ -60,7 +60,14 @@ const locked = <A>(deps: { readonly fs: FileSystem.FileSystem; readonly path: Pa
   const acquire = Effect.gen(function* () {
     yield* deps.fs
       .makeDirectory(deps.path.dirname(deps.file), { recursive: true })
-      .pipe(Effect.mapError(failure(`could not create ${deps.path.dirname(deps.file)}`, 'Check that the installation home is writable, then retry.')))
+      .pipe(
+        Effect.mapError(
+          failure(
+            `could not create ${deps.path.dirname(deps.file)}, the folder of the ownership ledger`,
+            'Check that the installation home is writable, then retry.',
+          ),
+        ),
+      )
     const claimed = yield* deps.fs.writeFileString(lock, '', { flag: 'wx' }).pipe(
       Effect.as(true),
       Effect.orElseSucceed(() => false),
@@ -120,7 +127,14 @@ const write = Effect.fn('leftovers owners write')(function* (
 ) {
   yield* deps.fs
     .makeDirectory(deps.path.dirname(deps.file), { recursive: true })
-    .pipe(Effect.mapError(failure(`could not create ${deps.path.dirname(deps.file)}`, 'Check that the installation home is writable, then retry.')))
+    .pipe(
+      Effect.mapError(
+        failure(
+          `could not create ${deps.path.dirname(deps.file)}, the folder of the ownership ledger`,
+          'Check that the installation home is writable, then retry.',
+        ),
+      ),
+    )
   const suffix = Array.from(SecureRandom.randomBytesUnsafe(8), byte => byte.toString(16).padStart(2, '0')).join('')
   const temporary = `${deps.file}.${suffix}.tmp`
   yield* deps.fs
@@ -164,6 +178,7 @@ export const makeOwners = (deps: { readonly fs: FileSystem.FileSystem; readonly 
         marker: input.marker ?? null,
         revision: input.revision ?? null,
         copies: input.copies ?? false,
+        made: input.made ?? [],
         step: input.step ?? null,
       }
       yield* write(io, [next, ...current.filter(entry => entry.id !== id)])

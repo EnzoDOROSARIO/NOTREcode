@@ -11,7 +11,16 @@ import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { toolsExposed } from '@notrecode/runtime-contracts/exposure'
 import { Effect, Queue, Ref, Schema } from 'effect'
 import { TestClock } from 'effect/testing'
-import { type Leftover, leftoversList, leftoversReap, leftoversRemove, leftoversScan, type Outcome } from '../src/contracts.ts'
+import {
+  type Leftover,
+  type LeftoverOwner,
+  leftoversList,
+  leftoversOwnerGone,
+  leftoversReap,
+  leftoversRemove,
+  leftoversScan,
+  type Outcome,
+} from '../src/contracts.ts'
 import { leftoversPlugin } from '../src/index.ts'
 import { leftoversPanel, leftoversSettingsSection } from '../src/ui-metadata.ts'
 
@@ -47,21 +56,43 @@ const item = (id: string, removable = true, blocker: string | null = null): Left
   ownerGone: false,
 })
 
+const ownedBy = (thread: string): LeftoverOwner => ({ thread, by: null, test: false, pid: null, since: 0 })
+
+/** What the threads plugin answers: `archived` is gone, any other thread is live. */
+const threadOwners = contribute(leftoversOwnerGone).impl({
+  name: 'threads',
+  match: { keys: ['thread'] },
+  run: owner =>
+    Effect.succeed(
+      owner.thread === 'archived'
+        ? { state: 'gone' as const, reason: 'thread archived is archived', since: 0 }
+        : { state: 'live' as const, reason: `thread ${owner.thread} is open`, since: null },
+    ),
+})
+
 /**
- * Each kind (default `fixture`): two items, one blocked; its reaps land in a `Ref` so the test sees exactly which ids were
+ * Each kind (default `fixture`): two items, one blocked, and with `archived` the first one's thread is archived and a third,
+ * as removable, belongs to an open thread. Its reaps land in a `Ref` so the test sees exactly which ids were
  * asked for, and each finished reap is offered to `reaps` when given.
  */
 const fixturePlugin = (
   reaped: Ref.Ref<ReadonlyArray<string>>,
-  options: { readonly kinds?: ReadonlyArray<string>; readonly reaps?: Queue.Queue<ReadonlyArray<string>> } = {},
+  options: { readonly kinds?: ReadonlyArray<string>; readonly reaps?: Queue.Queue<ReadonlyArray<string>>; readonly archived?: boolean } = {},
 ) =>
   definePlugin({
     id: 'leftovers-fixture',
     version: '1.0.0',
     setup: Effect.sync(() => {
       const kinds = options.kinds ?? ['fixture']
-      const scan = (input: { readonly kind: string }) => Effect.succeed([item(`${input.kind}:a`), item(`${input.kind}:b`, false, 'a fixture blocker says why')])
+      const archived = options.archived === true
+      const scan = (input: { readonly kind: string }) =>
+        Effect.succeed([
+          { ...item(`${input.kind}:a`), owner: archived ? ownedBy('archived') : null },
+          item(`${input.kind}:b`, false, 'a fixture blocker says why'),
+          ...(archived ? [{ ...item(`${input.kind}:open`), owner: ownedBy('open') }] : []),
+        ])
       return [
+        whenLoaded(threadOwners),
         whenLoaded(contribute(leftoversScan).impl({ name: 'fixture', match: { keys: kinds }, run: scan })),
         whenLoaded(
           contribute(leftoversReap).impl({
@@ -248,17 +279,21 @@ describe('leftovers', () => {
     }).pipe(Effect.scoped),
   )
 
-  it.effect('autoReap sweeps thread workspaces each interval, only what a removal receipt would take, and never a hand-made one', () =>
+  it.effect('autoReap sweeps the workspaces of archived threads each interval, only what a removal receipt would take, and never a hand-made one', () =>
     Effect.gen(function* () {
       const reaped = yield* Ref.make<ReadonlyArray<string>>([])
       const reaps = yield* Queue.unbounded<ReadonlyArray<string>>()
       yield* makeKernel([
         runtimeFixture,
-        fixturePlugin(reaped, { kinds: ['workspace', 'jj-workspace', 'fixture'], reaps }),
+        fixturePlugin(reaped, { kinds: ['workspace', 'jj-workspace', 'fixture'], reaps, archived: true }),
         leftoversPlugin({ kinds: ['workspace', 'jj-workspace', 'fixture'], autoReap: true, autoScanIntervalMinutes: 5 }),
       ]).pipe(Effect.provide(NodeServices.layer))
       yield* TestClock.adjust('5 minutes')
-      assert.deepStrictEqual(yield* Queue.take(reaps), ['workspace:a'], 'the blocked item stays, and only thread workspaces are swept')
+      assert.deepStrictEqual(
+        yield* Queue.take(reaps),
+        ['workspace:a'],
+        'the blocked item and the one of an open thread stay, and only thread workspaces are swept',
+      )
       yield* TestClock.adjust('5 minutes')
       yield* Queue.take(reaps)
       assert.deepStrictEqual(

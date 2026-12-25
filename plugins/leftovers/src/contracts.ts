@@ -111,7 +111,7 @@ export const Leftover = Schema.Struct({
   commits: Schema.optionalKey(Schema.Int),
   /** How many ignored files a delete would destroy. */
   ignoredFiles: Schema.optionalKey(Schema.Int),
-  /** How many pictures, recordings and pages a delete would destroy: a clean-up never deletes one, reviewed or not is not recorded. */
+  /** How many pictures, recordings, pages, reports, patches and data files a delete would destroy: a clean-up never deletes one, reviewed or not is not recorded. */
   pictures: Schema.optionalKey(Schema.Int),
   /** What holds it right now (a turn, a supervised process), or null: fail-closed, an unknown holder is never null. */
   inUse: Schema.optionalKey(Schema.NullOr(Schema.Struct({ by: Schema.String, pid: Schema.NullOr(Schema.Int) }))),
@@ -325,6 +325,8 @@ export const OwnedRecord = Schema.Struct({
   revision: Schema.NullOr(Schema.String).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
   /** True when every file in `path` is a copy of something kept elsewhere (a commit's export), so no picture in it waits for a look. */
   copies: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
+  /** Paths inside `path` the starter writes itself (a scratch server's home): a JSON, text or log file there is no work of anyone's. */
+  made: Schema.Array(Schema.String).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
   /** The tool call a clean-up step makes; null for everything that is not a step. */
   step: Schema.NullOr(CleanupStep).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
 })
@@ -367,6 +369,11 @@ export const OwnedInput = Schema.Struct({
   copies: Schema.optionalKey(Schema.Boolean).annotate({
     description: 'True when every file in `path` is a copy of something kept elsewhere, such as the export of a commit; its pictures then do not keep it.',
   }),
+  /** What the starter itself writes inside `path`: said by the starter, never by a thread. */
+  made: Schema.optionalKey(Schema.Array(Schema.String)).annotate({
+    description:
+      "Paths inside `path` the starter writes itself, such as a scratch server's home and state file; a JSON, text or log file anywhere else in the folder keeps it.",
+  }),
   /** The tool call a clean-up step makes. */
   step: Schema.optionalKey(Schema.NullOr(CleanupStep)).annotate({
     description: 'For kind `step` only: the tool call to make when the thread is cleaned up.',
@@ -375,7 +382,7 @@ export const OwnedInput = Schema.Struct({
 export type OwnedInput = typeof OwnedInput.Type
 
 /** What a thread declares about something it created: an owned record without an owner, which is always the caller's thread. */
-const DeclareInput = OwnedInput.mapFields(Struct.omit(['owner', 'copies']))
+const DeclareInput = OwnedInput.mapFields(Struct.omit(['owner', 'copies', 'made']))
 
 /**
  * The agent's half of the ledger: a thread declares, as it goes, what it created that outlives the call (a bookmark, a

@@ -1045,7 +1045,7 @@ const sectionLabels = new Map<string, string>(
     unlanded: 'Holds work',
     'in-use': 'In use',
     'ignored-files': 'Holds ignored files',
-    pictures: 'Holds pictures or pages',
+    pictures: 'Holds files to look at',
     unreadable: 'Could not be read',
     safe: 'Safe to remove',
   }),
@@ -1074,7 +1074,7 @@ const holdsOf = (item: Leftover): string => {
     item.inUse === null || item.inUse === undefined ? null : `used by ${item.inUse.by}${item.inUse.pid === null ? '' : ` ${String(item.inUse.pid)}`}`,
     (item.commits ?? 0) === 0 ? null : TextKit.plural({ count: item.commits ?? 0, one: 'commit' }),
     (item.ignoredFiles ?? 0) === 0 ? null : TextKit.plural({ count: item.ignoredFiles ?? 0, one: 'ignored file' }),
-    (item.pictures ?? 0) === 0 ? null : TextKit.plural({ count: item.pictures ?? 0, one: 'picture or page', many: 'pictures or pages' }),
+    (item.pictures ?? 0) === 0 ? null : TextKit.plural({ count: item.pictures ?? 0, one: 'file to look at', many: 'files to look at' }),
     Reasons.of(item).includes('unreadable') ? 'not readable' : null,
     item.gone === true ? 'checkout gone' : null,
   ].filter((part): part is string => part !== null)
@@ -2058,7 +2058,7 @@ export const PanelNoDeps = PanelDef.make({
           ['unlanded', 'Holds work'],
           ['in-use', 'In use'],
           ['ignored-files', 'Ignored files'],
-          ['pictures', 'Pictures and pages'],
+          ['pictures', 'Files to look at'],
           ['unreadable', 'Unreadable'],
           ['safe', 'Safe'],
         ] as const

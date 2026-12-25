@@ -3,6 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { contribute, Verdict } from '@notrecode/kernel/contribution'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { definePlugin } from '@notrecode/kernel/plugin'
+import { runRecorder } from '@notrecode/runtime-contracts/run-recorder'
 import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { fsGlob, fsReadImage } from '@notrecode/tools-core/contracts'
 import { toolsCoreFsPlugin } from '@notrecode/tools-core/fs'
@@ -440,6 +441,38 @@ describe('artifacts retention', () => {
 
       yield* restarted.invoke(artifactsRemove, { id: picture.id, confirm: true })
       assert.strictEqual((yield* restarted.invoke(artifactsList, {})).artifacts.length, 6, 'a call that names the picture deletes it')
+    }).pipe(withInvocation(alice), Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('no clean-up deletes a report, a patch or a measurement: prune, release and a start keep them, and take a recorded system prompt', () =>
+    Effect.gen(function* () {
+      const dir = yield* scratch
+      const kernel = yield* artifactsKernel({ scratch: dir })
+      const files = [
+        { text: '# Findings', name: 'findings.md', mediaType: 'text/markdown' },
+        { text: '%PDF-1.4', name: 'findings.pdf', mediaType: 'application/pdf' },
+        { text: '--- a\n+++ b\n', name: 'repair.patch', mediaType: 'text/plain' },
+        { text: 'run,ms\n1,20\n', name: null, mediaType: 'text/csv' },
+        { text: '{"ms":20}', name: 'timings.json', mediaType: 'application/json' },
+        { text: '20 ms', name: 'timings.txt', mediaType: 'text/plain' },
+      ].map(({ name, ...file }) => (name === null ? file : { ...file, name }))
+      const expiring = yield* Effect.forEach(files, file => kernel.invoke(artifactsPut, { ...file, ttlSeconds: 1 }))
+      const held = yield* Effect.forEach(files, file => kernel.invoke(artifactsPut, { ...file, text: `${file.text} held`, holder: 'run:r1' }))
+      const prompt = { name: 'system-prompt.md', mediaType: 'text/markdown' }
+      const asRecorder = withInvocation({ ...alice, participant: runRecorder })
+      const heldPrompt = yield* kernel.invoke(artifactsPut, { ...prompt, text: 'You are an agent', holder: 'run:r1' }).pipe(asRecorder)
+      const oldPrompt = yield* kernel.invoke(artifactsPut, { ...prompt, text: 'You were an agent', ttlSeconds: 1 }).pipe(asRecorder)
+      yield* TestClock.adjust('2 seconds')
+
+      assert.deepStrictEqual(yield* kernel.invoke(artifactsRelease, { holder: 'run:r1', confirm: true }), {
+        holder: 'run:r1',
+        removed: 1,
+        freedBytes: heldPrompt.size,
+      })
+      assert.deepStrictEqual(yield* kernel.invoke(artifactsPrune, { confirm: true }), { removed: 1, freedBytes: oldPrompt.size })
+      const restarted = yield* artifactsKernel({ scratch: dir })
+      const kept = (yield* restarted.invoke(artifactsList, {})).artifacts.map(artifact => artifact.id)
+      assert.deepStrictEqual(kept.toSorted(), [...expiring, ...held].map(file => file.id).toSorted())
     }).pipe(withInvocation(alice), Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 

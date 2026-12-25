@@ -199,7 +199,7 @@ export const makeCatalog = (sql: SqlClient.SqlClient) => ({
           Effect.mapError(storageFailure),
         ),
 
-  /** What `prune` deletes. Never a picture, a recording or a page (`Pictures.is`): nothing records whether a person has looked at it yet. */
+  /** What `prune` deletes. Never a picture, a page, a report, a patch or a data file (`Pictures.isKept`): nothing records whether a person has looked at it yet. */
   expired: (now: number) =>
     sql
       .unsafe(
@@ -211,7 +211,7 @@ export const makeCatalog = (sql: SqlClient.SqlClient) => ({
       .pipe(
         Effect.flatMap(decodeRows),
         Effect.flatMap(toArtifacts),
-        Effect.map(artifacts => artifacts.filter(artifact => !Pictures.is(artifact))),
+        Effect.map(artifacts => artifacts.filter(artifact => !Pictures.isKept(artifact))),
         Effect.mapError(storageFailure),
       ),
 
