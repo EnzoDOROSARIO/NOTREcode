@@ -187,6 +187,16 @@ export const migrations: ReadonlyArray<Migration> = [
       yield* sql`CREATE INDEX inbox_items_run_waits ON inbox_items (installation, participant_id, thread, waiting_on) WHERE waiting_on IS NOT NULL`
     }),
   },
+  {
+    // The rows of one kind `list` may show, in its order: without it every unread row is opened to compare its kind, also when none matches.
+    // migration-guard-allow: building it over the 11,078 rows of a busy installation's copy takes 10 to 14 ms, 30 ms with nothing in memory, and 228 KiB (2026-12-25), once
+    id: '012-inbox-by-kind',
+    run: Effect.flatMap(
+      Effect.service(SqlClient.SqlClient),
+      sql => sql`CREATE INDEX inbox_items_by_kind ON inbox_items (installation, participant_id, coalesce(notice_kind, kind), status, needs_you DESC, created_at DESC)
+        WHERE archived_at IS NULL AND resolved_at IS NULL`,
+    ).pipe(Effect.asVoid),
+  },
 ]
 
 const ParticipantJson = Schema.fromJsonString(ParticipantRef)
@@ -401,7 +411,8 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient }) => {
 
   const tabWhere = (tab: InboxTab) => {
     if (tab === 'for-you') return sql`(kind IN ('mentioned', 'replied') OR (kind = 'notification' AND notice_kind = ${mailNoticeKind}))`
-    if (tab === 'needs-action') return sql`kind = 'needsApproval'`
+    // `needs_you` marks exactly this kind, and the order index starts with it: only decisions are opened.
+    if (tab === 'needs-action') return sql`(needs_you = 1 AND kind = 'needsApproval')`
     return sql`(kind IN ('failed', 'finished') OR (kind = 'notification' AND (notice_kind IS NULL OR notice_kind <> ${mailNoticeKind})))`
   }
 
