@@ -11,7 +11,7 @@ import { describeError } from '../errors.ts'
 import { isNotExposed } from '@notrecode/web-plugin/client'
 import type { DialogHost } from '@notrecode/ui-control/dialog'
 import type { Registry } from '@notrecode/docklayout/ui/body'
-import { LayoutMessage, LayoutModel } from '@notrecode/docklayout/ui/model'
+import { LayoutMessage, LayoutModel, needsReload } from '@notrecode/docklayout/ui/model'
 import { FocusSelector, layoutCommands, makeLayoutPart, type SourceDrop } from '@notrecode/docklayout/ui/update'
 import { IslandEvents } from '@notrecode/web-plugin'
 import { Clock, Effect, Layer, Match, Option, Record, Schedule, Schema } from 'effect'
@@ -708,7 +708,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
     defaultDocument: ShellLayout.defaultDocument,
     upgrade: ShellLayout.upgrade,
     // A replaced build is no matter of trying again, so the served build is looked at first.
-    recoverLoad: load => Effect.flatMap(BuildSkew.recoverLoad(), outcome => (outcome === 'reloading' ? Effect.never : chunkTries(load))),
+    recoverLoad: load => Effect.flatMap(BuildSkew.recoverLoad(), outcome => (outcome === 'reloading' ? Effect.fail(needsReload) : chunkTries(load))),
     // The project the bubbles chose (views-and-projects VP21), read at each open: a view that opens on it takes it.
     scopedProject: () => (typeof document === 'undefined' ? undefined : (document.documentElement.getAttribute(scopedProjectAttribute) ?? undefined)),
     // A strip's `+`: the launcher of views when a plugin offers one, else the new-thread page (read at each press).
@@ -1204,10 +1204,10 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       SettledReconnect: (): ShellStep => step({ ...model, reconnected: false }),
       OfflineLasted: (): ShellStep => step({ ...model, offlineShown: model.status !== 'connected' }),
       DismissedUpdate: (): ShellStep => step({ ...model, updateReady: false }),
-      ReceivedUpdate: (): ShellStep => {
-        if (!model.reloadOnUpdate) return step({ ...model, updateReady: true })
-        if (model.reloadWaiting) return step(model)
-        return step({ ...model, reloadWaiting: true }, [ReloadWhenQuiet.make({ nothingDrawn: !model.panels.restored })])
+      ReceivedUpdate: ({ refused }): ShellStep => {
+        if (!model.reloadOnUpdate) return step({ ...model, refused, updateReady: true })
+        if (model.reloadWaiting) return step({ ...model, refused })
+        return step({ ...model, refused, reloadWaiting: true }, [ReloadWhenQuiet.make({ nothingDrawn: !model.panels.restored })])
       },
       ReceivedReloadOnUpdate: (message): ShellStep => {
         if (!message.on && model.reloadWaiting) return step({ ...model, reloadOnUpdate: false, updateReady: true })
@@ -1920,6 +1920,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       offlineShown: false,
       reconnected: false,
       updateReady: false,
+      refused: [],
       reloadOnUpdate: true,
       reloadWaiting: false,
       restarted: false,

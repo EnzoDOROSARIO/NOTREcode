@@ -138,6 +138,15 @@ const contextColumnPlace = (state: ContextColumnState): ContextColumnPlace => (s
 /** The column's width on this device, in px: what it was dragged to, else the default. */
 const contextColumnWidthOf = (state: ContextColumnState): number => state.width ?? ContextColumnBounds.initial
 
+/** The reads the page's plugin UI waits for (`plugin-contributions.ts`), by operation id: naming their contracts here would load them at boot. */
+const pluginUiReads = { commands: 'ui.contributions', plugins: 'plugins.list', operations: 'ui.operations' }
+
+/** The server refused a read the panel kinds come from: a kind this page has not registered needs the reload. */
+const pluginUiHeld = (model: ShellModel): boolean => Object.values(pluginUiReads).some(id => model.refused.includes(id))
+
+/** The server refused the read the palette's plugin commands come from. */
+const pluginCommandsHeld = (model: ShellModel): boolean => model.refused.includes(pluginUiReads.commands)
+
 /** What the shell's update, subscriptions and view read from its Model. */
 export class ShellRead {
   static readonly focusedPanel = focusedPanel
@@ -157,4 +166,6 @@ export class ShellRead {
   static readonly scopedOwners = scopedOwners
   static readonly contextColumnPlace = contextColumnPlace
   static readonly contextColumnWidth = contextColumnWidthOf
+  static readonly pluginUiHeld = pluginUiHeld
+  static readonly pluginCommandsHeld = pluginCommandsHeld
 }

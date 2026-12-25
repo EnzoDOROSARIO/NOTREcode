@@ -55,6 +55,7 @@ const props = (seed: Partial<PaletteProps> = {}): PaletteProps => ({
   object: null,
   objectOnly: false,
   sheet: false,
+  needsReload: false,
   capture: null,
   ...seed,
 })
@@ -313,6 +314,25 @@ describe('the palette lists and runs', () => {
       } finally {
         remove()
       }
+    }),
+  )
+
+  it.effect('lists the page’s own commands under one line when the plugins’ commands need a reload', () =>
+    Effect.gen(function* () {
+      yield* loadShellActions
+      const s = yield* HtmlScene.make(PaletteNoDeps, props({ needsReload: true }))
+      s.expect(Locator.text('Some commands need the new version. Reload to update.')).toExist()
+      s.expect(Locator.attr('id', 'palette-skeletons')).toBeAbsent()
+      s.expect(Locator.attr('data-value', 'action:thread.new')).toExist()
+      s.resolve(LoadTools, PaletteMessage.ToolsLoaded({ tools: [] }))
+      s.resolve(FocusInput, PaletteMessage.Focused())
+      s.keepPending(ReadScopes)
+      // The read never answers: a typed query filters at once, and says when nothing matches.
+      s.type(Locator.attr('id', 'palette-input'), 'zzqqxx')
+      s.expect(Locator.attr('id', 'palette-loading')).toBeAbsent()
+      s.expect(Locator.text('Searching…')).toBeAbsent()
+      s.expect(Locator.text('No commands or threads match.')).toExist()
+      s.resolve(ReadScopes, found('zzqqxx'))
     }),
   )
 

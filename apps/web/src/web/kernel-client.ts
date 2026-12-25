@@ -18,7 +18,7 @@ export { KernelClient } from '@notrecode/web-plugin/client'
 const contractDrift = (error: unknown): error is ProtocolError => error instanceof ProtocolError && error.kind === 'contract'
 
 /** Imported when a drift happens: `build-skew.ts` reads the page's document, and the modules naming `KernelClient` also run in Node tests. */
-const offerReload = pageCode(() => import('./build-skew.ts')).pipe(Effect.flatMap(module => module.BuildSkew.contractDrift))
+const offerReload = (operation: string) => pageCode(() => import('./build-skew.ts')).pipe(Effect.flatMap(module => module.BuildSkew.contractDrift(operation)))
 
 /**
  * Marked before the call, since the takeover can drop the socket before the answer arrives (a `Disconnected` then means
@@ -47,7 +47,7 @@ const holdingDriftedWatches = (client: TransportClient): TransportClient => ({
     ).pipe(
       Effect.catchIf(contractDrift, () =>
         Effect.andThen(
-          offerReload,
+          offerReload(operation.id),
           operation.kind === 'query'
             ? Effect.never
             : Effect.fail(
@@ -62,7 +62,9 @@ const holdingDriftedWatches = (client: TransportClient): TransportClient => ({
       ),
     ),
   stream: (operation, input, options) =>
-    client.stream(operation, input, options).pipe(Stream.catchIf(contractDrift, () => Stream.fromEffectDrain(offerReload).pipe(Stream.concat(Stream.never)))),
+    client
+      .stream(operation, input, options)
+      .pipe(Stream.catchIf(contractDrift, () => Stream.fromEffectDrain(offerReload(operation.id)).pipe(Stream.concat(Stream.never)))),
 })
 
 const connectionFailure = (error: unknown) =>

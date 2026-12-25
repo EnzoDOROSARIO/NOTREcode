@@ -61,6 +61,9 @@ export const layoutsMenu = 'layouts'
  */
 const PresetEntry = Schema.Struct({ name: Schema.String, panels: Schema.Int, shape: Schema.optionalKey(PresetShape) })
 
+/** Why a body cannot load when its code is gone with the build the page came from: only a reload of the page loads it. */
+export const needsReload = 'This view needs the new version. Reload to update.'
+
 export const LayoutModel = Schema.Struct({
   layout: LayoutShape,
   /** Body keys (kind ids, `slot:` keys) whose code has loaded: a change redraws what was waiting for it. */

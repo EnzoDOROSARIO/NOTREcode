@@ -1,8 +1,12 @@
 import { makeDialogHost } from '@notrecode/ui-control/dialog'
 import { assert, describe, it } from '@effect/vitest'
 import { createRegistry } from '@notrecode/docklayout/ui/body'
+import { pluginsList } from '@notrecode/plugin-manager/contracts'
+import { uiOperations } from '@notrecode/runtime-contracts/ui'
+import { uiContributions } from '@notrecode/runtime-contracts/ui-contribution'
 import { Effect } from 'effect'
 import { type ShellBodyRequirements, ShellLayout } from '../src/web/shell/shell-layout.ts'
+import { ShellRead } from '../src/web/shell/shell-read.ts'
 import { ShellMessage, type ShellModel } from '../src/web/shell/shell-model.ts'
 import { makeShellActions, makeShellUpdate } from '../src/web/shell/shell-update.ts'
 import { pageActions } from '../src/web/shell-actions.ts'
@@ -62,9 +66,19 @@ describe('the connection card', () => {
   })
 
   it('Later puts the reload off', () => {
-    const ready = through(asking, ShellMessage.ReceivedUpdate())
+    const ready = through(asking, ShellMessage.ReceivedUpdate({ refused: [] }))
     assert.isTrue(ready.updateReady)
     assert.isFalse(through(ready, ShellMessage.DismissedUpdate()).updateReady)
+  })
+
+  it('Later keeps what a refused read left out: views and commands still say they need the reload', () => {
+    const held = (model: ShellModel) => ({ views: ShellRead.pluginUiHeld(model), commands: ShellRead.pluginCommandsHeld(model) })
+    const after = (...refused: ReadonlyArray<string>) => held(through(asking, ShellMessage.ReceivedUpdate({ refused }), ShellMessage.DismissedUpdate()))
+    assert.deepStrictEqual(after(), { views: false, commands: false }, 'a newer build that refused nothing: every read still answers')
+    assert.deepStrictEqual(after(uiContributions.id), { views: true, commands: true })
+    assert.deepStrictEqual(after(pluginsList.id), { views: true, commands: false })
+    assert.deepStrictEqual(after(uiOperations.id), { views: true, commands: false })
+    assert.deepStrictEqual(after('threads.watch'), { views: false, commands: false })
   })
 
   // Owner 2026-12-18: an agent could not reload the page onto a newer build; only the card's button did.
@@ -74,7 +88,7 @@ describe('the connection card', () => {
   it('page.connection.retry reloads onto a waiting build, also while connected', () => {
     const retry = pageActions().find(each => each.name === 'connection.retry')
     if (retry === undefined) return assert.fail('page.connection.retry is declared')
-    const ready = through(asking, ShellMessage.ReceivedUpdate())
+    const ready = through(asking, ShellMessage.ReceivedUpdate({ refused: [] }))
     const asked = retry.run({ m: ShellMessage, model: ready, correlationId: '', input: {} })
     assert.deepStrictEqual(asked, [ShellMessage.RetriedConnection()])
     assert.isTrue(reloads(ready, ShellMessage.RetriedConnection()))
@@ -84,12 +98,12 @@ describe('the connection card', () => {
   // Owner 2026-12-19: "auto-reload the page instead of showing a notification (only when needed)".
   it('web.reloadOnUpdate (the default) reloads at a quiet moment without the card; off, the card asks', () => {
     assert.isTrue(connected.reloadOnUpdate, 'on before the setting is read: its default')
-    const waiting = through(connected, ShellMessage.ReceivedUpdate())
+    const waiting = through(connected, ShellMessage.ReceivedUpdate({ refused: [] }))
     assert.isFalse(waiting.updateReady, 'no card while the page waits for its moment')
     assert.isTrue(waiting.reloadWaiting)
-    assert.isTrue(reloadsWhenQuiet(connected, ShellMessage.ReceivedUpdate()))
-    assert.isFalse(reloadsWhenQuiet(waiting, ShellMessage.ReceivedUpdate()), 'one wait for any number of newer builds')
-    assert.isFalse(reloads(connected, ShellMessage.ReceivedUpdate()), 'never a reload under the person')
+    assert.isTrue(reloadsWhenQuiet(connected, ShellMessage.ReceivedUpdate({ refused: [] })))
+    assert.isFalse(reloadsWhenQuiet(waiting, ShellMessage.ReceivedUpdate({ refused: [] })), 'one wait for any number of newer builds')
+    assert.isFalse(reloads(connected, ShellMessage.ReceivedUpdate({ refused: [] })), 'never a reload under the person')
 
     const needsPerson = through(waiting, ShellMessage.ReloadNeedsPerson())
     assert.isTrue(needsPerson.updateReady, 'a field the reload would empty: the card asks')
@@ -101,9 +115,9 @@ describe('the connection card', () => {
     assert.isTrue(through(turnedOff, ShellMessage.QuietMomentCame()).updateReady, 'the card asks instead')
     assert.isTrue(turnedOff.updateReady, 'the card shows the moment the setting turns off')
 
-    const off = through(asking, ShellMessage.ReceivedUpdate())
+    const off = through(asking, ShellMessage.ReceivedUpdate({ refused: [] }))
     assert.isTrue(off.updateReady)
-    assert.isFalse(reloadsWhenQuiet(asking, ShellMessage.ReceivedUpdate()))
+    assert.isFalse(reloadsWhenQuiet(asking, ShellMessage.ReceivedUpdate({ refused: [] })))
     assert.isTrue(reloadsWhenQuiet(off, ShellMessage.ReceivedReloadOnUpdate({ on: true })), 'turned on while the card waits')
     assert.isFalse(through(off, ShellMessage.ReceivedReloadOnUpdate({ on: true })).updateReady)
   })

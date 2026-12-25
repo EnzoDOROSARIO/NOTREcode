@@ -78,6 +78,7 @@ const paletteProps = {
   },
   object: null,
   objectOnly: false,
+  needsReload: false,
   sheet: false,
   capture: null,
 }

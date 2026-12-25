@@ -775,6 +775,7 @@ export const makeShellView = (options: ShellViewOptions) => {
       wrap: message => (message._tag === 'ActivatedTab' || message._tag === 'OpenedPanel' ? ShellMessage.PickedSheetRow({ message }) : toPanels(message)),
       part,
       registryReady: model.pluginsLoaded,
+      registryHeld: ShellRead.pluginUiHeld(model),
       panelTitle: panel => ShellRead.panelTitle(model, panel),
       badge: panel => badgeOf(model, panel.kind),
       unavailable: panel => RailOrganize.unavailable(model, registry, panel),
@@ -885,6 +886,7 @@ export const makeShellView = (options: ShellViewOptions) => {
                 panelFrame: (panel, kind, body) => PanelPage(h, { panel: panel.id, kindId: kind.id, kind, children: [body] }),
                 // A restored layout draws before the plugins' UI registered their kinds: until it has, a panel is loading.
                 registryReady: model.pluginsLoaded,
+                registryHeld: ShellRead.pluginUiHeld(model),
                 knownKind: kind => model.knownKinds[kind],
                 panelTitle: panel => ShellRead.panelTitle(model, panel) ?? pinnedTitle(model, panel),
                 badge: panel => badgeOf(model, panel.kind),
@@ -1031,6 +1033,7 @@ export const makeShellView = (options: ShellViewOptions) => {
                   palette: model.palette,
                   context,
                   phone: model.panels.phone,
+                  needsReload: ShellRead.pluginCommandsHeld(model),
                   onClose: ShellMessage.ClosedPalette(),
                   onRan: command => ShellMessage.PaletteCommandRan({ command }),
                   onPreview: event => ShellMessage.PalettePreviewed({ command: event.command, ends: event._tag === 'Unpreviewed' }),

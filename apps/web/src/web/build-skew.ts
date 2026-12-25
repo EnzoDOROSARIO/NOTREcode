@@ -33,6 +33,8 @@ const listeners = new Set<() => void>()
 let updateReady = false
 /** The server refused one of this page's operation contracts: only a reload brings the matching code, whatever the manifest says. */
 let contractsDrifted = false
+/** The operations it refused, by id: a read among them answers nothing until the reload, so its reader can say that instead of loading. */
+const refused = new Set<string>()
 /**
  * This page asked for the restart (the Update panel's Restart server): the person picked the moment, so the reload the
  * restarted server needs happens by itself on the reconnect after it (owner 2026-12-18: "Server updated" stayed after a
@@ -91,10 +93,12 @@ export const BuildSkew = {
    * The server answers another contract for an operation this page calls (`ProtocolError` `contract`): a newer server
    * took over. The page keeps what it drew and the bar offers the reload, which loads the server's own build.
    */
-  contractDrift: Effect.sync(() => {
-    contractsDrifted = true
-    announceUpdate()
-  }),
+  contractDrift: (operation: string): Effect.Effect<void> =>
+    Effect.sync(() => {
+      contractsDrifted = true
+      refused.add(operation)
+      announceUpdate()
+    }),
   /** This page calls `serve.restart`: the reconnect after it reloads instead of offering (`ok: false` when the call failed). */
   restartAsked: (ok: boolean): Effect.Effect<void> =>
     Effect.sync(() => {
@@ -130,11 +134,11 @@ export const BuildSkew = {
   watchPreloadErrors: (): void => {
     globalThis.addEventListener('vite:preloadError', () => void Effect.runFork(checked))
   },
-  /** One element each time a newer build needs a reload; the shell's bar offers it. */
-  updates: Stream.callback<true>(queue =>
+  /** The operations refused so far, each time a newer build needs a reload; the shell's bar offers it. */
+  updates: Stream.callback<ReadonlyArray<string>>(queue =>
     Effect.acquireRelease(
       Effect.sync(() => {
-        const listener = () => void Queue.offerUnsafe(queue, true)
+        const listener = () => void Queue.offerUnsafe(queue, [...refused])
         listeners.add(listener)
         if (updateReady) listener()
         return listener

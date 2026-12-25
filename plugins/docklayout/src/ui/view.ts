@@ -25,7 +25,7 @@ import {
 } from '@notrecode/runtime-contracts/layout'
 import { orderSlot } from '@notrecode/runtime-contracts/slot-order'
 import { type Body, Bodies, type PanelKind, type Params, type Registry, slotItemKey } from './body.ts'
-import { type GroupAction, LayoutMessage, type LayoutModel, layoutsMenu, mountOf } from './model.ts'
+import { type GroupAction, LayoutMessage, type LayoutModel, layoutsMenu, mountOf, needsReload } from './model.ts'
 import type { ActionsMenuEntry, RailPopoverInputs } from './rail-popovers.ts'
 
 /** A strip control's look: each button class adds its own size, since joined atomic classes must not set one property twice. */
@@ -1034,6 +1034,11 @@ export interface LayoutViewInputs<M, RV = never> {
    */
   readonly registryReady?: boolean
   /**
+   * The registry will not be ready before the page is reloaded (a newer server refused the read it is filled from): a
+   * panel of a kind it does not know says so instead of loading for good. Default false.
+   */
+  readonly registryHeld?: boolean
+  /**
    * A kind's title and icon as this device last saw them registered: a restored tab or rail item whose kind has not
    * registered wears them instead of its raw kind id. A kind it does not know draws a quiet bar until the registry is ready.
    */
@@ -1247,6 +1252,10 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
     /** Pressing a control inside a tab or a header must not start the press of what holds it; it still focuses the group. */
     const focusOnly = (group: string) => () => wrap(model.layout.active === group ? LayoutMessage.FocusedElement() : LayoutMessage.FocusedGroup({ group }))
 
+    /** A view whose code or kind only a reloaded page can get says so in its place, instead of a loading line that never ends. */
+    const reloadLine = (key: string, line = h.p.class(styles.placeholder)): Out =>
+      line.attr('data-wb-needs-reload', key).attr('role', 'status').children(needsReload)
+
     /**
      * A body's view, a "loading" line that asks for its code once drawn, or what to do when it failed. A body whose
      * next version is loading, or failed to, stays drawn (make-before-break); the failure is said under it.
@@ -1262,7 +1271,8 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
       readonly turn?: number | undefined
     }): Out => {
       const body = model.loaded.includes(options.key) ? registry.loaded(options.key) : undefined
-      const failure = model.failed[options.key]
+      const held = model.failed[options.key] === needsReload
+      const failure = held ? undefined : model.failed[options.key]
       if (body === undefined && failure !== undefined)
         return h.p
           .class(styles.placeholder)
@@ -1271,13 +1281,14 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
       // A slot item (a chip in a bar) draws nothing while its code loads: a "Loading…" line would stretch its one-line bar.
       if (body === undefined && options.key.startsWith('slot:') && options.loading === undefined)
         return h.span.attr('data-wb-body-loading', options.key).onMount(ShowBody({ key: options.key }).pipe(Mount.map(wrap)))
-      if (body === undefined)
-        return h.p
-          .class(styles.placeholder)
+      if (body === undefined) {
+        const line = h.p.class(styles.placeholder).onMount(ShowBody({ key: options.key }).pipe(Mount.map(wrap)))
+        if (held) return reloadLine(options.key, line)
+        return line
           .attr('data-wb-body-loading', options.key)
           .attr('aria-busy', 'true')
-          .onMount(ShowBody({ key: options.key }).pipe(Mount.map(wrap)))
           .children(options.loading ?? 'Loading…')
+      }
       const encode = Schema.encodeUnknownOption(body.events)
       const component = componentOf(body, options.key, options.instance, options.input, options.turn ?? 0)
       // Given the `s` of an `h.keepAlive` block, the body is kept alive under `key`; given `h`, it is an ordinary child.
@@ -1331,11 +1342,13 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
       const kind = registry.kind(panel.kind)
       if (kind === undefined && inputs.registryReady === false)
         // A restored layout draws before the plugins' UI registered their kinds: the panel is loading, not gone.
-        return h.p
-          .class(styles.placeholder)
-          .attr('data-wb-panel-loading', panel.kind)
-          .attr('aria-busy', 'true')
-          .children(`Loading ${titleOf(panel) || 'view'}…`)
+        return inputs.registryHeld === true
+          ? reloadLine(panel.kind)
+          : h.p
+              .class(styles.placeholder)
+              .attr('data-wb-panel-loading', panel.kind)
+              .attr('aria-busy', 'true')
+              .children(`Loading ${titleOf(panel) || 'view'}…`)
       if (kind === undefined)
         return h.p
           .class(styles.placeholder)

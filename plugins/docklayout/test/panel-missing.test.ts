@@ -16,9 +16,9 @@ import { layoutHost, emptyDocument } from './ui-host.ts'
  * registry is ready, a kind nobody registered is truly gone and the message (with its recovery) is right.
  */
 
-const scene = (registryReady: boolean, knownKind?: (kind: string) => { readonly title: string } | undefined) => {
+const scene = (registryReady: boolean, knownKind?: (kind: string) => { readonly title: string } | undefined, registryHeld = false) => {
   const registry = createRegistry<IslandParams>()
-  const { Host } = layoutHost({ registry, defaultDocument: emptyDocument }, { registryReady, knownKind })
+  const { Host } = layoutHost({ registry, defaultDocument: emptyDocument }, { registryReady, knownKind, registryHeld })
   return Host
 }
 
@@ -40,6 +40,14 @@ describe('a panel kind the registry does not know', () => {
 
       const ready = yield* missing(scene(true))
       ready.expect(Locator.text('No plugin provides "gone" panels any more')).toExist()
+    }),
+  )
+
+  it.effect('says it needs the new version when only a reload fills the registry', () =>
+    Effect.gen(function* () {
+      const held = yield* missing(scene(false, undefined, true))
+      held.expect(Locator.text('This view needs the new version. Reload to update.')).toExist()
+      held.expect(Locator.attr('data-wb-panel-loading')).toBeAbsent()
     }),
   )
 

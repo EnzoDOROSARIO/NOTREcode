@@ -1,10 +1,12 @@
+// @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest'
+import { documentVersion, emptyLayout, Layouts } from '@notrecode/runtime-contracts/layout'
 import type { IslandParams } from '@notrecode/web-plugin'
 import { Effect, Layer } from 'effect'
 import { createRegistry } from '../src/ui/body.ts'
-import { LayoutMessage } from '../src/ui/model.ts'
+import { LayoutMessage, needsReload } from '../src/ui/model.ts'
 import { layoutCommands, makeLayoutPart } from '../src/ui/update.ts'
-import { emptyDocument, labelBody, memoryStore, registerDemoKinds } from './ui-host.ts'
+import { appeared, emptyDocument, labelBody, memoryStore, mounted, registerDemoKinds } from './ui-host.ts'
 
 /**
  * A view whose code was fetched while the connection was down keeps "could not load" until the page reloads; the host
@@ -29,8 +31,8 @@ describe('retried bodies', () => {
 
 /**
  * A page opened before `notre serve` restarted on a new build fails its next lazy view: the host's `recoverLoad` checks
- * the served build first, so a dropped chunk is loaded again, and a replaced build keeps the view loading while the page
- * reloads onto it, instead of "This view could not load … Reload the page".
+ * the served build first, so a dropped chunk is loaded again, and a replaced build says in the view that it needs the new
+ * version, instead of "This view could not load … Reload the page".
  */
 describe('a body that failed to load asks the host first', () => {
   const failingOnce = () => {
@@ -72,13 +74,21 @@ describe('a body that failed to load asks the host first', () => {
     }),
   )
 
-  // Live clock: the 50 ms bound is what shows the load never answers.
-  it.live('keeps loading while the page reloads onto a new build', () =>
+  it.effect('says the view needs the new version when the host’s build changed under the page', () =>
     Effect.gen(function* () {
       const { registry } = failingOnce()
-      const part = makeLayoutPart({ registry, defaultDocument: emptyDocument, recoverLoad: () => Effect.never })
-      const answer = yield* loadCommand(part).pipe(Effect.timeoutOption('50 millis'))
-      assert.isTrue(answer._tag === 'None', 'no failure is said while the page reloads')
+      const part = makeLayoutPart({ registry, defaultDocument: emptyDocument, recoverLoad: () => Effect.fail(needsReload) })
+      const answer = yield* loadCommand(part)
+      assert.deepStrictEqual(answer, LayoutMessage.FailedBody({ key: 'flaky', message: needsReload }))
+
+      const layout = Layouts.openPanel(emptyLayout, { kind: 'flaky', params: {} })
+      const element = yield* mounted({
+        registry: failingOnce().registry,
+        defaultDocument: () => ({ version: documentVersion, layout, states: {} }),
+        recoverLoad: () => Effect.fail(needsReload),
+      })
+      yield* appeared(element, '[data-wb-needs-reload="flaky"]', 'This view needs the new version. Reload to update.')
+      assert.isNull(element.querySelector('[data-wb-body-loading]'), 'nothing says it is still loading')
     }),
   )
 })

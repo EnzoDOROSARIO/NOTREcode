@@ -5,7 +5,6 @@
     "apps/web/test/answer-store.system.test.ts": 1,
     "apps/web/test/artifact-cards.system.test.ts": 1,
     "apps/web/test/attachments.system.test.ts": 1,
-    "apps/web/test/boot-titles.system.test.ts": 1,
     "apps/web/test/budgets.system.test.ts": 1,
     "apps/web/test/build-skew-offers.system.test.ts": 1,
     "apps/web/test/build-skew-restart.system.test.ts": 1,

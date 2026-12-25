@@ -146,6 +146,11 @@ export const ShellModel = Schema.Struct({
   reconnected: Schema.Boolean,
   /** A newer build is served whose shell this page cannot swap in place (`build-skew.ts`): the bar offers the reload. */
   updateReady: Schema.Boolean,
+  /**
+   * The operations a newer server refused this page's code (`BuildSkew.updates`): what waits on one of these reads says it
+   * needs the reload. The card's Later puts the card off, never this.
+   */
+  refused: Schema.Array(Schema.String),
   /** `web.reloadOnUpdate`: the page reloads by itself onto a newer build instead of offering the reload (on by default). */
   reloadOnUpdate: Schema.Boolean,
   /** A newer build waits for a quiet moment to reload onto (`reload-moment.ts`): no dialog, no typing under way. */
@@ -385,7 +390,7 @@ export const ShellMessage = UiSchema.TaggedEnum({
   /** The reconnect bar's Retry now (`page.connection.retry`): dial at once instead of waiting out the delay. */
   RetriedConnection: {},
   /** A newer build needs a reload (`build-skew.ts`): the connection bar offers it, and its button reloads. */
-  ReceivedUpdate: {},
+  ReceivedUpdate: { refused: Schema.Array(Schema.String) },
   /** `web.reloadOnUpdate`, followed live. */
   ReceivedReloadOnUpdate: { on: Schema.Boolean },
   /** `serve.hot`, followed live. */

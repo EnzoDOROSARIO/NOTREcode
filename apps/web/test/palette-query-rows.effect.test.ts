@@ -49,6 +49,7 @@ const props = (seed: Partial<PaletteProps> = {}): PaletteProps => ({
   object: null,
   objectOnly: false,
   sheet: false,
+  needsReload: false,
   capture: null,
   ...seed,
 })

@@ -15,4 +15,4 @@ Effect.runFork(
     }),
   ),
 )
-document.getElementById('drift')?.addEventListener('click', () => Effect.runFork(BuildSkew.contractDrift))
+document.getElementById('drift')?.addEventListener('click', () => Effect.runFork(BuildSkew.contractDrift('threads.watch')))

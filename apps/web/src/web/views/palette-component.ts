@@ -47,6 +47,8 @@ export const PaletteProps = Schema.Struct({
   objectOnly: Schema.Boolean,
   /** Drawn as a phone's bottom sheet: the rows are the choices, so the query field waits for a tap instead of opening the keyboard. */
   sheet: Schema.Boolean,
+  /** The server refused this page's read of the plugins' commands: the page's own are listed at once, under a line that says so. */
+  needsReload: Schema.Boolean,
   /** A scope's create to run at once (`PaletteAction.Capture`), with the text still in the field; null otherwise. */
   capture: Schema.NullOr(
     Schema.Struct({
@@ -1346,13 +1348,16 @@ export const PaletteNoDeps = PaletteDef.make({
       return found
     }, [])
 
+    // A refused read never answers (`kernel-client.ts` holds it): the list stands on the page's own commands.
+    const settled = model.answered || h.props.needsReload
+    const loading = model.loading && !h.props.needsReload
     const scopes = model.scoped.scopes
     const chosenScope = scopes.find(scope => scope.id === model.scope)
     /** The quick add of a scope's `capture` this body shows, while `scope` is its page (`capture:<scope id>`). */
     const captureScope = scopes.find(scope => scope.capture !== undefined && capturePage(scope.id) === model.scope)
     const capture = captureScope?.capture
     const emptyText = () => {
-      if (model.loading) return 'Searching…'
+      if (loading) return 'Searching…'
       // The quick add says what to type in its placeholder: an empty line under it would say it twice.
       if (capture !== undefined) return ''
       if (chosenScope !== undefined && typed === '') return `Type to search ${chosenScope.title.toLowerCase()}.`
@@ -1411,8 +1416,8 @@ export const PaletteNoDeps = PaletteDef.make({
         .children(
           // The first frame, before this open's scopes read answered: bars in the rows' shape, never a resting list that
           // is missing its Recent section (council r4), and no key can select one.
-          ...(!model.answered && model.form === null ? [skeletons()] : []),
-          ...(model.answered || model.form !== null
+          ...(!settled && model.form === null ? [skeletons()] : []),
+          ...(settled || model.form !== null
             ? sections.flatMap(section => [
                 ...(section.heading === ''
                   ? []
@@ -1434,10 +1439,13 @@ export const PaletteNoDeps = PaletteDef.make({
                   ),
               ])
             : []),
-          ...(model.answered && !model.loading && rows.length === 0 && model.form === null
+          ...(settled && !loading && rows.length === 0 && model.form === null
             ? [h.p.attr('id', 'palette-empty').class(overlayStyles.empty).children(emptyText())]
             : []),
         )
+
+    const needsReloadLine = () =>
+      h.p.attr('id', 'palette-needs-reload').attr('role', 'status').class(styles.failure).children('Some commands need the new version. Reload to update.')
 
     /** What the scopes on show did not search, once each: a short query's rows are never read as all there is. */
     const notSearched = () => {
@@ -1593,7 +1601,7 @@ export const PaletteNoDeps = PaletteDef.make({
     const hasActions = actionMessage !== undefined
     // Nothing to run (a read still in flight, an empty scope) means no key does anything: the bar names only the ways out
     // (council r4), never a disabled Actions a finger cannot press.
-    const selectable = model.answered && rows.length > 0
+    const selectable = settled && rows.length > 0
 
     /** The keys this list answers, as Raycast's action bar names them (council 2026-12-14). */
     const footerView = () =>
@@ -1873,7 +1881,7 @@ export const PaletteNoDeps = PaletteDef.make({
                 ]),
             ...(onObject ? [] : [chipView()]),
           ),
-          ...(model.loading ? [h.div.attr('id', 'palette-loading').class(styles.loadingStrip)] : []),
+          ...(loading ? [h.div.attr('id', 'palette-loading').class(styles.loadingStrip)] : []),
           ...(Object.keys(model.scoped.failures ?? {}).length === 0 ? [] : [failuresView()]),
           ...(model.form !== null && chosen !== undefined
             ? [formView(model.form, chosen)]
@@ -1881,6 +1889,7 @@ export const PaletteNoDeps = PaletteDef.make({
                 ...(model.menu ? [menuView()] : []),
                 ...(onObject ? objectHeader() : []),
                 ...(onRowActions ? rowActionsHeader() : []),
+                ...(h.props.needsReload && !onObject && !onRowActions ? [needsReloadLine()] : []),
                 listView(),
                 ...notSearched(),
               ]),

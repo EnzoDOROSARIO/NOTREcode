@@ -58,6 +58,8 @@ export interface PaletteFrameInputs<M, R> {
   readonly context: PaletteContext
   /** A phone draws a row's actions as a bottom sheet. */
   readonly phone: boolean
+  /** A newer server refused this page the read the plugins' commands come from: only a reload brings them. */
+  readonly needsReload: boolean
   readonly onClose: M
   readonly onRan: (command: PaletteCommand) => M
   /**
@@ -100,6 +102,7 @@ export const paletteFrame = <M, R>(h: Html.H<M>, inputs: PaletteFrameInputs<M, R
                   objectOnly: inputs.palette.objectOnly,
                   sheet: inputs.phone,
                   capture: inputs.palette.capture,
+                  needsReload: inputs.needsReload,
                 },
                 onEmit: event =>
                   Match.typeTags<typeof event, M>()({

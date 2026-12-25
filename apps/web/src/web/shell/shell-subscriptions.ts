@@ -569,7 +569,7 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
         ),
       ),
       // A newer build the page cannot swap in place: the bar offers the reload (`build-skew.ts`).
-      Subscription.make('build-updates', BuildSkew.updates.pipe(Stream.map(() => ShellMessage.ReceivedUpdate()))),
+      Subscription.make('build-updates', BuildSkew.updates.pipe(Stream.map(refused => ShellMessage.ReceivedUpdate({ refused })))),
       // The reconnect countdown's clock runs only while an attempt waits; a connected page costs no timer.
       Subscription.make('connection-clock', model.nextAttempt !== null, on => (on ? connectionClock : Stream.empty)),
       // A drop says so only once it lasted two seconds (Discord, Linear): a blip never draws a card.

@@ -432,8 +432,8 @@ export interface LayoutPartOptions<R> {
    */
   readonly newTab?: () => { readonly kind: string; readonly params: Panel['params'] } | undefined
   /**
-   * What a body that failed to load does before it says so: the host loads it again as often as it sees fit, or never
-   * answers because it is about to reload the page (its build changed under it). Default: the failure shows at once.
+   * What a body that failed to load does before it says so: the host loads it again as often as it sees fit, or fails
+   * with `needsReload` because its build changed under it. Default: the failure shows at once.
    */
   readonly recoverLoad?: (<A>(load: () => Promise<A>) => Effect.Effect<A, unknown>) | undefined
   /**

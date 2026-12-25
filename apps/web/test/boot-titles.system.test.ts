@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { onCalls, openSession, platform, type Viewport } from '@notrecode/web-testing'
+import { DevSession, onCalls, openThreads, pressKey, seeAttached, seeGone, seeText, SessionLayer, type Viewport } from '@notrecode/web-testing'
 
 /**
  * Owner round Y4: after a reload the rail and the tabs wore their raw kind ids (`vcs-history`, `workstream.work`) and
@@ -124,13 +124,53 @@ const choose = (page: Page, options: { readonly row: string; readonly kept: stri
     })
   })
 
+const viewports: ReadonlyArray<Viewport> = [
+  { name: 'desktop-light', width: 1280, height: 800, colorScheme: 'light' },
+  { name: 'phone-light', width: 390, height: 844, colorScheme: 'light', touch: true },
+]
+const viewWords = 'This view needs the new version. Reload to update.'
+const commandWords = 'Some commands need the new version. Reload to update.'
+
+/**
+ * A page opened from an older build, on a newer server (2026-12-25): the same read is refused until a reload, so
+ * "Loading Threads…" and the command list's skeleton bars stood for good beside the update card. What only a reload fills
+ * says so, and still does after the person closes the card with Later.
+ *
+ * The older page is this one with the two builds' disagreement written into its socket: the server's Welcome carries
+ * another fingerprint for `ui.contributions`, and the page cannot read the server's contracts to find the change safe.
+ * It takes a real browser: the in-process page keeps its loaded views over a reload, so none is ever missing there.
+ */
+const onNewerServer = (page: Page) =>
+  Effect.promise(() =>
+    page.routeWebSocket(
+      () => true,
+      ws => {
+        const server = ws.connectToServer()
+        if (ws.protocols().includes('vite-hmr')) return
+        onCalls(ws, message =>
+          server.send(
+            typeof message === 'string'
+              ? message
+                  .replace(/"contractsEtag":"[^"]*"/u, '"contractsEtag":"none"')
+                  .replace('"operation":"operations.contracts"', '"operation":"operations.gone"')
+              : message,
+          ),
+        )
+        server.onMessage(message =>
+          ws.send(typeof message === 'string' ? message.replace(/"ui\.contributions":"[0-9a-f]+[^"]*"/u, '"ui.contributions":"0000000000000000"') : message),
+        )
+      },
+    ),
+  )
+
 describe('a reload before the plugins’ UI registered', () => {
-  it.layer(platform, { excludeTestServices: true })(it => {
+  // One dev server and one browser for every test of the file.
+  it.layer(SessionLayer({ script: JSON.stringify([{ text: ['Done.'] }]) }), { excludeTestServices: true, timeout: '90 seconds' })(it => {
     it.effect(
       'wears the titles this device last saw, never raw kind ids, and a failed read is asked again instead of saying the plugins are gone; the first frame has the chosen theme',
       () =>
         Effect.gen(function* () {
-          const { open, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Done.'] }]))
+          const { open, pageErrors } = yield* DevSession
           const page = yield* open(desktop)
           yield* routesSockets(page)
           yield* Effect.promise(() => page.reload())
@@ -172,9 +212,51 @@ describe('a reload before the plugins’ UI registered', () => {
           yield* choose(themed, { row: 'theme:koi-pond', kept: JSON.stringify({ mode: 'light', name: 'koi-pond' }), rulesOf: 'koi-pond' })
           yield* Effect.promise(() => themed.reload())
           assert.deepInclude(yield* firstPaint(themed), { theme: 'koi-pond', style: true })
-        }).pipe(Effect.scoped),
-      // One dev process and two Chromium pages: a boot and five reloads.
+        }),
+      // Two Chromium pages and five reloads.
       90_000,
     )
+
+    for (const viewport of viewports)
+      it.effect(
+        `of a page older than its server says what needs the new version instead of loading for good, also after Later (${viewport.name})`,
+        () =>
+          Effect.gen(function* () {
+            const { open, paths } = yield* DevSession
+            const page = yield* open(viewport)
+            // A phone draws one panel at a time, and an older page's bar offers no Threads: it is the panel the page was left on.
+            yield* openThreads(page, viewport)
+            // The reload lands on what the address names.
+            if (viewport.touch === true) yield* Effect.promise(() => page.waitForURL(url => url.searchParams.get('view') === 'threads', { timeout: 10_000 }))
+            // This tab just reloaded for an update, so it asks at once. Else a layout drawn before the refusal arrives makes
+            // the page wait for a quiet moment without a card (`reload-moment.ts`), and which comes first is a race.
+            yield* Effect.promise(() => page.evaluate(() => sessionStorage.setItem('notrecode:update-reload-at', '9999999999999')))
+            yield* onNewerServer(page)
+            yield* Effect.promise(() => page.reload())
+            yield* seeAttached(page, '#connection-notice[data-status="update"]')
+            yield* seeText(page, '[data-wb-needs-reload]', viewWords)
+            yield* seeGone(page, '[data-wb-panel-loading]')
+            yield* paths.shoot(page, `old-page/${viewport.name}-01-view.png`)
+
+            yield* pressKey(page, 'ControlOrMeta+k')
+            yield* seeText(page, '#palette-needs-reload', commandWords)
+            yield* seeAttached(page, '#palette-list [data-value="action:thread.new"]')
+            yield* seeGone(page, '#palette-skeletons')
+            yield* paths.shoot(page, `old-page/${viewport.name}-02-commands.png`)
+            yield* Effect.promise(() => page.locator('#palette-input').fill('theme'))
+            yield* seeGone(page, '#palette-list [data-value="action:thread.new"]')
+            assert.strictEqual(yield* Effect.promise(() => page.locator('#palette-loading').count()), 0)
+            yield* pressKey(page, 'Escape')
+            yield* seeGone(page, '#palette-input')
+
+            yield* Effect.promise(() => page.locator('[data-connection-later]').click())
+            yield* seeGone(page, '#connection-notice')
+            yield* seeText(page, '[data-wb-needs-reload]', viewWords)
+            yield* pressKey(page, 'ControlOrMeta+k')
+            yield* seeText(page, '#palette-needs-reload', commandWords)
+          }),
+        // The page opens twice.
+        { timeout: 60_000 },
+      )
   })
 })
