@@ -481,8 +481,12 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
   // `+seq` keeps SQLite from walking the whole thread by `seq` to find one correlation id: it takes `messages_by_correlation`
   // and sorts the few messages under that id (2026-12-24: 92.7 ms to 0.015 ms in a thread of 69,942 messages, no match).
   // The same for the kinds `message_marks` keeps: their few messages are looked up one by one, then sorted.
-  const seqKey = (input: { readonly correlationId?: string | undefined; readonly extension?: string | undefined; readonly comment?: string | undefined }) =>
-    sql.literal(input.correlationId === undefined && !isMarked(input.extension) && input.comment !== cardComment ? 'seq' : '+seq')
+  const walksThread = (input: {
+    readonly correlationId?: string | undefined
+    readonly extension?: string | undefined
+    readonly comment?: string | undefined
+  }) => input.correlationId === undefined && !isMarked(input.extension) && input.comment !== cardComment
+  const seqKey = (input: Parameters<typeof walksThread>[0]) => sql.literal(walksThread(input) ? 'seq' : '+seq')
   // The LIKE skips parsing the JSON of every message without the kind's name in it; the EXISTS is the exact check.
   const extensionKey = (kind: string | undefined, thread: string) =>
     kind === undefined
@@ -521,6 +525,32 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
       Effect.mapError(storageFailure),
       Effect.map(rows => rows.map(toMessage)),
     )
+  /**
+   * How many places of the thread a filtered page went over to find its rows, on the span of whoever asked. A slow page that
+   * went over 20,000 asked from too far back; one that went over 30 did not, and is slow for another reason.
+   */
+  const sayWalked = Effect.fnUntraced(function* (
+    input: {
+      readonly thread: string
+      readonly cursor: number | undefined
+      readonly order: 'asc' | 'desc'
+      readonly limit: number
+      readonly within?: number | undefined
+    },
+    rows: ReadonlyArray<Message>,
+  ) {
+    // A page that is not full went on to the end of the thread; a full one stopped at its last row.
+    const stoppedAt = rows.length === input.limit ? rows.at(-1)?.seq : undefined
+    const newest = sql<{ readonly seq: number | null }>`SELECT MAX(seq) AS seq FROM messages WHERE thread_id = ${input.thread}`.pipe(
+      Effect.mapError(storageFailure),
+      Effect.map(found => found[0]?.seq ?? 0),
+    )
+    const places =
+      input.order === 'asc'
+        ? (stoppedAt ?? (yield* newest)) - (input.cursor ?? 0)
+        : (input.cursor === undefined ? yield* newest : input.cursor - 1) - ((stoppedAt ?? 1) - 1)
+    yield* Effect.annotateCurrentSpan({ messagesWalked: Math.max(0, Math.min(places, input.within ?? places)) })
+  })
   const steps = Semaphore.makeUnsafe(1)
   /**
    * A page of a thread by `seq` alone, in steps. Each step goes on from the last `seq` read, so a message posted, changed or
@@ -1293,7 +1323,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
         input.order === 'asc'
           ? sql`SELECT ${fields} FROM messages WHERE thread_id = ${input.thread} AND ${seqKey(input)} > ${input.cursor ?? 0} ${correlationKey(input.correlationId)} ${extensionKey(input.extension, input.thread)} ${commentKey(input.comment, input.thread)} ${authorKey(input.author)} ${notByKey(input.notBy)} ${withinKey(input)} ORDER BY ${seqKey(input)} ASC LIMIT ${input.limit}`
           : sql`SELECT ${fields} FROM messages WHERE thread_id = ${input.thread} AND ${seqKey(input)} < ${input.cursor ?? Number.MAX_SAFE_INTEGER} ${correlationKey(input.correlationId)} ${extensionKey(input.extension, input.thread)} ${commentKey(input.comment, input.thread)} ${authorKey(input.author)} ${notByKey(input.notBy)} ${withinKey(input)} ORDER BY ${seqKey(input)} DESC LIMIT ${input.limit}`,
-      )
+      ).pipe(Effect.tap(rows => (walksThread(input) ? sayWalked(input, rows) : Effect.void)))
     },
 
     /** One row per turn of a thread, oldest first, without a message body (`thread-turns.ts`). */

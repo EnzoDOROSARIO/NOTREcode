@@ -167,7 +167,7 @@ The FTS5 table is not a migration: it is created at startup when the SQLite buil
 
 1. Cross-process live fan-out needs `events.backend: sqlite` (or another bus transport); with the default in-process bus, another process's writes reach a local watcher only at the next local delta (gap fill).
 2. Hot-reloading this plugin's **code** creates a new module and a new feed; watches opened on the old code stop receiving deltas until the kernel restart resumes them from their last seq, so a message published while the new feed is being built can arrive as a gap fill on the next local delta (not lost).
-3. A `messages.list` filter by `extension` without `within` walks back through the thread until its page is full: one that matches nothing reads all of it (about 23 ms on 60,000 short messages).
+3. A `messages.list` filter by `extension` without `within` walks back through the thread until its page is full: one that matches nothing reads all of it (about 23 ms on 60,000 short messages). A filter by author does the same. The span of such a read says how many places it went over (`messagesWalked`).
 4. No per-thread authorization: any participant can read and post any thread (limitation carried from the retired spike, belongs to federation/policy plugins as `admit` contributions).
 5. A lagged `threads.watch` re-sends a whole snapshot; a very large thread list would want a changes-since query instead.
 6. Correlation ids come from the invocation; the transport decides whether a client may choose its own.

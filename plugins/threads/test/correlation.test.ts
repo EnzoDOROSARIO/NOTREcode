@@ -6,7 +6,7 @@ import { Effect, Tracer } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { type Message, messagesList, messagesSend } from '../src/contracts.ts'
 import { threadsPlugin } from '../src/index.ts'
-import { alice, createThread, database, send, text } from './harness.ts'
+import { alice, createThread, database, recordingTracer, send, text } from './harness.ts'
 
 /** Posts one message under a correlation id, as a re-runnable step does with its idempotency key. */
 const postUnder = (kernel: KernelShape, thread: string, correlationId: string, value: string) =>
@@ -48,6 +48,33 @@ describe('messages.list without one participant', () => {
       const second = yield* kernel.invoke(messagesList, { ...others, limit: 1, cursor: first.next ?? 0 })
       assert.deepStrictEqual([bodies(second), second.next], [['a2'], null])
       assert.deepStrictEqual(bodies(yield* kernel.invoke(messagesList, { ...others, order: 'desc' })), ['a2', 'a1'])
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('says on its span how much of the thread it went over', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
+      const thread = yield* createThread(kernel)
+      const bob = { ...alice, participant: { ...alice.participant, id: 'bob' } }
+      yield* send(kernel, thread.id, 'a1')
+      yield* Effect.forEach(
+        Array.from({ length: 30 }, (_, index) => `b${index}`),
+        value => send(kernel, thread.id, value, bob),
+      )
+      yield* postUnder(kernel, thread.id, 'step:1', 'a2')
+      const walked = (input: Omit<typeof messagesList.input.Type, 'thread'>) =>
+        Effect.gen(function* () {
+          const { spans, tracer } = recordingTracer()
+          yield* kernel.invoke(messagesList, { thread: thread.id, ...input }).pipe(Effect.withSpan('asker'), Effect.withTracer(tracer))
+
+          return spans.flatMap(span => (span.attributes.has('messagesWalked') ? [span.attributes.get('messagesWalked')] : []))
+        })
+      assert.deepStrictEqual(yield* walked({ notBy: 'bob' }), [32], 'from the start to the end: 32 messages for two')
+      assert.deepStrictEqual(yield* walked({ notBy: 'bob', cursor: 31 }), [1], 'from the last place read')
+      assert.deepStrictEqual(yield* walked({ notBy: 'alice', order: 'desc', limit: 2 }), [4], 'the newest four hold the three it needs')
+      assert.deepStrictEqual(yield* walked({ notBy: 'bob', order: 'desc', within: 5 }), [5], 'never more than the window')
+      assert.deepStrictEqual(yield* walked({ correlationId: 'step:1' }), [], 'found by its own index, nothing walked')
+      assert.deepStrictEqual(yield* walked({}), [], 'a page without a filter passes over nothing')
     }).pipe(Effect.provide(database)),
   )
 })
