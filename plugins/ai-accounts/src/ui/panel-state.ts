@@ -389,7 +389,7 @@ export class WriteAccount extends Command.Service<WriteAccount>()('ai-accounts-p
           SpendCredit: write =>
             Effect.as(
               client.invoke(accountsUpdate, { account: write.account, spendCredit: write.enabled }),
-              write.enabled ? 'API credit is on again.' : 'API credit is off: nothing is billed to this key.',
+              write.enabled ? 'API credit is on.' : 'API credit is off: nothing is billed to this key.',
             ),
           Move: write => Effect.as(client.invoke(accountsMove, { account: write.account, direction: write.direction }), ''),
           Place: write => Effect.as(client.invoke(accountsMove, { account: write.account, before: write.before }), ''),

@@ -21,13 +21,13 @@ describe("web: DSH's AI accounts panel", () => {
         Effect.gen(function* () {
           const { open, home, invoke, paths, pageErrors } = yield* openLiveSession(JSON.stringify([{ text: ['Hi.'] }]), { artifacts })
           yield* addAccounts({ invoke })
-          // An account nobody has read cannot be selected, so this ends before the select below.
-          yield* readLimits({ home })
           const page = yield* open(desktop)
           yield* fill(page, '#message-draft', 'First')
           yield* press(page, '#message-draft', 'Enter')
           yield* seeText(page, '#messages', 'Hi.')
           const thread = new URL(page.url()).searchParams.get('thread') ?? ''
+          // Opening the page can refresh the unsigned fixture. Report the turn's usage immediately before routing it.
+          yield* readLimits({ home })
           yield* notreCli(home, ['ops', 'run', 'accounts.select', JSON.stringify({ kind: 'claude', thread })])
           yield* Effect.promise(() => page.reload())
           yield* Effect.promise(() => page.locator('[data-route-account="claude-work"]').waitFor({ timeout: 20_000 }))

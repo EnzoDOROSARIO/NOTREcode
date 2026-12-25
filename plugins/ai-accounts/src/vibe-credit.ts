@@ -8,8 +8,9 @@ import { strictAccount } from './strict-quota.ts'
 
 /**
  * A Vibe turn pays with the `vibe` CLI's own subscription first. Only once a subscription account is known spent does the
- * same CLI run on a Mistral API-key account, which bills that account's API credit: `spendCredit: false` stops it, and a
- * subscription that is missing or signed out is a sign-in to do, never a reason to bill a key.
+ * same CLI run on a Mistral API-key account, which bills that account's API credit, and only when a person turned its
+ * `spendCredit` on (off by default). A subscription that is missing or signed out is a sign-in to do, never a reason to
+ * bill a key.
  */
 
 type VibeCredit =

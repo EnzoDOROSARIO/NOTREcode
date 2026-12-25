@@ -236,6 +236,11 @@ describe('vibe --output streaming', () => {
   it('names the model override in its failure hint, so a rejected alias has a way back', () => {
     // The runtime asks for a model by default: a catalog that does not know it exits 1, and the hint must say how to swap it.
     assert.include(vibeProtocol.failureHint ?? '', '{ model: "<alias>" }')
+    assert.include(
+      vibeProtocol.failureHint ?? '',
+      'notre accounts update <account> --spend-credit',
+      'adding a key is not enough: its API credit is off until a person turns it on',
+    )
   })
 
   it('resolves its own CLI name and default model', () => {

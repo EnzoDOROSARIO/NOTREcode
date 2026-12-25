@@ -46,11 +46,13 @@ Context windows and prices: [models.dev](https://models.dev) (MIT, snapshot via 
 
 ### Mistral: API credit, not the subscription
 
-`mistral/*` is Mistral's own platform (Chat Completions, `https://api.mistral.ai/v1` by default) on an API-key account, and it is a different lane from the Vibe & Studio subscription. The subscription belongs to the `vibe` CLI account `@notrecode/agent-runtimes` runs, and a Vibe login never pays for a call made here: this provider reads no Vibe credential, no ambient key and no subscription token, only a `secret:` reference on an account whose provider is `mistral`. Mistral's billing keeps the two apart as well — `accounts.quota` reports `api-credit` and `vibe-studio` as separate windows, and only API credit funds these calls. To stop an account from spending it, turn off **Spend API credit** on its card or run `notre accounts update mistral-api --no-spend-credit`: its `mistral/*` models are then listed as unavailable and a call is refused before it is sent.
+`mistral/*` is Mistral's own platform (Chat Completions, `https://api.mistral.ai/v1` by default) on an API-key account, and it is a different lane from the Vibe & Studio subscription. The subscription belongs to the `vibe` CLI account `@notrecode/agent-runtimes` runs, and a Vibe login never pays for a call made here: this provider reads no Vibe credential, no ambient key and no subscription token, only a `secret:` reference on an account whose provider is `mistral`. Mistral's billing keeps the two apart as well — `accounts.quota` reports `api-credit` and `vibe-studio` as separate windows, and only API credit funds these calls. An account spends it only once you turn on **Spend API credit** on its card or run `notre accounts update mistral-api --spend-credit`. Until then, and again after `--no-spend-credit`, its `mistral/*` models are listed as unavailable and a call is refused before it is sent.
 
 ```bash
 # Add the account once (API-key kinds store only the reference, never the key):
 notre accounts add --kind api --id mistral-api --provider mistral --secret secret:MISTRAL_API_KEY
+# Let it spend API credit (off by default):
+notre accounts update mistral-api --spend-credit
 # Then pick a model from this lane and run a turn on it:
 notre models list --provider mistral
 notre chat "what does this repository do?" --model mistral/mistral-large-latest
