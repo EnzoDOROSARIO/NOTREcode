@@ -406,7 +406,7 @@
       "id": "sign-in-end-notice",
       "title": "A notice before an account's sign-in ends",
       "summary": "Seven and four days before the date a CLI names for the end of an account's sign-in, and once when it has ended, the installation owner gets one notice per account, updated in place. It names the days in the owner's time zone as a span, because a CLI may end a sign-in up to three days early, and the one step to take: its button opens Settings › Accounts, where the card offers Sign in from a week before the date. An account no turn used for 14 days gets no first notice. It closes once the account is signed in again; a check that failed neither sends nor closes one. It reads stored status checks and starts no CLI.",
-      "surfaces": ["server", "web"],
+      "surfaces": ["server"],
       "operations": [],
       "settings": ["ai-accounts.signInEndNotice", "ai-accounts.signInEndCheckMs", "ai-accounts.timeZone"],
       "proof": [
@@ -433,7 +433,7 @@
         {
           "kind": "system",
           "file": "plugins/ai-accounts/test/sign-in-end-notice.system.test.ts",
-          "test": "one row per account says when to sign in again or that it is signed out, and its button opens Settings › Accounts"
+          "test": "one row per account says by when it will be signed out or that it is signed out, and its button opens Settings › Accounts"
         },
         {
           "kind": "screenshot",
