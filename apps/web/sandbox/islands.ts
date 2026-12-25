@@ -349,7 +349,8 @@ const drawn = {
           events: module.default.events,
           props: {},
           element,
-          layer: kernelLayer(client),
+          // The panel reads what it was opened with from `IslandParams`: a scene opens it on nothing.
+          layer: Layer.merge(kernelLayer(client), Layer.succeed(IslandParams, {})),
           onEvent: () => {},
         })
         // The tray's own row, opened as a person would: the commits and files it holds, read on demand.
