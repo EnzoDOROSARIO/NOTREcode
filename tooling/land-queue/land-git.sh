@@ -256,24 +256,26 @@ MAP=$LANDER_TEST_MAP/dependencies.json
 # 2026-12-07 (previous version: land-git.sh.bak-r67): main-check's traced run keeps reads.json beside the map (what each
 # unit file read, listed and probed); the selector answers added, deleted and unrecorded paths from it, and names every
 # data path no trace covered in `fallbacks`, which the verdict prints. A selection whose recorded work is over
-# LAND_SHARD_ABOVE seconds on this host (results.json reference seconds, and 2 more to start each file, over
-# LAND_SHARD_SPEED) runs sharded like a full run,
+# LAND_SHARD_ABOVE seconds on this host (host_times, and 2 more to start each file, over MAX_WORKERS)
+# runs sharded like a full run,
 # without the per-file cache (0 hits in 99 gates): 400-900 selected files took 180-520 s here alone, the sharded whole
 # project about 215 s. Branch deletion after a push moved to the queue host with the push itself (2026-12-07).
 READS=$LANDER_TEST_MAP/reads.json
-# A slower lander names its own speed in lander.conf (LANDER_SHARD_SPEED; 2026-12-22: cachyos ran 322 files priced 57 s
-# at 12.7 unsharded, the floor alone 218 s).
 # 2026-12-22: main-check's recording also keeps coverage.json (per unit file, the functions and top-level bindings its
 # run executed, tooling/vitest/trace-coverage.ts); the selector drops a file only an import reached when everything it
 # ran is unchanged at the gated tree, and lists it as `carried`.
 COVERAGE=$LANDER_TEST_MAP/coverage.json
-SHARD_ABOVE=${LAND_SHARD_ABOVE:-60}; SHARD_SPEED=${LAND_SHARD_SPEED:-${LANDER_SHARD_SPEED:-12.7}}
+SHARD_ABOVE=${LAND_SHARD_ABOVE:-60}
+# What a unit file costs is this host's own time for it (host_times): FILE_TIMES is the file every step below prices by. Until a
+# gate has written its own, and when that fails, it is the shared record, another host's seconds.
+FILE_TIMES=$LANDER_TEST_MAP/results.json; HOST_TIMES=$STATE/host-times
 # 2026-12-08 (owner: "a landing (a batch of 4) must take 3–6 minutes at most; we don't need to run all these tests every
 # time"): the selection is cut to LAND_TEST_BUDGET recorded seconds (900, results.json time), nearest files first, and no
 # file over LAND_FILE_MAX recorded seconds (90) runs in a gate; the rest is `deferred` in select.json and the verdict, and
 # main-check.sh runs it with the whole unit project after the push. Before: tests p50 418 s, selections p50 775 files
 # (tooling/land-queue/README.md). LAND_TEST_BUDGET=off runs the whole selection.
-TEST_BUDGET=${LAND_TEST_BUDGET:-900}; FILE_MAX=${LAND_FILE_MAX:-90}
+# LANDER_TEST_BUDGET in lander.conf sizes it for one host: the seconds are its own, so a faster host needs fewer.
+TEST_BUDGET=${LAND_TEST_BUDGET:-${LANDER_TEST_BUDGET:-900}}; FILE_MAX=${LAND_FILE_MAX:-90}
 # Each budgeted file also costs LAND_FILE_OVERHEAD seconds (1): the recorded duration leaves out import, transform and
 # setup, so the 900 s budget let 1,862 tiny files through and the first budgeted gate's tests step took 405 s (16:30,
 # l-main-reds). Fitted on today's 2+2-worker gates, tests wall ≈ 0.06 s per recorded s + 0.18 s per file: at 1 s per file
@@ -429,7 +431,7 @@ planned() { # planned <filter>... → $G/cache-plan.json, and the files with no 
 drop_slow() {
   : >"$G/slow.files"
   [ "$TEST_BUDGET" = off ] || [ "$FULL_BUDGET" = off ] && { printf '%s\n' "$@"; return 0; }
-  lander budget-slow "$LANDER_TEST_MAP/results.json" "$FILE_MAX" "$G" "$@" || printf '%s\n' "$@"
+  lander budget-slow "$FILE_TIMES" "$FILE_MAX" "$G" "$@" || printf '%s\n' "$@"
 }
 slownote() { [ -s "$G/slow.files" ] && echo "; slow over ${FILE_MAX}s, not run: $(cut -d' ' -f1 "$G/slow.files" | head -3 | tr '\n' ',' | sed 's/,$//')"; }
 
@@ -451,7 +453,7 @@ FULL_BUDGET=${LAND_FULL_BUDGET:-180}; FULL_MAX=${LAND_FULL_MAX:-60}
 UNKNOWN_FILE_COST=${LAND_UNKNOWN_FILE_COST:-25}
 budget_full() {
   [ "$FULL_BUDGET" = off ] && { printf '%s\n' "$@"; return 0; }
-  ask tests budget-full "$LANDER_TEST_MAP/results.json" "$G" "$G/guards.txt" "$FULL_BUDGET" "$FULL_MAX" \
+  ask tests budget-full "$FILE_TIMES" "$G" "$G/guards.txt" "$FULL_BUDGET" "$FULL_MAX" \
     "$FILE_OVERHEAD" "$UNKNOWN_FILE_COST" "$(echo $TESTS)" "$@"
 }
 # full_budget_note: the deferred count of a whole-project gate, in the words the budgeted selection uses.
@@ -490,7 +492,7 @@ floor_split() { # floor_split <file>... → $G/floor.files (the floor among them
 red_first() {
   unset LAND_RED_FIRST
   [ "${LAND_RED_FIRST_FILES:-24}" -gt 0 ] || return 0
-  LAND_RED_FIRST=$(lander red-first "$G" "$LANDER_GATE_LOGS" "$LANDER_TEST_MAP/results.json" "${LAND_RED_FIRST_FILES:-24}" 2>"$G/red-first.err" | tr '\n' ' ')
+  LAND_RED_FIRST=$(lander red-first "$G" "$LANDER_GATE_LOGS" "$FILE_TIMES" "${LAND_RED_FIRST_FILES:-24}" 2>"$G/red-first.err" | tr '\n' ' ')
   export LAND_RED_FIRST
 }
 # direct_first: Vitest on this host starts the rest's files that failed an earlier gate, then its direct tests, nearest
@@ -571,7 +573,7 @@ floor_early() {
   [ -n "$guards" ] || return 0
   files=$({ printf '%s\n' "$guards"; printf '%s\n' $TESTS | grep -Fx -f <(printf '%s\n' "$known"); } | sort -u)
   if [ "$TEST_BUDGET" != off ]; then
-    mkdir -p "$G/early"; files=$(lander budget-slow "$LANDER_TEST_MAP/results.json" "$FILE_MAX" "$G/early" $files) || files=""
+    mkdir -p "$G/early"; files=$(lander budget-slow "$FILE_TIMES" "$FILE_MAX" "$G/early" $files) || files=""
   fi
   [ -n "$files" ] || return 0
   printf '%s\n' $files >"$G/floor.early"
@@ -704,6 +706,26 @@ record_copy() {
   return 0
 }
 
+# host_times: prices every unit file by its own runs on this host. keep_host_times stores them, one file per gate, for 7 days.
+host_times() {
+  FILE_TIMES=$LANDER_TEST_MAP/results.json
+  rm -f "$G/host-times.json" "$G/host-slow.files"
+  git ls-files -s -- '*.test.*' >"$G/test-blobs" 2>/dev/null
+  mkdir -p "$HOST_TIMES" 2>/dev/null && find "$HOST_TIMES" -type f -mmin +10080 -exec rm -f {} + 2>/dev/null
+  lander host-times "$G" "$FILE_TIMES" "$HOST_TIMES" "$FILE_MAX" 2>"$G/host-times.err" && [ -s "$G/host-times.json" ] && FILE_TIMES=$G/host-times.json
+  return 0
+}
+# keep_host_times <verdict> <name>: a gate its host broke, or that was cut off or stopped, says nothing about how long a file
+# takes. The rows are written aside and renamed, because two lanes can end together; a failure here is never the gate's.
+keep_host_times() {
+  local f tmp="$HOST_TIMES/.$2.$$"
+  [ "$1" != host ] && [ -s "$G/test-blobs" ] || return 0
+  for f in unit.cut tests.cut tests.untested tests.killed tests.host; do [ ! -e "$G/$f" ] || return 0; done
+  { mkdir -p "$HOST_TIMES" && lander keep-times "$G" "$LANDER_SHARD_HOSTS" >"$tmp" && [ -s "$tmp" ] && mv "$tmp" "$HOST_TIMES/$2"; } 2>/dev/null
+  rm -f "$tmp" "$G/test-blobs"
+  return 0
+}
+
 unit_tests() { # → tests.log; SELECTNOTE says what ran and why
   local sel files
   date +%s >"$G/tests.start"; rm -f "$G/unit.cut"
@@ -714,11 +736,12 @@ unit_tests() { # → tests.log; SELECTNOTE says what ran and why
   : >"$G/phases.tsv"; phase start
   tree_guards || { { echo "plugins/project-checks/src/tree-guards.ts does not load, so no tree guard can run:"; cat "$G/guards.err"; } | tee "$G/tests.log" >&2; return 1; }
   away_files
+  host_times
   floor_early
   local budget=() selector=(node)
   # A gated tree whose selector predates the budget answers --budget with a usage error: ask only one that has it.
   [ "$TEST_BUDGET" != off ] && grep -q -- "'--budget'" tooling/test-select/main.ts 2>/dev/null \
-    && budget=(--budget "$TEST_BUDGET" --max-file "$FILE_MAX" --durations "$LANDER_TEST_MAP/results.json")
+    && budget=(--budget "$TEST_BUDGET" --max-file "$FILE_MAX" --durations "$FILE_TIMES")
   [ ${#budget[@]} -gt 0 ] && grep -q -- "'--file-overhead'" tooling/test-select/main.ts 2>/dev/null && budget+=(--file-overhead "$FILE_OVERHEAD")
   [ "$RELATED" = on ] && [ ${#budget[@]} -gt 0 ] && grep -q -- "'--related'" tooling/test-select/main.ts 2>/dev/null \
     && { budget+=(--related); selector=(node --expose-gc); }  # the filter frees the parser's memory only with a collection
@@ -749,7 +772,7 @@ unit_tests() { # → tests.log; SELECTNOTE says what ran and why
       served "$(echo $files | wc -w | tr -d ' ')"; floor_alone; return
     fi
     [ "$(echo $misses | wc -w | tr -d ' ')" != "$(echo $files | wc -w | tr -d ' ')" ] && SELECTNOTE="$SELECTNOTE; $(echo $files | wc -w | tr -d ' ') selected, $(echo $misses | wc -w | tr -d ' ') need a run"
-    local work; work=$(lander shard-work "$LANDER_TEST_MAP/results.json" "$SHARD_SPEED" $misses)
+    local work; work=$(lander shard-work "$FILE_TIMES" "$MAX_WORKERS" $misses)
     if [ "$NO_SHARD" != 1 ] && [ "${work:-0}" -gt "$SHARD_ABOVE" ]; then
       echo $misses | tr ' ' '\n' >"$G/selected.files"
       floor_split $misses
@@ -1948,7 +1971,7 @@ keep_deferred() { # keep_deferred <target file> [branch...]: copies $G/system.de
 # keep_gate_logs <refused|ready|host|batch> → the folder: every gate's logs and what it chose to run, under
 # LANDER_GATE_LOGS. A refusal keeps its plain `<time>-<line>` name for 7 days; any other verdict is suffixed and kept
 # 24 h. 2026-12-19 (#2044): a pushed gate kept nothing, so "why did it pass" needed a replay instead of a grep.
-GATE_KEEP_FILES='guards.txt direct.files failed.files direct.unrun linked.unrun unrun.files system.unrun direct.err floor.cache.json steps.tsv steps.sh steps.err regate.err changed.files oxlint.files select.json select.note selected.files phases.tsv floor.early away.files floor.files floor.moved moved.untested extra.files slow.files deferred.full deferred.unknown cache-plan.json tests.failing tests.new tests.flaky tests.hostred tests.rerunwhere tests.refused tests.notrun floor.failing floor.new floor.flaky floor.hostred floor.rerunwhere floor.cache.err red-first.err system.failing system.deferred reds.main main-record.txt tests.host tests.killed tests.untested system.files system.killed system.untested shards.out red-before.files red-before.err'
+GATE_KEEP_FILES='guards.txt direct.files failed.files direct.unrun linked.unrun unrun.files system.unrun direct.err floor.cache.json steps.tsv steps.sh steps.err regate.err changed.files oxlint.files select.json select.note selected.files phases.tsv floor.early away.files floor.files floor.moved moved.untested extra.files slow.files host-slow.files host-times.err deferred.full deferred.unknown cache-plan.json tests.failing tests.new tests.flaky tests.hostred tests.rerunwhere tests.refused tests.notrun floor.failing floor.new floor.flaky floor.hostred floor.rerunwhere floor.cache.err red-first.err system.failing system.deferred reds.main main-record.txt tests.host tests.killed tests.untested system.files system.killed system.untested shards.out red-before.files red-before.err'
 keep_gate_logs() {
   local a=$LANDER_GATE_LOGS/$(date +%Y%m%d-%H%M%S)-${MEMBERS[0]//\//-} f
   [ "$1" = refused ] || a=$a-$1
@@ -1959,6 +1982,7 @@ keep_gate_logs() {
   [ -d "$G/shards" ] && mkdir -p "$a/shards" && cp "$G"/shards/shards.note "$G"/shards/lost.note "$G"/shards/rc "$G"/shards/*.log "$G"/shards/*.log.batch "$a/shards/" 2>/dev/null
   printf '%s\n' "${MEMBERS[@]}" >"$a/members"
   [ -f "$KR" ] && cp "$KR" "$a/known-reds.txt"
+  keep_host_times "$1" "${a##*/}"
   find "$LANDER_GATE_LOGS" -mindepth 1 -maxdepth 1 -mtime +7 -exec rm -rf {} + 2>/dev/null
   find "$LANDER_GATE_LOGS" -mindepth 1 -maxdepth 1 \( -name '*-ready' -o -name '*-held' -o -name '*-host' -o -name '*-batch' -o -name '*-stacked' \) -mmin +1440 -exec rm -rf {} + 2>/dev/null
   echo "$a"

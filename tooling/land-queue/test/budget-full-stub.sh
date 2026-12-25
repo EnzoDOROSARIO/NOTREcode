@@ -20,6 +20,7 @@ git init -q -b main "$W" && cd "$W" || exit 1
 mkdir -p tooling/test-select tooling/cache
 printf "if (arg === '--budget') {}\n" >tooling/test-select/main.ts
 printf 'the tree guard\n' >tooling-guard.test.ts
+mkdir -p docs/test && echo slow >docs/test/catalog-projection.test.ts
 fake_guards tooling-guard.test.ts
 git add -A && git commit -qm base && git remote add origin "$T/origin.git" && git push -q origin main
 node "$SETUPDIR/setup-lander.ts" --config "$T/conf/lander.conf" --clone "$W" --wt "$T/x/wt" --main-wt "$T/x/main" \
@@ -35,6 +36,14 @@ mkdir -p "$G" "$T/x/map" "$T/bin"
   printf '"changed.test.ts":{"duration":80000},"docs/test/catalog-projection.test.ts":{"duration":296000}'
   printf '}}}}\n'
 } >"$T/x/map/results.json"
+# This host's own runs of the slow file: only three of them, for the file as it is, can leave it out (^t6wq4hzn).
+SLOW=docs/test/catalog-projection.test.ts; KEPT=$T/x/host-times
+slow_runs() { # slow_runs <count> <blob>
+  local i; rm -rf "$KEPT"; mkdir -p "$KEPT"
+  for ((i = 1; i <= $1; i++)); do printf '%s\t296000\t%s\n' "$SLOW" "$2" >"$KEPT/2026122$i-101500-l-one-ready"; done
+}
+BLOB=$(git rev-parse ":$SLOW")
+slow_runs 3 "$BLOB"
 cat >"$T/bin/node" <<EOF
 #!/usr/bin/env bash
 # The selector refuses (a toolchain input), so the gate asks the shard or vitest for the whole project; the cache plan
@@ -82,7 +91,7 @@ check "LAND_FULL_BUDGET=off is the replay escape hatch: the whole project runs" 
 check "LAND_FULL_BUDGET=off defers nothing" '[ ! -s "$G/deferred.full" ]'
 LAND_TEST_BUDGET=1 run_gate
 check "the selection budget no longer sizes a refused-selection gate" '[ "$(grep -o "[^ ]*\.test\.ts" <<<"$VITESTARGS" | grep -c "^f")" = 2 ]'
-rm -f "$T/x/map/results.json"
+rm -f "$T/x/map/results.json"; slow_runs 0
 run_gate
 check "with no record at all the gate runs the line's file and the guards only" '[ "$(grep -o "[^ ]*\.test\.ts" <<<"$VITESTARGS" | sort -u | tr "\n" " ")" = "changed.test.ts tooling-guard.test.ts " ]'
 check "with no record the note says so instead of claiming 900 recorded seconds" 'echo "$GATENOTE" | grep -q "no recorded seconds on this host: only the line.s test files and the tree guards ran"'

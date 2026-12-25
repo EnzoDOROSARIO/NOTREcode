@@ -8,6 +8,7 @@ import { LanderChangeIds } from './lander-change-ids.ts'
 import { LanderDerived } from './lander-derived.ts'
 import { LanderFlakes } from './lander-flakes.ts'
 import { LanderGit } from './lander-git.ts'
+import { LanderHostTimes } from './lander-host-times.ts'
 import { LanderKnownReds } from './lander-known-reds.ts'
 import { LanderMapAge } from './lander-map-age.ts'
 import { LanderRebase } from './lander-rebase.ts'
@@ -516,6 +517,39 @@ const budgetSlow = Effect.fn('lander budget slow')(function* (input: {
   return split.kept
 })
 
+/** `host-times`: what each unit file costs on this host, for every later step that prices tests. */
+const hostTimes = Effect.fn('lander host times price')(function* (input: {
+  readonly gates: string
+  readonly results: string
+  readonly kept: string
+  readonly maxSeconds: number
+}) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const names = yield* fs.readDirectory(input.kept).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
+  // A name opens with the gate's time, so the last name is the newest gate; a dot opens one still being written.
+  const newest = names.filter(name => !name.startsWith('.')).toSorted((a, b) => (a < b ? 1 : -1))
+  const priced = LanderHostTimes.price({
+    shared: yield* readLog(input.results),
+    gates: yield* Effect.forEach(newest, name => readLog(path.join(input.kept, name)), { concurrency: 16 }),
+    listing: yield* readLog(yield* gateFile({ gates: input.gates, name: 'test-blobs' })),
+    maxSeconds: input.maxSeconds,
+  })
+  yield* writeLines({ file: yield* gateFile({ gates: input.gates, name: 'host-slow.files' }), lines: priced.slow })
+  yield* fs.writeFileString(yield* gateFile({ gates: input.gates, name: 'host-times.json' }), priced.results)
+})
+
+/** `keep-times`: the rows of this gate the next ones price by. */
+const keepTimes = Effect.fn('lander host times rows')(function* (input: { readonly gates: string; readonly hosts: string }) {
+  const read = (name: string) => Effect.flatMap(gateFile({ gates: input.gates, name }), readLog)
+
+  return LanderHostTimes.rows({
+    logs: yield* Effect.forEach(['floor.log', 'tests.log'], read),
+    hosts: yield* readLog(input.hosts),
+    listing: yield* read('test-blobs'),
+  })
+})
+
 const budgetFull = Effect.fn('lander budget full')(function* (input: {
   readonly results: string
   readonly gates: string
@@ -955,6 +989,8 @@ export const program = Effect.gen(function* () {
     return yield* printLines(note === '' ? [] : [note])
   }
   if (command === 'red-line') return yield* Console.log(yield* redLine({ gate: first, gates: second }))
+  if (command === 'host-times') return yield* hostTimes({ gates: first, results: second, kept: third, maxSeconds: Number(rest[0]) })
+  if (command === 'keep-times') return yield* printLines(yield* keepTimes({ gates: first, hosts: second }))
   if (command === 'budget-slow') return yield* printLines(yield* budgetSlow({ results: first, maxSeconds: Number(second), gates: third, files: rest }))
   if (command === 'budget-full') {
     const [budget = '', maxFiles = '', overhead = '', unknownCost = '', changed = '', ...files] = rest
@@ -1007,7 +1043,7 @@ export const program = Effect.gen(function* () {
   if (command === 'ran-files') return yield* printLines(LanderTestLog.ranFiles((yield* Effect.forEach(logs, readLog)).join('\n')))
   if (command !== 'complete')
     return yield* new LanderUsage({
-      message: `unknown command ${command ?? ''} (failing-ids, finished-red-ids, test-times, ended-files, ran-files, deadline-cut, direct-waiting, direct-note, linked-note, complete, kr-drop-passed, kr-reds, kr-for-main, kr-unchecked, kr-record, kr-rerun, kr-main-reds, known-flaky, triage-new, triage-rerun, triage-flakes, triage-verdict, triage-early, triage-skip, host-death, host-retry-steps, host-verdict, static-shadow-steps, static-shadow-record, map-age-note, carry-change-ids, rebase-resolve, clean-checkout, derived-commit, derived-rerun-files, record-answer, select-files, select-reason, shard-work, cache-hits, reuse, listed-files, derived-owned, budget-slow, budget-full, budget-note, floor-split, red-before, red-first, red-line, repro, log-tail)`,
+      message: `unknown command ${command ?? ''} (failing-ids, finished-red-ids, test-times, ended-files, ran-files, deadline-cut, direct-waiting, direct-note, linked-note, complete, kr-drop-passed, kr-reds, kr-for-main, kr-unchecked, kr-record, kr-rerun, kr-main-reds, known-flaky, triage-new, triage-rerun, triage-flakes, triage-verdict, triage-early, triage-skip, host-death, host-retry-steps, host-verdict, static-shadow-steps, static-shadow-record, map-age-note, carry-change-ids, rebase-resolve, clean-checkout, derived-commit, derived-rerun-files, record-answer, select-files, select-reason, shard-work, cache-hits, reuse, listed-files, derived-owned, host-times, keep-times, budget-slow, budget-full, budget-note, floor-split, red-before, red-first, red-line, repro, log-tail)`,
       hint: 'Run it as land-git.sh does.',
     })
   if (LanderTestLog.complete(yield* readLog(first))) return

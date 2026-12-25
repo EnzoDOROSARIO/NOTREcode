@@ -86,7 +86,7 @@ interface ReportedTest {
 
 /** The per-file report vitest prints as each file ends: each file with the suites and tests listed under it. */
 const reportedFiles = (log: string) => {
-  const files: Array<ReportedTest & { readonly tests: Array<ReportedTest> }> = []
+  const files: Array<ReportedTest & { readonly green: boolean; readonly tests: Array<ReportedTest> }> = []
   let open = false
   let suites: Array<string> = []
   for (const line of plainLines(log)) {
@@ -100,7 +100,8 @@ const reportedFiles = (log: string) => {
     }
     open = header !== null
     suites = []
-    if (header !== null) files.push({ id: header[2] ?? '', red: header[1] === '❯' || header[1] === '×', ms: milliseconds(line), tests: [] })
+    if (header !== null)
+      files.push({ id: header[2] ?? '', red: header[1] === '❯' || header[1] === '×', green: header[1] === '✓', ms: milliseconds(line), tests: [] })
   }
 
   return files
@@ -130,6 +131,9 @@ const testTimes = (log: string) =>
     .flatMap(file => [file, ...file.tests])
     .flatMap(({ id, ms }) => (ms === undefined ? [] : [{ id, ms }]))
 
+/** Each file's own line in the order printed: a file run twice has two, and the last one is its answer. */
+const fileTimes = (log: string) => reportedFiles(log).map(({ id, green, ms }) => ({ id, green, ms }))
+
 /** The failure summary a deadline-cut run never printed, for the reds its finished files named; nothing for none. */
 const cutSummary = (ids: ReadonlyArray<string>) =>
   ids.length === 0
@@ -147,6 +151,7 @@ export const LanderTestLog = {
   failingIds,
   finishedRedIds,
   testTimes,
+  fileTimes,
   cutSummary,
   /** Every file whose line the report shows, a wholly skipped one too: what a run that was cut did finish. */
   endedFiles: (log: string) => sortedUnique(reportedFiles(log).map(file => file.id)),

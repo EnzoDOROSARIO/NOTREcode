@@ -67,7 +67,8 @@ export LANDER_CONFIG=$T/conf/lander.conf
 mkdir -p "$G" "$T/x/map" "$T/bin" && : >"$T/x/known-reds.txt"
 # What an old host still holds: nothing reads it.
 echo old.test.ts >"$T/x/map/tree-guards.txt"
-# Over the 60 s a gate shards at, and slow.test.ts over the per-file cap.
+# One file nobody ran here costs at most 90 s, 46 over the two workers: over the limit set here. slow.test.ts is over the per-file cap.
+export LAND_SHARD_ABOVE=40
 printf '%s' '{"projects":{"unit":{"files":{"extra1.test.ts":{"duration":5000000},"extra2.test.ts":{"duration":5000000},"slow.test.ts":{"duration":200000}}}}}' >"$T/x/map/results.json"
 # The bound is for a lander that never gives the signal, not a time to beat.
 fake_timeout "$T/bin" "$LG" || exit 1

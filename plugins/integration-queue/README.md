@@ -540,8 +540,8 @@ select-files <gates dir> <file max seconds> <tree guards list> [<re-gate test fi
                        the files a `Selected` select.json runs, with the tree guards it did not add and the re-gate's unit files; writes select.note; exit 1 when the selector refused
 select-reason <gates dir>
                        why the selector refused: its reason and first three paths, `selector-failed` for an answer it could not read
-shard-work <results.json> <speed> <file>...
-                       the recorded seconds the files cost one host (3 s for a file with none) and 2 s to start each, over its speed
+shard-work <results.json> <workers> <file>...
+                       the seconds the files take (3 s for a file with none) and 2 s to start each, over the workers that run them
 cache-hits <cache plan>
                        the hits of the plan's last line, 0 for one it cannot read
 reuse <gates dir>
@@ -564,6 +564,11 @@ derived-rerun-files <gates dir>
                        the files tests.new names, once each: the reds derived_fix reruns
 red-line <gate> <gates dir>
                        the one line a refusal names that red step by
+host-times <gates dir> <results.json> <kept times dir> <max seconds>
+                       price every unit file by its own runs on this host (`host-times.json`, in the shape of results.json) and
+                       name those three or more runs here put over the max seconds in `host-slow.files`: `<file> <seconds> <runs>`
+keep-times <gates dir> <shard hosts file>
+                       one `<file> <milliseconds> <blob>` row per green unit file this gate ran on this host, tab-separated
 budget-slow <results.json> <max seconds> <gates dir> <test file>...
                        print the files recorded at most that long; write the others to `slow.files`
 budget-full <results.json> <gates dir> <guards file> <budget> <max files> <overhead> <unknown cost> <changed> <file>...

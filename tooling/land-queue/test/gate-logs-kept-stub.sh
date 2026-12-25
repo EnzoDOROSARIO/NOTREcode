@@ -21,11 +21,14 @@ run_land() { # run_land <gates rc> <FAILGATE>
   rm -rf "$T/g"/*
   LAND_SOURCE_ONLY=1 LAND_G=$T/g LANDER_GATE_LOGS=$L bash -c '
     . "$1"
+    HOST_TIMES=${TIMESDIR:-$HOST_TIMES}
     G=$2 LANDER_GATE_LOGS=$3 KR=$2/../kr.txt GRC=$4 GFAIL=$5
     echo "main abc" >"$KR"
     stage() { MEMBERS=("${MEMBER:-one}"); }; lines_in_tip() { :; }
     gates() {
       echo "FAIL x.test.ts" >"$G/tests.log"; printf "a.test.ts\nx.test.ts\n" >"$G/selected.files"
+      [ -z "${RAN:-}" ] || { cp "$G/../blobs" "$G/test-blobs"; cp "$G/../ran.log" "$G/tests.log"; }
+      [ -z "${CUT:-}" ] || echo cut >"$G/$CUT"
       echo a.test.ts >"$G/floor.files"; echo x.test.ts >"$G/extra.files"
       FAILGATE=$GFAIL FAILLINE=x GATETIME="tests 1" TESTNOTE="" FRAMESNOTE=""; return "$GRC"
     }
@@ -42,6 +45,23 @@ run_land 1 host
 check "a host failure keeps a folder" 'ls -d "$L"/*-one-host >/dev/null 2>&1'
 MEMBER=fix/spend-limit run_land 0 ""
 check "a line named with a slash keeps one flat folder the 24 h prune can match" 'ls -d "$L"/*-fix-spend-limit-ready >/dev/null 2>&1 && [ -z "$(find "$L" -mindepth 2 -type d)" ]'
+# This host's own test times (^t6wq4hzn): one file per gate, for the next ones to price by.
+mkdir -p "$T/x"; KEPT=$T/x/host-times; rows() { cat "$KEPT/$(basename "$(ls -d "$L"/*-"$1" | tail -1)")" 2>/dev/null; }
+check "a gate that ran no test file keeps no times" '[ -z "$(ls "$KEPT" 2>/dev/null)" ]'
+printf '100644 aaa 0\ta.test.ts\n100644 ccc 0\tcached.test.ts\n100644 rrr 0\tred.test.ts\n100644 ooo 0\tother.test.ts\n' >"$T/blobs"
+printf ' \xe2\x9c\x93 a.test.ts (1 test) 120ms\n \xe2\x9d\xaf red.test.ts (1 test | 1 failed) 90ms\n \xe2\x9c\x93 faked.test.ts (1 test) 5ms\n=== shard there\n \xe2\x9c\x93 other.test.ts (1 test) 70ms\n' >"$T/ran.log"
+printf 'here local 22 4 1 1.0\nthere there 22 4 1 1.0\n' >"$T/x/hosts.tsv"
+MEMBER=times RAN=1 run_land 0 ""
+check "a READY gate keeps the green files it ran here, with their content; cached, red and other hosts' files leave none" '[ "$(rows times-ready)" = "$(printf "a.test.ts\t120\taaa")" ]'
+MEMBER=refusal RAN=1 run_land 1 tests
+check "a refused gate keeps the times of its green files" '[ "$(rows refusal)" = "$(printf "a.test.ts\t120\taaa")" ]'
+MEMBER=broken RAN=1 run_land 1 host
+check "a gate its host broke keeps none" '[ -z "$(rows broken-host)" ]'
+MEMBER=cutoff RAN=1 CUT=tests.cut run_land 1 tests
+check "a gate cut off keeps none" '[ -z "$(rows cutoff)" ]'
+check "nothing half written is left" '[ -z "$(find "$KEPT" -name ".*" -type f 2>&1)" ]'
+touch "$T/blocked"; MEMBER=blocked RAN=1 TIMESDIR=$T/blocked run_land 0 ""
+check "a store that fails is not noticed by the gate" 'ls -d "$L"/*-blocked-ready >/dev/null 2>&1 && grep -qx END "$T/out" && ! grep -qi "blocked:" "$T/out"'
 check "a passed gate's folder older than 24 h is pruned" '[ ! -e "$L/20261217-000000-old-ready" ]'
 check "a refusal's folder younger than 7 days stays" '[ -d "$L/20261216-000000-recent-refusal" ]'
 check "a refusal's folder older than 7 days is pruned" '[ ! -e "$L/20261201-000000-old-refusal" ]'

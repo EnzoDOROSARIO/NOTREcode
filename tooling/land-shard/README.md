@@ -163,8 +163,8 @@ stages two such lines through the lander's own `stage` in a scratch repository (
 
 `SHARD_ONLY=<regex>` limits a run to the unit files matching it, for a probe of the script itself, never for a gate;
 `SHARD_EXCLUDE=<regex>` leaves hosts out by name. `SHARD_FILES=<file>` runs only the unit files it lists: the lander
-shards a selection whose work is over about 60 s on m1 alone (results.json reference seconds, and 2 to start each file, / 12.7;
-`LAND_SHARD_ABOVE`, `LAND_SHARD_SPEED`), because 400-900 selected files took 180-520 s there against about 215 s for the
+shards a selection whose work is over about 60 s on its host alone (that host's own seconds per file, and 2 to start each,
+over its workers; `LAND_SHARD_ABOVE`), because 400-900 selected files took 180-520 s there against about 215 s for the
 whole project sharded. m1 keeps its 4 workers for the lander's own shard. Since 2026-12-07 (`land-git.sh.bak-r67`) the
 lander's gate folder is `~/fleet/land-git-gates` (was `/tmp`, which a reboot wipes), it restores main-check's
 `reads.json` beside the map, and the VERDICT names every `fallback:` path the selector answered by owning package.

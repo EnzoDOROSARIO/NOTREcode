@@ -794,7 +794,7 @@ the answer names it when it is not the base itself.
 ## Why a landing stays near three minutes
 
 The owner asked for a batch of four to land in 3–6 minutes, not 6–20. What closed the gap, by seconds saved per hour of
-work: the selector fills a recorded-seconds budget (`LAND_TEST_BUDGET`, default 900 s, about 75–130 s wall) in tier
+work: the selector fills a recorded-seconds budget (`LAND_TEST_BUDGET`, default 900 s, about 75–130 s wall; `LANDER_TEST_BUDGET` in `lander.conf` sets it for one host) in tier
 order — changed test files, tree guards, same-package tests, files whose source imports a changed module; what nothing
 closer than a boot connects to the change stays out even with room to spare, unless `test_refill=on` in `landq.conf`
 (`--test-refill on`) — and defers the rest to main-check, which names a
@@ -806,6 +806,24 @@ typecheck, lint and regen run below the test steps (`LAND_STATIC_NICE`), since t
 cores. Taken from Ataraxy Labs' land: `repro` and the failing tail in every refusal, `untested` and the test lock,
 `advise` (`test-select --advise`). Not taken: signed per-landing attestations and `land verify` (no third party to
 convince inside one owner's fleet), kept build outputs, SDKs and GitHub integrations.
+
+## What a unit test file costs
+
+A gate prices a unit test file by that file's own runs on the gate's host, never by another host's seconds and a factor:
+
+1. After its verdict a gate keeps the time of every green file it ran here, one file per gate in `host-times/` beside
+   the known reds. A result served from the cache, a red file and a file another host ran leave no time, nor does a gate
+   its host broke, that was cut off or that was stopped. A refused gate's green files count. A failure to keep them is
+   never the gate's.
+2. A file costs the median of its last five runs. With one or two runs it costs the lower one, with none the shared
+   record's time (`results.json`), and 3 s when that has none either.
+3. Only three runs or more here can put a file over `LAND_FILE_MAX` (90 s) and so out of the gate; every other price
+   stops at 90 s. `host-slow.files` in the gate's logs names those files: `<file> <seconds> <runs>`.
+4. A run stops counting when the test file itself changes, and after seven days, so a file somebody made faster comes
+   back without anyone's help.
+
+The budget therefore counts the host's own seconds. `LANDER_TEST_BUDGET` in a host's `lander.conf`
+(`setup-lander.ts --test-budget <seconds>`) sizes it for that host; without the line it is 900 again, with no landing.
 
 ## What a verdict says about test coverage
 
