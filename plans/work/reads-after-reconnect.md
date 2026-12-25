@@ -1,0 +1,50 @@
+---
+work: plan
+id: rdaftrcn
+workstream: rcjhw814
+short: Reconnect
+audience: internal
+---
+
+# Every view reads again after a reconnect
+
+> Status (2026-12-25): **DECIDED** by the orchestrator (mail 3206c54b), from ask n31anv3z. The bell is done
+> (`fix(inbox): the bell counts what arrived while the page was cut off`), the two commits below are not started.
+
+A watch that only signals "something changed" replays nothing. A view that follows one and does not read again once the
+connection is back shows an old value until the next change or a reload. Found with the bell's number, proven there by a
+browser test; the rest of this list comes from reading the code (2026-12-25), not from a test.
+
+## The list
+
+| After a cut                                              | Views                                                                                                                                                                                                  |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Stays old                                                | Settings page, settings search, the page's own `web.*` settings, Agents, Models, the model choice (open thread and page), the account chips' settings, the backlog board, Files (open file and folders) |
+| Stays old if the last open question was answered meanwhile | the question form in a thread, the Questions panel                                                                                                                                                      |
+| Stays old if the view had received no event yet          | budget chip, Budgets, Usage, subagent rows, a turn's progress in the thread list; in the terminal, agent progress                                                                                        |
+| Misses inbox changes only                                | branch map                                                                                                                                                                                             |
+| Corrects itself by timer                                 | running work (15 s); context cards, thread line, work banner (30 s)                                                                                                                                    |
+
+## What gets built
+
+One shared "something changed, read again" feed in `packages/web-plugin` with the reconnect inside it, so a view cannot
+forget it. `changeEvents`, `queryAnswers`, the bell's feed, the account changes, the process rows and the thread's
+background jobs move onto it.
+
+- [ ] First commit: the shared feed and its test, with Agents, Models, the model choice and the account chips on it. The test marks each watch "sends its state first" or "only signals" and fails for an unmarked one and for a view that follows an "only signals" watch directly. The views left are a named list that may only get shorter, and the test says so. The "no event yet" group belongs here if the feed covers it for free (ask n31anv3z) ^rcnfeed1
+- [ ] Second commit: the other views of the list, until the test's named list is empty (ask n31anv3z) ^rcnvws2k
+- [ ] Terminal: agent progress of a thread that had sent no event yet is right after a reconnect (ask n31anv3z) ^rcnterm3
+
+## Conditions
+
+1. Only what is on screen reads after a reconnect. A view in a hidden tab is marked old and reads when it is shown.
+2. An open draft, an edited setting not yet saved, a half-answered question form and the scroll position survive the new
+   read: one test for the settings page and one for the question form.
+3. The reads wait the same 150 ms and leave together in the joined call (`5309240f6193`). The branch map and the work
+   banner keep their slower pace. The messages after a reconnect are counted before and after, with one thread and with
+   several tabs open; a clear rise goes to the orchestrator before landing.
+
+## Order
+
+The bell commit first. Both commits start from main once the restart fix and the bell are on it.
+`context-column-component.ts` and `thread-view-part.ts` wait until the sync line is merged.
