@@ -1,3 +1,4 @@
+import { Subscription } from '@effect/ui'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { Checkbox, CheckboxEvents, RadioGroup, RadioGroupEvents } from '@effect/ui-kit'
@@ -9,19 +10,15 @@ import { Effect } from 'effect'
 import type { Question } from '../src/question-contracts.ts'
 import { questionTimelineCard } from '../src/ui-metadata.ts'
 import { QuestionAnswer } from '../src/ui/question-answer.ts'
-import questionCardIsland, {
-  AnswerQuestion,
-  AnswerQuestions,
-  QuestionCard,
-  QuestionCardMessage,
-  QuestionCardNoDeps,
-  ReadQuestion,
-} from '../src/ui/question-card.ts'
+import questionCardIsland, { AnswerQuestion, AnswerQuestions, QuestionCard, QuestionCardMessage, QuestionCardNoDeps } from '../src/ui/question-card.ts'
 
 /**
  * The card under a `questions.ask` tool row (`timeline.card:questions.ask`): it reads its question by call id and answers
  * it with the composer the Questions panel draws (`QuestionAnswer.form`), so the timeline and the panel answer alike.
  */
+
+/** The card's own live read, as a scene feeds it. */
+const reading = Subscription.keyOf('questions', [])
 
 const question = (over: Partial<Question> = {}): Question => ({
   id: 'q-1',
@@ -65,14 +62,10 @@ const composing = <S extends { expectMount: (mount: ReturnType<typeof PluginComp
 }
 
 const loaded = (value: Question) =>
-  Effect.map(HtmlScene.make(QuestionCardNoDeps, {}), s =>
-    composing(s.expectHas(ReadQuestion.make()).resolve(ReadQuestion, QuestionCardMessage.Loaded({ questions: [value] })), [value]),
-  )
+  Effect.map(HtmlScene.make(QuestionCardNoDeps, {}), s => composing(s.subscription(reading, QuestionCardMessage.Read({ questions: [value] })), [value]))
 
 const loadedMany = (values: ReadonlyArray<Question>) =>
-  Effect.map(HtmlScene.make(QuestionCardNoDeps, {}), s =>
-    composing(s.expectHas(ReadQuestion.make()).resolve(ReadQuestion, QuestionCardMessage.Loaded({ questions: [...values] })), values),
-  )
+  Effect.map(HtmlScene.make(QuestionCardNoDeps, {}), s => composing(s.subscription(reading, QuestionCardMessage.Read({ questions: [...values] })), values))
 
 describe('the question card', () => {
   it.effect('is declared as an island under the questions.ask row', () =>
@@ -89,8 +82,7 @@ describe('the question card', () => {
       const s = yield* HtmlScene.make(QuestionCardNoDeps, {})
       s.expect(Locator.attr('data-question', 'pending'))
         .toHaveAttribute('hidden', '')
-        .expectHas(ReadQuestion.make())
-        .resolve(ReadQuestion, QuestionCardMessage.Loaded({ questions: [question()] }))
+        .subscription(reading, QuestionCardMessage.Read({ questions: [question()] }))
         .expectMount(PluginComposer.Completion({}))
         .expectMount(FitFrame({ label: 'Preview: Yes', min: 48, max: 200 }))
         .expectMount(FitFrame({ label: 'Preview: No', min: 48, max: 200 }))
@@ -128,8 +120,7 @@ describe('the question card', () => {
   it.effect('scene: a call with no question yet, or none at all, draws nothing', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(QuestionCardNoDeps, {})
-      s.expectHas(ReadQuestion.make())
-        .resolve(ReadQuestion, QuestionCardMessage.Loaded({ questions: [] }))
+      s.subscription(reading, QuestionCardMessage.Read({ questions: [] }))
         .expect(Locator.attr('data-question', 'pending'))
         .toHaveAttribute('hidden', '')
         .expect(Locator.text('Question…'))
@@ -419,7 +410,7 @@ describe('a question rendered rich, recommended and gathered', () => {
     Effect.gen(function* () {
       const own = question({ id: 'q-own', header: 'Database', question: 'Which database?' })
       const waiting = yield* Effect.map(HtmlScene.make(QuestionCardNoDeps, {}), scene =>
-        scene.expectHas(ReadQuestion.make()).resolve(ReadQuestion, QuestionCardMessage.Loaded({ questions: [own], thread: 't-1' })),
+        scene.subscription(reading, QuestionCardMessage.Read({ questions: [own], thread: 't-1' })),
       )
       waiting
         .expect(Locator.attr('data-question', 'waiting'))
@@ -437,7 +428,7 @@ describe('a question rendered rich, recommended and gathered', () => {
     Effect.gen(function* () {
       const parked = question({ id: 'q-run', header: 'Layout', question: 'Which layout?', onRunCard: true })
       const card = yield* Effect.map(HtmlScene.make(QuestionCardNoDeps, {}), scene =>
-        scene.expectHas(ReadQuestion.make()).resolve(ReadQuestion, QuestionCardMessage.Loaded({ questions: [parked], thread: 't-1' })),
+        scene.subscription(reading, QuestionCardMessage.Read({ questions: [parked], thread: 't-1' })),
       )
       card
         .expect(Locator.attr('data-question-waiting', 'q-run'))
@@ -461,12 +452,7 @@ describe('a question rendered rich, recommended and gathered', () => {
         batch: { id: 'q-b1', index: 1, total: 2 },
       })
       const batch = yield* Effect.map(HtmlScene.make(QuestionCardNoDeps, {}), scene =>
-        composing(
-          scene
-            .expectHas(ReadQuestion.make())
-            .resolve(ReadQuestion, QuestionCardMessage.Loaded({ questions: [first, second], thread: 't-1', place: 'composer' })),
-          [first, second],
-        ),
+        composing(scene.subscription(reading, QuestionCardMessage.Read({ questions: [first, second], thread: 't-1', place: 'composer' })), [first, second]),
       )
       batch
         .expect(Locator.attr('data-question-batch'))

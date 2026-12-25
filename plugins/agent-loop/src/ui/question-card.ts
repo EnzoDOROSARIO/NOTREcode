@@ -8,13 +8,15 @@ import { KernelClient } from '@notrecode/web-plugin/client'
 import { type AskedQuestion, composerAnswers } from '@notrecode/web-plugin/composer-answers'
 import { classes } from '@notrecode/web-plugin/design'
 import { describeError } from '@notrecode/web-plugin/errors'
+import { LiveRead } from '@notrecode/web-plugin/live-read'
 import { InlineMarkdown } from '@notrecode/web-plugin/markdown'
 import { stackCard, stackIcons } from '@notrecode/web-plugin/stack-card'
-import { Context, Duration, Effect, Option, Result, Schema, Stream } from 'effect'
+import { Context, Effect, Option, Result, Schema, Stream } from 'effect'
 import { QuestionLine } from '../question-board.ts'
-import { Question, QuestionRefused, questionsAnswer, questionsAnswerMany, questionsBatch, questionsPending, questionsWatch } from '../question-contracts.ts'
+import { Question, QuestionRefused, questionsAnswer, questionsAnswerMany, questionsBatch, questionsPending } from '../question-contracts.ts'
 import { QuestionAnswer, stickyActions } from './question-answer.ts'
 import { AnswerOverlay, type PressedAnswer } from './answer-overlay.ts'
+import { questionChanges } from './question-changes.ts'
 
 /**
  * The ask-the-user card under a `questions.ask` tool row (`timeline.card:questions.ask`): the questions the call asked
@@ -61,28 +63,28 @@ const Place = Schema.Literals(['timeline', 'composer', 'status'])
 /** Which questions a card with no call holds; `question-status.ts` provides the other one. */
 export const QuestionPlace = Context.Reference<'composer' | 'status'>('notrecode/agent-loop/QuestionPlace', { defaultValue: () => 'composer' })
 
+/** The questions this card shows: its call's, or what its place above the composer holds; with the thread's id. */
+const formFields = {
+  questions: Schema.Array(Question),
+  thread: Schema.optionalKey(Schema.String),
+  place: Schema.optionalKey(Place),
+  panel: Schema.optionalKey(Schema.String),
+}
+
 export const QuestionCardMessage = UiSchema.TaggedEnum({
-  /** The questions this card shows: its call's, or what its place above the composer holds; with the thread's id. */
-  Loaded: {
-    questions: Schema.Array(Question),
-    thread: Schema.optionalKey(Schema.String),
-    place: Schema.optionalKey(Place),
-    panel: Schema.optionalKey(Schema.String),
-  },
-  Reloaded: {
-    questions: Schema.Array(Question),
-    thread: Schema.optionalKey(Schema.String),
-    place: Schema.optionalKey(Place),
-    panel: Schema.optionalKey(Schema.String),
-    error: Schema.NullOr(Schema.String),
-  },
+  /** The questions as a read found them, at the start and after each change. */
+  Read: formFields,
+  /** They could not be read: what the card showed stays, and the next change reads again. */
+  ReadFailed: { error: Schema.String },
+  /** The questions as an answer given here left them. */
+  Loaded: formFields,
+  Reloaded: { ...formFields, error: Schema.NullOr(Schema.String) },
   /** The call's questions as every view draws them now: the last read with each pressed answer on top. */
   WatchedBatch: { questions: Schema.Array(Question) },
   /** What waits on the person in the thread, as every view draws it now: a card above the composer takes its own. */
   WatchedPending: { pending: Schema.Array(Question) },
+  /** An answer given here was refused. */
   Failed: { error: Schema.String },
-  /** A question of this card's thread changed: read the form again. */
-  Changed: {},
   Toggled: { id: Schema.String, label: Schema.String },
   Typed: { id: Schema.String, text: Schema.String },
   /** One press on the only question the composer holds: a single choice answers it, several toggle. */
@@ -118,11 +120,9 @@ const readForm = Effect.fn('question form read')(function* (
 ) {
   const thread = params['threadId'] ?? ''
   if (params['callId'] === undefined) {
-    // A new thread's draft has no thread yet; a read that fails leaves the dock empty rather than an error above the composer.
-    const waiting =
-      thread === ''
-        ? []
-        : yield* AnswerOverlay.drawnRead(client, questionsPending, { threadId: thread }).pipe(Effect.orElseSucceed((): ReadonlyArray<Question> => []))
+    // A new thread's draft has no thread yet.
+    const waiting = thread === '' ? [] : yield* AnswerOverlay.drawnRead(client, questionsPending, { threadId: thread })
+
     return { questions: waiting.filter(question => answerPlace(question) === place), thread, place, panel: params['panel'] ?? '' }
   }
   const questions = yield* AnswerOverlay.drawnRead(client, questionsBatch, { threadId: thread, callId: params['callId'] ?? '' })
@@ -139,24 +139,25 @@ const pressedOf = (options: { readonly params: Readonly<Record<string, string>>;
   custom: options.draft.custom.trim(),
 })
 
-/** The questions the slot's `questions.ask` call asked, or those its place holds, read at mount and on each change. */
-export class ReadQuestion extends Command.Service<ReadQuestion>()('question-card/Read', { args: {}, success: QuestionCardMessage, mode: 'switch' }) {
-  static readonly layer = this.toLayer(
+/**
+ * The card's questions, read again as they change. A place above the composer says nothing of a read that failed: what it
+ * held stays, and the next change reads again.
+ */
+const readCard = () =>
+  Stream.unwrap(
     Effect.gen(function* () {
       const params = yield* IslandParams
       const client = yield* KernelClient
       const place = yield* QuestionPlace
+      const thread = params['threadId'] ?? ''
 
-      return () =>
-        readForm(client, params, place).pipe(
-          Effect.match({
-            onSuccess: form => QuestionCardMessage.Loaded(form),
-            onFailure: error => QuestionCardMessage.Failed({ error: describeError(error) }),
-          }),
-        )
+      return LiveRead.follow({
+        changes: thread === '' ? Stream.empty : questionChanges(thread),
+        read: readForm(client, params, place).pipe(Effect.map(form => QuestionCardMessage.Read(form))),
+        ...(params['callId'] === undefined ? {} : { failed: (error: unknown) => QuestionCardMessage.ReadFailed({ error: describeError(error) }) }),
+      })
     }),
   )
-}
 
 /**
  * `questions.answer` for one question: the draft, a skip (nothing chosen), or the agent's proposed reply confirmed by
@@ -399,7 +400,12 @@ const QuestionCardModel = Schema.Struct({
   drafts: Schema.Record(Schema.String, Draft),
   skipped: Schema.Record(Schema.String, Schema.Boolean),
   busy: Schema.Boolean,
+  /** Why the last answer was refused: it stays while a question it was given with still waits. */
   error: Schema.NullOr(Schema.String),
+  /** Whether the questions were read once. */
+  loaded: Schema.Boolean,
+  /** Why they could not be read, until they are. */
+  readError: Schema.NullOr(Schema.String),
   /** Above the composer (no call) it holds only what waits, and folds to one line. */
   place: Place,
   folded: Schema.Boolean,
@@ -499,21 +505,24 @@ const composed = ([panel, id]: readonly [string, string]) =>
     )
   })
 
-/** Each write to a question shown in `thread` (asked, answered, passed up), settled into one read per burst. */
-const watchThread = ([thread]: readonly [string]) =>
-  Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(questionsWatch, { threadId: thread })))).pipe(
-    Stream.debounce(Duration.millis(150)),
-    Stream.map(() => QuestionCardMessage.Changed()),
-    Stream.catch(() => Stream.empty),
-  )
-
 const Def = Html.component({ name: 'QuestionCard', model: QuestionCardModel, message: QuestionCardMessage, events: IslandEvents })
 
 export const QuestionCardNoDeps = Def.make({
   init: $ =>
-    $.set({ questions: [], thread: '', drafts: {}, skipped: {}, busy: false, error: null, place: 'timeline', folded: false, panel: '', typing: false }).run(
-      ReadQuestion.make(),
-    ),
+    $.set({
+      questions: [],
+      thread: '',
+      drafts: {},
+      skipped: {},
+      busy: false,
+      error: null,
+      loaded: false,
+      readError: null,
+      place: 'timeline',
+      folded: false,
+      panel: '',
+      typing: false,
+    }),
   subscriptions: $ => {
     const asked = askedOf($.model)
     const several = $.model.place === 'composer' && formOf($.model).length > 1 ? formOf($.model)[0] : undefined
@@ -534,13 +543,21 @@ export const QuestionCardNoDeps = Def.make({
           publishAsked,
         ),
       asked !== undefined && Subscription.make('composed', [$.model.panel, asked.id] as const, composed),
-      $.model.thread !== '' &&
-        ($.model.place !== 'timeline' || $.model.questions.some(question => question.status === 'open')) &&
-        Subscription.make('questions', [$.model.thread] as const, watchThread),
+      // An answer on its way settles the form itself: a read must not redraw it under the person's press. Once it is back,
+      // the questions are read again, with what changed meanwhile. A call whose questions are all settled reads no more.
+      !$.model.busy &&
+        (!$.model.loaded || $.model.place !== 'timeline' || $.model.questions.some(question => question.status === 'open')) &&
+        Subscription.make('questions', [] as const, readCard),
       $.model.thread !== '' && Subscription.make('form', [$.model.thread, $.model.place] as const, watchForm),
     ]
   },
   update: {
+    Read: ($, read) => {
+      const next = { ...$.model, ...settledForm($.model, read) }
+      const before = new Set(formOf($.model).map(question => question.id))
+      return $.evolve({ ...next, loaded: true, readError: null, error: formOf(next).some(question => before.has(question.id)) ? $.model.error : null })
+    },
+    ReadFailed: ($, { error }) => $.evolve({ readError: error }),
     Loaded: ($, loaded) => $.evolve({ ...settledForm($.model, loaded), busy: false, error: null }),
     Reloaded: ($, loaded) => $.evolve({ ...settledForm($.model, loaded), busy: false, error: loaded.error }),
     WatchedBatch: ($, { questions }) => ($.model.place === 'timeline' ? $.evolve(settledForm($.model, { questions, guessed: true })) : $),
@@ -549,8 +566,6 @@ export const QuestionCardNoDeps = Def.make({
         ? $
         : $.evolve(settledForm($.model, { questions: pending.filter(question => answerPlace(question) === $.model.place), guessed: true })),
     Failed: ($, { error }) => $.evolve({ busy: false, error }),
-    // A submit in flight settles the form itself: a change it caused must not redraw the form under the person's press.
-    Changed: $ => ($.model.busy ? $ : $.run(ReadQuestion.make())),
     Toggled: ($, { id, label }) => {
       const question = findQuestion($.model, id)
       if (question === undefined) return $
@@ -647,7 +662,8 @@ export const QuestionCardNoDeps = Def.make({
     Folded: $ => $.evolve({ folded: !$.model.folded }),
   },
   view: (h, model) => {
-    const alert = model.error === null ? [] : [h.p.attr('role', 'alert').class(styles.alert).children(model.error)]
+    const error = model.error ?? model.readError
+    const alert = error === null ? [] : [h.p.attr('role', 'alert').class(styles.alert).children(error)]
     const questions = model.questions
     const docked = model.place !== 'timeline'
     const cardClass = docked ? classes(stackCard, styles.dock) : styles.card
@@ -656,7 +672,7 @@ export const QuestionCardNoDeps = Def.make({
     if (docked && formOf(model).length === 0) return h.span.attr('data-question-dock', '').attr('hidden', '')
     // A call still streaming its input, or one that asked nothing, has no question: a card only draws a real one.
     if (questions.length === 0)
-      return model.error === null
+      return error === null
         ? h.span.attr('data-question', 'pending').attr('hidden', '')
         : h.section
             .attr('data-question', 'error')
@@ -973,6 +989,6 @@ export const QuestionCardNoDeps = Def.make({
 })
 
 /** Each card reads its own slot's params (`local`): a shared layer would read the first card's questions for all. */
-export const QuestionCard = QuestionCardNoDeps.pipe(Component.provide([ReadQuestion.layer, AnswerQuestion.layer, AnswerQuestions.layer], { local: true }))
+export const QuestionCard = QuestionCardNoDeps.pipe(Component.provide([AnswerQuestion.layer, AnswerQuestions.layer], { local: true }))
 
 export default { component: QuestionCard, events: IslandEvents } satisfies IslandModule

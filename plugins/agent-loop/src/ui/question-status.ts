@@ -1,7 +1,7 @@
 import { Component } from '@effect/ui'
 import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
 import { Layer } from 'effect'
-import { AnswerQuestion, AnswerQuestions, QuestionCardNoDeps, QuestionPlace, ReadQuestion } from './question-card.ts'
+import { AnswerQuestion, AnswerQuestions, QuestionCardNoDeps, QuestionPlace } from './question-card.ts'
 
 /**
  * The questions nobody waits for (`questions.ask` with `wait: false`), as a band of Status: the question card's form,
@@ -10,7 +10,7 @@ import { AnswerQuestion, AnswerQuestions, QuestionCardNoDeps, QuestionPlace, Rea
 const inStatus = Layer.succeed(QuestionPlace, 'status')
 
 const QuestionStatus = QuestionCardNoDeps.pipe(
-  Component.provide([ReadQuestion.layer.pipe(Layer.provide(inStatus)), AnswerQuestion.layer, AnswerQuestions.layer.pipe(Layer.provide(inStatus))], {
+  Component.provide([inStatus, AnswerQuestion.layer, AnswerQuestions.layer.pipe(Layer.provide(inStatus))], {
     local: true,
   }),
 )

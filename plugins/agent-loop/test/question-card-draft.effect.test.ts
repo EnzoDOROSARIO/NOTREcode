@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { Subscription } from '@effect/ui'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { RadioGroup, RadioGroupEvents } from '@effect/ui-kit'
@@ -6,12 +7,15 @@ import { PluginComposer } from '@notrecode/web-plugin/composer'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
 import type { Question } from '../src/question-contracts.ts'
-import { AnswerQuestion, QuestionCardMessage, QuestionCardNoDeps, ReadQuestion } from '../src/ui/question-card.ts'
+import { AnswerQuestion, QuestionCardMessage, QuestionCardNoDeps } from '../src/ui/question-card.ts'
 
 /**
  * A half-typed answer survives a page refresh: the card keeps its draft in this browser's localStorage, per question, and
  * clears it once the answer is sent or the question is settled.
  */
+
+/** The card's own live read, as a scene feeds it. */
+const reading = Subscription.keyOf('questions', [])
 
 const question = (over: Partial<Question> = {}): Question => ({
   id: 'q-1',
@@ -38,9 +42,7 @@ const composing = <S extends { expectMount: (mount: ReturnType<typeof PluginComp
     : s
 
 const loaded = (value: Question) =>
-  Effect.map(HtmlScene.make(QuestionCardNoDeps, {}), s =>
-    composing(s.expectHas(ReadQuestion.make()).resolve(ReadQuestion, QuestionCardMessage.Loaded({ questions: [value] })), [value]),
-  )
+  Effect.map(HtmlScene.make(QuestionCardNoDeps, {}), s => composing(s.subscription(reading, QuestionCardMessage.Read({ questions: [value] })), [value]))
 
 describe('the question card draft', () => {
   it.effect('a half-typed answer and choice come back after the page refreshes', () =>

@@ -1,4 +1,4 @@
-import { Component } from '@effect/ui'
+import { Component, Subscription } from '@effect/ui'
 import { NavigateListRows } from '@notrecode/web-plugin/list-keys'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
@@ -15,7 +15,6 @@ import type { QuestionBoard, QuestionRow } from '../src/question-contracts.ts'
 import { questionsCard, questionsPanel } from '../src/ui-metadata.ts'
 import {
   AnswerQuestion,
-  LoadBoard,
   Questions,
   QuestionsMessage,
   ReadOpening,
@@ -24,6 +23,9 @@ import {
   UseReplyCommand,
   questionsUrl,
 } from '../src/ui/questions.ts'
+
+/** The panel's live read of a scope, as a scene feeds it; `asked` counts the answers given in the panel. */
+const boardRead = (thread: string, asked = 0) => Subscription.keyOf('boardRead', [thread, asked])
 
 /**
  * The Questions panel (`plugins/agent-loop/README.md`): one list of "Asked you" and "You asked",
@@ -159,7 +161,7 @@ const opened = (url: Partial<typeof questionsUrl.defaults> = {}, boardValue: Que
     s.resolve(questionsUrl.reading, { ...questionsUrl.defaults, ...url })
       .resolve(ReadOpening, QuestionsMessage.Opened({ thread: '', item: '' }))
       .resolve(questionsUrl.writing, undefined)
-      .resolve(LoadBoard, QuestionsMessage.Loaded({ board: boardValue }))
+      .subscription(boardRead(''), QuestionsMessage.Loaded({ board: boardValue }))
     if (boardValue.rows.length > 0) s.expectMount(NavigateListRows({ row: '[data-question-row]' }))
     if (boardValue.rows.some(each => each.threadId !== null)) s.resolve(ReadThreadsSeen, QuestionsMessage.SawThreads({ seen: [{ thread: 't-1', at: seenAt }] }))
     return s
@@ -216,7 +218,7 @@ describe('the card and the panel agree on what is new', () => {
             .resolve(questionsUrl.reading, { ...questionsUrl.defaults, status })
             .resolve(ReadOpening, QuestionsMessage.Opened({ thread: 't-1', item }))
             .resolve(questionsUrl.writing, undefined)
-            .resolve(LoadBoard, QuestionsMessage.Loaded({ board: fixture }))
+            .subscription(boardRead('t-1'), QuestionsMessage.Loaded({ board: fixture }))
             .expectMount(NavigateListRows({ row: '[data-question-row]' }))
             .resolve(ReadThreadsSeen, QuestionsMessage.SawThreads({ seen: [{ thread: 't-1', at: seen }] }))
         })
@@ -462,7 +464,7 @@ describe('Questions panel', () => {
       s.resolve(questionsUrl.reading, { ...questionsUrl.defaults })
         .resolve(ReadOpening, QuestionsMessage.Opened({ thread: 't-1', item: '' }))
         .resolve(questionsUrl.writing, undefined)
-        .resolve(LoadBoard, QuestionsMessage.Loaded({ board }))
+        .subscription(boardRead('t-1'), QuestionsMessage.Loaded({ board }))
         .expectMount(NavigateListRows({ row: '[data-question-row]' }))
         .resolve(ReadThreadsSeen, QuestionsMessage.SawThreads({ seen: [{ thread: 't-1', at: 5 }] }))
         .expectMount(PluginComposer.Completion({}))
@@ -493,9 +495,8 @@ describe('Questions panel', () => {
         .resolve(ReadOpening, QuestionsMessage.Opened({ thread: 't-1', item: '' }))
         .expectHas(questionsUrl.save({ ...questionsUrl.defaults, thread: 't-1' }))
         .resolve(questionsUrl.writing, undefined)
-        .expectHas(LoadBoard.make({ thread: 't-1' }))
         // An older read across threads may still answer: the pinned panel shows only its own thread's rows.
-        .resolve(LoadBoard, QuestionsMessage.Loaded({ board: across, threads, now }))
+        .subscription(boardRead('t-1'), QuestionsMessage.Loaded({ board: across, threads, now }))
         .expectMount(NavigateListRows({ row: '[data-question-row]' }))
         // The tab names its thread, as the header's chip does.
         .emitted(IslandEvents.TitleChanged({ title: 'Questions check' }))
@@ -555,7 +556,7 @@ describe('Questions panel', () => {
       s.resolve(questionsUrl.reading, { ...questionsUrl.defaults, status: 'answered' })
         .resolve(ReadOpening, QuestionsMessage.Opened({ thread: '', item: '' }))
         .resolve(questionsUrl.writing, undefined)
-        .resolve(LoadBoard, QuestionsMessage.Loaded({ board: days, now }))
+        .subscription(boardRead(''), QuestionsMessage.Loaded({ board: days, now }))
         .expectMount(NavigateListRows({ row: '[data-question-row]' }))
         .resolve(ReadThreadsSeen, QuestionsMessage.SawThreads({ seen: [{ thread: 't-1', at: null }] }))
       const heads = [
@@ -593,7 +594,7 @@ describe('Questions panel', () => {
       s.resolve(questionsUrl.reading, { ...questionsUrl.defaults })
         .resolve(ReadOpening, QuestionsMessage.Opened({ thread: 't-1', item: '' }))
         .resolve(questionsUrl.writing, undefined)
-        .resolve(LoadBoard, QuestionsMessage.Loaded({ board }))
+        .subscription(boardRead('t-1'), QuestionsMessage.Loaded({ board }))
         .expectMount(NavigateListRows({ row: '[data-question-row]' }))
         .resolve(ReadThreadsSeen, QuestionsMessage.SawThreads({ seen: [{ thread: 't-1', at: null }] }))
         .expect(Locator.attr('data-question-row', 'q:bbbbbbbb'))
@@ -628,8 +629,7 @@ describe('Questions panel', () => {
         .click(Locator.attr('data-question-submit', 'q:bbbbbbbb'))
         .expectHas(AnswerQuestion.make({ id: 'q:bbbbbbbb', selected: ['no'], custom: '', threadId: 't-1', callId: null }))
         .resolve(AnswerQuestion, QuestionsMessage.Answered({ id: 'q:bbbbbbbb' }))
-        .expectHas(LoadBoard.make({ thread: '' }))
-        .resolve(LoadBoard, QuestionsMessage.Loaded({ board: answeredBoard }))
+        .subscription(boardRead('', 1), QuestionsMessage.Loaded({ board: answeredBoard }))
         .expect(Locator.attr('data-question-row', 'q:bbbbbbbb'))
         .toBeAbsent()
     }),
@@ -708,8 +708,7 @@ describe('Questions panel', () => {
         .click(Locator.attr('data-question-use-reply', 'm-42'))
         .expectHas(UseReplyCommand.make({ id: 'q:bbbbbbbb', messageId: 'm-42', threadId: 't-1', callId: null, selected: ['yes'], custom: '' }))
         .resolve(UseReplyCommand, QuestionsMessage.Answered({ id: 'q:bbbbbbbb' }))
-        .expectHas(LoadBoard.make({ thread: '' }))
-        .resolve(LoadBoard, QuestionsMessage.Loaded({ board: answeredBoard }))
+        .subscription(boardRead('', 1), QuestionsMessage.Loaded({ board: answeredBoard }))
         .expect(Locator.attr('data-question-row', 'q:bbbbbbbb'))
         .toBeAbsent()
     }),

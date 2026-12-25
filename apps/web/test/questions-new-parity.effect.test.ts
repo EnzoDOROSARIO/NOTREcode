@@ -7,11 +7,14 @@ import { assert, describe, it } from '@effect/vitest'
 import { questionBoardOf } from '@notrecode/agent-loop/question-board'
 import type { QuestionRow } from '@notrecode/agent-loop/questions'
 import { questionsCard } from '@notrecode/agent-loop/ui-metadata'
-import { LoadBoard, Questions, QuestionsMessage, ReadOpening, ReadThreadsSeen, questionsUrl } from '@notrecode/agent-loop/ui/questions'
+import { Questions, QuestionsMessage, ReadOpening, ReadThreadsSeen, questionsUrl } from '@notrecode/agent-loop/ui/questions'
 import { ContextCards } from '@notrecode/runtime-contracts/context-cards'
 import { cardTabsChild } from '@notrecode/web-plugin/card-tabs'
 import { Effect } from 'effect'
 import { ContextColumnMessage, ContextColumnNoDeps, LoadCards } from '../src/web/views/context-column-component.ts'
+
+/** The panel's live read of a scope, as a scene feeds it; `asked` counts the answers given in the panel. */
+const boardRead = (thread: string, asked = 0) => Subscription.keyOf('boardRead', [thread, asked])
 
 /**
  * "New" means unread in the row's own thread (lead, round 9): each thread's Questions card and the Questions panel across
@@ -124,7 +127,7 @@ describe('the Questions card and the panel across threads dot the same rows', ()
         .resolve(questionsUrl.reading, { ...questionsUrl.defaults })
         .resolve(ReadOpening, QuestionsMessage.Opened({ thread: '', item: '' }))
         .resolve(questionsUrl.writing, undefined)
-        .resolve(LoadBoard, QuestionsMessage.Loaded({ board: boardOf(rows), now: 400 }))
+        .subscription(boardRead(''), QuestionsMessage.Loaded({ board: boardOf(rows), now: 400 }))
         .expectMount(NavigateListRows({ row: '[data-question-row]' }))
         .expectHas(ReadThreadsSeen.make({ threads: ['t-1', 't-2'] }))
         .resolve(
@@ -208,7 +211,7 @@ describe('the Questions card and the panel across threads dot the same rows', ()
         .resolve(questionsUrl.reading, { ...questionsUrl.defaults, status: 'answered' })
         .resolve(ReadOpening, QuestionsMessage.Opened({ thread: 't-1', item: '' }))
         .resolve(questionsUrl.writing, undefined)
-        .resolve(LoadBoard, QuestionsMessage.Loaded({ board, now }))
+        .subscription(boardRead('t-1'), QuestionsMessage.Loaded({ board, now }))
         .expectMount(NavigateListRows({ row: '[data-question-row]' }))
         .resolve(ReadThreadsSeen, QuestionsMessage.SawThreads({ seen: [{ thread: 't-1', at: null }] }))
         .expect(Locator.attr('data-question-meta'))

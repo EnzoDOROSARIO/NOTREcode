@@ -11,17 +11,19 @@ import { KernelClient } from '@notrecode/web-plugin/client'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { srOnly } from '@notrecode/web-plugin/design'
 import { Meta } from '@notrecode/web-plugin/identity'
+import { LiveRead } from '@notrecode/web-plugin/live-read'
 import { InlineMarkdown } from '@notrecode/web-plugin/markdown'
 import { deviceStore } from '@notrecode/web-plugin/device-store'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { PanelParts } from '@notrecode/web-plugin/panel'
 import { SelectField } from '@notrecode/web-plugin/select-field'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
-import { Duration, Effect, Record, Schema, Stream } from 'effect'
+import { Effect, Record, Schema, Stream } from 'effect'
 import { QuestionLine, QuestionNames, QuestionState } from '../question-board.ts'
-import { QuestionBoard as QuestionBoardSchema, type QuestionRow, questionsAnswer, questionsBoard, questionsWatch } from '../question-contracts.ts'
+import { QuestionBoard as QuestionBoardSchema, type QuestionRow, questionsAnswer, questionsBoard } from '../question-contracts.ts'
 import { QuestionAnswer } from './question-answer.ts'
 import { AnswerOverlay } from './answer-overlay.ts'
+import { questionChanges } from './question-changes.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
@@ -84,6 +86,7 @@ export const QuestionsMessage = UiSchema.TaggedEnum({
   Loaded: { board: QuestionBoardSchema, threads: Schema.optionalKey(Schema.Array(ThreadRef)), now: Schema.optionalKey(Schema.Number) },
   /** The board as every view of it draws it now: its last read with each pressed answer on top (`watched`). */
   Watched: { board: QuestionBoardSchema },
+  /** The board could not be read: what the panel showed stays, and the next change reads again. */
   Failed: { message: Schema.String },
   Searched: { value: Schema.String },
   Filtered: { status: Group },
@@ -99,8 +102,6 @@ export const QuestionsMessage = UiSchema.TaggedEnum({
   UseReply: { id: Schema.String, messageId: Schema.String },
   OpenedLink: { threadId: Schema.String, revision: Schema.String },
   Answered: { id: Schema.String },
-  /** A question of the panel's thread changed, or any question of the caller's: read the board again. */
-  Changed: {},
   /** `questions.answer` refused the row's answer: the row goes back to waiting, with why. */
   AnswerFailed: { id: Schema.String, message: Schema.String },
   /** A group's or an "Earlier" subgroup's header pressed: it folds, or opens again. */
@@ -148,39 +149,24 @@ export class ReadOpening extends Command.Service<ReadOpening>()('questions-islan
 /** The `questions.board` input of a panel's scope: one thread's, or the person's own list. */
 const boardInput = (thread: string) => (thread === '' ? {} : { threadId: thread })
 
-/** One `questions.board` read: the thread the panel is pinned to, or the person's own list, with the titles rows name. */
-export class LoadBoard extends Command.Service<LoadBoard>()('questions-island/LoadBoard', {
-  args: { thread: Schema.String },
-  success: QuestionsMessage,
-  mode: 'switch',
-}) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const client = yield* KernelClient
-
-      const read = ({ thread }: { readonly thread: string }) => {
-        const input = boardInput(thread)
-        const threads = client.invoke(threadsList, { includeArchived: true, limit: 200 }).pipe(
-          Effect.map(page => page.threads.map(each => ({ id: each.id, title: each.title }))),
-          Effect.orElseSucceed((): ReadonlyArray<ThreadRef> => []),
-        )
-        return Effect.all([
-          AnswerOverlay.drawnRead(client, questionsBoard, input).pipe(
-            Effect.match({ onSuccess: board => ({ board, message: '' }), onFailure: error => ({ board: null, message: describeError(error) }) }),
+/** The board of one scope (a thread, or the person's own list) with the titles its rows name, read again as questions change. */
+const readBoard = ([thread]: readonly [string, number]) =>
+  LiveRead.follow({
+    changes: questionChanges(thread),
+    read: KernelClient.use(client =>
+      Effect.all(
+        {
+          board: AnswerOverlay.drawnRead(client, questionsBoard, boardInput(thread)),
+          threads: client.invoke(threadsList, { includeArchived: true, limit: 200 }).pipe(
+            Effect.map(page => page.threads.map(each => ({ id: each.id, title: each.title }))),
+            Effect.orElseSucceed((): ReadonlyArray<ThreadRef> => []),
           ),
-          threads,
-        ]).pipe(
-          Effect.map(([answer, titles]) =>
-            answer.board === null
-              ? QuestionsMessage.Failed({ message: answer.message })
-              : QuestionsMessage.Loaded({ board: answer.board, threads: titles, now: WallClock.currentTimeMillis() }),
-          ),
-        )
-      }
-      return read
-    }),
-  )
-}
+        },
+        { concurrency: 'unbounded' },
+      ),
+    ).pipe(Effect.map(read => QuestionsMessage.Loaded({ ...read, now: WallClock.currentTimeMillis() }))),
+    failed: error => QuestionsMessage.Failed({ message: describeError(error) }),
+  })
 
 /** The groups this device folded ("needs", "answered-earlier"): presentation, kept like the thread list's folds, never the URL. */
 const foldsStore = deviceStore('notrecode.questions.folds', Schema.Array(Schema.String), [])
@@ -608,7 +594,12 @@ const QuestionsModel = Schema.Struct({
   open: Schema.Array(Schema.String),
   folded: Schema.Array(Schema.String),
   loaded: Schema.Boolean,
+  /** Why the last answer was refused: it stays until the next press, whatever is read meanwhile. */
   error: Schema.String,
+  /** Why the board could not be read, until it is. */
+  readError: Schema.String,
+  /** How often an answer given here asked for the board at once. */
+  asked: Schema.Int,
   /** When the list was read: the clock the rows' relative times count from. */
   now: Schema.Number,
   /** The thread the panel was opened on (its `thread` param): it wins over a thread a stale URL still names. */
@@ -733,14 +724,6 @@ const watchBoard = ([thread]: readonly [string]) =>
     Stream.map(board => QuestionsMessage.Watched({ board })),
   )
 
-/** Every write to a question the panel shows (answered in the inbox, the thread card or elsewhere): read the board again. */
-const watchQuestionWrites = ([thread]: readonly [string]) =>
-  Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(questionsWatch, thread === '' ? {} : { threadId: thread })))).pipe(
-    Stream.debounce(Duration.millis(100)),
-    Stream.map(() => QuestionsMessage.Changed()),
-    Stream.catch(() => Stream.empty),
-  )
-
 /** The rows a panel pinned to a thread shows: that thread's own, whatever an older read still holds. */
 const scoped = (rows: ReadonlyArray<QuestionRow>, thread: string): ReadonlyArray<QuestionRow> =>
   thread === '' ? rows : rows.filter(row => row.threadId === null || row.threadId === thread)
@@ -756,6 +739,8 @@ export const QuestionsNoDeps = QuestionsDef.make({
       folded: foldsStore.read(),
       loaded: false,
       error: '',
+      readError: '',
+      asked: 0,
       now: 0,
       opening: '',
       seen: {},
@@ -763,7 +748,6 @@ export const QuestionsNoDeps = QuestionsDef.make({
     }).run(
       questionsUrl.load(values => QuestionsMessage.ReadUrl(values)),
       ReadOpening.make(),
-      LoadBoard.make({ thread: '' }),
     ),
   update: {
     // A tab, a direction and a search all read the board that is already here: one read per thread, no refetch per filter.
@@ -771,7 +755,7 @@ export const QuestionsNoDeps = QuestionsDef.make({
       // The thread the panel was opened on wins; else the URL's, and a read naming none never drops the one shown.
       const thread = $.model.opening !== '' ? $.model.opening : values.thread === '' ? $.model.url.thread : values.thread
       const url = { ...values, thread, item: values.item === '' ? $.model.url.item : values.item }
-      return $.evolve({ url }).run(LoadBoard.make({ thread }))
+      return $.evolve({ url })
     },
     // "Open in Questions" on a thread's card re-scopes a panel already open across threads: its thread replaces the
     // panel's, so the rows, the dots and the baseline are that thread's and "where" goes.
@@ -782,25 +766,24 @@ export const QuestionsNoDeps = QuestionsDef.make({
         url,
         opening: thread,
         open: item === '' ? $.model.open : [...$.model.open.filter(each => each !== item), item],
-      }).run(questionsUrl.save(url), LoadBoard.make({ thread: opened }))
+      }).run(questionsUrl.save(url))
     },
     // A panel scoped to one thread names it on its tab ("Release notes"), as the header chip does.
     Loaded: ($, { board, threads, now }) => {
       const tabTitle = tabTitleOf({ url: $.model.url, threads: threads ?? [] })
       // Opened on a thread without a row (a waiting run's Answer): the question that waits on the person opens expanded.
       const first = $.model.loaded || $.model.url.thread === '' || $.model.open.length > 0 ? undefined : board.rows.find(row => row.needsPerson)
-      const read = { board, threads: threads ?? [], now: now ?? 0, loaded: true, error: '', tabTitle }
+      const read = { board, threads: threads ?? [], now: now ?? 0, loaded: true, readError: '', tabTitle }
       const next = $.evolve(first === undefined ? read : { ...read, open: [first.id] }).run(...seenRead($.model, board.rows))
       return tabTitle === $.model.tabTitle ? next : next.emit(IslandEvents.TitleChanged({ title: tabTitle }))
     },
     Unscoped: $ => {
       const url = { ...$.model.url, thread: '', item: '' }
-      const next = $.evolve({ url, opening: '', tabTitle: '' }).run(questionsUrl.save(url), LoadBoard.make({ thread: '' }))
+      const next = $.evolve({ url, opening: '', tabTitle: '' }).run(questionsUrl.save(url))
       return $.model.tabTitle === '' ? next : next.emit(IslandEvents.TitleChanged({ title: '' }))
     },
     Watched: ($, { board }) => $.evolve({ board }),
-    Changed: $ => $.run(LoadBoard.make({ thread: $.model.url.thread })),
-    Failed: ($, { message }) => $.evolve({ error: message, loaded: true }),
+    Failed: ($, { message }) => $.evolve({ readError: message, loaded: true }),
     Searched: ($, { value }) => $.evolve({ url: { ...$.model.url, q: value } }).run(questionsUrl.save({ ...$.model.url, q: value })),
     Filtered: ($, { status }) => $.evolve({ url: { ...$.model.url, status } }).run(questionsUrl.save({ ...$.model.url, status })),
     Directed: ($, { direction }) => $.evolve({ url: { ...$.model.url, direction } }).run(questionsUrl.save({ ...$.model.url, direction })),
@@ -809,7 +792,7 @@ export const QuestionsNoDeps = QuestionsDef.make({
       return $.evolve({ url }).run(questionsUrl.save(url))
     },
     ToggledRow: ($, { id }) =>
-      $.evolve({ open: $.model.open.includes(id) ? $.model.open.filter(each => each !== id) : [...$.model.open, id] }).run(
+      $.evolve({ error: '', open: $.model.open.includes(id) ? $.model.open.filter(each => each !== id) : [...$.model.open, id] }).run(
         questionsUrl.save({ ...$.model.url, item: $.model.open.includes(id) ? '' : id }),
       ),
     Choice: ($, { id, label }) => {
@@ -834,8 +817,7 @@ export const QuestionsNoDeps = QuestionsDef.make({
     },
     OpenedLink: ($, { threadId, revision }) =>
       $.emit(IslandEvents.OpenPanel({ kind: 'vcs-history', params: threadId === '' ? { revision } : { threadId, revision } })),
-    Answered: ($, { id }) =>
-      $.evolve({ drafts: { ...$.model.drafts, [id]: { selected: [], custom: '' } } }).run(LoadBoard.make({ thread: $.model.url.thread })),
+    Answered: ($, { id }) => $.evolve({ drafts: { ...$.model.drafts, [id]: { selected: [], custom: '' } }, asked: $.model.asked + 1 }),
     Folded: ($, { key }) => {
       const folded = $.model.folded.includes(key) ? $.model.folded.filter(each => each !== key) : [...$.model.folded, key]
       return $.evolve({ folded }).run(RememberQuestionFolds.make({ folded }))
@@ -846,9 +828,10 @@ export const QuestionsNoDeps = QuestionsDef.make({
   subscriptions: $ => [
     Subscription.make('questionsUrl', questionsUrl.changes.pipe(Stream.map(values => QuestionsMessage.ReadUrl(values)))),
     Subscription.make('board', [$.model.url.thread] as const, watchBoard),
-    Subscription.make('questionWrites', [$.model.url.thread] as const, watchQuestionWrites),
+    Subscription.make('boardRead', [$.model.url.thread, $.model.asked] as const, readBoard),
   ],
   view: (h, model) => {
+    const error = model.error === '' ? model.readError : model.error
     const rows = scoped(model.board?.rows ?? [], model.url.thread)
     const scopeTitle = model.url.thread === '' ? '' : (model.threads.find(thread => thread.id === model.url.thread)?.title ?? 'This thread')
     const matches = matching(rows, model.url)
@@ -1187,9 +1170,7 @@ export const QuestionsNoDeps = QuestionsDef.make({
                 }),
               ),
           ),
-          model.error === ''
-            ? []
-            : h.p.attr('role', 'alert').attr('data-questions-error', '').class(`${styles.error} ${styles.errorArea}`).children(model.error),
+          error === '' ? [] : h.p.attr('role', 'alert').attr('data-questions-error', '').class(`${styles.error} ${styles.errorArea}`).children(error),
           h.div.class(styles.bodyArea).children(body()),
         ),
       )
@@ -1202,7 +1183,7 @@ export const QuestionsNoDeps = QuestionsDef.make({
  * unscoped panel would open unscoped too.
  */
 export const Questions = QuestionsNoDeps.pipe(
-  Component.provide([ReadOpening.layer, LoadBoard.layer, AnswerQuestion.layer, UseReplyCommand.layer, ReadThreadsSeen.layer], { local: true }),
+  Component.provide([ReadOpening.layer, AnswerQuestion.layer, UseReplyCommand.layer, ReadThreadsSeen.layer], { local: true }),
 )
 
 export default { component: Questions, events: IslandEvents } satisfies IslandModule

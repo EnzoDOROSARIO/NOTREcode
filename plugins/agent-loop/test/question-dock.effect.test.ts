@@ -9,12 +9,15 @@ import { ThreadBands } from '@notrecode/runtime-contracts/thread-bands'
 import { Effect, Schema } from 'effect'
 import { Question } from '../src/question-contracts.ts'
 import { questionBand, questionDockItem, questionStatusItem } from '../src/ui-metadata.ts'
-import { answerPlace, AnswerQuestion, QuestionCardMessage, QuestionCardNoDeps, ReadQuestion } from '../src/ui/question-card.ts'
+import { answerPlace, AnswerQuestion, QuestionCardMessage, QuestionCardNoDeps } from '../src/ui/question-card.ts'
 
 /**
  * Owner ask 5421a423 item 1: the thread's waiting questions dock above the composer and answer there. Since RM-1 and RM-4
  * (plans/work/web-thread-ux.md) the composer holds those a run is parked on, Status those nobody waits for.
  */
+
+/** The card's own live read, as a scene feeds it. */
+const reading = Subscription.keyOf('questions', [])
 
 const question = (over: Partial<Question> = {}): Question => ({
   id: 'q-1',
@@ -69,8 +72,7 @@ describe('the questions dock above the composer', () => {
   it.effect('scene: in Status an open form asks for no more than a band’s room', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(QuestionCardNoDeps, {})
-      s.expectHas(ReadQuestion.make())
-        .resolve(ReadQuestion, QuestionCardMessage.Loaded({ questions: [question({ detached: true })], thread: 't-1', place: 'status' }))
+      s.subscription(reading, QuestionCardMessage.Read({ questions: [question({ detached: true })], thread: 't-1', place: 'status' }))
         .expect(Locator.attr('data-question', 'open'))
         .toHaveAttribute('data-dock-approval', false)
         .expect(Locator.attr('data-question-choice', 'Postgres'))
@@ -81,8 +83,7 @@ describe('the questions dock above the composer', () => {
   it.effect('scene: draws nothing while no question waits', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(QuestionCardNoDeps, {})
-      s.expectHas(ReadQuestion.make())
-        .resolve(ReadQuestion, QuestionCardMessage.Loaded({ questions: [], thread: 't-1', place: 'composer' }))
+      s.subscription(reading, QuestionCardMessage.Read({ questions: [], thread: 't-1', place: 'composer' }))
         .expect(Locator.attr('data-question'))
         .toBeAbsent()
     }),
@@ -91,8 +92,7 @@ describe('the questions dock above the composer', () => {
   it.effect('scene: a waiting question gets the room of a row waiting on a person, and its answer empties the dock', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(QuestionCardNoDeps, {})
-      s.expectHas(ReadQuestion.make())
-        .resolve(ReadQuestion, QuestionCardMessage.Loaded({ questions: [question()], thread: 't-1', place: 'composer' }))
+      s.subscription(reading, QuestionCardMessage.Read({ questions: [question()], thread: 't-1', place: 'composer' }))
         .expect(Locator.attr('data-question', 'open'))
         .toHaveAttribute('data-dock-approval', '')
         .childEmit(RadioGroup, 'choices:q-1', RadioGroupEvents.Picked({ value: 'Postgres' }))
@@ -108,8 +108,7 @@ describe('the questions dock above the composer', () => {
   const docked = (over: Partial<Question> = {}) =>
     Effect.map(HtmlScene.make(QuestionCardNoDeps, {}), s =>
       s
-        .expectHas(ReadQuestion.make())
-        .resolve(ReadQuestion, QuestionCardMessage.Loaded({ questions: [question(over)], thread: 't-1', place: 'composer', panel: 'p-dock' }))
+        .subscription(reading, QuestionCardMessage.Read({ questions: [question(over)], thread: 't-1', place: 'composer', panel: 'p-dock' }))
         .expectMount(AskNumbers({})),
     )
 
@@ -184,8 +183,7 @@ describe('the questions dock above the composer', () => {
   it.effect('scene: folds to one line and opens again', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(QuestionCardNoDeps, {})
-      s.expectHas(ReadQuestion.make())
-        .resolve(ReadQuestion, QuestionCardMessage.Loaded({ questions: [question()], thread: 't-1', place: 'composer' }))
+      s.subscription(reading, QuestionCardMessage.Read({ questions: [question()], thread: 't-1', place: 'composer' }))
         .click(Locator.attr('data-question-fold', 'open'))
         .expect(Locator.attr('data-question-dock', 'folded'))
         .toHaveAttribute('data-dock-approval', false)
@@ -203,8 +201,7 @@ describe('the questions dock above the composer', () => {
     Effect.gen(function* () {
       const asked = question({ question: 'Which header?\n\n```html preview Header\n<div>Short header mock</div>\n```\n\nPick **one**.' })
       const s = yield* HtmlScene.make(QuestionCardNoDeps, {})
-      s.expectHas(ReadQuestion.make())
-        .resolve(ReadQuestion, QuestionCardMessage.Loaded({ questions: [asked], thread: 't-1', place: 'composer' }))
+      s.subscription(reading, QuestionCardMessage.Read({ questions: [asked], thread: 't-1', place: 'composer' }))
         // Open, the fence draws in its sandboxed frame.
         .expectMount(FitFrame({ label: 'Header', min: 48, max: 320 }))
         .click(Locator.attr('data-question-fold', 'open'))
@@ -218,8 +215,7 @@ describe('the questions dock above the composer', () => {
   it.effect('scene: the timeline card of an ask the dock holds keeps one waiting line and no form', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(QuestionCardNoDeps, {})
-      s.expectHas(ReadQuestion.make())
-        .resolve(ReadQuestion, QuestionCardMessage.Loaded({ questions: [question()], thread: 't-1' }))
+      s.subscription(reading, QuestionCardMessage.Read({ questions: [question()], thread: 't-1' }))
         .expect(Locator.attr('data-question-waiting', 'q-1'))
         .toHaveText('Database — Waiting')
         .expect(Locator.attr('data-question-choice', 'Postgres'))

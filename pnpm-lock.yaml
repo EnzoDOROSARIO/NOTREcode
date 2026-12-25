@@ -2501,12 +2501,18 @@ importers:
       '@notrecode/threads':
         specifier: workspace:*
         version: link:../../threads
+      '@notrecode/transport':
+        specifier: workspace:*
+        version: link:../../../packages/transport
       '@notrecode/ui-scenes':
         specifier: workspace:*
         version: link:../../../packages/ui-scenes
       '@notrecode/usage':
         specifier: workspace:*
         version: link:../../usage
+      '@notrecode/web-plugin':
+        specifier: workspace:*
+        version: link:../../../packages/web-plugin
       '@notrecode/web-testing':
         specifier: workspace:*
         version: link:../../../packages/web-testing
