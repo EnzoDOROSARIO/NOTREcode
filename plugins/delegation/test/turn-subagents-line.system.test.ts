@@ -106,7 +106,7 @@ describe("web: a thread's row of subagents", () => {
             yield* fill(page, '#message-draft', `Lead on ${viewport.name}`)
             yield* press(page, '#message-draft', 'Enter')
             const running = '3 subagents · 3 running'
-            const done = '3 subagents · 3 succeeded'
+            const done = '3 subagents · 3 finished'
             // Beside a turn at work a phone's line has room for one count, the queue: the row in the list says it there.
             if (viewport.touch !== true) yield* seeText(page, '[data-part="thread-line"] [data-band="delegation.subagents"]', '3 subagents running')
             yield* openStatus(page, '', header(running, false))
@@ -116,14 +116,14 @@ describe("web: a thread's row of subagents", () => {
 
             yield* release('work')
             yield* seeVisible(page, header(done, true), 40_000)
-            yield* paths.shoot(page, `turn-subagents/line-${viewport.name}-02-succeeded.png`)
+            yield* paths.shoot(page, `turn-subagents/line-${viewport.name}-02-finished.png`)
 
             const threadId = new URL(page.url()).searchParams.get('thread') ?? ''
             const card = Schema.decodeUnknownSync(Card)(yield* invoke('delegation.threadSubagents', { threadId }))
             const child = card.rows.find(row => row.name === 'Count plums')?.openThreadId ?? ''
             yield* invoke('messages.send', { thread: child, parts: [{ _tag: 'Text', text: 'Count them once more' }] })
             yield* invoke('agent.run', { threadId: child, agent: 'worker', wait: false })
-            const woken = '3 subagents · 1 running · 2 succeeded'
+            const woken = '3 subagents · 1 running · 2 finished'
             yield* seeVisible(page, header(woken, true), 40_000)
             yield* paths.shoot(page, `turn-subagents/line-${viewport.name}-03-woken.png`)
             yield* press(page, header(woken, true), 'Enter')

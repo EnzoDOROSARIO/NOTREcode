@@ -150,7 +150,7 @@ describe('web: a recorded Claude Code turn draws its nested subagents', () => {
             const page = pages[index]
             if (page === undefined) continue
             // The turn's own list starts folded, whatever the person did to the thread's row: only a press opens it.
-            const summary = (open: boolean) => `[data-turn-subagents-run] [data-part="summary"][aria-label="1 subagent · 1 succeeded"][aria-expanded="${open}"]`
+            const summary = (open: boolean) => `[data-turn-subagents-run] [data-part="summary"][aria-label="1 subagent · 1 finished"][aria-expanded="${open}"]`
             yield* see(page, summary(false))
             if (viewport.touch === true) yield* closeStatus(page)
             yield* pressEnter(page, summary(false))

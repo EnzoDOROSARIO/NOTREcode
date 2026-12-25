@@ -26,9 +26,9 @@ import { ThreadSubagentsSource } from './thread-subagents-source.ts'
  * DSH's per-turn subagent rows (`@dshfiles/chat` run fold, MIT), each one line as dshfiles' Live work dock draws it
  * (`subagent-preview-dock.tsx`, owner 2026-12-11): under a turn, every subagent that turn started, a notrecode delegation
  * or the external CLI's own `Agent` call alike. A header that folds the list ("3 subagents · 1 failed · 1 running · 1
- * succeeded", failures first), then per row a glyph by state, its name, what it does now or came to, its model in a
+ * finished", failures first), then per row a glyph by state, its name, what it does now or came to, its model in a
  * fixed column, how long it ran, and its own ↗ to the delegation's thread or the CLI's call. Rows in more than one state
- * group under a quiet heading each (Claude Code's agents list): Failed, Running, then Succeeded, each group in the order
+ * group under a quiet heading each (Claude Code's agents list): Failed, Running, then Finished, each group in the order
  * it started. A running row has an accent bar and a live whole-second timer on the page's wall-second tick, a failed one
  * a red bar and a verdict ("Failed · the model rejected the request"). A press opens a row in place (a chevron down, up
  * once open): its whole task, its closing message (a failure's raw error, muted), Open thread or Show its call, Stop and
@@ -321,8 +321,7 @@ const ticks = wallSeconds.pipe(Stream.map(now => TurnSubagentsMessage.Ticked({ n
 /** A subagent no run journals and no message of the thread announces still settles within this. */
 const polls = Stream.tick('30 seconds').pipe(Stream.map(() => TurnSubagentsMessage.Refresh()))
 
-const countWord = { failed: 'failed', running: 'running', waiting: 'waiting', finished: 'succeeded', redone: 'redone' } as const
-const groupWord = { failed: 'Failed', running: 'Running', waiting: 'Waiting', finished: 'Succeeded', redone: 'Redone' } as const
+const groupWord = { failed: 'Failed', running: 'Running', waiting: 'Waiting', finished: 'Finished', redone: 'Redone' } as const
 const stateOrder = ['failed', 'running', 'waiting', 'finished', 'redone'] as const
 type Shown = (typeof stateOrder)[number]
 
@@ -377,11 +376,11 @@ const groupsOf = (rows: ReadonlyArray<TurnChild>) =>
     return members.length === 0 ? [] : [{ state, rows: members }]
   })
 
-/** What needs a look first: `1 failed`, then `1 running`, then `2 succeeded`; a state nobody is in says nothing. */
+/** What needs a look first: `1 failed`, then `1 running`, then `2 finished`; a state nobody is in says nothing. */
 const countsOf = (rows: ReadonlyArray<TurnChild>): ReadonlyArray<{ readonly state: Shown; readonly text: string }> =>
   stateOrder.flatMap(state => {
     const count = turnOwn(rows).filter(row => shownOf(row) === state).length
-    return count === 0 ? [] : [{ state, text: `${count} ${countWord[state]}` }]
+    return count === 0 ? [] : [{ state, text: `${count} ${state}` }]
   })
 
 /** What the list reads from its rows: the summary and each row's duration. */
@@ -401,7 +400,7 @@ export class TurnSubagentRows {
     return [...turn, ...[...running].filter(([key]) => !own.has(key)).map(([, row]) => row)]
   }
 
-  /** DSH's run-fold summary: the turn's own total with its noun, then the failed, the running and the succeeded counts. */
+  /** DSH's run-fold summary: the turn's own total with its noun, then the failed, the running and the finished counts. */
   static readonly summary = (rows: ReadonlyArray<TurnChild>): string =>
     [TextKit.plural({ count: turnOwn(rows).length, one: 'subagent' }), ...countsOf(rows).map(count => count.text)].join(' · ')
 

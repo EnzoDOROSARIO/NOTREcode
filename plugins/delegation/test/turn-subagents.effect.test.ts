@@ -146,21 +146,21 @@ describe('the subagents under a turn', () => {
     }),
   )
 
-  it.effect('the summary names the total with its noun, then the failed, the running and the succeeded counts', () =>
+  it.effect('the summary names the total with its noun, then the failed, the running and the finished counts', () =>
     Effect.sync(() => {
-      assert.strictEqual(TurnSubagentRows.summary([delegated, crashed, cli]), '3 subagents · 1 failed · 1 running · 1 succeeded')
+      assert.strictEqual(TurnSubagentRows.summary([delegated, crashed, cli]), '3 subagents · 1 failed · 1 running · 1 finished')
       const parked: TurnChild = { ...cli, id: 'parked', waitingOn: 'Wakes in 30m' }
       assert.strictEqual(TurnSubagentRows.summary([cli, parked]), '2 subagents · 1 running · 1 waiting', 'a parked one is not counted as running')
-      assert.strictEqual(TurnSubagentRows.summary([delegated, crashed, { ...delegated, id: 'run-c' }]), '3 subagents · 1 failed · 2 succeeded')
-      assert.strictEqual(TurnSubagentRows.summary([delegated]), '1 subagent · 1 succeeded')
+      assert.strictEqual(TurnSubagentRows.summary([delegated, crashed, { ...delegated, id: 'run-c' }]), '3 subagents · 1 failed · 2 finished')
+      assert.strictEqual(TurnSubagentRows.summary([delegated]), '1 subagent · 1 finished')
     }),
   )
 
-  it.effect('rows group by state, failed then running then succeeded, each group in the order it started', () =>
+  it.effect('rows group by state, failed then running then finished, each group in the order it started', () =>
     Effect.gen(function* () {
       const later: TurnChild = { ...delegated, id: 'run-d', name: 'plums', task: 'Count the plums', startedAt: 2_000 }
       const s = yield* loaded([delegated, crashed, cli, later])
-      s.expect(Locator.attr('id', 'turn-subagents-run-a')).toHaveText(/^Failed 1\s*pears.*Running 1\s*Map delegation.*Succeeded 2\s*apples.*plums/su)
+      s.expect(Locator.attr('id', 'turn-subagents-run-a')).toHaveText(/^Failed 1\s*pears.*Running 1\s*Map delegation.*Finished 2\s*apples.*plums/su)
       s.expect(Locator.attr('data-part', 'group')).toHaveCount(3)
       // One state names itself in the header's counts: no group heading repeats it.
       // Two that failed keep the list (all succeeded would fold it away): one state, no heading.
@@ -192,8 +192,8 @@ describe('the subagents under a turn', () => {
   it.effect('each row is one line: its name, what it came to, its model and its duration; the running one ticking and saying it runs', () =>
     Effect.gen(function* () {
       const s = yield* loaded([delegated, crashed, cli])
-      s.expect(Locator.attr('data-part', 'summary')).toHaveAttribute('aria-label', '3 subagents · 1 failed · 1 running · 1 succeeded')
-      s.expect(Locator.attr('data-part', 'summary')).toHaveText(/^3 subagents\s*1 failed\s*1 running\s*1 succeeded\s*1m 05s$/u)
+      s.expect(Locator.attr('data-part', 'summary')).toHaveAttribute('aria-label', '3 subagents · 1 failed · 1 running · 1 finished')
+      s.expect(Locator.attr('data-part', 'summary')).toHaveText(/^3 subagents\s*1 failed\s*1 running\s*1 finished\s*1m 05s$/u)
       // The list's whole time closes the header, on the rows' duration column; the card names its turn.
       s.expect(Locator.inside(Locator.attr('data-part', 'summary'), Locator.attr('data-part', 'elapsed'))).toHaveText('1m 05s')
       s.expect(Locator.attr('data-turn-subagents', '3')).toHaveAttribute('data-turn-subagents-run', 'turn-1')
@@ -656,8 +656,8 @@ describe('the subagents under a turn', () => {
     Effect.gen(function* () {
       const { s, reads } = yield* docked({ threadId: 'named', rows: [child('a'), child('b'), done('c')] })
       s.expect(Locator.attr('data-banner-title', '')).toHaveText('Subagents')
-      s.expect(Locator.attr('data-part', 'count')).toHaveText('2 running · 1 succeeded')
-      s.expect(head).toHaveAttribute('aria-label', '3 subagents · 2 running · 1 succeeded')
+      s.expect(Locator.attr('data-part', 'count')).toHaveText('2 running · 1 finished')
+      s.expect(head).toHaveAttribute('aria-label', '3 subagents · 2 running · 1 finished')
       reads([])
       s.expect(head).toBeAbsent()
     }),
@@ -803,7 +803,7 @@ describe('the subagents under a turn', () => {
   it.effect("a subagent's own subagents fold under its row, one level in; the header counts the turn's own only", () =>
     Effect.gen(function* () {
       const s = yield* loaded([outer, inner, crashed])
-      s.expect(Locator.attr('data-part', 'summary')).toHaveAttribute('aria-label', '2 subagents · 1 failed · 1 succeeded')
+      s.expect(Locator.attr('data-part', 'summary')).toHaveAttribute('aria-label', '2 subagents · 1 failed · 1 finished')
       s.expect(Locator.attr('data-part', 'count')).toHaveText('2 subagents')
       s.expect(row('toolu_o')).toHaveAttribute('data-depth', '0')
       s.expect(part('toolu_o', 'nested')).toHaveText('1 subagent')
@@ -816,7 +816,7 @@ describe('the subagents under a turn', () => {
       s.expect(part('toolu_i', 'outcome')).toHaveText('inner')
       // Under its parent in the parent's group, never a group of its own.
       s.expect(Locator.attr('data-part', 'group')).toHaveCount(2)
-      s.expect(Locator.attr('id', 'turn-subagents-toolu_o')).toHaveText(/^Failed 1\s*pears.*Succeeded 1\s*outer.*inner/su)
+      s.expect(Locator.attr('id', 'turn-subagents-toolu_o')).toHaveText(/^Failed 1\s*pears.*Finished 1\s*outer.*inner/su)
       // Right under its parent (GitHub's sub-issues): the parent's own detail comes after its children.
       s.expect(Locator.attr('id', 'turn-subagents-toolu_o')).toHaveText(/Start inner$/u)
       s.click(row('toolu_o'))
@@ -837,7 +837,7 @@ describe('the subagents under a turn', () => {
         result: 'Failed · boom',
       }
       const s = yield* loaded([outer, inner, deepest, delegated])
-      s.expect(Locator.attr('data-part', 'summary')).toHaveAttribute('aria-label', '2 subagents · 2 succeeded')
+      s.expect(Locator.attr('data-part', 'summary')).toHaveAttribute('aria-label', '2 subagents · 2 finished')
       s.expect(row('toolu_o')).toHaveAttribute('data-state', 'finished')
       s.expect(part('toolu_o', 'chevron')).toHaveAttribute('data-tone', 'danger')
       s.expect(part('run-a', 'chevron')).toHaveAttribute('data-tone', false)
@@ -871,10 +871,10 @@ describe('the subagents under a turn', () => {
         redoneBy: { id: 'run-a', threadId: 'child-a' },
       }
       const s = yield* loaded([gone, delegated, crashed])
-      s.expect(Locator.attr('data-part', 'summary')).toHaveAttribute('aria-label', '3 subagents · 1 failed · 1 succeeded · 1 redone')
+      s.expect(Locator.attr('data-part', 'summary')).toHaveAttribute('aria-label', '3 subagents · 1 failed · 1 finished · 1 redone')
       s.expect(row('run-g')).toHaveAttribute('data-state', 'redone')
       s.expect(part('run-g', 'outcome')).toHaveText('Redone')
-      s.expect(Locator.attr('id', 'turn-subagents-run-g')).toHaveText(/^Failed 1\s*pears.*Succeeded 1\s*apples.*Redone 1\s*apples/su)
+      s.expect(Locator.attr('id', 'turn-subagents-run-g')).toHaveText(/^Failed 1\s*pears.*Finished 1\s*apples.*Redone 1\s*apples/su)
       s.click(Locator.attr('data-turn-subagent-redo', 'run-g')).emitted(IslandEvents.OpenPanel({ kind: 'thread', params: { threadId: 'child-a' } }))
       s.click(row('run-g'))
       const body = Locator.attr('id', 'turn-subagent-body-run-g')

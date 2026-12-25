@@ -113,6 +113,7 @@ first label ships; `tooling/tree-rules/test/tree-rules.test.ts` fails on any wor
 | What an agent asks a person and waits on                | question      | ask, asks (as nouns)                          |
 | What a person asked for, tracked until it is done       | ask           | question (that is the agent's side)           |
 | An ask or item whose work is finished, not on main yet  | built         | landed (on main), closed (by the person)      |
+| A subagent whose work ended well                        | finished      | succeeded, completed, done                    |
 | The isolated checkout a thread works in                 | workspace     | worktree, except git's own "New worktree"     |
 | A capability package installed into the harness         | plugin        | extension (of the harness), `add-on`, `addon` |
 | A browser signed in until revoked or long unused        | paired device | `trusted device`, `remembered device`         |
