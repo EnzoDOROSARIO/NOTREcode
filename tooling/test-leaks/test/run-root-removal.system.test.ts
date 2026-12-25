@@ -255,7 +255,7 @@ describe('a test run’s temporary root goes with the run', () => {
         assert.strictEqual(green.code, 0, green.output)
         assert.isAbove(yield* Ref.get(lingering), 0, green.output)
         assert.isFalse(yield* lives, 'a finished run leaves no process in its folder')
-        assert.match(green.output, /ended \d+ process\(es\) this run left working in its own temporary folder: .*sh \(\d+\)/u)
+        assert.match(green.output, /ended \d+ process\(es\) this run left working in its own temporary folder: .*sh \(\d+\) in [\w-]+/u)
 
         yield* cut('SIGTERM', 'lingering.test.mjs', noted)
         assert.isFalse(yield* lives, 'a stopped run leaves none')

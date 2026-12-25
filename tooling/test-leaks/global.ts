@@ -137,7 +137,7 @@ const releaseRunRoot = (held: HeldRoot) =>
         console.warn(
           `[test-leaks] ended ${ended.length} process(es) this run left working in its own temporary folder: ${ended
             .slice(0, 5)
-            .map(({ name, pid }) => `${name} (${pid})`)
+            .map(({ name, pid, folder }) => `${name} (${pid}) in ${folder.slice(held.path.length + 1) || 'the folder itself'}`)
             .join(', ')}${ended.length > 5 ? ', …' : ''}. The test that starts one should end it.`,
         )
       if (keepsRoot()) return console.warn(`[test-leaks] kept ${held.path} (NOTRECODE_TEST_KEEP_TMP); a run started an hour from now removes it.`)

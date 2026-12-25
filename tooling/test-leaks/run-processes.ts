@@ -15,6 +15,8 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 interface RunProcess {
   readonly pid: number
   readonly name: string
+  /** Its working folder: the first part below the run's root is the temporary home of the test that started it. */
+  readonly folder: string
 }
 
 /** How long a process has between SIGTERM and SIGKILL. A run cut by a signal has 1.5 s for everything. */
@@ -59,10 +61,11 @@ const fromProc = Effect.fnUntraced(function* (inside: (cwd: string) => boolean) 
     pids,
     pid =>
       Effect.gen(function* () {
-        if (!inside(yield* fs.readLink(path.join('/proc', pid, 'cwd')))) return Option.none<RunProcess>()
+        const folder = yield* fs.readLink(path.join('/proc', pid, 'cwd'))
+        if (!inside(folder)) return Option.none<RunProcess>()
         const name = yield* fs.readFileString(path.join('/proc', pid, 'comm')).pipe(Effect.orElseSucceed(() => 'unknown'))
 
-        return Option.some({ pid: Number(pid), name: name.trim() })
+        return Option.some({ pid: Number(pid), name: name.trim(), folder })
         // Another user's process, or one that ended meanwhile.
       }).pipe(Effect.orElseSucceed(() => Option.none<RunProcess>())),
     { concurrency: 16 },
@@ -84,7 +87,7 @@ const fromLsof = Effect.fnUntraced(function* (inside: (cwd: string) => boolean) 
     const value = line.slice(1)
     if (line.startsWith('p')) pid = Number(value)
     if (line.startsWith('c')) name = value
-    if (line.startsWith('n') && pid > 0 && inside(value)) found.push({ pid, name })
+    if (line.startsWith('n') && pid > 0 && inside(value)) found.push({ pid, name, folder: value })
   }
 
   return found
