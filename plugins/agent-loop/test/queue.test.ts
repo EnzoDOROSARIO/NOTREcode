@@ -518,7 +518,7 @@ describe('the message queue', () => {
       const dirs = yield* scratch
       const threadId = yield* queuedBehindAGate({ ...dirs, when: 'before' })
       yield* session(
-        { home: dirs.home, workspace: dirs.workspace, agentLoop: { agents: [{ id: 'default', model }] }, turns: [{ text: ['second done'] }] },
+        { home: dirs.home, workspace: dirs.workspace, agentLoop: { agents: [{ id: 'default', model, tools: [] }] }, turns: [{ text: ['second done'] }] },
         Effect.gen(function* () {
           const kernel = yield* Kernel
           // The boot settles the row on its own, so the answer may already be there: wait on the thread, not a later event.
