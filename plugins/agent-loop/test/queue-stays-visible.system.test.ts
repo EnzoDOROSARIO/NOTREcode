@@ -27,7 +27,7 @@ const minute = 60_000
 
 /** What the page's connection does with the queue's calls: `held` calls wait for `release`, `deaf` drops every answer. */
 interface Wire {
-  held: 'none' | 'threads.create' | 'agent.queue.add' | 'agent.queue.list' | 'artifacts.put'
+  held: 'none' | 'threads.create' | 'agent.queue.add' | 'agent.queue.list' | 'agent.queue.find' | 'artifacts.put'
   deaf: boolean
   /** A server from before `agent.queue.find`. */
   old: boolean
@@ -48,8 +48,9 @@ const slowWire = (page: Page, wire: Wire) =>
           // One message of the page can carry several calls.
           const calls = Array.from(String(message).matchAll(/"operation":"([^"]+)"/gu), ([, operation]) => operation)
           wire.crossed.push(`> ${calls.length === 0 ? String(message).slice(0, 80) : calls.join(', ')}`)
-          if (wire.held !== 'none' && String(message).includes(`"operation":"${wire.held}"`)) wire.waiting.push(() => server.send(message))
-          else server.send(wire.old ? String(message).replaceAll('"operation":"agent.queue.find"', '"operation":"agent.queue.unheard"') : message)
+          const asked = wire.old ? String(message).replaceAll('"operation":"agent.queue.find"', '"operation":"agent.queue.unheard"') : message
+          if (wire.held !== 'none' && String(message).includes(`"operation":"${wire.held}"`)) wire.waiting.push(() => server.send(asked))
+          else server.send(asked)
         })
         server.onMessage(message => {
           if (!wire.deaf) ws.send(message)
@@ -245,24 +246,21 @@ describe('web: a queued message on a slow machine', () => {
           yield* again
           yield* check('an older server is not sent it again', yield* sees(`body:has-text("Not sent again")`))
           yield* check('and the row stays', yield* sees(`${card}:has-text("Not confirmed")`))
-          wire.old = false
 
-          // Send again, and the page is reloaded while the picture is still on its way: the message and its picture stay.
-          // The page asks by itself too, and equal reads share one answer: a press can still get the older server's refusal,
-          // and the row offers Send again once more.
+          // One press sends it, also while the page itself asks the older server: that refusal is not the answer to the press.
+          wire.held = 'agent.queue.find'
+          yield* later(minute)
+          yield* heldCall
+          wire.old = false
+          yield* again
+          yield* nextFrame
+          const answered = yield* Effect.promise(() => page.locator(card).innerText())
+          yield* check('the press says Sending… by the next frame', answered.includes('Sending…') && !answered.includes('Not confirmed'))
+          // The page is reloaded while the picture is still on its way: the message and its picture stay.
+          const finds = wire.waiting.splice(0)
           wire.held = 'artifacts.put'
-          yield* Effect.promise(() =>
-            expect
-              .poll(
-                async () => {
-                  const button = page.locator(sendAgain).first()
-                  if (wire.waiting.length === 0 && (await button.isVisible())) await button.click({ timeout: 2_000 }).catch(() => {})
-                  return wire.waiting.length
-                },
-                { timeout: 30_000 },
-              )
-              .toBe(1),
-          )
+          for (const send of finds) send()
+          yield* heldCall
           wire.waiting.length = 0
           wire.held = 'none'
           yield* reload

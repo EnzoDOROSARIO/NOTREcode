@@ -611,7 +611,7 @@ const pendingWords = (entry: PendingDraft, slow: boolean): PendingWords => {
       short: 'Not confirmed',
       whole: files === '' ? 'Not confirmed: it may not have arrived' : `Not confirmed. ${files} too large to keep on this device`,
     }
-  if (!slow) return { short: 'Queuing…', whole: 'Queuing…' }
+  if (!slow) return { short: 'Sending…', whole: 'Sending…' }
   if (!entry.kept) return { short: 'Not sent yet', whole: 'Not sent yet. Keep this page open: it could not be saved on this device' }
   return { short: 'Not sent yet', whole: files === '' ? 'Not sent yet, saved on this device' : `Not sent yet, saved on this device without ${files}` }
 }

@@ -15,8 +15,13 @@ export interface Asked {
 /** A press younger than this may still be on its way from the page that made it, so "not there" is not yet an answer. */
 const inFlightMillis = 10_000
 
-/** Whether the server has it: it says so, or the call fails. */
-const find = (client: typeof KernelClient.Service, { threadId, id }: Asked) => agentReads.of().queue.find(client, { threadId, clientId: id })
+const ask = (client: typeof KernelClient.Service, { threadId, id }: Asked) => agentReads.of().queue.find(client, { threadId, clientId: id })
+
+/**
+ * Whether the server has it: it says so, or the call fails. Equal reads in flight share one answer, and `look` asks too,
+ * so a failure may belong to a question asked before the person pressed: one more is asked, which is this press's own.
+ */
+const find = (client: typeof KernelClient.Service, asked: Asked) => ask(client, asked).pipe(Effect.retry({ times: 1 }))
 
 /** Takes out whatever its add left on the server: `gone`, or already `posted` in the thread. */
 const withdraw = (client: typeof KernelClient.Service, asked: Asked) =>
@@ -36,7 +41,7 @@ const look = (threadId: string, entries: ReadonlyArray<{ readonly id: string; re
       ({ id, at }) =>
         Effect.gen(function* () {
           const client = yield* KernelClient
-          const state = yield* find(client, { threadId, id }).pipe(
+          const state = yield* ask(client, { threadId, id }).pipe(
             Effect.timeout('5 seconds'),
             Effect.map(found => found.state),
             Effect.catch(() => Effect.succeed('unknown' as const)),

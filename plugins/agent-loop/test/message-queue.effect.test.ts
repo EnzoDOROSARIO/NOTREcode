@@ -694,7 +694,7 @@ describe('the queue in the composer stack', () => {
       pressed
         .expectMount(DragQueued({}))
         .expect(pending)
-        .toHaveText(/check the subagents.*Queuing…/u)
+        .toHaveText(/check the subagents.*Sending…/u)
       pressed.expect(Locator.attr('data-part', 'queue-header')).toHaveText(/1 queued/u)
       // The server may be slow: what the person can do with the message does not wait for it.
       pressed.click(Locator.inside(pending, Locator.attr('data-queue-action', 'take-back'))).emitted(QueueEvents.TakeBack({ id: 'q1' }))
