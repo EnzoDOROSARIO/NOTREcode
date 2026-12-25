@@ -29,6 +29,7 @@ const storedIn = (file: string) =>
     const sql = yield* SqlClient.SqlClient
     const [tables] = yield* Effect.flatMap(sql`SELECT count(*) AS count FROM sqlite_schema WHERE type = 'table' AND name = 'artifact_blobs'`, decodeCounts)
     if (tables.count === 0) return 0
+    // whole-table-read: this is a scratch home's own database, opened once before the home may go, and the refusal says how many files it stores.
     const [files] = yield* Effect.flatMap(sql`SELECT count(*) AS count FROM artifact_blobs`, decodeCounts)
 
     return files.count
