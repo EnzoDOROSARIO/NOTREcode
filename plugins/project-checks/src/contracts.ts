@@ -294,15 +294,15 @@ const ChecksError = Schema.Union([
  * `carried`: the files only an import selected whose pass main's recording run still vouches for: every module they
  * loaded is the same text at head, or keeps the skeleton and every function they executed (`function-carry.ts`).
  * `why`: per selected file, the rule and the changed path that put it there (`changed <path>`, `imports <path>`,
- * `unrecorded`, `tree-guard`, `joins <operation>`, `traced <path>`, `marks <paths>`, `fallback <path>`, …), so a selection can be audited file by file.
+ * `unrecorded`, `tree-guard`, `joins <operation>`, `runs <program>`, `traced <path>`, `marks <paths>`, `fallback <path>`, …), so a selection can be audited file by file.
  * `deferred`: what a budgeted answer (`test-budget.ts`) leaves to main's full run after the push, with their recorded
  * seconds, the files over the per-file cap (`slow`) and the budget it was cut to; `files` is then what the gate runs.
  * `unrelated`: the files only an import selected that no moved name reaches (`related.ts`), and their recorded seconds.
  * They are neither in `files` nor in `deferred`; main's full run after the push runs them.
  * `far`: the files that stay although no written import, however long the chain, connects them to the change: they loaded it
  * through a computed `import()`, as every test that boots the built-in plugins does. A budget runs them last.
- * `close`: the direct tests, whatever else selected them: 1 or 2 written imports from a changed module, or 3 for one that only
- * calls an operation the change starts or stops contributing to. A budget runs them before everything with a weaker link.
+ * `close`: the direct tests, whatever else selected them: 1 or 2 written imports from a changed module (2 also for running a
+ * changed program), 3 for only calling an operation the change starts or stops contributing to. A budget runs them early.
  * `direct`: what a budgeted answer did with them: how many the change has, their recorded seconds, the ones left out
  * (nearest first) and the ones whose recorded time nobody knows, which `seconds` leaves out.
  * `estimate`: a wall-bounded answer's split over the test hosts by duration, and the wall time it predicts.

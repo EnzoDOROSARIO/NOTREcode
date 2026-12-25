@@ -16,7 +16,7 @@ import { treeGuardsIn } from './tree-guards.ts'
  * 4. test files that spell a string the change moved (`moved-literals.ts`) or read a changed file (a script, a workflow, a
  *    generated table), those that share it with the fewest first, for `readerShare` of the budget at most;
  * 5. the direct tests (`close`, `related.ts`): those that import a changed module, then those that import a module that does,
- *    then those that call an operation the change joins or leaves;
+ *    or run a changed program, then those that call an operation the change joins or leaves;
  * 6. test files of a workspace package the change touched (`plugins/x`, `apps/y`), then the readers tier 4 had no room for;
  * 7. test files whose own source imports a changed module by name, then those whose own source imports the package that
  *    holds it;

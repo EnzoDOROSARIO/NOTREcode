@@ -256,6 +256,17 @@ describe('the files a change reaches by name', () => {
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 
+  it.effect('names a file that runs a changed program, which no import shows, and none that only spells its name', () =>
+    Effect.gen(function* () {
+      const loaded = { add: [`${lib}/lazy.ts`], remove: [`${lib}/lazy.ts`] }
+      const why = { add: ['marks tools/list.sh', 'runs tools/list.sh'], remove: ['marks tools/list.sh'] }
+      const answer = yield* answered(edit(`${lib}/lazy.ts`, `'late'`, `'later'`), { loaded, why })
+      assert.strictEqual(answer.close['add'], 2)
+      assert.notInclude([...answer.out, ...answer.far], 'add')
+      assert.notProperty(answer.close, 'remove')
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
   it.effect('names a file beside the change that something else selected too, and leaves none of those out', () =>
     Effect.gen(function* () {
       const moved = edit(`${lib}/list.ts`, 'list.slice(1)', 'list.slice(2)')

@@ -16,7 +16,7 @@ const spawner = `import { ChildProcess } from 'effect/process'\nexport const sta
 const sources = {
   'queue/land.sh': `#!/bin/bash\nfinish() { exit 124; }\n`,
   'queue/test/stub.sh': `#!/bin/bash\n. "$(cd "$(dirname "$0")/.." && pwd)/land.sh"\n`,
-  'queue/test/outer.sh': `#!/bin/bash\nbash "$(dirname "$0")/stub.sh"\n`,
+  'queue/test/outer.sh': `#!/bin/bash\nHERE=$(cd "$(dirname "$0")" && pwd)\nbash "$HERE/stub.sh"\n`,
   'queue/test/note.sh': `#!/bin/bash\n# the lander is land.sh\necho note\n`,
   'queue/tool.py': `import json, helper as h\nfrom .shared.names import label\n`,
   'queue/helper.py': `value = 1\n`,
@@ -59,6 +59,8 @@ const sources = {
   'queue/told.ts': `import { ChildProcess } from 'effect/process'\nexport const told = { hint: 'Run \`node queue/app/src/main.ts\`.', child: ChildProcess.make('true', [import.meta.dirname]) }\n`,
   'queue/test/told.test.ts': `import { told } from '../told.ts'\nexport const { hint } = told\n`,
   'queue/test/both.test.ts': `import { ChildProcess } from 'effect/process'\nexport const both = { hint: \`Run \${process.cwd()} again.\`, child: ChildProcess.make('node', ['queue/app/src/main.ts']) }\n`,
+  // Says the program's name in a title, from a folder it is nowhere near, and starts something else.
+  'lane/test/titled.test.ts': `import { start } from '../../queue/runner.ts'\nit('answers land.sh', () => start(['true', import.meta.dirname]))\n`,
   // Starts something else.
   'queue/test/other.test.ts': `import { start } from '../runner.ts'\nstart(['true', import.meta.dirname])\n`,
 }
@@ -72,6 +74,7 @@ const loaded = {
   'queue/test/python.test.ts': ['queue/runner.ts'],
   'queue/test/handed.test.ts': ['queue/parts.ts'],
   'queue/test/other.test.ts': ['queue/runner.ts'],
+  'lane/test/titled.test.ts': ['queue/runner.ts'],
   'queue/test/tree.test.ts': [],
   'queue/test/pathed.test.ts': [],
   'queue/test/joined.test.ts': [],
@@ -106,7 +109,7 @@ const trace = JSON.stringify({
   files: Object.fromEntries(Object.keys(loaded).map(file => [file, { read: file.endsWith('tree.test.ts') ? read : [], listed: [], probed: [] }])),
 })
 
-const selected = Effect.fnUntraced(function* (path: string) {
+const answered = Effect.fnUntraced(function* (path: string) {
   const answer = yield* TestSelectCore.answer({
     root,
     changes: [{ status: 'M', path }],
@@ -119,13 +122,21 @@ const selected = Effect.fnUntraced(function* (path: string) {
   })
   assert.strictEqual(answer._tag, 'Selected')
 
-  return answer._tag === 'Selected' ? answer.files.map(file => file.slice(file.lastIndexOf('/') + 1, -'.test.ts'.length)) : []
+  return answer._tag === 'Selected' ? answer : undefined
 }, Effect.provide(NodeServices.layer))
+
+const short = (file: string) => file.slice(file.lastIndexOf('/') + 1, -'.test.ts'.length)
+
+const selected = (path: string) => Effect.map(answered(path), answer => (answer?.files ?? []).map(short))
+
+/** The files the answer says run the program, beside whatever else selected them. */
+const running = (path: string) =>
+  Effect.map(answered(path), answer => (answer?.files ?? []).filter(file => answer?.why?.[file]?.includes(`runs ${path}`) === true).map(short))
 
 describe('the unit files a changed program reaches', () => {
   it.effect('follows the programs that name it, and a module that names it for another one to start', () =>
     Effect.gen(function* () {
-      assert.deepStrictEqual(yield* selected('queue/land.sh'), ['clock', 'outer', 'stub', 'tree'])
+      assert.deepStrictEqual(yield* selected('queue/land.sh'), ['titled', 'clock', 'outer', 'stub', 'tree'])
     }),
   )
 
@@ -139,6 +150,21 @@ describe('the unit files a changed program reaches', () => {
   it.effect('follows a path a test names relative to itself and hands to a helper', () =>
     Effect.gen(function* () {
       assert.deepStrictEqual(yield* selected('queue/test/note.sh'), ['handed', 'note', 'tree'])
+    }),
+  )
+
+  // 2026-12-25: landing 3895 changed `land-git.sh` and left 22 tests out that stood behind it as readers of a name. 18 of
+  // them start the script or a stub that sources it.
+  it.effect('says which tests run it: those that name it or the program that names it, by a path that leads there', () =>
+    Effect.gen(function* () {
+      assert.deepStrictEqual(
+        yield* running('queue/land.sh'),
+        ['stub'],
+        '`outer` is a program further, `clock` leaves the name to a module, `titled` only says it',
+      )
+      assert.deepStrictEqual(yield* running('queue/test/stub.sh'), ['outer', 'stub'])
+      assert.deepStrictEqual(yield* running('queue/test/note.sh'), ['handed', 'note'])
+      assert.deepStrictEqual(yield* running('queue/helper.py'), ['python'])
     }),
   )
 

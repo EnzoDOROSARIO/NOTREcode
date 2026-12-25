@@ -16,6 +16,9 @@ const isProgram = (path: string) => programs.test(path)
 /** A program's name as code spells it, with the folders in front of it that are written out. */
 const spelled = /[\w@./-]*[\w-]\.(?:sh|bash|zsh|py)\b/gu
 
+/** A folder kept in a shell variable (`$HERE/run.sh`): which one is not known here, so the name is looked for in every place. */
+const variableFolder = /\$\w+(?=\/)/gu
+
 /** The modules a Python program imports: `from .a.b import c`, `import a, b as c`. */
 const imported = /^[ \t]*(?:from[ \t]+([\w.]+)[ \t]+import\b|import[ \t]+([\w., \t]+))/gmu
 
@@ -24,7 +27,7 @@ const namesIn = (from: string, text: string) => {
   const modules = from.endsWith('.py') ? [...text.matchAll(imported)].flatMap(([, one, many = '']) => (one ?? many).split(',')) : []
   const files = modules.map(name => name.trim().replace(/\s.*$/u, '').replace(/^\.+/u, '').replaceAll('.', '/'))
 
-  return new Set([...(text.match(spelled) ?? []), ...files.filter(file => file !== '').map(file => `${file}.py`)])
+  return new Set([...(text.replace(variableFolder, '').match(spelled) ?? []), ...files.filter(file => file !== '').map(file => `${file}.py`)])
 }
 
 const baseOf = (path: string) => path.slice(path.lastIndexOf('/') + 1)
@@ -50,7 +53,11 @@ const places = (from: string, name: string) => {
   return [...new Set([joined(folder, name), joined(`${folder}/..`, name), joined('', name)])]
 }
 
-/** Per module, the changed programs its code names, directly or through the programs it names. Paths are relative to the checkout. */
+/**
+ * Per module, the changed programs its code names, directly or through the programs it names, and in how many steps a path
+ * leads there: 1 for one it names itself, 2 for one the program it names does. A name that leads elsewhere, as in the title
+ * of a test, counts for the program too, but in no number of steps (`Infinity`). Paths are relative to the checkout.
+ */
 const namesPrograms = <R>(input: {
   readonly changed: ReadonlyArray<string>
   /** A file's text, `''` when there is none. */
@@ -66,12 +73,14 @@ const namesPrograms = <R>(input: {
   })
 
   return Effect.fn('test-select program names')(function* (module: { readonly path: string; readonly code: string }) {
-    const found = new Set<string>()
+    const found = new Map<string, number>()
     const seen = new Set<string>()
     let wave = [{ from: module.path, text: module.code }]
-    while (wave.length > 0) {
+    for (let steps = 1; wave.length > 0; steps++) {
       const named = wave.flatMap(({ from, text }) => [...namesIn(from, text)].map(name => ({ from, name })))
-      for (const { name } of named) for (const path of byName.get(baseOf(name)) ?? []) found.add(path)
+      for (const { from, name } of named)
+        for (const path of byName.get(baseOf(name)) ?? [])
+          found.set(path, Math.min(found.get(path) ?? Infinity, places(from, name).includes(path) ? steps : Infinity))
       const next = new Set(named.flatMap(({ from, name }) => places(from, name)).filter(place => !seen.has(place)))
       for (const place of next) seen.add(place)
       // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- a program's names are known once it is read

@@ -326,7 +326,8 @@ change through a computed `import()` (every test that boots the built-in plugins
 budget runs it last; one that is one or two written imports from the change (a direct test) is in `Selected.close` with that number, and runs first,
 nearest first. So is a test that calls an operation the change starts or stops contributing to (`joins <operation>` in `why`, from the
 recorded rows in `test/boot.gen.json`): no import shows that link, and on 2026-12-25 a new doctor check left both tests that list the
-doctor's checks to main. A file that something else selected too (a path it reads, its package's manifest) is a direct test all the same, also in a
+doctor's checks to main. So is a test that runs a changed shell or Python program, itself or through one program that names it (`runs <program>`):
+landing 3895 changed `land-git.sh` and left 22 tests behind it to main, most of them its own. A file that something else selected too (a path it reads, its package's manifest) is a direct test all the same, also in a
 bounded selection: until 2026-12-24 it was not counted, so a gate could leave it out without saying so. With a wall the direct tests may fill all of it and spend nothing of the budget, which limits every weaker link;
 `Selected.direct` counts them, with their recorded seconds, the ones left out and the ones without a recorded time. The filter also judges the `--red-before` files, so a file
 that was red in an earlier gate can be left out as not related. The lander passes it

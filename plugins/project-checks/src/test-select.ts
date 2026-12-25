@@ -9,6 +9,7 @@ import { JoinedOperations } from './joined-operations.ts'
 import { LockfileImpact } from './lockfile-impact.ts'
 import { MovedLiterals } from './moved-literals.ts'
 import { ProgramReaders } from './program-readers.ts'
+import { Related } from './related.ts'
 import { type Links, TrackedLinks } from './tracked-links.ts'
 import { segmentPattern, treeGuardsIn } from './tree-guards.ts'
 import { TsconfigScope } from './tsconfig-scope.ts'
@@ -1055,6 +1056,7 @@ const ownModule = (root: string, module: string) => module.startsWith(`${root.re
  * A file whose trace is complete answers for its own source only: a module it loaded that names the path and could start
  * a program did not, so it read nothing there. A server module naming `src/web/entry.ts` for Vite put 451 unit files
  * behind that entry, and a hint naming `features.json` put 369 behind any plugin's list (2026-12-24).
+ * `runs`: of these, the files whose own source leads to a changed program in at most two steps.
  */
 const pathReaders = Effect.fn('test-select path readers')(function* (input: {
   readonly root: string
@@ -1068,7 +1070,8 @@ const pathReaders = Effect.fn('test-select path readers')(function* (input: {
   readonly text: (file: string) => Effect.Effect<string, never, Reads>
 }) {
   const readers = new Map<string, Set<string>>()
-  if (input.marks.every(entry => Array.isReadonlyArrayEmpty(entry.marks)) && Array.isReadonlyArrayEmpty(input.programs)) return readers
+  const runs = new Map<string, ReadonlyArray<string>>()
+  if (input.marks.every(entry => Array.isReadonlyArrayEmpty(entry.marks)) && Array.isReadonlyArrayEmpty(input.programs)) return { readers, runs }
   const sources = new Set<string>()
   const loadedModules = new Set<string>()
   const records = [...input.records].map(([file, loaded]) => [file, input.complete.has(file) ? [] : loaded] as const)
@@ -1090,7 +1093,7 @@ const pathReaders = Effect.fn('test-select path readers')(function* (input: {
   }
   // Per source, the changed programs it names, and the sources that can start a process.
   const names = ProgramReaders.namesPrograms({ changed: input.programs, text: file => input.text(absolute(input.root, file)) })
-  const naming = new Map<string, ReadonlySet<string>>()
+  const naming = new Map<string, ReadonlyMap<string, number>>()
   const spawning = new Set<string>()
   const relative = (source: string) => source.slice(input.root.replace(/\/+$/, '').length + 1)
   // The text with its comments is asked first, and only a source it marks is parsed to ask its code: parsing every loaded
@@ -1115,11 +1118,13 @@ const pathReaders = Effect.fn('test-select path readers')(function* (input: {
     const own = [absolute(input.root, file), ...loaded]
     const starts = !input.traced || own.some(source => spawning.has(source))
     for (const source of own) {
-      for (const path of [...(marked.get(source) ?? []), ...(starts ? (naming.get(source) ?? []) : [])])
+      for (const path of [...(marked.get(source) ?? []), ...(starts ? (naming.get(source)?.keys() ?? []) : [])])
         readers.set(file, (readers.get(file) ?? new Set<string>()).add(path))
     }
+    const near = starts ? [...(naming.get(absolute(input.root, file)) ?? [])].filter(([, steps]) => steps <= 2).map(([path]) => path) : []
+    if (Array.isReadonlyArrayNonEmpty(near)) runs.set(file, near)
   }
-  return readers
+  return { readers, runs }
 })
 
 /** A folder glob Vite expands in the main process, where no trace sees the listing: the call, not its name in a comment. */
@@ -1595,7 +1600,7 @@ const ruled = Effect.fn('test-select rules')(function* (input: {
   // its name, or by one that reads its folder: whoever read a sibling or listed the folder on main's traced run — never
   // by its whole workspace package (2026-12-13: one allowlist JSON put the 24 unit files of plugins/project-checks
   // behind a docs fold).
-  const naming = yield* pathReaders({
+  const { readers: naming } = yield* pathReaders({
     root,
     records: records.value.files,
     marks: fallbacks.map(namedMark),
@@ -1629,7 +1634,7 @@ const ruled = Effect.fn('test-select rules')(function* (input: {
     ...dataPaths.map(namedMark),
   ].filter(entry => entry.marks.length > 0)
   const programs = dataPaths.filter(ProgramReaders.isProgram)
-  const readers = yield* pathReaders({
+  const { readers, runs } = yield* pathReaders({
     root,
     records: records.value.files,
     marks,
@@ -1639,6 +1644,7 @@ const ruled = Effect.fn('test-select rules')(function* (input: {
     text: input.text,
   })
   for (const [file, paths] of readers) because([file], `marks ${[...paths].join(', ')}`)
+  for (const [file, paths] of runs) for (const path of paths) because([file], `${Related.runs}${path}`)
 
   const newModules = changes.filter(change => change.status === 'A' && moduleFile(change.path) && !testFile(change.path)).map(change => change.path)
   // Also with a trace: a folder `import.meta.glob` finds is listed by Vite in the main process, which no worker trace sees.

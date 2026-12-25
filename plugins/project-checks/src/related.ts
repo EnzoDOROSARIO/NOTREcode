@@ -98,10 +98,17 @@ interface RelatedInput {
    * The changed modules each candidate was selected for, and every checkout module it loaded when it was recorded.
    * `stays`: something other than an import selected it too, so it is never `unrelated` or `far`; it can be `close`.
    * `joins`: it calls an operation the change joins or leaves, so it is `close` however it loads the change.
+   * `runs`: it runs a changed program, itself or through one that names it, which no import shows: `close` as well.
    */
   readonly candidates: ReadonlyMap<
     string,
-    { readonly imports: ReadonlyArray<string>; readonly loaded: ReadonlySet<string>; readonly stays: boolean; readonly joins?: boolean }
+    {
+      readonly imports: ReadonlyArray<string>
+      readonly loaded: ReadonlySet<string>
+      readonly stays: boolean
+      readonly joins?: boolean
+      readonly runs?: boolean
+    }
   >
   /** What each module takes from others now; a path that is missing here could not be read or parsed. */
   readonly outlines: ReadonlyMap<string, Outline>
@@ -248,14 +255,15 @@ const split = (input: RelatedInput) => {
     const reach = reachOf(file)
     return imports.some(path => reach.has(path)) || [...lost].some(path => reach.has(path)) ? [] : [file]
   })
-  // 1: the test file imports a changed module by a written path; 2: it imports a module that does; 3: it only calls an
+  // 1: the test file imports a changed module by a written path; 2: it imports a module that does, or runs a changed
+  // program; 3: it only calls an
   // operation the change joins or leaves. A widely called one links a hundred files, which must not push out a 1 or a 2.
   const changed = new Set([...input.candidates.values()].flatMap(candidate => candidate.imports))
   const beside = new Set([...loads].flatMap(([path, targets]) => (targets.some(target => changed.has(target)) ? [path] : [])))
   const close = [...input.candidates.keys()].toSorted().flatMap((file): readonly (readonly [string, 1 | 2 | 3])[] => {
     const targets = unreached.has(file) ? [] : (loads.get(file) ?? [])
     if (targets.some(path => changed.has(path))) return [[file, 1]]
-    if (targets.some(path => beside.has(path))) return [[file, 2]]
+    if (targets.some(path => beside.has(path)) || input.candidates.get(file)?.runs === true) return [[file, 2]]
     return input.candidates.get(file)?.joins === true ? [[file, 3]] : []
   })
   return { unrelated: [...out].toSorted(), far: far.toSorted(), close: Object.fromEntries(close) }
@@ -270,6 +278,8 @@ const alone = ['docs', 'deploy', 'verification', 'verification/acceptance', 'ver
 const importReason = 'imports '
 /** A file that calls an operation the change joins or leaves (`joined-operations.ts`). */
 const joinReason = 'joins '
+/** A file that runs a changed program, itself or through one that names it (`program-readers.ts`). */
+const runReason = 'runs '
 
 /** How many modules are parsed between two collections. */
 const parseBatch = 200
@@ -305,9 +315,10 @@ const withoutUnrelated = Effect.fn('test-select unrelated')(function* <R>(input:
       const loaded = input.loaded.get(file)
       const imports = reasons.flatMap(reason => (reason.startsWith(importReason) ? [reason.slice(importReason.length)] : []))
       const joins = reasons.some(reason => reason.startsWith(joinReason))
-      return loaded === undefined || (imports.length === 0 && !joins)
+      const runs = reasons.some(reason => reason.startsWith(runReason))
+      return loaded === undefined || (imports.length === 0 && !joins && !runs)
         ? []
-        : [[file, { imports, loaded: new Set(loaded), stays: imports.length < reasons.length, joins }] as const]
+        : [[file, { imports, loaded: new Set(loaded), stays: imports.length < reasons.length, joins, runs }] as const]
     }),
   )
   if (candidates.size === 0) return selection
@@ -391,5 +402,6 @@ export class Related {
   static readonly resolver = resolver
   static readonly workspaceOf = workspaceOf
   static readonly joins = joinReason
+  static readonly runs = runReason
   static readonly withoutUnrelated = withoutUnrelated
 }
