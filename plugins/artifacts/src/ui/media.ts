@@ -16,7 +16,7 @@ import { PanelUrl } from '@notrecode/web-plugin/url-state'
 import { viewer } from '@notrecode/web-plugin/viewer'
 import { Effect, Option, Schema, Stream } from 'effect'
 import { artifactIdOf, artifactsGet, artifactsMedia, type MediaItem, MediaItem as MediaItemSchema } from '../contracts.ts'
-import { mediaThreadParam } from '../ui-metadata.ts'
+import { everyThread, mediaThreadParam } from '../ui-metadata.ts'
 import { threadChanges } from './thread-changes.ts'
 
 /**
@@ -100,7 +100,8 @@ export class LoadMedia extends Command.Service<LoadMedia>()('media-island/LoadMe
     Effect.gen(function* () {
       const client = yield* KernelClient
       const params = yield* IslandParams
-      const scope = params[mediaThreadParam] ?? ''
+      const thread = params[mediaThreadParam] ?? ''
+      const scope = thread === everyThread ? '' : thread
       const instance = Option.match(yield* Effect.serviceOption(IslandInstance), { onNone: () => 'media', onSome: found => found.id })
 
       return () =>

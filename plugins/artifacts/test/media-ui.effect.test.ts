@@ -74,7 +74,8 @@ describe('the Media panel', () => {
       assert.deepInclude(mediaPanel, { _tag: 'PanelKind', id: 'media', params: ['threadId'], multiple: true })
       assert.deepStrictEqual(mediaPanel.source, { _tag: 'Island', module: '@notrecode/artifacts/ui/media' })
       assert.deepStrictEqual(mediaCommand.run, { _tag: 'OpenPanel', kind: 'media', params: { threadId: '{input.threadId}' } })
-      assert.deepStrictEqual(allMediaCommand.run, { _tag: 'OpenPanel', kind: 'media', params: { threadId: '' } })
+      // Never an empty thread: the layout hands such a panel the focused thread, or draws nothing with none focused.
+      assert.deepStrictEqual(allMediaCommand.run, { _tag: 'OpenPanel', kind: 'media', params: { threadId: 'all' } })
       assert.deepInclude(mediaMenuItem, { menu: 'tab', command: 'page.artifacts.media', input: { threadId: '{threadId}' } })
       assert.strictEqual(mediaIsland.component, Media)
       assert.strictEqual(MediaEvents, IslandEvents)

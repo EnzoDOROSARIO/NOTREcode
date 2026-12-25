@@ -43,14 +43,17 @@ export const renderCardSlot = {
   source: { _tag: 'Island', module: '@notrecode/artifacts/ui/render-card' },
 } satisfies UiContribution
 
-/** The thread parameter the Media panel reads: the thread whose media it shows; empty for every thread. */
+/** The thread parameter the Media panel reads: the thread whose media it shows, or `everyThread`. */
 export const mediaThreadParam = 'threadId'
+
+/** The thread param of All media. An empty one is taken: the layout reads it as "follow the focused thread". */
+export const everyThread = 'all'
 
 /**
  * The Media panel (owner round 43, `plugins/artifacts/README.md`): every picture, page card and file
  * a thread's messages carry or name, as Google Photos' day-grouped grid with Telegram's shared-media scope, opened from
  * the thread's ⋯ and the palette. `threadId` is filled from the focused thread; `page.artifacts.allmedia` opens it with
- * none, over every thread. Two panels keep their own filters, order and open item (`PanelUrl`, rule 7).
+ * `everyThread`. Two panels keep their own filters, order and open item (`PanelUrl`, rule 7).
  */
 export const mediaPanel = {
   _tag: 'PanelKind',
@@ -89,7 +92,7 @@ export const allMediaCommand = {
   input: PageCommands.input(Schema.Struct({})),
   authority: 'any',
   readOnly: true,
-  run: { _tag: 'OpenPanel', kind: 'media', params: { threadId: '' } },
+  run: { _tag: 'OpenPanel', kind: 'media', params: { threadId: everyThread } },
   palette: [{ label: 'Open all media', icon: 'image', keywords: 'gallery photos screenshots images pictures files every thread', input: {} }],
 } satisfies UiContribution
 

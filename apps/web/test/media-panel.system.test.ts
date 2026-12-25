@@ -130,6 +130,7 @@ describe('web: the Media panel', () => {
             yield* Effect.promise(() => page.locator('[data-media-tile]').first().waitFor({ timeout: 15_000 }))
             assert.strictEqual(yield* count(page, '[data-media-tile]'), 2, 'the pair is one tile, the named image another')
             assert.strictEqual(yield* count(page, '[data-media-pair]'), 1)
+            assert.strictEqual(yield* count(page, '[data-media-panel][data-media-scope=""]'), 1, 'over every thread, not the focused one')
             // The named image is read from the thread's workspace through fs.readImage.
             yield* Effect.promise(() => page.locator('[data-media-tile] img[src^="data:image/png"]').first().waitFor({ timeout: 15_000 }))
             // Every tile's picture decoded before the evidence is taken, never a frame of grey placeholders.
