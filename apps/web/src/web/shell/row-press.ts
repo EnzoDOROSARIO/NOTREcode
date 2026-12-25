@@ -401,10 +401,10 @@ export const keyboardFlick: Stream.Stream<never> = Stream.callback<never>(() =>
 )
 
 /**
- * A press on a control in the thread view (the composer's context ring, model chip and ⋯, a timeline row's toggle, the
- * button beside a panel's one-line field) leaves the caret in its field on a phone, as iOS leaves it: the bottom bar
- * steps aside while the field has it, so a blur on the press would bring the bar back, lift the composer and the
- * timeline, and land the release on whatever moved under the finger.
+ * A press on a control in the thread view (the composer's context ring, model chip and ⋯, a timeline row's toggle, a
+ * message's link, file or picture, the button beside a panel's one-line field) leaves the caret in its field on a
+ * phone, as iOS leaves it: the bottom bar steps aside while the field has it, so a blur on the press would bring the
+ * bar back, lift the composer and the timeline, and land the release on whatever moved under the finger.
  */
 export const composerHold: Stream.Stream<never> = Stream.callback<never>(() =>
   Effect.acquireRelease(
@@ -416,7 +416,7 @@ export const composerHold: Stream.Stream<never> = Stream.callback<never>(() =>
         // The fields the bar steps aside for (`phone-nav.ts`).
         if (thread === null || !field.matches('textarea, input:not([type="checkbox"], [type="radio"]), [contenteditable]:not([contenteditable="false"])'))
           return
-        const control = event.target.closest('button')
+        const control = event.target.closest('button, a, summary')
         if (control !== null && thread.contains(control)) event.preventDefault()
       }
       document.addEventListener('mousedown', hold, { capture: true })

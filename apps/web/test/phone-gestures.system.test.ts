@@ -8,10 +8,11 @@ import { notreCli, openSession, platform, seeGone, seeVisible, type Viewport } f
  * Orca's and iOS's sheets dragged down, Paseo's flick that puts the keyboard away): the shell's `row-press.ts`.
  *
  * Red-first: before the change a swiped row stayed in its section, a dragged sheet stayed open and a flick down the
- * conversation left the keyboard up.
+ * conversation left the keyboard up. A link tapped while typing moved from under the finger, and nothing opened (2026-12-25).
  */
 const phone: Viewport = { name: 'phone', width: 390, height: 844, touch: true }
 const title = 'Swipe me'
+const notes = 'https://notes.invalid/today'
 
 /** One finger along a line, as a phone reports it: a start, a move every `step` px, a lift. */
 const drag = (page: Page, from: { x: number; y: number }, to: { x: number; y: number }, options: { steps: number; pauseMs: number }) =>
@@ -37,7 +38,7 @@ const boxOf = (page: Page, selector: string) =>
 describe('the phone gestures', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'a swipe settles a thread, a dragged sheet closes and a flick puts the keyboard away',
+      'a link opens while typing, a swipe settles a thread, a dragged sheet closes and a flick puts the keyboard away',
       () =>
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
@@ -45,7 +46,7 @@ describe('the phone gestures', () => {
           const home = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'phone-gestures-' }))
           const project = path.join(home, 'dev', 'acme-app')
           yield* fs.makeDirectory(project, { recursive: true })
-          const session = yield* openSession(JSON.stringify([{ text: ['Done.'] }]), { env: { HOME: home } })
+          const session = yield* openSession(JSON.stringify([{ text: [`Done. See [the notes](${notes}).`] }]), { env: { HOME: home } })
           yield* notreCli(session.home, ['projects', 'add', project])
           const { pageErrors } = session
           const page = yield* session.open(phone)
@@ -54,6 +55,23 @@ describe('the phone gestures', () => {
             await page.locator('#message-draft').fill(title)
             await page.locator('#message-draft').press('Enter')
             await page.getByText('Done.').filter({ visible: true }).first().waitFor({ timeout: 30_000 })
+          })
+
+          // The bottom bar steps aside while the field has the caret: a tap on a link must not bring it back before the lift.
+          yield* Effect.promise(async () => {
+            await page.evaluate(href => {
+              const pressed = (event: MouseEvent) => {
+                if (!(event.target instanceof Element) || event.target.closest(`a[href="${href}"]`) === null) return
+                event.preventDefault()
+                event.stopPropagation()
+                document.body.dataset['linkPressed'] = 'true'
+              }
+              document.addEventListener('click', pressed, { capture: true })
+            }, notes)
+            await page.locator('#message-draft').tap()
+            await page.locator('#phone-nav').waitFor({ state: 'hidden', timeout: 5_000 })
+            await page.locator(`#messages a[href="${notes}"]`).tap()
+            await page.locator('body[data-link-pressed]').waitFor({ state: 'attached', timeout: 5_000 })
           })
 
           // A flick down the conversation while typing puts the keyboard away; a slow drag only scrolls.
