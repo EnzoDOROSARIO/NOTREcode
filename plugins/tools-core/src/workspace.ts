@@ -9,8 +9,8 @@ import { isNotFound, toFsFailure } from './fs-errors.ts'
  * The installation's default workspace root, provided once at the entry point. `workspace.root` serves it unless a
  * workspace plugin (per-thread JJ workspaces) contributes a more specific implementation.
  */
-export class Workspace extends Context.Service<Workspace, { readonly root: string }>()('notrecode/tools-core/Workspace') {
-  static readonly layer = (root: string): Layer.Layer<Workspace> => Layer.succeed(Workspace, { root })
+export class Workspace extends Context.Service<Workspace, { readonly root: string | null }>()('notrecode/tools-core/Workspace') {
+  static readonly layer = (root: string | null): Layer.Layer<Workspace> => Layer.succeed(Workspace, { root })
 }
 
 export interface Resolved {

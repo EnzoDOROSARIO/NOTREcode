@@ -5,10 +5,10 @@ import { makeKernel } from '@notrecode/kernel/kernel'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Option, Schema } from 'effect'
-import { type ApprovalMode, approvalsGetMode, approvalsSetMode, fsEdit, fsRead, fsWrite, shellKill, shellRun } from '../src/contracts.ts'
+import { type ApprovalMode, approvalsGetMode, approvalsSetMode, fsEdit, fsRead, fsWrite, shellKill, shellRun, workspaceRoot } from '../src/contracts.ts'
 import { approvalsPlugin } from '../src/index.ts'
 import { ModeNotSaved } from '../src/mode-not-saved.ts'
-import { agentIn, alice, workspace } from './harness.ts'
+import { agentIn, alice, workspace as scratch } from './harness.ts'
 
 /** Stands in for the processes plugin's operation: the approval policy guards it by id. */
 const processesStart = defineOperation({
@@ -23,6 +23,18 @@ const processes = definePlugin({
   operations: [processesStart],
   setup: Effect.succeed([contribute(processesStart).impl({ name: 'fake', run: () => Effect.succeed({ started: true }) })]),
 })
+
+// The policy tests use project labels. Give those threads a real workspace independently of their approval mode.
+const workspace = (options: Parameters<typeof scratch>[0]) =>
+  Effect.gen(function* () {
+    const { root } = yield* scratch()
+    const folders = definePlugin({
+      id: 'approval-test-workspace',
+      version: '1.0.0',
+      setup: Effect.succeed([contribute(workspaceRoot).impl({ name: 'thread-folder', strength: 'normal', run: () => Effect.succeed({ root }) })]),
+    })
+    return yield* scratch({ ...options, root, plugins: [folders] })
+  })
 
 describe('approvals', () => {
   it.live('ask: every workspace change by an agent asks; reads never ask; a human caller is the approver', () =>

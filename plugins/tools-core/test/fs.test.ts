@@ -4,9 +4,6 @@ import { ConfigProvider, Effect, Fiber, Option } from 'effect'
 import { fsEdit, fsGlob, fsGrep, fsRead, fsReadImage, fsReadText, fsWrite, workspaceReadRoots, workspaceRoot } from '../src/contracts.ts'
 import { agentIn, alice, workspace } from './harness.ts'
 
-const threadA = agentIn('thread-a')
-const threadB = agentIn('thread-b')
-
 describe('fs.read', () => {
   it.live('numbers lines, windows with offset and limit, reads from the end and says how to continue', () =>
     Effect.gen(function* () {
@@ -133,7 +130,7 @@ describe('fs.read', () => {
       assert.isUndefined(locationOf(yield* Effect.flip(page.pipe(asDevice))))
       assert.isUndefined(locationOf(yield* Effect.flip(picture.pipe(asDevice))))
       // An agent's tool result is shown to everyone who reads its thread.
-      assert.isUndefined(locationOf(yield* Effect.flip(kernel.invoke(fsRead, { path: 'out.html' }).pipe(withInvocation(agentIn('thread-a'))))))
+      assert.isUndefined(locationOf(yield* Effect.flip(kernel.invoke(fsRead, { path: 'out.html' }).pipe(withInvocation(agentIn('thread-a', root))))))
     }),
   )
 
@@ -156,18 +153,18 @@ describe('fs.write and fs.edit', () => {
   it.live('a new file needs no read; overwriting needs a read in this thread, and a fresh one after a change', () =>
     Effect.gen(function* () {
       const { kernel, fs, path, root } = yield* workspace()
-      const created = yield* kernel.invoke(fsWrite, { path: 'nested/new.txt', content: 'v1\n' }).pipe(withInvocation(threadA))
+      const created = yield* kernel.invoke(fsWrite, { path: 'nested/new.txt', content: 'v1\n' }).pipe(withInvocation(agentIn('thread-a', root)))
       assert.deepStrictEqual(created, { path: 'nested/new.txt', bytes: 3, created: true })
       // The writer saw what it wrote, so it may overwrite at once.
-      yield* kernel.invoke(fsWrite, { path: 'nested/new.txt', content: 'v2\n' }).pipe(withInvocation(threadA))
-      const blind = yield* Effect.flip(kernel.invoke(fsWrite, { path: 'nested/new.txt', content: 'b\n' }).pipe(withInvocation(threadB)))
+      yield* kernel.invoke(fsWrite, { path: 'nested/new.txt', content: 'v2\n' }).pipe(withInvocation(agentIn('thread-a', root)))
+      const blind = yield* Effect.flip(kernel.invoke(fsWrite, { path: 'nested/new.txt', content: 'b\n' }).pipe(withInvocation(agentIn('thread-b', root))))
       assert.isTrue(blind._tag === 'FileNotRead' && blind.reason === 'never-read' && blind.hint.includes('fs.read'))
-      yield* kernel.invoke(fsRead, { path: 'nested/new.txt' }).pipe(withInvocation(threadB))
+      yield* kernel.invoke(fsRead, { path: 'nested/new.txt' }).pipe(withInvocation(agentIn('thread-b', root)))
       yield* fs.writeFileString(path.join(root, 'nested/new.txt'), 'changed by someone else, longer\n')
-      const stale = yield* Effect.flip(kernel.invoke(fsWrite, { path: 'nested/new.txt', content: 'b\n' }).pipe(withInvocation(threadB)))
+      const stale = yield* Effect.flip(kernel.invoke(fsWrite, { path: 'nested/new.txt', content: 'b\n' }).pipe(withInvocation(agentIn('thread-b', root))))
       assert.isTrue(stale._tag === 'FileNotRead' && stale.reason === 'changed-since-read')
-      yield* kernel.invoke(fsRead, { path: 'nested/new.txt' }).pipe(withInvocation(threadB))
-      assert.isFalse((yield* kernel.invoke(fsWrite, { path: 'nested/new.txt', content: 'b\n' }).pipe(withInvocation(threadB))).created)
+      yield* kernel.invoke(fsRead, { path: 'nested/new.txt' }).pipe(withInvocation(agentIn('thread-b', root)))
+      assert.isFalse((yield* kernel.invoke(fsWrite, { path: 'nested/new.txt', content: 'b\n' }).pipe(withInvocation(agentIn('thread-b', root)))).created)
     }),
   )
 
@@ -175,29 +172,34 @@ describe('fs.write and fs.edit', () => {
     Effect.gen(function* () {
       // Process A: the thread reads the file and edits it, which is legal there.
       const first = yield* workspace({ files: { 'notes.txt': 'one\n' } })
-      yield* first.kernel.invoke(fsRead, { path: 'notes.txt' }).pipe(withInvocation(threadA))
-      yield* first.kernel.invoke(fsWrite, { path: 'notes.txt', content: 'two\n' }).pipe(withInvocation(threadA))
+      yield* first.kernel.invoke(fsRead, { path: 'notes.txt' }).pipe(withInvocation(agentIn('thread-a', first.root)))
+      yield* first.kernel.invoke(fsWrite, { path: 'notes.txt', content: 'two\n' }).pipe(withInvocation(agentIn('thread-a', first.root)))
       assert.strictEqual(yield* first.fs.readFileString(`${first.root}/notes.txt`), 'two\n')
 
       // Process B: same workspace, no store, its own kernel and its own receipts, so the read there grants nothing here.
       // With the installation's store (`makeReadReceiptStore`, what the CLI and a server wire) the receipt is durable and
       // this edit applies; the agent-loop test `read-receipt-after-park.test.ts` proves that path.
       const second = yield* workspace({ root: first.root })
-      const blind = yield* Effect.flip(second.kernel.invoke(fsWrite, { path: 'notes.txt', content: 'three\n' }).pipe(withInvocation(threadA)))
+      const blind = yield* Effect.flip(
+        second.kernel.invoke(fsWrite, { path: 'notes.txt', content: 'three\n' }).pipe(withInvocation(agentIn('thread-a', first.root))),
+      )
       assert.isTrue(blind._tag === 'FileNotRead' && blind.reason === 'never-read', 'a blind write is refused by design, not merged')
       assert.isTrue(blind._tag === 'FileNotRead' && blind.hint.includes('fs.read'), 'the refusal carries the re-read hint')
       assert.strictEqual(yield* second.fs.readFileString(`${second.root}/notes.txt`), 'two\n', 'nothing was written')
 
       // Reading in that process is what makes its edit legal.
-      yield* second.kernel.invoke(fsRead, { path: 'notes.txt' }).pipe(withInvocation(threadA))
-      assert.strictEqual((yield* second.kernel.invoke(fsWrite, { path: 'notes.txt', content: 'three\n' }).pipe(withInvocation(threadA))).created, false)
+      yield* second.kernel.invoke(fsRead, { path: 'notes.txt' }).pipe(withInvocation(agentIn('thread-a', first.root)))
+      assert.strictEqual(
+        (yield* second.kernel.invoke(fsWrite, { path: 'notes.txt', content: 'three\n' }).pipe(withInvocation(agentIn('thread-a', first.root)))).created,
+        false,
+      )
     }),
   )
 
   it.live('refuses a write when the file changed with the same size and mtime since it was read', () =>
     Effect.gen(function* () {
       const { kernel, fs, path, root } = yield* workspace({ files: { 'same.txt': 'aaaa' } })
-      const as = withInvocation(threadA)
+      const as = withInvocation(agentIn('thread-a', root))
       const absolute = path.join(root, 'same.txt')
       // A sub-millisecond mtime does not survive the utimes round trip, so pin a whole second first.
       const mtime = new Date(1_700_000_000_000)
@@ -220,9 +222,9 @@ describe('fs.write and fs.edit', () => {
     Effect.gen(function* () {
       const { kernel, fs, path, root } = yield* workspace({ files: { 'app.ts': 'const a = 1\nconst b = 1\nexport const total = a + b\n' } })
       const edit = (edits: ReadonlyArray<{ readonly old: string; readonly new: string; readonly replaceAll?: boolean }>) =>
-        kernel.invoke(fsEdit, { path: 'app.ts', edits }).pipe(withInvocation(threadA))
+        kernel.invoke(fsEdit, { path: 'app.ts', edits }).pipe(withInvocation(agentIn('thread-a', root)))
       assert.strictEqual((yield* Effect.flip(edit([{ old: 'const a', new: 'let a' }])))._tag, 'FileNotRead')
-      yield* kernel.invoke(fsRead, { path: 'app.ts' }).pipe(withInvocation(threadA))
+      yield* kernel.invoke(fsRead, { path: 'app.ts' }).pipe(withInvocation(agentIn('thread-a', root)))
 
       const ambiguous = yield* Effect.flip(edit([{ old: '= 1', new: '= 2' }]))
       assert.isTrue(ambiguous._tag === 'EditFailed' && ambiguous.kind === 'ambiguous')
@@ -325,7 +327,7 @@ describe('fs.glob and fs.grep', () => {
 })
 
 describe('workspace.root', () => {
-  it.live('a thread started in a folder works in that folder; a label or no project keeps the installation root', () =>
+  it.live('a thread started in a folder works in that folder; a label or no project cannot read the installation root', () =>
     Effect.gen(function* () {
       const { kernel, root, fs, path } = yield* workspace({ files: { 'here.txt': 'installation' } })
       const project = yield* fs.makeTempDirectoryScoped({ prefix: 'tools-core-project-' })
@@ -333,8 +335,10 @@ describe('workspace.root', () => {
       const inProject = withInvocation(agentIn('thread-p', project))
       assert.strictEqual((yield* kernel.invoke(workspaceRoot, {}).pipe(inProject)).root, project)
       assert.strictEqual((yield* kernel.invoke(fsRead, { path: 'here.txt' }).pipe(inProject)).content, '1: project')
-      assert.strictEqual((yield* kernel.invoke(workspaceRoot, {}).pipe(withInvocation(agentIn('thread-l', 'my-label')))).root, root)
-      assert.strictEqual((yield* kernel.invoke(workspaceRoot, {}).pipe(withInvocation(threadA))).root, root)
+      for (const caller of [agentIn('thread-l', 'my-label'), agentIn('thread-a')]) {
+        assert.isTrue(yield* Effect.isFailure(Effect.sandbox(kernel.invoke(fsRead, { path: 'here.txt' }).pipe(withInvocation(caller)))))
+      }
+      assert.strictEqual((yield* kernel.invoke(workspaceRoot, {})).root, root)
     }),
   )
 })

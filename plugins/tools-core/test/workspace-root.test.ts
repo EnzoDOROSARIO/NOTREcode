@@ -2,7 +2,10 @@ import { assert, describe, it } from '@effect/vitest'
 import { contribute } from '@notrecode/kernel/contribution'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { Effect } from 'effect'
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { toolsPlugins } from '../src/tools-entry.ts'
+import { Cause, Effect, Exit } from 'effect'
 import { fsRead, fsWrite, shellRun, workspaceRoot } from '../src/contracts.ts'
 import { agentIn, workspace } from './harness.ts'
 
@@ -12,6 +15,29 @@ import { agentIn, workspace } from './harness.ts'
  * thread has its own folder.
  */
 describe('workspace root of a thread', () => {
+  it.live('projectless tools isolate two projects and explain how to fix a folderless thread', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([toolsPlugins({})[0]!]).pipe(Effect.provide(NodeServices.layer))
+      const { fs, path } = yield* workspace()
+      yield* Effect.forEach(
+        ['alpha', 'beta'],
+        thread =>
+          Effect.gen(function* () {
+            const project = yield* fs.realPath(yield* fs.makeTempDirectoryScoped())
+            yield* fs.writeFileString(path.join(project, 'marker'), thread)
+            const as = withInvocation(agentIn(thread, project))
+            assert.strictEqual((yield* kernel.invoke(fsRead, { path: 'marker' }).pipe(as)).content, `1: ${thread}`)
+            const shell = yield* kernel.invoke(shellRun, { command: 'pwd -P; /bin/cat marker' }).pipe(as)
+            assert.deepInclude(shell, { _tag: 'Completed', stdout: `${project}\n${thread}` })
+          }),
+        { concurrency: 2 },
+      )
+      const failed = yield* Effect.exit(kernel.invoke(fsRead, { path: 'marker' }).pipe(withInvocation(agentIn('third'))))
+      assert.isTrue(Exit.isFailure(failed))
+      if (Exit.isFailure(failed)) assert.include(String(Cause.squash(failed.cause)), 'set-project')
+    }),
+  )
+
   it.live(
     'fs.read, fs.write and shell.run resolve in the thread workspace root, not the installation root or the server cwd',
     () =>

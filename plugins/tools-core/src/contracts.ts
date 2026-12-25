@@ -1,5 +1,5 @@
 import { defineOperation } from '@notrecode/kernel/operation'
-import { Schema } from 'effect'
+import { Effect, Schema } from 'effect'
 
 const mutates = 'Mutates the workspace: runs only when the user asked for this change.'
 
@@ -10,6 +10,15 @@ const ClientThread = Schema.Trimmed.check(Schema.isNonEmpty()).annotate({
 })
 const LineNumber = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
+
+export class WorkspaceRootMissing extends Schema.TaggedError<WorkspaceRootMissing>()('WorkspaceRootMissing', {
+  message: Schema.String,
+  hint: Schema.String.pipe(
+    Schema.withConstructorDefault(
+      Effect.succeed('Choose a project folder for the thread with notre threads set-project <thread> <folder>, or run standalone commands from a project.'),
+    ),
+  ),
+}) {}
 
 export class PathOutsideWorkspace extends Schema.TaggedError<PathOutsideWorkspace>()('PathOutsideWorkspace', {
   path: Schema.String,

@@ -115,11 +115,8 @@ describe('fs.list', () => {
         fromPage.entries.map(entry => entry.name),
         ['only-project.txt'],
       )
-      const unknown = yield* kernel.invoke(fsList, { thread: 'thread-x' }).pipe(withInvocation(alice))
-      assert.deepStrictEqual(
-        unknown.entries.map(entry => entry.name),
-        ['only-main.txt'],
-      )
+      const unknown = kernel.invoke(fsList, { thread: 'thread-x' }).pipe(withInvocation(page))
+      assert.isTrue(yield* Effect.isFailure(Effect.sandbox(unknown)))
     }),
   )
 
@@ -173,9 +170,9 @@ describe('fs.readText and fs.write from the page', () => {
 
   it.live('a page read never hands the named thread’s agent a receipt for a blind write', () =>
     Effect.gen(function* () {
-      const { kernel } = yield* workspace({ files: { 'shared.md': 'one\n' } })
-      yield* kernel.invoke(fsReadText, { path: 'shared.md', thread: 'thread-a' }).pipe(withInvocation(alice))
-      const agent = yield* Effect.flip(kernel.invoke(fsWrite, { path: 'shared.md', content: 'blind\n' }).pipe(withInvocation(agentIn('thread-a'))))
+      const { kernel, root } = yield* workspace({ files: { 'shared.md': 'one\n' } })
+      yield* kernel.invoke(fsReadText, { path: 'shared.md', thread: 'thread-a' }).pipe(withInvocation({ ...alice, scope: { project: root } }))
+      const agent = yield* Effect.flip(kernel.invoke(fsWrite, { path: 'shared.md', content: 'blind\n' }).pipe(withInvocation(agentIn('thread-a', root))))
       assert.isTrue(agent._tag === 'FileNotRead' && agent.reason === 'never-read')
     }),
   )

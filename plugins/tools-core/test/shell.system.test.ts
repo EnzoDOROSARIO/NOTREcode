@@ -153,11 +153,11 @@ describe.concurrent('background jobs', () => {
     'a background job returns an id at once; shell.output waits for its end and returns its output',
     () =>
       Effect.gen(function* () {
-        const { kernel } = yield* workspace()
+        const { kernel, root } = yield* workspace()
         const { spans, tracer } = recordingTracer()
         const started = yield* kernel
           .invoke(shellRun, { command: 'echo hello; echo bye >&2', background: true })
-          .pipe(withInvocation(agentIn('t1')), Effect.provideService(Tracer.Tracer, tracer))
+          .pipe(withInvocation(agentIn('t1', root)), Effect.provideService(Tracer.Tracer, tracer))
         assert.strictEqual(started._tag, 'Started')
         if (started._tag !== 'Started') return
         const done = yield* kernel.invoke(shellOutput, { jobId: started.jobId, wait: true })
@@ -237,9 +237,9 @@ describe.concurrent('background jobs', () => {
             }),
           ]),
         })
-        const { kernel } = yield* workspace({ plugins: [center] })
+        const { kernel, root } = yield* workspace({ plugins: [center] })
         const command = "printf 'a\\033]9;tests passed\\007b\\n'; printf '\\033]777;notify;Build;done\\033\\\\' >&2"
-        const result = yield* kernel.invoke(shellRun, { command }).pipe(withInvocation(agentIn('thread-9')))
+        const result = yield* kernel.invoke(shellRun, { command }).pipe(withInvocation(agentIn('thread-9', root)))
         assert.deepInclude(result, { stdout: 'ab\n', stderr: '', exitCode: 0 })
         const events = [yield* Queue.take(recorded), yield* Queue.take(recorded)].sort((left, right) => left.body.localeCompare(right.body))
         // Which stream drained first decides which escape got index 0, so the index is checked by the key, not per row.

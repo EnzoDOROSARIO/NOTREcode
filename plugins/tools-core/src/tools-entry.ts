@@ -21,12 +21,9 @@ import {
 } from './contracts.ts'
 import { entries as catalogRows } from './exposures.ts'
 import { ModeNotSaved } from './mode-not-saved.ts'
-import { processEnvironment, toolsCorePlugin, type ToolsCoreOptions } from './plugin.ts'
+import { toolsCorePlugin, type ToolsCoreOptions } from './plugin.ts'
 import { makeProjectModes } from './project-modes.ts'
 import { ShellJobs } from './shell.ts'
-import { resolveSandbox } from './sandbox-settings.ts'
-import { readingProgramContribution, readingSandbox } from './sandbox.ts'
-import { shellGuardContribution } from './shell-guard.ts'
 import { Workspace } from './workspace.ts'
 
 /**
@@ -88,21 +85,11 @@ export const toolsPlugins = (config: ToolsConfig) => {
     operations: [...toolOperations, ...anyPathOperations, ...downloadOperations, ...shellGuardOperations],
     setup: Effect.gen(function* () {
       const project = Option.getOrNull(yield* Effect.serviceOption(RuntimeLocations))?.project ?? null
-      // No project, nothing to resolve in: the file and shell tools stay off (their operations stay declared and the
-      // agent's tool list leaves them out), but the environment an external CLI agent starts from still exists.
-      // The spawn guard a launched Claude Code or Codex session's shell hook claims through needs no project either, nor
-      // does the shell such a session gets while its thread only reads.
-      if (project === null)
-        return [
-          processEnvironment(),
-          yield* shellGuardContribution(),
-          yield* readingProgramContribution(yield* readingSandbox({ sandbox: resolveSandbox(config.sandbox) })),
-        ]
       const participant = Option.getOrNull(yield* Effect.serviceOption(RuntimeDefaults))?.participant
       const settings: ToolsCoreOptions = {
         readRoots: config.readRoots,
         localParticipant: participant,
-        turnContext: { project },
+        turnContext: { project: project ?? undefined },
         shell: { timedOutToBackground: config.shellTimedOutToBackground, detachAfterMs: config.shellDetachAfterMs },
         ...(config.shellMaxBackgroundJobs === undefined ? {} : { limits: { shellMaxBackgroundJobs: config.shellMaxBackgroundJobs } }),
       }

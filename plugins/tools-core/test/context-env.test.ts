@@ -10,13 +10,13 @@ describe('the context a turn exports into its shell', () => {
     "names the turn's agent, so a nested notre call acts as it; a person's command names none",
     () =>
       Effect.gen(function* () {
-        const { kernel } = yield* workspace({ tools: { turnContext: { project: 'p' } } })
+        const { kernel, root } = yield* workspace({ tools: { turnContext: { project: 'p' } } })
         const echo = kernel.invoke(shellRun, { command: 'printf "%s|%s" "$NOTRE_AGENT_ID" "$NOTRE_THREAD_ID"' })
 
-        const fromTurn = yield* echo.pipe(withInvocation(agentIn('t1')))
+        const fromTurn = yield* echo.pipe(withInvocation(agentIn('t1', root)))
         assert.strictEqual(fromTurn._tag === 'Completed' ? fromTurn.stdout : fromTurn._tag, 'claude|t1')
         // Scoped to a thread too, so only the agent tells the two apart.
-        const fromPerson = yield* echo.pipe(withInvocation({ ...alice, scope: { thread: 't1' } }))
+        const fromPerson = yield* echo.pipe(withInvocation({ ...alice, scope: { thread: 't1', project: root } }))
         assert.strictEqual(fromPerson._tag === 'Completed' ? fromPerson.stdout : fromPerson._tag, '|t1')
       }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
     20_000,

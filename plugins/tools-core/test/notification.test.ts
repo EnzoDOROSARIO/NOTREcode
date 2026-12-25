@@ -161,10 +161,10 @@ describe('shell.osc notification', () => {
             }),
           ]),
         })
-        const { kernel } = yield* workspace({ plugins: [center] })
+        const { kernel, root } = yield* workspace({ plugins: [center] })
         const command = "printf '\\033]9;tests passed\\007'; printf '\\033]777;notify;Build;done\\033\\\\' >&2"
-        const first = yield* kernel.invoke(shellRun, { command }).pipe(withInvocation(agentIn('thread-a')))
-        const second = yield* kernel.invoke(shellRun, { command }).pipe(withInvocation(agentIn('thread-b')))
+        const first = yield* kernel.invoke(shellRun, { command }).pipe(withInvocation(agentIn('thread-a', root)))
+        const second = yield* kernel.invoke(shellRun, { command }).pipe(withInvocation(agentIn('thread-b', root)))
         // Stripping is untouched: the escapes reach the reader as notifications, never as output bytes.
         assert.deepInclude(first, { stdout: '', stderr: '', exitCode: 0 })
         assert.deepInclude(second, { stdout: '', stderr: '', exitCode: 0 })

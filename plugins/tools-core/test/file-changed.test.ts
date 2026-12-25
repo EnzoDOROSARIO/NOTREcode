@@ -34,8 +34,8 @@ const collector = definePlugin({
 })
 
 /** What the loop's snapshot of this thread's next step carries. */
-const snapshot = (kernel: KernelShape, thread: string) =>
-  kernel.invoke(injectedContext, { threadId: thread, agent: 'default', step: 1 }).pipe(withInvocation(agentIn(thread)))
+const snapshot = (kernel: KernelShape, root: string, thread: string) =>
+  kernel.invoke(injectedContext, { threadId: thread, agent: 'default', step: 1 }).pipe(withInvocation(agentIn(thread, root)))
 
 describe('the file-changed injection', () => {
   it.live('reports a file changed outside the agent edits, and stays quiet about the one it edited', () =>
@@ -45,17 +45,17 @@ describe('the file-changed injection', () => {
         files: { 'a.txt': 'alpha\n', 'dir/b.txt': 'beta\n' },
         plugins: [collector],
       })
-      const as = withInvocation(agentIn('thread-a'))
+      const as = withInvocation(agentIn('thread-a', root))
       yield* kernel.invoke(fsRead, { path: 'a.txt' }).pipe(as)
       yield* kernel.invoke(fsRead, { path: 'dir/b.txt' }).pipe(as)
-      assert.deepStrictEqual(yield* snapshot(kernel, 'thread-a'), [], 'a file nobody touched is not a change')
+      assert.deepStrictEqual(yield* snapshot(kernel, root, 'thread-a'), [], 'a file nobody touched is not a change')
 
       // The thread's own edit is not somebody else's change: the ledger records the write it made.
       yield* kernel.invoke(fsEdit, { path: 'dir/b.txt', edits: [{ old: 'beta', new: 'rewritten' }] }).pipe(as)
       // Someone else (an editor, a build, another agent) writes the other file: no agent tool call saw it happen.
       yield* fs.writeFileString(path.join(root, 'a.txt'), 'changed outside the agent\n')
 
-      const entries = yield* snapshot(kernel, 'thread-a')
+      const entries = yield* snapshot(kernel, root, 'thread-a')
       assert.lengthOf(entries, 1, 'only the file the agent did not write itself is reported')
       const [changed] = entries
       assert.isDefined(changed)
@@ -69,11 +69,11 @@ describe('the file-changed injection', () => {
       // write is dated in the future, as a real later edit would be.
       const later = new Date('2100-01-01T00:00:00Z')
       yield* fs.utimes(path.join(root, 'a.txt'), later, later)
-      const again = yield* snapshot(kernel, 'thread-a')
+      const again = yield* snapshot(kernel, root, 'thread-a')
       assert.lengthOf(again, 1)
       assert.strictEqual(again[0]?.key, 'a.txt')
       assert.notStrictEqual(again[0]?.text, changed.text, 'a second change is a new thing to look at')
-      assert.deepStrictEqual(yield* snapshot(kernel, 'thread-b'), [], 'receipts are per thread')
+      assert.deepStrictEqual(yield* snapshot(kernel, root, 'thread-b'), [], 'receipts are per thread')
     }),
   )
 
@@ -81,12 +81,12 @@ describe('the file-changed injection', () => {
     Effect.gen(function* () {
       const files = Object.fromEntries(Array.from({ length: 12 }, (_, index) => [`many/f${index}.txt`, `v${index}\n`]))
       const { kernel, fs, path, root } = yield* workspace({ tools: { fileChanged: { enabled: true } }, files, plugins: [collector] })
-      const as = withInvocation(agentIn('thread-many'))
+      const as = withInvocation(agentIn('thread-many', root))
       for (const file of Object.keys(files)) yield* kernel.invoke(fsRead, { path: file }).pipe(as)
       for (const file of Object.keys(files)) yield* fs.writeFileString(path.join(root, file), `${file}\n`)
       yield* fs.remove(path.join(root, 'many/f0.txt'))
 
-      const entries = yield* snapshot(kernel, 'thread-many')
+      const entries = yield* snapshot(kernel, root, 'thread-many')
       const changed = entries.filter(entry => entry.key !== 'more')
       assert.lengthOf(changed, 10, 'a step carries ten changed paths at most')
       assert.isTrue(
@@ -163,10 +163,10 @@ describe('the file-changed injection', () => {
   it.live('is off by default, so a step that never enabled it reads nothing extra', () =>
     Effect.gen(function* () {
       const { kernel, fs, path, root } = yield* workspace({ files: { 'a.txt': 'alpha\n' }, plugins: [collector] })
-      const as = withInvocation(agentIn('thread-off'))
+      const as = withInvocation(agentIn('thread-off', root))
       yield* kernel.invoke(fsRead, { path: 'a.txt' }).pipe(as)
       yield* fs.writeFileString(path.join(root, 'a.txt'), 'changed outside\n')
-      assert.deepStrictEqual(yield* snapshot(kernel, 'thread-off'), [])
+      assert.deepStrictEqual(yield* snapshot(kernel, root, 'thread-off'), [])
       // A write through the tools still works exactly as before: the feature adds no guard.
       yield* kernel.invoke(fsWrite, { path: 'n.txt', content: 'new\n' }).pipe(as)
     }),

@@ -1,9 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import { withInvocation } from '@notrecode/kernel/invocation'
-import { definePlugin } from '@notrecode/kernel/plugin'
+import { toolsCorePlugin, Workspace } from '@notrecode/tools-core'
 import { threadsPlugin } from '@notrecode/threads'
-import { fsWrite, workspaceRoot } from '@notrecode/tools-core/contracts'
+import { fsRead, fsWrite, shellRun, WorkspaceRootMissing, workspaceRoot } from '@notrecode/tools-core/contracts'
 import { threadsCreate, threadsList } from '@notrecode/threads/contracts'
 import { Cause, Effect, Exit, FileSystem, Path } from 'effect'
 import { SqlClient } from 'effect/sql'
@@ -32,50 +32,68 @@ describe('workspace records', () => {
     }).pipe(Effect.provide(services)),
   )
 
-  it.live("workspace.root serves the calling thread's workspace, even a missing one, and falls back to the installation root without one", () =>
-    Effect.gen(function* () {
-      const kernel = yield* workspaceKernel()
-      const store = makeStore(yield* SqlClient.SqlClient)
-      const fs = yield* FileSystem.FileSystem
-      const path = yield* Path.Path
-      const directory = yield* fs.makeTempDirectoryScoped()
-      yield* store.insert({ thread: 't1', project: '/project', name: 'thread-t1', path: directory, base: 'main', vcs: 'jj' as const, createdAt: 1, repos: [] })
-      // A record whose folder is gone stays the root: falling back would let the thread's tools edit the project checkout.
-      const gone = path.join(directory, 'gone')
-      yield* store.insert({ thread: 't2', project: '/project', name: 'thread-t2', path: gone, base: 'main', vcs: 'jj' as const, createdAt: 2, repos: [] })
-      assert.deepStrictEqual(yield* kernel.invoke(workspaceRoot, {}).pipe(withInvocation(asThread('t1'))), { root: directory })
-      assert.deepStrictEqual(yield* kernel.invoke(workspaceRoot, {}).pipe(withInvocation(asThread('t2'))), { root: gone })
-      const refused = yield* Effect.flip(kernel.invoke(fsWrite, { path: 'x.txt', content: 'x' }).pipe(withInvocation(asThread('t2'))))
-      assert.strictEqual(refused._tag, 'FsFailure')
-      if (refused._tag === 'FsFailure') assert.include(refused.hint, 'workspaces.remove')
-      assert.deepStrictEqual(yield* kernel.invoke(workspaceRoot, {}).pipe(withInvocation(asThread('t3'))), { root: installationRoot })
-      assert.deepStrictEqual(yield* kernel.invoke(workspaceRoot, {}), { root: installationRoot })
-    }).pipe(Effect.provide(services)),
+  it.live(
+    "workspace.root serves the calling thread's workspace or project, fails a folderless thread, and keeps the installation root for standalone calls",
+    () =>
+      Effect.gen(function* () {
+        const kernel = yield* workspaceKernel()
+        const store = makeStore(yield* SqlClient.SqlClient)
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const directory = yield* fs.makeTempDirectoryScoped()
+        yield* store.insert({
+          thread: 't1',
+          project: '/project',
+          name: 'thread-t1',
+          path: directory,
+          base: 'main',
+          vcs: 'jj' as const,
+          createdAt: 1,
+          repos: [],
+        })
+        // A record whose folder is gone stays the root: falling back would let the thread's tools edit the project checkout.
+        const gone = path.join(directory, 'gone')
+        yield* store.insert({ thread: 't2', project: '/project', name: 'thread-t2', path: gone, base: 'main', vcs: 'jj' as const, createdAt: 2, repos: [] })
+        assert.deepStrictEqual(yield* kernel.invoke(workspaceRoot, {}).pipe(withInvocation(asThread('t1'))), { root: directory })
+        assert.deepStrictEqual(yield* kernel.invoke(workspaceRoot, {}).pipe(withInvocation(asThread('t2'))), { root: gone })
+        const refused = yield* Effect.flip(kernel.invoke(fsWrite, { path: 'x.txt', content: 'x' }).pipe(withInvocation(asThread('t2'))))
+        assert.strictEqual(refused._tag, 'FsFailure')
+        if (refused._tag === 'FsFailure') assert.include(refused.hint, 'workspaces.remove')
+        const folderless = yield* Effect.exit(kernel.invoke(workspaceRoot, {}).pipe(withInvocation(asThread('t3'))))
+        assert.isTrue(Exit.isFailure(folderless))
+        if (Exit.isFailure(folderless)) {
+          const defect = Cause.squash(folderless.cause)
+          assert.instanceOf(defect, WorkspaceRootMissing)
+        }
+        assert.deepStrictEqual(yield* kernel.invoke(workspaceRoot, {}), { root: installationRoot })
+      }).pipe(Effect.provide(services)),
   )
 
-  it.live("workspace.root answers the thread's project folder even when no installation default is registered", () =>
+  it.live('a projectless kernel resolves files and shell commands from each thread record', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
-      const project = yield* fs.makeTempDirectoryScoped()
-      // Matches tools-core on a server booted with project = null (e.g. from $HOME): workspace.root is declared,
-      // but no installation-wide default impl is contributed.
-      const declaredWithoutDefault = definePlugin({
-        id: 'tools-core',
-        version: '1.0.0',
-        operations: [workspaceRoot],
-        setup: Effect.succeed([]),
-      })
-      const kernel = yield* makeKernelWithBus([threadsPlugin, workspacePlugin(), declaredWithoutDefault])
-      const withProject = yield* kernel.invoke(threadsCreate, { title: 'project-thread', project })
-      assert.deepStrictEqual(yield* kernel.invoke(workspaceRoot, {}).pipe(withInvocation(asThread(withProject.id))), { root: project })
-
-      // Without a workspace, a thread project, or an installation default, workspace.root still dies with WorkspaceRootMissing.
+      const path = yield* Path.Path
+      const kernel = yield* makeKernelWithBus([threadsPlugin, workspacePlugin(), toolsCorePlugin({ turnContext: {} })]).pipe(
+        Effect.provide(Workspace.layer(null)),
+      )
+      for (const title of ['one', 'two']) {
+        const project = yield* fs.realPath(yield* fs.makeTempDirectoryScoped())
+        yield* fs.writeFileString(path.join(project, 'marker'), title)
+        const thread = yield* kernel.invoke(threadsCreate, { title, project })
+        const as = withInvocation(asThread(thread.id))
+        assert.strictEqual((yield* kernel.invoke(fsRead, { path: 'marker' }).pipe(as)).content, `1: ${title}`)
+        assert.deepInclude(yield* kernel.invoke(shellRun, { command: 'pwd -P; printf %s "$NOTRE_PROJECT"' }).pipe(as), {
+          _tag: 'Completed',
+          stdout: `${project}\n${project}`,
+        })
+      }
       const withoutProject = yield* kernel.invoke(threadsCreate, { title: 'no-project-thread' })
       const exit = yield* Effect.exit(kernel.invoke(workspaceRoot, {}).pipe(withInvocation(asThread(withoutProject.id))))
       assert.isTrue(Exit.isFailure(exit))
       if (Exit.isFailure(exit)) {
         const defect = Cause.squash(exit.cause)
-        assert.strictEqual(typeof defect === 'object' && defect !== null && '_tag' in defect ? defect._tag : undefined, 'WorkspaceRootMissing')
+        assert.include(String(defect), 'set-project')
+        assert.instanceOf(defect, WorkspaceRootMissing)
       }
     }).pipe(Effect.provide(services)),
   )

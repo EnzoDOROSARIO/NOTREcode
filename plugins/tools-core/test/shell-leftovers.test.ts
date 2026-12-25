@@ -78,7 +78,7 @@ describe('a background job and the ownership ledger', () => {
       Effect.gen(function* () {
         const calls = yield* Queue.unbounded<LedgerCall>()
         const { kernel, root } = yield* workspace({ plugins: [ledgerCapture(calls)] })
-        const started = yield* kernel.invoke(shellRun, { command: '/bin/sleep 30', background: true }).pipe(withInvocation(agentIn('thread-7')))
+        const started = yield* kernel.invoke(shellRun, { command: '/bin/sleep 30', background: true }).pipe(withInvocation(agentIn('thread-7', root)))
         if (started._tag !== 'Started') return assert.fail('expected a job id')
 
         // The record names the job, the command a person would look for in a process list, and the thread it serves.
