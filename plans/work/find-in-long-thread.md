@@ -24,7 +24,17 @@ message questions, 8 of 15 tool output questions), one run on a scratch copy of 
 - [ ] Do agents notice by themselves what the summary left out? Trial of 2026-12-24: 16 tasks, single runs, 6 kept the old rule with the line, 4 without, 5 with a stronger one. That shows no difference, so nobody claims the line helps here; its wording stays. Left: count one-thread searches after a summary once this is live (from bs548vza) ^fndntc4x
 - [ ] Not now: keep standing rules in the summary, a short list in the owner's own words that each new summary carries over unchanged. Measure on tasks where one of the owner's rules applies and nobody mentions it, with and without the list, 5 runs or more each: rules kept, tokens, and the list compared word for word after five summaries (from bs548vza) ^fndrkept
 - [ ] After steps 1 to 3: search one thread's tool output at search time, no index, only when its messages do not answer; small pages, a limit on bytes and time, a note when it stopped early. Before the handover: time it in our own server on the longest thread while other requests are timed too, and run the 40 questions with agents (38 came from a tool without a limit) (from bs548vza) ^fndtxt5q
-- [ ] One search never holds the server for more than 50 ms: `threads.search` asks in pieces, stops when nobody waits, and matches message text from three letters on. Numbers in verification/bench/thread-search (from bs548vza) ^fndstv5p
+- [ ] One search never holds the server for more than 50 ms: `threads.search` asks in pieces, stops when nobody waits, and matches message text from three letters on. Holds at 67,000 messages (15 to 23 ms). Look again at 300,000: there the commonest words hold it for 56 to 67 ms. Numbers in verification/bench/thread-search (from bs548vza) ^fndstv5p
+- [ ] Not now: should a search of several words want all of them? Today any word counts, and the thread with the most matching messages comes first, so all words do not come first. Examples and choices below (from bs548vza) ^fndawrds
+
+## Any word or all words
+
+Read in the code and seen on the made-up database of verification/bench/thread-search, 2026-12-25. Over all threads a search takes messages that hold any of the words and orders threads by how many such messages they have.
+
+- `house xylophone`: today 20 threads, all for `house`; none of the five threads that say `xylophone` is among them. With all words required: only threads that say both, possibly none.
+- `backup restore` (thought through, not run): today a thread with 40 messages about `backup` and none about `restore` comes before one with three messages about both. With all words first, the second leads and the first still follows.
+
+Choices: leave it; threads with all words first and the others after them; or only threads with all words. The middle one loses no result. Inside one thread, rare words weigh more, so messages with all words mostly come first there, without a guarantee.
 
 ## Why no index of tool output
 
