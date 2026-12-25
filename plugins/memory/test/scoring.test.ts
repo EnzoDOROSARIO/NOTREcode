@@ -55,10 +55,11 @@ describe('ranking', () => {
     )
   })
 
-  it('orders equal scores predictably', () => {
+  it('leaves equal scores of the same millisecond in the order they were read', () => {
     const left = note({ id: 'a', createdAt: now })
     const right = note({ id: 'b', createdAt: now })
-    expect(MemoryScoring.compareRanked({ note: left, score: 1 }, { note: right, score: 1 })).toBeLessThan(0)
+    expect(MemoryScoring.compareRanked({ note: left, score: 1 }, { note: right, score: 1 })).toBe(0)
+    expect(MemoryScoring.compareRanked({ note: right, score: 1 }, { note: left, score: 1 })).toBe(0)
     expect(MemoryScoring.compareRanked({ note: right, score: 1 }, { note: left, score: 2 })).toBeGreaterThan(0)
   })
 

@@ -472,6 +472,7 @@ export const makeStore = (options: {
         })
       }).pipe(sql.withTransaction, Effect.catchTag('SqlError', failStorage)),
 
+    /** Newest first; `rowid` keeps notes of the same millisecond in the order they were written. */
     listNotes: (
       input: SearchOptions & {
         readonly kind?: Note['kind'] | undefined
@@ -485,7 +486,7 @@ export const makeStore = (options: {
           ...(input.scope === undefined ? [] : [sql`n.scope = ${input.scope}`]),
           ...(input.kind === undefined ? [] : [sql`n.kind = ${input.kind}`]),
           ...(input.project === undefined ? [] : [sql`n.project = ${input.project}`]),
-        ])} ORDER BY COALESCE(n.archived_at, n.created_at) DESC, n.text DESC, n.id DESC LIMIT ${input.limit}`,
+        ])} ORDER BY COALESCE(n.archived_at, n.created_at) DESC, n.rowid DESC LIMIT ${input.limit}`,
       ),
 
     notesById: (ids: ReadonlyArray<string>) =>

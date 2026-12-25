@@ -93,9 +93,9 @@ export class MemoryScoring {
     return score
   }
 
-  /** Stable order for equal scores: newest first, then id, so a repeated query returns the same page. */
+  /** Equal scores: newest first; notes of the same millisecond stay in the order the store read them (the sort is stable). */
   static compareRanked(left: RankedNote, right: RankedNote): number {
-    return right.score - left.score || right.note.createdAt - left.note.createdAt || left.note.id.localeCompare(right.note.id)
+    return right.score - left.score || right.note.createdAt - left.note.createdAt
   }
 
   /** The yes-or-no question a judge answers about one hit: relevance to the query, not a shared word. */
