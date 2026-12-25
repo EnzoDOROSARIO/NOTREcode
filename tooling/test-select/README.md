@@ -34,6 +34,11 @@ A partial record still answers. A run of a few files records those few, and ever
 is unrecorded — so it runs, and the selection says so in `unrecorded`. That is the state an executor workspace is in: its
 record holds the handful of files it ran, and the selector answers with them plus everything it has never seen.
 
+A row can be older than its file. A gate adds a row only for a file the map lacks, so a recorded test that imports one more
+module since keeps a row without it. `stale-imports.ts` therefore reads the imports as they are written today, from the test
+file and from every module its row names, and counts whatever leads to a changed module as loaded. It only ever adds tests: a
+type-only import adds nothing, and an `import()` counts in the test file alone.
+
 Recording never moves the revision the change is read against. `--run` hands the selection to `vitest run` with
 `--experimental.recordDependencies`, which rewrites the map (the map is checked in nowhere: it lives in
 `node_modules/.vitest`), while `--base` keeps naming the same commit, so selecting the same change again after a run

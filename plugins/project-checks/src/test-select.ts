@@ -11,6 +11,7 @@ import { MovedLiterals } from './moved-literals.ts'
 import { ProgramReaders } from './program-readers.ts'
 import { Related } from './related.ts'
 import { type Links, TrackedLinks } from './tracked-links.ts'
+import { StaleImports } from './stale-imports.ts'
 import { segmentPattern, treeGuardsIn } from './tree-guards.ts'
 import { TsconfigScope } from './tsconfig-scope.ts'
 import { type ProjectRecord, Records } from './vitest-record.ts'
@@ -1732,8 +1733,16 @@ const ruled = Effect.fn('test-select rules')(function* (input: {
   because(consumers, 'package-consumer')
   because(quarantineReaders, 'quarantine')
   because(runnerTests, `runner-input ${runnerEdits.join(', ')}`)
+  const rows = withReads({ records: records.value.files, traces: traced })
+  // A row can be older than its file: what the sources import since then counts as loaded.
+  const late = yield* StaleImports.missing({
+    rows: new Map([...rows].map(([file, modules]) => [file, new Set([...modules].filter(module => ownModule(root, module)).map(relative))])),
+    changed: changes.filter(change => !testFile(change.path)).map(change => change.path),
+    packages: lockImporters,
+    text: file => input.text(absolute(root, file)),
+  })
   const reached = selectedBy({
-    records: withReads({ records: records.value.files, traces: traced }),
+    records: new Map([...rows].map(([file, modules]) => [file, new Set([...modules, ...[...(late.get(file) ?? [])].map(module => absolute(root, module))])])),
     changed: changes,
     universe,
     cwd: root,

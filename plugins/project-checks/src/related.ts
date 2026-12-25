@@ -256,9 +256,13 @@ const split = (input: RelatedInput) => {
     const own = [...reach, ...[...loaded].filter(path => !brought.has(path))]
     return own.some(path => input.outlines.get(path)?.computed === true) ? new Set<string>() : brought
   }
+  // A row older than its file lacks what the file imports since: what its written imports lead to counts as loaded.
+  const loadedBy = (file: string, { imports, loaded }: { readonly imports: ReadonlyArray<string>; readonly loaded: ReadonlySet<string> }) =>
+    imports.every(path => loaded.has(path)) ? loaded : new Set([...loaded, ...imports, ...reachOf(file)])
   const unreached = new Set<string>()
-  for (const [file, { loaded }] of input.candidates) {
+  for (const [file, candidate] of input.candidates) {
     if (reached.has(file) || uncut.has(file) || lost.has(file) || !input.outlines.has(file)) continue
+    const loaded = loadedBy(file, candidate)
     if ([...unnamed].some(path => loaded.has(path))) continue
     const hidden = [...reached].filter(path => loaded.has(path))
     if (hidden.length > 0) {
