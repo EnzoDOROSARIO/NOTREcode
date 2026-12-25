@@ -15,6 +15,8 @@ export interface SharedRead<A, S, E, R> {
   readonly shared: Effect.Effect<S, E, R>
   /** One caller's answer out of the shared read. */
   readonly answer: (shared: S) => Effect.Effect<A, E, R>
+  /** The trace step of a caller that waits for the shared read, which runs in another caller's trace. Absent, none. */
+  readonly waitSpan?: string
 }
 
 /**
@@ -78,7 +80,9 @@ export const makeSharedReads = Effect.fn('shared reads make')(function* <S, E>()
           return yield* restore(Deferred.await(answer))
         }
 
-        return yield* restore(Effect.flatMap(Deferred.await(waiting), request.answer))
+        const wait = Deferred.await(waiting)
+
+        return yield* restore(Effect.flatMap(request.waitSpan === undefined ? wait : Effect.withSpan(wait, request.waitSpan), request.answer))
       }),
     )
 

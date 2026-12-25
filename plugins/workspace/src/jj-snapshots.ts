@@ -25,7 +25,7 @@ export interface SnapshotRead<A, E, R> {
 export const makeJjSnapshots = Effect.fn('jj snapshots make')(function* <E>() {
   const folders = yield* makeSharedReads<void, E>()
   const read = <A, R>(request: SnapshotRead<A, E, R>): Effect.Effect<A, E, R> =>
-    folders.read({ key: request.cwd, alone: request.recording, shared: request.snapshot, answer: () => request.recorded })
+    folders.read({ key: request.cwd, alone: request.recording, shared: request.snapshot, answer: () => request.recorded, waitSpan: 'jj folder wait' })
 
   return { read }
 })

@@ -72,7 +72,7 @@ import type { Jj } from './jj.ts'
 import { projectValue, resolveProject, type ResolvedProject, type ResolvedRepo } from './project.ts'
 import { WorkspaceRecipes, type RecipeDefinition, type RecipeRefusal } from './recipe.ts'
 import { runSetupCommands } from './provision.ts'
-import { makeForgeInspection, pullRequestContributions } from './pull-requests.ts'
+import { branchOf, makeForgeInspection, pullRequestContributions } from './pull-requests.ts'
 import type { RecipeStore, WorkspaceStore } from './store.ts'
 import { withTrailers } from './trailers.ts'
 import type { VcsBackend } from './vcs-backend.ts'
@@ -328,21 +328,23 @@ export const workspaceContributions = ({
   })
 
   /**
-   * The workspace's own revisions above its base in log order (newest first), for one repository, without the ones the
-   * base already holds under a new commit id: they are landed, not left to land.
+   * The workspace's own revisions above its base in log order (newest first), for one repository: `all` of them, and those
+   * left to land, without the ones the base already holds under a new commit id.
    */
-  const revisionsOf = (
+  const workOf = (
     repo: WorkspaceRepo,
     options: { readonly ignoreWorkingCopy?: boolean } = {},
-  ): Effect.Effect<ReadonlyArray<Revision>, JjCommandFailed | GitCommandFailed> =>
+  ): Effect.Effect<{ readonly all: ReadonlyArray<Revision>; readonly toLand: ReadonlyArray<Revision> }, JjCommandFailed | GitCommandFailed> =>
     Effect.gen(function* () {
       const backend = vcsOf(repo.vcs)
       const where = { cwd: repo.path, base: repo.base }
       const revisions = yield* backend.log(where, { ignoreWorkingCopy: options.ignoreWorkingCopy === true })
       const landed = yield* backend.landedCopies(where, revisions)
 
-      return revisions.filter(revision => !landed.has(revision.changeId))
+      return { all: revisions, toLand: revisions.filter(revision => !landed.has(revision.changeId)) }
     })
+
+  const revisionsOf = (repo: WorkspaceRepo, options: { readonly ignoreWorkingCopy?: boolean } = {}) => Effect.map(workOf(repo, options), work => work.toLand)
 
   /**
    * A jj repository's operation heads, read from `.jj/repo/op_heads/heads/` without starting a process: every command that
@@ -359,18 +361,23 @@ export const workspaceContributions = ({
     }).pipe(Effect.orElseSucceed(() => Option.none<string>()))
 
   /**
-   * The Changes card's files and branch per thread, with the operation heads they were read at: the context column asks
-   * every 30 s and after every tool call, and most asks find the repository where the last one left it (five `jj`
-   * processes per ask, 442 ms median on the owner's server).
+   * The Changes card's file count and branch per thread, each kept under what it depends on. The context column asks every
+   * 30 s and after every tool call.
+   *
+   * The files are counted from the fork point to the thread's own `@`. Its revisions above the base name both, and every
+   * ask reads those anyway, recording the folder first: the thread's next edit gives `@` a new commit id, while the work
+   * of the other workspaces changes nothing here. The branch is a bookmark, which moves without any of these revisions, so
+   * it counts only while the whole repository stands still (`operationHead`).
    */
-  const lastChanges = new Map<string, { readonly key: string; readonly files: number; readonly branch: string | null }>()
+  const keptFiles = new Map<string, { readonly key: string; readonly files: number }>()
+  const keptBranch = new Map<string, { readonly key: string; readonly branch: string | null }>()
 
   /** What a repository changed against its base, working copy and untracked files included, as VS Code's Changes list reads it. */
   const changedFiles = (
     repo: WorkspaceRepo,
-    options: { readonly ignoreWorkingCopy?: boolean } = {},
+    options: { readonly ignoreWorkingCopy?: boolean; readonly at?: string | undefined } = {},
   ): Effect.Effect<ReadonlyArray<VcsFileChange>, JjCommandFailed | GitCommandFailed> =>
-    vcsOf(repo.vcs).changedFiles({ cwd: repo.path, base: repo.base }, { ignoreWorkingCopy: options.ignoreWorkingCopy === true })
+    vcsOf(repo.vcs).changedFiles({ cwd: repo.path, base: repo.base }, { ignoreWorkingCopy: options.ignoreWorkingCopy === true, at: options.at })
 
   /**
    * The same change, exactly as the VCS names it: a rename keeps both endpoints, so a claim check compares the old file
@@ -1194,34 +1201,43 @@ export const workspaceContributions = ({
           yield* requireDirectory(workspace)
           const repos = workspaceRepos(workspace)
           // The revisions are each repository's first read, so they record its working copy; every read after it reads that record.
-          const revisions = (yield* Effect.forEach(repos, repo => revisionsOf(repo), { concurrency: 1 })).flat()
+          const works = yield* Effect.forEach(repos, repo => Effect.map(workOf(repo), work => ({ repo, ...work })), { concurrency: 1 })
+          const revisions = works.flatMap(work => work.toLand)
+          const places = JSON.stringify([workspace.base, repos.map(repo => [repo.path, repo.base])])
+          // Git holds edits no commit names, so only a jj workspace has a key.
+          const filesKey = repos.some(isGit) ? undefined : `${places}\n${JSON.stringify(works.map(work => work.all.map(revision => revision.commitId)))}`
           const heads = Option.all(yield* Effect.forEach(repos, operationHead))
-          const key = Option.map(heads, each => JSON.stringify([workspace.base, repos.map(repo => [repo.path, repo.base]), each]))
-          const cached = lastChanges.get(input.thread)
-          const rest =
-            cached !== undefined && Option.contains(key, cached.key)
-              ? cached
-              : yield* Effect.all(
-                  {
-                    files: Effect.map(
-                      Effect.forEach(repos, repo => changedFiles(repo, { ignoreWorkingCopy: true }), { concurrency: 'unbounded' }),
-                      each => each.flat().length,
-                    ),
-                    // A bookmark is a forge's notion: a multi-repo workspace or one with several has none to name.
-                    branch: Effect.map(inspectForge(input.thread).pipe(Effect.option), forge =>
-                      Option.getOrNull(Option.flatMapNullishOr(forge, inspection => inspection.branch)),
-                    ),
-                  },
-                  { concurrency: 'unbounded' },
-                )
+          const branchKey = Option.getOrUndefined(Option.map(heads, each => `${places}\n${JSON.stringify(each)}`))
+          const knownFiles = keptFiles.get(input.thread)
+          const knownBranch = keptBranch.get(input.thread)
+          const filesKept = filesKey !== undefined && knownFiles?.key === filesKey
+          const branchKept = branchKey !== undefined && knownBranch?.key === branchKey
+          yield* Effect.annotateCurrentSpan({ filesKept, branchKept })
+          const { files, branch } = yield* Effect.all(
+            {
+              files: filesKept
+                ? Effect.succeed(knownFiles.files)
+                : Effect.map(
+                    // Counted at the commit the key names: an edit recorded meanwhile belongs to the next ask.
+                    Effect.forEach(works, ({ repo, all }) => changedFiles(repo, { ignoreWorkingCopy: true, at: all[0]?.commitId }), {
+                      concurrency: 'unbounded',
+                    }),
+                    each => each.flat().length,
+                  ),
+              // A bookmark is a forge's notion: a multi-repo workspace or one with several has none to name.
+              branch: branchKept ? Effect.succeed(knownBranch.branch) : Effect.map(branchOf({ jj, git }, workspace).pipe(Effect.option), Option.getOrNull),
+            },
+            { concurrency: 'unbounded' },
+          )
 
-          if (Option.isSome(key)) lastChanges.set(input.thread, { key: key.value, files: rest.files, branch: rest.branch })
+          if (filesKey !== undefined) keptFiles.set(input.thread, { key: filesKey, files })
+          if (branchKey !== undefined) keptBranch.set(input.thread, { key: branchKey, branch })
           return {
             workspace: workspace.name,
             base: workspace.base,
-            branch: rest.branch,
+            branch,
             ahead: revisions.filter(revision => !revision.empty).length,
-            files: rest.files,
+            files,
             conflicted: revisions.some(revision => revision.conflicted),
           }
         }).pipe(Effect.withSpan('workspace changes')),

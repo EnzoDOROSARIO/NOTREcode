@@ -104,7 +104,7 @@ export const jjVcsBackend = (jj: Jj, landedCopies = makeLandedCopies(jj)): VcsBa
   changedFiles: (repo, options) =>
     JjBase.readThrough(jj, repo, base =>
       Effect.map(
-        jj.text(['diff', '--summary', '--from', `fork_point((${base}) | @)`, '--to', '@'], {
+        jj.text(['diff', '--summary', '--from', `fork_point((${base}) | ${options?.at ?? '@'})`, '--to', options?.at ?? '@'], {
           cwd: repo.cwd,
           ignoreWorkingCopy: options?.ignoreWorkingCopy === true,
         }),

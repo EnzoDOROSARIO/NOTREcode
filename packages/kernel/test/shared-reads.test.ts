@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Deferred, Effect, Fiber } from 'effect'
+import { Deferred, Effect, Fiber, Tracer } from 'effect'
 import { makeSharedReads } from '../src/shared-reads.ts'
 
 /** A value whose reads wait to be let through, counting them; `value` is what a writer last wrote. */
@@ -65,6 +65,29 @@ describe('reads that arrive together', () => {
       assert.deepStrictEqual(yield* Effect.forEach(waiting, Fiber.join), ['gone', 'gone', 'gone'])
       assert.strictEqual(yield* shared.same('a', failing), 0)
       assert.strictEqual(state.reads, 3)
+    }),
+  )
+
+  // Most of a slow `workspaces.changes` was in no recorded step: the read it waited for sits in another caller's trace.
+  it.effect('leave a named step in the trace of a caller that waits, and none in that of one that does not', () =>
+    Effect.gen(function* () {
+      const { gate, started, load, shared } = yield* source
+      const opened: Array<string> = []
+      const tracer = Tracer.make({
+        span: options => {
+          opened.push(options.name)
+          return new Tracer.NativeSpan(options)
+        },
+      })
+      const read = Effect.withTracer(shared.read({ key: 'a', alone: load, shared: load, answer: Effect.succeed, waitSpan: 'folder wait' }), tracer)
+      const first = yield* Effect.forkChild(read)
+      yield* Deferred.await(started)
+      assert.deepStrictEqual(opened, [])
+      const later = yield* Effect.forEach(Array.from({ length: 2 }), () => Effect.forkChild(read, { startImmediately: true }))
+      yield* Deferred.succeed(gate, undefined)
+      yield* Fiber.join(first)
+      yield* Effect.forEach(later, Fiber.join)
+      assert.include(opened, 'folder wait')
     }),
   )
 })

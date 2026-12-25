@@ -52,10 +52,14 @@ export interface VcsBackend {
   readonly reachedBase: (repo: VcsRepository, options?: { readonly ignoreWorkingCopy?: boolean }) => Effect.Effect<boolean, VcsBackendError>
   /** The working copy's own identity: its change id and its commit id. */
   readonly revision: (repo: { readonly cwd: string }) => Effect.Effect<{ readonly changeId: string; readonly commitId: string }, VcsBackendError>
-  /** What changed since the working copy left `base` (its fork point), working copy and untracked files included, as a display list. */
+  /**
+   * What changed since the working copy left `base` (its fork point), working copy and untracked files included, as a
+   * display list. `at` counts at that commit instead, so a caller that keeps the answer knows which work it belongs to;
+   * git, whose edits are in no commit, has none to pass.
+   */
   readonly changedFiles: (
     repo: VcsRepository,
-    options?: { readonly ignoreWorkingCopy?: boolean },
+    options?: { readonly ignoreWorkingCopy?: boolean; readonly at?: string | undefined },
   ) => Effect.Effect<ReadonlyArray<VcsFileChange>, VcsBackendError>
   /** The same change exactly as the VCS names it: a rename keeps both endpoints. */
   readonly exactChangedFiles: (repo: { readonly cwd: string }, from: string) => Effect.Effect<ReadonlyArray<WorkspacePathChange>, VcsBackendError>

@@ -33,6 +33,30 @@ const refused = (message: string, hint: string) => new PullRequestRefused({ mess
 const originPattern = /^(?:https:\/\/github\.com\/|git@github\.com:)([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+?)(?:\.git)?$/
 
 /**
+ * The branch a workspace publishes: the single bookmark of its parent revision, or git's checked-out branch. Null when
+ * there is none, several, or one per repository. It records nothing, so it never waits for the repository's lock.
+ */
+export const branchOf = Effect.fn('workspace branch')(function* (deps: Pick<ForgeInspectionDependencies, 'jj' | 'git'>, workspace: Workspace) {
+  if (workspace.vcs === 'multi' || workspace.repos.length > 0) return null
+  const cwd = workspace.path
+  if (workspace.vcs !== 'jj') {
+    const head = yield* deps.git.raw(['symbolic-ref', '--quiet', '--short', 'HEAD'], { cwd })
+    return head.exitCode === 0 ? head.stdout.trim() : null
+  }
+  const bookmarks = yield* deps.jj.text(['bookmark', 'list', '-r', '@-', '-T', 'name ++ "\\n"'], { cwd, ignoreWorkingCopy: true })
+  const names = [
+    ...new Set(
+      bookmarks
+        .split('\n')
+        .map(line => line.trim())
+        .filter(name => name.length > 0),
+    ),
+  ]
+
+  return names.length === 1 ? (names[0] ?? null) : null
+})
+
+/**
  * Reads what a forge needs from the workspace itself: its own `origin`, its single current bookmark and whether the
  * working copy is empty. A multi-repository workspace has one branch per repository, so it reports `supported: false`
  * rather than picking one.
@@ -47,7 +71,6 @@ export const makeForgeInspection =
       if (workspace.vcs === 'multi' || workspace.repos.length > 0) return unsupported
       const cwd = workspace.path
       let remote: string | undefined
-      let branch: string | null = null
       let clean: boolean
       if (workspace.vcs === 'jj') {
         const remotes = yield* deps.jj.text(['git', 'remote', 'list'], { cwd, ignoreWorkingCopy: true })
@@ -57,23 +80,12 @@ export const makeForgeInspection =
           ?.slice('origin '.length)
           .trim()
         clean = (yield* deps.jj.text(['log', '--no-graph', '-r', '@', '-T', 'empty'], { cwd })) === 'true'
-        const bookmarks = yield* deps.jj.text(['bookmark', 'list', '-r', '@-', '-T', 'name ++ "\\n"'], { cwd, ignoreWorkingCopy: true })
-        const names = [
-          ...new Set(
-            bookmarks
-              .split('\n')
-              .map(line => line.trim())
-              .filter(name => name.length > 0),
-          ),
-        ]
-        branch = names.length === 1 ? (names[0] ?? null) : null
       } else {
         const config = yield* deps.git.raw(['config', '--get', 'remote.origin.url'], { cwd })
         remote = config.exitCode === 0 ? config.stdout.trim() : undefined
         clean = (yield* deps.git.text(['status', '--porcelain'], { cwd })).length === 0
-        const head = yield* deps.git.raw(['symbolic-ref', '--quiet', '--short', 'HEAD'], { cwd })
-        branch = head.exitCode === 0 ? head.stdout.trim() : null
       }
+      const branch = yield* branchOf(deps, workspace)
 
       const match = remote === undefined ? null : originPattern.exec(remote)
       return { supported: true, clean, owner: match?.[1] ?? null, repo: match?.[2] ?? null, branch, base: workspace.base } satisfies ForgeInspection

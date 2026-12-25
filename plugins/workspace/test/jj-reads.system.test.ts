@@ -46,6 +46,18 @@ const countingSpawner = (counter: { count: number }) =>
     ),
   )
 
+/** The real spawner, keeping the arguments of every command it starts. */
+const commandsSpawner = (commands: Array<ReadonlyArray<string>>) =>
+  Layer.effect(
+    ChildProcessSpawner.ChildProcessSpawner,
+    Effect.map(ChildProcessSpawner.ChildProcessSpawner, spawner =>
+      ChildProcessSpawner.make(command => {
+        if (command._tag === 'StandardCommand') commands.push(command.args.map(String))
+        return spawner.spawn(command)
+      }),
+    ),
+  )
+
 /** The real spawner, keeping whether each `jj log` it starts skips the working copy, in order. */
 const loggingSpawner = (skipped: Array<boolean>) =>
   Layer.effect(
@@ -110,7 +122,63 @@ describe('jj reads', () => {
 
         yield* fs.writeFileString(path.join(workspace.path, 'b.txt'), 'b\n')
         const third = yield* kernel.invoke(workspacesChanges, { thread: 'r1' })
-        assert.strictEqual(third.files, 2, 'the edit moved the operation head, so the files are read again')
+        assert.strictEqual(third.files, 2, 'the edit gave the working copy a new commit, so the files are counted again')
+      }).pipe(Effect.provide(services)),
+    30_000,
+  )
+
+  it.live(
+    'the Changes card keeps its file count while another workspace writes, and never past an edit, a bookmark or a base of its own',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const { root, jj } = yield* initRepo
+        const commands: Array<ReadonlyArray<string>> = []
+        const kernel = yield* workspaceKernel().pipe(Effect.provide(commandsSpawner(commands)))
+        const workspace = yield* kernel.invoke(workspacesCreate, { thread: 'r1', project: root })
+        const read = kernel.invoke(workspacesChanges, { thread: 'r1' })
+        const counted = () => commands.filter(args => args.includes('--summary')).length
+        // The repository's own folder is another workspace: what it records moves the operation heads they share.
+        const neighbourWrites = (name: string) =>
+          Effect.andThen(fs.writeFileString(path.join(root, name), `${name}\n`), jj.text(['log', '--no-graph', '-r', '@', '-T', 'commit_id'], { cwd: root }))
+
+        yield* fs.writeFileString(path.join(workspace.path, 'a.txt'), 'a\n')
+        commands.length = 0
+        const first = yield* read
+        assert.strictEqual(first.files, 1)
+        assert.lengthOf(
+          commands.filter(args => !args.includes('--ignore-working-copy')),
+          1,
+          'one command records the folder',
+        )
+
+        commands.length = 0
+        yield* neighbourWrites('other-1.txt')
+        assert.deepStrictEqual(yield* read, first)
+        assert.strictEqual(counted(), 0, 'the files are not counted again for the work of another workspace')
+
+        // The thread's own edits show at once, whatever was kept while the neighbour wrote.
+        yield* neighbourWrites('other-2.txt')
+        yield* fs.writeFileString(path.join(workspace.path, 'b.txt'), 'b\n')
+        assert.strictEqual((yield* read).files, 2, 'a new file counts')
+        yield* fs.remove(path.join(workspace.path, 'a.txt'))
+        yield* neighbourWrites('other-3.txt')
+        assert.strictEqual((yield* read).files, 1, 'a removed one no longer does')
+
+        // A bookmark moves without any revision of the thread.
+        const parent = yield* jj.text(['log', '--no-graph', '-r', '@-', '-T', 'commit_id'], { cwd: workspace.path, ignoreWorkingCopy: true })
+        const { branch } = yield* read
+        yield* jj.text(['bookmark', 'create', 'second', '-r', parent], { cwd: root, ignoreWorkingCopy: true })
+        assert.notStrictEqual((yield* read).branch, branch, 'a bookmark set on the parent shows')
+        yield* jj.text(['bookmark', 'delete', 'second'], { cwd: root, ignoreWorkingCopy: true })
+        assert.strictEqual((yield* read).branch, branch, 'and so does its removal')
+
+        // The base takes the thread's work in.
+        yield* jj.text(['new'], { cwd: workspace.path })
+        assert.strictEqual((yield* read).files, 1)
+        yield* jj.text(['bookmark', 'set', 'main', '-r', '@-'], { cwd: workspace.path })
+        assert.strictEqual((yield* read).files, 0, 'work the base holds is no longer changed')
       }).pipe(Effect.provide(services)),
     30_000,
   )
