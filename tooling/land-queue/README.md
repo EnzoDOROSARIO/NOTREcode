@@ -720,7 +720,7 @@ order stays. The gate still runs to its end: this shows a red sooner and makes t
 An unsharded unit run goes through the signed per-file cache, then runs its red files again plainly for their `FAIL` lines.
 Both share one budget (`RUNTO`). A run cut off there names the cut-off in its log, runs nothing again and refuses the
 step, even when triage excuses the reds it had named: the other files have no answer. A file red in the first run and
-green in the second passes and is named in the select note as flaky. `test/unit-cut.test.ts` proves both, and that
+green in the second passes and is named in the select note as flaky. `test/unit-run.test.ts` proves both, and that
 the triage of a cut-off step still books its seconds against `LAND_TRIAGE_MAX`.
 
 A gate that lost a shard helper says so first in its brackets, landed or refused: `helper lost: emi after 0 files (<why>)`.

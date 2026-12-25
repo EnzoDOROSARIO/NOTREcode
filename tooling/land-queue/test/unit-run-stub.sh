@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# unit-cut-stub.sh [<land-git.sh>|-] [<part>...]: the cached unit run and its plain rerun share one budget, and hide nothing (2026-12-23).
+# unit-run-stub.sh [<land-git.sh>|-] [<part>...]: the cached unit run and its plain rerun share one budget, and hide nothing (2026-12-23).
 # A cached run cut off by its budget left no answer, so every file ran again plainly for up to 1800 s more; a file red in
 # the cached run and green in the rerun passed the step without a word; and a red main already had excused a step whose
 # other files never finished. Runs the real gates(), unit_tests and triage against a fake checkout, cache and vitest.
 # Pass a path to check an older lander: the first version of unit_run fails cases 1 to 3. The parts share nothing, so
-# unit-cut.test.ts runs them side by side; without one all run. One process answers a stub's lander calls (warm-lander.sh).
+# unit-run.test.ts runs them side by side; without one all run. One process answers a stub's lander calls (warm-lander.sh).
 set -u
 PARTS=" ${*:2} "; want() { [ "$PARTS" = "  " ] || case "$PARTS" in *" $1 "*) ;; *) return 1 ;; esac; }
 LG=${1:--}; [ "$LG" = - ] && LG=$(cd "$(dirname "$0")/.." && pwd)/land-git.sh
@@ -31,8 +31,8 @@ mkdir -p "$G" "$T/x/map" "$T/bin"
 printf 'guard.test.ts\n' >"$T/x/map/tree-guards.txt"
 MAIN=$(git rev-parse HEAD)
 # The cached run does what $T/cached says; the plain one takes $T/plain-seconds and fails the files named in $T/reds.
-cat >"$T/bin/node" <<EOF
-#!/usr/bin/env bash
+fake_timeout "$T/bin" "$LG" || exit 1
+fake_command "$T/bin" node <<EOF
 case "\$1" in
   tooling/test-select/main.ts) echo '{"_tag":"Selected","files":["changed.test.ts","extra1.test.ts","guard.test.ts"],"added":["tree-guards"]}'; exit 0 ;;
   tooling/cache/main.ts) [ "\$2" = vitest ] && . "$T/cached"; exit 1 ;;
@@ -43,8 +43,7 @@ case "\$1" in
 esac
 exec "$REAL_NODE" "\$@"
 EOF
-cat >"$T/bin/pnpm" <<EOF
-#!/usr/bin/env bash
+fake_command "$T/bin" pnpm <<EOF
 [ "\$1" = install ] && exit 0
 case "\$*" in *"--project system"*) exit 0 ;; esac
 printf '%s\n' "\$*" >>"$T/vitest-runs"
@@ -56,7 +55,6 @@ for f in \$(printf '%s\n' "\$@" | grep '\.test\.ts\$'); do
 done
 exit "\$rc"
 EOF
-chmod +x "$T/bin/"*
 run_gate() { # run_gate <budget seconds> <plain seconds> <cached script> [<red file>...] → GATERV, GATEFAIL, ELAPSED
   local budget=$1 t0; rm -rf "$G"/* "$T/vitest-runs" "$T/plain-ended" "$T/rc"; printf '%s\n' "$2" >"$T/plain-seconds"; printf '%s\n' "$3" >"$T/cached"; shift 3
   printf '%s\n' "$@" >"$T/reds"; : >"$T/vitest-runs"
