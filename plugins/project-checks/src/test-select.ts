@@ -1111,13 +1111,52 @@ const pathReaders = Effect.fn('test-select path readers')(function* (input: {
 /** A folder glob Vite expands in the main process, where no trace sees the listing: the call, not its name in a comment. */
 const globCall = /import\.meta\.glob\s*[(<]/
 
+/** What follows `import.meta.glob`: its type arguments, one literal or a list, and options without a nested object. */
+const globArguments = /^\s*(?:<[^()]*>)?\s*\(\s*(?:(["'`])([^"'`$\\]*)\1|\[([^\]]*)\])\s*(?:,\s*\{([^{}()]*)\}\s*)?,?\s*\)/
+const quoted = /(["'`])([^"'`$\\]*)\1/g
+
+/** A folder glob as a pattern over paths from the root, or nothing for one this cannot place (an alias, a brace). */
+const placedGlob = (source: string, glob: string) => {
+  if (!/^(?:\/|\.\.?\/)[\w\-./*?]*$/.test(glob)) return undefined
+  const segments = glob.startsWith('/') ? [] : source.split('/').slice(0, -1)
+  for (const segment of glob.split('/')) {
+    if (segment === '' || segment === '.') continue
+    if (segment !== '..') segments.push(segment)
+    else if (segments.pop() === undefined) return undefined
+  }
+  const pattern = segments.map((segment, index) => {
+    const last = index === segments.length - 1
+    if (segment === '**') return last ? '.*' : '(?:[^/]+/)*'
+    const name = segment.replace(/[.-]/g, '\\$&').replace(/\*+/g, '[^/]*').replace(/\?/g, '[^/]')
+
+    return last ? name : `${name}/`
+  })
+
+  return new RegExp(`^${pattern.join('')}$`)
+}
+
+/** The folder globs one source's code expands. A call that is not plain literals is `undefined`: it may match any path. */
+const folderGlobs = (source: string, code: string): ReadonlyArray<RegExp | undefined> =>
+  [...code.matchAll(/import\.meta\.glob(?=\s*[(<])/g)].flatMap(call => {
+    const found = globArguments.exec(code.slice(call.index + call[0].length))
+    if (found === null || /\bbase\b/.test(found[4] ?? '')) return [undefined]
+    const list = found[3]
+    if (list !== undefined && list.replace(quoted, '').replace(/[\s,]/g, '') !== '') return [undefined]
+    const globs = list === undefined ? [found[2] ?? ''] : [...list.matchAll(quoted)].map(each => each[2] ?? '')
+
+    // An exclusion only takes matches away: without it the answer is a file too many, never one too few.
+    return globs.filter(glob => !glob.startsWith('!')).map(glob => placedGlob(source, glob))
+  })
+
 /**
- * The unit files that load an added module's folder. Nothing recorded can import a file the base did not hold, so its
- * loaders are the importers the change modified (the record selects those) and whatever finds modules by folder — a
- * plugin index, a migrations list, a dynamic `import()` of a sibling. Those loaded a sibling at base: every unit file
- * that loaded a module in the nearest folder the record knows runs. With a trace, a folder listed through `fs` is answered
- * by its listers, and only a glob the bundler expands in the main process is left: of those files, the ones that loaded a
- * source with an `import.meta.glob`. One new module nothing imports selected 1,344 files before that (2026-12-24).
+ * The unit files that load an added module's folder, each with the added modules that reach it. Nothing recorded can
+ * import a file the base did not hold, so its loaders are the importers the change modified (the record selects those) and
+ * whatever finds modules by folder — a plugin index, a migrations list, a dynamic `import()` of a sibling. Those loaded a
+ * sibling at base: every unit file that loaded a module in the nearest folder the record knows runs. With a trace, a folder
+ * listed through `fs` is answered by its listers, and only a glob the bundler expands in the main process is left: the
+ * files that loaded a source whose `import.meta.glob` matches the module, wherever its folder is. A glob this cannot read
+ * keeps the sibling rule. Before the pattern was asked, a new server module selected three web tests that glob only
+ * `ui-metadata.ts`, and a new plugin's `ui-metadata.ts` selected none of them (2026-12-25).
  */
 const folderLoaders = Effect.fn('test-select folder loaders')(function* <R>(input: {
   readonly root: string
@@ -1126,29 +1165,56 @@ const folderLoaders = Effect.fn('test-select folder loaders')(function* <R>(inpu
   readonly traced: boolean
   readonly text: (file: string) => Effect.Effect<string, never, R>
 }) {
-  const selected = new Set<string>()
-  for (const file of input.added) {
-    const parts = file.split('/').slice(0, -1)
-    // A glob loaded a sibling at base: walking up past the module's own folder put all 35 `verification/` unit files behind
-    // one new bench script (2026-12-13).
-    for (let depth = parts.length; depth >= (input.traced ? parts.length : 0); depth--) {
-      const prefix = `${absolute(input.root, parts.slice(0, depth).join('/')).replace(/\/+$/, '')}/`
-      const loaders = [...input.records].filter(([, loaded]) => [...loaded].some(module => module.startsWith(prefix) && ownModule(input.root, module)))
-      if (loaders.length === 0) continue
-      for (const [loader] of loaders) selected.add(loader)
-      break
-    }
+  const selected = new Map<string, Array<string>>()
+  if (input.added.length === 0) return selected
+  const select = (loader: string, module: string) => selected.set(loader, [...(selected.get(loader) ?? []), module])
+  const loadersUnder = (folder: string) => {
+    const prefix = `${absolute(input.root, folder).replace(/\/+$/, '')}/`
+
+    return [...input.records]
+      .filter(([, loaded]) => [...loaded].some(module => module.startsWith(prefix) && ownModule(input.root, module)))
+      .map(([file]) => file)
   }
-  if (!input.traced || selected.size === 0) return [...selected]
-  const sourcesOf = (file: string) => [absolute(input.root, file), ...(input.records.get(file) ?? [])]
-  const globbing = new Set<string>()
+  if (!input.traced) {
+    for (const file of input.added) {
+      const parts = file.split('/').slice(0, -1)
+      for (let depth = parts.length; depth >= 0; depth--) {
+        const loaders = loadersUnder(parts.slice(0, depth).join('/'))
+        if (loaders.length === 0) continue
+        for (const loader of loaders) select(loader, file)
+        break
+      }
+    }
+    return selected
+  }
+  const sourcesOf = (file: string, loaded: Iterable<string>) => [absolute(input.root, file), ...loaded]
+  const sources = new Set<string>()
+  for (const [file, loaded] of input.records) for (const source of sourcesOf(file, loaded)) if (ownModule(input.root, source)) sources.add(source)
+  const globs = new Map<string, ReadonlyArray<RegExp | undefined>>()
   yield* Effect.forEach(
-    new Set([...selected].flatMap(sourcesOf)),
-    source => Effect.map(input.text(source), text => (globCall.test(text) ? globbing.add(source) : undefined)),
+    sources,
+    source =>
+      Effect.gen(function* () {
+        const text = yield* input.text(source)
+        if (!globCall.test(text)) return
+        const code = yield* codeOf({ path: source, text })
+        globs.set(source, folderGlobs(source.slice(input.root.replace(/\/+$/, '').length + 1), code))
+      }),
     { concurrency: 32, discard: true },
   )
+  const globbing = [...input.records].flatMap(([file, loaded]) => {
+    const own = sourcesOf(file, loaded).flatMap(source => globs.get(source) ?? [])
 
-  return [...selected].filter(file => sourcesOf(file).some(source => globbing.has(source)))
+    return own.length === 0 ? [] : [[file, own] as const]
+  })
+  for (const module of input.added) {
+    // A glob loaded a sibling at base: walking up past the module's own folder put all 35 `verification/` unit files behind
+    // one new bench script (2026-12-13).
+    const beside = new Set(globbing.some(([, own]) => own.includes(undefined)) ? loadersUnder(module.split('/').slice(0, -1).join('/')) : [])
+    for (const [file, own] of globbing) if (own.some(glob => (glob === undefined ? beside.has(file) : glob.test(module)))) select(file, module)
+  }
+
+  return selected
 })
 
 /**
@@ -1627,7 +1693,7 @@ const ruled = Effect.fn('test-select rules')(function* (input: {
   }
   because(tables, 'table-reader')
   because(guards, 'tree-guard')
-  because(loaders, `folder-loader ${newModules.join(', ')}`)
+  for (const [file, modules] of loaders) because([file], `folder-loader ${modules.join(', ')}`)
   because(captures, 'capture-reader')
   because(buildReaders, 'web-build')
   because(consumers, 'package-consumer')

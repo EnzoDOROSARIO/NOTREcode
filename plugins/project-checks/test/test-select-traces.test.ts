@@ -26,10 +26,16 @@ const freshRecord = Effect.gen(function* () {
   yield* fixture.recorded({
     'e.test.ts': ['b.ts'],
     'lib.test.ts': ['lib/one.ts'],
+    'parts.test.ts': ['parts/one/view.ts'],
+    'alias.test.ts': ['odd/one.ts'],
     'pkg/p.test.ts': ['pkg/p.ts'],
     'uses-pkg.test.ts': ['pkg/p.ts'],
   })
 })
+
+/** A unit file that finds its modules through one folder glob. */
+const globTest = (pattern: string) =>
+  `import { expect, it } from 'vitest'\n\nit('finds its modules', () => {\n  expect(Object.keys(import.meta.glob('${pattern}')).length).toBeGreaterThan(0)\n})\n`
 
 /** A lockfile whose importers are the root and the workspace package `pkg`, so a path under `pkg/` has its own owner. */
 const workspaceLockfile = lockfile('1.0.0').replace(
@@ -52,6 +58,8 @@ const traces = {
     'b.test.ts': { read: [], listed: [], probed: ['conf/b.json'] },
     'e.test.ts': { read: [], listed: ['.'], probed: [] },
     'lib.test.ts': { read: [], listed: [], probed: [] },
+    'parts.test.ts': { read: [], listed: [], probed: [] },
+    'alias.test.ts': { read: [], listed: [], probed: [] },
     'pkg/p.test.ts': { read: [], listed: [], probed: [] },
     'uses-pkg.test.ts': { read: [], listed: [], probed: [] },
   },
@@ -83,6 +91,11 @@ describe('read traces', () => {
           'lib.test.ts',
           `import { expect, it } from 'vitest'\n\nit('loads the lib folder', async () => {\n  const modules = import.meta.glob('./lib/*.ts')\n  const module = await modules['./lib/one.ts']()\n  expect(module.one()).toBe(1)\n})\n`,
         )
+        // One glob whose folder is a wildcard, from the repository root, and one behind an alias the selector cannot place.
+        yield* fixture.write('parts/one/view.ts', moduleFile('view', 1))
+        yield* fixture.write('parts.test.ts', globTest('/parts/*/view.ts'))
+        yield* fixture.write('odd/one.ts', moduleFile('odd', 1))
+        yield* fixture.write('alias.test.ts', globTest('#odd/*.ts'))
         // A tracked symlink: `a.test.ts` read and listed the folder through it, so its trace never names `behind/`.
         yield* fixture.write('behind/notes.txt', 'one\n')
         yield* fs.symlink('behind', path.join(fixture.root, 'linked'))
@@ -202,6 +215,43 @@ describe('read traces', () => {
           why: { 'a.test.ts': ['traced lib/two.ts'], 'lib.test.ts': ['folder-loader lib/two.ts'] },
         })
         yield* fs.remove(path.join(fixture.root, 'lib/two.ts'))
+      }).pipe(Effect.provide(NodeServices.layer)),
+    60_000,
+  )
+
+  it.live(
+    'answers an added module with no glob whose pattern cannot match it, although the glob loaded a sibling',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const why = Effect.suspend(() => explained()).pipe(Effect.map(answer => (answer._tag === 'Selected' ? answer.why : answer)))
+        yield* fixture.next
+        // Gate 3908 (2026-12-25): a new server module beside `ui-metadata.ts` put three web tests, which glob only that
+        // name, behind it, and the gate then reported them as linked tests it left out.
+        yield* fixture.write('parts/one/helper.ts', moduleFile('helper', 1))
+        expect(yield* why, 'a sibling the pattern does not match').toStrictEqual({})
+        yield* fs.remove(path.join(fixture.root, 'parts/one/helper.ts'))
+      }).pipe(Effect.provide(NodeServices.layer)),
+    60_000,
+  )
+
+  it.live(
+    'answers an added module with the globs whose pattern matches it in a folder no test loaded, and keeps a glob it cannot read',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const why = Effect.suspend(() => explained()).pipe(Effect.map(answer => (answer._tag === 'Selected' ? answer.why : answer)))
+        yield* fixture.next
+        yield* fixture.write('parts/two/view.ts', moduleFile('view', 2))
+        expect(yield* why, 'a match in a folder no test loaded').toStrictEqual({ 'parts.test.ts': ['folder-loader parts/two/view.ts'] })
+        yield* fixture.write('parts/two/helper.ts', moduleFile('helper', 2))
+        expect(yield* why, 'the reason names the matching module alone').toStrictEqual({ 'parts.test.ts': ['folder-loader parts/two/view.ts'] })
+        yield* fs.remove(path.join(fixture.root, 'parts/two'), { recursive: true })
+        yield* fixture.write('odd/two.ts', moduleFile('two', 2))
+        expect(yield* why, 'a pattern the selector cannot place').toStrictEqual({ 'alias.test.ts': ['folder-loader odd/two.ts'] })
+        yield* fs.remove(path.join(fixture.root, 'odd/two.ts'))
       }).pipe(Effect.provide(NodeServices.layer)),
     60_000,
   )

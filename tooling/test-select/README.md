@@ -122,8 +122,10 @@ With a trace, a reader mark counts only in a source that reads out of the trace'
 worker, or bundles with Vite, Rolldown or esbuild), and only in its code: comments are stripped before any mark is
 matched. Without that, on the 2026-12-13 research fold, a plugin scaffold spelling `README.md` (299 loaders) and a module
 citing `plans/03-harness.md` in a doc comment (158 loaders) put 365 unit files behind a docs move. An added module's
-folder loaders are, with a trace, the loaders of its own folder that also loaded an `import.meta.glob(…)` call: Vite
-expands it in the main process, where no trace sees it. A folder listed through `fs` is answered by its listers.
+folder loaders are, with a trace, the files that loaded an `import.meta.glob(…)` whose pattern matches it, also when its
+folder is new: Vite expands the glob in the main process, where no trace sees it. A glob that is not plain literals from
+`/`, `./` or `../` (an alias, a brace, a `base`) counts for every file that loaded a module of the added one's own folder.
+A folder listed through `fs` is answered by its listers.
 
 Every selected file carries `why`: the rule and the changed path that put it there (`changed`, `imports`, `unrecorded`,
 `tree-guard`, `traced`, `marks`, `fallback`, `folder-loader`, `table-reader`, …). `--why` prints how many files each
