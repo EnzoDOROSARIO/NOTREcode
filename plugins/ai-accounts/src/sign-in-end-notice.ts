@@ -48,7 +48,7 @@ type SignInNotice =
   | { readonly step: 'unproven' }
 
 /** What one account's stored reading asks for now. A check that failed proves nothing, so it neither raises nor closes. */
-export const signInNoticeOf = (account: Account, state: AccountState | undefined, now: number): SignInNotice => {
+const signInNoticeOf = (account: Account, state: AccountState | undefined, now: number): SignInNotice => {
   if (!account.enabled) return { step: 'clear' }
   const auth = state?.auth
   if (account.kind === 'api' || account.secret !== null || auth === null || auth === undefined) return { step: 'unproven' }
