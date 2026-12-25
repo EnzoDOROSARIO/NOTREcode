@@ -12,7 +12,7 @@ import {
 import { contribute } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { runsGet, runsList, runsWatch } from '@notrecode/runs'
+import { runsCancel, runsGet, runsList, runsWatch } from '@notrecode/runs'
 import { RunStates } from '@notrecode/runs/contracts'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Clock, Effect, Fiber, Option, Ref, Schedule, type Scope, Stream } from 'effect'
@@ -97,7 +97,7 @@ const followUpOf = (failedRunId: string) =>
   )
 
 const boot = (
-  options: { readonly quotaResume: boolean; readonly resetAfter: number },
+  options: { readonly quotaResume: boolean; readonly resetAfter: number; readonly unreadRetryMs?: number },
   use: (fixture: {
     readonly threadId: string
     readonly spent: Ref.Ref<boolean>
@@ -115,7 +115,7 @@ const boot = (
       {
         ...dirs,
         mode: 'claude',
-        runtimeOptions: { quotaResume: options.quotaResume },
+        runtimeOptions: { quotaResume: options.quotaResume, ...(options.unreadRetryMs === undefined ? {} : { unreadRetryMs: options.unreadRetryMs }) },
         plugins: [spentAccounts({ profiles, spent, resetAfter: options.resetAfter, resetAt, unproven })],
       },
       Effect.gen(function* () {
@@ -297,6 +297,38 @@ describe.concurrent('a turn every account refused for quota resumes after the re
         const text = textOf(yield* messagesOf(fixture.threadId))
         assert.include(text, 'prompt:first')
         assert.include(text, 'second')
+      }),
+    ),
+  )
+
+  live('stopping the waiting follow-up starts no turn for a message it never read while the limit stands, and reads it once there is room', () =>
+    boot({ quotaResume: true, resetAfter: 600_000, unreadRetryMs: 100 }, fixture =>
+      Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const turns = kernel.invoke(runsList, { threadId: fixture.threadId, limit: 10 })
+        yield* post(fixture.threadId, 'first')
+        const first = yield* kernel.invoke(agentRun, { threadId: fixture.threadId, agent: 'claude-code', wait: true })
+        const follow = yield* followUpOf(first.runId).pipe(
+          Effect.filterOrFail(run => run.state === 'waiting'),
+          Effect.retry({ schedule: Schedule.spaced('50 millis'), times: 200 }),
+        )
+        yield* post(fixture.threadId, 'second')
+        yield* kernel.invoke(runsCancel, { runId: follow.runId, reason: 'not now' })
+        // A bounded wait for what must not come: the turn this stop used to start took under a second.
+        const started = yield* turns.pipe(
+          Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: runs => runs.length > 2 }),
+          Effect.timeoutOption('2 seconds'),
+        )
+        assert.isTrue(Option.isNone(started), 'no turn starts on a spent account')
+        assert.notInclude(textOf(yield* messagesOf(fixture.threadId)), 'prompt:')
+
+        yield* Ref.set(fixture.spent, false)
+        yield* turns.pipe(
+          Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: runs => runs.length === 3 && runs.every(run => RunStates.isTerminal(run.state)) }),
+          Effect.timeout('10 seconds'),
+        )
+        assert.include(textOf(yield* messagesOf(fixture.threadId)), 'second')
+        assert.include(textOf(yield* messagesOf(fixture.threadId)), 'prompt:')
       }),
     ),
   )

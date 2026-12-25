@@ -575,10 +575,15 @@ export class ExternalThreadHistory {
     return { after: ExternalThreadHistory.lastOwnSeq(before, agent), through }
   }
 
-  /** The user input this turn sends: messages after `after` and up to `through`, never the agent's own writing. */
+  /** The user input this turn sends: messages after `after` and up to `through`, never the agent's own writing or a notice that input waits. */
   static readonly pending = (messages: ReadonlyArray<Message>, input: { readonly after: number; readonly through: number; readonly agent: string }) =>
     withoutRepeats(messages).filter(
-      message => message.seq > input.after && message.seq <= input.through && message.author.id !== participantIdOf(input.agent) && !isSteered(message),
+      message =>
+        message.seq > input.after &&
+        message.seq <= input.through &&
+        message.author.id !== participantIdOf(input.agent) &&
+        !isSteered(message) &&
+        !isUnreadNotice(message),
     )
 
   /**

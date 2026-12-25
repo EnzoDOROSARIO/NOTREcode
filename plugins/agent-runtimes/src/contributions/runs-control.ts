@@ -189,21 +189,20 @@ const workerOf = Effect.fnUntraced(function* (sources: RuntimeSources, runId: st
  * Until when a turn sent by hand now would wait: it runs on the model and the account the thread asks for at that moment,
  * not on those of the turn that waits. Null while no account plugin answers for this agent.
  */
-const roomFor = Effect.fnUntraced(function* (sources: RuntimeSources, threadId: string) {
+export const roomFor = Effect.fnUntraced(function* (definition: RuntimeSources['definition'], threadId: string) {
   const kernel = yield* Kernel
   if (Option.isNone(yield* Effect.option(kernel.operation(agentExternalRoom.id)))) return { waitsUntil: null }
-  const agent = sources.definition.id
+  const agent = definition.id
   const { ambientModel, kept } = yield* threadRoute({ threadId, agent })
   const asked = kept?.model ?? ambientModel
   const requested = asked === undefined ? undefined : Option.getOrUndefined(cliModel(agent, asked))
-  const session =
-    requested === undefined && sources.definition.resume !== false ? yield* ExternalThreadHistory.latestSession({ threadId, read: [], agent }) : null
+  const session = requested === undefined && definition.resume !== false ? yield* ExternalThreadHistory.latestSession({ threadId, read: [], agent }) : null
   const account = kept?.account ?? null
 
   const room = yield* kernel.invoke(agentExternalRoom, {
     agent,
     threadId,
-    model: requested ?? session?.model ?? sources.definition.model ?? null,
+    model: requested ?? session?.model ?? definition.model ?? null,
     ...(account === null ? {} : { requiredAccount: account }),
   })
 
@@ -249,7 +248,7 @@ const runsControl = (sources: RuntimeSources): ReadonlyArray<Contribution | Each
           const detail = yield* (yield* Kernel).invoke(runsGet, { runId: input.runId })
           const turn = detail.kind === sources.kind ? sources.decodeTurnInput(detail.input) : Option.none()
 
-          return Option.isNone(turn) ? yield* next(input) : yield* roomFor(sources, turn.value.threadId)
+          return Option.isNone(turn) ? yield* next(input) : yield* roomFor(sources.definition, turn.value.threadId)
         }).pipe(
           Effect.mapError(error =>
             error._tag === 'QueueFailure'

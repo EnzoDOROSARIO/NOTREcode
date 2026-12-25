@@ -85,7 +85,7 @@ import { unreadNotResumed, unreadRefusal } from './unread-not-resumed.ts'
 import { UnreadNotice } from './unread-notice.ts'
 import { UnreadRetry, unreadRetryDefaultMs } from './unread-retry.ts'
 import { type BackgroundReport, BackgroundRuns, runKindsDomain } from './contributions/run-kinds.ts'
-import { resumeAfterLoss, runsControlDomain } from './contributions/runs-control.ts'
+import { resumeAfterLoss, roomFor, runsControlDomain } from './contributions/runs-control.ts'
 import type { ContributionDomain, RuntimeSources } from './contributions/sources.ts'
 import { steeringDomain } from './contributions/steering.ts'
 import { viewsDomain } from './contributions/views.ts'
@@ -1108,6 +1108,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
               : messages.findLast(message => message.author.id === `agent:${definition.id}`)
           const unread = ExternalThreadHistory.pending(messages, { after: turn.through, through: last?.seq ?? 0, agent: definition.id })
           if (pending === null || unread.length === 0) return
+          if (settled.state === 'cancelled' && (yield* waitsForRoom(turn.threadId))) return
           yield* kernel.invoke(agentRun, { threadId: turn.threadId, agent: definition.id, ...profileOf(Option.some(turn)) })
         }).pipe(Effect.catchCause(() => resumeLatest(settled.turn.threadId)))
       const threadModel = (threadId: string) =>
@@ -1124,8 +1125,24 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
 
           return false
         })
+      /**
+       * Whether unread input behind a stopped turn waits because every account the thread may use is spent: a turn started
+       * now would fail at once and park a new resume in place of the one a person just stopped (2026-12-25: three times on
+       * one thread). It stays unread, and the retry rounds start its turn once there is room.
+       */
+      const waitsForRoom = (threadId: string) =>
+        Effect.gen(function* () {
+          const { waitsUntil } = yield* roomFor(definition, threadId)
+          if (waitsUntil === null || waitsUntil <= (yield* Clock.currentTimeMillis)) return false
+          yield* UnreadRetry.keep({ agent: definition.id, threadId, reason: 'every account of the thread is spent', model: null })
+
+          return true
+        }).pipe(
+          // Nobody can say: the turn starts as it always did, and its own limit answers.
+          Effect.catchCause(cause => Effect.as(Effect.logDebug('the room for unread input could not be read', { threadId }, cause), false)),
+        )
       /** Whether the thread holds input its latest turn of this kind never read; if so, starts the turn that reads it. */
-      const resumeThread = (latest: { readonly runId: string; readonly threadId: string }) =>
+      const resumeThread = (latest: { readonly runId: string; readonly threadId: string; readonly state: string }) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const settled = Effect.as(forgetUnread(latest.threadId), false)
@@ -1166,6 +1183,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
             yield* UnreadRetry.keep({ agent: definition.id, threadId: latest.threadId, reason: `the thread is set to ${model}`, model })
             return false
           }
+          if (latest.state === 'cancelled' && (yield* waitsForRoom(latest.threadId))) return false
           const run = yield* kernel.invoke(agentRun, { threadId: latest.threadId, agent: definition.id, ...profileOf(turn) })
           yield* settled
 
@@ -1176,7 +1194,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const [latest] = yield* kernel.invoke(runsList, { threadId, kind, limit: 1 })
-          if (latest !== undefined && RunStates.isTerminal(latest.state)) return yield* resumeThread({ runId: latest.runId, threadId })
+          if (latest !== undefined && RunStates.isTerminal(latest.state)) return yield* resumeThread({ runId: latest.runId, threadId, state: latest.state })
           yield* forgetUnread(threadId)
 
           return false
@@ -1230,7 +1248,9 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
       const resumeUnread = Effect.gen(function* () {
         const kernel = yield* Kernel
         const latest = yield* kernel.invoke(runsList, { kind, perThread: 1, limit: 200 })
-        const settled = latest.flatMap(run => (run.threadId !== null && RunStates.isTerminal(run.state) ? [{ runId: run.runId, threadId: run.threadId }] : []))
+        const settled = latest.flatMap(run =>
+          run.threadId !== null && RunStates.isTerminal(run.state) ? [{ runId: run.runId, threadId: run.threadId, state: run.state }] : [],
+        )
         if (settled.length === 0) return
         const started = yield* Effect.forEach(settled, resumeThread, { concurrency: 4 })
         yield* Effect.logInfo('resumed the input turns left unread across a handover', {
