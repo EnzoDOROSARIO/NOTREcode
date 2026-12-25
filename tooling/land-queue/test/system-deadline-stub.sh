@@ -89,7 +89,7 @@ set_case() { echo "$1" >"$T/floor-sleep"; echo "$2" >"$T/extra-sleep"; echo "${3
 set_case 1 300; : >"$T/extra-edits"
 LAND_SYSTEM_DEADLINE=3 run_gate; rm "$T/extra-edits"
 check "the edit a stopped system file left is gone before the owed tree rules read the checkout" '[ -f "$T/owed-saw" ] && [ ! -s "$T/owed-saw" ] && grep -q "guard.test.ts" "$G/restored.log"'
-check "the rest of the system plan is stopped at its deadline and the gate lands" '[ "$GATERV" = 0 ] && echo "$GATETIME" | grep -q "untested 1 system file(s)"'
+check "the rest of the system plan is stopped at its deadline, the gate lands and the verdict names the cut file" '[ "$GATERV" = 0 ] && echo "$GATETIME" | grep -q "untested 1 system file(s) over 3s (LAND_SYSTEM_DEADLINE), listed for the deferred run after the push: reached.system.test.ts;"'
 check "the cut file is on the landing's list, with the line's name" '[ "$(cat "$T/landed.list")" = "$(printf "branch\tone\ncut\treached.system.test.ts")" ]'
 check "the cut came long before the slow rest would have ended" '[ "$ELAPSED" -lt 100 ]'
 check "the floor held the always files and the line's own file, not the reached one" 'head -1 "$T/system-runs" | grep -q own.system.test.ts && ! head -1 "$T/system-runs" | grep -q reached.system.test.ts'

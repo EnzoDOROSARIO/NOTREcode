@@ -162,11 +162,10 @@ export const LanderSelection = {
   }) => {
     const why =
       [...(input.bounded ? [`bounded ${input.bounded.reason} ${input.bounded.paths.slice(0, 2).join(',')}`] : []), ...(input.added ?? [])].join('+') || 'record'
-    const slow =
-      input.deferred && input.deferred.slow.length > 0 ? `; slow over ${input.fileMax}s, main-check only: ${input.deferred.slow.slice(0, 3).join(',')}` : ''
+    const slow = input.deferred && input.deferred.slow.length > 0 ? `; slow over ${input.fileMax}s, not run: ${input.deferred.slow.slice(0, 3).join(',')}` : ''
     const refill = input.deferred?.refill === undefined ? '' : `, ${input.deferred.refill.length} of them left out with room to spare (test_refill)`
     const deferred = input.deferred
-      ? `; deferred ${input.deferred.files.length} (${input.deferred.seconds}s recorded) to main-check over the ${input.deferred.budgetSeconds}s budget${refill}${slow}`
+      ? `; deferred ${input.deferred.files.length} (${input.deferred.seconds}s recorded) over the ${input.deferred.budgetSeconds}s budget${refill}${slow}`
       : ''
     const unrelated = input.unrelated
       ? `; not related ${input.unrelated.files.length} (${input.unrelated.seconds}s recorded): they read nothing that moved`

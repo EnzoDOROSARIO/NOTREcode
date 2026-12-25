@@ -68,7 +68,7 @@ describe('LanderBudget', () => {
   it('says what stayed untested in the words the selection uses', () => {
     assert.strictEqual(
       LanderBudget.fullNote({ deferred: ['a.test.ts 80', 'b.test.ts 16'], unknown: '3', unknownCost: 25, budgetSeconds: '180' }),
-      '; untested 2 (96s recorded) to main-check over the 180s full budget; 3 unrecorded, costed at 25s',
+      '; untested 2 (96s recorded) over the 180s full budget; 3 unrecorded, costed at 25s',
     )
     assert.strictEqual(
       LanderBudget.fullNote({ deferred: [], unknown: 'no-record', unknownCost: 25, budgetSeconds: '180' }),

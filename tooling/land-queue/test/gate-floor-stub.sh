@@ -178,7 +178,7 @@ if [ -n "$PART" ]; then echo "pass=$pass fail=$fail"; [ "$fail" = 0 ]; exit; fi
 echo "${SEL%\}},\"deferred\":{\"files\":[\"o1.test.ts\",\"o2.test.ts\",\"o3.test.ts\"],\"seconds\":30,\"slow\":[],\"budgetSeconds\":900}}" >"$T/selection"
 set_case 0 0 0 30
 LAND_GATE_DEADLINE=2 run_gate
-check "the detail starts with every file left untested: the ones the time cut and the ones over the budget" 'echo "$GATETIME" | grep -q "^gate [^(]*(untested 5 unit file(s), main-check owns them: 2 not finished after 2s, 3 over the budget;"'
+check "the detail starts with every file left untested: the ones the time cut and the ones over the budget" 'echo "$GATETIME" | grep -q "^gate [^(]*(untested 5 unit file(s), nobody runs them, all in unrun.files: 2 not finished after 2s, 3 over the budget;"'
 # 028eaecdad6f (2026-12-25): a test left out for time turned main red, and the verdict had only counted it.
 echo "${SEL%\}},\"deferred\":{\"files\":[\"o1.test.ts\",\"o2.test.ts\",\"o3.test.ts\"],\"seconds\":30,\"slow\":[],\"budgetSeconds\":900},\"why\":{\"o1.test.ts\":[\"imports x.ts\"],\"o2.test.ts\":[\"traced y.json\"],\"o3.test.ts\":[\"spells 'a'\"]}}" >"$T/selection"
 set_case 0 0 0 0
@@ -211,7 +211,7 @@ echo "extra2.test.ts > rest > breaks" >"$T/x/logs/20261222-101500-one/tests.fail
 set_case 0 0 0 30
 LAND_GATE_DEADLINE=2 run_gate
 check "a file an earlier gate saw red leads the one run of the rest, and is named untested when that run is cut" '[ "$(grep -c . "$T/vitest-runs")" = 2 ] && grep -q "extra2.test.ts extra1.test.ts" "$T/vitest-runs" && echo "$GATETIME" | grep -q "untested 2 "'
-check "the verdict names the likely-red file that was cut, apart from the other untested files, and for main-check" 'echo "$GATETIME" | grep -q "; likely-red files not run: extra2.test.ts, main-check runs them first" && [ "$(cat "$G/moved.untested")" = extra2.test.ts ]'
+check "the verdict names the likely-red file that was cut, apart from the other untested files, and promises no later run" 'echo "$GATETIME" | grep -q "; likely-red files not run: extra2.test.ts;" && ! echo "$GATETIME" | grep -qE "main-check (runs|owns)" && [ "$(cat "$G/moved.untested")" = extra2.test.ts ]'
 gate_do() { PATH="$T/bin:$PATH" LAND_SOURCE_ONLY=1 LAND_W=$W LAND_G=$G bash -c '. "$1"; shift; "$@"' _ "$LG" "$@"; }
 gate_do keep_unit_first "$T/x/unit-first/abc"
 check "main-check gets it as a list of its own" '[ "$(cat "$T/x/unit-first/abc")" = extra2.test.ts ] && [ "$(ls "$T/x/unit-first")" = abc ]'

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # budget-stub.sh [<land-git.sh>]: the gate asks the selector for a budgeted run (2026-12-08, owner: "a landing (a batch of
 # 4) must take 3-6 minutes at most"). A tree whose selector takes `--budget` gets `--budget 900 --max-file 90 --durations
-# <test map>/results.json`, the verdict names what was deferred to main-check and the files over the per-file cap; an
+# <test map>/results.json`, the verdict names what was deferred and the files over the per-file cap; an
 # older tree, or LAND_TEST_BUDGET=off, gets the plain call. Runs the real `unit_tests` against a fake checkout, a fake
 # selector and a fake cache. Pass a path to check an older lander: against the pre-budget script the first cases fail.
 set -u
@@ -58,12 +58,12 @@ run_gate() { # run_gate → GATERV, GATENOTE, SELECTARGS
 run_gate
 check "a tree with --budget is asked for a budgeted selection" 'echo "$SELECTARGS" | grep -q -- "--budget 900 --max-file 90 --durations $T/x/map/results.json"'
 check "the gate passes on the files it ran" '[ "$GATERV" = 0 ]'
-check "the note names what was deferred to main-check" 'echo "$GATENOTE" | grep -q "deferred 2 (302s recorded) to main-check over the 900s budget"'
-check "the note names the file over the per-file cap" 'echo "$GATENOTE" | grep -q "slow over 90s, main-check only: docs/test/catalog-projection.test.ts"'
+check "the note names what was deferred" 'echo "$GATENOTE" | grep -q "deferred 2 (302s recorded) over the 900s budget"'
+check "the note names the file over the per-file cap" 'echo "$GATENOTE" | grep -q "slow over 90s, not run: docs/test/catalog-projection.test.ts"'
 check "the note counts only the files the gate runs" 'echo "$GATENOTE" | grep -q "^selected 2 "'
 SELECT_FULL=1 run_gate
 check "a full gate does not run a file over the per-file cap" 'grep -q a.test.ts "$T/unit-args" && ! grep -q catalog-projection "$T/unit-args"'
-check "a full gate names the file it left to main-check" 'echo "$GATENOTE" | grep -q "slow over 90s, main-check only: docs/test/catalog-projection.test.ts"'
+check "a full gate names the file it left out" 'echo "$GATENOTE" | grep -q "slow over 90s, not run: docs/test/catalog-projection.test.ts"'
 check "a tree whose selector lacks both flags is asked for neither" '! echo "$SELECTARGS" | grep -qE -- "--related|--red-before"'
 printf "if (arg === '--budget') {}\nif (arg === '--related') {}\n" >"$W/tooling/test-select/main.ts"
 run_gate

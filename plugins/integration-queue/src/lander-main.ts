@@ -798,16 +798,25 @@ const directNote = Effect.fn('lander direct note')(function* (input: { readonly 
   })
 })
 
-/** `LanderSelection.linkedNote` of the other files the gate left out for time, with the whole list and its reasons in `linked.unrun`. */
+/** `LanderSelection.linkedNote` of the other files the gate left out for time, with the whole list and its reasons in `linked.unrun`; every file it left out goes to `unrun.files`. */
 const linkedNote = Effect.fn('lander linked note')(function* (input: { readonly gates: string; readonly logs: ReadonlyArray<string> }) {
   const fs = yield* FileSystem.FileSystem
   const selection = LanderSelection.decode(yield* readLog(`${input.gates}/select.json`))
-  if (selection._tag === 'None' || selection.value._tag === 'Full') return ''
   const cut = input.logs.length === 0 ? [] : yield* restWaiting(input)
-  const close = selection.value.close ?? {}
+  const selected = selection._tag === 'Some' && selection.value._tag === 'Selected' ? selection.value : undefined
+  const overBudget =
+    selected === undefined
+      ? (yield* readLines(yield* gateFile({ gates: input.gates, name: 'deferred.full' }))).map(line => line.split(' ')[0] ?? line)
+      : [...(selected.direct?.left ?? []), ...(selected.deferred?.files ?? [])]
+  yield* fs.writeFileString(
+    `${input.gates}/unrun.files`,
+    [...new Set([...cut, ...overBudget])].map(file => `${[file, ...(selected?.why?.[file] ?? []).slice(0, 1)].join('\t')}\n`).join(''),
+  )
+  if (selected === undefined) return ''
+  const close = selected.close ?? {}
   const failed = yield* failedBefore(input.gates)
-  const unrun = [...new Set([...cut, ...(selection.value.deferred?.files ?? [])])].filter(file => close[file] === undefined && !failed.has(file))
-  const linked = LanderSelection.linked({ unrun, why: selection.value.why })
+  const unrun = [...new Set([...cut, ...(selected.deferred?.files ?? [])])].filter(file => close[file] === undefined && !failed.has(file))
+  const linked = LanderSelection.linked({ unrun, why: selected.why })
   yield* fs.writeFileString(`${input.gates}/linked.unrun`, linked.files.map(({ file, reason }) => `${file}\t${reason}\n`).join(''))
 
   return LanderSelection.linkedNote(linked)

@@ -666,7 +666,7 @@ cut the gate.
 
 The step runs its floor (always files, earlier reds, the changed files the plan kept) to completion, then the rest; `LAND_SYSTEM_DEADLINE` (default
 `LAND_GATE_DEADLINE`, 300 s) after the step started, or when the queue writes `landq.deadline`, the rest is stopped and
-the gate lands with `untested N system file(s)`, which the run after the push takes. A red floor still refuses. 2026-12-18, PR #36:
+the gate lands with `untested N system file(s)` and their names (all in `system.unrun`), which the run after the push takes. A red floor still refuses. 2026-12-18, PR #36:
 before this, a plan priced at 300 s ran 432 s and every chunk lost three gates to the queue's 600 s kill.
 `test/system-deadline-stub.sh [<land-git.sh>]` proves the cut and the floor's wall against the real `gates()`.
 This stub and `test/gate-floor-stub.sh` end with the test run that started them (`test/stub-watch.sh`, proven by
@@ -812,8 +812,10 @@ convince inside one owner's fleet), kept build outputs, SDKs and GitHub integrat
 Every verdict carries these clauses, all advice and never a refusal (after land's `untested` and
 `removed_tests` / `tests_changed`):
 
-- `untested N unit file(s), main-check owns them: L not finished after 300s, O over the budget`, first in the detail: every
-  selected test file the gate did not run. The ledger cuts a long detail, so the sum comes before its parts.
+- `untested N unit file(s), nobody runs them, all in unrun.files: L not finished after 300s, O over the budget`, first in the detail: every
+  selected test file the gate did not run, each named in `unrun.files` of the gate's logs with its first reason. The
+  "nobody runs them" is meant as it reads: main-check, which used to, is on hold (`main_check_hold_until`). The ledger
+  cuts a long detail, so the sum comes before its parts.
 - `, of them N with a known link to this change (…), T that only share a text with it`, right after that sum: the files
   left out for time that the selector tied to the change by more than an import (`joins`, `traced`, `marks`…), strongest
   link first with its reason; `linked.unrun` in the gate's logs has them all. Run those by hand before you call it safe.

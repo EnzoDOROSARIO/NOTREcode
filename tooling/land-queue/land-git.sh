@@ -431,7 +431,7 @@ drop_slow() {
   [ "$TEST_BUDGET" = off ] || [ "$FULL_BUDGET" = off ] && { printf '%s\n' "$@"; return 0; }
   lander budget-slow "$LANDER_TEST_MAP/results.json" "$FILE_MAX" "$G" "$@" || printf '%s\n' "$@"
 }
-slownote() { [ -s "$G/slow.files" ] && echo "; slow over ${FILE_MAX}s, main-check only: $(cut -d' ' -f1 "$G/slow.files" | head -3 | tr '\n' ',' | sed 's/,$//')"; }
+slownote() { [ -s "$G/slow.files" ] && echo "; slow over ${FILE_MAX}s, not run: $(cut -d' ' -f1 "$G/slow.files" | head -3 | tr '\n' ',' | sed 's/,$//')"; }
 
 # budget_full <file>... → the files a refused-selection gate runs. The gate NEVER runs the whole unit project (owner
 # target, 2026-12-13: 3–6 min a batch): the line's own test files and the tree guards always run, then the shortest of the
@@ -667,7 +667,7 @@ away_end() { # away_end <rc> → 1 when only the other host was red, else <rc>
 }
 away_note() {
   [ -s "$G/away.files" ] || return 0
-  SELECTNOTE="$SELECTNOTE; $(cat "$G/shards/away.note" 2>/dev/null || echo "host-bound, $(echo $(cat "$G/away.files")) not run on another host, left to main-check")"
+  SELECTNOTE="$SELECTNOTE; $(cat "$G/shards/away.note" 2>/dev/null || echo "host-bound, $(echo $(cat "$G/away.files")) not run on another host")"
   echo "$SELECTNOTE" >"$G/select.note"
 }
 # extra_done <rc>: the floor's log goes in front of the rest's, so triage and the known-reds read both.
@@ -1809,7 +1809,7 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
     echo "${cut%% *}" >"$G/tests.rc"; echo $(( $(date +%s) - $(cat "$G/tests.start") )) >"$G/tests.secs"
     late=${cut#* }
     moved_untested >"$G/moved.untested"
-    [ ! -s "$G/moved.untested" ] || UNTESTEDNOTE="$UNTESTEDNOTE; likely-red files not run: $(paste -sd' ' - <"$G/moved.untested"), main-check runs them first"
+    [ ! -s "$G/moved.untested" ] || UNTESTEDNOTE="$UNTESTEDNOTE; likely-red files not run: $(paste -sd' ' - <"$G/moved.untested")"
   fi
   # 2026-12-17: 9 of the last 15 gates that reran reds alone were refused at typecheck or lint anyway, 38-307 s each
   # (1 166 s in all). Neither step is repaired (derived_fix owns fmt, regen, map), so their red skips the reruns; main-check's
@@ -1831,6 +1831,9 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
     [ -n "$scut" ] || scut="0 $(grep -c . "$G/system.extra.files" 2>/dev/null || echo '?')"
     echo "${scut%% *}" >"$G/system.rc"; echo $(( $(date +%s) - $(cat "$G/system.start") )) >"$G/system.secs"
     UNTESTEDNOTE="$UNTESTEDNOTE; untested ${scut#* } system file(s) over ${SYSTEM_DEADLINE}s (LAND_SYSTEM_DEADLINE), listed for the deferred run after the push"
+    # The same names the landing's list gets: a count alone hid which test nobody had run (land-rebuild qf4n8wzt).
+    deferred_system_files | awk -F'\t' '$1 == "cut" { print $2 }' >"$G/system.unrun"
+    [ ! -s "$G/system.unrun" ] || UNTESTEDNOTE="$UNTESTEDNOTE: $(first_three "$G/system.unrun")"
   fi
   [ "$(cat "$G/system.rc" 2>/dev/null)" != 0 ] && triage system
   phase triaged
@@ -1859,7 +1862,7 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
   [[ "$SELECTNOTE" =~ \;\ (deferred|untested)\ ([0-9]+)\ \( ]] && over=${BASH_REMATCH[2]}
   local cutlog linked direct; [ ! -f "$G/tests.untested" ] || cutlog="$G/tests.log"
   linked=$(lander linked-note "$G" ${cutlog:-} 2>>"$G/direct.err")
-  [ $((late + over)) = 0 ] || UNTESTEDNOTE="; untested $((late + over)) unit file(s), main-check owns them: $late not finished after ${CUTAT}s, $over over the budget${linked:+, $linked}$UNTESTEDNOTE"
+  [ $((late + over)) = 0 ] || UNTESTEDNOTE="; untested $((late + over)) unit file(s), nobody runs them$([ ! -s "$G/unrun.files" ] || echo ", all in unrun.files"): $late not finished after ${CUTAT}s, $over over the budget${linked:+, $linked}$UNTESTEDNOTE"
   # Before the sum: a landing that left a direct test out must never read as "everything related passed".
   direct=$(lander direct-note "$G" ${cutlog:-} 2>>"$G/direct.err")
   [ -z "$direct" ] || UNTESTEDNOTE="; $direct$UNTESTEDNOTE"
@@ -1909,6 +1912,9 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
 # `own|cut|reached<TAB><file>`. A regate that reuses a green system step never plans, so a refused line's list is kept
 # beside it until the line lands.
 deferred_kept() { echo "$STATE/system-deferred/refused/${1//\//-}"; }
+first_three() { # first_three <file with one name per line>: as the lander's own notes name a list
+  awk -v full="${1##*/}" 'NR <= 3 { out = out (NR > 1 ? ", " : "") $0 } END { print out (NR > 3 ? " and " NR - 3 " more in " full : "") }' "$1"
+}
 # moved_untested → the files late_to_rest moved behind the guards that a cut rest never finished. The verdict names them
 # apart from the other untested files, and main-check runs them first.
 moved_untested() {
@@ -1942,7 +1948,7 @@ keep_deferred() { # keep_deferred <target file> [branch...]: copies $G/system.de
 # keep_gate_logs <refused|ready|host|batch> → the folder: every gate's logs and what it chose to run, under
 # LANDER_GATE_LOGS. A refusal keeps its plain `<time>-<line>` name for 7 days; any other verdict is suffixed and kept
 # 24 h. 2026-12-19 (#2044): a pushed gate kept nothing, so "why did it pass" needed a replay instead of a grep.
-GATE_KEEP_FILES='guards.txt direct.files failed.files direct.unrun linked.unrun direct.err floor.cache.json steps.tsv steps.sh steps.err regate.err changed.files oxlint.files select.json select.note selected.files phases.tsv floor.early away.files floor.files floor.moved moved.untested extra.files slow.files deferred.full deferred.unknown cache-plan.json tests.failing tests.new tests.flaky tests.hostred tests.rerunwhere tests.refused tests.notrun floor.failing floor.new floor.flaky floor.hostred floor.rerunwhere floor.cache.err red-first.err system.failing system.deferred reds.main main-record.txt tests.host tests.killed tests.untested system.files system.killed system.untested shards.out red-before.files red-before.err'
+GATE_KEEP_FILES='guards.txt direct.files failed.files direct.unrun linked.unrun unrun.files system.unrun direct.err floor.cache.json steps.tsv steps.sh steps.err regate.err changed.files oxlint.files select.json select.note selected.files phases.tsv floor.early away.files floor.files floor.moved moved.untested extra.files slow.files deferred.full deferred.unknown cache-plan.json tests.failing tests.new tests.flaky tests.hostred tests.rerunwhere tests.refused tests.notrun floor.failing floor.new floor.flaky floor.hostred floor.rerunwhere floor.cache.err red-first.err system.failing system.deferred reds.main main-record.txt tests.host tests.killed tests.untested system.files system.killed system.untested shards.out red-before.files red-before.err'
 keep_gate_logs() {
   local a=$LANDER_GATE_LOGS/$(date +%Y%m%d-%H%M%S)-${MEMBERS[0]//\//-} f
   [ "$1" = refused ] || a=$a-$1

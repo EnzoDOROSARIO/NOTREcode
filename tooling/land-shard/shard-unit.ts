@@ -1181,7 +1181,7 @@ const program = Effect.gen(function* () {
       path.join(out, 'away.note'),
       awayWhy === ''
         ? `host-bound, also ran on ${awayHost ?? ''}: ${names}${ShardSkips.note({ logs, files: new Set(awayFiles) })}${HostCommands.note({ missing, hosts: [awayHost ?? ''] })}\n`
-        : `host-bound, not run on another host (${awayWhy}): ${names}, left to main-check\n`,
+        : `host-bound, not run on another host (${awayWhy}): ${names}\n`,
     )
   })
   if (hosts.length === 0) {

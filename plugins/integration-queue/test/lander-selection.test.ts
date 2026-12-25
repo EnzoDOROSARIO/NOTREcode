@@ -115,7 +115,7 @@ describe('LanderSelection', () => {
         fileMax: '90',
         deferred: { files: ['c.test.ts', 'd.test.ts'], seconds: 12, slow: [], budgetSeconds: 900, refill: ['c.test.ts'] },
       }),
-      'selected 4 (record); deferred 2 (12s recorded) to main-check over the 900s budget, 1 of them left out with room to spare (test_refill)',
+      'selected 4 (record); deferred 2 (12s recorded) over the 900s budget, 1 of them left out with room to spare (test_refill)',
     )
   })
 
@@ -129,7 +129,7 @@ describe('LanderSelection', () => {
         fallbacks: selected.fallbacks,
         fileMax: '90',
       }),
-      'selected 4 (bounded added x.ts,y.ts+path-readers); deferred 2 (120s recorded) to main-check over the 900s budget; slow over 90s, main-check only: s1.test.ts,s2.test.ts,s3.test.ts; fallback: f1,f2,f3,f4,f5',
+      'selected 4 (bounded added x.ts,y.ts+path-readers); deferred 2 (120s recorded) over the 900s budget; slow over 90s, not run: s1.test.ts,s2.test.ts,s3.test.ts; fallback: f1,f2,f3,f4,f5',
     )
     assert.strictEqual(LanderSelection.note({ count: 1, fileMax: '90' }), 'selected 1 (record)')
     assert.strictEqual(
@@ -198,6 +198,14 @@ describe('LanderSelection', () => {
       assert.strictEqual(yield* fs.readFileString(path.join(gates, 'direct.unrun')), 'failed.test.ts\nlate.test.ts\n')
       yield* callLander(['linked-note', gates, log])
       assert.strictEqual(yield* fs.readFileString(path.join(gates, 'linked.unrun')), 'weak.test.ts\tmarks x.md\n')
+      assert.strictEqual(
+        yield* fs.readFileString(path.join(gates, 'unrun.files')),
+        'failed.test.ts\tmarks x.md\nweak.test.ts\tmarks x.md\nlate.test.ts\tmarks x.md\nother.test.ts\n',
+      )
+      yield* write('select.json', JSON.stringify({ _tag: 'Full', reason: 'lockfile' }))
+      yield* write('deferred.full', 'big.test.ts 80\n')
+      yield* callLander(['linked-note', gates])
+      assert.strictEqual(yield* fs.readFileString(path.join(gates, 'unrun.files')), 'big.test.ts\n')
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 

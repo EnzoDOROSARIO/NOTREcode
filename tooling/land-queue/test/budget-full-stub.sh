@@ -68,10 +68,10 @@ run_gate() { # run_gate → GATERV, GATENOTE, VITESTARGS (files handed to the ru
 run_gate
 check "a bounded gate keeps the line's test file and the tree guards" 'grep -q "changed.test.ts" <<<"$VITESTARGS" && grep -q "tooling-guard.test.ts" <<<"$VITESTARGS"'
 check "it never runs the whole project: the shortest fill stops at LAND_FULL_BUDGET (180 s)" '[ "$(grep -o "[^ ]*\.test\.ts" <<<"$VITESTARGS" | grep -c "^f")" = 2 ]'
-check "the gate names the file it left to main-check over the full budget" 'grep -qxF "f12.test.ts 80" "$G/deferred.full" && grep -qxF "f03.test.ts 80" "$G/deferred.full"'
+check "the gate names the file it left out over the full budget" 'grep -qxF "f12.test.ts 80" "$G/deferred.full" && grep -qxF "f03.test.ts 80" "$G/deferred.full"'
 check "the deferred list names the file over the per-file cap" 'grep -qxF "docs/test/catalog-projection.test.ts 296" "$G/deferred.full"'
-check "the note says how much is untested, not 'deferred'" 'echo "$GATENOTE" | grep -q "untested 11 (1096s recorded) to main-check over the 180s full budget"'
-check "the note names the file over the per-file cap" 'echo "$GATENOTE" | grep -q "slow over 90s, main-check only: docs/test/catalog-projection.test.ts"'
+check "the note says how much is untested, not 'deferred'" 'echo "$GATENOTE" | grep -q "untested 11 (1096s recorded) over the 180s full budget"'
+check "the note names the file over the per-file cap" 'echo "$GATENOTE" | grep -q "slow over 90s, not run: docs/test/catalog-projection.test.ts"'
 check "the gate passes on the files it ran" '[ "$GATERV" = 0 ]'
 LAND_FILE_OVERHEAD=10 run_gate
 check "each file costs LAND_FILE_OVERHEAD on top of its recorded time" '[ "$(grep -o "[^ ]*\.test\.ts" <<<"$VITESTARGS" | grep -c "^f")" = 2 ]'

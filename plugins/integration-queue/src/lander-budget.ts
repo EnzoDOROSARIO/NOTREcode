@@ -86,7 +86,7 @@ const fullNote = (input: {
   if (input.deferred.length === 0) return unknown
   const total = input.deferred.reduce((sum, row) => sum + (Number.parseInt(row.split(' ')[1] ?? '', 10) || 0), 0)
 
-  return `; untested ${input.deferred.length} (${total}s recorded) to main-check over the ${input.budgetSeconds}s full budget${unknown}`
+  return `; untested ${input.deferred.length} (${total}s recorded) over the ${input.budgetSeconds}s full budget${unknown}`
 }
 
 const floorSplit = (input: { readonly always: ReadonlyArray<string>; readonly files: ReadonlyArray<string> }) => {
