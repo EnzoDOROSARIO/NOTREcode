@@ -1014,7 +1014,7 @@ export const vcsHistoryContributions = ({ jj, git, fs, path, jjBackend, snapshot
             return written(located, output)
           }
 
-          return written(located, yield* gitReport(['fetch', '--no-color', ...remote], located.root))
+          return written(located, yield* gitReport(['fetch', ...remote], located.root))
         }),
     }),
     contribute(vcsPush).impl({
@@ -1030,7 +1030,7 @@ export const vcsHistoryContributions = ({ jj, git, fs, path, jjBackend, snapshot
           }
 
           const branch = input.bookmark === undefined ? [] : ['origin', input.bookmark]
-          return written(located, yield* gitReport(['push', '--no-color', ...branch], located.root))
+          return written(located, yield* gitReport(['push', ...branch], located.root))
         }),
     }),
     historyWrite(vcsDescribe, { jj: input => ['describe', '-r', input.revision, '-m', input.message] }),

@@ -284,6 +284,46 @@ describe('vcs history', () => {
   )
 
   it.live(
+    'git: push and fetch against a remote',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const git = yield* testGit
+        const parent = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-git-remote-' })
+        const { root } = yield* initGitRepo(path.join(parent, 'app'))
+        const kernel = yield* workspaceKernel()
+        const remote = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-remote-' })
+        yield* git.text(['init', '--bare', '-b', 'main', remote], { cwd: remote })
+        yield* git.text(['remote', 'add', 'origin', remote], { cwd: root })
+
+        const pushed = yield* kernel.invoke(vcsPush, { root, bookmark: 'main', confirm: true })
+        assert.strictEqual(pushed.vcs, 'git')
+        const localMain = yield* git.text(['rev-parse', 'main'], { cwd: root })
+        assert.strictEqual(yield* git.text(['rev-parse', 'main'], { cwd: remote }), localMain)
+
+        const clone = path.join(parent, 'clone')
+        yield* git.text(['clone', remote, clone], { cwd: parent })
+        yield* fs.writeFileString(path.join(clone, 'next.txt'), 'next\n')
+        yield* git.text(['add', '-A'], { cwd: clone })
+        yield* git.text(['-c', 'commit.gpgsign=false', 'commit', '--no-verify', '-m', 'next'], { cwd: clone })
+        yield* git.text(['push', 'origin', 'main'], { cwd: clone })
+        const next = yield* git.text(['rev-parse', 'main'], { cwd: clone })
+        assert.notStrictEqual(next, localMain)
+        const before = yield* git.text(['rev-parse', 'refs/remotes/origin/main'], { cwd: root })
+        assert.strictEqual(before, localMain)
+
+        const fetched = yield* kernel.invoke(vcsFetch, { root })
+        assert.strictEqual(fetched.vcs, 'git')
+        assert.strictEqual(yield* git.text(['rev-parse', 'refs/remotes/origin/main'], { cwd: root }), next)
+
+        const named = yield* kernel.invoke(vcsFetch, { root, remote: 'origin' })
+        assert.strictEqual(named.vcs, 'git')
+      }).pipe(Effect.provide(services)),
+    60_000,
+  )
+
+  it.live(
     'git: branches, remote branches, tags, worktrees, empty commits and the lanes of a merge; undo refuses',
     () =>
       Effect.gen(function* () {
