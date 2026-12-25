@@ -35,7 +35,12 @@ export const usageBuiltin = {
       withCatalogRows(
         'usage',
         entries,
-        makeUsagePlugin({ archiveOlderThanDays: config.archive?.olderThanDays, archiveDaily: config.archive?.daily, requireBackup: true }),
+        makeUsagePlugin({
+          archiveOlderThanDays: config.archive?.olderThanDays,
+          archiveDaily: config.archive?.daily,
+          archiveRefill: config.archive?.refill,
+          requireBackup: true,
+        }),
       ),
     ]
   },

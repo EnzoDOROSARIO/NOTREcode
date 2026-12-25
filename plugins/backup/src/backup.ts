@@ -567,6 +567,8 @@ const recentBackup = Effect.fn('installation recent backup')(function* (options:
   readonly dataDir: string
   readonly sqlite: string
   readonly maxAgeMillis: number
+  /** Fails instead of taking a backup when none is young enough. */
+  readonly reuseOnly?: boolean | undefined
   /**
    * Runs the full check and the backup in niced children; without it both run in this process. `script` is the script this
    * runtime was started with (`Host.script`), which is how a shipped bundle re-enters itself (`child-command.ts`).
@@ -637,6 +639,8 @@ const recentBackup = Effect.fn('installation recent backup')(function* (options:
     const createdAt = yield* Effect.option(verify(newest.file))
     if (Option.isSome(createdAt) && now - createdAt.value < options.maxAgeMillis) return { archive: newest.file, createdAt: createdAt.value, taken: false }
   }
+  if (options.reuseOnly === true)
+    return yield* failed('there is none, and this ask takes none', 'Run `notre backup create`, or wait for the next pass that takes one.')
   const databaseBytes = yield* databaseSize(options.sqlite).pipe(
     Effect.mapError(error => failed(`could not read ${options.sqlite}: ${error.message}`, 'Retry.')),
   )

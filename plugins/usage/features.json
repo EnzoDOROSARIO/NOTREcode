@@ -15,6 +15,7 @@
         "usage.archive",
         "usage.quotaRises",
         "usage.restore",
+        "usage.putBack",
         "usage.threadRoutes"
       ],
       "settings": ["usage.config"],
@@ -133,6 +134,66 @@
           "kind": "unit",
           "file": "plugins/usage/test/usage-hours.test.ts",
           "test": "keep the hours of a day whose calls are gone, and count an archived day that still has them all once"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/usage/test/usage-refill.test.ts",
+          "test": "get every sum back from the archive when their old sums are by hour, and once is enough"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/usage/test/usage-refill.test.ts",
+          "test": "keep their old sums when the archive adds up to something else or cannot be read, and a later start goes on with them"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/usage/test/usage-refill.test.ts",
+          "test": "keep their old sums when those change between the comparison and the replacing"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/usage/test/usage-refill.test.ts",
+          "test": "keep their old sums when one account has other calls, tokens or cost than its archive, and are named"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/usage/test/usage-refill.test.ts",
+          "test": "are left alone by default and with the daily pass off, and for the first five minutes after a start"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/usage/test/usage-refill.test.ts",
+          "test": "wait until every hour of the calls still stored is added up"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/usage/test/usage-refill.test.ts",
+          "test": "wait while the server has other work, and go on when it is quiet again"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/usage/test/usage-refill.test.ts",
+          "test": "stop after whole days when a person turns the filling off, and go on once it is on again"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/usage/test/usage-refill.test.ts",
+          "test": "wait for a backup that something else made, and never start one"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/usage/test/usage-refill.test.ts",
+          "test": "get exactly their old rows back, day by day or a whole month, and are not filled again"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/usage/test/usage-refill.test.ts",
+          "test": "stay as they are when they count other calls by now"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/usage/test/usage-refill.test.ts",
+          "test": "are put back by a command that says what to try when there is nothing to put back"
         },
         {
           "kind": "unit",

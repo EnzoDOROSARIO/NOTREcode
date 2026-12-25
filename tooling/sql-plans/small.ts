@@ -118,6 +118,10 @@ export const smallTables: ReadonlyArray<{ readonly why: string; readonly tables:
   { why: 'The hours of stored calls still to add up after one start, then empty for good.', tables: ['usage_hours_fill'] },
   { why: 'One row while the threads of stored hours are added up after one start, then empty for good.', tables: ['usage_thread_sums_fill'] },
   { why: 'Closed: usage of days archived before their sums kept the thread. Nothing is added to it any more.', tables: ['usage_hourly'] },
+  {
+    why: 'Closed too: the rows of those days that the filling replaced, and the days a person put back.',
+    tables: ['usage_replaced_hourly', 'usage_replaced_hours', 'usage_put_back_days'],
+  },
   { why: "The database's own notes: one row per migration or per numbered table.", tables: ['_migrations', 'sqlite_sequence'] },
   { why: 'Only the shared storage tests make it.', tables: ['conformance_items', 'conformance_migrations'] },
 ]

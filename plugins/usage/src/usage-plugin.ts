@@ -7,7 +7,7 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { ensureRecentBackup } from '@notrecode/runtime-contracts/recent-backup'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { type UsageEntry, type UsageGroup, usageRecord, usageReport } from '@notrecode/runtime-contracts/usage'
-import { Clock, Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
+import { Clock, Effect, FileSystem, Option, Path, Schedule, Schema, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {
   type ThreadRoute,
@@ -18,6 +18,7 @@ import {
   usageDashboard,
   usageImport,
   usageQuotaRises,
+  usagePutBack,
   usageRestore,
   usageRequests,
   usageThread,
@@ -30,6 +31,7 @@ import { archiveUsage, planUsageArchive, prunableUsageSegments, pruneArchivedUsa
 import { decodeQuotaHistory, quotaRises } from './usage-quota-rises.ts'
 import { UsageDashboards } from './usage-dashboard.ts'
 import { UsageHours } from './usage-hours.ts'
+import { UsageRefill } from './usage-refill.ts'
 import { threadMeter, usageCommand, usagePanel, usageSettingsLink } from './ui-metadata.ts'
 import { type UsageCall, type UsageSpeedSums, UsageStore, type UsageTimingSums } from './usage-store.ts'
 import { UsageThreadSums } from './usage-thread-sums.ts'
@@ -172,6 +174,8 @@ export interface UsagePluginOptions {
   readonly archiveOlderThanDays?: number | undefined
   /** Archive and prune once a day, starting a minute after boot. Default true. */
   readonly archiveDaily?: boolean | undefined
+  /** Add the days archived without their threads up again, from five minutes after boot. Default false; off with `archiveDaily: false` too. */
+  readonly archiveRefill?: boolean | undefined
   /**
    * An applying pass deletes calls only after a verified backup younger than a day (`installation.recentBackup`),
    * reused or taken first, and refuses without one. Default false; an installation turns it on.
@@ -191,9 +195,13 @@ const defaultArchiveOlderThanDays = 30
 const archiveStartAfter = '1 minute'
 const archiveEvery = '1 day'
 
-/** The hours stored before the sums existed are added up later still, past everything a start does, with a pause after each small step. */
+/**
+ * The hours stored before the sums existed are added up later still, past everything a start does, with a pause after each
+ * small step. Then the old days are filled the same way.
+ */
 const buildStartAfter = '5 minutes'
 const buildPause = '25 millis'
+const refillBackupEvery = '1 hour'
 
 const decodeDatabaseFiles = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ file: Schema.String })))
 
@@ -220,6 +228,7 @@ export const makeUsagePlugin = (options: UsagePluginOptions = {}) =>
       usageImport,
       usageArchive,
       usageRestore,
+      usagePutBack,
     ],
     setup: Effect.gen(function* () {
       const store = yield* UsageStore
@@ -282,17 +291,35 @@ export const makeUsagePlugin = (options: UsagePluginOptions = {}) =>
           }).pipe(Effect.mapError(failed('the usage archive stopped'))),
         )
       })
-      // Reports read those hours call by call until then. A new generation of this plugin goes on where this one stops.
+      // Once per start: a stopped one goes on with the days still left, and a home with none asks one small question.
+      const refillPass = archiving(directory =>
+        Effect.gen(function* () {
+          if ((yield* UsageRefill.days).length === 0) return
+          // It never starts a backup of its own: it waits until some other pass or a person made one.
+          if (options.requireBackup === true)
+            yield* ensureRecentBackup({ maxAgeHours: backupMaxAgeHours, take: false }).pipe(
+              Effect.tapError(error => Effect.logInfo(`usage archive: the old days wait for a backup, asked again in an hour: ${error.message}`)),
+              Effect.retry(Schedule.spaced(refillBackupEvery)),
+            )
+          yield* UsageRefill.run({ directory, pause: buildPause })
+        }).pipe(Effect.mapError(failed('the old days could not be filled'))),
+      ).pipe(Effect.catchCause(cause => Effect.logWarning('usage archive: filling the old days failed; the next start goes on', cause)))
+      // Reports read those hours call by call until then. A new generation of this plugin goes on where this one stops: a changed
+      // setting starts one, so switching the filling off stops it too.
       if (Option.isSome(archiveContext)) {
         const handle = yield* KernelHandle
+        const fills = options.archiveDaily !== false && options.archiveRefill === true
         const build = Effect.sleep(buildStartAfter).pipe(
           // The threads first: one open page asks for them again and again.
           Effect.andThen(UsageThreadSums.build({ pause: buildPause })),
           Effect.andThen(UsageHours.build({ pause: buildPause })),
-          Effect.catchCause(cause => Effect.logWarning('usage: adding up the hours of stored calls failed; the next start goes on', cause)),
           Effect.provideService(SqlClient.SqlClient, archiveContext.value.sql),
+          // The old days wait for the last hour: a build that failed leaves them to the next start.
+          Effect.andThen(fills ? refillPass : Effect.void),
+          Effect.catchCause(cause => Effect.logWarning('usage: adding up the hours of stored calls failed; the next start goes on', cause)),
+          withInvocation({ participant: archiver, scope: {}, correlationId: 'usage:refill' }),
         )
-        yield* Effect.forkScoped(Effect.andThen(handle.ready, Effect.raceFirst(handle.retired, build)))
+        yield* Effect.forkScoped(Effect.flatMap(handle.ready, kernel => Effect.provideService(Effect.raceFirst(handle.retired, build), Kernel, kernel)))
       }
       // A store with no database file has nothing to archive: only a SQLite home runs the daily pass.
       if (options.archiveDaily !== false && Option.isSome(archiveContext)) {
@@ -511,6 +538,23 @@ export const makeUsagePlugin = (options: UsagePluginOptions = {}) =>
               restoreUsage({ month: input.month, directory }).pipe(
                 Effect.map(restored => ({ month: input.month, ...restored })),
                 Effect.mapError(failed(`the restore of ${input.month} stopped`)),
+              ),
+            ),
+        }),
+        contribute(usagePutBack).impl({
+          name: 'sqlite',
+          run: input =>
+            archiving(() =>
+              UsageRefill.putBack(input.days).pipe(
+                Effect.mapError(failed(`putting ${input.days} back stopped`)),
+                Effect.filterOrFail(
+                  ({ days, left }) => days.length + left.length > 0,
+                  () =>
+                    archiveFailure(
+                      `no day of ${input.days} has old sums to put back`,
+                      'Only days that `usage.archive.refill` filled keep them, until they are put back. Try the month, such as 2026-10.',
+                    ),
+                ),
               ),
             ),
         }),

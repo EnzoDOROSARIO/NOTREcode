@@ -34,4 +34,12 @@ those days:
 - totals, costs, tokens, failures and average times stay right, by thread, participant, model, provider, account, project and hour;
 - the list of requests, the slowest and the typical response times (percentiles) and a report by run start after them, and each says from which day. `notre usage restore <month>` brings the single calls back for the list and the percentiles;
 - **which run a call belonged to is lost for good**: the archive never wrote it down;
-- days archived before 25 December 2026 kept no thread and no participant in their sums. The archive files still have both; until a restore, a view by thread or participant says from which day it counts.
+- days archived up to the morning of 25 December 2026 (usage from before 25 November) kept no thread and no participant in their sums. The archive files still have both; until a day is filled, a view by thread or participant says from which day it counts.
+
+### Filling the old days
+
+Off until you ask for it: `notre config set usage.archive.refill true` lets the server add those days up again from their archive files, which it only reads. It starts once every stored hour has its sums (point 7), takes a few calls at a time, only while it has nothing else to do, and only with a backup younger than a day, which it waits for and never starts. `notre config set usage.archive.refill false` stops it, also halfway: the days done stay done, and turning it on again goes on with the rest. One log line at the end says how many days were filled, which ones kept their old sums and why, and the longest time it held the server.
+
+- **It replaces stored sums**, only when both agree on calls, tokens, costs and times, by account. A day whose files add up to something else keeps the old ones, and the log names it.
+- **There is a way back**: the replaced rows are kept, and `notre usage put-back 2026-10-05` (or `2026-10` for a month) returns them exactly. A day put back is not filled again. A day that counts other calls by now, or whose month was restored, stays as it is, and the command says why.
+- **What looks different afterwards**: those days show up by thread and by participant. The oldest ones, whose calls all stood at midnight, show each call in its real hour. Filled days show no tokens per second: the archive does not hold what that needs.

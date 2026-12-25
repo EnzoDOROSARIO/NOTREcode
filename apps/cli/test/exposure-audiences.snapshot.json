@@ -804,6 +804,7 @@
     "tunnel.stop",
     "usage.archive",
     "usage.import",
+    "usage.putBack",
     "usage.restore",
     "vcs.abandon",
     "vcs.bookmark.set",

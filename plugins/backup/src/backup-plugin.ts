@@ -147,15 +147,19 @@ export const backupPlugin = (options: BackupOptions) =>
           Effect.provideContext(digest),
           Effect.provideContext(services),
         )
-      const take = (maxAgeMillis: number) =>
-        archive(backup => backup.recent({ home: options.home, dataDir: options.dataDir, sqlite: options.sqlite, maxAgeMillis, spawner, gate: options.gate }))
+      const take = (maxAgeMillis: number, reuseOnly = false) =>
+        archive(backup =>
+          backup.recent({ home: options.home, dataDir: options.dataDir, sqlite: options.sqlite, maxAgeMillis, reuseOnly, spawner, gate: options.gate }),
+        )
       // One gate backup per process: a pass that asks while another's backup runs waits for it instead of racing it.
       // The backup runs in the plugin's scope, so a caller interrupted mid-wait leaves it to finish for the others.
       const scope = yield* Effect.scope
       let running: Deferred.Deferred<Effect.Success<ReturnType<typeof take>>, Effect.Error<ReturnType<typeof take>>> | undefined
-      const recent = (maxAgeMillis: number) =>
+      const recent = (maxAgeMillis: number, reuseOnly: boolean) =>
         Effect.suspend(() => {
           if (running !== undefined) return Deferred.await(running)
+          // Nobody may join an ask that takes none: theirs could need one.
+          if (reuseOnly) return take(maxAgeMillis, true)
           const done = Deferred.makeUnsafe<Effect.Success<ReturnType<typeof take>>, Effect.Error<ReturnType<typeof take>>>()
           running = done
           const settled = take(maxAgeMillis).pipe(Effect.ensuring(Effect.sync(() => (running = undefined))))
@@ -177,7 +181,7 @@ export const backupPlugin = (options: BackupOptions) =>
         }),
         contribute(installationRecentBackup).impl({
           name: 'archive',
-          run: input => recent(input.maxAgeHours * 3_600_000),
+          run: input => recent(input.maxAgeHours * 3_600_000, input.take === false),
         }),
         contribute(installationDatabaseSizes).impl({
           name: 'archive',

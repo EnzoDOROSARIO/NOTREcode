@@ -574,6 +574,7 @@ trust.status
 usage.archive
 usage.dashboard
 usage.import
+usage.putBack
 usage.quotaRises
 usage.record
 usage.report

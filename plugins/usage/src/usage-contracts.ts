@@ -410,6 +410,27 @@ export const usageRestore = defineOperation({
   error: UsageArchiveFailure,
 })
 
+/** `usage.putBack`: the old sums of days that the setting `archive.refill` replaced. */
+export const usagePutBack = defineOperation({
+  id: 'usage.putBack',
+  kind: 'mutation',
+  exposure: ['admin'],
+  description:
+    'Put the old sums of a day or month back, exactly as they were before the setting `archive.refill` of `usage` replaced them. Those days lose their threads and participants again, and are not filled a second time; `usage.restore` still counts them from their calls. A day that counts other calls by now stays as it is, and `left` says why. Runs only when the user asked.',
+  input: Schema.Struct({
+    days: Schema.String.check(
+      Schema.isPattern(/^\d{4}-(0[1-9]|1[0-2])(-(0[1-9]|[12]\d|3[01]))?$/, { message: 'expected a day such as "2026-10-05" or a month such as "2026-10"' }),
+    ).annotate({ description: 'The UTC day to put back, as "2026-10-05", or a whole month, as "2026-10".' }),
+  }),
+  output: Schema.Struct({
+    /** The days that have their old sums again. */
+    days: Schema.Array(Schema.String),
+    /** The days that stayed as they are. */
+    left: Schema.Array(Schema.Struct({ day: Schema.String, reason: Schema.String })),
+  }),
+  error: UsageArchiveFailure,
+})
+
 /** The usage operations a CLI may call, `usage.record` and `usage.report` included: what `notre ops list` shows for it. */
 export const usageOperations = [
   usageRecord,
@@ -424,4 +445,5 @@ export const usageOperations = [
   usageImport,
   usageArchive,
   usageRestore,
+  usagePutBack,
 ] as const

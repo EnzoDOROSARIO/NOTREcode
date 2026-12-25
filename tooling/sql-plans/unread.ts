@@ -175,6 +175,18 @@ export const unread: ReadonlyArray<Unread> = [
     sent: ['INSERT INTO usage_hours (at, thread, calls) SELECT at - at % 3600000, thread, SUM(1) FROM usage_entries WHERE at >= 1 AND at < 2 GROUP BY 1, 2'],
   },
   {
+    file: 'plugins/usage/src/usage-refill.ts',
+    begins: 'INSERT INTO usage_replaced_hours (',
+    why: 'The columns come from a list. It keeps the hours of one day before they are replaced.',
+    sent: ['INSERT INTO usage_replaced_hours (at, thread, calls) SELECT at, thread, calls FROM usage_hours WHERE at >= ? AND at < ?'],
+  },
+  {
+    file: 'plugins/usage/src/usage-refill.ts',
+    begins: 'INSERT INTO usage_hours (',
+    why: 'The columns come from a list. It puts the kept hours of one day back.',
+    sent: ['INSERT INTO usage_hours (at, thread, calls) SELECT at, thread, calls FROM usage_replaced_hours WHERE at >= ? AND at < ?'],
+  },
+  {
     file: 'plugins/usage/src/usage-hours.ts',
     begins: 'SELECT at FROM ? WHERE',
     why: 'Where the next step starts, in the calls or in their kept hours.',
@@ -212,5 +224,37 @@ export const unread: ReadonlyArray<Unread> = [
       ({ table, where }) =>
         `SELECT at - at % 3600000 AS "hour", outcome, SUM(1) FROM ${table} WHERE (${where} AND COALESCE(purpose, 'other') = ? AND +account = ? AND LOWER(model) LIKE ?) GROUP BY 1, 2`,
     ),
+  },
+  {
+    file: 'plugins/usage/src/usage-refill.ts',
+    begins: 'SELECT day FROM (?)',
+    why: 'The days whose archived calls are gone come from UsageHours.',
+    sent: [
+      "SELECT day FROM (SELECT day FROM usage_archive_segments GROUP BY day HAVING COUNT(pruned_at) = COUNT(*)) AS pruned WHERE EXISTS (SELECT 1 FROM usage_hourly WHERE hour >= pruned.day AND hour < pruned.day || 'U') AND NOT EXISTS (SELECT 1 FROM usage_put_back_days AS back WHERE back.day = pruned.day) ORDER BY day DESC",
+    ],
+  },
+  {
+    file: 'plugins/usage/src/usage-refill.ts',
+    begins: 'SELECT 1 FROM (?) WHERE day',
+    why: 'Whether the calls of a day are gone comes from UsageHours.',
+    sent: ['SELECT 1 FROM (SELECT day FROM usage_archive_segments GROUP BY day HAVING COUNT(pruned_at) = COUNT(*)) WHERE day = ?'],
+  },
+  {
+    file: 'plugins/usage/src/usage-refill.ts',
+    begins: 'SELECT account, COUNT(*) AS hours',
+    why: 'The summed columns come from a list. It reads one day.',
+    sent: [
+      'SELECT account, COUNT(*), SUM(calls) FROM (SELECT hour, account, calls FROM usage_hourly) WHERE hour >= ? AND hour < ? GROUP BY account',
+      'SELECT account, COUNT(*), SUM(calls) FROM usage_hours WHERE at >= ? AND at < ? GROUP BY account',
+    ],
+  },
+  { file: 'plugins/usage/src/usage-refill.ts', begins: 'WITH calls AS', why: 'It adds up lines of an archive file, 100 at a time, and reads no table.' },
+  {
+    file: 'plugins/usage/src/usage-refill.ts',
+    begins: 'SELECT at, ?, json_array',
+    why: 'The summed columns come from a list. It reads one day.',
+    sent: [
+      'SELECT at, thread, SUM(calls) FROM (SELECT at, thread, calls FROM (SELECT hour, 0 AS at, NULL AS thread, calls FROM usage_hourly) WHERE hour >= ? AND hour < ? UNION ALL SELECT at, thread, calls FROM usage_hours WHERE at >= ? AND at < ?) GROUP BY 1, 2',
+    ],
   },
 ]

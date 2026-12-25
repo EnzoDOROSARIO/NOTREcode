@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { readColdSegment, writeColdSegment } from '@notrecode/storage/cold-segments'
+import { readColdSegment, readColdSegmentParts, writeColdSegment } from '@notrecode/storage/cold-segments'
 import { Effect, FileSystem, Path } from 'effect'
 
 const rows = [JSON.stringify({ id: 1, model: 'a' }), JSON.stringify({ id: 2, model: 'b\nline' })]
@@ -36,6 +36,20 @@ describe('cold segments', () => {
       assert.match((yield* Effect.flip(readColdSegment(segment))).message, /checksum differs/)
       yield* fs.writeFile(segment.file, new TextEncoder().encode('plain text'))
       assert.match((yield* Effect.flip(readColdSegment(segment))).message, /not a zstd segment/)
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('hands out the same rows a few at a time, with the last part shorter or full', () =>
+    Effect.gen(function* () {
+      const { directory } = yield* scratch
+      const many = ['a', 'é', 'c', 'd'].map(model => JSON.stringify({ model }))
+      const segment = yield* writeColdSegment({ directory, name: '2026-10', lines: many })
+      const partsOf = (linesPerPart: number) => Effect.map(readColdSegmentParts({ ...segment, linesPerPart }), parts => parts.map(lines => lines()))
+      assert.deepStrictEqual(yield* partsOf(3), [many.slice(0, 3), many.slice(3)])
+      assert.deepStrictEqual(yield* partsOf(2), [many.slice(0, 2), many.slice(2)])
+      assert.match((yield* Effect.flip(readColdSegmentParts({ ...segment, rows: 5, linesPerPart: 2 }))).message, /4 rows, the ledger says 5/)
+      const empty = yield* writeColdSegment({ directory, name: '2026-11', lines: [] })
+      assert.deepStrictEqual(yield* readColdSegmentParts({ ...empty, linesPerPart: 2 }), [])
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 })

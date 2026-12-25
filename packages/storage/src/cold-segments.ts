@@ -10,7 +10,7 @@ class ColdSegmentInvalid extends Schema.TaggedError<ColdSegmentInvalid>()('ColdS
 }) {}
 
 /** One written segment, as its owner records it in its ledger: enough to find it and to prove it later. */
-export interface ColdSegment {
+interface ColdSegment {
   readonly file: string
   readonly rows: number
   readonly sha256: string
@@ -28,28 +28,63 @@ const packed = (text: string) =>
   })
 
 const unpacked = (bytes: Uint8Array) =>
-  Effect.callback<string, Error>(resume => {
-    zstdDecompress(bytes, (error, text) => resume(error === null ? Effect.succeed(text.toString('utf8')) : Effect.fail(error)))
+  Effect.callback<Uint8Array<ArrayBuffer>, Error>(resume => {
+    zstdDecompress(bytes, (error, text) =>
+      resume(error === null ? Effect.succeed(new Uint8Array(text.buffer, text.byteOffset, text.byteLength)) : Effect.fail(error)),
+    )
   })
 
-const digest = (text: string) =>
+const digest = (bytes: Uint8Array<ArrayBuffer>) =>
   Effect.map(
-    Effect.promise(() => crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))),
+    Effect.promise(() => crypto.subtle.digest('SHA-256', bytes)),
     hash => Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join(''),
   )
 
 const invalid = (file: string, message: string) => new ColdSegmentInvalid({ file, message })
 
-/** Reads a segment back and returns its lines, refusing one whose checksum or row count differs from its ledger row. */
-export const readColdSegment = Effect.fn('cold segment read')(function* (segment: Pick<ColdSegment, 'file' | 'rows' | 'sha256'>) {
+type SegmentRead = Pick<ColdSegment, 'file' | 'rows' | 'sha256'>
+
+/** The bytes of a segment, unpacked and hashed off the main thread; refused when the checksum differs from its ledger row. */
+const checkedBytes = Effect.fnUntraced(function* (segment: SegmentRead) {
   const fs = yield* FileSystem.FileSystem
   const compressed = yield* fs.readFile(segment.file).pipe(Effect.mapError(error => invalid(segment.file, error.message)))
-  const text = yield* unpacked(compressed).pipe(Effect.mapError(error => invalid(segment.file, `not a zstd segment: ${String(error)}`)))
-  if ((yield* digest(text)) !== segment.sha256) return yield* invalid(segment.file, 'checksum differs from the ledger')
+  const bytes = yield* unpacked(compressed).pipe(Effect.mapError(error => invalid(segment.file, `not a zstd segment: ${String(error)}`)))
+  if ((yield* digest(bytes)) !== segment.sha256) return yield* invalid(segment.file, 'checksum differs from the ledger')
+
+  return bytes
+})
+const wrongRows = (segment: SegmentRead, rows: number) => invalid(segment.file, `${rows} rows, the ledger says ${segment.rows}`)
+
+/** Reads a segment back and returns its lines, refusing one whose checksum or row count differs from its ledger row. */
+export const readColdSegment = Effect.fn('cold segment read')(function* (segment: SegmentRead) {
+  const text = new TextDecoder().decode(yield* checkedBytes(segment))
   const lines = text === '' ? [] : text.slice(0, -1).split('\n')
-  if (lines.length !== segment.rows) return yield* invalid(segment.file, `${lines.length} rows, the ledger says ${segment.rows}`)
+  if (lines.length !== segment.rows) return yield* wrongRows(segment, lines.length)
 
   return lines
+})
+
+const newline = 10
+
+/**
+ * The same read for a caller that must not hold the server: the lines stay bytes, cut into parts of at most `linesPerPart`,
+ * and each part becomes text only when it is asked for. A day of 30,000 lines is 20 MB of text.
+ */
+export const readColdSegmentParts = Effect.fn('cold segment read in parts')(function* (segment: SegmentRead & { readonly linesPerPart: number }) {
+  const bytes = yield* checkedBytes(segment)
+  const parts: Array<() => ReadonlyArray<string>> = []
+  let rows = 0
+  let start = 0
+  for (let end = bytes.indexOf(newline); end !== -1; end = bytes.indexOf(newline, end + 1)) {
+    rows += 1
+    if (rows % segment.linesPerPart !== 0 && end !== bytes.length - 1) continue
+    const part = bytes.subarray(start, end)
+    parts.push(() => new TextDecoder().decode(part).split('\n'))
+    start = end + 1
+  }
+  if (rows !== segment.rows) return yield* wrongRows(segment, rows)
+
+  return parts
 })
 
 /**
@@ -65,7 +100,7 @@ export const writeColdSegment = Effect.fn('cold segment write')(function* (optio
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const text = options.lines.map(line => `${line}\n`).join('')
-  const sha256 = yield* digest(text)
+  const sha256 = yield* digest(new TextEncoder().encode(text))
   const file = path.join(options.directory, `${options.name}-${sha256.slice(0, 16)}.jsonl.zst`)
   // Two passes over the same rows stage side by side; the rename of either leaves the same file.
   const staged = `${file}.${yield* Random.nextIntBetween(0, 2 ** 31)}.partial`

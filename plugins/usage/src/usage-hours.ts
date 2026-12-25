@@ -310,7 +310,7 @@ const ofPrunedDay = `at - at % ${dayMs} IN (SELECT CAST(strftime('%s', day) AS I
  * and so is what caused a cache miss.
  */
 const unnamedHours = `SELECT hour, CAST(strftime('%s', hour) AS INTEGER) * 1000 AS at, provider, model, NULL AS participant, NULL AS thread,
-    NULLIF(account, '') AS account, NULLIF(project, '') AS project, purpose, outcome, calls, model_calls, input_tokens, output_tokens,
+    NULLIF(account, '') AS account, NULLIF(project, '') AS project, purpose, outcome, NULLIF(source, '') AS source, calls, model_calls, input_tokens, output_tokens,
     cached_tokens, cache_write_tokens, reasoning_tokens, cost_micros, estimated_calls, timed_calls, duration_ms, ttft_calls, ttft_ms,
     0 AS output_ms, 0 AS timed_output_tokens, 0 AS missed_new_text, 0 AS missed_compaction, 0 AS missed_expired, 0 AS missed_rewritten,
     0 AS missed_first_call, 0 AS missed_switched,
@@ -463,6 +463,10 @@ export class UsageHours {
   static readonly recountDay = recountDay
   static readonly build = buildHours
   static readonly left = hoursLeft
+  static readonly prunedDays = prunedDays
+  static readonly unnamedHours = unnamedHours
+  static readonly keyColumns = keyColumns
+  static readonly callAmounts = callAmounts
   static readonly inSteps = inSteps
   static readonly eachCall = eachCall
   static readonly lastPruned = lastPruned

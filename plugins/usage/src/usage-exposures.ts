@@ -164,6 +164,20 @@ export const entries: ReadonlyArray<Exposure> = [
     render: { _tag: 'Text', lines: ['{month}: restored {restored} of {rows} call(s) from {segments} segment(s)'] },
   },
 
+  {
+    _tag: 'Tool',
+    operation: 'usage.putBack',
+    render: {
+      _tag: 'Table',
+      rows: 'left',
+      columns: [
+        { label: 'LEFT AS IT IS', value: '{day}' },
+        { label: 'WHY', value: '{reason}' },
+      ],
+      after: [{ status: '{days|count} day(s) have their old sums again' }],
+    },
+  },
+
   { _tag: 'Internal', operation: 'usage.watchThread', reason: 'subscription: the line under the message box follows it; usage.thread is the exposed read' },
 
   { _tag: 'Internal', operation: 'usage.record', reason: 'model adapters record each call; usage.report is the exposed read' },

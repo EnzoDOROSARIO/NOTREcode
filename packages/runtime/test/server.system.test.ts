@@ -297,6 +297,7 @@ describe('server profile over loopback', () => {
               'tui.tools',
               'usage.archive',
               'usage.import',
+              'usage.putBack',
               'usage.restore',
               'vcs.abandon',
               'vcs.bookmark.set',

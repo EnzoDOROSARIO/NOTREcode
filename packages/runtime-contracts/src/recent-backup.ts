@@ -20,16 +20,16 @@ const causeOf = (error: { readonly _tag: string; readonly message: string; reado
 /**
  * Before a pass deletes rows for good: a verified backup younger than `maxAgeHours`, reused or taken now
  * (`installation.recentBackup`). Called by id, so a plugin need not depend on the backup plugin; without it, or when
- * no backup verifies, the pass is refused.
+ * no backup verifies, the pass is refused. With `take: false` it only reuses one, and is refused where it would take one.
  */
-export const ensureRecentBackup = Effect.fn('recent backup ensure')(function* (options: { readonly maxAgeHours: number }) {
+export const ensureRecentBackup = Effect.fn('recent backup ensure')(function* (options: { readonly maxAgeHours: number; readonly take?: boolean }) {
   const kernel = yield* Kernel
-  return yield* kernel.invokeEncoded('installation.recentBackup', { maxAgeHours: options.maxAgeHours }).pipe(
+  return yield* kernel.invokeEncoded('installation.recentBackup', options).pipe(
     Effect.flatMap(decodeRecentBackup),
     Effect.mapError(
       error =>
         new BackupGateRefused({
-          message: `no verified backup younger than ${options.maxAgeHours} h, and none could be taken: ${causeOf(error)}`,
+          message: `no verified backup younger than ${options.maxAgeHours} h${options.take === false ? '' : ', and none could be taken'}: ${causeOf(error)}`,
           hint: 'Run `notre backup create`, check it with `notre backup preview <archive>`, then retry.',
         }),
     ),

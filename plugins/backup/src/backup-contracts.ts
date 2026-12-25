@@ -160,6 +160,9 @@ export const installationRecentBackup = defineOperation({
     maxAgeHours: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 24 * 30 })).annotate({
       description: 'Reuse a verified backup younger than this many hours; otherwise take and verify a new one (1 to 720).',
     }),
+    take: Schema.optionalKey(Schema.Boolean).annotate({
+      description: 'false: only reuse one, and fail when there is none young enough. Default true.',
+    }),
   }),
   output: Schema.Struct({ archive: Schema.String, createdAt: Schema.Int, taken: Schema.Boolean }),
   error: BackupError,
