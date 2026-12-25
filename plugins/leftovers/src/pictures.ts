@@ -79,7 +79,7 @@ const isKept = (file: Stored) =>
   (file.createdBy.id !== runRecorder.id && (startsAs(readTypes, file.mediaType) || (file.name !== null && (isWritten(file.name) || endsIn(loose, file.name)))))
 
 /** What a folder holds that a person may still want to look at: how many files, or null when it could not be read to its end. */
-interface Found {
+export interface Found {
   readonly count: number | null
   readonly blocker: string | null
 }
@@ -89,7 +89,7 @@ const doubt = (root: string, why: string): Found => ({
   blocker: `${root} ${why}, so nobody can tell whether it holds pictures, pages, reports, patches or data files you have not looked at. Look through that folder, then delete it yourself.`,
 })
 
-interface Deps {
+export interface Deps {
   readonly fs: FileSystem.FileSystem
   readonly path: Path.Path
 }
@@ -103,7 +103,7 @@ const unread = (why: string): Listed => ({ names: null, doubt: why })
 const listWhere = Effect.fn('leftovers pictures list')(function* (
   deps: Deps,
   root: string,
-  search: { readonly limit: number; readonly matches: (file: string) => boolean },
+  search: { readonly limit: number; readonly matches: (file: string) => boolean; readonly filesOnly?: boolean },
 ): Effect.fn.Return<Listed> {
   const waiting = [root]
   const names: Array<string> = []
@@ -122,7 +122,8 @@ const listWhere = Effect.fn('leftovers pictures list')(function* (
       const file = deps.path.relative(root, full)
       if (entry.type === 'Directory' && !skipped.has(entry.name)) waiting.push(full)
       // Some file systems do not say what an entry is: its name alone then keeps it.
-      if (entry.type !== 'Directory' && entry.type !== 'SymbolicLink' && search.matches(file)) names.push(file)
+      if (entry.type !== 'Directory' && entry.type !== 'SymbolicLink' && (search.filesOnly !== true || entry.type === 'File') && search.matches(file))
+        names.push(file)
       if (entry.type === 'Unknown' && !search.matches(file)) return unread(`has an entry of an unknown kind (${full})`)
     }
   }
@@ -132,6 +133,9 @@ const listWhere = Effect.fn('leftovers pictures list')(function* (
 
 /** The pictures and recordings under `root`, for a clean-up that moves them aside. */
 const list = (deps: Deps, root: string, limit: number = maxEntries) => listWhere(deps, root, { limit, matches: isPictureFile })
+
+/** Every plain file under `root`, for a look inside them: opening a socket or a pipe would fail or wait. */
+const filesIn = (deps: Deps, root: string) => listWhere(deps, root, { limit: maxEntries, matches: () => true, filesOnly: true })
 
 /** The rule every refused removal quotes. */
 const keptRule = 'No clean-up deletes pictures, pages, reports, patches or data files'
@@ -169,7 +173,16 @@ const inFolder = Effect.fn('leftovers pictures in folder')(function* (deps: Deps
   }
 })
 
+/** A database that stores files beside its rows: nothing in the folder names them, so unknown is kept. */
+const stored = (root: string, database: string, count: number): Found => ({
+  count,
+  blocker: `${root} holds ${TextKit.plural({ count, one: 'stored file of unknown kind', many: 'stored files of unknown kind' })} in its database (${database}). ${keptRule}: look at ${count === 1 ? 'it' : 'them'}, then delete that folder yourself.`,
+})
+
 export class Pictures {
+  static readonly doubt = doubt
+  static readonly stored = stored
+  static readonly filesIn = filesIn
   static readonly isKept = isKept
   static readonly keptRule = keptRule
   static readonly isFile = isPictureFile

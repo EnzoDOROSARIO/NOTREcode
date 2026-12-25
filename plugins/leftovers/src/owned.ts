@@ -7,7 +7,8 @@ import { Clock, Effect, FileSystem, Option, Path, Stream } from 'effect'
 import { type Leftover, leftoverFailure, type LeftoverOwner, type Outcome, type OwnedRecord, type OwnerState } from './contracts.ts'
 import { isReleasedThroughOwner, leftoversOwnerGone, leftoversRelease, leftoversReleaseCheck, releasedByOwnerKinds } from './contracts.ts'
 import type { Owners } from './owners.ts'
-import { Pictures, ReadingFiles } from './pictures.ts'
+import { ReadingFiles } from './pictures.ts'
+import { heldIn } from './stored-in-database.ts'
 
 /**
  * The `owned` kind: what a starter recorded in the ledger, listed once the thread, run, test or person that owns it is
@@ -138,7 +139,7 @@ const picturesOf = Effect.fn('leftovers owned pictures')(function* (record: Owne
   // Without a file system nothing can be deleted either: the removal says so itself.
   if (Option.isNone(fs) || Option.isNone(path)) return { count: 0, blocker: null }
 
-  return yield* Pictures.inFolder({ fs: fs.value, path: path.value }, path.value.resolve(record.path), record.made)
+  return yield* heldIn({ fs: fs.value, path: path.value }, path.value.resolve(record.path), record.made)
 })
 
 /** The most entries a scratch folder is walked for: past it the row says so instead of making the list wait. */
@@ -382,7 +383,7 @@ const removeRecordedPath = (
         message: `${root} does not carry the marker this record wrote (${record.marker}), so it is not proven to be this record's own folder. Nothing was deleted.`,
       }
     // Looked at again right before the delete: a picture or a report may have been written since the list was read.
-    const pictures = record.copies ? null : (yield* Pictures.inFolder({ fs, path }, root, record.made)).blocker
+    const pictures = record.copies ? null : (yield* heldIn({ fs, path }, root, record.made)).blocker
     if (pictures !== null) return { removed: false, message: `${pictures} Nothing was deleted.` }
     yield* fs.remove(root, { recursive: true })
     const gone = !(yield* fs.exists(root).pipe(Effect.orElseSucceed(() => true)))

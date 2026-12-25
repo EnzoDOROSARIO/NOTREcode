@@ -5,11 +5,13 @@ import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { leftoversPlugin, type LeftoversOptions } from '@notrecode/leftovers'
 import { leftoversList, leftoversOwn } from '@notrecode/leftovers/contracts'
 import { runRecorder } from '@notrecode/runtime-contracts/run-recorder'
+import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { threadsArchive, threadsCreate, threadsPurge } from '@notrecode/threads/contracts'
-import { Effect, FileSystem, Logger, Option, Path, Queue, Schema } from 'effect'
+import { Effect, FileSystem, Layer, Logger, Option, Path, Queue, Schema } from 'effect'
 import { ChildProcess } from 'effect/process'
+import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'
-import { ArtifactStore, filesystemArtifactStore } from '../src/blob-store.ts'
+import { ArtifactStore, blobMigrations, filesystemArtifactStore, sqliteArtifactStore } from '../src/blob-store.ts'
 import { artifactsGet, artifactsPut } from '../src/contracts.ts'
 import { alice, artifactsKernel, pngBase64, pngBytes, scratch, type Scratch } from './harness.ts'
 
@@ -23,6 +25,9 @@ const swept = 'leftovers: auto-reap swept'
 
 /** What a sweep's line says it refused, each with its owner's reason. */
 const SweepRefusals = Schema.Struct({ refused: Schema.Array(Schema.Struct({ id: Schema.String, message: Schema.String })) })
+
+/** What a sweep's line says it took. */
+const SweepCounts = Schema.Struct({ due: Schema.Int, removed: Schema.Array(Schema.String), refused: Schema.Array(Schema.Unknown) })
 
 /** A kernel with threads, artifacts and leftovers; each auto-reap sweep's one log line lands in `sweeps`. */
 const reapKernel = (dir: Scratch, leftovers: LeftoversOptions) =>
@@ -255,6 +260,89 @@ describe('leftovers auto-reap of scratch homes and artifacts', () => {
         assert.isTrue(yield* fs.exists(stored), 'the picture in the store stays')
         const { items } = yield* kernel.invoke(leftoversList, { kinds: ['owned'], refresh: true })
         assert.match(items.find(item => item.id === storing.id)?.blocker ?? '', /1 stored file of unknown kind/u)
+      }).pipe(withInvocation(alice), Effect.scoped, Effect.provide(NodeServices.layer)),
+    15_000,
+  )
+
+  // On the real clock: deletions of one sweep wait for each other's write of the ledger, 10 ms at a time.
+  it.live('one sweep deletes many scratch homes and forgets each record', () =>
+    Effect.gen(function* () {
+      const dir = yield* scratch
+      const fs = yield* FileSystem.FileSystem
+      const { kernel, sweeps } = yield* reapKernel(dir, { autoReap: true, autoReapAfterDays: 0, autoScanIntervalMinutes: 0.02 })
+      const old = yield* kernel.invoke(threadsCreate, { title: 'Archived' })
+      const homes = yield* Effect.forEach(
+        Array.from({ length: 20 }, (_, index) => `home-${index}`),
+        name => scratchHome(kernel, dir, name, old.id),
+      )
+      yield* kernel.invoke(threadsArchive, { thread: old.id })
+      const receipt = yield* Queue.take(sweeps).pipe(
+        Effect.flatMap(line => Schema.decodeUnknownEffect(SweepCounts)(line[1])),
+        Effect.repeat({ until: line => line.due > 0 }),
+      )
+
+      assert.deepStrictEqual(receipt, { due: 20, removed: homes.map(home => home.id).toSorted(), refused: [] })
+      for (const home of homes) assert.isFalse(yield* fs.exists(home.root), home.root)
+      const { items } = yield* kernel.invoke(leftoversList, { kinds: ['owned'], refresh: true })
+      assert.deepStrictEqual(items, [], 'the ledger forgot every one')
+    }).pipe(withInvocation(alice), Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect(
+    'keeps a scratch home that stores files in its database, or whose database cannot be read, and says which',
+    () =>
+      Effect.gen(function* () {
+        const dir = yield* scratch
+        const fs = yield* FileSystem.FileSystem
+        const { kernel, sweeps } = yield* reapKernel(dir, { autoReap: true, autoReapAfterDays: 7, autoScanIntervalMinutes: sweepMinutes })
+        const old = yield* kernel.invoke(threadsCreate, { title: 'Archived long ago' })
+        const homeOf = (name: string) =>
+          Effect.tap(scratchHome(kernel, dir, name, old.id), home => fs.makeDirectory(`${home.root}/home/data`, { recursive: true }))
+        const [storing, renamed, locked, damaged, empty] = yield* Effect.all([
+          homeOf('storing'),
+          homeOf('renamed'),
+          homeOf('locked'),
+          homeOf('damaged'),
+          homeOf('empty'),
+        ])
+        const database = (filename: string) => SqlitePlatform.node({ filename })
+        const migrate = Effect.forEach(blobMigrations, step => step.run)
+        // The scratch server's own store writes the picture, so this test follows its table wherever that goes.
+        const store = Effect.gen(function* () {
+          yield* migrate
+          const files = yield* ArtifactStore
+          yield* files.write(`sha256:${'ab12'.repeat(16)}`, pngBytes())
+        })
+        const storeIn = (filename: string) => store.pipe(Effect.provide(Layer.provideMerge(sqliteArtifactStore, database(filename))))
+        yield* storeIn(`${storing.root}/home/data/notrecode.sqlite`)
+        yield* storeIn(`${renamed.root}/home/data/main`)
+        yield* migrate.pipe(Effect.provide(database(`${empty.root}/home/data/notrecode.sqlite`)))
+        yield* fs.writeFileString(`${damaged.root}/home/data/notrecode.sqlite`, 'not a database '.repeat(100))
+        // Another program holds this one for itself until the test ends.
+        const holder = yield* Layer.build(database(`${locked.root}/home/data/notrecode.sqlite`))
+        yield* Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient
+          yield* sql`PRAGMA locking_mode = EXCLUSIVE`
+          yield* migrate
+        }).pipe(Effect.provide(holder))
+        yield* kernel.invoke(threadsArchive, { thread: old.id })
+        yield* TestClock.adjust('8 days')
+        yield* Queue.take(sweeps)
+
+        assert.isFalse(yield* fs.exists(empty.root), 'the sweep ran: a home whose database stores no file goes')
+        const { items } = yield* kernel.invoke(leftoversList, { kinds: ['owned'], refresh: true })
+        const whyOf = (home: { readonly id: string }) => items.find(item => item.id === home.id)?.blocker ?? ''
+        const homes = { storing, renamed, locked, damaged }
+        const gone = yield* Effect.filter(Object.entries(homes), ([, home]) => Effect.map(fs.exists(home.root), there => !there))
+        assert.deepStrictEqual(
+          gone.map(([name]) => name),
+          [],
+          'these stay',
+        )
+        assert.match(whyOf(storing), /1 stored file of unknown kind in its database \(home\/data\/notrecode\.sqlite\)/u)
+        assert.match(whyOf(renamed), /1 stored file of unknown kind in its database \(home\/data\/main\)/u)
+        assert.match(whyOf(locked), /has a database that cannot be read \(home\/data\/notrecode\.sqlite\)/u)
+        assert.match(whyOf(damaged), /has a database that cannot be read \(home\/data\/notrecode\.sqlite\)/u)
       }).pipe(withInvocation(alice), Effect.scoped, Effect.provide(NodeServices.layer)),
     15_000,
   )

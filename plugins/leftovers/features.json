@@ -83,7 +83,7 @@
     {
       "id": "auto-reap",
       "title": "Clean up leftovers without being asked",
-      "summary": "With autoReap on, a timed sweep removes the workspaces of archived threads a removal would take, and the scratch homes and unpinned artifacts of threads archived autoReapAfterDays ago; pictures, pages, reports, patches and data files stay, and so does a scratch home whose own file store holds anything; leftovers.list { automatic: true } lists what a sweep would remove now and removes nothing (proved with the artifacts owner in its own features).",
+      "summary": "With autoReap on, a timed sweep removes the workspaces of archived threads a removal would take, and the scratch homes and unpinned artifacts of threads archived autoReapAfterDays ago; pictures, pages, reports, patches and data files stay, and so does a scratch home whose own file store or database holds a stored file; leftovers.list { automatic: true } lists what a sweep would remove now and removes nothing (proved with the artifacts owner in its own features).",
       "surfaces": ["server"],
       "operations": ["leftovers.reap", "leftovers.list"],
       "proof": [
