@@ -43,7 +43,7 @@ export type StopUse = typeof StopUsed.Type
 const Cause = Schema.Literals(['computing', 'memory', 'disk', 'waiting'])
 export type StopCause = typeof Cause.Type
 
-const Stop = Schema.Struct({
+export const Stop = Schema.Struct({
   /** Epoch milliseconds it began, to about 0.1 s. */
   at: Count,
   ms: Count,
@@ -77,6 +77,8 @@ const Answer = Schema.Struct({
   msPerMinute: Count,
   /** Time of these stops no work was named for. */
   unnamedMs: Count,
+  /** Stops left out of all of this, because this version cannot read how they were written. */
+  unreadable: Count,
   /** The stops by cause, the most time first. */
   causes: Schema.Array(Schema.Struct({ cause: Schema.NullOr(Cause), totalMs: Count, stops: Count })),
   /** The work that took most of these stops, ten at most. */

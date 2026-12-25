@@ -94,23 +94,63 @@ describe('server stops', () => {
     }).pipe(Effect.scoped, Effect.provide(services())),
   )
 
-  it.effect('still reads the stops kept before that was counted, and does not guess it', () =>
+  it.effect('reads a stop that an older server, still running, wrote after the table was brought up to date', () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      const stops = yield* recorder()
+      const work = { name: 'op threads.list', caller: null, ms: 300 }
+      yield* stops.traced('op runs.list', stops.hold(1_100))
+      yield* stops.look
+      yield* sql`INSERT INTO server_stops (at_ms, ms, work, used) VALUES (1000, 400, ${JSON.stringify([work])}, ${JSON.stringify({ cpuMs: 390 })})`
+
+      const answer = yield* stops.read({ since: 0 })
+      assert.deepStrictEqual(
+        answer.stops.map(stop => ({ ms: stop.ms, work: stop.work })),
+        [
+          { ms: 1_000, work: [{ name: 'op runs.list', caller: null, ms: 1_100, times: 1, longestMs: 1_100 }] },
+          { ms: 400, work: [{ ...work, times: null, longestMs: null }] },
+        ],
+      )
+      assert.deepInclude(answer.stops[1], { cause: null, used: null })
+      assert.include(answer, { count: 2, totalMs: 1_400, unreadable: 0 })
+    }).pipe(Effect.scoped, Effect.provide(services())),
+  )
+
+  it.effect('opens a database that a removed step already rewrote, and lists its stops', () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
       yield* recorder()
-      const old = [
-        { name: 'op threads.list', caller: null, ms: 300 },
-        { name: 'SELECT 1', caller: 'op runs.list', ms: 90 },
-      ]
-      yield* sql`INSERT INTO server_stops (at_ms, ms, work) VALUES (1000, 400, ${JSON.stringify(old)})`
-      yield* sql`INSERT INTO server_stops (at_ms, ms, work) VALUES (2000, 400, '[]')`
-      yield* sql`DELETE FROM _migrations WHERE id = '003_how_many_and_the_longest'`
+      const work = [{ name: 'op threads.list', caller: null, ms: 300, times: null, longestMs: null }]
+      yield* sql`INSERT INTO _migrations (plugin, id, applied_at) VALUES ('observability-stops', '003_how_many_and_the_longest', 1000)`
+      yield* sql`INSERT INTO server_stops (at_ms, ms, work) VALUES (1000, 400, ${JSON.stringify(work)})`
 
-      const answer = yield* (yield* recorder()).read({ since: 0, sort: 'newest' })
+      const reopened = yield* recorder()
+      yield* reopened.traced('op runs.list', reopened.hold(1_100))
+      yield* reopened.look
+      const answer = yield* reopened.read({ since: 0, sort: 'newest' })
       assert.deepStrictEqual(
         answer.stops.map(stop => stop.work),
-        [[], old.map(work => ({ ...work, times: null, longestMs: null }))],
+        [[{ name: 'op runs.list', caller: null, ms: 1_100, times: 1, longestMs: 1_100 }], work],
       )
+      assert.strictEqual(answer.unreadable, 0)
+    }).pipe(Effect.scoped, Effect.provide(services())),
+  )
+
+  it.effect('answers the other stops when one cannot be read, and says how many it left out', () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      const stops = yield* recorder()
+      yield* sql`INSERT INTO server_stops (at_ms, ms, work) VALUES (1000, 400, '[]')`
+      yield* sql`INSERT INTO server_stops (at_ms, ms, work) VALUES (2000, 9000, 'cut o')`
+      yield* sql`INSERT INTO server_stops (at_ms, ms, work) VALUES (3000, 8000, '[{"title":"op threads.list"}]')`
+      yield* sql`INSERT INTO server_stops (at_ms, ms, work) VALUES (4000, 500, '[]')`
+
+      const answer = yield* stops.read({ since: 0, sort: 'newest' })
+      assert.deepStrictEqual(
+        answer.stops.map(stop => stop.ms),
+        [500, 400],
+      )
+      assert.include(answer, { count: 2, totalMs: 900, longestMs: 500, unnamedMs: 900, unreadable: 2 })
     }).pipe(Effect.scoped, Effect.provide(services())),
   )
 

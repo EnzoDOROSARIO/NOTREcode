@@ -5,7 +5,7 @@ import { type Migration, migrate } from '@notrecode/storage'
 import { Clock, Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import type { ServerStop, StopCause, StopsAnswer, StopsQuery } from './stops-contracts.ts'
-import { StopUsed, StopWork } from './stops-contracts.ts'
+import { Stop, StopUsed, StopWork } from './stops-contracts.ts'
 import { causeOf, collectedWithin, type Collection, useBetween } from './stop-causes.ts'
 import { makeRunningWork } from './running-work.ts'
 import { TraceStoreError } from './traces-contracts.ts'
@@ -32,14 +32,7 @@ const migrations: ReadonlyArray<Migration> = [
       yield* sql`ALTER TABLE server_stops ADD COLUMN used TEXT`
     }),
   },
-  {
-    id: '003_how_many_and_the_longest',
-    run: Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient
-      // whole-table-read: it runs once, rewrites every row, and the table keeps 20,000 rows at most
-      yield* sql`UPDATE server_stops SET work = (SELECT json_group_array(json_set(value, '$.times', NULL, '$.longestMs', NULL) ORDER BY key) FROM json_each(work))`
-    }),
-  },
+  // Databases also hold `003_how_many_and_the_longest`, a step that is gone: a new one needs another id, or they skip it.
 ]
 
 export interface StopsOptions {
@@ -58,23 +51,33 @@ const writeEveryMillis = 5_000
 /** Pieces of work named per stop, longest first. */
 const maxWork = 5
 
-const Work = Schema.fromJsonString(Schema.Array(StopWork))
+/**
+ * Work as the table keeps it. At a restart the older server still writes its stops while the new one reads them, so a
+ * migration cannot bring them all up to date: a field added to `StopWork` is unknown here where a stop does not have it.
+ */
+const KeptWork = Schema.Struct({
+  ...StopWork.fields,
+  times: StopWork.fields.times.pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
+  longestMs: StopWork.fields.longestMs.pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
+})
+const Work = Schema.fromJsonString(Schema.Array(KeptWork))
 const encodeWork = Schema.encodeEffect(Work)
-const decodeWork = Schema.decodeUnknownEffect(Work)
 const Use = Schema.fromJsonString(StopUsed)
 const encodeUse = Schema.encodeEffect(Use)
 const decodeUse = Schema.decodeUnknownEffect(Use)
+const { fields } = Stop
+const StopRow = Schema.Struct({ at_ms: fields.at, ms: fields.ms, load: fields.load, pid: fields.pid, work: Work, used: Schema.NullOr(Schema.String) })
+const decodeRow = Schema.decodeUnknownEffect(StopRow)
 
 const toStoreError = (error: { readonly message: string }) => new TraceStoreError({ reason: `server stops query failed: ${error.message}` })
 
-interface StopRow {
-  readonly at_ms: number
-  readonly ms: number
-  readonly load: number | null
-  readonly pid: number | null
-  readonly work: string
-  readonly used: string | null
-}
+const stopOf = Effect.fnUntraced(function* (row: typeof StopRow.Type) {
+  // Another version may read other things of the process; the stop itself still counts, its cause is then unknown.
+  const used = row.used === null ? null : yield* decodeUse(row.used).pipe(Effect.orElseSucceed(() => null))
+  const stop: ServerStop = { at: row.at_ms, ms: row.ms, load: row.load, pid: row.pid, cause: causeOf({ ms: row.ms, used }), used, work: row.work }
+
+  return stop
+})
 
 /** A stop not yet written: collections of memory are heard of only after it, so theirs is added when it is written. */
 interface PendingStop extends Omit<ServerStop, 'cause'> {
@@ -176,16 +179,8 @@ export const makeStops = Effect.fn('server stops make')(function* (options: Stop
     const until = yield* Clock.currentTimeMillis
     const since = input.since ?? Math.max(0, until - 3_600_000)
     // whole-table-read: the table keeps `maxStops` at most, and only `traces.stops` asks. An index would add a write to every stop.
-    const rows = yield* sql<StopRow>`SELECT at_ms, ms, load, pid, work, used FROM server_stops WHERE at_ms >= ${since} ORDER BY id DESC`
-    const stops = yield* Effect.forEach(rows, row =>
-      Effect.gen(function* () {
-        const work = yield* decodeWork(row.work)
-        const did = row.used === null ? null : yield* decodeUse(row.used)
-        const stop: ServerStop = { at: row.at_ms, ms: row.ms, load: row.load, pid: row.pid, cause: causeOf({ ms: row.ms, used: did }), used: did, work }
-
-        return stop
-      }),
-    )
+    const rows = yield* sql`SELECT at_ms, ms, load, pid, work, used FROM server_stops WHERE at_ms >= ${since} ORDER BY id DESC`
+    const [stops, unreadable] = yield* Effect.partition(rows, row => Effect.flatMap(decodeRow(row), stopOf))
     const totalMs = stops.reduce((sum, stop) => sum + stop.ms, 0)
     const answer: StopsAnswer = {
       since,
@@ -195,6 +190,7 @@ export const makeStops = Effect.fn('server stops make')(function* (options: Stop
       longestMs: stops.reduce((longest, stop) => Math.max(longest, stop.ms), 0),
       msPerMinute: until > since ? Math.round((totalMs * 60_000) / (until - since)) : 0,
       unnamedMs: Math.max(0, totalMs - stops.flatMap(stop => stop.work).reduce((sum, work) => sum + work.ms, 0)),
+      unreadable: unreadable.length,
       causes: causesOf(stops),
       work: totalsOf(stops).slice(0, 10),
       stops: (input.sort === 'newest' ? stops : stops.toSorted((left, right) => right.ms - left.ms)).slice(0, input.limit ?? 20),

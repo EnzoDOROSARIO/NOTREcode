@@ -71,6 +71,7 @@ export const entries: ReadonlyArray<Exposure> = [
         {
           status: '[[{count|unless:0} stop(s), {totalMs} ms together, longest {longestMs} ms, {msPerMinute} ms of each minute; {unnamedMs} ms without a name]]',
         },
+        { status: '[[{unreadable|unless:0} more left out: this version cannot read how it was written]]' },
       ],
     },
   },
