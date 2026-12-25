@@ -111,6 +111,13 @@ Two reads answer what an agent otherwise opens an ssh session for:
   A job of the job runner counts with the number in its folder's file `workers`, and anything else with a file in `other-workers`
   named by its pid; without a number it is a full place, the cores divided by three (two on a Mac). `taken_workers` in `disk.sh` counts
   all of it, and whoever starts work holds `workers.lock` meanwhile. A left-over system file of main-check counts as one worker there.
+- **Closed after a restart**, on a host that may have gone down for a reason: a line `boot ID` in the same `host-limits` names the start of
+  the machine it was opened for. After a restart the ids differ and nothing starts there, however the machine came back, until somebody opens it:
+  `f=~/.cache/notrecode/test-remote/detached/host-limits; { grep -v '^boot ' $f; echo "boot $(cat /proc/sys/kernel/random/boot_id)"; } >$f.next; mv $f.next $f`
+  (the same command asks for this rule the first time). What waits then starts within a second. Until then `ls`, `submit` and `wait` say since when it
+  is closed, `waits.tsv` gives the reason `closed`, new runs go to an open host, and one that waits moves
+  when its `wait` is asked and an open host starts it at once, without the time it waited here, so it passes nobody there; a landing run moves
+  to any open host. The rest stays. A host without the line is never closed. The job runner does not ask yet: `closed_since` in `disk.sh` is the check.
 - **A host that stops answering keeps what it was given**, because it may have started it. New runs leave it out. `run` asks it
   again every 5 s, and moves its part only when the host says that the part still waits. The same files sent again are not started
   elsewhere either, unless you say `--fresh`.
@@ -160,7 +167,7 @@ Two reads answer what an agent otherwise opens an ssh session for:
 - **It also answers the questions of earlier versions of main** (`status`, `started`, `wait`, `log`, `ls`), so a cheaper answer reaches
   every checkout when it lands, not when each one rebases. The host's `of-main` file names the versions main has had; a version that
   is not in it, of a branch or a test, answers for itself, and so does an earlier one when the newest is gone.
-- **The queue notes why its next run waits**, in the host's `waits.tsv`: time, reason (`disk`, `gate`, `lanes`, `heavy`, `memory`,
+- **The queue notes why its next run waits**, in the host's `waits.tsv`: time, reason (`disk`, `gate`, `lanes`, `heavy`, `memory`, `closed`,
   `cpu`), run, project, idle cores, spare memory, runs that wait, runs that run, their workers and the script. A line comes when
   one of these changes, at most every 10 seconds, and the file keeps at most 20,000 lines. It is there to replay a day under
   another rule (`plans/work/fleet-repeats.md`).

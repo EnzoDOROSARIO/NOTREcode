@@ -46,6 +46,8 @@ export interface HostStatus {
   readonly gated: boolean
   /** Seconds this host's part of the request has waited, while a gate keeps the host. */
   readonly behindGate: number
+  /** When the machine restarted, while nobody has opened its queue since: nothing starts there. */
+  readonly closed: string | undefined
   /** Under its free-disk floor: a run would wait there until somebody makes room. */
   readonly diskFull: boolean
   /** The tool this host is without; the queue needs it, so nothing may be sent there. */
@@ -90,6 +92,7 @@ export const parseStatus = (workerId: string, text: string): HostStatus => {
     ahead: { short: count('ahead-short'), any: count('ahead-any') },
     gated: fields.get('gate') === 'yes',
     behindGate: count('behind-gate'),
+    closed: fields.get('closed'),
     diskFull: count('free-disk-mb') < count('min-disk-mb'),
     lacks: fields.get('lacks'),
     known: fields.has('known')
@@ -214,12 +217,15 @@ export const freerHost = (input: {
         host.workerId !== input.from &&
         host.known === undefined &&
         !host.diskFull &&
+        host.closed === undefined &&
         host.lacks === undefined &&
         (input.landing === true || hasPlace(host, [])),
     )
     .sort((left, right) => waitOn(left, seconds) - waitOn(right, seconds) || right.room - left.room)
   const [best] = candidates
 
+  // A closed host can hold a long queue. Its runs fill the room elsewhere and never the line there: the rest waits until it is opened.
+  if (here.closed !== undefined) return input.landing === true ? best : candidates.find(host => host.room >= 1 && waitOn(host, seconds) === 0)
   if (best !== undefined && waitOn(best, seconds) + worthMoving <= waitOn(here, seconds)) return best
 
   return here.behindGate >= behindGateSeconds ? candidates.find(host => !host.gated) : undefined
@@ -335,6 +341,8 @@ export interface PartReport {
   readonly repeated: string
   /** Seconds it has waited on a host that a landing gate holds now; `undefined` when none keeps it. */
   readonly behindGate: number | undefined
+  /** When its host restarted, while nobody has opened the queue there since; `undefined` on an open host. */
+  readonly closed: string | undefined
   /** Its memory limit beside a gate ended it, and its repeat waits there for a moment without one: the seconds until it gives up. */
   readonly endsIn: number | undefined
   readonly results: ReadonlyArray<FileReport>
@@ -392,6 +400,7 @@ export const parseReport = (workerId: string, text: string): PartReport => {
     besideGate: fields.get('gate') === 'yes',
     repeated: fields.has('repeated') ? (repeats.get(fields.get('repeated')) ?? 'ended without a result, repeated once') : '',
     behindGate: fields.has('behind-gate') ? Number(fields.get('behind-gate')) : undefined,
+    closed: fields.get('closed'),
     endsIn: fields.has('ends-in') ? Number(fields.get('ends-in')) : undefined,
     results,
     log: logAt === -1 ? [] : lines.slice(logAt + 1),

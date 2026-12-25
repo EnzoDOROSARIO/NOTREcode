@@ -16,4 +16,5 @@ stubRows('runs beside a landing gate or on another host', {
   takeover: 3,
   slowed: 2,
   beside: 2,
+  closed: 6,
 })

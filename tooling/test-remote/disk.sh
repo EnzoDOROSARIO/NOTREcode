@@ -1,5 +1,5 @@
 # What both queues of a fleet host ask alike: the free-disk floor, who holds the space when it is reached, the free memory,
-# how many workers run, and whether the gate that left a file still runs. Two programs read this file: the test queue (detached-main.ts sends it in front of
+# how many workers run, whether the machine restarted, and whether the gate that left a file still runs. Two programs read this file: the test queue (detached-main.ts sends it in front of
 # host.sh) and the job runner (job-runner.sh, which finds it next to itself). Bash 3.2 (macOS) reads it. A folder names its
 # thread in the first line of its `.owner` file.
 
@@ -43,6 +43,22 @@ worker_limit() { # QUEUE
   local name value limit=''
   while read -r name value || [ -n "$name" ]; do [ "$name" != workers ] || limit=${value:--}; done 2>/dev/null <"$1/host-limits"
   case $limit in '') ;; 0* | *[!0-9]*) echo 1;; *) echo "$limit";; esac
+}
+# Another word after every start of the machine.
+boot_id() { # [FILE]
+  local id=''; { read -r id <"${1:-/proc/sys/kernel/random/boot_id}"; } 2>/dev/null
+  if [ -n "$id" ]; then echo "$id"; else sysctl -n kern.bootsessionuuid 2>/dev/null; fi
+}
+# The line `boot ID` in QUEUE/host-limits names the start of the machine this host was opened for. After a restart the ids differ:
+# the host is closed, and nothing starts until somebody writes the new id. Prints when the machine started, and fails on a host
+# that is open or has no such line. An id nobody can read is a closed host. A restart takes a hold (a process) along, not this.
+closed_since() { # QUEUE [BOOT_FILE]
+  local name value opened=''
+  while read -r name value || [ -n "$name" ]; do [ "$name" != boot ] || opened=${value:--}; done 2>/dev/null <"$1/host-limits"
+  [ -n "$opened" ] && [ "$opened" != "$(boot_id "${2:-}")" ] || return 1
+  ps -o etime= -p 1 | perl -MPOSIX=strftime -e '
+    my ($days, @t) = (<STDIN> // "") =~ /^\s*(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)\s*$/; $_ //= 0 for $days, @t[0 .. 2];
+    print strftime("%Y-%m-%d %H:%M", localtime(time - ($days * 86400 + $t[0] * 3600 + $t[1] * 60 + $t[2]))), "\n"'
 }
 # The workers in use on this host, or only those started in the last SECONDS (0 is all): of the runs in QUEUE/runs, of the jobs in
 # JOBS, and of anything else that left a file in QUEUE/other-workers, named by its pid, with its number of workers in it. What

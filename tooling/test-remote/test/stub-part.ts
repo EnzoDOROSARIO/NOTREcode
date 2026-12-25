@@ -67,6 +67,7 @@ const slow = new Set([
   'slowed',
   'leaves',
   'restart',
+  'closed',
   'modules',
   'order',
   'places',

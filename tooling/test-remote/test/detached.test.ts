@@ -131,8 +131,20 @@ describe('a run that still waits', () => {
     assert.isUndefined(from([here(600), status('gated', 0, [...waits(400, 400), 'gate yes'])]))
   })
 
-  it('stays when the other host has no disk, no flock or a part of this same run', () => {
+  it('leaves a host that is closed since a restart only for one that starts it at once, and a landing run for any open one', () => {
+    const closed = 'closed 2026-12-25 07:34'
+    const here = status('here', 0, [...waits(400, 400), closed])
+    const line = status('line', 0, waits(5, 5))
+    assert.isUndefined(from([here, line]))
+    assert.isUndefined(from([here, status('full', 0)]))
+    assert.strictEqual(from([here, line, status('now', 1)]), 'now')
+    assert.strictEqual(freerHost({ from: 'here', files: one, hosts: [here, line], landing: true })?.workerId, 'line')
+    assert.isUndefined(from([here, status('shut', 0, [closed])]))
+  })
+
+  it('stays when the other host is closed, has no disk, no flock or a part of this same run', () => {
     const here = status('here', 0, waits(90, 90))
+    assert.isUndefined(from([here, status('shut', 2, ['closed 2026-12-25 07:34'])]))
     assert.isUndefined(from([here, status('full', 2, ['free-disk-mb 1'])]))
     assert.isUndefined(from([here, status('bare', 2, ['lacks flock'])]))
     assert.isUndefined(from([here, status('holds', 2, ['known waiting', 'joinable yes', 'known-attempt 1', 'known-files 1'])]))

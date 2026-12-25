@@ -460,6 +460,24 @@ echo second >"$T/boot"; : >"$T/a/d/repo.git/refs/runs/feedfeedfeedfeed"
 remote unit t/three.test.ts >/dev/null; rc=$?; drained a
 check "after a restart the first run gets a new checkout with new packages, and an empty ref is gone" '[ $rc = 0 ] && [ ! -e "$old" ] && [ "$(wc -l <"$T/installs" | tr -d " ")" = 2 ] && [ ! -e "$T/a/d/repo.git/refs/runs/feedfeedfeedfeed" ] && grep -q "lane 1 went: this host restarted" "$T/a/d/drain.log"'
 fi
+if want closed; then
+# The file `boot` is the machine's start id: another word in it is a restart. A run on a host with no room starts at once here
+# (NOTRECODE_TEST_DETACHED_STARVE_SECONDS=0), so nothing but the closed queue keeps one waiting.
+hosts a=a; echo first >"$T/boot"; echo 'export NOTRECODE_TEST_DETACHED_BOOT=$STUB/boot' >"$T/env-a"; mkdir -p "$T/a/d"
+opened_for() { printf 'workers 2\nboot %s\n' "$1" >"$T/a/d/host-limits"; }
+opened_for first; remote unit t/one.test.ts >/dev/null; rc=$?; drained a
+check "a host opened for this start of the machine runs what it is sent" '[ $rc = 0 ]'
+echo second >"$T/boot"; id=$(remote submit unit t/two.test.ts); sent=$(cat "$T/err"); remote wait "$id" 2 >/dev/null; rc=$?; said=$(cat "$T/err")
+check "after a restart nothing starts there, and the queue notes why" '[ $rc = 75 ] && [ "$(state "$id")" = waiting ] && [ "$(tail -1 "$T/a/d/waits.tsv" | cut -f2)" = closed ]'
+at='restarted at 20[0-9-]* [0-9][0-9]:[0-9][0-9]'
+check "the sender, a wait and the list of runs say that it is closed, and since when" 'echo "$sent" | grep -q "a is closed since the machine $at: this run waits there" && echo "$said" | grep -q "this run waits: the machine $at" && remote ls | grep -q "closed: this machine $at"'
+opened_for second; remote wait "$id" 20 >/dev/null; rc=$?; drained a
+check "written the new id, the host starts what waited" '[ $rc = 0 ]'
+echo third >"$T/boot"; id=$(remote submit unit t/three.test.ts); hosts a=a,b=b; remote wait "$id" 20 >/dev/null; rc=$?
+check "a run that waits on a closed host goes to an open one with room, and its time on the closed one gives it no place before others" '[ $rc = 0 ] && [ -e "$T/b/d/runs/$id/pid" ] && grep -q "of a is closed since the machine $at: this run goes to b" "$T/err" && [ "$(cat "$T/b/d/runs/$id/order")" = "$(awk '"'"'$1 == "submitted" { print $2; exit }'"'"' "$T/b/d/runs/$id/events")" ]'
+echo '// again' >t/one.test.ts; remote unit t/one.test.ts t/two.test.ts >/dev/null; rc=$?
+check "and a new one gets no part there" '[ $rc = 0 ] && [ -z "$(grep -lx waiting "$T"/a/d/runs/*/state)" ] && grep -q "a is closed since the machine $at: it gets no part" "$T/err"'
+fi
 if want modules; then
 # Each run is told where Vitest keeps what it compiled; the fake one writes a file there. The other parts have an empty lockfile.
 hosts a=a; lane=$T/a/d/lanes/1; kept=$lane/node_modules/.notrecode-module-cache; lock=$lane/node_modules/.pnpm/lock.yaml

@@ -317,6 +317,8 @@ interface Moves {
     part: Part,
     /** The rank it had on the host that gave it back, which may be newer than the one it was sent with. */
     movedAs?: string,
+    /** Its time on the host it leaves does not count on the new one. */
+    asNew?: boolean,
   ) => Effect.Effect<void, DetachedFailure | PlatformError.PlatformError, ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem | Path.Path>
 }
 
@@ -534,6 +536,12 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
           yield* Console.error(
             `[${part.workerId}] this run stays there: its memory limit beside a landing gate ended it, and its repeat waits for a moment without a gate. If none comes in ${String(Math.ceil(part.endsIn / 60))} minutes it ends and says so.`,
           )
+        if (part.closed !== undefined)
+          yield* Console.error(
+            `[${part.workerId}] this run waits: the machine restarted at ${part.closed}, and its queue stays closed until somebody opens it (tooling/test-remote/README.md, "closed after a restart"). ${
+              pauses.kept.length > 1 ? '`wait` sends the run to an open host that has room for it.' : 'It stays: that is the only host it may use.'
+            }`,
+          )
         if (part.behindGate !== undefined)
           yield* Console.error(
             `[${part.workerId}] this run waits for a landing gate there, ${String(Math.round(part.behindGate / 60))} minutes so far. ${
@@ -657,7 +665,7 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
   )
   /** Sends a part to a host, for the command that made the run and for a later one that moves it. */
   const putter = (sent: Sent, replaced: ReadonlyArray<string>) =>
-    Effect.fn('detached put')(function* (host: HostStatus, part: Part, movedAs?: string) {
+    Effect.fn('detached put')(function* (host: HostStatus, part: Part, movedAs?: string, asNew = false) {
       const moved = movedAs !== undefined
       const worker = parsed.workers.find(candidate => candidate.workerId === host.workerId)
       if (worker === undefined) return
@@ -698,7 +706,7 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
           // It had a place when it was sent, so a move never loses it one.
           moved ? 'any' : replaced.length === 0 ? '-' : replaced.join(','),
           // How long, not since when: the hosts' clocks differ.
-          String(moved ? Math.max(0, (yield* Clock.currentTimeMillis) - sent.sentAt) : 0),
+          String(moved && !asNew ? Math.max(0, (yield* Clock.currentTimeMillis) - sent.sentAt) : 0),
         ],
         concat(mine, pack),
       )
@@ -847,7 +855,10 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
           return old === undefined ? Effect.void : call(worker, ['drop', id, String(old)])
         })
       yield* drop(workerId => held.find(part => part.workerId === workerId)?.attempt)
-      const usable = free.filter(host => !host.diskFull)
+      const withDisk = free.filter(host => !host.diskFull)
+      const open = withDisk.filter(host => host.closed === undefined)
+      // With no open host it waits on a closed one, as behind a gate.
+      const usable = open.length > 0 ? open : withDisk
       const full = free.filter(host => host.diskFull).map(host => host.workerId)
       if (usable.length === 0) {
         const fullWorkers = pauses.kept.filter(worker => full.includes(worker.workerId))
@@ -864,6 +875,11 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
           tried: full,
         })
       }
+      for (const host of withDisk)
+        if (host.closed !== undefined)
+          yield* Console.error(
+            `[remote] the queue of ${host.workerId} is closed since the machine restarted at ${host.closed}: ${open.length > 0 ? 'it gets no part of this run' : 'this run waits there until somebody opens it'}`,
+          )
       for (const workerId of full)
         yield* Console.error(`[remote] ${workerId} takes nothing new: its disk is nearly full. \`node --run test:remote -- ls\` says who holds the space`)
       // Two hosts that record would each send their own version of a file both rewrite (the command budgets).
@@ -958,12 +974,15 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
           const [released, rank = '-'] = (yield* call(worker, ['release', moves.id, String(moves.attempt)])).trim().split(' ')
           if (released !== 'released') return undefined
           yield* Console.error(
-            here.behindGate >= behindGateSeconds
-              ? `[remote] a landing gate has kept this run waiting on ${part.workerId} for ${String(Math.round(here.behindGate / 60))} minutes: it goes to ${freer.workerId}`
-              : `[remote] ${part.workerId} is still busy: this run goes to ${freer.workerId}`,
+            here.closed !== undefined
+              ? `[remote] the queue of ${part.workerId} is closed since the machine restarted at ${here.closed}: this run goes to ${freer.workerId}`
+              : here.behindGate >= behindGateSeconds
+                ? `[remote] a landing gate has kept this run waiting on ${part.workerId} for ${String(Math.round(here.behindGate / 60))} minutes: it goes to ${freer.workerId}`
+                : `[remote] ${part.workerId} is still busy: this run goes to ${freer.workerId}`,
           )
 
-          return yield* moves.put(freer, part, rank).pipe(
+          // The time on a closed host would put its runs before those that wait on the open one.
+          return yield* moves.put(freer, part, rank, here.closed !== undefined).pipe(
             Effect.as(freer.workerId),
             // Back where it was: a place at the end of a queue is still a place.
             Effect.catchTag(['DetachedFailure', 'PlatformError'], failure =>

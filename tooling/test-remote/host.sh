@@ -275,6 +275,8 @@ within_limit() { # WORKERS; prints how many of them may start
   [[ $left -gt 0 ]] || left=0
   if [[ $left -lt $1 ]]; then echo "$left"; else echo "$1"; fi
 }
+# Closed since a restart (disk.sh)? Prints when that was.
+closed() { [[ -e $root/host-limits ]] && closed_since "$root" "$boot_file"; }
 # Whole workers this host has room for now: measured idle CPU less the young runs and jobs, and spare memory.
 room() { local room_is spare_is; measure_room "${1:-unit}"; echo "$room_is"; } # [PROJECT]
 # The same for the process that serves the queue, without a subshell: answers in `room_is`, and the memory it read in `spare_is`.
@@ -292,6 +294,7 @@ measure_room() { # PROJECT, which counts beside a gate only
   if gate_runs; then if beside_gate "$1"; then cpu=1; else cpu=0; fi; fi
   room_is=$cpu
   [[ ! -e $root/host-limits ]] || room_is=$(within_limit "$cpu")
+  ! closed >/dev/null || room_is=0
 }
 # The runs in the states grep's words name, as `state order id`, oldest first (a submit writes `order` once). A host keeps
 # thousands of ended runs, so grep reads the states and the shell looks only at the runs asked for. xargs, because their
@@ -602,7 +605,7 @@ prune() {
 # fingerprint still calls installed, and refs of repo.git (emi, 2026-12-24: 209 files of one package). After a restart, clean
 # or not, every lane is therefore made anew by its next run. No run of before the restart is alive then.
 lanes_after_restart() {
-  local now lane; now=$(cat "$boot_file" 2>/dev/null || sysctl -n kern.bootsessionuuid 2>/dev/null)
+  local now lane; now=$(boot_id "$boot_file")
   [[ -n $now ]] || return 0
   if [[ -e $root/boot && $(tr -d '\0' <"$root/boot") != "$now" ]]; then
     for lane in "$root"/lanes/*/; do
@@ -722,6 +725,8 @@ drain() {
       [[ $free -lt 1 && -z $gate && $waited -ge $starve_seconds && $(spare_mb) -gt $worker_mb && $used = " " ]] && free=1
       [[ $free -lt 1 ]] && short_seat "$id" && free=1
       held=; heavy_waits "$(cat "$runs/$id/project")" && free=0 held=heavy
+      # After the two rules above, which start a run on a host with no room.
+      closed >/dev/null && free=0 held=closed
       if [[ -n $lane && $free -ge 1 ]]; then
         [[ $free -gt $want ]] && free=$want
         # The gate may have ended since this look began, and the room is then that of a free machine. The limit holds one
@@ -750,7 +755,8 @@ drain() {
         echo $! >"$runs/$id/pid"; exec 7>&-
         continue
       fi
-      if [[ $disk -lt $min_disk_mb ]]; then held=disk
+      if [[ $held = closed ]]; then :
+      elif [[ $disk -lt $min_disk_mb ]]; then held=disk
       elif [[ $free -lt 1 && -n $gate ]]; then held=gate
       elif [[ -z $lane ]]; then held=lanes
       elif [[ $free -lt 1 && -z $held && $(within_limit 1) = 0 ]]; then held=limit
@@ -845,6 +851,7 @@ report() { # ID
     if { read -r since <"$dir/alone"; } 2>/dev/null; then since=$((since + alone_seconds - $(date +%s))); echo "ends-in $((since > 0 ? since : 0))"
     elif ! beside_gate "$(cat "$dir/project")"; then echo "behind-gate $(behind_gate "$id")"; fi
   fi
+  [[ $(state_of "$id") = waiting ]] && since=$(closed) && echo "closed $since"
   sed 's/^/event /' "$dir/events"
   echo "queued-before $(ids waiting | grep -n -x "$id" | cut -d: -f1)"
   sed 's/^/want /' "$dir/files"
@@ -896,6 +903,7 @@ case $verb in
     [[ -n ${2:-} ]] && git -C "$root/repo.git" cat-file -e "$2^{commit}" 2>/dev/null && echo "has-base yes"
     gate_runs && ! beside_gate "${5:-unit}" && echo "gate yes"
     echo "waiting-limit $waiting_limit"
+    space=$(closed) && echo "closed $space"
     waiting_of "${3:-}" "${4:-}" | sed 's/^/mine /'
     # The requested files arrive on fd 0; the times this host recorded for them go back.
     wanted=$(cat); touch "$root/durations.tsv"
@@ -1011,6 +1019,7 @@ case $verb in
     walked=$(walk -v 'done')
     read -r count size < <(packs); echo "repo.git: $size MB in $count packs; $(disk_mb) MB of disk free$(gate_runs && echo '; a landing gate runs here')"
     echo "machine: load$(uptime | sed 's/.*average[s]*://'), $(cores) cores, $(free_mb) MB of memory free, room for $(room) workers"
+    since=$(closed) && echo "closed: this machine restarted at $since and nobody has opened its queue since, so nothing starts here"
     disk_short
     # Not a pipe: with no ended run `ids` answers 1, and the client takes that for a host that did not answer.
     summaries < <(ids running; ids waiting; ids 'done' | tail -n 10);;
