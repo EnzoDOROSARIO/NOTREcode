@@ -1,7 +1,7 @@
 import { DrivingSettings, LiveConfig } from '@notrecode/runtime-contracts/services'
 import { assert, describe, it } from '@effect/vitest'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { Deferred, Effect, type FileSystem, Layer, type Path, type Schema } from 'effect'
+import { Deferred, Effect, type FileSystem, Layer, Option, type Path, type Schema } from 'effect'
 import { local } from '../src/index.ts'
 import { onlyBuiltins } from '../src/testing.ts'
 import { environment, platform, scratch } from './harness.ts'
@@ -12,7 +12,7 @@ const drivingOf = (found: Deferred.Deferred<typeof DrivingSettings.Service>) =>
     id: 'fixture-driving',
     version: '1.0.0',
     setup: Effect.gen(function* () {
-      yield* Deferred.succeed(found, yield* DrivingSettings)
+      yield* Deferred.succeed(found, Option.getOrThrow(yield* Effect.serviceOption(DrivingSettings)))
 
       return []
     }),
