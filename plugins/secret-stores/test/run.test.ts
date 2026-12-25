@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, FileSystem, Path, type Scope } from 'effect'
+import { Effect, FileSystem, Formatter, Path, type Scope, Tracer } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { run } from '../src/run.ts'
 
@@ -20,20 +20,55 @@ const fakeBackend = (body: string) =>
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), 20_000)
 
+/** An answer of 5 MB, past the 4 MiB a backend's output is read to, with a word at each end that no failure may show. */
+const tooLong = `printf 'planted-start'\nhead -c 5000000 /dev/zero | tr '\\0' 'a'\nprintf 'planted-end\\n'`
+
 /** The one command every store and vault failure names, so the test reads the hint the caller passed through. */
 const next = 'Install the store: `notre secrets backends` names the one command.'
 
 describe('the secret backend runner', () => {
-  live('bounds a chatty backend on bytes and names what it dropped', () =>
+  live('refuses an answer longer than it reads, and shows none of it in the failure or the trace', () =>
     Effect.gen(function* () {
-      const binary = yield* fakeBackend(`awk 'BEGIN { for (i = 0; i < 70000; i++) printf "a"; printf "the last line\\n" }'`)
+      const binary = yield* fakeBackend(tooLong)
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-      const answer = yield* run(spawner, binary, { backend: 'fixture-store', args: [], next })
-      assert.strictEqual(answer.exitCode, 0)
-      assert.isTrue(answer.stdout.length < 70_000, `${answer.stdout.length} characters of a 70 014-byte answer`)
+      const spans: Array<Tracer.NativeSpan> = []
+      const recording = Tracer.make({
+        span: options => {
+          const span = new Tracer.NativeSpan(options)
+          spans.push(span)
+          return span
+        },
+      })
+      const failure = yield* run(spawner, binary, {
+        backend: 'fixture-store',
+        args: [],
+        next,
+        whenCut: { subject: 'the value of FIXTURE_KEY', next: 'Store a shorter value.' },
+      }).pipe(Effect.flip, Effect.provideService(Tracer.Tracer, recording))
+      assert.include(failure.message, 'more than the 4 MiB read for the value of FIXTURE_KEY')
+      assert.strictEqual(failure.hint, 'Store a shorter value.')
+
+      assert.isNotEmpty(spans, 'the run leaves a span')
+      const shown = [
+        failure.message,
+        failure.hint,
+        String(failure),
+        ...spans.map(span => `${span.name} ${Formatter.format([...span.attributes])} ${Formatter.format(span.events)} ${Formatter.format(span.status)}`),
+      ].join('\n')
+      for (const part of ['planted-start', 'planted-end', 'aaaa', 'bytes dropped']) assert.notInclude(shown, part)
+    }),
+  )
+
+  live('refuses a long answer when the caller said nothing, and gives its end only to who asks for the tail', () =>
+    Effect.gen(function* () {
+      const binary = yield* fakeBackend(tooLong)
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+      const failure = yield* run(spawner, binary, { backend: 'fixture-store', args: [], next }).pipe(Effect.flip)
+      assert.strictEqual(failure.hint, next)
+
+      const answer = yield* run(spawner, binary, { backend: 'fixture-store', args: [], next, whenCut: 'tail' })
       assert.isTrue(answer.stdout.startsWith('… ('), `the answer opens with what was dropped: ${answer.stdout.slice(0, 24)}`)
-      assert.include(answer.stdout, 'bytes dropped)')
-      assert.isTrue(answer.stdout.endsWith('the last line\n'), 'the end of an answer is the part worth keeping')
+      assert.isTrue(answer.stdout.endsWith('planted-end\n'))
     }),
   )
 

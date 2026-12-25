@@ -1,7 +1,7 @@
 import { SecretBackendFailure, type SecretBackend } from '@notrecode/runtime-contracts/secret-backends'
 import { Effect, FileSystem, Option, Path, Redacted } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
-import { BackendBinaries, run } from './run.ts'
+import { BackendBinaries, run, type WhenCut } from './run.ts'
 
 /** `secret-tool` exits 1 when nothing matches: the store is usable, it just does not hold that alias. */
 const noMatch = 1
@@ -54,7 +54,8 @@ export const secretServiceBackend = Effect.fn('secret service backend')(function
   )
   const location = `the Secret Service keyring (service ${options.namespace})`
   const fail = (message: string, hint: string = locked) => new SecretBackendFailure({ backend: 'secret-service', message, hint })
-  const command = (binary: string, args: ReadonlyArray<string>) => run(spawner, binary, { backend: 'secret-service', args, next: locked })
+  const command = (binary: string, args: ReadonlyArray<string>, whenCut: WhenCut) =>
+    run(spawner, binary, { backend: 'secret-service', args, next: locked, whenCut })
   // The probe cannot require services: the bus address is read once, at creation, and the binary only when it is needed.
   const bus = options.environment?.['DBUS_SESSION_BUS_ADDRESS']
   const hasSessionBus = bus !== undefined && bus !== ''
@@ -73,7 +74,7 @@ export const secretServiceBackend = Effect.fn('secret service backend')(function
       const binary = yield* located
       if (!binary.includes('/')) return { state: 'missing' as const, location, next: install }
       // A search is read-only: 0 or 1 with nothing on stderr is a usable keyring, anything else means it cannot be read.
-      const answer = yield* command(binary, ['search', '--all', service, options.namespace]).pipe(
+      const answer = yield* command(binary, ['search', '--all', service, options.namespace], 'tail').pipe(
         Effect.catchTag('SecretBackendFailure', () => Effect.succeed({ exitCode: null, stdout: '', stderr: '' })),
       )
 
@@ -87,7 +88,10 @@ export const secretServiceBackend = Effect.fn('secret service backend')(function
     get: alias =>
       Effect.gen(function* () {
         const binary = yield* located
-        const answer = yield* command(binary, ['lookup', service, options.namespace, account, alias])
+        const answer = yield* command(binary, ['lookup', service, options.namespace, account, alias], {
+          subject: `the value of ${alias}`,
+          next: `Keep content this long in a file, and store a shorter value under ${alias}.`,
+        })
         if (answer.exitCode === noMatch) return Option.none()
         if (answer.exitCode !== 0)
           return yield* Effect.fail(fail(`could not read ${alias} from the Secret Service (${binary} exited ${String(answer.exitCode)})`))
@@ -97,7 +101,11 @@ export const secretServiceBackend = Effect.fn('secret service backend')(function
       }),
     names: Effect.gen(function* () {
       const binary = yield* located
-      const answer = yield* command(binary, ['search', '--all', service, options.namespace])
+      const answer = yield* command(binary, ['search', '--all', service, options.namespace], {
+        subject: 'the list of stored aliases',
+        next: `Delete the largest items of the service ${options.namespace} in your keyring app, then retry.`,
+        reads: 'both',
+      })
       // Fail closed: a locked keyring exits 1 with an error, and reading that as "no aliases" would let a removal
       // report nothing stored while the key is still there.
       if (answer.exitCode !== 0 && !(answer.exitCode === noMatch && answer.stderr.trim() === ''))
@@ -118,6 +126,7 @@ export const secretServiceBackend = Effect.fn('secret service backend')(function
           args: ['store', `--label=notrecode ${input.alias}`, service, options.namespace, account, input.alias],
           stdin: { value: input.value, newline: false },
           next: locked,
+          whenCut: 'tail',
         })
         if (answer.exitCode !== 0)
           return yield* Effect.fail(fail(`could not store ${input.alias} in the Secret Service (${binary} exited ${String(answer.exitCode)})`))
@@ -127,7 +136,7 @@ export const secretServiceBackend = Effect.fn('secret service backend')(function
     remove: alias =>
       Effect.gen(function* () {
         const binary = yield* located
-        const answer = yield* command(binary, ['clear', service, options.namespace, account, alias])
+        const answer = yield* command(binary, ['clear', service, options.namespace, account, alias], 'tail')
         if (answer.exitCode === noMatch) return false
         if (answer.exitCode !== 0)
           return yield* Effect.fail(fail(`could not delete ${alias} from the Secret Service (${binary} exited ${String(answer.exitCode)})`))

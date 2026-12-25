@@ -58,4 +58,18 @@ describe('the Secret Service listing', () => {
     [`printf '%s\\n' 'secret-tool: The collection is locked' >&2`, 'exit 1'],
     outcome => assert.isTrue(Result.isFailure(outcome), 'a refused search must not read as an empty keyring'),
   )
+
+  live(
+    'a listing longer than what is read fails instead of naming only its last items',
+    [
+      `printf '%s\\n' 'attribute.account = NOTRECODE_FIRST_ALIAS' >&2`,
+      `head -c 5000000 /dev/zero | tr '\\0' 'a' >&2`,
+      `printf '\\n%s\\n' 'attribute.account = NOTRECODE_LAST_ALIAS' >&2`,
+    ],
+    outcome => {
+      if (Result.isSuccess(outcome)) return assert.fail(`a cut listing read as whole: ${outcome.success.join(', ')}`)
+      assert.include(String(outcome.failure), 'the list of stored aliases')
+      assert.notInclude(String(outcome.failure), '_ALIAS')
+    },
+  )
 })

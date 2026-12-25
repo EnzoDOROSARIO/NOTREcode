@@ -3,10 +3,12 @@ import { SecretBackendFailure } from '@notrecode/runtime-contracts/secret-backen
 import { Config, Duration, Effect, FileSystem, Option, Path, Redacted, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
-/** The most output one backend command may produce: a value, a list of names, a one-line error. Never a whole dump. */
-const maxOutputBytes = 64 * 1024
+/**
+ * The most of one backend command's output that is read. A listing prints every stored value next to its name, so it is
+ * far more than one value takes; an answer past it is refused (`WhenCut`).
+ */
+const maxOutputBytes = 4 * 1024 * 1024
 
-/** What a chatty store or vault still says: the end of its answer, behind the count of what did not fit. */
 const output = boundedOutput({ maxBytes: maxOutputBytes })
 
 const defaultTimeout = Duration.seconds(10)
@@ -17,6 +19,14 @@ interface RunInput {
   /** Whether the write ends in a newline (`security` reads lines; `secret-tool store` takes the raw stream). */
   readonly newline?: boolean | undefined
 }
+
+/**
+ * What an answer past the bound means to the caller. By default it is refused, because a value or a list that misses its
+ * start reads as whole: the object names what was asked for and the step that makes it fit. `reads: 'both'` is for a
+ * command that also answers on stderr. `tail` is for a caller that only needs the exit code or the last lines (a probe),
+ * and for a write, which already happened.
+ */
+export type WhenCut = 'tail' | { readonly subject: string; readonly next: string; readonly reads?: 'stdout' | 'both' | undefined }
 
 export interface RunOptions {
   /** The backend the failure names (`keychain`, `secret-service`). */
@@ -33,6 +43,8 @@ export interface RunOptions {
   readonly next: string
   /** How long the command may run before it counts as hung. Default: ten seconds. */
   readonly timeout?: Duration.Input | undefined
+  /** What to do with an answer past the bound. Default: refuse it. */
+  readonly whenCut?: WhenCut | undefined
 }
 
 export interface RunResult {
@@ -93,14 +105,12 @@ export class BackendBinaries {
     Effect.map(BackendBinaries.resolve(binary), resolved => resolved.includes('/'))
 }
 
-/** Bounded text from one stream; `boundedOutput` counts bytes and names what did not fit, unlike a character slice. */
-const collect = output.capture
-
 /**
  * Runs one store's or vault's command by its absolute path (or a PATH name such as `secret-tool`), with the value only
- * on stdin: bounded output, a ten second bound, and a failure that names the command that would fix the store. A
- * non-zero exit is the caller's answer (44 is "not found" to `/usr/bin/security`, 1 to `secret-tool`), not a failure of
- * this function. Both secret plugins run their binaries here; the only difference between them is what they put in.
+ * on stdin: bounded output, a ten second bound, and a failure that names the command that would fix the store. An answer
+ * past the bound fails too (`WhenCut`), and no failure quotes the output: it may be a secret. A non-zero exit is the
+ * caller's answer (44 is "not found" to `/usr/bin/security`, 1 to `secret-tool`), not a failure of this function.
+ * Both secret plugins run their binaries here; the only difference between them is what they put in.
  */
 export const run = (
   spawner: ChildProcessSpawner.ChildProcessSpawner['Service'],
@@ -150,11 +160,20 @@ const runFor = (
     const spawnOptions: ChildProcess.CommandOptions = { stdin, stdout: 'pipe', stderr: 'pipe', forceKillAfter: '1 second' }
     const spawn: ChildProcess.CommandOptions = options.env === undefined ? spawnOptions : { ...spawnOptions, env: options.env }
     const handle = yield* spawner.spawn(ChildProcess.make(binary, [...options.args], spawn)).pipe(Effect.mapError(() => fail(`could not start ${binary}`)))
-    const [stdout, stderr, exitCode] = yield* Effect.all([collect(handle.stdout), collect(handle.stderr), handle.exitCode], { concurrency: 'unbounded' }).pipe(
-      Effect.mapError(() => fail(`${binary} could not be read`)),
-    )
+    const [stdout, stderr, exitCode] = yield* Effect.all([output.captureTail(handle.stdout), output.captureTail(handle.stderr), handle.exitCode], {
+      concurrency: 'unbounded',
+    }).pipe(Effect.mapError(() => fail(`${binary} could not be read`)))
 
-    return { exitCode: Number(exitCode), stdout, stderr }
+    const whenCut = options.whenCut ?? { subject: 'this command', next: options.next }
+    // A non-zero exit is the caller's answer and carries no value, so only a success is refused.
+    if (whenCut !== 'tail' && Number(exitCode) === 0 && (stdout.truncated || (whenCut.reads === 'both' && stderr.truncated)))
+      return yield* new SecretBackendFailure({
+        backend: options.backend,
+        message: `${binary} printed more than the ${maxOutputBytes / 1024 / 1024} MiB read for ${whenCut.subject}, so its answer is incomplete and is not used`,
+        hint: whenCut.next,
+      })
+
+    return { exitCode: Number(exitCode), stdout: stdout.text, stderr: stderr.text }
   }).pipe(
     // The child's handle lives in its own scope, closed here: a backend operation carries no requirement of its own.
     Effect.scoped,

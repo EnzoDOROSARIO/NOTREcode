@@ -1,7 +1,7 @@
 import { SecretBackendFailure, type SecretBackend } from '@notrecode/runtime-contracts/secret-backends'
 import { Effect, FileSystem, Option, Path, Redacted, Result, Schema } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
-import { run } from './run.ts'
+import { run, type WhenCut } from './run.ts'
 
 /** `security` answers this when no item matches: the same "not found" the file store gets from a missing key. */
 const itemNotFound = 44
@@ -74,7 +74,7 @@ export const keychainBackend = Effect.fn('keychain backend')(function* (
   const index = path.join(directory, namesFile)
   const next = `Unlock the login keychain: \`security unlock-keychain ${loginKeychain}\`.`
   const fail = (message: string, hint: string = next) => new SecretBackendFailure({ backend: 'keychain', message, hint })
-  const command = (args: ReadonlyArray<string>) => run(spawner, binary, { backend: 'keychain', args, next })
+  const command = (args: ReadonlyArray<string>, whenCut: WhenCut) => run(spawner, binary, { backend: 'keychain', args, next, whenCut })
 
   const readNames: Effect.Effect<ReadonlyArray<string>, SecretBackendFailure> = Effect.gen(function* () {
     const present = yield* fs.exists(index).pipe(Effect.mapError(() => fail(`could not check whether ${index} exists`)))
@@ -102,7 +102,7 @@ export const keychainBackend = Effect.fn('keychain backend')(function* (
    * Whether the login keychain is unlocked: `show-keychain-info` answers without prompting either way. A store that
    * cannot be asked at all reports `locked` with the unlock command, which is what a probe must answer (never fail).
    */
-  const unlocked = command(['show-keychain-info']).pipe(
+  const unlocked = command(['show-keychain-info'], 'tail').pipe(
     Effect.map(answer => answer.exitCode === 0),
     Effect.catchTag('SecretBackendFailure', () => Effect.succeed(false)),
   )
@@ -127,7 +127,10 @@ export const keychainBackend = Effect.fn('keychain backend')(function* (
     }),
     get: alias =>
       Effect.gen(function* () {
-        const answer = yield* command(['find-generic-password', '-s', options.namespace, '-a', alias, '-w'])
+        const answer = yield* command(['find-generic-password', '-s', options.namespace, '-a', alias, '-w'], {
+          subject: `the value of ${alias}`,
+          next: `Keep content this long in a file, and store a shorter value under ${alias}.`,
+        })
         if (answer.exitCode === itemNotFound) return Option.none()
         if (answer.exitCode !== 0) return yield* Effect.fail(fail(`could not read ${alias} from the keychain (${binary} exited ${String(answer.exitCode)})`))
 
@@ -146,7 +149,7 @@ export const keychainBackend = Effect.fn('keychain backend')(function* (
               'Keep it in the plain file instead: `notre config set secret-stores.writeTo file`, then store it again.',
             ),
           )
-        const answer = yield* run(spawner, binary, { backend: 'keychain', args: ['-i'], stdin: { value: write.success }, next })
+        const answer = yield* run(spawner, binary, { backend: 'keychain', args: ['-i'], stdin: { value: write.success }, next, whenCut: 'tail' })
         if (answer.exitCode !== 0)
           return yield* Effect.fail(fail(`could not store ${input.alias} in the keychain (${binary} exited ${String(answer.exitCode)})`))
         if (!previous.includes(input.alias)) yield* writeNames([...previous, input.alias])
@@ -156,7 +159,7 @@ export const keychainBackend = Effect.fn('keychain backend')(function* (
     remove: alias =>
       Effect.gen(function* () {
         const previous = yield* readNames
-        const answer = yield* command(['delete-generic-password', '-s', options.namespace, '-a', alias])
+        const answer = yield* command(['delete-generic-password', '-s', options.namespace, '-a', alias], 'tail')
         if (answer.exitCode === itemNotFound) {
           if (previous.includes(alias)) yield* writeNames(previous.filter(name => name !== alias))
           return false

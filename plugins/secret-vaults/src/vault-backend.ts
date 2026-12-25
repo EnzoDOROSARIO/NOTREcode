@@ -86,6 +86,7 @@ export const vaultBackend = Effect.fn('vault backend')(function* (
       env: options.env,
       next: install,
       timeout: probeBound,
+      whenCut: 'tail',
     }).pipe(
       Effect.map(Option.some),
       // The contract says a probe never fails: a version that did not answer leaves the binary installed (it is on
@@ -113,6 +114,7 @@ export const vaultBackend = Effect.fn('vault backend')(function* (
       env: options.env,
       next: definition.unlock,
       timeout: probeBound,
+      whenCut: 'tail',
     }).pipe(
       Effect.map(Option.some),
       Effect.catchTag('SecretBackendFailure', () => Effect.succeed(Option.none<RunResult>())),
@@ -169,6 +171,10 @@ export const vaultBackend = Effect.fn('vault backend')(function* (
           env: options.env,
           next: definition.unlock,
           timeout: options.timeout,
+          whenCut: {
+            subject: `the value of ${alias}`,
+            next: `Keep content this long in a file, and store a shorter value for ${alias} in ${definition.label}.`,
+          },
         }).pipe(Effect.tapError(() => recheck))
         if (answer.exitCode === 0) {
           const text = definition.firstLine === true ? (answer.stdout.split('\n')[0] ?? '') : answer.stdout.replace(/\r?\n$/u, '')

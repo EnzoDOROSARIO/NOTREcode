@@ -113,6 +113,22 @@ describe('a read-only vault backend', () => {
     })
   }
 
+  live('refuses a value longer than what is read, instead of handing on its end', () =>
+    Effect.gen(function* () {
+      const definition = vaults.find(vault => vault.binary === 'secret')
+      if (definition === undefined) return yield* Effect.die('the secret vault is built in')
+      const fake = yield* fakeVaults()
+      const { name, settings } = mapping(definition)
+      yield* configureFake(fake, { name, value: `${sentinel}${'a'.repeat(5_000_000)}` })
+      const backend = yield* backendOf({ definition, env: fake.env, settings })
+
+      const failure = yield* Effect.flip(backend.get('ANTHROPIC_API_KEY'))
+      assert.include(failure.message, 'the value of ANTHROPIC_API_KEY')
+      assert.include(String(failure.hint), 'store a shorter value')
+      assert.notInclude(`${String(failure)} ${failure.message} ${String(failure.hint)}`, 'aaaa')
+    }),
+  )
+
   live('reports a missing CLI with the exact install command for its platform', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
