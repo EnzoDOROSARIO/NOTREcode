@@ -4,9 +4,9 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { runsDriving, runsList } from '@notrecode/runs'
+import { runKind, runsCancel, runsDriving, runsList, runsStart } from '@notrecode/runs'
 import { type Message, messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
-import { Deferred, Effect, Ref, Schedule, type Scope } from 'effect'
+import { Deferred, Effect, Ref, Schedule, Schema, type Scope } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { agentInterrupt, agentRun, agentSteer } from '../src/index.ts'
 import { agentQueueAdd, agentQueueList, agentQueueMove, agentQueuePause, agentQueueSend } from '../src/queue-contracts.ts'
@@ -278,6 +278,26 @@ const queuesSteers = definePlugin({
   ]),
 })
 
+const neverEndsKind = 'fixture.never-ends.turn'
+/** A turn of another runtime that reads no message and runs until it is cancelled. */
+const neverEnds = (started: Deferred.Deferred<void>) =>
+  definePlugin({
+    id: 'fixture-never-ends',
+    version: '1.0.0',
+    setup: Effect.succeed(
+      runKind({
+        kind: neverEndsKind,
+        description: 'A fixture turn that never ends by itself.',
+        input: Schema.Struct({}),
+        output: Schema.Struct({}),
+        startOperation: agentRun.id,
+        run: () => Deferred.succeed(started, undefined).pipe(Effect.andThen(Effect.never)),
+      }),
+    ),
+  })
+
+const byMail = withInvocation({ participant: { id: 'mail:agent:other', kind: 'automation' }, scope: {}, correlationId: 'by-mail' })
+
 const quick = { ...gatedTurn.agentLoop, queue: { claimMillis: 60 } }
 const turns = [...gatedTurn.turns, { text: ['next turn'] }, { text: ['turn after'] }]
 
@@ -409,6 +429,46 @@ describe('a message for a turn another server drives', () => {
       )
     }),
   )
+
+  // 2026-12-26: a thread moved from Codex to Claude for a usage limit read its waiting mail only when the moved turn ended.
+  for (const moved of [true, false])
+    live(
+      `mail behind a turn that was ended ${moved ? 'is read by the running turn of the agent that took over' : 'keeps waiting when the same agent goes on'}`,
+      () =>
+        Effect.gen(function* () {
+          const dirs = yield* scratch
+          const held = yield* gate
+          const cli = yield* Deferred.make<void>()
+          const gated = moved ? turns : [...gatedTurn.turns.slice(0, 1), ...turns]
+          yield* session(
+            { ...dirs, agentLoop: quick, plugins: [fixtureTools(held), neverEnds(cli)], turns: gated },
+            Effect.gen(function* () {
+              const kernel = yield* Kernel
+              const thread = yield* kernel.invoke(threadsCreate, { title: 'moved' })
+              const threadId = thread.id
+              yield* kernel.invoke(messagesSend, { thread: threadId, parts: [{ _tag: 'Text', text: 'first' }] })
+              yield* moved
+                ? kernel.invoke(runsStart, { kind: neverEndsKind, input: {}, threadId }).pipe(Effect.forkChild, Effect.andThen(Deferred.await(cli)))
+                : kernel.invoke(agentRun, { threadId }).pipe(Effect.andThen(Deferred.await(held.reached)))
+              const [cut] = yield* kernel.invoke(runsList, { threadId, limit: 1 })
+              yield* kernel.invoke(agentQueueAdd, { threadId, text: 'mail' }).pipe(byMail)
+              yield* kernel.invoke(agentQueueAdd, { threadId, text: 'typed' })
+              yield* kernel.invoke(runsCancel, { runId: cut?.runId ?? '', reason: 'the thread goes on', force: true })
+              yield* kernel.invoke(messagesSend, { thread: threadId, parts: [{ _tag: 'Text', text: 'go on' }] })
+              const { runId } = yield* kernel.invoke(agentRun, { threadId, agent: 'default' })
+              // Read by the running turn after everything older that is aimed at it.
+              yield* kernel.invoke(agentQueueAdd, { threadId, text: 'aimed', steers: { runId } })
+              yield* until(messagesOf(threadId), found => found.includes('human:aimed'))
+              if (moved) yield* until(queueOf(threadId), found => found.length === 1)
+              assert.deepStrictEqual(yield* queueOf(threadId), moved ? ['typed:queued'] : ['typed:queued', 'mail:queued'], 'a person first')
+              const posts = (yield* messagesOf(threadId)).filter(text => text.endsWith(':mail'))
+              assert.deepStrictEqual(posts, moved ? ['automation:mail'] : [], 'posted once, while the turn runs')
+              yield* Deferred.succeed(held.release, undefined)
+              yield* settled(runId)
+            }),
+          )
+        }),
+    )
 
   live('a turn that moves to another server between the claim and the post: the row goes back, and its new driver posts it once', () =>
     Effect.gen(function* () {

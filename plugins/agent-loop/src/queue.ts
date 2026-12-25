@@ -5,7 +5,7 @@ import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { OperationDenied } from '@notrecode/kernel/errors'
 import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
 import { repeatWhileCurrent } from '@notrecode/kernel/repeat-while-current'
-import { runsDriving, runsGet, runsWatch } from '@notrecode/runs/contracts'
+import { runsDriving, runsGet, runsList, runsWatch } from '@notrecode/runs/contracts'
 import { RunReason } from '@notrecode/runs/run-control'
 import { type Migration, migrate } from '@notrecode/storage'
 import { cutOffPartKind, type Message, MessagePart, messagesList, messagesSend, threadsGet } from '@notrecode/threads/contracts'
@@ -175,6 +175,9 @@ const refillOf = (run: {
 /** Whether a turn is a follow-up that waits for its account: for the refill of a spent limit, or for a sign-in. */
 const waitsForAccount = (run: Parameters<typeof refillOf>[0]) =>
   Option.isSome(refillOf(run)) || (run.state === 'waiting' && QuotaWait.followsUp(run.runId) && run.pendingWait?.key.startsWith('sign-in:') === true)
+
+/** The states of a turn the queue acts on: its start, for mail that waited under another agent, and its end. */
+const turnMoments: ReadonlySet<string> = new Set(['running', 'completed', 'failed'])
 
 /** One send's hold on its row: the end it last wrote, which is how it knows the row is still its own. */
 interface Claim {
@@ -1083,6 +1086,31 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
   )
 
   /**
+   * Aims the automatic messages a thread kept waiting under another agent at the turn that starts now. An agent that
+   * reads nothing mid-turn (Codex) leaves its mail without a turn's name, so after a move to one that does, the mail
+   * waited for the moved turn to end (2026-12-26: five minutes, and its sender took it for lost). Only on a thread that
+   * changed agent: elsewhere what waits behind a turn is held back on purpose (`combineChars`, a person's message first).
+   * `held_by` names a turn that already gave the row back, so each turn is offered it once.
+   */
+  const followMoved = (run: { readonly runId: string; readonly kind: string; readonly threadId: string; readonly createdAt: number }) =>
+    Effect.gen(function* () {
+      if (yield* isPaused(run.threadId)) return
+      const rows = yield* sql<Row>`SELECT ${columns} FROM message_queue WHERE thread_id = ${run.threadId} AND state = 'queued'
+        AND steers IS NULL AND created_at < ${run.createdAt} AND held_by IS NOT ${run.runId} ORDER BY seq`
+      const waiting = rows.filter(shares)
+      const last = Array.isReadonlyArrayEmpty(waiting) ? Option.none() : yield* LastTurn.of(run.threadId)
+      if (Option.isNone(last) || last.value.runId !== run.runId) return
+      const turns = yield* (yield* Kernel).invoke(runsList, { kinds: yield* LastTurn.kinds, threadId: run.threadId, limit: 20 })
+      /** The agent whose turn the message waited behind: the newest one started before it. */
+      const waitedBehind = (row: Row) => turns.filter(turn => turn.createdAt <= row.created_at).toSorted((a, b) => b.createdAt - a.createdAt)[0]?.kind
+      yield* Effect.forEach(
+        waiting.filter(row => ![undefined, run.kind].includes(waitedBehind(row))),
+        row => sql`UPDATE message_queue SET steers = ${run.runId}, steer_mode = NULL WHERE id = ${row.id} AND state = 'queued' AND steers IS NULL`,
+        { discard: true },
+      )
+    })
+
+  /**
    * Steers the rows that name a turn this server drives into it. The runs plugin is asked again after the claim: a turn
    * that ended or moved to another server in between gets its row back, for its next driver or as the next turn.
    */
@@ -1271,16 +1299,20 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
     const kernel = yield* handle.ready
     // Watch first, then settle what the last server left, so a turn that ends during the recovery is not missed.
     const watching = kernel.stream(runsWatch, { fromNow: true }).pipe(
-      Stream.filter(event => event.event._tag === 'Lifecycle' && (event.event.state === 'completed' || event.event.state === 'failed')),
+      Stream.filter(event => event.event._tag === 'Lifecycle' && turnMoments.has(event.event.state)),
       Stream.runForEach(event =>
         Effect.gen(function* () {
           const run = yield* kernel.invoke(runsGet, { runId: event.runId })
           if (run.threadId === null || !(yield* LastTurn.kinds).includes(run.kind)) return
+          if (event.event._tag === 'Lifecycle' && event.event.state === 'running') {
+            yield* followMoved({ ...run, threadId: run.threadId })
+            return
+          }
           ended.set(run.threadId, run.runId)
           yield* sendAfter(run.threadId, run.runId)
         }).pipe(
           Effect.provideService(Kernel, kernel),
-          Effect.catchCause(cause => Effect.logWarning(`a queued message was not sent after turn ${event.runId}: ${Cause.pretty(cause)}`)),
+          Effect.catchCause(cause => Effect.logWarning(`a queued message did not follow turn ${event.runId}: ${Cause.pretty(cause)}`)),
         ),
       ),
     )
