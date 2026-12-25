@@ -322,15 +322,33 @@ const select = (options: {
   return null
 }
 
+const isJsonObject = Schema.is(Schema.Record(Schema.String, Schema.Json))
+/** Names the plain object type: what `Schema.is` narrows to is an intersection, which cannot be spread. */
+const isRecord = (value: Schema.Json | undefined): value is Schema.JsonObject => isJsonObject(value)
+
+type PluginEntry = { readonly enabled?: boolean; readonly config?: Schema.Json }
+
 /**
- * `child` over `parent`, by the rules a project applies over an installation: a plugin's `enabled` wins and its `config`
- * replaces the parent's whole, directories add up, `load` and `approvals.mode` are replaced (both come from the same person).
+ * One plugin's entry over the weaker one. Its `config` merges by top-level field, the unit a settings key names, so a
+ * profile that sets `web.threadMarks` leaves the installation's `web.theme` in use. A field's own value is replaced whole.
+ */
+const entryOver = <Entry extends PluginEntry>(parent: Entry | undefined, child: Entry): Entry => {
+  const merged = { ...parent, ...child }
+  const under: Schema.Json | undefined = parent?.config
+  const over: Schema.Json | undefined = child.config
+  return isRecord(under) && isRecord(over) ? { ...merged, config: { ...under, ...over } } : merged
+}
+
+/**
+ * `child` over `parent`: a plugin's `enabled` wins and its `config` changes only the fields it names (`entryOver`),
+ * directories add up, `load` and `approvals.mode` are replaced (both come from the same person). A project is stricter:
+ * `mergeConfig` replaces a plugin's `config` whole.
  */
 const layer = (parent: ProfileConfig, child: ProfileConfig): ProfileConfig => {
   const builtin = { ...parent.plugins?.builtin }
-  for (const [id, settings] of Object.entries(child.plugins?.builtin ?? {})) builtin[id] = { ...builtin[id], ...settings }
+  for (const [id, settings] of Object.entries(child.plugins?.builtin ?? {})) builtin[id] = entryOver(builtin[id], settings)
   const installed = { ...parent.plugins?.installed }
-  for (const [id, settings] of Object.entries(child.plugins?.installed ?? {})) installed[id] = { ...installed[id], ...settings }
+  for (const [id, settings] of Object.entries(child.plugins?.installed ?? {})) installed[id] = entryOver(installed[id], settings)
   const directories = [...(parent.plugins?.directories ?? []), ...(child.plugins?.directories ?? [])]
   const load = child.plugins?.load ?? parent.plugins?.load
   const mode = child.approvals?.mode ?? parent.approvals?.mode

@@ -255,6 +255,22 @@ const nonBuiltinRows = (installed: Schema.Json | null): Schema.Json | null => {
 }
 
 /**
+ * What a project-scope write hides: a project's plugin settings replace the person's own whole, so the first one written
+ * there takes every other setting of that plugin out of use. Names them and the write that keeps them.
+ */
+const hidingNote = (options: { readonly definition: SettingDefinition; readonly settings: ReadonlyArray<SettingDefinition>; readonly layers: Layers }) => {
+  const { key, plugin } = options.definition.info
+  const hidden = options.settings.flatMap(definition => {
+    if (definition.merge !== 'builtin-config' || definition.info.plugin !== plugin || definition.info.key === key) return []
+    const { layers, source } = resolveSetting(definition, options.layers)
+    return source === 'default' && layers.some(layer => layer.source !== 'project') ? [definition.info.key] : []
+  })
+  if (hidden.length === 0) return null
+
+  return `In this project, ${hidden.join(', ')} no longer ${hidden.length === 1 ? 'applies' : 'apply'}: a project's ${plugin} settings replace yours whole. To keep them, take this one back (\`notre config unset ${key} --scope project\`) and set it for yourself (\`notre config set ${key} <value> --scope installation\`).`
+}
+
+/**
  * A write a stronger layer masks: saved, but not what applies. Names the layer that wins and how to write there, so a
  * person never edits a value that silently changes nothing.
  */
@@ -676,6 +692,9 @@ export const makeConfigService = Effect.fn('config service make')(function* (opt
 
     const effective = resolveSetting(definition, layers)
     const masked = value !== undefined && effective.source !== scope && !ConfigDocument.sameJson(effective.value, value)
+    const hiding =
+      scope === 'project' && value !== undefined && layers.project?.active === true ? hidingNote({ definition, settings: registry.settings, layers }) : null
+    const note = masked ? maskedNote({ key: definition.info.key, scope, effective, profile: layers.profile?.name ?? null }) : effective.note
     const result: SetResult = {
       key: definition.info.key,
       scope,
@@ -685,7 +704,7 @@ export const makeConfigService = Effect.fn('config service make')(function* (opt
       apply: definition.info.apply,
       restartRequired: definition.info.apply === 'restart' && scope !== 'thread' && !ConfigDocument.sameJson(previous, value),
       effective,
-      note: masked ? maskedNote({ key: definition.info.key, scope, effective, profile: layers.profile?.name ?? null }) : effective.note,
+      note: hiding === null ? note : note === null ? hiding : `${note} ${hiding}`,
       live: applied,
     }
     return result

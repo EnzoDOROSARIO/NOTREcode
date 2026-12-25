@@ -100,7 +100,7 @@ const live = (name: string, test: () => Effect.Effect<void, unknown, NodeService
 /** The recovery hint of a boot failure (a config read error carries none). */
 const hintOf = (error: { readonly _tag: string }) => ('hint' in error && typeof error.hint === 'string' ? error.hint : '')
 
-const sourceOf = (settings: ReadonlyArray<{ readonly key: string; readonly source: string; readonly value: Schema.Json }>, key: string) =>
+const sourceOf = <Row extends { readonly key: string; readonly source: string; readonly value: Schema.Json }>(settings: ReadonlyArray<Row>, key: string) =>
   settings.find(each => each.key === key) ?? assert.fail(`no ${key}`)
 
 describe('user profiles: layering', () => {
@@ -188,6 +188,35 @@ describe('user profiles: layering', () => {
       assert.strictEqual(sourceOf(settings, 'reviews.enabled').source, 'default')
       const elsewhere = (yield* fixture.config.get({ key: 'approvals.mode' })).settings
       assert.deepInclude(sourceOf(elsewhere, 'approvals.mode'), { source: 'profile', value: 'full-access' })
+    }),
+  )
+
+  live('a profile that sets one field of a plugin leaves the installation’s other fields in use, at boot and in config.get', () =>
+    Effect.gen(function* () {
+      const regions = { 'statusbar.items': { shown: ['runs.here'] } }
+      const web = { theme: { mode: 'light', name: 'default' }, regions, threadMarks: 'color' }
+      const base = profile('base', { config: { plugins: { builtin: { runs: { config: { pollIntervalMillis: 700 } } } } } })
+      const mine = profile('mine', {
+        extends: 'base',
+        config: { plugins: { builtin: { web: { config: { threadMarks: 'both' } }, runs: { config: {} } } } },
+      })
+      const installation = { profile: { default: 'mine' }, plugins: { builtin: { web: { config: web }, runs: { config: { pollIntervalMillis: 500 } } } } }
+      const fixture = yield* setup({ installation, homeProfiles: [base, mine] })
+      const booted = (yield* fixture.boot()).config.plugins.builtin
+      assert.deepStrictEqual(booted['web']?.config, { ...web, threadMarks: 'both' })
+      assert.deepStrictEqual(booted['runs']?.config, { pollIntervalMillis: 700 }, 'a profile over the one it extends merges the same way')
+
+      const settings = (yield* fixture.config.get({})).settings
+      assert.deepInclude(sourceOf(settings, 'web.theme'), { value: web.theme, source: 'installation', note: null })
+      assert.deepInclude(sourceOf(settings, 'web.regions'), { value: regions, source: 'installation' })
+      assert.deepInclude(sourceOf(settings, 'web.threadMarks'), { value: 'both', source: 'profile' })
+      assert.deepInclude(sourceOf(settings, 'runs.pollIntervalMillis'), { value: 700, source: 'profile' })
+
+      // A project still replaces the plugin's config whole.
+      const inProject = yield* setup({ installation, homeProfiles: [base, mine], project: { plugins: { builtin: { runs: { config: {} } } } } })
+      assert.deepStrictEqual((yield* inProject.boot()).config.plugins.builtin['runs']?.config, {})
+      const poll = sourceOf((yield* inProject.config.get({})).settings, 'runs.pollIntervalMillis')
+      assert.strictEqual(poll.source, 'default')
     }),
   )
 

@@ -226,6 +226,21 @@ describe('provenance', () => {
 })
 
 describe('set and unset', () => {
+  live('a project write that takes the person’s other settings of that plugin out of use names them', () =>
+    Effect.gen(function* () {
+      const { service } = yield* setup({ installation: { plugins: { builtin: { runs: { config: { pollIntervalMillis: 500, maxRunningTurns: 3 } } } } } })
+      const written = yield* service.set({ key: 'runs.pollIntervalMillis', value: 700, scope: 'project' })
+      assert.include(written.note, 'runs.maxRunningTurns no longer applies')
+      assert.include(written.note, '--scope installation')
+      assert.deepInclude(one((yield* service.get({ key: 'runs.maxRunningTurns' })).settings), { source: 'default' })
+      // Nothing of the person's is hidden: no note.
+      const other = yield* service.set({ key: 'runs.pollIntervalMillis', value: 800, scope: 'installation' })
+      assert.notInclude(other.note ?? '', 'no longer')
+      const alone = yield* setup({})
+      assert.isNull((yield* alone.service.set({ key: 'runs.pollIntervalMillis', value: 700, scope: 'project' })).note)
+    }),
+  )
+
   live('settings saved at the same moment are all kept, in the file and in the history', () =>
     Effect.gen(function* () {
       const { service, installationFile, readJson } = yield* setup({ installation: { server: { port: 8080 } } })

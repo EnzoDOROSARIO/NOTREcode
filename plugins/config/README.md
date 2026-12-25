@@ -66,10 +66,12 @@ the CLI means a user profile.
 
 ### Layering
 
-`defaults → installation → profile → project → thread`, by the same rules a project applies over an installation: a
-built-in's `enabled` wins per layer and its `config` replaces the weaker layer's whole, plugin directories add up, and
-the environment still overrides every file. Approval mode: a profile a person chose (flag, environment, installation)
-replaces the installation's mode; one a repository suggested may only tighten it; a project may tighten either. The
+`defaults → installation → profile → project → thread`: a built-in's `enabled` wins per layer and plugin directories add
+up. A profile changes only the `config` fields it names, over the installation and over the profiles it is composed from,
+so one that sets `web.threadMarks` keeps the installation's `web.theme`; a field's value is replaced whole. A project's
+`config` replaces the weaker layers' whole, so a repository cannot half-change a plugin; a `config.set` at project scope
+names the settings it hides. The environment still overrides every file. Approval mode: a profile a person chose (flag,
+environment, installation) replaces the installation's mode; one a repository suggested may only tighten it; a project may tighten either. The
 runtime applies this at boot and on every live reload (`ConfigLayers.load` overlays the profile on the installation
 document before `mergeConfig`), and `config.get` names `profile` as the source with the profile file (and its `extends`
 chain) as the location; `config.resolve` (runtime) reports the same `profile` source.

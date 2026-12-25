@@ -11,7 +11,11 @@ import { onCalls, openSession, platform, type Viewport } from '@notrecode/web-te
  *
  * The page's socket is proxied: `hold` keeps the server's answer to `ui.contributions` back (a slow server), `fail`
  * answers the first one with a failure (a server that failed the read) and lets the next through.
+ *
+ * Owner 2026-12-25: a theme chosen with Cmd+K is there from the first frame of a reload too, on a dark system. The page's
+ * start script paints it, which only a browser runs (`theme-picker.system.test.ts` proves the choice is kept).
  */
+const modKey = globalThis.process?.platform === 'darwin' ? 'Meta' : 'Control'
 const desktop: Viewport = { name: 'desktop', width: 1280, height: 800 }
 
 interface Plan {
@@ -77,10 +81,46 @@ const loaded = (page: Page) => Effect.promise(() => page.locator('[data-plugins=
 /** The layout with the tabs the plugins offered is on the server: a reload before that restores the one without them. */
 const saved = (page: Page) => Effect.promise(() => page.locator('[data-wb-restored][data-wb-saved="true"]').waitFor({ state: 'attached', timeout: 30_000 }))
 
+/**
+ * The scheme and theme the page has when its body appears: its head has run, the theme's script among it, and none of its
+ * modules has, so nothing was asked of the server yet. Whatever the browser draws first, it draws this.
+ */
+const recordFirstPaint = (page: Page) =>
+  Effect.promise(() =>
+    page.addInitScript(() => {
+      sessionStorage.removeItem('test.first-paint')
+      const seen = new MutationObserver(() => {
+        if (document.body === null) return
+        seen.disconnect()
+        const { scheme, theme } = document.documentElement.dataset
+        const style = document.getElementById('notre-theme-contributed') !== null
+        sessionStorage.setItem('test.first-paint', JSON.stringify({ scheme, theme, style }))
+      })
+      seen.observe(document, { childList: true, subtree: true })
+    }),
+  )
+
+const firstPaint = (page: Page) =>
+  Effect.promise(async () => {
+    const recorded = await page.waitForFunction(() => sessionStorage.getItem('test.first-paint'), undefined, { timeout: 10_000 })
+
+    return JSON.parse((await recorded.jsonValue()) ?? 'null')
+  })
+
+/** Picks a theme row of the palette's Change theme…, and waits until this browser keeps it. */
+const choose = (page: Page, options: { readonly row: string; readonly kept: string }) =>
+  Effect.promise(async () => {
+    await page.keyboard.press(`${modKey}+k`)
+    await page.locator('#palette-input').fill('theme')
+    await page.locator('[data-value="action:theme.choose:page:pick"]').click({ timeout: 20_000 })
+    await page.locator(`[data-value="action:theme.choose:${options.row}"]`).click({ timeout: 20_000 })
+    await page.waitForFunction(({ key, kept }) => localStorage.getItem(key) === kept, { key: 'notrecode.theme', kept: options.kept }, { timeout: 10_000 })
+  })
+
 describe('a reload before the plugins’ UI registered', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'wears the titles this device last saw, never raw kind ids, and a failed read is asked again instead of saying the plugins are gone',
+      'wears the titles this device last saw, never raw kind ids, and a failed read is asked again instead of saying the plugins are gone; the first frame has the chosen theme',
       () =>
         Effect.gen(function* () {
           const { open, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Done.'] }]))
@@ -113,8 +153,20 @@ describe('a reload before the plugins’ UI registered', () => {
 
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
           yield* Effect.promise(() => page.close())
+
+          const themed = yield* open({ ...desktop, colorScheme: 'dark' })
+          yield* loaded(themed)
+          yield* recordFirstPaint(themed)
+          yield* choose(themed, { row: 'light', kept: JSON.stringify({ mode: 'light', name: 'default' }) })
+          yield* Effect.promise(() => themed.reload())
+          assert.deepStrictEqual(yield* firstPaint(themed), { scheme: 'light', style: false }, 'light, on a dark system')
+          // A plugin's theme comes with rules of its own.
+          yield* loaded(themed)
+          yield* choose(themed, { row: 'theme:koi-pond', kept: JSON.stringify({ mode: 'light', name: 'koi-pond' }) })
+          yield* Effect.promise(() => themed.reload())
+          assert.deepInclude(yield* firstPaint(themed), { theme: 'koi-pond', style: true })
         }).pipe(Effect.scoped),
-      // One dev process and one Chromium page: a boot and three reloads.
+      // One dev process and two Chromium pages: a boot and five reloads.
       90_000,
     )
   })

@@ -138,16 +138,15 @@ export const resolveSetting = (definition: SettingDefinition, layers: Layers): E
       break
     }
     case 'builtin-config': {
-      // The strongest layer holding the plugin's `config` object replaces the others whole (configs never deep-merge).
+      // A profile changes only the fields it names over the installation; a project's `config` object replaces both whole.
       const configPath = info.path.slice(0, -1)
-      const owner = candidates.filter(candidate => candidate.layer.active && isObject(getAt(candidate.layer.document, configPath))).at(-1)
-      if (owner !== undefined) {
-        const value = getAt(owner.layer.document, info.path)
-        if (value !== undefined) effective = { value, source: owner.source }
-        const shadowed = active.filter(layer => layer.source !== owner.source)
-        if (shadowed.length > 0)
-          note = `${owner.source} sets ${configPath.join('.')}, which replaces ${shadowed.map(layer => layer.source).join(' and ')}'s whole: their ${info.key} does not apply.`
-      }
+      const shared = active.filter(layer => layer.source !== 'thread')
+      const project = layers.project !== null && layers.project.active && isObject(getAt(layers.project.document, configPath))
+      const strongest = project ? shared.find(layer => layer.source === 'project') : shared.at(-1)
+      if (strongest !== undefined) effective = { value: strongest.value, source: strongest.source }
+      const shadowed = project ? shared.filter(layer => layer.source !== 'project') : []
+      if (shadowed.length > 0)
+        note = `project sets ${configPath.join('.')}, which replaces ${shadowed.map(layer => layer.source).join(' and ')}'s whole: their ${info.key} does not apply.`
       break
     }
   }

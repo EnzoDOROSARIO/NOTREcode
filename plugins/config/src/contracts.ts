@@ -111,7 +111,7 @@ export const EffectiveSetting = Schema.Struct({
   scopes: Schema.Array(ConfigScope),
   secret: Schema.Boolean,
   description: Schema.String,
-  /** A merge rule worth knowing: the stricter approval wins, directories concatenate, a project replaces a plugin's whole config. */
+  /** A merge rule worth knowing: the stricter approval wins, directories concatenate, a profile changes only the fields it names, a project replaces a plugin's whole config. */
   note: Schema.NullOr(Schema.String),
 })
 export type EffectiveSetting = typeof EffectiveSetting.Type
@@ -224,7 +224,7 @@ export const configSet = defineOperation({
   // One whole value at one key: a write a dropped connection cut is sent again once it is back (the status bar, panel names).
   idempotent: true,
   description:
-    'Write one setting at a scope (default: where it wins, the layer that already sets it, else the active user profile for what travels with a person and the installation for machine settings), validated against its Schema before anything is written; a value a stronger layer masks comes back with a note naming that layer. Run only when the user asked to change configuration. A running runtime applies it at once (a new generation) unless the setting is restart-only; the result says which.',
+    'Write one setting at a scope (default: where it wins, the layer that already sets it, else the active user profile for what travels with a person and the installation for machine settings), validated against its Schema before anything is written; a value a stronger layer masks comes back with a note naming that layer, and one written for a project with a note naming the person’s settings of that plugin it hides there. Run only when the user asked to change configuration. A running runtime applies it at once (a new generation) unless the setting is restart-only; the result says which.',
   input: Schema.Struct({ key: Schema.String, value: Schema.Json, ...WriteInput }),
   output: SetResult,
   error: WriteErrors,

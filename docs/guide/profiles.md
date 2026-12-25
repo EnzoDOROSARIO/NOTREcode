@@ -45,7 +45,8 @@ differs from the defaults:
 ```
 
 A profile is a layer, not a whole config: every key it does not name keeps coming from the installation, the project or
-the defaults, in that order. `differs from the defaults` is the whole delta, so nothing is hidden behind an empty key.
+the defaults, in that order. That holds inside one plugin too: a profile that sets `web.threadMarks` keeps the theme your
+installation chose. `differs from the defaults` is the whole delta, so nothing is hidden behind an empty key.
 
 ## Several profiles: `use`
 
@@ -63,7 +64,7 @@ of them, and it is the only entry you have to read to know what the profile is m
 ```
 
 1. Entries apply left to right, so a **later entry wins** where two of them set the same key.
-2. The document applies last, whole: a `config` or `accounts` block of its own overrides what it composed.
+2. The document applies last: each setting it names overrides the one it composed, and the others stay.
 3. `extends` keeps its one-parent meaning and reads as `use: ["full"]`; a document that sets both is refused rather than
    guessed at.
 4. A profile named twice applies once, where it first appears, so a diamond in the composition is not counted twice.

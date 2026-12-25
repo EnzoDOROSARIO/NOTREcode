@@ -8,7 +8,7 @@ type JsonSchema = { readonly [key: string]: Schema.Json }
 /**
  * How the layers of one setting combine, mirroring `mergeConfig` in `@notrecode/runtime`:
  * `override` (the strongest layer wins), `stricter` (the strictest approval mode wins), `concat` (directories add up),
- * `builtin-config` (the strongest layer holding the plugin's `config` object replaces the others whole).
+ * `builtin-config` (a profile changes the fields it names over the installation; a project's `config` object replaces both whole).
  */
 /** `installation-first`: the person's own file wins over what a repository suggests (`profile.default`). */
 type MergeRule = 'override' | 'stricter' | 'concat' | 'builtin-config' | 'installation-first'

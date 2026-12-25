@@ -1,6 +1,6 @@
-import { describe, it } from '@effect/vitest'
+import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
-import { Effect } from 'effect'
+import { Effect, FileSystem, Path, Schedule, Schema } from 'effect'
 import { openSettings, platform, seeAttached, settingsTab, type Viewport } from '@notrecode/web-testing'
 import { liveTimeout } from '@notrecode/web-testing/live'
 import { openLiveSession } from './fixtures/live-app.ts'
@@ -49,11 +49,79 @@ const closeRestores = (page: Page, had: string) =>
     yield* Effect.promise(() => page.waitForFunction(want => document.documentElement.dataset['scheme'] === want, had, { timeout: 10_000 }))
   })
 
+/** Picks a theme row of the palette's Change theme…, and waits until the server holds it as the value in effect. */
+const choose = (page: Page, options: { readonly row: string; readonly saved: Effect.Effect<boolean, unknown> }) =>
+  Effect.gen(function* () {
+    yield* Effect.promise(async () => {
+      await page.keyboard.press(`${modKey}+k`)
+      await page.locator('#palette-input').fill('theme')
+      await page.locator('[data-value="action:theme.choose:page:pick"]').click({ timeout: 20_000 })
+      await page.locator(`[data-value="action:theme.choose:${options.row}"]`).click({ timeout: 20_000 })
+    })
+    yield* options.saved.pipe(Effect.repeat({ schedule: Schedule.spaced('100 millis'), until: saved => saved }), Effect.timeout('10 seconds'))
+  })
+
+const Effective = Schema.Struct({ settings: Schema.Array(Schema.Struct({ value: Schema.Struct({ mode: Schema.String, name: Schema.String }) })) })
+
+const Marks = Schema.Struct({ settings: Schema.Array(Schema.Struct({ value: Schema.Json })) })
+
+const JsonObject = Schema.Record(Schema.String, Schema.Json)
+
+/** A profile `mine` that sets only these built-in plugins, written into the home and made the active one. */
+const useProfile = (home: string, builtin: Schema.JsonObject) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    yield* fs.makeDirectory(path.join(home, 'profiles'), { recursive: true })
+    yield* fs.writeFileString(
+      path.join(home, 'profiles', 'mine.json'),
+      JSON.stringify({ format: 'notrecode.profile', version: 1, name: 'mine', config: { plugins: { builtin } } }),
+    )
+    const configFile = path.join(home, 'config.json')
+    const existing = (yield* fs.exists(configFile))
+      ? yield* Schema.decodeUnknownEffect(Schema.fromJsonString(JsonObject))(yield* fs.readFileString(configFile))
+      : {}
+    yield* fs.writeFileString(configFile, JSON.stringify({ ...existing, profile: { default: 'mine' } }))
+  })
+
 const desktop: Viewport = { name: 'desktop', width: 1280, height: 800 }
 const phone: Viewport = { name: 'phone', width: 390, height: 844, touch: true }
 
 describe('web: the theme picker', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
+    // Owner 2026-12-25: light chosen with Cmd+K came back dark on a refresh. A profile that set another `web` setting hid
+    // the installation's theme, so the page painted the default, which is dark on a dark system. What the browser draws first
+    // is `boot-titles.system.test.ts`.
+    it.effect(
+      'a theme chosen from the palette survives a reload while a profile sets another web setting',
+      () =>
+        Effect.gen(function* () {
+          const { invoke, open, home } = yield* openLiveSession('[]')
+          yield* useProfile(home, { web: { config: { threadMarks: 'both' } } })
+          yield* invoke('config.get', { key: 'web.threadMarks' }).pipe(
+            Effect.flatMap(Schema.decodeUnknownEffect(Marks)),
+            Effect.repeat({ schedule: Schedule.spaced('100 millis'), until: ({ settings }) => settings[0]?.value === 'both' }),
+            Effect.timeout('10 seconds'),
+          )
+          yield* invoke('config.set', { key: 'web.theme', value: { mode: 'dark', name: 'default' }, scope: 'installation' })
+          const page = yield* open({ ...desktop, colorScheme: 'dark' })
+          const inEffect = (mode: string, name: string) =>
+            invoke('config.get', { key: 'web.theme' }).pipe(
+              Effect.flatMap(Schema.decodeUnknownEffect(Effective)),
+              Effect.map(({ settings }) => settings[0]?.value.mode === mode && settings[0].value.name === name),
+            )
+
+          yield* choose(page, { row: 'light', saved: inEffect('light', 'default') })
+          yield* Effect.promise(() => page.reload())
+          yield* seeAttached(page, '#connection[data-status="connected"]')
+          // The palette answers once the page is connected and has read its settings: the theme is still the chosen one.
+          const had = yield* previewOther(page)
+          assert.strictEqual(had, 'light')
+          yield* closeRestores(page, had)
+        }).pipe(Effect.scoped),
+      liveTimeout,
+    )
+
     it.effect(
       'the picker at 1280 and the palette quick pick beside it',
       () =>
