@@ -3,8 +3,8 @@ import { type AnyOperation } from '@notrecode/kernel/operation'
 import { type CallerClaim, CallerClaims } from '@notrecode/transport/caller-claim'
 import { ClientInfo } from '@notrecode/transport/client'
 import { Effect, Option, Schema } from 'effect'
-import * as NodeHttpClient from '@effect/platform-node/NodeHttpClient'
 import { HttpClient, HttpClientRequest } from 'effect/http'
+import { nodeHttp } from './node-http.ts'
 import { cliErrors, type CliFailure } from './errors.ts'
 
 /**
@@ -124,7 +124,7 @@ const post = (target: ServerTarget, operationId: string, input: Schema.Json): Ef
         'The server and this command must run the same version; restart `notre serve` and retry.',
       ),
     )
-  }).pipe(Effect.provide(NodeHttpClient.layerNodeHttp))
+  }).pipe(Effect.provide(nodeHttp))
 
 /** The pieces `./remote.ts` builds its typed calls and its WebSocket streams from. */
 export class ServerHttp {

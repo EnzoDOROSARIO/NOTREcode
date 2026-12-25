@@ -1,10 +1,10 @@
 import { installationHomeOf } from '@notrecode/runtime-contracts/cli-settings'
 import { Host } from '@notrecode/host'
 import { ByteSize, Cause, Duration, Effect, FileSystem, Option, Path, Result, Schema, type PlatformError } from 'effect'
-import * as NodeHttpClient from '@effect/platform-node/NodeHttpClient'
 import { HttpClient, HttpClientRequest } from 'effect/http'
 import { ChildProcess, ChildProcessSpawner, CommandLine } from 'effect/process'
 import { CliFailure } from '../errors.ts'
+import { nodeHttp } from '../node-http.ts'
 import { Output } from '../output.ts'
 import { reach } from '../reach.ts'
 import { buildKey, builtAtOf } from './build-id.ts'
@@ -80,7 +80,7 @@ const provenCall = (options: { readonly target: DaemonTarget; readonly operation
   }).pipe(
     // A probe answers "it is not there" by failing; the caller decides what that means, so nothing here fails.
     Effect.catch(() => Effect.succeed({ status: 0, body: undefined })),
-    Effect.provide(NodeHttpClient.layerNodeHttp),
+    Effect.provide(nodeHttp),
   )
 
 /** `provenCall` once the program at the address showed that it holds the token; status 0, and nothing sent, when it did not. */

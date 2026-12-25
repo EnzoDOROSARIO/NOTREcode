@@ -1,9 +1,9 @@
 import { Output } from '@notrecode/cli-plugin'
 import { Duration, Effect, Option, Schema } from 'effect'
-import * as NodeHttpClient from '@effect/platform-node/NodeHttpClient'
 import { HttpClient, HttpClientRequest } from 'effect/http'
 import { diskConfig } from './disk-config.ts'
 import { cliErrors } from './errors.ts'
+import { nodeHttp } from './node-http.ts'
 import { projectPath } from './project.ts'
 
 /**
@@ -37,7 +37,7 @@ const asked = (url: string) =>
     const answer = yield* response.json.pipe(Effect.flatMap(Schema.decodeUnknownEffect(HealthAnswer)), Effect.option)
 
     return { ok: response.status === 200, proof: Option.getOrUndefined(answer)?.proof }
-  }).pipe(Effect.provide(NodeHttpClient.layerNodeHttp))
+  }).pipe(Effect.provide(nodeHttp))
 
 /**
  * What `GET /health` says, asked to prove that it holds `password` when the caller has one to compare; without one it is
