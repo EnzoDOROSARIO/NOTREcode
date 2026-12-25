@@ -256,10 +256,19 @@ const migrations: ReadonlyArray<Migration> = [
     ),
   },
   {
-    // The spent limit a CLI child was last moved or reported for, and the turn it was moved to: one move per stop.
+    // The spent limit a CLI child was last moved or reported for, and the turn it was moved to: one move per stop. The
+    // index takes both along, or the read of unresolved children, every minute, walks through each task text again.
+    // migration-guard-allow: a small table (about 650 rows on 2026-12-24), and the dropped index is a prefix of the new one
     id: '012-delegations-spent',
     run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
-      Effect.andThen(sql`ALTER TABLE delegations ADD COLUMN spent_stop TEXT`, sql`ALTER TABLE delegations ADD COLUMN spent_moved_run TEXT`),
+      Effect.gen(function* () {
+        yield* sql`ALTER TABLE delegations ADD COLUMN spent_stop TEXT`
+        yield* sql`ALTER TABLE delegations ADD COLUMN spent_moved_run TEXT`
+        yield* sql`DROP INDEX delegations_facts`
+        yield* sql`CREATE INDEX delegations_facts ON delegations (parent_thread, created_at, child_thread, run_id, agent, title, depth, trigger_id,
+          reported_at, woken_at, resumed_at, parent_run, waiting_at, stalled_at, late_run, resolved_at, limit_resumed_run, spent_stop,
+          spent_moved_run)`
+      }),
     ),
   },
 ]
