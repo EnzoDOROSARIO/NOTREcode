@@ -36,6 +36,7 @@ const migrations: ReadonlyArray<Migration> = [
     id: '003_how_many_and_the_longest',
     run: Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
+      // whole-table-read: it runs once, rewrites every row, and the table keeps 20,000 rows at most
       yield* sql`UPDATE server_stops SET work = (SELECT json_group_array(json_set(value, '$.times', NULL, '$.longestMs', NULL) ORDER BY key) FROM json_each(work))`
     }),
   },
