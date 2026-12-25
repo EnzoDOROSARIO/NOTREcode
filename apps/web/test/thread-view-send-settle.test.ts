@@ -118,7 +118,7 @@ describe('a sent message settles in place', () => {
   // was read back, long after the server had the message.
   it('stops saying it is being sent once the server has it, in the same row, before its copy is read back', () => {
     const pressed = send(idle({ draft: 'Fix the banner' }), ThreadViewMessage.Submitted({}))
-    const posted = send(pressed, ThreadViewMessage.PostedMessage())
+    const posted = send(pressed, ThreadViewMessage.PostedMessage({}))
     const own = (model: ThreadViewModel) =>
       Recording.timeline(model).items.flatMap(item =>
         item._tag === 'User' && item.text === 'Fix the banner' ? [{ pending: item.pending, posted: item.posted }] : [],
@@ -129,6 +129,51 @@ describe('a sent message settles in place', () => {
     const read = send(posted, arrived(message(3, base + 2 * minute, 'alice', [{ _tag: 'Text', text: 'Fix the banner' }])))
     assert.deepStrictEqual(own(read), [{ pending: undefined, posted: undefined }])
     assert.deepStrictEqual(rowsOf([frame(read)], 'Fix the banner'), rowsOf([frame(pressed)], 'Fix the banner'))
+  })
+
+  // Owner 2026-12-25: "my message is shown as last message, that is not ok, it was sent earlier than this". The page kept
+  // its own copy of the words, and drew it last again as soon as the stored message was no longer among the loaded ones.
+  describe('stays where it was sent once it is no longer among the loaded messages', () => {
+    const words = 'to try it on m1'
+    const text = { _tag: 'Text', text: words } as const
+    const shot = { _tag: 'AttachmentRef', uri: 'artifact:shot', mediaType: 'image/png', name: 'shot.png', size: 70, imageRef: '@Image1' } as const
+    const note = { _tag: 'Quote', text: 'Fix the banner', messageId: 'm2', comment: 'highlight this' }
+    const answers = (from: number, to: number) =>
+      Array.from({ length: to - from + 1 }, (_, index) =>
+        message(from + index, base + (from + index) * minute, 'agent:default', [{ _tag: 'Text', text: `Answer ${from + index}` }]),
+      )
+    const newestPage = (from: number, to: number) =>
+      decode({ _tag: 'ReceivedMessages', event: { _tag: 'Snapshot', thread: 't1', messages: answers(from, to), cursor: to, earlier: from } })
+    const drawn = (model: ThreadViewModel) => rowsOf([frame(model)], words)[0]
+    const pressed = (pending: ThreadViewModel['pending'] = []) => send(idle({ draft: words, pending }), ThreadViewMessage.Submitted({}))
+    const posted = ThreadViewMessage.PostedMessage({ seq: 3 })
+
+    for (const [name, pending, parts] of [
+      ['words alone', [], [text]],
+      ['a picture', [picture], [text, shot]],
+      ['a picture and an annotation', [picture], [text, shot, { _tag: 'Extension', kind: 'quote', data: note }]],
+    ] as const)
+      it(`${name}: the page lets go of far messages, or reads the newest page after a reconnect`, () => {
+        const copy = message(3, base + 2 * minute, 'alice', parts)
+        // The answer and the copy come in either order; a new thread's create posts the words and answers no seq.
+        for (const steps of [[posted, arrived(copy)], [arrived(copy), posted], [arrived(copy)]]) {
+          const stored = steps.reduce(send, pressed([...pending]))
+          assert.lengthOf(drawn(stored) ?? [], 1, 'drawn once')
+          const read = answers(4, 300).map(arrived).reduce(send, stored)
+          const cut = send(read, ThreadViewMessage.MeasuredWindow({ threadId: 't1', opened: read.opened, from: 'm200', until: null }))
+          assert.isAbove(cut.messages[0]?.seq ?? 0, 3, 'the stored message is above the loaded ones')
+          assert.deepStrictEqual(drawn(cut), [], 'and is not drawn below them')
+          const again = send(stored, newestPage(200, 300))
+          assert.isAbove(again.messages[0]?.seq ?? 0, 3)
+          assert.deepStrictEqual(drawn(again), [], 'nor after a reconnect')
+        }
+      })
+
+    it('the connection was gone when its copy was posted: the newest page starts past it', () => {
+      const waiting = send(pressed(), posted)
+      assert.lengthOf(drawn(waiting) ?? [], 1, 'shown until something at or after it is read')
+      assert.deepStrictEqual(drawn(send(waiting, newestPage(200, 300))), [])
+    })
   })
 
   it('a send that did not post leaves no bubble behind', () => {

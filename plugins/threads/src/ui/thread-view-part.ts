@@ -439,7 +439,8 @@ export const ThreadViewModel = Schema.Struct({
    * the server's copy arrives, which then takes its row (`TimelineInput.sending`). Kept once posted, so that row keeps
    * its key; cleared when the send did not post. `key`: the correlation id it was posted under in a thread another
    * installation hosts, which picks its copy among other installations' (`TimelineInput.sending.key`); `''` elsewhere. `posted`: the server
-   * holds the message, so its row stops saying "Sending…" before the copy is read back.
+   * holds the message, so its row stops saying "Sending…" before the copy is read back. `seq`: the stored copy's place,
+   * from the server's answer or from the copy itself; a message at or after it loaded, nothing is drawn last any more.
    */
   ownSend: Schema.NullOr(
     Schema.Struct({
@@ -448,6 +449,7 @@ export const ThreadViewModel = Schema.Struct({
       files: Schema.Array(Pending),
       key: Schema.String,
       posted: Schema.optionalKey(Schema.Boolean),
+      seq: Schema.optionalKey(Schema.Number),
     }),
   ),
   /** How many sends this page named for a thread another installation hosts (`peerSendKey`): each press gets its own. */
@@ -997,8 +999,8 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
     posted: Schema.Boolean,
     setup: Schema.optionalKey(WorkspaceSetup),
   },
-  /** The server holds the message; its turn has not started yet. */
-  PostedMessage: {},
+  /** The server holds the message, at `seq` (absent when the thread's creation posted it); its turn has not started yet. */
+  PostedMessage: { seq: Schema.optionalKey(Schema.Number) },
   /** `eventsFrom`: the bus offset the turn's events begin after, when the runtime says it (`agent.run`). */
   StartedRun: { runId: Schema.String, eventsFrom: Schema.optionalKey(Schema.Int) },
   Steered: { runId: Schema.String, delivered: Schema.String, messageId: Schema.String, mode: SteerMode },
@@ -2219,9 +2221,10 @@ class SendMessage extends Command.Service<SendMessage>()('SendMessage', {
                 posted: posted === true,
               }).pipe(Effect.provideService(KernelClient, client))
             }
-            if (posted !== true) yield* client.invoke(messagesSend, { thread: threadId, parts, idempotencyKey, ...naming(taken) }, correlated(correlationId))
+            if (posted === true) return ThreadViewMessage.PostedMessage({})
+            const stored = yield* client.invoke(messagesSend, { thread: threadId, parts, idempotencyKey, ...naming(taken) }, correlated(correlationId))
 
-            return ThreadViewMessage.PostedMessage()
+            return ThreadViewMessage.PostedMessage({ seq: stored.seq })
           }),
         })
         // The words land before the workspace work: a repository problem can fail the setup, never leave the message unsent.
@@ -3381,6 +3384,20 @@ const othersFrom = (model: ThreadViewModel, event: MessagesEvent): ThreadViewMod
 /** A thread another installation hosts is opened by its resource id: this page's messages come back under its peer key. */
 const underPeerKey = (model: ThreadViewModel) => ({ underPeerKey: model.threadId.startsWith('notre://') })
 
+/** Whether a message is the stored copy of this page's last send. */
+const echoesOwn =
+  (model: ThreadViewModel) =>
+  (message: ThreadMessage): boolean =>
+    model.ownSend !== null && message.author.kind === 'human' && TimelineRead.echoesSend(message, model.me, { ...model.ownSend, ...underPeerKey(model) })
+
+/** The stored copy was read: its place is kept, for when the copy is no longer among the loaded messages. */
+const placedSend = (before: ThreadViewModel, model: ThreadViewModel): ThreadViewModel => {
+  const sent = model.ownSend
+  if (sent === null || sent.seq !== undefined || model.messages === before.messages) return model
+  const copy = model.messages.find(echoesOwn(model))
+  return copy === undefined ? model : { ...model, ownSend: { ...sent, seq: copy.seq } }
+}
+
 /**
  * The server's copy of this page's send shows the pictures the person picked, by their bytes, until nothing: its
  * thumbnails would otherwise blank the pictures the sending bubble already showed while they load.
@@ -3388,8 +3405,7 @@ const underPeerKey = (model: ThreadViewModel) => ({ underPeerKey: model.threadId
 const sentThumbs = (model: ThreadViewModel, arrived: ReadonlyArray<ThreadMessage>): Record<string, string> => {
   const sent = model.ownSend
   if (sent === null) return {}
-  const echoes = (message: ThreadMessage) =>
-    message.seq > sent.after && message.author.kind === 'human' && TimelineRead.echoesSend(message, model.me, { ...underPeerKey(model), key: sent.key })
+  const echoes = echoesOwn(model)
   const echo = arrived.find(echoes)
   if (echo === undefined || model.messages.some(echoes)) return {}
   const picked = sent.files.filter(file => Attachments.isImage(file.mediaType))
@@ -4138,7 +4154,8 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       if (message.after === '') return message.uri === next.gallery ? readGallery(next) : readAhead(next)
       return { model: next, commands: [imageAction({ action: message.after, uri: message.uri, src: message.dataUrl, model: next })] }
     },
-    PostedMessage: (): ThreadViewStep => only(model.ownSend === null ? model : { ...model, ownSend: { ...model.ownSend, posted: true } }),
+    PostedMessage: ({ seq }): ThreadViewStep =>
+      only(model.ownSend === null ? model : { ...model, ownSend: { ...model.ownSend, posted: true, ...(seq === undefined ? {} : { seq }) } }),
     StartedRun: (message): ThreadViewStep => {
       const acknowledged = {
         ...sentFrom(model),
@@ -4783,7 +4800,8 @@ const dropRemoved = (before: ThreadViewModel, after: ThreadViewModel) => {
 
 /** A tag belongs to the words `Failed` drew: any other change of the notice drops it, so no stale fix stays beside it. */
 const updateKeepingTag = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewStep => {
-  const updated = sentFromAbove(model, update(model, message))
+  const stepped = sentFromAbove(model, update(model, message))
+  const updated = { ...stepped, model: placedSend(model, stepped.model) }
   const replaced = updated.model.threadId === model.threadId && updated.model.draft !== model.draft && message._tag !== 'ComposerTyped'
   const sends = updated.model.draft === '' && (updated.model.sending !== model.sending || updated.model.queuing !== model.queuing)
   const counted = replaced ? { ...updated.model, draftReplaces: updated.model.draftReplaces + 1, taken: sends ? model.draft : null } : updated.model

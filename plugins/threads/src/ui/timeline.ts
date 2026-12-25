@@ -338,6 +338,12 @@ export interface TimelineInput {
     /** The server answered that it holds the message: the row stops saying it is being sent. */
     readonly posted?: boolean
     /**
+     * The stored copy's seq, once known: that message alone is the echo, and the row at the bottom goes as soon as a
+     * message at or after it is loaded. The copy itself can be above the loaded ones (a long thread lets go of far
+     * messages, a reconnect reads the newest page): its words are not the last ones then.
+     */
+    readonly seq?: number
+    /**
      * The correlation id the send was posted under, kept by the host on its copy: with it, that copy alone is the echo.
      * Under a peer key every person of every other installation writes under a did too, so with three installations
      * "the first did" could be someone else's words (M54). Absent or `''`: matched by author, as before.
@@ -348,10 +354,12 @@ export interface TimelineInput {
 
 /** Whether a human message is this page's own send coming back (`TimelineInput.sending`). */
 const echoesSend = (
-  message: { readonly author: { readonly id: string }; readonly correlationId: string },
+  message: { readonly author: { readonly id: string }; readonly correlationId: string; readonly seq: number },
   me: string,
-  sending: { readonly underPeerKey?: boolean; readonly key?: string },
+  sending: { readonly after: number; readonly underPeerKey?: boolean; readonly key?: string; readonly seq?: number },
 ): boolean => {
+  if (sending.seq !== undefined) return message.seq === sending.seq
+  if (message.seq <= sending.after) return false
   if (sending.key !== undefined && sending.key !== '') return message.correlationId === sending.key
   const author = message.author.id
   return me === '' || author === me || (sending.underPeerKey === true && author.startsWith('did:'))
@@ -627,7 +635,7 @@ const postedRows = (input: PostedInput) => {
     if (isHuman || MailTexts.parse(text) !== null) {
       const files = message.parts.flatMap(part => (part._tag === 'AttachmentRef' ? [fileOf(part)] : []))
       const quotes = Quotes.of(message.parts)
-      const echo = isHuman && sending !== undefined && !echoed && message.seq > sending.after && echoesSend(message, input.me, sending)
+      const echo = isHuman && sending !== undefined && !echoed && echoesSend(message, input.me, sending)
       if (echo) echoed = true
       const key = echo ? sentKey : message.id
       if (text.trim() !== '' || files.length > 0 || quotes.length > 0) {
@@ -756,7 +764,8 @@ export const timelineItems = (input: TimelineInput, posted: PostedRows = postedR
   const sending = input.sending
   // A copy: the kept half stays as it was for the next streamed word.
   const shown: Array<Item> = [...posted.rows]
-  const pending = sending !== undefined && !echoed
+  const stored = sending?.seq !== undefined && (input.messages.at(-1)?.seq ?? 0) >= sending.seq
+  const pending = sending !== undefined && !echoed && !stored
   // Above the streamed steps: this page's last send started the turn they are of.
   if (pending) {
     shown.push({ _tag: 'Divider', key: `divider:${sentKey}`, at: 0, after: previousAt })
