@@ -48,6 +48,11 @@ const careful = {
   ...ask,
   plugins: { builtin: { 'agent-loop': { config: { agents: [{ id: 'careful', model: 'scripted/default', approvalMode: 'ask' }] } } } },
 }
+/** Its preset leaves it the reading tools only. */
+const limited = {
+  ...ask,
+  plugins: { builtin: { 'agent-loop': { config: { agents: [{ id: 'reader', model: 'scripted/default', preset: 'planner' }] } } } },
+}
 const exported = (key: string, value: Schema.Json) => ({
   format: 'notrecode.config',
   version: 1,
@@ -174,6 +179,14 @@ const doors: ReadonlyArray<Door> = [
     config: careful,
     unseen: true,
   },
+  ...(
+    [
+      ['its preset cleared', { handle: 'reader', preset: null }, limited],
+      ['another preset', { handle: 'reader', preset: 'executor' }, limited],
+      ['a role saved without its preset', { handle: 'planner', model: 'scripted/default' }, ask],
+    ] as const
+  ).map(([name, agent, config]): Door => ({ name: `a saved agent: ${name}`, op: 'agents.save', input: { agent }, config, unseen: true })),
+  { name: 'a saved agent: one with a preset removed', op: 'agents.remove', input: { handle: 'reader', confirm: true }, config: limited, unseen: true },
   { name: 'a saved agent that asks: removed', op: 'agents.remove', input: { handle: 'careful', confirm: true }, config: careful, unseen: true },
   ...['config.set', 'profiles.use', 'plugins.disable'].map((op): Door => ({
     name: `a command-line agent with a standing permission for ${op}`,
@@ -331,6 +344,9 @@ const everyday = (kind: 'agent' | 'mcp') =>
       yield* act('agents.save', { create: true, agent: { handle: 'helper', model: 'scripted/default' } })
       yield* act('agents.save', { agent: { handle: 'helper', description: 'Looks things up' } })
       yield* act('agents.remove', { handle: 'helper', confirm: true })
+      yield* act('agents.save', { create: true, agent: { handle: 'second', model: 'scripted/default' } })
+      yield* act('agents.save', { agent: { handle: 'second', preset: 'planner' } })
+      yield* act('agents.save', { agent: { handle: 'second', description: 'Reads only', preset: 'planner' } })
 
       const wake = yield* act('wake.me', { on: 'timer', target: '30m', message: 'look again', agent: 'default' })
       yield* act('triggers.remove', { id: wake.trigger.id, confirm: true })

@@ -161,17 +161,6 @@ const AgentDefinition = Schema.Struct({
 })
 type AgentDefinition = typeof AgentDefinition.Type
 
-const readAgents = Schema.decodeUnknownOption(Schema.Array(Schema.Struct({ id: Schema.String, approvalMode: Schema.optionalKey(Schema.String) })))
-const askingAgents = (agents: Schema.Json | undefined) =>
-  Option.getOrElse(readAgents(agents), () => []).flatMap(agent => (agent.approvalMode === 'ask' ? [agent.id] : []))
-
-/** Whether a change of the saved agents drops one that asks before every change, or stops it asking. */
-export const asksLess = (before: Schema.Json | undefined, after: Schema.Json | undefined): boolean => {
-  const asking = new Set(askingAgents(after))
-
-  return askingAgents(before).some(id => !asking.has(id))
-}
-
 /** Native coding profile used by the Discord bridge unless the installation chooses another. */
 export const discordReplyProfile = {
   id: 'didi',
@@ -194,6 +183,27 @@ export const roleProfiles: ReadonlyArray<AgentDefinition> = [
   { id: 'researcher', name: 'Researcher', glyph: 'book', description: 'Reads code, docs and the web, and writes notes.', preset: 'researcher' },
   { id: 'reviewer', name: 'Reviewer', glyph: 'shield', description: 'Reads the change and ranks problems by impact.', preset: 'reviewer' },
 ]
+
+const readAgents = Schema.decodeUnknownOption(
+  Schema.Array(Schema.Struct({ id: Schema.String, approvalMode: Schema.optionalKey(Schema.Json), preset: Schema.optionalKey(Schema.Json) })),
+)
+
+/**
+ * Whether a change of the saved agents stops one asking before every change, or takes away the preset that limits its
+ * tools. A saved agent replaces the role of its id whole, so it is compared with that role until then. Another preset
+ * counts as well (which of two is stricter is in their files, not here), and so does a removal: the same id could be saved
+ * again without the limit.
+ */
+export const agentsLoosen = (before: Schema.Json | undefined, after: Schema.Json | undefined): boolean => {
+  const limits = (agents: Schema.Json | undefined) =>
+    new Map([...roleProfiles, ...Option.getOrElse(readAgents(agents), () => [])].map(agent => [agent.id, agent] as const))
+  const next = limits(after)
+
+  return [...limits(before).values()].some(
+    ({ id, approvalMode, preset }) =>
+      (approvalMode === 'ask' && next.get(id)?.approvalMode !== 'ask') || (typeof preset === 'string' && next.get(id)?.preset !== preset),
+  )
+}
 
 export const CompactionSettings = Schema.Struct({
   /** Compact automatically before a model call whose prompt passes the threshold. On by default: without it a long thread fails once it outgrows the window. */
