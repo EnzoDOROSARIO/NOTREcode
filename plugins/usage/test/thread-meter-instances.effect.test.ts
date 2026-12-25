@@ -14,7 +14,7 @@ import { ThreadMeter } from '../src/ui/thread-meter.ts'
 
 /**
  * Two threads side by side, each with its composer's meter line (AGENTS.md, writing plugins rule 7): each meter reads
- * its own panel's `threadId`. Built once and shared, the second meter's `LoadUsage` read the first panel's params and
+ * its own panel's `threadId`. Built once and shared, the second meter read the first panel's params and
  * drew the first thread's figures.
  */
 

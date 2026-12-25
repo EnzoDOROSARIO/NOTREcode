@@ -510,6 +510,7 @@
     "usage.thread",
     "usage.threadRoutes",
     "usage.threadTiming",
+    "usage.watchThread",
     "vcs.diff",
     "vcs.file",
     "vcs.log",

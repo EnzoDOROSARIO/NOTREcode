@@ -16,7 +16,6 @@ export const latestMessages = (threadId: string) =>
 /**
  * When a reader of the thread should read again: on an event that `changes` its read, at most once per window. A running
  * agent writes several messages a second, and a reader mounted late gets every event the page saw since the watch opened.
- * `late`: what it reads is written just after the message, so it reads once more when the thread rests.
  */
-export const threadChanged = (options: { readonly thread: string; readonly changes: (event: MessagesEvent) => boolean; readonly late?: boolean }) =>
-  latestMessages(options.thread).pipe(Stream.filter(options.changes), readPerWindow({ late: options.late ?? false }))
+export const threadChanged = (options: { readonly thread: string; readonly changes: (event: MessagesEvent) => boolean }) =>
+  latestMessages(options.thread).pipe(Stream.filter(options.changes), readPerWindow())

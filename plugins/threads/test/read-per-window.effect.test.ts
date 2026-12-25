@@ -17,24 +17,21 @@ const whileTimePasses = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
 
 describe('the reads a busy source asks for', () => {
   /** Follows a source the test feeds, and tells how many reads it asked for so far. */
-  const followingWith = (options: { readonly late: boolean }) =>
-    Effect.gen(function* () {
-      const changes = yield* Queue.unbounded<number>()
-      const reads = yield* Ref.make(0)
-      yield* Stream.fromQueue(changes).pipe(
-        readPerWindow({ window: '2 seconds', ...options }),
-        Stream.runForEach(() => Ref.update(reads, count => count + 1)),
-        Effect.forkChild,
-      )
+  const following = Effect.gen(function* () {
+    const changes = yield* Queue.unbounded<number>()
+    const reads = yield* Ref.make(0)
+    yield* Stream.fromQueue(changes).pipe(
+      readPerWindow({ window: '2 seconds' }),
+      Stream.runForEach(() => Ref.update(reads, count => count + 1)),
+      Effect.forkChild,
+    )
 
-      return {
-        change: Queue.offer(changes, 1).pipe(Effect.andThen(settled)),
-        pass: (time: Duration.Input) => settled.pipe(Effect.andThen(TestClock.adjust(time)), Effect.andThen(settled)),
-        reads: Ref.get(reads),
-      }
-    })
-
-  const following = followingWith({ late: false })
+    return {
+      change: Queue.offer(changes, 1).pipe(Effect.andThen(settled)),
+      pass: (time: Duration.Input) => settled.pipe(Effect.andThen(TestClock.adjust(time)), Effect.andThen(settled)),
+      reads: Ref.get(reads),
+    }
+  })
 
   it.effect('the first change is read at once, also after a quiet time', () =>
     Effect.gen(function* () {
@@ -83,23 +80,6 @@ describe('the reads a busy source asks for', () => {
         whileTimePasses,
       )
       assert.strictEqual(reads.length, 2)
-    }),
-  )
-
-  // An external agent's answer is posted before its usage is recorded: the thread meter's first read is too early.
-  it.effect('a late read comes once more when the source rests, and not while it is busy', () =>
-    Effect.gen(function* () {
-      const source = yield* followingWith({ late: true })
-      yield* source.change
-      assert.strictEqual(yield* source.reads, 1)
-      yield* source.pass('10 seconds')
-      assert.strictEqual(yield* source.reads, 2, 'the change, then once more')
-      yield* source.pass('10 seconds')
-      assert.strictEqual(yield* source.reads, 2)
-      yield* Effect.repeat(source.change.pipe(Effect.andThen(source.pass('500 millis'))), { times: 19 })
-      assert.strictEqual(yield* source.reads, 8, 'once per window, as without it')
-      yield* source.pass('10 seconds')
-      assert.strictEqual(yield* source.reads, 9)
     }),
   )
 })

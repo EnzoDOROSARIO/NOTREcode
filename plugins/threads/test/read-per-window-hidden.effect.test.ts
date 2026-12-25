@@ -16,24 +16,23 @@ const page = (state: 'hidden' | 'visible') =>
   })
 
 describe('the reads a busy source asks for on a hidden page', () => {
-  for (const late of [false, true])
-    it.effect(`a minute of changes asks for none, and the page shown again asks at once${late ? ', also for a late read' : ''}`, () =>
-      Effect.gen(function* () {
-        const changes = yield* Queue.unbounded<void>()
-        const reads = yield* Ref.make(0)
-        yield* Stream.fromQueue(changes).pipe(
-          readPerWindow({ late }),
-          Stream.runForEach(() => Ref.update(reads, count => count + 1)),
-          Effect.forkChild,
-        )
-        yield* page('hidden')
-        yield* Effect.repeat(Queue.offer(changes, undefined).pipe(Effect.andThen(TestClock.adjust('1 second'))), { times: 59 })
-        assert.strictEqual(yield* Ref.get(reads), 0)
-        yield* page('visible')
-        yield* atOnce
-        assert.strictEqual(yield* Ref.get(reads), 1)
-        yield* TestClock.adjust('1 minute')
-        assert.strictEqual(yield* Ref.get(reads), late ? 2 : 1, 'one read answers the whole minute')
-      }).pipe(Effect.ensuring(page('visible'))),
-    )
+  it.effect('a minute of changes asks for none, and the page shown again asks at once', () =>
+    Effect.gen(function* () {
+      const changes = yield* Queue.unbounded<void>()
+      const reads = yield* Ref.make(0)
+      yield* Stream.fromQueue(changes).pipe(
+        readPerWindow(),
+        Stream.runForEach(() => Ref.update(reads, count => count + 1)),
+        Effect.forkChild,
+      )
+      yield* page('hidden')
+      yield* Effect.repeat(Queue.offer(changes, undefined).pipe(Effect.andThen(TestClock.adjust('1 second'))), { times: 59 })
+      assert.strictEqual(yield* Ref.get(reads), 0)
+      yield* page('visible')
+      yield* atOnce
+      assert.strictEqual(yield* Ref.get(reads), 1)
+      yield* TestClock.adjust('1 minute')
+      assert.strictEqual(yield* Ref.get(reads), 1, 'one read answers the whole minute')
+    }).pipe(Effect.ensuring(page('visible'))),
+  )
 })

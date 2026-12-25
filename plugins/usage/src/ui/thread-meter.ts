@@ -1,4 +1,3 @@
-import { threadChanged } from '@notrecode/threads/latest-messages'
 import { Command, Component, Subscription, UiSchema, type View } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Combobox, Popover } from '@effect/ui-kit'
@@ -10,14 +9,15 @@ import { classes, truncate } from '@notrecode/web-plugin/design'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { ScrollToTurn } from '@notrecode/web-plugin/scroll-to-turn'
 import { TurnRef, turnList, turnName } from '@notrecode/web-plugin/turn-list'
+import { PageVisibility } from '@notrecode/web-plugin/visibility'
 import { Effect, Schema, Stream } from 'effect'
-import { ThreadTiming, ThreadUsage, usageThread, usageThreadTiming } from '../usage-contracts.ts'
+import { ThreadTiming, ThreadUsage, usageThreadTiming, usageWatchThread } from '../usage-contracts.ts'
 
 /**
  * dshfiles' composer statistics (`@dshfiles/chat` `StatsPills`, MIT), on the meter line under the composer card
  * (`thread.composer.meter`): "298 turns · 5327 steps" opens Thread statistics (LLM time, tool time, time to first token,
  * tokens per second, and a jump list of the thread's turns) and "3005M tok · Cache hit 97% · ≈$1,177" opens Token usage
- * (the four buckets and the cost). Each figure is an operation's answer (`usage.thread`, and `usage.threadTiming` read
+ * (the four buckets and the cost). Each figure is an operation's answer (`usage.watchThread`, and `usage.threadTiming` read
  * when its popover opens); a figure no operation measured is left out, never drawn as a zero. The jump list lists the
  * turns the thread panel's rail counts (`turnList`), the way Slack's and Linear's jump-to and VS Code's go-to-symbol
  * list what their own navigation already knows.
@@ -35,8 +35,6 @@ export const ThreadMeterMessage = UiSchema.TaggedEnum({
   TimingFailed: {},
   Opened: { popover: Schema.Literals(['stats', 'tokens']) },
   Closed: { popover: Schema.Literals(['stats', 'tokens']) },
-  /** A new answer in the thread: the totals moved. */
-  Refreshed: {},
   /** The thread's turns, as its rail counts them (`turnList`): the jump list's rows, read when Thread statistics opens. */
   TurnsRead: { turns: Schema.Array(TurnRef) },
   /** The jump list's field was typed in: its rows filter on these words. */
@@ -48,26 +46,25 @@ export const ThreadMeterMessage = UiSchema.TaggedEnum({
 })
 export type ThreadMeterMessage = typeof ThreadMeterMessage.Type
 
-/** `usage.thread`: at mount and after each answer. */
-export class LoadUsage extends Command.Service<LoadUsage>()('thread-meter/LoadUsage', { args: {}, success: ThreadMeterMessage, mode: 'switch' }) {
-  static readonly layer = this.toLayer(
+/**
+ * The thread's totals, then the new ones after each call recorded in it (`usage.watchThread`): the line never asks. A
+ * hidden tab is sent nothing, and has the current totals at once when the person is back.
+ */
+const watchUsage = () =>
+  Stream.unwrap(
     Effect.gen(function* () {
       const client = yield* KernelClient
-      const params = yield* IslandParams
+      const thread = (yield* IslandParams).threadId ?? ''
+      const unknown = Stream.succeed(ThreadMeterMessage.Loaded({ thread, usage: null }))
 
-      const thread = params.threadId ?? ''
-      return () =>
-        thread === ''
-          ? Effect.succeed(ThreadMeterMessage.Loaded({ thread, usage: null }))
-          : client.invoke(usageThread, { threadId: thread }).pipe(
-              Effect.match({
-                onSuccess: usage => ThreadMeterMessage.Loaded({ thread, usage }),
-                onFailure: () => ThreadMeterMessage.Loaded({ thread, usage: null }),
-              }),
-            )
+      return thread === ''
+        ? unknown
+        : PageVisibility.follow(client.stream(usageWatchThread, { threadId: thread }, { replay: 'latest' })).pipe(
+            Stream.map(usage => ThreadMeterMessage.Loaded({ thread, usage })),
+            Stream.catchCause(() => unknown),
+          )
     }),
   )
-}
 
 /** `usage.threadTiming`: it walks every turn's journal, so only when Thread statistics opens. */
 export class LoadTiming extends Command.Service<LoadTiming>()('thread-meter/LoadTiming', { args: {}, success: ThreadMeterMessage, mode: 'switch' }) {
@@ -464,28 +461,16 @@ const jumpSection = (h: H, model: ThreadMeterModel) => {
 }
 
 export const ThreadMeterNoDeps = Def.make({
-  init: $ => $.set({ thread: '', usage: null, timing: null, timingFailed: false, open: null, turns: [], jumpQuery: '' }).run(LoadUsage.make()),
-  subscriptions: ({ model }) => [
-    model.thread === ''
-      ? false
-      : Subscription.make('answers', model.thread, (thread: string) =>
-          threadChanged({
-            thread,
-            // An external agent's usage is recorded after its answer is posted.
-            late: true,
-            // A fast first answer can land between the empty usage read and the watch. It is then in the snapshot, never a delta.
-            changes: event =>
-              event._tag === 'Delta'
-                ? event.message.author.kind !== 'human'
-                : model.usage?.steps === 0 && event.messages.some(message => message.author.kind !== 'human'),
-          }).pipe(
-            Stream.map(() => ThreadMeterMessage.Refreshed()),
-            Stream.catchCause(() => Stream.empty),
-          ),
-        ),
-  ],
+  init: $ => $.set({ thread: '', usage: null, timing: null, timingFailed: false, open: null, turns: [], jumpQuery: '' }),
+  subscriptions: () => [Subscription.make('usage', [] as const, watchUsage)],
   update: {
-    Loaded: ($, { thread, usage }) => $.evolve(usage === null ? { thread, usage, open: null } : { thread, usage }),
+    // New totals while Thread statistics is open: a turn was added, so its times and the jump list are read again.
+    Loaded: ($, { thread, usage }) => {
+      if (usage === null) return $.evolve({ thread, usage, open: null })
+      const next = $.evolve({ thread, usage })
+
+      return $.model.open === 'stats' ? next.run(LoadTiming.make()).run(LoadTurns.make()) : next
+    },
     TimingLoaded: ($, { timing }) => $.evolve({ timing, timingFailed: false }),
     TimingFailed: $ => $.evolve({ timingFailed: true }),
     // Statistics read again on each open: the turns just taken count, and the jump list lists them.
@@ -494,8 +479,6 @@ export const ThreadMeterNoDeps = Def.make({
         ? $.evolve({ open: popover, timingFailed: false, jumpQuery: '' }).run(LoadTiming.make()).run(LoadTurns.make())
         : $.evolve({ open: popover }),
     Closed: ($, { popover }) => ($.model.open === popover ? $.evolve({ open: null, jumpQuery: '' }) : $),
-    // A new answer moves the totals and adds a turn the jump list lists.
-    Refreshed: $ => ($.model.open === 'stats' ? $.run(LoadUsage.make()).run(LoadTiming.make()).run(LoadTurns.make()) : $.run(LoadUsage.make())),
     TurnsRead: ($, { turns }) => $.evolve({ turns }),
     JumpTyped: ($, { value }) => $.evolve({ jumpQuery: value }),
     // The rail's own scroll-to-turn, run from a jump list row: the thread moves, and the popover makes way for it.
@@ -533,6 +516,6 @@ export const ThreadMeterNoDeps = Def.make({
   },
 })
 
-export const ThreadMeter = ThreadMeterNoDeps.pipe(Component.provide([LoadUsage.layer, LoadTiming.layer, LoadTurns.layer], { local: true }))
+export const ThreadMeter = ThreadMeterNoDeps.pipe(Component.provide([LoadTiming.layer, LoadTurns.layer], { local: true }))
 
 export default { component: ThreadMeter, events: IslandEvents } satisfies IslandModule

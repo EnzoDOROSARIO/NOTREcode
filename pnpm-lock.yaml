@@ -11117,6 +11117,9 @@ importers:
       '@notrecode/design':
         specifier: workspace:*
         version: link:../../packages/design
+      '@notrecode/events-bus':
+        specifier: workspace:*
+        version: link:../../packages/events-bus
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel

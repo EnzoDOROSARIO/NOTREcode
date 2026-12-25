@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { Subscription } from '@effect/ui'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
@@ -7,7 +8,7 @@ import { ScrollToTurn } from '@notrecode/web-plugin/scroll-to-turn'
 import type { TurnRef } from '@notrecode/web-plugin/turn-list'
 import { turnList } from '@notrecode/web-plugin/turn-list'
 import { Effect } from 'effect'
-import { LoadTiming, LoadTurns, LoadUsage, MeterReadings, ThreadMeterMessage, ThreadMeterNoDeps } from '../src/ui/thread-meter.ts'
+import { LoadTiming, LoadTurns, MeterReadings, ThreadMeterMessage, ThreadMeterNoDeps } from '../src/ui/thread-meter.ts'
 
 /**
  * dshfiles' composer statistics on the meter line (owner round 38, img5-7): turns and steps open Thread statistics,
@@ -27,13 +28,16 @@ const usage = {
   outputTokens: 3_879_465,
 }
 
+/** The scene's name for the one stream the meter follows (`usage.watchThread`). */
+const told = Subscription.keyOf('usage', [])
+
 const loaded = (overrides: Partial<typeof usage> = {}) => ThreadMeterMessage.Loaded({ thread: 't1', usage: { ...usage, ...overrides } })
 
 describe('the thread meter on the composer’s meter line', () => {
   it.effect('reads turns and steps, then tokens, cache hit and cost, as dshfiles’ two pills', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ThreadMeterNoDeps, {})
-      s.expectHas(LoadUsage.make()).resolve(LoadUsage, loaded())
+      s.subscription(told, loaded())
       s.expect(Locator.attr('data-meter', 'stats')).toHaveText('298 turns · 5327 steps')
       s.expect(Locator.attr('data-meter', 'tokens')).toHaveText('3005M tok · Cache hit 97.14% · ≈$1,177')
     }),
@@ -42,7 +46,7 @@ describe('the thread meter on the composer’s meter line', () => {
   it.effect('opens Thread statistics, reads the timing then, and drops what nothing measured', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ThreadMeterNoDeps, {})
-      s.expectHas(LoadUsage.make()).resolve(LoadUsage, loaded())
+      s.subscription(told, loaded())
       s.childEmit(Popover, 'meter-stats', PopoverEvents.RequestedOpen({ triggerId: 'meter-stats-t1', reason: 'trigger-press' }))
       s.expect(Locator.attr('data-meter', 'stats')).toHaveAttribute('aria-expanded', 'true')
       s.expectHas(LoadTiming.make()).resolve(
@@ -65,7 +69,7 @@ describe('the thread meter on the composer’s meter line', () => {
         ['Cost', '≈$1,177.43'],
       ])
       const s = yield* HtmlScene.make(ThreadMeterNoDeps, {})
-      s.expectHas(LoadUsage.make()).resolve(LoadUsage, loaded({ cacheWriteTokens: 0, cacheHit: 0, costMicros: 0 }))
+      s.subscription(told, loaded({ cacheWriteTokens: 0, cacheHit: 0, costMicros: 0 }))
       // A zero cache hit and no cost leave the pill; the popover still lists the cache hit.
       s.expect(Locator.attr('data-meter', 'tokens')).toHaveText('3005M tok')
       s.childEmit(Popover, 'meter-tokens', PopoverEvents.RequestedOpen({ triggerId: 'meter-tokens-t1', reason: 'trigger-press' }))
@@ -76,12 +80,10 @@ describe('the thread meter on the composer’s meter line', () => {
   it.effect('draws no pill before a step ran, or when the totals could not be read', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ThreadMeterNoDeps, {})
-      s.expectHas(LoadUsage.make()).resolve(LoadUsage, ThreadMeterMessage.Loaded({ thread: 't1', usage: null }))
+      s.subscription(told, ThreadMeterMessage.Loaded({ thread: 't1', usage: null }))
       s.expect(Locator.attr('data-meter', 'stats')).toBeAbsent()
       const fresh = yield* HtmlScene.make(ThreadMeterNoDeps, {})
-      fresh
-        .expectHas(LoadUsage.make())
-        .resolve(LoadUsage, loaded({ turns: 0, steps: 0, tokens: 0, uncachedInputTokens: 0, cachedInputTokens: 0, cacheWriteTokens: 0, outputTokens: 0 }))
+      fresh.subscription(told, loaded({ turns: 0, steps: 0, tokens: 0, uncachedInputTokens: 0, cachedInputTokens: 0, cacheWriteTokens: 0, outputTokens: 0 }))
       fresh.expect(Locator.attr('data-meter', 'stats')).toBeAbsent()
     }),
   )
@@ -95,7 +97,7 @@ describe('the thread meter on the composer’s meter line', () => {
       ]
       turnList.publish({ thread: 't2', turns })
       const s = yield* HtmlScene.make(ThreadMeterNoDeps, {})
-      s.expectHas(LoadUsage.make()).resolve(LoadUsage, ThreadMeterMessage.Loaded({ thread: 't2', usage }))
+      s.subscription(told, ThreadMeterMessage.Loaded({ thread: 't2', usage }))
       s.childEmit(Popover, 'meter-stats', PopoverEvents.RequestedOpen({ triggerId: 'meter-stats-t2', reason: 'trigger-press' }))
       // The rail's list is read when Thread statistics opens, as the timing is.
       s.expectHas(LoadTiming.make()).resolve(
@@ -128,7 +130,7 @@ describe('the thread meter on the composer’s meter line', () => {
       ]
       turnList.publish({ thread: 't3', turns })
       const s = yield* HtmlScene.make(ThreadMeterNoDeps, {})
-      s.expectHas(LoadUsage.make()).resolve(LoadUsage, ThreadMeterMessage.Loaded({ thread: 't3', usage }))
+      s.subscription(told, ThreadMeterMessage.Loaded({ thread: 't3', usage }))
       s.childEmit(Popover, 'meter-stats', PopoverEvents.RequestedOpen({ triggerId: 'meter-stats-t3', reason: 'trigger-press' }))
         .resolve(
           LoadTiming,

@@ -23,7 +23,7 @@ const threadUsage = {
 }
 
 const meterFixtures = [
-  { operation: 'usage.thread', reply: { ok: true as const, output: threadUsage } },
+  { operation: 'usage.watchThread', reply: { ok: true as const, output: threadUsage } },
   {
     operation: 'usage.threadTiming',
     reply: {
@@ -131,7 +131,7 @@ export default defineScenes({
       viewport: 'desktop',
       fixtures: [
         {
-          operation: 'usage.thread',
+          operation: 'usage.watchThread',
           reply: {
             ok: true as const,
             output: {
@@ -166,7 +166,7 @@ export default defineScenes({
       state: 'error',
       viewport: 'desktop',
       fixtures: [
-        { operation: 'usage.thread', reply: { ok: false, error: 'UsageStoreError: database is locked' } },
+        { operation: 'usage.watchThread', reply: { ok: false, error: 'UsageStoreError: database is locked' } },
         { operation: 'usage.threadTiming', reply: { ok: false, error: 'UsageStoreError: database is locked' } },
       ],
     },

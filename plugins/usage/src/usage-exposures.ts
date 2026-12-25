@@ -164,5 +164,7 @@ export const entries: ReadonlyArray<Exposure> = [
     render: { _tag: 'Text', lines: ['{month}: restored {restored} of {rows} call(s) from {segments} segment(s)'] },
   },
 
+  { _tag: 'Internal', operation: 'usage.watchThread', reason: 'subscription: the line under the message box follows it; usage.thread is the exposed read' },
+
   { _tag: 'Internal', operation: 'usage.record', reason: 'model adapters record each call; usage.report is the exposed read' },
 ]

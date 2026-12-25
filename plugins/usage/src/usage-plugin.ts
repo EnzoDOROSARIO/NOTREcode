@@ -1,3 +1,4 @@
+import { EventBus, EventTopic } from '@notrecode/events-bus/bus'
 import { repeatPass } from '@notrecode/storage/repeated-pass'
 import { contribute } from '@notrecode/kernel/contribution'
 import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
@@ -8,7 +9,7 @@ import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { type UsageEntry, type UsageGroup, usageRecord, usageReport } from '@notrecode/runtime-contracts/usage'
 import type { messagesList } from '@notrecode/threads/contracts'
 import { MessagePages } from '@notrecode/threads/message-pages'
-import { Clock, Effect, FileSystem, Option, Path, Schema } from 'effect'
+import { Clock, Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {
   type ThreadRoute,
@@ -24,6 +25,7 @@ import {
   usageThread,
   usageThreadRoutes,
   usageThreadTiming,
+  usageWatchThread,
 } from './usage-contracts.ts'
 import { defaultDshUsagePath, readDshUsage } from './usage-import-dsh.ts'
 import { archiveUsage, planUsageArchive, prunableUsageSegments, pruneArchivedUsage, restoreUsage } from './usage-archive.ts'
@@ -43,6 +45,12 @@ const decodeKindCounts = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({
 const isExternalTurn = (kind: string) => kind.startsWith('agent.external.') && !kind.endsWith('.background')
 
 const isTurn = (run: { readonly kind: string }) => run.kind === 'agent.turn' || isExternalTurn(run.kind)
+
+/** A call was recorded in this thread. A repeated, imported or restored call says nothing: no figure moved just now. */
+const recordedTopic = EventTopic.make({ name: 'usage.recorded', schema: Schema.Struct({ thread: Schema.String }) })
+
+/** The shortest time between two readings `usage.watchThread` sends: an agent loop can record several calls a second. */
+const watchPause = '2 seconds'
 
 /** The most calls one thread's route list reads: the newest ones, which hold the route in use now. */
 const routeCallsRead = 5000
@@ -271,6 +279,7 @@ export const makeUsagePlugin = (options: UsagePluginOptions = {}) =>
       usageDashboard,
       usageRequests,
       usageThread,
+      usageWatchThread,
       usageThreadTiming,
       usageThreadRoutes,
       usageQuotaRises,
@@ -280,6 +289,8 @@ export const makeUsagePlugin = (options: UsagePluginOptions = {}) =>
     ],
     setup: Effect.gen(function* () {
       const store = yield* UsageStore
+      // Without a bus (a smoke, a bench) `usage.watchThread` still sends the figures once.
+      const bus = Option.getOrUndefined(yield* Effect.serviceOption(EventBus))
       // Only a SQLite store has calls to archive; a memory store (tests, smokes) answers with a failure.
       const archiveContext = Option.all({
         sql: yield* Effect.serviceOption(SqlClient.SqlClient),
@@ -396,7 +407,11 @@ export const makeUsagePlugin = (options: UsagePluginOptions = {}) =>
                 thread === undefined ? { ...entry, run: invocation.correlationId } : { ...entry, thread, run: invocation.correlationId }
               const added = yield* store.append(recorded, input.once)
 
-              return added ? recorded : { ...recorded, repeated: true as const }
+              if (!added) return { ...recorded, repeated: true as const }
+
+              if (bus !== undefined && thread !== undefined) yield* bus.publish(recordedTopic, { thread })
+
+              return recorded
             }),
         }),
         contribute(usageReport).impl({ name: 'store', run: query => store.report(query) }),
@@ -431,6 +446,35 @@ export const makeUsagePlugin = (options: UsagePluginOptions = {}) =>
 
             return threadUsage({ turns, usage: report.groups[0] })
           }),
+        }),
+        contribute(usageWatchThread).impl({
+          name: 'store',
+          run: input =>
+            Stream.unwrap(
+              Effect.gen(function* () {
+                const kernel = yield* Kernel
+                // Open before the first reading, so a call recorded during it is not missed.
+                const recorded = bus === undefined ? Stream.empty : yield* bus.subscribe(recordedTopic)
+                // A reading that failed is left out and the watch stays open: the next recorded call reads again.
+                const reading = kernel.invoke(usageThread, input).pipe(
+                  Effect.asSome,
+                  Effect.catchCause(cause => Effect.as(Effect.logWarning('usage: the figures of a watched thread could not be read', cause), Option.none())),
+                )
+                const again = recorded.pipe(
+                  // A lag may have dropped a call of this thread.
+                  Stream.filter(delivery => delivery._tag === 'Lagged' || delivery.value.thread === input.threadId),
+                  Stream.as(undefined),
+                )
+
+                return Stream.concat(Stream.succeed(undefined), again).pipe(
+                  // The calls recorded while a reading is made or the pause runs ask for one more reading, after it.
+                  Stream.buffer({ capacity: 1, strategy: 'sliding' }),
+                  Stream.flatMap(() => Stream.concat(Stream.fromEffect(reading), Stream.drain(Stream.fromEffect(Effect.sleep(watchPause))))),
+                  Stream.filter(Option.isSome),
+                  Stream.map(found => found.value),
+                )
+              }),
+            ),
         }),
         contribute(usageThreadTiming).impl({
           name: 'store',

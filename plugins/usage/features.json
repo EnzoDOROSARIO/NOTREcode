@@ -159,7 +159,7 @@
     {
       "id": "thread-meter",
       "title": "See what a thread ran and cost, and where its time went",
-      "summary": "The meter line under the composer reads dshfiles' two quiet pills: turns and steps open Thread statistics (LLM time, tool time from the run journal, average time to first token, tokens per second, read by usage.threadTiming when it opens), and tokens, cache hit and cost open Token usage (the exact total, cache hit, uncached input, cached input, cache write, output, cost, from usage.thread). A figure nothing measured is left out; a phone keeps turns, tokens and cost on the line.",
+      "summary": "The meter line under the composer reads dshfiles' two quiet pills: turns and steps open Thread statistics (LLM time, tool time from the run journal, average time to first token, tokens per second, read by usage.threadTiming when it opens), and tokens, cache hit and cost open Token usage (the exact total, cache hit, uncached input, cached input, cache write, output, cost). usage.watchThread sends the figures when the thread opens and again after each recorded call, so the line never asks for them. A figure nothing measured is left out; a phone keeps turns, tokens and cost on the line.",
       "surfaces": ["web"],
       "evidence": {
         "web": {
@@ -169,7 +169,7 @@
         }
       },
       "evidenceVersion": 1,
-      "operations": ["usage.thread", "usage.threadTiming"],
+      "operations": ["usage.thread", "usage.threadTiming", "usage.watchThread"],
       "proof": [
         {
           "kind": "screenshot",
@@ -185,6 +185,11 @@
           "kind": "unit",
           "file": "plugins/usage/test/thread-meter.effect.test.ts",
           "test": "opens Thread statistics, reads the timing then, and drops what nothing measured"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/usage/test/thread-meter-told.effect.test.ts",
+          "test": "shows usage recorded after the answer was posted, and asks the server for nothing"
         }
       ]
     }

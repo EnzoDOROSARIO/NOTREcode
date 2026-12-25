@@ -580,6 +580,7 @@ usage.restore
 usage.thread
 usage.threadRoutes
 usage.threadTiming
+usage.watchThread
 vcs.abandon
 vcs.bookmark.set
 vcs.describe

@@ -38,6 +38,21 @@ export const usageThread = defineOperation({
   error: UsageStoreError,
 })
 
+/**
+ * `usage.thread`, then the same figures again each time a call of that thread is recorded: a view that shows them is told
+ * and never asks. Every element is the whole answer, so a reader that joins or reconnects needs only the last one.
+ */
+export const usageWatchThread = defineOperation({
+  id: 'usage.watchThread',
+  kind: 'subscription',
+  exposure: ['ui'],
+  description:
+    'What one thread consumed so far (`usage.thread`), sent at once and again after each model call recorded in it, at most once every two seconds. Read-only.',
+  input: ThreadInput,
+  output: ThreadUsage,
+  onGenerationChange: 'restart',
+})
+
 /** Where one thread's time went: the meter line's Thread statistics popover. Each figure is `null` when nothing measured it. */
 export const ThreadTiming = Schema.Struct({
   /** Wall time of the model calls that reported one, summed. */
@@ -400,6 +415,7 @@ export const usageOperations = [
   usageDashboard,
   usageRequests,
   usageThread,
+  usageWatchThread,
   usageThreadTiming,
   usageThreadRoutes,
   usageQuotaRises,
