@@ -17,7 +17,7 @@ export interface LandedVerdicts {
   readonly add: (verdicts: ReadonlyArray<LandedVerdict>) => Effect.Effect<void>
 }
 
-export interface LandedVerdict {
+interface LandedVerdict {
   readonly copy: string
   readonly candidate: string
   readonly same: boolean
