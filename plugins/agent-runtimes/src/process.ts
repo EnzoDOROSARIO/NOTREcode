@@ -809,19 +809,20 @@ export const runExternalProcess = <E>(
           yield* Queue.offer(answers, prompt.answer(asked, allowed ? { behavior: 'allow' } : { behavior: 'deny', message: PermissionAnswers.declinedByPerson }))
         })
       /**
-       * `backfill`: a warm session's line no turn read (printed between two of its turns): only what its subagents did is
-       * applied, posted to their own threads as the turn reading it would have; the rest belonged to a turn already over.
+       * `backfill`: a warm session's line no turn read (printed between two of its turns). What the CLI said and did in it is
+       * stored as the turn reading it would have, under the line's own name, so a wake that read it too stores it once. It
+       * says nothing about this turn: its result, its failure or its notifications do not end, fail or announce it.
        * `finished`: this run stored all it did for the line before its server ended, so its events only rebuild the turn's
        * state. A request to the person is still handled as new: its answer reaches the CLI after it is stored, and may not have.
        */
       const handleLine = (line: string, replay = false, key?: string, backfill = false, position?: string, finished = false) =>
         Effect.gen(function* () {
           if (backfill) {
-            const subagents = Option.match(request.protocol.parseLine(line), {
+            const said = Option.match(request.protocol.parseLine(line), {
               onNone: () => [],
-              onSome: events => events.filter(event => event._tag === 'Subagent'),
+              onSome: events => readableEvents(events).readable.filter(event => event._tag !== 'Failure' && event._tag !== 'Trigger'),
             })
-            if (subagents.length > 0) yield* request.onEvents(subagents, key, position)
+            if (said.length > 0) yield* request.onEvents(said, key, position)
             return
           }
           if (prompt !== undefined) {

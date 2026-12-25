@@ -186,6 +186,87 @@ const reportMeanwhile = Effect.gen(function* () {
   )
 }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
 
+/**
+ * Holds the watcher of the first turn's background task before it looks at the session: the first look at the keeper's
+ * record after the pending wake was written down.
+ */
+const heldWatcher = Effect.gen(function* () {
+  const reached = yield* Deferred.make<void>()
+  const go = yield* Deferred.make<void>()
+  let pending: string | undefined
+  let held = false
+  const files = (real: FileSystem.FileSystem) =>
+    FileSystem.FileSystem.of({
+      ...real,
+      writeFileString: (name, data, options) =>
+        Effect.tap(real.writeFileString(name, data, options), () =>
+          Effect.sync(() => {
+            if (name.endsWith('.wake.json')) pending ??= name
+          }),
+        ),
+      readFileString: (name, encoding) =>
+        Effect.gen(function* () {
+          if (pending !== undefined && !held && /session-[^/]*\.json$/.test(name) && !name.endsWith('.wake.json')) {
+            held = true
+            yield* Effect.andThen(Deferred.succeed(reached, undefined), Deferred.await(go))
+          }
+          return yield* real.readFileString(name, encoding)
+        }),
+    })
+
+  return { files, reached: Deferred.await(reached), go: Deferred.succeed(go, undefined), pending: () => pending ?? '' }
+})
+
+/** The CLI prints its whole report while no turn reads the session, and a person's turn begins before the watcher sees it. */
+const reportUnread = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const home = yield* turnHome
+  const watcher = yield* heldWatcher
+  yield* session(
+    { ...home.options, files: watcher.files },
+    Effect.gen(function* () {
+      const kernel = yield* Kernel
+      const threadId = yield* threadSaying('start a BACKGROUND task')
+      assert.strictEqual((yield* kernel.invoke(agentRun, { threadId, agent: 'claude-code', wait: true })).state, 'completed')
+      yield* watcher.reached.pipe(Effect.timeout('20 seconds'))
+      const keeperId = (yield* sessionsOf(home.dirs.home))[0] ?? ''
+      yield* home.endTask
+      yield* home.report
+      const spool = KeeperClient.spoolOf({ path, home: home.dirs.home, runId: keeperId })
+      // The echo's result and the report's.
+      yield* eventually('the whole report is printed', fs.readFileString(spool), text => text.split('\\"type\\":\\"result\\"').length === 3)
+
+      yield* kernel.invoke(messagesSend, { thread: threadId, parts: [{ _tag: 'Text', text: 'a LATE question' }] })
+      const asked = yield* kernel.invoke(agentRun, { threadId, agent: 'claude-code' })
+      yield* eventually("the person's turn reads its own lines", messagesOf(threadId), all =>
+        all.some(message => textOf([message]).trim() === 'echo: a LATE question'),
+      )
+      yield* watcher.go
+      yield* eventually('the watcher leaves the session to it', fs.exists(watcher.pending()), exists => !exists)
+      assert.strictEqual(
+        (yield* turnsOf(threadId)).find(run => run.runId === asked.runId)?.state,
+        'running',
+        "the report's own result does not end the person's turn",
+      )
+      yield* home.answerLate
+
+      const runs = yield* eventually('every turn ended', turnsOf(threadId), all => all.every(run => RunStates.isTerminal(run.state)))
+      assert.deepStrictEqual(
+        runs.map(run => run.state),
+        ['completed', 'completed'],
+        'no turn started by itself',
+      )
+      const said = ['a LATE question', 'noted the background result', 'echo: a LATE question']
+      assert.deepStrictEqual(
+        (yield* messagesOf(threadId)).map(message => textOf([message]).trim()).filter(text => said.includes(text)),
+        said,
+        'the report is stored once, before the answer',
+      )
+    }).pipe(Effect.scoped),
+  )
+}).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
+
 describe('a message that arrives while a turn that started by itself reads the session', () => {
   // A boot of the built-in plugins and three turns.
   it.live('before the first piece', () => racing('before the first piece'), 60_000)
@@ -193,4 +274,5 @@ describe('a message that arrives while a turn that started by itself reads the s
   it.live('and is stopped there', () => racing('stopped between two pieces'), 60_000)
   it.live('and finds its file gone', () => racing('its file is gone'), 60_000)
   it.live('and the report is printed as the next turn reads', () => reportMeanwhile, 60_000)
+  it.live('and no turn read the report before it', () => reportUnread, 60_000)
 })
