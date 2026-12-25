@@ -7,6 +7,7 @@ import { browserStore, LayoutStore } from '@notrecode/docklayout'
 import { createRegistry } from '@notrecode/docklayout/ui/body'
 import { LayoutMessage } from '@notrecode/docklayout/ui/model'
 import { Effect, Layer, Stream } from 'effect'
+import type { SceneReply } from '@notrecode/web-testing/scenes/contracts'
 import { SceneKernel } from '@notrecode/web-testing/scenes/kernel'
 import { KernelClient } from '../src/web/kernel-client.ts'
 import { newThreadRouteKey, readNewThreadRoute } from '@notrecode/threads/web/new-thread-route'
@@ -15,6 +16,7 @@ import { lastThreadPanelKey } from '../src/web/shell/last-thread.ts'
 import { railOfferedKey } from '@notrecode/web-plugin/rail-offers'
 import { SettingsSectionsMessage } from '@notrecode/web-plugin/settings-sections-part'
 import '@notrecode/config/web/settings-sections-part'
+import { pageRegistry } from '../src/web/shell/page-registry.ts'
 import { type ShellBodyRequirements, ShellLayout } from '../src/web/shell/shell-layout.ts'
 import { ShellMessage, type ShellModel } from '../src/web/shell/shell-model.ts'
 import { ShellRead } from '../src/web/shell/shell-read.ts'
@@ -40,6 +42,9 @@ ShellLayout.registerKinds(registry)
 // Usage and Traces are plugin kinds asking for the rail: once the page's plugin UI loads they join it as p5 and p6.
 registry.registerKind({ id: 'usage', title: 'Usage', multiple: false, rail: true })
 registry.registerKind({ id: 'traces', title: 'Traces', multiple: false, rail: true })
+registry.registerKind({ id: 'test.shell', title: 'Shell', multiple: true })
+// The page's actions read the kinds from the page's own registry.
+pageRegistry.registerKind({ id: 'test.shell', title: 'Shell', multiple: true })
 const shellActions = makeShellActions(Effect.succeed(pageActions))
 const shell = makeShellUpdate({ registry, shellActions, dialogs: makeDialogHost() })
 
@@ -56,8 +61,8 @@ const fresh = (): void => {
 }
 
 /** The page's place writer and the layers its Commands run with, for one case. */
-const harness = Effect.gen(function* () {
-  const scene = yield* SceneKernel.make({ scene: 'shell-update', fixtures: [] })
+const harnessWith = Effect.fn('shell update harness')(function* (call?: (operation: string) => SceneReply | undefined) {
+  const scene = yield* SceneKernel.make({ scene: 'shell-update', fixtures: [], call })
   const layer = shellCommands.pipe(Layer.provideMerge(Layer.mergeAll(store, Layer.succeed(KernelClient, KernelClient.of(scene.client)))))
   const write = makePlaceWriter()
 
@@ -118,6 +123,8 @@ const harness = Effect.gen(function* () {
 
   return { step, pressBack, pressForward, booted, withThreadA, openSecondThread }
 })
+
+const harness = harnessWith()
 
 const shownPanel = (model: ShellModel) => {
   const group = model.panels.layout.groups[model.panels.layout.active ?? '']
@@ -790,6 +797,83 @@ describe('a tab whose thread is older than the newest page of titles', () => {
       if (panel === undefined) return
       assert.strictEqual(ShellRead.panelTitle(listed, panel), 'A')
       assert.isTrue(listed.threadTitles.length > 0, 'the phone landing draws from the newest titles')
+    }).pipe(Effect.scoped),
+  )
+})
+
+// Run in terminal: the operation answers which terminal took the code, and the page shows that one.
+describe('a command that opens the panel an operation names', () => {
+  const ran = (text: string) =>
+    ShellMessage.PaletteRan({
+      action: { _tag: 'OpenAnswered', operation: 'test.shell.run', input: { text }, kind: 'test.shell', params: { thread: 't1' }, answered: { key: 'key' } },
+    })
+  const shells = (model: ShellModel) => Object.values(model.panels.layout.panels).filter(panel => panel.kind === 'test.shell')
+
+  it.effect('opens it once, then shows that panel as it is, and opens another when the answer names another', () =>
+    Effect.gen(function* () {
+      fresh()
+      const answer = { key: 'a' }
+      const page = yield* harnessWith(operation => (operation === 'test.shell.run' ? { ok: true, output: { key: answer.key } } : undefined))
+      const first = yield* page.step(yield* page.withThreadA, ran('ls'))
+      assert.deepStrictEqual(
+        shells(first).map(panel => panel.params),
+        [{ thread: 't1', key: 'a' }],
+      )
+
+      const elsewhere = yield* page.step(first, ShellMessage.GotPanelsMessage({ message: LayoutMessage.OpenedPanel({ kind: 'usage', params: {} }) }))
+      assert.strictEqual(shownPanel(elsewhere)?.kind, 'usage')
+      const again = yield* page.step(elsewhere, ran('ls'))
+      assert.strictEqual(shownPanel(again)?.id, shells(first)[0]?.id, 'the open one is shown')
+      assert.deepStrictEqual(shells(again), shells(first), 'its params are untouched, so its body is not mounted again')
+
+      answer.key = 'b'
+      const other = yield* page.step(again, ran('ls'))
+      assert.deepStrictEqual(
+        shells(other).map(panel => panel.params['key']),
+        ['a', 'b'],
+      )
+    }),
+  )
+
+  it.effect('opens nothing when the operation refuses, and says why', () =>
+    Effect.gen(function* () {
+      fresh()
+      const page = yield* harnessWith(operation => (operation === 'test.shell.run' ? { ok: false, error: 'no terminal here' } : undefined))
+      const refused = yield* page.step(yield* page.withThreadA, ran('ls'))
+      assert.deepStrictEqual(shells(refused), [])
+      assert.include(JSON.stringify(refused.palette), 'no terminal here')
+    }),
+  )
+
+  const focusArgs = (commands: ReadonlyArray<{ readonly name: string }>) =>
+    commands.flatMap(command => (command.name === 'FocusSelector' && 'args' in command ? [JSON.stringify(command.args)] : []))
+
+  it.effect('an answer for an open desktop panel focuses its tab and the view’s field', () =>
+    Effect.gen(function* () {
+      fresh()
+      const page = yield* harnessWith(operation => (operation === 'test.shell.run' ? { ok: true, output: { key: 'a' } } : undefined))
+      const wide = yield* page.step(yield* page.withThreadA, ShellMessage.GotPanelsMessage({ message: LayoutMessage.ChangedViewport({ phone: false }) }))
+      const opened = yield* page.step(wide, ran('ls'))
+      const elsewhere = yield* page.step(opened, ShellMessage.GotPanelsMessage({ message: LayoutMessage.OpenedPanel({ kind: 'usage', params: {} }) }))
+      const shown = shell.update(elsewhere, ShellMessage.AnsweredPanel({ kind: 'test.shell', params: { thread: 't1', key: 'a' } }))
+      const id = shells(shown.model)[0]?.id ?? ''
+      assert.strictEqual(shownPanel(shown.model)?.id, id, 'the open shell is shown')
+      assert.deepStrictEqual(
+        focusArgs(shown.commands).filter(args => args.includes('"opened"')),
+        [JSON.stringify({ selector: `[data-wb-tab="${id}"]`, opened: id })],
+      )
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect('on a phone a reused panel focuses its body, never its field', () =>
+    Effect.gen(function* () {
+      fresh()
+      const page = yield* harnessWith(operation => (operation === 'test.shell.run' ? { ok: true, output: { key: 'a' } } : undefined))
+      const opened = yield* page.step(yield* page.withThreadA, ran('ls'))
+      const elsewhere = yield* page.step(opened, ShellMessage.GotPanelsMessage({ message: LayoutMessage.OpenedPanel({ kind: 'usage', params: {} }) }))
+      const id = shells(elsewhere)[0]?.id ?? ''
+      const shown = shell.update(elsewhere, ShellMessage.AnsweredPanel({ kind: 'test.shell', params: { thread: 't1', key: 'a' } }))
+      assert.deepStrictEqual(focusArgs(shown.commands), [JSON.stringify({ selector: `[data-wb-body="${id}"]` })], 'the body shows, never its field')
     }).pipe(Effect.scoped),
   )
 })

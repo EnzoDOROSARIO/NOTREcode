@@ -1,4 +1,3 @@
-import { ParsedCommand } from '@notrecode/host'
 import { contribute } from '@notrecode/kernel/contribution'
 import { type InvokeError } from '@notrecode/kernel/errors'
 import { CallerSession, callerRootedAtOwner, CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
@@ -11,7 +10,6 @@ import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { type Cause, Clock, Config, Effect, FileSystem, Option, Queue, Stream } from 'effect'
-import { ChildProcessSpawner } from 'effect/process'
 import {
   type Terminal,
   type TerminalError,
@@ -24,10 +22,12 @@ import {
   terminalOpen,
   terminalOperations,
   terminalResize,
+  terminalRun,
 } from './contracts.ts'
 import { entries as catalogRows } from './exposures.ts'
 import { FollowPace, FollowWakes } from './follow-pace.ts'
-import { foregroundCommands } from './foreground.ts'
+import { makeRunInTerminal, terminalName } from './run-in-terminal.ts'
+import { makeShellReader } from './shell-reader.ts'
 import { runCodeBlock, runInTerminalCommand, terminalPanel } from './ui-metadata.ts'
 
 export interface TerminalOptions {
@@ -40,6 +40,10 @@ export interface TerminalOptions {
   readonly followIdlePollMs?: number | undefined
   /** Lines of the terminal's past output a new follow replays. Default 2 000. */
   readonly replayLines?: number | undefined
+  /** The command line a terminal runs. Default: the person's own `$SHELL` as a login shell. */
+  readonly shell?: string | undefined
+  /** How long a shell may take to show its prompt before Run in terminal stops waiting for it. Default 5 s. */
+  readonly startupMs?: number | undefined
 }
 
 const ended = (status: Process['status']) => status !== 'running' && status !== 'orphaned' && status !== 'unknown'
@@ -81,9 +85,6 @@ const requireOwner = (operation: string) =>
         ),
   )
 
-/** A name `notre processes list` reads as whose it is: the thread (or `here`) and a short id. */
-const terminalName = (thread: string | undefined, key: string) => `terminal:${thread ?? 'here'}:${key}`
-
 /**
  * A terminal panel's server half: a login shell on a pseudo-terminal the processes supervisor owns, so it outlives the
  * page, the kernel and a server restart, and lists and stops like any process. Owner only: a shell is the machine.
@@ -99,15 +100,26 @@ export const terminalPlugin = (options: TerminalOptions = {}) =>
       const wakes = new FollowWakes()
       const replayLines = options.replayLines ?? 2_000
       const home = Option.getOrElse(yield* Config.option(Config.String('HOME')), () => '/')
-      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-      /** What `shell` runs in the foreground now; an unreadable process table reads as nothing (closing never asks then). */
-      const running = (shell: number | null) =>
-        shell === null
-          ? Effect.succeed([])
-          : spawner.string(ParsedCommand.make('ps', ['-A', '-o', 'pid=,pgid=,tpgid=,comm='])).pipe(
-              Effect.map(table => foregroundCommands({ table, shell })),
-              Effect.orElseSucceed(() => []),
-            )
+      const shells = yield* makeShellReader
+
+      /** The caller's invocation in the thread's own scope, so what it calls resolves that thread's workspace. */
+      const inThread = (thread: string | undefined) =>
+        Effect.map(CurrentInvocation, invocation => (thread === undefined ? invocation : { ...invocation, scope: { ...invocation.scope, thread } }))
+
+      /**
+       * The thread's workspace, else the person's home (a new terminal window's directory) when no project resolves:
+       * `workspace.root` says so by dying, not by failing.
+       */
+      const workspaceOf = (thread: string | undefined) =>
+        Effect.flatMap(inThread(thread), asThread =>
+          invoke(workspaceRoot, {}).pipe(
+            withInvocation(asThread),
+            Effect.map(resolved => resolved.root),
+            Effect.catchCause(() => Effect.succeed(home)),
+          ),
+        )
+
+      const runInTerminal = yield* makeRunInTerminal({ shells, workspaceOf, startupMs: options.startupMs ?? 5_000 })
 
       const terminals = (thread: string | undefined) =>
         Effect.map(invoke(processesList, thread === undefined ? {} : { thread }), records =>
@@ -128,11 +140,12 @@ export const terminalPlugin = (options: TerminalOptions = {}) =>
             if (input.from === undefined && first.text !== '') yield* Queue.offer(queue, { _tag: 'Output', text: first.text, cursor: first.cursor })
             // The log is read every tick; the record (one supervisor round trip) only about once a second, less when quiet.
             const loop: Effect.Effect<void, TerminalError | InvokeError, Kernel> = Effect.gen(function* () {
-              // On the same slower beat, output or not: what the shell runs in the foreground, sent when it changes.
+              // On the same slower beat, output or not: what the shell runs in the foreground, sent when it changes. An
+              // unreadable process table reads as nothing (closing never asks then).
               const at = yield* Clock.currentTimeMillis
               if (at - state.runningAt > pace.checkMs(at - state.activeAt)) {
                 state.runningAt = at
-                const commands = yield* running(first.process.pid)
+                const commands = (yield* shells.foreground(first.process.pid))?.commands ?? []
                 if (commands.join('\n') !== state.running) {
                   state.running = commands.join('\n')
                   yield* Queue.offer(queue, { _tag: 'Running', commands })
@@ -174,24 +187,13 @@ export const terminalPlugin = (options: TerminalOptions = {}) =>
             Effect.gen(function* () {
               yield* requireOwner(terminalOpen.id)
               const at = yield* Clock.currentTimeMillis
-              const invocation = yield* CurrentInvocation
-              // The thread's own scope, so `processes.start` resolves that thread's workspace as the directory.
-              const asThread = input.thread === undefined ? invocation : { ...invocation, scope: { ...invocation.scope, thread: input.thread } }
-              // The thread's workspace, else the person's home (a new terminal window's directory) when no project resolves:
-              // `workspace.root` says so by dying, not by failing.
-              const cwd =
-                input.cwd ??
-                (yield* invoke(workspaceRoot, {}).pipe(
-                  withInvocation(asThread),
-                  Effect.map(resolved => resolved.root),
-                  Effect.catchCause(() => Effect.succeed(home)),
-                ))
+              const cwd = input.cwd ?? (yield* workspaceOf(input.thread))
               const started = yield* invoke(processesStart, {
                 name: terminalName(input.thread, input.key ?? at.toString(36)),
-                command: loginShell,
+                command: options.shell ?? loginShell,
                 cwd,
                 terminal: input.size,
-              }).pipe(withInvocation(asThread))
+              }).pipe(withInvocation(yield* inThread(input.thread)))
 
               return terminalOf(started)
             }).pipe(Effect.withSpan('terminal open')),
@@ -208,6 +210,11 @@ export const terminalPlugin = (options: TerminalOptions = {}) =>
             Effect.andThen(requireOwner(terminalInput.id), invoke(processesInput, { name: input.name, data: input.data })).pipe(
               Effect.tap(() => wakes.wake(input.name)),
             ),
+        }),
+        contribute(terminalRun).impl({
+          name: 'processes',
+          strength: 'default',
+          run: input => Effect.andThen(requireOwner(terminalRun.id), runInTerminal(input)),
         }),
         contribute(terminalResize).impl({
           name: 'processes',

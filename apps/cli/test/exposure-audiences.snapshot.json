@@ -773,6 +773,7 @@
     "terminal.list",
     "terminal.open",
     "terminal.resize",
+    "terminal.run",
     "tests.run",
     "thread.pullRequest.open",
     "threads.archiveMessages",

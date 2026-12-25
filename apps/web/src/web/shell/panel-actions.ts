@@ -10,7 +10,7 @@ import type { ShellRegistry } from './shell-layout.ts'
 const actsOnThread = (command: PageCommand): boolean =>
   command.needsThread === true ||
   command.when !== undefined ||
-  Object.values(command.run._tag === 'OpenPanel' ? (command.run.params ?? {}) : command.run.input).includes('{threadId}')
+  Object.values(command.run._tag === 'OpenPanel' ? { ...command.run.from?.input, ...command.run.params } : command.run.input).includes('{threadId}')
 
 /** The panel kind a command opens, given its input: the shell's own `page.panel.open`, or a plugin command's `OpenPanel`. */
 const opensKind = (options: { readonly action: PanelAction; readonly command: PageCommand | undefined }) => {

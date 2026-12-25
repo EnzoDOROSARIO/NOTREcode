@@ -582,6 +582,7 @@ export const builtinContributors: Contributors = {
   "terminal.input": ["mcp","self-improve"],
   "terminal.open": ["mcp","self-improve"],
   "terminal.resize": ["mcp","self-improve"],
+  "terminal.run": ["mcp","self-improve"],
   "thread.pullRequest.open": ["mcp","self-improve"],
   "threads.adopt": ["mcp","self-improve"],
   "threads.approvals.set": ["mcp","self-improve"],

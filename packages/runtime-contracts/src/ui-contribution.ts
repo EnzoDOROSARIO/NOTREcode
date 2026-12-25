@@ -147,7 +147,7 @@ const runFactsRefused = (command: {
   readonly when?: typeof RunControlWhen.Type
   readonly run: typeof PageCommandRun.Type
 }): string | undefined => {
-  const template = command.run._tag === 'OpenPanel' ? (command.run.params ?? {}) : command.run.input
+  const template = command.run._tag === 'OpenPanel' ? { ...command.run.from?.input, ...command.run.params } : command.run.input
   const named = templateNames(template, /\{run\.([A-Za-z]+)\}/gu)
   if (named.length === 0) return undefined
   const when = command.when
@@ -157,6 +157,15 @@ const runFactsRefused = (command: {
     ? undefined
     : `${command.id} answers when: ${when}, which fills {run.${runFacts[when].join('}, {run.')}}, not {run.${unknown.join('}, {run.')}}`
 }
+
+/**
+ * An operation an `OpenPanel` run calls first, whose answer says which panel to show (Run in terminal: the server picks
+ * the terminal): each of `params` is a field of the answer (a dotted path) handed over as that panel param. The open panel
+ * of the kind that already holds the run's params is shown as it is, else a new one opens on them. In `input`,
+ * `{open.<param>}` is that param of every open panel of the kind, the one shown last first. A refusal opens nothing and
+ * shows as any command's does.
+ */
+const PanelAnswer = Schema.Struct({ operation: Schema.NonEmptyString, input: JsonObject, params: Schema.Record(Schema.String, FieldPath) })
 
 /**
  * What a page command does: call an operation, open a panel, copy a text an operation answers (`Copy`: the query's
@@ -171,7 +180,7 @@ const runFactsRefused = (command: {
  */
 const PageCommandRun = Schema.Union([
   Schema.TaggedStruct('Operation', { operation: Schema.NonEmptyString, input: JsonObject }),
-  Schema.TaggedStruct('OpenPanel', { kind: Schema.NonEmptyString, params: Schema.optionalKey(JsonObject) }),
+  Schema.TaggedStruct('OpenPanel', { kind: Schema.NonEmptyString, params: Schema.optionalKey(JsonObject), from: Schema.optionalKey(PanelAnswer) }),
   Schema.TaggedStruct('Copy', {
     operation: Schema.NonEmptyString,
     input: JsonObject,

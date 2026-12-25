@@ -261,8 +261,8 @@ export const FilesMessage = UiSchema.TaggedEnum({
   ClickedView: { view: FileView },
   /** A relative link in a rendered Markdown file: the file it names opens here, at its line when it names one. */
   ClickedLink: { path: Schema.String, line: Schema.Int },
-  /** A package.json script's Run: a new terminal on the thread types `command` (`page.terminal.run`). */
-  ClickedRun: { command: Schema.String },
+  /** A package.json script's Run: the thread's open terminal, or a new one while it is busy, runs `command` in the manifest's `folder` (`page.terminal.run`). */
+  ClickedRun: { command: Schema.String, folder: Schema.String },
   /** The thread's change against its base (`reviews.threadDiff`), or why it could not be read. */
   LoadedChanges: { files: Schema.Array(ChangedFile), note: Schema.String },
   ChangesFailed: { message: Schema.String },
@@ -2469,7 +2469,7 @@ const documentView = (h: H, model: FilesModel) => {
       text: model.text,
       folder,
       siblings: siblings.map(entry => entry.name),
-      run: command => FilesMessage.ClickedRun({ command }),
+      run: command => FilesMessage.ClickedRun({ command, folder }),
     })
   }
   return h.article
@@ -3432,7 +3432,8 @@ export const FilesNoDeps = FilesDef.make({
         HtmlCommand.scrollIntoView(lineRef, () => FilesMessage.Scrolled(), { block: 'center' }),
       )
     },
-    ClickedRun: ($, { command }) => $.emit(IslandEvents.RunCommand({ command: 'terminal.run', input: { thread: $.model.thread, text: command } })),
+    ClickedRun: ($, { command, folder }) =>
+      $.emit(IslandEvents.RunCommand({ command: 'terminal.run', input: { thread: $.model.thread, text: command, folder } })),
     LoadedChanges: ($, { files, note }) => $.evolve({ changes: { status: 'loaded', files: [...files], note } }),
     ChangesFailed: ($, { message }) => $.evolve({ changes: { status: 'failed', files: [], note: message } }),
     ClickedDiff: $ => {

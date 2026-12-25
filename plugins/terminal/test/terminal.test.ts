@@ -4,7 +4,7 @@ import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { processesPlugin } from '@notrecode/processes'
 import { Effect, FileSystem } from 'effect'
-import { terminalInput, terminalList, terminalOpen } from '../src/contracts.ts'
+import { terminalInput, terminalList, terminalOpen, terminalRun } from '../src/contracts.ts'
 import { terminalPlugin } from '../src/plugin.ts'
 import { excerptLabel, excerptOf, maxExcerptChars, type SelectionSource } from '../src/ui/excerpt.ts'
 
@@ -21,6 +21,7 @@ describe('terminal', () => {
         kernel.invoke(terminalOpen, { size: { cols: 80, rows: 24 } }),
         kernel.invoke(terminalList, {}),
         kernel.invoke(terminalInput, { name: 'terminal:here:p1', data: 'ls\r' }),
+        kernel.invoke(terminalRun, { thread: 't1', text: 'ls' }),
       ]
       for (const call of calls) {
         const refused = yield* Effect.flip(call.pipe(withInvocation(peer)))

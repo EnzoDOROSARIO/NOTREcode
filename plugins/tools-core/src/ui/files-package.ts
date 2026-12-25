@@ -52,14 +52,11 @@ const managerOf = (input: { readonly manifest: PackageManifest; readonly sibling
   return lockFiles.find(([file]) => input.siblings.includes(file))?.[1] ?? 'npm'
 }
 
-/** A folder as one shell word: quoted only when it holds something a shell would read. */
+/** A script name as one shell word: quoted only when it holds something a shell would read. */
 const shellWord = (word: string) => (/^[\w./-]+$/u.test(word) ? word : `'${word.replaceAll("'", `'\\''`)}'`)
 
-/** What Run types into a new terminal: the script, from the manifest's own folder when it is not the workspace root. */
-const scriptCommand = (input: { readonly manager: string; readonly folder: string; readonly script: string }) => {
-  const run = `${input.manager} run ${shellWord(input.script)}`
-  return input.folder === '' ? run : `cd ${shellWord(input.folder)} && ${run}`
-}
+/** What Run runs in a terminal, in the manifest's own folder. */
+const scriptCommand = (input: { readonly manager: string; readonly script: string }) => `${input.manager} run ${shellWord(input.script)}`
 
 const section = css.class({ display: 'flex', flexDirection: 'column', gap: 0.5 })
 const sectionTitle = css.class({
@@ -163,7 +160,7 @@ const view = <Msg>(
             h.h3.class(styles.sectionTitle).children('Scripts', h.span.class(styles.count).children(String(scripts.length))),
             h.ul.class(styles.list).children(
               ...scripts.map(([name, command]) => {
-                const typed = scriptCommand({ manager, folder: input.folder, script: name })
+                const typed = scriptCommand({ manager, script: name })
                 return h.li
                   .key(name)
                   .attr('data-files-script', name)

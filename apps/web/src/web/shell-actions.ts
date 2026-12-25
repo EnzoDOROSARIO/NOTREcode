@@ -923,23 +923,30 @@ const inputSchemaOf = (document: JsonObject) =>
     SchemaRepresentation.fromJsonSchemaDocument(JsonSchema.fromSchemaDraft2020_12(document), { patterns: 'ignore' }).ast,
   )
 
-const inputField = /^\{input\.([A-Za-z_][A-Za-z0-9_]*)\}$/u
+const inputField = /^\{(input|open)\.([A-Za-z_][A-Za-z0-9_]*)\}$/u
 const runFact = /^\{run\.([A-Za-z]+)\}$/u
 
-type TemplateValues = { readonly threadId: string; readonly input: JsonObject; readonly run: Record.ReadonlyRecord<string, string> }
+/** What a template's placeholders stand for; `open`: the params of the open panels `{open.<param>}` reads. */
+interface TemplateValues {
+  readonly threadId: string
+  readonly input: JsonObject
+  readonly run: Record.ReadonlyRecord<string, string>
+  readonly open?: ReadonlyArray<JsonObject>
+}
 
 /**
  * One template value: `{threadId}`, `{input.<field>}` (absent when the input has no such field), `{run.<fact>}` (absent
- * when the run has no such fact, as an approval with no request digest), an object whose values are filled the same way
- * (`target: { thread: '{threadId}' }`), or itself.
+ * when the run has no such fact, as an approval with no request digest), `{open.<param>}` (that param of every open panel
+ * that has it), an object whose values are filled the same way (`target: { thread: '{threadId}' }`), or itself.
  */
 const filledValue = (value: Schema.Json, values: TemplateValues): Option.Option<Schema.Json> => {
   if (value === '{threadId}') return Option.some(values.threadId)
   if (isJsonObject(value)) return Option.some(filled(value, values))
   const fact = typeof value === 'string' ? runFact.exec(value)?.[1] : undefined
   if (fact !== undefined) return Option.fromUndefinedOr(values.run[fact])
-  const field = typeof value === 'string' ? inputField.exec(value)?.[1] : undefined
+  const [, source, field] = (typeof value === 'string' ? inputField.exec(value) : null) ?? []
   if (field === undefined) return Option.some(value)
+  if (source === 'open') return Option.some((values.open ?? []).flatMap(params => params[field] ?? []))
   const given = values.input[field]
   return Object.hasOwn(values.input, field) && given !== undefined ? Option.some(given) : Option.none()
 }
@@ -996,7 +1003,30 @@ const runContributed = (call: ActionCall, command: PageCommand, input: JsonObjec
   if (run._tag === 'PageEvent') return [call.m.PaletteRan({ action: { _tag: 'PageEvent', event: run.event, input: filled(run.input, values) } })]
   const kind = registry.kind(run.kind)
   if (kind === undefined) return `${command.title} opens the ${run.kind} panel, which no plugin registers now: turn its plugin on in Settings › Plugins.`
-  return openPanel(call, kind, filled(run.params ?? {}, values))
+  const params = filled(run.params ?? {}, values)
+  if (run.from === undefined) return openPanel(call, kind, params)
+  const { layout, recent } = call.model.panels
+  const panels = Layouts.panelOrder(layout).filter(panel => panel.kind === kind.id)
+  // `recent` is not saved: after a reload the shown tab of each group leads the hidden ones in tab order.
+  const active = new Set(Object.values(layout.groups).map(group => group.active))
+  const shownFirst = [
+    ...recent.flatMap(id => panels.find(panel => panel.id === id) ?? []),
+    ...panels.filter(panel => active.has(panel.id) && !recent.includes(panel.id)),
+    ...panels.filter(panel => !active.has(panel.id) && !recent.includes(panel.id)),
+  ]
+  return [
+    call.m.PaletteRan({
+      action: {
+        _tag: 'OpenAnswered',
+        operation: run.from.operation,
+        input: filled(run.from.input, { ...values, open: shownFirst.map(panel => panel.params) }),
+        kind: kind.id,
+        params,
+        answered: run.from.params,
+        ...correlation(call),
+      },
+    }),
+  ]
 }
 
 const rowField = /^\{([A-Za-z_][A-Za-z0-9_.]*)\}$/u

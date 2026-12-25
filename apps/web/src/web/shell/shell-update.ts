@@ -12,7 +12,7 @@ import { isNotExposed } from '@notrecode/web-plugin/client'
 import type { DialogHost } from '@notrecode/ui-control/dialog'
 import type { Registry } from '@notrecode/docklayout/ui/body'
 import { LayoutMessage } from '@notrecode/docklayout/ui/model'
-import { layoutCommands, makeLayoutPart, type SourceDrop } from '@notrecode/docklayout/ui/update'
+import { FocusSelector, layoutCommands, makeLayoutPart, type SourceDrop } from '@notrecode/docklayout/ui/update'
 import { IslandEvents } from '@notrecode/web-plugin'
 import { Clock, Effect, Layer, Match, Option, Record, Schedule, Schema } from 'effect'
 import { BuildSkew } from '../build-skew.ts'
@@ -186,6 +186,35 @@ class RunAnsweredAsk extends Command.Service<RunAnsweredAsk>()('RunAnsweredAsk',
   )
 }
 
+/** Calls the operation a page command opens its panel from. Queued: a second press waits for the first, which it never cancels. */
+class OpenAnswered extends Command.Service<OpenAnswered>()('OpenAnswered', {
+  args: {
+    operation: Schema.String,
+    input: Schema.Record(Schema.String, Schema.Json),
+    kind: Schema.String,
+    params: Schema.Record(Schema.String, Schema.Json),
+    answered: Schema.Record(Schema.String, Schema.String),
+    correlationId: Schema.optionalKey(Schema.String),
+  },
+  success: ShellMessage,
+  mode: 'queue',
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ operation, input, kind, params, answered, correlationId }) =>
+        client.invokeById(operation, input, correlationId === undefined ? undefined : { correlationId }).pipe(
+          Effect.map(answer => {
+            const named = Record.getSomes(Record.map(answered, field => Option.fromUndefinedOr(PageCommandRuns.textOf(answer, field))))
+            return ShellMessage.AnsweredPanel({ kind, params: { ...params, ...named } })
+          }),
+          Effect.catch(error => Effect.succeed(ShellMessage.PaletteFailed({ message: describeError(error) }))),
+        )
+    }),
+  )
+}
+
 export const shellCommands = Layer.mergeAll(
   ThreadPanelPart.layer,
   ThemePart.layer,
@@ -197,6 +226,7 @@ export const shellCommands = Layer.mergeAll(
   ReadInstallationRoute.layer,
   RunHint.layer,
   RunAnsweredAsk.layer,
+  OpenAnswered.layer,
 )
 
 type ShellServices = Layer.Success<typeof shellCommands>
@@ -1532,6 +1562,17 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       PaletteAnswered: (): ShellStep => step({ ...model, palette: paletteInitial, paletteRequest: null }, focusComposer(model)),
       // A refused approval, rejection, interrupt or resume reopens the palette with the reason.
       PaletteFailed: (message): ShellStep => step({ ...model, palette: Palette.seeded(model.palette, { error: message.message }), paletteRequest: null }),
+      // The panel already on what the answer names is shown as it is (its body keeps its screen); else one opens there.
+      AnsweredPanel: (message): ShellStep => {
+        const shown = Object.values(model.panels.layout.panels).find(
+          panel => panel.kind === message.kind && Object.entries(message.params).every(([name, value]) => panel.params[name] === value),
+        )
+        if (shown === undefined) return runCommand(model, { id: pageCommandId('panel.open'), input: { kind: message.kind, params: message.params } })
+        const activated = update(model, toPanels(LayoutMessage.ActivatedTab({ panel: shown.id })))
+        // A reused view does not mount again, so it does not take the focus itself; focus its tab and field.
+        const focused = model.panels.phone ? [] : lifted([FocusSelector.make({ selector: `[data-wb-tab="${shown.id}"]`, opened: shown.id })], toPanels)
+        return step(activated.model, [...activated.commands, ...focused])
+      },
       // A palette open before the chunk arrived lists the actions now; a palette row's action waiting on it runs.
       LoadedShellActions: (): ShellStep => {
         const listed = { ...model, palette: { ...model.palette } }
@@ -1806,6 +1847,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       Page: (action): ShellStep =>
         step({ ...model, palette: paletteInitial, pageRun: { id: pageCommandId(action.name), input: action.input } }, focusComposer(model)),
       Operation: (action): ShellStep => step({ ...model, paletteRequest: action, palette: paletteInitial }),
+      OpenAnswered: ({ _tag, ...action }): ShellStep => step({ ...model, palette: paletteInitial }, [OpenAnswered.make(action)]),
       PageEvent: (action): ShellStep => step({ ...model, palette: paletteInitial }, [DispatchPageEvent.make({ event: action.event, input: action.input })]),
       // The drawer's own row opens it: the page it opens is behind the drawer, so the drawer closes here too.
       // DSH's New thread opens a tab of its own beside the thread on screen (owner round 9); a tab already on the

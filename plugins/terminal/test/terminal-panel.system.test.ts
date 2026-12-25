@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { invokeOperation } from '@notrecode/kernel-test/child'
 import type { Page } from '@playwright/test'
 import { Effect, Path, Schedule, Schema } from 'effect'
-import { openMenu, openSession, paletteRow, platform, pressKey, seeVisible, type Viewport, waitStep } from '@notrecode/web-plugin/testing'
+import { fill, openMenu, openSession, paletteRow, platform, pressKey, seeVisible, type Viewport, waitStep } from '@notrecode/web-plugin/testing'
 
 /**
  * The terminal panel on the real dev app, at 1280 and 390 px: Open a terminal (palette) opens a login shell for the
@@ -135,6 +135,66 @@ describe('Terminal panel', () => {
         }).pipe(Effect.scoped),
       // Boots the dev server and Chromium, then two viewports: the first terminal open waits for Vite to transform xterm.
       240_000,
+    )
+
+    // Owner, 2026-12-24: Run in terminal goes to the open terminal, and to a new one while that one runs something.
+    it.effect(
+      'Run in terminal runs a block in the open terminal, and in a new one while that one is busy',
+      () =>
+        Effect.gen(function* () {
+          const answer = { text: ['Say hello:\n\n```bash\necho "ran $((40 + 2)) from the answer"\n```'] }
+          const { paths, open, pageErrors } = yield* openSession(JSON.stringify([answer, answer]), {
+            devArgs: ['--default-model', 'scripted/default', '--token', 'web-test-owner'],
+            // The same shell and prompt on every machine: a person's own prompt puts their account and machine name in the
+            // screenshots. Bash runs PROMPT_COMMAND before each prompt, so after the machine's own profile set another one.
+            env: { NOTRECODE_WEB_OWNER: '1', SHELL: '/bin/bash', PROMPT_COMMAND: "PS1='$ '", BASH_SILENCE_DEPRECATION_WARNING: '1' },
+            artifacts: (yield* Path.Path).resolve(import.meta.dirname, '..', 'artifacts'),
+          })
+          /** A new thread whose answer holds the block, and its Run in terminal. */
+          const answered = Effect.fn('answer with a shell block')(function* (viewport: Viewport) {
+            const page = yield* open(viewport)
+            yield* fill(page, '#message-draft', 'Show the shell command')
+            yield* pressKey(page, 'Enter')
+            const run = page.locator('#messages [data-turn="agent"] [data-code-action="terminal/run"]').last()
+            const shown = page.locator('[data-terminal]:visible')
+            const shows = (text: RegExp) =>
+              Effect.promise(() => shown.locator('.xterm-rows', { hasText: text }).waitFor({ state: 'attached', timeout: 60_000 }))
+
+            return { page, shown, shows, pressRun: Effect.promise(() => run.click()) }
+          })
+          const { page, shown, shows, pressRun } = yield* answered({ name: 'desktop', width: 1280, height: 800 })
+          const shownName = Effect.promise(() => shown.getAttribute('data-terminal'))
+
+          yield* pressRun
+          yield* shows(/ran 42 from the answer/u)
+          const first = yield* shownName
+          // Marks this very screen: a panel mounted again would draw a new one, its selection and scroll lost.
+          yield* Effect.promise(() => shown.locator('.xterm').evaluate(screen => screen.setAttribute('data-same-screen', '')))
+
+          yield* pressRun
+          yield* shows(/ran 42 from the answer.*ran 42 from the answer/su)
+          assert.strictEqual(yield* shownName, first, 'the open terminal took the block')
+          assert.strictEqual(yield* Effect.promise(() => shown.locator('.xterm[data-same-screen]').count()), 1, 'its screen stayed as it was')
+          // The line under the first answer names this machine, and the screenshot is committed.
+          yield* Effect.promise(() => page.addStyleTag({ content: '[data-part="answer-receipt"]{visibility:hidden}' }))
+          yield* paths.shoot(page, 'desktop-run-in-terminal-01-open-terminal.png')
+
+          // The reused terminal has the keyboard: what the person types reaches it without a click.
+          yield* Effect.promise(() => page.keyboard.type('cat\nbusy\n'))
+          yield* shows(/busy.*busy/su)
+          yield* pressRun
+          yield* Effect.promise(() => page.locator(`[data-terminal]:not([data-terminal="${first ?? ''}"]):visible`).waitFor({ timeout: 60_000 }))
+          yield* shows(/ran 42 from the answer/u)
+
+          const phone = yield* answered({ name: 'phone', width: 390, height: 844, touch: true })
+          yield* phone.pressRun
+          yield* phone.shows(/ran 42 from the answer/u)
+          yield* paths.shoot(phone.page, 'phone-run-in-terminal-01-open-terminal.png')
+
+          assert.deepStrictEqual(pageErrors, [])
+        }).pipe(Effect.scoped),
+      // Boots the dev server and Chromium: the first terminal open waits for Vite to transform xterm.
+      120_000,
     )
   })
 })

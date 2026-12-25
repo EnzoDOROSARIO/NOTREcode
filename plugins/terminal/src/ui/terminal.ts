@@ -10,7 +10,7 @@ import { KernelClient } from '@notrecode/web-plugin/client'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { FocusedThread } from '@notrecode/web-plugin/focused-thread'
 import { PanelParts } from '@notrecode/web-plugin/panel'
-import { Clock, Duration, Effect, Layer, Match, Option, Queue, Schema, Stream } from 'effect'
+import { Clock, Effect, Layer, Match, Option, Queue, Schema, Stream } from 'effect'
 import { terminalClose, terminalFollow, terminalInput, terminalList, terminalOpen, terminalResize } from '../contracts.ts'
 import { excerptLabel } from './excerpt.ts'
 
@@ -27,19 +27,12 @@ import { excerptLabel } from './excerpt.ts'
  */
 
 export const TerminalMessage = UiSchema.TaggedEnum({
-  /**
-   * `pin`: the key and thread to keep in the panel's params, `null` when they already hold them. `run`: the code the panel
-   * was opened to run (Run in terminal), typed once.
-   */
+  /** `pin`: the key and thread to keep in the panel's params, `null` when they already hold them. */
   Opened: {
     name: Schema.String,
     thread: Schema.String,
     pin: Schema.NullOr(Schema.Struct({ key: Schema.String, thread: Schema.String })),
-    run: Schema.optionalKey(Schema.String),
   },
-  Typed: {},
-  /** The shell's screen went quiet after it first printed: its prompt is up, so keys typed now reach it. */
-  Settled: {},
   /** `outdated`: an older build's supervisor refused to start the shell, so Restart supervisor is offered. */
   Failed: { message: Schema.String, outdated: Schema.Boolean },
   PressedRestart: {},
@@ -68,10 +61,6 @@ const TerminalModel = Schema.Struct({
   restart: Schema.Literals(['none', 'offered', 'restarting']),
   /** Bumped by Reopen, so the mount starts again on the same shell name. */
   run: Schema.Int,
-  /** The code the panel was opened to run is taken: a later open (Reopen, Restart supervisor) types nothing. */
-  ran: Schema.Boolean,
-  /** That code, until the shell's prompt is up (`Settled`). */
-  pending: Schema.String,
 })
 type TerminalModel = typeof TerminalModel.Type
 
@@ -80,12 +69,6 @@ const runningQuestion = (commands: ReadonlyArray<string>) => {
   const named = commands.length === 1 ? (commands[0] ?? '') : `${commands.slice(0, -1).join(', ')} and ${commands.at(-1) ?? ''}`
   return `${named} ${commands.length === 1 ? 'is' : 'are'} still running in this terminal. Close it and end ${commands.length === 1 ? 'it' : 'them'}?`
 }
-
-/**
- * How long a new shell's screen stays quiet before its prompt counts as up. A shell starting reads its rc files first and
- * some of them flush keys that arrive meanwhile (zsh's instant prompts, direnv), so code to run waits for the quiet.
- */
-const settleAfter = Duration.millis(400)
 
 /** The first size a shell gets before the panel measures itself; the mount resizes it right after. */
 const initialSize = { cols: 80, rows: 24 }
@@ -123,7 +106,11 @@ export class OpenTerminal extends Command.Service<OpenTerminal>()('terminal-isla
           const opened = yield* client.invoke(terminalOpen, thread === '' ? request : { ...request, thread })
 
           const pinned = key === undefined || (params.key !== undefined && params.thread !== undefined)
-          return TerminalMessage.Opened({ name: opened.name, thread: opened.thread ?? '', pin: pinned ? null : { key, thread }, run: params.run ?? '' })
+          return TerminalMessage.Opened({
+            name: opened.name,
+            thread: opened.thread ?? '',
+            pin: pinned ? null : { key, thread },
+          })
         }).pipe(
           Effect.catch(error =>
             Effect.succeed(
@@ -154,24 +141,6 @@ export class RestartSupervisor extends Command.Service<RestartSupervisor>()('ter
           Effect.catch(error =>
             Effect.succeed(TerminalMessage.Failed({ message: `The supervisor could not be restarted: ${describeError(error)}`, outdated: false })),
           ),
-        )
-    }),
-  )
-}
-
-/** Types a code block into the shell as a keyboard would, each line ended by Enter (`\r`), the last one too. */
-export class TypeInTerminal extends Command.Service<TypeInTerminal>()('terminal-island/TypeInTerminal', {
-  args: { name: Schema.String, text: Schema.String },
-  success: TerminalMessage,
-}) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const client = yield* KernelClient
-
-      return ({ name, text }) =>
-        client.invoke(terminalInput, { name, data: `${text.replaceAll(/\r?\n/gu, '\r')}\r` }).pipe(
-          Effect.as(TerminalMessage.Typed()),
-          Effect.catch(error => Effect.succeed(TerminalMessage.Failed({ message: `The code could not be typed: ${describeError(error)}`, outdated: false }))),
         )
     }),
   )
@@ -211,7 +180,6 @@ export const AttachTerminal = Mount.makeStream('TerminalAttach', { args: { name:
       const messages = yield* Queue.unbounded<TerminalMessage>()
       const keys = yield* Queue.unbounded<string>()
       const sizes = yield* Queue.sliding<{ readonly cols: number; readonly rows: number }>(1)
-      const printed = yield* Queue.sliding<number>(1)
       const view = yield* pageCode(() => import('./xterm-view.ts'))
       const attached = yield* Effect.acquireRelease(
         Effect.sync(() =>
@@ -236,11 +204,7 @@ export const AttachTerminal = Mount.makeStream('TerminalAttach', { args: { name:
       const screen = client.stream(terminalFollow, { name }).pipe(
         Stream.runForEach(event =>
           Match.valueTags(event, {
-            Output: output =>
-              Effect.sync(() => {
-                attached.write(output.text)
-                Queue.offerUnsafe(printed, output.cursor)
-              }),
+            Output: output => Effect.sync(() => attached.write(output.text)),
             Running: running => Queue.offer(messages, TerminalMessage.Running({ commands: running.commands })),
             Ended: ended => Queue.offer(messages, TerminalMessage.Ended({ status: ended.status, exitCode: ended.exitCode })),
           }),
@@ -251,13 +215,6 @@ export const AttachTerminal = Mount.makeStream('TerminalAttach', { args: { name:
       yield* Effect.forkScoped(typing)
       yield* Effect.forkScoped(sizing)
       yield* Effect.forkScoped(screen)
-      yield* Effect.forkScoped(
-        Stream.fromQueue(printed).pipe(
-          Stream.debounce(settleAfter),
-          Stream.take(1),
-          Stream.runForEach(() => Queue.offer(messages, TerminalMessage.Settled())),
-        ),
-      )
       yield* Queue.offer(sizes, attached.size())
 
       attached.focus()
@@ -311,19 +268,12 @@ const refusalOf = (error: string) => {
 }
 
 export const TerminalNoDeps = TerminalDef.make({
-  init: $ =>
-    $.set({ name: '', thread: '', error: '', ended: '', selection: '', label: '', notice: '', restart: 'none', run: 0, ran: false, pending: '' }).run(
-      OpenTerminal.make(),
-    ),
+  init: $ => $.set({ name: '', thread: '', error: '', ended: '', selection: '', label: '', notice: '', restart: 'none', run: 0 }).run(OpenTerminal.make()),
   update: {
-    Opened: ($, { name, thread, pin, run }) => {
-      const typing = !$.model.ran && run !== undefined && run !== ''
-      const opened = $.evolve({ name, thread, error: '', ended: '', restart: 'none', ran: $.model.ran || typing, pending: typing ? run : $.model.pending })
+    Opened: ($, { name, thread, pin }) => {
+      const opened = $.evolve({ name, thread, error: '', ended: '', restart: 'none' })
       return pin === null ? opened : opened.emit(IslandEvents.ParamsChanged({ params: pin }))
     },
-    Settled: $ => ($.model.pending === '' ? $ : $.evolve({ pending: '' }).run(TypeInTerminal.make({ name: $.model.name, text: $.model.pending }))),
-    // The code leaves the params once typed, so a reload of this panel runs nothing again.
-    Typed: $ => $.emit(IslandEvents.ParamsChanged({ params: { run: '' } })),
     Failed: ($, { message, outdated }) => $.evolve({ error: message, restart: outdated ? 'offered' : 'none' }),
     PressedRestart: $ => ($.model.restart === 'offered' ? $.evolve({ restart: 'restarting' }).run(RestartSupervisor.make()) : $),
     Restarted: $ => $.run(OpenTerminal.make()),
@@ -407,7 +357,7 @@ export const TerminalNoDeps = TerminalDef.make({
 })
 
 export const TerminalPanel = TerminalNoDeps.pipe(
-  Component.provide([OpenTerminal.layer.pipe(Layer.provide(FocusedThread.layer)), SendSelection.layer, RestartSupervisor.layer, TypeInTerminal.layer], {
+  Component.provide([OpenTerminal.layer.pipe(Layer.provide(FocusedThread.layer)), SendSelection.layer, RestartSupervisor.layer], {
     local: true,
   }),
 )
