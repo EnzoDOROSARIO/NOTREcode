@@ -488,8 +488,10 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
     readonly correlationId?: string | undefined
     readonly extension?: string | undefined
     readonly comment?: string | undefined
-  }) => input.correlationId === undefined && !isMarked(input.extension) && input.comment !== cardComment
-  const seqKey = (input: Parameters<typeof walksThread>[0]) => sql.literal(walksThread(input) ? 'seq' : '+seq')
+  }) => input.correlationId === undefined && !isMarked(input.extension) && input.extension !== modelChangePartKind && input.comment !== cardComment
+  // `messages_model_changes` holds the model changes of a thread by `seq` already: no sort, so a page stops at its limit.
+  const seqKey = (input: Parameters<typeof walksThread>[0]) =>
+    sql.literal(walksThread(input) || (input.correlationId === undefined && input.extension === modelChangePartKind) ? 'seq' : '+seq')
   // The LIKE skips parsing the JSON of every message without the kind's name in it; the EXISTS is the exact check.
   const extensionKey = (kind: string | undefined, thread: string) =>
     kind === undefined

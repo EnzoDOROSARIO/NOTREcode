@@ -145,6 +145,25 @@ describe('a page of messages is read a few at a time', () => {
     }).pipe(Effect.provide(database)),
   )
 
+  it.live('model changes are one statement over their own index, however long the thread', () =>
+    Effect.gen(function* () {
+      const { sql, store, thread } = yield* longThread
+      yield* sql`UPDATE messages SET parts = '[{"_tag":"Extension","kind":"agent.model","data":{}}]' WHERE seq IN (3, 41, 98)`
+      const changes = (input: { readonly order: 'asc' | 'desc'; readonly limit: number; readonly cursor?: number }) =>
+        Effect.gen(function* () {
+          const { spans, tracer } = recordingTracer()
+          const page = yield* store
+            .listMessages({ thread, cursor: undefined, extension: 'agent.model', ...input })
+            .pipe(Effect.withSpan('asker'), Effect.withTracer(tracer))
+
+          return { seqs: seqsOf(page), statements: statements(spans).length }
+        })
+      assert.deepStrictEqual(yield* changes({ order: 'asc', limit: 500 }), { seqs: [3, 41, 98], statements: 1 })
+      assert.deepStrictEqual(yield* changes({ order: 'desc', limit: 2 }), { seqs: [98, 41], statements: 1 })
+      assert.deepStrictEqual(yield* changes({ order: 'desc', limit: 20, cursor: 41 }), { seqs: [3], statements: 1 })
+    }).pipe(Effect.provide(database)),
+  )
+
   /** The long thread with every message but the 1st, 50th and 99th by the agent `coder`. */
   const agentsThread = Effect.tap(
     longThread,
