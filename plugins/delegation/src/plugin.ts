@@ -327,9 +327,10 @@ const decodeAccountLimits = Schema.decodeUnknownOption(
     }),
   ),
 )
-/** The account a failed turn ran as, from its run input: a CLI turn's own, a pinned route, else an execution binding. */
+/** Who a failed turn ran as, from its run input: the agent, and its account (a CLI turn's own, a pinned route, else an execution binding). */
 const decodeRunAccount = Schema.decodeUnknownOption(
   Schema.Struct({
+    agent: Schema.optionalKey(Schema.NullOr(Schema.String)),
     account: Schema.optionalKey(Schema.NullOr(Schema.String)),
     route: Schema.optionalKey(Schema.NullOr(Schema.Struct({ account: Schema.optionalKey(Schema.NullOr(Schema.String)) }))),
     execution: Schema.optionalKey(Schema.NullOr(Schema.Struct({ account: Schema.optionalKey(Schema.NullOr(Schema.String)) }))),
@@ -397,6 +398,8 @@ const defaultChildrenLimit = 20
 /** A child's runs read to find its latest agent turn's route: a steer or a wake may follow the delegated turn. */
 const childRecentRuns = 5
 const childTaskChars = 500
+/** How far back a resume looks for the child's last order: past it, the task of the delegation is restated. */
+const orderLookback = 500
 
 const textOf = (message: Message) =>
   message.parts
@@ -446,6 +449,32 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
               Effect.mapError(storage('read delegations')),
               Effect.map((rows): ReadonlyMap<string, string> => new Map(rows.map(row => [row.child_thread, row.task] as const))),
             )
+      /**
+       * What the child was last asked: the newest message somebody else wrote, once it answered its first task. The
+       * messages of a delegation (the task itself, an earlier resume) and what a service adds to a turn are no order.
+       */
+      const lastOrder = Effect.fn('delegation last order')(function* (child: { readonly thread: string; readonly agent: string | undefined }) {
+        const kernel = yield* Kernel
+        const { found } = yield* MessagePages.upTo(page => kernel.invoke(messagesList, page), {
+          query: {
+            thread: child.thread,
+            order: 'desc',
+            view: 'text',
+            limit: 20,
+            within: orderLookback,
+            ...(child.agent === undefined ? {} : { notBy: `agent:${child.agent}` }),
+          },
+          atMost: orderLookback,
+          until: message =>
+            message.author.kind !== 'service' &&
+            // With no agent known, an agent's message may be the child's own answer.
+            (child.agent !== undefined || message.author.kind !== 'agent') &&
+            !message.author.id.startsWith('delegation:') &&
+            textOf(message) !== '',
+        })
+
+        return Option.map(found, textOf)
+      })
       const byChild = (child: string) =>
         Effect.map(
           Effect.flatMap(sql`SELECT * FROM delegations WHERE child_thread = ${child}`, decodeRows).pipe(Effect.mapError(storage('read delegations'))),
@@ -2237,13 +2266,8 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
               // Settled without the run's own record: not a limit, or a failure a resume already answered.
               if (!waitsForLimit(row)) return
               const detail = yield* Effect.option(kernel.invoke(runsGet, { runId: latest.runId }))
-              const runAccount = Option.getOrNull(
-                Option.flatMap(detail, found =>
-                  Option.flatMap(decodeRunAccount(found.input), input =>
-                    Option.fromNullishOr(input.account ?? input.route?.account ?? input.execution?.account ?? undefined),
-                  ),
-                ),
-              )
+              const ran = Option.getOrUndefined(Option.flatMap(detail, found => decodeRunAccount(found.input)))
+              const runAccount = ran?.account ?? ran?.route?.account ?? ran?.execution?.account ?? null
               const verdict = limitResumeOf({
                 failedRun: latest.runId,
                 state: latest.state,
@@ -2267,8 +2291,10 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
               const child = yield* kernel.invoke(threadsGet, { thread: row.child_thread })
               if (child.archivedAt !== null) return
               // Read before the claim, so a read that fails leaves the row for the next sweep.
-              const task = (yield* tasksOf([row.child_thread])).get(row.child_thread)
-              if (task === undefined) return
+              const first = (yield* tasksOf([row.child_thread])).get(row.child_thread)
+              if (first === undefined) return
+              const order = yield* lastOrder({ thread: row.child_thread, agent: ran?.agent ?? row.agent ?? undefined })
+              const task = Option.getOrElse(order, () => first)
               // Claimed before anything starts: every server on this database sweeps the same rows, and only the one whose
               // write still finds the row as it read it starts the child.
               const claimed = yield* sql`UPDATE delegations SET limit_resumed_run = ${latest.runId}

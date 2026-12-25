@@ -132,9 +132,14 @@ const router = (request: ModelRequest): ScriptedTurn => {
   return { toolCalls: [{ name: 'agent_delegate', params: { tasks: [{ task: 'Task: count apples', agent: 'worker', title: 'apples' }] } }] }
 }
 
-const turns: ReadonlyArray<ScriptedStep> = Array.from({ length: 60 }, () => router)
-
-const session = <A, E>(home: string, use: Effect.Effect<A, E, Kernel | Scope.Scope>, plugins: ReadonlyArray<Plugin> = [], afterMinutes = 0) => {
+const session = <A, E>(
+  home: string,
+  use: Effect.Effect<A, E, Kernel | Scope.Scope>,
+  plugins: ReadonlyArray<Plugin> = [],
+  afterMinutes = 0,
+  script: (request: ModelRequest) => ScriptedTurn = router,
+) => {
+  const turns: ReadonlyArray<ScriptedStep> = Array.from({ length: 60 }, () => script)
   const extra = [
     builtin({
       id: 'models',
@@ -213,6 +218,41 @@ const resumes = (threadId: string) =>
   })
 
 describe('a child whose turn hit a limit is started again by a new message', () => {
+  it.live(
+    'a child that answered its first task is told its last order again, not the first task',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-limit-order-' })
+        const pears = 'Now count the pears.'
+        // The worker answers the apples; the pears, asked later, spend the plan until the resume.
+        const answersApples = (request: ModelRequest): ScriptedTurn => {
+          const text = textOf(request)
+          return request.system?.includes('WORKER') === true && !text.includes(pears) ? { text: ['apples: 3'] } : router(request)
+        }
+        yield* session(
+          home,
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const parent = yield* delegateApples
+            const apples = (yield* kernel.invoke(agentChildren, { threadId: parent.id })).find(child => child.title === 'apples')
+            assert.isDefined(apples)
+            yield* firstMessage(apples.threadId, text => text === 'apples: 3')
+            yield* kernel.invoke(messagesSend, { thread: apples.threadId, parts: [{ _tag: 'Text', text: pears }] })
+            yield* kernel.invoke(agentRun, { threadId: apples.threadId, agent: 'worker' })
+            const resumed = yield* firstMessage(apples.threadId, text => text.startsWith('Your last turn stopped on a limit'))
+            assert.include(resumed, pears)
+            assert.notInclude(resumed, 'Task: count apples')
+          }),
+          [],
+          0,
+          answersApples,
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // Boots the local runtime (SQLite, every built-in) and runs scripted turns for a coordinator, its child and a resume.
+    60_000,
+  )
+
   it.live(
     'a server leaves the child alone when another one on the same database claimed it after the sweep read it',
     () =>
