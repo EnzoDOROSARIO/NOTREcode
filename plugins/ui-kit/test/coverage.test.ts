@@ -65,6 +65,7 @@ const notComponents = new Map<string, string>(
     '@notrecode/web-plugin/settings-form': "a placeholder the page fills with a plugin's settings",
     '@notrecode/web-plugin/web-client': "builds a plugin's part of the page's connection",
     '@notrecode/web-plugin/page-batch': 'joins the reads of a drawn page',
+    '@notrecode/web-plugin/waiting-line': 'the order in which the page sends its reads',
     '@notrecode/web-plugin/runtime-info': 'a shared read',
     '@notrecode/web-plugin/id-picker-component':
       "the shell's picker for a model, account or secret setting, fed by the installation's own lists; its popup is the Combobox entry's",
