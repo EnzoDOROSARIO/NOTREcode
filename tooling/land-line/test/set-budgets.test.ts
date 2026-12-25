@@ -6,8 +6,8 @@ import { runProgram } from '../../vitest/run-program.ts'
 import { program } from '../set-budgets.ts'
 
 /**
- * `set-budgets.ts` parity against the shell's rules: a budget within 60 B of its measurement moves to the next hundred
- * above it (as a `Budget-Raise:` trailer), a measurement at exactly `old - 60` leaves it alone, and each file keeps
+ * `set-budgets.ts` parity against the shell's rules: a budget its measurement is over moves above it (as a
+ * `Budget-Raise:` trailer), a measurement that fits leaves it alone, the first-load limit never moves, and each file keeps
  * the shell's underscore formatting. Fake `node` and `pnpm` answer the four measurements without building anything.
  */
 const timeout = 60_000
@@ -90,7 +90,7 @@ const fixture = (input: {
 
 describe('set-budgets.ts', () => {
   it.effect(
-    'raises each budget within 60 B to the next hundred and prints one trailer per move',
+    'raises each budget that is exceeded, never the first-load limit, and prints one trailer per move',
     () =>
       Effect.gen(function* () {
         const { result, read } = yield* fixture({
@@ -107,16 +107,16 @@ describe('set-budgets.ts', () => {
           result.stdout,
           [
             'Budget-Raise: web entry B gz 85300 → 90200 (measured 90090 on the integrated tree)',
-            'Budget-Raise: web initial B gz 390600 → 400700 (measured 400550 on the integrated tree)',
             'Budget-Raise: docklayout eager B gz 39500 → 40300 (measured 40100 on the integrated tree)',
             'Budget-Raise: thin TUI import graph B 731200 → 735200 (measured 735000 on the integrated tree)',
             'Budget-Raise: SDK client B gz 80150 → 81200 (measured 81000 on the integrated tree)',
             '',
           ].join('\n'),
         )
-        assert.strictEqual(result.stderr, 'web entry 90090 B gz (budget 85300) · initial 400550 B gz (budget 390600) · all 500000 B gz\n')
+        assert.include(result.stderr, 'web entry 90090 B gz (budget 85300) · initial 400550 B gz (budget 390600) · all 500000 B gz\n')
+        assert.include(result.stderr, 'web initial 400550 B gz is over its limit of 390600, which this step never raises')
         assert.include(yield* read(files.web), 'entryGzipBytes: 90_200')
-        assert.include(yield* read(files.web), 'initialGzipBytes: 400_700')
+        assert.include(yield* read(files.web), 'initialGzipBytes: 390_600')
         assert.include(yield* read(files.dock), 'eagerGzipBytes: 40_300')
         assert.include(yield* read(files.thin), 'const budgetBytes = 735_200')
         assert.include(yield* read(files.sdk), 'const budgetGzipBytes = 81_200')
@@ -125,22 +125,23 @@ describe('set-budgets.ts', () => {
   )
 
   it.effect(
-    'leaves a budget alone at exactly 60 B below its old value and prints nothing',
+    'leaves a budget alone while the measurement fits it, up to the last byte, and prints nothing',
     () =>
       Effect.gen(function* () {
         const { result, read } = yield* fixture({
           real: false,
           measurements: {
-            web: 'entry 85240 B gz (budget 85300) · initial 390540 B gz (budget 390600) · all 500000 B gz',
-            dock: 'eager, gzipped together: 39440 B',
-            thin: 'AssertionError: thin is 731140 B minified, over its 731200 B budget',
-            sdk: 'AssertionError: the client is 80090 B gzip, over its 80150 B budget',
+            web: 'entry 85299 B gz (budget 85300) · initial 390541 B gz (budget 390600) · all 500000 B gz',
+            dock: 'eager, gzipped together: 39500 B',
+            thin: 'AssertionError: thin is 731200 B minified, over its 731200 B budget',
+            sdk: 'AssertionError: the client is 80150 B gzip, over its 80150 B budget',
           },
         })
         assert.strictEqual(result.code, 0, result.stderr)
         assert.strictEqual(result.stdout, '')
-        assert.strictEqual(result.stderr, 'web entry 85240 B gz (budget 85300) · initial 390540 B gz (budget 390600) · all 500000 B gz\n')
+        assert.strictEqual(result.stderr, 'web entry 85299 B gz (budget 85300) · initial 390541 B gz (budget 390600) · all 500000 B gz\n')
         assert.include(yield* read(files.web), 'entryGzipBytes: 85_300')
+        assert.include(yield* read(files.web), 'initialGzipBytes: 390_600')
         assert.include(yield* read(files.dock), 'eagerGzipBytes: 39_500')
         assert.include(yield* read(files.thin), 'const budgetBytes = 731_200')
         assert.include(yield* read(files.sdk), 'const budgetGzipBytes = 80_150')

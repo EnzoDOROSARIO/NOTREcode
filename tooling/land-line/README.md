@@ -37,8 +37,10 @@ this folder run from that workspace's own `tooling/land-line`: `jj new` changes 
    [lander](../land-queue/land-git.sh) checks and repairs generated files on the staged batch, not per line.
 6. **Sets the size budgets from the integrated build**: the web entry and initial chunks (`apps/web/src/bundle-size.ts`),
    the docklayout eager chunk (`plugins/docklayout/test/print-bundle-size.ts`), the thin TUI import graph and the SDK
-   client (their tests print the measurement when they fail). A budget within 60 B of its measurement moves to the next
-   hundred above it, in one `build:` commit with a `Budget-Raise:` trailer per number. The step is
+   client (their tests print the measurement when they fail). A budget its measurement is over moves above it, in one
+   `build:` commit with a `Budget-Raise:` trailer per number; one that fits never moves. The first-load limit
+   (`webBudgets.initialGzipBytes`) goes up only in a line that says so, with its reason: over it, the step names the size and
+   the page's own test refuses the batch. The step is
    [`set-budgets.ts`](set-budgets.ts); the lander runs the same script once per batch when two stacked lines both moved a
    budget against main alone ([tooling/land-shard](../land-shard/README.md#the-fleet-scripts-that-call-it)).
 7. **Leaves stale captures to main.** A line never retakes or refuses for a capture: after each push the queue runs
