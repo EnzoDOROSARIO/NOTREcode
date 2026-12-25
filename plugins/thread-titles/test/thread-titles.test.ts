@@ -138,14 +138,18 @@ describe('thread-titles', () => {
           const parent = yield* kernel.invoke(threadsCreate, { title: 'Parent' }).pipe(withInvocation(alice))
           const task = 'Read plugins/delegation and list what it contributes\nwith more detail'
           const child = yield* kernel.invoke(threadsCreate, { title: ThreadTitles.fromMessage(task) }).pipe(withInvocation(agent))
-          yield* kernel.invoke(threadsLink, { threadId: child.id, parentId: parent.id, kind: 'subagent' }).pipe(withInvocation({ ...agent, scope: { thread: parent.id } }))
+          yield* kernel
+            .invoke(threadsLink, { threadId: child.id, parentId: parent.id, kind: 'subagent' })
+            .pipe(withInvocation({ ...agent, scope: { thread: parent.id } }))
           yield* kernel.invoke(messagesSend, { thread: child.id, parts: [{ _tag: 'Text', text: task }] }).pipe(withInvocation(agent))
           assert.deepStrictEqual(yield* settled, { renamed: true, skipped: null })
           assert.strictEqual(yield* titleOf(kernel, child.id), 'Map the plugin loader')
           assert.include(promptText(prompts[0]!), 'Read plugins/delegation')
 
           const generic = yield* kernel.invoke(threadsCreate, { title: 'Subagent' }).pipe(withInvocation(agent))
-          yield* kernel.invoke(threadsLink, { threadId: generic.id, parentId: parent.id, kind: 'subagent' }).pipe(withInvocation({ ...agent, scope: { thread: parent.id } }))
+          yield* kernel
+            .invoke(threadsLink, { threadId: generic.id, parentId: parent.id, kind: 'subagent' })
+            .pipe(withInvocation({ ...agent, scope: { thread: parent.id } }))
           yield* kernel
             .invoke(messagesSend, {
               thread: generic.id,
