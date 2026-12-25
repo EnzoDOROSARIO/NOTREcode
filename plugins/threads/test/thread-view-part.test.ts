@@ -1194,7 +1194,7 @@ describe('the bounded first page', () => {
     assert.deepStrictEqual(
       found.commands.map(command => [command.name, argsOf(command)]),
       [
-        ['RevealMessage', { root: 'thread-scroll', messageId: 'm5', wash: true }],
+        ['RevealMessage', { root: 'thread-scroll', messageId: 'm5', wash: true, glide: false }],
         ['LoadLater', { threadId: 't1', opened: model.opened, cursor: 40, tries: 1 }],
         ['WatchPage', { threadId: 't1', asked: { ask: 'later', cursor: 40, opened: model.opened, tries: 1 } }],
       ],
@@ -1221,7 +1221,7 @@ describe('the bounded first page', () => {
       found.commands.map(command => command.name),
       ['RevealMessage', 'LoadLater', 'WatchPage'],
     )
-    assert.deepStrictEqual(argsOf(found.commands[0]), { root: 'thread-scroll', messageId: 'm7', wash: true })
+    assert.deepStrictEqual(argsOf(found.commands[0]), { root: 'thread-scroll', messageId: 'm7', wash: true, glide: false })
   })
 
   // The Messages list's row for a long stretch of work lands on its last message, which may be a call or a card: no row of its own.
@@ -1233,7 +1233,7 @@ describe('the bounded first page', () => {
     const model = openedOnPage(41)
     const here = { ...model, messages: model.messages.map(item => (item.seq === 130 ? silent(130) : item)) }
     const near = send(here, { _tag: 'OpenedTurn', messageId: 'm130', seq: 130 })
-    assert.deepStrictEqual(argsOf(near.commands[0]), { root: 'thread-scroll', messageId: 'm129', wash: true })
+    assert.deepStrictEqual(argsOf(near.commands[0]), { root: 'thread-scroll', messageId: 'm129', wash: true, glide: true })
   })
 
   it('an earlier page asked in another thread never touches the tab it was left for', () => {
@@ -1979,14 +1979,14 @@ describe('find in thread', () => {
     )
     assert.strictEqual(typed.model.find.index, 1, 'the newest match, where the reader is')
     // Owner 2026-12-11: the jump only scrolls; a 1.6 s wash over the whole message hid the find marks behind it.
-    assert.deepStrictEqual(argsOf(typed.commands[0]), { root: 'thread-scroll', messageId: 'm3', wash: false })
+    assert.deepStrictEqual(argsOf(typed.commands[0]), { root: 'thread-scroll', messageId: 'm3', wash: false, glide: true })
     assert.deepStrictEqual(
       typed.commands.map(command => command.name),
       ['RevealMessage'],
     )
     const older = send(typed.model, { _tag: 'FindStepped', direction: 'older' })
     assert.strictEqual(older.model.find.index, 0)
-    assert.deepStrictEqual(argsOf(older.commands[0]), { root: 'thread-scroll', messageId: 'm1', wash: false }, 'Enter walks older')
+    assert.deepStrictEqual(argsOf(older.commands[0]), { root: 'thread-scroll', messageId: 'm1', wash: false, glide: true }, 'Enter walks older')
     const wrapped = send(older.model, { _tag: 'FindStepped', direction: 'older' })
     assert.strictEqual(wrapped.model.find.index, 1, 'and wraps at the oldest')
     const newer = send(wrapped.model, { _tag: 'FindStepped', direction: 'newer' })

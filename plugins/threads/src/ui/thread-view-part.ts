@@ -1605,11 +1605,14 @@ const RevealTurn = Command.make('RevealTurn', { args: { root: Schema.String, run
 )
 
 /** `page.timeline.message.reveal`: the message's row scrolled into view and washed, once the thread draws it. */
-const RevealMessage = Command.make('RevealMessage', { args: { root: Schema.String, messageId: Schema.String, wash: Schema.Boolean } }, input =>
-  pageCode(() => import('@notrecode/threads/web/call-reveal')).pipe(
-    Effect.flatMap(({ CallReveal }) => CallReveal.revealMessage(input)),
-    Effect.map(found => ThreadViewMessage.RevealSettled({ found })),
-  ),
+const RevealMessage = Command.make(
+  'RevealMessage',
+  { args: { root: Schema.String, messageId: Schema.String, wash: Schema.Boolean, glide: Schema.Boolean } },
+  input =>
+    pageCode(() => import('@notrecode/threads/web/call-reveal')).pipe(
+      Effect.flatMap(({ CallReveal }) => CallReveal.revealMessage(input)),
+      Effect.map(found => ThreadViewMessage.RevealSettled({ found })),
+    ),
 )
 
 /**
@@ -3546,11 +3549,13 @@ const seekMessage = (step: ThreadViewStep): ThreadViewStep => {
   if (messageId === undefined) return { ...step, model: { ...model, seek: null } }
   const at = rows.findIndex(item => isSaid(item) && item.messageId === messageId)
   const below = rows.slice(at).filter(item => item._tag !== 'Divider' && item._tag !== 'Since').length
+  // Only a row the reader's page already drew may be scrolled to: one read or drawn for this jump is put at its place.
+  const glide = seek.tries === 0 && below <= model.shown
   return {
     ...step,
     // The reader went somewhere: an unread line read later must not pull the window away from it.
     model: { ...model, seek: null, trimmed: true, shown: Math.max(model.shown, below) },
-    commands: seek.restore === true ? step.commands : [...step.commands, RevealMessage.make({ root: seek.root, messageId, wash: seek.wash })],
+    commands: seek.restore === true ? step.commands : [...step.commands, RevealMessage.make({ root: seek.root, messageId, wash: seek.wash, glide })],
   }
 }
 

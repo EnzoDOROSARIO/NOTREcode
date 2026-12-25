@@ -54,11 +54,12 @@ const wash = (input: {
   readonly row: Element | undefined
   readonly part: string
   readonly flash?: boolean
+  readonly glide?: boolean
   readonly ring?: boolean
   readonly root: string
 }): boolean => {
   if (input.row === undefined) return false
-  input.row.scrollIntoView({ block: 'center', behavior: glides(input.row, input.root) ? 'smooth' : 'auto' })
+  input.row.scrollIntoView({ block: 'center', behavior: input.glide !== false && glides(input.row, input.root) ? 'smooth' : 'auto' })
   const element = input.row.querySelector(input.part) ?? input.row
   if (input.flash !== false) QuoteMarks.flash({ element })
   if (input.ring === true) ring(element)
@@ -72,11 +73,13 @@ const reveal = (input: { readonly root: string; readonly callId: string }): Effe
 
 /**
  * The Media viewer's Jump to message (`page.timeline.message.reveal`): the message row scrolled into view and washed.
- * A thread just opened reads its messages first, so it waits longer than a group's reveal.
+ * A thread just opened reads its messages first, so it waits longer than a group's reveal. Without `glide` the row is put
+ * at its place in one step: a glide to a row that was not on the page moves text the reader has never seen, and
+ * takes the reader's own next scroll with it.
  */
-const revealMessage = (input: { readonly root: string; readonly messageId: string; readonly wash: boolean }): Effect.Effect<boolean> =>
+const revealMessage = (input: { readonly root: string; readonly messageId: string; readonly wash: boolean; readonly glide: boolean }): Effect.Effect<boolean> =>
   drawnRow({ root: input.root, selector: `[data-message-id="${CSS.escape(input.messageId)}"]`, waitMs: messageWaitMs }).pipe(
-    Effect.map(row => wash({ row, part: '[data-part="message-body"]', flash: input.wash, ring: input.wash, root: input.root })),
+    Effect.map(row => wash({ row, part: '[data-part="message-body"]', flash: input.wash, glide: input.glide, ring: input.wash, root: input.root })),
   )
 
 /** `page.timeline.turn.reveal`: what plugins draw under the turn `runId`, its live slot while it runs, else its footer. */

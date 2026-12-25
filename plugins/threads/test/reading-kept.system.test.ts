@@ -25,8 +25,28 @@ const human = { id: 'local', kind: 'human', installation: null } as const
 const reader = { ...human, id: 'web-dev' } as const
 const agent = { id: 'agent', kind: 'agent', installation: null } as const
 
-/** `lastOwn`: the reader wrote every other message up to this one, and none after it; 0: they wrote none, another person did. */
-const exported = (now: number, lastOwn: number) => ({
+/** What the thread holds at each place: who wrote it, and its parts. */
+type Layout = (index: number) => {
+  readonly author: { readonly id: string; readonly kind: string; readonly installation: null }
+  readonly parts: ReadonlyArray<{ readonly _tag: 'Text'; readonly text: string }>
+}
+
+const said = (index: number, lines: number) => ({ _tag: 'Text' as const, text: `Row ${index + 1}.${'\n\nmore'.repeat(lines)}` })
+
+/** Rows of about the same height, each a part of the pane; the reader wrote every other one up to `lastOwn`, or another person did. */
+const evenRows =
+  (lastOwn: number): Layout =>
+  index => ({
+    author: index % 2 === 1 || (lastOwn > 0 && index >= lastOwn) ? agent : lastOwn > 0 ? reader : human,
+    parts: [said(index, 4 + (index % 5))],
+  })
+
+/** Rows from one line to several screens, as answers are; the reader's own one, `own`, is taller than any pane. */
+const unevenRows =
+  (own: number): Layout =>
+  index => ({ author: index + 1 === own ? reader : agent, parts: [said(index, index + 1 === own ? 70 : ([1, 60, 3, 110, 8, 2, 30][index % 7] ?? 1))] })
+
+const exported = (now: number, layout: Layout) => ({
   format: 'notrecode.threads.export',
   version: 1,
   exportedAt: now,
@@ -45,8 +65,7 @@ const exported = (now: number, lastOwn: number) => ({
     id: `b${index + 1}`,
     thread: 'reading',
     seq: index + 1,
-    parts: [{ _tag: 'Text', text: `Row ${index + 1}.${'\n\nmore'.repeat(4 + (index % 5))}` }],
-    author: index % 2 === 1 || (lastOwn > 0 && index >= lastOwn) ? agent : lastOwn > 0 ? reader : human,
+    ...layout(index),
     onBehalfOf: null,
     correlationId: `b${index + 1}`,
     at: now - (messages - index) * 60_000,
@@ -156,10 +175,10 @@ const scrollTo = (page: Page, top: number) =>
   )
 
 /** The thread open on its newest message, its socket proxied. */
-const openedOn = Effect.fn('thread opened')(function* (viewport: Viewport, lastOwn = 0) {
+const openedOn = Effect.fn('thread opened')(function* (viewport: Viewport, layout = evenRows(0)) {
   const session = yield* openSession('[]', { artifacts: new URL('../artifacts', import.meta.url).pathname })
   const { id } = Schema.decodeUnknownSync(WithId)(
-    yield* session.invoke('threads.import', { document: exported(Date.UTC(2026, 11, 24, 6), lastOwn), asNew: true }),
+    yield* session.invoke('threads.import', { document: exported(Date.UTC(2026, 11, 24, 6), layout), asNew: true }),
   )
   const page = yield* session.openAt(viewport, `/?panel=p1&view=thread&thread=${encodeURIComponent(id)}`)
   const link: Link = {
@@ -691,7 +710,7 @@ describe('web: reading older messages', () => {
         () =>
           Effect.gen(function* () {
             const own = 1001
-            const { page, link, pageErrors } = yield* openedOn(viewport, own)
+            const { page, link, pageErrors } = yield* openedOn(viewport, evenRows(own))
             const going = page.locator('[data-part="thread-going"]')
             const button = page.locator('[data-part="thread-own"]')
             const row = page.locator('#messages [data-message-id]').filter({ hasText: `Row ${own}.` })
@@ -718,6 +737,96 @@ describe('web: reading older messages', () => {
           }).pipe(Effect.scoped),
         240_000,
       )
+
+    for (const viewport of [desktop, phone])
+      it.effect(
+        `puts the message jumped to at its place in one step, on a ${viewport.name}`,
+        () =>
+          Effect.gen(function* () {
+            const own = 1000
+            const { page, link, pageErrors } = yield* openedOn(viewport, unevenRows(own))
+            yield* scrollTo(page, -4000)
+            yield* Effect.promise(() => page.locator('[data-part="thread-own"]').waitFor({ state: 'visible' }))
+            // The pages above and below stay away: only the jump itself moves the message.
+            link.only = '"cursor"'
+            link.pages = 'hold'
+            const places = yield* Effect.promise(() =>
+              page.evaluate(async row => {
+                const scroller = document.querySelector<HTMLElement>('[id^="thread-scroll"]')
+                const button = document.querySelector<HTMLElement>('[data-part="thread-own"]')
+                if (scroller === null || button === null) throw new Error('the timeline drew no scroll box or no button')
+                const places: Array<number> = []
+                button.click()
+                for (let frame = 0; frame < 1200 && places.length < 60; frame += 1) {
+                  await new Promise(resolve => requestAnimationFrame(resolve))
+                  const drawn = [...document.querySelectorAll('#messages [data-message-id]')].find(each => each.textContent?.includes(`${row}.`))
+                  if (drawn !== undefined) places.push(Math.round(drawn.getBoundingClientRect().top - scroller.getBoundingClientRect().top))
+                }
+                return places
+              }, `Row ${own}`),
+            )
+            const moves = places.filter((place, index) => index === 0 || place !== places[index - 1])
+            const placed = places.findIndex(place => place !== places[0])
+            yield* Console.log(`first frames of a jump, ${viewport.name}: ${JSON.stringify({ placed, moves })}`)
+            assert.strictEqual(places.length, 60, 'the message was drawn')
+            assert.isAtMost(moves.length, 2, 'no glide over text the reader never saw')
+            assert.deepStrictEqual(pageErrors, [], 'no page errors')
+          }).pipe(Effect.scoped),
+        240_000,
+      )
+
+    it.effect(
+      'a turn of the wheel right after a jump moves the text by what it turned',
+      () =>
+        Effect.gen(function* () {
+          const own = 1000
+          const { page, link, pageErrors } = yield* openedOn(desktop, unevenRows(own))
+          yield* scrollTo(page, -4000)
+          yield* Effect.promise(() => page.locator('[data-part="thread-own"]').waitFor({ state: 'visible' }))
+          // The pages above and below stay away: only the jump itself moves the message.
+          link.only = '"cursor"'
+          link.pages = 'hold'
+          yield* Effect.promise(() => page.mouse.move(desktop.width / 2, desktop.height / 2))
+          const watched = yield* Effect.promise(() =>
+            page.evaluateHandle(async row => {
+              const scroller = document.querySelector<HTMLElement>('[id^="thread-scroll"]')
+              const button = document.querySelector<HTMLElement>('[data-part="thread-own"]')
+              if (scroller === null || button === null) throw new Error('the timeline drew no scroll box or no button')
+              const place = () => {
+                const drawn = [...document.querySelectorAll('#messages [data-message-id]')].find(each => each.textContent?.includes(`${row}.`))
+                return drawn === undefined ? undefined : Math.round(drawn.getBoundingClientRect().top - scroller.getBoundingClientRect().top)
+              }
+              const frame = () => new Promise(resolve => requestAnimationFrame(resolve))
+              // Where the message is when the wheel turns. A wheel does not end a glide, it adds to it.
+              const turned = new Promise<number | undefined>(resolve =>
+                scroller.addEventListener('wheel', () => resolve(place()), { once: true, passive: true }),
+              )
+              button.click()
+              const drawn: Array<number | undefined> = []
+              // The first frame the message is not where it was drawn: it was put at its place, or a glide to it began.
+              for (let count = 0; count < 1200; count += 1) {
+                await frame()
+                const at = place()
+                if (at !== undefined) drawn.push(at)
+                if (drawn.length === 20 || (drawn.length > 1 && drawn.at(-1) !== drawn[0])) break
+              }
+              const rest = async () => {
+                const from = await turned
+                for (let count = 0; count < 60; count += 1) await frame()
+                return { drawn, from, to: place() }
+              }
+              return { rest: rest() }
+            }, `Row ${own}`),
+          )
+          yield* Effect.promise(() => page.mouse.wheel(0, -120))
+          const { drawn, from, to } = yield* Effect.promise(() => watched.evaluate(each => each.rest))
+          yield* Console.log(`a turn of the wheel in a jump: ${JSON.stringify({ drawn, from, to })}`)
+          assert.isDefined(from, 'the message was drawn when the wheel turned')
+          assert.isAtMost(Math.abs((to ?? 0) - (from ?? 0) - 120), 2, 'the text moved by the 120 px of the wheel')
+          assert.deepStrictEqual(pageErrors, [], 'no page errors')
+        }).pipe(Effect.scoped),
+      240_000,
+    )
 
     it.effect(
       'scrolls back over every message read before, down and up again, while the server gives no answer',
