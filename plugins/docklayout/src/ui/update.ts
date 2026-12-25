@@ -21,6 +21,7 @@ import { describe, LayoutStore, type LayoutStoreFailure } from '../store.ts'
 import type { KeyState } from '../keys.ts'
 import { Bodies, type Registry } from './body.ts'
 import { type GroupAction, type KeyCommand, LayoutMessage, type LayoutModel, layoutsMenu, mountOf, sameParams } from './model.ts'
+import { sameKindTarget } from './same-kind-target.ts'
 
 /** The preset's `phone` condition: below it the layout shows one panel at a time. */
 const phoneQuery = '(max-width: 767px)'
@@ -647,10 +648,9 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
   const railGroups = (layout: Layout): ReadonlyArray<string> =>
     Object.values(Layouts.docksOf(layout)).flatMap(dock => (dock.group === null ? [] : [dock.group]))
 
-  /** The panel of this view the dock on `side` already holds. */
-  const onDock = (layout: Layout, side: 'left' | 'right', panel: Pick<Panel, 'kind' | 'params' | 'copy'>): Panel | undefined => {
+  /** The panel of this view the dock group already holds. */
+  const onDock = (layout: Layout, group: string | null, panel: Pick<Panel, 'kind' | 'params' | 'copy'>): Panel | undefined => {
     const key = railIdentity(panel)
-    const group = Layouts.docksOf(layout)[side].group
     if (key === undefined || group === null) return undefined
     return (layout.groups[group]?.panels ?? []).map(id => layout.panels[id]).find(other => other !== undefined && railIdentity(other) === key)
   }
@@ -752,9 +752,10 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
 
   /**
    * Beyond `web.maxTabs`, the main area's oldest tab closes: a preview tab first, then an unpinned kept tab, then a
-   * pinned one (least recent use first). Never the tab just opened, never one that asks before it closes.
+   * pinned one (least recent use first). Never the tab just opened, the panel that asked with `besideSameKind`, or one
+   * that asks before it closes.
    */
-  const evict = (model: LayoutModel, layout: Layout, opened: string): Layout => {
+  const evict = (model: LayoutModel, layout: Layout, opened: string, besideSameKind?: string): Layout => {
     const leastRecent = (candidates: ReadonlyArray<string>): string | undefined => {
       const at = (id: string) => {
         const index = model.recent.indexOf(id)
@@ -769,7 +770,7 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
         .map(panel => panel.id)
         .filter(id => next.panels[id] !== undefined && main.has(id))
       if (ids.length <= model.maxTabs) return next
-      const candidates = ids.filter(id => id !== opened && model.prompts[id] === undefined)
+      const candidates = ids.filter(id => id !== opened && id !== besideSameKind && model.prompts[id] === undefined)
       const previews = candidates.filter(id => next.panels[id]?.preview === true)
       const unpinned = candidates.filter(id => next.panels[id]?.preview !== true && next.panels[id]?.pinned !== true)
       const pinned = candidates.filter(id => next.panels[id]?.pinned === true)
@@ -824,22 +825,49 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
     return narrowing === undefined ? panel : { ...panel, params: Record.filter(panel.params, (value, param) => value === '' || !narrowing.includes(param)) }
   }
 
-  const placeOpened = (opened: LayoutModel, asked: Opened): LayoutStep => {
-    // Chosen from a group's menu: the menu closes like after any of its actions.
-    const model = { ...opened, menu: null, opens: opened.opens + 1 }
-    const message = onScopedProject(canonicalKind(asked.kind) === asked.kind ? asked : { ...asked, kind: canonicalKind(asked.kind) })
+  const resolveOpened = (model: LayoutModel, message: Opened, to: DropTarget | undefined) => {
     const key = identity(message)
-    const docked = message.to?._tag === 'Dock' ? onDock(model.layout, message.to.side, message) : undefined
+    const docked = to?._tag === 'Dock' ? onDock(model.layout, Layouts.docksOf(model.layout)[to.side].group, message) : undefined
     // A keyless view can still be reopened by id. Keep its dock and focus its search on every open.
     const named = message.panel === undefined ? undefined : model.layout.panels[message.panel]
     const reuse = named?.kind === message.kind && identity(named) === undefined && registry.kind(message.kind)?.instanceKey !== undefined
     // The panel the opener names by id, when it shows this very instance, before another showing the same.
     const same = named?.kind === message.kind && key !== undefined && identity({ kind: named.kind, params: named.params }) === key ? named : undefined
     const existing = same ?? (key === undefined ? (reuse ? named : docked) : Object.values(model.layout.panels).find(panel => identity(panel) === key))
+    return { named, reuse, existing, held: existing ?? (named?.kind === message.kind ? named : undefined) }
+  }
+
+  const besideItsKind = (model: LayoutModel, asked: Opened, openPanel: string | undefined): Opened => {
+    if (asked.besideSameKind === undefined || model.phone) return asked
+    const main = Layouts.mainGroups(model.layout)
+    const open = openTarget(model)
+    const splitFrom = [Layouts.groupOf(model.layout, asked.besideSameKind)?.id, open, model.mainGroup ?? undefined, main[0]].find(
+      id => id !== undefined && main.includes(id),
+    )
+    return { ...asked, ...sameKindTarget(model, { kind: asked.kind, opener: asked.besideSameKind, openPanel, splitFrom }) }
+  }
+
+  const placeOpened = (opened: LayoutModel, asked: Opened): LayoutStep => {
+    // Chosen from a group's menu: the menu closes like after any of its actions.
+    const model = { ...opened, menu: null, opens: opened.opens + 1 }
+    const scoped = onScopedProject(canonicalKind(asked.kind) === asked.kind ? asked : { ...asked, kind: canonicalKind(asked.kind) })
+    const beside = scoped.besideSameKind !== undefined && !model.phone
+    const resolved = resolveOpened(model, scoped, beside ? undefined : scoped.to)
+    const message = besideItsKind(model, scoped, resolved.held?.id)
+    const railGroup = beside && message.to?._tag === 'Center' && railGroups(model.layout).includes(message.to.group) ? message.to.group : undefined
+    const rail = railGroup === undefined ? undefined : onDock(model.layout, railGroup, message)
+    const giveStageBack = (layout: Layout): Layout => {
+      if (!beside || message.besideSameKind === undefined || message.background === true) return layout
+      if (message.to?._tag !== 'Edge' && message.to?._tag !== 'Root') return layout
+      const bottom = Layouts.bottomOf(layout)
+      return bottom.maximized === true && !bottom.collapsed ? Layouts.maximizeBottom(layout, { maximized: false }) : layout
+    }
+    const base = giveStageBack(model.layout)
+    const { named, reuse } = resolved
+    const existing = rail !== undefined && (resolved.held === undefined || (message.move === true && resolved.held.id !== rail.id)) ? rail : resolved.existing
+    const held = existing ?? resolved.held
     const moved =
-      existing === undefined || message.to === undefined || message.move !== true
-        ? model.layout
-        : Layouts.movePanel(model.layout, { panel: existing.id, to: message.to })
+      held === undefined || message.to === undefined || message.move !== true ? model.layout : Layouts.movePanel(base, { panel: held.id, to: message.to })
     if (existing !== undefined) {
       // An open naming params goes there, as a Linear link navigates the open view: the palette's Backlog row opens the
       // one board on its item; one with none only shows the panel. A kind that `retargets` merges them over its own and
@@ -891,8 +919,8 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
         )
       const previewId = Layouts.nextPanelId(model.layout)
       const previewPlaced = { kind: message.kind, params: message.params, to: destination ?? fallbackTarget(into), preview: true }
-      const previewLayout = Layouts.openPanel(model.layout, message.title === undefined ? previewPlaced : { ...previewPlaced, title: message.title })
-      return commit(model, evict(model, previewLayout, previewId), [focusOpened(previewId, model.phone)])
+      const previewLayout = Layouts.openPanel(base, message.title === undefined ? previewPlaced : { ...previewPlaced, title: message.title })
+      return commit(model, evict(model, previewLayout, previewId, message.besideSameKind), [focusOpened(previewId, model.phone)])
     }
     // A pinned tab is never retargeted (a browser's pinned tab, VS Code's pinned editor): another thread opens in a
     // tab of its own instead, leaving the pinned one on what it showed.
@@ -902,7 +930,7 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
         // The retargeted panel is shown, also when another area had the focus (a phone showing Usage).
         Layouts.activatePanel(
           Layouts.retargetPanel(
-            model.layout,
+            moved,
             message.title === undefined ? { panel: target.id, params: message.params } : { panel: target.id, params: message.params, title: message.title },
           ),
           { panel: target.id },
@@ -910,15 +938,19 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
       )
     const id = Layouts.nextPanelId(model.layout)
     const placed = { kind: message.kind, params: message.params, to: destination ?? fallbackTarget(into) }
-    const layout = Layouts.openPanel(
-      model.layout,
+    const openedLayout = Layouts.openPanel(
+      base,
       message.background === true
         ? { ...placed, ...(message.title === undefined ? {} : { title: message.title }), background: true }
         : message.title === undefined
           ? placed
           : { ...placed, title: message.title },
     )
-    return commit(model, evict(model, layout, id), message.background === true ? [] : [focusOpened(id, model.phone)])
+    const layout =
+      message.background === true && message.besideSameKind !== undefined && !model.phone && model.layout.active !== null
+        ? Layouts.focusGroup(openedLayout, { group: model.layout.active })
+        : openedLayout
+    return commit(model, evict(model, layout, id, message.besideSameKind), message.background === true ? [] : [focusOpened(id, model.phone)])
   }
 
   /**
@@ -1401,7 +1433,13 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
         if (request === undefined) return step(model)
         // "In place": the pick opens in the body's own group and the body's panel closes (the new tab's launcher).
         const group = request.replace === true ? Object.values(model.layout.groups).find(each => each.panels.includes(message.instance)) : undefined
-        if (request.background === true) return open(model, LayoutMessage.OpenedPanel({ kind: request.kind, params: request.params, background: true }))
+        if (request.background === true)
+          return open(
+            model,
+            request.besideSameKind === true
+              ? LayoutMessage.OpenedPanel({ kind: request.kind, params: request.params, beside: true, besideSameKind: message.instance, background: true })
+              : LayoutMessage.OpenedPanel({ kind: request.kind, params: request.params, background: true }),
+          )
         if (group !== undefined) {
           const opened = open(model, LayoutMessage.OpenedPanel({ kind: request.kind, params: request.params, to: { _tag: 'Center', group: group.id } }))
           return commit(opened.model, Layouts.closePanel(opened.model.layout, { panel: message.instance }), opened.commands)
@@ -1418,6 +1456,8 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
             : undefined
         if (shown !== undefined)
           return commit(model, Layouts.activatePanel(model.layout, { panel: shown.id }), [FocusSelector.make({ selector: tabSelector(shown.id, model.phone) })])
+        if (request.besideSameKind === true)
+          return open(model, LayoutMessage.OpenedPanel({ kind: request.kind, params: request.params, beside: true, besideSameKind: message.instance }))
         // "Open beside": a split right of the group the body was pressed in (a press focuses its group); a phone shows
         // one panel, so there it opens in place.
         const beside = request.beside === true && !model.phone ? openTarget(model) : undefined

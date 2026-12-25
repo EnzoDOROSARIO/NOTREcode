@@ -39,6 +39,13 @@ export const IslandEvents = UiSchema.TaggedEnum({
     params: Schema.Record(Schema.String, Schema.Json),
     /** Open it in a split beside the panel the island is drawn in (DSH's "Open beside"); a phone shows it in place. */
     beside: Schema.optionalKey(Schema.Boolean),
+    /**
+     * Open it as a tab of the group that already holds a panel of this kind, wherever the person put that group; with none,
+     * in a split as `beside` does. The group the island is drawn in never counts (unless the island is of this kind
+     * itself), so a list stays in view: a panel already open there moves out (a background open leaves it there), and one open anywhere else is only shown.
+     * Wins over `beside`; a phone shows it in place.
+     */
+    besideSameKind: Schema.optionalKey(Schema.Boolean),
     /** Open it in place of the panel the island is drawn in, which closes (a launcher's pick). */
     replace: Schema.optionalKey(Schema.Boolean),
     /** Open it in a new background tab without moving the focus off the panel that asked (Cmd/Ctrl-click). */

@@ -182,6 +182,8 @@ export const LayoutMessage = UiSchema.TaggedEnum({
     background: Schema.optionalKey(Schema.Boolean),
     /** Open in a split right of the focused group (Shift-click on a link), a wide layout only. */
     beside: Schema.optionalKey(Schema.Boolean),
+    /** The panel asking to open this one next to the open ones of its kind (`sameKindTarget`), a wide layout only: the place it gives always wins over `to` and `beside`. */
+    besideSameKind: Schema.optionalKey(Schema.String),
   },
   /**
    * A panel pressed outside the layout (a thread list row): past the drag threshold it is dragged over the same drop

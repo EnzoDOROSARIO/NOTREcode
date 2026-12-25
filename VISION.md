@@ -607,6 +607,8 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 
 199. ◐ A message I send starts its answer in one trip to the server, so a slow connection makes me wait once, not twice; it stays in the thread with the reason when the answer cannot start, and sending it again never gives two messages or two answers. missing: the web composer still makes two trips.
 198. ◐ A message leaves the composer whole: its words, pictures and annotations go in one step at the press and come back together when the send is refused, also when it is sent into a running turn or queued; Annotate appears from the selection alone, and an annotation is kept on the page at once and reads as one thing at a time, saving, saved, or not saved with Retry, which never makes a second one. missing: an annotation not saved yet is lost when the page reloads.
+197. ◐ A message leaves the composer whole: its words, pictures and annotations go in one step at the press and come back together when the send is refused, also when it is sent into a running turn or queued; Annotate appears from the selection alone, and an annotation is kept on the page at once and reads as one thing at a time, saving, saved, or not saved with Retry, which never makes a second one. missing: an annotation not saved yet is lost when the page reloads.
+198. ◐ A list keeps one column of details beside it: the first item opens in a split at its right, each further one as a tab of that column, one already open comes to the front (out of the list's own column when it sat there), and a column the person moved elsewhere is followed there. missing: a view opts in per opening and no built-in list does yet, and a sandboxed frame cannot ask for it.
 
 ## 11. Distribution: federation, fleet, relay and pools
 

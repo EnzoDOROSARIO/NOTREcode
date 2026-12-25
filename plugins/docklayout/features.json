@@ -68,6 +68,25 @@
       ]
     },
     {
+      "id": "beside-same-kind",
+      "title": "A list keeps one column of details beside it",
+      "summary": "With `besideSameKind` the first detail opens in a split and each next one as a tab of the group that holds its kind, wherever the person put it. A list's own group never counts, so the list stays in view.",
+      "surfaces": [],
+      "operations": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/docklayout/test/open-beside-same-kind.test.ts",
+          "test": "splits for the first one, then adds tabs to that column, and only shows one already open"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/docklayout/test/open-beside-same-kind.test.ts",
+          "test": "moves a detail open over the list out to the column of details, or to a split when there is none"
+        }
+      ]
+    },
+    {
       "id": "count-badges",
       "title": "A rail item and a tab draw their view’s count",
       "summary": "The dock draws a panel kind’s count on its rail item and its tabs: 99+ past 99, in its tone, nothing at 0.",

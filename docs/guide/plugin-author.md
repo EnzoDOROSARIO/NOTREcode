@@ -214,7 +214,9 @@ export default definePlugin({
    Return `{ component, events }` — the component and its events schema, `api.ui.UiSchema.TaggedEnum({})` when it emits
    none — and the page mounts it as an island: one per panel instance or slot item, each with its own model, and each
    event typed where it crosses. An event of `{ _tag: 'OpenPanel', kind, params }` opens a panel, which is how the page's
-   own islands move the user between panels. Style with the design tokens as CSS variables in `.style({...})` —
+   own islands move the user between panels. `beside: true` opens it in a split; `besideSameKind: true` splits for the first
+   panel of that kind and adds the next ones as tabs of its group, so a list keeps one column of details; the
+   group the click came from never counts (unless the panel asking is of that kind itself), so the list stays in view. Style with the design tokens as CSS variables in `.style({...})` —
    `'var(--notre-color-fg)'`, `'var(--notre-font-mono, ui-monospace, monospace)'` — so the module follows the page's theme
    instead of hard-coding a colour:
 
