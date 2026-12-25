@@ -41,15 +41,16 @@ export interface SyncSqliteOptions {
 
 /**
  * The driver for this process, imported on demand like `SqlitePlatform.open`: `bun:sqlite` under Bun, `node:sqlite` under
- * Node. The specifiers are variables so neither bundle tries to resolve the other platform's built-in.
+ * Node. The specifiers are joined at run time: a minifier folds a constant into the import, and then a Worker's bundle
+ * names built-ins it never reaches.
  */
 const openDriver = async (filename: string, options: SyncSqliteOptions): Promise<Driver> => {
   if ('Bun' in globalThis) {
-    const specifier = 'bun:sqlite'
+    const specifier = ['bun', 'sqlite'].join(':')
     const module: { readonly Database: new (filename: string) => Driver } = await import(specifier)
     return new module.Database(filename)
   }
-  const specifier = 'node:sqlite'
+  const specifier = ['node', 'sqlite'].join(':')
   const module: { readonly DatabaseSync: new (filename: string, options: { readonly defensive?: boolean }) => Driver } = await import(specifier)
   return new module.DatabaseSync(filename, options.hiddenTables === 'writable' ? { defensive: false } : {})
 }
