@@ -1,7 +1,8 @@
 import { PageFrame } from '@notrecode/runtime-contracts/page-frame'
 import { DateTime, Effect, Option, type PlatformError, Schema } from 'effect'
 import { type HttpServerError, HttpServerRequest, HttpServerResponse } from 'effect/http'
-import { corruptAsset, type WebAsset, type WebAssets, type WebAssetsFailure } from './assets-source.ts'
+import { BuiltFile, type BuiltFileFailure, type CompressedFile } from '@notrecode/transport/built-file'
+import type { WebAssets } from './assets-source.ts'
 
 /**
  * `GET /` and `/assets/*` serve the web UI the server itself built, and `/ui/frame/*` a plugin's own frame. Signing a
@@ -10,7 +11,7 @@ import { corruptAsset, type WebAsset, type WebAssets, type WebAssetsFailure } fr
 
 export interface WebAppRouteOptions {
   /** The UI's assets, resolved from the loader the server built in its setup (`cachedWebAssets`), never read per request. */
-  readonly assets: Effect.Effect<Option.Option<WebAssets>, PlatformError.PlatformError | WebAssetsFailure>
+  readonly assets: Effect.Effect<Option.Option<WebAssets>, PlatformError.PlatformError | BuiltFileFailure>
   /**
    * Reads one plugin UI file for a frame route, through `ui.module` (the server's own embedded plugin folders); `null`
    * when the file is not served, so a missing frame is a 404 instead of a 500.
@@ -63,37 +64,6 @@ const buildPage = `<!doctype html>
 <p>A binary carries the UI already: rebuild it with <code>node apps/cli/build.ts</code> if this server is a compiled <code>notre</code>.</p>
 </body></html>`
 
-const contentTypes = new Map<string, string>([
-  ['html', 'text/html; charset=utf-8'],
-  ['js', 'text/javascript; charset=utf-8'],
-  ['mjs', 'text/javascript; charset=utf-8'],
-  ['css', 'text/css; charset=utf-8'],
-  ['json', 'application/json'],
-  ['map', 'application/json'],
-  ['webmanifest', 'application/manifest+json'],
-  ['txt', 'text/plain; charset=utf-8'],
-  ['png', 'image/png'],
-  ['jpg', 'image/jpeg'],
-  ['jpeg', 'image/jpeg'],
-  ['gif', 'image/gif'],
-  ['webp', 'image/webp'],
-  ['svg', 'image/svg+xml'],
-  ['ico', 'image/x-icon'],
-  ['woff', 'font/woff'],
-  ['woff2', 'font/woff2'],
-  ['ttf', 'font/ttf'],
-  ['wasm', 'application/wasm'],
-])
-
-const lastSegment = (path: string): string => path.slice(path.lastIndexOf('/') + 1)
-
-const contentTypeOf = (path: string): string =>
-  contentTypes.get(
-    lastSegment(path)
-      .slice(lastSegment(path).lastIndexOf('.') + 1)
-      .toLowerCase(),
-  ) ?? 'application/octet-stream'
-
 /**
  * The request path, decoded once. `null` when it is not a path this app may serve: a malformed escape, a backslash or a
  * `.`/`..` segment (a traversal a browser-side URL parser would not have normalized, like `/..%2fetc/passwd`).
@@ -110,34 +80,6 @@ const servePathOf = (request: HttpServerRequest.HttpServerRequest): string | nul
   if (decoded.split('/').some(segment => segment === '.' || segment === '..')) return null
   return decoded
 }
-
-const acceptsGzip = (request: HttpServerRequest.HttpServerRequest): boolean => (request.headers['accept-encoding'] ?? '').includes('gzip')
-
-/** A stream that rejects instead of throwing: a corrupt asset is the build's failure, never a defect of the server. */
-const gunzip = (path: string, bytes: Uint8Array): Effect.Effect<Uint8Array, WebAssetsFailure> =>
-  Effect.tryPromise({
-    try: () => new Response(new Blob([new Uint8Array(bytes)]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(),
-    catch: cause => corruptAsset(`the built file ${path} is not gzip: ${String(cause)}`),
-  }).pipe(Effect.map(buffer => new Uint8Array(buffer)))
-
-interface Answer {
-  readonly status: number
-  readonly body: Uint8Array
-  readonly contentType: string
-  readonly headers: Readonly<Record<string, string>>
-}
-
-/** A `HEAD` answers the headers of the `GET` with no body, so a cache or a probe sees the same metadata. */
-const respond = (request: HttpServerRequest.HttpServerRequest, answer: Answer): HttpServerResponse.HttpServerResponse =>
-  request.method === 'HEAD'
-    ? HttpServerResponse.empty({
-        status: answer.status,
-        headers: { ...answer.headers, 'content-type': answer.contentType, 'content-length': String(answer.body.byteLength) },
-      })
-    : HttpServerResponse.uint8Array(answer.body, {
-        status: answer.status,
-        headers: { ...answer.headers, 'content-type': answer.contentType },
-      })
 
 const json = (status: number, body: Schema.Json): HttpServerResponse.HttpServerResponse => HttpServerResponse.jsonUnsafe(body, { status, headers: noStore })
 
@@ -166,7 +108,7 @@ const serveFrame = (
     const file = yield* readUiFile({ plugin: frame.plugin, path: `ui/${frame.file}` })
 
     if (file === null) return notFound()
-    return respond(request, {
+    return BuiltFile.respond(request, {
       status: 200,
       body: new TextEncoder().encode(file.source),
       contentType: file.contentType,
@@ -191,34 +133,15 @@ const markServed = (html: string): string => {
   return html.includes('<head>') ? html.replace('<head>', `<head>${meta}`) : `${meta}${html}`
 }
 
-const serveIndex = Effect.fn('index serve')(function* (request: HttpServerRequest.HttpServerRequest, asset: WebAsset) {
-  const html = markServed(new TextDecoder().decode(yield* gunzip('/index.html', asset.gz)))
+const serveIndex = Effect.fn('index serve')(function* (request: HttpServerRequest.HttpServerRequest, asset: CompressedFile) {
+  const html = markServed(new TextDecoder().decode(yield* BuiltFile.gunzip('/index.html', asset.gz)))
 
-  return respond(request, {
+  return BuiltFile.respond(request, {
     status: 200,
     body: new TextEncoder().encode(html),
     contentType: 'text/html; charset=utf-8',
     headers: noStore,
   })
-})
-
-/** `If-None-Match` lists one or more validators (RFC 9110 §13.1.2): any of them naming this file's is a match. */
-const matchesEtag = (request: HttpServerRequest.HttpServerRequest, etag: string): boolean =>
-  (request.headers['if-none-match'] ?? '').split(',').some(tag => tag.trim() === etag)
-
-const serveAsset = Effect.fn('asset serve')(function* (request: HttpServerRequest.HttpServerRequest, path: string, asset: WebAsset) {
-  // Everything under /assets/ is content-addressed by Vite (a hash in the name): it can be cached forever. The rest (the
-  // view tables, the manifest, the worker, the icons) keeps its name across builds, so the browser revalidates it and an
-  // unchanged file costs a 304 instead of its bytes.
-  const cacheControl = path.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache'
-  // One weak validator for both encodings: the gzip and the decoded bytes are the same file.
-  const cachedHeaders = { ...pageSecurityHeaders, 'cache-control': cacheControl, etag: asset.etag, vary: 'accept-encoding' }
-  if (matchesEtag(request, asset.etag)) return HttpServerResponse.empty({ status: 304, headers: cachedHeaders })
-  const gzipped = acceptsGzip(request)
-  const body = gzipped ? asset.gz : yield* gunzip(path, asset.gz)
-  const headers = gzipped ? { ...cachedHeaders, 'content-encoding': 'gzip' } : cachedHeaders
-
-  return respond(request, { status: 200, body, contentType: contentTypeOf(path), headers })
 })
 
 /** How many loads of its code a page says were cut off (`/?code-missed=<n>`, `theme-boot.js`); a page counts, never names. */
@@ -235,7 +158,7 @@ const serve = Effect.fn('web-app serve')(function* (
   options: WebAppRouteOptions,
 ): Effect.fn.Return<
   HttpServerResponse.HttpServerResponse,
-  HttpServerError.HttpServerError | PlatformError.PlatformError | WebAssetsFailure,
+  HttpServerError.HttpServerError | PlatformError.PlatformError | BuiltFileFailure,
   HttpServerRequest.HttpServerRequest
 > {
   const request = yield* HttpServerRequest.HttpServerRequest
@@ -244,7 +167,7 @@ const serve = Effect.fn('web-app serve')(function* (
   const path = servePathOf(request)
   if (path === null) return notFound()
   if (path === PageFrame.path)
-    return respond(request, {
+    return BuiltFile.respond(request, {
       status: 200,
       body: new TextEncoder().encode(PageFrame.document),
       contentType: 'text/html; charset=utf-8',
@@ -264,7 +187,7 @@ const serve = Effect.fn('web-app serve')(function* (
   const file = assets.value.get(page ? '/index.html' : path)
   if (file !== undefined) {
     const found = yield* file
-    return yield* page || path === '/index.html' ? serveIndex(request, found) : serveAsset(request, path, found)
+    return yield* page || path === '/index.html' ? serveIndex(request, found) : BuiltFile.answer(request, path, found, pageSecurityHeaders)
   }
 
   // The page is `/` alone: the app keeps its state in the fragment and the query, so it has no client-routed paths to
@@ -278,6 +201,6 @@ export const webAppRoute = (
   serve(options).pipe(
     // A file the build wrote wrong is the person's to fix, and the message names how: rebuilding is one command, not a
     // broken page or a crashed request.
-    Effect.catchTag('WebAssetsFailure', failure => Effect.succeed(json(500, { error: failure.message, hint: failure.hint }))),
+    Effect.catchTag('BuiltFileFailure', failure => Effect.succeed(json(500, { error: failure.message, hint: failure.hint }))),
     Effect.withSpan('web app serve'),
   )

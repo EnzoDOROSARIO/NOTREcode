@@ -11313,6 +11313,9 @@ importers:
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
+      '@notrecode/transport':
+        specifier: workspace:*
+        version: link:../../packages/transport
       '@notrecode/web-plugin':
         specifier: workspace:*
         version: link:../../packages/web-plugin

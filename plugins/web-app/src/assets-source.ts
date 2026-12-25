@@ -1,6 +1,7 @@
-import { Config, Effect, FileSystem, Option, Path, type PlatformError, Result, Schema } from 'effect'
+import { Config, Effect, FileSystem, Option, Path, type PlatformError, Result } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import { Base64 } from 'effect/encoding'
+import { BuiltFile, type BuiltFileFailure, type CompressedFile } from '@notrecode/transport/built-file'
 import { processState } from '@notrecode/kernel/process-state'
 
 /**
@@ -14,28 +15,11 @@ import { processState } from '@notrecode/kernel/process-state'
  * process never share a read.
  */
 
-export interface WebAsset {
-  /** The file's bytes, gzip-compressed. */
-  readonly gz: Uint8Array
-  /** A weak validator over those bytes: a file whose name carries no hash revalidates to a 304 instead of downloading again. */
-  readonly etag: string
-}
-
 /**
  * Every file by its path, each read when it is asked for: a binary's file is decoded on its first request, so opening the
  * page costs the files it loads and not the whole build. A file read from disk is there already.
  */
-export type WebAssets = ReadonlyMap<string, Effect.Effect<WebAsset, WebAssetsFailure>>
-
-/** A static file that cannot be served as itself: the build produced it wrong, so rebuilding is the recovery. */
-export class WebAssetsFailure extends Schema.TaggedError<WebAssetsFailure>()('WebAssetsFailure', {
-  message: Schema.String,
-  hint: Schema.String,
-}) {}
-
-/** The one failure of a broken build, named where it happens so both directions of the compression share its hint. */
-export const corruptAsset = (message: string) =>
-  new WebAssetsFailure({ message, hint: 'Rebuild the UI with node apps/web/src/build.ts (a binary: node apps/cli/build.ts), then restart.' })
+export type WebAssets = ReadonlyMap<string, Effect.Effect<CompressedFile, BuiltFileFailure>>
 
 /** The route's paths, never the module's own: absolute, no `.` or `..` segment. */
 const normalizePath = (path: string): string => {
@@ -43,33 +27,19 @@ const normalizePath = (path: string): string => {
   return trimmed.replace(/\/\.\//gu, '/')
 }
 
-/** A stream that rejects instead of throwing: a corrupt asset is the build's failure, never a defect of the server. */
-const gzip = (path: string, bytes: Uint8Array): Effect.Effect<Uint8Array, WebAssetsFailure> =>
-  Effect.tryPromise({
-    try: () => new Response(new Blob([new Uint8Array(bytes)]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer(),
-    catch: cause => corruptAsset(`the built file ${path} could not be compressed: ${String(cause)}`),
-  }).pipe(Effect.map(buffer => new Uint8Array(buffer)))
-
-const asset = Effect.fn('asset hash')(function* (gz: Uint8Array) {
-  const digest = yield* Digest.Digest
-  const hex = yield* digest.digestHex(Digest.sha256, gz).pipe(Effect.orDie)
-
-  return { gz, etag: `W/"${hex.slice(0, 24)}"` } satisfies WebAsset
-}, Effect.provide(Digest.layerWebCrypto))
-
 /** Either alphabet, so a producer that emits base64 or base64url still decodes. */
-const decodeAsset = Effect.fn('embedded decode')(function* (path: string, encoded: string): Effect.fn.Return<WebAsset, WebAssetsFailure> {
+const decodeAsset = Effect.fn('embedded decode')(function* (path: string, encoded: string): Effect.fn.Return<CompressedFile, BuiltFileFailure> {
   const decoded = Base64.decode(encoded.replace(/-/gu, '+').replace(/_/gu, '/'))
-  if (Result.isFailure(decoded)) return yield* corruptAsset(`the embedded web asset ${path} is not base64: ${decoded.failure.message}`)
+  if (Result.isFailure(decoded)) return yield* BuiltFile.corrupt(`the embedded web asset ${path} is not base64: ${decoded.failure.message}`)
 
-  return yield* asset(decoded.success)
+  return yield* BuiltFile.fromGzip(decoded.success)
 })
 
 /** The map a binary carries. A file is decoded on its first request and kept; a request that is cut off keeps nothing. */
 export const embeddedWebAssets = (assets: Readonly<Record<string, string>>): WebAssets =>
   new Map(
     Object.entries(assets).map(([path, encoded]) => {
-      let kept: WebAsset | undefined
+      let kept: CompressedFile | undefined
       const read = Effect.suspend(() =>
         kept === undefined
           ? Effect.tap(decodeAsset(path, encoded), decoded =>
@@ -97,7 +67,7 @@ const digestOf = Effect.fn('asset digest')(function* (bytes: Uint8Array) {
  */
 const lastReads = processState({
   key: '@notrecode/web-app/assets-source#lastReads',
-  make: () => new Map<string, ReadonlyMap<string, { readonly digest: string; readonly asset: WebAsset }>>(),
+  make: () => new Map<string, ReadonlyMap<string, { readonly digest: string; readonly asset: CompressedFile }>>(),
 })
 
 /** Every regular file under `directory`, keyed by its `/`-prefixed path; `None` when the directory does not exist. */
@@ -105,20 +75,20 @@ export const loadAssetsFrom = Effect.fn('assets from load')(function* (
   directory: string,
   /** How many files are read and compressed at once: a request waits for all of them, a read ahead of it takes its time. */
   concurrency = 8,
-): Effect.fn.Return<Option.Option<WebAssets>, PlatformError.PlatformError | WebAssetsFailure, FileSystem.FileSystem | Path.Path> {
+): Effect.fn.Return<Option.Option<WebAssets>, PlatformError.PlatformError | BuiltFileFailure, FileSystem.FileSystem | Path.Path> {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   if (!(yield* fs.exists(directory))) return Option.none()
-  const map = new Map<string, Effect.Effect<WebAsset>>()
+  const map = new Map<string, Effect.Effect<CompressedFile>>()
   const previous = lastReads.get(directory)
-  const read = new Map<string, { readonly digest: string; readonly asset: WebAsset }>()
+  const read = new Map<string, { readonly digest: string; readonly asset: CompressedFile }>()
   /**
    * A hot build deletes the files its last builds no longer hold (`apps/web/src/old-assets.ts`), also while this read runs:
    * one listed under `assets/` and gone since is no longer part of the build, and never fails the read of the others.
    */
-  const goneAsset = (child: string) => (error: PlatformError.PlatformError | WebAssetsFailure) =>
+  const goneAsset = (child: string) => (error: PlatformError.PlatformError | BuiltFileFailure) =>
     child.startsWith('assets/') && error._tag === 'PlatformError' && error.reason._tag === 'NotFound'
-  const walk = (relative: string): Effect.Effect<void, PlatformError.PlatformError | WebAssetsFailure, FileSystem.FileSystem | Path.Path> =>
+  const walk = (relative: string): Effect.Effect<void, PlatformError.PlatformError | BuiltFileFailure, FileSystem.FileSystem | Path.Path> =>
     Effect.gen(function* () {
       const entries = yield* fs.readDirectory(path.join(directory, relative))
       yield* Effect.forEach(
@@ -141,7 +111,7 @@ export const loadAssetsFrom = Effect.fn('assets from load')(function* (
             const bytes = yield* fs.readFile(absolute)
             const digest = yield* digestOf(bytes)
             const kept = previous?.get(child)
-            const served = kept?.digest === digest ? kept.asset : yield* asset(yield* gzip(`/${child}`, bytes))
+            const served = kept?.digest === digest ? kept.asset : yield* BuiltFile.compressed(`/${child}`, bytes)
             read.set(child, { digest, asset: served })
             map.set(`/${child}`, Effect.succeed(served))
           }).pipe(Effect.catchIf(goneAsset(relative === '' ? entry : `${relative}/${entry}`), () => Effect.void)),
@@ -169,7 +139,7 @@ const read = Effect.gen(function* () {
   // Loaded by the first request for the page: in a bundle this module holds the whole UI, which a server nobody opens never needs.
   const { embeddedAssets } = yield* Effect.tryPromise({
     try: () => import('./embedded-assets.ts'),
-    catch: cause => corruptAsset(`the embedded web UI could not be loaded: ${String(cause)}`),
+    catch: cause => BuiltFile.corrupt(`the embedded web UI could not be loaded: ${String(cause)}`),
   })
   if (embeddedAssets !== null) return Option.some(embeddedWebAssets(embeddedAssets))
   return yield* loadAssetsFrom(yield* diskDirectory)
@@ -191,10 +161,10 @@ export const readAhead = Effect.fn('web assets read ahead')(
  * The UI's assets, read once: the loader the server creates in its setup and the route resolves per request, so the first
  * request reads the build and the rest share it. Nothing is module-level, so two servers in one process read their own,
  * and the file system it reads with is the one it was built in. `None` is a build that was never made, which the route
- * answers 503 for; a map it cannot read is a `WebAssetsFailure` naming the rebuild.
+ * answers 503 for; a map it cannot read is a `BuiltFileFailure` naming the rebuild.
  */
 export const loadWebAssets: Effect.Effect<
-  Effect.Effect<Option.Option<WebAssets>, PlatformError.PlatformError | WebAssetsFailure>,
+  Effect.Effect<Option.Option<WebAssets>, PlatformError.PlatformError | BuiltFileFailure>,
   never,
   FileSystem.FileSystem | Path.Path
 > = Effect.flatMap(Effect.context<FileSystem.FileSystem | Path.Path>(), context => Effect.cached(Effect.provideContext(read, context)))

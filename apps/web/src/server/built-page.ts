@@ -1,7 +1,8 @@
 import { Host } from '@notrecode/host/host'
 import { makeNodeHttpServer } from '@notrecode/transport'
-import { Effect, FileSystem, Option, Path } from 'effect'
-import { HttpClient, HttpClientRequest, FetchHttpClient, HttpServer, HttpServerRequest, HttpServerResponse, Mime } from 'effect/http'
+import { BuiltFile } from '@notrecode/transport/built-file'
+import { Effect, FileSystem, Path } from 'effect'
+import { HttpClient, HttpClientRequest, FetchHttpClient, HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { PageStore } from '../page-store.ts'
 
 /** One tag the dev entry adds to the page's head: the transport's address and the token the page signs in with. */
@@ -18,6 +19,9 @@ const withMeta = (html: string, metas: ReadonlyArray<PageMeta>) =>
  * app's index for a path that names no file (the pairing page's), and a plugin frame from the transport. Nothing is
  * compiled, and any number of sessions share the directory: each server only notes there that it reads it, so the store
  * keeps the build while the server, and any browser on it, still runs.
+ *
+ * The build's files are answered by the served route's own code: compressed, and cached by the browser as there. Its
+ * security headers stay out, because this page talks to a transport on another port, which they refuse.
  */
 export const serveBuiltPage = Effect.fn('built page serve')(function* (options: {
   readonly directory: string
@@ -32,7 +36,17 @@ export const serveBuiltPage = Effect.fn('built page serve')(function* (options: 
   yield* PageStore.hold({ directory: options.directory, pid: (yield* Host).pid })
   const index = yield* fs.readFileString(path.join(options.directory, 'index.html'))
   const listed = yield* fs.readDirectory(options.directory, { recursive: true })
-  const files = new Set(listed.map(file => `/${file.split(path.sep).join('/')}`))
+  // Compressed on its first request and kept: a session loads a part of the build, and pays for that part only.
+  const files = new Map(
+    yield* Effect.forEach(
+      listed.map(file => ({ file, name: `/${file.split(path.sep).join('/')}` })).filter(({ name }) => name !== '/index.html'),
+      ({ file, name }) =>
+        Effect.map(
+          Effect.cached(Effect.flatMap(fs.readFile(path.join(options.directory, file)), bytes => BuiltFile.compressed(name, bytes))),
+          read => [name, read] as const,
+        ),
+    ),
+  )
   const server = yield* makeNodeHttpServer({ port: options.port, host: options.host })
 
   yield* server.serve(
@@ -43,15 +57,8 @@ export const serveBuiltPage = Effect.fn('built page serve')(function* (options: 
         const client = yield* HttpClient.HttpClient
         return HttpServerResponse.fromClientResponse(yield* client.execute(HttpClientRequest.get(`${options.transport}${request.url}`)))
       }
-      const found =
-        url.pathname === '/index.html' || !files.has(url.pathname)
-          ? Option.none()
-          : yield* Effect.option(fs.readFile(path.join(options.directory, url.pathname)))
-      if (Option.isSome(found))
-        return HttpServerResponse.uint8Array(found.value, {
-          contentType: Option.getOrElse(Mime.getType(url.pathname), () => 'application/octet-stream'),
-          headers: { 'cache-control': 'no-cache' },
-        })
+      const file = files.get(url.pathname)
+      if (file !== undefined) return yield* BuiltFile.answer(request, url.pathname, yield* file, {})
 
       return HttpServerResponse.text(withMeta(index, options.metas(url.searchParams.get('as') ?? '')), {
         contentType: 'text/html; charset=utf-8',
