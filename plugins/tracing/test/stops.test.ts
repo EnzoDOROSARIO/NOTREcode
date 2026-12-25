@@ -5,7 +5,7 @@ import { makeKernel } from '@notrecode/kernel/kernel'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { assert, describe, it } from '@effect/vitest'
-import { Deferred, Effect, Fiber, Layer, Schema } from 'effect'
+import { Deferred, Effect, Exit, Fiber, Layer, Schema, Scope } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
@@ -193,6 +193,35 @@ describe('server stops', () => {
         answer.stops.map(stop => stop.work.map(work => work.name)),
         [['op long.work']],
       )
+    }).pipe(Effect.scoped, Effect.provide(services())),
+  )
+
+  it.effect.each(['a newer one replaces it', 'its plugin closes'] as const)('keeps nothing more of the work that goes on once %s', how =>
+    Effect.gen(function* () {
+      const scope = yield* Scope.make()
+      const replaced = yield* Deferred.make<void>()
+      const stops = yield* recorder()
+      yield* stops.watch({ retired: Deferred.await(replaced) }).pipe(Scope.provide(scope))
+      // A loop or a board that was open before the settings changed: its calls go on under the tracer they began with.
+      const change = yield* Deferred.make<void>()
+      const ended = yield* Deferred.make<void>()
+      const goesOn = Effect.andThen(Deferred.await(change), stops.hold(900).pipe(Effect.withSpan('op board.read')))
+      const loop = yield* Effect.forkChild(stops.traced('trigger loop', Effect.andThen(goesOn, Deferred.succeed(ended, undefined))), { startImmediately: true })
+
+      yield* how === 'its plugin closes' ? Scope.close(scope, Exit.void) : Deferred.succeed(replaced, undefined)
+      // The replaced recorder's own loop hears of it in its next step.
+      yield* Effect.yieldNow.pipe(Effect.repeat({ times: 20 }))
+      yield* Deferred.succeed(change, undefined)
+      yield* Deferred.await(ended)
+      yield* Fiber.join(loop)
+      yield* stops.look
+
+      const answer = yield* stops.read({})
+      assert.deepStrictEqual(
+        answer.stops.map(stop => stop.work),
+        [[]],
+      )
+      yield* Scope.close(scope, Exit.void)
     }).pipe(Effect.scoped, Effect.provide(services())),
   )
 

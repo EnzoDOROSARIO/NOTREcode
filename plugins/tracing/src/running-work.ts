@@ -42,6 +42,7 @@ export const makeRunningWork = (now: () => number) => {
   let since = now()
   let times = new Map<Tracer.AnySpan, number>()
   let untraced: Array<{ readonly name: string; readonly caller: string; readonly ms: number }> = []
+  let ended = false
 
   const change = (next: Tracer.AnySpan | undefined) => {
     const at = now()
@@ -51,6 +52,7 @@ export const makeRunningWork = (now: () => number) => {
   }
 
   const context: NonNullable<Tracer.Tracer['context']> = (primitive, fiber) => {
+    if (ended) return primitive['~effect/Effect/evaluate'](fiber)
     const span = fiber.cache.span
     if (span !== current) change(span)
     const result = primitive['~effect/Effect/evaluate'](fiber)
@@ -64,7 +66,7 @@ export const makeRunningWork = (now: () => number) => {
    * hears of, so its statements are named here; one inside a traced step is counted there already.
    */
   const statement = (sql: string, ms: number, caller: () => string) => {
-    if (current === undefined && ms >= 1) untraced.push({ name: shortStatement(sql), caller: caller(), ms })
+    if (!ended && current === undefined && ms >= 1) untraced.push({ name: shortStatement(sql), caller: caller(), ms })
   }
 
   /** The work since the last call, longest first, the same name counted once. */
@@ -90,5 +92,16 @@ export const makeRunningWork = (now: () => number) => {
     if (untraced.length > 0) untraced = []
   }
 
-  return { context, statement, take, clear }
+  /**
+   * Nobody calls `take` or `clear` from now on. Work that began under this tracer keeps it for as long as it runs, also
+   * after a newer recorder took over, and each ended span holds the whole answer of its call: remembering them here
+   * filled the server's memory.
+   */
+  const end = () => {
+    clear()
+    current = undefined
+    ended = true
+  }
+
+  return { context, statement, take, clear, end }
 }

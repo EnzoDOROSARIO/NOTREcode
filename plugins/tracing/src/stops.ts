@@ -203,8 +203,9 @@ export const makeStops = Effect.fn('server stops make')(function* (options: Stop
 
   /** Looks and writes until a newer generation does, which would count each stop twice; what is left is written when the scope closes. */
   const watch = Effect.fn('server stops watch')(function* (handle: Pick<KernelHandleShape, 'retired'>) {
-    yield* Effect.addFinalizer(() => Effect.ignore(write))
-    yield* look.pipe(repeatWhileCurrent(handle, tickMillis, { waitFirst: true }), realTime, Effect.forkScoped)
+    const end = Effect.sync(running.end)
+    yield* Effect.addFinalizer(() => Effect.andThen(end, Effect.ignore(write)))
+    yield* look.pipe(repeatWhileCurrent(handle, tickMillis, { waitFirst: true }), Effect.ensuring(end), realTime, Effect.forkScoped)
     yield* Effect.ignore(write).pipe(repeatWhileCurrent(handle, writeEveryMillis, { waitFirst: true }), realTime, Effect.forkScoped)
   })
 
