@@ -674,6 +674,11 @@ Seen while proving that a tab lets go of far messages. The first and the third a
 - [ ] The help texts of operations and their fields do not travel in the page's server client. It holds 84,600 B gzip at most and stood 3 B under that on 25 Dec, so every new operation has to shorten older texts first; two rounds of that are done. Check first whether anything in the browser reads them: the command palette, the page's tools for agents, the forms drawn from an operation's fields ^h1ptxt5d
 - [ ] The page's start file no longer carries Effect's encryption modules (`Cipher`, `KeyWrap`, `KeyFormat` in `effect/crypto`). Found on 25 Dec while the schemas moved out; not measured alone. Starts when the first load is near its limit again; first find which import pulls them in ^crypt5bt
 - [ ] The tab menu, the thread replay and the draft notes load on first use. Left in the first load on 25 Dec: it has over 17 KB free, and a load at first use can make the person wait on a slow line. Starts when the first load is near its limit again ^tabrep5w
+- [ ] **DEFERRED** Opening a thread does not work out a fingerprint for each contract when page and server come from one build (161 to 195 ms, see the list below). First form: one fingerprint over all contracts, made at build time, sent by the server with its first answer; different, missing, or a plugin loaded or changed since means today's check, call by call. Second: check a call only when it is first made. A ready-made list in the page comes last ^ctrfp7nt
+  - Read in the code on 25 Dec, nothing built: the first form is four changes, not one. The build has to work out the fingerprints and write their total into the page; the server's list differs per person and per enabled plugin, so it has to compare its own list with the build's and name the exceptions; the first answer needs a new field; and the page has to drop the shortcut when a plugin's page code changes while it runs.
+  - The second form is what happens today: each contract is checked at its first call. It saves nothing.
+  - Decided by the orchestrator on 25 Dec: the check stays as it is. Hiding a contract that really differs is worse than 169 ms on a slowed phone. Starts again when the owner says opening is slow; [plans/31](../31-deferred.md).
+  - Done when that part is under 20 ms in the same recording, one test catches a single contract that differs and one a plugin loaded after the build, and the first load is within its limit. If it needs more than one small change, the orchestrator gets the reason first.
 - [ ] The newest page of a thread is read when the pointer rests on its row, with the panel's code (`thread-prefetch.ts`). Measured on cachyos on 25 Dec with made-up data, file not in memory: 296 ms at the click (worst 462), 0.7 ms when the page was read just before. Only after the page read in steps is live. First count, on real use, how often a rest ends in a click and how many pages would be read for nothing; build it only if most rests do. Limits: after the fuller screen of a jump and the messages kept while scrolling; the newest page only, one row at a time, dropped when the pointer leaves, never while the server is behind or the page already waits for something, and with a setting to turn it off. On a phone the press itself may start the read ^h8vr2pgw
 - [ ] A read whose question changed ends on the server at once. Today a read the page gives up stays in flight for 2 s (`abandonedReadGrace` in `packages/transport/src/client.ts`), so that a view drawn again joins it: right when the same question is asked again, a waste when the next question is another one. Counted in the source on 25 Dec: 296 view commands replace their earlier run, 161 without inputs (same question, the 2 s stay) and 135 with inputs. Candidates for `letGo`: the searches (`SearchThreads`, `SearchFiles`, `SearchSessions`, `BrowseFolders`, memory `Search`, `LoadPrompts`, `LoadSaved`, the palette's `ReadScopes`), the usage filters and the opened file, diff or log. First measure how often each is given up and how long it still runs on the server; one shared rule rather than a flag per view, and no `letGo` when the inputs are equal. ^k4wd9tqm
 - [ ] "Back to newest" acts on every press. On 25 Dec 1 of 6 live presses (thread ae2be877, phone width) did nothing. One cause is proven on the fleet: a thread opened at "Since you left" held that line until a wheel, touch, pointer or key, so a press by a script or assistive technology, and an agent's jump, were pulled back. Every jump now ends the hold; proof: `plugins/threads/test/jump-to-unread.system.test.ts`. Whether that was the live case is not known. ^m3hq8zxd
@@ -689,6 +694,31 @@ Seen while proving that a tab lets go of far messages. The first and the third a
 - [ ] One order of the test that a message jumped to stays in place takes about 40 s on cachyos at load 9 (run 0488358e, 25 Dec), so four orders are kept in the suite and not all 24. Find out which part takes the time (import of 3,000 messages, the opening, or the wait for the two pages) and shorten it. ^prmslw4q
 - [ ] An answer the server has finished always reaches the page. On 24 Dec an older page of thread 7452629d was asked at 20:18:23.0 and finished on the server at 20:18:25.5, and the page had not taken it by 20:18:38. The page now asks again after 8 s, which hides the loss but does not explain it. ^r7yt2fcn
 - [x] A page knows exactly when the server follows a change stream for it: the server says so on the stream, once per connection, and the page drops what it read before (`followReads` in `packages/web-plugin/src/followed-reads.ts`). A view already on screen with the old answer still reads again only at its next cause: that is ^rcnfeed1, which can listen to the same word (`client.following`). ^q5vh8wsn
+
+### What runs before an opened thread is readable (25 Dec)
+
+One recording on cachyos of 8279cb754d6a (run b30691a3653558d1): phone size, processor slowed 4 times, slow network, filled
+cache. Readable after 3357 ms without the recorder (2731 to 3874) and 3526 ms with it (3204 to 4076), five openings each; the
+difference is smaller than the spread, so it is unproven. Each moment is counted once, the middle of five openings. The third
+column is a reading of the code, not a measurement. The contract check stays as it is (^ctrfp7nt); no further recordings
+unless the owner says opening is slow.
+
+| ms | Part | Needed for the message? |
+| --- | --- | --- |
+| 1023 | the browser itself: reading files, layout, painting | partly; a recording cannot split it |
+| 428 | the UI library putting drawings in the page | partly |
+| 366 | waiting, nothing runs | yes for the server's answer, the rest unknown |
+| 294 | start code of the files (169 in the first one) | partly; not split per module |
+| 244 | other code of ours, many small pieces | not sorted |
+| 213 | the connection: sending, reading answers | yes for the thread's own call |
+| 177 | drawing around the thread: side list, bars, tabs | no, but its place must stand or the page jumps |
+| 172 | page state | partly |
+| 169 | fingerprints of the contracts, compared with the server's | only for the calls the thread makes |
+| 119 | the thread's header and frame (84), the writing box (35) | frame and box yes |
+| 106 | fitting the header (36), holding the scroll (70) | scroll yes; the header would jump |
+| 58 | answers kept in the browser | partly |
+| 26 | drawing the messages | yes |
+| 137 | memory cleanup, Effect alone, the rest | cannot move |
 
 ## Sending and annotating on a busy server (2026-12-24)
 

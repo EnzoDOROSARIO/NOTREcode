@@ -1313,3 +1313,9 @@ Counted by replaying ten landing gates of 2026-12-24 (1,755 to 3,200 test files 
 | A refused live apply does not restore the resolved profile (item `prfref55`)                           | DEFERRED | It already happened before this change, and the fix needs its own design                                                                                    | 2026-12-24 |
 | Saving the default agent changes its model and its definition together or not at all (item `agtsave5`) | DEFERRED | It already happened before this change whenever `config.set` failed, and the fix is in another plugin                                                       | 2026-12-24 |
 | A pairing whose server list cannot be saved keeps the earlier token of that name (item `prtkn6sv`)     | DEFERRED | It already happened before this change whenever `config.set` failed, and the fix is in another plugin                                                       | 2026-12-24 |
+
+## Opening a thread (2026-12-25)
+
+| Item                                                                                            | Status   | Why                                                                                                                                                                                                                |
+| ----------------------------------------------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| One fingerprint over all contracts instead of one each when page and server come from one build | DEFERRED | Orchestrator's decision: 169 ms on a phone slowed four times is less bad than hiding a contract that really differs, and it takes four changes. Reopen when the owner says opening is slow. Work item `^ctrfp7nt`. |
