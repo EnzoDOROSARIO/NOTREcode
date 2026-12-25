@@ -148,7 +148,7 @@ describe('traces, run inspector and health on the CLI', () => {
         ) =>
           Effect.gen(function* () {
             const sql = yield* SqlClient.SqlClient
-            yield* sql`INSERT INTO server_stops (at_ms, ms, load, pid, work, used) VALUES (${at}, ${ms}, ${load}, ${1}, ${JSON.stringify(work)}, ${used})`
+            yield* sql`INSERT INTO server_stops (at_ms, ms, load, pid, server, work, used) VALUES (${at}, ${ms}, ${load}, ${1}, ${1}, ${JSON.stringify(work)}, ${used})`
           })
         yield* Effect.all([
           stop(now - 120_000, 400, 6.5, did(12, 1), []),
@@ -157,6 +157,7 @@ describe('traces, run inspector and health on the CLI', () => {
             { name: 'op ui.contributions', caller: null, ms: 200, times: 1, longestMs: 200 },
           ]),
           SqlClient.SqlClient.use(sql => sql`INSERT INTO server_stops (at_ms, ms, work) VALUES (${now - 30_000}, 700, 'cut o')`),
+          SqlClient.SqlClient.use(sql => sql`INSERT INTO server_stops (at_ms, ms, server, work) VALUES (${now - 20_000}, 5100, 0, '[]')`),
         ]).pipe(Effect.provide(SqliteClient.layer({ filename: path.join(dirs.home, 'data', 'notrecode.sqlite') })))
 
         const listed = yield* notre('traces', 'stops')
@@ -164,6 +165,7 @@ describe('traces, run inspector and health on the CLI', () => {
         assert.match(listed.stdout, /2600 +21\.4 +disk +2300 in 23 +SELECT body FROM[^\n]*\n[^\n]* 400 +6\.5 +waiting +- +no name/u)
         assert.include(listed.stdout, '2300 ms  1 stop(s)  SELECT body FROM messages WHERE thread = ? · from op threads.turns')
         assert.include(listed.output, '2 stop(s), 3000 ms together, longest 2600 ms, 50 ms of each minute; 500 ms without a name')
+        assert.include(listed.output, '1 stop(s) of other notre programs, such as commands, 5100 ms together, longest 5100 ms: not counted above')
         assert.include(listed.output, '1 more left out: this version cannot read how it was written')
 
         assert.include(listed.stdout, '400 ms  1 stop(s)  waiting: no core given or blocked')

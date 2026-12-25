@@ -185,6 +185,8 @@ export interface PluginControlShape {
    * while it is false, so a draining server never restarts the one that replaced it.
    */
   readonly holdsAddress: Effect.Effect<boolean>
+  /** Whether this process is a server (`notre serve`), and not a command, a worker or a program that embeds the runtime. */
+  readonly isServer: boolean
   /** `notre serve --hot`'s watcher of this checkout's built-in sources; `null` when the process runs without it (a bundle, `--no-hot`). */
   readonly hotSources: HotSources | null
 }

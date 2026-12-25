@@ -11,3 +11,5 @@ what held the server
        2300 ms  1 stop(s)  SELECT body FROM messages WHERE thread = ? · from op threads.turns
         200 ms  1 stop(s)  op ui.contributions
 2 stop(s), 3000 ms together, longest 2600 ms, 50 ms of each minute; 500 ms without a name
+1 stop(s) of other notre programs, such as commands, 5100 ms together, longest 5100 ms: not counted above
+1 more left out: this version cannot read how it was written

@@ -588,6 +588,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
         settingsOf: id => Effect.map(Ref.get(installedSettings), settings => settings[id]?.config),
         prepareSource: directory => Effect.asVoid(preparePluginApiSource(directory)),
         holdsAddress: Ref.get(holdsAddress),
+        isServer: profile === 'server',
         hotSources: hotGate,
         operations: Effect.flatMap(Ref.get(kernelRef), kernel => Option.match(kernel, { onNone: () => Effect.succeed([]), onSome: shape => shape.operations })),
         apply: Effect.flatMap(liveConfig.apply({ force: true }), () =>

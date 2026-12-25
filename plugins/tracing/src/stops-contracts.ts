@@ -50,6 +50,8 @@ export const Stop = Schema.Struct({
   /** How many programs wanted a processor on this machine, over the last minute. `null` where the system does not say. */
   load: Schema.NullOr(Schema.Number),
   pid: Schema.NullOr(Schema.Int),
+  /** Whether the server recorded it. `null` in a stop from before that was kept: it may be another program's. */
+  server: Schema.NullOr(Schema.Boolean),
   /** What `used` points to. `null` where nothing was read. */
   cause: Schema.NullOr(Cause),
   used: Schema.NullOr(StopUsed),
@@ -67,12 +69,18 @@ const Query = Schema.Struct({
 })
 export type StopsQuery = typeof Query.Type
 
+const WorkTotal = Schema.Struct({ name: Schema.String, caller: Schema.NullOr(Schema.String), totalMs: Count, stops: Count })
+
 const Answer = Schema.Struct({
   since: Count,
   until: Count,
   count: Count,
   totalMs: Count,
   longestMs: Count,
+  /** How many of `count` may be another program's: they were recorded before a stop said whose it was. */
+  unsure: Count,
+  /** The same of the other `notre` programs on this home, commands above all. They do not hold the server's thread, and are in no other number here. */
+  others: Schema.Struct({ count: Count, totalMs: Count, longestMs: Count, work: Schema.Array(WorkTotal) }),
   /** Of each minute in the window, how long the server answered nobody. */
   msPerMinute: Count,
   /** Time of these stops no work was named for. */
@@ -82,7 +90,7 @@ const Answer = Schema.Struct({
   /** The stops by cause, the most time first. */
   causes: Schema.Array(Schema.Struct({ cause: Schema.NullOr(Cause), totalMs: Count, stops: Count })),
   /** The work that took most of these stops, ten at most. */
-  work: Schema.Array(Schema.Struct({ name: Schema.String, caller: Schema.NullOr(Schema.String), totalMs: Count, stops: Count })),
+  work: Schema.Array(WorkTotal),
   stops: Schema.Array(Stop),
 })
 export type StopsAnswer = typeof Answer.Type
@@ -92,7 +100,7 @@ export const tracesStops = defineOperation({
   kind: 'query',
   exposure: ['admin'],
   description:
-    'When the server answered nobody, and what it was running then: each stretch of 250 ms or more in which its one thread was held, with the operations and database statements that held it, their own time without waiting, how many of each there were and the longest one, the load of the machine, and the likely cause: `computing`, `memory` (collecting it), `disk`, or `waiting` (no processor given, or blocked by one thing). Use it first when pages are slow or empty. Kept for days, unlike traces. Needs the tracing plugin with its store.',
+    'When the server answered nobody, and what it was running then: each stretch of 250 ms or more in which its one thread was held, with the operations and database statements that held it, their own time without waiting, how many of each there were and the longest one, the load of the machine, and the likely cause: `computing`, `memory` (collecting it), `disk`, or `waiting` (no processor given, or blocked by one thing). Stops of other `notre` programs, such as commands, are counted apart in `others`. Use it first when pages are slow or empty. Kept for days, unlike traces. Needs the tracing plugin with its store.',
   input: Query,
   output: Answer,
   error: TraceStoreError,

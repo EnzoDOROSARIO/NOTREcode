@@ -1,6 +1,7 @@
 import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools, type Exposure } from '@notrecode/runtime-contracts/exposure'
+import { PluginControl } from '@notrecode/runtime-contracts/services'
 import { Secrets } from '@notrecode/runtime-contracts/secrets'
 import { Effect, Redacted } from 'effect'
 import { TracingSettings } from './settings.ts'
@@ -38,7 +39,7 @@ export const tracingBuiltin = {
   // Imported lazily: with tracing off (the default) a boot never evaluates the store, the OTLP encoder or the inspector.
   load: async (config: TracingSettings) => {
     const [{ makeTracingPlugin }, { entries: tracingRows }] = await Promise.all([import('./tracing-plugin.ts'), import('./tracing-exposures.ts')])
-    const options = (headers: Readonly<Record<string, string>>) => ({
+    const options = (headers: Readonly<Record<string, string>>, isServer: boolean) => ({
       ...(config.store?.enabled === false
         ? {}
         : {
@@ -54,6 +55,7 @@ export const tracingBuiltin = {
         ? {}
         : {
             stops: {
+              server: isServer,
               ...(config.stops?.minMillis === undefined ? {} : { minMillis: config.stops.minMillis }),
               ...(config.stops?.maxStops === undefined ? {} : { maxStops: config.stops.maxStops }),
             },
@@ -74,7 +76,7 @@ export const tracingBuiltin = {
       ...(config.includeDatabase === undefined ? {} : { includeDatabase: config.includeDatabase }),
       ...(config.repeats === undefined ? {} : { repeats: config.repeats }),
     })
-    const declared = makeTracingPlugin(options({}))
+    const declared = makeTracingPlugin(options({}, false))
     return [
       withCatalogRows(
         'tracing',
@@ -88,7 +90,7 @@ export const tracingBuiltin = {
             const headers = yield* Effect.forEach(Object.entries(config.otlp?.headers ?? {}), ([name, ref]) =>
               Effect.map(secrets.resolve(ref), value => [name, Redacted.value(value)] as const),
             )
-            return yield* makeTracingPlugin(options(Object.fromEntries(headers))).setup
+            return yield* makeTracingPlugin(options(Object.fromEntries(headers), (yield* PluginControl).isServer)).setup
           }),
         }),
       ),

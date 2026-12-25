@@ -180,6 +180,43 @@ describe('server stops', () => {
     }).pipe(Effect.scoped, Effect.provide(services())),
   )
 
+  // 2026-12-25: 232 of the 730 stops of a working day were those of commands, and `traces.stops` gave them to the server.
+  it.effect("counts the server's stops apart from those of other programs on the same database", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      const server = yield* recorder({ server: true })
+      const command = yield* recorder({ server: false })
+      yield* server.traced('op threads.list', server.hold(1_100))
+      yield* server.look
+      yield* command.traced('op checks.select', command.hold(5_100))
+      yield* command.look
+      // The finalizer of a command writes what it saw; here its own read does.
+      const seen = yield* command.read({ since: 0 })
+      yield* sql`INSERT INTO server_stops (at_ms, ms, work) VALUES (1000, 400, '[]')`
+
+      const answer = yield* server.read({ since: 0 })
+      assert.deepStrictEqual(seen.others, {
+        count: 1,
+        totalMs: 5_000,
+        longestMs: 5_000,
+        work: [{ name: 'op checks.select', caller: null, totalMs: 5_100, stops: 1 }],
+      })
+      assert.deepStrictEqual(answer.others, seen.others)
+      assert.include(answer, { count: 2, totalMs: 1_400, longestMs: 1_000, unsure: 1 })
+      assert.deepStrictEqual(
+        answer.stops.map(stop => [stop.ms, stop.server]),
+        [
+          [1_000, true],
+          [400, null],
+        ],
+      )
+      assert.deepStrictEqual(
+        answer.work.map(work => work.name),
+        ['op threads.list'],
+      )
+    }).pipe(Effect.scoped, Effect.provide(services())),
+  )
+
   it.effect('leaves out ordinary work, and does not count it for the next stop', () =>
     Effect.gen(function* () {
       const stops = yield* recorder()
