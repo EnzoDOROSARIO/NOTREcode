@@ -43,7 +43,7 @@
       "issue": "plans/17-verification-debt.md Q16"
     },
     {
-      "file": "plugins/tools-core/test/fs-browse.test.ts",
+      "file": "plugins/tools-core/test/fs-watch.test.ts",
       "name": "fs.watch > reports a change to the watched file, and a new entry in a watched folder, each after Ready",
       "owner": "main-green lead",
       "since": "2026-12-22",
