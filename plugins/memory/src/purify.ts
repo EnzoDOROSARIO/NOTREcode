@@ -187,6 +187,7 @@ const renameHistory = 5_000
 const output = boundedOutput({ maxBytes: 4 * 1024 * 1024 })
 
 /** Git printed more than purify reads for one list: what the lost part names would read as deleted, so nothing is judged. */
+// audit-justified error-hint: internal; `purify` catches it and answers with a hint that names the list and what to pass
 class RepositoryListCut extends Schema.TaggedError<RepositoryListCut>()('RepositoryListCut', { subject: Schema.String }) {}
 
 /**
