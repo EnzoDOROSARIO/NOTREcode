@@ -2,7 +2,8 @@
 
 Copy opencode's record: one block, each question in a muted line, the answer in the normal text colour, a skipped one
 still in its place. Take two things from GOV.UK's "check answers" page: the question rewritten as a short statement, and
-question and answer side by side where there is room, stacked on a phone. We depart from both in three points: a list
+question and answer side by side where there is room, stacked on a phone. (Since 2026-12-25 the answer stands under its
+question at every width, see [below](#stacked-at-every-width-2026-12-25).) We depart from both in three points: a list
 above five answers folds, a person's own words stand under the choice in quotes, and an answer that came late or was
 applied without them says so in words.
 
@@ -54,6 +55,16 @@ References: Slack's posted form and GOV.UK's "check answers" page, 1280 and 390 
    late" counted the late answer as not answered. It now reads "8 answered (1 late) · 1 skipped"; no council saw that last
    wording. Not taken: a softer, indented note (round 1 asked for the opposite), and the chevron beside the question
    (one judge; every fold here keeps it at the row's end).
+
+## Stacked at every width (2026-12-25)
+
+The owner, on the record of several answers (ask `z4jzr6by`): "should we vertical too like Q above and A below (like when
+single)?" Yes. The answer now stands under its question for one answer and for many, on a desktop and on a phone, as in
+opencode and Slack; the side by side taken from GOV.UK is gone. Its keys are two or three words, our questions are whole
+sentences, so half the width broke both over several lines.
+Visual council, same references: 8 (Opus 5.5: 7, Astra: 9). Taken from it: only a row that opens keeps room for the
+chevron, so the others use the whole line on a phone; no council saw that last step. Not taken: other words for "late", and
+no fill behind an opened row (it is the row under the pointer).
 
 ## Not checked
 

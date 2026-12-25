@@ -64,7 +64,7 @@ const openThread = (page: Page, threadId: string) =>
     yield* seeVisible(page, record, 30_000)
   })
 
-/** What runs past the record's edge, what is cut in a row nobody can open, the rows a finger cannot press, and whether the record keeps the right side. */
+/** What runs past the record's edge, what is cut in a row nobody can open, the rows a finger cannot press, the answers that do not stand under their question, and whether the record keeps the right side. */
 const measured = (page: Page) =>
   Effect.promise(() =>
     page
@@ -80,6 +80,13 @@ const measured = (page: Page) =>
             .filter(({ node }) => node.closest('button') === null && node.scrollHeight > node.clientHeight + 1 && getComputedStyle(node).overflowY === 'hidden')
             .map(({ node }) => node.textContent),
           small: inside.filter(({ node, box }) => node.localName === 'button' && box.height < 44).length,
+          beside: [...element.querySelectorAll('[data-part="answer-row"]')]
+            .filter(row => {
+              const asked = row.querySelector('[data-part="answer-question"]')?.getBoundingClientRect()
+              const said = row.querySelector('[data-part="answer-said"]')?.getBoundingClientRect()
+              return asked === undefined || said === undefined || said.top < asked.bottom - 1 || Math.abs(said.left - asked.left) > 1
+            })
+            .map(row => row.textContent),
           leftGap: edge.left - column.left,
           rightGap: column.right - edge.right,
         }
@@ -124,6 +131,7 @@ describe('web: the answers a person gave', () => {
               const box = yield* measured(page)
               assert.deepStrictEqual(box.past, [], `${viewport.name} ${thread.name}: nothing runs past the record`)
               assert.deepStrictEqual(box.cut, [], `${viewport.name} ${thread.name}: a row that does not open shows all its text`)
+              assert.deepStrictEqual(box.beside, [], `${viewport.name} ${thread.name}: each answer stands under its question, on the same edge`)
               if (viewport.touch === true) assert.strictEqual(box.small, 0, `${viewport.name} ${thread.name}: each button takes a finger`)
               else assert.isAbove(box.leftGap, box.rightGap, `${viewport.name} ${thread.name}: the record keeps the person's side`)
               const words = yield* Effect.promise(() => page.locator('#messages').innerText())

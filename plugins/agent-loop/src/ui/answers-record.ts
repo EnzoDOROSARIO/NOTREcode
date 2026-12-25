@@ -11,7 +11,7 @@ import { KeepPlace } from './keep-place.ts'
 
 /**
  * The answers a person gave (`timeline.part:agent-loop.answers`), in place of the text the agent reads: each question
- * in short, the answer beside it and the person's own words under it. Answers in a row are one record; the ones
+ * in short, the answer under it and the person's own words under that. Answers in a row are one record; the ones
  * sent before answers had a part are read from their text. No id is drawn: the agent's text keeps them.
  *
  * Everything it draws travels with the slot (`IslandParams`): it reads nothing.
@@ -98,8 +98,6 @@ const rowQuestion = (answer: GivenAnswer, alone: boolean) => {
   return whole.length <= (alone ? questionAloneMax : questionMax) && !/[\n*`]/u.test(whole) ? whole : QuestionAnswers.shortQuestion(answer)
 }
 
-const besideColumns = { gridTemplateColumns: 'minmax(0, 5fr) minmax(0, 4fr) 14px' } as const
-const stackedColumns = { gridTemplateColumns: 'minmax(0, 1fr) 14px' } as const
 const rowBase = {
   display: 'grid',
   columnGap: 2,
@@ -121,8 +119,6 @@ const rowBase = {
   textAlign: 'left',
   touch: { minHeight: '44px' },
 } as const
-const saidBase = { display: 'flex', flexDirection: 'column', gap: 0.25, minWidth: 0 } as const
-const underQuestion = { gridColumn: '1', gridRow: '2' } as const
 
 const styles = {
   record: css.class({
@@ -144,10 +140,10 @@ const styles = {
   item: css.class({ minWidth: 0 }),
   /** Each answer after the first starts under a quiet line. */
   ruled: css.class({ borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' }),
-  // Beside each other where there is room; one over the other on a phone, in a narrow pane, and for one answer alone,
-  // which reads as a message at any width.
-  row: css.class({ ...rowBase, ...besideColumns, phone: { minHeight: '44px', ...stackedColumns }, paneTight: stackedColumns }),
-  rowStacked: css.class({ ...rowBase, ...stackedColumns, phone: { minHeight: '44px' } }),
+  /** The answer under its question at any width, for one answer and for many: both keep the whole line. */
+  row: css.class({ ...rowBase, gridTemplateColumns: 'minmax(0, 1fr)', phone: { minHeight: '44px' } }),
+  /** Only a row that opens gives up room for the chevron. */
+  rowOpens: css.class({ ...rowBase, gridTemplateColumns: 'minmax(0, 1fr) 14px', phone: { minHeight: '44px' } }),
   pressable: css.class({
     cursor: 'pointer',
     _hover: { backgroundColor: 'bg-hover' },
@@ -174,8 +170,7 @@ const styles = {
   }),
   questionAlone: css.class({ $raw: { WebkitLineClamp: '6' } }),
   questionOpen: css.class({ color: 'fg-muted', overflowWrap: 'anywhere', whiteSpace: 'pre-wrap', phone: { fontSize: 'xs' } }),
-  said: css.class({ ...saidBase, gridColumn: '2', gridRow: '1', phone: underQuestion, paneTight: underQuestion }),
-  saidStacked: css.class({ ...saidBase, ...underQuestion }),
+  said: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, minWidth: 0, gridColumn: '1', gridRow: '2' }),
   answer: css.class({ fontWeight: 'medium', overflowWrap: 'anywhere', whiteSpace: 'pre-wrap' }),
   skipped: css.class({ color: 'fg-muted', fontStyle: 'italic' }),
   note: css.class({ overflowWrap: 'anywhere', whiteSpace: 'pre-wrap' }),
@@ -248,7 +243,7 @@ export const AnswersRecordNoDeps = Def.make({
           .class(open ? styles.questionOpen : classes(styles.question, alone && styles.questionAlone))
           .attr('data-part', 'answer-question')
           .children(open ? answer.question : asked),
-        h.span.class(alone ? styles.saidStacked : styles.said).children(
+        h.span.class(styles.said).children(
           h.span
             .class(isSkipped(answer) ? styles.skipped : styles.answer)
             .attr('data-part', 'answer-said')
@@ -261,17 +256,16 @@ export const AnswersRecordNoDeps = Def.make({
           status !== undefined && h.span.class(styles.status).attr('data-part', 'answer-status').children(status),
         ),
       ]
-      const layout = alone ? styles.rowStacked : styles.row
       return more
         ? h.button
             .attr('type', 'button')
-            .class(classes(layout, styles.pressable))
+            .class(classes(styles.rowOpens, styles.pressable))
             .attr('data-part', 'answer-row')
             .attr('aria-expanded', open ? 'true' : 'false')
             .on('click', AnswersRecordMessage.ToggledQuestion({ index }))
             .children(...inside, h.span.class(stackIcons.chevron).attr('data-part', 'answer-chevron').attr('aria-hidden', 'true'))
         : h.div
-            .class(layout)
+            .class(styles.row)
             .attr('data-part', 'answer-row')
             .children(...inside)
     }

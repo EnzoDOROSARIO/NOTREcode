@@ -324,7 +324,7 @@
     {
       "id": "answers-record",
       "title": "The answers you gave, as one record in the thread",
-      "summary": "Answers sent together draw as one record on the person's side: each question whole or by its last sentence, the answer, their own words in quotes, and a word when it was skipped, late or applied on its own, which the heading counts. The first five stand in the order asked and the rest open below them and fold again; a long question opens to its full text. Answers sent before the record existed are read from their text, and no id is shown.",
+      "summary": "Answers sent together draw as one record on the person's side: each question whole or by its last sentence, the answer under it, their own words in quotes, and a word when it was skipped, late or applied on its own, which the heading counts. The first five stand in the order asked and the rest open below them and fold again; a long question opens to its full text. Answers sent before the record existed are read from their text, and no id is shown.",
       "surfaces": ["web", "tui", "cli"],
       "operations": [],
       "evidence": {
