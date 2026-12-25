@@ -786,8 +786,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
                 withInvocation(as),
                 Effect.orElseSucceed(() => []),
               )
-              // Withdrawing one question of a batch withdraws the whole ask: match every question of this ask, not only the
-              // first (a first already answered elsewhere leaves its siblings open).
+              // A withdrawal closes one question, so every open question of this ask is withdrawn.
               for (const left of open.filter(row => specs.some(spec => spec.question === row.question)))
                 yield* kernel.invoke(questionsWithdraw, { id: left.id, skipped }).pipe(withInvocation(as), Effect.ignore)
               // What was already answered stands: the rest read as withdrawn, never as an empty answer that hides the answer given.

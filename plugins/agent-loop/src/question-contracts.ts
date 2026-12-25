@@ -365,7 +365,7 @@ export const questionsWithdraw = defineOperation({
   id: 'questions.withdraw',
   kind: 'mutation',
   description:
-    'Withdraw your own open question when its answer is no longer needed (the turn was cancelled, the answer was found elsewhere): the record keeps the question and its status becomes `withdrawn`, and the waiting call returns without an answer. Refused once the question is answered, skipped or expired. Runs only when you cancel a question you asked.',
+    'Withdraw your own open question when its answer is no longer needed (the turn was cancelled, the answer was found elsewhere): the record keeps the question and its status becomes `withdrawn`, and the waiting call returns without an answer. Only this question goes: the others of its form stay open and can still be answered, and a call that waits returns once none is open. Refused once the question is answered, skipped or expired. Runs only when you cancel a question you asked.',
   input: Schema.Struct({
     id: Schema.NonEmptyString.annotate({
       description: 'The full question id, or any unique prefix of at least 8 characters that `notre questions list` prints.',

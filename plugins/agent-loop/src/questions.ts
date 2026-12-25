@@ -579,13 +579,15 @@ export const questionContributions = Effect.fn('question contributions')(functio
       } satisfies Record<Question['status'], string>
       return { questionId: head.questionId, status: head.status, selected, custom, answers, note: notes[first.status] }
     }
+    // A withdrawn question says nothing about how the rest of its form ended.
+    const kept = questions.filter(question => question.status !== 'withdrawn')
     const batchStatus = (): Question['status'] => {
-      if (questions.every(question => question.status === 'skipped')) return 'skipped'
-      if (questions.every(question => question.status === 'expired')) return 'expired'
-      if (questions.every(question => question.status === 'withdrawn')) return 'withdrawn'
-      if (questions.some(question => question.status === 'answered')) return 'answered'
-      if (questions.some(question => question.status === 'open')) return 'open'
-      return first.status
+      if (kept.length === 0) return 'withdrawn'
+      if (kept.every(question => question.status === 'skipped')) return 'skipped'
+      if (kept.every(question => question.status === 'expired')) return 'expired'
+      if (kept.some(question => question.status === 'answered')) return 'answered'
+      if (kept.some(question => question.status === 'open')) return 'open'
+      return kept[0]?.status ?? first.status
     }
     const status = batchStatus()
     const said = (answer: AskAnswer) => {
@@ -1381,7 +1383,7 @@ export const questionContributions = Effect.fn('question contributions')(functio
     )
     yield* Effect.forEach(
       moot.flatMap(found => Option.toArray(found)),
-      found => withdrawWhole(found.question, `the thread moved on: ${found.why}`),
+      found => withdrawOne(found.question, `the thread moved on: ${found.why}`),
       { discard: true },
     )
     const settledMoot = new Set(moot.flatMap(found => Option.toArray(Option.map(found, each => each.question.id))))
@@ -1560,18 +1562,13 @@ export const questionContributions = Effect.fn('question contributions')(functio
       return withdrawn
     })
 
-  /** Withdraws one question and, when it belongs to a batch, every open sibling so the batch's waiting call returns. */
-  const withdrawWhole = (question: Question, reason?: string) =>
+  /** Withdraws this question only: the rest of its form stays open, and the form's relayed call closes with its last question. */
+  const withdrawOne = (question: Question, reason?: string) =>
     Effect.gen(function* () {
       const withdrawn = yield* withdrawOpen(question, reason)
-      if (withdrawn === null) return null
-      if (withdrawn.batch === undefined) return withdrawn
-      for (const sibling of yield* siblingsOf(withdrawn)) {
-        if (sibling.id === withdrawn.id || sibling.status !== 'open') continue
-        yield* withdrawOpen(sibling, reason)
-      }
-      const settledRows = (yield* siblingsOf(withdrawn)).filter(row => row.id === withdrawn.id || row.status !== 'open')
-      yield* closeRelay(settledRows, outcomeOf(settledRows.map(row => (row.id === withdrawn.id ? withdrawn : row))))
+      if (withdrawn === null || withdrawn.batch === undefined) return withdrawn
+      const form = yield* siblingsOf(withdrawn)
+      if (form.every(row => row.status !== 'open')) yield* closeRelay(form, outcomeOf(form))
 
       return withdrawn
     })
@@ -1853,7 +1850,7 @@ export const questionContributions = Effect.fn('question contributions')(functio
           message: `question ${question.id} is already ${question.status}`,
           hint: 'Nothing to withdraw; read it with `notre questions get`.',
         })
-      const withdrawn = yield* withdrawWhole(question)
+      const withdrawn = yield* withdrawOne(question)
       if (withdrawn === null)
         return yield* new QuestionRefused({ message: `question ${question.id} changed meanwhile`, hint: 'Read it with `notre questions get`.' })
       // A Skip settles the repeated ask the way an answer does: the person decided it once, for every copy.

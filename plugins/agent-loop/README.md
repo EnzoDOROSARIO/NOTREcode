@@ -171,7 +171,7 @@ implemented it, which is the part notrecode adds; it also answers in place from 
 3. **A person answers; an agent only proposes.** `questions.proposeAnswer` never changes the status or wakes a run;
    "Use this reply" confirms it through `questions.answer` with `fromMessageId`, which must be the person's own message
    in that thread, after the question, and not already another question's answer. `questions.withdraw` is the asking
-   agent's (or the person's) cancel. No agent-written terminal state, no auto-close, no parsing of arbitrary replies,
+   agent's (or the person's) cancel of that one question; the rest of its form stays open. No agent-written terminal state, no auto-close, no parsing of arbitrary replies,
    with two exceptions recorded on the answer: the agent that delegated a subagent's thread answers the question that
    subagent asked it before the person is asked (`via: "parent"`), and a timeout applies the asker's recommended option
    (`via: "recommended"`).

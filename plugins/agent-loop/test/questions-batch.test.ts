@@ -351,7 +351,7 @@ describe('questions.ask with several questions', () => {
     ),
   )
 
-  it.live('a question withdrawn after its call stopped closes its timeline row', () =>
+  it.live('a form whose call stopped closes its timeline row when its last question is withdrawn', () =>
     withQuestions({ pollMillis: 10 }, kernel =>
       Effect.gen(function* () {
         const thread = yield* createThread(kernel)
@@ -361,12 +361,17 @@ describe('questions.ask with several questions', () => {
         const asking = yield* kernel
           .invoke(questionsAsk, { questions: [{ question: 'First?' }, { question: 'Second?' }] })
           .pipe(withInvocation(agentIn(thread.id, 'run-stopped')), Effect.forkScoped)
-        const [first] = yield* pendingBatch(kernel, 2)
+        const [first, second] = yield* pendingBatch(kernel, 2)
         // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- waits for the ask's own message insert
         while (!(yield* parts).some(part => part._tag === 'ToolCall')) yield* Effect.yieldNow
         yield* Fiber.interrupt(asking)
         assert.isFalse((yield* parts).some(part => part._tag === 'ToolResult'))
         yield* kernel.invoke(questionsWithdraw, { id: first?.id ?? '' }).pipe(withInvocation(alice))
+        assert.isFalse(
+          (yield* parts).some(part => part._tag === 'ToolResult'),
+          'the row stays open for the question that is left',
+        )
+        yield* kernel.invoke(questionsWithdraw, { id: second?.id ?? '' }).pipe(withInvocation(alice))
         const closed = (yield* parts).flatMap(part => (part._tag === 'ToolResult' ? [part.output] : []))
         assert.lengthOf(closed, 1)
         assert.include(closed[0] ?? {}, { status: 'withdrawn' })
@@ -518,10 +523,11 @@ describe('questions.ask with several questions', () => {
             ],
           })
           .pipe(withInvocation(agentIn('t-partial', 'run-partial')), Effect.forkScoped)
-        const [first, second] = yield* pendingBatch(kernel, 3)
+        const [first, second, third] = yield* pendingBatch(kernel, 3)
         yield* kernel.invoke(questionsAnswer, { id: first?.id ?? '', selected: ['SQLite'] }).pipe(withInvocation(alice))
-        // Withdrawing one open question of the batch withdraws its open siblings; the answered one keeps its answer.
-        yield* kernel.invoke(questionsWithdraw, { id: second?.id ?? '' }).pipe(withInvocation(agentIn('t-partial', 'run-partial')))
+        // One withdrawal closes one question: the call returns once the last open one is gone, and the answer given stays.
+        for (const left of [second, third])
+          yield* kernel.invoke(questionsWithdraw, { id: left?.id ?? '' }).pipe(withInvocation(agentIn('t-partial', 'run-partial')))
         const outcome = yield* Fiber.join(asking)
         assert.strictEqual(outcome.status, 'answered')
         assert.deepStrictEqual(
@@ -540,26 +546,61 @@ describe('questions.ask with several questions', () => {
     ),
   )
 
-  it.live('withdrawing one question of a batch withdraws the whole batch and returns the waiting call', () =>
+  it.live('withdrawing one question of a form of three leaves the other two open, and both can still be answered', () =>
     withQuestions({ pollMillis: 10 }, kernel =>
       Effect.gen(function* () {
-        const asking = yield* kernel
+        const thread = yield* createThread(kernel)
+        const as = agentIn(thread.id, 'run-withdraw-detached')
+        yield* kernel
           .invoke(questionsAsk, {
-            questions: [
-              { question: 'First?', options: [{ label: 'Yes' }] },
-              { question: 'Second?', options: [{ label: 'Yes' }] },
-            ],
+            wait: false,
+            questions: ['First?', 'Second?', 'Third?'].map(question => ({ question, options: [{ label: 'Yes' }] })),
           })
-          .pipe(withInvocation(agentIn('t-withdraw', 'run-withdraw')), Effect.forkScoped)
-        const [first] = yield* pendingBatch(kernel, 2)
-        const withdrawn = yield* kernel.invoke(questionsWithdraw, { id: first?.id ?? '' }).pipe(withInvocation(agentIn('t-withdraw', 'run-withdraw')))
-        assert.strictEqual(withdrawn.status, 'withdrawn')
+          .pipe(withInvocation(as))
+        const [first, second, third] = yield* pendingBatch(kernel, 3)
+        const withdrawn = yield* kernel.invoke(questionsWithdraw, { id: second?.id ?? '' }).pipe(withInvocation(as))
+        assert.deepStrictEqual([withdrawn.id, withdrawn.status], [second?.id, 'withdrawn'])
+        const open = yield* kernel.invoke(questionsList, { status: 'open' }).pipe(withInvocation(alice))
+        assert.deepStrictEqual(open.map(question => question.question).toSorted(), ['First?', 'Third?'])
+        for (const left of [first, third]) {
+          const answered = yield* kernel.invoke(questionsAnswer, { id: left?.id ?? '', selected: ['Yes'] }).pipe(withInvocation(alice))
+          assert.strictEqual(answered.status, 'answered')
+        }
+      }),
+    ),
+  )
+
+  it.live('a call that waits keeps waiting for what is left of its form, and says which question was withdrawn', () =>
+    withQuestions({ pollMillis: 10 }, kernel =>
+      Effect.gen(function* () {
+        const as = agentIn('t-withdraw', 'run-withdraw')
+        const asking = yield* kernel
+          .invoke(questionsAsk, { questions: ['First?', 'Second?'].map(question => ({ question, options: [{ label: 'Yes' }] })) })
+          .pipe(withInvocation(as), Effect.forkScoped)
+        const [first, second] = yield* pendingBatch(kernel, 2)
+        yield* kernel.invoke(questionsWithdraw, { id: first?.id ?? '' }).pipe(withInvocation(as))
+        // An empty answer is the person's Skip: what the call says follows the question that was left, not the withdrawn one.
+        yield* kernel.invoke(questionsAnswer, { id: second?.id ?? '', selected: [] }).pipe(withInvocation(alice))
         const outcome = yield* Fiber.join(asking)
-        assert.strictEqual(outcome.status, 'withdrawn')
+        assert.strictEqual(outcome.status, 'skipped')
         assert.deepStrictEqual(
           outcome.answers.map(answer => answer.status),
-          ['withdrawn', 'withdrawn'],
+          ['withdrawn', 'skipped'],
         )
+      }),
+    ),
+  )
+
+  it.live('withdrawing the last open question of a form returns the waiting call as withdrawn', () =>
+    withQuestions({ pollMillis: 10 }, kernel =>
+      Effect.gen(function* () {
+        const as = agentIn('t-withdraw-all', 'run-withdraw-all')
+        const asking = yield* kernel
+          .invoke(questionsAsk, { questions: ['First?', 'Second?'].map(question => ({ question, options: [{ label: 'Yes' }] })) })
+          .pipe(withInvocation(as), Effect.forkScoped)
+        for (const question of yield* pendingBatch(kernel, 2)) yield* kernel.invoke(questionsWithdraw, { id: question.id }).pipe(withInvocation(as))
+        const outcome = yield* Fiber.join(asking)
+        assert.strictEqual(outcome.status, 'withdrawn')
         assert.deepStrictEqual(yield* kernel.invoke(questionsList, { status: 'open' }).pipe(withInvocation(alice)), [])
       }),
     ),

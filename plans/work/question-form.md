@@ -38,7 +38,7 @@ per slice, failing test first. Reuse `plugins/agent-loop/src/ui/question-card.ts
 - [ ] One mark for "the agent was not told yet": merge `answerDue` with the `tell_at` column of "an answer given after Stop reaches the agent" (asks `^m8ernfv1`, `^wgps49q2`); whoever lands second does it. Keep: rows a live call heard stay out of the message; after a Stop only a person's answer starts the turn; a claim whose server died runs out, and the once-key per send keeps one message ^q7vd3mhx state:open owner:agent
 - [ ] Live reads that every change restarts, so a busy server can starve them (found through `^m8ernfv1`): list each with file and line (unread counts, Running count, inbox, rail badges, since-you-left line first), say which can really starve, and give them one shared repair: finish the running read, then read once more ^h5wn2kcz state:open owner:agent
 - [ ] Check the questions count once in a browser on a scratch instance with several made-up questions, once `l-question-count` is live (ask `^m8ernfv1`) ^r8tq4bvy state:open owner:agent
-- [ ] Withdrawing one question of a form closes all of them (`withdrawWhole` in `plugins/agent-loop/src/questions.ts`) and the answer shows only the one; reported by an agent on 2026-12-25, build 028eaecdad6f. Close only that question, or say so and name the others. Waits for the answers record to be handed over. Test: a form of three, withdraw one, two stay open and can be answered ^h7mzq4wd state:open owner:agent
+- [x] Withdrawing one question of a form closes only that one: the others stay open and can be answered, and a waiting call returns once none is open. Proof: `plugins/agent-loop/test/questions-batch.test.ts` ^h7mzq4wd state:built owner:agent
 
 ## Resume here
 
