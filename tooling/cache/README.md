@@ -45,7 +45,7 @@ ended and its passes are stored.
 3. A unit test file is keyed by what its own passing run loaded and read (`run-unit.ts`, `passes.ts`), never by the tree:
    the modules Vitest recorded, the files it read, the names in every folder it listed (every path
    below, when it listed recursively or through `import.meta.glob`) and whether each path it probed exists
-   (`tooling/vitest/trace-reads.ts`), plus the toolchain, the platform, the `NOTRECODE_*`/Node environment allowlist
+   (`tooling/vitest/trace-reads.ts`), plus the toolchain, the platform, the `NOTRECODE_*`/Node/language environment allowlist
    (`CI=1` and `NOTRECODE_HEAVY_QUEUE=off` in every keyed run, so a gate and its shard share one key) and the project's config
    and global setup modules, except the quarantine list, which only chooses the files that run: a file that left it lately
    is keyed by the commit that last listed it (`released.ts`), so no pass from before its quarantine answers for it. What decides which file an import reaches is in the key too, because no loaded file shows it: the
@@ -57,6 +57,10 @@ ended and its passes are stored.
    (it reads through a native addon) or that asks Vitest's main process for a value (`inject`: the shared web build). The
    report's `unseen` names them with their time, and a gate's select note sums them. Files share a worker's modules, so what a shared
    module read while it loaded counts for every later file of that worker.
+   A file that read, listed or copied something outside the checkout keeps no pass; one that only asked about a path there
+   is keyed by the answer (`outside.ts`: absent, a folder, or a file's mode, size and time). A test's own scratch and
+   installed packages do not count, and another spelling of a checkout path counts as that path. Known limit: Node's own
+   file readers (`process.loadEnvFile`, `node:sqlite`) are not traced.
 4. An index entry per file and toolchain lists the closures it passed under, so a checkout with no record of its own (a
    fresh clone, another host's shard) finds the pass too. The index is only a hint: the pass key hashes every path. A red
    on the same inputs voids the pass, a pass older than three days runs again, and a `system` file is never cached. A red
