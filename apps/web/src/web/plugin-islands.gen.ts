@@ -93,7 +93,6 @@ export const pluginIslands = {
   '@notrecode/invites/ui/share': () => import('@notrecode/invites/ui/share'),
   '@notrecode/keep-awake/ui/chip': () => import('@notrecode/keep-awake/ui/chip'),
   '@notrecode/launcher/ui/launcher': () => import('@notrecode/launcher/ui/launcher'),
-  '@notrecode/leftovers/ui/leftovers': () => import('@notrecode/leftovers/ui/leftovers'),
   '@notrecode/leftovers/ui/panel': () => import('@notrecode/leftovers/ui/panel'),
   '@notrecode/leftovers/ui/settings': () => import('@notrecode/leftovers/ui/settings'),
   '@notrecode/mcp/ui/servers': () => import('@notrecode/mcp/ui/servers'),

@@ -1,13 +1,25 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { openSession, openSettings, platform, seeAttached, seeText, settingsTab, type Viewport } from '@notrecode/web-testing'
+import {
+  openSession,
+  openSettings,
+  platform,
+  pressKey,
+  seeAttached,
+  seeCount,
+  seeGone,
+  seeText,
+  seeVisible,
+  settingsTab,
+  type Viewport,
+} from '@notrecode/web-testing'
 
 /**
- * Settings › Leftovers on the real app: one expired artifact, listed under its owner with Remove, asked about in the
- * confirmation step and left alone by Cancel; screenshots under `apps/web/artifacts/` (desktop and phone) with
- * `NOTRECODE_SCREENSHOTS=1`. The section is an Effect UI island (`plugins/leftovers/src/ui/leftovers.ts`): the row's own
- * Remove is the only way in, and the confirm names that one item.
+ * The Leftovers panel on the real app, opened from Settings › Leftovers as a person does: one expired artifact, its
+ * Remove, the confirmation as the page's modal (what it does, what cannot be undone, the focus on Cancel) and the row
+ * still there after Cancel and after Escape; screenshots under `apps/web/artifacts/` (desktop and phone) with
+ * `NOTRECODE_SCREENSHOTS=1`.
  */
 
 const viewports: ReadonlyArray<Viewport> = [
@@ -45,10 +57,10 @@ const seedExpiredArtifact = (options: { readonly home: string; readonly project:
     yield* Effect.sleep('1200 millis')
   })
 
-describe('web: Settings › Leftovers', () => {
+describe('web: the Leftovers panel', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'lists an expired artifact with its own Remove, and asks before removing that one; both viewports reach the same section',
+      'opens from Settings, lists an expired artifact, asks before removing it and keeps it on Cancel and on Escape; desktop and phone',
       () =>
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
@@ -63,16 +75,33 @@ describe('web: Settings › Leftovers', () => {
             const shoot = (name: string) => paths.shoot(page, `leftovers-${viewport.name}-${name}.png`)
             yield* openSettings(page, viewport)
             yield* settingsTab(page, 'Leftovers')
-            const section = '[data-settings-section="leftovers.settings"]'
-            yield* seeText(page, section, '1 leftover(s)')
-            yield* seeText(page, section, 'old-export.log')
-            // The row whose record proves the removal is the only one that offers it.
-            yield* seeAttached(page, `${section} [data-leftover] [data-leftover-action="remove"]`)
-            yield* shoot('01-settings')
-            yield* Effect.promise(() => page.locator(`${section} [data-leftover] [data-leftover-action="remove"]`).first().click())
-            yield* seeText(page, '#page-dialog', 'Remove this leftover? This cannot be undone.')
+            yield* Effect.promise(() => page.locator('[data-leftovers-action="open-panel"]').click())
+            // The panel opens behind the Settings dialog, which stays (plans/17 SO1): a person closes it to reach the panel.
+            yield* seeAttached(page, '[data-leftovers-opened]')
+            yield* Effect.promise(() => page.getByRole('button', { name: 'Close settings', exact: true }).click())
+            yield* seeGone(page, '[data-leftovers-settings]')
+            const row = '[data-leftovers-panel] [data-leftover]'
+            yield* seeVisible(page, row, 20_000)
+            yield* seeText(page, row, 'old-export.log')
+            yield* seeCount(page, row, 1)
+            yield* shoot('01-panel')
+            const dialog = '[role="alertdialog"] [data-receipt="remove"]'
+            const ask = Effect.promise(() => page.locator(`${row} [data-row-action="remove"]`).first().click()).pipe(
+              Effect.andThen(seeVisible(page, dialog, 15_000)),
+            )
+            yield* ask
+            yield* seeText(page, dialog, 'Remove 1 copy?')
+            yield* seeText(page, dialog, 'old-export.log')
+            yield* seeText(page, dialog, 'Cannot be undone.')
+            // A stray Enter keeps everything: the focus starts on Cancel.
+            yield* seeAttached(page, `${dialog} [data-receipt-cancel]:focus`)
             yield* shoot('02-confirm')
-            yield* Effect.promise(() => page.locator('#page-dialog-cancel').click())
+            yield* Effect.promise(() => page.locator(`${dialog} [data-receipt-cancel]`).click())
+            yield* seeGone(page, dialog)
+            yield* ask
+            yield* pressKey(page, 'Escape')
+            yield* seeGone(page, dialog)
+            yield* seeText(page, row, 'old-export.log')
             yield* Effect.promise(() => page.close())
           }
           assert.deepStrictEqual(pageErrors, [])

@@ -13,7 +13,6 @@
     "./settings": "./src/settings.ts",
     "./tui/leftovers": "./src/tui/leftovers.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
-    "./ui/leftovers": "./src/ui/leftovers.ts",
     "./ui/panel": "./src/ui/panel.ts",
     "./ui/settings": "./src/ui/settings.ts"
   },
