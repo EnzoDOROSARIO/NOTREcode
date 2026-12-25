@@ -5,6 +5,7 @@ import { BootTables } from './boot-tables.ts'
 import { codeOf, commentOnly, commentOnlyCandidate } from './comment-only.ts'
 import type { EntityTable, FileCoverage } from './function-carry.ts'
 import { type Selection, TestSelectFailed, type TestSelection } from './contracts.ts'
+import { JoinedOperations } from './joined-operations.ts'
 import { LockfileImpact } from './lockfile-impact.ts'
 import { MovedLiterals } from './moved-literals.ts'
 import { ProgramReaders } from './program-readers.ts'
@@ -1263,6 +1264,26 @@ const selectedBy = (input: {
   return { files: [...why.keys()].sort(), unrecorded: unrecorded.sort(), why }
 }
 
+/** The operations each unit file is recorded to reach, from the `test/boot.gen.json` of its package. */
+const bootRows = Effect.fn('test-select boot rows')(function* <R>(input: {
+  readonly universe: ReadonlyArray<string>
+  readonly after: (file: string) => Effect.Effect<Option.Option<string>, never, R>
+}) {
+  return new Map(
+    (yield* Effect.forEach(
+      new Set(input.universe.flatMap(file => BootTables.packageOf(file) ?? [])),
+      directory =>
+        Effect.map(input.after(`${directory}/test/boot.gen.json`), text =>
+          Object.entries(Option.getOrElse(Option.flatMap(text, BootTables.rowsOf), () => ({}))).map(([file, row]): readonly [string, typeof row] => [
+            `${directory}/${file}`,
+            row,
+          ]),
+        ),
+      { concurrency: 16 },
+    )).flat(),
+  )
+})
+
 /**
  * Whether an edited boot table can reach a test file that loads it. A file that spells the table's name reads it itself
  * and always counts.
@@ -1277,19 +1298,7 @@ const bootTablesReach = Effect.fn('test-select boot tables')(function* <R>(input
 }) {
   const edits = input.changes.filter(change => change.status === 'M' && BootTables.isTable(change.path)).map(change => change.path)
   if (edits.length === 0) return () => true
-  const rows = new Map(
-    (yield* Effect.forEach(
-      new Set(input.universe.flatMap(file => BootTables.packageOf(file) ?? [])),
-      directory =>
-        Effect.map(input.after(`${directory}/test/boot.gen.json`), text =>
-          Object.entries(Option.getOrElse(Option.flatMap(text, BootTables.rowsOf), () => ({}))).map(([file, row]): readonly [string, typeof row] => [
-            `${directory}/${file}`,
-            row,
-          ]),
-        ),
-      { concurrency: 16 },
-    )).flat(),
-  )
+  const rows = yield* bootRows(input)
   const also: Readonly<Record<string, { readonly plugins: ReadonlyArray<string> }>> = Option.getOrElse(
     Option.flatMap(yield* input.after(BootTables.alsoPath), BootTables.alsoOf),
     () => ({}),
@@ -1600,6 +1609,22 @@ const ruled = Effect.fn('test-select rules')(function* (input: {
       universe.filter(file => covers(file) || [...(records.value.files.get(file) ?? [])].some(module => covers(relative(module)))),
       `tsconfig-scope ${path}`,
     )
+  const joined = yield* JoinedOperations.of({
+    edits: yield* Effect.forEach(
+      changes.filter(change => moduleFile(change.path) && !testFile(change.path)),
+      ({ path }) => Effect.map(Effect.all({ before: input.before(path), after: input.after(path) }), sides => ({ path, ...sides })),
+      { concurrency: 8 },
+    ),
+    text: input.after,
+  })
+  if (joined.size > 0) {
+    const rows = yield* bootRows({ universe, after: input.after })
+    for (const operation of joined)
+      because(
+        universe.filter(file => rows.get(file)?.includes(operation)),
+        `${JoinedOperations.reason}${operation}`,
+      )
+  }
   because(tables, 'table-reader')
   because(guards, 'tree-guard')
   because(loaders, `folder-loader ${newModules.join(', ')}`)

@@ -319,7 +319,9 @@ does not parse, a changed `.css` or `.json`, a refused selection. They are liste
 on files the filter then dropped, and deferred files the change does reach. A file that stays only because it loaded the
 change through a computed `import()` (every test that boots the built-in plugins does) is named in `Selected.far`, and the
 budget runs it last; one that is one or two written imports from the change (a direct test) is in `Selected.close` with that number, and runs first,
-nearest first. A file that something else selected too (a path it reads, its package's manifest) is a direct test all the same, also in a
+nearest first. So is a test that calls an operation the change starts or stops contributing to (`joins <operation>` in `why`, from the
+recorded rows in `test/boot.gen.json`): no import shows that link, and on 2026-12-25 a new doctor check left both tests that list the
+doctor's checks to main. A file that something else selected too (a path it reads, its package's manifest) is a direct test all the same, also in a
 bounded selection: until 2026-12-24 it was not counted, so a gate could leave it out without saying so. With a wall the direct tests may fill all of it and spend nothing of the budget, which limits every weaker link;
 `Selected.direct` counts them, with their recorded seconds, the ones left out and the ones without a recorded time. The filter also judges the `--red-before` files, so a file
 that was red in an earlier gate can be left out as not related. The lander passes it
