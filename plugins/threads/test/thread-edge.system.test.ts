@@ -136,6 +136,8 @@ describe("web: the composer's edge", () => {
           yield* Effect.promise(() => page.locator('[data-part="message-list"] [role="option"]', { hasText: 'Plan the change' }).click())
           yield* seeVisible(page, '[data-part="jump-back"]', 20_000)
           yield* Effect.promise(() => page.locator('[data-part="thread-going"]').waitFor({ state: 'detached', timeout: 20_000 }))
+          // The list hangs in the row's own markup: while it closes, its Close button would be measured as one of the row's.
+          yield* seeGone(page, '[data-part="messages"]')
           const phone = viewport.touch === true
           const five = yield* drawnRow(page)
           assert.deepStrictEqual(five.wrong, [], 'five buttons, each whole')

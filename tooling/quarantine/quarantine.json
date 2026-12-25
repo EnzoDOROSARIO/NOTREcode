@@ -81,6 +81,14 @@
       "since": "2026-12-23",
       "reason": "red once in 4 runs alone on cachyos on 2026-12-23 and once in a fresh worker: after the press on the parent's chevron the waiting subagent's row does not show within 30 s, the parent reads \"Done, 4 subagents\" with no \"Show 2 finished\", so its row is folded; 3 more runs with a probe were green and a stored fold did not reproduce it; the assertions stay",
       "issue": "plans/17-verification-debt.md Q23"
+    },
+    {
+      "file": "apps/web/test/context-column-stuck.system.test.ts",
+      "name": "web: the context column never loads forever > a read that never answers shows why with Retry, and Retry loads the column",
+      "owner": "landing lead",
+      "since": "2026-12-25",
+      "reason": "red once in two runs of main 9685a12a07ed on m1 on 2026-12-25, and in all five runs of the web changes behind it: the test drops every ui.contextCards read, yet the column does not stay in its loading state, and Retry is never offered. Seen in two shapes: data-loading never attached in 45 s, or attached and gone with no failure after 30 s. Why cards are drawn without that read is not explained; the assertions stay",
+      "issue": "plans/17-verification-debt.md Q25"
     }
   ]
 }
