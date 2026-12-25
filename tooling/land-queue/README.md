@@ -853,6 +853,7 @@ Every verdict carries these clauses, all advice and never a refusal (after land'
   before that sum: the files of these kinds no result came from, each with its known link (`direct.unrun` in the gate's logs has them all). A gate runs
   them first, those that failed an earlier gate before the direct tests, on this host and in the shards, and goes on past `LAND_GATE_DEADLINE` (300 s) while one of them has
   not ended, until `LAND_DIRECT_DEADLINE` (600 s) or the queue's own limit.
+  A file that skips itself counts as ended.
 - `untested N (<paths>)`: the changed files no selected unit file read, from main-check's traced-reader record
   (`reads.json`). It names the escape that landed `notre fleet drain` with no recorded edge to
   `apps/cli/test/contract.test.ts` while main went red. A file a deferred test would have read counts as untested; a gate

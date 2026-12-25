@@ -232,8 +232,9 @@ verdict_notes() { # → NOTESNOTE (`; untested …; test lock: …`), or empty
 lost_note() { [ ! -s "$G/shards/lost.note" ] || printf '; %s' "$(paste -sd'|' - <"$G/shards/lost.note" | sed 's/|helper lost/; helper lost/g')"; }
 # complete <log>: vitest printed its summary, so its FAIL lines are the whole answer.
 complete() { lander complete "$1"; }
-# ran_files <log>...: the test files a vitest log ran (a ✓, ❯ or × file line, any project, its badge with or without pipes).
-ran_files() { lander ran-files "$@"; }
+# ran_files <log>: the test files a vitest log shows ended (a ✓, ❯, × or ↓ file line, any project): one that skips itself
+# too, or it is named "not run" in every verdict of a cut rest and nobody can ever clear it.
+ran_files() { lander ended-files "$1"; }
 # kr_drop_passed <log>...: a known red whose file ran in these logs without that test failing is green now: its row
 # goes (2026-12-07: rows were only ever carried forward, the list reached 107 while main was green, and verdicts said
 # "already red on main" for tests that pass). Called on a gate that lands and on a rerun of main itself, never on a
@@ -1208,7 +1209,7 @@ floor_refused_log() {
   lander deadline-cut "$G" tests $(rest_logs) >"$G/tests.cut" 2>"$G/tests.cut.err" || cp "$G/floor.log" "$G/tests.log"
   echo 1 >"$G/tests.rc"; echo $(( $(date +%s) - $(cat "$G/tests.start") )) >"$G/tests.secs"
   # First in the detail, which the ledger cuts at its end: an author who reads one red must not take it for the whole list.
-  grep -vxF -f <(lander ran-files "$G/tests.log") "$G/extra.files" >"$G/tests.notrun"
+  grep -vxF -f <(ran_files "$G/tests.log") "$G/extra.files" >"$G/tests.notrun"
   local n; n=$(grep -c . "$G/tests.notrun")
   UNTESTEDNOTE="$UNTESTEDNOTE; stopped early, NOT every red: $n unit file(s) did not run ($(head -5 "$G/tests.notrun" | tr '\n' ' ' | sed 's/ $//')$([ "$n" -gt 5 ] && echo " and $((n - 5)) more in tests.notrun"))"
 }
@@ -1477,7 +1478,8 @@ g_now() { # g_now <name> <cmd...>: one step in the foreground, its log/rc/second
 host_retry() { # host_retry <step> → 0 when the retried step passes; writes <step>.host when the host killed it again
   local n=$1 why prev
   why=$(host_state)
-  printf 'gate: %s was killed by the host (%s), not by the line: retrying %s once\n' "$n" "$why" "$n" >&2
+  printf 'gate: %s was killed by the host (%s), not by the line: retrying %s once\n' "$n" "$why" "$n" | tee -a "$G/host.retries" >&2
+  [ "$n" = tests ] && [ -f "$G/phases.tsv" ] && mv "$G/phases.tsv" "$G/phases.first.tsv"  # the second run starts its own
   prev=$(cat "$G/$n.secs" 2>/dev/null || echo 0)
   STEP_NICE=$(cat "$G/$n.nice" 2>/dev/null || echo 0) g_now "$n" $(cat "$G/$n.cmd")
   echo $(( $(cat "$G/$n.secs" 2>/dev/null || echo 0) + prev )) >"$G/$n.secs"
@@ -1993,7 +1995,7 @@ keep_deferred() { # keep_deferred <target file> [branch...]: copies $G/system.de
 # keep_gate_logs <refused|ready|host|batch> → the folder: every gate's logs and what it chose to run, under
 # LANDER_GATE_LOGS. A refusal keeps its plain `<time>-<line>` name for 7 days; any other verdict is suffixed and kept
 # 24 h. 2026-12-19 (#2044): a pushed gate kept nothing, so "why did it pass" needed a replay instead of a grep.
-GATE_KEEP_FILES='guards.txt direct.files failed.files direct.unrun linked.unrun unrun.files system.unrun direct.err floor.cache.json steps.tsv steps.sh steps.err regate.err changed.files oxlint.files select.json select.note selected.files phases.tsv floor.early away.files floor.files floor.moved moved.untested extra.files slow.files host-slow.files host-times.err deferred.full deferred.unknown cache-plan.json tests.failing tests.new tests.flaky tests.hostred tests.rerunwhere tests.refused tests.notrun floor.failing floor.new floor.flaky floor.hostred floor.rerunwhere floor.cache.err red-first.err system.new system.failing system.deferred reds.main main-record.txt tests.host tests.killed tests.untested system.files system.killed system.untested shards.out red-before.files red-before.err'
+GATE_KEEP_FILES='guards.txt direct.files failed.files direct.unrun linked.unrun unrun.files system.unrun direct.err floor.cache.json steps.tsv steps.sh steps.err regate.err changed.files oxlint.files select.json select.note selected.files phases.tsv phases.first.tsv host.retries floor.early away.files floor.files floor.moved moved.untested extra.files slow.files host-slow.files host-times.err deferred.full deferred.unknown cache-plan.json tests.failing tests.new tests.flaky tests.hostred tests.rerunwhere tests.refused tests.notrun floor.failing floor.new floor.flaky floor.hostred floor.rerunwhere floor.cache.err red-first.err system.new system.failing system.deferred reds.main main-record.txt tests.host tests.killed tests.untested system.files system.killed system.untested shards.out red-before.files red-before.err'
 keep_gate_logs() {
   local a=$LANDER_GATE_LOGS/$(date +%Y%m%d-%H%M%S)-${MEMBERS[0]//\//-} f
   [ "$1" = refused ] || a=$a-$1

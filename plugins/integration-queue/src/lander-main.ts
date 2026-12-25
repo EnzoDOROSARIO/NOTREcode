@@ -685,8 +685,8 @@ const deadlineCut = Effect.fn('lander deadline cut')(function* (input: {
   const files = cutFiles[input.step]
   const partial = (yield* Effect.forEach(input.logs, readLog)).join('\n')
   const floor = files.floor === undefined ? '' : `${yield* readLog(yield* gateFile({ gates: input.gates, name: files.floor }))}\n`
-  const ran = LanderTestLog.ranFiles(partial)
-  const unfinished = (yield* readLines(yield* gateFile({ gates: input.gates, name: files.extra }))).filter(file => !ran.includes(file))
+  const ended = new Set(LanderTestLog.endedFiles(partial))
+  const unfinished = (yield* readLines(yield* gateFile({ gates: input.gates, name: files.extra }))).filter(file => !ended.has(file))
   const reds = yield* inTree(LanderTestLog.finishedRedIds(partial))
   // Whole or not at all: the log is one of its own inputs, and the gate asks again when this died.
   yield* replaceFile({
@@ -792,12 +792,12 @@ const selectFiles = Effect.fn('lander select files')(function* (input: {
   return files
 })
 
-/** The files of a gate's rest that no log in `logs` shows ended. */
+/** The files of a gate's rest that no log in `logs` shows ended. A file that skips itself ended too. */
 const restWaiting = Effect.fn('lander rest waiting')(function* (input: { readonly gates: string; readonly logs: ReadonlyArray<string> }) {
   const rest = yield* readLines(yield* gateFile({ gates: input.gates, name: cutFiles.tests.extra }))
-  const ran = new Set(LanderTestLog.ranFiles((yield* Effect.forEach(input.logs, readLog)).join('\n')))
+  const ended = new Set(LanderTestLog.endedFiles((yield* Effect.forEach(input.logs, readLog)).join('\n')))
 
-  return rest.filter(file => !ran.has(file))
+  return rest.filter(file => !ended.has(file))
 })
 
 /** The files of `LanderSelection.direct` among them: what the gate's deadline waits for. */
@@ -870,7 +870,7 @@ export const program = Effect.gen(function* () {
   if (first === undefined) {
     return yield* new LanderUsage({
       message:
-        'usage: lander-main.ts failing-ids|finished-red-ids|test-times|ended-files|ran-files|complete <log>... | deadline-cut <gates> <log>... | kr-drop-passed <known reds> <log>... | kr-reds <known reds> | repro … | log-tail …',
+        'usage: lander-main.ts failing-ids|finished-red-ids|test-times|ended-files|complete <log>... | deadline-cut <gates> <log>... | kr-drop-passed <known reds> <log>... | kr-reds <known reds> | repro … | log-tail …',
       hint: 'Run it as land-git.sh does.',
     })
   }
@@ -1040,10 +1040,9 @@ export const program = Effect.gen(function* () {
     return yield* printLines(note === '' ? [] : [note])
   }
   if (command === 'ended-files') return yield* printLines(LanderTestLog.endedFiles(yield* readLog(first)))
-  if (command === 'ran-files') return yield* printLines(LanderTestLog.ranFiles((yield* Effect.forEach(logs, readLog)).join('\n')))
   if (command !== 'complete')
     return yield* new LanderUsage({
-      message: `unknown command ${command ?? ''} (failing-ids, finished-red-ids, test-times, ended-files, ran-files, deadline-cut, direct-waiting, direct-note, linked-note, complete, kr-drop-passed, kr-reds, kr-for-main, kr-unchecked, kr-record, kr-rerun, kr-main-reds, known-flaky, triage-new, triage-rerun, triage-flakes, triage-verdict, triage-early, triage-skip, host-death, host-retry-steps, host-verdict, static-shadow-steps, static-shadow-record, map-age-note, carry-change-ids, rebase-resolve, clean-checkout, derived-commit, derived-rerun-files, record-answer, select-files, select-reason, shard-work, cache-hits, reuse, listed-files, derived-owned, host-times, keep-times, budget-slow, budget-full, budget-note, floor-split, red-before, red-first, red-line, repro, log-tail)`,
+      message: `unknown command ${command ?? ''} (failing-ids, finished-red-ids, test-times, ended-files, deadline-cut, direct-waiting, direct-note, linked-note, complete, kr-drop-passed, kr-reds, kr-for-main, kr-unchecked, kr-record, kr-rerun, kr-main-reds, known-flaky, triage-new, triage-rerun, triage-flakes, triage-verdict, triage-early, triage-skip, host-death, host-retry-steps, host-verdict, static-shadow-steps, static-shadow-record, map-age-note, carry-change-ids, rebase-resolve, clean-checkout, derived-commit, derived-rerun-files, record-answer, select-files, select-reason, shard-work, cache-hits, reuse, listed-files, derived-owned, host-times, keep-times, budget-slow, budget-full, budget-note, floor-split, red-before, red-first, red-line, repro, log-tail)`,
       hint: 'Run it as land-git.sh does.',
     })
   if (LanderTestLog.complete(yield* readLog(first))) return

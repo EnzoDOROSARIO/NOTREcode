@@ -501,7 +501,6 @@ A line whose files no lander can answer, or a red file the test map does not kno
 ```text
 failing-ids <log>      the failing test ids, one per line, sorted
 ended-files <log>      every test file a run finished, a wholly skipped one too (what a cut run did not name did not run)
-ran-files <log>...     the test files the logs ran, one per line, sorted; a missing log adds nothing
 complete <log>         exit 0 when vitest printed its summary, else 1
 kr-drop-passed <known reds> <log>...
                        drop the known reds whose file ran in the logs without that test failing; no file, no change

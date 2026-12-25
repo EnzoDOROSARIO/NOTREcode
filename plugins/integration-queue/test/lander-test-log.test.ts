@@ -188,8 +188,15 @@ describe('the lander reads a vitest log', () => {
         assert.deepStrictEqual({ stdout: failing.stdout, code: failing.code }, { stdout: `${inTree.join('\n')}\n`, code: 0 })
         assert.include(failing.stderr, 'not counted, no such file')
         assert.include(failing.stderr, 'tooling/x/test/slow.test.ts > slow > times out')
-        const ran = yield* callLander(['ran-files', log, path.join(root, 'missing.log'), partial])
-        assert.deepStrictEqual(ran.stdout.trim().split('\n'), [...LanderTestLog.ranFiles(gateLog), 'plugins/z/test/z.system.test.ts'].toSorted())
+        // Its own folder: `deadline-cut` writes the step's `tests.log` anew.
+        const gates = path.join(root, 'gates')
+        yield* fs.makeDirectory(gates)
+        const ended = path.join(gates, 'ended.log')
+        const files = ['a.test.ts', 'skips-itself.test.ts', 'running.test.ts']
+        yield* fs.writeFileString(ended, ' ✓ |unit| a.test.ts (1 test) 3ms\n ↓ |unit| skips-itself.test.ts (1 test | 1 skipped)\n')
+        yield* Effect.forEach(['extra.files', 'direct.files'], name => fs.writeFileString(path.join(gates, name), `${files.join('\n')}\n`))
+        assert.strictEqual((yield* callLander(['direct-waiting', gates, ended])).stdout, 'running.test.ts\n')
+        assert.strictEqual((yield* callLander(['deadline-cut', gates, 'tests', ended])).stdout, '0 1\n')
         assert.deepStrictEqual(yield* callLander(['failing-ids', path.join(root, 'missing.log')]), { stdout: '', stderr: '', code: 0 })
         assert.deepStrictEqual(yield* callLander(['complete', log]), { stdout: '', stderr: '', code: 0 })
         assert.deepStrictEqual(yield* callLander(['complete', partial]), { stdout: '', stderr: '', code: 1 })
