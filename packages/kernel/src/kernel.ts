@@ -1,4 +1,4 @@
-import { Context, Deferred, Duration, Effect, Exit, Fiber, identity, Layer, Option, Scope, Semaphore, Stream, SubscriptionRef } from 'effect'
+import { Cause, Context, Deferred, Duration, Effect, Exit, Fiber, identity, Layer, Option, Scope, Semaphore, Stream, SubscriptionRef } from 'effect'
 import { type ApprovalIssuerShape, CurrentApproval, makeApprovalIssuer } from './approval.ts'
 import { IssuerClaimRef, makeIssuerClaim } from './approval-claim.ts'
 import { ArrangementSlotRef, type ArrangementSpec, rearrangeSpec } from './arrangement.ts'
@@ -71,6 +71,22 @@ interface Generation {
 }
 
 const emptyList: ReadonlyArray<Registered> = []
+
+/** Why a setup failed, in the plugin's own words: its error's `message`, then its `cause`'s `message` when that adds a reason, then its `hint` when it carries one. No final period: a caller adds its own sentence. */
+const setupFailureReason = (cause: Cause.Cause<unknown>) => {
+  const error = Cause.squash(cause)
+  if (typeof error !== 'object' || error === null || !('message' in error) || typeof error.message !== 'string' || error.message === '') return String(cause)
+  const causeMessage =
+    'cause' in error && error.cause instanceof Error && error.cause.message !== '' && !error.message.includes(error.cause.message)
+      ? error.cause.message
+      : undefined
+  const sentences = [
+    error.message,
+    ...(causeMessage === undefined ? [] : [causeMessage]),
+    ...('hint' in error && typeof error.hint === 'string' ? [error.hint] : []),
+  ]
+  return sentences.map(sentence => sentence.replace(/\.$/u, '')).join('. ')
+}
 
 interface Skipped {
   readonly contribution: string
@@ -314,7 +330,7 @@ const buildGeneration = Effect.fn('generation build')(function* (
   )
   for (const { plugin, scope, exit } of setups) {
     if (Exit.isFailure(exit)) {
-      diagnostics.push(`plugin ${plugin.id} failed to set up and was excluded: ${String(exit.cause)}`)
+      diagnostics.push(`plugin ${plugin.id} failed to set up and was excluded: ${setupFailureReason(exit.cause)}`)
       yield* Scope.close(scope, Exit.void)
       continue
     }

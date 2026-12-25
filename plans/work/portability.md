@@ -107,3 +107,11 @@ Today `config.set` and `plugins.enable` write the installation file unless a sco
 VISION line for the lead to add (§5, configuration): ◐ Every settings change is remembered with who made it and its old and new value, Settings › History lists them by day and Revert puts one back as a new change, never over a newer value. missing: profile edits through profiles.* are not in the history.
 
 Resume here (2026-12-07, r66): R1, R2a, R2c, R4, R5, R8, R9, R10, R11, R17, S1–S6 done; slice ids name the decision they build; left: R12 (partial), R16 (candidate), packs and theme exports under R8's rule; R2b waits on themes-v2 T3.
+
+- [ ] `config.import` puts the file back when the plugins it turns on cannot load, sections and installed plugins included (from ask `vdverxq3`) ^cfgmprt2
+- [ ] A settings write cancelled during its live apply no longer leaves a value the plugins refuse in the file; today it stays, with its history row for `config.write` only (from ask `vdverxq3`) ^cfgstay2
+- [ ] A plugin switch that overlaps a refused `config.set` cannot write the refused value back: the plugin manager's `transact` and `config.import` take the config write lock (from ask `vdverxq3`) ^cfgrace3
+- [ ] A refused project setting puts `.notrecode/config.json` back byte for byte, so the project's trust is not asked again at the next start (from ask `vdverxq3`) ^trstfmt4
+- [ ] A refused live apply also restores the resolved profile (`profileRef` in packages/runtime/src/profiles.ts) (from ask `vdverxq3`) ^prfref55
+- [ ] Saving the default agent changes its model and its definition together or not at all: `agents.save` writes two settings, and a refused second one leaves the first (from ask `vdverxq3`) ^agtsave5
+- [ ] A pairing whose server list cannot be saved keeps the earlier token of that name, and says the one-time code is spent (from ask `vdverxq3`) ^prtkn6sv

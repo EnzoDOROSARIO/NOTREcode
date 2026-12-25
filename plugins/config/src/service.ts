@@ -3,7 +3,7 @@ import { following } from '@notrecode/kernel/following'
 import { callerRootedAtOwner, CurrentInvocation } from '@notrecode/kernel/invocation'
 import { ConfigLayers, InstallationConfigFile, ProjectConfigFile } from '@notrecode/runtime'
 import { PersonSettings } from '@notrecode/runtime/person-settings'
-import { Clock, Effect, Option, PubSub, Schema, Stream } from 'effect'
+import { Clock, Effect, Option, PubSub, Ref, Schema, Semaphore, Stream } from 'effect'
 import {
   type Applied,
   type ConfigChange,
@@ -37,12 +37,41 @@ import type { ConfigHistoryShape } from './history.ts'
 import { type SettingDefinition, SettingsCatalog, type SettingsRegistry } from './registry.ts'
 import { PersonalFields } from '@notrecode/runtime-contracts/personal-fields'
 import { ConfigDocument, type FileLayer, type Layers, type ProfileLayer, resolveSetting, validateDocument } from './resolve.ts'
-import type { ConfigStoreShape, ConfigTarget, JsonObject } from '@notrecode/runtime-contracts/services'
+import type { ConfigStoreFailure, ConfigStoreShape, ConfigTarget, JsonObject } from '@notrecode/runtime-contracts/services'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /** A whole number written as text, as `notre config set` sends one. */
 const isDigitString = Schema.is(Schema.String.check(Schema.isPattern(/^-?\d+$/u)))
+
+/** What one live apply answered: what the caller is told, and whether the runtime refused the configuration itself. */
+export interface LiveOutcome {
+  readonly applied: Applied
+  /** See `PluginApplyFailed.refused`: only such a write is put back. */
+  readonly refused: boolean
+}
+
+/** One value a write replaced, at its path in the file `target` names. */
+interface WrittenValue {
+  readonly key: string
+  readonly target: ConfigTarget
+  readonly path: ReadonlyArray<string>
+  readonly before: Schema.Json | undefined
+  readonly after: Schema.Json | undefined
+}
+
+/** A whole-document write, so a put-back restores unregistered fields too while the file still holds its side. */
+interface WrittenDocument {
+  readonly target: ConfigTarget
+  readonly before: JsonObject
+  readonly after: JsonObject
+}
+
+/** What one swap changed: the reverse swap may touch only these items, or the whole document. */
+interface SwappedWritten {
+  readonly items: ReadonlyArray<WrittenValue>
+  readonly whole: boolean
+}
 
 export interface ConfigServiceOptions {
   readonly registry: SettingsRegistry
@@ -59,14 +88,16 @@ export interface ConfigServiceOptions {
   readonly installedGrants?: Effect.Effect<ReadonlyArray<{ readonly id: string; readonly granted: ReadonlyArray<string> }> | null>
   /**
    * Applies what was just written to the running runtime (`LiveConfig.apply`). Without it (a store outside a runtime)
-   * writes are only saved.
+   * writes are only saved. `force` rebuilds even when the documents match.
    */
-  readonly applyLive?: Effect.Effect<Applied>
+  readonly applyLive?: (options?: { readonly force?: boolean }) => Effect.Effect<LiveOutcome>
   /**
    * Where writes are announced (`config.changes`). Default: a hub of this service's own. A runtime passes one that
    * outlives its generations: each live write builds the next one, and a subscriber must keep hearing the writes it serves.
    */
   readonly changes?: PubSub.PubSub<ConfigChange>
+  /** Held from a store write through its live apply, keyed by the store so every generation shares it. */
+  readonly writeLock?: Semaphore.Semaphore
   /** The kernel the export and import reach each section's owner through; without it every section is skipped. */
   readonly sections?: SectionKernel | undefined
   /** Where `config.set` / `config.unset` remember what they replaced, for `config.undo`; without it nothing can be undone. */
@@ -335,6 +366,8 @@ export const makeConfigService = Effect.fn('config service make')(function* (opt
   const store = options.store
   // audit-justified unbounded-queue: one change per config write, at human speed; watchers need every scope that changed
   const changes = options.changes ?? (yield* PubSub.unbounded<ConfigChange>())
+  const writeLock = options.writeLock ?? (yield* Semaphore.make(1))
+  const withWriteLock = <A, E, R>(thread: boolean, effect: Effect.Effect<A, E, R>) => (thread ? effect : Semaphore.withPermit(writeLock)(effect))
 
   const projectOf = (where: Where) => (where.project === undefined ? options.project : where.project)
 
@@ -544,7 +577,81 @@ export const makeConfigService = Effect.fn('config service make')(function* (opt
 
   /** Runs the live apply after an installation or project write; thread values are read per call and need none. */
   const applyAfter = (scopes: ReadonlyArray<ConfigScope>) =>
-    options.applyLive === undefined || scopes.every(scope => scope === 'thread') ? Effect.succeed(null) : options.applyLive
+    Effect.suspend(() => {
+      const live = options.applyLive
+      return live === undefined || scopes.every(scope => scope === 'thread') ? Effect.succeed(null) : Effect.map(live(), outcome => outcome.applied)
+    })
+
+  /**
+   * Writes the `to` side of each value whose file still holds its `from` side: a value saved since is another writer's.
+   * A whole-document write whose file still holds its `from` document is put back whole. Answers only what it wrote.
+   */
+  const swapWritten = (
+    written: ReadonlyArray<WrittenValue>,
+    from: 'before' | 'after',
+    to: 'before' | 'after',
+    whole?: WrittenDocument,
+  ): Effect.Effect<SwappedWritten, ConfigStoreFailure> =>
+    store.exclusive(
+      Effect.gen(function* () {
+        if (whole !== undefined) {
+          const current = yield* readTarget(whole.target)
+          if (ConfigDocument.sameJson(current, whole[from])) {
+            yield* store.write(whole.target, whole[to])
+            yield* Effect.forEach(written, item => PubSub.publish(changes, { key: item.key, scope: item.target.scope, value: item[to] ?? null }), {
+              discard: true,
+            })
+
+            return { items: written, whole: true } satisfies SwappedWritten
+          }
+        }
+        const swapped = yield* Effect.forEach(written, item =>
+          Effect.gen(function* () {
+            const document = yield* readTarget(item.target)
+            if (!ConfigDocument.sameJson(ConfigDocument.getAt(document, item.path), item[from])) return Option.none<WrittenValue>()
+            const next = item[to]
+            yield* store.write(item.target, next === undefined ? ConfigDocument.unsetAt(document, item.path) : ConfigDocument.setAt(document, item.path, next))
+            yield* PubSub.publish(changes, { key: item.key, scope: item.target.scope, value: next ?? null })
+
+            return Option.some(item)
+          }),
+        )
+
+        return { items: swapped.flatMap(item => (Option.isSome(item) ? [item.value] : [])), whole: false } satisfies SwappedWritten
+      }).pipe(Effect.uninterruptible),
+    )
+
+  /**
+   * Applies what was `written`, and puts the previous values back when they are why the runtime refuses the
+   * configuration: a file naming plugins that cannot load gets every later change of any plugin refused too. A file that
+   * was refused before this write keeps it (it may be one step of the repair), and `failed` says what is still wrong.
+   */
+  const applyOrPutBack = Effect.fn('config apply or put back')(function* (written: ReadonlyArray<WrittenValue>, whole?: WrittenDocument) {
+    const live = options.applyLive
+    if (live === undefined || written.every(item => item.target.scope === 'thread')) return null
+    const outcome = yield* live()
+    const failed = outcome.applied.failed
+    if (!outcome.refused || failed === null) return outcome.applied
+    const kept = yield* Effect.uninterruptible(
+      Effect.gen(function* () {
+        const swapped = yield* swapWritten(written, 'after', 'before', whole).pipe(Effect.catchTag('ConfigStoreFailure', () => Effect.succeed(undefined)))
+        if (swapped === undefined) return true
+        const without = yield* live({ force: true })
+        // A whole-document write has fields outside written, so an empty item list still leaves that document kept.
+        if (!without.refused || (whole === undefined && !swapped.whole && swapped.items.length === 0)) return false
+        yield* swapWritten(swapped.items, 'before', 'after', swapped.whole ? whole : undefined)
+
+        return true
+      }),
+    )
+    if (kept) return outcome.applied
+    const [first, ...others] = written.map(item => item.key)
+    return yield* new ConfigValueInvalid({
+      key: others.length === 0 ? (first ?? null) : null,
+      message: `${others.length === 0 ? `${first} was` : `${written.length} settings were`} not changed: ${failed.message}`,
+      hint: failed.hint,
+    })
+  })
 
   const writeValidated = (target: Exclude<ConfigTarget, { readonly scope: 'profile' }>, document: JsonObject, before: JsonObject) =>
     Effect.gen(function* () {
@@ -593,7 +700,7 @@ export const makeConfigService = Effect.fn('config service make')(function* (opt
   const inEffect = (definition: SettingDefinition, where: Where) =>
     PersonalFields.covers(definition.info.key) ? Effect.map(readLayers(where), layers => resolveSetting(definition, layers).value) : Effect.succeed(undefined)
 
-  const change = Effect.fn('config change')(function* (
+  const changeHoldingLock = Effect.fn('config change')(function* (
     input: Where & {
       readonly key: string
       readonly scope?: WriteScope | undefined
@@ -617,53 +724,60 @@ export const makeConfigService = Effect.fn('config service make')(function* (opt
       })
     const target = scope === 'profile' ? yield* profileTarget(definition.info.key, input) : yield* targetOf(definition, scope, input)
     if (definition.person) yield* ensurePerson(definition.info.key, scope)
-    const { previous, value } = yield* store.exclusive(
-      Effect.gen(function* () {
-        const before = yield* readTarget(target)
-        const path = pathIn(target, definition.info.path)
-        const previous = ConfigDocument.getAt(before, path)
-        // A field is written into the value in effect (this layer's, else the one that wins, else the default).
-        const holding = located.field.length === 0 ? undefined : (previous ?? resolveSetting(definition, yield* readLayers(input)).value)
-        if (scope !== 'installation' && previous === undefined)
-          yield* keepRows({ key: definition.info.key, stored: undefined, next: undefined, covering: yield* inEffect(definition, input) })
-        const next = yield* keepRows({
-          key: input.key,
-          stored: located.field.length === 0 ? previous : ConfigDocument.getAt(isObject(holding) ? holding : {}, located.field),
-          next: input.value,
-          replay: input.via !== undefined,
-        })
-        const settingValue = (value: Schema.Json | undefined): Schema.Json | undefined => {
-          if (located.field.length === 0) return value
-          const base = isObject(holding) ? holding : {}
-          return value === undefined ? ConfigDocument.unsetAt(base, located.field) : ConfigDocument.setAt(base, located.field, value)
-        }
-        const documentWith = (value: Schema.Json | undefined) => {
-          const whole = settingValue(value)
-          return whole === undefined ? ConfigDocument.unsetAt(before, path) : ConfigDocument.setAt(before, path, whole)
-        }
-        // A digit-only string (the CLI keeps one as text so a long id keeps every digit) is the number when the setting
-        // refuses the string: `server.port 8080` stays a port.
-        const asNumber = isDigitString(next) ? Number(next) : undefined
-        const written: Schema.Json | undefined = yield* writeTarget(target, documentWith(next), before).pipe(
-          Effect.as(settingValue(next)),
-          Effect.catchTag('ConfigValueInvalid', error =>
-            asNumber === undefined || !Number.isSafeInteger(asNumber)
-              ? Effect.fail(error)
-              : // The setting wants a number: its refusal (a range, a minimum) is the one that says what to fix.
-                writeTarget(target, documentWith(asNumber), before).pipe(Effect.as(settingValue(asNumber))),
-          ),
-          Effect.mapError(error =>
-            error._tag === 'ConfigValueInvalid'
-              ? new ConfigValueInvalid({ key: definition.info.key, message: `${definition.info.key}: ${error.message}`, hint: error.hint })
-              : error,
-          ),
-        )
+    const path = pathIn(target, definition.info.path)
+    const writeThroughApply = Effect.gen(function* () {
+      const { previous, value } = yield* store.exclusive(
+        Effect.gen(function* () {
+          const before = yield* readTarget(target)
+          const previous = ConfigDocument.getAt(before, path)
+          // A field is written into the value in effect (this layer's, else the one that wins, else the default).
+          const holding = located.field.length === 0 ? undefined : (previous ?? resolveSetting(definition, yield* readLayers(input)).value)
+          if (scope !== 'installation' && previous === undefined)
+            yield* keepRows({ key: definition.info.key, stored: undefined, next: undefined, covering: yield* inEffect(definition, input) })
+          const next = yield* keepRows({
+            key: input.key,
+            stored: located.field.length === 0 ? previous : ConfigDocument.getAt(isObject(holding) ? holding : {}, located.field),
+            next: input.value,
+            replay: input.via !== undefined,
+          })
+          const settingValue = (value: Schema.Json | undefined): Schema.Json | undefined => {
+            if (located.field.length === 0) return value
+            const base = isObject(holding) ? holding : {}
+            return value === undefined ? ConfigDocument.unsetAt(base, located.field) : ConfigDocument.setAt(base, located.field, value)
+          }
+          const documentWith = (value: Schema.Json | undefined) => {
+            const whole = settingValue(value)
+            return whole === undefined ? ConfigDocument.unsetAt(before, path) : ConfigDocument.setAt(before, path, whole)
+          }
+          // A digit-only string (the CLI keeps one as text so a long id keeps every digit) is the number when the setting
+          // refuses the string: `server.port 8080` stays a port.
+          const asNumber = isDigitString(next) ? Number(next) : undefined
+          const written: Schema.Json | undefined = yield* writeTarget(target, documentWith(next), before).pipe(
+            Effect.as(settingValue(next)),
+            Effect.catchTag('ConfigValueInvalid', error =>
+              asNumber === undefined || !Number.isSafeInteger(asNumber)
+                ? Effect.fail(error)
+                : // The setting wants a number: its refusal (a range, a minimum) is the one that says what to fix.
+                  writeTarget(target, documentWith(asNumber), before).pipe(Effect.as(settingValue(asNumber))),
+            ),
+            Effect.mapError(error =>
+              error._tag === 'ConfigValueInvalid'
+                ? new ConfigValueInvalid({ key: definition.info.key, message: `${definition.info.key}: ${error.message}`, hint: error.hint })
+                : error,
+            ),
+          )
 
-        return { previous, value: written }
-      }),
-    )
-    yield* PubSub.publish(changes, { key: definition.info.key, scope, value: value ?? null })
-    const applied = ConfigDocument.sameJson(previous, value) ? null : yield* applyAfter([scope === 'profile' ? 'installation' : scope])
+          return { previous, value: written }
+        }),
+      )
+      yield* PubSub.publish(changes, { key: definition.info.key, scope, value: value ?? null })
+      const applied = ConfigDocument.sameJson(previous, value)
+        ? null
+        : yield* applyOrPutBack([{ key: definition.info.key, target, path, before: previous, after: value }])
+
+      return { previous, value, applied }
+    })
+    const { previous, value, applied } = yield* writeThroughApply
     const layers = yield* readLayers(whereOf(target, input))
     if (options.history !== undefined && !ConfigDocument.sameJson(previous, value))
       yield* store.exclusive(
@@ -703,6 +817,9 @@ export const makeConfigService = Effect.fn('config service make')(function* (opt
     return result
   })
 
+  const change = (input: Parameters<typeof changeHoldingLock>[0]) =>
+    withWriteLock(input.scope === 'thread' || (input.scope === undefined && input.thread !== undefined), changeHoldingLock(input))
+
   /** The file a remembered write changed, while it is still where that scope writes (another profile active is not). */
   const undoTarget = (entry: HistoryEntry, where: Where) =>
     Effect.gen(function* () {
@@ -724,7 +841,7 @@ export const makeConfigService = Effect.fn('config service make')(function* (opt
     }).pipe(Effect.map(Option.filter(target => store.location(target) === entry.location)))
 
   /** Puts back what one remembered change replaced, as a new change in the same file; refused when the value moved on. */
-  const putBack = Effect.fn('config put back')(function* (entry: HistoryEntry, where: Where, via: 'revert' | 'undo') {
+  const putBackHoldingLock = Effect.fn('config put back')(function* (entry: HistoryEntry, where: Where, via: 'revert' | 'undo') {
     const definition = yield* definitionOf(entry.key)
     const target = yield* undoTarget(entry, where)
     if (Option.isNone(target))
@@ -741,7 +858,7 @@ export const makeConfigService = Effect.fn('config service make')(function* (opt
         message: `${entry.key} changed in ${entry.location} since that change, so it is left alone`,
         hint: `Set it yourself: \`notre config set ${entry.key} <value> --scope ${entry.scope}\`, or \`notre config unset ${entry.key} --scope ${entry.scope}\`.`,
       })
-    return yield* change({
+    return yield* changeHoldingLock({
       key: entry.key,
       scope: entry.scope,
       value: entry.before,
@@ -751,6 +868,8 @@ export const makeConfigService = Effect.fn('config service make')(function* (opt
       project: where.project,
     })
   })
+
+  const putBack = (entry: HistoryEntry, where: Where, via: 'revert' | 'undo') => withWriteLock(entry.scope === 'thread', putBackHoldingLock(entry, where, via))
 
   /** What a revert or undo did, in the words of the button pressed. */
   const backTo = (entry: HistoryEntry) => revertedHint(entry.key, entry.before, entry.scope)
@@ -1296,64 +1415,101 @@ export const makeConfigService = Effect.fn('config service make')(function* (opt
     if (!isObject(input.document))
       return yield* new ConfigValueInvalid({ key: null, message: 'a config document is one JSON object', hint: 'Wrap the settings in { … }.' })
     const document = input.document
-    const changed = yield* store.exclusive(
-      Effect.gen(function* () {
-        const before = yield* readTarget(target)
-        let after: JsonObject = document
-        // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- each setting applies to the document the previous one produced
-        for (const definition of registry.settings) {
-          const info = definition.info
-          if (!PersonalFields.covers(info.key)) continue
-          const sent = ConfigDocument.getAt(after, info.path)
-          const kept = yield* keepRows({
-            key: info.key,
-            stored: ConfigDocument.getAt(before, info.path),
-            next: sent,
-            covering: sent === undefined || scope === 'installation' ? undefined : yield* inEffect(definition, input),
+    const writeThroughApply = Effect.gen(function* () {
+      const { changed, before, after } = yield* store.exclusive(
+        Effect.gen(function* () {
+          const before = yield* readTarget(target)
+          let after: JsonObject = document
+          // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- each setting applies to the document the previous one produced
+          for (const definition of registry.settings) {
+            const info = definition.info
+            if (!PersonalFields.covers(info.key)) continue
+            const sent = ConfigDocument.getAt(after, info.path)
+            const kept = yield* keepRows({
+              key: info.key,
+              stored: ConfigDocument.getAt(before, info.path),
+              next: sent,
+              covering: sent === undefined || scope === 'installation' ? undefined : yield* inEffect(definition, input),
+            })
+            if (kept !== undefined && kept !== sent) after = ConfigDocument.setAt(after, info.path, kept)
+          }
+          yield* validateDocument({ registry, scope, document: after, before })
+          yield* Effect.forEach(
+            registry.settings.filter(
+              definition =>
+                definition.person &&
+                !ConfigDocument.sameJson(ConfigDocument.getAt(before, definition.info.path), ConfigDocument.getAt(after, definition.info.path)),
+            ),
+            definition => ensurePerson(definition.info.key, scope),
+            { discard: true },
+          )
+          const changed: Array<ImportChange> = registry.settings.flatMap(definition => {
+            const from = ConfigDocument.getAt(before, definition.info.path)
+            const to = ConfigDocument.getAt(after, definition.info.path)
+            if (ConfigDocument.sameJson(from, to)) return []
+            return [
+              {
+                key: definition.info.key,
+                plugin: definition.info.plugin,
+                scope,
+                action: to === undefined ? ('unset' as const) : ('set' as const),
+                from: from ?? null,
+                to: to ?? null,
+                apply: definition.info.apply,
+              },
+            ]
           })
-          if (kept !== undefined && kept !== sent) after = ConfigDocument.setAt(after, info.path, kept)
-        }
-        yield* validateDocument({ registry, scope, document: after, before })
-        yield* Effect.forEach(
-          registry.settings.filter(
-            definition =>
-              definition.person &&
-              !ConfigDocument.sameJson(ConfigDocument.getAt(before, definition.info.path), ConfigDocument.getAt(after, definition.info.path)),
-          ),
-          definition => ensurePerson(definition.info.key, scope),
-          { discard: true },
-        )
-        const changed: Array<ImportChange> = registry.settings.flatMap(definition => {
-          const from = ConfigDocument.getAt(before, definition.info.path)
-          const to = ConfigDocument.getAt(after, definition.info.path)
-          if (ConfigDocument.sameJson(from, to)) return []
-          return [
-            {
-              key: definition.info.key,
-              plugin: definition.info.plugin,
-              scope,
-              action: to === undefined ? ('unset' as const) : ('set' as const),
-              from: from ?? null,
-              to: to ?? null,
-              apply: definition.info.apply,
-            },
-          ]
-        })
-        if (input.dryRun !== true) {
-          yield* store.write(target, after)
-          for (const item of changed) yield* PubSub.publish(changes, { key: item.key, scope, value: item.to })
-          yield* recordWrites({ via: 'write', items: changed, locationOf: () => store.location(target) })
-        }
+          if (input.dryRun !== true) {
+            yield* store.write(target, after)
+            for (const item of changed) yield* PubSub.publish(changes, { key: item.key, scope, value: item.to })
+          }
 
-        return changed
-      }),
-    )
+          return { changed, before, after }
+        }),
+      )
+      const written = input.dryRun === true ? [] : changed
+      const recorded = yield* Ref.make(false)
+      // Remembered once it holds: a write put back changed nothing.
+      const remember = Effect.gen(function* () {
+        if (written.length === 0 || (yield* Ref.get(recorded))) return
+        yield* store.exclusive(recordWrites({ via: 'write', items: written, locationOf: () => store.location(target) }))
+        yield* Ref.set(recorded, true)
+      }).pipe(Effect.uninterruptible)
+      const live =
+        written.length === 0
+          ? null
+          : yield* applyOrPutBack(
+              registry.settings
+                .filter(definition => written.some(item => item.key === definition.info.key))
+                .map(({ info }) => ({
+                  key: info.key,
+                  target,
+                  path: info.path,
+                  before: ConfigDocument.getAt(before, info.path),
+                  after: ConfigDocument.getAt(after, info.path),
+                })),
+              { target, before, after },
+            ).pipe(
+              Effect.tap(() => remember),
+              Effect.onInterrupt(() =>
+                Effect.uninterruptible(
+                  Effect.gen(function* () {
+                    if (!ConfigDocument.sameJson(yield* readTarget(target), after)) return
+                    yield* remember
+                  }),
+                ),
+              ),
+            )
+
+      return { changed, live }
+    })
+    const { changed, live } = yield* withWriteLock(scope === 'thread', writeThroughApply)
     const result: WriteResult = {
       scope,
       location: store.location(target),
       changes: changed,
       restartRequired: input.dryRun !== true && scope !== 'thread' && changed.some(item => item.apply === 'restart'),
-      live: input.dryRun === true || changed.length === 0 ? null : yield* applyAfter([scope]),
+      live,
     }
 
     return result
@@ -1389,6 +1545,7 @@ export const makeConfigService = Effect.fn('config service make')(function* (opt
     /** For `profiles.*`: the same layers, and the live apply after an installation write. */
     readLayers,
     applyLive: applyAfter(['installation']),
+    applyOrPutBack,
     publish: (change: ConfigChange) => PubSub.publish(changes, change),
   }
 })

@@ -114,8 +114,16 @@ export type ConfigMessage = typeof ConfigMessage.Type
 export const ConfigEvents = UiSchema.TaggedEnum({ ThemeChose: ThemeChoice })
 type ConfigEvents = typeof ConfigEvents.Type
 
-const savedNotice = (result: { readonly key: string; readonly restartRequired: boolean; readonly note: string | null }) =>
-  [`Saved ${result.key}.`, result.restartRequired ? 'Applies after a restart.' : '', result.note ?? ''].filter(part => part !== '').join(' ')
+const savedNotice = (result: Pick<typeof configSet.output.Type, 'key' | 'live' | 'note' | 'restartRequired'>) =>
+  [
+    `Saved ${result.key}.`,
+    // Saved but not serving: the file was refused before this change too, or the server kept its address or tokens.
+    result.live?.failed ? `Not applied yet: ${result.live.failed.message}. ${result.live.failed.hint}` : '',
+    result.restartRequired ? 'Applies after a restart.' : '',
+    result.note ?? '',
+  ]
+    .filter(part => part !== '')
+    .join(' ')
 
 export class LoadConfig extends Command.Service<LoadConfig>()('config-island/LoadConfig', {
   args: {},

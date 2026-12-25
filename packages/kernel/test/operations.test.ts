@@ -392,6 +392,31 @@ describe('generations', () => {
     }),
   )
 
+  it.live('a strict reload refused by a setup says why in the plugin words: its message, then its hint', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([coreThreads])
+      const broken = plugin('broken', Effect.fail({ _tag: 'NoAddress', message: 'it needs an address.', hint: 'Set broken.url.' }))
+      const error = yield* Effect.flip(kernel.reload([coreThreads, broken], { strict: true }))
+      assert.deepStrictEqual(
+        error.errors.map(each => each.message),
+        ['plugin broken failed to set up and was excluded: it needs an address. Set broken.url'],
+      )
+    }),
+  )
+
+  it.live('a strict reload refused by a setup keeps the cause message before the hint', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([coreThreads])
+      const failure = Object.assign(new Error('Open', { cause: new Error('listen EADDRNOTAVAIL') }), { hint: 'Set broken.url.' })
+      const broken = plugin('broken', Effect.fail(failure))
+      const error = yield* Effect.flip(kernel.reload([coreThreads, broken], { strict: true }))
+      assert.deepStrictEqual(
+        error.errors.map(each => each.message),
+        ['plugin broken failed to set up and was excluded: Open. listen EADDRNOTAVAIL. Set broken.url'],
+      )
+    }),
+  )
+
   it.live('a pinned durable run keeps its behavior but guards come from the current generation', () =>
     Effect.gen(function* () {
       const version = (label: string) =>

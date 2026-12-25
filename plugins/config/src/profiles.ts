@@ -1,6 +1,6 @@
 import type { ConfigStoreShape, ConfigTarget, JsonObject } from '@notrecode/runtime-contracts/services'
 import { ConfigLayers, distributionProfile, type ProfileConfig, ProfileName, type ResolvedProfile, UserProfileFile, UserProfiles } from '@notrecode/runtime'
-import { Effect, Option, Record, Schema } from 'effect'
+import { Effect, Option, Record, Schema, Semaphore } from 'effect'
 import { ConfigConfirmationRequired, ConfigImportInvalid, ConfigValueInvalid } from './contracts.ts'
 import { ConfigShare, SecretReferences } from './portable.ts'
 import {
@@ -32,9 +32,12 @@ export interface ProfileServiceOptions {
   readonly packs: Effect.Effect<Schema.Json | null>
   /**
    * Back to solo before `minimal` becomes the default (multiplayer M64, D155): `sharing.stop` through the kernel when
-   * the plugin manager serves it, refused with what still shares. Absent, choosing minimal only writes its name.
+   * the plugin manager serves it, refused with what still shares; answers whether it stopped sharing. Absent, choosing
+   * minimal only writes its name.
    */
-  readonly backToSolo?: Effect.Effect<void, ProfileRefused>
+  readonly backToSolo?: Effect.Effect<boolean, ProfileRefused>
+  /** Held from the installation write through its live apply; the runtime passes the store-keyed lock. */
+  readonly writeLock?: Semaphore.Semaphore
 }
 
 const sharePrefix = 'notreprofile1.'
@@ -106,6 +109,7 @@ const sharedRefusalHint =
 export const makeProfileService = (options: ProfileServiceOptions) => {
   const store = options.store
   const registry = options.registry
+  const writeLock = options.writeLock ?? Semaphore.makeUnsafe(1)
   const projectOf = (input: { readonly project?: string | null | undefined }) => (input.project === undefined ? options.project : input.project)
   /** The project whose profiles may be read: an untrusted project's `.notrecode/` never loads. */
   const loadedProject = (project: string | null) =>
@@ -613,22 +617,29 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
     name === null ? ConfigDocument.unsetAt(installation, path) : ConfigDocument.setAt(installation, path, name)
 
   /** Edits the installation document as it is now, then applies it; `live` is `null` when the edit changed nothing. */
-  const editInstallation = (edit: (installation: JsonObject) => JsonObject) =>
-    Effect.gen(function* () {
-      const { before, after } = yield* store.exclusive(
-        Effect.gen(function* () {
-          const before = Option.getOrElse(yield* store.read({ scope: 'installation' }), (): JsonObject => ({}))
-          const after = edit(before)
-          if (ConfigDocument.sameJson(before, after)) return { before, after: before }
-          yield* validateDocument({ registry, scope: 'installation', document: after })
-          yield* store.write({ scope: 'installation' }, after)
+  const editInstallation = (
+    edit: (installation: JsonObject) => JsonObject,
+    /** What applies the edit; `use` puts the choice back when the plugins it turns on are refused. */
+    apply: (before: JsonObject, after: JsonObject) => typeof options.config.applyLive | ReturnType<typeof options.config.applyOrPutBack> = () =>
+      options.config.applyLive,
+  ) =>
+    Semaphore.withPermit(writeLock)(
+      Effect.gen(function* () {
+        const { before, after } = yield* store.exclusive(
+          Effect.gen(function* () {
+            const before = Option.getOrElse(yield* store.read({ scope: 'installation' }), (): JsonObject => ({}))
+            const after = edit(before)
+            if (ConfigDocument.sameJson(before, after)) return { before, after: before }
+            yield* validateDocument({ registry, scope: 'installation', document: after })
+            yield* store.write({ scope: 'installation' }, after)
 
-          return { before, after }
-        }),
-      )
+            return { before, after }
+          }),
+        )
 
-      return { before, live: before === after ? null : yield* options.config.applyLive }
-    })
+        return { before, live: before === after ? null : yield* apply(before, after) }
+      }),
+    )
 
   /** Where the installation chooses the profile `name`: its default, and each project's entry. */
   const choicesOf = (installation: JsonObject, name: string): ReadonlyArray<ReadonlyArray<string>> => {
@@ -665,9 +676,33 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
     // switches sharing turned on go first, through the same `sharing.stop` as Switch back to solo (M64, D155). One project's
     // choice does not decide whether the installation shares.
     const solo = name === 'minimal' && input.thisProject !== true && options.backToSolo !== undefined
-    if (solo) yield* options.backToSolo
+    const stopped = solo ? yield* options.backToSolo : false
     const path = input.thisProject === true ? ['profile', 'projects', projectPath ?? ''] : ['profile', 'default']
-    const { before, live } = yield* editInstallation(installation => choose(installation, path, name))
+    const { before, live } = yield* editInstallation(
+      installation => choose(installation, path, name),
+      (before, after) =>
+        options.config.applyOrPutBack([
+          {
+            key: input.thisProject === true ? 'profile.projects' : 'profile.default',
+            target: { scope: 'installation' },
+            path,
+            before: ConfigDocument.getAt(before, path),
+            after: ConfigDocument.getAt(after, path),
+          },
+        ]),
+    ).pipe(
+      Effect.catchTag('ConfigValueInvalid', error =>
+        stopped
+          ? Effect.fail(
+              new ConfigValueInvalid({
+                key: error.key,
+                message: error.message,
+                hint: `${error.hint} Sharing was stopped before this choice; run \`notre sharing start\` to share again.`,
+              }),
+            )
+          : Effect.fail(error),
+      ),
+    )
     const previous = ConfigDocument.getAt(before, path)
     yield* options.config.publish({ key: input.thisProject === true ? 'profile.projects' : 'profile.default', scope: 'installation', value: name })
     const after = yield* active(projectPath)

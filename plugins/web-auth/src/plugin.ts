@@ -253,6 +253,7 @@ const Admitted = Schema.Struct({ invite: Schema.String, participant: Schema.Stri
 const ThreadTitle = Schema.Struct({ title: Schema.String })
 const Explained = Schema.Struct({ message: Schema.String, hint: Schema.String })
 const WithMessage = Schema.Struct({ message: Schema.String })
+const WithHint = Schema.Struct({ hint: Schema.String })
 
 /** The kernel wraps a plugin's refusal in `OperationFailed`, whose own message is empty: the answer is the inner one. */
 const Wrapped = Schema.Struct({ error: Explained })
@@ -681,9 +682,15 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
         const kernel = yield* Kernel
         const unavailable = (step: string) => (cause: { readonly message: string }) =>
           failure(`could not ${step}: ${cause.message}`, 'Run `notre config set server.lan.enabled true`, then `notre serve --restart`.')
-        yield* kernel
-          .invokeEncoded('config.set', { key: 'server.lan.enabled', value: true, scope: 'installation' })
-          .pipe(Effect.mapError(unavailable('turn LAN listening on')))
+        yield* kernel.invokeEncoded('config.set', { key: 'server.lan.enabled', value: true, scope: 'installation' }).pipe(
+          Effect.mapError(error => {
+            const body = error._tag === 'OperationFailed' ? error.error : error
+            const message = Option.getOrUndefined(Schema.decodeUnknownOption(WithMessage)(body))?.message
+            const hint = Option.getOrUndefined(Schema.decodeUnknownOption(WithHint)(body))?.hint
+            const fallback = unavailable('turn LAN listening on')(error)
+            return failure(message ?? fallback.message, hint ?? fallback.hint)
+          }),
+        )
         yield* kernel
           .invoke(serveRestart, { reason: 'the server starts listening on the local network' })
           .pipe(Effect.mapError(unavailable('restart the server onto the local network')))

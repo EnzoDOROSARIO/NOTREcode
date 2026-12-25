@@ -435,10 +435,16 @@ export class InvalidConfig extends Schema.TaggedError<InvalidConfig>()('InvalidC
   file: Schema.NullOr(Schema.String),
   message: Schema.String,
   hint: Schema.String,
+  unreadable: Schema.Boolean,
 }) {}
 
-export const invalidConfig = (options: { readonly file: string | null; readonly problem: string; readonly hint: string }) =>
-  new InvalidConfig({ file: options.file, hint: options.hint, message: `${options.file ?? 'configuration'}: ${options.problem}. ${options.hint}` })
+export const invalidConfig = (options: { readonly file: string | null; readonly problem: string; readonly hint: string; readonly unreadable?: boolean }) =>
+  new InvalidConfig({
+    file: options.file,
+    hint: options.hint,
+    message: `${options.file ?? 'configuration'}: ${options.problem}. ${options.hint}`,
+    unreadable: options.unreadable ?? false,
+  })
 
 const defaultPort = 7340
 
@@ -575,8 +581,8 @@ const readDocument = Effect.fn('document read')(function* <S extends Schema.Code
     .pipe(
       Effect.mapError(error =>
         error.reason === 'malformed'
-          ? invalidConfig({ file, problem: error.message.replace(`${file}: `, ''), hint: error.hint })
-          : invalidConfig({ file, problem: error.message, hint: error.hint }),
+          ? invalidConfig({ file, problem: error.message.replace(`${file}: `, ''), hint: error.hint, unreadable: false })
+          : invalidConfig({ file, problem: error.message, hint: error.hint, unreadable: true }),
       ),
     )
   if (Option.isNone(read)) return Option.none<{ readonly raw: JsonObject; readonly value: S['Type'] }>()
@@ -810,7 +816,9 @@ const readProfile = Effect.fn('profile read')(function* (options: {
   if (options.where === 'project' && options.project === null) return Option.none<{ readonly document: UserProfileFile; readonly file: string }>()
   const target: ConfigTarget = { scope: 'profile', name: options.name, project: options.where === 'home' ? null : options.project }
   const file = options.store.location(target)
-  const raw = yield* options.store.read(target).pipe(Effect.mapError(error => invalidConfig({ file, problem: error.message, hint: error.hint })))
+  const raw = yield* options.store
+    .read(target)
+    .pipe(Effect.mapError(error => invalidConfig({ file, problem: error.message, hint: error.hint, unreadable: error.reason !== 'malformed' })))
   if (Option.isNone(raw)) return Option.none<{ readonly document: UserProfileFile; readonly file: string }>()
   // The envelope first: a version this build cannot read is a named problem with a next step, not an unknown-key error.
   const envelope = Option.getOrUndefined(Schema.decodeUnknownOption(ProfileEnvelope)(raw.value))
@@ -874,7 +882,7 @@ const loadProfile = Effect.fn('runtime profile load')(function* (options: {
     selectedBy: selection.selectedBy,
     read: (where, name) => readProfile({ store: options.store, where, project: options.project, name }),
     available: profileNames({ store: options.store, project: options.project }).pipe(
-      Effect.mapError(error => invalidConfig({ file: error.location, problem: error.message, hint: error.hint })),
+      Effect.mapError(error => invalidConfig({ file: error.location, problem: error.message, hint: error.hint, unreadable: error.reason !== 'malformed' })),
     ),
     distributionFile: distributionProfile.file,
     ...(options.strict === undefined ? {} : { strict: options.strict }),

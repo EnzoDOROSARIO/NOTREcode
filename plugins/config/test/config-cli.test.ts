@@ -303,6 +303,37 @@ describe('notre config', () => {
     30_000,
   )
 
+  live(
+    'config edit reports a write the plugins refuse as invalid and writes nothing',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const dirs = yield* scratch
+        const script = path.join(dirs.home, 'editor.sh')
+        const refused = JSON.stringify({
+          server: { host: '0.0.0.0' },
+          plugins: { builtin: { federation: { enabled: true } } },
+        })
+        yield* fs.writeFileString(script, `#!/bin/sh\nprintf '%s' '${refused}' > "$1"\n`)
+        const result = yield* runCliIn({
+          home: dirs.home,
+          project: dirs.project,
+          args: ['config', 'edit'],
+          env: { EDITOR: `sh ${script}` },
+        })
+        assert.isFalse(result.success, result.output)
+        assert.include(result.failure?.message ?? '', 'invalid:')
+        assert.include(result.failure?.message ?? '', 'not changed')
+        assert.include(result.failure?.message ?? '', 'nothing was written')
+        assert.include(result.failure?.hint ?? '', 'The previous plugins keep serving')
+        const file = path.join(dirs.home, 'config.json')
+        const saved = (yield* fs.exists(file)) ? yield* fs.readFileString(file) : '{}'
+        assert.notInclude(saved, 'federation')
+      }),
+    30_000,
+  )
+
   live('--json failures are one envelope on stderr with a stable code', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch

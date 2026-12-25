@@ -104,6 +104,11 @@ export class ConfigStore extends Context.Service<ConfigStore, ConfigStoreShape>(
 export class PluginApplyFailed extends Schema.TaggedError<PluginApplyFailed>()('PluginApplyFailed', {
   message: Schema.String,
   hint: Schema.String,
+  /**
+   * The configuration itself was refused: no plugin serves it, and every later apply of the same documents fails too.
+   * `false` when the plugins serve it and only the server kept its settings (a port in use), or before the boot ended.
+   */
+  refused: Schema.Boolean,
 }) {}
 
 /** A changed setting the running process keeps until it restarts, with why and what to do. */

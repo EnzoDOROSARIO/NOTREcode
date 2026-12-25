@@ -211,7 +211,10 @@ const showSettings = Effect.fn('show settings')(function* (options: {
  * and where a failure shows instead of claiming the change is live: a bundled plugin that failed to load made "applies
  * now" a lie while the previous plugin set kept serving.
  */
+const notAppliedLine = (failed: { readonly message: string; readonly hint: string }) => `Saved, but not applied: ${failed.message}. ${failed.hint}`
+
 const restartLine = (result: SetResult) => {
+  if (result.live?.failed) return ` ${notAppliedLine(result.live.failed)}`
   if (result.scope === 'thread') return ' Applies to this thread from its next call.'
   if (result.restartRequired)
     return ' A running `notre serve` or web app applies it at its next start (`runtime.info` lists it under pendingRestart); one-shot commands see it now.'
@@ -602,7 +605,24 @@ const editScope = Effect.fn('edit scope')(function* (options: Where) {
   const directory = yield* fs.makeTempDirectory({ prefix: 'notre-config-' }).pipe(Effect.mapError(error => failure(error.message, 'Check TMPDIR.')))
   const file = path.join(directory, 'config.json')
   yield* fs.writeFileString(file, `${JSON.stringify(current.document, null, 2)}\n`).pipe(Effect.mapError(error => failure(error.message, 'Check TMPDIR.')))
-  const invalid = (message: string) => failure(message, 'Nothing was written: fix the edit and run `notre config edit` again.')
+  const invalidHint = 'Nothing was written: fix the edit and run `notre config edit` again.'
+  const invalid = (message: string, hint = invalidHint) => failure(message, hint)
+  const askAgain = (message: string, hint?: string) =>
+    Effect.gen(function* () {
+      const explanation = hint ?? invalidHint
+      const again = yield* ask({
+        yes: false,
+        question: `invalid: ${message}${hint === undefined ? '' : `\n${hint}`}\nOpen the editor again?`,
+        unattended: {
+          message: `invalid: ${message}; nothing was written`,
+          hint: explanation,
+        },
+      })
+
+      if (again) return true
+
+      return yield* invalid(`invalid: ${message}; nothing was written`, explanation)
+    })
   // The whole edit runs under one teardown: an editor that exits non-zero, invalid JSON, a refused write and a written
   // edit all leave no `notre-config-*` directory in the system temp root.
   const edited = Effect.gen(function* () {
@@ -627,29 +647,27 @@ const editScope = Effect.fn('edit scope')(function* (options: Where) {
             Effect.catch(error => Effect.succeed(Option.some(error.message))),
           )
       if (Option.isSome(checked)) {
-        const again = yield* ask({
-          yes: false,
-          question: `invalid: ${checked.value}\nOpen the editor again?`,
-          unattended: {
-            message: `invalid: ${checked.value}; nothing was written`,
-            hint: 'Nothing was written: fix the edit and run `notre config edit` again.',
-          },
-        })
-        if (again) continue
-        return yield* invalid(`invalid: ${checked.value}; nothing was written`)
+        yield* askAgain(checked.value)
+        continue
       }
       if (Option.isNone(parsed)) return yield* invalid('the file is not valid JSON')
-      const written = yield* caller.invoke(configWrite, { ...where, document: parsed.value })
+      const written = yield* caller
+        .invokeTyped(configWrite, { ...where, document: parsed.value })
+        .pipe(Effect.catchTag('ConfigValueInvalid', error => askAgain(error.message, error.hint).pipe(Effect.as(undefined))))
+      if (written === undefined) continue
       return yield* render(
         written,
         Effect.gen(function* () {
           if (written.changes.length === 0) return yield* out.line(`no change to ${written.location}`)
           for (const change of written.changes) yield* out.line(actionLine(change))
-          yield* out.status(
-            written.restartRequired
-              ? 'A running `notre serve` or web app applies the rest now; the restart-only settings at its next start.'
-              : 'A running `notre serve` or web app re-reads the config and applies these without a restart; its log names any plugin in the new set that fails to load.',
-          )
+          const failed = written.live?.failed
+          if (failed) yield* out.status(notAppliedLine(failed))
+          else
+            yield* out.status(
+              written.restartRequired
+                ? 'A running `notre serve` or web app applies the rest now; the restart-only settings at its next start.'
+                : 'A running `notre serve` or web app re-reads the config and applies these without a restart; its log names any plugin in the new set that fails to load.',
+            )
         }),
       )
     }
