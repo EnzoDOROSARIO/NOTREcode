@@ -349,11 +349,23 @@ const drawn = {
         })
       }),
   },
-  // The Leftovers panel, and the Clean-up card beside a thread for the `-cleanup-card` scenes (`plugins/leftovers/ui/scenes.ts`).
+  // The Leftovers panel, the Clean-up card beside a thread for the `-cleanup-card` scenes, and Settings › Leftovers for the `-settings` ones (`plugins/leftovers/ui/scenes.ts`).
   leftovers: {
     draw: ({ element, client, scene, state }: SceneDraw) =>
       Effect.gen(function* () {
         if (scene.startsWith('leftovers-cleanup-card')) return yield* drawContextColumn({ element, client, scene, state })
+        if (scene.startsWith('leftovers-settings')) {
+          const settings = yield* loading(() => import('@notrecode/leftovers/ui/settings'))
+          yield* mountIsland({
+            component: settings.default.component,
+            events: settings.default.events,
+            props: {},
+            element,
+            layer: kernelLayer(client),
+            onEvent: () => {},
+          })
+          return
+        }
         const module = yield* loading(() => import('@notrecode/leftovers/ui/panel'))
         yield* mountIsland({
           component: module.default.component,

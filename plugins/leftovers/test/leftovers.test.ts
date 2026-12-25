@@ -9,11 +9,12 @@ import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { toolsExposed } from '@notrecode/runtime-contracts/exposure'
-import { Effect, Queue, Ref, Schema } from 'effect'
+import { Effect, FileSystem, Logger, Queue, Ref, Schema } from 'effect'
 import { TestClock } from 'effect/testing'
 import {
   type Leftover,
   type LeftoverOwner,
+  leftoversLastCleanup,
   leftoversList,
   leftoversOwnerGone,
   leftoversReap,
@@ -87,7 +88,7 @@ const fixturePlugin = (
       const archived = options.archived === true
       const scan = (input: { readonly kind: string }) =>
         Effect.succeed([
-          { ...item(`${input.kind}:a`), owner: archived ? ownedBy('archived') : null },
+          { ...item(`${input.kind}:a`), ...(archived ? { owner: ownedBy('archived'), path: `/w/${input.kind}:a` } : {}) },
           item(`${input.kind}:b`, false, 'a fixture blocker says why'),
           ...(archived ? [{ ...item(`${input.kind}:open`), owner: ownedBy('open') }] : []),
         ])
@@ -123,6 +124,37 @@ const withKernel = (reaped: Ref.Ref<ReadonlyArray<string>>) =>
 
 const exposedIds = (kernel: KernelShape) =>
   kernel.invoke(toolsExposed, {}).pipe(Effect.map(exposed => exposed.map(entry => `${entry._tag}:${entry._tag === 'Resource' ? entry.uri : entry.operation}`)))
+
+/** One entry in `finished` per finished sweep: its result is kept by then, so a test may move the clock again. */
+const sweptInto = (finished: Queue.Queue<void>) =>
+  Logger.layer([
+    Logger.make(entry => {
+      if (Array.isArray(entry.message) && entry.message[0] === 'leftovers: auto-reap swept') Queue.offerUnsafe(finished, undefined)
+    }),
+  ])
+
+/** What the threads plugin answers when the clean-up asks how a thread is called. */
+const threadsTitles = defineOperation({
+  id: 'threads.titles',
+  kind: 'query',
+  exposure: ['default'],
+  description: 'fixture',
+  input: Schema.Struct({ threads: Schema.Array(Schema.String) }),
+  output: Schema.Struct({ threads: Schema.Array(Schema.Struct({ title: Schema.String })) }),
+})
+const titlesFixture = definePlugin({
+  id: 'threads-titles-fixture',
+  version: '1.0.0',
+  operations: [threadsTitles],
+  setup: Effect.succeed([
+    contribute(threadsTitles).impl({ name: 'base', strength: 'default', run: () => Effect.succeed({ threads: [{ title: 'Fix the login page' }] }) }),
+  ]),
+})
+
+/** An installation home of the test's own: a sweep writes there when it finished. */
+const scratchHome = Effect.flatMap(FileSystem.FileSystem, fs => fs.makeTempDirectoryScoped({ prefix: 'notre-leftovers-' })).pipe(
+  Effect.provide(NodeServices.layer),
+)
 
 describe('leftovers', () => {
   it.effect('lists each kind, reports a kind with no owner as unavailable, and never fails the whole preview', () =>
@@ -283,11 +315,13 @@ describe('leftovers', () => {
     Effect.gen(function* () {
       const reaped = yield* Ref.make<ReadonlyArray<string>>([])
       const reaps = yield* Queue.unbounded<ReadonlyArray<string>>()
+      const finished = yield* Queue.unbounded<void>()
+      const home = yield* scratchHome
       const kernel = yield* makeKernel([
         runtimeFixture,
         fixturePlugin(reaped, { kinds: ['workspace', 'jj-workspace', 'fixture'], reaps, archived: true }),
-        leftoversPlugin({ kinds: ['workspace', 'jj-workspace', 'fixture'], autoReap: true, autoScanIntervalMinutes: 5 }),
-      ]).pipe(Effect.provide(NodeServices.layer))
+        leftoversPlugin({ kinds: ['workspace', 'jj-workspace', 'fixture'], home, autoReap: true, autoScanIntervalMinutes: 5 }),
+      ]).pipe(Effect.provide(sweptInto(finished)), Effect.provide(NodeServices.layer))
       const listed = yield* kernel.invoke(leftoversList, { automatic: true })
       assert.deepStrictEqual(
         listed.items.map(item => item.id),
@@ -301,6 +335,7 @@ describe('leftovers', () => {
         ['workspace:a'],
         'the blocked item and the one of an open thread stay, and only thread workspaces are swept',
       )
+      yield* Queue.take(finished)
       yield* TestClock.adjust('5 minutes')
       yield* Queue.take(reaps)
       assert.deepStrictEqual(
@@ -309,6 +344,75 @@ describe('leftovers', () => {
         'each interval sweeps again, and a hand-made workspace or any other kind is never reaped unattended',
       )
     }).pipe(Effect.scoped),
+  )
+
+  it.effect('autoReap counts from the last finished sweep across restarts: two starts inside the hour still sweep, five minutes after a start when due', () =>
+    Effect.gen(function* () {
+      const reaped = yield* Ref.make<ReadonlyArray<string>>([])
+      const finished = yield* Queue.unbounded<void>()
+      const home = yield* scratchHome
+      const start = makeKernel([
+        runtimeFixture,
+        titlesFixture,
+        fixturePlugin(reaped, { kinds: ['workspace'], archived: true }),
+        leftoversPlugin({ kinds: ['workspace'], home, autoReap: true }),
+      ]).pipe(Effect.provide(sweptInto(finished)), Effect.provide(NodeServices.layer))
+      const sweeps = Effect.map(Ref.get(reaped), ids => ids.length)
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          yield* start
+          yield* TestClock.adjust('4 minutes')
+          assert.strictEqual(yield* sweeps, 0, 'a start does not pay for a sweep')
+          yield* TestClock.adjust('1 minute')
+          yield* Queue.take(finished)
+          assert.strictEqual(yield* sweeps, 1, 'none ever finished, so one is due')
+          yield* TestClock.adjust('35 minutes')
+        }),
+      )
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          yield* start
+          yield* TestClock.adjust('24 minutes')
+          assert.strictEqual(yield* sweeps, 1, 'the hour since the last one is not over')
+          yield* TestClock.adjust('1 minute')
+          yield* Queue.take(finished)
+          assert.strictEqual(yield* sweeps, 2, 'an hour after the last one, though this start is 25 minutes old')
+        }),
+      )
+      yield* TestClock.adjust('3 hours')
+      const kernel = yield* start
+      const before = yield* kernel.invoke(leftoversLastCleanup, {})
+      assert.deepStrictEqual(
+        before.last,
+        {
+          finishedAt: 65 * 60_000,
+          listed: 3,
+          removed: [{ id: 'workspace:a', title: 'title workspace:a', thread: 'Fix the login page', path: '/w/workspace:a' }],
+          refused: [],
+          freedBytes: 0,
+          unmeasured: 1,
+        },
+        'a new start reads what the last one before it did',
+      )
+      assert.match(before.summary, /^Last automatic clean-up .+: looked at 3 leftovers, removed 1 \(1 not measured\)\.$/u)
+      yield* TestClock.adjust('5 minutes')
+      yield* Queue.take(finished)
+      assert.strictEqual(yield* sweeps, 3, 'overdue at a start: five minutes later')
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect('says that no automatic clean-up has finished, and refuses to call an unreadable record "never"', () =>
+    Effect.gen(function* () {
+      const home = yield* scratchHome
+      const fs = yield* FileSystem.FileSystem
+      const kernel = yield* makeKernel([runtimeFixture, leftoversPlugin({ kinds: [], home })]).pipe(Effect.provide(NodeServices.layer))
+      assert.deepStrictEqual(yield* kernel.invoke(leftoversLastCleanup, {}), { on: false, last: null, summary: 'Automatic clean-up is off.' })
+      yield* fs.makeDirectory(`${home}/leftovers`, { recursive: true })
+      yield* fs.writeFileString(`${home}/leftovers/last-cleanup.json`, '{')
+      const failed = yield* Effect.flip(kernel.invoke(leftoversLastCleanup, {}))
+      assert.include(failed.message, 'could not read')
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
   it('requires confirm: true with no default', () => {
@@ -331,6 +435,7 @@ describe('leftovers', () => {
         'Tool:leftovers.abandon',
         'Tool:leftovers.rescue',
         'Tool:leftovers.openSaved',
+        'Tool:leftovers.lastCleanup',
         'Tool:leftovers.declare',
         'Tool:leftovers.undeclare',
         'Internal:leftovers.known',

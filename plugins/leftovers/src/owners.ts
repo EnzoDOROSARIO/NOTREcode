@@ -120,33 +120,33 @@ const read = Effect.fn('leftovers owners read')(function* (deps: { readonly fs: 
   )
 })
 
-/** Whole-file replacement through a temporary neighbour and a rename: a reader never sees half a ledger. */
-const write = Effect.fn('leftovers owners write')(function* (
-  deps: { readonly fs: FileSystem.FileSystem; readonly path: Path.Path; readonly file: string },
-  records: ReadonlyArray<OwnedRecord>,
+/** Whole-file replacement through a temporary neighbour and a rename: a reader never sees half a file. `what` names it in an error. */
+export const replaceWhole = Effect.fn('leftovers file replace')(function* (
+  deps: { readonly fs: FileSystem.FileSystem; readonly path: Path.Path; readonly file: string; readonly what: string },
+  text: string,
 ) {
   yield* deps.fs
     .makeDirectory(deps.path.dirname(deps.file), { recursive: true })
     .pipe(
       Effect.mapError(
-        failure(
-          `could not create ${deps.path.dirname(deps.file)}, the folder of the ownership ledger`,
-          'Check that the installation home is writable, then retry.',
-        ),
+        failure(`could not create ${deps.path.dirname(deps.file)}, the folder of ${deps.what}`, 'Check that the installation home is writable, then retry.'),
       ),
     )
   const suffix = Array.from(SecureRandom.randomBytesUnsafe(8), byte => byte.toString(16).padStart(2, '0')).join('')
   const temporary = `${deps.file}.${suffix}.tmp`
   yield* deps.fs
-    .writeFileString(temporary, `${JSON.stringify(records, null, 2)}\n`)
+    .writeFileString(temporary, text)
     .pipe(Effect.mapError(failure(`could not write ${temporary}`, 'Check that the installation home is writable, then retry.')))
   yield* deps.fs
     .rename(temporary, deps.file)
     .pipe(
-      Effect.mapError(failure(`could not replace ${deps.file}`, 'Another program may be writing the ledger: retry, or check who owns that file.')),
+      Effect.mapError(failure(`could not replace ${deps.file}`, 'Another program may be writing it: retry, or check who owns that file.')),
       Effect.ensuring(deps.fs.remove(temporary, { force: true }).pipe(Effect.ignore)),
     )
 })
+
+const write = (deps: { readonly fs: FileSystem.FileSystem; readonly path: Path.Path; readonly file: string }, records: ReadonlyArray<OwnedRecord>) =>
+  replaceWhole({ ...deps, what: 'the ownership ledger' }, `${JSON.stringify(records, null, 2)}\n`)
 
 /** The ledger of one installation home. Reads and writes are whole-file: only a caller that acts on what it read writes. */
 export const makeOwners = (deps: { readonly fs: FileSystem.FileSystem; readonly path: Path.Path; readonly home: string }): Owners => {

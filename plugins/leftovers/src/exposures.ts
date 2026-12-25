@@ -130,6 +130,20 @@ export const leftoversExposureEntries = [
     cli: { path: ['leftovers', 'open-saved'], positional: ['path'] },
     render: { _tag: 'Text', lines: ['opened {path}', { each: 'hidden', lines: ['  {.} is hidden there'] }] },
   },
+  {
+    _tag: 'Tool',
+    operation: 'leftovers.lastCleanup',
+    title: 'Last automatic clean-up',
+    cli: { path: ['leftovers', 'last-cleanup'] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        '{summary}',
+        { each: 'last.removed', lines: ['removed {title}', { status: '[[  thread: {thread}]]' }, { status: '[[  folder: {path}]]' }] },
+        { each: 'last.refused', lines: ['{id}', { status: '  kept: {message}' }] },
+      ],
+    },
+  },
   { _tag: 'Tool', operation: 'leftovers.declare', title: 'Declare a leftover', render: { _tag: 'Text', lines: ['declared {id} ({kind})'] } },
   {
     _tag: 'Tool',

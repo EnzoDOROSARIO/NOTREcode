@@ -212,6 +212,29 @@ const cardsOf = (card: typeof cleanupCard) =>
 const cards = cardsOf(cleanupCard)
 const unknownCards = cardsOf(unknownCard)
 
+const lastCleanup = {
+  operation: 'leftovers.lastCleanup',
+  reply: {
+    ok: true,
+    output: {
+      on: true,
+      last: {
+        finishedAt: now,
+        listed: 41,
+        removed: [
+          { id: 'workspace:t4', title: 'Fix the login page', thread: 'Fix the login page', path: '/home/you/dev/shop-threads/thread-t4' },
+          { id: 'workspace:t5', title: 'Try a faster search', thread: 'Try a faster search', path: '/home/you/dev/shop-threads/thread-t5' },
+          { id: 'artifact:a1', title: 'build-cache.bin', thread: 'Try a faster search', path: null },
+        ],
+        refused: [{ id: 'workspace:t6', message: 'a process works in its folder' }],
+        freedBytes: 1_288_490_188,
+        unmeasured: 0,
+      },
+      summary: 'Last automatic clean-up today 18:06: looked at 41 leftovers, removed 3 (1.2 GB freed), could not remove 1.',
+    },
+  },
+} as const
+
 export default defineScenes({
   plugin: 'leftovers',
   scenes: [
@@ -260,5 +283,13 @@ export default defineScenes({
       viewport: 'desktop',
       fixtures: [unknownCards],
     },
+    {
+      id: 'leftovers-settings',
+      label: 'Settings › Leftovers: when the automatic clean-up last ran and what it did',
+      state: 'populated',
+      viewport: 'desktop',
+      fixtures: [lastCleanup],
+    },
+    { id: 'leftovers-settings-phone', label: 'The same line at 390 px', state: 'phone', viewport: 'phone', fixtures: [lastCleanup] },
   ],
 })

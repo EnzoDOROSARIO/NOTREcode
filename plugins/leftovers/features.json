@@ -83,16 +83,41 @@
     {
       "id": "auto-reap",
       "title": "Clean up leftovers without being asked",
-      "summary": "With autoReap on, a timed sweep removes the workspaces of archived threads a removal would take, and the scratch homes and unpinned artifacts of threads archived autoReapAfterDays ago; pictures, pages, reports, patches and data files stay, and so does a scratch home whose own file store or database holds a stored file; leftovers.list { automatic: true } lists what a sweep would remove now and removes nothing (proved with the artifacts owner in its own features).",
-      "surfaces": ["server"],
-      "operations": ["leftovers.reap", "leftovers.list"],
+      "summary": "With autoReap on, a timed sweep removes the workspaces of archived threads a removal would take, and the scratch homes and unpinned artifacts of threads archived autoReapAfterDays ago; pictures, pages, reports, patches and data files stay, and so does a scratch home whose own file store or database holds a stored file; leftovers.list { automatic: true } lists what a sweep would remove now and removes nothing; the next sweep counts from the last finished one, also across restarts, and leftovers.lastCleanup and Settings say what that one did (proved with the artifacts owner in its own features).",
+      "surfaces": ["server", "web"],
+      "operations": ["leftovers.lastCleanup", "leftovers.reap", "leftovers.list"],
       "proof": [
         {
           "kind": "unit",
           "file": "plugins/leftovers/test/leftovers.test.ts",
           "test": "autoReap sweeps the workspaces of archived threads each interval, only what a removal receipt would take, and never a hand-made one"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/leftovers/test/leftovers.test.ts",
+          "test": "autoReap counts from the last finished sweep across restarts: two starts inside the hour still sweep, five minutes after a start when due"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/leftovers/test/settings.effect.test.ts",
+          "test": "scene: one line says when the automatic clean-up last ran and what it did"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/leftovers/artifacts/scene-leftovers-settings-1280-dark.png",
+          "phone": "plugins/leftovers/artifacts/scene-leftovers-settings-phone-390-dark.png"
         }
-      ]
+      ],
+      "evidence": {
+        "web": {
+          "scenes": ["leftovers-settings", "leftovers-settings-phone"],
+          "screenshots": [
+            "plugins/leftovers/artifacts/scene-leftovers-settings-1280-dark.png",
+            "plugins/leftovers/artifacts/scene-leftovers-settings-phone-390-dark.png"
+          ],
+          "recordings": []
+        }
+      }
     },
     {
       "id": "settings",

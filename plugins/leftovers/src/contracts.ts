@@ -599,6 +599,47 @@ export const leftoversKnown = defineOperation({
   }),
 })
 
+/** What the last finished automatic clean-up did, as it is kept under the home. */
+export const LastCleanup = Schema.Struct({
+  finishedAt: Schema.Int,
+  /** Every leftover it looked at, also those that stay. */
+  listed: Schema.Int,
+  /** What it removed, by name: a workspace is titled after its thread, an artifact after itself. */
+  removed: Schema.Array(
+    Schema.Struct({
+      id: LeftoverId,
+      title: Schema.String,
+      /** The title of the thread it served; null when it served none or nobody could read it. */
+      thread: Schema.NullOr(Schema.String),
+      /** The folder that went, when it had one. */
+      path: Schema.NullOr(Schema.String),
+    }),
+  ),
+  /** Those it tried to remove and the owner kept, each with the reason. */
+  refused: Schema.Array(Schema.Struct({ id: LeftoverId, message: Schema.String })),
+  /** The measured bytes of what it removed; `unmeasured` counts the removed ones nobody measured. */
+  freedBytes: Schema.Int,
+  unmeasured: Schema.Int,
+})
+export type LastCleanup = typeof LastCleanup.Type
+
+export const leftoversLastCleanup = defineOperation({
+  id: 'leftovers.lastCleanup',
+  kind: 'query',
+  exposure: ['admin'],
+  description:
+    'When the automatic clean-up (leftovers.autoReap) last finished, how many leftovers it looked at, what it removed (title, thread, folder), what it could not and why, and the bytes freed. `last` is null when none has finished yet. It starts none. For what the next one would remove call leftovers.list with automatic. Read-only.',
+  input: Schema.Struct({}),
+  output: Schema.Struct({
+    /** Whether the automatic clean-up is switched on. */
+    on: Schema.Boolean,
+    last: Schema.NullOr(LastCleanup),
+    /** The same in words ("Last automatic clean-up today 18:06: …"). */
+    summary: Schema.String,
+  }),
+  error: LeftoverFailure,
+})
+
 export const leftoversRemove = defineOperation({
   id: 'leftovers.remove',
   kind: 'mutation',

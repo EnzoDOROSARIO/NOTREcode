@@ -636,6 +636,7 @@
     "invites.audit",
     "landing.enqueue",
     "leftovers.known",
+    "leftovers.lastCleanup",
     "leftovers.list",
     "leftovers.remove",
     "mcp.servers.add",

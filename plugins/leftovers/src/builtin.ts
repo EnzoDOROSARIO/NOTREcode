@@ -27,6 +27,7 @@ export const leftoversBuiltin = {
         'leftovers.abandon',
         'leftovers.rescue',
         'leftovers.openSaved',
+        'leftovers.lastCleanup',
         'leftovers.remove',
       ],
       permissions: ['fs'] as const,

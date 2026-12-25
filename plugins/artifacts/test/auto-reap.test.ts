@@ -7,7 +7,7 @@ import { leftoversList, leftoversOwn } from '@notrecode/leftovers/contracts'
 import { runRecorder } from '@notrecode/runtime-contracts/run-recorder'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { threadsArchive, threadsCreate, threadsPurge } from '@notrecode/threads/contracts'
-import { Effect, FileSystem, Layer, Logger, Option, Path, Queue, Schema } from 'effect'
+import { Duration, Effect, FileSystem, Layer, Logger, Option, Path, Queue, Schema } from 'effect'
 import { ChildProcess } from 'effect/process'
 import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'
@@ -39,7 +39,7 @@ const reapKernel = (dir: Scratch, leftovers: LeftoversOptions) =>
     })
     const kernel = yield* artifactsKernel({
       scratch: dir,
-      providers: [leftoversPlugin({ kinds: ['artifact', 'owned'], home: dir.join('home'), ...leftovers })],
+      providers: [leftoversPlugin({ kinds: ['artifact', 'owned'], home: dir.join('home'), autoReapStartDelay: Duration.minutes(sweepMinutes), ...leftovers })],
     }).pipe(Effect.provide(Logger.layer([collector], { mergeWithExisting: true })))
 
     return { kernel, sweeps }

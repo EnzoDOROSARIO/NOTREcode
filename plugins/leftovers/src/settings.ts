@@ -18,9 +18,10 @@ export const LeftoversSettings = Schema.Struct({
   autoScan: Schema.optionalKey(Schema.Boolean).annotate({
     description: 'Answer the last scan while it is fresh, instead of scanning again each time the Leftovers panel opens. Default off.',
   }),
-  /** How long a scan stays fresh with auto-scan on, and how often auto-reap sweeps. Default 60. */
+  /** How long a scan stays fresh with auto-scan on, and how long after one automatic clean-up the next one runs. Default 60. */
   autoScanIntervalMinutes: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))).annotate({
-    description: 'How many minutes a scan stays fresh while auto-scan is on, and how often auto-reap sweeps. Default 60.',
+    description:
+      'How many minutes a scan stays fresh while auto-scan is on, and how long after one automatic clean-up ended the next one runs, also across a restart of the server. Default 60.',
   }),
   /** Remove the removable workspaces of archived threads on a timer, without force, and the scratch homes and artifacts of long-archived ones. Default off. */
   autoReap: Schema.optionalKey(Schema.Boolean).annotate({

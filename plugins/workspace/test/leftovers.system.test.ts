@@ -46,6 +46,8 @@ const executable = (name: string) =>
 /** JJ has no identity on a fresh machine: the children get one explicitly instead of touching the user's config. */
 const environment = { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@notrecode.local' }
 
+const scratchHome = Effect.flatMap(FileSystem.FileSystem, fs => fs.makeTempDirectoryScoped({ prefix: 'notre-leftovers-' }))
+
 /** Threads and workspaces in one kernel, plus the leftovers plugin that fans out over kind `workspace`. */
 const kernelWith = (
   options: {
@@ -61,13 +63,15 @@ const kernelWith = (
   Effect.gen(function* () {
     const jj = options.jj ?? (yield* executable('jj'))
     const git = yield* executable('git')
+    // A sweep writes when it finished under its home: never the home of whoever runs the test.
+    const home = options.home ?? (options.sweepMinutes === undefined ? undefined : yield* scratchHome)
     return yield* makeKernelWithBus([
       options.settleAfter === undefined ? threadsPlugin : makeThreadsPlugin({ settleAfter: options.settleAfter }),
       workspacePlugin({ command: jj, git: { command: git }, environment, home: options.home }),
       toolsCorePlugin(),
       leftoversPlugin({
         kinds: options.kinds ?? ['workspace', 'jj-workspace'],
-        ...(options.home === undefined ? {} : { home: options.home }),
+        ...(home === undefined ? {} : { home }),
         ...(options.sweepMinutes === undefined ? {} : { autoReap: true, autoScanIntervalMinutes: options.sweepMinutes }),
       }),
       ...(options.queue === true ? [runsPlugin(), integrationQueuePlugin()] : []),

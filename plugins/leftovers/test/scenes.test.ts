@@ -24,6 +24,8 @@ describe('the Leftovers panel scenes', () => {
       'leftovers-loading',
       'leftovers-panel',
       'leftovers-panel-phone',
+      'leftovers-settings',
+      'leftovers-settings-phone',
     ])
   })
 

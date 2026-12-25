@@ -26,6 +26,7 @@ import {
   leftoversDisown,
   leftoversInspect,
   leftoversKnown,
+  leftoversLastCleanup,
   leftoversLand,
   leftoversLandWork,
   leftoversList,
@@ -50,6 +51,7 @@ import { Actions, refusedToAgent } from './actions.ts'
 import { leftoversExposureEntries } from './exposures.ts'
 import { branchReleaser, remotesOverBudget } from './branch-release.ts'
 import { makeKnownLooks } from './known.ts'
+import { LastCleanups } from './last-cleanup.ts'
 import { OwnedOrder, ownedReap, ownedScan } from './owned.ts'
 import { ownerOf } from './owner.ts'
 import { makeOwners, type Owners } from './owners.ts'
@@ -78,6 +80,8 @@ export interface LeftoversOptions {
    * removed too: never a pinned or held artifact, nor anything of an open or unreadable thread. Default 7.
    */
   readonly autoReapAfterDays?: number
+  /** With `autoReap` on, how long a start is left alone before a sweep that is due. Default 5 minutes, at most the interval. */
+  readonly autoReapStartDelay?: Duration.Input
   /** How many branches a remote the ledger names a branch on may hold before `leftovers.list` warns. Default 50. */
   readonly branchBudget?: number
   /**
@@ -200,6 +204,7 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
       leftoversPreview,
       leftoversInspect,
       leftoversKnown,
+      leftoversLastCleanup,
       leftoversLand,
       leftoversAbandon,
       leftoversRescue,
@@ -223,6 +228,17 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
       const path = yield* Effect.serviceOption(Path.Path)
       const host = yield* Effect.serviceOption(Host)
       const spawner = yield* Effect.serviceOption(ChildProcessSpawner.ChildProcessSpawner)
+
+      /** Where the last finished sweep is kept. */
+      const lastCleanup = Effect.gen(function* () {
+        if (home === undefined || Option.isNone(fs) || Option.isNone(path))
+          return yield* new LeftoverFailure({
+            message: 'this installation has no home folder, so nothing says when the automatic clean-up last ran',
+            hint: 'Set NOTRECODE_HOME to the folder notrecode keeps its data in, then restart the server.',
+          })
+
+        return { fs: fs.value, path: path.value, home }
+      })
 
       const owners = Effect.gen(function* () {
         if (home === undefined)
@@ -530,6 +546,13 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
           }
         })
 
+      const readLastCleanup = Effect.gen(function* () {
+        const last = yield* Effect.flatMap(lastCleanup, LastCleanups.read)
+        const on = options.autoReap === true
+
+        return { on, last, summary: LastCleanups.words({ on, last, now: yield* Clock.currentTimeMillis }) }
+      })
+
       /** What was seen before a change no longer holds, whether the change succeeded or stopped halfway. */
       const changing = <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.ensuring(effect, Effect.sync(looks.forget))
 
@@ -816,8 +839,9 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
        * a folder that is no longer there; a scratch home or an artifact goes only once the thread it names was archived or purged
        * `autoReapAfterDays` ago, as `leftovers.ownerGone` dates it, so an open or unreadable thread, or one gone at an
        * unknown time, keeps it.
-       * Through the kernel as an automation, so guards and observers see each removal like any call; one log line per
-       * sweep carries the counts and ids.
+       * Through the kernel as an automation, so guards and observers see each removal like any call. What it did is kept
+       * under the home (`leftovers.lastCleanup`): the server's log drops info lines, and the next sweep counts from there,
+       * so a server that restarts more often than the interval still sweeps.
        */
       if (options.autoReap === true) {
         const handle = yield* KernelHandle
@@ -838,6 +862,34 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
             .map(outcome => outcome.id)
             .toSorted()
           const refused = outcomes.filter(outcome => !outcome.removed).map(outcome => ({ id: outcome.id, message: outcome.message }))
+          const taken = new Set(removed)
+          const gone = [...workspaces.items, ...bound.items].filter(item => taken.has(item.id))
+          const sizes = gone.flatMap(item => item.sizeBytes ?? [])
+          const named = yield* Effect.forEach(
+            gone,
+            item => {
+              const thread = item.owner?.thread ?? null
+
+              return Effect.map(thread === null ? Effect.succeed(null) : titleOf(thread), title => ({
+                id: item.id,
+                title: item.title,
+                thread: title,
+                path: item.path ?? null,
+              }))
+            },
+            { concurrency: 4 },
+          )
+          const last = {
+            finishedAt: yield* Clock.currentTimeMillis,
+            listed: workspaces.listed + bound.listed,
+            removed: named,
+            refused,
+            freedBytes: sizes.reduce((sum, size) => sum + size, 0),
+            unmeasured: removed.length - sizes.length,
+          }
+          yield* Effect.flatMap(lastCleanup, place => LastCleanups.save(place, last)).pipe(
+            Effect.catch(error => Effect.logWarning('leftovers: the result of an automatic clean-up could not be kept', { cause: error.message })),
+          )
           const counts = { listed: workspaces.listed + bound.listed, due: bound.due, removed: removed.length, refused: refused.length }
           yield* Effect.annotateCurrentSpan(counts)
           yield* Effect.logInfo('leftovers: auto-reap swept', { ...counts, graceDays, removed, refused })
@@ -848,10 +900,26 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
             withInvocation({ participant: { id: 'automation:leftovers-reap', kind: 'automation' }, scope: {}, correlationId: 'leftovers-reap' }),
           ),
         )
+        const startedAt = yield* Clock.currentTimeMillis
+        const every = Duration.toMillis(Duration.minutes(options.autoScanIntervalMinutes ?? 60))
+        const startDelay = Duration.toMillis(options.autoReapStartDelay ?? Duration.minutes(5))
+        /** When this start's last sweep ended, failed or not: a failed one waits its interval too. */
+        const attempted = yield* Ref.make<number | null>(null)
+        const untilDue = Effect.gen(function* () {
+          const kept = lastCleanup.pipe(
+            Effect.flatMap(LastCleanups.read),
+            Effect.map(last => last?.finishedAt ?? null),
+            Effect.orElseSucceed(() => null),
+          )
+          const ended = (yield* Ref.get(attempted)) ?? (yield* kept)
+          const now = yield* Clock.currentTimeMillis
+          yield* Effect.sleep(Math.max(0, LastCleanups.dueAt({ now, startedAt, startDelay, every, ended }) - now))
+        })
         yield* Effect.forkScoped(
           tick.pipe(
             Effect.catchCause(cause => Effect.logWarning('leftovers: an auto-reap sweep failed; the next one retries', { cause: String(cause) })),
-            repeatWhileCurrent(handle, Duration.minutes(options.autoScanIntervalMinutes ?? 60), { waitFirst: true }),
+            Effect.andThen(Effect.flatMap(Clock.currentTimeMillis, at => Ref.set(attempted, at))),
+            repeatWhileCurrent(handle, untilDue, { waitFirst: true }),
           ),
         )
       }
@@ -937,6 +1005,7 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
         contribute(leftoversPreview).impl({ name: 'receipt', strength: 'default', run: preview }),
         contribute(leftoversInspect).impl({ name: 'fan-out', strength: 'default', run: inspect }),
         contribute(leftoversKnown).impl({ name: 'last look', strength: 'default', run: known }),
+        contribute(leftoversLastCleanup).impl({ name: 'kept result', strength: 'default', run: () => readLastCleanup }),
         contribute(leftoversLand).impl({ name: 'fan-out', strength: 'default', run: input => changing(land(input)) }),
         contribute(leftoversAbandon).impl({ name: 'fan-out', strength: 'default', run: input => changing(abandon(input)) }),
         contribute(leftoversRescue).impl({ name: 'fan-out', strength: 'default', run: input => changing(rescue(input)) }),
