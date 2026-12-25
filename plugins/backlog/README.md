@@ -300,3 +300,5 @@ Breaking the review-mode finalize, the claim check or the "never mark done" rule
    are not synced, so a hierarchy lives on the board only.
 6. Auto-start needs `sources[].autoStart.project`: a sync run by an automation has no project scope, so a start without
    the configured project gets no workspace and is not attempted.
+
+Choose **Picture** in a backlog reply to attach an image with or without a caption. The board keeps its artifact URI. Tracker sync sends only the caption.

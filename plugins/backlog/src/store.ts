@@ -79,6 +79,10 @@ export const migrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  {
+    id: '004-backlog-comment-image',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => Effect.asVoid(sql`ALTER TABLE backlog_comments ADD COLUMN image TEXT`)),
+  },
 ]
 
 const ItemJson = Schema.fromJsonString(Item)
@@ -90,6 +94,7 @@ const encodePrincipal = Schema.encodeEffect(PrincipalJson)
 
 const DataRow = Schema.Struct({ data: Schema.String })
 const CommentRow = Schema.Struct({
+  image: Schema.NullOr(Schema.String),
   id: Schema.String,
   item: Schema.String,
   author: Schema.String,
@@ -138,6 +143,7 @@ export const makeStore = (sql: SqlClient.SqlClient) => {
       item: row.item,
       author,
       body: row.body,
+      ...(row.image === null ? {} : { image: row.image }),
       at: row.at,
       externalId: row.external_id,
     }))
@@ -206,8 +212,8 @@ export const makeStore = (sql: SqlClient.SqlClient) => {
       Effect.flatMap(
         encodePrincipal(comment.author),
         author =>
-          sql`INSERT INTO backlog_comments (id, item, author, body, at, external_id)
-            VALUES (${comment.id}, ${comment.item}, ${author}, ${comment.body}, ${comment.at}, ${comment.externalId})`,
+          sql`INSERT INTO backlog_comments (id, item, author, body, image, at, external_id)
+            VALUES (${comment.id}, ${comment.item}, ${author}, ${comment.body}, ${comment.image ?? null}, ${comment.at}, ${comment.externalId})`,
       ).pipe(Effect.asVoid, Effect.mapError(failure)),
 
     setCommentExternal: (id: string, externalId: string) =>
@@ -215,7 +221,7 @@ export const makeStore = (sql: SqlClient.SqlClient) => {
 
     comments: (item: string) =>
       // `rowid`, as in `activity` below: an answer written in the same millisecond stays after its question.
-      sql`SELECT id, item, author, body, at, external_id FROM backlog_comments WHERE item = ${item} ORDER BY at ASC, rowid ASC`.pipe(
+      sql`SELECT id, item, author, body, image, at, external_id FROM backlog_comments WHERE item = ${item} ORDER BY at ASC, rowid ASC`.pipe(
         Effect.flatMap(rows(CommentRow)),
         Effect.flatMap(found => Effect.forEach(found, toComment)),
         Effect.mapError(failure),

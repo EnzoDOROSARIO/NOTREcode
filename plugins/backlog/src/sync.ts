@@ -81,7 +81,7 @@ export const syncSource = (backlog: Backlog, source: TrackerSource) =>
             if (external === null) return
             const closedHere = board.isClosed(item)
             const changedHere = item.updatedAt > external.syncedAt
-            const comments = (yield* backlog.store.comments(item.id)).filter(comment => comment.externalId === null)
+            const comments = (yield* backlog.store.comments(item.id)).filter(comment => comment.externalId === null && comment.body.trim() !== '')
             yield* Effect.forEach(
               comments,
               comment =>

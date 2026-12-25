@@ -119,7 +119,9 @@ export const Item = Schema.Struct({
 })
 export type Item = typeof Item.Type
 
+const ImageUri = Schema.String.check(Schema.isPattern(/^artifact:sha256:[a-f0-9]{64}$/u))
 export const Comment = Schema.Struct({
+  image: Schema.optionalKey(ImageUri),
   id: Schema.String,
   item: ItemId,
   author: Principal,
@@ -488,8 +490,8 @@ export const backlogComment = defineOperation({
   id: 'backlog.comment',
   kind: 'mutation',
   exposure: ['default'],
-  description: `Add a comment to an item as the caller. ${userAsked} A sync posts it to the item's tracker issue.`,
-  input: Schema.Struct({ id: Schema.String, body: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(20_000)) }),
+  description: `Add a comment to an item as the caller. ${userAsked} Include text or an image artifact URI or both. Sync sends only text to the tracker.`,
+  input: Schema.Struct({ id: Schema.String, body: Schema.String.check(Schema.isMaxLength(20_000)), image: Schema.optionalKey(ImageUri) }),
   output: Comment,
   error: WriteError,
 })

@@ -141,6 +141,8 @@
   "notrecode": {
     "id": "threads",
     "extends": [
+      "./web/attachments",
+      "./web/attachment-io",
       "./ancestry",
       "./facts",
       "./follow-contracts",

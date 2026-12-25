@@ -22,9 +22,13 @@ type AttachmentRefPart = Extract<MessagePart, { readonly _tag: 'AttachmentRef' }
 /**
  * Reads files into pending attachments; files over the limit are reported by name instead, and so is each one whose read
  * fails: a dropped folder arrives as a `File` with no bytes behind it, and the files dropped with it still attach. The
- * bytes of each file start for the server at once (`EarlyUploads`).
+ * bytes of each file start for the server at once (`EarlyUploads`) unless the composer defers upload until send.
  */
-export const readFiles = Effect.fn('files read')(function* (client: KernelClient['Service'], files: ReadonlyArray<globalThis.File>) {
+export const readFiles = Effect.fn('files read')(function* (
+  client: KernelClient['Service'],
+  files: ReadonlyArray<globalThis.File>,
+  options?: { readonly deferUpload: boolean },
+) {
   const limit = yield* attachmentLimit(
     client,
     files.map(file => file.size),
@@ -46,7 +50,10 @@ export const readFiles = Effect.fn('files read')(function* (client: KernelClient
 
   const items = yield* Effect.forEach(
     read.flatMap(entry => (entry._tag === 'Read' ? [entry.item] : [])),
-    item => Effect.map(EarlyUploads.start(client, item), upload => (upload === undefined ? item : { ...item, upload })),
+    item =>
+      Effect.map(options?.deferUpload ? Effect.succeed(undefined) : EarlyUploads.start(client, item), upload =>
+        upload === undefined ? item : { ...item, upload },
+      ),
   )
 
   return {
@@ -225,7 +232,7 @@ export const uploadAttachments = Effect.fn('attachments upload')(function* (
     Effect.suspend(() => input.onStored?.(++stored) ?? Effect.void),
   )
   const options = input.correlationId === '' ? undefined : { correlationId: input.correlationId }
-  const kept = { thread: input.threadId, pinned: true }
+  const kept = { ...(input.threadId === '' ? {} : { thread: input.threadId }), pinned: true }
   const storeUpload = (file: Pending, upload: string) => {
     const mediaType = file.mediaType.split(';')[0] ?? ''
     const named = { ...kept, name: file.name, ...(plainMediaType.test(mediaType) ? { mediaType } : {}) }

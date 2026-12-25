@@ -17,6 +17,7 @@ import { integrationsList } from '../../integration-queue/src/contracts.ts'
 import {
   backlogClaim,
   backlogCreate,
+  backlogComment,
   backlogDone,
   backlogGet,
   backlogList,
@@ -118,6 +119,18 @@ describe('items', () => {
             'a thread names only the items that link it',
           )
 
+          const image = 'artifact:sha256:' + 'a'.repeat(64)
+          yield* Effect.flip(kernel.invoke(backlogComment, { id: item.id, body: '  ' }))
+          yield* kernel.invoke(backlogComment, { id: item.id, body: '', image })
+          yield* kernel.invoke(backlogComment, { id: item.id, body: 'Caption', image })
+          const replies = (yield* kernel.invoke(backlogGet, { id: item.id })).comments
+          assert.deepEqual(
+            replies.map(row => [row.body, row.image]),
+            [
+              ['', image],
+              ['Caption', image],
+            ],
+          )
           const badColumn = yield* Effect.flip(kernel.invoke(backlogMove, { id: item.id, status: 'nowhere' }))
           assert.strictEqual(badColumn._tag, 'ItemInvalid')
           const unconfirmed = yield* Effect.flip(kernel.invokeEncoded(backlogRemove.id, { ids: [item.id], confirm: false }))

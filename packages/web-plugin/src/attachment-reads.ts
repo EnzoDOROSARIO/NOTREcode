@@ -50,7 +50,7 @@ export interface AttachmentReads {
   /** Stores a picked file as an artifact pinned to its thread (`artifacts.put`), so its part survives the message. */
   put(
     client: TransportClient,
-    input: { readonly name: string; readonly thread: string; readonly pinned: boolean; readonly mediaType?: string } & (
+    input: { readonly name: string; readonly thread?: string; readonly pinned: boolean; readonly mediaType?: string } & (
       | { readonly base64: string }
       | { readonly upload: string }
     ),

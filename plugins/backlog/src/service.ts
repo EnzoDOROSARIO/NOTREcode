@@ -873,13 +873,22 @@ export const makeBacklog = Effect.fn('backlog make')(function* (options: Backlog
       }),
     )
 
-  const comment = (input: { readonly id: string; readonly body: string }) =>
+  const comment = (input: { readonly id: string; readonly body: string; readonly image?: string }) =>
     serialized(
       Effect.gen(function* () {
         const actor = yield* caller
         const at = yield* Clock.currentTimeMillis
         const item = yield* load(input.id)
-        const created: Comment = { id: WallClock.randomId(), item: item.id, author: actor, body: input.body, at, externalId: null }
+        if (!input.body.trim() && !input.image) return yield* new ItemInvalid({ message: 'Empty comment', hint: 'Write a comment or attach a picture.' })
+        const created: Comment = {
+          ...(input.image ? { image: input.image } : {}),
+          id: WallClock.randomId(),
+          item: item.id,
+          author: actor,
+          body: input.body,
+          at,
+          externalId: null,
+        }
         yield* store.addComment(created)
         yield* commit(yield* refLinks(item, input.body, at), { actor, kind: 'commented', text: input.body.slice(0, 120) })
 

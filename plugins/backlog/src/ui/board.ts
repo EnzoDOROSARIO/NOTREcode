@@ -1,5 +1,6 @@
 import { Command, Component, Mount, Subscription, UiSchema, type View } from '@effect/ui'
-import { Html, HtmlCommand } from '@effect/ui/html'
+import { Pending, PickedFile } from '@notrecode/threads/web/attachments'
+import { Html, HtmlCommand, HtmlFiles } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { css } from '@notrecode/design/css'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
@@ -44,6 +45,7 @@ import {
   type ColumnCategory,
   Item,
   ItemDetail,
+  ItemInvalid,
   Priority,
   TriageEntry,
 } from '../contracts.ts'
@@ -117,7 +119,11 @@ export const BacklogMessage = UiSchema.TaggedEnum({
   /** The `+` of a composer: its list of every command and skill opens (`menuId`, the list's host). */
   Browsed: { menuId: Schema.String },
   ClosedSheet: {},
-  LoadedDetail: { detail: ItemDetail },
+  LoadedDetail: { detail: ItemDetail, pictures: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)) },
+  PickPicture: {},
+  PickedPicture: { id: Schema.String, files: Schema.Array(PickedFile) },
+  PictureRead: { id: Schema.String, picture: Pending },
+  DropPicture: {},
   Moved: { id: Schema.String, status: Schema.String },
   /** A card picked up: it carries the picked items when it is one of them, else itself; `from` is its group. */
   Dragged: { id: Schema.String, from: Schema.String },
@@ -273,7 +279,18 @@ export class LoadItem extends Command.Service<LoadItem>()('backlog-island/LoadIt
 
       return ({ id }: { readonly id: string }) =>
         client.invoke(backlogGet, { id }).pipe(
-          Effect.map(detail => BacklogMessage.LoadedDetail({ detail })),
+          Effect.flatMap(detail =>
+            Effect.gen(function* () {
+              const pictures: Record<string, string> = {}
+              for (const comment of detail.comments) {
+                if (!comment.image) continue
+                const io = yield* attachmentIO()
+                pictures[comment.id] = yield* io.loadImage(client, { uri: comment.image, threadId: '', size: 'full' }).pipe(Effect.orElseSucceed(() => ''))
+              }
+
+              return BacklogMessage.LoadedDetail({ detail, pictures })
+            }),
+          ),
           Effect.catch(error => Effect.succeed<BacklogReply>(BacklogMessage.Failed({ message: describeError(error) }))),
         )
     }),
@@ -353,15 +370,49 @@ export class MoveItem extends Command.Service<MoveItem>()('backlog-island/MoveIt
   )
 }
 
-export class CommentItem extends Command.Service<CommentItem>()('backlog-island/CommentItem', {
-  args: { id: Schema.String, body: Schema.String },
+const attachmentIO = () => Effect.promise(() => import('@notrecode/threads/web/attachment-io'))
+
+export class ReadPicture extends Command.Service<ReadPicture>()('backlog-island/ReadPicture', {
+  args: { id: Schema.String, file: PickedFile },
   success: BacklogMessage,
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      return ({ id, body }: { readonly id: string; readonly body: string }) => writeThenLoad(client)(client.invoke(backlogComment, { id, body }))
+      return ({ id, file }: { readonly id: string; readonly file: globalThis.File }) =>
+        Effect.gen(function* () {
+          if (!file.type.startsWith('image/')) return BacklogMessage.Failed({ message: 'Choose an image file.' })
+          const io = yield* attachmentIO()
+          const read = yield* io.readFiles(client, [file], { deferUpload: true })
+          const picture = read.items[0]
+
+          return picture
+            ? BacklogMessage.PictureRead({ id, picture })
+            : BacklogMessage.Failed({ message: `Could not read ${file.name}. Choose a readable image under ${read.limit} bytes.` })
+        }).pipe(Effect.catch(error => Effect.succeed(BacklogMessage.Failed({ message: describeError(error) }))))
+    }),
+  )
+}
+
+export class CommentItem extends Command.Service<CommentItem>()('backlog-island/CommentItem', {
+  args: { id: Schema.String, body: Schema.String, picture: Schema.optionalKey(Pending) },
+  success: BacklogMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ id, body, picture }: { readonly id: string; readonly body: string; readonly picture?: Pending }) =>
+        writeThenLoad(client)(
+          Effect.gen(function* () {
+            if (!picture) return yield* client.invoke(backlogComment, { id, body })
+            const io = yield* attachmentIO()
+            const [part] = yield* io.uploadAttachments(client, { threadId: '', correlationId: '', files: [picture] })
+            if (!part) return yield* new ItemInvalid({ message: 'Picture upload failed', hint: 'Choose a picture and try again.' })
+            return yield* client.invoke(backlogComment, { id, body, image: part.uri })
+          }),
+        )
     }),
   )
 }
@@ -498,6 +549,7 @@ type BacklogService =
   | LoadBoard
   | LoadItem
   | MoveItem
+  | ReadPicture
   | CommentItem
   | StartItem
   | ReconcileBoard
@@ -1417,6 +1469,7 @@ const styles = {
   timeline: css.class({ display: 'flex', flexDirection: 'column', gap: 1, margin: 0, padding: 0, listStyle: 'none' }),
   event: css.class({ display: 'flex', alignItems: 'baseline', gap: 1, color: 'fg-subtle', fontSize: 'xs', overflowWrap: 'anywhere' }),
   eventDot: css.class({ flex: 'none', width: '6px', height: '6px', borderRadius: 'full', backgroundColor: 'border-strong', transform: 'translateY(-1px)' }),
+  picture: css.class({ maxWidth: '100%', maxHeight: '180px', objectFit: 'contain' }),
   comment: css.class({
     display: 'flex',
     flexDirection: 'column',
@@ -1463,6 +1516,8 @@ const BacklogModel = Schema.Struct({
   /** The items a drag carries, and the group it started in: the groups outline while it is set. */
   dragging: Schema.Array(Schema.String),
   dragFrom: Schema.String,
+  picture: Schema.NullOr(Pending),
+  pictures: Schema.Record(Schema.String, Schema.String),
   comment: Schema.String,
   /** The open item's title being renamed in place, as typed; null when its title reads as text. */
   retitling: Schema.NullOr(Schema.Struct({ id: Schema.String, title: Schema.String })),
@@ -1760,7 +1815,7 @@ const openCapture = (board: BacklogModel, status: string): BoardStep => ({
 const openItem = (board: BacklogModel, id: string, open: BacklogModel['open']): BoardStep => {
   if (id === '') return stay({ ...board, selected: '', detail: null })
   if (id === board.selected) return stay({ ...board, open })
-  return { model: { ...board, selected: id, open, detail: null, comment: '', itemMenu: false }, commands: [LoadItem.make({ id })] }
+  return { model: { ...board, selected: id, open, detail: null, comment: '', picture: null, pictures: {}, itemMenu: false }, commands: [LoadItem.make({ id })] }
 }
 
 /**
@@ -2293,6 +2348,7 @@ const lentComposer = (
     /** Inside a card of its own (the create dialog): no second edge. */
     readonly bare: boolean
     readonly drafted: (value: string) => BacklogMessage
+    readonly attached?: boolean
     readonly send: BacklogMessage
     readonly escape: BacklogMessage | undefined
     readonly above: View.Children<BacklogMessage>
@@ -2346,7 +2402,7 @@ const lentComposer = (
             .attr('id', `${options.id}-send`)
             .class(styles.send)
             .attr('aria-label', 'Send')
-            .attr('disabled', options.value.trim() === '' ? '' : undefined)
+            .attr('disabled', options.value.trim() === '' && !options.attached ? '' : undefined)
             .children(h.span.class(iconMasks.send).children()),
         ),
       ),
@@ -3018,6 +3074,13 @@ const sheet = ({ h, model }: Board) => {
                       .children(
                         h.span.class(styles.commentHead).children(avatar(h, entry.comment.author), entry.comment.author.id, `· ${ago(entry.at, model.readAt)}`),
                         h.div.class(markdownProse).children(...markdownNodes(h, entry.comment.body)),
+                        ...(entry.comment.image
+                          ? [
+                              model.pictures[entry.comment.id]
+                                ? h.img.class(styles.picture).attr('src', model.pictures[entry.comment.id]).attr('alt', 'Attached picture')
+                                : h.span.children('Picture unavailable. Reopen to retry.'),
+                            ]
+                          : []),
                       )
                   : h.li
                       .key(entry.key)
@@ -3042,8 +3105,17 @@ const sheet = ({ h, model }: Board) => {
               send: BacklogMessage.Commented(),
               // The open `@` list takes Escape first; with none open, Escape gives the board back, from the field as anywhere.
               escape: BacklogMessage.ClosedSheet(),
-              above: [],
-              bar: [h.span.class(styles.spacer).children()],
+              attached: model.picture !== null,
+              above: model.picture === null ? [] : [h.img.class(styles.picture).attr('src', model.picture.dataUrl).attr('alt', model.picture.name)],
+              bar: [
+                h.button
+                  .attr('type', 'button')
+                  .attr('id', 'backlog-picture')
+                  .class(styles.toolButton)
+                  .on('click', () => (model.picture ? BacklogMessage.DropPicture() : BacklogMessage.PickPicture()))
+                  .children(model.picture ? 'Remove picture' : 'Picture'),
+                h.span.class(styles.spacer).children(),
+              ],
             }),
           ),
         ),
@@ -3279,6 +3351,8 @@ export const BacklogNoDeps = BacklogDef.make({
       detail: null,
       dragging: [],
       dragFrom: '',
+      picture: null,
+      pictures: {},
       comment: '',
       retitling: null,
       busy: false,
@@ -3355,18 +3429,23 @@ export const BacklogNoDeps = BacklogDef.make({
     ClosedSheet: $ => $.evolve({ selected: '', detail: null, itemMenu: false }),
     Expanded: $ => $.evolve({ open: 'page' }),
     Browsed: ($, { menuId }) => $.run(BrowseComposer.make({ menuId })),
-    LoadedDetail: ($, { detail }) => (detail.item.id === $.model.selected ? $.evolve({ detail }) : $),
+    LoadedDetail: ($, { detail, pictures }) => (detail.item.id === $.model.selected ? $.evolve({ detail, pictures: pictures ?? {} }) : $),
     Moved: ($, { id, status }) => step($, moveOrConfirm($.model, id, status)),
     // A picked card carries the whole pick (dshfiles); an unpicked one carries itself.
     Dragged: ($, { id, from }) => $.evolve({ dragging: $.model.picked.includes(id) ? $.model.picked : [id], dragFrom: from }),
     Dropped: $ => $.evolve({ dragging: [], dragFrom: '' }),
     DroppedOn: ($, { group, before }) => step($, dropOn($.model, group, before)),
+    PickPicture: $ => $.run(HtmlFiles.pick(({ files }) => BacklogMessage.PickedPicture({ id: $.model.selected, files }), { accept: ['image/*'] })),
+    PickedPicture: ($, { id, files }) => (files[0] && id === $.model.selected ? $.evolve({ busy: true }).run(ReadPicture.make({ id, file: files[0] })) : $),
+    PictureRead: ($, { id, picture }) => $.evolve({ busy: false, ...(id === $.model.selected ? { picture } : {}) }),
+    DropPicture: $ => $.evolve({ picture: null }),
     CommentDrafted: ($, { value }) => $.evolve({ comment: value }),
     Commented: $ => {
       const comment = $.model.comment.trim()
-      return comment === '' || $.model.selected === ''
+      const picture = $.model.picture
+      return $.model.busy || (comment === '' && !picture) || $.model.selected === ''
         ? $
-        : $.evolve({ comment: '', busy: true }).run(CommentItem.make({ id: $.model.selected, body: comment }))
+        : $.evolve({ comment: '', picture: null, busy: true }).run(CommentItem.make({ id: $.model.selected, body: comment, ...(picture ? { picture } : {}) }))
     },
     RetitleBegan: $ =>
       $.model.detail === null ? $ : $.evolve({ itemMenu: false, retitling: { id: $.model.detail.item.id, title: $.model.detail.item.title } }),
@@ -3450,6 +3529,7 @@ export const Backlog = BacklogNoDeps.pipe(
       LoadBoard.layer,
       LoadItem.layer,
       MoveItem.layer,
+      ReadPicture.layer,
       CommentItem.layer,
       StartItem.layer,
       ReconcileBoard.layer,

@@ -209,6 +209,7 @@ describe('web: backlog board', () => {
             yield* seeAttached(page, cardIn('doing', title))
             yield* Effect.promise(() => page.locator('#backlog-column-doing').scrollIntoViewIfNeeded())
             yield* shoot('01-board')
+            const picture = yield* Effect.promise(() => page.locator(cardIn('doing', title)).screenshot())
             const checkTarget = (selector: string) =>
               Effect.gen(function* () {
                 if (!phone(viewport)) return
@@ -237,7 +238,23 @@ describe('web: backlog board', () => {
             yield* fill(page, '#backlog-comment', 'Repro on Safari only')
             yield* press(page, '#backlog-comment', 'Enter')
             yield* seeText(page, '#backlog-sheet', 'Repro on Safari only')
+            yield* checkTarget('#backlog-picture')
+            yield* checkTarget('#backlog-comment-send')
+            const chooser = page.waitForEvent('filechooser')
+            yield* Effect.promise(() => page.locator('#backlog-picture').click())
+            yield* Effect.promise(async () => (await chooser).setFiles([{ name: 'reply.png', mimeType: 'image/png', buffer: picture }]))
+            yield* seeVisible(page, '#backlog-sheet img[alt="reply.png"]')
+            yield* Effect.promise(() => page.locator('#backlog-comment-send').click())
+            yield* seeVisible(page, '#backlog-sheet img[alt="Attached picture"]')
+            yield* Effect.promise(() =>
+              page
+                .locator('#backlog-sheet img[alt="Attached picture"]')
+                .evaluate(image => (image instanceof HTMLImageElement ? image.decode() : Promise.reject(new Error('Expected an image')))),
+            )
             yield* shoot('02-item')
+            yield* Effect.promise(() => page.emulateMedia({ colorScheme: 'dark' }))
+            yield* shoot('02-item-dark')
+            yield* Effect.promise(() => page.emulateMedia({ colorScheme: 'light' }))
 
             // Back to todo through the sheet's status select, then start an agent: the run ends in a review gate.
             yield* pickOption(page, 'backlog-status', 'todo')
