@@ -26,6 +26,7 @@ import {
   questionsPanel,
   questionTimelineCard,
 } from './ui-metadata.ts'
+import { answerTitles } from './answer-titles.ts'
 import { SqlClient } from 'effect/sql'
 import {
   type AskAnswer,
@@ -2081,6 +2082,7 @@ export const questionContributions = Effect.fn('question contributions')(functio
     })
 
   return [
+    answerTitles,
     contribute(questionsAsk).impl({ name: 'sqlite', strength: 'default', run: ask }),
     contribute(questionsAnswer).impl({ name: 'sqlite', strength: 'default', run: answer }),
     contribute(questionsAnswerMany).impl({ name: 'sqlite', strength: 'default', run: answerMany }),
