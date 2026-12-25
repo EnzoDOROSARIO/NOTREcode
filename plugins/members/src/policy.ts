@@ -305,6 +305,12 @@ export type Decision = { readonly allowed: true } | { readonly allowed: false; r
 const allow: Decision = { allowed: true }
 const deny = (reason: string): Decision => ({ allowed: false, reason })
 
+/** What a guest is told of any thread its invitation does not open to it: one answer, with what to do next. */
+const guestRefused = (options: { readonly subject: string; readonly right: Right | undefined }): Decision & { readonly allowed: false } => ({
+  allowed: false,
+  reason: `guest ${options.subject} has no ${options.right ?? 'access'} grant on that thread; ask the person who invited you for a new invitation with that right`,
+})
+
 export interface DecideOptions {
   readonly snapshot: Snapshot
   readonly subject: string
@@ -336,9 +342,7 @@ const decide = (options: DecideOptions): Decision => {
     const right = options.right
     const setting = settingOf({ snapshot: options.snapshot, thread: options.thread, defaultVisibility: options.defaultVisibility })
     if (right !== undefined && setting.grants.some(grant => grantMatches(grant.participant, options.subject) && grant.rights.includes(right))) return allow
-    return deny(
-      `guest ${options.subject} has no ${right ?? 'access'} grant on thread ${options.thread.id}; ask its creator for a new invitation with that right`,
-    )
+    return guestRefused({ subject: options.subject, right })
   }
   if (!enforced(options.snapshot) || options.installationOwners.has(options.subject)) return allow
   const project = options.thread === undefined ? options.project : options.thread.project
@@ -439,6 +443,7 @@ export const Policy = {
    * bridged person reached the thread through an open channel, not through an account the owner trusts.
    */
   isGuest: isGuestSubject,
+  guestRefused,
   isGuestGrantPattern,
   grantMatches,
   grantHolds,

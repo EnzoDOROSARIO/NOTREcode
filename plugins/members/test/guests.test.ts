@@ -6,7 +6,7 @@ import { makeDraftsPlugin } from '../../drafts/src/plugin.ts'
 import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { threadsPlugin } from '@notrecode/threads'
-import { messagesList, messagesWatch, threadsCreate, threadsGet, threadsList, threadsTitles } from '@notrecode/threads/contracts'
+import { messagesList, messagesWatch, threadsArchive, threadsCreate, threadsGet, threadsList, threadsPurge, threadsTitles } from '@notrecode/threads/contracts'
 import { Effect, Exit } from 'effect'
 import { type Right, threadsShare, threadsUnshare } from '../src/contracts.ts'
 import { makeMembersPlugin } from '../src/plugin.ts'
@@ -81,6 +81,24 @@ describe('guests', () => {
         [invited.id],
       )
       assert.lengthOf((yield* kernel.invoke(threadsTitles, { threads: [invited.id] }).pipe(withInvocation(anotherInvite))).threads, 0)
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('a guest whose thread was deleted is told to ask for a new invitation, and the owner that there is no such thread', () =>
+    Effect.gen(function* () {
+      const kernel = yield* guestKernel()
+      const invited = yield* createThread(kernel, root, 'Invited')
+      yield* share(kernel, invited.id, ['read', 'queue'])
+      const read = kernel.invoke(threadsGet, { thread: invited.id })
+      assert.strictEqual((yield* read.pipe(withInvocation(guest))).id, invited.id)
+      yield* kernel.invoke(threadsArchive, { thread: invited.id }).pipe(withInvocation(root))
+      const gone = yield* kernel.invoke(threadsPurge, { threads: [invited.id], confirm: true }).pipe(withInvocation(root))
+      assert.deepStrictEqual(gone.purged, [invited.id])
+
+      const told = yield* Effect.flip(read.pipe(withInvocation(guest)))
+      assert.include(JSON.stringify(told), 'ask the person who invited you for a new invitation')
+      assert.strictEqual((yield* Effect.flip(read.pipe(withInvocation(root))))._tag, 'ThreadNotFound')
+      assert.strictEqual((yield* Effect.flip(read.pipe(withInvocation(carol))))._tag, 'ThreadNotFound')
     }).pipe(Effect.provide(database)),
   )
 

@@ -18,6 +18,7 @@ import {
   threadsGet,
   threadsList,
   threadsMany,
+  threadsPurge,
   threadsSearch,
   threadsTitles,
   threadsWatch,
@@ -329,7 +330,7 @@ export const makeAccess = (options: AccessOptions) => {
     remember(state.threads, thread.id, { id: thread.id, project: thread.project, createdBy: thread.createdBy.id })
 
   /**
-   * `undefined` when no such thread exists here (the operation itself then fails with its own not-found error). A
+   * `undefined` when no such thread exists here (a guest is then refused, and for anyone else the operation fails with its own not-found error). A
    * federation resource id (`notre://<owner>/thread/<id>`) is decided on the local thread it names, so a peer's call and
    * a grant on the resource get the same rights as the local id.
    */
@@ -521,8 +522,8 @@ export const makeAccess = (options: AccessOptions) => {
   /**
    * The thread and project a call names: directly, through its run, through its shared draft, through the scope a new
    * space names, or through the scope `spaces.scopeOf` resolves for a page or a space. `missing` when a named thread does
-   * not exist (the operation itself then reports its own not-found); `unresolved` when a named page or space could not be
-   * resolved at all, which a guard refuses rather than guess.
+   * not exist (a guest is refused as on any thread not its own, anyone else gets the operation's own not-found);
+   * `unresolved` when a named page or space could not be resolved at all, which a guard refuses rather than guess.
    */
   const targetOf = (decoded: Target | undefined, invocation: Invocation) =>
     Effect.gen(function* () {
@@ -589,8 +590,10 @@ export const makeAccess = (options: AccessOptions) => {
       const snapshot = yield* current
       if (exempt(snapshot, invocation)) return Verdict.allow
       const target = yield* targetOf(decoded, invocation)
+      const subject = subjectOf(invocation)
+      const guest = Policy.isGuest(subject)
 
-      if (target.missing) return Verdict.allow
+      if (target.missing) return guest ? Verdict.deny(Policy.guestRefused({ subject, right }).reason) : Verdict.allow
       if (target.unresolved)
         return Verdict.deny(
           `${operation} names a page or a space whose scope could not be resolved, so its access could not be checked; nothing was changed. Read the tree with \`notre spaces list\` (or enable spaces with \`notre plugins enable spaces\`), then retry.`,
@@ -600,6 +603,7 @@ export const makeAccess = (options: AccessOptions) => {
       if (!decision.allowed) return Verdict.deny(decision.reason)
       if (destinationId !== undefined) {
         const to = yield* factsOf(destinationId)
+        if (to === undefined && guest) return Verdict.deny(Policy.guestRefused({ subject, right }).reason)
         if (to !== undefined) {
           const destination = decide({ snapshot, invocation, operation, right, thread: to, project: to.project })
           if (!destination.allowed) return Verdict.deny(destination.reason)
@@ -637,7 +641,7 @@ export const makeAccess = (options: AccessOptions) => {
         const thread = yield* factsOf(stored.thread)
         const decision =
           thread === undefined
-            ? { allowed: false as const, reason: `artifact ${named.id} belongs to a thread that is gone; a guest reads only the thread it was invited to` }
+            ? Policy.guestRefused({ subject: subjectOf(invocation), right: 'read' })
             : decide({ snapshot, invocation, operation, right: 'read', thread, project: thread.project })
         if (decision.allowed) return Verdict.allow
         // Stored for another thread, the file may still be one her thread shows: the same bytes attached there again, or a
@@ -1184,6 +1188,17 @@ export const makeAccess = (options: AccessOptions) => {
       select: operation => isGuarded(operation.id) && isStreamingOperation(operation),
       build: operation => watchStream(operation.id, rightOf(operation.id))(operation),
     }),
+    whenLoaded(
+      // A deleted thread's facts go with it: a guest still holding its link is then refused with what to do next.
+      contribute(threadsPurge).finalize({
+        name: 'forget-purged-threads',
+        map: output =>
+          Effect.sync(() => {
+            for (const thread of output.purged) state.threads.delete(thread)
+            return output
+          }),
+      }),
+    ),
     whenLoaded(
       contribute(threadsList).finalize({
         name: 'filter-threads-list',

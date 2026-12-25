@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
-import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
+import { messagesList, messagesSend, threadsCreate, threadsGet } from '@notrecode/threads/contracts'
 import { Effect, type Scope } from 'effect'
 import { threadsShare } from '../../members/src/contracts.ts'
 import { agentQueueAdd, agentQueueFind, agentQueueList, agentQueuePause, agentQueueSend, agentQueueSendAll } from '../src/queue-contracts.ts'
@@ -107,6 +107,29 @@ describe("a guest on a thread's queue", () => {
       assert.include(never, 'OperationDenied')
       assert.strictEqual(yield* find(waitingId), never)
       assert.strictEqual(yield* find(postedId), never)
+    }),
+  )
+
+  live('is told to ask for a new invitation by every call on a thread not open to them, in one wording', ({ unshared }) =>
+    Effect.gen(function* () {
+      const kernel = yield* Kernel
+      const absent = '00000000-0000-4000-8000-000000000000'
+      const calls = {
+        'agent.queue.list': (threadId: string) => refusal(kernel.invoke(agentQueueList, { threadId }).pipe(guest), threadId),
+        'agent.queue.send': (threadId: string) => refusal(kernel.invoke(agentQueueSend, { threadId, id: 'q1' }).pipe(guest), threadId),
+        'agent.queue.sendAll': (threadId: string) => refusal(kernel.invoke(agentQueueSendAll, { threadId }).pipe(guest), threadId),
+        'agent.queue.find': (threadId: string) => refusal(kernel.invoke(agentQueueFind, { threadId, clientId: waitingId }).pipe(guest), threadId),
+        'messages.list': (threadId: string) => refusal(kernel.invoke(messagesList, { thread: threadId }).pipe(guest), threadId),
+        'threads.get': (threadId: string) => refusal(kernel.invoke(threadsGet, { thread: threadId }).pipe(guest), threadId),
+      }
+      for (const [operation, call] of Object.entries(calls)) {
+        const told = yield* call(unshared)
+        assert.include(told, 'OperationDenied', operation)
+        assert.include(told, 'ask the person who invited you for a new invitation', operation)
+        assert.strictEqual(yield* call(absent), told, operation)
+      }
+      const owner = yield* Effect.flip(kernel.invoke(threadsGet, { thread: absent }))
+      assert.strictEqual(owner._tag, 'ThreadNotFound', 'the owner is told there is no such thread')
     }),
   )
 })
