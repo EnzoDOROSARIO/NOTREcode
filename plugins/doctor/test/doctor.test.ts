@@ -7,6 +7,7 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { healthReport } from '@notrecode/runtime-contracts/health'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
+import { Host } from '@notrecode/host'
 import { Effect, FileSystem, Layer, Path, Schema } from 'effect'
 import { DoctorReport } from '@notrecode/runtime-contracts/doctor'
 import { distributionBuiltins } from '@notrecode/runtime/builtins'
@@ -182,6 +183,7 @@ const subscriptionOnlyPlugin = definePlugin({
 const builtinChecks = [
   'home',
   'database',
+  'server',
   'config',
   'plugins',
   'trust',
@@ -294,6 +296,40 @@ describe('installation.doctor', () => {
       }).pipe(Effect.provide(platform)),
     // The first boot of the whole set, which is what doctor checks: 15.1 s on the Linux host (load 18, module cache off,
     // 2026-12-23) when this file is the first of its worker. The later cases find the modules loaded.
+    30_000,
+  )
+
+  it.live(
+    '`server` warns with the one next step when the server this home records runs at a lowered priority',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const servers = path.join(dirs.home, 'servers')
+        const host = yield* Host
+        const at = (niceness: number) =>
+          session({
+            home: dirs.home,
+            profile: { project: dirs.project, pluginLoad: 'off' },
+            use: Effect.gen(function* () {
+              const kernel = yield* Kernel
+              const report = Schema.decodeUnknownSync(DoctorReport)(yield* kernel.invokeEncoded('installation.doctor', {}))
+
+              return report.findings.find(finding => finding.check === 'server')
+            }),
+          }).pipe(Effect.provideService(Host, { ...host, platform: 'darwin', niceness: () => Effect.succeed(niceness) }))
+        assert.strictEqual((yield* at(10))?.summary, 'no `notre serve` runs for this home')
+        // `darwin`: a Linux machine may put this very process in its idle class, which is another warning.
+        // This process stands for the server: a live pid both files name.
+        yield* fs.makeDirectory(servers, { recursive: true })
+        for (const file of ['served.json', 'serve.lock']) yield* fs.writeFileString(path.join(servers, file), JSON.stringify({ pid: host.pid }))
+        assert.strictEqual((yield* at(0))?.status, 'ok')
+        const lowered = yield* at(10)
+        assert.strictEqual(lowered?.status, 'warn')
+        assert.include(lowered?.summary ?? '', 'nice 10')
+        assert.include(lowered?.hint ?? '', 'notre serve --restart')
+      }).pipe(Effect.provide(platform)),
     30_000,
   )
 

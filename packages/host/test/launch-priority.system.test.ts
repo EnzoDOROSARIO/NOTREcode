@@ -1,8 +1,10 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Stream } from 'effect'
-import { ChildProcessSpawner } from 'effect/process'
-import { LaunchPriority } from '../src/index.ts'
+import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { niceOfShell } from './fixtures/nice-of-shell.ts'
+import { LaunchPriority, ProcessStanding } from '../src/index.ts'
+import { nodeHost } from '../src/node.ts'
 
 /**
  * The claim that cannot be checked from argv alone: the priority a child *and* its grandchild report, and the pid the
@@ -15,7 +17,7 @@ import { LaunchPriority } from '../src/index.ts'
  */
 
 /** Prints the shell's pid and its niceness, then a grandchild's: both inherit what the launch set. */
-const probe = ['echo "self $$ $(ps -o nice= -p $$)"', `sh -c 'echo "grandchild $$ $(ps -o nice= -p $$)"'`].join('\n')
+const probe = [`echo "self $$ $(${niceOfShell})"`, `sh -c 'echo "grandchild $$ $(${niceOfShell})"'`].join('\n')
 
 interface Reported {
   readonly whose: string
@@ -70,8 +72,9 @@ describe('an agent\u2019s command tree runs at the setting', () => {
             assert.isDefined(grandchild, 'the probe did not report its grandchild\u2019s niceness')
             // The pid the server signals and a keeper re-attaches to is the program's own, not a wrapper that stayed alive.
             assert.strictEqual(self?.pid, ran.pid, 'nice must exec the program, so the pid stays the same')
-            assert.strictEqual(self?.nice, 10)
-            assert.strictEqual(grandchild?.nice, 10)
+            const expected = Math.max(10, (yield* nodeHost.niceness(nodeHost.pid)) ?? 0)
+            assert.strictEqual(self?.nice, expected)
+            assert.strictEqual(grandchild?.nice, expected)
           }),
         ),
       probeBudget,
@@ -83,13 +86,38 @@ describe('an agent\u2019s command tree runs at the setting', () => {
         Effect.scoped(
           Effect.gen(function* () {
             const ran = yield* ranAt({ priority: null })
+            const own = (yield* nodeHost.niceness(nodeHost.pid)) ?? 0
             assert.strictEqual(ran.exitCode, 0, `the probe exited ${ran.exitCode}: ${ran.lines.join(' | ')}`)
             const seen = reported(ran.lines)
             assert.strictEqual(seen.length, 2, `the probe reported ${seen.length} processes: ${ran.lines.join(' | ')}`)
             assert.deepStrictEqual(
               seen.map(each => each.nice),
-              [0, 0],
+              Array.from({ length: 2 }, () => own),
             )
+          }),
+        ),
+      probeBudget,
+    )
+
+    it.effect(
+      'a launcher that runs lowered itself starts its agent at the setting, not at the sum',
+      () =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+            const launcher = yield* spawner.spawn(
+              ChildProcess.make('nice', ['-n', '5', process.execPath, new URL('fixtures/lowered-launcher.ts', import.meta.url).pathname], {
+                stdin: 'ignore',
+                stdout: 'pipe',
+              }),
+            )
+            const printed = yield* launcher.stdout.pipe(Stream.decodeText, Stream.mkString)
+            const own = (yield* nodeHost.niceness(nodeHost.pid)) ?? 0
+            const [launcherAt = Number.NaN, agentAt] = printed.trim().split(' ').map(Number)
+            const furthest = nodeHost.platform === 'darwin' ? 20 : 19
+            // A machine that keeps every `node` in its idle class sets the launcher's niceness itself.
+            if (!(yield* ProcessStanding.of(nodeHost.pid)).idleClass) assert.strictEqual(launcherAt, Math.min(furthest, own + 5))
+            assert.strictEqual(agentAt, Math.max(launcherAt, 10))
           }),
         ),
       probeBudget,

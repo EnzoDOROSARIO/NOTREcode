@@ -13,7 +13,8 @@ import { nodeHost } from '../src/node.ts'
  * program's own — a stop, a signal and a keeper re-attach all follow that pid.
  */
 
-const asPlatform = (platform: string) => Effect.provideService(Host, { ...nodeHost, platform })
+/** A host at `own` niceness: normal unless a case says otherwise, since the machine that runs this may lower its tests. */
+const asPlatform = (platform: string, own = 0) => Effect.provideService(Host, { ...nodeHost, platform, niceness: () => Effect.succeed(own) })
 
 const standard = (command: ChildProcess.Command) => {
   if (!ChildProcess.isStandardCommand(command)) throw new Error('a launch is one command, never a pipeline')
@@ -23,7 +24,7 @@ const standard = (command: ChildProcess.Command) => {
 /** The program every case launches: a file that is really there, since a niced launch looks the program up first. */
 const program = process.execPath
 
-const launchOf = (input: { readonly priority: number | null | undefined; readonly platform: string; readonly binary?: string }) =>
+const launchOf = (input: { readonly priority: number | null | undefined; readonly platform: string; readonly binary?: string; readonly own?: number }) =>
   Effect.gen(function* () {
     const command = yield* LaunchPriority.launch({
       priority: input.priority,
@@ -33,7 +34,7 @@ const launchOf = (input: { readonly priority: number | null | undefined; readonl
     })
 
     return standard(command)
-  }).pipe(Effect.provide(NodeServices.layer), asPlatform(input.platform))
+  }).pipe(Effect.provide(NodeServices.layer), asPlatform(input.platform, input.own))
 
 describe('a launch runs below the owner\u2019s apps', () => {
   it.effect('wraps the program in nice at the setting, keeping the program and its arguments whole', () =>
@@ -44,6 +45,17 @@ describe('a launch runs below the owner\u2019s apps', () => {
       // The rest of the launch is the one the caller asked for: `nice` changes the schedule alone.
       assert.strictEqual(command.options.cwd, '/workspace')
       assert.strictEqual(command.options.extendEnv, false)
+    }),
+  )
+
+  it.effect('adds only what is missing when the launcher runs lowered itself, so priorities never add up', () =>
+    Effect.gen(function* () {
+      const same = yield* launchOf({ priority: 10, platform: 'darwin', own: 10 })
+      assert.strictEqual(same.command, program, 'a server at 10 starts an agent at 10, not at 20')
+      const further = yield* launchOf({ priority: 19, platform: 'linux', own: 10 })
+      assert.deepStrictEqual([...further.args], ['-n', '9', program, '-p', 'hello world'])
+      const lower = yield* launchOf({ priority: 10, platform: 'linux', own: 15 })
+      assert.strictEqual(lower.command, program, 'no launch can raise a priority')
     }),
   )
 
@@ -93,7 +105,7 @@ describe('a launch runs below the owner\u2019s apps', () => {
       assert.deepStrictEqual([...command.args], ['-n', '10', '/bin/sh', '-c', 'pnpm dev | tee log.txt'])
       // The pipe belongs to the script: the shell option would wrap the launch a second time.
       assert.strictEqual(command.options.shell, false)
-    }),
+    }).pipe(asPlatform('darwin')),
   )
 
   it.effect('leaves a shell line as the runtime always ran it when the setting is off', () =>
@@ -108,15 +120,15 @@ describe('a launch runs below the owner\u2019s apps', () => {
 
 describe('the priority a launch uses', () => {
   it('is the setting on macOS and Linux, and nothing elsewhere', () => {
-    assert.strictEqual(LaunchPriority.effective({ priority: 10, platform: 'darwin' }), 10)
-    assert.strictEqual(LaunchPriority.effective({ priority: 19, platform: 'linux' }), 19)
-    assert.strictEqual(LaunchPriority.effective({ priority: 10, platform: 'win32' }), null)
-    assert.strictEqual(LaunchPriority.effective({ priority: 10, platform: 'unknown' }), null)
+    assert.strictEqual(LaunchPriority.added({ priority: 10, platform: 'darwin', own: 0 }), 10)
+    assert.strictEqual(LaunchPriority.added({ priority: 19, platform: 'linux', own: undefined }), 19)
+    assert.strictEqual(LaunchPriority.added({ priority: 10, platform: 'win32', own: 0 }), null)
+    assert.strictEqual(LaunchPriority.added({ priority: 10, platform: 'unknown', own: 0 }), null)
   })
 
   it('is off when nothing set one', () => {
-    assert.strictEqual(LaunchPriority.effective({ priority: null, platform: 'darwin' }), null)
-    assert.strictEqual(LaunchPriority.effective({ priority: undefined, platform: 'linux' }), null)
+    assert.strictEqual(LaunchPriority.added({ priority: null, platform: 'darwin', own: 0 }), null)
+    assert.strictEqual(LaunchPriority.added({ priority: undefined, platform: 'linux', own: 0 }), null)
   })
 
   it('decodes off, and a value from 1 to 19, and nothing else', () => {

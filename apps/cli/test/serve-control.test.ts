@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Host } from '@notrecode/host'
+import { Host, ProcessStanding } from '@notrecode/host'
 import { Effect, FileSystem, Path } from 'effect'
 import { serveControl } from '../src/commands/serve-control.ts'
 
@@ -69,6 +69,7 @@ describe('serve status', () => {
       assert.deepStrictEqual(state, {
         _tag: 'Serving',
         pid: host.pid,
+        ...(yield* ProcessStanding.of(host.pid)),
         url: 'http://127.0.0.1:9',
         build: 'b1',
         version: '0.0.0-test',
@@ -91,7 +92,17 @@ describe('serve status', () => {
 })
 
 describe('serve stop', () => {
-  const serving = { _tag: 'Serving', pid: 42, url: 'http://127.0.0.1:7340', build: 'b1', version: 'v', unit: undefined, answers: true } as const
+  const serving = {
+    _tag: 'Serving',
+    pid: 42,
+    niceness: 0,
+    idleClass: false,
+    url: 'http://127.0.0.1:7340',
+    build: 'b1',
+    version: 'v',
+    unit: undefined,
+    answers: true,
+  } as const
 
   it('stops a terminal server at once with SIGTERM, as Ctrl-C does', () => {
     assert.deepStrictEqual(serveControl.planStop({ state: serving, drain: false, uid: '501' }), { _tag: 'Signal', pid: 42, signal: 'SIGTERM', unit: undefined })

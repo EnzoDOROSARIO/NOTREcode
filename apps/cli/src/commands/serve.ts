@@ -31,6 +31,7 @@ import { served, type LiveServer, type ServedAddress } from '../served.ts'
 import { ServeExit, type ServeExitArm } from '../serve-exit.ts'
 import { type ServedSocket, serveHandoff } from '../serve-handoff.ts'
 import { servingDecision } from '../serve-decision.ts'
+import { servePriority } from '../serve-priority.ts'
 import { dropTurn, takeHotSince, takeServeSocket } from '../serve-successor.ts'
 import { serviceUnit } from '../serve-unit.ts'
 import { buildKey, relationOf, type BuildRelation } from '../shared-server/build-id.ts'
@@ -56,6 +57,8 @@ export interface ServeOptions {
   readonly hot?: boolean | undefined
   /** `--pinned`: this process stays on the revision it started from (`../main.ts` fixed it before anything loaded), and its updates tell it what changed. */
   readonly pinned?: boolean | undefined
+  /** `--allow-low-priority`: start or replace the server from a lowered shell all the same (`../serve-priority.ts`). */
+  readonly allowLowPriority?: boolean
   /** `--profile`: the user profile this server boots with (`serve install` writes it into the unit). */
   readonly profile?: string | undefined
 }
@@ -477,6 +480,8 @@ const runServeWith = Effect.fn('serve run')(function* (options: ServeOptions) {
       // A unit that ran this command keeps supervising the server that answers, not this exiting process (`../serve-unit.ts`).
       return yield* serviceUnit.adoptServer({ pid: live.value.pid, unit: live.value.unit })
     }
+    // A unit's own manager or server starts the next one, at the priority it has: this shell's does not reach it.
+    if (live.value.unit === undefined) yield* servePriority.check({ home, allowed: options.allowLowPriority === true, successor: false })
     return yield* (yield* Effect.promise(() => import('./serve-replace.ts'))).replaceServe({
       live: live.value,
       open: options.open === true,
@@ -487,6 +492,7 @@ const runServeWith = Effect.fn('serve run')(function* (options: ServeOptions) {
     })
   }
   const takeover = options.successor === true
+  yield* servePriority.check({ home, allowed: options.allowLowPriority === true, successor: takeover })
   // Taken by every serve, used by a successor alone: one started from a shell that inherited it missed no save.
   const startedAt = yield* takeHotSince
   const socket = yield* takeServeSocket

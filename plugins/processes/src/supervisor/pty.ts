@@ -1,4 +1,4 @@
-import { Host, LaunchPriority } from '@notrecode/host'
+import { LaunchPriority } from '@notrecode/host'
 import { Duration, Effect, Schema } from 'effect'
 
 /**
@@ -86,9 +86,8 @@ const bunRuntime = (): BunRuntime | undefined => {
 const eofGraceMs = 500
 
 const bunPty = Effect.fn('pty spawn bun')(function* (bun: BunRuntime, options: PtyOptions) {
-  const host = yield* Host
   // `nice` in front of the shell, so a line's own `|` and `&&` keep their meaning and the whole tree is niced with it.
-  const program = LaunchPriority.shellCommand({ priority: options.priority, platform: host.platform, script: options.command })
+  const program = yield* LaunchPriority.shellCommand({ priority: options.priority, script: options.command })
   const decoder = new TextDecoder()
   const pending: Array<string> = []
   let dataListener: ((data: string) => void) | undefined
@@ -173,8 +172,7 @@ const bunPty = Effect.fn('pty spawn bun')(function* (bun: BunRuntime, options: P
 })
 
 const nodePty = Effect.fn('pty spawn node')(function* (options: PtyOptions) {
-  const host = yield* Host
-  const program = LaunchPriority.shellCommand({ priority: options.priority, platform: host.platform, script: options.command })
+  const program = yield* LaunchPriority.shellCommand({ priority: options.priority, script: options.command })
   const binding = yield* Effect.tryPromise({
     try: () => import('@lydell/node-pty'),
     catch: error =>

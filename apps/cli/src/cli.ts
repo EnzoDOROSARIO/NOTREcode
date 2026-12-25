@@ -286,6 +286,12 @@ const serve = Command.make(
         'User profile the server boots with (`--profile <name>`), as the installed unit passes it; refused when nothing declares that name. `notre --profile <name> serve` works too.',
       ),
     ),
+    allowLowPriority: Flag.Boolean('allow-low-priority').pipe(
+      Flag.withDefault(false),
+      Flag.withDescription(
+        "Start or replace the server from a shell whose priority is lowered (an agent's), which is refused otherwise: the server keeps that priority through its own restarts.",
+      ),
+    ),
     open: Flag.Boolean('open').pipe(Flag.withDefault(false), Flag.withDescription('Open the one-use login link in the default browser once it is printed.')),
   },
   config =>
@@ -297,6 +303,7 @@ const serve = Command.make(
           host: Option.getOrUndefined(config.host),
           restart: config.restart,
           successor: config.successor,
+          allowLowPriority: config.allowLowPriority,
           open: config.open,
           hot: Option.getOrUndefined(config.hot),
           pinned: config.pinned,

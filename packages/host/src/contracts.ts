@@ -77,6 +77,11 @@ export interface HostShape {
    */
   readonly activeResources: Effect.Effect<ReadonlyArray<string> | undefined>
   /**
+   * How far a running process gives way to the others: 0 is normal, 1 to 19 (20 on macOS) lowered. `undefined` when no
+   * process has that pid, and off Node.
+   */
+  readonly niceness: (pid: number) => Effect.Effect<number | undefined>
+  /**
    * Every address a local network interface holds, in interface order. A server bound to `0.0.0.0` or `::` is reachable
    * at each of them; a page a browser opens from one of them is served by this machine. Empty off Node.
    */

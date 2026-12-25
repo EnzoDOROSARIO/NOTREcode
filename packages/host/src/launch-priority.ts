@@ -33,14 +33,25 @@ const ProcessPriority = Schema.NullOr(Schema.Int.check(Schema.isBetween({ minimu
 /** Which platforms have a `nice` to exec through. Elsewhere a launch runs as it always did. */
 const platformsWithNice = new Set(['darwin', 'linux'])
 
-interface PriorityInput {
-  readonly priority: number | null | undefined
-  readonly platform: string
+/**
+ * What `nice -n` has to add for a child to run at `priority`, or null for nothing: off, a platform where `nice` would not be
+ * `nice`, or a launcher that is as low already. `nice` counts from the niceness of the process that calls it, so passing
+ * the setting itself ran the agents of a server at 10 at 20 (2026-12-24). A launcher below the setting keeps its own:
+ * nobody but root can raise a priority.
+ */
+const added = (input: { readonly priority: number | null | undefined; readonly platform: string; readonly own: number | undefined }): number | null => {
+  if (!platformsWithNice.has(input.platform) || input.priority === null || input.priority === undefined) return null
+  const missing = input.priority - (input.own ?? 0)
+
+  return missing > 0 ? missing : null
 }
 
-/** The niceness a launch uses here, or null for off and for a platform where `nice` would not be `nice`. */
-const effective = (input: PriorityInput): number | null =>
-  platformsWithNice.has(input.platform) && input.priority !== null && input.priority !== undefined ? input.priority : null
+/** `added` for a launch by this process. */
+const addedHere = Effect.fn('launch priority added')(function* (priority: number | null | undefined) {
+  const host = yield* Host
+
+  return added({ priority, platform: host.platform, own: yield* host.niceness(host.pid) })
+})
 
 /**
  * The setting as a launch reads it: unset means the default (10 on macOS and Linux), and `null` means the person turned
@@ -87,10 +98,10 @@ const finds = Effect.fn('launch priority finds the program')(function* (input: {
   return false
 })
 
-/** The word that runs `program` (with `args`) through `nice` at `priority`, and nothing else in front of it. */
-const niced = (priority: number, program: string, args: ReadonlyArray<string>): readonly [string, ReadonlyArray<string>] => [
+/** The words that run `program` (with `args`) through `nice`, `more` lower than this process, and nothing else in front of it. */
+const niced = (more: number, program: string, args: ReadonlyArray<string>): readonly [string, ReadonlyArray<string>] => [
   'nice',
-  ['-n', String(priority), program, ...args],
+  ['-n', String(more), program, ...args],
 ]
 
 /** What to spawn: the program itself, or `nice` in front of it. `nice` execs, so the pid stays the program's. */
@@ -100,9 +111,8 @@ const launch = Effect.fn('launch priority command')(function* (input: {
   readonly args: ReadonlyArray<string>
   readonly options: ChildProcess.CommandOptions
 }) {
-  const host = yield* Host
-  const priority = effective({ priority: input.priority, platform: host.platform })
-  if (priority === null) return ChildProcess.make(input.binary, [...input.args], input.options)
+  const more = yield* addedHere(input.priority)
+  if (more === null) return ChildProcess.make(input.binary, [...input.args], input.options)
   // `nice` would start and then exit 127: the caller's own "could not start" never happens, and the person reads a
   // number instead of the next step. Look the program up first, so a niced launch fails where an unniced one does.
   if (!(yield* finds({ program: input.binary, searchPath: yield* searchPathOf(input.options) })))
@@ -111,7 +121,7 @@ const launch = Effect.fn('launch priority command')(function* (input: {
       message: 'it is not installed, or not on this PATH',
       hint: `Install ${input.binary}, or add its folder to PATH.`,
     })
-  const [command, args] = niced(priority, input.binary, input.args)
+  const [command, args] = niced(more, input.binary, input.args)
 
   return ChildProcess.make(command, [...args], input.options)
 })
@@ -121,15 +131,12 @@ const launch = Effect.fn('launch priority command')(function* (input: {
  * script's own pipes and `&&` keep their meaning and every process the script starts inherits the priority. For a caller
  * that cannot build a `ChildProcess.Command` (a terminal binding takes a file and its arguments).
  */
-const shellCommand = (input: {
-  readonly priority: number | null | undefined
-  readonly platform: string
-  readonly script: string
-}): readonly [string, ReadonlyArray<string>] => {
-  const priority = effective({ priority: input.priority, platform: input.platform })
+const shellCommand = Effect.fn('launch priority shell words')(function* (input: { readonly priority: number | null | undefined; readonly script: string }) {
+  const more = yield* addedHere(input.priority)
+  const plain: readonly [string, ReadonlyArray<string>] = ['/bin/sh', ['-c', input.script]]
 
-  return priority === null ? ['/bin/sh', ['-c', input.script]] : niced(priority, '/bin/sh', ['-c', input.script])
-}
+  return more === null ? plain : niced(more, plain[0], plain[1])
+})
 
 /** A shell line as one command: `/bin/sh -c <script>`, through `nice` when this process is niced. */
 const launchScript = Effect.fn('launch priority shell')(function* (input: {
@@ -137,12 +144,11 @@ const launchScript = Effect.fn('launch priority shell')(function* (input: {
   readonly script: string
   readonly options: ChildProcess.CommandOptions
 }) {
-  const host = yield* Host
-  const priority = effective({ priority: input.priority, platform: host.platform })
-  // Off: the script as the runtime always ran it, with the shell option making it one line.
-  if (priority === null) return ChildProcess.make(input.script, { ...input.options, shell: true })
-  // On: `nice` in front of a shell the launch names itself, so the shell option cannot wrap it a second time.
-  const [command, args] = niced(priority, '/bin/sh', ['-c', input.script])
+  const more = yield* addedHere(input.priority)
+  // Nothing to add: the script as the runtime always ran it, with the shell option making it one line.
+  if (more === null) return ChildProcess.make(input.script, { ...input.options, shell: true })
+  // Else `nice` in front of a shell the launch names itself, so the shell option cannot wrap it a second time.
+  const [command, args] = niced(more, '/bin/sh', ['-c', input.script])
 
   return ChildProcess.make(command, [...args], { ...input.options, shell: false })
 })
@@ -152,7 +158,7 @@ export const LaunchPriority = {
   /** The niceness a launch uses when nobody set one, on the two platforms that have a `nice`. */
   default: 10,
   chosen,
-  effective,
+  added,
   shellCommand,
   launch,
   launchScript,

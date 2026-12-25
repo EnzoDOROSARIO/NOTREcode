@@ -1,4 +1,4 @@
-import { Host, LaunchPriority } from '@notrecode/host'
+import { LaunchPriority } from '@notrecode/host'
 import type { HeavyMachine } from '@notrecode/host/heavy-runs'
 import { captureProcess } from '@notrecode/kernel/bounded-output'
 import { processState } from '@notrecode/kernel/process-state'
@@ -159,9 +159,8 @@ const make = Effect.fn('command bundle make')(function* (options: { readonly dir
     if (lock === null) return `git could not name the git directory of ${directory}`
     if ((yield* running) !== null) return `another build of the command still runs (${lock})`
     const script = `(set -C; echo $$ > ${quote(lock)}) 2>/dev/null || exit ${lockHeld}; exec ${build.map(quote).join(' ')}`
-    const [command, args] = LaunchPriority.shellCommand({
+    const [command, args] = yield* LaunchPriority.shellCommand({
       priority: input.yielding ? lowest : null,
-      platform: (yield* Host).platform,
       script,
     })
     const line = build.join(' ')

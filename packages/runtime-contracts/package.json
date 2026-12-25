@@ -58,6 +58,7 @@
     "./secret-reference": "./src/secret-reference.ts",
     "./secrets": "./src/secrets.ts",
     "./serve-restart": "./src/serve-restart.ts",
+    "./server-priority": "./src/server-priority.ts",
     "./servers": "./src/servers.ts",
     "./services": "./src/services.ts",
     "./setting-controls": "./src/setting-controls.ts",

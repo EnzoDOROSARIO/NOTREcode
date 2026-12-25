@@ -6,6 +6,7 @@ import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { databaseSize } from '@notrecode/runtime-contracts/database-size'
 import { healthList } from '@notrecode/runtime-contracts/health'
 import { pluginsHistory } from '@notrecode/plugin-host/contracts'
+import { Host, ProcessStanding } from '@notrecode/host'
 import { Cause, Config, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { Dns, NetAddress } from 'effect/net'
 import { ChildProcessSpawner } from 'effect/process'
@@ -16,6 +17,8 @@ import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { Toolchain } from '@notrecode/toolchain/toolchain'
 import { runtimeInfo } from '@notrecode/runtime/runtime-operations'
 import { trustStatus } from '@notrecode/runtime/trust'
+import { ServerPriority } from '@notrecode/runtime-contracts/server-priority'
+import { notreCommandFor } from '@notrecode/runtime-contracts/notre-command'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { aliasLevelOf, aliasWordPath, declaredAliasLetters, resolveAliasClaims } from '@notrecode/runtime-contracts/cli-aliases'
 import { kebab } from '@notrecode/runtime-contracts/kebab'
@@ -98,6 +101,9 @@ const ClisView = Schema.Array(
     testedAgainst: Schema.optionalKey(Schema.String),
   }),
 )
+
+/** The pid `<home>/servers/served.json` and `serve.lock` name. Nothing else of the record is read: it holds a credential. */
+const ServerPid = Schema.fromJsonString(Schema.Struct({ pid: Schema.Int }))
 
 /** What `config.get` answers for a setting: the first value, by scope precedence. */
 const SelectedAgent = Schema.Struct({ settings: Schema.Array(Schema.Struct({ value: Schema.Unknown })) })
@@ -668,6 +674,29 @@ export const doctorPlugin = definePlugin({
       )
     })
 
+    /** The priority of this home's `notre serve`: a lowered one makes the whole app wait behind builds, and no restart by itself ends it. */
+    const serverCheck = Effect.fn('doctor server')(function* () {
+      const host = yield* Host
+      const pidIn = (file: string) =>
+        fs.readFileString(path.join(config.home, 'servers', file)).pipe(Effect.flatMap(Schema.decodeUnknownEffect(ServerPid)), Effect.option)
+      const [recorded, held] = yield* Effect.all([pidIn('served.json'), pidIn('serve.lock')])
+      // A pid only one of them names may belong to another program by now (`notre serve status` says so).
+      if (Option.isNone(recorded) || Option.isNone(held) || recorded.value.pid !== held.value.pid || !(yield* host.isAlive(held.value.pid)))
+        return ok('server', 'no `notre serve` runs for this home')
+      const standing = yield* ProcessStanding.of(held.value.pid).pipe(Effect.provideService(FileSystem.FileSystem, fs))
+      if (!ServerPriority.lowered(standing))
+        return ok(
+          'server',
+          `\`notre serve\` (pid ${String(held.value.pid)}) runs${standing.niceness === undefined ? '; its priority is unknown here' : ' at normal priority'}`,
+        )
+
+      return warn(
+        'server',
+        `\`notre serve\` (pid ${String(held.value.pid)}) ${ServerPriority.summary(standing)}`,
+        ServerPriority.hint(standing, yield* notreCommandFor({ home: config.home })),
+      )
+    })
+
     const contributions = [
       contribute(installationDoctor).impl({
         name: 'runtime',
@@ -677,6 +706,7 @@ export const doctorPlugin = definePlugin({
             const findings = yield* Effect.all([
               homeCheck(),
               databaseCheck(),
+              serverCheck(),
               configCheck(),
               pluginsCheck(),
               trustCheck(),

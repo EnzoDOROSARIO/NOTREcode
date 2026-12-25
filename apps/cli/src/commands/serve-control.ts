@@ -1,5 +1,7 @@
-import { Host } from '@notrecode/host'
+import { Host, ProcessStanding } from '@notrecode/host'
 import { captureProcess } from '@notrecode/kernel/bounded-output'
+import { notreCommandFor } from '@notrecode/runtime'
+import { ServerPriority } from '@notrecode/runtime-contracts/server-priority'
 import { Duration, Effect, Option, Schedule } from 'effect'
 import { FetchHttpClient, HttpClient } from 'effect/http'
 import { cliErrors } from '../errors.ts'
@@ -17,6 +19,10 @@ type ServeState =
   | {
       readonly _tag: 'Serving'
       readonly pid: number
+      /** Its priority: 0 is normal, above it lowered; `undefined` when the OS does not say. */
+      readonly niceness: number | undefined
+      /** The machine itself runs it after everything else (Linux's idle class), whatever shell started it. */
+      readonly idleClass: boolean
       readonly url: string
       readonly build: string | undefined
       readonly version: string | undefined
@@ -49,6 +55,7 @@ const inspect = Effect.fn('serve inspect')(function* (home: string) {
   const serving: ServeState = {
     _tag: 'Serving',
     pid: record.value.pid,
+    ...(yield* ProcessStanding.of(record.value.pid)),
     url,
     build: record.value.build,
     version: record.value.version,
@@ -90,6 +97,7 @@ const status = Effect.fn('serve status')(function* () {
   const out = yield* Output
   const home = yield* served.home
   const state = yield* inspect(home)
+  const command = yield* notreCommandFor({ home })
   yield* render(
     { home, ...state },
     Effect.gen(function* () {
@@ -100,6 +108,7 @@ const status = Effect.fn('serve status')(function* () {
         )
       yield* out.line(`serving ${state.url}${state.answers ? '' : ' (not answering /health)'}`)
       yield* out.line(`pid: ${String(state.pid)}`)
+      if (ServerPriority.lowered(state)) yield* out.line(`priority: ${ServerPriority.summary(state)}. ${ServerPriority.hint(state, command)}`)
       yield* out.line(`build: ${state.build ?? 'unknown'}${state.version === undefined ? '' : ` (${state.version})`}`)
       yield* out.line(`runs as: ${howItRuns(state.unit)}`)
       yield* out.line(`home: ${home}`)
