@@ -105,11 +105,11 @@ describe('threads.search in pieces', () => {
     ['with the index', threadsPlugin, true],
     ['without the index', makeThreadsPlugin({ search: 'like' }), false],
   ] as const)
-    it.live(`${name} it finds what one statement found, in the same order`, () =>
+    it.live(`${name} for one word it finds what one statement found, in the same order`, () =>
       Effect.gen(function* () {
         const kernel = yield* makeKernelWithBus([plugin])
         yield* fill
-        for (const query of ['common', 'hou', 'common xylophone', 'house garden', 'garden-wall', 'xylophone', 'number7', 'absent']) {
+        for (const query of ['common', 'hou', 'garden-wall', 'xylophone', 'number7', 'absent']) {
           assert.deepStrictEqual(yield* search(kernel, query), yield* inOneStatement(query, 20, indexed), query)
           assert.deepStrictEqual(yield* search(kernel, query, 2), yield* inOneStatement(query, 2, indexed), `${query}, two threads`)
         }
@@ -118,6 +118,55 @@ describe('threads.search in pieces', () => {
           1_000,
           'more matches than one search ranks',
         )
+      }).pipe(Effect.provide(database)),
+    )
+
+  for (const [name, plugin] of [
+    ['with the index', threadsPlugin],
+    ['without the index', makeThreadsPlugin({ search: 'like' })],
+  ] as const)
+    it.live(`${name} several words find the threads that hold the rare one first, and a longer list continues a shorter one`, () =>
+      Effect.gen(function* () {
+        const kernel = yield* makeKernelWithBus([plugin])
+        const common = Array.from({ length: 20 }, (_, index) => `common${String.fromCharCode(97 + index)}`)
+        const texts = {
+          // The oldest threads: 1,000 newer messages say `house`.
+          rare1: ['a xylophone'],
+          rare2: ['two xylophones'],
+          apart: ['the house', 'nothing', 'a xylophone'],
+          together: ['restore the backup'],
+          repeated: Array.from({ length: 40 }, () => 'backup'),
+          far: [...Array.from({ length: 60 }, () => 'backup'), 'nothing', 'restore', 'invoice', 'rounding', 'vat'],
+          invoice: ['invoice rounding'],
+          ...Object.fromEntries(Array.from({ length: 40 }, (_, index) => [`new${index}`, [common.join(' '), ...Array.from({ length: 30 }, () => 'house')]])),
+        }
+        const sql = yield* SqlClient.SqlClient
+        yield* sql`INSERT INTO threads (id, title, project, created_by, created_at, updated_at, archived_at)
+          SELECT value ->> 0, value ->> 0, 'p', ${JSON.stringify({ id: 'alice', kind: 'human', installation: null })}, 1, value ->> 1, NULL
+          FROM json_each(${JSON.stringify(Object.keys(texts).map((id, index) => [id, index]))})`
+        yield* sql`INSERT INTO thread_search_entries (id, thread_id, kind, text) SELECT value ->> 0, value ->> 1, 'message', value ->> 2
+          FROM json_each(${JSON.stringify(Object.entries(texts).flatMap(([id, said]) => said.map((text, index) => [`${id}-${index}`, id, text])))})`
+        const found = (query: string, limit = 20) => Effect.map(search(kernel, query, limit), hits => hits.map(hit => hit.thread))
+
+        const both = yield* found('house xylophone')
+        assert.deepStrictEqual(both.slice(0, 5), ['apart', 'rare2', 'rare1', 'new39', 'new38'])
+        assert.deepStrictEqual(yield* found('xylophone house'), both, 'whichever word was typed first')
+        assert.deepStrictEqual((yield* found('house xylophone', 100)).slice(0, 20), both)
+        assert.deepStrictEqual(yield* found('house xylophone', 2), both.slice(0, 2))
+        assert.lengthOf(yield* found('house xylophone', 100), 43, 'no thread is left out for a common word')
+
+        assert.deepStrictEqual(yield* found('backup restore'), ['together', 'far', 'repeated'])
+        assert.deepStrictEqual(yield* found('invoice rounding vat'), ['invoice', 'far'], 'words of one message before words months apart')
+        assert.deepStrictEqual(yield* found('invoice rounding unheard'), ['invoice', 'far'], 'a word nobody wrote leaves nothing out')
+
+        const many = yield* found(`${common.join(' ')} xylophone`)
+        assert.deepStrictEqual(
+          many.slice(9, 14),
+          ['new30', 'apart', 'rare2', 'rare1', 'new29'],
+          'twenty common words weigh more, and still do not hide the rare one',
+        )
+        const [hit] = yield* search(kernel, 'restore backup')
+        assert.strictEqual(hit?.message, 'together-0')
       }).pipe(Effect.provide(database)),
     )
 

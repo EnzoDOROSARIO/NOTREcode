@@ -25,16 +25,32 @@ message questions, 8 of 15 tool output questions), one run on a scratch copy of 
 - [ ] Not now: keep standing rules in the summary, a short list in the owner's own words that each new summary carries over unchanged. Measure on tasks where one of the owner's rules applies and nobody mentions it, with and without the list, 5 runs or more each: rules kept, tokens, and the list compared word for word after five summaries (from bs548vza) ^fndrkept
 - [ ] After steps 1 to 3: search one thread's tool output at search time, no index, only when its messages do not answer; small pages, a limit on bytes and time, a note when it stopped early. Before the handover: time it in our own server on the longest thread while other requests are timed too, and run the 40 questions with agents (38 came from a tool without a limit) (from bs548vza) ^fndtxt5q
 - [ ] One search never holds the server for more than 50 ms: `threads.search` asks in pieces, stops when nobody waits, and matches message text from three letters on. Holds at 67,000 messages (15 to 23 ms). Look again at 300,000: there the commonest words hold it for 56 to 67 ms. Numbers in verification/bench/thread-search (from bs548vza) ^fndstv5p
-- [ ] Not now: should a search of several words want all of them? Today any word counts, and the thread with the most matching messages comes first, so all words do not come first. Examples and choices below (from bs548vza) ^fndawrds
+- [ ] A search for several words over all threads lists the threads that hold them together first, rare words before common ones, the others after them, and a thread with the rare word never stands behind the first twenty places. Decision, references and council below (from bs548vza) ^fndawrds
+- [ ] Not now: a mistyped word that happens to be rare leads the list of a search for several words, before the threads that hold the other words together. Look at how often it happens before choosing a cure (from bs548vza) ^fndmstyp
+- [ ] Not now: a very long pasted log is one message and holds many words by chance, so its thread can rank high in a search for several words. Choices the council named: split such a message into pieces, or cap the words one message can bring (from bs548vza) ^fndp4st3
+- [ ] Once the search order is live and the orchestrator has allowed searches on the live server: take three or four searches the owner would really type and look at the first ten results of each (from bs548vza) ^fndreaws
 
 ## Any word or all words
 
-Read in the code and seen on the made-up database of verification/bench/thread-search, 2026-12-25. Over all threads a search takes messages that hold any of the words and orders threads by how many such messages they have.
+Decided 2026-12-25 (references, two council rounds; the orchestrator asked for it, the owner may veto): any word still counts and nothing is left out, but the order changes. One word: as before. Several words over all threads:
 
-- `house xylophone`: today 20 threads, all for `house`; none of the five threads that say `xylophone` is among them. With all words required: only threads that say both, possibly none.
-- `backup restore` (thought through, not run): today a thread with 40 messages about `backup` and none about `restore` comes before one with three messages about both. With all words first, the second leads and the first still follows.
+1. The words one message or the title holds together. Each word weighs more the fewer threads hold it.
+2. The words the whole thread holds, weighed the same way.
+3. How many messages are as good as the best one, three at most; then the last update; then the id.
+4. The ten best threads with the rarest word stand within the first twenty places, whatever the common words weigh.
 
-Choices: leave it; threads with all words first and the others after them; or only threads with all words. The middle one loses no result. Inside one thread, rare words weigh more, so messages with all words mostly come first there, without a guarantee.
+The order does not depend on `limit`, so a longer list continues a shorter one.
+
+- `house xylophone` on the made-up database of verification/bench/thread-search: before, 20 threads, all for `house`, and none of the five that say `xylophone`; now those five lead.
+- `backup restore`: a thread that says both in one message comes before one with 40 messages about `backup`, which still follows.
+
+References: Meilisearch ranks by the number of words first and its `frequency` strategy gives up the most common word first; Algolia with optional words ranks by the number of words, then by how close they stand; Elasticsearch asks for a share of the words (`minimum_should_match`). Adopted: all words lead, the common word is the one to miss. Adapted: rarity is added up instead of words counted, because `house garden` in one message would otherwise put about 150 threads before the five with `xylophone`.
+
+Council (GPT Astra, Claude Opus, DeepSeek Flash; no Gemini seat): whole thread first scored 6, 6, 5; one message first with rarity 8, 7.5, 7. Point 4 came after that round, from its main objection, and was not scored again. The price: a thread that holds all words scattered over many messages can come after one that says most of them in one message.
+
+Not taken now: whole words before beginnings, typing mistakes (`fndmstyp`), a "missing: word" note, and very long single messages such as a pasted log (`fndp4st3`).
+
+Not changed: threads shared by another server are matched by the whole query as one phrase and come after ours; inside one thread rare words already weigh more (`bm25`).
 
 ## Why no index of tool output
 

@@ -128,6 +128,7 @@ const queries: ReadonlyArray<{ readonly query: string; readonly project?: string
   { query: 'house garden window' },
   { query: 'you, are-you' },
   { query: 'house xylophone' },
+  { query: 'house garden xylophone' },
   { query: 'the house and some people know what time they were there' },
   { query: 'house', project: 'p49' },
   { query: 'xylophone' },

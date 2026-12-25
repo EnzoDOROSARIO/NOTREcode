@@ -44,8 +44,29 @@ between the two sizes.
 What got slower: the answer to a word of middling frequency (`house`), which now looks at each thread in a statement of its
 own, and, while the index is still being built, a rare word (`xylophone` at 67,000 messages: 116 → 783 ms on cachyos).
 
+## Several words, all threads ranked
+
+Since 2026-12-25 a search for several words ranks every thread that holds one of them, instead of those of the newest 1,000
+messages, and puts the threads that hold them together first. Before → after on cachyos, 67,000 messages, three runs per query:
+
+| query                    | held, ms | answer, ms | reads       | answer while the index is built, ms |
+| ------------------------ | -------- | ---------- | ----------- | ----------------------------------- |
+| `house xylophone`        | 3 → 5    | 198 → 72   | 1,015 → 894 | 378 → 741                           |
+| `house garden xylophone` | 2 → 7    | 204 → 67   | 1,043 → 447 | 326 → 794                           |
+| `house garden window`    | 4 → 6    | 165 → 75   | 1,033 → 454 | 305 → 766                           |
+| `you, are-you`           | 16 → 15  | 54 → 116   | 1,105 → 674 | 28 → 814                            |
+| a sentence of 11 words   | 21 → 18  | 102 → 181  | 1,368 → 783 | 32 → 1,236                          |
+
+Holds while the index is still being built: 15 ms at most on cachyos, 47 ms on m1. m1 was busier during the old run than during the new one, so its
+pairs do not compare; its new run held 48 ms at most, for `house`, a search this change does not touch, and 15 ms at most for
+several words with the index. The size of 300,000 was not run again.
+
+`house xylophone` listed none of the five threads that say `xylophone` before; now they are the first five, on both hosts and
+with or without the index. Every search for one word, and every search in one thread, gave the same answer as before.
+
 ## Not shown here
 
 - The 4.1 s themselves: they came from a cold disk, and neither host was made cold. The reads stand in for them.
 - The answers are compared by `plugins/threads/test/search-pieces.test.ts` against the one statement used before. In these
-  runs they were equal, order included, for every query of three letters and more, at both sizes and on both hosts.
+  runs they were equal, order included, for every query of three letters and more, at both sizes and on both hosts. That was
+  before several words got an order of their own; the test now compares one word only.
