@@ -224,6 +224,7 @@ describe('server profile over loopback', () => {
               'guards.approve',
               'guards.compile',
               'installation.backup',
+              'installation.databaseSizes',
               'installation.recentBackup',
               'installation.restore',
               'installation.restorePreview',
