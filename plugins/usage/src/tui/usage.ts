@@ -1,6 +1,7 @@
 import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@notrecode/cli-plugin/tui'
 import { Schema } from 'effect'
 import { TextKit } from '@notrecode/runtime-contracts/text'
+import { uncountedLine } from '../usage-coverage.ts'
 
 /** What one row totals, in the order `g` walks it: the model, the provider that served it, the account that paid, the project the work belongs to, and the thread that holds it. */
 const GroupBy = Schema.Literals(['model', 'provider', 'account', 'project', 'thread'])
@@ -28,6 +29,8 @@ const UsageGroup = Schema.Struct({
   costMicros: Schema.Int,
   estimatedCalls: Schema.Int,
 })
+
+const UsageReport = Schema.Struct({ groups: Schema.Array(UsageGroup), uncountedBefore: Schema.optionalKey(Schema.Int) })
 
 const dollars = (micros: number) => `$${(micros / 1_000_000).toFixed(4)}`
 const tokens = (count: number) => (count < 1_000 ? String(count) : `${(count / 1_000).toFixed(1)}k`)
@@ -63,7 +66,7 @@ const nameOf = (key: string | null, dimension: string) => key ?? `(no ${dimensio
  */
 const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
   const by = grouping()
-  return ScreenSpecs.decode(Schema.Struct({ groups: Schema.Array(UsageGroup) }), output).groups.map(group => ({
+  return ScreenSpecs.decode(UsageReport, output).groups.map(group => ({
     key: group.key ?? '',
     label: nameOf(group.key, by),
     detail: summary(group),
@@ -75,12 +78,18 @@ const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
 /** The same report the rows come from, in the wide view: one line per group with the cache hit, whose share of the prompt only fits there. */
 const reportText = (output: Schema.Json): string => {
   const by = grouping()
-  const groups = ScreenSpecs.decode(Schema.Struct({ groups: Schema.Array(UsageGroup) }), output).groups
-  if (groups.length === 0) return 'no usage recorded yet: a model call records it (usage.record), or run a turn.'
+  const { groups, uncountedBefore } = ScreenSpecs.decode(UsageReport, output)
+  // The screen never groups by run, the one line that needs the time.
+  const uncounted = uncountedLine({ groupBy: by, before: uncountedBefore, now: 0 })
+  if (groups.length === 0) return uncounted ?? 'no usage recorded yet: a model call records it (usage.record), or run a turn.'
   const calls = groups.reduce((total, group) => total + group.calls, 0)
   const cost = groups.reduce((total, group) => total + group.costMicros, 0)
   const counted = `${groups.length} ${groups.length === 1 ? by : `${by}s`}`
-  return [`by ${by} · ${counted} · ${calls} calls · ${dollars(cost)}`, ...groups.map(group => `${nameOf(group.key, by)} · ${detailed(group)}`)].join('\n')
+  return [
+    `by ${by} · ${counted} · ${calls} calls · ${dollars(cost)}`,
+    ...groups.map(group => `${nameOf(group.key, by)} · ${detailed(group)}`),
+    ...(uncounted === undefined ? [] : [uncounted]),
+  ].join('\n')
 }
 
 /** Tokens and cost already recorded: `g` walks the groupings and `t` reads the same report wide, with the cache hit. */

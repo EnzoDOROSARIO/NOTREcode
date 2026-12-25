@@ -180,7 +180,14 @@ export const UsageGroup = Schema.Struct({
 })
 export type UsageGroup = typeof UsageGroup.Type
 
-export const UsageReport = Schema.Struct({ groups: Schema.Array(UsageGroup) })
+export const UsageReport = Schema.Struct({
+  groups: Schema.Array(UsageGroup),
+  /**
+   * Calls the query matches before this instant are left out: they were archived without the thread, participant or run it
+   * asks for. Absent when every matching call is counted.
+   */
+  uncountedBefore: Schema.optionalKey(Count),
+})
 export type UsageReport = typeof UsageReport.Type
 
 export class UsageStoreError extends Schema.TaggedError<UsageStoreError>()('UsageStoreError', {

@@ -30,7 +30,8 @@ const insert = (call: { readonly at: number; readonly model: string; readonly co
 const rows = Effect.flatMap(SqlClient.SqlClient, sql => sql`SELECT id, model, at, cost_micros, duration_ms, account FROM usage_entries ORDER BY id`)
 const daily = Effect.flatMap(
   SqlClient.SqlClient,
-  sql => sql`SELECT hour, model, account, calls, cost_micros, input_tokens, timed_calls, duration_ms, duration_max_ms FROM usage_hourly ORDER BY hour, model`,
+  sql => sql`SELECT strftime('%Y-%m-%dT%H:00', at / 1000, 'unixepoch') AS hour, model, participant, thread, account, calls, cost_micros, input_tokens, timed_calls,
+      duration_ms FROM usage_archived_hours ORDER BY at, model, rowid`,
 )
 
 const seeded = Effect.gen(function* () {
@@ -74,32 +75,33 @@ describe('usage archive', () => {
           ['2026-11-19', 1, true],
         ],
       )
-      const calm = { timed_calls: 0, duration_ms: 0, duration_max_ms: 0 }
+      const named = { participant: 'agent:a', thread: 'th-1' }
+      const calm = { ...named, timed_calls: 0, duration_ms: 0 }
       assert.deepStrictEqual(yield* daily, [
         {
           hour: '2026-10-05T08:00',
           model: 'opus',
-          account: '',
+          ...named,
+          account: null,
           calls: 1,
           cost_micros: 100,
           input_tokens: 10,
           timed_calls: 1,
           duration_ms: 400,
-          duration_max_ms: 400,
         },
         {
           hour: '2026-10-05T09:00',
           model: 'opus',
-          account: '',
+          ...named,
+          account: null,
           calls: 1,
           cost_micros: 50,
           input_tokens: 10,
           timed_calls: 1,
           duration_ms: 900,
-          duration_max_ms: 900,
         },
         { hour: '2026-10-05T10:00', model: 'haiku', account: 'claude-work', calls: 1, cost_micros: 3, input_tokens: 10, ...calm },
-        { hour: '2026-11-19T23:00', model: 'opus', account: '', calls: 1, cost_micros: 7, input_tokens: 10, ...calm },
+        { hour: '2026-11-19T23:00', model: 'opus', account: null, calls: 1, cost_micros: 7, input_tokens: 10, ...calm },
       ])
       assert.deepStrictEqual(yield* rows, before)
       assert.deepStrictEqual(yield* archiveUsage({ ...window, directory }), [])
@@ -111,7 +113,13 @@ describe('usage archive', () => {
         (yield* archiveUsage({ ...window, directory })).map(day => [day.day, day.rows]),
         [['2026-10-05', 1]],
       )
-      assert.deepInclude((yield* daily)[1], { hour: '2026-10-05T09:00', calls: 2, cost_micros: 51, duration_ms: 1900, duration_max_ms: 1000 })
+      assert.deepStrictEqual(
+        (yield* daily).slice(1, 3).map(row => [row.hour, row.calls, row.cost_micros, row.duration_ms]),
+        [
+          ['2026-10-05T09:00', 1, 50, 900],
+          ['2026-10-05T09:00', 1, 1, 1000],
+        ],
+      )
     }).pipe(Effect.provide([database, NodeServices.layer])),
   )
 

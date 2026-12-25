@@ -113,11 +113,12 @@ const totalsCard = (h: Html.H<UsageMsg>, model: UsageModel, dashboard: UsageDash
   const previous = dashboard.previous
   const days = Math.max(1, dashboard.days.length)
   const estimated = totals.estimatedCalls === 0 ? '' : ' (estimate)'
+  const since = dashboard.threadsUncountedBefore
   const more: ReadonlyArray<readonly [string, string]> = [
     ['Per day', UsageFormat.money(totals.costMicros / days)],
     ['Per request', totals.requests === 0 ? '–' : UsageFormat.money(totals.costMicros / totals.requests)],
     ['Failures', `${UsageFormat.count(totals.failures)} · ${UsageFormat.percent(totals.failures, totals.requests)}`],
-    ['Threads', UsageFormat.count(totals.threads)],
+    [since === undefined ? 'Threads' : `Threads since ${UsageFormat.utcDay(since)}`, UsageFormat.count(totals.threads)],
     ['Cache hit', cacheHit(totals)],
     ['Cache reads', UsageFormat.tokens(totals.cachedTokens)],
     ['Cache writes', UsageFormat.tokens(totals.cacheWriteTokens)],
@@ -338,7 +339,7 @@ const tableCard = (h: Html.H<UsageMsg>, model: UsageModel, dashboard: UsageDashb
     {
       id: 'usage-distribution',
       title: 'Usage distribution',
-      note: `By ${UsageParts.dimensionLabels[dashboard.group].toLowerCase()}, costliest first`,
+      note: `By ${UsageParts.dimensionLabels[dashboard.group].toLowerCase()}, costliest first${dashboard.threadsUncountedBefore === undefined ? '' : ` · threads since ${UsageFormat.utcDay(dashboard.threadsUncountedBefore)}`}`,
       control: h.button
         .attr('type', 'button')
         .attr('id', 'usage-breakdown')
@@ -399,8 +400,12 @@ const cacheGroups = [
   { label: 'Harness', key: 'harness', dimension: undefined },
 ] as const
 
+/** The card's note while the window holds days archived without their thread and harness. */
+const uncountedNote = (dashboard: UsageDashboard) =>
+  dashboard.threadsUncountedBefore === undefined ? {} : { note: UsageFormat.uncounted(dashboard.threadsUncountedBefore) }
+
 /** Cache hit per model, account or harness (the agent or runtime a call ran through), one tab each. */
-const cacheHitCard = (h: Html.H<UsageMsg>, model: UsageModel) => {
+const cacheHitCard = (h: Html.H<UsageMsg>, model: UsageModel, dashboard: UsageDashboard) => {
   const cache = model.cache
   if (cache === null) return null
   const group = cacheGroups.find(candidate => candidate.key === model.cacheGroup) ?? cacheGroups[0]
@@ -414,7 +419,7 @@ const cacheHitCard = (h: Html.H<UsageMsg>, model: UsageModel) => {
   const tabId = (key: UsageCacheGroup) => UsageUrl.scopedId(model.scope, `usage-cache-tab-${key}`)
   return UsageParts.card(
     h,
-    { id: 'usage-cache-hit', title: 'Cache hit' },
+    { id: 'usage-cache-hit', title: 'Cache hit', ...(group.key === 'harness' ? uncountedNote(dashboard) : {}) },
     h.div
       .attr('role', 'tablist')
       .attr('aria-label', 'Cache hit by')
@@ -584,9 +589,10 @@ const calendarCard = (h: Html.H<UsageMsg>, model: UsageModel, dashboard: UsageDa
 
 const tokenTones = [UsageCharts.toneOf(0), UsageCharts.toneOf(1), UsageCharts.toneOf(2), UsageCharts.toneOf(3)] as const
 
-const chartsCards = (h: Html.H<UsageMsg>, dashboard: UsageDashboard) => {
+const chartsCards = (h: Html.H<UsageMsg>, model: UsageModel, dashboard: UsageDashboard) => {
   const columns = dashboard.buckets.map((bucket, index) => UsageFormat.bucketLabel(bucket.start, dashboard.grain, index === 0))
   const buckets = dashboard.buckets
+  const timedSince = dashboard.latenciesUncountedBefore
   return [
     UsageParts.card(
       h,
@@ -646,7 +652,11 @@ const chartsCards = (h: Html.H<UsageMsg>, dashboard: UsageDashboard) => {
     ),
     UsageParts.card(
       h,
-      { id: 'usage-latency', title: 'Latency percentiles', note: 'Time to first token and duration, answered calls' },
+      {
+        id: 'usage-latency',
+        title: 'Latency percentiles',
+        note: `Time to first token and duration, answered calls${timedSince === undefined ? '' : ` of the ${UsageFormat.lastDays(timedSince, model.now)}`}`,
+      },
       UsageCharts.lineChart(h, {
         id: 'usage-latency-chart',
         label: 'Latency percentiles over time',
@@ -666,9 +676,11 @@ const chartsCards = (h: Html.H<UsageMsg>, dashboard: UsageDashboard) => {
 const topThreadsCard = (h: Html.H<UsageMsg>, model: UsageModel, dashboard: UsageDashboard) =>
   UsageParts.card(
     h,
-    { id: 'usage-top-threads', title: 'Top threads by cost' },
+    { id: 'usage-top-threads', title: 'Top threads by cost', ...uncountedNote(dashboard) },
     dashboard.topThreads.length === 0
-      ? h.p.class(panelClasses.note).children('No call ran in a thread in this window.')
+      ? h.p
+          .class(panelClasses.note)
+          .children(dashboard.threadsUncountedBefore === undefined ? 'No call ran in a thread in this window.' : 'No thread to list yet.')
       : h.ol
           .class(styles.threads)
           .attr('data-list', '')
@@ -700,7 +712,7 @@ const topThreadsCard = (h: Html.H<UsageMsg>, model: UsageModel, dashboard: Usage
   )
 
 export const overview = (h: Html.H<UsageMsg>, model: UsageModel, dashboard: UsageDashboard) => {
-  const [tokensCard, cacheCard, requestsCard, latencyCard] = chartsCards(h, dashboard)
+  const [tokensCard, cacheCard, requestsCard, latencyCard] = chartsCards(h, model, dashboard)
   return h.div
     .attr('id', 'usage-overview')
     .class(styles.root)
@@ -710,7 +722,7 @@ export const overview = (h: Html.H<UsageMsg>, model: UsageModel, dashboard: Usag
       model.history !== null && model.history.readings !== null && quotaCard(h, dashboard, model.history),
       whereCard(h, model, dashboard),
       tableCard(h, model, dashboard),
-      cacheHitCard(h, model),
+      cacheHitCard(h, model, dashboard),
       cacheMissesCard(h, dashboard),
       h.div.class(UsageParts.partStyles.twoUp).children(calendarCard(h, model, dashboard), tokensCard ?? null),
       h.div.class(UsageParts.partStyles.twoUp).children(cacheCard ?? null, requestsCard ?? null),

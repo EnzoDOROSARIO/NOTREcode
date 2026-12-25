@@ -162,10 +162,9 @@ const byRow = {
       'SELECT subject AS skill,',
     ],
     'plugins/usage/src/usage-store-sql.ts': [
-      "SELECT CAST(strftime('%s',",
-      'SELECT CAST((at / 3600000) * 3600000 AS TEXT) AS "key", COUNT(*) AS "calls", SUM(model_calls) AS "modelCalls", SUM(input_tokens) AS "inputTokens", SUM(output_tokens) AS "outputTokens", SUM(cached_tokens) AS "cachedTokens", SUM(cache_write_tokens) AS "cacheWriteTokens", SUM(reasoning_tokens) AS "reasoningTokens", SUM(cost_micros) AS "costMicros", SUM(1 - measured) AS "estimatedCalls" FROM usage_entries WHERE (at >= ? AND at < ? AND participant = ? AND thread = ? AND (model = ? OR CASE',
-      'SELECT CAST((at / 3600000) * 3600000 AS TEXT) AS "key", COUNT(*) AS "calls", SUM(model_calls) AS "modelCalls", SUM(input_tokens) AS "inputTokens", SUM(output_tokens) AS "outputTokens", SUM(cached_tokens) AS "cachedTokens", SUM(cache_write_tokens) AS "cacheWriteTokens", SUM(reasoning_tokens) AS "reasoningTokens", SUM(cost_micros) AS "costMicros", SUM(1 - measured) AS "estimatedCalls" FROM usage_entries WHERE (at >= ? AND at < ? AND participant = ? AND thread = ? AND (model = ? OR ?',
-      'SELECT "key", SUM("calls")',
+      'SELECT CAST((at / 3600000) * 3600000 AS TEXT) AS "key", ? FROM usage_entries WHERE (at >= ? AND at < ? AND participant = ? AND thread = ? AND (model = ? OR ? = ?) AND provider = ? AND account = ? AND project = ?) GROUP BY CAST((at / 3600000) * 3600000 AS TEXT)',
+      'SELECT CAST((at / 3600000) * 3600000 AS TEXT) AS "key", ? FROM usage_entries WHERE (at >= ? AND at < ? AND participant = ? AND thread = ? AND (model = ? OR ? = ?) AND provider = ? AND account = ? AND project = ?) GROUP BY CAST((at / 3600000) * 3600000 AS TEXT) UNION ALL',
+      'SELECT "key", ? FROM (SELECT',
       'SELECT provider, model, participant,',
       'SELECT outcome, COUNT(*)',
     ],

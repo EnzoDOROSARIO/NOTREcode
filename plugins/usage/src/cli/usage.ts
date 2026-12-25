@@ -1,6 +1,7 @@
 import { Caller, cellWidth, defineCliCommand, failure, Output, padToWidth, render } from '@notrecode/cli-plugin'
 import { Clock, Effect, Record, Schema } from 'effect'
 import { type UsageGroup, type UsageGroupBy, UsageQuery, usageReport } from '@notrecode/runtime-contracts/usage'
+import { uncountedLine } from '../usage-coverage.ts'
 import { emptyUsageLine, usageLine } from '../usage-lines.ts'
 
 /** The groups `notre usage --by` takes, in the order the contract lists them. */
@@ -93,9 +94,12 @@ const report = Effect.fn('observability report')(function* (options: {
     usageReport,
     queryOf({ groupBy, from, account: options.account, project: options.project, provider: options.provider, model: options.model }),
   )
+  const uncounted = uncountedLine({ groupBy, before: asked.uncountedBefore, now: yield* Clock.currentTimeMillis })
+  // With calls it could not count, a report without rows is not an empty history: the line says what is missing.
+  const table = asked.groups.length > 0 ? reportLines(asked.groups, groupBy) : uncounted === undefined ? [emptyUsageLine] : []
   yield* render(
     asked,
-    asked.groups.length === 0 ? out.line(emptyUsageLine) : Effect.forEach(reportLines(asked.groups, groupBy), line => out.line(line), { discard: true }),
+    Effect.forEach(uncounted === undefined ? table : [...table, uncounted], line => out.line(line), { discard: true }),
   )
 })
 

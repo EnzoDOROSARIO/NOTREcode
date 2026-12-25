@@ -2,11 +2,13 @@ import { Clock, Effect, Path, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { type Migration, transaction } from '@notrecode/storage'
 import { readColdSegment, writeColdSegment } from '@notrecode/storage/cold-segments'
+import type { CacheMisses } from '@notrecode/runtime-contracts/usage'
 
 /**
- * Growth control for `usage_entries`: old calls are summed per hour into `usage_hourly`, written to verified zstd segments under
- * the archive directory, and recorded in `usage_archive_segments`, so `restoreUsage` can put any month back.
- * `pruneArchivedUsage` then deletes the calls a verified segment holds; reports read a pruned day from its rollup.
+ * Growth control for `usage_entries`: old calls are summed per hour into `usage_archived_hours`, written to verified zstd
+ * segments under the archive directory, and recorded in `usage_archive_segments`, so `restoreUsage` can put any month back.
+ * `pruneArchivedUsage` then deletes the calls a verified segment holds; reports read a pruned day from its hours.
+ * `usage_hourly` holds the hours archived before the sums kept thread and participant; nothing is added to it any more.
  */
 export const usageArchiveMigrations: ReadonlyArray<Migration> = [
   {
@@ -93,9 +95,87 @@ export const usageArchiveMigrations: ReadonlyArray<Migration> = [
       yield* sql`DROP TABLE usage_daily`
     }),
   },
+  {
+    // `usage_hourly` keeps no thread or participant, so an archived call was gone from the Overview and from both reports.
+    // Plain rows, not a key over every column: that key held each value twice, and a NULL thread cannot be part of one.
+    id: '019_usage_archived_hours',
+    run: Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      yield* sql`CREATE TABLE usage_archived_hours (
+        at INTEGER NOT NULL,
+        provider TEXT NOT NULL,
+        model TEXT NOT NULL,
+        participant TEXT NOT NULL,
+        thread TEXT,
+        account TEXT,
+        project TEXT,
+        purpose TEXT,
+        outcome TEXT NOT NULL,
+        source TEXT,
+        calls INTEGER NOT NULL,
+        model_calls INTEGER NOT NULL,
+        input_tokens INTEGER NOT NULL,
+        output_tokens INTEGER NOT NULL,
+        cached_tokens INTEGER NOT NULL,
+        cache_write_tokens INTEGER NOT NULL,
+        reasoning_tokens INTEGER NOT NULL,
+        cost_micros INTEGER NOT NULL,
+        estimated_calls INTEGER NOT NULL,
+        timed_calls INTEGER NOT NULL,
+        duration_ms INTEGER NOT NULL,
+        ttft_calls INTEGER NOT NULL,
+        ttft_ms INTEGER NOT NULL,
+        decode_ms INTEGER NOT NULL,
+        decode_tokens INTEGER NOT NULL,
+        missed_new_text INTEGER NOT NULL,
+        missed_compaction INTEGER NOT NULL,
+        missed_expired INTEGER NOT NULL,
+        missed_rewritten INTEGER NOT NULL,
+        missed_first_call INTEGER NOT NULL,
+        missed_switched INTEGER NOT NULL,
+        missed_unclassified INTEGER NOT NULL
+      )`
+      yield* sql`CREATE INDEX usage_archived_hours_at ON usage_archived_hours (at)`
+      yield* sql`CREATE INDEX usage_archived_hours_thread ON usage_archived_hours (thread)`
+    }),
+  },
 ]
 
-const hourOf = `strftime('%Y-%m-%dT%H:00', at / 1000, 'unixepoch')`
+/** One cause summed over stored calls; a call whose recorder named no cause counts its misses as unclassified. */
+const missedSum = (cause: Exclude<keyof CacheMisses, 'unclassified'>) => `COALESCE(SUM(json_extract(cache_misses, '$.${cause}')), 0)`
+
+/** What a set of stored calls adds up to, column by column as `usage_archived_hours` keeps it. */
+export const usageSums = {
+  calls: 'COUNT(*)',
+  model_calls: 'SUM(model_calls)',
+  input_tokens: 'SUM(input_tokens)',
+  output_tokens: 'SUM(output_tokens)',
+  cached_tokens: 'SUM(cached_tokens)',
+  cache_write_tokens: 'SUM(cache_write_tokens)',
+  reasoning_tokens: 'SUM(reasoning_tokens)',
+  cost_micros: 'SUM(cost_micros)',
+  estimated_calls: 'SUM(1 - measured)',
+  timed_calls: 'COUNT(duration_ms)',
+  duration_ms: 'COALESCE(SUM(duration_ms), 0)',
+  ttft_calls: 'COUNT(ttft_ms)',
+  ttft_ms: 'COALESCE(SUM(ttft_ms), 0)',
+  // Portable aggregates (no `MAX(a, b)`, which Postgres spells `GREATEST`): the same sums the memory store folds.
+  decode_ms: `COALESCE(SUM(CASE WHEN duration_ms IS NULL OR output_tokens = 0 THEN 0
+    WHEN duration_ms > COALESCE(ttft_ms, 0) THEN duration_ms - COALESCE(ttft_ms, 0) ELSE 0 END), 0)`,
+  decode_tokens: 'COALESCE(SUM(CASE WHEN duration_ms IS NULL THEN 0 ELSE output_tokens END), 0)',
+  missed_new_text: missedSum('newText'),
+  missed_compaction: missedSum('compaction'),
+  missed_expired: missedSum('expired'),
+  missed_rewritten: missedSum('rewritten'),
+  missed_first_call: missedSum('firstCall'),
+  missed_switched: missedSum('switched'),
+  missed_unclassified: `SUM(CASE WHEN cache_misses IS NOT NULL THEN json_extract(cache_misses, '$.unclassified')
+    WHEN input_tokens > cached_tokens THEN input_tokens - cached_tokens ELSE 0 END)`,
+} as const
+
+/** The hour a call belongs to, as its first millisecond, and what else tells two archived rows apart. */
+const hourOf = 'at - at % 3600000'
+const hourKeys = 'provider, model, participant, thread, account, project, purpose, outcome, source'
 
 /** One `usage_entries` row exactly as stored, column names included, so a restore writes back what was archived. */
 const ArchivedEntry = Schema.Struct({
@@ -170,8 +250,8 @@ const pendingDays = Effect.fn('usage archive pending days')(function* (cutoff: n
   const day = sql.literal(`strftime('%Y-%m-%d', at / 1000, 'unixepoch')`)
   // `after` is the last id an earlier pass archived for the day: an import can add calls to a day already archived.
   const rows = yield* sql`SELECT day, COUNT(*) AS "rows", after,
-      COUNT(DISTINCT json_array(hour, provider, model, COALESCE(account, ''), COALESCE(project, ''), COALESCE(purpose, 'other'), outcome, COALESCE(source, ''))) AS "rollupRows"
-    FROM (SELECT ${day} AS day, ${sql.literal(hourOf)} AS hour, id, provider, model, account, project, purpose, outcome, source,
+      COUNT(DISTINCT json_array(hour, ${sql.literal(hourKeys)})) AS "rollupRows"
+    FROM (SELECT ${day} AS day, ${sql.literal(hourOf)} AS hour, id, ${sql.literal(hourKeys)},
         COALESCE((SELECT MAX(last_id) FROM usage_archive_segments s WHERE s.day = ${day}), 0) AS after
       FROM usage_entries WHERE at < ${cutoff})
     WHERE id > after
@@ -230,22 +310,10 @@ export const archiveUsage = Effect.fn('usage archive')(function* (options: {
         const held = sql`at >= ${start} AND at < ${start + dayMs} AND id > ${day.after} AND id <= ${last.id}`
         const [count] = yield* decodeCount(yield* sql`SELECT COUNT(*) AS "count" FROM usage_entries WHERE ${held}`)
         if (count?.count !== entries.length) return yield* new UsageArchiveMoved({ day: day.day })
-        yield* sql`INSERT INTO usage_hourly (hour, provider, model, account, project, purpose, outcome, source, calls, model_calls, input_tokens,
-            output_tokens, cached_tokens, cache_write_tokens, reasoning_tokens, cost_micros, estimated_calls, timed_calls, duration_ms, duration_max_ms,
-            ttft_calls, ttft_ms, ttft_max_ms)
-          SELECT ${sql.literal(hourOf)}, provider, model, COALESCE(account, ''), COALESCE(project, ''), COALESCE(purpose, 'other'), outcome, COALESCE(source, ''),
-            COUNT(*), SUM(model_calls), SUM(input_tokens), SUM(output_tokens), SUM(cached_tokens), SUM(cache_write_tokens), SUM(reasoning_tokens),
-            SUM(cost_micros), SUM(1 - measured), COUNT(duration_ms), COALESCE(SUM(duration_ms), 0), COALESCE(MAX(duration_ms), 0), COUNT(ttft_ms),
-            COALESCE(SUM(ttft_ms), 0), COALESCE(MAX(ttft_ms), 0)
+        yield* sql`INSERT INTO usage_archived_hours (at, ${sql.literal(hourKeys)}, ${sql.literal(Object.keys(usageSums).join(', '))})
+          SELECT ${sql.literal(hourOf)}, ${sql.literal(hourKeys)}, ${sql.literal(Object.values(usageSums).join(', '))}
           FROM usage_entries WHERE ${held}
-          GROUP BY 1, 2, 3, 4, 5, 6, 7, 8
-          ON CONFLICT (hour, provider, model, account, project, purpose, outcome, source) DO UPDATE SET
-            calls = calls + excluded.calls, model_calls = model_calls + excluded.model_calls, input_tokens = input_tokens + excluded.input_tokens,
-            output_tokens = output_tokens + excluded.output_tokens, cached_tokens = cached_tokens + excluded.cached_tokens,
-            cache_write_tokens = cache_write_tokens + excluded.cache_write_tokens, reasoning_tokens = reasoning_tokens + excluded.reasoning_tokens,
-            cost_micros = cost_micros + excluded.cost_micros, estimated_calls = estimated_calls + excluded.estimated_calls, timed_calls = timed_calls + excluded.timed_calls,
-            duration_ms = duration_ms + excluded.duration_ms, duration_max_ms = MAX(duration_max_ms, excluded.duration_max_ms),
-            ttft_calls = ttft_calls + excluded.ttft_calls, ttft_ms = ttft_ms + excluded.ttft_ms, ttft_max_ms = MAX(ttft_max_ms, excluded.ttft_max_ms)`
+          GROUP BY ${sql.literal(hourOf)}, ${sql.literal(hourKeys)}`
         yield* sql`INSERT INTO usage_archive_segments (file, day, first_id, last_id, rows, sha256, bytes, archived_at)
           VALUES (${file}, ${day.day}, ${first.id}, ${last.id}, ${segment.rows}, ${segment.sha256}, ${segment.bytes}, ${archivedAt})`
 
@@ -303,7 +371,7 @@ export const prunableUsageSegments = Effect.fn('usage prunable segments')(functi
 /**
  * Deletes the calls each archived, not yet pruned, not restored segment holds, after reading the segment back and
  * verifying it: in transactions of {@link pruneBatch} ids, so a prune never holds the write lock long. Then the ledger
- * marks the segment pruned, and reports read its day from `usage_hourly`.
+ * marks the segment pruned, and reports read its day from `usage_archived_hours`.
  */
 export const pruneArchivedUsage = Effect.fn('usage prune')(function* (options: { readonly directory: string }) {
   const sql = yield* SqlClient.SqlClient

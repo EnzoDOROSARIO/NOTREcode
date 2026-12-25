@@ -134,6 +134,9 @@ export interface UsageDashboardRead {
 export interface UsageDashboardRows {
   readonly slots: ReadonlyArray<UsageSlot>
   readonly latencies: ReadonlyArray<UsageLatency>
+  /** The window's calls before this instant kept no thread, or no time of their own, when the store archived some that way. */
+  readonly threadsUncountedBefore?: number | undefined
+  readonly latenciesUncountedBefore?: number | undefined
 }
 
 interface DashboardPlan extends UsageDashboardRead {
@@ -410,6 +413,8 @@ const foldDashboard = (plan: DashboardPlan, rows: UsageDashboardRows): UsageDash
     },
     days,
     topThreads: topThreadsOf(current),
+    ...(rows.threadsUncountedBefore === undefined ? {} : { threadsUncountedBefore: rows.threadsUncountedBefore }),
+    ...(rows.latenciesUncountedBefore === undefined ? {} : { latenciesUncountedBefore: rows.latenciesUncountedBefore }),
   }
 }
 

@@ -1,10 +1,11 @@
 import { Effect, Layer, Schema } from 'effect'
 import { SqlClient, SqlSchema } from 'effect/sql'
 import type { SqlError } from 'effect/sql/SqlError'
+import type { Fragment } from 'effect/sql/Statement'
 import { type Migration, migrate, rewriteInBatches } from '@notrecode/storage'
 import { CacheMisses, type UsageEntry, UsageGroup, UsageOutcome, UsagePurpose, UsageQuery, UsageStoreError } from '@notrecode/runtime-contracts/usage'
 import type { UsageRequestsQuery } from './usage-contracts.ts'
-import { usageArchiveMigrations } from './usage-archive.ts'
+import { usageArchiveMigrations, usageSums } from './usage-archive.ts'
 import { type UsageDashboardRead, UsageDashboards, type UsageSlot } from './usage-dashboard.ts'
 import { modelKeySql } from './usage-model-key.ts'
 import { defaultRequestsLimit, type ImportedUsageEntry, UsageStore } from './usage-store.ts'
@@ -231,12 +232,69 @@ const migrations: ReadonlyArray<Migration> = [
 const CacheMissesJson = Schema.fromJsonString(CacheMisses)
 const encodeCacheMisses = Schema.encodeSync(CacheMissesJson)
 
-/** One cause summed over a slot; a row whose recorder named no cause counts its misses as unclassified. */
-const causeSum = (cause: keyof CacheMisses) =>
-  cause === 'unclassified'
-    ? `SUM(CASE WHEN cache_misses IS NOT NULL THEN json_extract(cache_misses, '$.unclassified') WHEN input_tokens > cached_tokens THEN input_tokens - cached_tokens ELSE 0 END) AS "unclassified"`
-    : `COALESCE(SUM(json_extract(cache_misses, '$.${cause}')), 0) AS "${cause}"`
-const causeSums = UsageDashboards.causes.map(causeSum).join(', ')
+/** The column `usage_archived_hours` keeps each cause's sum in. */
+const causeColumns = {
+  newText: 'missed_new_text',
+  compaction: 'missed_compaction',
+  expired: 'missed_expired',
+  rewritten: 'missed_rewritten',
+  firstCall: 'missed_first_call',
+  switched: 'missed_switched',
+  unclassified: 'missed_unclassified',
+} as const satisfies Readonly<Record<keyof CacheMisses, keyof typeof usageSums>>
+
+/** What `usage_archived_hours` and the stored calls add up to alike: the columns of a report group, a slot and a thread's timing. */
+const groupSums = {
+  calls: 'calls',
+  modelCalls: 'model_calls',
+  inputTokens: 'input_tokens',
+  outputTokens: 'output_tokens',
+  cachedTokens: 'cached_tokens',
+  cacheWriteTokens: 'cache_write_tokens',
+  reasoningTokens: 'reasoning_tokens',
+  costMicros: 'cost_micros',
+  estimatedCalls: 'estimated_calls',
+} as const
+const slotSums = {
+  requests: 'calls',
+  estimatedCalls: 'estimated_calls',
+  inputTokens: 'input_tokens',
+  cachedTokens: 'cached_tokens',
+  cacheWriteTokens: 'cache_write_tokens',
+  outputTokens: 'output_tokens',
+  costMicros: 'cost_micros',
+  ...causeColumns,
+} as const
+const timingSums = {
+  timedCalls: 'timed_calls',
+  durationMs: 'duration_ms',
+  ttftCalls: 'ttft_calls',
+  ttftMs: 'ttft_ms',
+  decodeMs: 'decode_ms',
+  decodeTokens: 'decode_tokens',
+} as const
+type SummedAs = Readonly<Record<string, keyof typeof usageSums>>
+
+/** The sums under the names a row decodes: over stored calls, over archived hours, and over the two put together. */
+const storedSums = (names: SummedAs) =>
+  Object.entries(names)
+    .map(([name, column]) => `${usageSums[column]} AS "${name}"`)
+    .join(', ')
+const archivedSums = (names: SummedAs) =>
+  Object.entries(names)
+    .map(([name, column]) => `SUM(${column}) AS "${name}"`)
+    .join(', ')
+const bothSums = (names: SummedAs) =>
+  Object.keys(names)
+    .map(name => `SUM("${name}") AS "${name}"`)
+    .join(', ')
+
+const columnsAs = (names: SummedAs) =>
+  Object.entries(names)
+    .map(([name, column]) => `${column} AS "${name}"`)
+    .join(', ')
+
+const archivedColumns = `at, provider, model, participant, thread, account, project, purpose, outcome, ${Object.keys(usageSums).join(', ')}`
 
 /** One `usage_entries` row as SQL answers it: `measured` is 0 or 1, and a column written before 005 may be null. */
 const EntryRow = Schema.Struct({
@@ -377,6 +435,10 @@ const groupColumns = {
  */
 const hourExpression = 'CAST((at / 3600000) * 3600000 AS TEXT)'
 
+const dayMs = 86_400_000
+
+const uncounted = (before: number | undefined) => (before === undefined ? {} : { uncountedBefore: before })
+
 const toStoreError = (error: { readonly message: string }) =>
   new UsageStoreError({ reason: `usage store query failed: ${error.message}. Check the SQL connection, or provide memoryUsageStore instead.` })
 
@@ -394,12 +456,31 @@ export const sqlUsageStore: Layer.Layer<UsageStore, SqlError, SqlClient.SqlClien
     const sql = yield* SqlClient.SqlClient
     yield* migrate({ plugin: 'observability', migrations: [...migrations, ...usageArchiveMigrations] })
 
-    // A day whose calls were all pruned and none restored reads from its rollup, under usage_entries' column names.
-    const prunedDaily = sql`SELECT CAST(strftime('%s', hour) AS INTEGER) * 1000 AS at, provider, model, NULLIF(account, '') AS account,
-        NULLIF(project, '') AS project, calls, model_calls, input_tokens, output_tokens, cached_tokens, cache_write_tokens, reasoning_tokens,
-        cost_micros, estimated_calls
-      FROM usage_hourly
-      WHERE substr(hour, 1, 10) IN (SELECT day FROM usage_archive_segments GROUP BY day HAVING COUNT(pruned_at) = COUNT(*) AND COUNT(restored_at) = 0)`
+    // A day whose calls were all pruned and none restored reads from its archived hours; any other day from its calls.
+    const prunedDays = sql`SELECT day FROM usage_archive_segments GROUP BY day HAVING COUNT(pruned_at) = COUNT(*) AND COUNT(restored_at) = 0`
+    // whole-table-read: a part of the statements below, and each of those is checked with the filter it adds.
+    const archivedHours = sql`SELECT ${sql.literal(archivedColumns)} FROM usage_archived_hours
+      WHERE at - at % ${dayMs} IN (SELECT CAST(strftime('%s', day) AS INTEGER) * 1000 FROM (${prunedDays}))`
+    // The hours archived before the sums kept thread and participant, under the same column names: both are unknown, and
+    // so is what caused a cache miss.
+    const unnamedHours = sql`SELECT hour, CAST(strftime('%s', hour) AS INTEGER) * 1000 AS at, provider, model, NULL AS participant, NULL AS thread,
+        NULLIF(account, '') AS account, NULLIF(project, '') AS project, purpose, outcome, calls, model_calls, input_tokens, output_tokens,
+        cached_tokens, cache_write_tokens, reasoning_tokens, cost_micros, estimated_calls, timed_calls, duration_ms, ttft_calls, ttft_ms,
+        0 AS decode_ms, 0 AS decode_tokens, 0 AS missed_new_text, 0 AS missed_compaction, 0 AS missed_expired, 0 AS missed_rewritten,
+        0 AS missed_first_call, 0 AS missed_switched,
+        CASE WHEN input_tokens > cached_tokens THEN input_tokens - cached_tokens ELSE 0 END AS missed_unclassified
+      FROM usage_hourly WHERE substr(hour, 1, 10) IN (${prunedDays})`
+    // whole-table-read: a part of the statements below, and each of those is checked with the filter it adds.
+    const allArchivedHours = sql`${archivedHours} UNION ALL SELECT ${sql.literal(archivedColumns)} FROM (${unnamedHours})`
+    /** The end of the last day whose archived hours match, which a read that cannot count them says it starts from. */
+    const endOf = (rows: ReadonlyArray<{ readonly at: number | null }>) => {
+      const last = Math.max(...rows.map(row => row.at ?? -1))
+
+      return last < 0 ? undefined : last - (last % dayMs) + dayMs
+    }
+    const lastArchived = (where: Fragment) => sql<{ readonly at: number | null }>`SELECT MAX(at) AS "at" FROM (${archivedHours}) WHERE ${where}`
+    // The newest row first, along the table's key: most reads stop at it.
+    const lastUnnamed = (where: Fragment) => sql<{ readonly at: number }>`SELECT at FROM (${unnamedHours}) WHERE ${where} ORDER BY hour DESC LIMIT 1`
     const groupExpression = (groupBy: UsageQuery['groupBy']) => (groupBy === 'hour' ? sql.literal(hourExpression) : sql.literal(groupColumns[groupBy]))
     // Only the filters a query sets: `(? IS NULL OR thread = ?)` cannot use an index and scanned every entry.
     const filterOf = (query: UsageQuery) =>
@@ -413,42 +494,42 @@ export const sqlUsageStore: Layer.Layer<UsageStore, SqlError, SqlClient.SqlClien
         ...(query.account === undefined ? [] : [sql`account = ${query.account}`]),
         ...(query.project === undefined ? [] : [sql`project = ${query.project}`]),
       ])
+    /** Whether a report tells threads or participants apart, which the oldest archived hours cannot. */
+    const needsNames = (query: UsageQuery) =>
+      query.groupBy === 'thread' || query.groupBy === 'participant' || query.thread !== undefined || query.participant !== undefined
     const findGroups = SqlSchema.findAll({
       Request: UsageQuery,
       Result: UsageGroup,
       execute: query => {
         const column = groupExpression(query.groupBy)
-        const recent = sql`SELECT ${column} AS "key", COUNT(*) AS "calls", SUM(model_calls) AS "modelCalls", SUM(input_tokens) AS "inputTokens",
-            SUM(output_tokens) AS "outputTokens", SUM(cached_tokens) AS "cachedTokens", SUM(cache_write_tokens) AS "cacheWriteTokens",
-            SUM(reasoning_tokens) AS "reasoningTokens", SUM(cost_micros) AS "costMicros", SUM(1 - measured) AS "estimatedCalls"
-          FROM usage_entries WHERE ${filterOf(query)} GROUP BY ${column}`
-        // A rollup has no thread, participant or run: those reports cover the calls still stored, the last 30 days by default.
-        const rolledUp =
-          query.groupBy !== 'thread' &&
-          query.groupBy !== 'participant' &&
-          query.groupBy !== 'run' &&
-          query.thread === undefined &&
-          query.participant === undefined
-        const calls = rolledUp
-          ? sql`${recent} UNION ALL SELECT ${column}, SUM(calls), SUM(model_calls), SUM(input_tokens), SUM(output_tokens), SUM(cached_tokens),
-              SUM(cache_write_tokens), SUM(reasoning_tokens), SUM(cost_micros), SUM(estimated_calls)
-            FROM (${prunedDaily}) AS pruned WHERE ${filterOf(query)} GROUP BY ${column}`
-          : recent
-        return sql`SELECT "key", SUM("calls") AS "calls", SUM("modelCalls") AS "modelCalls", SUM("inputTokens") AS "inputTokens",
-            SUM("outputTokens") AS "outputTokens", SUM("cachedTokens") AS "cachedTokens", SUM("cacheWriteTokens") AS "cacheWriteTokens",
-            SUM("reasoningTokens") AS "reasoningTokens", SUM("costMicros") AS "costMicros", SUM("estimatedCalls") AS "estimatedCalls"
-          FROM (${calls}) AS calls GROUP BY "key" ORDER BY "key"`
+        const where = filterOf(query)
+        const stored = sql`SELECT ${column} AS "key", ${sql.literal(storedSums(groupSums))} FROM usage_entries WHERE ${where} GROUP BY ${column}`
+        // An archived call names no run.
+        const calls =
+          query.groupBy === 'run'
+            ? stored
+            : sql`${stored} UNION ALL SELECT ${column}, ${sql.literal(archivedSums(groupSums))}
+                FROM (${needsNames(query) ? archivedHours : allArchivedHours}) AS archived WHERE ${where} GROUP BY ${column}`
+        return sql`SELECT "key", ${sql.literal(bothSums(groupSums))} FROM (${calls}) AS calls GROUP BY "key" ORDER BY "key"`
       },
     })
     const findThreadTotals = SqlSchema.findAll({
       Request: Schema.String,
       Result: UsageGroup,
       execute: thread =>
-        sql`SELECT thread AS "key", calls, model_calls AS "modelCalls", input_tokens AS "inputTokens", output_tokens AS "outputTokens",
-            cached_tokens AS "cachedTokens", cache_write_tokens AS "cacheWriteTokens", reasoning_tokens AS "reasoningTokens",
-            cost_micros AS "costMicros", estimated_calls AS "estimatedCalls"
-          FROM usage_thread_totals WHERE thread = ${thread}`,
+        sql`SELECT "key", ${sql.literal(bothSums(groupSums))} FROM (
+            SELECT thread AS "key", ${sql.literal(columnsAs(groupSums))} FROM usage_thread_totals WHERE thread = ${thread}
+            UNION ALL SELECT thread, ${sql.literal(columnsAs(groupSums))} FROM (${archivedHours}) AS archived WHERE thread = ${thread}
+          ) AS calls GROUP BY "key"`,
     })
+    /** Until when the calls a report asked for are left out of it, when some are. */
+    const uncountedBefore = (query: UsageQuery) => {
+      const { thread: _thread, participant: _participant, ...unnamed } = query
+      if (query.groupBy === 'run')
+        return Effect.map(Effect.all([lastArchived(filterOf(query)), lastUnnamed(filterOf(unnamed))], { concurrency: 1 }), rows => endOf(rows.flat()))
+
+      return needsNames(query) ? Effect.map(lastUnnamed(filterOf(unnamed)), endOf) : Effect.undefined
+    }
     /** One thread's whole spend is kept summed; any narrower question is summed from the calls. */
     const wholeThread = ({ groupBy, thread, ...narrower }: UsageQuery) =>
       groupBy === 'thread' && Object.values(narrower).every(value => value === undefined) ? thread : undefined
@@ -460,19 +541,14 @@ export const sqlUsageStore: Layer.Layer<UsageStore, SqlError, SqlClient.SqlClien
             SELECT account, provider, model, at, id FROM usage_entries WHERE thread = ${query.thread} ORDER BY at DESC, id DESC LIMIT ${query.limit}
           ) ORDER BY at ASC, id ASC`,
     })
-    // Portable aggregates (no `MAX(a, b)`, which Postgres spells `GREATEST`): the same sums the memory store folds.
     const findTiming = SqlSchema.findAll({
       Request: Schema.Struct({ thread: Schema.String }),
       Result: TimingRow,
       execute: query =>
-        sql`SELECT COUNT(duration_ms) AS "timedCalls",
-            COALESCE(SUM(duration_ms), 0) AS "durationMs",
-            COUNT(ttft_ms) AS "ttftCalls",
-            COALESCE(SUM(ttft_ms), 0) AS "ttftMs",
-            COALESCE(SUM(CASE WHEN duration_ms IS NULL OR output_tokens = 0 THEN 0
-              WHEN duration_ms > COALESCE(ttft_ms, 0) THEN duration_ms - COALESCE(ttft_ms, 0) ELSE 0 END), 0) AS "decodeMs",
-            COALESCE(SUM(CASE WHEN duration_ms IS NULL THEN 0 ELSE output_tokens END), 0) AS "decodeTokens"
-          FROM usage_entries WHERE thread = ${query.thread}`,
+        sql`SELECT ${sql.literal(bothSums(timingSums))} FROM (
+            SELECT ${sql.literal(storedSums(timingSums))} FROM usage_entries WHERE thread = ${query.thread}
+            UNION ALL SELECT ${sql.literal(columnsAs(timingSums))} FROM (${archivedHours}) AS archived WHERE thread = ${query.thread}
+          ) AS calls`,
     })
     /** The request log's filters, outcome and account aside, that a query names: `(? IS NULL OR at >= ?)` would scan every call. */
     const requestFilters = (query: UsageRequestsQuery) => {
@@ -504,22 +580,40 @@ export const sqlUsageStore: Layer.Layer<UsageStore, SqlError, SqlClient.SqlClien
       sql`SELECT outcome, COUNT(*) AS "count" FROM usage_entries
           WHERE ${sql.and([...requestFilters(query), ...(query.account === undefined ? [] : [sql`account = ${query.account}`])])}
           GROUP BY outcome`.pipe(Effect.flatMap(decodeCounts))
+    const unlistedBefore = ({ thread, ...query }: UsageRequestsQuery) => {
+      const where = (filters: UsageRequestsQuery) =>
+        sql.and([...requestFilters(filters), ...(query.account === undefined ? [] : [sql`account = ${query.account}`])])
+
+      return Effect.map(
+        Effect.all([lastArchived(where(thread === undefined ? query : { ...query, thread })), lastUnnamed(where(query))], { concurrency: 1 }),
+        rows => endOf(rows.flat()),
+      )
+    }
     const narrowedBy = (read: UsageDashboardRead) =>
       sql`(${read.purpose ?? null} IS NULL OR COALESCE(purpose, 'other') = ${read.purpose ?? null})
         AND (${read.account ?? null} IS NULL OR account = ${read.account ?? null})`
     // The slot start on the reader's clock; `%` keeps the dividend's sign, so the remainder is taken twice to floor.
     const findSlots = (read: UsageDashboardRead) => {
       const local = sql`(at + ${read.offset})`
-      return sql`SELECT ${local} - ((${local} % ${UsageDashboards.slotMs}) + ${UsageDashboards.slotMs}) % ${UsageDashboards.slotMs} - ${read.offset} AS "slot", at >= ${read.from} AS "current",
-            model, provider, account, project, purpose, thread, MAX(at) AS "lastAt", COUNT(*) AS "requests",
-            SUM(outcome = 'failed') AS "failures", SUM(1 - measured) AS "estimatedCalls", SUM(input_tokens) AS "inputTokens",
-            SUM(cached_tokens) AS "cachedTokens", SUM(cache_write_tokens) AS "cacheWriteTokens", SUM(output_tokens) AS "outputTokens",
-            SUM(cost_micros) AS "costMicros", ${sql.literal(causeSums)}
-          FROM usage_entries WHERE at >= ${read.previousFrom} AND at < ${read.to} AND ${narrowedBy(read)}
-          GROUP BY 1, 2, model, provider, account, project, purpose, thread`.pipe(
+      const keys = sql`${local} - ((${local} % ${UsageDashboards.slotMs}) + ${UsageDashboards.slotMs}) % ${UsageDashboards.slotMs} - ${read.offset} AS "slot",
+        at >= ${read.from} AS "current", model, provider, account, project, purpose, thread, MAX(at) AS "lastAt"`
+      const grouped = sql`at >= ${read.previousFrom} AND at < ${read.to} AND ${narrowedBy(read)} GROUP BY 1, 2, model, provider, account, project, purpose, thread`
+      // An archived hour is one slot, the one it starts in.
+      return sql`SELECT ${keys}, SUM(outcome = 'failed') AS "failures", ${sql.literal(storedSums(slotSums))} FROM usage_entries WHERE ${grouped}
+          UNION ALL
+          SELECT ${keys}, SUM(CASE WHEN outcome = 'failed' THEN calls ELSE 0 END), ${sql.literal(archivedSums(slotSums))}
+          FROM (${allArchivedHours}) AS archived WHERE ${grouped}`.pipe(
         Effect.flatMap(decodeSlots),
         Effect.map(rows => rows.map(slotOf)),
       )
+    }
+    const threadsUncountedBefore = (read: UsageDashboardRead) =>
+      Effect.map(lastUnnamed(sql`at >= ${read.from} AND at < ${read.to} AND ${narrowedBy(read)}`), endOf)
+    // Percentiles need each call, and an hour keeps their sum.
+    const latenciesUncountedBefore = (read: UsageDashboardRead) => {
+      const timed = sql`at >= ${read.from} AND at < ${read.to} AND ${narrowedBy(read)} AND outcome = 'succeeded' AND timed_calls + ttft_calls > 0`
+
+      return Effect.map(Effect.all([lastArchived(timed), lastUnnamed(timed)], { concurrency: 1 }), rows => endOf(rows.flat()))
     }
     // Nearest rank per bar, the integer form of `ceil(n * p)` the memory store uses.
     const findLatencies = (read: UsageDashboardRead) =>
@@ -548,13 +642,22 @@ export const sqlUsageStore: Layer.Layer<UsageStore, SqlError, SqlClient.SqlClien
           ${entry.ttftMs}, ${entry.reason}, ${entry.at}, ${entry.run ?? null}, ${entry.cacheMisses === undefined ? null : encodeCacheMisses(entry.cacheMisses)})`
 
     return {
-      dashboard: read => Effect.all({ slots: findSlots(read), latencies: findLatencies(read) }, { concurrency: 1 }).pipe(Effect.mapError(toStoreError)),
+      dashboard: read =>
+        Effect.all(
+          {
+            slots: findSlots(read),
+            latencies: findLatencies(read),
+            threadsUncountedBefore: threadsUncountedBefore(read),
+            latenciesUncountedBefore: latenciesUncountedBefore(read),
+          },
+          { concurrency: 1 },
+        ).pipe(Effect.mapError(toStoreError)),
       requests: query =>
-        Effect.all([findRequests(query), countOutcomes(query)], { concurrency: 1 }).pipe(
-          Effect.map(([rows, counts]) => {
+        Effect.all([findRequests(query), countOutcomes(query), unlistedBefore(query)], { concurrency: 1 }).pipe(
+          Effect.map(([rows, counts, before]) => {
             const outcomes = { succeeded: 0, failed: 0, aborted: 0 }
             for (const count of counts) outcomes[count.outcome] = count.count
-            return { requests: rows.map(entryOf), total: outcomes.succeeded + outcomes.failed + outcomes.aborted, outcomes }
+            return { requests: rows.map(entryOf), total: outcomes.succeeded + outcomes.failed + outcomes.aborted, outcomes, ...uncounted(before) }
           }),
           Effect.mapError(toStoreError),
         ),
@@ -610,9 +713,11 @@ export const sqlUsageStore: Layer.Layer<UsageStore, SqlError, SqlClient.SqlClien
       report: query =>
         Effect.suspend(() => {
           const thread = wholeThread(query)
-          return thread === undefined ? findGroups(query) : findThreadTotals(thread)
+          const groups = thread === undefined ? findGroups(query) : findThreadTotals(thread)
+
+          return Effect.all([groups, uncountedBefore(query)], { concurrency: 1 })
         }).pipe(
-          Effect.map(groups => ({ groups })),
+          Effect.map(([groups, before]) => ({ groups, ...uncounted(before) })),
           Effect.mapError(toStoreError),
         ),
     }

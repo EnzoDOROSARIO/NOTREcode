@@ -1,5 +1,6 @@
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import type { UsageGrain } from '../usage-contracts.ts'
+import { lastDays } from '../usage-coverage.ts'
 
 /**
  * How the Usage page writes its numbers, after dshfiles' Usage page: dollars without cents past $100, compact token
@@ -76,6 +77,12 @@ const spanLabel = (from: number, to: number): string =>
     ? `${dayLabel.format(from)} ${hourLabel.format(from)} – ${hourLabel.format(to)}`
     : `${dayLabel.format(from)} ${hourLabel.format(from)} – ${dayLabel.format(to)} ${hourLabel.format(to)}`
 
+/** `24 Nov`, the day in UTC: archived days are UTC days. */
+const utcDay = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', timeZone: 'UTC' })
+
+/** What a card says when the oldest calls of the window miss its thread or harness. */
+const uncounted = (before: number): string => `Calls before ${utcDay.format(before)} are not counted in this view yet`
+
 const weekdayLabel = (at: number): string => weekday.format(at)
 
 const dayTitle = (at: number): string => fullDay.format(at)
@@ -109,6 +116,9 @@ export class UsageFormat {
   static readonly bucketLabel = bucketLabel
   static readonly windowLabel = windowLabel
   static readonly spanLabel = spanLabel
+  static readonly utcDay = (at: number) => utcDay.format(at)
+  static readonly uncounted = uncounted
+  static readonly lastDays = lastDays
   static readonly weekdayLabel = weekdayLabel
   static readonly dayTitle = dayTitle
   static readonly ago = ago

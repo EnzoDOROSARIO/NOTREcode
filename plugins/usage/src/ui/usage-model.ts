@@ -416,6 +416,7 @@ export const UsageMessage = UiSchema.TaggedEnum({
     key: Schema.String,
     requests: Schema.Array(UsageEntry),
     total: Schema.Number,
+    uncountedBefore: Schema.optionalKey(Schema.Number),
     outcomes: Schema.Struct({ succeeded: Schema.Number, failed: Schema.Number, aborted: Schema.Number }),
     titles: Schema.Record(Schema.String, Schema.String),
     append: Schema.Boolean,
@@ -741,6 +742,8 @@ export const UsageShape = Schema.Struct({
   cache: Schema.NullOr(UsageCache),
   requests: Schema.NullOr(Schema.Array(UsageEntry)),
   requestsTotal: Schema.Number,
+  /** The window reaches before this moment, and the calls there are archived: the list starts here. */
+  requestsUncountedBefore: Schema.NullOr(Schema.Number),
   outcomes: Outcomes,
   requestsKey: Schema.String,
   requestsLoading: Schema.Boolean,

@@ -234,6 +234,7 @@ export const UsageNoDeps = UsageDef.make({
       cache: null,
       requests: null,
       requestsTotal: 0,
+      requestsUncountedBefore: null,
       outcomes: { succeeded: 0, failed: 0, aborted: 0 },
       tools: null,
       toolsUnavailable: false,
@@ -382,11 +383,12 @@ export const UsageNoDeps = UsageDef.make({
             dashboardError: '',
           })
         : $,
-    LoadedRequests: ($, { key, requests, total, outcomes, titles, append, now, accounts }) =>
+    LoadedRequests: ($, { key, requests, total, uncountedBefore, outcomes, titles, append, now, accounts }) =>
       key === $.model.requestsKey
         ? $.evolve({
             requests: append ? [...($.model.requests ?? []), ...requests] : requests,
             requestsTotal: total,
+            requestsUncountedBefore: uncountedBefore ?? null,
             accountNames: accounts ?? $.model.accountNames,
             outcomes,
             titles: Object.keys(titles).length === 0 ? $.model.titles : titles,

@@ -373,6 +373,8 @@ const requestsTab = (h: Html.H<UsageMsg>, model: UsageModel, requests: ReadonlyA
     { value: 'aborted', label: `Aborted ${UsageFormat.count(outcomes.aborted)}` },
   ] as const
   const ordered = UsageSort.orderBy(requests, requestsColumns, model.requestsSort)
+  const kept =
+    model.requestsUncountedBefore === null ? null : `Single requests are listed for the ${UsageFormat.lastDays(model.requestsUncountedBefore, model.now)}.`
   return h.div
     .attr('id', 'usage-requests')
     .class(panelClasses.section)
@@ -394,6 +396,7 @@ const requestsTab = (h: Html.H<UsageMsg>, model: UsageModel, requests: ReadonlyA
           .value(model.requestFilters.search)
           .on('input', ({ value }) => UsageMessage.TypedSearch({ search: value })),
       ),
+      kept !== null && h.p.attr('data-part', 'usage-requests-kept').class(panelClasses.note).children(kept),
       requests.length === 0
         ? PanelParts.empty(h, { title: 'No request matches', text: 'Change the range, the status or the search.' })
         : h.div.class(styles.scroll).children(

@@ -58,10 +58,13 @@ describe('a usage report filtered by one thread', () => {
 
   // 2026-12-24, live: summing a thread's calls took up to 1.1 s of the server's one thread. The context meter of an opening
   // thread and the thread's usage both ask for it.
-  it.effect('for the whole thread, reads the one row of its kept sums and none of its calls', () =>
+  it.effect('for the whole thread, reads the one row of its kept sums and its archived hours, and none of its calls', () =>
     Effect.gen(function* () {
       const plan = yield* planOf('thread')
-      assert.deepStrictEqual(plan, ['SEARCH usage_thread_totals USING PRIMARY KEY (thread=?)'])
+      assert.deepStrictEqual(
+        plan.filter(step => /(?:SEARCH|SCAN) usage_/u.test(step) && !step.includes('usage_archive_segments')),
+        ['SEARCH usage_thread_totals USING PRIMARY KEY (thread=?)', 'SEARCH usage_archived_hours USING INDEX usage_archived_hours_thread (thread=?)'],
+      )
     }),
   )
 

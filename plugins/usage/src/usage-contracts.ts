@@ -124,6 +124,8 @@ export const UsageRequests = Schema.Struct({
   /** Calls the filters match, outcome aside: the sum of `outcomes`. */
   total: Count,
   outcomes: Schema.Struct({ succeeded: Count, failed: Count, aborted: Count }),
+  /** Calls the filters match before this instant are archived: counted in the reports, no longer listed one by one. Absent when there are none. */
+  uncountedBefore: Schema.optionalKey(Count),
 })
 export type UsageRequests = typeof UsageRequests.Type
 
@@ -234,6 +236,10 @@ export const UsageDashboard = Schema.Struct({
   days: Schema.Array(Schema.Struct({ start: Count, ...UsageAmount.fields })),
   /** The ten costliest threads of the window, with the project of their latest call. */
   topThreads: Schema.Array(Schema.Struct({ thread: Schema.String, project: Schema.NullOr(Schema.String), ...UsageAmount.fields })),
+  /** The window's calls before this instant are archived without their thread: `threads` and `topThreads` leave them out. Absent when none are. */
+  threadsUncountedBefore: Schema.optionalKey(Count),
+  /** The window's calls before this instant are archived without their own times: the percentiles leave them out. Absent when none are. */
+  latenciesUncountedBefore: Schema.optionalKey(Count),
 })
 export type UsageDashboard = typeof UsageDashboard.Type
 
@@ -342,13 +348,13 @@ export class UsageArchiveFailure extends Schema.TaggedError<UsageArchiveFailure>
 
 const ArchiveWindow = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 3650 }))
 
-/** `usage.archive`: old calls summed per hour into `usage_hourly` and copied to verified zstd segments; a dry run unless `apply`. */
+/** `usage.archive`: old calls summed per hour into `usage_archived_hours` and copied to verified zstd segments; a dry run unless `apply`. */
 export const usageArchive = defineOperation({
   id: 'usage.archive',
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Archive model calls older than `olderThanDays` (whole UTC days; default `plugins.builtin.usage.config.archive.olderThanDays`, else 30): sums them per day into the usage rollup and copies them to verified zstd segments in archive/usage/<month>/ beside the database. A dry run unless `apply` is true, which then deletes the archived calls once their segment verifies; reports keep their totals from the rollup, per-thread history keeps the window. `usage.restore` puts an archived month back. Runs only when the user asked.',
+    'Archive model calls older than `olderThanDays` (whole UTC days; default `plugins.builtin.usage.config.archive.olderThanDays`, else 30): sums them per hour into the usage rollup and copies them to verified zstd segments in archive/usage/<month>/ beside the database. A dry run unless `apply` is true, which then deletes the archived calls once their segment verifies; reports keep their totals from the rollup, by thread and participant too, while the request log, latency percentiles and reports by run cover only the calls still stored. `usage.restore` puts an archived month back. Runs only when the user asked.',
   input: Schema.Struct({
     olderThanDays: Schema.optionalKey(ArchiveWindow.annotate({ description: 'Calls from UTC days older than this many days are archived.' })),
     apply: Schema.optionalKey(
