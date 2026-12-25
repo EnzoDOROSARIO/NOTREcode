@@ -1,6 +1,6 @@
 import { Host, OwnEntry } from '@notrecode/host'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { Clock, Duration, Effect, Exit, FileSystem, Path, Record, Schema, Semaphore } from 'effect'
+import { Cause, Clock, Duration, Effect, Exit, Fiber, FileSystem, Path, Record, Schema, Semaphore } from 'effect'
 import { ProcessControlFailure, ProcessesError, SupervisorUnavailable } from '../contracts.ts'
 import { supervisorControl } from '../control.ts'
 import { readLogTail } from '../log.ts'
@@ -67,6 +67,7 @@ const messageOf = (error: unknown): string => (error instanceof Error ? error.me
 /**
  * The plugin's side of the supervisor: find it, or start it once, then exchange control files. A supervisor outlives
  * the kernel that spawned it, so a reload or a restart finds it through its registration instead of starting another.
+ * A start belongs to the client's scope until the supervisor answers: closing the scope ends it, whoever called.
  */
 export const makeSupervisorClient = Effect.fn('supervisor client make')(function* (options: SupervisorClientOptions) {
   const fs = yield* FileSystem.FileSystem
@@ -76,6 +77,7 @@ export const makeSupervisorClient = Effect.fn('supervisor client make')(function
   const paths = processPaths(path, options.home)
   const control = supervisorControl(fs, paths)
   const gate = yield* Semaphore.make(1)
+  const scope = yield* Effect.scope
   const requestTimeoutMs = options.requestTimeoutMs ?? 10_000
   const spawnTimeoutMs = options.spawnTimeoutMs ?? 15_000
   const idleExit = options.idleExitMs === undefined ? [] : ['--idle-exit-ms', String(options.idleExitMs)]
@@ -178,6 +180,26 @@ export const makeSupervisorClient = Effect.fn('supervisor client make')(function
   })
 
   /**
+   * `spawnDaemon` on a fiber of the client's scope. A read can outlive the server it came through (a detached one), and
+   * with two of them waiting, the end of the first handed the start to the second as the server closed: a supervisor
+   * nobody knew of came up afterwards and wrote its folder back into a removed home (2026-12-25).
+   */
+  const start = Effect.uninterruptibleMask(restore =>
+    Effect.gen(function* () {
+      const starting = yield* Effect.forkIn(spawnDaemon, scope)
+      const exit = yield* restore(Fiber.await(starting)).pipe(Effect.onInterrupt(() => Fiber.interrupt(starting)))
+      if (Exit.isFailure(exit) && Cause.hasInterrupts(exit.cause))
+        return yield* new SupervisorUnavailable({
+          home: paths.home,
+          message: 'the server that asked for the supervisor is closing, so none was started',
+          hint: 'Ask again once the server runs: `notre processes list` starts the supervisor when none answers.',
+        })
+
+      return yield* exit
+    }),
+  )
+
+  /**
    * A live supervisor another build started holds the lock, so a spawned one cannot take over (dogfood 2026-12-05
    * d-web #1). It is this home's own supervisor. On the same protocol it is used as it is (`kept`), for a start too: two
    * builds that take turns on one home stopped each other's supervisor, and a process started in between died with it.
@@ -231,7 +253,7 @@ export const makeSupervisorClient = Effect.fn('supervisor client make')(function
           const latestCurrent = latest !== undefined && (yield* current(latest))
           if (latestCurrent && (yield* answered(750))) return
           if (!latestCurrent && (yield* replaceOtherBuild(latest, spawns))) return
-          yield* spawnDaemon
+          yield* start
         }),
       )
     })

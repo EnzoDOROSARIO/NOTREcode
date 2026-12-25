@@ -14,6 +14,7 @@ export const stopSupervisorOnClose = Effect.fn('scratch supervisor stop')(functi
     Effect.promise(() => import('@notrecode/processes/supervisor/client')).pipe(
       Effect.flatMap(({ makeSupervisorClient }) => makeSupervisorClient({ home: options.home })),
       Effect.flatMap(client => client.shutdown()),
+      Effect.scoped,
       Effect.withSpan('scratch supervisor shutdown'),
       Effect.provide(layerNode),
       Effect.orDie,
