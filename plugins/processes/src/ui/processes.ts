@@ -66,6 +66,7 @@ export const ProcessesMessage = UiSchema.TaggedEnum({
 /** The processes this installation records, running ones first, and the one the panel was opened on; read again as they change. */
 const processesRead = () =>
   LiveRead.follow({
+    opensWithWord: true,
     changes: processChanges,
     read: Effect.gen(function* () {
       const client = yield* KernelClient

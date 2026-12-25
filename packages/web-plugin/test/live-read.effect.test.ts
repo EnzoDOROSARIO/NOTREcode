@@ -10,7 +10,7 @@ import { LiveRead } from '../src/live-read.ts'
  */
 
 /** A state that changes, a read of it that takes `takes` milliseconds, and what a view following it was told. */
-const followed = (options: { readonly takes: (read: number) => number; readonly fails?: (read: number) => boolean }) =>
+const followed = (options: { readonly takes: (read: number) => number; readonly fails?: (read: number) => boolean; readonly opensWithWord?: boolean }) =>
   Effect.gen(function* () {
     // As the server's stream: a change nobody follows is gone.
     const changes = yield* PubSub.unbounded<void>()
@@ -26,7 +26,12 @@ const followed = (options: { readonly takes: (read: number) => number; readonly 
 
       return `${value}`
     })
-    yield* LiveRead.follow({ changes: Stream.fromPubSub(changes), read, failed: error => `failed: ${typeof error === 'string' ? error : error._tag}` }).pipe(
+    yield* LiveRead.follow({
+      opensWithWord: options.opensWithWord ?? false,
+      changes: Stream.fromPubSub(changes),
+      read,
+      failed: error => `failed: ${typeof error === 'string' ? error : error._tag}`,
+    }).pipe(
       Stream.runForEach(message => Effect.sync(() => shown.push(message))),
       Effect.forkScoped,
     )
@@ -114,6 +119,24 @@ describe('LiveRead.follow', () => {
       yield* turn('visible')
       yield* TestClock.adjust('5 seconds')
       assert.deepStrictEqual(state.shown, ['0', '50'])
+    }),
+  )
+
+  it.effect('a watch that opens with a word is read once for it, and one that says nothing is read after 2 s', () =>
+    Effect.gen(function* () {
+      const spoken = yield* followed({ takes: () => 100, opensWithWord: true })
+      yield* TestClock.adjust('500 millis')
+      assert.strictEqual(spoken.state.starts.length, 0, 'the read waits for the word')
+      yield* spoken.change
+      yield* TestClock.adjust('5 seconds')
+      assert.deepStrictEqual(spoken.state.shown, ['1'])
+      yield* spoken.change
+      yield* TestClock.adjust('5 seconds')
+      assert.deepStrictEqual(spoken.state.shown, ['1', '2'])
+
+      const silent = yield* followed({ takes: () => 100, opensWithWord: true })
+      yield* TestClock.adjust('2100 millis')
+      assert.deepStrictEqual(silent.state.shown, ['0'])
     }),
   )
 })

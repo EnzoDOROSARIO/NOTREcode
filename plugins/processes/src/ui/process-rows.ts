@@ -60,6 +60,7 @@ const rowsRead = (elsewhere: boolean) =>
         threadId === ''
           ? Stream.empty
           : LiveRead.follow({
+              opensWithWord: true,
               changes: elsewhere ? Stream.merge(processChanges, Stream.tick('2 seconds')) : processChanges,
               read: Effect.gen(function* () {
                 const client = yield* KernelClient

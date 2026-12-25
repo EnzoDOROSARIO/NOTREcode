@@ -52,6 +52,8 @@ const answerTo = (id: string, changes: number) =>
 const server = () =>
   Effect.gen(function* () {
     const events = yield* Queue.unbounded<object>()
+    // As the server's watch: where things stand, as soon as it opens.
+    yield* Queue.offer(events, { count: 0 })
     const status = yield* SubscriptionRef.make<ConnectionStatus>('connected')
     const seen = { changes: 0, asked: 0, answered: 0 }
     const client = KernelClient.of({
@@ -121,6 +123,14 @@ beforeEach(() => {
 })
 
 describe('the automations of a thread in a page', () => {
+  it.effect('are read once as the page opens, not again for the first word of the watch', () =>
+    Effect.gen(function* () {
+      const page = yield* mounted
+      yield* PageTime.pass(5_000)
+      assert.strictEqual(page.seen.asked, 1)
+    }).pipe(Effect.scoped),
+  )
+
   it.effect('shows newer automations while changes never stop, and the last one after them', () =>
     Effect.gen(function* () {
       const page = yield* mounted

@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { Menu, MenuEvents } from '@effect/ui-kit'
 import { HtmlScene } from '@effect/ui/html/testing'
-import { Locator, Story } from '@effect/ui/testing'
+import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { IslandEvents } from '@notrecode/web-plugin'
 import { Effect } from 'effect'
@@ -53,7 +53,7 @@ describe('the route chip', () => {
   it.effect('names the account, the model and the effort the thread runs on', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(RouteChipNoDeps, {})
-      s.resolve(Load, Message.Loaded({ thread: 't1', route: vibe }))
+      s.subscription('answers', Message.Refreshed()).resolve(Load, Message.Loaded({ thread: 't1', route: vibe }))
       s.expect(Locator.attr('data-route-chip', 'vibe/deepseek-v4-1-flash')).toHaveText('Mistral Vibe 1 · deepseek-v4-1-flash · high')
       s.expect(Locator.attr('data-route-chip', 'vibe/deepseek-v4-1-flash')).toHaveAttribute(
         'aria-label',
@@ -62,21 +62,10 @@ describe('the route chip', () => {
     }),
   )
 
-  it.effect('draws first from the read the breadcrumb shares, and asks anew once an answer lands', () =>
-    Effect.gen(function* () {
-      const s = yield* Story.make(RouteChipNoDeps, {})
-      s.expectHas(Load.make({ changed: false }))
-      s.resolve(Load, Message.Loaded({ thread: 't1', route: vibe }))
-      s.send(Message.Refreshed())
-      s.expectHas(Load.make({ changed: true }))
-      s.resolve(Load, Message.Loaded({ thread: 't1', route: vibe }))
-    }),
-  )
-
   it.effect('names the model alone without a routed account or an effort', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(RouteChipNoDeps, {})
-      s.resolve(
+      s.subscription('answers', Message.Refreshed()).resolve(
         Load,
         Message.Loaded({ thread: 't1', route: { model: 'scripted/default', provider: 'scripted', effort: null, account: null, accountId: null, others: 0 } }),
       )
@@ -88,7 +77,8 @@ describe('the route chip', () => {
   it.effect('a press lists every route the thread used, the current one first, and a row opens the AI accounts panel on its account', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(RouteChipNoDeps, {})
-      s.resolve(Load, Message.Loaded({ thread: 't1', route: vibe }))
+      s.subscription('answers', Message.Refreshed())
+        .resolve(Load, Message.Loaded({ thread: 't1', route: vibe }))
         .childEmit(Menu, 'route-menu', opened)
         .resolve(LoadRoutes, routes)
       s.expect(Locator.attr('data-route-row', '0')).toHaveAttribute('data-current', 'true')
@@ -116,6 +106,7 @@ describe('the route chip', () => {
       }
       const routed = yield* HtmlScene.make(RouteChipNoDeps, {})
       routed
+        .subscription('answers', Message.Refreshed())
         .resolve(Load, Message.Loaded({ thread: 't1', route: { ...vibe, model: 'scripted/default', provider: 'scripted', effort: null } }))
         .childEmit(Menu, 'route-menu', opened)
         .resolve(LoadRoutes, Message.RoutesLoaded({ rows: [scripted] }))
@@ -124,6 +115,7 @@ describe('the route chip', () => {
 
       const bare = yield* HtmlScene.make(RouteChipNoDeps, {})
       bare
+        .subscription('answers', Message.Refreshed())
         .resolve(
           Load,
           Message.Loaded({ thread: 't1', route: { model: 'scripted/default', provider: 'scripted', effort: null, account: null, accountId: null, others: 0 } }),
@@ -138,7 +130,8 @@ describe('the route chip', () => {
   it.effect('a failed read says so in the list and how to retry', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(RouteChipNoDeps, {})
-      s.resolve(Load, Message.Loaded({ thread: 't1', route: vibe }))
+      s.subscription('answers', Message.Refreshed())
+        .resolve(Load, Message.Loaded({ thread: 't1', route: vibe }))
         .childEmit(Menu, 'route-menu', opened)
         .resolve(LoadRoutes, Message.RoutesFailed({ message: 'The thread’s routes could not be read (locked). Open the list again to retry.' }))
       s.expect(Locator.attr('role', 'alert')).toHaveText(/Open the list again to retry\.$/u)
@@ -148,7 +141,8 @@ describe('the route chip', () => {
   it.effect('a phone opens the routes as a sheet from the mark-only chip, and Escape closes it', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(RouteChipNoDeps, {})
-      s.resolve(Load, Message.Loaded({ thread: 't1', route: vibe }))
+      s.subscription('answers', Message.Refreshed())
+        .resolve(Load, Message.Loaded({ thread: 't1', route: vibe }))
         .click(Locator.attr('data-route-sheet-trigger', ''))
         .resolve(LoadRoutes, routes)
       s.expect(Locator.attr('data-route-sheet', '')).toExist()
@@ -165,7 +159,7 @@ describe('the route chip', () => {
   it.effect('marks a thread that ran on other models with +N, and the list offers the model picker', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(RouteChipNoDeps, {})
-      s.resolve(Load, Message.Loaded({ thread: 't1', route: { ...vibe, others: 2 } }))
+      s.subscription('answers', Message.Refreshed()).resolve(Load, Message.Loaded({ thread: 't1', route: { ...vibe, others: 2 } }))
       s.expect(Locator.attr('data-route-chip', 'vibe/deepseek-v4-1-flash')).toHaveText('Mistral Vibe 1 · deepseek-v4-1-flash · high+2')
       s.expect(Locator.attr('data-route-chip', 'vibe/deepseek-v4-1-flash')).toHaveAttribute(
         'aria-label',
@@ -194,7 +188,7 @@ describe('the route chip', () => {
       })
       assert.isNull(Load.routedOf({ answer: { settings: [{ key: 'agent-loop.modelRoute', value: null }] }, accounts }), 'no route set: still unknown')
       const s = yield* HtmlScene.make(RouteChipNoDeps, {})
-      s.resolve(Load, Message.Loaded({ thread: 't1', route: routed }))
+      s.subscription('answers', Message.Refreshed()).resolve(Load, Message.Loaded({ thread: 't1', route: routed }))
       s.expect(Locator.attr('data-route-chip', 'claude-code/sonnet')).toHaveText('Claude (existing login) · sonnet')
     }),
   )
@@ -204,11 +198,10 @@ describe('the route chip', () => {
   it.effect('reads Unknown before any model is on record, and draws nothing on the new-thread page', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(RouteChipNoDeps, {})
-      s.resolve(Load, Message.Loaded({ thread: 't1', route: null }))
+      s.subscription('answers', Message.Refreshed()).resolve(Load, Message.Loaded({ thread: 't1', route: null }))
       s.expect(Locator.attr('data-route-chip', 'unknown')).toHaveText('Unknown')
       s.expect(Locator.attr('data-route-chip', 'unknown')).toHaveAttribute('aria-label', 'No model on record for this thread yet')
       const fresh = yield* HtmlScene.make(RouteChipNoDeps, {})
-      fresh.resolve(Load, Message.Loaded({ thread: '', route: null }))
       fresh.expect(Locator.attr('data-route-chip', 'none')).toExist()
     }),
   )

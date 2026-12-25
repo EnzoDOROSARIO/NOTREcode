@@ -80,14 +80,8 @@ const decodeRouteSetting = Schema.decodeUnknownOption(
   }),
 )
 
-/**
- * The first draw takes the answers the breadcrumb (which accepts the same age) and the account chips just got. A read
- * after a change always asks: the answer from before does not know it.
- */
-const accepts = (changed: boolean) => (changed ? undefined : { maxAge: 2_000 })
-
 export class Load extends Command.Service<Load>()('ai-accounts-route/Load', {
-  args: { changed: Schema.Boolean },
+  args: {},
   success: Message,
   mode: 'switch',
 }) {
@@ -117,14 +111,14 @@ export class Load extends Command.Service<Load>()('ai-accounts-route/Load', {
       const client = yield* KernelClient
       const thread = (yield* IslandParams).threadId ?? ''
 
-      return ({ changed }) =>
+      return () =>
         thread === ''
           ? Effect.succeed(Message.Loaded({ thread, route: null }))
           : Effect.all([
-              client.invoke(threadsModel, { thread }, accepts(changed)),
+              client.invoke(threadsModel, { thread }),
               // The account is a nicety: an installation without routing still names the model.
-              client.invoke(accountsThread, { thread }, accepts(changed)).pipe(Effect.orElseSucceed(() => ({ accounts: [] }))),
-              client.invoke(accountsList, {}, accepts(changed)).pipe(Effect.orElseSucceed(() => [])),
+              client.invoke(accountsThread, { thread }).pipe(Effect.orElseSucceed(() => ({ accounts: [] }))),
+              client.invoke(accountsList, {}).pipe(Effect.orElseSucceed(() => [])),
             ]).pipe(
               Effect.flatMap(([model, routed, accounts]) => {
                 const current = model.current
@@ -335,28 +329,32 @@ const listBody = <A>(h: ChipH, model: typeof Model.Type, row: (row: RouteRow, in
 
 const listHead = (h: ChipH) => h.div.class(headerChip.head).children(h.span.class(headerChip.title).children('Models this thread used'))
 
-export const RouteChipNoDeps = Def.make({
-  init: $ => $.set({ thread: '', route: null, open: false, sheetOpen: false, rows: null, error: '' }).run(Load.make({ changed: false })),
-  subscriptions: ({ model }) => [
-    model.thread === ''
-      ? false
-      : Subscription.make('answers', model.thread, (threadId: string) =>
-          threadChanged({
-            thread: threadId,
-            // The snapshot counts too: an answer that landed before the watch opened would otherwise never be read.
-            changes: event =>
-              event._tag === 'Delta' ? event.message.author.kind !== 'human' : event.messages.some(message => message.author.kind !== 'human'),
-          }).pipe(
-            Stream.map(() => Message.Refreshed()),
-            Stream.catchCause(() => Stream.empty),
+/**
+ * When to read the route: once the thread's watch says where the thread stands, then at each answer. A read before that
+ * word would be made again for it, as an answer may have landed in between. A watch that breaks still names the model.
+ */
+const routeChanges = Stream.unwrap(
+  IslandParams.use(({ threadId = '' }) =>
+    Effect.succeed(
+      threadId === ''
+        ? Stream.empty
+        : threadChanged({ thread: threadId, changes: event => event._tag === 'Snapshot' || event.message.author.kind !== 'human' }).pipe(
+            Stream.catchCause(() => Stream.succeed(undefined)),
           ),
-        ),
+    ),
+  ),
+)
+
+export const RouteChipNoDeps = Def.make({
+  init: $ => $.set({ thread: '', route: null, open: false, sheetOpen: false, rows: null, error: '' }),
+  subscriptions: ({ model }) => [
+    Subscription.make('answers', routeChanges.pipe(Stream.map(() => Message.Refreshed()))),
     // The sheet is a dialog: Escape closes it wherever the focus is, as an outside press does.
     model.sheetOpen && HtmlSubscription.onDocument('keydown', ({ key }) => (key === 'Escape' ? Message.SheetToggled({ open: false }) : undefined)),
   ],
   update: {
     Loaded: ($, { thread, route }) => $.evolve({ thread, route }),
-    Refreshed: $ => $.run(Load.make({ changed: true })),
+    Refreshed: $ => $.run(Load.make()),
     // Opening reads the routes again, because a turn may have moved to another account since the last look.
     Toggled: ($, { open }) => (open ? $.evolve({ open, error: '' }).run(LoadRoutes.make()) : $.evolve({ open })),
     SheetToggled: ($, { open }) => (open ? $.evolve({ sheetOpen: open, error: '' }).run(LoadRoutes.make()) : $.evolve({ sheetOpen: open })),

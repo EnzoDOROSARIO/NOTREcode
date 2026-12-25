@@ -106,6 +106,7 @@ const reminderChanges = (threadId: string) =>
 /** What is armed for the thread, read again as it changes. A credential that cannot reach the triggers sees none. */
 const remindersRead = (threadId: string) =>
   LiveRead.follow({
+    opensWithWord: true,
     changes: reminderChanges(threadId),
     read: KernelClient.use(client => client.invoke(triggersList, { threadId, enabled: true })).pipe(
       Effect.map(found => ThreadRemindersMessage.Loaded({ reminders: found.map(reminderOf) })),
