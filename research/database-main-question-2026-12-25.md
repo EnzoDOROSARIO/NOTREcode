@@ -31,14 +31,21 @@ No step needs another database or runtime, so nothing here waits for the owner's
 - Below the limit after step 1 alone: the reader process is not needed.
 - Still above it after steps 1 and 2: reading was not the main cause, and the search moves to writes, our own code and the Mac itself.
 
-**Today's value**, from the server's own record (stops of 250 ms or more, one night, from 01:26 to 01:48):
+**Today's value**, from the server's own record (stops of 250 ms or more; the night from 01:26 to 01:48, then the day of 25 December from 10:07 to 19:00):
 
-| Moment                         | Stands still per minute   | Longest stop | Reads / other work        |
-| ------------------------------ | ------------------------- | ------------ | ------------------------- |
-| First 2 minutes after a start  | 9.8 s                     | 2.04 s       | 49 % / 37 %, rest unnamed |
-| The next 19 minutes, load 4-15 | 0.61 s (worst minute 1.4) | 0.72 s       | 56 % / 41 %, writes 3 %   |
+| Moment                                            | Stands still per minute       | Longest stop | Reads / other work                                   |
+| ------------------------------------------------- | ----------------------------- | ------------ | ---------------------------------------------------- |
+| First 2 minutes after a start                     | 9.8 s                         | 2.04 s       | 49 % / 37 %, rest unnamed                            |
+| The next 19 minutes, load 4-15                    | 0.61 s (worst minute 1.4)     | 0.72 s       | 56 % / 41 %, writes 3 %                              |
+| Day, 10:07 to 19:00                               | 0.54 s                        | 43.1 s       | 24 % / 50 %, log copy 10 %, writes 5 %, rest unnamed |
+| **Busy hour, 17:00 to 18:00, load 22 (up to 32)** | **2.2 s (worst minute 16.4)** | **4.1 s**    | 22 % / 55 %, log copy 7 %, writes 7 %, rest unnamed  |
+| Calm hours, 13:00 to 17:00                        | 0.06 s                        | 5.2 s        | -                                                    |
 
-Only stops of 250 ms or more are counted, so the true time per minute is higher. Even so, the calm server misses the 250 ms limit, which is why step 2 is proposed now. The busy hour is not measured yet; it gets its own line in this table.
+Only stops of 250 ms or more are counted, so the true time per minute is higher.
+
+**What the busy hour says.** Both limits are missed, and reading less was not enough. A reader process would not be enough either: take every read away and the busy hour still stands still for about 1.7 s per minute. The largest single name there is our own code that builds the cards beside a thread (`ui.contextCards`, 24 s of 133 s). The processor worked for only 29 s of those 133 s; the rest was waiting, for the disk or for a turn on a full machine. The server still ran at lowered priority until 17:46, and the load fell soon after, so this day cannot say how much the priority did.
+
+The two longest stops of the day, 43.1 s and 18.5 s, came at 11:17 and 11:18. The first was one reading of the machine's state (`host sample`), not the database; what held the second has no name.
 
 ## What the trial says
 
@@ -129,4 +136,5 @@ A small web server without a database, 14 programs that only compute beside it, 
 - **The seats were told the server's own record of stops did not exist yet.** It landed that night, so they did not see today's values.
 - **Made-up data on another Mac.** The other databases ran on Linux from memory: trust the pattern, not the exact time. One cell of the second trial hung, for a reason not found; the rest ran again with a time limit, none hung.
 - **Repairs on main since midnight:** the last message a person wrote is found without reading the thread (241 to 2 ms), and runs of one kind come from an index. The page in steps is not on main.
-- **Not measured:** the busy hour on the real server, stops under 250 ms, the priority on the live Mac, what the `utility` class costs builds, libSQL, Elixir, two servers, fewer builds.
+- **Counted by process.** Other `notre` programs write their stops into the same table: 232 of the 730 that day. Only the server's own seven processes are in the table above. A stop keeps its five costliest names, so a share is a lower bound.
+- **Not measured:** stops under 250 ms, the priority on the live Mac, what the `utility` class costs builds, libSQL, Elixir, two servers, fewer builds.
