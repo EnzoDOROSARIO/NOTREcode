@@ -180,7 +180,10 @@ describe('Terminal panel', () => {
           yield* paths.shoot(page, 'desktop-run-in-terminal-01-open-terminal.png')
 
           // The reused terminal has the keyboard: what the person types reaches it without a click.
-          yield* Effect.promise(() => page.keyboard.type('cat\nbusy\n'))
+          yield* Effect.promise(() => page.keyboard.type('echo "up $((1 + 1))"; cat\n'))
+          // Only then does Enter end a line for `cat`: while bash edits its command line, it is a bare carriage return.
+          yield* shows(/up 2/u)
+          yield* Effect.promise(() => page.keyboard.type('busy\n'))
           yield* shows(/busy.*busy/su)
           yield* pressRun
           yield* Effect.promise(() => page.locator(`[data-terminal]:not([data-terminal="${first ?? ''}"]):visible`).waitFor({ timeout: 60_000 }))
