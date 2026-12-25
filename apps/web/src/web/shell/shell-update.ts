@@ -981,16 +981,20 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
     if (Option.isNone(decoded)) return undefined
     return Match.value(decoded.value).pipe(
       // A composer popover's own command (Manage, a panel it opens) makes way for what it opens as well.
-      Match.tag('RunCommand', (asked): ShellStep =>
-        runCommand(
+      Match.tag('RunCommand', (asked): ShellStep => {
+        // A thread the island opened just before (the inbox bell's reply) is shown first, as in `PressedCommand`: what
+        // follows the open (its message) names that tab, not the one the page still had.
+        const shown = ShellRead.threadSyncDue(model) === '' ? step(model) : syncThreads(model)
+        const ran = runCommand(
           {
-            ...model,
+            ...shown.model,
             settings: { ...model.settings, isOpen: false },
             composerPopover: asked.command === 'composer.popover' ? model.composerPopover : '',
           },
           { id: pageCommandId(asked.command), input: asked.input },
-        ),
-      ),
+        )
+        return step(ran.model, [...shown.commands, ...ran.commands])
+      }),
       Match.tag('RunAsked', (asked): ShellStep => askedRun(model, asked)),
       Match.tag('LookAsked', (asked): ShellStep => step({ ...model, look: { owner: asked.owner, theme: asked.theme, layout: asked.layout } })),
       // The first-run card's island reports what the starter tasks wait for and whether the person dismissed it.

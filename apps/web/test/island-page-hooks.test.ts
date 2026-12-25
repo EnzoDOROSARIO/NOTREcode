@@ -68,6 +68,26 @@ describe('web: a plugin island asks the page through IslandEvents', () => {
     }),
   )
 
+  // The inbox bell's reply (`plugins/inbox/src/ui/bell.ts`): the layout opens the tab at once, the page's thread panels
+  // follow by a subscription, and the reveal arrives between the two.
+  it.effect('a message shown right after its thread was opened is looked for in that thread, not in the one the page still had', () =>
+    Effect.gen(function* () {
+      const shellActions = makeShellActions(Effect.succeed(pageActions))
+      const page = makeShellUpdate({ registry: shellRegistry(), shellActions, dialogs: makeDialogHost() })
+      yield* shellActions.load
+      const events = [
+        ShellMessage.GotPanelsMessage({ message: LayoutMessage.OpenedPanel({ kind: 'thread', params: { threadId: 'tA' } }) }),
+        ShellMessage.SyncedThreadPanels(),
+        ShellMessage.GotPanelsMessage({ message: LayoutMessage.OpenedPanel({ kind: 'thread', params: { threadId: 'tB' } }) }),
+        emitted({ _tag: 'RunCommand', command: 'timeline.message.reveal', input: { messageId: 'm1' } }),
+      ]
+      const model = events.reduce((before, message) => page.update(before, message).model, bootModel())
+      const sought = Object.values(model.threads).map(({ threadView }) => ({ thread: threadView.threadId, message: threadView.seek?.messageId ?? '' }))
+      assert.deepInclude(sought, { thread: 'tB', message: 'm1' })
+      assert.deepInclude(sought, { thread: 'tA', message: '' })
+    }),
+  )
+
   it('LookAsked is the look the page applies, and its owner keys the once-per-browser preset', () => {
     const next = shell.update(bootModel(), emitted({ _tag: 'LookAsked', owner: 'tester', theme: 'dusk', layout: 'focus' }))
     assert.deepStrictEqual(next.model.look, { owner: 'tester', theme: 'dusk', layout: 'focus' })
