@@ -1,5 +1,5 @@
 import { Context, Deferred, Duration, Effect, Exit, Fiber, identity, Layer, Option, Scope, Semaphore, Stream, SubscriptionRef } from 'effect'
-import { type ApprovalIssuerShape, makeApprovalIssuer } from './approval.ts'
+import { type ApprovalIssuerShape, CurrentApproval, makeApprovalIssuer } from './approval.ts'
 import { IssuerClaimRef, makeIssuerClaim } from './approval-claim.ts'
 import { ArrangementSlotRef, type ArrangementSpec, rearrangeSpec } from './arrangement.ts'
 import { EncodedBoundary } from './boundary.ts'
@@ -8,7 +8,18 @@ import type { Contribution, EachContribution } from './contribution.ts'
 import { GenerationRejected, generationRejectedMessage, type InvokeError, PlanDrift, ResolutionError, resolutionError } from './errors.ts'
 import { errorHints } from './hints.ts'
 import { IdempotencyStore, makeIdempotency, makeMemoryIdempotencyStore } from './idempotency.ts'
-import { callerIsPerson, CurrentInvocation, type Invocation, type ScopeChain, type ScopeLevel, type ScopeRanking, scopeRanking } from './invocation.ts'
+import {
+  CallerGrant,
+  callerIsPerson,
+  CallerOwner,
+  CallerSession,
+  CurrentInvocation,
+  type Invocation,
+  type ScopeChain,
+  type ScopeLevel,
+  type ScopeRanking,
+  scopeRanking,
+} from './invocation.ts'
 import {
   type GenerationInfo,
   type InvokeOptions,
@@ -260,7 +271,12 @@ const buildGeneration = Effect.fn('generation build')(function* (
         })
       : settings.services
   const runSetup = (plugin: Plugin<unknown>, scope: Scope.Closeable) => {
-    const setup = Scope.provide(plugin.setup, scope)
+    // Set up for everyone: neither who caused this reload nor what was approved for them stays with the plugin. One that
+    // keeps the context it was set up with would answer every later caller as that one.
+    const setup = Effect.updateContext(
+      Scope.provide(plugin.setup, scope),
+      Context.omit(CurrentApproval, CurrentInvocation, CallerGrant, CallerOwner, CallerSession),
+    )
     const services = servicesFor(plugin)
     if (!settings.approvals.trusted.has(plugin.id) || claimed.has(plugin.id)) return Effect.provideContext(setup, services)
     const issuance = makeIssuerClaim(settings.approvals.issuer)
