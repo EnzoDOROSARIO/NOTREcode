@@ -1,6 +1,6 @@
 import { Intent, type KernelClient } from '@notrecode/web-plugin/client'
 import { attachmentReads } from '@notrecode/web-plugin/attachment-reads'
-import { Deferred, Effect, Schema, Semaphore } from 'effect'
+import { Clock, Deferred, Effect, Option, Schema, Semaphore, Stream } from 'effect'
 import { earlyDrops } from './attachments.ts'
 
 /**
@@ -25,6 +25,65 @@ export const wire = Semaphore.makeUnsafe(partBytes)
 /** How much of the wire a request with this many base64 characters takes. */
 export const wireBytes = (chars: number) => Math.max(1, Math.min(partBytes, Math.ceil((chars * 3) / 4)))
 
+/** The server confirmed nothing of a page's files for too long: whether it has the last one is unknown. */
+export class UploadStalled extends Schema.TaggedError<UploadStalled>()('UploadStalled', { message: Schema.String, hint: Schema.String }) {}
+
+/** How long the server may leave every file on the page unconfirmed, counted from the last thing it did confirm. */
+const quietMillis = 30_000
+/** An uplink too slow for one part loses the connection each time it tries: after this many the upload ends. */
+const cutsAtMost = 3
+
+/** When the server last confirmed a part or a file of this page. */
+let confirmedAt = 0
+export const confirmed = Effect.map(Clock.currentTimeMillis, now => {
+  confirmedAt = now
+})
+
+const quiet = Effect.gen(function* () {
+  const from = yield* Clock.currentTimeMillis
+  while (true) {
+    const now = yield* Clock.currentTimeMillis
+    // A stamp ahead of the clock is from before the clock was set back.
+    const left = Math.max(from, confirmedAt > now ? 0 : confirmedAt) + quietMillis - now
+    if (left <= 0) return
+    yield* Effect.sleep(left)
+  }
+})
+
+/** Ends once the files on this page stopped moving. The time the page knows it is offline does not count: they go on after it. */
+const stalled = (client: KernelClient['Service']) =>
+  Effect.suspend(() => {
+    let cuts = 0
+    let cutAt = 0
+    const cut = Effect.map(Clock.currentTimeMillis, now => {
+      cuts = confirmedAt > cutAt && confirmedAt <= now ? 1 : cuts + 1
+      cutAt = now
+      return cuts >= cutsAtMost
+    })
+    return client.status.pipe(
+      Stream.changes,
+      Stream.switchMap(status => {
+        if (status === 'closed') return Stream.make(status)
+        if (status === 'connected') return Stream.fromEffect(Effect.as(quiet, status))
+        return Stream.unwrap(Effect.map(cut, over => (over ? Stream.make(status) : Stream.never)))
+      }),
+      Stream.runHead,
+      Effect.flatMap(end => (Option.isSome(end) ? Effect.void : Effect.never)),
+    )
+  })
+
+/** Runs an upload until it ends or stops moving, which interrupts it: what it holds of the wire is free for the next one. */
+export const whileMoving =
+  (client: KernelClient['Service']) =>
+  <A, E, R>(upload: Effect.Effect<A, E, R>) =>
+    Effect.raceFirst(
+      upload,
+      Effect.andThen(
+        stalled(client),
+        Effect.fail(new UploadStalled({ message: 'the server stopped taking the files', hint: 'check the connection, then send the message again' })),
+      ),
+    )
+
 /** Sends a file's bytes in parts, one after another, and answers how many the server holds for `artifacts.put { upload }`. */
 export const sendParts = Effect.fn('attachment parts send')(function* (
   client: KernelClient['Service'],
@@ -35,6 +94,7 @@ export const sendParts = Effect.fn('attachment parts send')(function* (
     const base64 = input.base64.slice(from, from + partChars)
     const part = { upload: input.upload, offset: (from / 4) * 3, base64 }
     held = (yield* wire.withPermits(wireBytes(base64.length))(attachmentReads.of().putPart(client, part, input.options))).received
+    yield* confirmed
   }
 
   return held
@@ -79,7 +139,7 @@ const start = Effect.fnUntraced(function* (client: KernelClient['Service'], file
   const send = Effect.gen(function* () {
     if (!(yield* allowed(client))) return false
     asked = true
-    const bytes = yield* sendParts(client, { upload, base64 })
+    const bytes = yield* sendParts(client, { upload, base64 }).pipe(whileMoving(client))
     yield* Deferred.succeed(entry.sent, true)
     for (let renewal = 0; renewal < renewals; renewal++) {
       yield* Effect.sleep(renewEvery)

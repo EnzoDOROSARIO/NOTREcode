@@ -446,6 +446,8 @@ export const ThreadViewModel = Schema.Struct({
    * (`ReadQueue`) drops the ones the server holds, their stored rows taking their place.
    */
   queuing: Schema.Array(QueueEntry),
+  /** The page's connection is gone, as last heard while a message with files was on its way (`uploadOf`). */
+  offline: Schema.Boolean,
   /** The ids of the stored queue as the card read it last; null before its first answer. */
   queueIds: Schema.NullOr(Schema.Array(Schema.String)),
   /**
@@ -987,6 +989,8 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   SendUnanswered: { key: Schema.String },
   /** The server has `done` of the `total` files of the message sent under `key`; the message goes once it has them all. */
   Uploading: { key: Schema.String, done: Schema.Int, total: Schema.Int },
+  /** The page's connection, heard while a message with files is on its way. */
+  UploadLink: { offline: Schema.Boolean },
   /** That message has waited `unconfirmedAfter` for its answer. */
   SendLate: { key: Schema.String },
   /** The queue card read the stored queue again: the entries it now shows, or that went out at once, stop being pending. */
@@ -1236,9 +1240,12 @@ const askWait = (tries: number) => Duration.min(Duration.times(lateAfter, 2 ** M
  */
 const askLife = (tries: number) => Duration.sum(askWait(tries), askWait(tries + 1))
 
+/** The server never said what became of a send: the connection went, or its files stopped moving. */
+const wentUnanswered = (error: unknown) => Predicate.isTagged(error, 'Disconnected') || Predicate.isTagged(error, 'UploadStalled')
+
 /** `key`: the press the server may hold after a lost connection; `''` when it posted, or cannot be sent again safely. */
 const sendFailed = (error: unknown, posted: boolean, key = ''): Effect.Effect<ThreadViewMessage> => {
-  if (key !== '' && Predicate.isTagged(error, 'Disconnected')) return Effect.succeed(ThreadViewMessage.SendUnanswered({ key }))
+  if (key !== '' && wentUnanswered(error)) return Effect.succeed(ThreadViewMessage.SendUnanswered({ key }))
   const said = explainError(error)
   return Effect.succeed(ThreadViewMessage.SendFailed({ message: said.text, tag: said.tag, posted }))
 }
@@ -2468,7 +2475,7 @@ class QueueTurn extends Command.Service<QueueTurn>()('QueueTurn', {
               return ThreadViewMessage.QueuedMessage({ threadId, id })
             },
             // Not a failure to restore: the press may have arrived, and words back in the composer would be sent twice.
-            Effect.catchIf(Predicate.isTagged('Disconnected'), () => Effect.succeed(unanswered(''))),
+            Effect.catchIf(wentUnanswered, () => Effect.succeed(unanswered(''))),
           )
         const sent = (tell: Tell) =>
           again === true
@@ -3109,7 +3116,7 @@ const liveItemsOf = (model: ThreadViewModel): ReadonlyArray<Item> => {
   // for its workspace before the message lands (owner 2026-12-11). A steer joins a running turn and is drawn by its
   // own status.
   const first = firstOf(model)
-  const press = first === undefined ? {} : { press: { id: first.id, unconfirmed: first.state === 'unconfirmed', uploading: first.uploading } }
+  const press = first === undefined ? {} : { press: { id: first.id, unconfirmed: first.state === 'unconfirmed', uploading: uploadOf(model, first) } }
   const whole: TimelineInput = model.ownSend === null ? input : { ...input, sending: { ...model.ownSend, ...underPeerKey(model), ...press } }
   return timelineItems(whole, postedOf(model, whole))
 }
@@ -3227,6 +3234,13 @@ const sendingFresh = (model: ThreadViewModel, key: string): ThreadViewModel => (
   ownSend: { after: Math.max(newestSeq(model), model.latest), text: model.draft.trim(), files: model.pending, key },
   queuing: model.replay ? model.queuing : [...model.queuing, entryFrom(model, key)],
 })
+
+/** Whether a message with files is on its way, which waits for the page's connection. */
+const carriesFiles = (entry: QueueEntry) => entry.state === 'sending' && entry.files.length > 0
+
+/** How far a message's files are, or that they wait for the connection: null once only the message itself is left to go. */
+const uploadOf = (model: ThreadViewModel, entry: QueueEntry): QueueEntry['uploading'] =>
+  model.offline && carriesFiles(entry) ? { done: entry.uploading?.done ?? 0, total: entry.files.length, offline: true } : entry.uploading
 
 /** The entry of the send that starts a turn, while the server has not confirmed it. */
 const firstOf = (model: ThreadViewModel) => model.queuing.find(entry => entry.id === model.ownSend?.key)
@@ -4444,10 +4458,13 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       return model.ownSend.posted === true ? firstArrived(model, true) : only(withEntry(model, message.key, { state: 'unconfirmed', uploading: null }))
     },
     Uploading: ({ key, done, total }): ThreadViewStep => only(withEntry(model, key, { state: 'sending', uploading: done < total ? { done, total } : null })),
+    UploadLink: ({ offline }): ThreadViewStep => only(offline === model.offline ? model : { ...model, offline }),
     SendLate: (message): ThreadViewStep => {
       const first = firstOf(model)
       return only(
-        first?.id === message.key && first.state === 'sending' && first.uploading === null ? withEntry(model, first.id, { state: 'unconfirmed' }) : model,
+        first?.id === message.key && first.state === 'sending' && uploadOf(model, first) === null
+          ? withEntry(model, first.id, { state: 'unconfirmed' })
+          : model,
       )
     },
     StartedRun: (message): ThreadViewStep => {
@@ -5579,10 +5596,19 @@ const subscriptions = <M>(
   const first = firstOf(model)
   const unread = [...ownQueuing(model), ...(first === undefined ? [] : [first])].filter(entry => entry.state === 'checking' || entry.state === 'unconfirmed')
   return [
-    ...(first?.state === 'sending' && first.uploading === null
+    ...(first?.state === 'sending' && uploadOf(model, first) === null
       ? [
           Subscription.make(`${prefix}late`, first.id, key =>
             Stream.fromEffect(Effect.as(Effect.sleep(unconfirmedAfter), wrap(ThreadViewMessage.SendLate({ key })))),
+          ),
+        ]
+      : []),
+    ...(model.queuing.some(carriesFiles)
+      ? [
+          Subscription.make(`${prefix}uploadLink`, model.threadId, () =>
+            Stream.unwrap(KernelClient.use(client => Effect.succeed(client.status))).pipe(
+              Stream.map(status => wrap(ThreadViewMessage.UploadLink({ offline: status !== 'connected' }))),
+            ),
           ),
         ]
       : []),
@@ -5686,6 +5712,7 @@ const emptyModel: ThreadViewModel = {
   queuePlace: null,
   sendingAll: null,
   queuing: [],
+  offline: false,
   queueIds: null,
   ownSend: null,
   returned: [],
@@ -5933,6 +5960,7 @@ const rowsOf = (model: ThreadViewModel): ReadonlyArray<Item> => {
     // What the row of the first message says and offers (`press`); its id is `ownSend.key`.
     first?.state,
     first?.uploading,
+    model.offline,
     model.runId,
     model.scrub,
     // A window that stops before the newest message draws no live or unposted step: a streamed chunk leaves its rows alone.
@@ -6592,6 +6620,7 @@ export class ThreadViewPart {
   static readonly placeAway = placeAway
   /** What this page pressed into the queue, and how many wait there with the ones the server holds. */
   static readonly ownQueuing = ownQueuing
+  static readonly uploadOf = uploadOf
   static readonly queuedCount = queuedCount
   static readonly preferencesOf = preferencesOf
   static readonly roleOf = roleOf

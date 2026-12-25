@@ -201,6 +201,20 @@ describe('a message whose files take longer than ten seconds', () => {
     const cut = send(half.model, ThreadViewMessage.SendUnanswered({ key: half.model.ownSend?.key ?? '' })).model
     assert.deepStrictEqual([states(cut), cut.queuing[0]?.uploading], [['unconfirmed'], null])
   })
+
+  it('says at once that it waits when the page knows it is offline, and goes on by itself', () => {
+    const step = send({ ...inThread(), draft: 'look at these', pending: [picture, picture] }, ThreadViewMessage.Submitted({}))
+    const half = uploading(step, 1)
+    const cut = { ...half, model: send(half.model, ThreadViewMessage.UploadLink({ offline: true })).model }
+    const shown = (model: ThreadViewModel) => model.queuing.map(entry => ThreadViewPart.uploadOf(model, entry))
+    assert.deepStrictEqual(shown(cut.model), [{ done: 1, total: 2, offline: true }])
+    assert.deepStrictEqual([waits(cut.model), states(late(cut))], [false, ['sending']])
+    const before = send(step.model, ThreadViewMessage.UploadLink({ offline: true })).model
+    assert.isFalse(waits(before), 'also when it was pressed offline, before any file went')
+    assert.deepStrictEqual(shown(send(cut.model, ThreadViewMessage.UploadLink({ offline: false })).model), [{ done: 1, total: 2 }])
+    const words = send(pressed(inThread()).model, ThreadViewMessage.UploadLink({ offline: true })).model
+    assert.isNull(shown(words).at(-1), 'words alone have nothing to upload')
+  })
 })
 
 describe('a message whose copy comes before its answer', () => {

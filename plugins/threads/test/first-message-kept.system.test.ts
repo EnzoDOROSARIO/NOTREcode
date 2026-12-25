@@ -8,7 +8,7 @@ import { composerValue, fill, notreCli, openSession, platform, press, seeGone, s
  * idea if they were properly sent"). It says "Not confirmed" after a while, can be taken back, is there after a reload,
  * and is posted once however often it is sent: first the message that makes a thread, then the next one in that thread.
  *
- * `NOTRECODE_SCREENSHOTS=1` writes `first-message-kept/{desktop,phone}-0{1-new-thread,2-taken-back,3-in-thread,4-reloaded,5-uploading}.png`.
+ * `NOTRECODE_SCREENSHOTS=1` writes `first-message-kept/{desktop,phone}-0{1-new-thread,2-taken-back,3-in-thread,4-reloaded,5-uploading,6-offline,7-stalled}.png`.
  */
 
 const viewports: ReadonlyArray<Viewport> = [
@@ -32,6 +32,11 @@ interface Wire {
   unheard: number
   /** Files on a slow uplink: each stored one waits here until the test lets it through. */
   uploads: Array<() => void> | null
+  /** The network is gone: open connections close, and new ones are refused. */
+  cut: boolean
+  readonly links: Set<WebSocketRoute>
+  /** The page's own checks that its connection is alive, still without an answer. */
+  pings: number
 }
 
 const route = (page: Page, wire: Wire) =>
@@ -39,14 +44,21 @@ const route = (page: Page, wire: Wire) =>
     page.context().routeWebSocket(
       () => true,
       (ws: WebSocketRoute) => {
+        if (wire.cut && !ws.protocols().includes('vite-hmr')) {
+          void ws.close()
+          return
+        }
         const server = ws.connectToServer()
         if (ws.protocols().includes('vite-hmr')) return
+        wire.links.add(ws)
         ws.onMessage(message => {
+          if (String(message).includes('"_tag":"Ping"')) wire.pings++
           if (wire.uploads !== null && String(message).includes('"operation":"artifacts.put"')) wire.uploads.push(() => server.send(message))
           else if (wire.silent.some(operation => String(message).includes(`"operation":"${operation}"`))) wire.swallowed++
           else server.send(message)
         })
         server.onMessage(message => {
+          if (String(message).includes('"_tag":"Pong"')) wire.pings--
           if (!wire.deaf) ws.send(message)
           else if (String(message).includes(first)) wire.unheard++
         })
@@ -84,7 +96,7 @@ describe('web: the first message on a silent server', () => {
           ])
           const { home, open, pageErrors, paths } = yield* openSession(script, { devArgs: ['--project', project], artifacts: path.join(project, 'artifacts') })
           const page = yield* open(viewport)
-          const wire: Wire = { silent: [], deaf: false, swallowed: 0, unheard: 0, uploads: null }
+          const wire: Wire = { silent: [], deaf: false, swallowed: 0, unheard: 0, uploads: null, cut: false, links: new Set(), pings: 0 }
           yield* route(page, wire)
           yield* Effect.promise(() => page.clock.install())
           const reload = Effect.promise(() => page.reload()).pipe(Effect.andThen(seeVisible(page, box, 30_000)))
@@ -188,8 +200,33 @@ describe('web: the first message on a silent server', () => {
           yield* check('and counts the first one', yield* sees(`${slowRow}:has-text("Uploading 2 of 2")`))
           yield* check('it does not offer Send again', !(yield* Effect.promise(() => page.locator(`${slowRow} [data-part="send-again"]`).isVisible())))
           yield* shoot('05-uploading')
+
+          // The network goes: the page says so instead of a number that stands still, and goes on by itself.
+          wire.cut = true
+          for (const link of wire.links) yield* Effect.promise(() => link.close())
+          wire.links.clear()
+          yield* check('offline, it says at once that it waits', yield* sees(`${slowRow}:has-text("Waiting for the connection…")`))
+          yield* shoot('06-offline')
+          wire.cut = false
+          yield* check(
+            'it goes on by itself once the connection is back',
+            yield* holds(Effect.promise(() => expect.poll(() => uploads.length, { timeout: 30_000 }).toBe(3))),
+          )
+          yield* check('and says how far it is', yield* sees(`${slowRow}:has-text("Uploading 2 of 2")`))
+
+          // The server is there and never answers the second one.
+          // A second at a time, each check of the connection answered before the next: a jump would drop a live connection.
+          wire.pings = 0
+          for (let second = 0; second < 33; second++) {
+            yield* Effect.promise(() => page.clock.fastForward(1_000))
+            yield* Effect.promise(() => expect.poll(() => wire.pings, { timeout: 15_000 }).toBeLessThanOrEqual(0))
+          }
+          yield* check('thirty seconds without a file say nobody confirmed it', yield* sees(`${slowRow}:has-text("Not confirmed")`))
+          yield* shoot('07-stalled')
           wire.uploads = null
-          uploads[1]?.()
+          yield* check('Send again is on it', yield* presses(`${slowRow} [data-part="send-again"]`))
+          // The files that stood still arrive after all, behind the ones sent again.
+          for (const send of uploads.slice(1)) send()
           yield* check('its turn runs once they are up', yield* holds(seeText(page, '#messages', 'Both pictures show it.')))
           yield* check('it is there once', (yield* inThread(page, withPictures)) === 1)
 

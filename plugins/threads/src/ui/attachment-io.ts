@@ -1,13 +1,13 @@
 import { HtmlFiles } from '@effect/ui/html'
 import type { MessagePart } from '@notrecode/threads/contracts'
 import { viewer } from '@notrecode/web-plugin/viewer'
-import { Effect, Schema } from 'effect'
+import { Effect, Option, Predicate, Schema, Stream } from 'effect'
 import { Intent, type KernelClient } from '@notrecode/web-plugin/client'
 import { explainError } from '@notrecode/web-plugin/errors'
 import { attachmentReads } from '@notrecode/web-plugin/attachment-reads'
 import { attachmentLimit } from './attachment-limit.ts'
-import type { Pending } from './attachments.ts'
-import { EarlyUploads, partChars, sendParts, wire, wireBytes } from './early-uploads.ts'
+import { earlyDrops, type Pending } from './attachments.ts'
+import { confirmed, EarlyUploads, partChars, sendParts, whileMoving, wire, wireBytes } from './early-uploads.ts'
 
 /**
  * Loaded on first use (reading a picked, dropped or pasted file, or a thumbnail to draw), so the shell's chunk carries
@@ -187,13 +187,28 @@ const plainMediaType = /^[\w.+-]+\/[\w.+-]+$/u
 const isForgotten = (error: unknown) =>
   typeof error === 'object' && error !== null && '_tag' in error && error._tag === 'ArtifactRejected' && 'reason' in error && error.reason === 'invalid-source'
 
+/** A file whose answer went with the connection is sent again once that is back: the same bytes are stored once. */
+const acrossDrops =
+  (client: KernelClient['Service']) =>
+  <A, R>(store: Effect.Effect<A, unknown, R>): Effect.Effect<A, unknown, R> =>
+    store.pipe(
+      Effect.catchIf(Predicate.isTagged('Disconnected'), error =>
+        client.status.pipe(
+          Stream.filter(status => status !== 'reconnecting'),
+          Stream.runHead,
+          Effect.flatMap(status => (Option.getOrUndefined(status) === 'connected' ? acrossDrops(client)(store) : Effect.fail(error))),
+        ),
+      ),
+    )
+
 /**
  * Stores each pending file, pinned to the thread like `messages.send` attachments, and returns the parts that reference
  * them. A file whose bytes went ahead while the message was written (`EarlyUploads`) takes one small request; any other
  * goes now, in its own request or in parts when it is large, so no frame grows with the files, whatever their size. Files
  * go side by side, so nine pictures take about as long as the slowest and not the sum, while the bytes on the wire at once
  * stay within one part's (`partBytes`). The files the server already holds are stored first: that frees the room a large
- * one needs. `onStored` hears how many files the server has, each counted once.
+ * one needs. `onStored` hears how many files the server has, each counted once. A lost connection only pauses it; once the
+ * files stop moving on a live one it fails with `UploadStalled`, and what is left of it ends.
  */
 export const uploadAttachments = Effect.fn('attachments upload')(function* (
   client: KernelClient['Service'],
@@ -205,13 +220,19 @@ export const uploadAttachments = Effect.fn('attachments upload')(function* (
   },
 ) {
   let stored = 0
-  const count = Effect.suspend(() => input.onStored?.(++stored) ?? Effect.void)
+  const count = Effect.andThen(
+    confirmed,
+    Effect.suspend(() => input.onStored?.(++stored) ?? Effect.void),
+  )
   const options = input.correlationId === '' ? undefined : { correlationId: input.correlationId }
   const kept = { thread: input.threadId, pinned: true }
   const storeUpload = (file: Pending, upload: string) => {
     const mediaType = file.mediaType.split(';')[0] ?? ''
     const named = { ...kept, name: file.name, ...(plainMediaType.test(mediaType) ? { mediaType } : {}) }
-    return attachmentReads.of().put(client, { ...named, upload }, options)
+    return attachmentReads
+      .of()
+      .put(client, { ...named, upload }, options)
+      .pipe(acrossDrops(client))
   }
   const storeHeld = Effect.fnUntraced(function* (file: Pending) {
     if (file.upload === undefined || !(yield* EarlyUploads.take(file.upload))) return undefined
@@ -223,24 +244,42 @@ export const uploadAttachments = Effect.fn('attachments upload')(function* (
   const storeWhole = Effect.fnUntraced(function* (file: Pending) {
     const base64 = file.dataUrl.slice(file.dataUrl.indexOf(',') + 1)
     if (base64.length <= partChars)
-      return yield* wire.withPermits(wireBytes(base64.length))(attachmentReads.of().put(client, { ...kept, name: file.name, base64: file.dataUrl }, options))
+      return yield* wire.withPermits(wireBytes(base64.length))(
+        attachmentReads
+          .of()
+          .put(client, { ...kept, name: file.name, base64: file.dataUrl }, options)
+          .pipe(acrossDrops(client)),
+      )
     const upload = Intent.fresh()
     yield* sendParts(client, { upload, base64, options })
     return yield* storeUpload(file, upload)
   })
-  const early = yield* Effect.forEach(input.files, storeHeld, { concurrency: 'unbounded' })
-  return yield* Effect.forEach(
-    input.files,
-    (file, index) => {
-      const held = early[index]
-      return (held === undefined ? storeWhole(file).pipe(Effect.tap(count)) : Effect.succeed(held)).pipe(
-        Effect.map((artifact): AttachmentRefPart => {
-          const ref = { _tag: 'AttachmentRef' as const, uri: artifact.uri, mediaType: artifact.mediaType, size: artifact.size }
-          const named = artifact.name === null ? ref : { ...ref, name: artifact.name }
-          return file.imageRef === undefined ? named : { ...named, imageRef: file.imageRef }
-        }),
-      )
-    },
-    { concurrency: 'unbounded' },
+  // A server that restarted, or let go of the parts while the page was offline, gets the file again from its first byte.
+  const storeAll = (file: Pending) => storeWhole(file).pipe(Effect.retry({ while: isForgotten, times: 2 }), Effect.tap(count))
+  const store = Effect.gen(function* () {
+    const early = yield* Effect.forEach(input.files, storeHeld, { concurrency: 'unbounded' })
+    return yield* Effect.forEach(
+      input.files,
+      (file, index) => {
+        const held = early[index]
+        return (held === undefined ? storeAll(file) : Effect.succeed(held)).pipe(
+          Effect.map((artifact): AttachmentRefPart => {
+            const ref = { _tag: 'AttachmentRef' as const, uri: artifact.uri, mediaType: artifact.mediaType, size: artifact.size }
+            const named = artifact.name === null ? ref : { ...ref, name: artifact.name }
+            return file.imageRef === undefined ? named : { ...named, imageRef: file.imageRef }
+          }),
+        )
+      },
+      { concurrency: 'unbounded' },
+    )
+  })
+  return yield* store.pipe(
+    whileMoving(client),
+    // Send again brings these files itself instead of waiting for bytes that went nowhere.
+    Effect.tapError(error =>
+      Effect.sync(() => {
+        if (Predicate.isTagged(error, 'UploadStalled')) for (const { upload } of input.files) if (upload !== undefined) earlyDrops.get(upload)?.()
+      }),
+    ),
   )
 })

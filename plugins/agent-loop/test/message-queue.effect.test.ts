@@ -592,6 +592,9 @@ describe('the queue in the composer stack', () => {
       s.expectMount(DragQueued({})).subscription(Subscription.keyOf('waited', 'q1'), QueueMessage.Waited({ ids: ['q1'] }))
       s.expect(Locator.attr('data-queue-pending', 'sending')).toHaveText(/Uploading 2 of 4…/u)
       s.expect(Locator.attr('data-part', 'queue-header')).toHaveText(/1 queued.*Uploading 2 of 4…/u)
+      const cut = yield* drawn([entry('sending', { uploading: { done: 1, total: 4, offline: true } })])
+      cut.expectMount(DragQueued({})).subscription(Subscription.keyOf('waited', 'q1'), QueueMessage.Waited({ ids: ['q1'] }))
+      cut.expect(Locator.attr('data-queue-pending', 'sending')).toHaveText(/Waiting for the connection…/u)
     }),
   )
 

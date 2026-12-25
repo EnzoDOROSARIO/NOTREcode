@@ -10,7 +10,7 @@ import { fill, openSession, platform, press, seeGone, seeText, seeVisible, type 
  * own button, never through a server that cannot say whether it has it; one arrived with its answer lost; one carries a
  * picture; and a second tab shows them all. Each is in the queue once, and in the thread once.
  *
- * `NOTRECODE_SCREENSHOTS=1` writes `queue-stays-visible/{desktop,phone}-0{1-not-sent,2-reloaded,3-queue-unread,4-queued}.png`.
+ * `NOTRECODE_SCREENSHOTS=1` writes `queue-stays-visible/{desktop,phone}-0{1-not-sent,2-reloaded,3-queue-unread,4-queued,5-offline,6-stalled}.png`.
  */
 
 const viewports: ReadonlyArray<Viewport> = [
@@ -34,6 +34,11 @@ interface Wire {
   readonly waiting: Array<() => void>
   /** What crossed it, both ways, for the step that waits in vain. */
   readonly crossed: Array<string>
+  /** The network is gone: open connections close, and new ones are refused. */
+  cut: boolean
+  readonly links: Set<WebSocketRoute>
+  /** The page's own checks that its connection is alive, still without an answer. */
+  pings: number
 }
 
 const slowWire = (page: Page, wire: Wire) =>
@@ -41,10 +46,16 @@ const slowWire = (page: Page, wire: Wire) =>
     page.context().routeWebSocket(
       () => true,
       (ws: WebSocketRoute) => {
+        if (wire.cut && !ws.protocols().includes('vite-hmr')) {
+          void ws.close()
+          return
+        }
         const server = ws.connectToServer()
         if (ws.protocols().includes('vite-hmr')) return
+        wire.links.add(ws)
         wire.crossed.push('opened')
         ws.onMessage(message => {
+          if (String(message).includes('"_tag":"Ping"')) wire.pings++
           // One message of the page can carry several calls.
           const calls = Array.from(String(message).matchAll(/"operation":"([^"]+)"/gu), ([, operation]) => operation)
           wire.crossed.push(`> ${calls.length === 0 ? String(message).slice(0, 80) : calls.join(', ')}`)
@@ -53,6 +64,7 @@ const slowWire = (page: Page, wire: Wire) =>
           else server.send(asked)
         })
         server.onMessage(message => {
+          if (String(message).includes('"_tag":"Pong"')) wire.pings--
           if (!wire.deaf) ws.send(message)
         })
       },
@@ -147,7 +159,7 @@ describe('web: a queued message on a slow machine', () => {
           yield* invoke('config.set', { key: 'tools.shellDetachAfterMs', value: 0 })
 
           const page = yield* open(viewport)
-          const wire: Wire = { held: 'none', deaf: false, old: false, waiting: [], crossed: [] }
+          const wire: Wire = { held: 'none', deaf: false, old: false, waiting: [], crossed: [], cut: false, links: new Set(), pings: 0 }
           yield* slowWire(page, wire)
           yield* Effect.promise(() => page.clock.install())
           yield* Effect.promise(() => page.reload())
@@ -260,6 +272,27 @@ describe('web: a queued message on a slow machine', () => {
           const finds = wire.waiting.splice(0)
           wire.held = 'artifacts.put'
           for (const send of finds) send()
+          yield* heldCall
+          yield* check('it says it uploads', yield* sees(`${card}:has-text("Uploading…")`))
+          wire.waiting.length = 0
+          wire.cut = true
+          for (const link of wire.links) yield* Effect.promise(() => link.close())
+          wire.links.clear()
+          yield* check('offline, it says at once that it waits', yield* sees(`${card}:has-text("Waiting for the connection…")`))
+          yield* shoot('05-offline')
+          wire.cut = false
+          yield* heldCall
+          yield* check('back, the upload goes on by itself', yield* sees(`${card}:has-text("Uploading…")`))
+          // A second at a time, each check of the connection answered before the next: a jump would drop a live connection.
+          wire.pings = 0
+          for (let second = 0; second < 33; second++) {
+            yield* Effect.promise(() => page.clock.fastForward(1_000))
+            yield* Effect.promise(() => expect.poll(() => wire.pings, { timeout: 15_000 }).toBeLessThanOrEqual(0))
+          }
+          yield* check('thirty seconds without an answer say nobody confirmed it', yield* sees(`${card}:has-text("Not confirmed")`))
+          yield* shoot('06-stalled')
+          wire.waiting.length = 0
+          yield* again
           yield* heldCall
           wire.waiting.length = 0
           wire.held = 'none'

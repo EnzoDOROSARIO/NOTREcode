@@ -149,6 +149,9 @@ describe('the timeline draws the rows the thread view publishes', () => {
       s.expect(part('discard')).toExist()
       s.subscription('facts', TimelineMessage.Received({ facts: facts({ items: going(false, false, { done: 0, total: 1 }) }) }))
       s.expect(part('message-sending')).toHaveText('Uploading…')
+      s.subscription('facts', TimelineMessage.Received({ facts: facts({ items: going(false, false, { done: 1, total: 4, offline: true }) }) }))
+      s.expect(part('message-sending')).toHaveText('Waiting for the connection…')
+      s.expect(part('send-again')).toBeAbsent()
 
       s.subscription('facts', TimelineMessage.Received({ facts: facts({ items: going(true) }) }))
       s.expect(part('message-sending')).toHaveText(/Not confirmed/u)
