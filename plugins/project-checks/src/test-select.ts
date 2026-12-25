@@ -1251,7 +1251,7 @@ const tableReaders: ReadonlyArray<string> = [
   'apps/cli/test/render-parity-runs.test.ts',
   'apps/cli/test/render-parity-triggers.test.ts',
   'apps/cli/test/render-parity.test.ts',
-  'tooling/plugin-boundaries/test/*.test.ts',
+  'tooling/plugin-boundaries/test/cli-commands.test.ts',
   'tooling/agents-md/test/*.test.ts',
 ]
 

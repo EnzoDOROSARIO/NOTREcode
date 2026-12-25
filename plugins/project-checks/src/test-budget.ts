@@ -179,11 +179,21 @@ const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')
 /** The part of the budget the readers of a changed path may spend before the changed packages' own tests; one always may. */
 const readerShare = 0.15
 
-/** The strings and paths a file was selected for reading, one key each: a reason joins several with a comma. */
+/** The rules that select a file for reading what changed, followed by what it reads. */
+const readRules = /^(spells|traced|marks|fallback|probed|folder-loader) (.*)$/su
+
+/** The same for the rules that name no path: the contribution tables and the built web UI are read as a whole. */
+const wholeReads: ReadonlySet<string> = new Set(['table-reader', 'web-build'])
+
+/**
+ * The strings and paths a file was selected for reading, one key each: a reason joins several with a comma. A rule missing
+ * here has no tier of its own: until 2026-12-25 a table reader of 0.3 s came after every other file and was left out.
+ */
 const readKeysOf = (reasons: ReadonlyArray<string>): ReadonlySet<string> =>
   new Set(
     reasons.flatMap(reason => {
-      const [, rule, named] = /^(spells|traced|marks) (.*)$/su.exec(reason) ?? []
+      if (wholeReads.has(reason)) return [reason]
+      const [, rule, named] = readRules.exec(reason) ?? []
       return rule === undefined || named === undefined ? [] : named.split(', ').map(name => `${rule} ${name}`)
     }),
   )

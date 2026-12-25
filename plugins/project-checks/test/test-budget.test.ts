@@ -290,6 +290,25 @@ describe('a budgeted landing run', () => {
     }),
   )
 
+  it.effect.each(['table-reader', 'web-build', 'folder-loader plugins/a/src/ui-metadata.ts', 'fallback plugins/a/rows.json', 'probed plugins/a/rows.json'])(
+    'runs a file selected as "%s" with the readers, before the package\'s own tests',
+    reason =>
+      Effect.gen(function* () {
+        const far = 'apps/web/test/far.test.ts'
+        const answer = yield* budgeted({
+          selection: { ...selection, why: { [far]: [reason] } },
+          changed: ['plugins/a/src/thing.ts'],
+          durations: { seconds, unknownSeconds: 3 },
+          // The package's own files take 7 s, so this reader (6 s) runs only when it comes before them.
+          budgetSeconds: 6,
+          maxFileSeconds: 90,
+          fileOverheadSeconds: 0,
+          text: () => Effect.succeed(''),
+        })
+        expect(answer.files).toEqual([far, 'apps/cli/test/command-table.test.ts'].sort())
+      }),
+  )
+
   it.effect('says why each deferred file was selected and why it was deferred', () =>
     Effect.gen(function* () {
       const answer = yield* budgeted({

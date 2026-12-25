@@ -159,7 +159,7 @@ apps/cli/test/command-table.test.ts   apps/cli/test/contract.test.ts   apps/cli/
 apps/cli/test/render-parity-runs.test.ts
 apps/cli/test/render-parity-triggers.test.ts
 apps/cli/test/render-parity.test.ts
-tooling/plugin-boundaries/test/*.test.ts                          tooling/agents-md/test/*.test.ts
+tooling/plugin-boundaries/test/cli-commands.test.ts               tooling/agents-md/test/*.test.ts
 ```
 
 Each name is expanded against `vitest list`'s universe, so a file the `unit` project no longer collects is not selected
@@ -287,7 +287,7 @@ notre checks select --base origin/main     # the same answer on every channel, f
 ```
 
 `--budget <s>` cuts a selection to what a landing runs (`plugins/project-checks/src/test-budget.ts`): the touched test
-files, unrecorded files and tree guards always, then files that read a changed file or spell a string it moved (the rarest
+files, unrecorded files and tree guards always, then files that read a changed file, its folder or a table it feeds, or spell a string it moved (the rarest
 first, 15 % of the budget at most), then the files of a package the change touched, then the other readers, then files whose own source imports a changed module or that are at most two imports from
 one, then files that import its package, then the rest, then the files `--related` calls far, each tier shortest first, until `<s>` recorded seconds (`--durations`, a
 Vitest `results.json`) are spent; `--file-overhead <s>` adds what each file costs beyond its recorded time (import,
