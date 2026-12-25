@@ -86,20 +86,36 @@ export const LanderSelection = {
       ...((input.added ?? []).includes('tree-guards') ? [] : input.treeGuards),
       ...input.regate.filter(file => !file.endsWith('.system.test.ts')),
     ]),
-  /** The direct tests (`close`) among the files a gate runs, nearest first: it runs them first and cuts them last. */
-  direct: (input: { readonly files: ReadonlyArray<string>; readonly close?: Readonly<Record<string, number>> | undefined }) => {
+  /**
+   * The files a gate runs first and cuts last: those an earlier gate refused a line for (`failed`), then the direct tests
+   * (`close`), nearest first. e52c0c20565b turned main red with a failed one its gate had picked and the clock had cut.
+   */
+  direct: (input: {
+    readonly files: ReadonlyArray<string>
+    readonly close?: Readonly<Record<string, number>> | undefined
+    readonly failed?: ReadonlySet<string> | undefined
+  }) => {
     const distance = new Map(Object.entries(input.close ?? {}))
+    const place = (file: string) => (input.failed?.has(file) === true ? 0 : distance.get(file))
 
-    return input.files.filter(file => distance.has(file)).toSorted((a, b) => (distance.get(a) ?? 0) - (distance.get(b) ?? 0))
+    return input.files.filter(file => place(file) !== undefined).toSorted((a, b) => (place(a) ?? 0) - (place(b) ?? 0))
   },
-  /** What a verdict says of the direct tests no result came from, so nobody reads "passed" as "everything related passed". */
-  directNote: (input: { readonly count: number; readonly unrun: ReadonlyArray<string>; readonly why?: Why | undefined }) => {
+  /** What a verdict says of the files of `direct` no result came from, so nobody reads "passed" as "everything related passed". */
+  directNote: (input: {
+    readonly count: number
+    readonly unrun: ReadonlyArray<string>
+    readonly why?: Why | undefined
+    readonly failed?: ReadonlySet<string> | undefined
+  }) => {
     if (input.unrun.length === 0) return ''
-    const named = input.unrun.map(file => ({ file, link: linkOf({ file, why: input.why ?? {} }) }))
+    const named = input.unrun.map(file => ({
+      file,
+      link: input.failed?.has(file) === true ? { rank: -1, reason: 'failed an earlier gate' } : linkOf({ file, why: input.why ?? {} }),
+    }))
     const joined = named.toSorted((a, b) => (a.link?.rank ?? links.length) - (b.link?.rank ?? links.length))
     const names = joined.map(({ file, link }) => (link === undefined ? file : `${file} ${short(link.reason)}`))
 
-    return `NOT every related test ran: ${input.unrun.length} of ${input.count} test files that import a changed file, or a file that imports one, or call an operation the change joins or leaves, did not (${firstThree({ names, full: 'direct.unrun' })})`
+    return `NOT every related test ran: ${input.unrun.length} of ${input.count} test files that import a changed file, or a file that imports one, or call an operation the change joins or leaves, or failed an earlier gate, did not (${firstThree({ names, full: 'direct.unrun' })})`
   },
   /**
    * The files a gate left out for time that the selector had tied to the change by more than an import, strongest link

@@ -682,7 +682,8 @@ test files found` is named `not run`, leaves its list and loses the red it had.
 
 `red_first` picks at most `LAND_RED_FIRST_FILES` (24, `0` is off) files and gives Vitest their order in `LAND_RED_FIRST`.
 Those the early floor does not hold lead the rest (`late_to_rest`): the first files of an unsharded run, in the first
-batches of the shards (`SHARD_LIKELY_RED` of `shard-unit.ts`). The line's direct tests come next, then the others. Until 2026-12-24 they had a Vitest run of
+batches of the shards (`SHARD_LIKELY_RED` of `shard-unit.ts`). The files an earlier gate on this host refused a line for
+(`red-before.files`) come next and lead the shards' first batches too, then the line's direct tests, then the others. Until 2026-12-24 they had a Vitest run of
 their own between the floor and the rest. The deadline can cut them now, and never a tree guard or a test file of the
 line. The verdict names one that was cut (`likely-red files not run: …`), and the lander leaves its name for main-check
 (`unit-first/<sha>` beside the known reds). Its first round starts with those files, on the round's own budget
@@ -791,9 +792,9 @@ Every verdict carries these clauses, all advice and never a refusal (after land'
 - `, of them N with a known link to this change (…), T that only share a text with it`, right after that sum: the files
   left out for time that the selector tied to the change by more than an import (`joins`, `traced`, `marks`…), strongest
   link first with its reason; `linked.unrun` in the gate's logs has them all. Run those by hand before you call it safe.
-- `NOT every related test ran: N of M test files that import a changed file, or a file that imports one, or call an operation the change joins or leaves, did not (…)`,
-  before that sum: the direct tests no result came from, each with its known link (`direct.unrun` in the gate's logs has them all). A gate runs its
-  direct tests first, on this host and in the shards, and goes on past `LAND_GATE_DEADLINE` (300 s) while one of them has
+- `NOT every related test ran: N of M test files that import a changed file, or a file that imports one, or call an operation the change joins or leaves, or failed an earlier gate, did not (…)`,
+  before that sum: the files of these kinds no result came from, each with its known link (`direct.unrun` in the gate's logs has them all). A gate runs
+  them first, those that failed an earlier gate before the direct tests, on this host and in the shards, and goes on past `LAND_GATE_DEADLINE` (300 s) while one of them has
   not ended, until `LAND_DIRECT_DEADLINE` (600 s) or the queue's own limit.
 - `untested N (<paths>)`: the changed files no selected unit file read, from main-check's traced-reader record
   (`reads.json`). It names the escape that landed `notre fleet drain` with no recorded edge to

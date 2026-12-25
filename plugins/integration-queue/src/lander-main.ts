@@ -708,6 +708,10 @@ const reuse = Effect.fn('lander reuse count')(function* (gates: string) {
   })
 })
 
+/** The test files an earlier gate refused a line for, as `red-before` listed them for this gate. */
+const failedBefore = (gates: string) =>
+  Effect.map(Effect.flatMap(gateFile({ gates, name: 'red-before.files' }), readLines), (files): ReadonlySet<string> => new Set(files))
+
 /** A selection's files with the guards and re-gate files that exist, and the note the verdict carries; a refused one fails. */
 const selectFiles = Effect.fn('lander select files')(function* (input: {
   readonly gates: string
@@ -726,8 +730,16 @@ const selectFiles = Effect.fn('lander select files')(function* (input: {
     treeGuards: yield* existing(yield* readLines(input.treeGuards)),
     regate: yield* existing(input.regate),
   })
-  const direct = LanderSelection.direct({ files, close: selection.value.close })
+  const failed = yield* failedBefore(input.gates)
+  const direct = LanderSelection.direct({ files, close: selection.value.close, failed })
   yield* fs.writeFileString(`${input.gates}/direct.files`, direct.map(file => `${file}\n`).join(''))
+  yield* fs.writeFileString(
+    `${input.gates}/failed.files`,
+    direct
+      .filter(file => failed.has(file))
+      .map(file => `${file}\n`)
+      .join(''),
+  )
   yield* fs.writeFileString(
     `${input.gates}/select.note`,
     `${LanderSelection.note({
@@ -752,7 +764,7 @@ const restWaiting = Effect.fn('lander rest waiting')(function* (input: { readonl
   return rest.filter(file => !ran.has(file))
 })
 
-/** The direct tests among them: what the gate's deadline waits for. */
+/** The files of `LanderSelection.direct` among them: what the gate's deadline waits for. */
 const directWaiting = Effect.fn('lander direct waiting')(function* (input: { readonly gates: string; readonly logs: ReadonlyArray<string> }) {
   const direct = yield* readLines(yield* gateFile({ gates: input.gates, name: 'direct.files' }))
   if (direct.length === 0) return []
@@ -767,10 +779,21 @@ const directNote = Effect.fn('lander direct note')(function* (input: { readonly 
   const selection = LanderSelection.decode(yield* readLog(`${input.gates}/select.json`))
   if (selection._tag === 'None' || selection.value._tag === 'Full') return ''
   const cut = input.logs.length === 0 ? [] : yield* directWaiting(input)
-  const unrun = [...cut, ...(selection.value.direct?.left ?? [])]
+  const failed = yield* failedBefore(input.gates)
+  const close = selection.value.close ?? {}
+  const deferred = selection.value.deferred?.files ?? []
+  const left = selection.value.direct?.left ?? []
+  const unrun = [...new Set([...cut, ...left, ...deferred.filter(file => failed.has(file))])]
   yield* fs.writeFileString(`${input.gates}/direct.unrun`, unrun.map(file => `${file}\n`).join(''))
+  const counted = new Set(left)
+  const failedOnly = [...new Set([...selection.value.files, ...deferred])].filter(file => failed.has(file) && close[file] === undefined && !counted.has(file))
 
-  return LanderSelection.directNote({ count: selection.value.direct?.count ?? unrun.length, unrun, why: selection.value.why })
+  return LanderSelection.directNote({
+    count: Math.max(unrun.length, (selection.value.direct?.count ?? 0) + failedOnly.length),
+    unrun,
+    why: selection.value.why,
+    failed,
+  })
 })
 
 /** `LanderSelection.linkedNote` of the other files the gate left out for time, with the whole list and its reasons in `linked.unrun`. */
@@ -780,7 +803,8 @@ const linkedNote = Effect.fn('lander linked note')(function* (input: { readonly 
   if (selection._tag === 'None' || selection.value._tag === 'Full') return ''
   const cut = input.logs.length === 0 ? [] : yield* restWaiting(input)
   const close = selection.value.close ?? {}
-  const unrun = [...new Set([...cut, ...(selection.value.deferred?.files ?? [])])].filter(file => close[file] === undefined)
+  const failed = yield* failedBefore(input.gates)
+  const unrun = [...new Set([...cut, ...(selection.value.deferred?.files ?? [])])].filter(file => close[file] === undefined && !failed.has(file))
   const linked = LanderSelection.linked({ unrun, why: selection.value.why })
   yield* fs.writeFileString(`${input.gates}/linked.unrun`, linked.files.map(({ file, reason }) => `${file}\t${reason}\n`).join(''))
 

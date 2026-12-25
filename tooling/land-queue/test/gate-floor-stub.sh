@@ -225,6 +225,13 @@ direct_sel extra1.test.ts ''; set_case 0 0 0 0; echo '# SHARD_LOCAL_AFTER' >"$W/
 STUB_NO_SHARD=0 LAND_SHARD_ABOVE=-1 LAND_GATE_DEADLINE=60 run_gate
 echo '#' >"$W/tooling/land-shard/shard-unit.ts"
 check "a split rest is told its likely-red file and its direct test apart" '[ "$(cat "$T/shard-red")" = extra2.test.ts ] && [ "$(cat "$T/shard-first")" = extra1.test.ts ]'
+# A file an earlier gate refused a line for is planned with the likely reds, before the direct tests (e52c0c20565b).
+echo "extra1.test.ts > rest > breaks" >"$T/x/logs/20261222-101500-one/tests.new"
+mkdir -p "$W/tooling/test-select"; printf "'--budget' '--red-before'\n" >"$W/tooling/test-select/main.ts"
+direct_sel extra2.test.ts ''; set_case 0 0 0 0; echo '# SHARD_LOCAL_AFTER' >"$W/tooling/land-shard/shard-unit.ts"
+LAND_RED_FIRST_FILES=0 STUB_NO_SHARD=0 LAND_SHARD_ABOVE=-1 LAND_GATE_DEADLINE=60 run_gate
+check "a split rest is told the file that failed an earlier gate as a likely red" '[ "$(cat "$T/shard-red")" = extra1.test.ts ] && [ "$(cat "$T/shard-first")" = "$(printf "extra1.test.ts\nextra2.test.ts")" ]'
+rm "$T/x/logs/20261222-101500-one/tests.new" "$W/tooling/test-select/main.ts"; echo '#' >"$W/tooling/land-shard/shard-unit.ts"
 echo "$SEL" >"$T/selection"; set_case 0 0 0 30
 LAND_RED_FIRST_FILES=0 LAND_GATE_DEADLINE=2 run_gate
 check "LAND_RED_FIRST_FILES=0 keeps today's order" 'grep "extra1.test.ts" "$T/vitest-runs" | grep -q "extra2.test.ts"'

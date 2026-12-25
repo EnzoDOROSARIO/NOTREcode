@@ -53,7 +53,7 @@ describe('LanderSelection', () => {
     assert.strictEqual(LanderSelection.directNote({ count: 9, unrun: [] }), '')
     assert.strictEqual(
       LanderSelection.directNote({ count: 9, unrun: ['1.test.ts', '2.test.ts', '3.test.ts', '4.test.ts'] }),
-      'NOT every related test ran: 4 of 9 test files that import a changed file, or a file that imports one, or call an operation the change joins or leaves, did not (1.test.ts, 2.test.ts, 3.test.ts and 1 more in direct.unrun)',
+      'NOT every related test ran: 4 of 9 test files that import a changed file, or a file that imports one, or call an operation the change joins or leaves, or failed an earlier gate, did not (1.test.ts, 2.test.ts, 3.test.ts and 1 more in direct.unrun)',
     )
   })
 
@@ -64,7 +64,24 @@ describe('LanderSelection', () => {
         unrun: ['a.test.ts', 'b.test.ts'],
         why: { 'a.test.ts': ['imports x.ts'], 'b.test.ts': ['imports x.ts', 'joins shell.run'] },
       }),
-      'NOT every related test ran: 2 of 2 test files that import a changed file, or a file that imports one, or call an operation the change joins or leaves, did not (b.test.ts joins shell.run, a.test.ts)',
+      'NOT every related test ran: 2 of 2 test files that import a changed file, or a file that imports one, or call an operation the change joins or leaves, or failed an earlier gate, did not (b.test.ts joins shell.run, a.test.ts)',
+    )
+  })
+
+  it('runs a file that failed an earlier gate before the direct tests, and names it first when it did not run', () => {
+    const failed = new Set(['far.test.ts', 'not-selected.test.ts'])
+    assert.deepStrictEqual(LanderSelection.direct({ files: ['a.test.ts', 'far.test.ts', 'other.test.ts'], close: { 'a.test.ts': 1 }, failed }), [
+      'far.test.ts',
+      'a.test.ts',
+    ])
+    assert.match(
+      LanderSelection.directNote({
+        count: 2,
+        unrun: ['a.test.ts', 'far.test.ts'],
+        why: { 'a.test.ts': ['joins shell.run'], 'far.test.ts': ['imports x.ts'] },
+        failed,
+      }),
+      /did not \(far\.test\.ts failed an earlier gate, a\.test\.ts joins shell\.run\)$/u,
     )
   })
 
@@ -147,6 +164,40 @@ describe('LanderSelection', () => {
       yield* fs.writeFileString(`${work}/list.json`, JSON.stringify([{ file: `${work}/real/a.test.ts` }]))
       const { stdout, code } = yield* callLander(['listed-files', `${work}/list.json`, `${work}/link`])
       assert.deepStrictEqual({ stdout, code }, { stdout: 'a.test.ts\n', code: 0 })
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('a file that failed an earlier gate is waited for and named, also when the budget left it out', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const gates = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-lander-failed-' })
+      const write = (name: string, text: string) => fs.writeFileString(path.join(gates, name), text)
+      yield* write(
+        'select.json',
+        JSON.stringify({
+          _tag: 'Selected',
+          files: ['direct.test.ts', 'failed.test.ts', 'weak.test.ts'],
+          deferred: { files: ['late.test.ts', 'other.test.ts'], seconds: 9, slow: [], budgetSeconds: 900 },
+          close: { 'direct.test.ts': 1 },
+          direct: { count: 1, left: [] },
+          why: { 'failed.test.ts': ['marks x.md'], 'late.test.ts': ['marks x.md'], 'weak.test.ts': ['marks x.md'] },
+        }),
+      )
+      yield* write('guards.txt', '')
+      yield* write('red-before.files', 'failed.test.ts\nlate.test.ts\n')
+      yield* callLander(['select-files', gates, '90', path.join(gates, 'guards.txt')])
+      assert.strictEqual(yield* fs.readFileString(path.join(gates, 'direct.files')), 'failed.test.ts\ndirect.test.ts\n')
+      assert.strictEqual(yield* fs.readFileString(path.join(gates, 'failed.files')), 'failed.test.ts\n')
+
+      yield* write('extra.files', 'failed.test.ts\ndirect.test.ts\nweak.test.ts\n')
+      yield* write('rest.log', ' ✓ direct.test.ts (1 test) 3ms\n')
+      const log = path.join(gates, 'rest.log')
+      assert.strictEqual((yield* callLander(['direct-waiting', gates, log])).stdout, 'failed.test.ts\n')
+      assert.include((yield* callLander(['direct-note', gates, log])).stdout, 'NOT every related test ran: 2 of 3 test files')
+      assert.strictEqual(yield* fs.readFileString(path.join(gates, 'direct.unrun')), 'failed.test.ts\nlate.test.ts\n')
+      yield* callLander(['linked-note', gates, log])
+      assert.strictEqual(yield* fs.readFileString(path.join(gates, 'linked.unrun')), 'weak.test.ts\tmarks x.md\n')
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 

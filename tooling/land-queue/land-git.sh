@@ -473,7 +473,8 @@ red_first() {
   LAND_RED_FIRST=$(lander red-first "$G" "$LANDER_GATE_LOGS" "$LANDER_TEST_MAP/results.json" "${LAND_RED_FIRST_FILES:-24}" 2>"$G/red-first.err" | tr '\n' ' ')
   export LAND_RED_FIRST
 }
-# direct_first: Vitest on this host starts the rest's direct tests, nearest first, right after the likely reds.
+# direct_first: Vitest on this host starts the rest's files that failed an earlier gate, then its direct tests, nearest
+# first, right after the likely reds.
 direct_first() { LAND_RED_FIRST="${LAND_RED_FIRST:-} $(tr '\n' ' ' <"$G/direct.files" 2>/dev/null)"; export LAND_RED_FIRST; }
 
 # late_to_rest (2026-12-24): a likely-red file the early floor does not hold starts the rest instead of a Vitest run of its
@@ -742,7 +743,8 @@ unit_tests() { # → tests.log; SELECTNOTE says what ran and why
       # a selection that cannot fit times out at this step and is split or refused by the queue.
       echo "$SELECTNOTE; ~${work}s here, sharding" >"$G/select.note"
       phase shards
-      SHARD_PREPARED=$PREPARED SHARD_LOCAL_AFTER=$after SHARD_FILES="$G/extra.files" SHARD_FIRST="$G/direct.files" SHARD_LIKELY_RED="$G/floor.moved" SHARD_AWAY_FILES="$G/away.files" node "$shard" "$W" "$G/shards" --tag lander --stored >"$G/shards.out" 2>&1 &
+      cat "$G/floor.moved" "$G/failed.files" >"$G/shard.red" 2>/dev/null || true # either may be missing
+      SHARD_PREPARED=$PREPARED SHARD_LOCAL_AFTER=$after SHARD_FILES="$G/extra.files" SHARD_FIRST="$G/direct.files" SHARD_LIKELY_RED="$G/shard.red" SHARD_AWAY_FILES="$G/away.files" node "$shard" "$W" "$G/shards" --tag lander --stored >"$G/shards.out" 2>&1 &
       local shards=$!
       [ -z "$after" ] || { floor_first unit_run; floor=$?; : >"$after"; }
       wait "$shards"; rc=$?; phase shards-end
@@ -1490,7 +1492,7 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
   # full budget and requeued into the same run, 71 line-attempts over 2026-12-11..12). The static steps keep no deadline
   # of their own: the queue's budget kill is their bound.
   DEADLINE=${LAND_GATE_DEADLINE:-300}
-  # A direct test (one that imports a changed file, or a file that imports one) is worth more of the gate's 10 minutes than
+  # A direct test (one that imports a changed file, or a file that imports one), or one an earlier gate failed on, is worth more of the gate's 10 minutes than
   # a landing 5 minutes sooner (orchestrator, 2026-12-24; seq 3562 left 298 files unfinished at 300 s): while one has not
   # ended, the rest goes on until LAND_DIRECT_DEADLINE seconds after the step started, or the queue's own limit.
   DIRECT_DEADLINE=${LAND_DIRECT_DEADLINE:-600}
@@ -1918,7 +1920,7 @@ keep_deferred() { # keep_deferred <target file> [branch...]: copies $G/system.de
 # keep_gate_logs <refused|ready|host|batch> → the folder: every gate's logs and what it chose to run, under
 # LANDER_GATE_LOGS. A refusal keeps its plain `<time>-<line>` name for 7 days; any other verdict is suffixed and kept
 # 24 h. 2026-12-19 (#2044): a pushed gate kept nothing, so "why did it pass" needed a replay instead of a grep.
-GATE_KEEP_FILES='guards.txt direct.files direct.unrun linked.unrun direct.err floor.cache.json steps.tsv steps.sh steps.err regate.err changed.files oxlint.files select.json select.note selected.files phases.tsv floor.early away.files floor.files floor.moved moved.untested extra.files slow.files deferred.full deferred.unknown cache-plan.json tests.failing tests.new tests.flaky tests.hostred tests.rerunwhere tests.refused tests.notrun floor.failing floor.new floor.flaky floor.hostred floor.rerunwhere floor.cache.err red-first.err system.failing system.deferred reds.main main-record.txt tests.host shards.out red-before.files red-before.err'
+GATE_KEEP_FILES='guards.txt direct.files failed.files direct.unrun linked.unrun direct.err floor.cache.json steps.tsv steps.sh steps.err regate.err changed.files oxlint.files select.json select.note selected.files phases.tsv floor.early away.files floor.files floor.moved moved.untested extra.files slow.files deferred.full deferred.unknown cache-plan.json tests.failing tests.new tests.flaky tests.hostred tests.rerunwhere tests.refused tests.notrun floor.failing floor.new floor.flaky floor.hostred floor.rerunwhere floor.cache.err red-first.err system.failing system.deferred reds.main main-record.txt tests.host shards.out red-before.files red-before.err'
 keep_gate_logs() {
   local a=$LANDER_GATE_LOGS/$(date +%Y%m%d-%H%M%S)-${MEMBERS[0]//\//-} f
   [ "$1" = refused ] || a=$a-$1
